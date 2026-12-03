@@ -1,0 +1,126 @@
+name: spec6-trials
+
+# Spec 6 research trials that the research container could not run, or could not run on an
+# idle machine (#121): AdditiveFOAM on OpenFOAM 14 (annex I; building it was outside the
+# research session's permissions) and the CalculiX memory and time scaling of the resource
+# estimator (the container was shared, so its times are upper bounds). Research, not a
+# gate: this workflow is not in checks.yml's all-green. Every download is checked against
+# a pinned SHA-256 or commit and the job fails closed on a mismatch, as spec5-trials.yml
+# does. Nothing here is a project dependency.
+# Notes: docs/research/spec-6-annex-i-manufacturing.md, docs/research/spec-6-estimation.md.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "docs/research/spec-6-trials/estimation/**"
+      - ".github/workflows/spec6-trials.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+env:
+  # Gmsh 4.15.2 (GPL-2.0-or-later with a linking exception), the wheel's SHA-256 as PyPI
+  # publishes it (docs/research/spec-6-gmsh.md).
+  GMSH_VERSION: "4.15.2"
+  GMSH_SHA256: 4076a948ce22625330d1413d4982e22b5c69fc2f0f7951f5df64c778cf54108c
+
+jobs:
+  estimator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install CalculiX 2.21 and the libraries the Gmsh wheel loads
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends calculix-ccx time \
+            libglu1-mesa libxcursor1 libxft2 libxinerama1 libxrandr2 libgl1
+          dpkg -s calculix-ccx | grep -E '^Version'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Gmsh from its pinned wheel
+        run: |
+          set -euo pipefail
+          python -m pip download -q --no-deps --dest "$RUNNER_TEMP/whl" "gmsh==$GMSH_VERSION"
+          wheel=$(ls "$RUNNER_TEMP"/whl/gmsh-*.whl)
+          echo "$GMSH_SHA256  $wheel" | sha256sum --check --strict
+          python -m pip install -q "$wheel" numpy
+      - name: Scale the cantilever and the plate on an idle runner, one thread
+        working-directory: docs/research/spec-6-trials/estimation
+        run: |
+          set -euo pipefail
+          nproc
+          OMP_NUM_THREADS=1 python trial_ccx_scaling.py | tee "$RUNNER_TEMP/output_ccx_scaling.txt"
+          OMP_NUM_THREADS=1 python trial_ccx_validate.py | tee "$RUNNER_TEMP/output_ccx_validate.txt"
+      - name: Fit on the runner's outputs
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/fit" && mkdir -p "$work"
+          cp docs/research/spec-6-trials/estimation/fit_estimator.py "$work/"
+          cp "$RUNNER_TEMP"/output_ccx_*.txt "$work/"
+          cd "$work" && python fit_estimator.py | tee "$RUNNER_TEMP/output_fit.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: estimator-trial
+          path: ${{ runner.temp }}/output_*.txt
+
+  additivefoam:
+    # Manual only: the build takes most of an hour.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      # OpenFOAM 14 (Foundation), package build 20261008, from the Foundation's Ubuntu
+      # repository as served by SourceForge; SHA-256 read on 2026-12-03
+      # (docs/research/spec-6-annex-b-openfoam.md). Its dependencies come from Ubuntu's archive.
+      - name: Download OpenFOAM 14 and check its SHA-256
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/of" && cd "$RUNNER_TEMP/of"
+          curl -fsSLO --retry 3 https://downloads.sourceforge.net/project/foam/foam/ubuntu/dists/noble/main/binary-amd64/openfoam14_20261008_amd64.deb
+          echo "99fe066c827f2834474692d63c2a3c45ef094a7253d115841635ba35acbb0067  openfoam14_20261008_amd64.deb" | sha256sum --check --strict
+      - name: Install it
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends "$RUNNER_TEMP"/of/openfoam14_20261008_amd64.deb
+      # AdditiveFOAM 2.0.0 (GPL-3.0-or-later), pinned by commit.
+      - name: Fetch AdditiveFOAM at the pinned commit
+        run: |
+          set -euo pipefail
+          git clone -q https://github.com/ORNL/AdditiveFOAM.git "$RUNNER_TEMP/AdditiveFOAM"
+          cd "$RUNNER_TEMP/AdditiveFOAM"
+          git checkout -q 8314d3c0832d11a6540e352b6612fe7e2ee3f429
+          git rev-parse HEAD
+          head -5 LICENSE
+      - name: Build
+        shell: bash
+        run: |
+          set -eo pipefail
+          source /opt/openfoam14/etc/bashrc || true
+          source "$RUNNER_TEMP/AdditiveFOAM/etc/bashrc" || true
+          cd "$RUNNER_TEMP/AdditiveFOAM" && ./Allwmake -j 4 2>&1 | tail -40
+      - name: Run a shortened AMB2018-02-B tutorial on four subdomains
+        shell: bash
+        run: |
+          set -eo pipefail
+          source /opt/openfoam14/etc/bashrc || true
+          source "$RUNNER_TEMP/AdditiveFOAM/etc/bashrc" || true
+          case="$RUNNER_TEMP/case" && cp -r "$RUNNER_TEMP/AdditiveFOAM/tutorials/AMB2018-02-B" "$case"
+          cd "$case"
+          foamDictionary -entry numberOfSubdomains -set 4 system/decomposeParDict
+          foamDictionary -entry endTime -set 0.0005 system/controlDict
+          foamDictionary -entry writeInterval -set 0.0005 system/controlDict
+          /usr/bin/time -v ./Allrun 2> "$RUNNER_TEMP/time.txt" || true
+          tail -30 log.* "$RUNNER_TEMP/time.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: additivefoam-trial
+          path: |
+            ${{ runner.temp }}/case/log.*
+            ${{ runner.temp }}/time.txt

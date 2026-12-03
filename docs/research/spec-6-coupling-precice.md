@@ -75,7 +75,7 @@ Both processes exited 0; each peaked at about 80 MB; the coupled run took 1.62 s
 Proposed (owner to confirm):
 
 - **preCICE 3.x is the coupling service**, installed by the environment manager from preCICE's Ubuntu package (pinned by version and SHA-256), recorded as `LGPL-3.0` until upstream states "-only" or "-or-later". It is not imported by the service: each coupled solver runs as its own process with its own adapter, and Ithax writes `precice-config.xml`, the adapter configurations and the commands.
-- **Coupling is not in Phase 2's first annex B work.** It starts under the spec 5 conditions for stepping together, with these additions: a published FSI or CHT benchmark with a known answer (for example preCICE's flow over a heated plate or the perpendicular flap, with their reference results), the coupling settings and preCICE's iteration logs in the manifest, and no nearest-neighbour mapping in benchmarks.
+- **Coupling is not in Phase 3's first annex B work.** It starts under the spec 5 conditions for stepping together, with these additions: a published FSI or CHT benchmark with a known answer (for example preCICE's flow over a heated plate or the perpendicular flap, with their reference results), the coupling settings and preCICE's iteration logs in the manifest, and no nearest-neighbour mapping in benchmarks.
 - **CalculiX for coupled runs is `ccx_preCICE`**, a separate GPL-3.0 executable, never bundled in Ithax's package; its version (2.20) differs from Ubuntu's `calculix-ccx` 2.21, so coupled and uncoupled results name their own CalculiX version.
 
 Open questions:

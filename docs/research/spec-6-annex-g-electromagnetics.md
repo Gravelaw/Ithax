@@ -53,7 +53,7 @@ Proposed (owner to confirm):
 - **xfemm is excluded**: Aladdin Free Public License, as FEMM.
 - **openEMS stays the radio-frequency engine to try**, GPL-3.0-or-later, separate process; it must be built from source. Elmer's VectorHelmholtz and EMWaveSolver are an alternative already in the same install; which one spec 7's RF row names is decided when the RF trial is done.
 - **Mesh route:** Gmsh writes MSH 2.2 with physical names; `ElmerGrid 14 2 -autoclean` keeps them in `mesh.names`, so the adapter maps model regions to Elmer bodies and boundaries by name, never by number.
-- **Benchmark for annex G:** the coaxial line: C' within 1e-4 and L' within 2e-3 of the closed form at the trial's middle mesh (first-order triangles, h = 0.25 mm), with the source current scaled to the meshed area of the conductor.
+- **Benchmark for annex G:** the coaxial line: C' within 1e-4 and L' within 1e-3 of the closed form at the trial's finest mesh (first-order triangles, h = 0.125 mm; the trial gave +9.69e-6 and −3.86e-4). At h = 0.25 mm C' was +1.05e-4, just outside 1e-4, so the middle mesh is not used for the gate, with the source current scaled to the meshed area of the conductor.
 - **Spec 7 rows:** static fields and 2D eddy currents confirmed by test (Elmer, GetDP for static 2D); induction heating and acoustics confirmed by Elmer's own regression tests, not by a closed form; radio frequency by documentation only.
 
 Open questions:
