@@ -230,7 +230,7 @@ Done in this research (notes `docs/research/spec-7-*.md`): standard models for e
 
 ## Changes in this version
 
-2026-12-04, version 0.3, spec 6 and 7 research session and council (#121):
+2026-12-03, version 0.3, spec 6 and 7 research session and council (#121):
 
 - An "Id" column, one identifier per entry, for spec 6's `physics` key and `Capabilities.catalogue`.
 - An "Evidence" column for every row, from the trials and manuals of `docs/research/spec-6-*.md` and `spec-7-*.md`; references and validity ranges in `spec-7-standard-models.md`; rule 7 added.

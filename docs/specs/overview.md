@@ -57,6 +57,6 @@ You asked for all specs at once, so I made these calls. Each is easy to change n
 
 ## Changes in this version
 
-- 2026-12-04, specs 6 and 7 version 0.3 (#121): the version line; the limits on detail and on spec 7's engine assignments; the physics engine row; the domains once not researched.
+- 2026-12-03, specs 6 and 7 version 0.3 (#121): the version line; the limits on detail and on spec 7's engine assignments; the physics engine row; the domains once not researched.
 - 2026-11-18, spec 5 version 0.3 (#241): the version line; the design-study engine line, OpenMDAO replaced by the libraries of #233's default; spec 5 no longer structure only.
 - 2026-11-16, the review of Phase 1 (#101; the owner approved the checklist `docs/research/phase-1-review.md` on 2026-11-16): the spec versions after the review; "owner to confirm" dropped from the source-of-truth sentence (2026-11-09 B2); specs 1 to 4 closed as Phase 1a, Phase 3a named, and new items from specs 5 to 7 placed by F3; the Windows row as the owner decided on 2026-11-16 (#207); the stale prototype limit rewritten as built; F3's method for specs 5 to 7; C4 and #206 for the performance targets. This section is new; earlier changes to this page are in `docs/DECISIONS.md`.
