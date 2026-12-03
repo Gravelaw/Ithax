@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any, TypeGuard
 
 __all__ = [
+    "MAX_DEPTH",
     "MAX_WHOLE",
     "UnreadableJSON",
     "encode_json",
@@ -41,16 +42,51 @@ __all__ = [
     "is_number",
     "is_whole",
     "json_text",
+    "nesting_depth",
     "read_json",
     "read_json_file",
     "read_json_object_file",
     "real_in",
+    "too_deep",
     "whole_in",
 ]
 
 #: The largest whole number a stored count, revision or size may hold: a signed 64-bit
 #: integer, which every reader of the files (and SQLite) can hold.
 MAX_WHOLE = 2**63 - 1
+
+
+#: The deepest nesting the product reads or writes: each object or array is one level, the
+#: top-level value level 1 (judge decision on #290,
+#: ``docs/decisions/2026-12-03-json-nesting-limit.md``). The recursive walkers in ``src`` can
+#: then rely on it (P22).
+MAX_DEPTH = 64
+
+
+def nesting_depth(value: object, limit: int = MAX_DEPTH) -> int:
+    """The nesting depth of ``value``: 0 for a scalar, 1 for an object or array of scalars,
+    one more per level within. Counted with an explicit stack, never by recursion, and it
+    stops at ``limit + 1`` once the depth passes ``limit``."""
+    deepest = 0
+    stack: list[tuple[object, int]] = [(value, 1)]
+    while stack:
+        item, depth = stack.pop()
+        if isinstance(item, dict):
+            children: list[object] = list(item.values())
+        elif isinstance(item, list):
+            children = item
+        else:
+            continue
+        deepest = max(deepest, depth)
+        if deepest > limit:
+            return deepest
+        stack.extend((child, depth + 1) for child in children)
+    return deepest
+
+
+def too_deep(value: object) -> bool:
+    """Whether ``value`` nests objects and arrays more than ``MAX_DEPTH`` levels deep."""
+    return nesting_depth(value) > MAX_DEPTH
 
 
 class UnreadableJSON(ValueError):
@@ -61,7 +97,10 @@ def encode_json(value: object) -> bytes:
     """The exact bytes the service writes for ``value``: JSON indented by two spaces and
     ending in a newline, encoded as strict UTF-8. ``ValueError`` when that is impossible:
     a NaN or an infinity, or text that is not valid Unicode (a lone surrogate such as
-    ``"\\ud800"``, which a JSON escape can carry); ``UnicodeEncodeError`` is one."""
+    ``"\\ud800"``, which a JSON escape can carry); ``UnicodeEncodeError`` is one; or nesting
+    deeper than ``MAX_DEPTH``."""
+    if too_deep(value):
+        raise ValueError(f"the value nests more than {MAX_DEPTH} levels deep")
     try:
         text = json.dumps(value, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
     except (TypeError, RecursionError) as error:
@@ -79,7 +118,8 @@ def json_text(value: object, *, ascii_only: bool = False, compact: bool = False)
 
 def read_json(raw: bytes) -> object:
     """``raw`` (UTF-8, an optional byte order mark) as a JSON document that ``encode_json``
-    can write back; ``UnreadableJSON`` otherwise."""
+    can write back, nested at most ``MAX_DEPTH`` levels; ``UnreadableJSON`` otherwise. The
+    ``RecursionError`` catch stays as a backstop for text nested past the parser's limit."""
     try:
         document = json.loads(raw.decode("utf-8-sig"))
         encode_json(document)

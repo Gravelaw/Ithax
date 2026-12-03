@@ -131,3 +131,37 @@ def test_is_whole_is_number_and_is_finite_real() -> None:
         assert strict_json.is_whole(value) is whole, value
         assert strict_json.is_number(value) is number, value
         assert strict_json.is_finite_real(value) is finite, value
+
+
+def nested(levels: int) -> object:
+    """``levels`` nested objects and arrays, alternating, with a scalar at the bottom."""
+    value: object = 0
+    for level in range(levels):
+        value = [value] if level % 2 else {"n": value}
+    return value
+
+
+def test_nesting_depth_counts_each_object_or_array_as_one_level() -> None:
+    assert strict_json.nesting_depth(0) == 0
+    assert strict_json.nesting_depth("text") == 0
+    assert strict_json.nesting_depth({}) == 1
+    assert strict_json.nesting_depth([1, {"a": [2]}]) == 3
+    assert strict_json.nesting_depth(nested(64)) == 64
+
+
+def test_nesting_depth_stops_past_its_limit_without_recursing() -> None:
+    deep = nested(100_000)
+    assert strict_json.nesting_depth(deep) == strict_json.MAX_DEPTH + 1
+    assert strict_json.nesting_depth(deep, limit=10) == 11
+
+
+def test_64_levels_read_and_write_and_65_do_not() -> None:
+    assert strict_json.MAX_DEPTH == 64
+    fine = strict_json.encode_json(nested(64))
+    assert strict_json.read_json(fine) == nested(64)
+    with pytest.raises(ValueError, match="more than 64 levels"):
+        strict_json.encode_json(nested(65))
+    too_deep = json.dumps(nested(65)).encode("utf-8")
+    with pytest.raises(strict_json.UnreadableJSON):
+        strict_json.read_json(too_deep)
+    assert strict_json.too_deep(nested(65)) and not strict_json.too_deep(nested(64))

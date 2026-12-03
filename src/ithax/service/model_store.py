@@ -61,7 +61,7 @@ from ithax.service.projects_store import (
     read_project,
     write_json,
 )
-from ithax.strict_json import MAX_WHOLE
+from ithax.strict_json import MAX_WHOLE, too_deep
 
 __all__ = [
     "CONFLICT",
@@ -211,9 +211,12 @@ class ModelStore:
         try:
             # The model file's own admission names the place of a value that read_json would
             # refuse outright (see ithax.strict_json; #99, P5).
-            return json.loads(raw.decode("utf-8-sig"))  # noqa: TID251
+            document = json.loads(raw.decode("utf-8-sig"))  # noqa: TID251
         except (UnicodeDecodeError, ValueError, RecursionError):
             raise ValueError("not JSON") from None
+        if too_deep(document):
+            raise ValueError("nested too deeply")
+        return document
 
     @classmethod
     def _stored(cls, folder: Path) -> _Stored:

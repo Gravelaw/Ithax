@@ -938,3 +938,48 @@ def test_other_bodies_with_a_number_json_cannot_hold_are_e184(
         response = client.post(path, content=body, headers={"Content-Type": "application/json"})
         assert response.status_code == 400, path
         assert_error(response.json(), "E184")
+
+
+def deep(levels: int) -> object:
+    value: object = 0
+    for _ in range(levels):
+        value = [value]
+    return value
+
+
+def test_a_model_nested_past_64_levels_is_400_with_e100_and_not_saved(client: TestClient) -> None:
+    """PUT reads the body as spec 1 reads a file, 64 levels at most (#290)."""
+    pid = new_project(client)
+    model = shop()
+    model["components"][0]["ui"] = deep(62)
+    response = put(client, pid, model)
+    assert response.status_code == 400
+    assert_error(response.json(), "E100")
+    assert on_disk(client, pid)[1] == 0
+
+
+@pytest.mark.parametrize("levels", [64, 5_000])
+def test_an_edit_batch_nested_past_64_levels_is_refused_not_500(
+    client: TestClient, levels: int
+) -> None:
+    """The body of POST .../edits, parsed by the framework, is bounded too (#290)."""
+    pid = seeded(client)
+    text = '{"edits": [{"edit": "set_label", "id": "till", "label": ' + "[" * levels
+    text += "]" * levels + "}]}"
+    response = client.post(
+        f"/v1/projects/{pid}/model/edits",
+        content=text,
+        headers={"content-type": "application/json"},
+    )
+    assert response.status_code == 400
+    assert on_disk(client, pid)[1] == 1
+
+
+def test_a_stored_model_nested_past_64_levels_is_400_with_e186(client: TestClient) -> None:
+    pid = new_project(client)
+    model = shop()
+    model["components"][0]["ui"] = deep(62)
+    (folder(client, pid) / MODEL_FILE).write_text(json.dumps(model), encoding="utf-8")
+    response = client.get(f"/v1/projects/{pid}/model")
+    assert response.status_code == 400
+    assert_error(response.json(), "E186")
