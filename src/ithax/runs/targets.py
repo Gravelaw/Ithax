@@ -59,6 +59,7 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from multiprocessing.connection import Connection
 from multiprocessing.process import BaseProcess
+from multiprocessing.synchronize import Event as ProcessEvent
 from pathlib import Path
 from typing import Any
 
@@ -69,6 +70,7 @@ from ithax.model.issues import Issue, pointer
 from ithax.model.loading import SeedSource, load_text
 from ithax.model.model import Model
 from ithax.model.units import in_unit
+from ithax.runs.cancel import RunCancel
 from ithax.runs.ids import new_run_id
 from ithax.runs.limits import Limits, descendant_ids, limit_exceeded, process_tree_memory
 from ithax.runs.lock import LOCK_FILE, RunLock, is_held, take_lock
@@ -339,12 +341,17 @@ class LocalRun:
         self._adapter = adapter
         self._warnings = warnings
         self._mutex = threading.RLock()
-        self._cancel = multiprocessing.get_context("spawn").Event()
+        self._cancel = RunCancel()
         self._cancelled_at: float | None = None
         self._interrupted = False
         self._started_at = 0.0
         self._memory_noted = False
-        self._on_report: Callable[[float, str], None] = self._record_progress
+        # A search's evaluation reports through its own callback while its worker runs;
+        # otherwise reports go to _record_progress. Not a bound method of self stored on
+        # self: that cycle leaves the run, and its spawn Event, for the cycle collector,
+        # which on Python 3.12 can finalize the Event inside the multiprocessing resource
+        # tracker and raise ReentrantCallError (#298).
+        self._on_report: Callable[[float, str], None] | None = None
         experiment = next((item for item in model.experiments if item.id == experiment_id), None)
         self._search = experiment is not None and experiment.search is not None
         target.runs_root.mkdir(parents=True, exist_ok=True)
@@ -551,7 +558,7 @@ class LocalRun:
             try:
                 failure = self._run_worker(folder)
             finally:
-                self._on_report = self._record_progress
+                self._on_report = None
             if failure is not None:
                 raise _EvaluationFailed(*failure)
             if self._cancel.is_set():
@@ -601,6 +608,11 @@ class LocalRun:
         """Runs ``run`` in ``workdir`` in a spawned worker; the issue (E190, E192, or the one
         a ``RunIssue`` carries, #74) and the details for ``log.txt`` when it failed,
         otherwise ``None`` (finished or cancelled)."""
+        with self._cancel.for_worker() as shared:
+            return self._run_worker_with(workdir, shared)
+
+    def _run_worker_with(self, workdir: Path, shared: ProcessEvent) -> tuple[Issue, str] | None:
+        """``_run_worker`` with the worker's process event, ``shared``."""
         context = multiprocessing.get_context("spawn")
         receive, send = context.Pipe(duplex=False)
         worker = context.Process(
@@ -608,7 +620,7 @@ class LocalRun:
             args=(
                 type(self._adapter),
                 str(workdir),
-                self._cancel,
+                shared,
                 self._target.workers,
                 send,
             ),
@@ -693,7 +705,7 @@ class LocalRun:
                     reporting = False
                     continue
                 if message[0] == "progress":
-                    self._on_report(float(message[1]), str(message[2]))
+                    (self._on_report or self._record_progress)(float(message[1]), str(message[2]))
                 else:
                     report = message
             clock = time.monotonic()
