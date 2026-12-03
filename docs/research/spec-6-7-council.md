@@ -37,7 +37,7 @@ F3's own lenses (simulation, optimisation, computational mechanics, software eng
    - The decision table was not in the guide's form.
    - #122 is not closed.
 
-**What changed.** The drafts were revised at `83a407a` (branch `specs/spec-6-7-v0.3`). Three changes are general:
+**What changed.** The drafts were revised in the commit "specs: Revise specs 6 and 7 0.3 from the council's four reports" (branch `specs/spec-6-7-v0.3`). Three changes are general:
 
 - No section is marked Specified. Proposed sections name their owner decision. A default that applies unanswered makes a section Specified only when its Phase 3 milestone starts and is checked against the code.
 - The ten owner decisions were regrouped. Each now states what it blocks, and its options are in its issue.
@@ -104,7 +104,7 @@ The disposition of every blocking and should-fix finding:
 ## Sources
 
 - The four reports under `docs/research/spec-6-7-council/`, written 2026-12-03 (their headers say 2026-12-04, the date the reviewers were given in error).
-- The drafts at `0c7ced9` and their revision at `83a407a`; the research notes `docs/research/spec-6-*.md` and `spec-7-*.md`; owner decisions B3, B4, B9, C6, F3, F4 and F18 in `docs/DECISIONS.md`; `docs/research/spec-5-council.md`.
+- The drafts at `0c7ced9` and their revision on branch `specs/spec-6-7-v0.3`; the research notes `docs/research/spec-6-*.md` and `spec-7-*.md`; owner decisions B3, B4, B9, C6, F3, F4 and F18 in `docs/DECISIONS.md`; `docs/research/spec-5-council.md`.
 
 ## Decision
 
