@@ -1,4 +1,4 @@
-# Blocking questions go to a judge; M16 closed with #102 and #103 waived
+# Blocking questions go to a judge
 
 ## Status
 
@@ -9,7 +9,7 @@ Accepted, 2026-12-03, M17. Owner decision, relayed by the orchestrating session
 
 Guide rule 5 sends each blocking question to the owner as an "Owner decision" issue with a
 recommended default that applies two days later (owner decision F8). The owner's
-instructions for M17, of 2026-12-03, change who answers them, and close M16.
+instructions for M17, of 2026-12-03, change who answers them.
 
 ## Decision
 
@@ -20,10 +20,10 @@ instructions for M17, of 2026-12-03, change who answers them, and close M16.
   verdict is recorded here as "Judge decision (owner-delegated, <date>)" with the judge's
   reasoning, and the issue is closed with a comment that cites its record. The owner may
   overrule any verdict; an overruling is a new record that supersedes it.
-- **M16 closed by the owner with #102 and #103 waived (2026-12-03).** The owner skipped the
-  #102 owner checks and the v0.1.0 tag (#103) to close M16, and told the orchestrator to start
-  M17, which overrides rule 2's timing for it. #102, #103 and the `release/0.1` branch are
-  left to the owner.
+- **M17 starts with M16 closed by the owner.** M16's closure, with #102 and #103 left open,
+  is recorded in `docs/DECISIONS.md`, "2026-12-03 · M16 · M16 closes with the owner checks and
+  the v0.1.0 tag still open (#102, #103)" (#297); this record does not restate it. #102, #103
+  and the `release/0.1` branch are left to the owner.
 - **Priorities.** After M17's decision records (#244), the Python floor (#281), the research
   notes for M18 to M20 and their blocking questions, M18, M19 and M20 run as parallel
   sessions; the rest of M17 (#245 to #250, #252) runs alongside them.
