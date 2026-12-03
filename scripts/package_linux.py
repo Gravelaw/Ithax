@@ -20,7 +20,7 @@ It makes ``dist/ithax-<version>-linux-x86_64.tar.gz`` and its checksum file
    folder with ``packaging/linux/appimage``'s ``AppRun`` and desktop file, the icon and the
    runtime's licence at its top, made by the pinned appimagetool with the pinned runtime.
 
-Only the standard library is used, so any Python 3.11 or later runs it. Downloads need the
+Only the standard library is used, so any Python 3.12 or later runs it. Downloads need the
 network; the archive it makes needs none to install or run.
 """
 
