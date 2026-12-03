@@ -1,0 +1,8 @@
+ny=10: SU2 8.5.0 "Harrier"; exit 0, wall 18.09 s, peak RSS 33.7 MB, cells 1000; converged
+  centreline u at x=0.15: 0.01358857, exact 0.01500000, rel. error -9.410e-02
+  dp between x=0.10 and 0.18: 8.69668202e-04 Pa, exact 9.60000000e-04, rel. error -9.410e-02
+  mean velocity carried: 0.00896845 (inlet Um 0.01); with it: u_max/Um 1.515152 (exact 1.5), dp rel. error +1.010e-02
+ny=20: SU2 8.5.0 "Harrier"; exit 0, wall 158.47 s, peak RSS 45.9 MB, cells 4000; converged
+  centreline u at x=0.15: 0.01423249, exact 0.01500000, rel. error -5.117e-02
+  dp between x=0.10 and 0.18: 9.10879436e-04 Pa, exact 9.60000000e-04, rel. error -5.117e-02
+  mean velocity carried: 0.00946461 (inlet Um 0.01); with it: u_max/Um 1.503759 (exact 1.5), dp rel. error +2.506e-03

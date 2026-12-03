@@ -1,0 +1,14 @@
+{
+  "name": "spec6-viewer-trial",
+  "private": true,
+  "description": "Spec 6 trial (research only, not product code): vtk.js and three.js render a decimated result surface in headless Chromium and WebKit. Install: npm install && npx playwright install-deps webkit chromium && npx playwright install webkit chromium. Build: npx esbuild viewer_vtkjs.js --bundle --minify --outfile=bundle_vtkjs.js && npx esbuild viewer_three.js --bundle --minify --outfile=bundle_three.js. Copy surface_0.vtp and surface_0.glb from a payload run of ../run_offscreen.sh into this folder. Run: node run.mjs . > output_web.txt",
+  "license": "AGPL-3.0-only",
+  "dependencies": {
+    "@kitware/vtk.js": "^38.1.1",
+    "esbuild": "^0.28.2",
+    "events": "^3.3.0",
+    "playwright": "^1.63.0",
+    "three": "^0.187.0",
+    "url": "^0.11.4"
+  }
+}

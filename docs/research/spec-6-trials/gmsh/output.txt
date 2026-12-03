@@ -1,0 +1,12 @@
+gmsh 4.15.2
+Physical groups (dim, tag, name, entities): [(2, 1, 'fixed', [8]), (2, 2, 'load', [13]), (2, 3, 'hole', [7]), (3, 4, 'body', [1])]
+size 4.0: 989 nodes, generate(3) 0.13 s; groups identical to first: True; fixed:48 nodes, load:48 nodes, hole:69 nodes, body:989 nodes
+size 2.0: 5430 nodes, generate(3) 0.62 s; groups identical to first: True; fixed:150 nodes, load:150 nodes, hole:229 nodes, body:5430 nodes
+size 1.0: 34014 nodes, generate(3) 5.03 s; groups identical to first: True; fixed:524 nodes, load:525 nodes, hole:818 nodes, body:34014 nodes
+After hole 20 -> 24 mm, groups: [(2, 1, 'fixed', [8]), (2, 2, 'load', [13]), (2, 3, 'hole', [7]), (3, 4, 'body', [1])]
+  same names, tags and entity tags as before: True
+  tet10, default optimiser: 23017 elements ['Tetrahedron 10']; SICN min 0.296 mean 0.809; gamma min 0.270 mean 0.780; elements with SICN < 0.1: 0
+  tet10, Mesh.OptimizeNetgen = 1: 22596 elements ['Tetrahedron 10']; SICN min 0.445 mean 0.857; gamma min 0.407 mean 0.832; elements with SICN < 0.1: 0
+  all-hex by subdivision (Mesh.SubdivisionAlgorithm = 2): 92068 elements ['Hexahedron 8']; SICN min 0.184 mean 0.584; gamma min 0.000 mean 0.000; elements with SICN < 0.1: 0
+  groups still identical: True ; fixed:795 nodes, load:795 nodes, hole:1246 nodes, body:109524 nodes
+  plain box, transfinite + recombine: 2560 elements ['Hexahedron 8']; SICN min 1.000 mean 1.000; gamma min 0.000 mean 0.000; elements with SICN < 0.1: 0

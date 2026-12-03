@@ -1,0 +1,62 @@
+OpenFOAM 14 at /opt/openfoam14, build linux64GccDPInt32Opt
+(a) plane Poiseuille flow, Um = 0.01 m/s, h = 0.01 m, L = 0.2 m, nu = 1e-5 m2/s
+  channel ny=10 blockMesh exit 0  wall   0.06 s  peak RSS   51.0 MB
+  channel ny=10 foamRun  exit 0  wall   0.18 s  peak RSS  125.6 MB
+  channel ny=10: cells 1000, SIMPLE iterations 114, Re(h) = 10
+    centreline u at x=0.15: 0.01470588 m/s, exact 0.01500000, rel. error -1.961e-02
+    max |u - exact| over profile / u_max: 2.889e-02
+    kinematic dp between x=0.10 and 0.18: 9.41176470e-04 m2/s2, exact 9.60000000e-04, rel. error -1.961e-02
+  channel ny=20 blockMesh exit 0  wall   0.06 s  peak RSS   53.6 MB
+  channel ny=20 foamRun  exit 0  wall   0.52 s  peak RSS  131.0 MB
+  channel ny=20: cells 4000, SIMPLE iterations 127, Re(h) = 10
+    centreline u at x=0.15: 0.01492537 m/s, exact 0.01500000, rel. error -4.975e-03
+    max |u - exact| over profile / u_max: 7.355e-03
+    kinematic dp between x=0.10 and 0.18: 9.55223881e-04 m2/s2, exact 9.60000000e-04, rel. error -4.975e-03
+  channel ny=40 blockMesh exit 0  wall   0.17 s  peak RSS   68.1 MB
+  channel ny=40 foamRun  exit 0  wall   2.36 s  peak RSS  155.7 MB
+  channel ny=40: cells 16000, SIMPLE iterations 145, Re(h) = 10
+    centreline u at x=0.15: 0.01498127 m/s, exact 0.01500000, rel. error -1.248e-03
+    max |u - exact| over profile / u_max: 1.840e-03
+    kinematic dp between x=0.10 and 0.18: 9.58801498e-04 m2/s2, exact 9.60000000e-04, rel. error -1.248e-03
+(b) lid-driven cavity, Re = 100, against Ghia et al. (1982) Table I
+  cavity n=32 blockMesh exit 0  wall   0.08 s  peak RSS   50.7 MB
+  cavity n=32 foamRun  exit 0  wall   0.30 s  peak RSS  125.6 MB
+  cavity n=32: cells 1024, SIMPLE iterations 160, Re = 100
+    max |u - u_Ghia| / lid over 17 points: 0.0043
+  cavity n=64 blockMesh exit 0  wall   0.06 s  peak RSS   53.6 MB
+  cavity n=64 foamRun  exit 0  wall   2.36 s  peak RSS  130.7 MB
+  cavity n=64: cells 4096, SIMPLE iterations 520, Re = 100
+    max |u - u_Ghia| / lid over 17 points: 0.0048
+  cavity n=128 blockMesh exit 0  wall   0.20 s  peak RSS   68.5 MB
+  cavity n=128 foamRun  exit 0  wall  33.41 s  peak RSS  155.7 MB
+  cavity n=128: cells 16384, SIMPLE iterations 1850, Re = 100
+    max |u - u_Ghia| / lid over 17 points: 0.0048
+    y/L     u_Ghia    u_OpenFOAM  diff
+    1.0000 +1.00000 +1.00000 +0.00000
+    0.9766 +0.84123 +0.84357 +0.00234
+    0.9688 +0.78871 +0.79175 +0.00304
+    0.9609 +0.73722 +0.74025 +0.00303
+    0.9531 +0.68717 +0.69080 +0.00363
+    0.8516 +0.23151 +0.23632 +0.00481
+    0.7344 +0.00332 +0.00406 +0.00074
+    0.6172 -0.13641 -0.13863 -0.00222
+    0.5000 -0.20581 -0.20874 -0.00293
+    0.4531 -0.21090 -0.21355 -0.00265
+    0.2813 -0.15662 -0.15747 -0.00085
+    0.1719 -0.10150 -0.10169 -0.00019
+    0.1016 -0.06434 -0.06442 -0.00008
+    0.0703 -0.04775 -0.04662 +0.00113
+    0.0625 -0.04192 -0.04197 -0.00005
+    0.0547 -0.03717 -0.03723 -0.00006
+    0.0000 +0.00000 +0.00000 +0.00000
+(c) error reporting
+  blockMesh with 1 vertex for a hex: exit 1
+    | --> FOAM FATAL IO ERROR: 
+    | Point label 1 out of range 0..0 in block hex (0 1 2 3 4 5 6 7) (1 1 1) simpleGrading (1(1) 1(1) 1(1))
+    | file: /tmp/claude-0/-home-user-Ithax/7a835ae3-0143-501f-b2ed-dd40cf594c69/scratchpad/ofrun/broken/system/blockMeshDict!blocks at line 8.
+    |     From function void Foam::blockDescriptor::check(const Foam::Istream&)
+  foamRun with 0/p missing: exit 1
+    | --> FOAM FATAL ERROR: 
+    | cannot find file "/tmp/claude-0/-home-user-Ithax/7a835ae3-0143-501f-b2ed-dd40cf594c69/scratchpad/ofrun/cavity_n32/0/p"
+    |     From function virtual Foam::autoPtr<Foam::ISstream> Foam::fileOperations::uncollatedFileOperation::readStream(Foam::regIOobject&, const Foam::fileName&, const Foam::word&, bool) const
+    |     in file global/fileOperations/uncollatedFileOperation/uncollatedFileOperation.C at line 538.

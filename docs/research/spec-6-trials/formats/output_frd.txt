@@ -1,0 +1,7 @@
+ccx 2.21, U and element S: 9325 nodes, 2.96 s, 107.0 MB; job.frd 2627549 bytes
+  ccx2paraview exit 1 in 1.45 s -> [] TypeError: '<' not supported between instances of 'complex' and 'complex'
+ccx 2.21, U only: 9325 nodes, 2.08 s, 106.6 MB; job.frd 1582561 bytes
+  ccx2paraview exit 0 in 1.59 s -> [('job.vtu', 535812)] INFO: Writing job.vtu
+  pyvista: 9325 points, 4878 cells, cell types [24], point arrays ['U'], cell arrays []
+  loaded end: 157 nodes in job.dat, 157 points in .vtu; mean ux dat=2.559436427e-04 vtu=2.559435987e-04; max ux dat=2.883853000e-04 vtu=2.883850000e-04
+ccx -o exo: exit 0, .exo files []; last lines: Total CalculiX Time: 2.241075 | ________________________________________

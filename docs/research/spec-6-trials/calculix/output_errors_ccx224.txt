@@ -1,0 +1,32 @@
+ccx 2.24 (/tmp/claude-0/-home-user-Ithax/7a835ae3-0143-501f-b2ed-dd40cf594c69/scratchpad/mm/ccx224/bin/ccx)
+valid deck: exit 0, wall 0.15 s
+    (no *ERROR or *WARNING line); last stdout line: ________________________________________
+    largest |u| on loaded_end in .dat: 0.1901 mm
+    files: ['job.12d', 'job.cvg', 'job.dat', 'job.frd', 'job.inp', 'job.sta', 'spooles.out', 'time.txt']
+unknown keyword: exit 0, wall 0.17 s
+    (no *ERROR or *WARNING line); last stdout line: ________________________________________
+    largest |u| on loaded_end in .dat: 0.1901 mm
+    files: ['job.12d', 'job.cvg', 'job.dat', 'job.frd', 'job.inp', 'job.sta', 'spooles.out', 'time.txt']
+section without material: exit 201, wall 0.03 s
+    *ERROR reading *SOLID SECTION: nonexistent material
+    *ERROR reading *SOLID SECTION. Card image:
+    *ERROR in calinput: at least one fatal
+    files: ['job.cvg', 'job.dat', 'job.inp', 'job.sta', 'time.txt']
+undefined node set: exit 201, wall 0.03 s
+    *ERROR reading *BOUNDARY: node set CLAMPED_ENDS
+    *ERROR reading *BOUNDARY. Card image:
+    *ERROR in calinput: at least one fatal
+    files: ['job.cvg', 'job.dat', 'job.inp', 'job.sta', 'time.txt']
+no supports (singular): exit 0, wall 0.09 s
+    (no *ERROR or *WARNING line); last stdout line: ________________________________________
+    largest |u| on loaded_end in .dat: 1.702e+11 mm
+    files: ['job.12d', 'job.cvg', 'job.dat', 'job.frd', 'job.inp', 'job.sta', 'spooles.out', 'time.txt']
+inverted element: exit 201, wall 0.04 s
+    *ERROR in e_c3d: nonpositive jacobian
+    files: ['job.12d', 'job.cvg', 'job.dat', 'job.frd', 'job.inp', 'job.sta', 'time.txt']
+missing input file: exit 201, wall 0.02 s
+    *ERROR in readinput: cannot open file job.inp
+    files: ['job.cvg', 'job.dat', 'job.sta', 'time.txt']
+threads 1: nodes=24133 elements=14660 (tet10) ccx exit=0 wall=7.57 s peak RSS=370.4 MiB
+threads 2: nodes=24133 elements=14660 (tet10) ccx exit=0 wall=9.87 s peak RSS=588.5 MiB
+threads 4: nodes=24133 elements=14660 (tet10) ccx exit=0 wall=15.28 s peak RSS=608.1 MiB
