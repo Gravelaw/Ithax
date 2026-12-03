@@ -124,7 +124,7 @@ Blender (scene generation) is an outside program and is not a Python dependency.
 | A9-PRESSURE-LAWS-KEROSINE | Roelands viscosity at 1510 MPa (Pa s) | 24.36 | 740 | 0.03292 | Recorded discrepancy |
 | A6-ZONE-TIME-CONSTANT | thermal stripe time constant (s) | 43.43 | 20 | 2.171 | Indicative, inputs assumed |
 
-**Software verification.** `scripts/smoke.py` passed (baseline mass flow 10.8 kg/s, separating force 2200485.44 N, roll power 220924.10 W). The full unit-test suite was run as recorded in `spec-6-trials/rolling-mill/output.txt`. The tests check that code implements its equations and conserves mass and energy; the guide says they "say nothing about whether the models describe a real mill" (`docs/band-diagnosis.md`, section 13).
+**Software verification.** `scripts/smoke.py` passed (baseline mass flow 10.8 kg/s, separating force 2200485.44 N, roll power 220924.10 W). The full unit-test suite did not finish within a 60-minute limit in the research container, so no pass count is claimed for it; a subset of core physics test modules is recorded in `spec-6-trials/rolling-mill/output.txt`. The tests check that code implements its equations and conserves mass and energy; the guide says they "say nothing about whether the models describe a real mill" (`docs/band-diagnosis.md`, section 13).
 
 **Limitations register** (`docs/limitations.md`, 1,124 lines): sections on roll bite, friction and oil, flow stress, roll cooling, strip shape, measurement, flatness control, coil and winding, mill dynamics and chatter, roll grinding, products, the app, mill limits and set-up check; analyst choices (numbers chosen where the literature gives none); recorded discrepancies; and gaps not built at all, among them B6 elastic strip zones, C3 nonlinear chatter (limit cycles, dynamic bite damping, film dynamics), C5 torsional self-excitation, C6 eccentricity compensation, BT-G9 roughness transfer, BT-G14 doubled (pack) rolling, BT-G16 hardening, rate and temperature inside the foil bite.
 
@@ -269,7 +269,7 @@ Open questions:
 A scratch clone of the prototype at the commit above, in a virtual environment outside both repositories, Python 3.13.18; no engine was installed, since the prototype has none. The commands, the commit and the output summary are in `docs/research/spec-6-trials/rolling-mill/` (`README.md`, `output.txt`). No prototype code was copied.
 
 - `scripts/smoke.py`: passed.
-- The full unit-test suite (`python -m unittest discover -s tests`): result in `output.txt`.
+- The full unit-test suite (`python -m unittest discover -s tests`): stopped by the 60-minute background limit with no result line; no pass count claimed. A subset of eleven core physics modules (bite, Hitchcock contact, mechanics audit, literature, chatter, roll stack, sensors, studies, schedule search) was run instead: 120 tests, all passing once the two modules that import siblings directly are run from `tests/` (from the root they give two import-path loader errors); details in `output.txt`.
 - `scripts/run_literature_study.py` with the study's four stated interpretations: 2.7 s; `summary.json` byte-identical to the committed one; residuals as in section 2.
 - `python -m physicroll.limitations --check docs/limitations.md`: "up to date" in 54 s, so the 211-value, 34-case harness reproduces its committed table.
 - Not tried: the guided app, the band-diagnosis demos (about a minute each), the Blender and USD exports.
