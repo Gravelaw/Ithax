@@ -2,7 +2,7 @@
 
 ## Question
 
-Are the version 0.3 drafts of spec 6 (`docs/specs/6-physics-platform.md`) and spec 7 (`docs/specs/7-physics-catalogue.md`) correct, lawful, buildable and in scope? This is the council of owner decision F3 (2026-11-13: "an agent council … deliberates and expands each spec … each council report is saved under `docs/research/`"). It was held on 2026-12-04 in the spec 6 and 7 research session (#121), as spec 5's was (`spec-5-council.md`).
+Are the version 0.3 drafts of spec 6 (`docs/specs/6-physics-platform.md`) and spec 7 (`docs/specs/7-physics-catalogue.md`) correct, lawful, buildable and in scope? This is the council of owner decision F3 (2026-11-13: "an agent council … deliberates and expands each spec … each council report is saved under `docs/research/`"). It was held on 2026-12-03 in the spec 6 and 7 research session (#121), as spec 5's was (`spec-5-council.md`).
 
 ## Finding
 
@@ -103,13 +103,13 @@ The disposition of every blocking and should-fix finding:
 
 ## Sources
 
-- The four reports under `docs/research/spec-6-7-council/`, written 2026-12-04.
+- The four reports under `docs/research/spec-6-7-council/`, written 2026-12-03 (their headers say 2026-12-04, the date the reviewers were given in error).
 - The drafts at `0c7ced9` and their revision at `83a407a`; the research notes `docs/research/spec-6-*.md` and `spec-7-*.md`; owner decisions B3, B4, B9, C6, F3, F4 and F18 in `docs/DECISIONS.md`; `docs/research/spec-5-council.md`.
 
 ## Decision
 
 - Fold every accepted finding into specs 6 and 7 version 0.3, as the table says.
-- File ten blocking questions as owner-decision issues, each with a default that applies on 2026-12-06.
+- File ten blocking questions as owner-decision issues, each with a default that applies on 2026-12-05.
 - File the follow-up issues for Phase 3 that `scope.md` lists, merged with this session's own list (session summary).
 - Send the lawyer list to the legal review that spec 1 requires before the first public release:
   - Blossom and TetGen/BR in Gmsh;
