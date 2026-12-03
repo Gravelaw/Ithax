@@ -17,12 +17,15 @@ import tempfile
 from pathlib import Path
 
 order = sys.argv[1] if len(sys.argv) > 1 else "build123d-first"
+# isort: off
+# The order of these imports is the experiment: keep it as written.
 if order == "gmsh-first":
-    import build123d as bd
     import gmsh
+    import build123d as bd
 else:
     import build123d as bd
     import gmsh
+# isort: on
 
 print(f"order={order} build123d {bd.__version__} gmsh {gmsh.__version__}")
 with tempfile.TemporaryDirectory() as d:

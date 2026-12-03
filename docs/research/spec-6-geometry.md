@@ -44,7 +44,7 @@ Sizes and dates are from PyPI and the anaconda.org API (`output_wheel_sizes.txt`
 
 **Public STEP file** (both trials). NIST MBE PMI test case FTC-11, AP203 geometry only (`nist_ftc_11_asme1_rb.stp`, 7,634 bytes, kept beside the trials; NIST's download page says the files "can be used without any restrictions" and asks for acknowledgement). Both build123d and Gmsh read one solid of six faces and volume 5129.386 mm³, in 0.007 s and 0.005 s. The larger CTC-01 (235,171 bytes) is in the same NIST archive (`nist-pmi-step-files.zip`, 13,976,599 bytes, SHA-256 `8fa78429e6d8d9b0d7681d223b6aa9ec98c3772185c55b1a0e3679b21c181911`).
 
-**Two OCCT builds in one process** (`trial_two_occt.py`, `output_two_occt.txt`). build123d (OCCT 8.0.1) and Gmsh (OCCT 7.8.1) were imported together in both orders; a box made by build123d was read by Gmsh through STEP and meshed (volume 6000, 286 nodes), exit status 0 both times. This one case shows no symbol clash; it does not prove there is none.
+**Two OCCT builds in one process** (`trial_two_occt.py`, `output_two_occt.txt`). build123d (OCCT 8.0.1) and Gmsh (OCCT 7.8.1) were imported together in both orders; a box made by build123d was read by Gmsh through STEP and meshed (volume 6000, 286 nodes), exit status 0 both times. The first version of the trial imported build123d first in both branches (review of #303); the rerun on 2026-12-03 imports Gmsh first in the `gmsh-first` branch, and Python's `-X importtime` log confirmed the order in each run. This one case shows no symbol clash; it does not prove there is none.
 
 ### Named regions and the topological naming problem
 
