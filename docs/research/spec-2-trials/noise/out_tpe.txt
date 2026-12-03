@@ -1,0 +1,14 @@
+tpe R=3 budget=8 seeds=200: optimum x=3 tried in 78% of searches; search reps 24
+  naive  returned x=3   60%  mean true regret 0.450  extra reps mean    0.0 median    0.0 max 0
+  top3   returned x=3   76%  mean true regret 0.250  extra reps mean   90.0 median   90.0 max 90
+  ocba   returned x=3   66%  mean true regret 0.360  extra reps mean   96.0 median   96.0 max 96
+  bnk    returned x=3   78%  mean true regret 0.230  extra reps mean  339.7 median  299.0 max 1375
+tpe R=10 budget=8 seeds=200: optimum x=3 tried in 80% of searches; search reps 80
+  naive  returned x=3   64%  mean true regret 0.375  extra reps mean    0.0 median    0.0 max 0
+  top3   returned x=3   80%  mean true regret 0.215  extra reps mean   90.0 median   90.0 max 90
+  ocba   returned x=3   67%  mean true regret 0.345  extra reps mean   96.0 median   96.0 max 96
+  bnk    returned x=3   80%  mean true regret 0.215  extra reps mean  189.9 median  153.0 max 1194
+
+real	0m4.734s
+user	0m4.558s
+sys	0m0.134s

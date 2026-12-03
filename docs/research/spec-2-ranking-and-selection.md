@@ -38,6 +38,24 @@ Published worked examples a benchmark can reproduce:
 4. **OCBA.** Chen, He and Yücesan (2003): experiment 1 (N(0, 0²), N(0.4, 1.5²), N(0.4, 3²), T = 100): optimal N₂ = 38, N₃ = 62, PCS 81.1%; experiment 2 (N(0, 0²), N(i − 1, 9²) for i = 2..5, T = 600): optimal 348, 134, 72, 46, PCS 97.2%. Empirical PCS of OCBA: 88.6% and 99.2% (10⁶ macroreplications, n₀ = 10, Δ = 20).
 5. **BKS.** Goldsman's slides give a worked t = 3, (θ*, P*) = (2, 0.75) sequence. Not read in full here.
 
+### Corrections (judge, 2026-12-03, on #300 and #301)
+
+The judge checked the statistics against Kim and Nelson (2001, ACM TOMACS 11(3)) and Batur
+and Kim's F_B procedure; these correct the table and bullets above:
+
+- **KN is valid with or without common random numbers** (Kim and Nelson 2001, Remark 2).
+  Under CRN its constant solves g(η) = α/(k − 1); the independent-case constant is not valid
+  under CRN.
+- **F_B does not need independent streams.** Under dependence its constant is β = α/(ks), a
+  Bonferroni bound over k systems and s constraints. But F_B needs a user tolerance ε per
+  constraint, which neither #300 nor #301 offered.
+- **The claim is Theorem 1 only:** if the true best beats every other compared system by at
+  least δ, it is selected with probability at least 1 − α. Not "within δ of the best".
+- **OCBA** in row 1 would change every existing search's confirmed numbers, so "keeps existing
+  behaviour" was wrong; its standard allocation also assumes independence.
+- **Ithax always samples on CRN** (spec 1's stream key), so the "CRN no" rows (Rinott, NSGS)
+  were unreachable. KN's cap of 500 is a cost limit, not a validity limit.
+
 ## Sources
 
 All read 2026-12-03.
@@ -54,22 +72,24 @@ All read 2026-12-03.
 
 ## Decision
 
-Proposed for M18 (owner to confirm). This note does not change spec 2 now; M18 changes it in its own PR with a dated line.
+Decided for M18 by the judge (owner-delegated, 2026-12-03): #300 option A, reduced, and #301
+option B, recorded in `docs/decisions/2026-12-03-ranking-and-selection-rule.md` and
+`docs/decisions/2026-12-03-constrained-search-selection.md`. This note does not change the
+specs; M18 changes specs 1 and 2 with dated lines. The rule, with a new optional
+`search.indifference_zone` δ (format 0.4):
 
-The rule reads four facts the experiment already has or would gain: whether the user gave δ (a new `search` setting) and a confidence 1 − α (the experiment's `confidence`), whether the confirmation uses CRN (yes since M13), the number of confirmed candidates k, and whether the search has constraints. It is evaluated top to bottom; the first matching row wins, and the result names the row.
+| δ | Constraints | k | Method and result |
+|---|---|---|---|
+| none | any | any | today's top-three confirmation, unchanged; "No correct-selection guarantee" |
+| given | none | 2 to 500 | KN on common random numbers with fresh replication numbers; Theorem 1's guarantee |
+| given | present | any | today's confirmation, constraints judged on the confirmed means; no guarantee, reason: constraints |
+| given | none | over 500 | today's confirmation; no guarantee, reason: too many candidates |
 
-| # | δ given | CRN | k | Constraints | Method | Result states |
-|---|---|---|---|---|---|---|
-| 1 | no | any | any | any | top-three confirmation (today's), plus OCBA allocation of the confirmation budget | "no correct-selection guarantee" |
-| 2 | yes | yes | 2 to 500 | no | KN with CRN | PCS ≥ 1 − α within δ |
-| 3 | yes | no | 2 to 20 | no | Rinott | PCS ≥ 1 − α within δ |
-| 4 | yes | no | over 20 | no | NSGS | PCS ≥ 1 − α within δ |
-| 5 | yes | any | over 500 | any | row 1 | outside the tested range of KN |
-| 6 | yes | any | any | yes | Batur–Kim feasibility on independent streams, then rows 2 to 4 on the feasible set | feasibility and PCS, each at 1 − α/2 (Bonferroni; a reading to confirm) |
-
-- Subset selection (Gupta, NSGS screen) is used inside NSGS and the Boesel–Nelson–Kim clean-up, not as a user choice. BKS is not used: Ithax objectives are means; it returns if an objective is a probability of success.
-- The rule is a table in the spec and code, not a learned "vote"; item 7's vote is not needed (as the literature note argued).
-- Open, blocking for row 6: Batur and Kim assume no CRN. Options: (a) feasibility runs on independent streams keyed per candidate; (b) skip the guarantee for constrained searches (row 1). Recommended: (a), to be filed with `owner-question` before M18.
+Left out, and why: Rinott and NSGS (their "no CRN" rows cannot occur in Ithax); OCBA (it would
+change existing searches' numbers and assumes independence); Batur–Kim's F_B (it needs a
+tolerance ε per constraint the owner has not seen; a non-blocking owner question for a later
+milestone asks for it). The row-6 question this note raised is answered by #301: option B,
+since its premise (that F_B needs independent streams) was wrong.
 
 ## Tested
 
