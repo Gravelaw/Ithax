@@ -10,180 +10,182 @@ The annex column refers to spec 6. The "Evidence" column says how the engine ass
 - **Docs:** read in the engine's manual or source, not run.
 - **None:** no open engine was found.
 
-Every entry is still `planned` (rule 3): no adapter exists. The textbook or paper that defines each standard model, and its range of validity, is in `docs/research/spec-7-standard-models.md`, one line per row.
+Every entry is still `planned` (rule 3): no adapter exists. Evidence is research provenance for this spec, not something the app shows: once an annex is built, its benchmark replaces it. The textbook or paper that defines each standard model, and its range of validity, is in `docs/research/spec-7-standard-models.md`, one line per row.
 
 > **Warning: partly confirmed.** Rows marked "Docs" or "None" are not confirmed by test (rule 4). Confirm each when its annex is written, and update this catalogue. Rows whose engine waits on an owner decision name the decision (spec 6 "Owner decisions"). See "Known gaps" in the Build guide.
 
 ## Loads and forces
 
-| Effect | Standard model | Engine | Annex | Evidence |
-| --- | --- | --- | --- | --- |
-| Gravity, inertia, centrifugal force | Body forces | CalculiX | A | Docs (`*DLOAD` `GRAV`, `CENTRIF`) |
-| Point force, moment, pressure, surface traction | Applied loads on named regions; forces and moments through distributing couplings | CalculiX | A | Test: cantilever, plate with a hole (`spec-6-annex-a-calculix.md`) |
-| Hydrostatic pressure, tangential traction | Pressure varying with depth; shear on a face | CalculiX, partial: per-face constant values unless a compiled user load is accepted | A | Docs |
-| Bolt pre-tension | Pre-tension section | CalculiX | A | Docs (`*PRE-TENSION SECTION`) |
-| Springs and dampers | Linear and nonlinear elements | MuJoCo (spec 5, #231); CalculiX | Phase 2, A | Docs (CalculiX `*SPRING`, `*DASHPOT`) |
-| Joint and constraint forces in mechanisms | Multibody equations | MuJoCo (spec 5, #231) | Phase 2 | Test in spec 5 (`spec-5-mujoco.md`) |
-| Thermal expansion | Thermal strain | CalculiX, code\_aster | A | Test: heated bar with fixed ends, −0.004 % |
-| Drag, lift and pressure loads from flow | Computed from the flow solution | OpenFOAM 14 (`forces` function object), SU2 | B | Docs |
-| Buoyancy and natural convection | Density variation with temperature (Boussinesq) | OpenFOAM 14 | B | Docs |
-| Surface tension and free surfaces | Volume-of-fluid method | OpenFOAM 14 (`incompressibleVoF`) | B, I | Docs |
-| Impact and shock | Explicit time integration | OpenCourant (Q4) | C | Test: elastic bar on a rigid wall (`spec-6-annex-c-explicit.md`) |
-| Magnetic and electric forces | Maxwell's equations | Elmer | G | Docs |
-| Trusses, beams and frames | 1D beam and truss elements | CalculiX (B31, B32, expanded to 3D), code\_aster | A | Docs |
+| Id | Effect | Standard model | Engine | Annex | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| `gravity_inertia` | Gravity, inertia, centrifugal force | Body forces | CalculiX | A | Docs (`*DLOAD` `GRAV`, `CENTRIF`) |
+| `surface_load` | Point force, moment, pressure, surface traction | Applied loads on named regions; forces and moments through distributing couplings | CalculiX | A | Test: cantilever, plate with a hole (`spec-6-annex-a-calculix.md`) |
+| `hydrostatic_traction` | Hydrostatic pressure, tangential traction | Pressure varying with depth; shear on a face | CalculiX, partial: per-face constant values unless a compiled user load is accepted | A | Docs |
+| `bolt_pretension` | Bolt pre-tension | Pre-tension section | CalculiX | A | Docs (`*PRE-TENSION SECTION`) |
+| `spring_damper` | Springs and dampers | Linear and nonlinear elements | MuJoCo (spec 5, #231); CalculiX | Phase 2, A | Docs (CalculiX `*SPRING`, `*DASHPOT`) |
+| `joint_force` | Joint and constraint forces in mechanisms | Multibody equations | MuJoCo (spec 5, #231) | Phase 2 | Test in spec 5 (`spec-5-mujoco.md`) |
+| `thermal_expansion` | Thermal expansion | Thermal strain | CalculiX, code\_aster | A | Test: heated bar with fixed ends, −0.004 % |
+| `flow_load` | Drag, lift and pressure loads from flow | Computed from the flow solution | OpenFOAM 14 (`forces` function object), SU2 | B | Docs |
+| `buoyancy` | Buoyancy and natural convection | Density variation with temperature (Boussinesq) | OpenFOAM 14 | B | Docs |
+| `free_surface` | Surface tension and free surfaces | Volume-of-fluid method | OpenFOAM 14 (`incompressibleVoF`) | B, I | Docs |
+| `impact` | Impact and shock | Explicit time integration | OpenCourant (Q4) | C | Test: elastic bar on a rigid wall (`spec-6-annex-c-explicit.md`) |
+| `em_force` | Magnetic and electric forces | Maxwell's equations | Elmer | G | Docs |
+| `beam_truss` | Trusses, beams and frames | 1D beam and truss elements | CalculiX (B31, B32, expanded to 3D), code\_aster | A | Docs |
 
 ## Vibration, stability and dynamics
 
-| Effect | Standard model | Engine | Annex | Evidence |
-| --- | --- | --- | --- | --- |
-| Natural frequencies and mode shapes | Eigenvalue analysis | CalculiX; code\_aster | A | Test: simply supported beam, −0.04 % (CalculiX); within 0.26 % (code\_aster) |
-| Buckling load | Linear eigenvalue buckling | CalculiX | A | Test: pinned column, −0.21 % |
-| Response at a set frequency | Harmonic analysis with damping | CalculiX (`*STEADY STATE DYNAMICS`), code\_aster | A | Docs |
-| Response to a time-varying load | Implicit transient dynamics, modal or direct | CalculiX (`*DYNAMIC`, `*MODAL DYNAMIC`), code\_aster | A | Docs |
+| Id | Effect | Standard model | Engine | Annex | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| `natural_frequency` | Natural frequencies and mode shapes | Eigenvalue analysis | CalculiX; code\_aster | A | Test: simply supported beam, −0.04 % of the shear-corrected value (CalculiX); cantilever frequencies within 0.26 % of Euler–Bernoulli (code\_aster) |
+| `buckling` | Buckling load | Linear eigenvalue buckling | CalculiX | A | Test: pinned column, −0.21 % |
+| `harmonic_response` | Response at a set frequency | Harmonic analysis with damping | CalculiX (`*STEADY STATE DYNAMICS`), code\_aster | A | Docs |
+| `transient_response` | Response to a time-varying load | Implicit transient dynamics, modal or direct | CalculiX (`*DYNAMIC`, `*MODAL DYNAMIC`), code\_aster | A | Docs |
 
 ## Contact, friction and wear
 
-| Effect | Standard model | Engine | Annex | Evidence |
-| --- | --- | --- | --- | --- |
-| Contact between bodies | Penalty or constraint methods | CalculiX (node-to-face, face-to-face; mortar contact failed on 2D elements), code\_aster, OpenCourant | A, C | Test: Hertz cylinder on flat, −1.66 % (CalculiX); rigid wall (OpenCourant) |
-| Sliding friction | Coulomb law | CalculiX, OpenCourant | A, C | Docs |
-| Friction in forming at high pressure | Shear-factor (Tresca) law, or Coulomb with a shear cap `min(μp, m·k)` | None found in an open engine. Offered as a labelled Coulomb approximation (Q10) | D | None (`spec-7-forming-friction.md`) |
-| Heat from friction | Frictional work added to the heat equation | CalculiX (`*GAP HEAT GENERATION`, coupled steps), OpenCourant | A, C, D | Docs |
-| Wear of tools and surfaces | Archard law from contact pressure and sliding distance | Product code (calculator) on solver output | A, D | — |
+| Id | Effect | Standard model | Engine | Annex | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| `contact` | Contact between bodies | Penalty or constraint methods | CalculiX (node-to-face, face-to-face; mortar contact failed on 2D elements), code\_aster, OpenCourant | A, C | Test: Hertz cylinder on flat, −1.66 % (CalculiX); rigid wall (OpenCourant) |
+| `coulomb_friction` | Sliding friction | Coulomb law | CalculiX, OpenCourant | A, C | Docs |
+| `forming_friction` | Friction in forming at high pressure | Shear-factor (Tresca) law, or Coulomb with a shear cap `min(μp, m·k)` | None found in an open engine. Offered as a labelled Coulomb approximation (Q10) | D | None (`spec-7-forming-friction.md`) |
+| `friction_heat` | Heat from friction | Frictional work added to the heat equation | CalculiX (`*GAP HEAT GENERATION`, coupled steps), OpenCourant | A, C, D | Docs |
+| `wear` | Wear of tools and surfaces | Archard law from contact pressure and sliding distance | Product code (calculator) on solver output | A, D | — |
 
 The friction law for forming follows the process class (`spec-7-forming-friction.md`): Coulomb for cold forming with good lubrication, Coulomb with a shear cap or a shear factor for hot forming. A template states its law and value.
 
 ## Lubrication
 
-| Effect | Standard model | Engine | Annex | Evidence |
-| --- | --- | --- | --- | --- |
-| Thin-film pressure in a lubricated contact | Reynolds equation | Elmer ReynoldsSolver (LGPL-2.1-or-later module) | A | Docs; FreeFEM reproduced the plane slider to 4e-10 as a research reference (`spec-7-unresearched-domains.md`) |
-| Fluid-film journal bearings | Short-bearing (Ocvirk) and finite-bearing solutions | ROSS 3.2, as a separate process | A | Test: short bearing within −0.59 % to +2.4 % |
-| Bearing sizing | Sommerfeld number, Petroff friction | Product code (calculator) | A | — |
-| Elastohydrodynamic film | Hamrock–Dowson film thickness | Product code (calculator) | A | — |
-| Inlet film in a roll bite | Wilson–Walowit formula | Product code (calculator); a published worked example is still needed | D | — |
+| Id | Effect | Standard model | Engine | Annex | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| `reynolds_film` | Thin-film pressure in a lubricated contact | Reynolds equation | Elmer ReynoldsSolver (LGPL-2.1-or-later module) | A | Docs; FreeFEM reproduced the plane slider to 4e-10 as a research reference (`spec-7-unresearched-domains.md`) |
+| `journal_bearing` | Fluid-film journal bearings | Short-bearing (Ocvirk) and finite-bearing solutions | ROSS 3.2, as a separate process | A | Test: short bearing within −0.59 % to +2.4 % |
+| `bearing_sizing` | Bearing sizing | Sommerfeld number, Petroff friction | Product code (calculator) | A | — |
+| `ehl_film` | Elastohydrodynamic film | Hamrock–Dowson film thickness | Product code (calculator) | A | — |
+| `roll_bite_film` | Inlet film in a roll bite | Wilson–Walowit formula | Product code (calculator); a published worked example is still needed | D | — |
 
 ## Material behaviour
 
-| Effect | Standard model | Engine | Annex | Evidence |
-| --- | --- | --- | --- | --- |
-| Elastic deformation | Linear elasticity, isotropic or directional | CalculiX | A | Test: annex A benchmarks |
-| Permanent deformation | Von Mises plasticity with hardening | CalculiX, code\_aster, OpenCourant | A, C | Test: perfectly plastic copper rod, +2.6 % against a code-to-code reference (OpenCourant); Docs (CalculiX) |
-| Cold flow stress | Hollomon, Ludwik, Voce hardening, with an optional strain-rate factor | Engine material card; product code (calculator) at Sketch | A, D | Docs |
-| Flow stress dependent on strain rate and temperature | Johnson–Cook; Hensel–Spittel; Arrhenius (Zener–Hollomon) | Johnson–Cook: CalculiX (implicit), OpenCourant (LAW2); Hensel–Spittel: OpenCourant (LAW103) | C, D | Ran: Johnson–Cook copper rod, no published value for that geometry (OpenCourant). A calculator check reproduced a CC BY paper's printed values (`spec-7-open-material-data.md`) |
-| Slow deformation under load | Creep laws such as Norton | code\_aster, CalculiX (`*CREEP`) | A | Docs |
-| Rubber-like behaviour | Hyperelastic models | CalculiX | A | Docs |
-| Time-dependent stiffness | Viscoelastic models | code\_aster; CalculiX has none outside a user material | A | Docs |
-| Damage and fracture | Failure criteria with element removal | OpenCourant | C | Docs |
-| Fatigue life | Stress-life and strain-life curves | Product code (calculator) on solver output | A | — |
-| Grain-scale deformation and texture | Crystal plasticity | DAMASK 3.1 (AGPL-3.0-or-later), separate process | E | Docs |
-| Layered and directional materials | Orthotropic elasticity; layered shells | CalculiX, code\_aster | A | Docs |
+| Id | Effect | Standard model | Engine | Annex | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| `elasticity` | Elastic deformation | Linear elasticity, isotropic or directional | CalculiX | A | Test: annex A benchmarks |
+| `plasticity` | Permanent deformation | Von Mises plasticity with hardening | CalculiX, code\_aster, OpenCourant | A, C | Test: perfectly plastic copper rod, +2.6 % against a code-to-code reference (OpenCourant); Docs (CalculiX) |
+| `cold_flow_stress` | Cold flow stress | Hollomon, Ludwik, Voce hardening, with an optional strain-rate factor | Engine material card; product code (calculator) at Sketch | A, D | Docs |
+| `hot_flow_stress` | Flow stress dependent on strain rate and temperature | Johnson–Cook; Hensel–Spittel; Arrhenius (Zener–Hollomon) | Johnson–Cook: CalculiX (implicit), OpenCourant (LAW2); Hensel–Spittel: OpenCourant (LAW103) | C, D | Ran: Johnson–Cook copper rod, no published value for that geometry (OpenCourant). A calculator check reproduced a CC BY paper's printed values (`spec-7-open-material-data.md`) |
+| `creep` | Slow deformation under load | Creep laws such as Norton | code\_aster, CalculiX (`*CREEP`) | A | Docs |
+| `hyperelasticity` | Rubber-like behaviour | Hyperelastic models | CalculiX | A | Docs |
+| `viscoelasticity` | Time-dependent stiffness | Viscoelastic models | code\_aster; CalculiX has none outside a user material | A | Docs |
+| `damage` | Damage and fracture | Failure criteria with element removal | OpenCourant | C | Docs |
+| `fatigue` | Fatigue life | Stress-life and strain-life curves | Product code (calculator) on solver output | A | — |
+| `crystal_plasticity` | Grain-scale deformation and texture | Crystal plasticity | DAMASK 3.1 (AGPL-3.0-or-later), separate process | E | Docs |
+| `orthotropic` | Layered and directional materials | Orthotropic elasticity; layered shells | CalculiX, code\_aster | A | Docs |
 
 ## Heat
 
-| Effect | Standard model | Engine | Annex | Evidence |
-| --- | --- | --- | --- | --- |
-| Conduction | Fourier's law | CalculiX | A | Test: cooling fin, +0.025 % |
-| Surface convection, radiation, applied heat flux | Boundary conditions on named regions | CalculiX (`*FILM`, `*RADIATE`, `*DFLUX`) | A | Test: fin with convection |
-| Radiation between surfaces | View-factor (cavity) radiation | CalculiX | A | Docs (manual) |
-| Heat exchange between fluid and solid | Multi-region conjugate heat transfer in one solver; two solvers coupled when the solid also needs stress | OpenFOAM 14 `foamMultiRun`; two solvers through preCICE (Open, Q1) | B | Ran: OpenFOAM's multi-region tutorial, no known answer |
-| Melting and solidification | Enthalpy method with latent heat | OpenFOAM 14 `solidificationMelting`; AdditiveFOAM 2.0 | I | Docs |
-| Heat from plastic work | Fraction of plastic work added as heat (Taylor–Quinney) | OpenCourant (LAW2 all work, LAW103 a fraction); not found in CalculiX | C, D | Docs |
-| Induction and resistance heating | Eddy currents coupled to heat | Elmer | G | Test: Elmer's own regression tests `InductionHeating2`, `InductionHeating4` |
+| Id | Effect | Standard model | Engine | Annex | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| `conduction` | Conduction | Fourier's law | CalculiX | A | Test: cooling fin, +0.025 % |
+| `surface_heat` | Surface convection, radiation, applied heat flux | Boundary conditions on named regions | CalculiX (`*FILM`, `*RADIATE`, `*DFLUX`) | A | Test: fin with convection |
+| `cavity_radiation` | Radiation between surfaces | View-factor (cavity) radiation | CalculiX | A | Docs (manual) |
+| `conjugate_heat` | Heat exchange between fluid and solid | Multi-region conjugate heat transfer in one solver; two solvers coupled when the solid also needs stress | OpenFOAM 14 `foamMultiRun`; two solvers through preCICE (Open, Q1) | B | Ran: OpenFOAM's multi-region tutorial, no known answer |
+| `melting` | Melting and solidification | Enthalpy method with latent heat | OpenFOAM 14 `solidificationMelting`; AdditiveFOAM 2.0 | I | Docs |
+| `plastic_work_heat` | Heat from plastic work | Fraction of plastic work added as heat (Taylor–Quinney) | OpenCourant (LAW2 all work, LAW103 a fraction); not found in CalculiX | C, D | Docs |
+| `induction_heating` | Induction and resistance heating | Eddy currents coupled to heat | Elmer | G | Ran: Elmer's regression tests `InductionHeating2`, `InductionHeating4`, against stored results |
 
 ## Fluids
 
-| Effect | Standard model | Engine | Annex | Evidence |
-| --- | --- | --- | --- | --- |
-| Laminar and turbulent flow | Navier–Stokes with turbulence models | OpenFOAM 14 | B | Test: laminar Poiseuille, cavity and duct (`spec-6-annex-b-openfoam.md`); turbulence Docs |
-| High-speed compressible flow, shape optimisation | Compressible solvers with adjoint method | SU2 8.5, serial build | B | Test: laminar Poiseuille only; compressible and adjoint Docs |
-| Two fluids with an interface | Volume-of-fluid method | OpenFOAM 14 | B | Docs |
-| Non-Newtonian fluids, porous media, rotating machinery | Solver options | OpenFOAM 14 | B | Docs |
-| Fluid-structure interaction | Coupled solvers | preCICE 3.5 (Open, Q1) | B | Test of preCICE alone: data exchange between two processes |
-| Particles carried by a fluid | Coupled particle and flow solvers | None adopted: MFiX dropped (licence, distribution); OpenFOAM's Lagrangian solvers and Yade's OpenFOAM coupling to try | F | None |
+| Id | Effect | Standard model | Engine | Annex | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| `incompressible_flow` | Laminar and turbulent flow | Navier–Stokes with turbulence models | OpenFOAM 14 | B | Test: laminar Poiseuille, cavity and duct (`spec-6-annex-b-openfoam.md`); turbulence Docs |
+| `compressible_flow` | High-speed compressible flow, shape optimisation | Compressible solvers with adjoint method | SU2 8.5, serial build | B | Test: laminar Poiseuille, against the flow rate SU2 carries (−5.1 % against the nominal); compressible and adjoint Docs |
+| `two_phase_flow` | Two fluids with an interface | Volume-of-fluid method | OpenFOAM 14 | B | Docs |
+| `special_fluids` | Non-Newtonian fluids, porous media, rotating machinery | Solver options | OpenFOAM 14 | B | Docs |
+| `fsi` | Fluid-structure interaction | Coupled solvers | preCICE 3.5 (Open, Q1) | B | Test of preCICE alone: data exchange between two processes |
+| `particle_laden_flow` | Particles carried by a fluid | Coupled particle and flow solvers | None adopted: MFiX dropped (licence, distribution); OpenFOAM's Lagrangian solvers and Yade's OpenFOAM coupling to try | F | None |
 
 ## Materials and metallurgy
 
-| Effect | Standard model | Engine | Annex | Evidence |
-| --- | --- | --- | --- | --- |
-| Phase diagrams and phase fractions at equilibrium | CALPHAD method | pycalphad 0.12 (MIT) | E | Test: Fe–C eutectoid and eutectic within 0.01 K of the assessment (`spec-6-annex-e-materials.md`) |
-| Phase change during cooling and heating | Transformation kinetics: Johnson–Mehl–Avrami–Kolmogorov, Koistinen–Marburger | code\_aster (`CALC_META`, Waeckel model with a `DEFI_TRC` diagram); product code (calculator) for quick estimates | E | Docs |
-| Hardness after heat treatment | Mixture rule over phase fractions | code\_aster (`DURT_META`); product code (calculator) | E | Docs |
-| Residual stress and distortion from quenching | Coupled thermal, metallurgical and mechanical analysis | code\_aster | E | Docs |
-| Carbon diffusion in case hardening | Fick's laws | To confirm: a diffusion solver (CalculiX's heat analogy, Elmer) | E | None |
-| Recrystallization and grain growth in hot forming | Semi-empirical kinetics (Sellars; Beynon–Sellars; Hodgson–Gibbs), pass by pass | Product code (calculator) on solver output; DAMASK for research | D, E | — (`spec-7-microstructure.md`) |
-| Grain structure from solidification | Cellular automata on thermal history | AdditiveFOAM with ExaCA 2.0 (MIT) | I | Docs |
-| Precipitation and ageing | Kampmann–Wagner numerical (KWN) nucleation and growth | kawin 0.5 (MIT), an engine: it integrates a size distribution. After the annex E benchmarks (Q10) | E | Test: Al–Zr precipitate fraction 0.01550 at 500 h against 0.01560 at equilibrium (`spec-7-microstructure.md`) |
+| Id | Effect | Standard model | Engine | Annex | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| `phase_equilibrium` | Phase diagrams and phase fractions at equilibrium | CALPHAD method | pycalphad 0.12 (MIT) | E | Test: Fe–C eutectoid (999.69 K, 0.762 wt% C) and eutectic within 0.01 K of the assessment (`spec-6-annex-e-materials.md`) |
+| `phase_transformation` | Phase change during cooling and heating | Transformation kinetics: Johnson–Mehl–Avrami–Kolmogorov, Koistinen–Marburger | code\_aster (`CALC_META`, Waeckel model with a `DEFI_TRC` diagram); product code (calculator) for quick estimates | E | Docs |
+| `hardness` | Hardness after heat treatment | Mixture rule over phase fractions | code\_aster (`DURT_META`); product code (calculator) | E | Docs |
+| `quench_stress` | Residual stress and distortion from quenching | Coupled thermal, metallurgical and mechanical analysis | code\_aster | E | Docs |
+| `carbon_diffusion` | Carbon diffusion in case hardening | Fick's laws | To confirm: a diffusion solver (CalculiX's heat analogy, Elmer) | E | None |
+| `recrystallization` | Recrystallization and grain growth in hot forming | Semi-empirical kinetics (Sellars; Beynon–Sellars; Hodgson–Gibbs), pass by pass | Product code (calculator) on solver output; DAMASK for research | D, E | — (`spec-7-microstructure.md`) |
+| `solidification_grains` | Grain structure from solidification | Cellular automata on thermal history | AdditiveFOAM with ExaCA 2.0 (MIT) | I | Docs |
+| `precipitation` | Precipitation and ageing | Kampmann–Wagner numerical (KWN) nucleation and growth | kawin 0.5 (MIT), an engine: it integrates a size distribution. After the annex E benchmarks (Q10) | E | Test: Al–Zr precipitate fraction 0.01550 at 500 h against 0.01560 at equilibrium (`spec-7-microstructure.md`) |
 
 ## Electromagnetics and particles
 
-| Effect | Standard model | Engine | Annex | Evidence |
-| --- | --- | --- | --- | --- |
-| Static electric and magnetic fields | Low-frequency Maxwell | Elmer (2D and 3D); GetDP for 2D | G | Test: coaxial line, C′ and L′, Elmer equal to GetDP |
-| Eddy currents | Low-frequency Maxwell, harmonic | Elmer | G | Test: Elmer's own regression tests (`mgdyn2D_em_harmonic`) |
-| Radio-frequency waves and antennas | Time-domain Maxwell; vector Helmholtz | openEMS (not built); Elmer VectorHelmholtz | G | Docs (openEMS); Test: Elmer's regression test `VectorHelmholtzWaveguide` |
-| Contact between grains | Hertz normal contact; Mindlin tangential | LAMMPS GRANULAR (Q6), Yade; LIGGGHTS-PUBLIC not adopted | F | Test: Hertz contact time (normal only; tangential not tested) |
+| Id | Effect | Standard model | Engine | Annex | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| `static_em` | Static electric and magnetic fields | Low-frequency Maxwell | Elmer (2D and 3D); GetDP for 2D | G | Test: coaxial line, C′ and L′, Elmer equal to GetDP |
+| `eddy_current` | Eddy currents | Low-frequency Maxwell, harmonic | Elmer | G | Ran: Elmer's regression test `mgdyn2D_em_harmonic`, against stored results |
+| `rf_waves` | Radio-frequency waves and antennas | Time-domain Maxwell; vector Helmholtz | openEMS (not built); Elmer VectorHelmholtz | G | Docs (openEMS); Ran: Elmer's regression test `VectorHelmholtzWaveguide`, against stored results |
+| `grain_contact` | Contact between grains | Hertz normal contact; Mindlin tangential | LAMMPS GRANULAR (Q6), Yade; LIGGGHTS-PUBLIC not adopted | F | Test: Hertz contact time (normal only; tangential not tested) |
 
 ## Acoustics (proposed annex J, Q10)
 
-| Effect | Standard model | Engine | Annex | Evidence |
-| --- | --- | --- | --- | --- |
-| Reverberation time of a room | Sabine and Eyring, with a stated diffuse-field limit | Product code (calculator) | J | — |
-| Sound in rooms | Image-source method | pyroomacoustics 0.10 (MIT) | J | Ran: not comparable with Sabine, since its rectangular room is not a diffuse field (`spec-7-unresearched-domains.md`) |
-| Acoustic modes and harmonic sound fields | Helmholtz equation | Elmer HelmholtzSolve (LGPL-2.1-or-later module) | J | Test: Elmer's regression test `HelmholtzPlaneWaves`; FreeFEM reproduced eight cavity modes within 6.4e-7 as a research reference |
+| Id | Effect | Standard model | Engine | Annex | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| `reverberation` | Reverberation time of a room | Sabine and Eyring, with a stated diffuse-field limit | Product code (calculator) | J | — |
+| `room_acoustics` | Sound in rooms | Image-source method | pyroomacoustics 0.10 (MIT) | J | Ran: not comparable with Sabine, since its rectangular room is not a diffuse field (`spec-7-unresearched-domains.md`) |
+| `acoustic_modes` | Acoustic modes and harmonic sound fields | Helmholtz equation | Elmer HelmholtzSolve (LGPL-2.1-or-later module) | J | Ran: Elmer's regression test `HelmholtzPlaneWaves`, against stored results; FreeFEM reproduced seven non-zero cavity modes and the zero mode within 6.4e-7 as a research reference |
 
 ## Rolling
 
 From the rolling-mill reference case (spec 6). Each calculator needs a published worked example before it is offered (rule 2).
 
-| Effect | Standard model | Engine | Annex | Evidence |
-| --- | --- | --- | --- | --- |
-| Roll force and torque, one flat pass | Sims; Bland–Ford–Hill; Lippmann–Mahrenholz | PyRolL 3.1 (BSD-3-Clause), as a separate process; product code (calculator) | D | Test: hot flat C45 pass, PyRolL 845.02 kN against a slab-method estimate of 886.47 kN (`spec-7-machine-elements.md`) |
-| Elastic roll flattening | Hitchcock deformed radius | Product code (calculator); PyRolL plugin | D | — |
-| Forward slip and neutral point | Neutral-angle formula of the Sims or Bland–Ford solution | Product code (calculator) | D | — |
-| Strip tension, mass flow, mill stretch | `T = σ·b·h`; `b·h·v` constant; gaugemeter `h = S + F/M` | Product code (calculator) | D | — |
-| Roll stack deflection and crown | Beams on elastic contact, or 3D | CalculiX | A | — |
-| Thermal crown | Thermal expansion of the roll temperature field | CalculiX (axisymmetric heat), product code (calculator) on its output | A | — |
-| Strip flatness and buckling | Pre-stressed shell buckling | CalculiX (`*BUCKLE`) | A | — |
-| Chatter stability | Linear stability of the stand with tension feedback; single-degree critical speed | Spec 5 physical system (OpenModelica, FMPy); product code (calculator) for the closed form | Phase 2, D | — |
-| Band pitch and order frequencies | Pitch from roll diameter and forward slip; roll, gear and bearing orders; spectrum of a signal | Product code (calculator); spec 6 "Signals and spectra" | D | — |
-| Coil winding stresses | Radial accretion (Hakiel-type) model | None: no open engine found | — | None |
+| Id | Effect | Standard model | Engine | Annex | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| `roll_force` | Roll force and torque, one flat pass | Sims; Bland–Ford–Hill; Lippmann–Mahrenholz | PyRolL 3.1 (BSD-3-Clause), as a separate process; product code (calculator) | D | Ran: hot flat C45 pass, PyRolL 845.02 kN against the trial's own slab-method estimate of 886.47 kN, a plausibility check only (`spec-7-machine-elements.md`) |
+| `roll_flattening` | Elastic roll flattening | Hitchcock deformed radius | Product code (calculator); PyRolL plugin | D | — |
+| `forward_slip` | Forward slip and neutral point | Neutral-angle formula of the Sims or Bland–Ford solution | Product code (calculator) | D | — |
+| `strip_tension` | Strip tension, mass flow, mill stretch | `T = σ·b·h`; `b·h·v` constant; gaugemeter `h = S + F/M` | Product code (calculator) | D | — |
+| `roll_stack` | Roll stack deflection and crown | Beams on elastic contact, or 3D | CalculiX | A | — |
+| `thermal_crown` | Thermal crown | Thermal expansion of the roll temperature field | CalculiX (axisymmetric heat), product code (calculator) on its output | A | — |
+| `strip_flatness` | Strip flatness and buckling | Pre-stressed shell buckling | CalculiX (`*BUCKLE`) | A | — |
+| `chatter` | Chatter stability | Linear stability of the stand with tension feedback; single-degree critical speed | Spec 5 physical system (OpenModelica, FMPy); product code (calculator) for the closed form | Phase 2, D | — |
+| `band_frequencies` | Band pitch and order frequencies | Pitch from roll diameter and forward slip; roll, gear and bearing orders; spectrum of a signal | Product code (calculator); spec 6 "Signals and spectra" | D | — |
+| `coil_winding` | Coil winding stresses | Radial accretion (Hakiel-type) model | None: no open engine found | — | None |
 
 ## Injection moulding
 
-| Effect | Standard model | Engine | Annex | Evidence |
-| --- | --- | --- | --- | --- |
-| Mould filling | Non-isothermal non-Newtonian flow with a free surface | None adopted: openInjMoldSim (GPL-3.0-or-later) needs OpenFOAM 7 and has had no commits since 2021-01-29 | I | Docs |
-| Fill time, runner pressure drop | Power-law flow in a runner; volume over flow rate | Product code (calculator); a published worked example is still needed | I | — |
+| Id | Effect | Standard model | Engine | Annex | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| `mould_filling` | Mould filling | Non-isothermal non-Newtonian flow with a free surface | None adopted: openInjMoldSim (GPL-3.0-or-later) needs OpenFOAM 7 and has had no commits since 2021-01-29 | I | Docs |
+| `runner_flow` | Fill time, runner pressure drop | Power-law flow in a runner; volume over flow rate | Product code (calculator); a published worked example is still needed | I | — |
 
 ## Machine elements and standard calculations
 
-Closed-form or code-based calculations, not field solvers: product code under the calculator rule, each tested against a published worked example. Calculators implement textbook forms and name the standard as the design basis. No table from a paid standard is typed into Ithax (Q7; `spec-7-machine-elements.md`).
+Closed-form or code-based calculations, not field solvers: product code under the calculator rule, each tested against a published worked example. Calculators re-derive textbook formulas and name the standard as the design basis. No table or chart from a standard or a textbook is typed into Ithax (Q7; `spec-7-machine-elements.md`).
 
-| Effect | Standard model | Engine | Annex | Evidence |
-| --- | --- | --- | --- | --- |
-| Gear tooth bending and contact stress | Lewis, then AGMA-style formulas (Shigley ch. 14) | Product code (calculator) | A or Phase 2 | Test: Shigley Example 14-1 |
-| Rolling bearing life | L10 life (Lundberg–Palmgren) | Product code (calculator) | A or Phase 2 | Test: Shigley Example 11-1 |
-| Shaft under combined load | Stress-life with stress concentration (Goodman family, Peterson factors) | Product code (calculator) | A or Phase 2 | — |
-| Bolted joint | Preload, stiffness (frustum), separation, fatigue | Product code (calculator) | A or Phase 2 | Test: Shigley Examples 8-2 and 8-4 |
-| Springs | Closed-form helical spring design | Product code (calculator) | A or Phase 2 | Test: Shigley Example 10-1 |
-| Belt and chain drives | Euler–Eytelwein; closed-form drive design | Product code (calculator) | A or Phase 2 | — |
+| Id | Effect | Standard model | Engine | Annex | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| `gear_stress` | Gear tooth bending and contact stress | Lewis, then AGMA-style formulas (Shigley ch. 14) | Product code (calculator) | A or Phase 2 | Test: Shigley Example 14-1 |
+| `bearing_life` | Rolling bearing life | L10 life (Lundberg–Palmgren) | Product code (calculator) | A or Phase 2 | Test: Shigley Example 11-1 |
+| `shaft` | Shaft under combined load | Stress-life with stress concentration (Goodman family, Peterson factors) | Product code (calculator) | A or Phase 2 | — |
+| `bolted_joint` | Bolted joint | Preload, stiffness (frustum), separation, fatigue | Product code (calculator) | A or Phase 2 | Test: Shigley Examples 8-2 and 8-4 |
+| `spring_design` | Springs | Closed-form helical spring design | Product code (calculator) | A or Phase 2 | Test: Shigley Example 10-1 |
+| `belt_drive` | Belt and chain drives | Euler–Eytelwein; closed-form drive design | Product code (calculator) | A or Phase 2 | — |
 
-The Shigley examples came within 2.1e-3 of the printed answers; the numbers were taken from third-party copies and are re-read from a purchased copy before they become tests (proposed tolerance 0.5 %).
+The Shigley examples came within 2.1e-3 of the printed answers. The numbers were taken from third-party copies and are re-read from a purchased copy before they become tests (proposed tolerance 0.5 %). A calculator re-derives each formula from its source and copies no table or chart, from a standard or a textbook: both are protected (Q7).
 
 ## Material data (Proposed, Q7)
 
-- **One record per value:** `property`, `value`, `unit`, `temperature` range, `source` (DOI or URL), `licence`, `read` (date), `checked` (a value from the same source that the record reproduces) and an optional `note` for errata found. The loader rejects a library value without a source, with an issue code.
+- **One record per value:** `property`, `value`, `unit`, `temperature` range, `source` (DOI or URL), `licence`, `read` (date), `checked` (a value from the same source that the record reproduces) and an optional `note` for errata found. A library record without a source or licence is E458 (spec 6). A model temperature outside a record's range is W462.
+- **Property names** are identifiers, defined once here and extended by each annex spec with its entries' required properties (rule 1): `density`, `youngs_modulus`, `poisson_ratio`, `thermal_expansion`, `conductivity`, `specific_heat`, `yield_stress`, `hardening` (a law and its coefficients), `flow_stress` (a law and its coefficients), `viscosity`, `electrical_conductivity`, `relative_permeability`.
+- **A library** is a versioned file in the package, `materials/<library>.json`, with a semantic `version` recorded in each run's manifest.
 - **Licence classes:**
-  - Accepted: CC0, CC BY 4.0, public-domain NIST data that is not SRD, and ODbL 1.0 with DbCL 1.0, with their notice.
-  - Accepted in a separate file under the same licence: CC BY-SA.
+  - Accepted: CC0, CC BY 4.0, and NIST data that is not SRD (public domain in the US only; elsewhere its terms are read per source).
+  - Accepted in a file of its own, with its notice kept: CC BY-SA, and ODbL 1.0 with DbCL 1.0. A result computed from ODbL data carries the ODbL §4.3 notice.
   - Refused: "self-use only" sources such as MatNavi, sources whose terms could not be read, and coefficients copied from paywalled papers until a lawyer has read the EU database right (Q7).
 - **A calculator check per coefficient set:** each set reproduces a value printed in its source before it enters the library. The trial (Dai et al. 2020, Al–4.8Mg, CC BY) shows why:
   - Tables 2 and 4 were reproduced 20 of 20.
   - Table 3 was reproduced 16 of 20: its 460 °C column is computed at 440 °C.
   - Equation 16 reproduced none of Table 5's 12 values.
   - Equation 24 and Table 6 disagree on one sign.
-- **The Fe–C database** for annex E is the Fe–C subset of MatCalc's open steel database (ODbL 1.0, DbCL 1.0, stated in the file), converted for pycalphad by a filter that changes no number, with Naraghi et al. (2014, CC BY 4.0) as a cross-check. Not redistributable: Hallstedt's Fe–C collection, the NIMS files, and pycalphad's own `cfe_broshe.tdb`.
+- **The Fe–C database** for annex E is the Fe–C subset of MatCalc's open steel database (ODbL 1.0, DbCL 1.0, stated in the file). For pycalphad it is converted by a filter that changes no number and keeps the file's ODbL notice and copyright line (the trial's converter dropped them; ODbL §4.2 forbids that). Naraghi et al. (2014) are a cross-check; their CC BY 4.0 licence is still to be confirmed from the publisher's page. Not redistributable: Hallstedt's Fe–C collection, the NIMS files, and pycalphad's own `cfe_broshe.tdb` and the other NIMS and COST507 databases its wheel ships, which a bundled pycalphad leaves out (Q2).
 - **Gaps:** roll materials (no openly licensed source found); steel hot flow stress from a CC BY C–Mn source, still to choose; an end-quench curve that may be reproduced.
 
 ## What the materials research found
@@ -219,16 +221,18 @@ Done in this research (notes `docs/research/spec-7-*.md`): standard models for e
 
 ## Acceptance tests
 
-- [ ] Each catalogue entry maps to a schema option, an engine adapter and a benchmark.
+- [ ] Each entry whose status is `adapter built` or `verified` maps to its id as a schema option, the adapter or calculator that provides it, and at least one benchmark. A test checks this over the catalogue data file (`src/ithax/physics/catalogue.json`, checked against this spec's tables as `tests/test_phase_2_milestones.py` checks the milestone table).
+- [ ] An entry id never changes once a model file can name it (`tests/compat/`).
 - [ ] Selecting an entry in the app prompts for its required material properties and nothing else.
-- [ ] The app shows each entry's status, and its evidence, to the user.
+- [ ] The app shows each offered entry's status and its benchmark result against the known answer.
 - [ ] A starter material library covers the materials used in all templates, with the source, licence and check of every value recorded.
-- [ ] A library value without a source is refused with an issue code.
+- [ ] A library value without a source or licence is E458.
 
 ## Changes in this version
 
 2026-12-04, version 0.3, spec 6 and 7 research session and council (#121):
 
+- An "Id" column, one identifier per entry, for spec 6's `physics` key and `Capabilities.catalogue`.
 - An "Evidence" column for every row, from the trials and manuals of `docs/research/spec-6-*.md` and `spec-7-*.md`; references and validity ranges in `spec-7-standard-models.md`; rule 7 added.
 - Engine corrections from the research:
   - Springs and joints on MuJoCo (spec 5, #231) in place of Project Chrono.
@@ -242,4 +246,5 @@ Done in this research (notes `docs/research/spec-7-*.md`): standard models for e
   - LIGGGHTS-PUBLIC not adopted.
   - DAMASK AGPL-3.0-or-later.
   - OpenRadioss replaced by OpenCourant.
+- Acceptance rows apply to built entries and a catalogue data file; the app shows status and benchmark results, not evidence. Material data gains property names, a library file, E458 and W462, and the ODbL rules. The council's findings and their disposition: `docs/research/spec-6-7-council.md`.
 - New groups: lubrication, cold flow stress, eddy currents, acoustics (annex J proposed), rolling, injection moulding; machine-element models and worked examples named; a "Material data" section with the record format, licence classes and the Fe–C database.

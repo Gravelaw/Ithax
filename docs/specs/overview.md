@@ -43,17 +43,17 @@ You asked for all specs at once, so I made these calls. Each is easy to change n
 | Ten Phase 1 templates, listed by name | Spec 4 | Your own priority list |
 | Findings written by fixed rules, not by a language model | Spec 4 | Assistant-written findings |
 | Design studies on `scipy.stats.qmc`, SALib, Optuna TPE and `scipy.optimize`, with pymoo for NSGA-II (#233) | Spec 5 | OpenMDAO; Dakota |
-| CalculiX as the first physics engine, with code\_aster as a cross-check (#121) | Spec 6 | Code\_Aster first |
-| Nine physics annexes, A to I, in a set order, and annex J for acoustics proposed (#121) | Spec 6 | Your own order |
+| CalculiX as the first physics engine, with code\_aster as a cross-check (F18, #122) | Spec 6 | Code\_Aster first |
+| Nine physics annexes, A to I, in a set order, and annex J for acoustics proposed (spec 6, Q6) | Spec 6 | Your own order |
 
 ## Limits of these drafts
 
 - **Phases 1 and 1a are built.** Specs 1 to 4 were built from M1 to M16: the model format, all twelve block types, the experiment manager, optimization, the service and its API, the MCP tools, the interface, the ten templates, and the Linux package and AppImage, each against its acceptance tests and benchmarks (`docs/STATUS.md`). The first throwaway prototype's numbers survive in spec 2 as reference values only; `coffee_shop.json` is its one verbatim fixture.
-- **Detail falls with distance.** Specs 1 to 4 are detailed to field level. Spec 5 is detailed from its research and council (#241). Specs 6 and 7 are detailed from their research and council (#121): every annex engine but AdditiveFOAM was installed and run on a case with a known answer, and each section says whether it is Specified, Proposed or Open. Each spec got its detailed pass after its research items were done: one research session per spec, a small engine case run before its section is written, and an agent council (simulation, optimization, computational mechanics and software engineering) that expands the spec, each council report saved under `docs/research/` (owner decisions 2026-11-09 B9 and F3, 2026-11-13).
+- **Detail falls with distance.** Specs 1 to 4 are detailed to field level. Spec 5 is detailed from its research and council (#241). Specs 6 and 7 are detailed from their research and council (#121): a first engine of every annex but I was installed and run on a case with a known answer, and each section says whether it is Proposed or Open. Each spec got its detailed pass after its research items were done: one research session per spec, a small engine case run before its section is written, and an agent council (simulation, optimization, computational mechanics and software engineering) that expands the spec, each council report saved under `docs/research/` (owner decisions 2026-11-09 B9 and F3, 2026-11-13).
 - **Engine assignments in spec 7 are partly confirmed.** Each row says whether its engine was tested on a known answer, ran, or was read about only (#121).
 - **Performance targets are proposals.** Every time and size target is marked as proposed. Every phase keeps cheap performance budgets and regression checks, and the dedicated performance work is Phase 3a (C4); the values measured are baselines, not gates, until targets are set after Phase 3 (#206).
 - **Technology choices were not re-researched.** The interface and service frameworks named in spec 3 are well-established options, but I did not check their current state.
-- **Researched in #121:** injection moulding, acoustics, lubrication and precipitation in alloys now have rows in spec 7; acoustics is proposed as annex J.
+- **Researched in #121:** injection moulding, acoustics, lubrication and precipitation in alloys now have rows in spec 7; acoustics is proposed as annex J (spec 6, Q6).
 
 ## Changes in this version
 
