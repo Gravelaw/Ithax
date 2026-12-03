@@ -56,9 +56,9 @@ So the annex I solvers are all Foundation-line codes, and only AdditiveFOAM is o
 
 | Cells across | Cells | Iterations | Centreline u (m/s) | Rel. error | Δp from x = 0.10 to 0.18 (m²/s²) | Rel. error | foamRun wall | Peak RSS |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 10 | 1000 | 114 | 0.01470588 | −1.961e-02 | 9.41176470e-04 | −1.961e-02 | 0.18 s | 125.6 MB |
-| 20 | 4000 | 127 | 0.01492537 | −4.975e-03 | 9.55223881e-04 | −4.975e-03 | 0.52 s | 131.0 MB |
-| 40 | 16000 | 145 | 0.01498127 | −1.248e-03 | 9.58801498e-04 | −1.248e-03 | 2.36 s | 155.7 MB |
+| 10 | 1000 | 114 | 0.01470588 | −1.961e-02 | 9.41176470e-04 | −1.961e-02 | 0.25 s | 125.6 MB |
+| 20 | 4000 | 127 | 0.01492537 | −4.975e-03 | 9.55223881e-04 | −4.975e-03 | 0.60 s | 131.0 MB |
+| 40 | 16000 | 145 | 0.01498127 | −1.248e-03 | 9.58801498e-04 | −1.248e-03 | 2.31 s | 155.6 MB |
 
 The error falls by four for each halving of the cell size: second order, as expected. Exact value 9.60000000e-04.
 
@@ -66,9 +66,9 @@ The error falls by four for each halving of the cell size: second order, as expe
 
 | Mesh | Iterations | foamRun wall | Peak RSS | Max \|u − u_Ghia\| / lid |
 | --- | --- | --- | --- | --- |
-| 32 × 32 | 160 | 0.30 s | 125.6 MB | 0.0043 |
-| 64 × 64 | 520 | 2.36 s | 130.7 MB | 0.0048 |
-| 128 × 128 | 1850 | 33.41 s | 155.7 MB | 0.0048 |
+| 32 × 32 | 160 | 0.40 s | 125.4 MB | 0.0043 |
+| 64 × 64 | 520 | 2.11 s | 130.9 MB | 0.0048 |
+| 128 × 128 | 1850 | 31.18 s | 155.9 MB | 0.0048 |
 | ESI v2512 `simpleFoam`, 64 × 64 | 520 | 3.44 s | 67.5 MB | 0.0048 |
 
 At 128 × 128 the largest differences are near the lid (+0.00481 at y/L = 0.8516) and at the centre (u = −0.20874 against −0.20581). The difference does not fall with refinement, which is expected: Ghia's values come from a 129 × 129 grid and are given to about this accuracy. The ESI line on the same 64 × 64 case gives the same iteration count and the same maximum difference.
@@ -99,7 +99,7 @@ The tetrahedral mesh, with three times the cells, is ten times less accurate and
 - **Licence.** LGPL-2.1-or-later. `LICENSE.md` in the source and in the conda package's `info/licenses` is the LGPL 2.1 text; source headers say "either version 2.1 of the License, or (at your option) any later version". The conda-forge recipe's `license: GPL-2.0-or-later` is wrong against these files.
 - **Bundled code.** The conda build (`meson.py build ... -Denable-openblas=true -Denable-pywrapper=true -Denable-autodiff=true -Denable-directdiff=true`, MPI on) compiles ParMETIS and CGNS into `SU2_CFD` (their messages are in the binary's strings; they are not separate shared libraries). CGNS's licence is zlib-style. **ParMETIS's licence (KarypisLab/ParMETIS `LICENSE`) allows free use only "for educational and research purposes by non-profit institutions and US government agencies"; other organisations may use it "only for evaluation purposes", and it "may not be sold or redistributed without prior approval".** SU2's `externals/parmetis/README` carries an emailed permission from the METIS author to the libMesh project, not a general licence. An SU2 build without MPI does not need ParMETIS (not checked here). A lawyer should look at this before any SU2 MPI build is installed for users; Ithax would not ship it, but its environment manager would install it.
 - **Install.** `micromamba create -c conda-forge su2=8.5.0` took 10.7 s with a warm network and makes a 554 MB environment (OpenMPI 5, OpenBLAS, Python 3.11, mpi4py). It installs `SU2_CFD`, `SU2_CFD_AD` (discrete adjoint by algorithmic differentiation), `SU2_DEF`, `SU2_DOT`, `SU2_GEO`, `SU2_SOL` and the Python scripts (`discrete_adjoint.py`, `shape_optimization.py`, FADO).
-- **Trial.** `trial_su2.py` writes a structured quadrilateral mesh in SU2's native format and a configuration file, runs `SU2_CFD` (incompressible solver, `INC_NAVIER_STOKES`) and reads `restart_flow.csv`. SU2 is vertex-centred: the uniform inlet velocity is imposed on nodes, and the two wall nodes of the inlet are no-slip, so the channel carries less than Um·h (0.00896845 m/s mean against 0.01 with 10 cells across). Against the nominal Um the error is −9.4e-02 and −5.1e-02; against the mean velocity SU2 actually carries, u_max/Um = 1.515152 and 1.503759 (exact 1.5) and the pressure-drop error is +1.010e-02 and +2.506e-03: second order. Runs took 18.09 s (1000 cells) and 158.47 s (4000 cells) to the residual limit 1e-14, peak RSS 33.7 and 45.9 MB. A benchmark for a vertex-centred engine must define the inlet by flow rate, or compare with the carried flow rate.
+- **Trial.** `trial_su2.py` writes a structured quadrilateral mesh in SU2's native format and a configuration file, runs `SU2_CFD` (incompressible solver, `INC_NAVIER_STOKES`) and reads `restart_flow.csv`. SU2 is vertex-centred: the uniform inlet velocity is imposed on nodes, and the two wall nodes of the inlet are no-slip, so the channel carries less than Um·h (0.00896845 m/s mean against 0.01 with 10 cells across). Against the nominal Um the error is −9.4e-02 and −5.1e-02; against the mean velocity SU2 actually carries, u_max/Um = 1.515152 and 1.503759 (exact 1.5) and the pressure-drop error is +1.010e-02 and +2.506e-03: second order. Runs took 11.45 s (1000 cells) and 109.78 s (4000 cells) to the residual limit 1e-14, peak RSS 33.2 and 45.8 MB, in the rerun under `docs/research/trial_children.py` (review of #303; 18.09 s and 158.47 s on the first, more loaded run). A benchmark for a vertex-centred engine must define the inlet by flow rate, or compare with the carried flow rate.
 - **Invocation.** Separate process through its configuration and mesh files. The conda package also has a Python wrapper (`pysu2`) that links the solver into Python; LGPL-2.1-or-later would allow import, but the MPI build's ParMETIS would then be loaded into the service, so a process is the safer choice.
 
 ### Code\_Saturne
@@ -159,6 +159,8 @@ Open questions:
 - **Reversible:** whether the ESI v2606 final build appears in the noble index (only `2606.0~rc2-1` was there on 2026-12-03).
 
 ## Tested
+
+`trial_openfoam.py` and `trial_su2.py` were rerun on 2026-12-03 after their engine runs moved to `docs/research/trial_children.py` (review of #303); every number but the wall times and memory was unchanged, and the tables above give the rerun's times.
 
 Scripts and outputs in `docs/research/spec-6-trials/openfoam/`. OpenFOAM 14 (`openfoam14` 20261008, sha256 99fe066c827f2834474692d63c2a3c45ef094a7253d115841635ba35acbb0067, from `https://downloads.sourceforge.net/project/foam/foam/ubuntu/dists/noble/main/binary-amd64/openfoam14_20261008_amd64.deb`), ESI v2512 (`openfoam2512` 2512.0-2), SU2 8.5.0 (conda-forge), Gmsh 4.15.2 (PyPI), Python 3.13, Ubuntu 24.04, 4 cores.
 

@@ -23,15 +23,19 @@ Install (Ubuntu 24.04, as root):
   apt-get install ./libprecice3_3.5.0_noble.deb
   python3 -m venv venv && venv/bin/pip install pyprecice==3.5.0
 Run: venv/bin/python trial_precice.py /path/to/scratch/dir > output.txt
+
+The participants run under docs/research/trial_children.py: a deadline of 120 s, and both
+stopped and reaped if one fails, the deadline passes, or the driver gets SIGTERM or SIGINT.
 """
 
 from __future__ import annotations
 
-import os
-import subprocess
 import sys
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from trial_children import Child, supervise
 
 CONFIG = """<?xml version="1.0" encoding="UTF-8" ?>
 <precice-configuration>
@@ -127,23 +131,17 @@ def driver(root: Path) -> None:
         f"pyprecice {precice.__version__}; library {precice.get_version_information().decode().split(';')[0]}"
     )
     t0 = time.perf_counter()
-    procs = {}
-    for name in ("Source", "Target"):
-        log = open(root / f"log.{name}", "w")
-        procs[name] = (
-            subprocess.Popen(
-                [sys.executable, __file__, name, str(cfg)],
-                cwd=root,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-            ),
-            log,
-        )
-    usage = {}
-    for name, (proc, log) in procs.items():
-        _, status, ru = os.wait4(proc.pid, 0)
-        log.close()
-        usage[name] = (os.waitstatus_to_exitcode(status), ru.ru_maxrss / 1024)
+    outcomes = supervise(
+        [
+            Child([sys.executable, __file__, name, str(cfg)], cwd=root, log=root / f"log.{name}")
+            for name in ("Source", "Target")
+        ],
+        deadline_s=120.0,
+    )
+    usage = {
+        name: (o.returncode, o.maxrss_mb)
+        for name, o in zip(("Source", "Target"), outcomes, strict=True)
+    }
     wall = time.perf_counter() - t0
     for name, (code, rss) in usage.items():
         print(f"  {name}: exit {code}, peak RSS {rss:.1f} MB")

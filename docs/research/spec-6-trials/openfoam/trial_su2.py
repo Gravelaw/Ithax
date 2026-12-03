@@ -14,10 +14,11 @@ from __future__ import annotations
 import csv
 import itertools
 import os
-import subprocess
 import sys
-import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from trial_children import Child, run_one
 
 H, LENGTH, UM, MU = 0.01, 0.2, 0.01, 1e-5
 
@@ -100,23 +101,21 @@ def main() -> None:
         case.mkdir(parents=True, exist_ok=True)
         write_mesh(case / "channel.su2", nx, ny)
         (case / "channel.cfg").write_text(CONFIG)
-        t0 = time.perf_counter()
-        with open(case / "log.SU2_CFD", "w") as log:
-            p = subprocess.Popen(
+        out = run_one(
+            Child(
                 [str(bindir / "SU2_CFD"), "channel.cfg"],
                 cwd=case,
-                stdout=log,
-                stderr=subprocess.STDOUT,
                 env=env,
-            )
-            _, status, usage = os.wait4(p.pid, 0)
-        wall = time.perf_counter() - t0
-        code = os.waitstatus_to_exitcode(status)
+                log=case / "log.SU2_CFD",
+            ),
+            deadline_s=3600.0,
+        )
+        wall, code, rss_mb = out.wall_s, out.returncode, out.maxrss_mb
         logtext = (case / "log.SU2_CFD").read_text(errors="replace")
         version = logtext.split("Release", 1)[1].split("|", 1)[0].strip()
         conv = "converged" if "All convergence criteria satisfied" in logtext else "NOT converged"
         print(
-            f"ny={ny}: SU2 {version}; exit {code}, wall {wall:.2f} s, peak RSS {usage.ru_maxrss / 1024:.1f} MB, "
+            f"ny={ny}: SU2 {version}; exit {code}, wall {wall:.2f} s, peak RSS {rss_mb:.1f} MB, "
             f"cells {nx * ny}; {conv}"
         )
         with open(case / "restart_flow.csv") as fh:

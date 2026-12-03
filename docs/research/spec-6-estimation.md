@@ -56,7 +56,7 @@ A four-thread series was started, then stopped and discarded, because under the 
 
 ### OpenFOAM, from the annex B trial
 
-From the lid-driven cavity runs in `spec-6-trials/openfoam/output.txt` (OpenFOAM 14, Re = 100), as `fit_estimator.py` reads them: 1,024, 4,096 and 16,384 cells took 160, 520 and 1,850 SIMPLE iterations, peak memory 125.6, 130.7 and 155.7 MB, and 1.83, 1.11 and 1.10 µs per cell-iteration. Memory is a fixed cost of about 125 MB plus roughly 2 kB per cell at this size; time per cell-iteration is steady once the case is not tiny, but the iteration count grew 3.3 and 3.6 times per fourfold refinement, so steady CFD time can only be bounded by the iteration limit set in the case.
+From the lid-driven cavity runs in `spec-6-trials/openfoam/output.txt` (OpenFOAM 14, Re = 100), as `fit_estimator.py` reads them: 1,024, 4,096 and 16,384 cells took 160, 520 and 1,850 SIMPLE iterations, peak memory 125.4, 130.9 and 155.9 MB, and 2.44, 0.99 and 1.03 µs per cell-iteration (the rerun of 2026-12-03, review of #303). Memory is a fixed cost of about 125 MB plus roughly 2 kB per cell at this size; time per cell-iteration is steady once the case is not tiny, but the iteration count grew 3.3 and 3.6 times per fourfold refinement, so steady CFD time can only be bounded by the iteration limit set in the case.
 
 ## Sources
 

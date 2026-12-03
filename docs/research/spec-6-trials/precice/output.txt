@@ -1,7 +1,7 @@
 pyprecice 3.5.0; library 3.5.0
-  Source: exit 0, peak RSS 80.3 MB
-  Target: exit 0, peak RSS 80.0 MB
-  wall time for the coupled run: 1.62 s
+  Source: exit 0, peak RSS 80.1 MB
+  Target: exit 0, peak RSS 80.4 MB
+  wall time for the coupled run: 0.90 s
   window 1: RBF read ['1.380000', '2.250000', '2.340000', '2.480000', '3.330000']
             exact    ['1.380000', '2.250000', '2.340000', '2.480000', '3.330000']  max abs error 0.00e+00
             nearest-neighbour max abs error against nearest Source value 4.44e-16

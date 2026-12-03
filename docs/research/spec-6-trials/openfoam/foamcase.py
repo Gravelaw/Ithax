@@ -11,9 +11,12 @@ from __future__ import annotations
 import os
 import re
 import subprocess
-import time
+import sys
 from dataclasses import dataclass
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from trial_children import Child, run_one
 
 HEADER = """FoamFile
 {{
@@ -57,17 +60,9 @@ class RunResult:
 def run(cmd: list[str], case: Path, env: dict[str, str]) -> RunResult:
     """Run one OpenFOAM tool in a case; record wall time and peak memory."""
     log_path = case / f"log.{cmd[0]}"
-    t0 = time.perf_counter()
-    with open(log_path, "w") as log:
-        p = subprocess.Popen(
-            [*cmd, "-case", str(case)], stdout=log, stderr=subprocess.STDOUT, env=env
-        )
-        _, status, usage = os.wait4(p.pid, 0)
-    wall = time.perf_counter() - t0
-    code = os.waitstatus_to_exitcode(status)
-    return RunResult(
-        " ".join(cmd), code, wall, usage.ru_maxrss / 1024.0, log_path.read_text(errors="replace")
-    )
+    out = run_one(Child([*cmd, "-case", str(case)], env=env, log=log_path), deadline_s=3600.0)
+    wall, code = out.wall_s, out.returncode
+    return RunResult(" ".join(cmd), code, wall, out.maxrss_mb, log_path.read_text(errors="replace"))
 
 
 def fatal_lines(log: str, n: int = 6) -> list[str]:

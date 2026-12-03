@@ -59,7 +59,7 @@ Read on 2026-12-03.
 | 2 | 2.760000, 4.500000, 4.680000, 4.960000, 6.660000 | same | 0.00e+00 | 8.88e-16 |
 | 3 | 4.140000, 6.750000, 7.020000, 7.440000, 9.990000 | same | 8.88e-16 | 1.78e-15 |
 
-Both processes exited 0; each peaked at about 80 MB; the coupled run took 1.62 s of wall time. A first version placed one Target point exactly halfway between two Source points; preCICE chose the other neighbour than the script, which shows that nearest-neighbour mapping on ties is not defined by the user and should not be used in benchmarks.
+Both processes exited 0; each peaked at about 80 MB; the coupled run took 0.90 s of wall time in the rerun of 2026-12-03 under `docs/research/trial_children.py` (1.62 s before; review of #303). A first version placed one Target point exactly halfway between two Source points; preCICE chose the other neighbour than the script, which shows that nearest-neighbour mapping on ties is not defined by the user and should not be used in benchmarks.
 
 ## Sources
 
