@@ -1,0 +1,19 @@
+1a. M/M/1+M (Erlang-A, n=1): lam=1, mu=1, theta=0.5
+   P0=0.313035 E[Q]=0.626071 P(Ab)=theta*E[Q]/lam=0.313035 1-mu(1-P0)/lam=0.313035 E[W]=E[Q]/lam=0.626071
+   simulated P(Ab), 5 reps of 200000: mean 0.3139 values [0.3145, 0.3146, 0.3123, 0.3122, 0.316]
+1b. M/M/1/K: lam=1, mu=1.25, K=5 (K in system)
+   P_K=(1-rho)rho^K/(1-rho^(K+1))=0.088819
+   simulated time fraction at K (=loss by PASTA): 0.0871
+1c. balking b_n=1/(n+1) (join prob), lam=1, mu=1: birth-death gives Poisson(lam/mu)
+   p0..p3 [0.367879, 0.367879, 0.18394, 0.061313] Poisson [0.367879, 0.367879, 0.18394, 0.061313] P(balk)=0.367879 (join prob (1-e^-rho)/rho, so balk = e^-1 = 0.367879)
+2a. assembly, deterministic: A every 1 min (2 per kit), B every 1.5 min (1 per kit)
+   identity rate=min(1/2, 1/1.5)=0.5/min -> 3000 kits in 6000 min; run: 3000 kits, left {'A': 0, 'B': 1000}
+2b. assembly, Poisson A and B rate 1 each, 1 of each per kit, instant assembly (Harrison 1973 unstable)
+   T=1000: mean parts waiting |NA-NB| over 200 reps 36.6; sqrt(4T/pi)=35.7
+   T=10000: mean parts waiting |NA-NB| over 200 reps 110.5; sqrt(4T/pi)=112.8
+3. (R,S), Poisson demand lam=5/day, R=1 day, L=2 days constant, S=20, backorders
+   P2 (3.10) = 0.958096; E[on hand] = 7.5594
+   simulated (3 reps x 200000 days): fill [0.958, 0.958, 0.9584] on hand [7.545, 7.567, 7.555]
+4. partial availability, saturated server: rate 1/min at full speed, exp service, preempt-resume
+   rate = sum(m_i f_i)/sum(m_i) = 0.833333 per min
+   simulated, 3 reps x 1e6 min: [0.8345, 0.8322, 0.8334]
