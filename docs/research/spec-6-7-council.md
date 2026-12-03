@@ -6,7 +6,7 @@ Are the version 0.3 drafts of spec 6 (`docs/specs/6-physics-platform.md`) and sp
 
 ## Finding
 
-**How it was held.** Four reviewer agents worked independently and in parallel, each with one lens. Each read the drafts at commit `0c7ced9` (branch `specs/spec-6-7-v0.3`), the research notes, their trials and the repository. None saw another's report or the author's conclusions. Their reports are kept verbatim:
+**How it was held.** Four reviewer agents worked independently and in parallel, each with one lens. Each read the drafts at commit `0c7ced9`, "specs: Detail specs 6 and 7 as version 0.3 from their research (draft for the council)" on branch `specs/spec-6-7-v0.3` (its specs are unchanged by later rebases of that branch), the research notes, their trials and the repository. None saw another's report or the author's conclusions. Their reports are kept verbatim:
 
 | Lens | Report | Findings |
 | --- | --- | --- |
@@ -104,7 +104,7 @@ The disposition of every blocking and should-fix finding:
 ## Sources
 
 - The four reports under `docs/research/spec-6-7-council/`, written 2026-12-03 (their headers say 2026-12-04, the date the reviewers were given in error).
-- The drafts at `0c7ced9` and their revision on branch `specs/spec-6-7-v0.3`; the research notes `docs/research/spec-6-*.md` and `spec-7-*.md`; owner decisions B3, B4, B9, C6, F3, F4 and F18 in `docs/DECISIONS.md`; `docs/research/spec-5-council.md`.
+- The draft commit and its revision on branch `specs/spec-6-7-v0.3`; the research notes `docs/research/spec-6-*.md` and `spec-7-*.md`; owner decisions B3, B4, B9, C6, F3, F4 and F18 in `docs/DECISIONS.md`; `docs/research/spec-5-council.md`.
 
 ## Decision
 
