@@ -1,0 +1,35 @@
+starter commit: b86362f3e70a24fd6bc0d7b0cfdfaf8dd810d592
+starter NEEDED:
+  [libopen_reader_linux64.so]
+  [libstdc++.so.6]
+  [libgfortran.so.5]
+  [libm.so.6]
+  [libmvec.so.1]
+  [libgomp.so.1]
+  [libgcc_s.so.1]
+  [libc.so.6]
+  [ld-linux-x86-64.so.2]
+proprietary reader present: 0 file(s)
+mesh: 1920 hexahedra, quarter section area 7.990900 mm2 (exact quarter circle 8.042477)
+
+== elastic: mesh 4+4 across the radius, 40 along; starter exit 3, engine exit -1, 0.1 s
+
+== perfect: mesh 4+4 across the radius, 40 along; starter exit 3, engine exit -1, 0.1 s
+
+== perfect_fine: mesh 8+8 across the radius, 80 along; starter exit 3, engine exit -1, 0.1 s
+
+== johnson_cook: mesh 4+4 across the radius, 40 along; starter exit 3, engine exit -1, 0.1 s
+
+starter listing, error lines:
+ERROR ID :    760
+** ERROR TRAPPED
+--
+|       |---     1   ERROR ID :          760                |                                                          |
+gdb backtrace of the starter on the elastic deck:
+Program received signal SIGSEGV, Segmentation fault.
+#0  0x00007ffff781e24a in sdi::SelectionBase::SelectionBase(std::string const&, sdi::ModelViewRead const*, sdi::Filter const&)
+#1  0x00007ffff7463058 in GlobalModelSDISelectionStart(std::string const&)
+#2  0x00007ffff7471930 in cpp_option_count_
+#3  0x00000000006a4d4d in __write_include_files_list_mod_MOD_write_include_files_list ()
+#4  0x0000000001132a4d in starter0_ ()
+#5  0x000000000047f218 in main ()

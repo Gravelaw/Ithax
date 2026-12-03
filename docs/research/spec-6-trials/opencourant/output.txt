@@ -1,0 +1,30 @@
+mesh: 1920 hexahedra, quarter section area 7.990900 mm2 (exact quarter circle 8.042477)
+
+== elastic: mesh 4+4 across the radius, 40 along; starter exit 0, engine exit 0, 1.8 s
+engine log tail: NORMAL TERMINATION | TOTAL NUMBER OF CYCLES  :     554
+anim files 2, last ELASTICA002; final length 32.4110 mm (shortening -0.0110 mm), impact-face radius 3.2000 mm (widening 0.0000 mm)
+engine .out: 'NORMAL TERMINATION' True, '**ERROR' lines 0, negative-volume warnings 0; last time-history time 0.0299876 ms of 0.03 ms
+TH columns: time, INTERNAL ENERGY, KINETIC ENERGY, X-MOMENTUM, Y-MOMENTUM, Z-MOMENTUM, MASS, TIME STEP, ROTATION ENERGY, EXTERNAL WORK, SPRING ENERGY, CONTACT ENERGY
+wall force: exact rho*c*V*A = 251.0084 N; engine mean slope of impulse over 0.2..0.8 of 2L/c = 251.0591 N (rel +0.0002)
+contact time: exact 2L/c = 18.5044 us; engine (impulse reaches 99.9 % of final) 18.5249 us (rel +0.0011)
+total impulse: 2*m*V = 4.6448 N.ms; engine 4.5710 N.ms (rel -0.0159)
+
+== perfect: mesh 4+4 across the radius, 40 along; starter exit 0, engine exit 0, 18.3 s
+engine log tail: NORMAL TERMINATION | TOTAL NUMBER OF CYCLES  :    9483
+anim files 2, last PERFECTA002; final length 18.9549 mm (shortening 13.4451 mm), impact-face radius 7.0763 mm (widening 3.8763 mm)
+engine .out: 'NORMAL TERMINATION' True, '**ERROR' lines 0, negative-volume warnings 0; last time-history time 0.0798687 ms of 0.08 ms
+TH columns: time, INTERNAL ENERGY, KINETIC ENERGY, X-MOMENTUM, Y-MOMENTUM, Z-MOMENTUM, MASS, TIME STEP, ROTATION ENERGY, EXTERNAL WORK, SPRING ENERGY, CONTACT ENERGY
+Abaqus benchmark 1.3.10 shortening: 13.10 to 13.18 mm (C3D8R 13.10, CAX4R 13.11); engine 13.4451 mm (rel to 13.11: +0.0256)
+
+== perfect_fine: mesh 8+8 across the radius, 80 along; starter exit 0, engine exit 0, 65.6 s
+engine log tail: NORMAL TERMINATION | TOTAL NUMBER OF CYCLES  :    5450
+anim files 2, last PERFECT_FINEA002; final length inf mm (shortening -inf mm), impact-face radius 22187200000.0000 mm (widening 22187199996.8000 mm)
+engine .out: 'NORMAL TERMINATION' True, '**ERROR' lines 38, negative-volume warnings 63; last time-history time 0.0348001 ms of 0.08 ms
+TH columns: time, INTERNAL ENERGY, KINETIC ENERGY, X-MOMENTUM, Y-MOMENTUM, Z-MOMENTUM, MASS, TIME STEP, ROTATION ENERGY, EXTERNAL WORK, SPRING ENERGY, CONTACT ENERGY
+Abaqus benchmark 1.3.10 shortening: 13.10 to 13.18 mm (C3D8R 13.10, CAX4R 13.11); engine -inf mm (rel to 13.11: -inf)
+
+== johnson_cook: mesh 4+4 across the radius, 40 along; starter exit 0, engine exit 0, 6.1 s
+engine log tail: NORMAL TERMINATION | TOTAL NUMBER OF CYCLES  :    4054
+anim files 2, last JOHNSON_COOKA002; final length 18.8316 mm (shortening 13.5684 mm), impact-face radius 5.7032 mm (widening 2.5032 mm)
+engine .out: 'NORMAL TERMINATION' True, '**ERROR' lines 0, negative-volume warnings 0; last time-history time 0.0798743 ms of 0.08 ms
+TH columns: time, INTERNAL ENERGY, KINETIC ENERGY, X-MOMENTUM, Y-MOMENTUM, Z-MOMENTUM, MASS, TIME STEP, ROTATION ENERGY, EXTERNAL WORK, SPRING ENERGY, CONTACT ENERGY
