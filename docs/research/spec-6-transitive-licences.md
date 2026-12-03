@@ -6,7 +6,7 @@ Spec 5's research found code bundled inside two wheels that their own licence fi
 
 ## Finding
 
-This note gathers the bundled-code findings of the other spec 6 and 7 notes, read between 2026-12-03 and 2026-12-04. Each row cites the note that read the files. None of this is legal advice. Rows marked "lawyer" go to the legal review that spec 1 requires before the first public release (F4).
+This note gathers the bundled-code findings of the other spec 6 and 7 notes, read on 2026-12-03. Each row cites the note that read the files. None of this is legal advice. Rows marked "lawyer" go to the legal review that spec 1 requires before the first public release (F4).
 
 ### Engines run as separate processes
 
