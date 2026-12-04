@@ -12,20 +12,38 @@ exponential(1) draws. This is a closed-form inverse, not an iteration.
 from __future__ import annotations
 
 import math
+import sys
 from collections.abc import Mapping
+from fractions import Fraction
 from typing import Any
+
+from ithax.model.exact import piece_mass, reported
 
 __all__ = ["DEFAULT_PERIOD_S", "RateSchedule"]
 
 #: Beyond 2**53 periods a float cannot tell one period's start from the next.
 _EXACT_CYCLES = 2.0**53
 
+#: How far, as a share of the numbers involved, float rounding can move a remainder.
+_ROUNDING = 16 * sys.float_info.epsilon
+
 #: Spec 2: the period of an ``arrival_rate`` without one, as a schedule's.
 DEFAULT_PERIOD_S = 86_400.0
 
 
+def _normal(value: float) -> bool:
+    """A finite float with full precision: not subnormal, not zero, not infinite."""
+    return sys.float_info.min <= abs(value) <= sys.float_info.max
+
+
 class RateSchedule:
-    """The cumulative rate of an engine-input ``arrival_rate`` and its inverse."""
+    """The cumulative rate of an engine-input ``arrival_rate`` and its inverse.
+
+    The inverse is computed in floats when every number it uses keeps full precision, and
+    otherwise exactly, with fractions (review of PR #373: a tiny or huge period, rate or
+    expected count would underflow, overflow or lose the time within a period in floats).
+    Both compute the same closed form; ``tests/properties/test_arrival_inversion.py`` checks
+    the float path against the exact one at extreme values."""
 
     def __init__(self, table: Mapping[str, Any]) -> None:
         self.period = float(table.get("period", DEFAULT_PERIOD_S))
@@ -33,32 +51,67 @@ class RateSchedule:
             (float(piece["start"]), float(piece["end"]), float(piece["rate"]))
             for piece in table["pieces"]
         )
-        # (start, rate, the cumulative rate at start) of each piece with a rate above 0.
+        # (start, rate, the cumulative rate at start) of each piece with a rate above 0,
+        # in floats and exactly.
         self._pieces: list[tuple[float, float, float]] = []
-        total = 0.0
+        self._exact: list[tuple[Fraction, Fraction, Fraction]] = []
+        mass = Fraction(0)
         for start, end, rate in pieces:
             if rate > 0.0:
-                self._pieces.append((start, rate, total))
-                total += rate * (end - start)
-        #: Λ over one period: the expected arrivals per period.
-        self.per_period = total
+                self._pieces.append((start, rate, _floated(mass)))
+                self._exact.append((Fraction(start), Fraction(rate), mass))
+                mass += piece_mass(start, end, rate)
+        self._mass = mass
+        #: Whether the source creates nothing: every rate is 0.
+        self.silent = mass == 0
+        #: Λ over one period, the expected arrivals per period, as a float (0.0 when it
+        #: underflows; ``silent`` says whether it is 0).
+        self.per_period = _floated(mass)
+        self._fast = (
+            _normal(self.per_period)
+            and _normal(self.period)
+            and all(_normal(rate) for _, rate, _ in self._pieces)
+        )
 
     def time_of(self, cumulative: float) -> float:
         """Λ⁻¹: the earliest time at which the cumulative rate reaches ``cumulative``, or
-        infinity when no float time reaches it. Callers check ``per_period`` above 0 first;
-        validation keeps it finite (E123)."""
-        ratio = cumulative / self.per_period
-        if not ratio < _EXACT_CYCLES:
-            # So many periods that a float cannot place the time within one (review of PR
-            # #373): the time is the cumulative value over the mean rate, or never.
-            return cumulative * (self.period / self.per_period)
+        infinity when that time is beyond the floats. Callers check ``silent`` first."""
+        if self._fast:
+            ratio = cumulative / self.per_period
+            if ratio < _EXACT_CYCLES:
+                time = self._float_time(cumulative, ratio)
+                if time is not None and math.isfinite(time):
+                    return time
+        return self._exact_time(Fraction(cumulative))
+
+    def _float_time(self, cumulative: float, ratio: float) -> float | None:
+        """The time in floats, or ``None`` when the remainder within a period is within
+        rounding of a period's edge or of a boundary between pieces: which side it falls on
+        decides between the end of one busy piece and the next after a gap, so the exact
+        path decides (property test, review of PR #373)."""
         cycles = math.floor(ratio)
         rest = cumulative - cycles * self.per_period
-        if rest >= self.per_period:  # rounding at a period's end
-            cycles, rest = cycles + 1, 0.0
-        start, rate, before = self._pieces[0]
-        for piece in self._pieces[1:]:
-            if piece[2] > rest:
-                break
-            start, rate, before = piece
+        slack = _ROUNDING * max(cumulative, self.per_period)
+        if rest <= slack or rest >= self.per_period - slack:
+            return None
+        if any(abs(rest - before) <= slack for _, _, before in self._pieces[1:]):
+            return None  # at an internal boundary: the exact path decides the side
+        start, rate, before = next(piece for piece in reversed(self._pieces) if piece[2] < rest)
         return cycles * self.period + start + (rest - before) / rate
+
+    def _exact_time(self, cumulative: Fraction) -> float:
+        cycles = math.floor(cumulative / self._mass)
+        rest = cumulative - cycles * self._mass
+        if rest == 0 and cycles > 0:  # the end of the period before (see _float_time)
+            cycles, rest = cycles - 1, self._mass
+        # The last piece starting below the value: one that it reaches exactly at a piece's
+        # end keeps that piece, not the next after a gap (review of PR #373).
+        start, rate, before = next(piece for piece in reversed(self._exact) if piece[2] < rest)
+        # Beyond the floats is infinity: never reached in a run.
+        return _floated(cycles * Fraction(self.period) + start + (rest - before) / rate)
+
+
+def _floated(exact: Fraction) -> float:
+    """``exact`` as a float, or infinity beyond the largest float (``model.exact``)."""
+    value = reported(exact)
+    return math.inf if value is None else value

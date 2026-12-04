@@ -38,9 +38,9 @@ def test_the_benchmarks_load_with_zero_issues(name: str) -> None:
 @pytest.mark.parametrize(
     ("name", "setting"), [("failure_per_unit", "per_unit"), ("failure_preventive", "preventive")]
 )
-def test_either_setting_in_a_file_of_format_0_7_is_e100(name: str, setting: str) -> None:
+def test_either_setting_in_a_file_of_format_0_12_is_e100(name: str, setting: str) -> None:
     document = case(name)
-    document["format_version"] = "0.7"
+    document["format_version"] = "0.12"
     assert codes(document) == [("E100", f"{WEAR}/{setting}")]
 
 

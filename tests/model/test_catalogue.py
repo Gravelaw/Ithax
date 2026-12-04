@@ -324,7 +324,7 @@ def test_shifts_are_a_list_of_start_end_capacity_objects() -> None:
         ("sink", ("throughput", "cycle_time.mean", "count")),
         ("batch", ("wait.mean",)),
         ("resource_pool", ("utilization",)),
-        ("store", ("stock.mean", "stockouts", "orders")),
+        ("store", ("stock.mean", "stockouts", "orders", "queue_length.mean", "queue_length.max")),
         ("source", ("created", "discarded")),
         ("delay", ()),
         ("branch", ()),

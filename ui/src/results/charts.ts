@@ -8,7 +8,7 @@
 import type { Estimate, TableRow } from "../api/types";
 import type { SeriesColours } from "../charts/Chart";
 import { figures, inSize, inUnit, isShare, metricWords, timeUnit } from "./display";
-import type { Scenario, Search, Solution } from "./summary";
+import type { Scenario, Search, Solution, TradeOff } from "./summary";
 
 /** Marker shapes, one per series, so no series is told apart by colour alone. */
 export const SHAPES = ["circle", "rect", "triangle", "diamond"] as const;
@@ -373,6 +373,30 @@ export function decisionsOption(
           formatter: (item: { value: number }) => figures(item.value, 4),
         },
         data: solution.variables.map(([, value]) => value),
+      },
+    ],
+  };
+}
+
+// --- an optimization with several objectives: the trade-off front (issue 351) -----------------
+
+/** The front over the first two objectives, its points joined in the front's order. */
+export function frontOption(tradeOff: TradeOff, colours: SeriesColours): Record<string, unknown> {
+  const [first = "", second = ""] = tradeOff.objectives;
+  return {
+    animation: false,
+    grid: { left: 64, right: 16, top: 16, bottom: 48 },
+    xAxis: { type: "value", scale: true, ...axis(colours, first) },
+    yAxis: { type: "value", scale: true, ...axis(colours, second), nameGap: 48 },
+    series: [
+      {
+        name: "Trade-off front",
+        type: "line",
+        symbol: SHAPES[0],
+        symbolSize: 9,
+        lineStyle: { color: colour(colours, 0), width: 2 },
+        itemStyle: { color: colour(colours, 0) },
+        data: tradeOff.points.map((point) => [point.values[0] ?? 0, point.values[1] ?? 0]),
       },
     ],
   };

@@ -222,3 +222,64 @@ def test_a_tiny_period_at_an_ordinary_rate_still_reaches_its_arrivals() -> None:
     )
     assert schedule.time_of(1.0) == pytest.approx(1.0)
     assert schedule.time_of(2.5) == pytest.approx(2.5)
+
+
+def test_a_mass_that_underflows_a_float_is_kept_exactly() -> None:
+    """Review of PR #373: 1e-14 per second over a period of 1e-310 s is 1e-324 expected
+    arrivals per period, which is 0.0 in floats; the source is not silent, and the
+    cumulative value 1 is reached at 1e14 s."""
+    table = {"period": 1e-310, "pieces": [{"start": 0.0, "end": 1e-310, "rate": 1e-14}]}
+    schedule = RateSchedule(table)
+    assert not schedule.silent
+    assert schedule.time_of(1.0) == pytest.approx(1e14)
+
+
+def test_an_intermediate_mean_interarrival_that_overflows_is_not_used() -> None:
+    """Review of PR #373: a period of 1e290 s at 1e-310 per second; the time of the
+    cumulative value 0.001 is about 1e307 s, which a float holds."""
+    table = {"period": 1e290, "pieces": [{"start": 0.0, "end": 1e290, "rate": 1e-310}]}
+    assert RateSchedule(table).time_of(0.001) == pytest.approx(1e307)
+
+
+def test_a_whole_number_of_periods_is_reached_at_the_last_piece_s_end() -> None:
+    """Property test, review of PR #373: 0.01 per second over [0, 0.5) s of each 1 s; the
+    cumulative value 1 is about 200 periods' worth, reached at the end of the busy half of
+    the 200th period, 199.5 s, not at 200 s, where the next period starts."""
+    table = {"period": 1.0, "pieces": [{"start": 0.0, "end": 0.5, "rate": 0.01}]}
+    assert RateSchedule(table).time_of(1.0) == pytest.approx(199.5)
+    exact = {"period": 4.0, "pieces": [{"start": 0.0, "end": 2.0, "rate": 0.5}]}
+    assert RateSchedule(exact).time_of(3.0) == 10.0  # 3 periods' worth: end of the third's piece
+
+
+def test_a_value_reached_at_a_piece_s_end_stays_before_the_gap() -> None:
+    """Review of PR #373: unit-rate pieces over [0, 1) and [5, 6) of each 10 s; the value 1
+    is reached at 1 s, not at 5 s; and 0.1 per second over [0, 9) with 1 per second over
+    [50, 60) reaches 0.9 at 9 s."""
+    gap = {
+        "period": 10.0,
+        "pieces": [
+            {"start": 0.0, "end": 1.0, "rate": 1.0},
+            {"start": 5.0, "end": 6.0, "rate": 1.0},
+        ],
+    }
+    assert RateSchedule(gap).time_of(1.0) == 1.0
+    slow = {
+        "period": 60.0,
+        "pieces": [
+            {"start": 0.0, "end": 9.0, "rate": 0.1},
+            {"start": 50.0, "end": 60.0, "rate": 1.0},
+        ],
+    }
+    assert RateSchedule(slow).time_of(0.9) == pytest.approx(9.0)
+
+
+def test_an_arrival_time_beyond_the_floats_is_infinity() -> None:
+    """``model.exact.reported`` gives ``None`` beyond the largest float; the schedule reads
+    that as never (PR #375's helper)."""
+    import math
+    from fractions import Fraction
+
+    from ithax.engines.process import arrivals
+
+    assert arrivals._floated(Fraction(10) ** 400) == math.inf
+    assert arrivals._floated(Fraction(1, 4)) == 0.25

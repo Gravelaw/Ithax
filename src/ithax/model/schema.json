@@ -35,6 +35,11 @@
       }
     },
     "tables": {"type": "object", "additionalProperties": {"$ref": "#/$defs/table"}},
+    "solver": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"time_limit": {}, "mip_gap": {}}
+    },
     "run": {"$ref": "#/$defs/run"}
   },
   "allOf": [
@@ -47,7 +52,8 @@
           "variables": {"not": {}},
           "objective": {"not": {}},
           "sets": {"not": {}},
-          "tables": {"not": {}}
+          "tables": {"not": {}},
+          "solver": {"not": {}}
         }
       }
     },
@@ -143,7 +149,8 @@
         "objective": {"type": "string"},
         "budget": {},
         "variables": {"type": "array", "items": {"type": "string"}},
-        "replications": {}
+        "replications": {},
+        "indifference_zone": {}
       }
     },
     "metric_objective": {
@@ -186,7 +193,8 @@
       "properties": {
         "sense": {},
         "linear": {"type": "object"},
-        "terms": {"$ref": "#/$defs/terms"}
+        "terms": {"$ref": "#/$defs/terms"},
+        "expression": {}
       }
     },
     "linear_constraint": {
@@ -198,6 +206,7 @@
         "for": {"$ref": "#/$defs/set_ids"},
         "linear": {"type": "object"},
         "terms": {"$ref": "#/$defs/terms"},
+        "expression": {},
         "op": {},
         "rhs": {}
       }

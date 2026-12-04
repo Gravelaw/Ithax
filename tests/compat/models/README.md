@@ -18,3 +18,17 @@ service writes for a new `process` project (`projects_store.default_model`), and
 `rate-unit-constraint.json` uses 0.3's addition, a constraint `value` with a rate unit. A new
 `optimization` project is E179 until it has a variable, so it is not in the corpus, which
 holds models that load with zero errors.
+
+On 2026-12-04 (M18, #108) it gained `0.6/`: `search-indifference-zone.json` is the
+`how_many_machines` template at 0.6 with 0.6's addition, a search `indifference_zone` of
+`"30 s"`.
+
+On 2026-12-04 (M19, #353) it gained `0.11/`: `benchmarks-mm1_reneging.json` is the M/M/1+M
+benchmark at 0.11, whose addition is a server's `patience`.
+
+On 2026-12-04 (M19, #354) it gained `0.12/`: `benchmarks-assemble_deterministic.json` is the
+deterministic assembly benchmark at 0.12, whose addition is the `assemble` type.
+
+On 2026-12-04 (M19, #357) it gained `0.13/`: `benchmarks-failure_per_unit.json` and
+`benchmarks-failure_preventive.json` are the failure benchmarks at 0.13, whose additions are a
+failure's `per_unit` and `preventive`.

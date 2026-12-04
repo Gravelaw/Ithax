@@ -1,5 +1,5 @@
 {
-  "format_version": "0.8",
+  "format_version": "0.13",
   "domain": "process",
   "run": {
     "target": "local",
@@ -16,8 +16,8 @@
     }
   ],
   "meta": {
-    "name": "Failure per unit benchmark",
-    "description": "Spec 2 benchmark failure per unit (#357, D13): the M/M/2 arrivals and server (arrivals mean 1 min, two units, service mean 1.5 min) with a failure of time_to_failure exponential mean 100 min and time_to_repair exponential mean 25 min on each unit (per_unit). Each unit is up 100/125 = 0.8 of the time on its own, so the server has at least one unit up 1 - 0.2^2 = 0.96 of the time."
+    "name": "Preventive replacement benchmark",
+    "description": "Spec 2 benchmark preventive replacement (#357, #239): a server of one unit, lightly loaded, whose life is uniform from 0 to 10 h; a failure is repaired in 2 h, and a unit that reaches age 6 h without failing is replaced in 1 h. Renewal-reward availability: E[min(X, 6 h)] / (E[min(X, 6 h)] + 2 h P(X < 6 h) + 1 h P(X >= 6 h)) = 4.2 / 5.8."
   },
   "components": [
     {
@@ -26,7 +26,7 @@
       "params": {
         "interarrival": {
           "dist": "exponential",
-          "mean": "1 min"
+          "mean": "1 h"
         }
       }
     },
@@ -34,10 +34,10 @@
       "id": "till",
       "type": "server",
       "params": {
-        "capacity": 2,
+        "capacity": 1,
         "service": {
-          "dist": "exponential",
-          "mean": "1.5 min"
+          "dist": "constant",
+          "value": "1 min"
         }
       }
     },
@@ -47,14 +47,21 @@
       "params": {
         "target": "till",
         "time_to_failure": {
-          "dist": "exponential",
-          "mean": "100 min"
+          "dist": "uniform",
+          "min": "0 h",
+          "max": "10 h"
         },
         "time_to_repair": {
-          "dist": "exponential",
-          "mean": "25 min"
+          "dist": "constant",
+          "value": "2 h"
         },
-        "per_unit": true
+        "preventive": {
+          "age": "6 h",
+          "duration": {
+            "dist": "constant",
+            "value": "1 h"
+          }
+        }
       }
     },
     {
@@ -69,7 +76,7 @@
       "length": "200 h",
       "warmup": "10 h",
       "replications": 100,
-      "seed": 1021
+      "seed": 1022
     }
   ]
 }
