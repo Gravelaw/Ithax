@@ -28,6 +28,7 @@ from ithax.service import projects_store
 from ithax.service.app import create_app
 from ithax.service.config import ServiceConfig
 from ithax.service.projects_store import MODEL_FILE, PROJECT_FILE
+from ithax.strict_json import read_json
 from service.service_support import AUTH, BASE_URL, assert_error
 
 FIXTURES = Path(__file__).resolve().parents[1] / "model" / "fixtures" / "edits"
@@ -951,10 +952,11 @@ def test_a_model_nested_past_64_levels_is_400_with_e100_and_not_saved(client: Te
     """PUT reads the body as spec 1 reads a file, 64 levels at most (#290)."""
     pid = new_project(client)
     model = shop()
-    model["components"][0]["ui"] = deep(62)
+    model["components"][0]["ui"] = {"n": deep(61)}  # 3 + 1 + 61 = 65 levels
     response = put(client, pid, model)
     assert response.status_code == 400
     assert_error(response.json(), "E100")
+    assert "nested too deeply" in response.json()["issues"][0]["message"]
     assert on_disk(client, pid)[1] == 0
 
 
@@ -978,8 +980,20 @@ def test_an_edit_batch_nested_past_64_levels_is_refused_not_500(
 def test_a_stored_model_nested_past_64_levels_is_400_with_e186(client: TestClient) -> None:
     pid = new_project(client)
     model = shop()
-    model["components"][0]["ui"] = deep(62)
+    model["components"][0]["ui"] = {"n": deep(61)}  # 3 + 1 + 61 = 65 levels
     (folder(client, pid) / MODEL_FILE).write_text(json.dumps(model), encoding="utf-8")
     response = client.get(f"/v1/projects/{pid}/model")
     assert response.status_code == 400
     assert_error(response.json(), "E186")
+
+
+def test_a_model_of_64_levels_is_served_and_its_answer_reads_back(client: TestClient) -> None:
+    """GET wraps the model in ``{model, revision}``, one level more; the MCP client reads
+    that answer with ``read_json`` (review of PR #302)."""
+    pid = new_project(client)
+    model = shop()
+    model["components"][0]["ui"] = {"n": deep(60)}  # the file: 3 + 1 + 60 = 64 levels
+    assert put(client, pid, model).status_code == 200
+    response = client.get(f"/v1/projects/{pid}/model")
+    assert response.status_code == 200
+    assert read_json(response.content)["model"] == model  # type: ignore[index]

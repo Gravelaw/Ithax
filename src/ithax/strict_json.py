@@ -35,7 +35,9 @@ from typing import Any, TypeGuard
 
 __all__ = [
     "MAX_DEPTH",
+    "MAX_JSON_DEPTH",
     "MAX_WHOLE",
+    "WRAPPING_DEPTH",
     "UnreadableJSON",
     "encode_json",
     "is_finite_real",
@@ -61,6 +63,12 @@ MAX_WHOLE = 2**63 - 1
 #: ``docs/decisions/2026-12-03-json-nesting-limit.md``). The recursive walkers in ``src`` can
 #: then rely on it (P22).
 MAX_DEPTH = 64
+#: The levels a message may wrap around a model: a response envelope (``{model, revision}``),
+#: an engine input or a manifest embeds a model a few levels down (review of PR #302).
+WRAPPING_DEPTH = 8
+#: The deepest JSON ``read_json`` reads and ``encode_json`` writes: a model at ``MAX_DEPTH``
+#: inside its wrapping. Model documents themselves are held to ``MAX_DEPTH`` by the loader.
+MAX_JSON_DEPTH = MAX_DEPTH + WRAPPING_DEPTH
 
 
 def nesting_depth(value: object, limit: int = MAX_DEPTH) -> int:
@@ -84,9 +92,10 @@ def nesting_depth(value: object, limit: int = MAX_DEPTH) -> int:
     return deepest
 
 
-def too_deep(value: object) -> bool:
-    """Whether ``value`` nests objects and arrays more than ``MAX_DEPTH`` levels deep."""
-    return nesting_depth(value) > MAX_DEPTH
+def too_deep(value: object, limit: int = MAX_DEPTH) -> bool:
+    """Whether ``value`` nests objects and arrays more than ``limit`` levels deep (by
+    default ``MAX_DEPTH``, a model document's limit)."""
+    return nesting_depth(value, limit) > limit
 
 
 class UnreadableJSON(ValueError):
@@ -98,9 +107,9 @@ def encode_json(value: object) -> bytes:
     ending in a newline, encoded as strict UTF-8. ``ValueError`` when that is impossible:
     a NaN or an infinity, or text that is not valid Unicode (a lone surrogate such as
     ``"\\ud800"``, which a JSON escape can carry); ``UnicodeEncodeError`` is one; or nesting
-    deeper than ``MAX_DEPTH``."""
-    if too_deep(value):
-        raise ValueError(f"the value nests more than {MAX_DEPTH} levels deep")
+    deeper than ``MAX_JSON_DEPTH``."""
+    if too_deep(value, MAX_JSON_DEPTH):
+        raise ValueError(f"the value nests more than {MAX_JSON_DEPTH} levels deep")
     try:
         text = json.dumps(value, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
     except (TypeError, RecursionError) as error:
@@ -118,7 +127,7 @@ def json_text(value: object, *, ascii_only: bool = False, compact: bool = False)
 
 def read_json(raw: bytes) -> object:
     """``raw`` (UTF-8, an optional byte order mark) as a JSON document that ``encode_json``
-    can write back, nested at most ``MAX_DEPTH`` levels; ``UnreadableJSON`` otherwise. The
+    can write back, nested at most ``MAX_JSON_DEPTH`` levels; ``UnreadableJSON`` otherwise. The
     ``RecursionError`` catch stays as a backstop for text nested past the parser's limit."""
     try:
         document = json.loads(raw.decode("utf-8-sig"))

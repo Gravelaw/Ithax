@@ -155,13 +155,19 @@ def test_nesting_depth_stops_past_its_limit_without_recursing() -> None:
     assert strict_json.nesting_depth(deep, limit=10) == 11
 
 
-def test_64_levels_read_and_write_and_65_do_not() -> None:
+def test_a_model_is_held_to_64_levels_and_a_message_to_72() -> None:
+    """Models: 64 levels (#290). A message may wrap a 64-level model in up to 8 more levels
+    (a response envelope, an engine input), so reading and writing allow 72 (review of PR
+    #302)."""
     assert strict_json.MAX_DEPTH == 64
-    fine = strict_json.encode_json(nested(64))
-    assert strict_json.read_json(fine) == nested(64)
-    with pytest.raises(ValueError, match="more than 64 levels"):
-        strict_json.encode_json(nested(65))
-    too_deep = json.dumps(nested(65)).encode("utf-8")
-    with pytest.raises(strict_json.UnreadableJSON):
-        strict_json.read_json(too_deep)
+    assert strict_json.MAX_JSON_DEPTH == 72
     assert strict_json.too_deep(nested(65)) and not strict_json.too_deep(nested(64))
+    assert strict_json.too_deep(nested(73), strict_json.MAX_JSON_DEPTH)
+    envelope = {"model": nested(64), "revision": 1}
+    assert strict_json.read_json(strict_json.encode_json(envelope)) == envelope
+    fine = strict_json.encode_json(nested(72))
+    assert strict_json.read_json(fine) == nested(72)
+    with pytest.raises(ValueError, match="more than 72 levels"):
+        strict_json.encode_json(nested(73))
+    with pytest.raises(strict_json.UnreadableJSON):
+        strict_json.read_json(json.dumps(nested(73)).encode("utf-8"))
