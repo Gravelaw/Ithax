@@ -345,7 +345,7 @@ def test_list_engines_returns_the_installed_adapters(
         assert not result.is_error
         engines = payload(result)
         assert engines == http.get("/v1/engines").json()
-        assert {engine["name"] for engine in engines} == {"highs", "simpy"}
+        assert {engine["name"] for engine in engines} == {"highs", "scip", "simpy"}
 
     run(check, client)
 

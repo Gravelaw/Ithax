@@ -56,6 +56,7 @@ dev = [
 # is the adapter's name, which run.engine refers to.
 [project.entry-points."ithax.engines"]
 highs = "ithax.engines.optimize.adapter:HighsAdapter"
+scip = "ithax.engines.nonlinear.adapter:ScipAdapter"
 simpy = "ithax.engines.process.adapter:ProcessAdapter"
 
 [tool.hatch.version]

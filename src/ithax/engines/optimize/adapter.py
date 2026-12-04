@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results
+from ithax.engines.features import unsupported
 from ithax.engines.optimize.front import front
 from ithax.engines.optimize.solver import is_tight, options_for, solve, solver_version
 from ithax.engines.optimize.translate import INPUT_FILE, read_input, write_input
@@ -79,30 +80,9 @@ class HighsAdapter:
         )
 
     def validate(self, model: Model) -> list[Issue]:
-        """Checks beyond the common ones (codes E300 to E399): E300 for each nonlinear
-        ``expression`` (#348), which HiGHS cannot solve; SCIP can."""
-        declared = model.declared
-        if declared is None:
-            return []
-        places: list[tuple[tuple[str | int, ...], str]] = []
-        if declared.objective.expression is not None:
-            places.append((("objective",), "the objective"))
-        places += [
-            (("constraints", index), f"constraint '{item.id}'")
-            for index, item in enumerate(declared.constraints)
-            if item.expression is not None
-        ]
-        return [
-            Issue(
-                code="E300",
-                component=None,
-                path="/" + "/".join(str(part) for part in (*at, "expression")),
-                message=f"The 'expression' of {owner} is nonlinear, and HiGHS solves linear "
-                "and integer programs only.",
-                hint="Set 'engine' in 'run' to 'scip', which solves nonlinear models.",
-            )
-            for at, owner in places
-        ]
+        """Checks beyond the common ones: E523 for each feature HiGHS does not solve, a
+        nonlinear ``expression`` (#348), which SCIP solves (``ithax.engines.features``)."""
+        return unsupported(model, "highs")
 
     def translate(self, model: Model, experiment_id: str | None, workdir: Path) -> None:
         """Writes ``model``'s program to ``workdir/input.json``. An optimization model has

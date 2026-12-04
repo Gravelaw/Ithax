@@ -539,6 +539,8 @@ def test_the_older_examples_and_benchmarks_still_open_under_the_reader(path: Pat
         assert document["format_version"] == "0.8"
     elif path.parent.name == "trade_off":
         assert document["format_version"] == "0.9"
+    elif path.parent.name in ("hs71", "camel", "server_count", "two_sites"):
+        assert document["format_version"] == "0.5"
     else:
         assert document["format_version"] == "0.1"
     result = load_document(document)

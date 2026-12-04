@@ -70,7 +70,14 @@ M5_OPTIMIZATION_CASES = {"product_mix", "knapsack", "assignment", "diet"}
 # The M10 linear program with the indexed layout (AKS-123).
 M10_OPTIMIZATION_CASES = {"transport"}
 #: Spec 2 "Benchmarks": the shortest path over a set and its alias, with a bound per member (#258).
-M20_OPTIMIZATION_CASES = {"shortest_path", "trade_off"}
+M20_OPTIMIZATION_CASES = {
+    "shortest_path",
+    "trade_off",
+    "hs71",
+    "camel",
+    "server_count",
+    "two_sites",
+}
 # The M5 simulation-based search (AKS-109).
 M5_SEARCH_CASES = {"machine_count"}
 M2_BLOCKS = {"source", "server", "delay", "branch", "sink"}
