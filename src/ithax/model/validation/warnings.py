@@ -558,19 +558,74 @@ def _schedule_segments(
     ]
 
 
-def _down_shares(model: Model, failures: Sequence[Component], case: _Case) -> list[Fraction]:
-    """For each failure block, the share of time its one unit is down: mean repair time
-    over mean time to failure plus mean repair time, an alternating renewal process on
-    calendar time (spec 2 "Failure"). Empty when a mean cannot be known."""
+def _age_cycle(
+    distribution: Distribution, fields: Mapping[str, Fraction], age: Fraction
+) -> tuple[Fraction, Fraction] | None:
+    """For a life X of ``distribution`` replaced at ``age``: E[min(X, age)], the mean time
+    up in a cycle, and P(X < age), the chance the cycle ends in a failure (age replacement
+    as a renewal-reward process: Barlow and Proschan, chapter 4). ``None`` for a
+    distribution other than constant, uniform or exponential."""
+    if distribution.dist == "constant":
+        value = fields["value"]
+        return (value, Fraction(1)) if value < age else (age, Fraction(0))
+    if distribution.dist == "uniform":
+        low, high = fields["min"], fields["max"]
+        if high <= low:  # E160 when below; equal is the constant ``low``
+            return (low, Fraction(1)) if low < age else (age, Fraction(0))
+        if age <= low:
+            return age, Fraction(0)
+        if age >= high:
+            return (low + high) / 2, Fraction(1)
+        width = high - low
+        return low + (width**2 - (high - age) ** 2) / (2 * width), (age - low) / width
+    if distribution.dist == "exponential" and fields["mean"] > 0:
+        failed = Fraction(-math.expm1(-float(age / fields["mean"])))
+        return fields["mean"] * failed, failed
+    return None
+
+
+def _down_share(model: Model, failure: Component, case: _Case) -> Fraction | None:
+    """The share of time one unit of a failure process is down: mean time down over mean
+    cycle, an alternating renewal process on calendar time (spec 2 "Failure"); with
+    ``preventive``, the cycle ends at a failure or at the replacement age, whichever comes
+    first (review of PR #388). ``None`` when a mean cannot be known."""
+    up, down = (failure.settings[name] for name in ("time_to_failure", "time_to_repair"))
+    assert isinstance(up, Distribution) and isinstance(down, Distribution)
+    up_mean = _mean(model, up, Dimension.TIME, case)
+    down_mean = _mean(model, down, Dimension.TIME, case)
+    if up_mean is None or down_mean is None:
+        return None
+    preventive = failure.settings.get("preventive")
+    if isinstance(preventive, Mapping):
+        age = _exact(model, _scalar(preventive["age"]), "quantity", case)
+        duration = preventive["duration"]
+        assert isinstance(duration, Distribution)
+        fields = _fields(model, up, Dimension.TIME, case)
+        replacing = _mean(model, duration, Dimension.TIME, case)
+        cycle = None
+        if age is not None and age > 0 and fields is not None:  # E123 otherwise
+            cycle = _age_cycle(up, fields, age)
+        if cycle is None or replacing is None:
+            return None
+        up_mean, failed = cycle
+        down_mean = failed * down_mean + (1 - failed) * replacing
+    if up_mean + down_mean <= 0:
+        return None
+    return down_mean / (up_mean + down_mean)
+
+
+def _down_shares(
+    model: Model, failures: Sequence[Component], nominal: Fraction, case: _Case
+) -> list[Fraction] | None:
+    """One down share per failure process on a block: one for each failure, or one for each
+    unit of ``nominal`` capacity for a failure with ``per_unit`` (#357; review of PR #388).
+    ``None`` when a share cannot be known."""
     shares: list[Fraction] = []
     for failure in failures:
-        up, down = (failure.settings[name] for name in ("time_to_failure", "time_to_repair"))
-        assert isinstance(up, Distribution) and isinstance(down, Distribution)
-        up_mean = _mean(model, up, Dimension.TIME, case)
-        down_mean = _mean(model, down, Dimension.TIME, case)
-        if up_mean is None or down_mean is None or up_mean + down_mean <= 0:
-            return []
-        shares.append(down_mean / (up_mean + down_mean))
+        share = _down_share(model, failure, case)
+        if share is None:
+            return None
+        shares += [share] * (int(nominal) if failure.settings.get("per_unit") is True else 1)
     return shares
 
 
@@ -593,8 +648,9 @@ def _mean_capacity(
         if found is None:
             return None
         segments = found
-    shares = _down_shares(model, failures, case)
-    if len(shares) != len(failures):
+    per_unit = any(failure.settings.get("per_unit") is True for failure in failures)
+    shares = _down_shares(model, failures, nominal, case)
+    if shares is None or (per_unit and schedules):  # which units a schedule takes is unknown
         return None
     failed = {0: Fraction(1)}  # the distribution of the number of failed units
     for share in shares:

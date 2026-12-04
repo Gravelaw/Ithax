@@ -62,3 +62,64 @@ def test_a_replacement_age_is_above_zero() -> None:
     document = case("failure_preventive")
     document["components"][2]["params"]["preventive"]["age"] = "0 h"
     assert codes(document) == [("E123", f"{WEAR}/preventive/age")]
+
+
+def loaded(name: str, service: dict[str, Any]) -> dict[str, Any]:
+    """The benchmark with arrivals every 1 min and the server's ``service`` replaced."""
+    document = case(name)
+    components = {component["id"]: component for component in document["components"]}
+    components["arrivals"]["params"]["interarrival"] = {"dist": "constant", "value": "1 min"}
+    components["till"]["params"]["service"] = service
+    return document
+
+
+def test_w201_counts_a_failure_process_per_unit() -> None:
+    """Review of PR #388: capacity 2, each unit up 100 min and down 25 min on average, so
+    1.6 units on average with ``per_unit`` (1.8 with one process): a load of 1.7 is W201
+    only with ``per_unit``."""
+    document = loaded("failure_per_unit", {"dist": "constant", "value": "1.7 min"})
+    assert [code for code, _ in codes(document)] == ["W201"]
+    assert "1.6" in issues(document)[0].message
+    del document["components"][2]["params"]["per_unit"]
+    assert codes(document) == [("W203", f"{WEAR}/target")]  # one process, no W201
+
+
+def test_w201_counts_preventive_replacement() -> None:
+    """Review of PR #388: life uniform on [0, 10 h], repair 2 h, replaced at 6 h in 1 h:
+    available 4.2/5.8 = 0.724 (0.714 = 5/7 without replacement). A load of 0.72 is W201
+    only without ``preventive``."""
+    document = loaded("failure_preventive", {"dist": "constant", "value": "0.72 min"})
+    assert codes(document) == []
+    del document["components"][2]["params"]["preventive"]
+    assert [code for code, _ in codes(document)] == ["W201"]
+
+
+@pytest.mark.parametrize(
+    ("life", "available"),
+    [
+        ({"dist": "constant", "value": "5 h"}, "0.7143"),  # fails at 5 h before the 6 h age
+        ({"dist": "constant", "value": "8 h"}, "0.8571"),  # replaced at 6 h: 6/7
+        ({"dist": "exponential", "mean": "5 h"}, "0.6729"),
+        ({"dist": "uniform", "min": "7 h", "max": "9 h"}, "0.8571"),  # always replaced
+        ({"dist": "uniform", "min": "1 h", "max": "3 h"}, "0.5"),  # always fails: 2/4
+    ],
+)
+def test_w201_names_the_available_share_under_replacement(
+    life: dict[str, Any], available: str
+) -> None:
+    document = loaded("failure_preventive", {"dist": "constant", "value": "0.99 min"})
+    document["components"][2]["params"]["time_to_failure"] = life
+    [issue] = issues(document)
+    assert issue.code == "W201"
+    assert f"capacity of {available}" in issue.message
+
+
+def test_w201_is_not_judged_for_replacement_of_another_life() -> None:
+    document = loaded("failure_preventive", {"dist": "constant", "value": "0.99 min"})
+    document["components"][2]["params"]["time_to_failure"] = {
+        "dist": "triangular",
+        "min": "1 h",
+        "mode": "2 h",
+        "max": "9 h",
+    }
+    assert codes(document) == []
