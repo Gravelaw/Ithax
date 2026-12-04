@@ -598,7 +598,19 @@ class _Searcher:
                 if chosen.index != 0 and not self.confirm(chosen):
                     return None
                 return Selection("kn", True, delta, confidence, len(compared), None, chosen.index)
-            reason = "stopped_early"
+            reason = "replication_cap" if outcome.capped else "stopped_early"
+            if not self.confirmation():
+                return None
+            return Selection(
+                "top_three",
+                False,
+                delta,
+                confidence,
+                len(compared),
+                reason,
+                in_contention=outcome.in_contention,
+                cap=outcome.cap,
+            )
         if not self.confirmation():
             return None
         return Selection("top_three", False, delta, confidence, len(compared), reason)

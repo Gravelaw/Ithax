@@ -117,7 +117,8 @@ def test_run_kn_is_cut_short_by_an_undefined_objective() -> None:
 def test_run_kn_is_cut_short_at_its_replication_cap() -> None:
     # A zone far too small for the noise: KN's own limit is about 1e400 replications.
     runner = scripted({0: 0.0, 1: 0.0}, spread=1.0)
-    assert run_kn([0, 1], 10, 10, 1e-200, 0.05, True, runner) == KnOutcome(None)
+    outcome = run_kn([0, 1], 10, 10, 1e-200, 0.05, True, runner)
+    assert outcome == KnOutcome(None, capped=True, in_contention=(0, 1), cap=KN_REPLICATION_CAP)
     assert max(first + count for _, first, count in runner.calls) == 10 + KN_REPLICATION_CAP
 
 
@@ -163,6 +164,7 @@ def test_kn_selects_the_best_setting_with_the_guarantee(tmp_path: Path) -> None:
         "confidence": 0.95,
         "compared": 5,
         "reason": None,
+        "in_contention": [],
         "statement": "Compared 5 settings. If one of them is truly better than every other "
         "by at least 0.5 s, this method picks it at least 95% of the time. This assumes "
         "replication results are roughly normal.",
@@ -241,3 +243,23 @@ def test_kn_rounds_of_huge_values_compute_no_statistics(tmp_path: Path) -> None:
     found = search_of_summary(run(document, tmp_path))
     assert found["selection"]["procedure"] in ("kn", "top_three")
     assert found["status"] == "feasible"
+
+
+def test_kn_at_its_cap_names_the_settings_left_and_claims_nothing(tmp_path: Path) -> None:
+    # Orchestrator's condition on the cap: every setting of "flat" has mean wait 10 and the
+    # paired differences vary, so with a tiny zone KN can neither eliminate nor stop before
+    # its cap. The result names the settings still in contention, says there is no
+    # guarantee and that it is not a KN selection, and names the remedy.
+    found = search_of_summary(run(zoned("flat", "0.000001 s", high=3), tmp_path))
+    selection = found["selection"]
+    assert selection["procedure"] == "top_three"
+    assert selection["guarantee"] is False
+    assert selection["reason"] == "replication_cap"
+    assert selection["in_contention"] == [0, 1, 2]
+    assert selection["statement"] == (
+        "No correct-selection guarantee: the selection procedure stopped at its limit of "
+        f"{KN_REPLICATION_CAP} replications per setting with 3 settings still in contention "
+        "(candidates 0, 1, 2, numbered from 0, the starting values), so the best shown is "
+        "from the usual confirmation of the best search averages, not a KN selection. A "
+        "larger indifference zone lets it finish."
+    )

@@ -49,7 +49,12 @@ KN_REPLICATION_CAP = 1000
 
 #: Why a selection gives no guarantee.
 Reason = Literal[
-    "no_indifference_zone", "constraints", "too_many_settings", "too_few_settings", "stopped_early"
+    "no_indifference_zone",
+    "constraints",
+    "too_many_settings",
+    "too_few_settings",
+    "stopped_early",
+    "replication_cap",
 ]
 
 #: Runs ``count`` replications of the compared setting ``key`` from replication ``first`` and
@@ -71,14 +76,23 @@ class Selection:
     compared: int
     reason: Reason | None
     selected: int | None = None
+    #: The settings still in contention when KN stopped at its replication cap, by
+    #: candidate number (``replication_cap`` only).
+    in_contention: tuple[int, ...] = ()
+    #: The cap KN stopped at, replications per setting (``replication_cap`` only).
+    cap: int | None = None
 
 
 @dataclass(frozen=True)
 class KnOutcome:
-    """KN's selection, or ``cancelled``, or ``None`` with neither when it was cut short."""
+    """KN's selection, or ``cancelled``, or ``None`` with neither when it was cut short;
+    ``capped`` when it stopped at ``cap`` with ``in_contention`` left."""
 
     selected: int | None
     cancelled: bool = False
+    capped: bool = False
+    in_contention: tuple[int, ...] = ()
+    cap: int | None = None
 
 
 def selection_reason(zone: float | None, constrained: bool, compared: int) -> Reason | None:
@@ -138,7 +152,7 @@ def run_kn(
     cap = max(KN_REPLICATION_CAP, 10 * n0)
     while kn.selected is None:  # bound: KN stops by r = max N_i + 1, n0 replications a round
         if kn.r >= cap:
-            return KnOutcome(None)
+            return KnOutcome(None, capped=True, in_contention=kn.survivors, cap=cap)
         batch = _stage(kn.survivors, first + kn.r, n0, sign, run)
         if isinstance(batch, KnOutcome):
             return batch
@@ -160,12 +174,29 @@ _REASON_TEXT: Mapping[Reason, str] = {
     "too_many_settings": f"more than {MAX_COMPARED} settings were compared.",
     "too_few_settings": "fewer than two settings had a defined objective.",
     "stopped_early": "the selection procedure stopped early.",
+    "replication_cap": "the selection procedure stopped at its replication limit.",
 }
+
+
+def _capped_statement(selection: Selection) -> str:
+    """KN stopped at its cap before one setting was left (orchestrator's condition on the
+    cap, 2026-12-04): which settings were left, that there is no guarantee, and what helps."""
+    left = selection.in_contention
+    names = ", ".join(str(index) for index in left)
+    return (
+        f"No correct-selection guarantee: the selection procedure stopped at its limit of "
+        f"{selection.cap} replications per setting with {len(left)} settings still in "
+        f"contention (candidates {names}, numbered from 0, the starting values), so the best "
+        "shown is from the usual confirmation of the best search averages, not a KN "
+        "selection. A larger indifference zone lets it finish."
+    )
 
 
 def statement(selection: Selection, unit: str) -> str:
     """What the result may claim (judge decision on #300, condition 6): Theorem 1 over the
     settings compared, never "within δ of the best" or "optimal"."""
+    if selection.reason == "replication_cap":
+        return _capped_statement(selection)
     if not selection.guarantee or selection.indifference_zone is None:
         reason = selection.reason or "stopped_early"
         return f"No correct-selection guarantee: {_REASON_TEXT[reason]}"
@@ -189,5 +220,6 @@ def selection_entry(selection: Selection, unit: str) -> dict[str, Any]:
         "confidence": selection.confidence,
         "compared": selection.compared,
         "reason": selection.reason,
+        "in_contention": list(selection.in_contention),
         "statement": statement(selection, unit),
     }
