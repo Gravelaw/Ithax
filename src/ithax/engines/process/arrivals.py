@@ -17,6 +17,9 @@ from typing import Any
 
 __all__ = ["DEFAULT_PERIOD_S", "RateSchedule"]
 
+#: Beyond 2**53 periods a float cannot tell one period's start from the next.
+_EXACT_CYCLES = 2.0**53
+
 #: Spec 2: the period of an ``arrival_rate`` without one, as a schedule's.
 DEFAULT_PERIOD_S = 86_400.0
 
@@ -45,8 +48,10 @@ class RateSchedule:
         infinity when no float time reaches it. Callers check ``per_period`` above 0 first;
         validation keeps it finite (E123)."""
         ratio = cumulative / self.per_period
-        if not math.isfinite(ratio):  # a rate too small for a float: never reached (#373)
-            return math.inf
+        if not ratio < _EXACT_CYCLES:
+            # So many periods that a float cannot place the time within one (review of PR
+            # #373): the time is the cumulative value over the mean rate, or never.
+            return cumulative * (self.period / self.per_period)
         cycles = math.floor(ratio)
         rest = cumulative - cycles * self.per_period
         if rest >= self.per_period:  # rounding at a period's end
