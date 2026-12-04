@@ -137,4 +137,9 @@ def expand(program: IndexedProgram) -> LinearProgram:
         for position, constraint in enumerate(program.constraints)
         for combination in combinations(program.sets, constraint.over)
     )
-    return LinearProgram(variables=variables, objective=objective, constraints=constraints)
+    return LinearProgram(
+        variables=variables,
+        objective=objective,
+        constraints=constraints,
+        trade_off=program.trade_off,
+    )

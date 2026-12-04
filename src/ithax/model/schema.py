@@ -291,6 +291,8 @@ def _per_member_places(document: Mapping[str, Any]) -> list[tuple[list[Segment],
     """Where a file uses what format 0.4 added (#258), each with what it is: an alias
     set, a term's ``index``, a table as a variable's bound."""
     places: list[tuple[list[Segment], str]] = []
+    if "trade_off" in document:
+        places.append((["trade_off"], "A 'trade_off'"))
     sets = document.get("sets")
     if isinstance(sets, dict):
         places += [

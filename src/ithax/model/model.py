@@ -259,12 +259,34 @@ class LinearConstraint:
 
 
 @dataclass(frozen=True)
+class Goal:
+    """One more objective of a trade-off (#349): ``linear`` coefficients by variable name,
+    an expanded name for an indexed variable."""
+
+    id: str
+    sense: Sense
+    linear: Mapping[str, int | float]
+
+
+@dataclass(frozen=True)
+class TradeOff:
+    """The ``trade_off`` of an ``optimization`` model (format 0.4; #349; B1): the method
+    (``weighted_sum`` or ``epsilon_constraint``), the objectives beside ``objective``, and
+    how many points to take along each."""
+
+    method: Literal["weighted_sum", "epsilon_constraint"]
+    goals: tuple[Goal, ...]
+    points: int
+
+
+@dataclass(frozen=True)
 class LinearProgram:
     """The ``optimization`` domain's content (spec 2 "Mathematical optimization")."""
 
     variables: tuple[Variable, ...]
     objective: LinearObjective
     constraints: tuple[LinearConstraint, ...]
+    trade_off: TradeOff | None = None
 
 
 @dataclass(frozen=True)
@@ -344,6 +366,8 @@ class IndexedProgram:
     variables: tuple[IndexedVariable, ...]
     objective: IndexedObjective
     constraints: tuple[IndexedConstraint, ...]
+    #: The trade-off, if any (#349); its goals' ``linear`` names are flat names.
+    trade_off: TradeOff | None = None
     #: Each alias set (format 0.4; #258) and the set whose members it has; ``sets`` holds
     #: the alias with those members.
     aliases: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))

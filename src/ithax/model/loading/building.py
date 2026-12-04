@@ -4,6 +4,7 @@ converted (``ithax.model.units``), and each one that cannot be is an issue at it
 
 from __future__ import annotations
 
+import math
 from collections.abc import Collection, Mapping, Sequence
 from types import MappingProxyType
 from typing import Any
@@ -50,6 +51,7 @@ from ithax.model.model import (
     Distribution,
     Endpoint,
     Experiment,
+    Goal,
     IndexedConstraint,
     IndexedObjective,
     IndexedProgram,
@@ -70,6 +72,7 @@ from ithax.model.model import (
     Table,
     TableRef,
     Term,
+    TradeOff,
 )
 from ithax.model.units import (
     Dimension,
@@ -81,6 +84,19 @@ from ithax.model.units import (
 )
 from ithax.model.validation import InstalledEngine, engine_issues
 from ithax.strict_json import is_number
+
+#: The methods of a ``trade_off`` (#349), and the most solves one may take.
+_METHODS = ("weighted_sum", "epsilon_constraint")
+MAX_SOLVES = 1000
+
+
+def solve_count(method: str, objectives: int, points: int) -> int:
+    """How many solves a trade-off takes besides the payoff table: ε-constraint one per
+    combination of the other objectives' points; weighted sum one per weight vector of a
+    grid of ``points`` steps over the simplex (``points - 1`` choose ...)."""
+    if method == "epsilon_constraint":
+        return int(points ** (objectives - 1))
+    return math.comb(points - 1 + objectives - 1, objectives - 1)
 
 
 def _show(value: object) -> str:
@@ -979,6 +995,7 @@ class _Builder:
                         rhs=rhs,
                     )
                 )
+        trade_off = self.trade_off(document["trade_off"]) if "trade_off" in document else None
         if (
             len(self.issues) != before
             or sense is None
@@ -987,6 +1004,7 @@ class _Builder:
         ):
             return None
         declared = IndexedProgram(
+            trade_off=trade_off,
             aliases=MappingProxyType(aliases),
             sets=MappingProxyType(sets),
             tables=MappingProxyType(tables),
@@ -1019,6 +1037,71 @@ class _Builder:
                 "Write coefficients whose sum is a number of at most about 1.8e308.",
             )
             return None
+
+    def trade_off(self, raw: Mapping[str, Any]) -> TradeOff | None:
+        """The ``trade_off`` (format 0.4; #349): its method, its goals beside ``objective``
+        and its points per goal (5 when left out). E123 for a word or count out of its list
+        or range; E521 for no goal, a goal id used twice or named ``objective``, or more
+        than ``MAX_SOLVES`` solves."""
+        at: Segments = ("trade_off",)
+        method = self.word(raw["method"], _METHODS, "the 'method' of 'trade_off'", (*at, "method"))
+        points: int | float | None = 5
+        if "points" in raw:
+            where = "the 'points' of 'trade_off'"
+            points = self.number(raw["points"], where, (*at, "points"), integer=True)
+            if points is not None and not 2 <= points <= 101:
+                self.issue(
+                    "E123",
+                    (*at, "points"),
+                    f"In {where}, {points} is outside 2 to 101.",
+                    "Take from 2 to 101 points along each goal.",
+                )
+                points = None
+        goals = self.goals(raw["objectives"])
+        if method is None or points is None or goals is None:
+            return None
+        if solve_count(method, len(goals) + 1, int(points)) > MAX_SOLVES:
+            self.issue(
+                "E521",
+                (*at, "points"),
+                f"The 'trade_off' needs more than {MAX_SOLVES} solves with {len(goals) + 1} "
+                f"objectives and {points} points along each.",
+                "Take fewer points, or fewer objectives.",
+            )
+            return None
+        return TradeOff(method, goals, int(points))  # type: ignore[arg-type]  # one of _METHODS
+
+    def goals(self, raw: Sequence[Mapping[str, Any]]) -> tuple[Goal, ...] | None:
+        """The objectives of a ``trade_off`` beside ``objective``: at least one, each with
+        its own id other than ``objective``."""
+        at: Segments = ("trade_off", "objectives")
+        if not raw:
+            self.issue(
+                "E521",
+                at,
+                "The 'objectives' of 'trade_off' is empty.",
+                "Add the objective to weigh against 'objective'.",
+            )
+            return None
+        goals: list[Goal] = []
+        seen = {"objective"}
+        before = len(self.issues)
+        for position, item in enumerate(raw):
+            here = (*at, position)
+            if item["id"] in seen:
+                self.issue(
+                    "E521",
+                    (*here, "id"),
+                    f"The goal id '{item['id']}' is already used in 'trade_off'.",
+                    "Give each goal its own id other than 'objective'.",
+                )
+            seen.add(item["id"])
+            owner = f"goal '{item['id']}'"
+            sense = self.word(item["sense"], _SENSES, f"the 'sense' of {owner}", (*here, "sense"))
+            linear = self.linear(item["linear"], owner, here)
+            if sense is not None and linear is not None:
+                goals.append(Goal(item["id"], sense, linear))  # type: ignore[arg-type]
+        return tuple(goals) if len(self.issues) == before else None
 
     def set_members(
         self, raw: Mapping[str, Any]

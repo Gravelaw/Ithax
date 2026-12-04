@@ -40,6 +40,11 @@ def program_issues(model: Model) -> list[Issue]:
         (("constraints", index), f"constraint {_quote(constraint.id)}", constraint.linear)
         for index, constraint in enumerate(declared.constraints)
     ]
+    if declared.trade_off is not None:
+        owners += [
+            (("trade_off", "objectives", index), f"goal {_quote(goal.id)}", goal.linear)
+            for index, goal in enumerate(declared.trade_off.goals)
+        ]
     issues: list[Issue] = []
     for at, owner, linear in owners:
         for name in linear:

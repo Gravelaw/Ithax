@@ -246,6 +246,7 @@ def solve(
     *,
     options: Mapping[str, object] | None = None,
     stop: Callable[[], bool] = lambda: False,
+    probe: bool = True,
 ) -> Outcome:
     """Solves ``program`` with HiGHS; ``options`` are HiGHS options for every solve (the
     adapter passes none). ``stop`` is asked before each alternate-optimum probe, and a
@@ -289,6 +290,8 @@ def solve(
         float(pyo.value(built.model.objective)), _size(program.objective.linear, values)
     )
     found = Outcome("optimal", objective, values, slacks, duals)
+    if not probe:  # a trade-off's points (#349) are not probed for other plans
+        return found
     return replace(found, alternate=_has_alternate(program, found, given, stop))
 
 

@@ -527,7 +527,7 @@ def test_the_older_examples_and_benchmarks_still_open_under_the_reader(path: Pat
     document = json.loads(path.read_text(encoding="utf-8"))
     if path.parent.name == "transport":
         assert document["format_version"] == "0.2"
-    elif path.parent.name == "shortest_path":
+    elif path.parent.name in ("shortest_path", "trade_off"):
         assert document["format_version"] == "0.4"
     else:
         assert document["format_version"] == "0.1"

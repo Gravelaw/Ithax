@@ -1,0 +1,204 @@
+"""A trade-off front by weighted sum or ε-constraint, one HiGHS solve per point (#349; B1;
+spec 2 "Several objectives").
+
+Nothing here optimizes: each point is a linear program built from the model's and solved by
+``solver.solve`` (guide rule 7). With the objectives f_0 (the model's ``objective``) to
+f_k, each turned to a minimization by its sign s_i:
+
+- **Payoff table.** For each objective, its best value, then (lexicographically) the best
+  sum of the others' scaled values with it held there, so each row is Pareto optimal. The
+  ideal is each objective's best; the nadir estimate its worst over the rows; the range
+  their difference (1 where it is 0).
+- **Weighted sum.** For each weight vector of a grid of ``points - 1`` steps over the
+  simplex, minimize sum_i w_i s_i f_i / range_i, plus ``AUGMENT`` times every scaled
+  objective so a tie goes to a Pareto-optimal plan.
+- **ε-constraint** (Haimes, Lasdon and Wismer 1971). For each grid of ``points`` values of
+  each other objective from its ideal to its nadir, minimize s_0 f_0 / range_0, plus the
+  same small sum, with s_i f_i <= s_i e_i.
+
+The points found are kept when no other point is at least as good in every objective and
+better in one, without repeats, ordered by f_0 from its worst value to its best.
+"""
+
+from __future__ import annotations
+
+import itertools
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from types import MappingProxyType
+
+from ithax.engines.optimize.solver import Outcome, clean, solve
+from ithax.model.model import Goal, LinearConstraint, LinearObjective, LinearProgram
+
+__all__ = ["AUGMENT", "Point", "front"]
+
+#: The weight of the small sum that breaks ties toward Pareto-optimal plans.
+AUGMENT = 1e-6
+#: Two points whose values differ by no more than this (relative above 1) are one point.
+SAME = 1e-9
+
+
+@dataclass(frozen=True)
+class Point:
+    """One point of the front: each objective's value by id, and the plan."""
+
+    values: Mapping[str, float]
+    variables: Mapping[str, float]
+
+
+def _goals(program: LinearProgram) -> list[Goal]:
+    assert program.trade_off is not None
+    first = Goal("objective", program.objective.sense, program.objective.linear)
+    return [first, *program.trade_off.goals]
+
+
+def _sign(goal: Goal) -> float:
+    return 1.0 if goal.sense == "minimize" else -1.0
+
+
+def _value(linear: Mapping[str, int | float], values: Mapping[str, float]) -> float:
+    return sum(float(coefficient) * values.get(name, 0.0) for name, coefficient in linear.items())
+
+
+def _combined(parts: Sequence[tuple[float, Goal]]) -> dict[str, float]:
+    """The coefficients of sum(weight * s_goal * goal)."""
+    total: dict[str, float] = {}
+    for weight, goal in parts:
+        for name, coefficient in goal.linear.items():
+            total[name] = total.get(name, 0.0) + weight * _sign(goal) * float(coefficient)
+    return total
+
+
+def _limit(name: str, goal: Goal, bound: float) -> LinearConstraint:
+    """s * goal <= s * bound: no worse than ``bound``."""
+    op = "<=" if goal.sense == "minimize" else ">="
+    return LinearConstraint(name, MappingProxyType(dict(goal.linear)), op, bound)  # type: ignore[arg-type]
+
+
+def _solve(
+    program: LinearProgram,
+    linear: Mapping[str, float],
+    extra: Sequence[LinearConstraint],
+    options: Mapping[str, object],
+) -> Outcome:
+    built = LinearProgram(
+        variables=program.variables,
+        objective=LinearObjective("minimize", MappingProxyType(dict(linear))),
+        constraints=(*program.constraints, *extra),
+    )
+    return solve(built, options=options, probe=False)
+
+
+def _point(goals: Sequence[Goal], outcome: Outcome) -> Point:
+    values = {goal.id: clean(_value(goal.linear, outcome.values)) for goal in goals}
+    return Point(MappingProxyType(values), MappingProxyType(dict(outcome.values)))
+
+
+def _payoff(
+    program: LinearProgram, goals: Sequence[Goal], options: Mapping[str, object]
+) -> list[Point]:
+    rows: list[Point] = []
+    for goal in goals:
+        best = _solve(program, _combined([(1.0, goal)]), (), options)
+        if best.status != "optimal":
+            continue
+        others = [(1.0, other) for other in goals if other is not goal]
+        hold = _limit("trade_off_hold", goal, _value(goal.linear, best.values))
+        lexicographic = _solve(program, _combined(others), (hold,), options)
+        rows.append(_point(goals, lexicographic if lexicographic.status == "optimal" else best))
+    return rows
+
+
+def _weights(count: int, steps: int) -> Iterator[tuple[float, ...]]:
+    """Every vector of ``count`` multiples of 1/steps summing to 1."""
+    for cut in itertools.combinations(range(steps + count - 1), count - 1):
+        bounds = (-1, *cut, steps + count - 1)
+        yield tuple((bounds[i + 1] - bounds[i] - 1) / steps for i in range(count))
+
+
+def _scaled(
+    goals: Sequence[Goal], ranges: Mapping[str, float], weights: Sequence[float]
+) -> list[tuple[float, Goal]]:
+    return [
+        (weight / ranges[goal.id] + AUGMENT / ranges[goal.id], goal)
+        for weight, goal in zip(weights, goals, strict=True)
+    ]
+
+
+def _candidates(
+    program: LinearProgram,
+    goals: Sequence[Goal],
+    rows: Sequence[Point],
+    options: Mapping[str, object],
+    stop: Callable[[], bool],
+) -> Iterator[Point]:
+    assert program.trade_off is not None
+    trade_off = program.trade_off
+    best = {g.id: min(_sign(g) * row.values[g.id] for row in rows) * _sign(g) for g in goals}
+    worst = {g.id: max(_sign(g) * row.values[g.id] for row in rows) * _sign(g) for g in goals}
+    ranges = {g.id: abs(worst[g.id] - best[g.id]) or 1.0 for g in goals}
+    steps = trade_off.points - 1
+    if trade_off.method == "weighted_sum":
+        plans: Iterator[tuple[list[tuple[float, Goal]], list[LinearConstraint]]] = (
+            (_scaled(goals, ranges, weights), []) for weights in _weights(len(goals), steps)
+        )
+    else:
+        grids = [
+            [best[g.id] + (worst[g.id] - best[g.id]) * i / steps for i in range(steps + 1)]
+            for g in goals[1:]
+        ]
+        plans = (
+            (
+                _scaled(goals, ranges, (1.0,) + (0.0,) * (len(goals) - 1)),
+                [_limit(f"trade_off_{g.id}", g, e) for g, e in zip(goals[1:], bounds, strict=True)],
+            )
+            for bounds in itertools.product(*grids)
+        )
+    for parts, extra in plans:
+        if stop():
+            return
+        outcome = _solve(program, _combined(parts), extra, options)
+        if outcome.status == "optimal":
+            yield _point(goals, outcome)
+
+
+def _same(a: float, b: float) -> bool:
+    return abs(a - b) <= SAME * max(1.0, abs(a), abs(b))
+
+
+def _dominates(goals: Sequence[Goal], a: Point, b: Point) -> bool:
+    no_worse = all(
+        _sign(g) * a.values[g.id] <= _sign(g) * b.values[g.id]
+        or _same(a.values[g.id], b.values[g.id])
+        for g in goals
+    )
+    better = any(
+        _sign(g) * a.values[g.id] < _sign(g) * b.values[g.id]
+        and not _same(a.values[g.id], b.values[g.id])
+        for g in goals
+    )
+    return no_worse and better
+
+
+def front(
+    program: LinearProgram,
+    options: Mapping[str, object] | None = None,
+    stop: Callable[[], bool] = lambda: False,
+) -> list[Point]:
+    """The trade-off front of ``program`` (which has a ``trade_off``); empty when no point
+    solves to optimality. ``stop`` is asked before each solve after the payoff table."""
+    given = dict(options or {})
+    goals = _goals(program)
+    rows = _payoff(program, goals, given)
+    if not rows:
+        return []
+    found = [*rows, *_candidates(program, goals, rows, given, stop)]
+    kept: list[Point] = []
+    for point in found:
+        if any(_dominates(goals, other, point) for other in found):
+            continue
+        if any(all(_same(point.values[g.id], k.values[g.id]) for g in goals) for k in kept):
+            continue
+        kept.append(point)
+    first = goals[0]
+    return sorted(kept, key=lambda point: -_sign(first) * point.values[first.id])

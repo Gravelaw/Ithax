@@ -14,12 +14,15 @@ from __future__ import annotations
 from collections.abc import Mapping
 from pathlib import Path
 from types import MappingProxyType
+from typing import Any
 
 from ithax.model.model import (
+    Goal,
     LinearConstraint,
     LinearObjective,
     LinearProgram,
     Model,
+    TradeOff,
     Variable,
 )
 from ithax.strict_json import encode_json, read_json_object_file
@@ -70,6 +73,15 @@ def write_input(model: Model, workdir: Path) -> Path:
             for constraint in program.constraints
         ],
     }
+    if program.trade_off is not None:
+        document["trade_off"] = {
+            "method": program.trade_off.method,
+            "points": program.trade_off.points,
+            "goals": [
+                {"id": goal.id, "sense": goal.sense, "linear": _linear(goal.linear)}
+                for goal in program.trade_off.goals
+            ],
+        }
     data = encode_json(document)
     workdir.mkdir(parents=True, exist_ok=True)
     path = workdir / INPUT_FILE
@@ -98,4 +110,16 @@ def read_input(workdir: Path) -> LinearProgram:
             )
             for item in document["constraints"]
         ),
+        trade_off=_trade_off(document.get("trade_off")),
     )
+
+
+def _trade_off(raw: Mapping[str, Any] | None) -> TradeOff | None:
+    """The trade-off ``write_input`` wrote (#349), or ``None``."""
+    if raw is None:
+        return None
+    goals = tuple(
+        Goal(item["id"], item["sense"], MappingProxyType(dict(item["linear"])))
+        for item in raw["goals"]
+    )
+    return TradeOff(method=raw["method"], goals=goals, points=raw["points"])
