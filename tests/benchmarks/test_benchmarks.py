@@ -2,8 +2,8 @@
 
 Each folder ``benchmarks/<case>/`` holds ``model.json`` (a fixed ``seed``) and
 ``expected.json``, a list of ``{metric, value, method, source, milestone}``. The test marked
-``benchmark`` runs every case whose milestone is not later than the current one
-(``conftest.CURRENT_MILESTONE``) through its engine adapter in ``tmp_path`` and checks each
+``benchmark`` runs every case whose milestone is at or before ``conftest.LAST_CLOSED``, or
+is one of ``conftest.ACTIVE``, through its engine adapter in ``tmp_path`` and checks each
 known answer:
 
 - ``three_se``: |estimate - known| <= 3 x SE, the estimate being the mean of the
@@ -149,9 +149,10 @@ def milestone_number(milestone: str) -> int:
     return int(match.group(1))
 
 
-def is_due(milestone: str, current: str) -> bool:
-    """Whether a case of ``milestone`` runs at ``current``: not when it is later."""
-    return milestone_number(milestone) <= milestone_number(current)
+def is_due(milestone: str, current: str, active: frozenset[str] = frozenset()) -> bool:
+    """Whether a case of ``milestone`` runs when ``current`` is the last closed milestone and
+    ``active`` the milestones in progress: at or before ``current``, or active."""
+    return milestone in active or milestone_number(milestone) <= milestone_number(current)
 
 
 def read_case(case: str) -> tuple[dict[str, Any], list[Expected]]:
@@ -340,23 +341,27 @@ def emitted_metrics(model: Model) -> set[str]:
 
 @pytest.mark.benchmark
 @pytest.mark.parametrize("case", CASES)
-def test_benchmark(case: str, tmp_path: Path, current_milestone: str) -> None:
+def test_benchmark(case: str, tmp_path: Path, build_progress: tuple[str, frozenset[str]]) -> None:
     document, expected = read_case(case)
     milestone = case_milestone(expected)
-    if not is_due(milestone, current_milestone):
-        pytest.skip(f"{case} is a {milestone} case; the build is at {current_milestone}")
+    last_closed, active = build_progress
+    if not is_due(milestone, last_closed, active):
+        pytest.skip(f"{case} is a {milestone} case; {last_closed} is the last closed")
     found = failures(case, expected, run_case(document, tmp_path))
     assert not found, "\n".join(found)
 
 
 @pytest.mark.benchmark_coverage
 @pytest.mark.parametrize("case", CASES)
-def test_benchmark_coverage(case: str, tmp_path: Path, current_milestone: str) -> None:
+def test_benchmark_coverage(
+    case: str, tmp_path: Path, build_progress: tuple[str, frozenset[str]]
+) -> None:
     """Spec 2 seed-change rule: 20 consecutive seeds from the fixed one, 19 must pass."""
     document, expected = read_case(case)
     milestone = case_milestone(expected)
-    if not is_due(milestone, current_milestone):
-        pytest.skip(f"{case} is a {milestone} case; the build is at {current_milestone}")
+    last_closed, active = build_progress
+    if not is_due(milestone, last_closed, active):
+        pytest.skip(f"{case} is a {milestone} case; {last_closed} is the last closed")
     if is_optimization(document):
         pytest.skip(f"{case} is an optimization case: it has no seed to vary")
     first = int(document["experiments"][0]["seed"])
@@ -495,6 +500,9 @@ def test_milestone_numbers_compare_as_numbers() -> None:
     assert is_due("M2", "M2") and is_due("M1", "M2")
     assert not is_due("M4", "M2")
     assert not is_due("M10", "M2") and is_due("M10", "M10")
+    # An active milestone runs before the ones between it and the last closed close.
+    assert is_due("M20", "M17", frozenset({"M18", "M20"}))
+    assert not is_due("M19", "M17", frozenset({"M18", "M20"}))
     for bad in ("m2", "M", "M2a", "2"):
         with pytest.raises(ValueError, match="not a milestone name"):
             milestone_number(bad)
