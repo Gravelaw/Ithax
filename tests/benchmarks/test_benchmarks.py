@@ -69,6 +69,8 @@ M2_CASES = {"mm1", "mm2", "tandem", "delay", "branch"}
 M5_OPTIMIZATION_CASES = {"product_mix", "knapsack", "assignment", "diet"}
 # The M10 linear program with the indexed layout (AKS-123).
 M10_OPTIMIZATION_CASES = {"transport"}
+#: Spec 2 "Benchmarks": the shortest path over a set and its alias, with a bound per member (#258).
+M20_OPTIMIZATION_CASES = {"shortest_path"}
 # The M5 simulation-based search (AKS-109).
 M5_SEARCH_CASES = {"machine_count"}
 M2_BLOCKS = {"source", "server", "delay", "branch", "sink"}
@@ -386,7 +388,7 @@ def test_the_four_m5_optimization_cases_exist() -> None:
     """Spec 2 "Benchmark definitions": product mix, knapsack, assignment and diet."""
     assert M5_OPTIMIZATION_CASES <= set(CASES)
     found = {case for case in CASES if is_optimization(read_case(case)[0])}
-    assert found == M5_OPTIMIZATION_CASES | M10_OPTIMIZATION_CASES
+    assert found == M5_OPTIMIZATION_CASES | M10_OPTIMIZATION_CASES | M20_OPTIMIZATION_CASES
 
 
 def test_the_m10_transport_case_uses_the_indexed_layout() -> None:
