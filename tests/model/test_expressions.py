@@ -155,3 +155,10 @@ def test_a_linear_model_without_run_engine_still_runs_on_highs() -> None:
     document = json.loads((ROOT / "benchmarks" / "product_mix" / "model.json").read_text("utf-8"))
     result = load_document(copy.deepcopy(document))
     assert result.issues == ()
+
+
+def test_a_number_in_an_expression_is_checked_as_any_coefficient() -> None:
+    # #259: a whole number a float cannot hold exactly is E197 inside an expression too.
+    document = hs71()
+    document["constraints"][0]["expression"] = {"sum": [{"variable": "x1"}, 2**53 + 1]}
+    assert issues(document) == [("E197", "/constraints/0/expression/sum/1")]

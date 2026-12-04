@@ -8,8 +8,12 @@ workflow that runs on a schedule, each long tool (``pytest``, ``mutmut run``) is
 reports a failure also runs when the job was cancelled.
 """
 
+import os
 import re
+import subprocess
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -83,3 +87,53 @@ def test_problems_finds_each_way_out() -> None:
         "8: a report on failure() that a cancelled job skips"
     ]
     assert problems(job + "      - if: failure() || cancelled()\n") == []
+
+
+def _mutmut_step() -> str:
+    """The script of mutation.yml's "Run mutmut" step, dedented."""
+    lines = (WORKFLOWS / "mutation.yml").read_text(encoding="utf-8").splitlines()
+    start = next(i for i, line in enumerate(lines) if line.strip() == "- name: Run mutmut")
+    run = next(i for i in range(start, len(lines)) if lines[i].strip() == "run: |")
+    indent = len(lines[run + 1]) - len(lines[run + 1].lstrip())
+    body = []
+    for line in lines[run + 1 :]:
+        if line.strip() and len(line) - len(line.lstrip()) < indent:
+            break
+        body.append(line[indent:])
+    return "\n".join(body) + "\n"
+
+
+@pytest.mark.parametrize(
+    ("status", "elapsed", "passes"),
+    [
+        (0, 600, True),  # finished before the limit
+        (124, 11400, True),  # timeout's own status for a run it cut short
+        (1, 11403, True),  # run 47279855811: cut at 190 minutes, status 1 (#372)
+        (1, 600, False),  # a failure before the limit
+        (2, 11399, False),  # a failure just before the limit
+        (137, 600, False),
+    ],
+)
+def test_the_mutmut_step_passes_only_a_run_finished_or_cut_short(
+    tmp_path: Path, status: int, elapsed: int, passes: bool
+) -> None:
+    """#372: the step's own script, with ``timeout`` and ``date`` replaced by stubs."""
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    (stubs / "timeout").write_text(f"#!/bin/sh\nexit {status}\n", encoding="utf-8")
+    clock = tmp_path / "clock"
+    (stubs / "date").write_text(
+        "#!/bin/sh\n"
+        f'if [ -e "{clock}" ]; then echo {1_000_000 + elapsed}; '
+        f'else : > "{clock}"; echo 1000000; fi\n',
+        encoding="utf-8",
+    )
+    for stub in stubs.iterdir():
+        stub.chmod(0o755)
+    env = {**os.environ, "PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}"}
+    done = subprocess.run(
+        ["bash", "-e", "-c", _mutmut_step()], env=env, capture_output=True, timeout=30
+    )
+    assert (done.returncode == 0) is passes, done.stdout
+    if not passes:
+        assert done.returncode == status
