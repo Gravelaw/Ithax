@@ -20,7 +20,8 @@ Phase 3 builds the shared services every physics solver needs once, then adds so
 - **Out:**
   - The list of physical effects and which engine provides each (spec 7).
   - Any field computed by Ithax's own code: no Ithax code integrates a field, solves a linear system, or transfers a field between meshes (guide rule 7; Q5).
-  - Spec 5's Phase 3 items. These are the multibody 3D preview, contacts and vehicles, pedestrians, biomechanics, co-simulation and agent spaces (#231, #237). They stay in spec 5 and are placed by Q10. Only the multibody 3D preview uses this spec's viewer.
+  - Acoustics and vibro-acoustics, deferred ("Deferred domains", #311).
+  - Spec 5's Phase 3 items. These are the multibody 3D preview, contacts and vehicles, pedestrians, biomechanics, co-simulation and agent spaces (#231, #237). They stay in spec 5, in Phase 3's backlog (#315); spec 0's phase table points to that list. The multibody 3D preview will use this spec's viewer, in the backlog, not in the viewer milestone.
 
 ## Shared services
 
@@ -279,21 +280,30 @@ Every annex engine runs as a separate process through its own files (`invocation
 
   In the trials OpenCourant printed "NORMAL TERMINATION" and exited 0 after errors and infinite coordinates, so the exit code alone is never trusted.
 
-## Engine installation (Proposed, Q3)
+## Engine installation (Proposed, #308)
 
-The environment manager installs engines on request; Ithax ships no engine binary.
+Decided by #308 (2026-12-04, option A with conditions). The environment manager installs an engine on demand, when a model first needs it, never when Ithax is installed; Ithax ships no engine binary. No Phase 3 environment-manager work starts before the Phase 2 release; this section is spec text only.
 
-| Route | Engines | How pinned |
-| --- | --- | --- |
-| conda-forge through micromamba, no root | CalculiX 2.24, code\_aster 18.1 (the `nompi` build only) | Build string and SHA-256 from `repodata.json` |
-| A vendor's signed Ubuntu repository | OpenFOAM 14 (Foundation), preCICE 3.5 (`.deb` from its release) | Package version and build; `.deb` SHA-256 |
-| PyPI wheel in its own environment | LAMMPS, Kratos (annex D), PyRolL and ROSS (spec 7) | Version and wheel SHA-256 |
-| Source build from a pinned tag | Elmer 26.2 (878 s in the trial), AdditiveFOAM 2.0 with ExaCA; SU2 and DAMASK only if built without ParMETIS (Open) | Tag, commit and archive SHA-256 |
-| The user installs it from its vendor | DWSIM (annex H) | Ithax checks the version it finds |
+| Route | Engines | How pinned | Run in this research |
+| --- | --- | --- | --- |
+| conda-forge through micromamba, user-level | CalculiX 2.24; code\_aster 18.1, the `nompi` build only | Build string and SHA-256 from `repodata.json` | Yes, both |
+| PyPI wheel in its own environment, user-level | LAMMPS (it needs the mpich wheel and `LD_LIBRARY_PATH` set to its library), Kratos (annex D, process only: BSD-4-Clause), PyRolL and ROSS (spec 7) | Version and wheel SHA-256 | Yes, all four |
+| A vendor's signed Ubuntu repository, needs root | OpenFOAM 14 (Foundation) | Package version and build; `.deb` SHA-256 | Yes |
+| A pinned `.deb` from the project's GitHub release, needs root | preCICE 3.5 | `.deb` SHA-256 | Yes |
+| Source build from a pinned tag | Elmer 26.2 (878 s in the trial); AdditiveFOAM 2.0 with ExaCA | Tag, commit and archive SHA-256 | Elmer yes; AdditiveFOAM not run (refused in the research container; the trials workflow's manual job builds it) |
+| None yet | SU2 and DAMASK (no route without ParMETIS); `ccx_preCICE` (its Ubuntu 24.04 package lists dependencies that cannot be installed); Yade (until annex F settles its open TCP ports 9000 and 21000) | — | SU2 and Yade ran in the research only through routes not adopted here |
+| The user installs it from its vendor | DWSIM (annex H): Ithax detects it at the user's path and only links to DWSIM's own download | Ithax checks the version it finds | Yes |
 
-- **No ParMETIS.** No build that links ParMETIS is installed: its licence allows only non-profit and evaluation use. The MPI build of code\_aster on conda-forge links it; its `nompi` build does not, so code\_aster runs on one process. Every conda-forge SU2 8.x build compiles ParMETIS in, and conda-forge's DAMASK solvers need a PETSc that links it (`docs/research/spec-6-7-council/licences.md`, F1, F2), so SU2 and DAMASK have no install route until a ParMETIS-free source build is tried. The environment manager refuses an environment that contains the `parmetis` package, and the package check scans installed libraries for ParMETIS symbols.
-- **Never downloaded:** OpenCourant's released package, whose deck reader and H3D libraries Siemens licenses for use only, with no right to redistribute (Q4); DWSIM, whose bundled parts await the lawyer (Q3).
+- **A route is confirmed** only once it has run in a trial or a non-gating CI job; any other route is marked "not run", as in the table.
+- **No silent root installs.** For a route that needs root (OpenFOAM 14, preCICE), the environment manager shows the exact commands, pins and checksums, and the user runs or approves them. User-level routes (conda-forge, PyPI) are preferred where one exists.
+- **Source builds** show an estimate of their time and disk space before they start.
+- **No ParMETIS**, refused mechanically. Its licence allows only non-profit and evaluation use. The environment manager refuses any solved environment that contains a `parmetis` package or a binary carrying ParMETIS symbols. This covers every PETSc-based install, preCICE's `petsc-dev` and any DAMASK build among them.
+  - The MPI build of code\_aster on conda-forge links ParMETIS; its `nompi` build does not, so code\_aster runs on one process.
+  - Every conda-forge SU2 8.x build compiles ParMETIS in (`docs/research/spec-6-7-council/licences.md`, F1), so SU2 waits for a ParMETIS-free build.
+  - DAMASK waits because it has no verified route; the council found conda-forge's PETSc 3.26 builds depending on `parmetis` (F2).
+- **Never downloaded:** OpenCourant's released package, whose deck reader and H3D libraries Siemens licenses for use only, with no right to redistribute (#309); DWSIM, whose bundled parts await the lawyer.
 - **WSL 2.** Every route is a Linux route and runs under WSL 2 as on Linux (owner decision of 2026-11-16, #207). None was tried under WSL 2. An acceptance row below covers it.
+- Option C of #308 (ParMETIS builds after a lawyer's reading) may reopen after the legal review. Publishing an Elmer build artefact is a separate annex G question.
 
 ## Annexes
 
@@ -301,31 +311,38 @@ Each annex is its own short spec, written when its turn comes, from the notes be
 
 | Annex | Covers | First engine | Then | Licence (as read) | Run | Note |
 | --- | --- | --- | --- | --- | --- | --- |
-| A | Structural and thermal, with contact and friction; fluid-film bearings (Q6) | CalculiX 2.24 | code\_aster 18.1 (sequential build) as a cross-check (F18, #122) and for viscoelasticity and metallurgy; ROSS 3.2 for bearings | CalculiX **GPL-2.0-only** (about 1,110 source headers say "version 2"; conda-forge's or-later is wrong); code\_aster GPL-3.0-or-later; ROSS Apache-2.0 | Yes: seven benchmarks; code\_aster equal to CalculiX on one mesh to six digits | `spec-6-annex-a-calculix.md`, `spec-6-annex-a-code-aster.md` |
-| B | Fluid flow and coupled heat transfer | OpenFOAM 14, Foundation line (Q1) | SU2 8.5 for compressible flow and adjoint shape optimisation, once a build without ParMETIS exists (Open) | OpenFOAM GPL-3.0-or-later; SU2 LGPL-2.1-or-later (the conda recipe's GPL is wrong) | Yes: Poiseuille second order, cavity within 0.0048 of Ghia's u, duct 1.3 % | `spec-6-annex-b-openfoam.md` |
+| A | Structural and thermal, with contact and friction; bearing and EHL calculators (#311) | CalculiX 2.24 | code\_aster 18.1 (sequential build) as a cross-check (F18, #122) and for viscoelasticity and metallurgy; ROSS 3.2 for fluid-film bearings and Elmer ReynoldsSolver for films, planned with no milestone (#311) | CalculiX **GPL-2.0-only** (about 1,110 source headers say "version 2"; conda-forge's or-later is wrong); code\_aster GPL-3.0-or-later; ROSS Apache-2.0 | Yes: seven benchmarks; code\_aster equal to CalculiX on one mesh to six digits | `spec-6-annex-a-calculix.md`, `spec-6-annex-a-code-aster.md` |
+| B | Fluid flow and coupled heat transfer | OpenFOAM 14, Foundation line (Q1) | SU2 8.5 for compressible flow and adjoint shape optimisation; it waits for a build without ParMETIS (#308) | OpenFOAM GPL-3.0-or-later; SU2 LGPL-2.1-or-later (the conda recipe's GPL is wrong) | Yes: Poiseuille second order, cavity within 0.0048 of Ghia's u, duct 1.3 % | `spec-6-annex-b-openfoam.md` |
 | C | Explicit dynamics and sheet forming | OpenCourant, the maintained fork of OpenRadioss, after its first formal release (Q4) | None adopted; Kratos or MOOSE if OpenCourant stalls | AGPL-3.0-or-later; its released starter needs Siemens's proprietary deck reader, and the open reader built from source crashed on every deck (Q4) | Yes: elastic bar on a wall within 0.11 %; copper rod shortening +2.6 % against a code-to-code reference, on one coarse mesh | `spec-6-annex-c-explicit.md` |
-| D | Bulk forming with automatic remeshing; rolling (Q6) | Orchestration over annex A or C engines, with Mmg as remesher and Kratos for field transfer (Q5); PyRolL 3.1 for Sketch-level flat passes | code\_aster `PROJ_CHAMP` for transfer | Mmg LGPL-3.0-or-later; Kratos BSD-4-Clause, with an advertising clause and no licence file in its wheels, bundling Mmg 5.5.1 (Q2); PyRolL BSD-3-Clause | Transfer only: nodal field exact (1.8e-15), closest-point integration-point transfer 0.12 on a field of range 3 | `spec-6-annex-d-remeshing.md`, `spec-7-forming-friction.md` |
-| E | Materials and metallurgy | pycalphad 0.12 for equilibria; code\_aster for transformations and hardness | DAMASK 3.1 for crystal plasticity, once built without ParMETIS (Open); kawin 0.5 for precipitation (Q10) | pycalphad MIT (symengine bundles LGPL-3.0-or-later libraries); DAMASK **AGPL-3.0-or-later** | Yes: Fe–C eutectoid 999.69 K at 0.762 wt% C, eutectic 1421.31 K, against 999.68 K and 1421.31 K published | `spec-6-annex-e-materials.md` |
-| F | Particles and bulk solids | LAMMPS with its GRANULAR package (Q3) | Yade; LIGGGHTS-PUBLIC not adopted (last code commit 2023-04) | LAMMPS **GPL-2.0-only**; Yade, LIGGGHTS GPL-2.0-or-later | Yes: Hertz contact time within 1.8e-8 in all three | `spec-6-annex-f-particles.md` |
+| D | Bulk forming with automatic remeshing | Orchestration over annex A or C engines, with Mmg as remesher and field transfer by Kratos (rule 7); PyRolL 3.1, planned for hot groove rolling, not the rolling template's engine (#311) | code\_aster `PROJ_CHAMP` for transfer | Mmg LGPL-3.0-or-later; Kratos BSD-4-Clause, with an advertising clause and no licence file in its wheels, bundling Mmg 5.5.1 (Q2); PyRolL BSD-3-Clause | Transfer only: nodal field exact (1.8e-15), closest-point integration-point transfer 0.12 on a field of range 3 | `spec-6-annex-d-remeshing.md`, `spec-7-forming-friction.md` |
+| E | Materials and metallurgy | pycalphad 0.12 for equilibria; code\_aster for transformations and hardness | DAMASK 3.1 for crystal plasticity, once it has a verified route without ParMETIS (#308); kawin 0.5 for precipitation, after the annex E benchmarks (#315) | pycalphad MIT (symengine bundles LGPL-3.0-or-later libraries); DAMASK **AGPL-3.0-or-later** | Yes: Fe–C eutectoid 999.69 K at 0.762 wt% C, eutectic 1421.31 K, against 999.68 K and 1421.31 K published | `spec-6-annex-e-materials.md` |
+| F | Particles and bulk solids | LAMMPS with its GRANULAR package (#308) | Yade, once its open TCP ports are settled; LIGGGHTS-PUBLIC not adopted (last code commit 2023-04) | LAMMPS **GPL-2.0-only**; Yade, LIGGGHTS GPL-2.0-or-later | Yes: Hertz contact time within 1.8e-8 in all three | `spec-6-annex-f-particles.md` |
 | G | Electromagnetics | Elmer 26.2 (source build) | GetDP 3.2 for 2D; openEMS for radio frequency (not run) | Elmer library and its EM, Helmholtz and acoustics modules LGPL-2.1-or-later, nine modules GPL-2.0-or-later; GetDP GPL-2.0-or-later; openEMS GPL-3.0-or-later | Yes: coaxial line capacitance and inductance, Elmer equal to GetDP | `spec-6-annex-g-electromagnetics.md` |
-| H | Chemical process flowsheets | DWSIM 9.0, installed by the user (Q3) | IDAES 2.13 (to try); Cantera 3.2 for reacting-gas calculations | DWSIM GPL-3.0-or-later, bundling EPL, Artistic-2.0 and unlicensed parts; IDAES BSD-3-Clause-LBNL; Cantera BSD-3-Clause | Yes: DWSIM headless on Linux; Cantera flame temperature 2224.6 K against a computed 2224.25 K | `spec-6-annex-h-flowsheets.md` |
-| I | Casting, welding and additive manufacturing; injection moulding (Q6) | AdditiveFOAM 2.0 with ExaCA 2.0 on OpenFOAM 14 | OpenFOAM 14's `solidificationMelting` model for casting | AdditiveFOAM GPL-3.0-or-later; ExaCA MIT | No: building it was outside this session's permissions; the trials workflow's manual job `additivefoam` builds it | `spec-6-annex-i-manufacturing.md` |
-| J (Q6) | Acoustics and vibro-acoustics | Elmer HelmholtzSolve | pyroomacoustics 0.10 for rooms; openCFS (not run) | Elmer modules LGPL-2.1-or-later; pyroomacoustics MIT; openCFS MIT | Elmer's own regression tests only | `spec-7-unresearched-domains.md` |
+| H | Chemical process flowsheets | DWSIM 9.0, installed by the user and detected by Ithax (#308) | IDAES 2.13 (to try); Cantera 3.2 for reacting-gas calculations | DWSIM GPL-3.0-or-later, bundling EPL, Artistic-2.0 and unlicensed parts; IDAES BSD-3-Clause-LBNL; Cantera BSD-3-Clause | Yes: DWSIM headless on Linux; Cantera flame temperature 2224.6 K against a computed 2224.25 K | `spec-6-annex-h-flowsheets.md` |
+| I | Casting, welding and additive manufacturing; injection-moulding calculators, each once a published worked example is found (#311) | AdditiveFOAM 2.0 with ExaCA 2.0 on OpenFOAM 14 | OpenFOAM 14's `solidificationMelting` model for casting | AdditiveFOAM GPL-3.0-or-later; ExaCA MIT | No: building it was outside this session's permissions; the trials workflow's manual job `additivefoam` builds it | `spec-6-annex-i-manufacturing.md` |
 
 Not adopted, with the reason in the note named:
 
-- MFiX: no licence file, registration-gated, NETL asks users not to redistribute it, export-restricted (`spec-6-annex-f-particles.md`).
+- MFiX: no licence file, registration-gated, and no licence grants redistribution (`spec-6-annex-f-particles.md`).
 - xfemm: the Aladdin licence carried over from FEMM.
 - beamWeldFoam, laserbeamFoam and directChillFoam: they need OpenFOAM 6, 10 and 9 (`spec-6-annex-i-manufacturing.md`).
-- openInjMoldSim: it needs OpenFOAM 7 and has had no commits since 2021.
+- openInjMoldSim: it needs OpenFOAM 7 and has had no commits since 2021; it waits for annex B's OpenFOAM line and a maintained port (#311).
 - Code\_Saturne: source build only.
 - CFDEMcoupling-PUBLIC: it is held at OpenFOAM 6.
 
 Shared services: Gmsh GPL-2.0-or-later with a linking exception, recorded as a `LicenseRef` (`LICENSE.txt` of the 4.15.2 wheel; Blossom and TetGen/BR, compiled in with "for use in Gmsh" terms, are for the lawyer, Q2); preCICE LGPL-3.0-only; VTK BSD-3-Clause; vtk.js BSD-3-Clause (its `spark-md5` taken under MIT).
 
-## Annex D: what is built (Open, Q5)
+## Deferred domains (#311)
 
-Annex D builds an orchestration loop, not a solver:
+| Domain | Candidates | Benchmark to use | Note |
+| --- | --- | --- | --- |
+| Acoustics and vibro-acoustics | pyroomacoustics 0.10 (MIT), Elmer HelmholtzSolve (LGPL-2.1-or-later module), openCFS (MIT; not run) | Rigid cavity modes against the closed form (FreeFEM reproduced them within 6.4e-7 as a research reference). pyroomacoustics has no known-answer benchmark yet: it was 17.5 % to 46.9 % off Sabine and Eyring, whose diffuse-field assumption its rectangular room does not meet | `spec-7-unresearched-domains.md` |
+
+No licence is accepted by this list; each is recorded when an annex adopts its engine.
+
+## Annex D: what is built (Open)
+
+Annex D's build is the orchestration, not a solver (rule 7):
 
 1. Detect distortion from engine output (quality, the stable time step, negative volumes).
 2. Rebuild the boundary, keeping region names.
@@ -334,9 +351,9 @@ Annex D builds an orchestration loop, not a solver:
 5. Restart the forming engine from initial-state cards (CalculiX `*INITIAL CONDITIONS`, OpenCourant `/INIBRI`).
 6. Check mass, volume and the force jump at restart.
 
-Field transfer changes the answer: in the trial, two transfer methods of one engine differed thirtyfold in maximum error. So Ithax code never transfers a field itself (Q5). The loop has been stable since Cheng (1988, doi:10.1002/nme.1620260102); Perić et al. (1996, doi:10.1016/S0045-7825(96)01070-5) show what transfer loses.
+Field transfer changes the answer: in the trial, two transfer methods of one engine differed by a factor of 28.8 in maximum error (3.460 against 0.1203), with means of 0.0895 and 0.0405; the least-squares run printed 52 warnings, so it was a failed default configuration as much as a different method, and nodal transfer was exact in both. So Ithax code never transfers a field itself (rule 7): each method is gated by the annex's transfer benchmark (a linear nodal field to round-off, a linear integration-point field within a stated bound, the upset force within 1 % across a remesh), and a method that fails is refused. The loop has been stable since Cheng (1988, doi:10.1002/nme.1620260102); Perić et al. (1996, doi:10.1016/S0045-7825(96)01070-5) show what transfer loses.
 
-## Reference case: the rolling mill (Proposed, Q6, Q10)
+## Reference case: the rolling mill (Proposed, #315)
 
 The owner's prototype, PhysicRollModel (commit `b531427`, Apache-2.0), screens stress marks on a four-high cold mill (`spec-6-rolling-mill-case.md`). It is reference material: its code is not copied, and most of its numerical parts are solvers Ithax may not write.
 
@@ -350,10 +367,10 @@ The owner's prototype, PhysicRollModel (commit `b531427`, Apache-2.0), screens s
   - heat partition, spray coefficients and contact conductance, all of which are supplied;
   - the friction–speed closure, a placeholder;
   - the foil bites, which are order of magnitude only.
-- **In Ithax:** a "single-stand cold rolling pass" template for engineers (Q10).
-  - Its first form is spec 7's rolling calculators: force, torque, slip, contact length, and the margins to the mill's limits.
-  - Its field form is a 2D plane-strain bite (annex C or D), an axisymmetric roll heat model with spray convection on named regions (annex A), and the roll stack as beams with contact (annex A).
-  - Stand chatter is a spec 5 physical system.
+- **In Ithax:** a "single-stand cold rolling pass" template for engineers, modelled on the prototype's case (#315). It states its scope: cold flat rolling, Coulomb friction, one stand, no coil winding. Until #312 is decided it ships no third-party flow-stress table, and the user enters the values.
+  - Its first form (P3-1) is spec 7's Rolling calculators: force, torque, slip, contact length, the roll-bite inlet film, and the margins to the mill's limits. Each cites a formula and a published worked example. Lenard (2014) and Roberts (1978) were named from memory and are verified first. Whether Hitchcock with Bland–Ford–Hill reduces to a quadratic in √R′, so needing no root finder, is checked against a published derivation.
+  - Its Standard form (P3-5) is a 2D plane-strain bite and an axisymmetric roll heat model with spray convection on named regions, both on annex A, and the roll stack as beams with contact (annex A).
+  - Stand chatter and stand dynamics are a spec 5 physical system. The prototype's 6 × 6 chatter matrix is not a calculator: dense linear algebra goes to an engine (rule 7).
   - Scenarios vary reduction, speed, tension and friction.
   - Studies run spec 5's sweeps and Sobol sensitivity.
   - Optimisation chooses intermediate gauges to minimise peak force, or trades throughput against the chatter margin with NSGA-II.
@@ -426,48 +443,60 @@ Still to do, each before its own annex spec:
 
 ## Owner decisions
 
-Ten blocking questions, each filed as an "Owner decision" GitHub issue on 2026-12-03 with its options, a recommended default and the date the default applies (2026-12-05). The options are in each issue; the default is the first.
+Ten blocking questions, each filed as an "Owner decision" GitHub issue on 2026-12-03 with its options, a recommended default and the date the default applies (2026-12-05). The options are in each issue; the default is the first. The owner delegated these decisions to a judge; a row marked "Decided" gives its verdict, which the owner may overrule. Each verdict is recorded in `docs/research/spec-6-7-owner-decisions.md` until the decision records of #244 exist.
 
 | # | Question | Recommended default | Blocks | Issue |
 | --- | --- | --- | --- | --- |
 | Q1 | One OpenFOAM line or two | Foundation 14 only; coupling with OpenFOAM waits until preCICE's adapter supports a current Foundation release | Annexes B and I; coupling | #306 |
 | Q2 | Where engine code may run, and which libraries are imported: Gmsh (with Blossom, TetGen/BR and missing notices), pycalphad (with LGPL-3.0-or-later libraries and NIMS databases), kawin, VTK, PyVista, Cantera, pyroomacoustics; and whether a driver script Ithax writes, which imports an engine whose licence is not AGPL-compatible (Kratos BSD-4-Clause, DWSIM's EPL parts), counts as a separate process | Accept the libraries, each only in a worker process, each recorded with the file read; pycalphad bundled without its NIMS and COST507 databases; Gmsh installed by the environment manager, not bundled, until a lawyer reads Blossom and TetGen/BR. A separate process is the engine's own program, or a driver licensed apart from Ithax under the engine's terms; spec 1's rule says so and a check enforces it | Geometry, meshing, results; annexes D, E, H | #307 |
-| Q3 | Engine choices and installation | The "Engine installation" table; no ParMETIS builds; LAMMPS first for annex F, MFiX dropped; Elmer built from a pinned tag; DWSIM installed by the user | Environment manager; annexes A, B, F, G, H | #308 |
+| Q3 | Engine choices and installation | **Decided 2026-12-04 (A with conditions):** the "Engine installation" section as revised; no ParMETIS, refused mechanically; no silent root installs; engines on demand; a route is confirmed only once it has run | Environment manager; annexes A, B, F, G, H | #308 |
 | Q4 | Annex C on OpenCourant, whose released starter needs a proprietary reader that may not be redistributed | The environment manager never downloads the released package; annex C uses only a starter built with the open reader, once one reads Ithax's decks (in the trial it crashed on every deck); start annex C after OpenCourant's first formal release | Annex C | #309 |
-| Q5 | Guide rule 7 for physics: field transfer, scalar root finding in calculators, weak-form engines | Add to rule 7: "Fields are transferred between meshes only by an engine. A calculator may call a wrapped scalar root finder (SciPy) for an implicit published formula, never over a field. Engines that take a user's weak form (FreeFEM, FEniCSx, NGSolve) are research instruments, not product engines." | Annex D; rolling calculators; acoustics | #310 |
-| Q6 | New domains placed in annexes: lubrication (A, D), rolling with PyRolL (D), injection moulding (I), acoustics as a new annex J | As the annex table: annex J added; the others in the annexes named | Spec 0's annex list (A to I); those annexes' scope | #311 |
+| Q5 | Guide rule 7 for physics: field transfer, scalar root finding in calculators, weak-form engines | **Decided 2026-12-04 (A, stricter text):** rule 7 rewritten in the build guide: one bracketing SciPy root finder through one helper for an implicit formula in one unknown; field transfer only by an engine or one named library routine, gated by a transfer benchmark; weak-form engines research only | Annex D; rolling calculators | #310 |
+| Q6 | New domains placed in annexes | **Decided 2026-12-04 (a variant of C):** no annex J; acoustics deferred ("Deferred domains"); bearing and EHL calculators in annex A; the roll-bite film in spec 7's Rolling group; ROSS and Elmer ReynoldsSolver planned with no milestone; PyRolL a planned hot-rolling engine under annex D, not the rolling template's; injection moulding in annex I, calculators only, each once a worked example is found | Spec 0's annex list stays A to I | #311 |
 | Q7 | Licences for material data and standards | Accept CC0, CC BY and NIST non-SRD data (public domain in the US only); ODbL and CC BY-SA data each in its own file with its notice kept, and the ODbL §4.3 notice on results computed from it; no coefficients from paywalled papers until a lawyer reads the EU database right; calculators re-derive formulas and never copy a table or chart, from a standard or a textbook | Material library; annex E; machine-element calculators | #312 |
 | Q8 | The physics model file, the prepare step and the adapter contract | As the sections "The prepare step" to "Field-solver adapter contract", with the spec 1 edits listed | Every physics milestone | #313 |
 | Q9 | Result format and the viewer's `/v1` routes | VTU, `.vtm` and `.pvd` with `region_<id>` arrays; the four routes above, each with an MCP tool | Results and viewer | #314 |
-| Q10 | Phase 3 milestones and order | Placeholder milestones until the owner sets the table: P3-1 geometry, regions, meshing and the prepare step; P3-2 annex A with a student template; P3-3 results and viewer (and spec 5's multibody preview); P3-4 rolling calculators and template (after spec 5 #234 item 6); then annexes B, E, G, F, C, D, H, I, J. Precipitation after the annex E benchmarks. Hot-forming friction as a labelled Coulomb approximation until an engine offers a shear factor. Spec 5's other Phase 3 items stay in spec 5 | Phase 3's milestone table; the rolling template; spec 0's phase table | #315 |
+| Q10 | Phase 3 milestones and order | **Decided 2026-12-04 (a variant of A):** placeholders P3-1 rolling calculators and the Sketch rolling template (after #234 item 6 and M26); P3-2 geometry, regions, meshing and the prepare step; P3-3 annex A with a student template; P3-4 results and viewer, with profiles, signals and spectra; P3-5 rolling at Standard; then an unordered backlog: annexes B to I, spec 5's Phase 3 items (the multibody preview among them), precipitation after annex E, the deferred domains. No Phase 3 milestone starts before M29 closes | Phase 3's milestone table | #315 |
 
 ## Acceptance tests
 
-Milestones are placeholders until Q10's table exists.
+Milestones are the placeholders of #315 until the owner confirms Phase 3's table.
 
-- [ ] (P3-1) A STEP part is imported, regions named, meshed and viewed without leaving the app.
-- [ ] (P3-1) Region names survive a remesh at a different size and a change of a shape parameter.
-- [ ] (P3-1) A region rule that matches nothing, the wrong dimension, or several entities where one is needed is E450 or E451. A support and a load on the same motion is E452.
-- [ ] (P3-1) The prepare step runs in a worker process. A cancel during meshing leaves no process behind, and no run is created.
-- [ ] (P3-1) A mesh below the engine's quality limit is E455.
-- [ ] (P3-2) The estimator's predicted peak memory is between 0.5 and 2 times the measured value for each annex A benchmark run of at least 10,000 equations: the cantilever and the plate at their two finest meshes, with each constant set fitted on the other benchmark. Measured on 4 cores in an 8 GiB control group, M10's proxy for the low tier.
-- [ ] (P3-2) A run whose predicted memory exceeds `run_memory_limit_bytes` is not created (E456). Within a factor of two of the limit it warns (W459).
-- [ ] (P3-2) A static model with no supports is refused before the run (E454). The Hertz benchmark, held by symmetry and a prescribed displacement, passes the check.
-- [ ] (P3-2) A material missing a required property is E453. A physics entry the engine does not support is E457.
-- [ ] (P3-2) A displacement beyond the sanity bound gives W460.
-- [ ] (P3-2) Cancelling a running engine stops and reaps its process group within spec 1's deadline, and writes no fields.
-- [ ] (P3-2) The `.frd` reader agrees with the `.dat` values to six significant digits on every annex A benchmark.
-- [ ] (P3-2) Every annex A benchmark passes its rule.
-- [ ] (P3-2) The licences page lists every engine the environment manager installed, with the licence of its decision record (which names the file read, since a package's own files may hold only its recipe's licence), and the third-party notices the wheels omit (Gmsh's contrib code, VTK's third parties).
-- [ ] (P3-2) An environment containing ParMETIS is refused, and the package check finds no ParMETIS symbol in an installed library.
-- [ ] (P3-3) The field routes return the index, the surface within 200,000 triangles and 16 MB, an array at one time, and a probe; a run not `done` is E188.
-- [ ] (P3-3) WebGL renders the viewer in the Tauri shell on Linux and under WSL 2.
-- [ ] (P3-3, owner) The Linux package, or the AppImage, installs annex A's engine and runs a Sketch template under WSL 2 on Windows.
+- [ ] (P3-1) Each rolling calculator reproduces a published worked example. An implicit one names its unknown and its bracket, and reports no sign change as an issue (rule 7).
+- [ ] (P3-1) The Sketch rolling template runs a single-stand cold flat pass, its what-ifs and a pass-schedule optimisation, and states its scope: cold flat rolling, Coulomb friction, one stand, no coil winding. It ships no third-party flow-stress table until #312 is decided; the user enters the values.
+
+- [ ] (P3-2) A STEP part is imported, regions named, meshed and viewed without leaving the app.
+- [ ] (P3-2) Region names survive a remesh at a different size and a change of a shape parameter.
+- [ ] (P3-2) A region rule that matches nothing, the wrong dimension, or several entities where one is needed is E450 or E451. A support and a load on the same motion is E452.
+- [ ] (P3-2) The prepare step runs in a worker process. A cancel during meshing leaves no process behind, and no run is created.
+- [ ] (P3-2) A mesh below the engine's quality limit is E455.
+- [ ] (P3-3) The estimator's predicted peak memory is between 0.5 and 2 times the measured value for each annex A benchmark run of at least 10,000 equations: the cantilever and the plate at their two finest meshes, with each constant set fitted on the other benchmark. Measured on 4 cores in an 8 GiB control group, M10's proxy for the low tier.
+- [ ] (P3-3) A run whose predicted memory exceeds `run_memory_limit_bytes` is not created (E456). Within a factor of two of the limit it warns (W459).
+- [ ] (P3-3) A static model with no supports is refused before the run (E454). The Hertz benchmark, held by symmetry and a prescribed displacement, passes the check.
+- [ ] (P3-3) A material missing a required property is E453. A physics entry the engine does not support is E457.
+- [ ] (P3-3) A displacement beyond the sanity bound gives W460.
+- [ ] (P3-3) Cancelling a running engine stops and reaps its process group within spec 1's deadline, and writes no fields.
+- [ ] (P3-3) The `.frd` reader agrees with the `.dat` values to six significant digits on every annex A benchmark.
+- [ ] (P3-3) Every annex A benchmark passes its rule.
+- [ ] (P3-3) The licences page lists every engine the environment manager installed, with the licence of its decision record (which names the file read, since a package's own files may hold only its recipe's licence), and the third-party notices the wheels omit (Gmsh's contrib code, VTK's third parties).
+- [ ] (P3-3) An environment containing ParMETIS is refused, and the package check finds no ParMETIS symbol in an installed library.
+- [ ] (P3-4) The field routes return the index, the surface within 200,000 triangles and 16 MB, an array at one time, and a probe; a run not `done` is E188.
+- [ ] (P3-4) WebGL renders the viewer in the Tauri shell on Linux and under WSL 2.
+- [ ] (P3-4, owner) The Linux package, or the AppImage, installs annex A's engine and runs a Sketch template under WSL 2 on Windows.
+- [ ] (P3-4) Width profiles, time signals and spectra are served and plotted as well as 3D fields.
+- [ ] (P3-5) The rolling template's Standard level runs: a 2D bite and roll heat on annex A, chatter and stand dynamics on spec 5's physical adapter.
 - [ ] (each annex) The annex's benchmarks pass, and every Sketch-level template runs on the low-tier proxy.
 
-The order "each annex passes its benchmarks before the next annex's work starts" is proposed for the build guide's milestone rules (Q10), not tested here.
+The order "each annex passes its benchmarks before the next annex's work starts" is a milestone rule in the build guide (#315), not a test here.
 
 ## Changes in this version
+
+2026-12-04, owner decisions by the owner's delegated judge, applied in version 0.3 (#121):
+
+- #308: engine installation on demand, no silent root installs, ParMETIS refused mechanically, routes marked run or not run, Yade and DWSIM conditions; corrections to the SU2, DAMASK, MFiX, preCICE, LAMMPS and Kratos lines.
+- #310: rule 7 rewritten in the build guide; annex D's build is the orchestration, with a transfer benchmark gate per method; the factor between the trial's transfer methods corrected to 28.8.
+- #311: no annex J; a "Deferred domains" list for acoustics; bearing and EHL calculators in annex A; PyRolL a planned hot-rolling engine under annex D; injection moulding as calculators in annex I.
+- #315: placeholder milestones P3-1 to P3-5 and a backlog; the rolling template's scope and data conditions; spec 5's Phase 3 items in the backlog.
 
 2026-12-03, version 0.3, spec 6 and 7 research session and council (#121):
 
@@ -495,7 +524,7 @@ The order "each annex passes its benchmarks before the next annex's work starts"
   - Elmer and GetDP for annex G; DWSIM installed by the user;
   - DAMASK AGPL-3.0-or-later (was AGPL-3.0);
   - AdditiveFOAM on OpenFOAM 14;
-  - annex J for acoustics, and lubrication, rolling and injection moulding placed, all under Q6.
+  - lubrication, rolling and injection moulding placed, and acoustics deferred (#311).
 - Benchmarks with pass rules from the trials. New rows: the fin, Hertz contact, duct, elastic bar, copper rod, field transfer, particles, coaxial line and flowsheets. Frequency and buckling now gate on the shear-corrected values. Annex C keeps a Taylor test as its aim.
 - The rolling-mill reference case (`spec-6-rolling-mill-case.md`), with a student-facing first template in annex A.
 - Spec 5's Phase 3 items stay in spec 5; only the multibody preview uses this viewer.

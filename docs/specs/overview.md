@@ -44,7 +44,7 @@ You asked for all specs at once, so I made these calls. Each is easy to change n
 | Findings written by fixed rules, not by a language model | Spec 4 | Assistant-written findings |
 | Design studies on `scipy.stats.qmc`, SALib, Optuna TPE and `scipy.optimize`, with pymoo for NSGA-II (#233) | Spec 5 | OpenMDAO; Dakota |
 | CalculiX as the first physics engine, with code\_aster as a cross-check (F18, #122) | Spec 6 | Code\_Aster first |
-| Nine physics annexes, A to I, in a set order, and annex J for acoustics proposed (spec 6, Q6) | Spec 6 | Your own order |
+| Nine physics annexes, A to I; Phase 3 milestones are placeholders P3-1 to P3-5, the rolling calculators first (#315) | Spec 6 | Your own order |
 
 ## Limits of these drafts
 
@@ -53,7 +53,7 @@ You asked for all specs at once, so I made these calls. Each is easy to change n
 - **Engine assignments in spec 7 are partly confirmed.** Each row says whether its engine was tested on a known answer, ran, or was read about only (#121).
 - **Performance targets are proposals.** Every time and size target is marked as proposed. Every phase keeps cheap performance budgets and regression checks, and the dedicated performance work is Phase 3a (C4); the values measured are baselines, not gates, until targets are set after Phase 3 (#206).
 - **Technology choices were not re-researched.** The interface and service frameworks named in spec 3 are well-established options, but I did not check their current state.
-- **Researched in #121:** injection moulding, acoustics, lubrication and precipitation in alloys now have rows in spec 7; acoustics is proposed as annex J (spec 6, Q6).
+- **Researched in #121:** injection moulding, acoustics, lubrication and precipitation in alloys now have rows in spec 7; acoustics has no milestone yet (#311).
 
 ## Changes in this version
 

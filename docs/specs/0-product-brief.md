@@ -40,7 +40,7 @@ Every domain is in scope: process, systems, people, and the full range of physic
 | 3a | Performance: low- and mid-tier optimization (F6), with improvements made upstream in the engines first (C4) | All |
 | 4 | The cluster (Slurm) run target; graphics detection on Windows and macOS (D7); further multi-objective methods (B1) | 1 and 3 |
 
-The annex order is spec 6's letter order, A to I; spec 6 is the single place it is kept. A native Windows build comes after Phase 3 (2026-11-16, #207). No outside pull requests or contributors are taken until Phase 4 is complete (C9). Every phase keeps cheap performance budgets and regression checks (C4), and agent walkthroughs in assigned roles are a gate in every phase (C1). The phase letters are owner decisions of 2026-11-13 (F1, C4).
+Phase 3's order is spec 6's placeholder milestones, P3-1 to P3-5, then its unordered backlog of annexes and spec 5's Phase 3 items (#315, 2026-12-04); spec 6 is the single place it is kept. A native Windows build comes after Phase 3 (2026-11-16, #207). No outside pull requests or contributors are taken until Phase 4 is complete (C9). Every phase keeps cheap performance budgets and regression checks (C4), and agent walkthroughs in assigned roles are a gate in every phase (C1). The phase letters are owner decisions of 2026-11-13 (F1, C4).
 
 **What Phase 1 does not do.** Phase 1 covers machines and people as resources, materials as stock, and movement as transport time. Physical movement, material behaviour and physics arrive in Phases 2 and 3. Phase 1 runs on the user's own machine only: the remote target arrives in Phase 2 and the cluster target in Phase 4 (owner decision A1, 2026-11-09). Phase 1 closes as Phase 1a, with release v0.1.0 (F7), which the owner tags (2026-11-15 item 2).
 
@@ -183,6 +183,8 @@ Open items:
 The background for this brief is in the research brief, "Low-Code Simulation, Modelling & Optimization Tool: Research Brief".
 
 ## Changes in this version
+
+- 2026-12-04, owner decision #315 (#121): Phase 3's order points to spec 6's placeholder milestones and backlog, in place of the annex letter order.
 
 2026-11-05, version 0.2, spec review council:
 

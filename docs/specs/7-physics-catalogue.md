@@ -57,11 +57,10 @@ The friction law for forming follows the process class (`spec-7-forming-friction
 
 | Id | Effect | Standard model | Engine | Annex | Evidence |
 | --- | --- | --- | --- | --- | --- |
-| `reynolds_film` | Thin-film pressure in a lubricated contact | Reynolds equation | Elmer ReynoldsSolver (LGPL-2.1-or-later module) | A | Docs; FreeFEM reproduced the plane slider to 4e-10 as a research reference (`spec-7-unresearched-domains.md`) |
-| `journal_bearing` | Fluid-film journal bearings | Short-bearing (Ocvirk) and finite-bearing solutions | ROSS 3.2, as a separate process | A | Test: short bearing within −0.59 % to +2.4 % |
+| `reynolds_film` | Thin-film pressure in a lubricated contact | Reynolds equation | Elmer ReynoldsSolver (LGPL-2.1-or-later module), planned with no milestone until a case needs it (#311) | A | Docs; FreeFEM reproduced the plane slider to 4e-10 as a research reference (`spec-7-unresearched-domains.md`) |
+| `journal_bearing` | Fluid-film journal bearings | Short-bearing (Ocvirk) and finite-bearing solutions | ROSS 3.2, as a separate process, planned with no milestone until a case needs it (#311) | A | Test: short bearing within −0.59 % to +2.4 % |
 | `bearing_sizing` | Bearing sizing | Sommerfeld number, Petroff friction | Product code (calculator) | A | — |
 | `ehl_film` | Elastohydrodynamic film | Hamrock–Dowson film thickness | Product code (calculator) | A | — |
-| `roll_bite_film` | Inlet film in a roll bite | Wilson–Walowit formula | Product code (calculator); a published worked example is still needed | D | — |
 
 ## Material behaviour
 
@@ -124,23 +123,27 @@ The friction law for forming follows the process class (`spec-7-forming-friction
 | `rf_waves` | Radio-frequency waves and antennas | Time-domain Maxwell; vector Helmholtz | openEMS (not built); Elmer VectorHelmholtz | G | Docs (openEMS); Ran: Elmer's regression test `VectorHelmholtzWaveguide`, against stored results |
 | `grain_contact` | Contact between grains | Hertz normal contact; Mindlin tangential | LAMMPS GRANULAR (Q6), Yade; LIGGGHTS-PUBLIC not adopted | F | Test: Hertz contact time (normal only; tangential not tested) |
 
-## Acoustics (proposed annex J, Q10)
+## Acoustics (deferred, #311)
+
+Deferred: spec 6 "Deferred domains" names the candidates and the benchmark to use. The rows stay so the research is not lost; none is planned.
 
 | Id | Effect | Standard model | Engine | Annex | Evidence |
 | --- | --- | --- | --- | --- | --- |
-| `reverberation` | Reverberation time of a room | Sabine and Eyring, with a stated diffuse-field limit | Product code (calculator) | J | — |
-| `room_acoustics` | Sound in rooms | Image-source method | pyroomacoustics 0.10 (MIT) | J | Ran: not comparable with Sabine, since its rectangular room is not a diffuse field (`spec-7-unresearched-domains.md`) |
-| `acoustic_modes` | Acoustic modes and harmonic sound fields | Helmholtz equation | Elmer HelmholtzSolve (LGPL-2.1-or-later module) | J | Ran: Elmer's regression test `HelmholtzPlaneWaves`, against stored results; FreeFEM reproduced seven non-zero cavity modes and the zero mode within 6.4e-7 as a research reference |
+| `reverberation` | Reverberation time of a room | Sabine and Eyring, with a stated diffuse-field limit | Product code (calculator) | Deferred | — |
+| `room_acoustics` | Sound in rooms | Image-source method | pyroomacoustics 0.10 (MIT) | Deferred | Ran: not comparable with Sabine, since its rectangular room is not a diffuse field (`spec-7-unresearched-domains.md`) |
+| `acoustic_modes` | Acoustic modes and harmonic sound fields | Helmholtz equation | Elmer HelmholtzSolve (LGPL-2.1-or-later module) | Deferred | Ran: Elmer's regression test `HelmholtzPlaneWaves`, against stored results; FreeFEM reproduced seven non-zero cavity modes and the zero mode within 6.4e-7 as a research reference |
 
 ## Rolling
 
-From the rolling-mill reference case (spec 6). Each calculator needs a published worked example before it is offered (rule 2).
+From the rolling-mill reference case (spec 6); P3-1 builds the calculators and the Sketch rolling template (#315). Each calculator needs a published worked example before it is offered (rule 2). A calculator whose formula is implicit in one unknown names, in its row, the unknown, its bracket and the bracket's source (build guide rule 7, #310); these are filled in before P3-1 starts. Quadrature and ODE integration (Orowan's equation, Tomé–Voce means) and dense linear algebra (the prototype's chatter matrix) are not calculators: they go to engines.
 
 | Id | Effect | Standard model | Engine | Annex | Evidence |
 | --- | --- | --- | --- | --- | --- |
-| `roll_force` | Roll force and torque, one flat pass | Sims; Bland–Ford–Hill; Lippmann–Mahrenholz | PyRolL 3.1 (BSD-3-Clause), as a separate process; product code (calculator) | D | Ran: hot flat C45 pass, PyRolL 845.02 kN against the trial's own slab-method estimate of 886.47 kN, a plausibility check only (`spec-7-machine-elements.md`) |
-| `roll_flattening` | Elastic roll flattening | Hitchcock deformed radius | Product code (calculator); PyRolL plugin | D | — |
+| `roll_force` | Roll force and torque, one cold flat pass | Sims; Bland–Ford–Hill | Product code (calculator). PyRolL 3.1 (BSD-3-Clause) targets hot groove rolling and is a planned annex D engine, not this template's (#311) | D | Ran: hot flat C45 pass, PyRolL 845.02 kN against the trial's own slab-method estimate of 886.47 kN, a plausibility check only (`spec-7-machine-elements.md`) |
+| `roll_flattening` | Elastic roll flattening | Hitchcock deformed radius, with Sims or Bland–Ford–Hill; implicit in R′ unless Hill's form reduces it to a quadratic in √R′ (to check against a published derivation) | Product code (calculator) | D | — |
 | `forward_slip` | Forward slip and neutral point | Neutral-angle formula of the Sims or Bland–Ford solution | Product code (calculator) | D | — |
+| `roll_bite_film` | Inlet film in a roll bite | Wilson–Walowit formula | Product code (calculator); a published worked example is still needed | D | — |
+| `lambda_ratio` | Film thickness ratio Λ in the roll bite | Inlet film over composite roughness | Product code (calculator); a published worked example is still needed | D | — |
 | `strip_tension` | Strip tension, mass flow, mill stretch | `T = σ·b·h`; `b·h·v` constant; gaugemeter `h = S + F/M` | Product code (calculator) | D | — |
 | `roll_stack` | Roll stack deflection and crown | Beams on elastic contact, or 3D | CalculiX | A | — |
 | `thermal_crown` | Thermal crown | Thermal expansion of the roll temperature field | CalculiX (axisymmetric heat), product code (calculator) on its output | A | — |
@@ -153,8 +156,8 @@ From the rolling-mill reference case (spec 6). Each calculator needs a published
 
 | Id | Effect | Standard model | Engine | Annex | Evidence |
 | --- | --- | --- | --- | --- | --- |
-| `mould_filling` | Mould filling | Non-isothermal non-Newtonian flow with a free surface | None adopted: openInjMoldSim (GPL-3.0-or-later) needs OpenFOAM 7 and has had no commits since 2021-01-29 | I | Docs |
-| `runner_flow` | Fill time, runner pressure drop | Power-law flow in a runner; volume over flow rate | Product code (calculator); a published worked example is still needed | I | — |
+| `mould_filling` | Mould filling (waits for annex B's OpenFOAM line and a maintained port, #311) | Non-isothermal non-Newtonian flow with a free surface | None adopted: openInjMoldSim (GPL-3.0-or-later) needs OpenFOAM 7 and has had no commits since 2021-01-29 | I | Docs |
+| `runner_flow` | Fill time, runner pressure drop | Power-law flow in a runner; volume over flow rate | Product code (calculator), offered only once a published worked example is found (#311) | I | — |
 
 ## Machine elements and standard calculations
 
@@ -204,7 +207,7 @@ The Shigley examples came within 2.1e-3 of the printed answers. The numbers were
 3. Every entry carries a status: planned, adapter built, or verified.
 4. Every engine assignment is confirmed when its annex spec is written, by testing the engine, not by reading about it.
 5. New entries are added here first, then implemented.
-6. An entry whose engine is "Product code (calculator)" applies a closed-form or published empirical model to inputs or engine output and never integrates a field; the Build guide's rule 7 defines the boundary. Whether a calculator may call a wrapped scalar root finder for an implicit published formula (Hitchcock with Sims) is owner decision Q5.
+6. An entry whose engine is "Product code (calculator)" applies a closed-form or published empirical model to inputs or engine output and never integrates a field; the Build guide's rule 7 defines the boundary (#310): a formula implicit in one real unknown may be solved only by SciPy's bracketing root finder through the one shared helper, never by a hand-written loop; quadrature, ODE integration and dense linear algebra are not calculators.
 7. Every entry names the reference that defines its model and states the range over which it holds (`spec-7-standard-models.md`).
 
 ## Research before building
@@ -230,6 +233,12 @@ Done in this research (notes `docs/research/spec-7-*.md`): standard models for e
 
 ## Changes in this version
 
+2026-12-04, owner decisions by the owner's delegated judge (#121):
+
+- #311: acoustics rows deferred, no annex J; ROSS and Elmer ReynoldsSolver planned with no milestone; the roll-bite film and a Λ ratio row in Rolling; PyRolL a planned hot-rolling engine, not the rolling template's; injection-moulding calculators only once a worked example is found.
+- #310: rule 6 follows the new rule 7; implicit rolling calculators name their unknown, bracket and source.
+- #315: the Rolling group is P3-1.
+
 2026-12-03, version 0.3, spec 6 and 7 research session and council (#121):
 
 - An "Id" column, one identifier per entry, for spec 6's `physics` key and `Capabilities.catalogue`.
@@ -247,4 +256,4 @@ Done in this research (notes `docs/research/spec-7-*.md`): standard models for e
   - DAMASK AGPL-3.0-or-later.
   - OpenRadioss replaced by OpenCourant.
 - Acceptance rows apply to built entries and a catalogue data file; the app shows status and benchmark results, not evidence. Material data gains property names, a library file, E458 and W462, and the ODbL rules. The council's findings and their disposition: `docs/research/spec-6-7-council.md`.
-- New groups: lubrication, cold flow stress, eddy currents, acoustics (annex J proposed), rolling, injection moulding; machine-element models and worked examples named; a "Material data" section with the record format, licence classes and the Fe–C database.
+- New groups: lubrication, cold flow stress, eddy currents, acoustics, rolling, injection moulding; machine-element models and worked examples named; a "Material data" section with the record format, licence classes and the Fe–C database.
