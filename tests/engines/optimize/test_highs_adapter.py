@@ -139,12 +139,11 @@ def test_translate_refuses_a_process_model(tmp_path: Path) -> None:
         HighsAdapter().translate(load(coffee), None, tmp_path)
 
 
-def test_a_number_too_large_for_a_float_stops_translate(tmp_path: Path) -> None:
-    # The loader accepts any JSON integer; HiGHS works in floats. The run fails with E190.
+def test_a_number_too_large_for_a_float_does_not_load() -> None:
+    # It stopped translate with E190 until #259; the loader now reports E197.
     document = copy.deepcopy(PRODUCT_MIX)
     document["constraints"][0]["rhs"] = 10**400
-    with pytest.raises(OverflowError):
-        HighsAdapter().translate(load(document), None, tmp_path)
+    assert [issue.code for issue in load_document(document).issues] == ["E197"]
 
 
 # --- run and collect ----------------------------------------------------------------------------

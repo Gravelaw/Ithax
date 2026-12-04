@@ -232,6 +232,9 @@ def test_the_kn_winner_keeps_its_tables_when_the_baseline_confirms_better(
     assert found["best"] == {"set": {"tills": 5}}
     assert found["selection"]["procedure"] == "kn"
     assert found["objective"]["after"] > found["objective"]["before"]
+    # Review of #367: the KN winner confirms worse than the baseline, so it is not
+    # "separated" (clearly better), and the finding says the confirmation did not agree.
+    assert found["separated"] is False
 
 
 def test_kn_rounds_of_huge_values_compute_no_statistics(tmp_path: Path) -> None:
@@ -288,3 +291,18 @@ def test_an_undefined_value_kn_never_reaches_is_not_used() -> None:
         return values
 
     assert run_kn([0, 1], 10, 10, 0.5, 0.05, True, runner) == KnOutcome(0)
+
+
+def test_the_finding_says_when_the_kn_winner_confirms_worse(tmp_path: Path) -> None:
+    from test_search import load
+
+    from ithax.findings.rules import find
+
+    document = zoned("swap")
+    outcome = run(document, tmp_path)
+    assert outcome.summary is not None
+    [result] = [
+        item for item in find(outcome.summary, load(document)) if item.rule == "optimization_result"
+    ]
+    assert "clearly better" not in result.text
+    assert "the confirmation did not agree" in result.text
