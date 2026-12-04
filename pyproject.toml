@@ -62,7 +62,8 @@ simpy = "ithax.engines.process.adapter:ProcessAdapter"
 path = "src/ithax/__init__.py"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/ithax"]
+# The SCIP driver is a separate, MIT-licensed program (src/ithax_scip_driver/LICENSE; #348).
+packages = ["src/ithax", "src/ithax_scip_driver"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -126,6 +127,9 @@ known-third-party = ["mcp"]
 "src/ithax/strict_json.py" = ["TID251"]
 "src/ithax/files.py" = ["TID251"]
 "scripts/**" = ["TID251"]
+# The SCIP driver imports nothing from ithax (spec 1 "Engine licence rule"), so it reads and
+# writes its two files with json, refusing NaN and infinity itself.
+"src/ithax_scip_driver/**" = ["TID251"]
 # Research trial scripts (docs/research/spec-2-trials/, spec-5-trials/, spec-6-trials/, spec-7-trials/): run once in
 # a scratch environment, not product code; they call engines' own generators and JSON, not the house helpers.
 # Their docstrings carry download URLs and SHA-256 pins, which do not wrap (E501).

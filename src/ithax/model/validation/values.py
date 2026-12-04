@@ -270,7 +270,9 @@ def range_issues(model: Model) -> list[Issue]:
     - an object keyed by another setting whose values are all zero (``weights``: a route
       is chosen with probability weight/sum, spec 2 "Branch rules");
     - a shift that does not end after it starts, or ends after the schedule's ``period``
-      (spec 2 "Schedule": start and end lie within ``period``).
+      (spec 2 "Schedule": start and end lie within ``period``);
+
+    and E198 for shifts of one schedule that overlap (``_overlap_issues``).
 
     A value from a parameter is checked for every value the model gives the parameter;
     a reference with E150 or E152 is skipped.
@@ -312,7 +314,7 @@ def range_issues(model: Model) -> list[Issue]:
             if spec.keyed_by is not None and isinstance(value, Mapping) and value:
                 issues += _all_zero(model, component.id, spec, value, at, where)
         if component.type == "schedule":
-            issues += _shift_issues(model, index, component)
+            issues += _shift_issues(model, index, component, _flagged(issues, index, "shifts"))
     return issues
 
 
@@ -360,7 +362,18 @@ def _all_zero(
     ]
 
 
-def _shift_issues(model: Model, index: int, component: Component) -> list[Issue]:
+def _flagged(issues: Sequence[Issue], index: int, setting: str) -> set[int]:
+    """The entries of a list setting of component ``index`` that already have an issue
+    (an E123 on one of their fields): they are not compared again (review of PR #361)."""
+    prefix = f"/components/{index}/params/{setting}/"
+    return {
+        int(issue.path[len(prefix) :].split("/")[0])
+        for issue in issues
+        if issue.path.startswith(prefix)
+    }
+
+
+def _shift_issues(model: Model, index: int, component: Component, flagged: set[int]) -> list[Issue]:
     period_spec = PROCESS_TYPES["schedule"].setting("period")
     assert period_spec is not None and isinstance(period_spec.default, Quantity)
     assert period_spec.minimum is not None
@@ -374,11 +387,14 @@ def _shift_issues(model: Model, index: int, component: Component) -> list[Issue]
         )
         is not None
     )
+    sound: list[tuple[int, Scalar, Scalar]] = []
     for number, shift in enumerate(shifts):
         assert isinstance(shift, Mapping)
         start, end = shift["start"], shift["end"]
         assert isinstance(start, Quantity | ParamRef) and isinstance(end, Quantity | ParamRef)
-        if not all(_fits(model, item, "quantity") for item in (start, end, period)):
+        if number in flagged or not all(
+            _fits(model, item, "quantity") for item in (start, end, period)
+        ):
             continue
         at = ("components", index, "params", "shifts", number, "end")
         where = f"item {number + 1} of the 'shifts' setting of {_quote(component.id)}"
@@ -398,9 +414,12 @@ def _shift_issues(model: Model, index: int, component: Component) -> list[Issue]
             )
             continue
         if period_bad:
+            sound.append((number, start, end))
             continue  # a `period` not above 0 s has its own issue
         failure = _first_failure(model, [end, period], lambda times: times[0] <= times[1])
-        if failure is not None:
+        if failure is None:
+            sound.append((number, start, end))
+        else:
             (finish, length), case = failure
             issues.append(
                 _issue(
@@ -413,6 +432,41 @@ def _shift_issues(model: Model, index: int, component: Component) -> list[Issue]
                     component.id,
                 )
             )
+    return issues + _overlap_issues(model, index, component.id, sound)
+
+
+def _overlap_issues(
+    model: Model, index: int, component: str, shifts: list[tuple[int, Scalar, Scalar]]
+) -> list[Issue]:
+    """E198 for a shift that overlaps an earlier one of the same schedule (spec 2
+    "Schedule"; M4-29, #256), checked for every value the model gives a parameter. Each
+    shift is reported once, against the first earlier shift it overlaps; shifts that touch
+    (one ends where the other starts) do not overlap. Only shifts without an E123 of their
+    own are compared."""
+    issues: list[Issue] = []
+    for later, (number, start, end) in enumerate(shifts):
+        for other, first, last in shifts[:later]:
+            failure = _first_failure(
+                model, [first, last, start, end], lambda t: not (t[0] < t[3] and t[2] < t[1])
+            )
+            if failure is None:
+                continue
+            (a, b, c, d), case = failure
+            issues.append(
+                _issue(
+                    "E198",
+                    ("components", index, "params", "shifts", number, "start"),
+                    f"In the 'shifts' setting of {_quote(component)}, item {number + 1} "
+                    f"('start' {_time_text(c)}, 'end' {_time_text(d)}) overlaps item "
+                    f"{other + 1} ('start' {_time_text(a)}, 'end' {_time_text(b)}){case}; "
+                    "shifts of one schedule "
+                    "must not overlap.",
+                    "Move or shorten one of them; to have more units at once, raise one "
+                    "shift's 'capacity'.",
+                    component,
+                )
+            )
+            break
     return issues
 
 
