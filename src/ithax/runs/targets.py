@@ -356,7 +356,7 @@ class LocalRun:
         experiment = next((item for item in model.experiments if item.id == experiment_id), None)
         self._search = experiment is not None and experiment.search is not None
         target.runs_root.mkdir(parents=True, exist_ok=True)
-        while True:
+        while True:  # bound: a fresh run id each pass; ids repeat rarely
             created = now()
             run_id = new_run_id(created)
             folder = target.runs_root / run_id
@@ -704,7 +704,7 @@ class LocalRun:
         memory: int | None = None
         next_memory = 0.0
         reporting = True
-        while True:
+        while True:  # bound: worker end; limits and cancel grace stop it
             # The pipe closing does not mean the worker has ended (its interpreter may still
             # wait for threads or children), so it is watched until it has.
             if not reporting:
