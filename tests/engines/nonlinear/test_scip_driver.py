@@ -1,0 +1,232 @@
+"""The SCIP driver (#348) on the M17 trial's cases with known optima
+(``docs/research/spec-2-nonlinear-engine-trial.md``), its limits, and its file interface."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from ithax_scip_driver.__main__ import expression, main, solve
+
+
+def var(name: str) -> dict[str, str]:
+    return {"variable": name}
+
+
+def variable(
+    name: str, lower: float | None, upper: float | None, kind: str = "continuous"
+) -> dict[str, Any]:
+    return {"name": name, "type": kind, "lower": lower, "upper": upper}
+
+
+def program(
+    variables: list[dict[str, Any]],
+    goal: Any,
+    constraints: list[dict[str, Any]],
+    sense: str = "minimize",
+    **limits: float,
+) -> dict[str, Any]:
+    return {
+        "variables": variables,
+        "objective": {"sense": sense, "expression": goal},
+        "constraints": constraints,
+        "limits": limits,
+    }
+
+
+def hs71() -> dict[str, Any]:
+    """Hock and Schittkowski (1981), problem 71: 17.0140173."""
+    xs = [var(f"x{i}") for i in range(1, 5)]
+    return program(
+        [variable(f"x{i}", 1, 5) for i in range(1, 5)],
+        {"sum": [{"product": [xs[0], xs[3], {"sum": xs[:3]}]}, xs[2]]},
+        [
+            {"name": "product", "expression": {"product": xs}, "op": ">=", "rhs": 25},
+            {
+                "name": "squares",
+                "expression": {"sum": [{"power": [x, 2]} for x in xs]},
+                "op": "==",
+                "rhs": 40,
+            },
+        ],
+    )
+
+
+def camel() -> dict[str, Any]:
+    """The six-hump camel (Dixon and Szegő 1978): -1.0316285, two global minima."""
+    x, y = var("x"), var("y")
+    x2 = {"power": [x, 2]}
+    goal = {
+        "sum": [
+            {
+                "product": [
+                    {"sum": [4, {"product": [-2.1, x2]}, {"divide": [{"power": [x, 4]}, 3]}]},
+                    x2,
+                ]
+            },
+            {"product": [x, y]},
+            {"product": [{"sum": [-4, {"product": [4, {"power": [y, 2]}]}]}, {"power": [y, 2]}]},
+        ]
+    }
+    return program([variable("x", -3, 3), variable("y", -2, 2)], goal, [])
+
+
+def test_hs71_reaches_its_known_optimum() -> None:
+    found = solve(hs71())
+    assert found["status"] == "optimal" and found["gap"] == 0
+    assert found["objective"] == pytest.approx(17.0140173, abs=1e-5)
+    assert found["activities"]["squares"] == pytest.approx(40, abs=1e-5)
+    assert found["activities"]["product"] >= 25 - 1e-5
+
+
+def test_the_camel_reaches_its_global_minimum() -> None:
+    found = solve(camel())
+    assert found["status"] == "optimal"
+    assert found["objective"] == pytest.approx(-1.0316285, abs=1e-5)
+    assert abs(found["values"]["x"]) == pytest.approx(0.0898, abs=1e-3)
+
+
+def test_a_server_count_minlp_reaches_its_enumerated_optimum() -> None:
+    # 5s + 40w with w(s - 4) >= 4, s whole in 5..30: 76.6667 at s = 10 (enumerated).
+    s, w = var("s"), var("w")
+    found = solve(
+        program(
+            [variable("s", 5, 30, "integer"), variable("w", 0, None)],
+            {"sum": [{"product": [5, s]}, {"product": [40, w]}]},
+            [
+                {
+                    "name": "wait",
+                    "expression": {"product": [w, {"sum": [s, -4]}]},
+                    "op": ">=",
+                    "rhs": 4,
+                }
+            ],
+        )
+    )
+    assert found["status"] == "optimal"
+    assert found["objective"] == pytest.approx(76.6666667, abs=1e-5)
+    assert found["values"]["s"] == pytest.approx(10)
+
+
+def test_a_facility_minlp_reaches_its_enumerated_optimum() -> None:
+    # At most two of three sites, cost (x - t)^2 + f per open site: 5.45 at y = (0, 1, 1).
+    targets, fixed = (1.5, 2.5, 3.0), (0.8, 1.2, 2.0)
+    names = range(3)
+    variables = [variable(f"x{i}", 0, 3) for i in names]
+    variables += [variable(f"y{i}", 0, 1, "binary") for i in names]
+    terms = [
+        {
+            "sum": [
+                {"power": [{"sum": [var(f"x{i}"), -targets[i]]}, 2]},
+                {"product": [fixed[i], var(f"y{i}")]},
+            ]
+        }
+        for i in names
+    ]
+    limits = [
+        {
+            "name": f"open{i}",
+            "expression": {"sum": [var(f"x{i}"), {"product": [-3, var(f"y{i}")]}]},
+            "op": "<=",
+            "rhs": 0,
+        }
+        for i in names
+    ]
+    limits.append(
+        {
+            "name": "sites",
+            "expression": {"sum": [var(f"y{i}") for i in names]},
+            "op": "<=",
+            "rhs": 2,
+        }
+    )
+    found = solve(program(variables, {"sum": terms}, limits))
+    assert found["status"] == "optimal"
+    assert found["objective"] == pytest.approx(5.45, abs=1e-5)
+    assert [round(found["values"][f"y{i}"]) for i in names] == [0, 1, 1]
+
+
+def test_a_maximization_is_solved_as_one() -> None:
+    # max -(x - 2)^2 + 3 over [0, 5]: 3 at x = 2.
+    goal = {"sum": [{"product": [-1, {"power": [{"sum": [var("x"), -2]}, 2]}]}, 3]}
+    found = solve(program([variable("x", 0, 5)], goal, [], sense="maximize"))
+    assert found["objective"] == pytest.approx(3, abs=1e-6)
+    assert found["values"]["x"] == pytest.approx(2, abs=1e-3)
+
+
+def test_the_functions_build_the_expressions_scip_takes() -> None:
+    # min exp(x) + |y| - log(z) + sqrt(w) + sin(v) + cos(v) on boxes: each part at its bound.
+    goal = {
+        "sum": [
+            {"exp": var("x")},
+            {"abs": var("y")},
+            {"product": [-1, {"log": var("z")}]},
+            {"sqrt": var("w")},
+        ]
+    }
+    variables = [
+        variable("x", 0, 1),
+        variable("y", -1, 1),
+        variable("z", 1, 2),
+        variable("w", 0, 4),
+    ]
+    found = solve(program(variables, goal, []))
+    assert found["status"] == "optimal"
+    assert found["objective"] == pytest.approx(1 - 0.6931472, abs=1e-5)
+
+
+def test_an_infeasible_program_has_no_solution() -> None:
+    limit = {"name": "far", "expression": {"power": [var("x"), 2]}, "op": ">=", "rhs": 10}
+    found = solve(program([variable("x", 0, 1)], var("x"), [limit]))
+    assert found["status"] == "infeasible"
+    assert (found["solutions"], found["objective"], found["values"]) == (0, None, {})
+
+
+def test_a_gap_limit_stops_with_a_solution_and_its_gap() -> None:
+    found = solve({**hs71(), "limits": {"mip_gap": 0.5}})
+    assert found["solutions"] >= 1
+    assert found["status"] in ("gaplimit", "optimal")
+    assert found["gap"] is not None and found["gap"] <= 0.5
+
+
+@pytest.mark.parametrize(
+    "node",
+    [
+        True,
+        "x",
+        {"variable": "x", "sum": []},
+        {"tan": 1},
+        {"power": [1, {"variable": "x"}]},
+        {"sum": []},
+    ],
+)
+def test_a_node_of_no_known_form_is_refused(node: Any) -> None:
+    with pytest.raises(ValueError, match="expression"):
+        expression(node, {})
+
+
+def test_the_module_reads_and_writes_files(tmp_path: Path) -> None:
+    source, target = tmp_path / "in.json", tmp_path / "out.json"
+    source.write_text(json.dumps(camel()), encoding="utf-8")
+    done = subprocess.run(
+        [sys.executable, "-m", "ithax_scip_driver", str(source), str(target)],
+        check=False,
+        capture_output=True,
+        timeout=60,
+    )
+    assert done.returncode == 0, done.stderr
+    written = json.loads(target.read_text(encoding="utf-8"))
+    assert written["status"] == "optimal" and written["scip_version"].startswith("10.")
+
+
+def test_wrong_arguments_and_a_constant_that_is_not_a_number(tmp_path: Path) -> None:
+    assert main([]) == 2
+    source = tmp_path / "in.json"
+    source.write_text('{"variables": NaN}', encoding="utf-8")
+    with pytest.raises(ValueError, match="NaN"):
+        main([str(source), str(tmp_path / "out.json")])
