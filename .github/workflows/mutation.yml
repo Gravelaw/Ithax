@@ -1,0 +1,65 @@
+name: mutation
+
+# The weekly mutation-testing report (#249; docs/retrospective/proposed-agent-setup.md, P18):
+# mutmut (BSD-3-Clause; docs/decisions/2026-12-04-mutation-testing.md) changes
+# src/ithax/model/ and src/ithax/strict_json.py one small edit at a time and runs the tests
+# that cover each change; a mutant the tests do not notice "survived". The surviving mutants
+# are published as the artifact `mutation-report`, kept 30 days, and in the run's summary.
+#
+# It is a report, not a gate: it runs only on its schedule and by hand, checks.yml's
+# all-green does not need it, and no step fails on the score.
+
+on:
+  schedule:
+    - cron: "41 4 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  # Pinned; not in uv.lock, since nothing else uses it and no check depends on it.
+  MUTMUT: mutmut==3.8.1
+
+jobs:
+  mutation:
+    runs-on: ubuntu-latest
+    # A local run under load tried 5,982 of the 10,751 mutants in 50 minutes, and writing the
+    # report took 8 minutes; mutmut stops at 200 so the report is still written and published.
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          enable-cache: true
+      - run: |
+          uv sync --locked --extra dev --python "$(command -v python)"
+          uv pip install --python .venv/bin/python "$MUTMUT"
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - name: Run mutmut
+        timeout-minutes: 200
+        run: mutmut run --max-children 4
+      - name: Write the report
+        if: always()
+        run: |
+          mutmut results --all true > results.txt
+          mutmut export-cicd-stats || true
+          python scripts/mutation_report.py results.txt > mutation-report.md
+          head -n 40 mutation-report.md >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutation-report
+          path: |
+            mutation-report.md
+            results.txt
+            mutants/mutmut-cicd-stats.json
+          if-no-files-found: warn
+          retention-days: 30
