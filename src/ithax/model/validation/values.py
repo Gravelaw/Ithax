@@ -314,7 +314,7 @@ def range_issues(model: Model) -> list[Issue]:
             if spec.keyed_by is not None and isinstance(value, Mapping) and value:
                 issues += _all_zero(model, component.id, spec, value, at, where)
         if component.type == "schedule":
-            issues += _shift_issues(model, index, component)
+            issues += _shift_issues(model, index, component, _flagged(issues, index, "shifts"))
     return issues
 
 
@@ -362,7 +362,18 @@ def _all_zero(
     ]
 
 
-def _shift_issues(model: Model, index: int, component: Component) -> list[Issue]:
+def _flagged(issues: Sequence[Issue], index: int, setting: str) -> set[int]:
+    """The entries of a list setting of component ``index`` that already have an issue
+    (an E123 on one of their fields): they are not compared again (review of PR #361)."""
+    prefix = f"/components/{index}/params/{setting}/"
+    return {
+        int(issue.path[len(prefix) :].split("/")[0])
+        for issue in issues
+        if issue.path.startswith(prefix)
+    }
+
+
+def _shift_issues(model: Model, index: int, component: Component, flagged: set[int]) -> list[Issue]:
     period_spec = PROCESS_TYPES["schedule"].setting("period")
     assert period_spec is not None and isinstance(period_spec.default, Quantity)
     assert period_spec.minimum is not None
@@ -381,7 +392,9 @@ def _shift_issues(model: Model, index: int, component: Component) -> list[Issue]
         assert isinstance(shift, Mapping)
         start, end = shift["start"], shift["end"]
         assert isinstance(start, Quantity | ParamRef) and isinstance(end, Quantity | ParamRef)
-        if not all(_fits(model, item, "quantity") for item in (start, end, period)):
+        if number in flagged or not all(
+            _fits(model, item, "quantity") for item in (start, end, period)
+        ):
             continue
         at = ("components", index, "params", "shifts", number, "end")
         where = f"item {number + 1} of the 'shifts' setting of {_quote(component.id)}"

@@ -1462,3 +1462,19 @@ def test_a_shift_with_its_own_issue_is_not_compared() -> None:
     ]
     issues = range_issues(built(added(coffee(), schedule(shifts))))
     assert [issue.code for issue in issues] == ["E123"]
+
+
+@pytest.mark.parametrize(
+    "bad", [{"capacity": -1}, {"start": "-1 h"}], ids=["capacity below 0", "start below 0"]
+)
+def test_a_shift_with_a_field_issue_is_not_compared(bad: dict[str, Any]) -> None:
+    """Review of PR #361: a shift with an E123 on any field has its own issue, so it is not
+    compared for overlap."""
+    shifts = [
+        {"start": "0 h", "end": "8 h", "capacity": 1, **bad},
+        {"start": "6 h", "end": "10 h", "capacity": 1},
+    ]
+    issues = range_issues(built(added(coffee(), schedule(shifts))))
+    assert [(issue.code, issue.path.rsplit("/", 1)[1]) for issue in issues] == [
+        ("E123", next(iter(bad)))
+    ]
