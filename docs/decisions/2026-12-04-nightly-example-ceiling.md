@@ -13,6 +13,12 @@ was still running. That test was not hung. Each of its examples reads every inst
 package's metadata, about 0.12 s (60 examples took 6.96 s here), and since PR #331 the nightly
 profile raised its 60 examples to 20,000, about 40 minutes.
 
+The cost is the product's, not only the test's: one `ithax.service.licences.listing` call took
+131.3 ms here (the mean of 20 calls), as it reads the metadata of all 76 installed packages on
+every request. For `GET /v1/licences`, which only the Licences page asks for, that is
+acceptable, so the product keeps it; a cache would be a product change, for a later issue if
+the page is ever slow.
+
 ## Decision
 
 `properties.profiles.examples` takes `at_most`: in a long profile a test's count is the
