@@ -14,7 +14,16 @@ One session, 2026-12-03 to 2026-12-04, as the orchestrating session asked: resea
   - spec 7 engines and calculators: PyRolL, ROSS, FreeFEM, pyroomacoustics, kawin, a flow-stress calculator check and five Shigley examples;
   - the shared services: geometry, mesh formats, the viewer and estimation;
   - the prototype's own runs.
-- **A process supervisor for the trials** (#303): `docs/research/trial_children.py`, checked by `tests/test_research_trials.py`, after five Codex findings of the leftover-process class: every trial process now starts through it (`supervise`, or `run_supervised` for a blocking run), and no trial is a shell script. The class has a bullet in `AGENTS.md`.
+- **A process supervisor for the trials** (#303): `docs/research/trial_children.py`, checked by `tests/test_research_trials.py`. Codex raised eleven findings on it. Each class was closed in the helper, with a check that catches the next case:
+  - process groups and SIGKILL to every group;
+  - stop signals recorded, not raised;
+  - every launch through the helper, blocking ones included, and no shell, make or JavaScript entry point;
+  - nested supervisors finishing their cleanup first;
+  - arguments read as absolute paths;
+  - a non-zero exit, a stop or a deadline failing the run through one `succeeded()` test;
+  - every trial module imported in a test, with only missing engines stubbed.
+
+  The class has a bullet in `AGENTS.md`.
 - **A non-gating trials workflow**, `.github/workflows/spec6-trials.yml`, with two jobs:
   - the estimator's CalculiX scaling on an idle runner;
   - AdditiveFOAM on OpenFOAM 14, run by hand.
@@ -26,19 +35,24 @@ One session, 2026-12-03 to 2026-12-04, as the orchestrating session asked: resea
   - spec 7's ids, evidence, Rolling group and material-data rules.
 
   The overview, spec 0's Phase 3 order line, spec 1's engine licence rule and the build guide's rule 7 and Phase 3 milestones changed with them, each with a dated line.
-- **Ten owner decisions**, #306 to #315, all decided on 2026-12-04 by the owner's delegated judge. They are recorded in `docs/research/spec-6-7-owner-decisions.md` and applied in the spec PR.
+- **Ten owner decisions**, #306 to #315, all decided on 2026-12-04 by the owner's delegated judge, each with a decision record under `docs/decisions/` and applied in the spec PR.
 - **Follow-up issues filed:**
   - #316: the run worker's stop path, the same process-group class, found in `src/ithax/runs/targets.py`;
   - #317: spec 5's design-studies trial pool.
 
 ## Checks passing
 
-- CI on #303 at `f702dc7`: run 47203982248, all-green, with `checks` on 3.11 and 3.13, `package`, `interface` and `desktop`. The non-gating `estimator` trial job passed in run 47203982061.
-- CI on #303 after the review fixes, and on #318 and #319: their run IDs and head SHAs are added to the PR bodies when the runs finish.
-- `bash scripts/check.sh` in a worktree copy of each head: 4,656 passed on the council and spec heads, and 4,662 on #303 at `ad55620`, with 5 failed each time. The 5 are the default-folder tests (`tests/service/test_config.py` and three others), which assume the main checkout; they pass in the main checkout (72 passed).
-- `tests/test_research_trials.py`: 29 passed at `60fb8cc`. The descendant test and the four signal tests each failed on the helper before their fix; the old blocking pattern left its engine stand-in running under the new blocking test's signal.
-- `bash scripts/check.sh` in the main checkout of #303 at `2276464`: exit 0, 4,681 passed.
-- The documentation tests on the spec branch: `tests/test_phase_1_review.py`, `test_docs.py` and `test_phase_2_milestones.py`, 56 passed.
+- #303 merged as `5715093`: CI run 47258750584 at `d34d4f3`, all-green (`checks` on 3.12 and 3.13, `decisions`, `package`, `interface`, `desktop`). The non-gating `spec6-trials` (estimator) and `spec5-trials` runs, 47258750570 and 47258750573, passed.
+- `bash scripts/check.sh` in the main checkout of #303 at `1fd5164`: exit 0, 4,838 passed.
+- #318 merged as `0f7a08d`: CI run 47263123241 at `96caec6`, success.
+- #319: Codex found no issues at `21c27d7`; `bash scripts/check.sh` there: exit 0, 4,867 passed. Its CI run is in the PR body.
+- The trials rerun under the final helper (#303's notes and PR replies list each): every run that the container could still start gave the same results. The estimator's 14 calibration rows were confirmed to come from runs that exited 0.
+
+## Not verified
+
+- Trials whose engines are no longer installed here were not rerun after the launch, exit-check and argument changes: CalculiX 2.24, code\_aster, Elmer, OpenCourant (both trials), the LAMMPS wheel, DWSIM, Yade and the ONNX probe. The changes touch only how each process is started and checked.
+- Whether Yade runs `trial_hertz.py` with `__name__` set to `"__main__"`, which its work now needs.
+- Naraghi et al. (2014)'s CC BY statement, in a browser (see "Awaiting owner").
 
 ## Decisions logged
 
@@ -69,7 +83,8 @@ Nothing was appended to `docs/DECISIONS.md`.
 - The trial scripts get spec 5's lint exemptions (ANN, TID251) plus E501 for pinned URLs, in the trial folders only.
 - A council finding that the judge could not see (DAMASK's PETSc depending on ParMETIS) is kept with its source beside the judge's correction.
 - The annex G gate moved to h = 0.125 mm, where the trial passed; the note had proposed h = 0.25 mm, where it did not.
-- The trials reran under the supervisor gave the same results; wall times and memory changed, and the notes say which times they keep. Trials whose engines are no longer installed here (CalculiX 2.24, code\_aster, Elmer, OpenCourant, the LAMMPS wheel) were not rerun after the launch change, which touches only how each process starts.
+- The trials rerun under the supervisor gave the same results; wall times and memory changed, and the notes say which times they keep.
+- #303's squash merge left #318's and #319's branches carrying its pre-squash commits; their merges of main took main's version of every file they do not own (judge ruling, 2026-12-04).
 
 ## Left
 
