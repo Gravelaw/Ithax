@@ -2,19 +2,20 @@
 import { init } from "echarts/core";
 import { describe, expect, it } from "vitest";
 import "../charts/Chart";
-import { optionsSummary, planSummary, searchSummary } from "../test/runs";
+import { frontSummary, optionsSummary, planSummary, searchSummary } from "../test/runs";
 import {
   type BarGroup,
   barGroups,
   barsOption,
   decisionsOption,
+  frontOption,
   overTime,
   overTimeOption,
   timeseriesMetrics,
   trialPoints,
   trialsOption,
 } from "./charts";
-import { scenariosOf, searchOf, solutionOf } from "./summary";
+import { scenariosOf, searchOf, solutionOf, tradeOffOf } from "./summary";
 
 const colours = {
   series: ["#111111", "#222222", "#333333", "#444444"],
@@ -226,5 +227,25 @@ describe("an optimization's decisions", () => {
       colours,
     );
     expect((negative.xAxis as { min?: number }).min).toBeUndefined();
+  });
+});
+
+describe("frontOption", () => {
+  it("draws the first two objectives, one point each, joined in the front's order (issue 351)", () => {
+    const tradeOff = tradeOffOf(frontSummary());
+    if (tradeOff === null) throw new Error("the fixture has a trade-off");
+    const option = frontOption(tradeOff, colours) as {
+      xAxis: { name: string };
+      yAxis: { name: string };
+      series: { type: string; data: number[][] }[];
+    };
+    expect(option.xAxis.name).toBe("objective");
+    expect(option.yAxis.name).toBe("y_goal");
+    expect(option.series[0]?.type).toBe("line");
+    expect(option.series[0]?.data).toEqual([
+      [3, 0],
+      [1.5, 0.5],
+      [0, 2],
+    ]);
   });
 });
