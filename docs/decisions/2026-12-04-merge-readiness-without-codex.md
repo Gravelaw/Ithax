@@ -101,6 +101,12 @@ Readings of this decision (guide rule 5), outside the judge's text:
   holds the record and #336 holds the guide amendment and its "Changes in this version"
   line, waiting for Codex (the orchestrating session's ruling, 2026-12-04). Until #336
   merges, the guide's "Merge readiness" and Rule A disagree, and Rule A applies.
+- **Patch-ids are compared with `git patch-id --verbatim`.** Plain `git patch-id` ignores
+  whitespace, so a diff of `hello world` and one of `helloworld` get the same id. Every
+  patch-id comparison under Rule A and its amendment uses `--verbatim`, which only narrows
+  the judge's rule (Codex's review of PR #333). The orchestrating session re-checked every
+  Rule A merge so far with `--verbatim`, and all four still match: #303 (`e922bdd6`), #329
+  (`594ccec9`), #318 (`9d60b3f4`) and #330 (`8cedc1ff`).
 - **The checks the judge lists as unchanged.** "Mergeable state clean" and "squash merge
   pinned to the SHA" are the orchestrating session's practice, not the guide's text. The
   guide's own checks, including the maintainer's spec check (P25, #251), still apply.
