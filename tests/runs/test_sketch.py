@@ -85,7 +85,7 @@ def test_a_sketch_search_keeps_its_budget_numbering_and_states_no_guarantee(
     tmp_path: Path,
 ) -> None:
     document = searching("bowl", indifference_zone="0.5 s")
-    document["format_version"] = "0.5"
+    document["format_version"] = "0.6"
     document["constraints"] = []
     document["run"]["fidelity"] = "sketch"
     outcome = run(document, tmp_path)
@@ -126,3 +126,21 @@ def test_a_sketch_is_faster_and_labelled_a_preview(tmp_path: Path) -> None:
     assert sketch.summary["fidelity_label"].startswith("Sketch (preview): 5 replications")
     first = find(sketch.summary, load(document))[0]
     assert first.rule == "sketch_preview"
+
+
+@pytest.mark.parametrize("zone", [None, "0.5 s"])
+@pytest.mark.parametrize("constrained", [False, True])
+def test_every_sketch_search_gives_the_sketch_reason(
+    tmp_path: Path, zone: str | None, constrained: bool
+) -> None:
+    # Review of #382: without a zone, or with constraints, another reason applied first.
+    document = searching("bowl")
+    if zone is not None:
+        document["experiments"][0]["search"]["indifference_zone"] = zone
+    document["format_version"] = "0.6"
+    if not constrained:
+        document["constraints"] = []
+    document["run"]["fidelity"] = "sketch"
+    found = run(document, tmp_path).summary
+    assert found is not None
+    assert found["search"]["selection"]["reason"] == "sketch_preview"

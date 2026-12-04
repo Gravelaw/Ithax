@@ -143,6 +143,25 @@ export const SEARCH_FINDINGS: Finding[] = [
 ];
 
 /** The product mix (spec 2): 24 chairs, 14 tables, 2,200. */
+/** A plan with a trade-off front of two objectives (spec 2 "Several objectives"; issue 349). */
+export function frontSummary(): Summary {
+  return {
+    ...planSummary(),
+    model: "Two goals",
+    objective: 0,
+    variables: { x: 0, y: 2 },
+    trade_off: {
+      method: "epsilon_constraint",
+      objectives: ["objective", "y_goal"],
+      front: [
+        { objective: 3, y_goal: 0, variables: { x: 3, y: 0 } },
+        { objective: 1.5, y_goal: 0.5, variables: { x: 1.5, y: 0.5 } },
+        { objective: 0, y_goal: 2, variables: { x: 0, y: 2 } },
+      ],
+    },
+  };
+}
+
 export function planSummary(): Summary {
   return {
     model: "Product mix",

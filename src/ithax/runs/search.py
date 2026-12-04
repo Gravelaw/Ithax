@@ -588,9 +588,13 @@ class _Searcher:
         zone = self.search.indifference_zone
         delta = None if zone is None else float(_number(zone))
         confidence = self.experiment.confidence
-        reason = selection_reason(delta, bool(self.judge.constraints), len(compared))
-        if reason is None and is_sketch(self.model):
-            reason = "sketch_preview"  # KN never runs in a sketch (#253)
+        # A sketch's reason comes first, whatever else applies: KN never runs in a sketch,
+        # and its statement says Standard fidelity is needed (#253; review of #382).
+        reason = (
+            "sketch_preview"
+            if is_sketch(self.model)
+            else selection_reason(delta, bool(self.judge.constraints), len(compared))
+        )
         if reason is None and delta is not None:
             maximize = self.judge.objective.sense == "maximize"
             first = self.search.replications

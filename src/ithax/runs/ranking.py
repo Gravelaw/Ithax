@@ -116,19 +116,35 @@ def _ordered(values: Mapping[int, float], first: int, count: int) -> list[float]
     return row if all(math.isfinite(value) for value in row) else None
 
 
-def _stage(
-    keys: Sequence[int], first: int, count: int, sign: float, run: Runner
+def _first_stage(
+    keys: Sequence[int], first: int, n0: int, sign: float, run: Runner
 ) -> dict[int, list[float]] | KnOutcome:
+    """KN's first stage: every observation is used, so any undefined one cuts KN short."""
     stage: dict[int, list[float]] = {}
     for key in keys:
-        values = run(key, first, count)
+        values = run(key, first, n0)
         if values is None:
             return KnOutcome(None, cancelled=True)
-        row = _ordered(values, first, count)
+        row = _ordered(values, first, n0)
         if row is None:
             return KnOutcome(None)
         stage[key] = [sign * value for value in row]
     return stage
+
+
+def _round(kn: KN, values: Mapping[int, Mapping[int, float]], first: int, count: int) -> bool:
+    """Feeds KN the round's replications ``first`` to ``first + count - 1`` one at a time,
+    stopping once it selects; ``False`` when an observation it consumes is undefined. An
+    undefined value it never reaches is not used (review of #367)."""
+    for rep in range(first, first + count):
+        if kn.selected is not None:
+            return True
+        step = {key: values[key].get(rep, math.nan) for key in kn.survivors}
+        try:
+            kn.observe(step)
+        except ValueError:  # an undefined objective: KN cannot use it
+            return False
+    return True
 
 
 def run_kn(
@@ -141,9 +157,10 @@ def run_kn(
     run: Runner,
 ) -> KnOutcome:
     """KN over the settings ``keys`` (at least two), largest mean best when ``maximize``,
-    smallest otherwise."""
+    smallest otherwise. Each round runs ``n0`` more replications of every survivor, the
+    last round only up to the cap, so KN never observes past ``cap`` (review of #367)."""
     sign = 1.0 if maximize else -1.0
-    stage = _stage(keys, first, n0, sign, run)
+    stage = _first_stage(keys, first, n0, sign, run)
     if isinstance(stage, KnOutcome):
         return stage
     try:
@@ -151,19 +168,18 @@ def run_kn(
     except ValueError:  # h2 S2 / delta2 beyond a float: the zone is too small for the data
         return KnOutcome(None)
     cap = max(KN_REPLICATION_CAP, 10 * n0)
-    while kn.selected is None:  # bound: KN stops by r = max N_i + 1, n0 replications a round
+    while kn.selected is None:  # bound: r rises each round and the cap ends it
         if kn.r >= cap:
             return KnOutcome(None, capped=True, in_contention=kn.survivors, cap=cap)
-        batch = _stage(kn.survivors, first + kn.r, n0, sign, run)
-        if isinstance(batch, KnOutcome):
-            return batch
-        for step in range(n0):
-            if kn.selected is not None:
-                break
-            try:
-                kn.observe({key: batch[key][step] for key in kn.survivors})
-            except ValueError:  # beyond what KN can compute: cut short (review of #367)
-                return KnOutcome(None)
+        start, count = first + kn.r, min(n0, cap - kn.r)
+        values: dict[int, dict[int, float]] = {}
+        for key in kn.survivors:
+            found = run(key, start, count)
+            if found is None:
+                return KnOutcome(None, cancelled=True)
+            values[key] = {rep: sign * value for rep, value in found.items()}
+        if not _round(kn, values, start, count):
+            return KnOutcome(None)
     return KnOutcome(kn.selected)
 
 
