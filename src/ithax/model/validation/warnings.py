@@ -1,0 +1,729 @@
+"""The meaning pass's warnings: W200 (unreachable), W201 (load against capacity),
+W202 (a clipped normal), W203 (a failure on a server above capacity 1) and W204.
+"""
+
+from __future__ import annotations
+
+import itertools
+import math
+from collections import deque
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from fractions import Fraction
+
+from ithax.model.catalogue import (
+    DISTRIBUTIONS,
+    PROCESS_TYPES,
+    FieldKind,
+)
+from ithax.model.issues import Issue
+from ithax.model.model import (
+    Component,
+    Distribution,
+    Model,
+    ParameterValue,
+    ParamRef,
+    Scalar,
+    SettingValue,
+)
+from ithax.model.units import Dimension, Quantity
+from ithax.model.validation._common import (
+    Expects,
+    _Case,
+    _duration,
+    _figures,
+    _first_by_id,
+    _fits,
+    _issue,
+    _quote,
+    _rate_text,
+    _resolve,
+    _setting_values,
+    _Use,
+)
+
+# A flow into a block: the mean rate, per second, of the units arriving, by what each unit
+# holds. ``()`` is one item; ``(5,)`` a batch of 5 items; ``(2, 3)`` a batch of 3 batches
+# of 2 (the last size is the outermost). Rates are exact fractions, so that "at least its
+# capacity" is decided exactly; every step is closed-form arithmetic (guide rule 7).
+_Flow = dict[tuple[int, ...], Fraction]
+
+
+@dataclass(frozen=True)
+class _Graph:
+    """The connection graph the warnings walk."""
+
+    # (index in the file, component) for the first component of each id.
+    nodes: tuple[tuple[int, Component], ...]
+    by_id: Mapping[str, Component]
+    # (component id, output port) -> the id of the component that port feeds. Only the
+    # first connection from a port counts (a second is E132), and only one whose two ends
+    # are valid (E130, E161 otherwise).
+    feeds: Mapping[tuple[str, str], str]
+    # The ``schedule`` and the ``failure`` blocks of each target id, in file order (#73).
+    schedules: Mapping[str, tuple[Component, ...]]
+    failures: Mapping[str, tuple[Component, ...]]
+
+
+def _graph(model: Model) -> _Graph:
+    by_id = _first_by_id(model.components)
+    nodes = tuple(
+        (index, component)
+        for index, component in enumerate(model.components)
+        if by_id[component.id] is component
+    )
+    feeds: dict[tuple[str, str], str] = {}
+    seen: set[tuple[str, str]] = set()
+    for connection in model.connections:
+        origin, destination = connection.origin, connection.destination
+        start = by_id.get(origin.component)
+        if start is None or origin.port not in start.output_ports:
+            continue
+        key = (origin.component, origin.port)
+        if key in seen:
+            continue
+        seen.add(key)
+        end = by_id.get(destination.component)
+        if end is not None and destination.port in end.input_ports:
+            feeds[key] = destination.component
+    changers: dict[str, dict[str, list[Component]]] = {"schedule": {}, "failure": {}}
+    for _, component in nodes:
+        target = component.settings.get("target")
+        if component.type in changers and isinstance(target, str) and target in by_id:
+            changers[component.type].setdefault(target, []).append(component)
+    return _Graph(
+        nodes,
+        by_id,
+        feeds,
+        {name: tuple(found) for name, found in changers["schedule"].items()},
+        {name: tuple(found) for name, found in changers["failure"].items()},
+    )
+
+
+def _successors(graph: _Graph) -> dict[str, list[tuple[str, str]]]:
+    """For each component id, its (output port, component fed) pairs."""
+    successors: dict[str, list[tuple[str, str]]] = {
+        component.id: [] for _, component in graph.nodes
+    }
+    for (origin, port), destination in graph.feeds.items():
+        successors[origin].append((port, destination))
+    return successors
+
+
+def _run_cases(model: Model) -> list[_Case]:
+    """The cases a warning is checked in: the parameters at their ``value``, then each
+    scenario that sets a parameter. Unlike the errors, not at ``min`` and ``max``: a
+    search tries values the modeller may expect to be poor (DECISIONS, AKS-91)."""
+    cases = [_Case({}, "")]
+    for experiment in model.experiments:
+        if experiment.default_scenario_added:
+            continue
+        cases += [
+            _Case(
+                scenario.set,
+                f" in scenario {_quote(scenario.id)} of experiment {_quote(experiment.id)}",
+            )
+            for scenario in experiment.scenarios
+            if scenario.set
+        ]
+    return cases
+
+
+def _exact(model: Model, value: Scalar, expects: Expects, case: _Case) -> Fraction | None:
+    """``value`` in the case, as an exact fraction; ``None`` for a reference with E150 or
+    E152."""
+    if not _fits(model, value, expects):
+        return None
+    return Fraction(_resolve(model, value, case))
+
+
+def _field_expects(distribution: Distribution, name: str, dimension: Dimension) -> Expects:
+    spec = DISTRIBUTIONS[distribution.dist]
+    kind = next(field.kind for form in spec.forms for field in form if field.name == name)
+    plain = kind is FieldKind.NUMBER or dimension is Dimension.DIMENSIONLESS
+    return "number" if plain else "quantity"
+
+
+def _fields(
+    model: Model, distribution: Distribution, dimension: Dimension, case: _Case
+) -> dict[str, Fraction] | None:
+    """The named fields of ``distribution`` in the case; ``None`` if one cannot be read."""
+    fields: dict[str, Fraction] = {}
+    for name, value in distribution.fields.items():
+        number = _exact(model, value, _field_expects(distribution, name, dimension), case)
+        if number is None:
+            return None
+        fields[name] = number
+    return fields
+
+
+def _normal_below_zero(mean: float, sd: float) -> float:
+    """P(X < 0) for X normal with ``mean`` and ``sd``: Φ(-mean/sd)."""
+    return 0.5 * math.erfc(mean / sd / math.sqrt(2))
+
+
+def _clipped_normal_mean(mean: float, sd: float) -> float:
+    """E[max(X, 0)] for X normal with ``mean`` and ``sd``: mean·Φ(z) + sd·φ(z), z =
+    mean/sd. The closed form of the mean of a normal clipped at zero (spec 1
+    "Distributions": negative samples are set to zero)."""
+    z = mean / sd
+    density = math.exp(-z * z / 2) / math.sqrt(2 * math.pi)
+    return mean * 0.5 * math.erfc(-z / math.sqrt(2)) + sd * density
+
+
+def _mean(
+    model: Model, distribution: Distribution, dimension: Dimension, case: _Case
+) -> Fraction | None:
+    fields = _fields(model, distribution, dimension, case)
+    if fields is None:
+        return None
+    values: list[Fraction] = []
+    for value in distribution.values or ():
+        number = _exact(model, value, _field_expects(distribution, "values", dimension), case)
+        if number is None:
+            return None
+        values.append(number)
+    try:
+        return _theoretical_mean(distribution, fields, values)
+    except (OverflowError, ValueError):
+        return None  # a mean beyond the range of a float (a weibull's gamma function)
+
+
+def _theoretical_mean(
+    distribution: Distribution, fields: Mapping[str, Fraction], values: Sequence[Fraction]
+) -> Fraction | None:
+    """The theoretical means of spec 1 "Distributions" (the sampling test); ``None`` for
+    fields that are inconsistent (E160) and for a ``data`` column, which is not read."""
+    name = distribution.dist
+    mean: Fraction | float | None = None
+    if name == "constant":
+        mean = fields["value"]
+    elif name == "exponential":
+        mean = fields["mean"] if fields["mean"] > 0 else None
+    elif name == "uniform":
+        low, high = fields["min"], fields["max"]
+        mean = (low + high) / 2 if low <= high else None
+    elif name == "triangular":
+        low, mode, high = fields["min"], fields["mode"], fields["max"]
+        mean = (low + mode + high) / 3 if low <= mode <= high else None
+    elif name == "normal":
+        if fields["sd"] > 0:
+            mean = _clipped_normal_mean(float(fields["mean"]), float(fields["sd"]))
+    elif name == "lognormal":
+        mean = fields["mean"] if fields["mean"] > 0 and fields["sd"] > 0 else None
+    elif name == "weibull":
+        shape, scale = fields["shape"], fields["scale"]
+        if shape > 0 and scale > 0:
+            mean = float(scale) * math.gamma(1 + 1 / float(shape))
+    elif values:  # empirical with `values`; with `data` the column is not read here
+        mean = sum(values, Fraction(0)) / len(values)
+    if isinstance(mean, float):
+        return Fraction(mean) if math.isfinite(mean) else None
+    return mean
+
+
+def distribution_mean(
+    model: Model,
+    distribution: Distribution,
+    values: Mapping[str, ParameterValue] | None = None,
+    *,
+    dimension: Dimension = Dimension.TIME,
+) -> Fraction | None:
+    """The theoretical mean of ``distribution`` in SI units, as spec 1 "Distributions"
+    gives it for the sampling test, with ``values`` replacing the ``value`` of the
+    parameters it names. A ``normal`` is sampled clipped at zero, so its mean is that of
+    the clipped variable, mean·Φ(mean/sd) + sd·φ(mean/sd), which is ``mean`` to within
+    one part in 10⁷ when ``mean`` ≥ 5 ``sd``.
+
+    ``None`` when the mean cannot be known: inconsistent fields (E160), a reference with
+    E150 or E152, a mean beyond the range of a float, or an ``empirical`` ``data`` column
+    (the model layer reads no values). Phase 1 distributions are times, so ``dimension``
+    is a time unless stated.
+    """
+    return _mean(model, distribution, dimension, _Case(values or {}, ""))
+
+
+def unreachable_issues(model: Model) -> list[Issue]:
+    """W200 for each component with an input port that no chain of connections reaches
+    from a ``source`` (spec 1 "Validation issues"). A connection counts when both its ends
+    are valid and it is the first from its output port."""
+    graph = _graph(model)
+    successors = _successors(graph)
+    stack = [component.id for _, component in graph.nodes if component.type == "source"]
+    reached: set[str] = set()
+    while stack:
+        for _, destination in successors[stack.pop()]:
+            if destination not in reached:
+                reached.add(destination)
+                stack.append(destination)
+    return [
+        _issue(
+            "W200",
+            ("components", index),
+            f"{_quote(component.id)} (a {component.type}) cannot be reached from any source: "
+            "no chain of connections leads from a source to its 'in' port, so no item will "
+            "arrive there.",
+            "Connect it to a source, or to a block that a source reaches; or remove it.",
+            component.id,
+        )
+        for index, component in graph.nodes
+        if component.input_ports and component.id not in reached
+    ]
+
+
+def _admits_less(component: Component) -> bool:
+    """A block that can refuse an item: a ``queue``, or a server with a ``queue_capacity``.
+    A source feeding one is a loss point (spec 1 "Validation")."""
+    return component.type == "queue" or (
+        component.type == "server" and "queue_capacity" in component.settings
+    )
+
+
+def _outputs(
+    model: Model, graph: _Graph, component: Component, inflow: _Flow | None, case: _Case
+) -> dict[str, _Flow | None]:
+    """The flow out of each output port of ``component``, given the flow into it.
+
+    Spec 1 "Validation": a probability branch multiplies by weight/total, a batch divides
+    by ``size``, an unbatch multiplies by it; a shortest-queue branch, a store, a batch
+    with a ``timeout``, and a loss point (a discarding ``queue``, a source feeding a block
+    that can refuse an item) give a flow that cannot be propagated (``None``). A server
+    passes its flow on, with a schedule or failure too (#73), as it does when overloaded.
+    """
+    ports = component.output_ports
+    settings = component.settings
+    if component.type == "source":
+        fed = graph.feeds.get((component.id, "out"))
+        interarrival = settings["interarrival"]
+        assert isinstance(interarrival, Distribution)
+        mean = _mean(model, interarrival, Dimension.TIME, case)
+        if (fed is not None and _admits_less(graph.by_id[fed])) or mean is None or mean <= 0:
+            return {"out": None}
+        return {"out": {(): 1 / mean}}
+    if inflow is None or not inflow:
+        return {port: inflow for port in ports}  # nothing known, or nothing arrives
+    stops = (
+        component.type == "store"
+        or (component.type == "queue" and settings.get("on_full") == "discard")
+        or (component.type == "batch" and "timeout" in settings)
+        or (component.type == "branch" and settings.get("rule") != "probability")
+    )
+    if stops:
+        return {port: None for port in ports}
+    if component.type == "batch":
+        size = _exact(model, _scalar(settings["size"]), "integer", case)
+        if size is None or size < 1:
+            return {"out": None}
+        whole = int(size)
+        return {"out": {(*held, whole): rate / whole for held, rate in inflow.items()}}
+    if component.type == "unbatch":
+        flow: _Flow = {}
+        for held, rate in inflow.items():
+            inner, count = (held[:-1], held[-1]) if held else ((), 1)
+            flow[inner] = flow.get(inner, Fraction(0)) + rate * count
+        return {"out": flow}
+    if component.type == "branch":
+        return _branch_outputs(model, component, inflow, case)
+    return {port: inflow for port in ports}  # server, delay, blocking queue
+
+
+def _scalar(value: SettingValue) -> Scalar:
+    assert isinstance(value, int | float | Quantity | ParamRef)
+    return value
+
+
+def _branch_outputs(
+    model: Model, component: Component, inflow: _Flow, case: _Case
+) -> dict[str, _Flow | None]:
+    """A probability branch sends weight/total of the flow down each route."""
+    routes = list(dict.fromkeys(component.output_ports))
+    weights = component.settings.get("weights")
+    shares: dict[str, Fraction] = {}
+    for route in routes:
+        weight = weights.get(route) if isinstance(weights, Mapping) else None
+        number = None if weight is None else _exact(model, _scalar(weight), "number", case)
+        if number is None or number < 0:
+            return {route: None for route in routes}
+        shares[route] = number
+    total = sum(shares.values(), Fraction(0))
+    if total <= 0:
+        return {route: None for route in routes}
+    return {
+        route: {held: rate * share / total for held, rate in inflow.items()}
+        for route, share in shares.items()
+    }
+
+
+def _inflows(model: Model, graph: _Graph, case: _Case) -> dict[str, _Flow | None]:
+    """The flow into every component, propagated from the sources in topological order
+    (Kahn's algorithm). Merges add. A block on a loop, or after one, is never reached by
+    the order and gets ``None``: a rate on a loop would need the traffic equations
+    solved, which is a linear system (guide rule 7)."""
+    successors = _successors(graph)
+    waiting = {component.id: 0 for _, component in graph.nodes}
+    for destination in graph.feeds.values():
+        waiting[destination] += 1
+    inflow: dict[str, _Flow | None] = {component.id: {} for _, component in graph.nodes}
+    ready = deque(component.id for _, component in graph.nodes if waiting[component.id] == 0)
+    done: set[str] = set()
+    while ready:
+        name = ready.popleft()
+        done.add(name)
+        outputs = _outputs(model, graph, graph.by_id[name], inflow[name], case)
+        for port, destination in successors[name]:
+            out, current = outputs[port], inflow[destination]
+            if out is None or current is None:
+                inflow[destination] = None
+            else:
+                for held, rate in out.items():
+                    current[held] = current.get(held, Fraction(0)) + rate
+            waiting[destination] -= 1
+            if waiting[destination] == 0:
+                ready.append(destination)
+    return {name: flow if name in done else None for name, flow in inflow.items()}
+
+
+def _total(flow: _Flow | None) -> Fraction | None:
+    return None if flow is None else sum(flow.values(), Fraction(0))
+
+
+def flow_rates(
+    model: Model, values: Mapping[str, ParameterValue] | None = None
+) -> dict[str, Fraction | None]:
+    """The mean arrival rate, in units per second, at each component with an input port,
+    with ``values`` replacing the ``value`` of the parameters they name (spec 1
+    "Validation", W201). A batch counts as one unit. ``None`` where the rate cannot be
+    propagated: after a shortest-queue branch, a store, a batch with a ``timeout``, a loss
+    point, on or after a loop, or after a value that cannot be read. A component no source
+    reaches has rate 0."""
+    graph = _graph(model)
+    inflow = _inflows(model, graph, _Case(values or {}, ""))
+    return {
+        component.id: _total(inflow[component.id])
+        for _, component in graph.nodes
+        if component.input_ports
+    }
+
+
+def load_issues(model: Model) -> list[Issue]:
+    """W201 for a server whose mean arrival rate times its mean service time is at least
+    its mean available capacity while its queue is unlimited (no ``queue_capacity``), so
+    the queue will grow without limit (spec 1 "Validation issues"); and for a pool whose
+    servers together need at least its mean capacity while one of them has an unlimited
+    queue (#73).
+
+    The rate is propagated by ``flow_rates``. The mean available capacity is the
+    ``capacity``, or under a schedule and failures its time average (``_mean_capacity``);
+    a server or pool whose rate or capacity cannot be known is not checked. Each is
+    checked with the parameters at their ``value`` and in each scenario; the first case
+    that fails is named.
+    """
+    graph = _graph(model)
+    found: dict[int, Issue] = {}
+    for case in _run_cases(model):
+        inflow = _inflows(model, graph, case)
+        for index, component in graph.nodes:
+            if index in found:
+                continue
+            issue = None
+            if component.type == "server":
+                issue = _load_issue(model, graph, index, component, inflow[component.id], case)
+            elif component.type == "resource_pool":
+                issue = _pool_load_issue(model, graph, index, component, inflow, case)
+            if issue is not None:
+                found[index] = issue
+    return [found[index] for index in sorted(found)]
+
+
+def _schedule_segments(
+    model: Model, schedule: Component, nominal: Fraction, case: _Case
+) -> list[tuple[Fraction, Fraction]] | None:
+    """The scheduled capacity as (share of the time, capacity) pieces over the first
+    ``period`` of the run, or over the longest experiment when that is shorter (a day
+    shift in a run of one shift is never off): the sum of the shifts covering each
+    instant, at most ``nominal`` (spec 2 "Schedule"). ``None`` when a value cannot be read
+    or the shifts do not lie within a period above 0 s (E123 then)."""
+    period_spec = PROCESS_TYPES["schedule"].setting("period")
+    assert period_spec is not None and isinstance(period_spec.default, Quantity)
+    period = _exact(
+        model, _scalar(schedule.settings.get("period", period_spec.default)), "quantity", case
+    )
+    shifts = schedule.settings["shifts"]
+    assert isinstance(shifts, tuple)
+    spans: list[tuple[Fraction, Fraction, Fraction]] = []
+    for shift in shifts:
+        assert isinstance(shift, Mapping)
+        start = _exact(model, _scalar(shift["start"]), "quantity", case)
+        end = _exact(model, _scalar(shift["end"]), "quantity", case)
+        units = _exact(model, _scalar(shift["capacity"]), "integer", case)
+        if period is None or start is None or end is None or units is None:
+            return None
+        if not 0 <= start < end <= period or units < 0:
+            return None
+        spans.append((start, end, units))
+    if period is None or period <= 0:
+        return None
+    lengths = [Fraction(experiment.length.magnitude) for experiment in model.experiments]
+    horizon = min(period, max(lengths)) if lengths else period
+    cuts = {e for s, f, _ in spans for e in (s, f) if e < horizon}
+    edges = sorted({Fraction(0), horizon, *cuts})
+    return [
+        (
+            (high - low) / horizon,
+            min(nominal, sum((u for s, f, u in spans if s <= low < f), Fraction(0))),
+        )
+        for low, high in itertools.pairwise(edges)
+    ]
+
+
+def _down_shares(model: Model, failures: Sequence[Component], case: _Case) -> list[Fraction]:
+    """For each failure block, the share of time its one unit is down: mean repair time
+    over mean time to failure plus mean repair time, an alternating renewal process on
+    calendar time (spec 2 "Failure"). Empty when a mean cannot be known."""
+    shares: list[Fraction] = []
+    for failure in failures:
+        up, down = (failure.settings[name] for name in ("time_to_failure", "time_to_repair"))
+        assert isinstance(up, Distribution) and isinstance(down, Distribution)
+        up_mean = _mean(model, up, Dimension.TIME, case)
+        down_mean = _mean(model, down, Dimension.TIME, case)
+        if up_mean is None or down_mean is None or up_mean + down_mean <= 0:
+            return []
+        shares.append(down_mean / (up_mean + down_mean))
+    return shares
+
+
+def _mean_capacity(
+    model: Model, graph: _Graph, component: Component, case: _Case
+) -> tuple[Fraction, bool] | None:
+    """The mean available capacity of a server or pool, and whether a schedule or failure
+    reduced it from ``capacity`` (#73): the time average over the schedule's period of
+    E[max(scheduled - failed units, 0)], the failures independent of the schedule and of
+    each other, each taking one unit at a time (spec 2 "Schedule", "Failure"). ``None``
+    when it cannot be known, or when two schedules target the same block."""
+    nominal = _exact(model, _scalar(component.settings["capacity"]), "integer", case)
+    schedules = graph.schedules.get(component.id, ())
+    failures = graph.failures.get(component.id, ())
+    if nominal is None or nominal < 1 or len(schedules) > 1:
+        return None
+    segments = [(Fraction(1), nominal)]
+    if schedules:
+        found = _schedule_segments(model, schedules[0], nominal, case)
+        if found is None:
+            return None
+        segments = found
+    shares = _down_shares(model, failures, case)
+    if len(shares) != len(failures):
+        return None
+    failed = {0: Fraction(1)}  # the distribution of the number of failed units
+    for share in shares:
+        step: dict[int, Fraction] = {}
+        for count, chance in failed.items():
+            step[count] = step.get(count, Fraction(0)) + chance * (1 - share)
+            step[count + 1] = step.get(count + 1, Fraction(0)) + chance * share
+        failed = step
+    mean = sum(
+        (
+            part * chance * max(units - count, Fraction(0))
+            for part, units in segments
+            for count, chance in failed.items()
+        ),
+        Fraction(0),
+    )
+    return mean, bool(schedules or failures)
+
+
+def _capacity_text(graph: _Graph, component: Component, mean: Fraction) -> str:
+    changers = [*graph.schedules.get(component.id, ()), *graph.failures.get(component.id, ())]
+    if not changers:
+        return f"its 'capacity' of {_figures(mean)}"
+    names = ", ".join(f"{changer.type} {_quote(changer.id)}" for changer in changers)
+    return f"its mean available capacity of {_figures(mean)} (under {names})"
+
+
+def _load_issue(
+    model: Model,
+    graph: _Graph,
+    index: int,
+    component: Component,
+    inflow: _Flow | None,
+    case: _Case,
+) -> Issue | None:
+    settings = component.settings
+    rate = _total(inflow)
+    if "queue_capacity" in settings or rate is None or rate == 0:
+        # No item arrives: no queue, even where a schedule leaves no unit (review of #159).
+        return None
+    capacity = _mean_capacity(model, graph, component, case)
+    service = settings["service"]
+    assert isinstance(service, Distribution)
+    mean = _mean(model, service, Dimension.TIME, case)
+    if capacity is None or mean is None or rate * mean < capacity[0]:
+        return None
+    name = _quote(component.id)
+    return _issue(
+        "W201",
+        ("components", index),
+        f"The mean arrival rate at {name} ({_rate_text(rate)}) times its mean "
+        f"service time ({_duration(mean)}) is {_figures(rate * mean)}, which is at least "
+        f"{_capacity_text(graph, component, capacity[0])}, and its queue is "
+        f"unlimited, so the queue will grow without limit{case.text}.",
+        f"Raise the 'capacity' of {name}, shorten its service time, or send less work to it.",
+        component.id,
+    )
+
+
+def _pool_load_issue(
+    model: Model,
+    graph: _Graph,
+    index: int,
+    pool: Component,
+    inflow: Mapping[str, _Flow | None],
+    case: _Case,
+) -> Issue | None:
+    """W201 for a pool whose servers' loads (mean arrival rate times mean service time)
+    add up to at least its mean capacity while one of them has an unlimited queue: each
+    item holds a pool unit for its service (spec 2 "Pool"; #73)."""
+    servers = [
+        component
+        for _, component in graph.nodes
+        if component.type == "server" and component.settings.get("pool") == pool.id
+    ]
+    if not servers or all("queue_capacity" in server.settings for server in servers):
+        return None
+    load = arrivals = Fraction(0)
+    for server in servers:
+        rate = _total(inflow[server.id])
+        service = server.settings["service"]
+        assert isinstance(service, Distribution)
+        mean = _mean(model, service, Dimension.TIME, case)
+        if rate is None or mean is None:
+            return None
+        load += rate * mean
+        arrivals += rate
+    capacity = _mean_capacity(model, graph, pool, case)
+    if capacity is None or arrivals == 0 or load < capacity[0]:
+        # No item reaches the pool's servers: no queue (review of #159).
+        return None
+    name = _quote(pool.id)
+    users = ", ".join(_quote(server.id) for server in servers)
+    return _issue(
+        "W201",
+        ("components", index),
+        f"The servers that use the pool {name} ({users}) together need {_figures(load)} of "
+        f"its units on average (each server's mean arrival rate times its mean service "
+        f"time, added up), which is at least "
+        f"{_capacity_text(graph, pool, capacity[0])}, so their queues will grow "
+        f"without limit{case.text}.",
+        f"Raise the 'capacity' of {name}, shorten the servers' service times, or send less "
+        "work to them.",
+        pool.id,
+    )
+
+
+#: W202's bound (#69, M2-1): a ``normal`` with more than this share of its samples below
+#: zero, that is with ``mean`` below about 2.326 times ``sd``, is reported.
+CLIPPED_SHARE = 0.01
+
+
+def clipping_issues(model: Model) -> list[Issue]:
+    """W202 for a ``normal`` distribution with more than ``CLIPPED_SHARE`` (1%) of its
+    samples below zero, which are set to zero (spec 1 "Distributions"; #69). Checked with
+    the parameters at their ``value`` and in each scenario; the first case that fails is
+    named. A normal with an ``sd`` not above zero (E160) or a reference with E150 or E152
+    is not checked."""
+    issues: list[Issue] = []
+    cases = _run_cases(model)
+    for index, component in enumerate(model.components):
+        _, uses, _ = _setting_values(index, component)
+        for use in uses:
+            if use.distribution.dist != "normal":
+                continue
+            for case in cases:
+                fields = _fields(model, use.distribution, use.dimension, case)
+                if fields is None:
+                    break
+                mean, sd = fields["mean"], fields["sd"]
+                if sd <= 0 or _normal_below_zero(float(mean), float(sd)) <= CLIPPED_SHARE:
+                    continue
+                issues.append(_clipping_issue(use, float(mean), float(sd), case))
+                break
+    return issues
+
+
+def _clipping_issue(use: _Use, mean: float, sd: float, case: _Case) -> Issue:
+    below = 100 * _normal_below_zero(mean, sd)
+    share = f"{below:.0f}" if below >= 10 else f"{below:.2g}"
+    # Not a Fraction: with `mean` and `sd` near the largest float, the clipped mean is
+    # infinite (review of PR #10).
+    raised = _duration(_clipped_normal_mean(mean, sd), 3)
+    return _issue(
+        "W202",
+        use.at,
+        f"The 'normal' distribution in {use.where} has a 'mean' ({_duration(mean, 3)}) "
+        f"and an 'sd' ({_duration(sd, 3)}){case.text} that put about {share}% of its "
+        f"samples below zero; they are set to zero, which raises its mean to {raised}.",
+        "Use a 'mean' of at least 2.33 times the 'sd', or a distribution that is never "
+        "negative, such as 'lognormal' with the same mean and sd.",
+        use.component,
+    )
+
+
+def failure_capacity_issues(model: Model) -> list[Issue]:
+    """W203 (#84; D13, M4-34) for a ``failure`` whose target server has a ``capacity``
+    above 1: one failure block takes one unit down at a time (spec 2 "Failure"), so the
+    other units keep working while it is down. Checked with the parameters at their
+    ``value`` and in each scenario; the first case that fails is named. A target that is
+    not a server, or a capacity that cannot be read, is not checked (an error says so)."""
+    servers = {
+        component.id: component
+        for component in reversed(model.components)
+        if component.type == "server"
+    }
+    cases = _run_cases(model)
+    issues: list[Issue] = []
+    for index, component in enumerate(model.components):
+        target = component.settings.get("target") if component.type == "failure" else None
+        server = servers.get(target) if isinstance(target, str) else None
+        if server is None:
+            continue
+        for case in cases:
+            capacity = _exact(model, _scalar(server.settings["capacity"]), "integer", case)
+            if capacity is None or capacity <= 1:
+                continue
+            issues.append(_failure_capacity_issue(index, component, server, capacity, case))
+            break
+    return issues
+
+
+def _failure_capacity_issue(
+    index: int, failure: Component, server: Component, capacity: Fraction, case: _Case
+) -> Issue:
+    name = _quote(server.id)
+    return _issue(
+        "W203",
+        ("components", index, "params", "target"),
+        f"The 'target' of failure {_quote(failure.id)} is {name}, whose 'capacity' is "
+        f"{_figures(capacity)}{case.text}: a failure takes one unit down at a time, so the "
+        "other units keep working while it is down.",
+        f"To have each unit fail on its own, split {name} into servers of capacity 1, each "
+        "with its own failure; one failure per unit is planned for Phase 2.",
+        failure.id,
+    )
+
+
+def empty_model_issues(model: Model) -> list[Issue]:
+    """W204 (#95; owner decision #188, option A) for a ``process`` model with no
+    components: it loads, and a new project starts this way, but a run has nothing to
+    simulate. A warning, not an error, so a ``/v1`` run of it still runs (F7); the Canvas
+    holds Run back instead (spec 3 "Canvas behaviour")."""
+    if model.domain != "process" or model.components:
+        return []
+    return [
+        _issue(
+            "W204",
+            ("components",),
+            "The model has no blocks: 'components' is empty, so a run has nothing to simulate.",
+            "Add blocks from the palette: a source, a server and a sink connected in a line "
+            "are the smallest model that runs.",
+        )
+    ]
