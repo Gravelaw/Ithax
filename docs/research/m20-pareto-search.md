@@ -88,6 +88,19 @@ There are two objectives:
 - maximize `till.utilization`. Busy tills stand in for staff cost: fewer tills means each
   one is busier.
 
+**Why utilization rather than "minimize tills".** An objective names a metric (spec 1
+"Metric names"), and the number of tills is a parameter, not a metric. Making a parameter an
+objective would add a new kind of objective to the format, which #350 does not need.
+Utilization is ρ = a/c, which falls strictly as c rises. Maximizing it therefore orders the
+settings exactly as "minimize tills" does, and the known front stays the same. The
+simulated utilization keeps that order too: at c = 4 and c = 5 its estimates differ by about
+0.037, against 95% half-widths of 0.0012 and 0.0009 (seed 12345).
+
+**Numbers for #350** (the orchestrating session's queue, 2026-12-04):
+- format 0.10, spec 1 1.19, spec 2 1.14;
+- E522, unused on main and in every open PR (checked with `git grep`), for a search that
+  gives both `objective` and `objectives`.
+
 The offered load is a = λ/μ = 3/4. Then:
 
 - utilization: ρ = a/c;
