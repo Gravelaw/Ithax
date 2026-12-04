@@ -11,6 +11,7 @@ import pytest
 from test_search import confirmed, run, search_of_summary, searching, tills_of
 
 from ithax.runs.ranking import (
+    KN_REPLICATION_CAP,
     MAX_COMPARED,
     KnOutcome,
     Selection,
@@ -113,9 +114,11 @@ def test_run_kn_is_cut_short_by_an_undefined_objective() -> None:
     assert run_kn([0, 1], 10, 10, 0.5, 0.05, True, runner) == KnOutcome(None)
 
 
-def test_run_kn_is_cut_short_by_a_zone_too_small_for_a_float() -> None:
+def test_run_kn_is_cut_short_at_its_replication_cap() -> None:
+    # A zone far too small for the noise: KN's own limit is about 1e400 replications.
     runner = scripted({0: 0.0, 1: 0.0}, spread=1.0)
     assert run_kn([0, 1], 10, 10, 1e-200, 0.05, True, runner) == KnOutcome(None)
+    assert max(first + count for _, first, count in runner.calls) == 10 + KN_REPLICATION_CAP
 
 
 def test_run_kn_on_values_near_the_float_limit_does_not_raise() -> None:
