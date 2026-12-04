@@ -323,3 +323,39 @@ def read_settings(path):
     return _stored(path)
 """
     assert unsettled_reads(source) == [4, 7, 13]
+
+
+# Every loop names its bound (P22; Power of Ten rule 2, JPL D-60411 rule 3; #247): a
+# `while True` (or `while 1`) carries `# bound: <what ends it>` on its own line, a deadline,
+# a count, a cancel check or "none" with what stops it, so review checks the stated bound.
+BOUND = "# bound: "
+
+
+def unbounded_loops(source: str) -> list[int]:
+    """The lines of ``source`` holding a ``while`` on a constant true test with no
+    ``# bound:`` comment."""
+    lines = source.splitlines()
+    return [
+        node.lineno
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.While)
+        and isinstance(node.test, ast.Constant)
+        and bool(node.test.value)
+        and BOUND not in lines[node.lineno - 1]
+    ]
+
+
+def test_every_while_true_names_its_bound() -> None:
+    missing = [
+        f"{path.relative_to(SRC.parent)}:{line}"
+        for path in sorted(SRC.rglob("*.py"))
+        for line in unbounded_loops(path.read_text(encoding="utf-8"))
+    ]
+    assert missing == []
+
+
+def test_unbounded_loops_finds_each_form() -> None:
+    assert unbounded_loops("while True:\n    pass\n") == [1]
+    assert unbounded_loops("while 1:\n    pass\n") == [1]
+    assert unbounded_loops("while True:  # bound: deadline\n    pass\n") == []
+    assert unbounded_loops("while x:\n    pass\nwhile False:\n    pass\n") == []

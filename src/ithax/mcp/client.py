@@ -259,7 +259,7 @@ class ServiceClient:
             return found
         process = self._start()
         deadline = time.monotonic() + self.start_timeout_s
-        while True:
+        while True:  # bound: deadline, start_timeout_s
             found = self._answering()
             if found is not None:
                 return found
