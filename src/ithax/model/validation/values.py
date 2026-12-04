@@ -1,0 +1,639 @@
+"""Part B of the meaning pass, values: parameters (E151), references (E150, E152), the
+smallest values settings take (E123), distribution fields (E160) and data (E162).
+"""
+
+from __future__ import annotations
+
+import itertools
+from collections.abc import Callable, Mapping, Sequence
+
+from ithax.model.catalogue import (
+    DISTRIBUTIONS,
+    PROCESS_TYPES,
+    FieldKind,
+    FieldSpec,
+    SettingSpec,
+)
+from ithax.model.data import EMPTY_DATA_INDEX, DataColumn, DataIndex, fits_in_seconds
+from ithax.model.issues import Issue
+from ithax.model.model import (
+    Component,
+    Model,
+    ParameterValue,
+    ParamRef,
+    Scalar,
+    SettingValue,
+)
+from ithax.model.units import Dimension, Quantity
+from ithax.model.validation._common import (
+    _FITS,
+    Expects,
+    Segment,
+    _Case,
+    _fits,
+    _issue,
+    _listed,
+    _magnitude,
+    _quote,
+    _resolve,
+    _sentence,
+    _setting_values,
+    _shown,
+    _time_text,
+    _Use,
+    _value_text,
+    _words,
+)
+
+_TAKES: dict[Expects, str] = {
+    "integer": "a whole number",
+    "number": "a plain number",
+    "quantity": "a time",
+}
+
+
+# Joint cases are made for at most this many parameters at once (2**12 = 4,096 cases);
+# above it, only all at their lowest and all at their highest bound.
+_JOINT_LIMIT = 12
+
+
+def _cases(model: Model, names: Sequence[str]) -> list[_Case]:
+    """Every case in which the parameters ``names`` take a value the model gives them:
+    each at its ``value``; then each scenario that sets any of them; then each at its
+    ``min`` and at its ``max``; then, for two or more parameters, every combination of
+    their bounds, since a search varies them together (spec 2 "Simulation-based
+    optimization"). Without parameters, the one case of the written values.
+
+    The checks that use these cases are linear inequalities in the values (a minimum,
+    an order, an end within a period) or "not all zero" over values that are each at
+    least zero; each fails somewhere in a box of values only if it fails at a corner, so
+    the corners stand for the whole search range. A parameter named twice is one value.
+    """
+    if not names:
+        return [_Case({}, "")]
+    shown = _words(names, last="and")
+    cases = [
+        _Case(
+            {},
+            f" with the parameter {shown} at its 'value'"
+            if len(names) == 1
+            else f" with the parameters {shown} at their 'value'",
+        )
+    ]
+    for experiment in model.experiments:
+        if experiment.default_scenario_added:
+            continue
+        for scenario in experiment.scenarios:
+            changed = {name: scenario.set[name] for name in names if name in scenario.set}
+            if changed:
+                cases.append(
+                    _Case(
+                        changed,
+                        f" in scenario {_quote(scenario.id)} of experiment {_quote(experiment.id)}",
+                    )
+                )
+    for name in names:
+        parameter = model.parameters[name]
+        for bound, value in (("min", parameter.min), ("max", parameter.max)):
+            if value is not None:
+                cases.append(
+                    _Case({name: value}, f" with the parameter {_quote(name)} at its '{bound}'")
+                )
+    if len(names) > 1:
+        cases += _corners(model, names)
+    return cases
+
+
+def _corners(model: Model, names: Sequence[str]) -> list[_Case]:
+    """The cases with every parameter of ``names`` at one of its bounds together; a
+    parameter without a bound stays at its ``value``."""
+    options: list[list[tuple[str, ParameterValue]]] = []
+    for name in names:
+        parameter = model.parameters[name]
+        bounds = [
+            (bound, value)
+            for bound, value in (("min", parameter.min), ("max", parameter.max))
+            if value is not None
+        ]
+        options.append(bounds or [("value", parameter.value)])
+    if len(names) <= _JOINT_LIMIT:
+        combinations = list(itertools.product(*options))
+    else:
+        combinations = [
+            tuple(choice[0] for choice in options),
+            tuple(choice[-1] for choice in options),
+        ]
+    return [
+        _Case(
+            {name: value for name, (_, value) in zip(names, chosen, strict=True)},
+            " with "
+            + _words(
+                [
+                    f"{_quote(name)} at its '{bound}'"
+                    for name, (bound, _) in zip(names, chosen, strict=True)
+                ],
+                quote=False,
+                last="and",
+            ),
+        )
+        for chosen in combinations
+    ]
+
+
+def _first_failure(
+    model: Model,
+    scalars: Sequence[Scalar],
+    holds: Callable[[list[int | float]], bool],
+) -> tuple[list[int | float], str] | None:
+    """The values of ``scalars`` and the case's text for the first case in which
+    ``holds`` is false, or ``None`` when it holds in every case."""
+    names = list(
+        dict.fromkeys(scalar.parameter for scalar in scalars if isinstance(scalar, ParamRef))
+    )
+    for case in _cases(model, names):
+        numbers = [_resolve(model, scalar, case) for scalar in scalars]
+        if not holds(numbers):
+            return numbers, case.text
+    return None
+
+
+def parameter_issues(model: Model) -> list[Issue]:
+    """E151: a parameter's ``value``, or a scenario's value for it, below its ``min`` or
+    above its ``max`` (spec 1 "Parameters"); a ``min`` above the ``max`` is E151 at the
+    ``min``, and that parameter's values are then not compared with them."""
+    issues: list[Issue] = []
+    usable: set[str] = set()
+    for name, parameter in model.parameters.items():
+        low, high = parameter.min, parameter.max
+        if low is not None and high is not None and _magnitude(low) > _magnitude(high):
+            issues.append(
+                _issue(
+                    "E151",
+                    ("parameters", name, "min"),
+                    f"The 'min' of parameter {_quote(name)} is {_value_text(low)}, which is "
+                    f"above its 'max', {_value_text(high)}.",
+                    "Make 'min' no larger than 'max'.",
+                )
+            )
+            continue
+        usable.add(name)
+        problem = _outside(parameter.value, low, high)
+        if problem:
+            issues.append(
+                _issue(
+                    "E151",
+                    ("parameters", name, "value"),
+                    f"The 'value' of parameter {_quote(name)} is "
+                    f"{_value_text(parameter.value)}, {problem}.",
+                    f"Set the 'value' of {_quote(name)} within its range, or change the range.",
+                )
+            )
+    for index, experiment in enumerate(model.experiments):
+        if experiment.default_scenario_added:
+            continue
+        for number, scenario in enumerate(experiment.scenarios):
+            for name, value in scenario.set.items():
+                parameter = model.parameters[name]
+                problem = _outside(value, parameter.min, parameter.max) if name in usable else ""
+                if problem:
+                    issues.append(
+                        _issue(
+                            "E151",
+                            ("experiments", index, "scenarios", number, "set", name),
+                            f"Scenario {_quote(scenario.id)} of experiment "
+                            f"{_quote(experiment.id)} sets {_quote(name)} to "
+                            f"{_value_text(value)}, {problem}.",
+                            f"Set {_quote(name)} within its range in this scenario, or change "
+                            "the parameter's range.",
+                        )
+                    )
+    return issues
+
+
+def _outside(value: ParameterValue, low: ParameterValue | None, high: ParameterValue | None) -> str:
+    """How ``value`` lies outside ``low`` to ``high``, or "" when it does not."""
+    if low is not None and _magnitude(value) < _magnitude(low):
+        return f"below its 'min', {_value_text(low)}"
+    if high is not None and _magnitude(value) > _magnitude(high):
+        return f"above its 'max', {_value_text(high)}"
+    return ""
+
+
+def reference_issues(model: Model) -> list[Issue]:
+    """E150 for a ``{"$param": id}`` in a component that names no parameter; E152 for one
+    whose parameter's ``type`` does not fit what the setting or field takes (spec 1
+    "Parameters": an ``integer`` is a whole number, a ``number`` a plain number, a
+    ``quantity`` a time). A whole number fits where a plain number is taken."""
+    issues: list[Issue] = []
+    for index, component in enumerate(model.components):
+        slots, _, _ = _setting_values(index, component)
+        for slot in slots:
+            if not isinstance(slot.value, ParamRef):
+                continue
+            name = slot.value.parameter
+            parameter = model.parameters.get(name)
+            if parameter is None:
+                issues.append(
+                    _issue(
+                        "E150",
+                        slot.at,
+                        f"{_sentence(slot.where)} refers to the parameter {_quote(name)}, "
+                        "which is not in 'parameters'.",
+                        f"Add a parameter {_quote(name)} to 'parameters', or correct the name.",
+                        slot.component,
+                    )
+                )
+            elif parameter.type not in _FITS[slot.expects]:
+                types = _words(_FITS[slot.expects])
+                issues.append(
+                    _issue(
+                        "E152",
+                        slot.at,
+                        f"{_sentence(slot.where)} refers to the parameter {_quote(name)}, "
+                        f"whose 'type' is {_quote(parameter.type)}; this place takes "
+                        f"{_TAKES[slot.expects]}, so the parameter's 'type' must be {types}.",
+                        f"Change the 'type' of {_quote(name)} to {types}, or refer to another "
+                        "parameter.",
+                        slot.component,
+                    )
+                )
+    return issues
+
+
+def range_issues(model: Model) -> list[Issue]:
+    """E123 for a setting value outside the range its place takes (spec 1 E123: a value
+    that is not of the kind its place takes; the readings are in the catalogue):
+
+    - a number or time below the setting's ``minimum`` (or not above it, for an exclusive
+      minimum), such as a ``capacity`` of 0;
+    - an array with fewer entries than ``min_items`` (a branch with no ``routes``);
+    - an object keyed by another setting whose values are all zero (``weights``: a route
+      is chosen with probability weight/sum, spec 2 "Branch rules");
+    - a shift that does not end after it starts, or ends after the schedule's ``period``
+      (spec 2 "Schedule": start and end lie within ``period``).
+
+    A value from a parameter is checked for every value the model gives the parameter;
+    a reference with E150 or E152 is skipped.
+    """
+    issues: list[Issue] = []
+    for index, component in enumerate(model.components):
+        slots, _, values = _setting_values(index, component)
+        for slot in slots:
+            spec = slot.spec
+            if spec is None or spec.minimum is None or not _fits(model, slot.value, slot.expects):
+                continue
+            minimum, exclusive = spec.minimum, spec.exclusive_minimum
+            failure = _first_failure(model, [slot.value], _at_least(minimum, exclusive))
+            if failure is not None:
+                shown = _shown(failure[0][0], slot.expects)
+                bound = _shown(minimum, slot.expects)
+                rule = f"above {bound}" if exclusive else f"at least {bound}"
+                issues.append(
+                    _issue(
+                        "E123",
+                        slot.at,
+                        f"{_sentence(slot.where)} is {shown}{failure[1]}; it must be {rule}.",
+                        f"Use a value {rule}.",
+                        slot.component,
+                    )
+                )
+        for spec, value, at, where in values:
+            if spec.many and isinstance(value, tuple) and len(value) < spec.min_items:
+                issues.append(
+                    _issue(
+                        "E123",
+                        at,
+                        f"{_sentence(where)} is empty; it needs at least {spec.min_items} "
+                        f"entr{'y' if spec.min_items == 1 else 'ies'}.",
+                        f"Add an entry to '{spec.name}'.",
+                        component.id,
+                    )
+                )
+            if spec.keyed_by is not None and isinstance(value, Mapping) and value:
+                issues += _all_zero(model, component.id, spec, value, at, where)
+        if component.type == "schedule":
+            issues += _shift_issues(model, index, component)
+    return issues
+
+
+def _at_least(minimum: int | float, exclusive: bool) -> Callable[[list[int | float]], bool]:
+    """A test that one number is at least ``minimum``, or above it when ``exclusive``."""
+    if exclusive:
+        return lambda numbers: numbers[0] > minimum
+    return lambda numbers: numbers[0] >= minimum
+
+
+def _all_zero(
+    model: Model,
+    component: str,
+    spec: SettingSpec,
+    value: Mapping[str, SettingValue],
+    at: tuple[Segment, ...],
+    where: str,
+) -> list[Issue]:
+    weights = list(value.values())
+    if not all(
+        isinstance(item, int | float | ParamRef) and _fits(model, item, "number")
+        for item in weights
+    ):
+        return []
+    scalars = [item for item in weights if isinstance(item, int | float | ParamRef)]
+    # A negative weight has its own issue; this one is about weights that add up to zero.
+    failure = _first_failure(
+        # `any`, not `sum`: a weight may be an integer too large to convert to a float.
+        model,
+        scalars,
+        lambda numbers: any(n < 0 for n in numbers) or any(n > 0 for n in numbers),
+    )
+    if failure is None:
+        return []
+    return [
+        _issue(
+            "E123",
+            at,
+            f"Every value in {where} is 0{failure[1]}; at least one must be above 0, since "
+            f"each of the '{spec.keyed_by}' is chosen in proportion to its "
+            f"{spec.values.name if spec.values else 'value'}.",
+            "Give at least one route a weight above 0.",
+            component,
+        )
+    ]
+
+
+def _shift_issues(model: Model, index: int, component: Component) -> list[Issue]:
+    period_spec = PROCESS_TYPES["schedule"].setting("period")
+    assert period_spec is not None and isinstance(period_spec.default, Quantity)
+    assert period_spec.minimum is not None
+    period = component.settings.get("period", period_spec.default)
+    shifts = component.settings["shifts"]
+    assert isinstance(period, Quantity | ParamRef) and isinstance(shifts, tuple)
+    issues: list[Issue] = []
+    period_bad = _fits(model, period, "quantity") and (
+        _first_failure(
+            model, [period], _at_least(period_spec.minimum, period_spec.exclusive_minimum)
+        )
+        is not None
+    )
+    for number, shift in enumerate(shifts):
+        assert isinstance(shift, Mapping)
+        start, end = shift["start"], shift["end"]
+        assert isinstance(start, Quantity | ParamRef) and isinstance(end, Quantity | ParamRef)
+        if not all(_fits(model, item, "quantity") for item in (start, end, period)):
+            continue
+        at = ("components", index, "params", "shifts", number, "end")
+        where = f"item {number + 1} of the 'shifts' setting of {_quote(component.id)}"
+        failure = _first_failure(model, [start, end], lambda times: times[0] < times[1])
+        if failure is not None:
+            (begin, finish), case = failure
+            issues.append(
+                _issue(
+                    "E123",
+                    at,
+                    f"In {where}, the 'end' ({_time_text(finish)}) is not after the 'start' "
+                    f"({_time_text(begin)}){case}.",
+                    "Make each shift end after it starts; split a shift that runs past the "
+                    "end of the period into two.",
+                    component.id,
+                )
+            )
+            continue
+        if period_bad:
+            continue  # a `period` not above 0 s has its own issue
+        failure = _first_failure(model, [end, period], lambda times: times[0] <= times[1])
+        if failure is not None:
+            (finish, length), case = failure
+            issues.append(
+                _issue(
+                    "E123",
+                    at,
+                    f"In {where}, the 'end' ({_time_text(finish)}) is after the end of the "
+                    f"schedule's 'period' ({_time_text(length)}){case}; a shift lies within "
+                    "the period.",
+                    "End the shift within the period, or lengthen 'period'.",
+                    component.id,
+                )
+            )
+    return issues
+
+
+def distribution_issues(model: Model) -> list[Issue]:
+    """E160 for distribution fields that are inconsistent (spec 1 "Distributions" and
+    its E160 row): a field that must be above zero and is not (``sd``, ``shape``,
+    ``scale``, the ``mean`` of an exponential or lognormal), fields out of order (a
+    ``min`` above the ``max``, a triangular ``mode`` outside ``min`` to ``max``), and an
+    empty ``values``. A distribution with a reference that has E150 or E152 is skipped."""
+    issues: list[Issue] = []
+    for index, component in enumerate(model.components):
+        slots, uses, _ = _setting_values(index, component)
+        for use in uses:
+            mine = [slot for slot in slots if slot.at[: len(use.at)] == use.at]
+            if not all(_fits(model, slot.value, slot.expects) for slot in mine):
+                continue
+            issues += _distribution_issues(model, use)
+    return issues
+
+
+def _bound_issue(
+    model: Model, use: _Use, field: FieldSpec, value: Scalar, plain: set[str], named: str
+) -> list[Issue]:
+    """E160 for a field that must be above zero (``positive``) or not below it
+    (``nonnegative``, #69) and is not, in the first case that fails."""
+    if field.positive:
+        failure = _first_failure(model, [value], lambda numbers: numbers[0] > 0)
+        problem, hint = "it must be greater than zero.", f"Use a '{field.name}' above zero."
+    else:
+        failure = _first_failure(model, [value], lambda numbers: numbers[0] >= 0)
+        problem = "a time cannot be below zero, and every sample below zero would be set to 0 s."
+        hint = f"Use a '{field.name}' of 0 s or more."
+    if failure is None:
+        return []
+    shown = _shown(failure[0][0], "number" if field.name in plain else "quantity")
+    return [
+        _issue(
+            "E160",
+            (*use.at, field.name),
+            f"The '{field.name}' of {named} is {shown}{failure[1]}; {problem}",
+            hint,
+            use.component,
+        )
+    ]
+
+
+def _distribution_issues(model: Model, use: _Use) -> list[Issue]:
+    distribution = use.distribution
+    spec = DISTRIBUTIONS[distribution.dist]
+    fields = distribution.fields
+    plain = {
+        field.name
+        for form in spec.forms
+        for field in form
+        if field.kind is FieldKind.NUMBER or use.dimension is Dimension.DIMENSIONLESS
+    }
+    named = f"the '{spec.name}' distribution in {use.where}"
+    issues: list[Issue] = []
+    for form in spec.forms:
+        for field in form:
+            if field.name in fields and (field.positive or field.nonnegative):
+                issues.extend(_bound_issue(model, use, field, fields[field.name], plain, named))
+    ordered = [name for name in spec.ordered if name in fields]
+    failure = _first_failure(
+        model,
+        [fields[name] for name in ordered],
+        lambda numbers: all(a <= b for a, b in itertools.pairwise(numbers)),
+    )
+    if failure is not None:
+        numbers, case = failure
+        text = {
+            name: _shown(number, "number" if name in plain else "quantity")
+            for name, number in zip(ordered, numbers, strict=True)
+        }
+        # The first pair out of order: (min, max), (min, mode) or (mode, max).
+        low, high = next(
+            pair
+            for pair, (first, second) in zip(
+                itertools.pairwise(ordered), itertools.pairwise(numbers), strict=True
+            )
+            if first > second
+        )
+        if high == "mode":
+            key, problem = "mode", f"the 'mode' ({text['mode']}) is below the 'min' ({text['min']})"
+        elif low == "mode":
+            key, problem = "mode", f"the 'mode' ({text['mode']}) is above the 'max' ({text['max']})"
+        else:
+            key, problem = low, f"the '{low}' ({text[low]}) is above the '{high}' ({text[high]})"
+        issues.append(
+            _issue(
+                "E160",
+                (*use.at, key),
+                f"In {named}, {problem}{case}.",
+                "Order the fields so that " + " ≤ ".join(f"'{name}'" for name in ordered) + ".",
+                use.component,
+            )
+        )
+    if distribution.values is not None and not distribution.values:
+        issues.append(
+            _issue(
+                "E160",
+                (*use.at, "values"),
+                f"The 'values' of {named} is empty; an empirical distribution samples from at "
+                "least one value.",
+                "List at least one value, or use 'data' to name a column of an imported file.",
+                use.component,
+            )
+        )
+    return issues
+
+
+def data_issues(model: Model, data: DataIndex = EMPTY_DATA_INDEX) -> list[Issue]:
+    """E162 for an ``empirical`` distribution's ``data`` reference (spec 1
+    "Distributions") that names a file not in the project's ``data/`` folder (not in
+    ``data``, the column index), a file that is now missing from the folder or whose
+    SHA-256 differs from the one recorded at import, or a column the file does not have.
+    ``data`` defaults to an empty index: nothing imported."""
+    issues: list[Issue] = []
+    current: dict[str, str | None] = {}
+    for index, component in enumerate(model.components):
+        _, uses, _ = _setting_values(index, component)
+        for use in uses:
+            reference = use.distribution.data
+            if reference is None:
+                continue
+            at = (*use.at, "data")
+            entry = data.file(reference.file)
+            if entry is None:
+                files = sorted(data.files)
+                issues.append(
+                    _issue(
+                        "E162",
+                        (*at, "file"),
+                        f"In {use.where}, the 'file' of the data reference is "
+                        f"{_quote(reference.file)}, which is not in the project's data/ "
+                        "folder.",
+                        f"Name one of the imported files{_listed(files)}."
+                        if files
+                        else "Import the file into the project first, or list the values "
+                        "with 'values'.",
+                        use.component,
+                    )
+                )
+                continue
+            if reference.file not in current:
+                current[reference.file] = data.current_sha256(reference.file)
+            digest = current[reference.file]
+            if digest != entry.sha256:
+                problem = (
+                    "is listed in the project's data index but is missing from its data/ folder"
+                    if digest is None
+                    else "has changed since it was imported (its SHA-256 differs from the "
+                    "one recorded then)"
+                )
+                issues.append(
+                    _issue(
+                        "E162",
+                        (*at, "file"),
+                        f"In {use.where}, the 'file' of the data reference is "
+                        f"{_quote(reference.file)}, which {problem}.",
+                        "Import the file again, so that its columns are read afresh.",
+                        use.component,
+                    )
+                )
+            column = entry.column(reference.column)
+            if column is not None:
+                issues.extend(_column_issues(use, at, reference.column, column))
+            else:
+                columns = [column.name for column in entry.columns]
+                issues.append(
+                    _issue(
+                        "E162",
+                        (*at, "column"),
+                        f"In {use.where}, the 'column' of the data reference is "
+                        f"{_quote(reference.column)}, which is not a column of "
+                        f"{_quote(reference.file)}.",
+                        f"Name one of its columns{_listed(columns)}."
+                        if columns
+                        else f"{_quote(reference.file)} has no columns; import a file with "
+                        "the values.",
+                        use.component,
+                    )
+                )
+    return issues
+
+
+def _column_issues(
+    use: _Use, at: tuple[Segment, ...], name: str, column: DataColumn
+) -> list[Issue]:
+    """E162 for a column that does not hold numbers, that declares no unit for the time the
+    setting takes, or whose largest value is not a finite number of seconds in its unit
+    (spec 1 "Distributions"; AKS-113, Codex on PR #37)."""
+    problem, hint = None, ""
+    if column.type != "number":
+        problem = "holds text" if column.type == "text" else "holds no values"
+        problem += ", but an empirical distribution samples numbers"
+        hint = "Name a column of numbers, or import the file again with its numbers."
+    elif column.unit is None:
+        # Every distribution setting in Phase 1 is a time (spec 1 "Distributions").
+        problem = "holds plain numbers, but the setting takes a time"
+        hint = (
+            "Import the file again, declaring the column's time unit (s, min, h or d), or "
+            "name a column that has one."
+        )
+    elif column.largest is not None and not fits_in_seconds(column.largest, column.unit):
+        # The check an inline quantity goes through, on the column's largest value
+        # (spec 1 "Quantities"; Codex on PR #37).
+        problem = (
+            f"holds a value too large to be a time in seconds (the largest is "
+            f"{column.largest!r} {column.unit})"
+        )
+        hint = "Declare a smaller unit when importing the file, or remove the value."
+    if problem is None:
+        return []
+    return [
+        _issue(
+            "E162",
+            (*at, "column"),
+            f"In {use.where}, the 'column' of the data reference is {_quote(name)}, which "
+            f"{problem}.",
+            hint,
+            use.component,
+        )
+    ]
