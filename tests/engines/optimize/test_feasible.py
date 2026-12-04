@@ -247,3 +247,35 @@ def test_a_program_with_no_variables_has_a_gap_of_0() -> None:
 
     found = solve(LinearProgram((), LinearObjective("minimize", {}), ()))
     assert (found.status, found.gap) == ("optimal", 0.0)
+
+
+def test_a_gap_beyond_the_largest_float_is_reported_as_none() -> None:
+    # Review of PR #375: an incumbent of 1e-300 with a bound of 1e10 has an exact gap of
+    # about 1e310, beyond a float; the status still compares it exactly.
+    from fractions import Fraction
+
+    from ithax.engines.optimize import solver
+
+    class Results:
+        incumbent_objective = 1e-300
+        objective_bound = 1e10
+
+    exact = solver.exact_gap(Results(), continuous=False)
+    assert exact is not None and exact > Fraction(solver.PROVEN_GAP)
+    assert solver._gap(Results(), continuous=False) is None
+    assert solver.reported(None) is None
+    assert solver.reported(Fraction(1, 4)) == 0.25
+
+
+def test_a_plan_with_a_gap_beyond_a_float_keeps_its_plan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fractions import Fraction
+
+    from ithax.engines.optimize import solver
+
+    monkeypatch.setattr(solver, "exact_gap", lambda results, continuous: Fraction(10**400))
+    solution = solved(knapsack(), tmp_path)
+    assert solution["status"] == "feasible"
+    assert solution["gap"] is None
+    assert solution["objective"] == best_by_dynamic_programming()

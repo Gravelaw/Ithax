@@ -285,10 +285,22 @@ def exact_gap(results: _PyomoResults, continuous: bool) -> Fraction | None:
     return abs(Fraction(incumbent) - Fraction(bound)) / abs(Fraction(incumbent))
 
 
+def reported(exact: Fraction | None) -> float | None:
+    """The float ``summary.json`` reports for an exact number: ``None`` for ``None``, or
+    for one beyond the largest float, about 1.8e308 (review of PR #375: an incumbent of
+    1e-300 with a bound of 1e10). Every exact number the engine reports passes through
+    here; ``tests/test_conventions.py`` finds a ``float()`` of one anywhere else."""
+    if exact is None:
+        return None
+    try:
+        return float(exact)
+    except OverflowError:
+        return None
+
+
 def _gap(results: _PyomoResults, continuous: bool) -> float | None:
     """``exact_gap`` as the float ``summary.json`` reports."""
-    exact = exact_gap(results, continuous)
-    return None if exact is None else float(exact)
+    return reported(exact_gap(results, continuous))
 
 
 def options_for(settings: SolverSettings) -> dict[str, object]:
@@ -337,7 +349,7 @@ def solve(
     if status not in ("optimal", "feasible"):
         return _nothing(status)
     exact = exact_gap(results, continuous)
-    gap = None if exact is None else float(exact)
+    gap = reported(exact)
     if status == "optimal" and (exact is None or exact > Fraction(PROVEN_GAP)):
         status = "feasible"
     loader = results.solution_loader
