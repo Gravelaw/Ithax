@@ -91,6 +91,7 @@ def test_a_gap_limit_stops_feasible_with_a_gap_within_it(tmp_path: Path) -> None
     assert abs(best_by_dynamic_programming() - solution["objective"]) / 1547 <= solution["gap"]
     assert solution["settings"] == {"time_limit": None, "mip_gap": 0.05}
     assert sum(solution["variables"].values()) > 0
+    assert solution["constraints"]["weight"]["dual"] is None
 
 
 def test_a_time_limit_is_passed_in_seconds(tmp_path: Path) -> None:
