@@ -50,7 +50,7 @@ class Listener:
 
     async def next(self) -> Event:
         """The next event."""
-        return await self._queue.get()
+        return await self._queue.get()  # ends: the next event, or the caller's cancel
 
 
 class ProjectEvents:
@@ -112,6 +112,7 @@ async def forward(websocket: WebSocket, listener: Listener, revision: int) -> No
     try:
         while True:  # bound: the socket closing
             getting = asyncio.ensure_future(listener.next())
+            # ends: an event, or the socket closing (``leaving``)
             await asyncio.wait({leaving, getting}, return_when=asyncio.FIRST_COMPLETED)
             if leaving.done():
                 getting.cancel()

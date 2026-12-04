@@ -700,7 +700,7 @@ class LocalRun:
                     break
             elif receive.poll(POLL_S):
                 try:
-                    message = receive.recv()
+                    message = receive.recv()  # ends at once: poll() saw data or EOF
                 except EOFError:
                     reporting = False
                     continue
@@ -747,8 +747,13 @@ class LocalRun:
             worker.join(self._target.kill_grace_s)
             if worker.is_alive():
                 worker.kill()
-                worker.join()
-                self.log("worker killed: it did not end when terminated")
+                # Bounded too (P22): a process in uninterruptible sleep can outlive SIGKILL.
+                worker.join(self._target.kill_grace_s)
+                self.log(
+                    "worker killed: it did not end when terminated"
+                    if not worker.is_alive()
+                    else "the worker did not end even when killed; it is left to the system"
+                )
             for child in started:
                 with contextlib.suppress(OSError):  # it may have ended already
                     os.kill(child, _KILL)

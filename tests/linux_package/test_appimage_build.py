@@ -220,7 +220,7 @@ def test_extracted_apprun_stays_until_the_service_ends(tmp_path: Path) -> None:
         apprun = start_apprun(folder, {"APPIMAGE_EXTRACT_AND_RUN": "1"})
         wait_until(lambda: (tmp_path / "started").exists(), "the service did not start")
         # Well past several of AppRun's checks, it still waits for the running service.
-        time.sleep(1)
+        time.sleep(1)  # sleep: a window in which AppRun must not end
         assert apprun.poll() is None
         (tmp_path / "stop").touch()
         printed, errors = apprun.communicate(timeout=30)
@@ -445,7 +445,7 @@ def test_a_signal_in_any_phase_stops_everything_from_the_appimage_before_apprun_
                     # dash starts a background process with INT ignored, past undoing, so
                     # the waiter cannot take INT; it holds on, and the service its files.
                     os.kill(target, number)
-                    time.sleep(1)
+                    time.sleep(1)  # sleep: a window in which the waiter must hold on
                     assert Path(f"/proc/{target}").exists()
                     assert service_running(folder)
                     number = signal.SIGTERM
