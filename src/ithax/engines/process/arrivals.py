@@ -41,9 +41,13 @@ class RateSchedule:
         self.per_period = total
 
     def time_of(self, cumulative: float) -> float:
-        """Λ⁻¹: the earliest time at which the cumulative rate reaches ``cumulative``.
-        Callers check ``per_period`` above 0 first."""
-        cycles = math.floor(cumulative / self.per_period)
+        """Λ⁻¹: the earliest time at which the cumulative rate reaches ``cumulative``, or
+        infinity when no float time reaches it. Callers check ``per_period`` above 0 first;
+        validation keeps it finite (E123)."""
+        ratio = cumulative / self.per_period
+        if not math.isfinite(ratio):  # a rate too small for a float: never reached (#373)
+            return math.inf
+        cycles = math.floor(ratio)
         rest = cumulative - cycles * self.per_period
         if rest >= self.per_period:  # rounding at a period's end
             cycles, rest = cycles + 1, 0.0

@@ -328,42 +328,56 @@ def _outputs(
 def _source_rate(model: Model, source: Component, case: _Case) -> Fraction | None:
     """A source's mean arrival rate per second: 1 over the mean interarrival time, or with
     an ``arrival_rate`` the expected arrivals per period over the period (judge decision on
-    #359); ``None`` when it cannot be read or is not above 0."""
+    #359), 0 when every rate is 0; ``None`` when it cannot be read."""
     table = source.settings.get("arrival_rate")
     if not isinstance(table, Mapping):
         interarrival = source.settings["interarrival"]
         assert isinstance(interarrival, Distribution)
         mean = _mean(model, interarrival, Dimension.TIME, case)
         return None if mean is None or mean <= 0 else 1 / mean
-    per_period = _per_period(table)
     period = table.get("period", _DAY)
-    if per_period is None or not isinstance(period, Quantity) or period.magnitude <= 0:
+    assert isinstance(period, Quantity | ParamRef)
+    length = _exact(model, period, "quantity", case)
+    per_period = _per_period(model, table, case)
+    if per_period is None or length is None or length <= 0:
         return None
-    rate = per_period / Fraction(period.magnitude)
-    return rate if rate > 0 else None
+    return per_period / length
 
 
 _DAY = Quantity(86_400.0, Dimension.TIME)
 
 
-def _per_period(table: Mapping[str, SettingValue]) -> Fraction | None:
-    """The expected arrivals per period of an ``arrival_rate``: the sum of rate times
-    length over its pieces; ``None`` when a piece cannot be read (an error says so)."""
+def _per_period(model: Model, table: Mapping[str, SettingValue], case: _Case) -> Fraction | None:
+    """The expected arrivals per period of an ``arrival_rate`` in the case: the sum of rate
+    times length over its pieces; ``None`` when a piece cannot be read (an error says so)."""
     pieces = table["pieces"]
     assert isinstance(pieces, tuple)
     total = Fraction(0)
     for piece in pieces:
         assert isinstance(piece, Mapping)
-        start, end, rate = piece["start"], piece["end"], piece["rate"]
-        if not all(isinstance(item, Quantity) for item in (start, end, rate)):
+        values = [_exact(model, _scalar(piece[key]), "quantity", case) for key in _PIECE]
+        if any(value is None for value in values):
             return None
-        assert isinstance(start, Quantity) and isinstance(end, Quantity)
-        assert isinstance(rate, Quantity)
-        length = Fraction(end.magnitude) - Fraction(start.magnitude)
-        if length <= 0 or rate.magnitude < 0:
+        start, end, rate = (value for value in values if value is not None)
+        if end <= start or rate < 0:
             return None
-        total += Fraction(rate.magnitude) * length
+        total += rate * (end - start)
     return total
+
+
+_PIECE = ("start", "end", "rate")
+
+
+def _silent(table: Mapping[str, SettingValue]) -> bool:
+    """Whether every piece's ``rate`` is 0 (a rate is never a parameter)."""
+    pieces = table["pieces"]
+    assert isinstance(pieces, tuple)
+    return all(
+        isinstance(piece, Mapping)
+        and isinstance(piece["rate"], Quantity)
+        and piece["rate"].magnitude == 0
+        for piece in pieces
+    )
 
 
 def silent_source_issues(model: Model) -> list[Issue]:
@@ -372,7 +386,7 @@ def silent_source_issues(model: Model) -> list[Issue]:
     issues: list[Issue] = []
     for index, component in enumerate(model.components):
         table = component.settings.get("arrival_rate") if component.type == "source" else None
-        if not isinstance(table, Mapping) or _per_period(table) != 0:
+        if not isinstance(table, Mapping) or not _silent(table):
             continue
         issues.append(
             _issue(

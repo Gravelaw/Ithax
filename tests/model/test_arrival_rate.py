@@ -152,3 +152,60 @@ def test_a_component_type_that_is_not_text_does_not_raise_in_the_version_check()
     document["format_version"] = "0.3"
     document["components"][0]["type"] = ["source"]
     assert "E100" in [issue.code for issue in issues(document)]
+
+
+# --- review of PR #373 ---------------------------------------------------------------------
+
+
+def with_till(document: dict[str, Any], service: str) -> dict[str, Any]:
+    document["components"].insert(
+        1,
+        {
+            "id": "till",
+            "type": "server",
+            "params": {"capacity": 1, "service": {"dist": "constant", "value": service}},
+        },
+    )
+    document["connections"] = [
+        {"from": "arrivals.out", "to": "till.in"},
+        {"from": "till.out", "to": "exit.in"},
+    ]
+    return document
+
+
+def test_w201_resolves_parameters_in_the_period_and_the_pieces() -> None:
+    document = with_till(day(), "170 s")
+    document["parameters"] = {
+        "day": {"value": "24 h", "type": "quantity"},
+        "open": {"value": "8 h", "type": "quantity"},
+    }
+    table = params(document)["arrival_rate"]
+    table["period"] = {"$param": "day"}
+    table["pieces"][0]["start"] = {"$param": "open"}
+    assert [issue.code for issue in issues(document)] == ["W201"]
+
+
+def test_a_silent_source_adds_zero_and_keeps_w201_known() -> None:
+    """A source with every rate 0 adds nothing to the server's load, so a second source
+    that overloads it on its own still raises W201."""
+    document = with_till(day(), "170 s")
+    document["components"].insert(
+        1,
+        {
+            "id": "quiet",
+            "type": "source",
+            "params": {
+                "arrival_rate": {"pieces": [{"start": "0 h", "end": "1 h", "rate": "0 1/h"}]}
+            },
+        },
+    )
+    document["connections"].append({"from": "quiet.out", "to": "till.in"})
+    assert sorted(issue.code for issue in issues(document)) == ["W201", "W500"]
+
+
+def test_expected_arrivals_too_many_for_a_float_are_e123() -> None:
+    document = day()
+    params(document)["arrival_rate"]["pieces"][0]["rate"] = "1e308 1/s"
+    [issue] = issues(document)
+    assert (issue.code, issue.path) == ("E123", RATE)
+    assert "more arrivals per period than a number can hold" in issue.message

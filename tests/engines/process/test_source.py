@@ -194,3 +194,19 @@ def test_all_rates_zero_creates_nothing_and_draws_nothing(make_context: ContextM
     context.env.run(until=48 * HOUR)
     assert sink.times == []
     assert block.rng.random() == generator_for(7, 0, "arrivals").random()
+
+
+def test_a_rate_too_small_for_a_float_to_invert_creates_nothing(
+    make_context: ContextMaker,
+) -> None:
+    """Review of PR #373: with 1e-310 per second over 1 s the cumulative value over the
+    expected arrivals per period overflows; the next arrival is beyond any run, so the
+    source stops instead of raising."""
+    context = make_context(0.0, 1e6)
+    table = {"period": 1.0, "pieces": [{"start": 0.0, "end": 1.0, "rate": 1e-310}]}
+    block = source(context, {"arrival_rate": table})
+    sink = recorder(context)
+    block.connect("out", sink)
+    block.start()
+    context.env.run(until=1e6)
+    assert sink.times == []

@@ -836,6 +836,34 @@ function RowsField({
   );
 }
 
+/** An object with fixed fields (a source's `arrival_rate`, issue 352): one field per key. */
+function GroupField({
+  ctx,
+  setting,
+  segments,
+  required,
+}: {
+  ctx: FieldContext;
+  setting: SettingDescription;
+  segments: Segments;
+  required: boolean;
+}) {
+  return (
+    <fieldset className="group">
+      <legend className="field-label">{labelOf(setting, required)}</legend>
+      <FieldIssues issues={ctx.issues.get(pointer(segments))} />
+      {(setting.fields ?? []).map((field) => (
+        <SettingField
+          key={field.name}
+          ctx={ctx}
+          setting={field}
+          segments={[...segments, field.name]}
+        />
+      ))}
+    </fieldset>
+  );
+}
+
 /** One setting, by its kind. */
 export function SettingField({
   ctx,
@@ -895,6 +923,9 @@ export function SettingField({
     }
     if (setting.many && setting.fields) {
       return <RowsField ctx={ctx} setting={setting} segments={segments} required={required} />;
+    }
+    if (setting.fields) {
+      return <GroupField ctx={ctx} setting={setting} segments={segments} required={required} />;
     }
   }
   return <TextSetting ctx={ctx} setting={setting} segments={segments} required={required} />;

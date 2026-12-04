@@ -4,7 +4,9 @@ smallest values settings take (E123), distribution fields (E160) and data (E162)
 
 from __future__ import annotations
 
+import contextlib
 import itertools
+import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
@@ -426,7 +428,46 @@ def _piece_issues(model: Model, index: int, component: Component, flagged: set[i
     pieces = table["pieces"]
     assert isinstance(pieces, tuple)
     period = table.get("period", period_spec.default)
-    return _interval_issues(model, component.id, words, pieces, period, period_spec, flagged)
+    issues = _interval_issues(model, component.id, words, pieces, period, period_spec, flagged)
+    if not issues and not flagged:
+        issues = _too_many_arrivals(model, words.at[:-1], component.id, pieces)
+    return issues
+
+
+def _too_many_arrivals(
+    model: Model, at: tuple[Segment, ...], component: str, pieces: tuple[SettingValue, ...]
+) -> list[Issue]:
+    """E123 when the expected arrivals per period, the sum of rate times length, is not a
+    finite float in some case (review of PR #373): the source could not invert it."""
+    scalars: list[Scalar] = []
+    for piece in pieces:
+        assert isinstance(piece, Mapping)
+        for key in ("start", "end", "rate"):
+            value = piece[key]
+            assert isinstance(value, Quantity | ParamRef)
+            if not _fits(model, value, "quantity"):
+                return []
+            scalars.append(value)
+
+    def finite(numbers: list[int | float]) -> bool:
+        triples = zip(numbers[0::3], numbers[1::3], numbers[2::3], strict=True)
+        with contextlib.suppress(OverflowError):
+            return math.isfinite(math.fsum(rate * (end - start) for start, end, rate in triples))
+        return False
+
+    failure = _first_failure(model, scalars, finite)
+    if failure is None:
+        return []
+    return [
+        _issue(
+            "E123",
+            at,
+            f"The 'arrival_rate' setting of {_quote(component)} expects more arrivals per "
+            f"period than a number can hold{failure[1]}.",
+            "Lower the rates, or shorten the period.",
+            component,
+        )
+    ]
 
 
 def _interval_issues(

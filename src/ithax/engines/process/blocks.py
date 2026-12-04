@@ -350,7 +350,10 @@ class Source(Block):
         made = 0
         while True:  # bound: max_items, else the run's end time
             cumulative += self.rng.exponential(1.0)
-            yield env.timeout(max(0.0, rate.time_of(cumulative) - env.now))
+            due = rate.time_of(cumulative)
+            if due == math.inf:
+                return
+            yield env.timeout(max(0.0, due - env.now))
             self._make_one()
             made += 1
             if self.max_items is not None and made >= self.max_items:
