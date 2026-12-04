@@ -17,8 +17,10 @@ Run (from this folder):
     The OCCT transfer banners (lines of asterisks) are filtered out of output_*.txt.
 """
 
+import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
@@ -29,6 +31,7 @@ from OCP.STEPControl import STEPControl_AsIs, STEPControl_Controller
 from OCP.TCollection import TCollection_AsciiString, TCollection_ExtendedString
 from OCP.TDataStd import TDataStd_Name
 from OCP.TDF import TDF_Label
+from trial_children import has_flag
 
 try:  # OCP 8 (cadquery-ocp-novtk 8.0.1)
     from OCP.collections import Sequence_TDF_Label
@@ -120,12 +123,15 @@ def label_name(lab: TDF_Label) -> str:
 
 
 if __name__ == "__main__":
-    import sys
-
     import OCP
 
-    print("OCP", getattr(OCP, "__version__", "?"), "argv", sys.argv[1:])
-    if "--subshape-names" in sys.argv:
+    print(
+        "OCP",
+        getattr(OCP, "__version__", "?"),
+        "argv",
+        ["--subshape-names"] if has_flag("--subshape-names") else [],
+    )
+    if has_flag("--subshape-names"):
         # OCCT switches, off by default: write and read names of sub-shapes (faces)
         STEPControl_Controller.Init_s()
         print(

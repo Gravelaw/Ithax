@@ -82,3 +82,7 @@ Both errors fall by about four for each halving of h, as expected for first-orde
 `docs/research/spec-6-trials/elmer/ctest-output.txt`: Elmer's tests `CapacitanceMatrix`, `HelmholtzPlaneWaves`, `InductionHeating2`, `InductionHeating4`, `VectorHelmholtzWaveguide`, `mgdyn2D_em_harmonic`, `mgdyn2D_steady_wire`: 7 of 7 passed.
 
 Not tried: 3D Whitney solvers, nonlinear B-H curves, circuits, a closed-form eddy-current or induction-heating case, openEMS, GetDP 3.5 or 4.0.
+
+Rerun on 2026-12-04 after every engine launch moved to `run_supervised` in `docs/research/trial_children.py` (review of #303, fourth finding): the GetDP coax trial gave the same results to every printed digit, and peak memory, where printed, within 2.1 MB. Wall times differ because the machine ran the full check suite at the same time, so the times above are kept from the earlier run.
+
+The Elmer coax trial was not rerun after the launch change of 2026-12-04 (review of #303, fourth finding): the engine is no longer installed in this session's container, and the change touches only how the process is started.

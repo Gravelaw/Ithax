@@ -29,6 +29,7 @@ Known answers (Fe-Fe3C metastable unless noted):
 import sys
 import time
 import warnings
+from pathlib import Path
 
 import numpy as np
 from pycalphad import Database, equilibrium
@@ -36,6 +37,9 @@ from pycalphad import variables as v
 
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
 from matcalc_dialect import plain_tdb
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from trial_children import path_args
 
 M_C, M_FE = 12.011, 55.845
 
@@ -104,7 +108,7 @@ def main() -> None:
         "overall 0.40 wt% C for eutectoids, 3.50 wt% C for eutectics; 'just above' is"
         " the equilibrium 0.01 K above the invariant"
     )
-    naraghi, mcfe, broshe = sys.argv[1:4]
+    naraghi, mcfe, broshe = (str(p) for p in path_args(1)[:3])
     for how, arg in (("path", mcfe), ("latin-1 text", None)):
         try:
             if arg:

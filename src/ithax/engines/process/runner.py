@@ -196,7 +196,7 @@ def _in_pool(
                     return None  # leaving the block waits for the running pairs to stop
                 finished, pending = wait(pending, timeout=POLL_SECONDS, return_when=FIRST_COMPLETED)
                 for future in sorted(finished, key=futures.__getitem__):
-                    outcome = future.result()
+                    outcome = future.result()  # ends at once: wait() returned it done
                     assert outcome is not None  # only a set stop event gives None
                     record(futures[future], outcome)
         except BaseException:

@@ -38,7 +38,7 @@ from mcp.types import (
 from ithax import __version__
 from ithax.mcp.client import ServiceClient
 from ithax.mcp.tools import TOOLS, ToolSpec, run_tool
-from ithax.service.config import default_config_dir, default_data_dir
+from ithax.service_protocol import default_config_dir, default_data_dir
 
 __all__ = ["INSTRUCTIONS", "SERVER_NAME", "build_server", "main", "serve_stdio"]
 

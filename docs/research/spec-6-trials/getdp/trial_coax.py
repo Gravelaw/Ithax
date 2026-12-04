@@ -23,13 +23,15 @@ First-order triangles; three mesh sizes.
 
 import math
 import shutil
-import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
 
 import gmsh
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from trial_children import run_supervised
 
 A, B, CURRENT, VOLT = 1.0e-3, 4.0e-3, 1.0, 1.0
 EPS0, MU0 = 8.8541878128e-12, 4e-7 * math.pi
@@ -65,12 +67,12 @@ def getdp(folder: Path, resolution: str, out: str) -> float:
     args = ["getdp", "coax.pro", "-msh", "coax.msh", "-solve", resolution, "-v", "2"]
     for name, value in (("a", A), ("b", B), ("I", CURRENT), ("V", VOLT)):
         args += ["-setnumber", name, repr(value)]
-    subprocess.run(args, cwd=folder, check=True, capture_output=True, text=True)
+    run_supervised(args, 600.0, cwd=folder)
     return float((folder / out).read_text().split()[-1])
 
 
 def main() -> None:
-    version = subprocess.run(["getdp", "--version"], capture_output=True, text=True)
+    version = run_supervised(["getdp", "--version"], 60.0)
     print(f"getdp {(version.stdout + version.stderr).strip()}, gmsh {gmsh.__version__}")
     c_known = 2 * math.pi * EPS0 / math.log(B / A)
     l_known = MU0 / (2 * math.pi) * (math.log(B / A) + 0.25)

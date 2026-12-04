@@ -71,6 +71,7 @@ from ithax.model.loading import SeedSource, load_text
 from ithax.model.model import Model
 from ithax.model.units import in_unit
 from ithax.runs.cancel import RunCancel
+from ithax.runs.groups import adopt_group, end_group
 from ithax.runs.ids import new_run_id
 from ithax.runs.limits import Limits, descendant_ids, limit_exceeded, process_tree_memory
 from ithax.runs.lock import LOCK_FILE, RunLock, is_held, take_lock
@@ -355,7 +356,7 @@ class LocalRun:
         experiment = next((item for item in model.experiments if item.id == experiment_id), None)
         self._search = experiment is not None and experiment.search is not None
         target.runs_root.mkdir(parents=True, exist_ok=True)
-        while True:
+        while True:  # bound: a fresh run id each pass; ids repeat rarely
             created = now()
             run_id = new_run_id(created)
             folder = target.runs_root / run_id
@@ -638,21 +639,33 @@ class LocalRun:
         send.close()
         pid = worker.pid
         assert pid is not None  # set by start()
+        adopt_group(pid)
         self.log(f"worker started, process {pid}")
         try:
-            report, exceeded = self._watch(worker, pid, receive)
+            report, exceeded = self._watched(worker, pid, receive)
+        finally:
+            # Whatever ended the worker, nothing its engine started outlives it (#316).
+            end_group(pid, self._target.limit_grace_s, self._target.kill_grace_s, self.log)
+        exit_code = worker.exitcode
+        self.log(f"worker ended, exit status {exit_code}")
+        return self._failure(report, exceeded, exit_code)
+
+    def _watched(
+        self, worker: BaseProcess, pid: int, receive: Connection
+    ) -> tuple[tuple[Any, ...] | None, str | None]:
+        """``_watch``, and the receiving end closed; on a failure to watch, the worker
+        stopped first."""
+        try:
+            return self._watch(worker, pid, receive)
         except BaseException:
             # Watching failed (a hook raised): the worker must not outlive the run, so it is
             # told to stop, given the limit grace, then ended with what it started (review
             # of PR #36).
             self._cancel.set()
             self._stop(worker, pid, self._target.limit_grace_s)
-            receive.close()
             raise
-        receive.close()
-        exit_code = worker.exitcode
-        self.log(f"worker ended, exit status {exit_code}")
-        return self._failure(report, exceeded, exit_code)
+        finally:
+            receive.close()
 
     def _failure(
         self, report: tuple[Any, ...] | None, exceeded: str | None, exit_code: int | None
@@ -691,7 +704,7 @@ class LocalRun:
         memory: int | None = None
         next_memory = 0.0
         reporting = True
-        while True:
+        while True:  # bound: worker end; limits and cancel grace stop it
             # The pipe closing does not mean the worker has ended (its interpreter may still
             # wait for threads or children), so it is watched until it has.
             if not reporting:
@@ -700,7 +713,7 @@ class LocalRun:
                     break
             elif receive.poll(POLL_S):
                 try:
-                    message = receive.recv()
+                    message = receive.recv()  # ends at once: poll() saw data or EOF
                 except EOFError:
                     reporting = False
                     continue
@@ -747,8 +760,13 @@ class LocalRun:
             worker.join(self._target.kill_grace_s)
             if worker.is_alive():
                 worker.kill()
-                worker.join()
-                self.log("worker killed: it did not end when terminated")
+                # Bounded too (P22): a process in uninterruptible sleep can outlive SIGKILL.
+                worker.join(self._target.kill_grace_s)
+                self.log(
+                    "worker killed: it did not end when terminated"
+                    if not worker.is_alive()
+                    else "the worker did not end even when killed; it is left to the system"
+                )
             for child in started:
                 with contextlib.suppress(OSError):  # it may have ended already
                     os.kill(child, _KILL)

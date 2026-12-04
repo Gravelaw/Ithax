@@ -85,7 +85,7 @@ class RunQueue:
         """Waits up to ``timeout_s`` for the executing jobs to end; ``True`` when none is
         left."""
         deadline = time.monotonic() + timeout_s
-        while True:
+        while True:  # bound: deadline, timeout_s
             with self._lock:
                 threads = list(self._threads)
             if not threads:

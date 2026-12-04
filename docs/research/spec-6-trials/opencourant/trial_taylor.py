@@ -41,10 +41,21 @@ from __future__ import annotations
 
 import math
 import os
-import subprocess
 import sys
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from trial_children import (
+    Child,
+    Outcome,
+    env_path,
+    exit_status,
+    path_arg,
+    run_one,
+    run_supervised,
+    succeeded,
+)
 
 R = 3.2  # rod radius, mm
 L = 32.4  # rod length, mm
@@ -257,11 +268,11 @@ def write_engine(path: Path, name: str, p: dict[str, float]) -> None:
     path.write_text("\n".join(lines) + "\n")
 
 
-def run(cmd: list[str], cwd: Path, log: str) -> int:
-    with open(cwd / log, "w") as fh:
-        return subprocess.run(
-            cmd, cwd=cwd, stdout=fh, stderr=subprocess.STDOUT, check=False
-        ).returncode
+def run(cmd: list[str], cwd: Path, log: str) -> Outcome:
+    child = Child(cmd, cwd, None, cwd / log)
+    return run_one(
+        child, 3600.0, check=False
+    )  # exit: recorded per case; the open-reader starter fails
 
 
 def read_csv(path: Path) -> tuple[list[str], list[list[float]]]:
@@ -281,8 +292,8 @@ def read_vtk_points(path: Path) -> list[tuple[float, float, float]]:
 
 def main() -> None:
     global N_IN, N_RING, N_LEN
-    root = Path(os.environ["OPENCOURANT_PATH"])
-    work = Path(sys.argv[1])
+    root = env_path("OPENCOURANT_PATH")
+    work = path_arg(1)
     env_extra = {
         "RAD_CFG_PATH": str(root / "hm_cfg_files"),
         "RAD_H3D_PATH": str(root / "extlib/h3d/lib/linux64"),
@@ -306,25 +317,26 @@ def main() -> None:
         write_starter(d / f"{name.upper()}_0000.rad", name.upper(), p)
         write_engine(d / f"{name.upper()}_0001.rad", name.upper(), p)
         t0 = time.time()
-        rc1 = run(
+        starter = run(
             [str(exe / "starter_linux64_gf"), "-i", f"{name.upper()}_0000.rad", "-np", "1"],
             d,
             "starter.log",
         )
-        rc2 = (
+        engine = (
             run(
                 [str(exe / "engine_linux64_gf"), "-i", f"{name.upper()}_0001.rad", "-nt", "1"],
                 d,
                 "engine.log",
             )
-            if rc1 == 0
-            else -1
+            if succeeded(starter)
+            else None
         )
+        rc1 = exit_status(starter)
         dt = time.time() - t0
         print(
-            f"\n== {name}: mesh {N_IN}+{N_RING} across the radius, {N_LEN} along; starter exit {rc1}, engine exit {rc2}, {dt:.1f} s"
+            f"\n== {name}: mesh {N_IN}+{N_RING} across the radius, {N_LEN} along; starter exit {rc1}, engine exit {exit_status(engine) if engine else -1}, {dt:.1f} s"
         )
-        if rc2 != 0:
+        if engine is None or not succeeded(engine):
             continue
         print(
             "engine log tail:",
@@ -332,10 +344,10 @@ def main() -> None:
         )
         run([str(exe / "th_to_csv_linux64_gf"), f"{name.upper()}T01"], d, "th_to_csv.log")
         anims = sorted(d.glob(f"{name.upper()}A[0-9][0-9][0-9]"))
-        with open(d / "last.vtk", "w") as fh:
-            subprocess.run(
-                [str(exe / "anim_to_vtk_linux64_gf"), anims[-1].name], cwd=d, stdout=fh, check=True
-            )
+        vtk = run_supervised(
+            [str(exe / "anim_to_vtk_linux64_gf"), anims[-1].name], 600.0, cwd=d, check=True
+        )
+        (d / "last.vtk").write_text(vtk.stdout)
         # anim_to_vtk appends the rigid wall's drawing points after the rod's nodes
         xyz = read_vtk_points(d / "last.vtk")[: len(pts) * (N_LEN + 1)]
         zmax = max(z for _, _, z in xyz)

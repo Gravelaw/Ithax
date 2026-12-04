@@ -127,3 +127,5 @@ All runs in the research container (Ubuntu 24.04, 4 cores). Scripts and `output.
 - `freefem/run_trials.py` with `slider.edp` and `cavity.edp`: FreeFEM 4.13 from apt. Slider load −4.01e-10; cavity modes within 6.41e-07. 0.4 s.
 - `ross/trial_short_bearing.py`: ROSS 3.2.0, Python 3.13, scratch environment. Results in section 3.
 - **Not run:** openInjMoldSim (OpenFOAM 7 not packaged; propose a non-gating CI job that builds OpenFOAM 7 from `https://github.com/OpenFOAM/OpenFOAM-7` and runs the dogbone tutorial, hours of build); Elmer (not packaged, PPA unreachable; propose the CI job installs the Elmer PPA or builds from source and runs the slider and cavity cases above); openCFS (binary or Docker; same CI proposal); k-Wave; FEniCSx (conda only).
+
+Rerun on 2026-12-04 after every engine launch moved to `run_supervised` in `docs/research/trial_children.py` (review of #303, fourth finding): the FreeFEM slider and cavity trials gave the same results to every printed digit, and peak memory, where printed, within 2.1 MB. Wall times differ because the machine ran the full check suite at the same time, so the times above are kept from the earlier run.

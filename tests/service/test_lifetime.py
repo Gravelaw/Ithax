@@ -3,6 +3,7 @@
 import asyncio
 import dataclasses
 import threading
+import time
 
 import pytest
 from starlette.testclient import TestClient
@@ -16,8 +17,10 @@ from service.service_support import AUTH, BASE_URL
 class Clock:
     def __init__(self) -> None:
         self.now = 1000.0
+        self.reads = 0
 
     def __call__(self) -> float:
+        self.reads += 1
         return self.now
 
 
@@ -74,7 +77,11 @@ def test_watch_calls_on_idle_once_when_expired() -> None:
 
     async def scenario() -> None:
         task = asyncio.create_task(watch(lifetime, 0.001, lambda: calls.append(clock.now)))
-        await asyncio.sleep(0.01)
+        checked = clock.reads
+        deadline = time.monotonic() + 5
+        while clock.reads < checked + 2:  # the watch has checked, unexpired, twice
+            assert time.monotonic() < deadline
+            await asyncio.sleep(0.001)
         assert calls == []
         clock.now += 5
         await asyncio.wait_for(task, 1)

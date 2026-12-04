@@ -84,3 +84,5 @@ Scripts and outputs in `docs/research/spec-6-trials/formats/`; install and run l
 - `trial_frd.py` → `output_frd.txt`: CalculiX `.frd` to `.vtu` with ccx2paraview, displacements checked against `.dat`; `ccx -o exo`.
 - `trial_openfoam_reader.py` → `output_openfoam_reader.txt`: a hand-written two-cell OpenFOAM case read by VTK.
 - Not tried: foamToVTK; MED from Gmsh's own writer (for Code\_Aster); binary `.frd`; hexahedral and wedge elements; meshio's Exodus with names; a real OpenFOAM result folder.
+
+Rerun on 2026-12-04 after every engine launch moved to `run_supervised` in `docs/research/trial_children.py` (review of #303, fourth finding): `trial_frd.py` gave the same results to every printed digit, and peak memory, where printed, within 2.1 MB. Wall times differ because the machine ran the full check suite at the same time, so the times above are kept from the earlier run.

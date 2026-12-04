@@ -151,3 +151,7 @@ Open questions:
 - The bar's −251.990 MPa against −252.000 MPa (4e-5 relative) was not explained; it is the same in 2.21 and 2.24.
 - Hertz: the line load comes from the summed reaction at the end of the step (doubled for symmetry); the peak pressure stays 1.5 % to 1.7 % low at both meshes (penalty contact and a finite block). Mortar contact refused the plane-strain model (table above). The pressure exceeds steel's yield stress: the test is elastic only.
 - Not tried: beams and shells, pre-tension, friction, plasticity, creep, dynamics, cavity radiation, 3D contact, `*RESTART`, and runs above about 25,000 nodes.
+
+Rerun on 2026-12-04 after every engine launch moved to `run_supervised` in `docs/research/trial_children.py` (review of #303, fourth finding): the six CalculiX 2.21 trials gave the same results to every printed digit, and peak memory, where printed, within 2.1 MB. Wall times differ because the machine ran the full check suite at the same time, so the times above are kept from the earlier run.
+
+The CalculiX 2.24 runs were not rerun after the launch change of 2026-12-04 (review of #303, fourth finding): the engine is no longer installed in this session's container, and the change touches only how the process is started.

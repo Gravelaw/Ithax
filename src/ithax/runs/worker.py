@@ -35,6 +35,7 @@ from typing import TextIO
 
 from ithax.engines.adapter import CancelToken, EngineAdapter, Progress, RunIssue
 from ithax.engines.registry import installed_adapters
+from ithax.runs.groups import lead_group
 from ithax.strict_json import json_text, read_json_object_file
 
 __all__ = [
@@ -113,7 +114,9 @@ def child_main(
     connection: Connection,
 ) -> None:
     """The spawned worker's body: runs the adapter in ``workdir`` and reports through
-    ``connection``, which it closes."""
+    ``connection``, which it closes. It leads a process group of its own, which the
+    service stops with it (``ithax.runs.groups``, #316)."""
+    lead_group()
     try:
 
         def report(progress: Progress) -> None:

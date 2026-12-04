@@ -13,12 +13,15 @@ Install and run as trial_ccx_scaling.py (same venv, ccx 2.21):
 """
 
 import os
-import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
 import gmsh
 import trial_ccx_scaling as base
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from trial_children import run_supervised
 
 SIZES = [3.0, 2.0, 1.4, 1.0]
 
@@ -82,7 +85,7 @@ U
 
 def main() -> None:
     print(
-        f"ccx: {subprocess.run(['ccx', '-v'], capture_output=True, text=True).stdout.strip()}"
+        f"ccx: {run_supervised(['ccx', '-v'], 60.0, check=False).stdout.strip()}"  # exit: ccx -v exits 201
         f"; gmsh {gmsh.__version__}; threads=1; plate with hole"
     )
     print("solver,size_mm,nodes,equations,wall_s,cpu_s,peak_rss_mb,tip_uy_mm,load1")

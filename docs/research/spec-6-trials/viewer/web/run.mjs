@@ -1,6 +1,7 @@
 // Spec 6 trial: open each viewer bundle in headless Chromium and WebKit with Playwright and
 // report whether WebGL rendered the surface (time, size, coloured pixels in a screenshot).
-// Usage: node run.mjs <folder with the bundles, page.html, surface_0.vtp, surface_0.glb>
+// Usage: python3 ../run_web.py <folder with the bundles, page.html, surface_0.vtp, surface_0.glb>
+// (the driver runs this file under docs/research/trial_children.py; review of #303)
 import { chromium, webkit } from "playwright";
 import http from "node:http";
 import fs from "node:fs";

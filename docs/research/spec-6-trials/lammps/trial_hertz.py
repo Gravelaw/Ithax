@@ -26,11 +26,13 @@ between steps of 1 ns.
 """
 
 import math
-import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from trial_children import command_args, exit_status, run_supervised, succeeded
 
 R, RHO, E, NU = 1.0e-3, 7800.0, 2.0e11, 0.3
 MODEL = "hertz/material {E} {eta} {nu} damping {damping} tangential linear_nohistory 0.0 0.0"
@@ -126,18 +128,17 @@ def run(lmp: str, text: str) -> tuple[str, float]:
     with tempfile.TemporaryDirectory() as folder:
         Path(folder, "in.case").write_text(text)
         began = time.perf_counter()
-        done = subprocess.run(
+        done = run_supervised(
             [lmp, "-in", "in.case", "-log", "log.lammps", "-screen", "none"],
+            600.0,
             cwd=folder,
-            capture_output=True,
-            text=True,
-            check=False,
+            check=False,  # exit: a failure is a finding, reported as FAILED and not parsed
         )
         seconds = time.perf_counter() - began
         log = Path(folder, "log.lammps").read_text() if Path(folder, "log.lammps").exists() else ""
-        if done.returncode != 0:
+        if not succeeded(done):
             error = [ln for ln in (log + done.stdout + done.stderr).splitlines() if "ERROR" in ln]
-            return "FAILED: " + (error[0] if error else f"exit {done.returncode}"), seconds
+            return "FAILED: " + (error[0] if error else f"exit {exit_status(done)}"), seconds
         return log, seconds
 
 
@@ -149,8 +150,8 @@ def main() -> None:
         "wall": (wall_input(), hertz(mass, R, e_star, 1.0), 1.0),
         "pair_e": (pair_input("coeff_restitution", 0.8), None, 0.8),
     }
-    for lmp in sys.argv[1:]:
-        version = subprocess.run([lmp, "-h"], capture_output=True, text=True).stdout.splitlines()
+    for lmp in command_args(1):
+        version = run_supervised([lmp, "-h"], 60.0).stdout.splitlines()
         print(f"== {lmp}: {version[1] if len(version) > 1 else '?'}")
         for name, (text, known, e_known) in cases.items():
             log, seconds = run(lmp, text)

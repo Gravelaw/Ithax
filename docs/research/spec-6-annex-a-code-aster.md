@@ -89,3 +89,5 @@ Open questions:
 
   On the identical 5 mm tetrahedral mesh the two engines agree to the six digits printed, although the load was applied differently (face traction here, distributing coupling in CalculiX). The hexahedral difference (0.1 % at 5 mm) is CalculiX's reduced integration (C3D20R) against code_aster's full integration. The 2.5 mm tetrahedral meshes differ by four nodes because the CalculiX trial re-imports the geometry from STEP.
 - **Not tried:** contact, plasticity, the MPI build's parallel run, `CALC_META`, and the salome_meca container.
+
+The code\_aster cantilever trial was not rerun after the launch change of 2026-12-04 (review of #303, fourth finding): the engine is no longer installed in this session's container, and the change touches only how the process is started.

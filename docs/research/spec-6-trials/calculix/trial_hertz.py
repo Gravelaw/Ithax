@@ -24,7 +24,6 @@ Install: see ccxlib.py. Run:
 from __future__ import annotations
 
 import math
-import os
 import sys
 from pathlib import Path
 
@@ -32,7 +31,7 @@ import ccxlib
 import gmsh
 
 R, E, NU = 10.0, 210000.0, 0.3
-RUNS = Path(os.environ.get("TRIAL_RUNS", "/tmp/ithax-ccx-runs"))
+RUNS = ccxlib.runs_folder()
 
 
 def build(fine: float) -> ccxlib.Mesh:
@@ -119,9 +118,9 @@ def main() -> None:
             wd.mkdir(parents=True, exist_ok=True)
             mesh = build(fine)
             deck(wd, mesh, 0.01, kind)
-            r = ccxlib.run_ccx(wd)
+            r = ccxlib.run_ccx(wd, check=False)  # exit: MORTAR fails in ccx 2.21 and 2.24; recorded
             print(f"{kind} fine size {fine}: {ccxlib.resource_line(r, mesh)}")
-            if r.returncode != 0:
+            if not ccxlib.ran(r):
                 print("  ccx failed; last lines:", " | ".join(r.stdout.strip().splitlines()[-4:]))
                 continue
             tot = ccxlib.dat_table(wd / "job.dat", r"total force", last=True)

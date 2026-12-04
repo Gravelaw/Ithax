@@ -15,13 +15,15 @@ The scripts only state the problem in FreeFEM's own language; FreeFEM solves it.
 """
 
 import math
-import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from trial_children import run_supervised
 
 
 def run(script: str) -> list[tuple[str, float]]:
-    out = subprocess.run(
-        ["FreeFem++", "-nw", "-v", "0", script], capture_output=True, text=True, check=True
-    ).stdout
+    out = run_supervised(["FreeFem++", "-nw", "-v", "0", script], 600.0, check=True).stdout
     rows = [line.split() for line in out.splitlines() if line.startswith("RESULT")]
     return [(r[1], float(r[2])) for r in rows]
 
@@ -46,8 +48,7 @@ def cavity() -> None:
 
 
 if __name__ == "__main__":
-    print(
-        subprocess.run(["FreeFem++", "-nw"], capture_output=True, text=True).stdout.splitlines()[0]
-    )
+    banner = run_supervised(["FreeFem++", "-nw"], 60.0, check=False)  # exit: no script, exits 1
+    print(banner.stdout.splitlines()[0])
     slider()
     cavity()
