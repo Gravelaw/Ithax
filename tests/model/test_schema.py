@@ -65,6 +65,10 @@ OPTIMIZATION_ONLY = ["variables", "objective", "sets", "tables", "trade_off"]
 ABOVE = f"0.{int(FORMAT_VERSION.split('.')[1]) + 1}"
 
 
+#: A minor above the reader's, which it does not open.
+ABOVE = f"0.{int(FORMAT_VERSION.split('.')[1]) + 1}"
+
+
 def coffee() -> dict[str, Any]:
     return copy.deepcopy(COFFEE_SHOP)
 
