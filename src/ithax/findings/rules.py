@@ -47,7 +47,7 @@ from dataclasses import dataclass, field, fields
 from fractions import Fraction
 from typing import Any, Literal
 
-from ithax.findings.display import figures, percent, quantity, value_text
+from ithax.findings.display import figures, percent, quantity, scaled, value_text
 from ithax.model.model import JsonValue, Model, ParameterType
 from ithax.strict_json import is_finite_real, is_number
 
@@ -264,7 +264,7 @@ def _listed(names: Sequence[str]) -> str:
 
 
 def _share_text(share: float) -> str:
-    return f"{share * 100:g}%"
+    return f"{scaled(share, 100, 6)}%"
 
 
 # --- the rules -----------------------------------------------------------------------------
@@ -595,7 +595,7 @@ def _stopped_text(gap: object) -> str:
         )
     return (
         " The solve stopped at its limit with this plan, which is within "
-        f"{figures(gap * 100, 3)}% of the best possible."
+        f"{scaled(gap, 100, 3)}% of the best possible."
     )
 
 

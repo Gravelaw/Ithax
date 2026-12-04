@@ -595,3 +595,44 @@ def test_exact_floats_finds_a_conversion_outside_the_helper_only() -> None:
         "def summed(r):\n    e = exact_gap(r, False)\n    return float(abs(e) + 1)\n"
     )
     assert exact_floats(source) == [3, 5, 16]
+
+
+# A number the findings show as a percentage is scaled exactly (review of PR #375: a gap of
+# 1e307 times 100 left the range of a float and read "beyond any number%"). This check finds
+# a product or quotient by 100 in ``ithax.findings`` outside ``display.scaled`` and
+# ``display.percent``, which take the product as a fraction.
+SCALERS = frozenset({"scaled", "percent"})
+
+
+def float_percentages(source: str) -> list[int]:
+    """The lines of ``source`` that multiply or divide by 100 outside ``SCALERS``."""
+    found: list[int] = []
+    for function in ast.walk(ast.parse(source)):
+        if not isinstance(function, ast.FunctionDef) or function.name in SCALERS:
+            continue
+        for node in ast.walk(function):
+            if not isinstance(node, ast.BinOp) or not isinstance(node.op, ast.Mult | ast.Div):
+                continue
+            sides = (node.left, node.right)
+            if any(isinstance(side, ast.Constant) and side.value == 100 for side in sides):
+                found.append(node.lineno)
+    return sorted(set(found))
+
+
+def test_findings_scale_percentages_through_one_helper() -> None:
+    unguarded = [
+        f"{path.relative_to(SRC.parent)}:{line}"
+        for path in sorted((SRC / "findings").rglob("*.py"))
+        for line in float_percentages(path.read_text(encoding="utf-8"))
+    ]
+    assert unguarded == []
+
+
+def test_float_percentages_finds_scaling_by_100_outside_the_helpers_only() -> None:
+    source = (
+        "def text(gap):\n    return f'{gap * 100}%'\n"
+        "def share(x):\n    return 100 * x / 100\n"
+        "def scaled(v, f):\n    return v * 100\n"
+        "def other(x):\n    return x * 10\n"
+    )
+    assert float_percentages(source) == [2, 4]
