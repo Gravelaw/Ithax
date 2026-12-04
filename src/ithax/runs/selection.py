@@ -28,6 +28,7 @@ batches, since each decision uses only the observations up to r, in replication 
 from __future__ import annotations
 
 import math
+import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
@@ -48,8 +49,21 @@ def kn_constants(k: int, n0: int, alpha: float) -> KnConstants:
     and 0 < alpha < 1."""
     if k < 2 or n0 < 2 or not 0 < alpha < 1:
         raise ValueError("KN needs k >= 2, n0 >= 2 and 0 < alpha < 1")
-    eta = 0.5 * ((2 * alpha / (k - 1)) ** (-2 / (n0 - 1)) - 1)
-    return KnConstants(eta, 2 * eta * (n0 - 1))
+    # (2 alpha / (k - 1)) ** (-2 / (n0 - 1)) through logarithms: the quotient underflows for
+    # a subnormal alpha where the power is representable (review of #362).
+    ratio = 2 * alpha / (k - 1)
+    try:
+        if ratio >= sys.float_info.min:
+            power = ratio ** (-2 / (n0 - 1))
+        else:
+            power = math.exp(-2 / (n0 - 1) * (math.log(2 * alpha) - math.log(k - 1)))
+    except OverflowError:
+        raise ValueError("KN's constant is beyond a float for this alpha") from None
+    eta = 0.5 * (power - 1)
+    h2 = 2 * eta * (n0 - 1)
+    if not math.isfinite(h2):
+        raise ValueError("KN's constant is beyond a float for this alpha")
+    return KnConstants(eta, h2)
 
 
 class KN:
