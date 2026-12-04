@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import threading
 from pathlib import Path
 from typing import Any
@@ -267,3 +268,25 @@ def test_the_solver_settings_reach_every_point_of_the_front(
     document["solver"] = {"time_limit": "1 min", "mip_gap": 0.01}
     assert front(document, tmp_path)["front"]
     assert seen and all(o == {"time_limit": 60.0, "mip_rel_gap": 0.01} for o in seen)
+
+
+def test_goals_whose_coefficients_sum_beyond_a_float_are_e521() -> None:
+    """Review of PR #377: two goals of 1e308 on one variable are finite each, but the payoff
+    table adds them into one objective, which a float cannot hold."""
+    goals = [{"id": f"g{n}", "sense": "minimize", "linear": {"x": 1e308}} for n in range(2)]
+    assert codes(two_goals(objectives=goals)) == [("E521", "/trade_off/objectives")]
+
+
+def test_a_combined_objective_beyond_a_float_is_not_solved() -> None:
+    from fractions import Fraction
+    from types import MappingProxyType
+
+    from ithax.engines.optimize import front as front_module
+    from ithax.model.model import Goal
+
+    goal = Goal("g", "maximize", MappingProxyType({"x": 1e300, "y": 2}))
+    assert front_module._combined([(Fraction(10**10), goal)]) is None
+    assert front_module._combined([(Fraction(1, 2), goal)]) == {"x": -5e299, "y": -1.0}
+    assert front_module._solve(None, None, (), {}) is None  # type: ignore[arg-type]
+    assert front_module._range(1.0, 1.0) == 1 and front_module._range(0.0, math.inf) == 1
+    assert front_module._range(3.0, 1.0) == 2

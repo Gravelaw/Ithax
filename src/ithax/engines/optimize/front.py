@@ -24,11 +24,13 @@ better in one, without repeats, ordered by f_0 from its worst value to its best.
 from __future__ import annotations
 
 import itertools
+import math
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 from types import MappingProxyType
 
-from ithax.engines.optimize.solver import Outcome, clean, generated_name, solve
+from ithax.engines.optimize.solver import Outcome, clean, generated_name, reported, solve
 from ithax.model.model import Goal, LinearConstraint, LinearObjective, LinearProgram
 
 __all__ = ["AUGMENT", "Point", "front"]
@@ -61,13 +63,18 @@ def _value(linear: Mapping[str, int | float], values: Mapping[str, float]) -> fl
     return sum(float(coefficient) * values.get(name, 0.0) for name, coefficient in linear.items())
 
 
-def _combined(parts: Sequence[tuple[float, Goal]]) -> dict[str, float]:
-    """The coefficients of sum(weight * s_goal * goal)."""
-    total: dict[str, float] = {}
+def _combined(parts: Sequence[tuple[Fraction, Goal]]) -> dict[str, float] | None:
+    """The coefficients of sum(weight * s_goal * goal), summed exactly; ``None`` when one is
+    beyond the largest float (review of PR #377), so that point is not solved. Loading
+    refuses a model whose payoff table would be (E521)."""
+    total: dict[str, Fraction] = {}
     for weight, goal in parts:
         for name, coefficient in goal.linear.items():
-            total[name] = total.get(name, 0.0) + weight * _sign(goal) * float(coefficient)
-    return total
+            term = weight * int(_sign(goal)) * Fraction(coefficient)
+            total[name] = total.get(name, Fraction(0)) + term
+    found = {name: reported(value) for name, value in total.items()}
+    kept = {name: value for name, value in found.items() if value is not None}
+    return kept if len(kept) == len(found) else None
 
 
 def _limit(name: str, goal: Goal, bound: float) -> LinearConstraint:
@@ -78,10 +85,13 @@ def _limit(name: str, goal: Goal, bound: float) -> LinearConstraint:
 
 def _solve(
     program: LinearProgram,
-    linear: Mapping[str, float],
+    linear: Mapping[str, float] | None,
     extra: Sequence[LinearConstraint],
     options: Mapping[str, object],
-) -> Outcome:
+) -> Outcome | None:
+    """One solve, or ``None`` for an objective a float cannot hold."""
+    if linear is None:
+        return None
     built = LinearProgram(
         variables=program.variables,
         objective=LinearObjective("minimize", MappingProxyType(dict(linear))),
@@ -105,10 +115,10 @@ def _payoff(
     for goal in goals:
         if stop():  # review of PR #377: no solve starts once the run is cancelled
             return []
-        best = _solve(program, _combined([(1.0, goal)]), (), options)
-        if best.status != "optimal":
+        best = _solve(program, _combined([(Fraction(1), goal)]), (), options)
+        if best is None or best.status != "optimal":
             continue
-        others = [(1.0, other) for other in goals if other is not goal]
+        others = [(Fraction(1), other) for other in goals if other is not goal]
         hold = _limit("trade_off_hold", goal, _value(goal.linear, best.values))
         if stop():
             return []
@@ -116,7 +126,7 @@ def _payoff(
         # The first solve's plan is one of many when the others can still improve on its
         # optimal face; unless the tie-break settles it, it is no Pareto point (review of
         # PR #377), so the row is left out.
-        if lexicographic.status == "optimal":
+        if lexicographic is not None and lexicographic.status == "optimal":
             rows.append(_point(goals, lexicographic))
     return rows
 
@@ -129,12 +139,20 @@ def _weights(count: int, steps: int) -> Iterator[tuple[float, ...]]:
 
 
 def _scaled(
-    goals: Sequence[Goal], ranges: Mapping[str, float], weights: Sequence[float]
-) -> list[tuple[float, Goal]]:
+    goals: Sequence[Goal], ranges: Mapping[str, Fraction], weights: Sequence[float]
+) -> list[tuple[Fraction, Goal]]:
+    """Each goal's weight over its range, plus the tie-break, exactly."""
     return [
-        (weight / ranges[goal.id] + AUGMENT / ranges[goal.id], goal)
+        ((Fraction(weight) + Fraction(AUGMENT)) / ranges[goal.id], goal)
         for weight, goal in zip(weights, goals, strict=True)
     ]
+
+
+def _range(best: float, worst: float) -> Fraction:
+    """|worst - best| exactly, 1 where it is 0 or a value is not finite."""
+    if not (math.isfinite(best) and math.isfinite(worst)) or best == worst:
+        return Fraction(1)
+    return abs(Fraction(worst) - Fraction(best))
 
 
 def _candidates(
@@ -148,10 +166,10 @@ def _candidates(
     trade_off = program.trade_off
     best = {g.id: min(_sign(g) * row.values[g.id] for row in rows) * _sign(g) for g in goals}
     worst = {g.id: max(_sign(g) * row.values[g.id] for row in rows) * _sign(g) for g in goals}
-    ranges = {g.id: abs(worst[g.id] - best[g.id]) or 1.0 for g in goals}
+    ranges = {g.id: _range(best[g.id], worst[g.id]) for g in goals}
     steps = trade_off.points - 1
     if trade_off.method == "weighted_sum":
-        plans: Iterator[tuple[list[tuple[float, Goal]], list[LinearConstraint]]] = (
+        plans: Iterator[tuple[list[tuple[Fraction, Goal]], list[LinearConstraint]]] = (
             (_scaled(goals, ranges, weights), []) for weights in _weights(len(goals), steps)
         )
     else:
@@ -170,7 +188,7 @@ def _candidates(
         if stop():
             return
         outcome = _solve(program, _combined(parts), extra, options)
-        if outcome.status == "optimal":
+        if outcome is not None and outcome.status == "optimal":
             yield _point(goals, outcome)
 
 

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Iterator, Mapping
+from fractions import Fraction
 
 from ithax.model.indexed import bound_of, combinations, expanded_name
 from ithax.model.issues import Issue
@@ -10,6 +12,7 @@ from ithax.model.model import (
     FUNCTIONS,
     Expression,
     IndexedProgram,
+    LinearProgram,
     Model,
     TableRef,
 )
@@ -74,7 +77,36 @@ def program_issues(model: Model) -> list[Issue]:
                 )
             )
     issues += _expression_variable_issues(declared, known)
+    issues += _trade_off_sum_issues(program)
     return issues
+
+
+def _trade_off_sum_issues(program: LinearProgram) -> list[Issue]:
+    """E521 when a variable's coefficients in the objective and the trade-off's goals sum,
+    in absolute value, beyond the largest float (review of PR #377): the front's payoff
+    table adds them into one objective for HiGHS, which would read infinity."""
+    if program.trade_off is None:
+        return []
+    totals: dict[str, Fraction] = {}
+    for linear in (program.objective.linear, *(g.linear for g in program.trade_off.goals)):
+        for name, coefficient in linear.items():
+            totals[name] = totals.get(name, Fraction(0)) + abs(Fraction(coefficient))
+    largest = Fraction(sys.float_info.max)
+    too_large = [name for name, total in totals.items() if total > largest]
+    return (
+        [
+            _issue(
+                "E521",
+                ("trade_off", "objectives"),
+                f"The coefficients of {_words(too_large, last='and')} in the "
+                "objective and the trade-off's goals add up to more than the largest number a "
+                "float holds, about 1.8e308; the trade-off solves them together.",
+                "Scale the goals down, for example by measuring them in larger units.",
+            )
+        ]
+        if too_large
+        else []
+    )
 
 
 def expression_variables(
