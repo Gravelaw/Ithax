@@ -24,7 +24,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from trial_children import command_arg, run_supervised
+from trial_children import command_arg, run_supervised, succeeded
 
 R, RHO, E, NU = 1.0e-3, 7800.0, 2.0e11, 0.3
 
@@ -121,7 +121,7 @@ def run(exe: str, text: str) -> tuple[str, float]:
         )
         seconds = time.perf_counter() - began
         log = Path(folder, "log.liggghts").read_text()
-        if done.returncode != 0:
+        if not succeeded(done):
             return "FAILED: " + next((ln for ln in log.splitlines() if "ERROR" in ln), "?"), seconds
         return log, seconds
 

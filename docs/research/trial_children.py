@@ -72,13 +72,18 @@ class Child:
 
 @dataclass
 class Outcome:
-    """How a child ended: exit code (negative for a signal), peak RSS in MB, wall time."""
+    """How a child ended: exit code (negative for a signal), peak RSS in MB, wall time;
+    whether the supervisor stopped it while it ran, and whether that was for the deadline.
+    Read whether it succeeded through ``succeeded`` and print its end through
+    ``exit_status``, never from ``returncode`` alone (review of #303, eleventh finding: a
+    child that traps SIGTERM and exits 0 after the deadline is not a finished run)."""
 
     cmd: str
     returncode: int
     maxrss_mb: float
     wall_s: float
     stopped: bool = False
+    timed_out: bool = False
 
 
 @dataclass
@@ -174,6 +179,7 @@ def _stop_all(runs: list[_Running], grace_s: float, kill_wait_s: float) -> None:
     has been reaped. The SIGKILL step runs even if the SIGTERM step fails, and a leader
     still not reaped ``kill_wait_s`` after SIGKILL is reported, not waited on forever."""
     groups = [r.proc.pid for r in runs]  # each child leads its own session and group
+    running = [r for r in runs if r.outcome is None]  # these are stopped, whatever they exit
     try:
         _signal_groups(groups, signal.SIGTERM)
         _wait_for(runs, grace_s)
@@ -186,7 +192,7 @@ def _stop_all(runs: list[_Running], grace_s: float, kill_wait_s: float) -> None:
                 run.outcome = Outcome(" ".join(run.child.cmd), -signal.SIGKILL, 0.0, 0.0, True)
                 pid = run.proc.pid
                 print(f"trial_children: pid {pid} not reaped {kill_wait_s} s after SIGKILL")
-            elif run.outcome.returncode < 0:
+            elif run.outcome.returncode < 0 or run in running:
                 run.outcome.stopped = True
 
 
@@ -235,21 +241,47 @@ def supervise(
                     break
                 runs.append(_start(child, grace_s))
             end = time.monotonic() + deadline_s
+            late: list[_Running] = []
             while any(r.outcome is None for r in runs) and request.signum is None:
                 _poll(runs)
-                failed = any(r.outcome is not None and r.outcome.returncode != 0 for r in runs)
-                if time.monotonic() > end or (stop_all_on_failure and failed):
+                if time.monotonic() > end:
+                    late = [r for r in runs if r.outcome is None]  # recorded before any signal
+                    break
+                if stop_all_on_failure and any(
+                    r.outcome is not None and not succeeded(r.outcome) for r in runs
+                ):
                     break
                 time.sleep(0.05)
         finally:
             _stop_all(runs, grace_s, kill_wait_s)
+    for run in late:
+        if run.outcome is not None:
+            run.outcome.timed_out = True
     outcomes = [r.outcome for r in runs if r.outcome is not None]
-    failures = [(r, r.outcome) for r in runs if r.outcome is not None and r.outcome.returncode != 0]
+    failures = [r for r in runs if r.outcome is not None and not succeeded(r.outcome)]
     if check and failures:
-        run, outcome = failures[0]
+        run = min(failures, key=lambda r: r.outcome is not None and r.outcome.stopped)
+        assert run.outcome is not None
         tail = _tail(run.child.log) if run.child.log else ""
-        raise TrialFailed(outcome.returncode, list(run.child.cmd), tail, "")
+        raise _failure(run.outcome, list(run.child.cmd), tail, "")
     return outcomes
+
+
+def succeeded(result: Outcome | Completed) -> bool:
+    """The one test of a finished run: exit 0, not stopped by the supervisor, not timed out."""
+    o = result.outcome if isinstance(result, Completed) else result
+    return o.returncode == 0 and not o.stopped and not o.timed_out
+
+
+def exit_status(result: Outcome | Completed) -> str:
+    """How a run ended, for a trial's output: its exit code, and the deadline if it hit it."""
+    o = result.outcome if isinstance(result, Completed) else result
+    return f"{o.returncode} after the deadline" if o.timed_out else str(o.returncode)
+
+
+def _failure(o: Outcome, cmd: list[str], out: str, err: str) -> TrialFailed:
+    kind = TrialTimedOut if o.timed_out else TrialFailed
+    return kind(o.returncode, cmd, out, err)
 
 
 def run_one(child: Child, deadline_s: float, *, check: bool = True) -> Outcome:
@@ -258,11 +290,19 @@ def run_one(child: Child, deadline_s: float, *, check: bool = True) -> Outcome:
 
 
 class TrialFailed(subprocess.CalledProcessError):
-    """A child that did not end with exit 0; its message carries the end of its output."""
+    """A child that did not succeed (``succeeded``); its message carries the end of its
+    output."""
 
     def __str__(self) -> str:
         tail = "\n".join(f"{self.output or ''}\n{self.stderr or ''}".strip().splitlines()[-20:])
         return f"{super().__str__()}\n{tail}" if tail else super().__str__()
+
+
+class TrialTimedOut(TrialFailed):
+    """A child still running at the deadline, whatever its exit code once stopped."""
+
+    def __str__(self) -> str:
+        return f"timed out; {super().__str__()}"
 
 
 def _tail(path: Path) -> str:
@@ -315,8 +355,8 @@ def run_supervised(
         child = Child(cmd, cwd, env, out, None if merge_stderr else err)
         outcome = run_one(child, deadline_s, check=False)  # exit: checked below, with the output
         done = Completed(outcome, _text(out), _text(err))
-    if check and done.returncode != 0:
-        raise TrialFailed(done.returncode, list(cmd), done.stdout, done.stderr)
+    if check and not succeeded(done):
+        raise _failure(done.outcome, list(cmd), done.stdout, done.stderr)
     return done
 
 

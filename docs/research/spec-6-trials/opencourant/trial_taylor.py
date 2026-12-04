@@ -46,7 +46,16 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from trial_children import Child, env_path, path_arg, run_one, run_supervised
+from trial_children import (
+    Child,
+    Outcome,
+    env_path,
+    exit_status,
+    path_arg,
+    run_one,
+    run_supervised,
+    succeeded,
+)
 
 R = 3.2  # rod radius, mm
 L = 32.4  # rod length, mm
@@ -259,10 +268,11 @@ def write_engine(path: Path, name: str, p: dict[str, float]) -> None:
     path.write_text("\n".join(lines) + "\n")
 
 
-def run(cmd: list[str], cwd: Path, log: str) -> int:
+def run(cmd: list[str], cwd: Path, log: str) -> Outcome:
+    child = Child(cmd, cwd, None, cwd / log)
     return run_one(
-        Child(cmd, cwd, None, cwd / log), 3600.0, check=False
-    ).returncode  # exit: recorded per case; the open-reader starter fails
+        child, 3600.0, check=False
+    )  # exit: recorded per case; the open-reader starter fails
 
 
 def read_csv(path: Path) -> tuple[list[str], list[list[float]]]:
@@ -307,25 +317,26 @@ def main() -> None:
         write_starter(d / f"{name.upper()}_0000.rad", name.upper(), p)
         write_engine(d / f"{name.upper()}_0001.rad", name.upper(), p)
         t0 = time.time()
-        rc1 = run(
+        starter = run(
             [str(exe / "starter_linux64_gf"), "-i", f"{name.upper()}_0000.rad", "-np", "1"],
             d,
             "starter.log",
         )
-        rc2 = (
+        engine = (
             run(
                 [str(exe / "engine_linux64_gf"), "-i", f"{name.upper()}_0001.rad", "-nt", "1"],
                 d,
                 "engine.log",
             )
-            if rc1 == 0
-            else -1
+            if succeeded(starter)
+            else None
         )
+        rc1 = exit_status(starter)
         dt = time.time() - t0
         print(
-            f"\n== {name}: mesh {N_IN}+{N_RING} across the radius, {N_LEN} along; starter exit {rc1}, engine exit {rc2}, {dt:.1f} s"
+            f"\n== {name}: mesh {N_IN}+{N_RING} across the radius, {N_LEN} along; starter exit {rc1}, engine exit {exit_status(engine) if engine else -1}, {dt:.1f} s"
         )
-        if rc2 != 0:
+        if engine is None or not succeeded(engine):
             continue
         print(
             "engine log tail:",

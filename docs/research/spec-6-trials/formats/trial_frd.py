@@ -29,7 +29,7 @@ import trial_ccx_scaling as base  # noqa: E402
 import trial_ccx_validate as plate  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from trial_children import run_supervised  # noqa: E402
+from trial_children import exit_status, run_supervised  # noqa: E402
 
 
 def check(work: Path, vtu: Path) -> None:
@@ -63,7 +63,7 @@ def convert(work: Path) -> None:
     vtus = sorted(work.glob("job*.vtu"))
     err = (p.stderr.strip().splitlines() or [""])[-1]
     print(
-        f"  ccx2paraview exit {p.returncode} in {time.perf_counter() - t:.2f} s -> "
+        f"  ccx2paraview exit {exit_status(p)} in {time.perf_counter() - t:.2f} s -> "
         f"{[(v.name, v.stat().st_size) for v in vtus]} {err[:160]}"
     )
     if vtus:
@@ -91,7 +91,7 @@ def main() -> None:
         exo = list(work.glob("*.exo"))
         tail = " | ".join(p.stdout.strip().splitlines()[-2:])
         print(
-            f"ccx -o exo: exit {p.returncode}, .exo files {[e.name for e in exo]}; "
+            f"ccx -o exo: exit {exit_status(p)}, .exo files {[e.name for e in exo]}; "
             f"last lines: {tail[:200]}"
         )
 

@@ -504,6 +504,78 @@ def test_fresh_folder_and_remove_outputs_leave_nothing_from_before(tmp_path: Pat
     assert sorted(p.name for p in tmp_path.iterdir()) == ["case", "job.inp"]
 
 
+#: Traps SIGTERM and exits 0, as a solver that saves and quits on a stop would.
+QUITTER = "trap 'exit 0' TERM; while :; do sleep 0.05; done"
+
+
+def test_a_child_that_exits_0_after_the_deadline_has_not_succeeded() -> None:
+    """Review of #303, eleventh finding: a run stopped at its deadline is never a finished
+    run, whatever its exit code."""
+    tc = helper()
+    with pytest.raises(tc.TrialTimedOut):
+        tc.supervise([tc.Child(["sh", "-c", QUITTER])], deadline_s=0.3, grace_s=2.0)
+    with pytest.raises(tc.TrialTimedOut):
+        tc.run_supervised(["sh", "-c", QUITTER], 0.3)
+    (outcome,) = tc.supervise(
+        [tc.Child(["sh", "-c", QUITTER])], deadline_s=0.3, grace_s=2.0, check=False
+    )
+    assert (outcome.returncode, outcome.timed_out, outcome.stopped) == (0, True, True)
+    assert not tc.succeeded(outcome)
+    assert tc.exit_status(outcome) == "0 after the deadline"
+    done = tc.run_supervised(["sh", "-c", QUITTER], 0.3, check=False)
+    assert done.outcome.timed_out and not tc.succeeded(done)
+
+
+def test_a_peer_stopped_after_a_failure_has_not_succeeded() -> None:
+    tc = helper()
+    failing, peer = tc.supervise(
+        [tc.Child(["sh", "-c", "exit 3"]), tc.Child(["sh", "-c", QUITTER])],
+        deadline_s=60.0,
+        grace_s=2.0,
+        check=False,
+    )
+    assert failing.returncode == 3 and not failing.stopped
+    assert peer.returncode == 0 and peer.stopped and not peer.timed_out
+    assert not tc.succeeded(peer)
+
+
+def test_a_nested_run_that_times_out_fails_its_parent(tmp_path: Path) -> None:
+    tc = helper()
+    inner = tmp_path / "inner.py"
+    inner.write_text(
+        f"import sys\nsys.path.insert(0, {str(RESEARCH)!r})\n"
+        "from trial_children import run_supervised\n"
+        f"run_supervised(['sh', '-c', {QUITTER!r}], 0.3)\n",
+        "utf-8",
+    )
+    with pytest.raises(tc.TrialFailed, match="timed out"):
+        tc.run_supervised([sys.executable, str(inner)], 60.0)
+
+
+def returncode_reads(source: str) -> list[int]:
+    """Lines that read ``.returncode`` themselves instead of through ``succeeded`` or
+    ``exit_status``."""
+    return sorted(
+        node.lineno
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Attribute) and node.attr == "returncode"
+    )
+
+
+def test_no_trial_reads_a_return_code_itself() -> None:
+    found = [
+        f"{path.relative_to(ROOT)}:{n}"
+        for folder in TRIALS
+        for path in sorted(folder.rglob("*.py"))
+        for n in returncode_reads(path.read_text("utf-8"))
+    ]
+    assert not found, f"use trial_children.succeeded or exit_status: {found}"
+
+
+def test_the_return_code_check_finds_a_read() -> None:
+    assert returncode_reads("if p.returncode != 0:\n    pass\nok = succeeded(p)\n") == [1]
+
+
 def test_a_failing_child_stops_its_peer() -> None:
     tc = helper()
     outcomes = tc.supervise(

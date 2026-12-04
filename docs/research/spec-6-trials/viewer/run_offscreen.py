@@ -16,7 +16,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from trial_children import command_arg, env_text, run_supervised
+from trial_children import command_arg, env_text, exit_status, run_supervised
 
 HERE = Path(__file__).resolve().parent
 XVFB = ["xvfb-run", "-a", "-s", "-screen 0 1024x768x24"]
@@ -34,7 +34,7 @@ def render(
         cmd, 900.0, env=env, merge_stderr=True, check=False
     )  # exit: recorded per back end; OSMesa crashes
     lines = [line for line in done.stdout.splitlines() if line.strip()]
-    return [*lines, f"  exit status {done.returncode}"]
+    return [*lines, f"  exit status {exit_status(done)}"]
 
 
 def main() -> None:

@@ -31,7 +31,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from foamcase import fatal_lines, find_set_file, foam_env, n_cells, read_xy, run, write_dict
-from trial_children import fresh_folder, path_arg
+from trial_children import exit_status, fresh_folder, path_arg
 
 HERE = Path(__file__).resolve().parent
 
@@ -132,7 +132,7 @@ def sets_function(
 def report(tag: str, results: list) -> None:
     for r in results:
         print(
-            f"  {tag} {r.cmd.split()[0]:<8} exit {r.returncode}  wall {r.wall_s:6.2f} s  "
+            f"  {tag} {r.cmd.split()[0]:<8} exit {exit_status(r.outcome)}  wall {r.wall_s:6.2f} s  "
             f"peak RSS {r.maxrss_mb:6.1f} MB"
         )
 
@@ -272,14 +272,14 @@ def errors(root: Path, env: dict[str, str]) -> None:
         "vertices ( (0 0 0) );\nblocks ( hex (0 1 2 3 4 5 6 7) (1 1 1) simpleGrading (1 1 1) );\n",
     )
     r = run(["blockMesh"], case, env, check=False)  # exit: a broken case, expected to fail
-    print(f"  blockMesh with 1 vertex for a hex: exit {r.returncode}")
+    print(f"  blockMesh with 1 vertex for a hex: exit {exit_status(r.outcome)}")
     for line in fatal_lines(r.log):
         print("    | " + line)
     case2 = root / "cavity_n32"
     (case2 / "0/p").rename(case2 / "0/p.hidden")
     r2 = run(["foamRun"], case2, env, check=False)  # exit: 0/p removed, expected to fail
     (case2 / "0/p.hidden").rename(case2 / "0/p")
-    print(f"  foamRun with 0/p missing: exit {r2.returncode}")
+    print(f"  foamRun with 0/p missing: exit {exit_status(r2.outcome)}")
     for line in fatal_lines(r2.log):
         print("    | " + line)
 

@@ -36,7 +36,15 @@ import gmsh
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from trial_children import env_command, env_path, remove_outputs, run_supervised
+from trial_children import (
+    Outcome,
+    env_command,
+    env_path,
+    exit_status,
+    remove_outputs,
+    run_supervised,
+    succeeded,
+)
 
 #: What ccx writes beside job.inp; removed before each run (review of #303, tenth finding).
 OUTPUTS = (".dat", ".frd", ".sta", ".cvg", ".12d", ".out", ".exo")
@@ -219,6 +227,11 @@ def ccx_binary() -> str:
     return env_command("CCX") or shutil.which("ccx") or "ccx"
 
 
+def ran(r: RunResult) -> bool:
+    """Whether ccx finished: exit 0, not stopped, not timed out (trial_children.succeeded)."""
+    return succeeded(r.outcome)
+
+
 def runs_folder(default: str = "/tmp/ithax-ccx-runs") -> Path:
     """Where the trials put their run folders: $TRIAL_RUNS, or ``default``, made absolute."""
     return env_path("TRIAL_RUNS", default)
@@ -232,7 +245,7 @@ def ccx_version() -> str:
 
 @dataclass
 class RunResult:
-    returncode: int
+    outcome: Outcome  # read through succeeded() and exit_status()
     wall_s: float
     max_rss_kb: int
     stdout: str
@@ -255,7 +268,7 @@ def run_ccx(workdir: Path, job: str = "job", threads: int = 1, *, check: bool = 
     wall = time.perf_counter() - t0
     timetxt = (workdir / "time.txt").read_text()
     rss = int(re.search(r"Maximum resident set size \(kbytes\): (\d+)", timetxt).group(1))
-    return RunResult(p.returncode, wall, rss, p.stdout + p.stderr, workdir)
+    return RunResult(p.outcome, wall, rss, p.stdout + p.stderr, workdir)
 
 
 def read_frd(path: Path) -> dict[str, list[dict[int, list[float]]]]:
@@ -329,5 +342,5 @@ def dat_table(path: Path, header_regex: str, last: bool = False) -> list[list[fl
 def resource_line(r: RunResult, mesh: Mesh) -> str:
     return (
         f"nodes={len(mesh.nodes)} elements={len(mesh.elements)} ({mesh.kind}) "
-        f"ccx exit={r.returncode} wall={r.wall_s:.2f} s peak RSS={r.max_rss_kb / 1024:.1f} MiB"
+        f"ccx exit={exit_status(r.outcome)} wall={r.wall_s:.2f} s peak RSS={r.max_rss_kb / 1024:.1f} MiB"
     )

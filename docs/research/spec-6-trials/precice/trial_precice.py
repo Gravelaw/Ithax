@@ -35,7 +35,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from trial_children import Child, path_arg, supervise, text_arg
+from trial_children import Child, exit_status, path_arg, supervise, text_arg
 
 CONFIG = """<?xml version="1.0" encoding="UTF-8" ?>
 <precice-configuration>
@@ -139,7 +139,7 @@ def driver(root: Path) -> None:
         deadline_s=120.0,
     )
     usage = {
-        name: (o.returncode, o.maxrss_mb)
+        name: (exit_status(o), o.maxrss_mb)
         for name, o in zip(("Source", "Target"), outcomes, strict=True)
     }
     wall = time.perf_counter() - t0

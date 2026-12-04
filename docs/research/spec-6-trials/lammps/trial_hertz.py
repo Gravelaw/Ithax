@@ -32,7 +32,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from trial_children import command_args, run_supervised
+from trial_children import command_args, exit_status, run_supervised, succeeded
 
 R, RHO, E, NU = 1.0e-3, 7800.0, 2.0e11, 0.3
 MODEL = "hertz/material {E} {eta} {nu} damping {damping} tangential linear_nohistory 0.0 0.0"
@@ -136,9 +136,9 @@ def run(lmp: str, text: str) -> tuple[str, float]:
         )
         seconds = time.perf_counter() - began
         log = Path(folder, "log.lammps").read_text() if Path(folder, "log.lammps").exists() else ""
-        if done.returncode != 0:
+        if not succeeded(done):
             error = [ln for ln in (log + done.stdout + done.stderr).splitlines() if "ERROR" in ln]
-            return "FAILED: " + (error[0] if error else f"exit {done.returncode}"), seconds
+            return "FAILED: " + (error[0] if error else f"exit {exit_status(done)}"), seconds
         return log, seconds
 
 

@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from trial_children import Child, env_path, run_one, run_supervised
+from trial_children import Child, Outcome, env_path, run_one, run_supervised
 
 HEADER = """FoamFile
 {{
@@ -47,7 +47,7 @@ def write_dict(path: Path, obj: str, body: str, cls: str = "dictionary") -> None
 @dataclass
 class RunResult:
     cmd: str
-    returncode: int
+    outcome: Outcome  # read through succeeded() and exit_status()
     wall_s: float
     maxrss_mb: float
     log: str
@@ -59,8 +59,9 @@ def run(cmd: list[str], case: Path, env: dict[str, str], *, check: bool = True) 
     log_path = case / f"log.{cmd[0]}"
     child = Child([*cmd, "-case", str(case)], env=env, log=log_path)
     out = run_one(child, deadline_s=3600.0, check=check)
-    wall, code = out.wall_s, out.returncode
-    return RunResult(" ".join(cmd), code, wall, out.maxrss_mb, log_path.read_text(errors="replace"))
+    return RunResult(
+        " ".join(cmd), out, out.wall_s, out.maxrss_mb, log_path.read_text(errors="replace")
+    )
 
 
 def fatal_lines(log: str, n: int = 6) -> list[str]:

@@ -22,7 +22,7 @@ from pathlib import Path
 
 import gmsh
 from foamcase import fatal_lines, find_set_file, foam_env, n_cells, read_xy, run, write_dict
-from trial_children import fresh_folder, path_arg
+from trial_children import exit_status, fresh_folder, path_arg
 from trial_openfoam import SCHEMES, SIMPLE_SOLUTION, sets_function
 
 LENGTH, SIDE, UM, NU = 0.1, 0.01, 0.01, 1e-5
@@ -76,7 +76,9 @@ def duct(root: Path, env: dict[str, str], label: str, size: float, hexes: bool) 
     msh = root / f"duct_{label}.msh"
     build_mesh(msh, size, hexes)
     r = run(["gmshToFoam", str(msh)], case, env)
-    print(f"  gmshToFoam exit {r.returncode}, wall {r.wall_s:.2f} s, peak RSS {r.maxrss_mb:.1f} MB")
+    print(
+        f"  gmshToFoam exit {exit_status(r.outcome)}, wall {r.wall_s:.2f} s, peak RSS {r.maxrss_mb:.1f} MB"
+    )
     for line in r.log.splitlines():
         if "patch" in line.lower() and ("Patch" in line or "zone" in line.lower()):
             print("    | " + line.strip())
@@ -103,10 +105,10 @@ def duct(root: Path, env: dict[str, str], label: str, size: float, hexes: bool) 
         case,
         env,
     )
-    print(f"  foamDictionary set walls type wall: exit {r.returncode}")
+    print(f"  foamDictionary set walls type wall: exit {exit_status(r.outcome)}")
     r = run(["checkMesh"], case, env)
     print(
-        f"  checkMesh exit {r.returncode}; "
+        f"  checkMesh exit {exit_status(r.outcome)}; "
         + "; ".join(s.strip() for s in r.log.splitlines() if "Mesh OK" in s or "Failed" in s)
     )
     for line in fatal_lines(r.log):
@@ -156,7 +158,7 @@ def duct(root: Path, env: dict[str, str], label: str, size: float, hexes: bool) 
     r = run(["foamRun"], case, env)
     iters = r.log.count("\nTime = ")
     print(
-        f"  foamRun exit {r.returncode}, wall {r.wall_s:.2f} s, peak RSS {r.maxrss_mb:.1f} MB, "
+        f"  foamRun exit {exit_status(r.outcome)}, wall {r.wall_s:.2f} s, peak RSS {r.maxrss_mb:.1f} MB, "
         f"cells {n_cells(case)}, SIMPLE iterations {iters}, Re(Dh) = {UM * SIDE / NU:g}"
     )
     ax = read_xy(find_set_file(case, "axis", "axis"))

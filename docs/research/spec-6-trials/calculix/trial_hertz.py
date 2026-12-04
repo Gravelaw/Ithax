@@ -120,7 +120,7 @@ def main() -> None:
             deck(wd, mesh, 0.01, kind)
             r = ccxlib.run_ccx(wd, check=False)  # exit: MORTAR fails in ccx 2.21 and 2.24; recorded
             print(f"{kind} fine size {fine}: {ccxlib.resource_line(r, mesh)}")
-            if r.returncode != 0:
+            if not ccxlib.ran(r):
                 print("  ccx failed; last lines:", " | ".join(r.stdout.strip().splitlines()[-4:]))
                 continue
             tot = ccxlib.dat_table(wd / "job.dat", r"total force", last=True)

@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from trial_children import Child, env_text, fresh_folder, path_arg, run_one
+from trial_children import Child, env_text, exit_status, fresh_folder, path_arg, run_one
 
 H, LENGTH, UM, MU = 0.01, 0.2, 0.01, 1e-5
 
@@ -109,7 +109,7 @@ def main() -> None:
             ),
             deadline_s=3600.0,
         )
-        wall, code, rss_mb = out.wall_s, out.returncode, out.maxrss_mb
+        wall, code, rss_mb = out.wall_s, exit_status(out), out.maxrss_mb
         logtext = (case / "log.SU2_CFD").read_text(errors="replace")
         version = logtext.split("Release", 1)[1].split("|", 1)[0].strip()
         conv = "converged" if "All convergence criteria satisfied" in logtext else "NOT converged"

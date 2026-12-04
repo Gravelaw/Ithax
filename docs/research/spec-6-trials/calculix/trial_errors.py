@@ -62,7 +62,7 @@ def main() -> None:
         r = ccxlib.run_ccx(wd, check=False)  # exit: broken decks, expected to fail
         msgs = [ln.strip() for ln in r.stdout.splitlines() if "*ERROR" in ln or "*WARNING" in ln]
         uniq = list(dict.fromkeys(msgs))
-        print(f"{name}: exit {r.returncode}, wall {r.wall_s:.2f} s")
+        print(f"{name}: exit {ccxlib.exit_status(r.outcome)}, wall {r.wall_s:.2f} s")
         for m in uniq[:3]:
             print(f"    {m}")
         if len(uniq) > 3:
@@ -72,7 +72,7 @@ def main() -> None:
                 "    (no *ERROR or *WARNING line); last stdout line: "
                 + r.stdout.strip().splitlines()[-1][:100]
             )
-        if r.returncode == 0:
+        if ccxlib.ran(r):
             rows = ccxlib.dat_table(wd / "job.dat", r"displacements \(vx,vy,vz\)")
             print(
                 "    largest |u| on loaded_end in .dat: "

@@ -31,7 +31,7 @@ from pathlib import Path
 import gmsh
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from trial_children import env_path, run_supervised
+from trial_children import env_path, exit_status, run_supervised, succeeded
 
 L, H, B, P = 100.0, 10.0, 10.0, 100.0
 E, NU, RHO = 210000.0, 0.3, 7.85e-9
@@ -148,10 +148,10 @@ def main() -> None:
             ).group(1)
         )
         print(
-            f"{kind} size {size}: nodes={nn} elements={ne} exit={p.returncode} wall={wall:.1f} s "
+            f"{kind} size {size}: nodes={nn} elements={ne} exit={exit_status(p)} wall={wall:.1f} s "
             f"peak RSS={rss / 1024:.0f} MiB"
         )
-        if p.returncode != 0:
+        if not succeeded(p):
             print("  last lines: " + " | ".join(p.stdout.strip().splitlines()[-6:]))
             continue
         tables = (wd / "tables.txt").read_text()
