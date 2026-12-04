@@ -24,13 +24,16 @@ Cases, pure water with DWSIM's Steam Tables property package (IAPWS-IF97):
 import os
 import sys
 import time
+from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from pythonnet import load
+from trial_children import path_arg
 
 load("coreclr")
 import clr  # noqa: E402
 
-FOLDER = os.path.abspath(sys.argv[1])
+FOLDER = str(path_arg(1))
 for name in (
     "CapeOpen",
     "DWSIM.Automation",

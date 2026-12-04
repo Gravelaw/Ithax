@@ -13,6 +13,7 @@ point is a Python driver: no shell or make script, no executable non-Python file
 one-line ``exec`` wrapper, and no JavaScript launch that no Python driver supervises (fifth
 finding)."""
 
+import ast
 import importlib.util
 import os
 import re
@@ -183,6 +184,66 @@ def test_no_trial_starts_a_process_outside_the_helper() -> None:
 )
 def test_the_check_finds_every_other_way(line: str) -> None:
     assert OTHER_WAYS.search(line)
+
+
+def raw_reads(source: str) -> list[int]:
+    """Lines that read the command line or environment directly: ``sys.argv``,
+    ``os.environ[...]``, ``os.environ.get`` or ``os.getenv``. ``dict(os.environ, ...)``,
+    a copy for a child, is not a read."""
+    lines = []
+    for node in ast.walk(ast.parse(source)):
+        name = ast.unparse(node) if isinstance(node, ast.Attribute | ast.Subscript) else ""
+        if (
+            name == "sys.argv"
+            or name in ("os.environ.get", "os.getenv")
+            or (isinstance(node, ast.Subscript) and ast.unparse(node.value) == "os.environ")
+        ):
+            lines.append(getattr(node, "lineno", 0))
+    return sorted(set(lines))
+
+
+def test_no_trial_reads_its_arguments_but_through_the_helper() -> None:
+    """A relative path handed to a child that runs in another folder names the wrong file
+    (review of #303, seventh finding); the helper's readers make paths absolute."""
+    found = [
+        f"{path.relative_to(ROOT)}:{n}"
+        for folder in TRIALS
+        for path in sorted(folder.rglob("*.py"))
+        for n in raw_reads(path.read_text("utf-8"))
+    ]
+    assert not found, f"read these through trial_children's path_arg, env_path and so on: {found}"
+
+
+def test_the_read_check_finds_each_kind() -> None:
+    source = (
+        "a = sys.argv[1]\nb = os.environ['X']\nc = os.environ.get('Y')\nd = os.getenv('Z')\n"
+        "e = dict(os.environ, Q='1')\nf = path_arg(1)\n"
+    )
+    assert raw_reads(source) == [1, 2, 3, 4]
+
+
+def test_the_readers_make_paths_absolute(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    tc = helper()
+    monkeypatch.chdir(tmp_path)
+    venv = tmp_path / "venv" / "bin"
+    venv.mkdir(parents=True)
+    (venv / "python").symlink_to(sys.executable)
+    argv = ["driver.py", "scratch", "venv/bin/python", "lmp", "--threads", "4", "label"]
+    monkeypatch.setattr(sys, "argv", argv)
+    monkeypatch.setenv("TRIAL_DIR", "runs")
+    monkeypatch.setenv("TRIAL_EXE", "bin/ccx")
+    assert tc.path_arg(1) == tmp_path / "scratch"
+    assert tc.command_arg(2) == str(venv / "python")  # absolute, the venv link kept
+    assert tc.command_arg(3) == "lmp"  # a bare name is looked up on PATH
+    assert tc.path_args(1)[0].is_absolute()
+    assert tc.command_args(2) == [str(venv / "python"), "lmp", "--threads", "4", "label"]
+    assert tc.flag_value("--threads", "1") == "4"
+    assert tc.has_flag("--threads") and not tc.has_flag("--other")
+    assert tc.text_arg(6) == "label" and tc.text_arg(9, "x") == "x"
+    assert tc.env_path("TRIAL_DIR") == tmp_path / "runs"
+    assert tc.env_path("TRIAL_MISSING", "default") == tmp_path / "default"
+    assert tc.env_command("TRIAL_EXE") == str(tmp_path / "bin" / "ccx")
+    assert tc.env_command("TRIAL_MISSING") is None
 
 
 def test_the_check_passes_the_helper() -> None:

@@ -24,7 +24,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from trial_children import run_supervised
+from trial_children import command_arg, run_supervised
 
 R, RHO, E, NU = 1.0e-3, 7800.0, 2.0e11, 0.3
 
@@ -124,7 +124,7 @@ def run(exe: str, text: str) -> tuple[str, float]:
 
 
 def main() -> None:
-    exe = sys.argv[1]
+    exe = command_arg(1)
     mass = 4.0 / 3.0 * math.pi * R**3 * RHO
     e_star = 1.0 / (2 * (1 - NU**2) / E)
     cases = {

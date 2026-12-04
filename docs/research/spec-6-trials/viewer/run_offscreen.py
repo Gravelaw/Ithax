@@ -16,7 +16,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from trial_children import run_supervised
+from trial_children import command_arg, env_text, run_supervised
 
 HERE = Path(__file__).resolve().parent
 XVFB = ["xvfb-run", "-a", "-s", "-screen 0 1024x768x24"]
@@ -36,9 +36,9 @@ def render(
 
 
 def main() -> None:
-    py = sys.argv[1]
+    py = command_arg(1)
     version = run_supervised([py, "-c", "import vtk; print(vtk.__version__)"], 120.0, check=True)
-    print(f"vtk: {version.stdout.strip()}; DISPLAY='{os.environ.get('DISPLAY', '')}'")
+    print(f"vtk: {version.stdout.strip()}; DISPLAY='{env_text('DISPLAY')}'")
     with tempfile.TemporaryDirectory() as out:
         for label, window, prefix in (
             ("default-no-display", None, ()),

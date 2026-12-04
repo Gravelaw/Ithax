@@ -30,7 +30,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from trial_children import run_supervised
+from trial_children import path_arg, run_supervised
 
 HERE = Path(__file__).resolve().parent
 READER = Path("extlib/hm_reader/linux64")
@@ -83,7 +83,7 @@ def backtrace(tree: Path, first: Path) -> None:
 
 
 def main() -> None:
-    release, src, work = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), Path(sys.argv[3])
+    release, src, work = path_arg(1), path_arg(2), path_arg(3)
     tree = prepare(release, src, work)
     commit = run_supervised(["git", "-C", str(src), "rev-parse", "HEAD"], 60.0, check=True)
     print(f"starter commit: {commit.stdout.strip()}")

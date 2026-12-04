@@ -10,17 +10,16 @@ Run: python3 trial_cht_smoke.py /path/to/scratch/dir > output_cht.txt
 from __future__ import annotations
 
 import shutil
-import sys
 from pathlib import Path
 
 from foamcase import foam_env
-from trial_children import run_supervised
+from trial_children import path_arg, run_supervised
 
 TUTORIAL = Path("/opt/openfoam14/tutorials/multiRegion/CHT/coolingCylinder2D")
 
 
 def main() -> None:
-    work = Path(sys.argv[1]) / "cht"
+    work = path_arg(1) / "cht"
     shutil.rmtree(work, ignore_errors=True)
     shutil.copytree(TUTORIAL, work)
     env = foam_env()

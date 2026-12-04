@@ -16,6 +16,9 @@ import sys
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from trial_children import path_arg
+
 THIRD_PARTY = (
     "cgns diy2 doubleconversion eigen exodusII expat exprtk fast_float fides fmt freetype gl2ps "
     "glad h5hut hdf5 ioss jpeg jsoncpp kissfft libharu libproj libxml2 loguru lz4 lzma metaio "
@@ -37,7 +40,7 @@ def spdx(name: str) -> str:
 
 
 def main() -> None:
-    sp = Path(sys.argv[1])
+    sp = path_arg(1)
     di = next(sp.glob("vtk-*.dist-info"))
     print(f"== {di.name}")
     print(

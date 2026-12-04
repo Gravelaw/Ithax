@@ -46,7 +46,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from trial_children import Child, run_one, run_supervised
+from trial_children import Child, env_path, path_arg, run_one, run_supervised
 
 R = 3.2  # rod radius, mm
 L = 32.4  # rod length, mm
@@ -280,8 +280,8 @@ def read_vtk_points(path: Path) -> list[tuple[float, float, float]]:
 
 def main() -> None:
     global N_IN, N_RING, N_LEN
-    root = Path(os.environ["OPENCOURANT_PATH"])
-    work = Path(sys.argv[1])
+    root = env_path("OPENCOURANT_PATH")
+    work = path_arg(1)
     env_extra = {
         "RAD_CFG_PATH": str(root / "hm_cfg_files"),
         "RAD_H3D_PATH": str(root / "extlib/h3d/lib/linux64"),

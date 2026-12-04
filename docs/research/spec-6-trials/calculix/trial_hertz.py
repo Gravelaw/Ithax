@@ -24,7 +24,6 @@ Install: see ccxlib.py. Run:
 from __future__ import annotations
 
 import math
-import os
 import sys
 from pathlib import Path
 
@@ -32,7 +31,7 @@ import ccxlib
 import gmsh
 
 R, E, NU = 10.0, 210000.0, 0.3
-RUNS = Path(os.environ.get("TRIAL_RUNS", "/tmp/ithax-ccx-runs"))
+RUNS = ccxlib.env_path("TRIAL_RUNS", "/tmp/ithax-ccx-runs")
 
 
 def build(fine: float) -> ccxlib.Mesh:

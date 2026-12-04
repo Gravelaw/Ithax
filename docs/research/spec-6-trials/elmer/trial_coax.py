@@ -33,7 +33,7 @@ from pathlib import Path
 import gmsh
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from trial_children import run_supervised
+from trial_children import path_arg, run_supervised
 
 A, B, CURRENT, VOLT = 1.0e-3, 4.0e-3, 1.0, 1.0
 EPS0, MU0 = 8.8541878128e-12, 1.25663706212e-6
@@ -120,7 +120,7 @@ def solve(bin_dir: Path, folder: Path, area: float) -> tuple[float, float, str]:
 
 
 def main() -> None:
-    bin_dir = Path(sys.argv[1])
+    bin_dir = path_arg(1)
     c_known = 2 * math.pi * EPS0 / math.log(B / A)
     l_known = MU0 / (2 * math.pi) * (math.log(B / A) + 0.25)
     print(f"gmsh {gmsh.__version__}")

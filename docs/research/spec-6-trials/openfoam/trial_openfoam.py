@@ -28,10 +28,10 @@ Run:
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
 from foamcase import fatal_lines, find_set_file, foam_env, n_cells, read_xy, run, write_dict
+from trial_children import path_arg
 
 HERE = Path(__file__).resolve().parent
 
@@ -285,7 +285,7 @@ def errors(root: Path, env: dict[str, str]) -> None:
 
 
 def main() -> None:
-    root = Path(sys.argv[1]).resolve()
+    root = path_arg(1)
     root.mkdir(parents=True, exist_ok=True)
     env = foam_env()
     print(

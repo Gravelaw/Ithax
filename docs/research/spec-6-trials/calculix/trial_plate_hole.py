@@ -18,14 +18,13 @@ Install: see ccxlib.py. Run:
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import ccxlib
 import gmsh
 
 W2, L2, R, SIG = 50.0, 150.0, 10.0, 100.0
-RUNS = Path(os.environ.get("TRIAL_RUNS", "/tmp/ithax-ccx-runs"))
+RUNS = ccxlib.env_path("TRIAL_RUNS", "/tmp/ithax-ccx-runs")
 
 
 def build(hole_size: float) -> ccxlib.Mesh:

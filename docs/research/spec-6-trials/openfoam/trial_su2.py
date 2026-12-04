@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from trial_children import Child, run_one
+from trial_children import Child, env_text, path_arg, run_one
 
 H, LENGTH, UM, MU = 0.01, 0.2, 0.01, 1e-5
 
@@ -91,9 +91,9 @@ SCREEN_WRT_FREQ_INNER= 500
 
 
 def main() -> None:
-    bindir, root = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
+    bindir, root = path_arg(1), path_arg(2)
     env = dict(
-        os.environ, PATH=f"{bindir}:{os.environ['PATH']}", OMPI_MCA_rmaps_base_oversubscribe="1"
+        os.environ, PATH=f"{bindir}:{env_text('PATH')}", OMPI_MCA_rmaps_base_oversubscribe="1"
     )
     for ny in (10, 20):
         nx = 10 * ny

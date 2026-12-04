@@ -14,10 +14,10 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from trial_children import run_supervised
+from trial_children import path_arg, run_supervised
 
 if __name__ == "__main__":
-    folder = Path(sys.argv[1]).resolve()
+    folder = path_arg(1)
     done = run_supervised(["node", "run.mjs", str(folder)], 900.0, cwd=folder, merge_stderr=True)
     print(done.stdout, end="")
     sys.exit(0 if done.returncode == 0 else 1)

@@ -18,11 +18,11 @@ Run: venv/bin/python trial_gmsh_to_foam.py /path/to/scratch/dir > output_gmsh.tx
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
 import gmsh
 from foamcase import fatal_lines, find_set_file, foam_env, n_cells, read_xy, run, write_dict
+from trial_children import path_arg
 from trial_openfoam import SCHEMES, SIMPLE_SOLUTION, sets_function
 
 LENGTH, SIDE, UM, NU = 0.1, 0.01, 0.01, 1e-5
@@ -59,7 +59,7 @@ def build_mesh(path: Path, size: float, hexes: bool) -> None:
 
 
 def main() -> None:
-    root = Path(sys.argv[1]).resolve()
+    root = path_arg(1)
     env = foam_env()
     for label, size, hexes in (("tet", 0.0007, False), ("hex", 0.000625, True)):
         print(f"mesh {label}")

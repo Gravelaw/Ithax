@@ -30,7 +30,7 @@ import gmsh
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from trial_children import run_supervised
+from trial_children import flag_value, run_supervised
 
 SIZES = [5.0, 3.5, 2.5, 1.8, 1.4, 1.1, 0.9]
 SOLVERS = {"SPOOLES": "SPOOLES", "ITERATIVE CHOLESKY": "ITERATIVE CHOLESKY"}
@@ -133,7 +133,7 @@ def run(job: Path, threads: int) -> tuple[float, float, int, float]:
 
 
 def main() -> None:
-    threads = int(sys.argv[sys.argv.index("--threads") + 1]) if "--threads" in sys.argv else 1
+    threads = int(flag_value("--threads", "1"))
     print(
         f"ccx: {run_supervised(['ccx', '-v'], 60.0).stdout.strip()}"
         f"; gmsh {gmsh.__version__}; threads={threads}"

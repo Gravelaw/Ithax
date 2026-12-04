@@ -36,7 +36,7 @@ import gmsh
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from trial_children import run_supervised
+from trial_children import env_command, run_supervised
 
 # Gmsh element type -> (CalculiX type family, corner count, CalculiX edge list
 # for mid-side nodes as pairs of corner indices, face list as corner indices).
@@ -213,7 +213,7 @@ def _write_set(f: TextIO, kw: str, name: str, ids: list[int]) -> None:
 
 def ccx_binary() -> str:
     """The ccx executable: $CCX if set (e.g. a conda-forge build), else ccx on PATH."""
-    return os.environ.get("CCX") or shutil.which("ccx") or "ccx"
+    return env_command("CCX") or shutil.which("ccx") or "ccx"
 
 
 def ccx_version() -> str:

@@ -22,7 +22,6 @@ Run:
 from __future__ import annotations
 
 import math
-import os
 import re
 import shutil
 import sys
@@ -32,12 +31,12 @@ from pathlib import Path
 import gmsh
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from trial_children import run_supervised
+from trial_children import env_path, run_supervised
 
 L, H, B, P = 100.0, 10.0, 10.0, 100.0
 E, NU, RHO = 210000.0, 0.3, 7.85e-9
-ASTER = Path(os.environ.get("ASTER", "/tmp/aster-seq"))
-RUNS = Path(os.environ.get("TRIAL_RUNS", "/tmp/ithax-aster-runs"))
+ASTER = env_path("ASTER", "/tmp/aster-seq")
+RUNS = env_path("TRIAL_RUNS", "/tmp/ithax-aster-runs")
 
 COMM = """
 DEBUT(LANG='EN')

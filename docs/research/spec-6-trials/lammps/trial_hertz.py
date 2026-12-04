@@ -32,7 +32,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from trial_children import run_supervised
+from trial_children import command_args, run_supervised
 
 R, RHO, E, NU = 1.0e-3, 7800.0, 2.0e11, 0.3
 MODEL = "hertz/material {E} {eta} {nu} damping {damping} tangential linear_nohistory 0.0 0.0"
@@ -147,7 +147,7 @@ def main() -> None:
         "wall": (wall_input(), hertz(mass, R, e_star, 1.0), 1.0),
         "pair_e": (pair_input("coeff_restitution", 0.8), None, 0.8),
     }
-    for lmp in sys.argv[1:]:
+    for lmp in command_args(1):
         version = run_supervised([lmp, "-h"], 60.0).stdout.splitlines()
         print(f"== {lmp}: {version[1] if len(version) > 1 else '?'}")
         for name, (text, known, e_known) in cases.items():

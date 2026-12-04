@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from trial_children import run_supervised
+from trial_children import path_arg, run_supervised
 
 TIMER = "import time; t=time.perf_counter(); import {}; print(f' {{time.perf_counter()-t:.2f}}', end='')"
 
@@ -40,4 +40,4 @@ if __name__ == "__main__":
         ("cq", "cadquery"),
         ("gm", "gmsh"),
     ):
-        print(row(Path(sys.argv[1]), venv, module))
+        print(row(path_arg(1), venv, module))

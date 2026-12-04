@@ -16,7 +16,10 @@ import sys
 import tempfile
 from pathlib import Path
 
-order = sys.argv[1] if len(sys.argv) > 1 else "build123d-first"
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from trial_children import text_arg
+
+order = text_arg(1, "build123d-first")
 # isort: off
 # The order of these imports is the experiment: keep it as written.
 if order == "gmsh-first":

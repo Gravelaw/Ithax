@@ -22,6 +22,9 @@ import gmsh
 import numpy as np
 import pyvista as pv
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from trial_children import path_arg, text_arg
+
 
 def plate(size: float) -> pv.UnstructuredGrid:
     gmsh.initialize(["-noenv"])
@@ -47,8 +50,8 @@ def plate(size: float) -> pv.UnstructuredGrid:
 
 
 def main() -> None:
-    out = Path(sys.argv[1])
-    label = sys.argv[2]
+    out = path_arg(1)
+    label = text_arg(2)
     pv.OFF_SCREEN = True
     grid = plate(2.0)
     t = time.perf_counter()

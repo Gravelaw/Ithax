@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from trial_children import run_supervised
+from trial_children import path_args, run_supervised
 
 FIELDS = re.compile(r"^(Name|Version|License|Requires-Dist):")
 LICENCE = re.compile(r"licen|copying", re.IGNORECASE)
@@ -46,8 +46,7 @@ def report(sp: Path, di: Path) -> None:
 
 
 if __name__ == "__main__":
-    for arg in sys.argv[1:]:
-        sp = Path(arg)
+    for sp in path_args(1):
         for di in sorted(sp.glob("cadquery_ocp*-*.dist-info")):
             if "proxy" not in di.name:
                 report(sp, di)

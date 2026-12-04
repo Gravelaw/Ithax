@@ -19,10 +19,10 @@ Run: python3 trial_esi_coexist.py /path/to/scratch/dir > output_esi.txt
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
 from foamcase import fatal_lines, foam_env, n_cells, read_xy, run, write_dict
+from trial_children import path_arg
 from trial_openfoam import SCHEMES, SIMPLE_SOLUTION, block_mesh
 
 HERE = Path(__file__).resolve().parent
@@ -31,7 +31,7 @@ FOUNDATION_RC = "/opt/openfoam14/etc/bashrc"
 
 
 def main() -> None:
-    root = Path(sys.argv[1]).resolve()
+    root = path_arg(1)
     esi, fnd = foam_env(ESI_RC), foam_env(FOUNDATION_RC)
     for name, env in (("ESI", esi), ("Foundation", fnd)):
         print(

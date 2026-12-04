@@ -32,6 +32,13 @@ environment as ``ITHAX_TRIAL_GRACE_S``; a supervisor that finds it there caps it
 and its kill wait at a quarter of it each. The inner one then sends SIGKILL to its engines
 at a quarter of the parent's grace after the parent's SIGTERM, and has reaped them or
 given up by half of it, before the parent's SIGKILL; the rule holds at every depth.
+
+Arguments: a child often runs in another folder than its driver, so a relative path given
+to the driver would name the wrong file there (review of #303, seventh finding). Drivers
+read their command line and environment only through ``path_arg``, ``path_args``,
+``command_arg``, ``command_args``, ``text_arg``, ``has_flag``, ``flag_value``, ``env_path``,
+``env_command`` and ``env_text``. The path readers make every path absolute when it is
+read, without resolving symbolic links (a venv's ``python`` must stay the venv's).
 """
 
 from __future__ import annotations
@@ -40,6 +47,7 @@ import os
 import resource
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 from collections.abc import Iterator, Mapping, Sequence
@@ -276,3 +284,70 @@ def run_supervised(
 
 def _text(path: Path) -> str:
     return path.read_bytes().decode(errors="replace") if path.exists() else ""
+
+
+def _absolute(value: str) -> Path:
+    return Path(os.path.abspath(value))  # absolute, symbolic links kept
+
+
+def path_arg(index: int) -> Path:
+    """Command-line argument ``index`` as an absolute path."""
+    return _absolute(sys.argv[index])
+
+
+def path_args(start: int = 1) -> list[Path]:
+    """The command-line arguments from ``start`` on, each as an absolute path."""
+    return [_absolute(value) for value in sys.argv[start:]]
+
+
+def _command(value: str) -> str:
+    """A program: a bare name is looked up on PATH; anything with a slash is made absolute."""
+    return str(_absolute(value)) if os.sep in value else value
+
+
+def command_arg(index: int) -> str:
+    """Command-line argument ``index`` as a program to run."""
+    return _command(sys.argv[index])
+
+
+def command_args(start: int = 1) -> list[str]:
+    """The command-line arguments from ``start`` on, each as a program to run."""
+    return [_command(value) for value in sys.argv[start:]]
+
+
+def text_arg(index: int, default: str | None = None) -> str:
+    """Command-line argument ``index`` as plain text (a label or a role), never a path."""
+    if index < len(sys.argv):
+        return sys.argv[index]
+    if default is None:
+        raise SystemExit(f"missing argument {index}")
+    return default
+
+
+def has_flag(name: str) -> bool:
+    return name in sys.argv[1:]
+
+
+def flag_value(name: str, default: str) -> str:
+    """The text after ``name`` on the command line, or ``default`` without the flag."""
+    args = sys.argv[1:]
+    return args[args.index(name) + 1] if name in args else default
+
+
+def env_path(name: str, default: str | None = None) -> Path:
+    """Environment variable ``name`` (or ``default``) as an absolute path."""
+    value = os.environ.get(name, default)
+    if value is None:
+        raise SystemExit(f"set {name}")
+    return _absolute(value)
+
+
+def env_command(name: str) -> str | None:
+    """Environment variable ``name`` as a program to run, or ``None`` when unset."""
+    value = os.environ.get(name)
+    return _command(value) if value else None
+
+
+def env_text(name: str, default: str = "") -> str:
+    """Environment variable ``name`` as plain text, never a path."""
+    return os.environ.get(name, default)

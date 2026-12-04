@@ -35,7 +35,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from trial_children import Child, supervise
+from trial_children import Child, path_arg, supervise, text_arg
 
 CONFIG = """<?xml version="1.0" encoding="UTF-8" ?>
 <precice-configuration>
@@ -172,9 +172,9 @@ def driver(root: Path) -> None:
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "Source":
-        source(sys.argv[2])
-    elif sys.argv[1] == "Target":
-        target(sys.argv[2])
+    if text_arg(1) == "Source":
+        source(str(path_arg(2)))
+    elif text_arg(1) == "Target":
+        target(str(path_arg(2)))
     else:
-        driver(Path(sys.argv[1]).resolve())
+        driver(path_arg(1))
