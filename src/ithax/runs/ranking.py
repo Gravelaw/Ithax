@@ -137,7 +137,10 @@ def run_kn(
         for step in range(n0):
             if kn.selected is not None:
                 break
-            kn.observe({key: batch[key][step] for key in kn.survivors})
+            try:
+                kn.observe({key: batch[key][step] for key in kn.survivors})
+            except ValueError:  # beyond what KN can compute: cut short (review of #367)
+                return KnOutcome(None)
     return KnOutcome(kn.selected)
 
 
