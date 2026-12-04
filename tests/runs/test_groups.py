@@ -60,7 +60,7 @@ def ended(pids: list[int], within_s: float = 10.0) -> bool:
         (
             GroupLeavingLimitAdapter(),
             "failed",
-            {"limits": Limits(time_s=1.0, memory_bytes=None), "limit_grace_s": 0.3},
+            {"limits": Limits(time_s=5.0, memory_bytes=None), "limit_grace_s": 0.3},
         ),
     ],
     ids=["normal end", "cancel", "time limit"],
