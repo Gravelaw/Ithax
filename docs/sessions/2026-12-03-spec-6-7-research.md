@@ -14,7 +14,7 @@ One session, 2026-12-03 to 2026-12-04, as the orchestrating session asked: resea
   - spec 7 engines and calculators: PyRolL, ROSS, FreeFEM, pyroomacoustics, kawin, a flow-stress calculator check and five Shigley examples;
   - the shared services: geometry, mesh formats, the viewer and estimation;
   - the prototype's own runs.
-- **A process supervisor for the trials** (#303): `docs/research/trial_children.py`, checked by `tests/test_research_trials.py`, after two Codex findings of the leftover-process class. The class has a bullet in `AGENTS.md`.
+- **A process supervisor for the trials** (#303): `docs/research/trial_children.py`, checked by `tests/test_research_trials.py`, after five Codex findings of the leftover-process class: every trial process now starts through it (`supervise`, or `run_supervised` for a blocking run), and no trial is a shell script. The class has a bullet in `AGENTS.md`.
 - **A non-gating trials workflow**, `.github/workflows/spec6-trials.yml`, with two jobs:
   - the estimator's CalculiX scaling on an idle runner;
   - AdditiveFOAM on OpenFOAM 14, run by hand.
@@ -36,18 +36,17 @@ One session, 2026-12-03 to 2026-12-04, as the orchestrating session asked: resea
 - CI on #303 at `f702dc7`: run 47203982248, all-green, with `checks` on 3.11 and 3.13, `package`, `interface` and `desktop`. The non-gating `estimator` trial job passed in run 47203982061.
 - CI on #303 after the review fixes, and on #318 and #319: their run IDs and head SHAs are added to the PR bodies when the runs finish.
 - `bash scripts/check.sh` in a worktree copy of each head: 4,656 passed on the council and spec heads, and 4,662 on #303 at `ad55620`, with 5 failed each time. The 5 are the default-folder tests (`tests/service/test_config.py` and three others), which assume the main checkout; they pass in the main checkout (72 passed).
-- `tests/test_research_trials.py`: 13 passed. The descendant test and the four signal tests each failed on the helper before their fix.
+- `tests/test_research_trials.py`: 29 passed at `60fb8cc`. The descendant test and the four signal tests each failed on the helper before their fix; the old blocking pattern left its engine stand-in running under the new blocking test's signal.
+- `bash scripts/check.sh` in the main checkout of #303 at `2276464`: exit 0, 4,681 passed.
 - The documentation tests on the spec branch: `tests/test_phase_1_review.py`, `test_docs.py` and `test_phase_2_milestones.py`, 56 passed.
 
 ## Decisions logged
 
-Decision records under `docs/decisions/` wait on #244, so this session's decisions are kept as follows:
+- The ten owner decisions, as judge decisions (owner-delegated) the owner may overrule, one record each under `docs/decisions/` in #319, written once #299 landed the layout: `2026-12-04-openfoam-line.md` (#306), `physics-library-imports` (#307), `physics-engine-installation` (#308), `annex-c-opencourant` (#309), `rule-7-physics` (#310), `physics-new-domains` (#311), `material-data-licences` (#312), `physics-model-file-prepare` (#313, with the cache key widened on review as a correction), `physics-result-format` (#314) and `phase-3-milestones` (#315).
+- Each research note's "Decision" section, and the council's disposition in `docs/research/spec-6-7-council.md`.
+- `docs/research/spec-6-7-owner-decisions.md` keeps the research record of the verdicts.
 
-1. Each research note's "Decision" section.
-2. `docs/research/spec-6-7-council.md`: the council's disposition.
-3. `docs/research/spec-6-7-owner-decisions.md`: the ten verdicts and where each is applied.
-
-They move to records once #244 lands. Nothing was appended to `docs/DECISIONS.md`.
+Nothing was appended to `docs/DECISIONS.md`.
 
 ## Awaiting owner
 
@@ -68,10 +67,9 @@ They move to records once #244 lands. Nothing was appended to `docs/DECISIONS.md
 
 - Council reports keep the date the reviewers were given in error (2026-12-04); the disposition records the true date, 2026-12-03.
 - The trial scripts get spec 5's lint exemptions (ANN, TID251) plus E501 for pinned URLs, in the trial folders only.
-- Blocking `subprocess.run` calls in trials are outside the process-group class; only `Popen`, `os.fork`, `os.wait4` and `multiprocessing` are checked.
 - A council finding that the judge could not see (DAMASK's PETSc depending on ParMETIS) is kept with its source beside the judge's correction.
 - The annex G gate moved to h = 0.125 mm, where the trial passed; the note had proposed h = 0.25 mm, where it did not.
-- The trials reran under the supervisor changed only wall times and memory; the notes give the rerun values.
+- The trials reran under the supervisor gave the same results; wall times and memory changed, and the notes say which times they keep. Trials whose engines are no longer installed here (CalculiX 2.24, code\_aster, Elmer, OpenCourant, the LAMMPS wheel) were not rerun after the launch change, which touches only how each process starts.
 
 ## Left
 
