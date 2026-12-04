@@ -129,7 +129,7 @@ class StubbornAdapter(DummyAdapter):
         self, workdir: Path, on_progress: Callable[[Progress], None], cancel: CancelToken
     ) -> None:
         on_progress(Progress(0.1, "Ignoring cancel"))
-        time.sleep(30)
+        time.sleep(30)  # sleep: simulated work that hangs until stopped
 
 
 class FailingAdapter(DummyAdapter):
@@ -177,7 +177,7 @@ class SpawningStubbornAdapter(DummyAdapter):
         child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
         (workdir / GRANDCHILD_RECORD).write_text(json.dumps(child.pid), encoding="utf-8")
         on_progress(Progress(0.1, "Ignoring cancel"))
-        time.sleep(30)
+        time.sleep(30)  # sleep: simulated work that hangs until stopped
 
 
 class LingeringAdapter(DummyAdapter):
@@ -206,7 +206,7 @@ class TermIgnoringAdapter(DummyAdapter):
     ) -> None:
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         on_progress(Progress(0.1, "Ignoring cancel and SIGTERM"))
-        time.sleep(30)
+        time.sleep(30)  # sleep: simulated work that hangs until stopped
 
 
 class IterationLimitedAdapter(HighsAdapter):

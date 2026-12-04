@@ -10,7 +10,6 @@ import dataclasses
 import json
 import os
 import threading
-import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -28,6 +27,7 @@ from ithax.service import projects_store
 from ithax.service.app import create_app
 from ithax.service.config import ServiceConfig
 from ithax.service.projects_store import MODEL_FILE, PROJECT_FILE
+from overlap import Overlap
 from service.service_support import AUTH, BASE_URL, assert_error
 
 FIXTURES = Path(__file__).resolve().parents[1] / "model" / "fixtures" / "edits"
@@ -331,10 +331,11 @@ def test_two_writes_with_the_same_base_revision_cannot_both_pass(
     without the lock."""
     pid = seeded(client)
     slow_read = projects_store.read_project
+    overlap = Overlap()
 
     def slowly(where: Path) -> object:
         record = slow_read(where)
-        time.sleep(0.2)
+        overlap.enter()  # without the lock, the other write reads here too
         return record
 
     monkeypatch.setattr("ithax.service.model_store.read_project", slowly)

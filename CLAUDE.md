@@ -54,6 +54,7 @@ spec your issue names.
 | A model file that loads keeps loading; `/v1` responses keep their fields | `tests/compat/` |
 | `docs/DECISIONS.md` only grows at its end | CI job `decisions` |
 | Layers: model < engines < runs, templates, findings < service < mcp, launcher | review |
+| No test waits by a fixed sleep (`# sleep:` says why one is not waiting) | `tests/test_conventions.py` |
 | Warnings are errors; functions stay short | pytest `filterwarnings`, `tests/test_function_length.py` |
 | Format, lint, types | hooks in `.claude/settings.json`, then `scripts/check.sh` |
 
@@ -62,6 +63,8 @@ spec your issue names.
 - Python 3.12 or later; full type hints; mypy --strict over `src` and `tests`.
 - Units are converted at load; no unit strings past the model layer.
 - Engines write only inside their run folder.
+- Every wait in `src` (`join`, `wait`, `communicate`, a queue's `get`) has a time limit, or a
+  comment naming what ends it (P22).
 - Each new dependency is recorded in `docs/DECISIONS.md` with its licence.
 - Commits: small, one purpose, `M<n>: <imperative summary>`, `specs: ...` or `docs: ...`.
 

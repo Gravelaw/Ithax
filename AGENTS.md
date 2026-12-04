@@ -33,7 +33,12 @@ that reads input, and say whether the shared helper was bypassed:
   such as `constructor` in the interface (helper: `ithax.strict_json.read_json`);
 - Windows paths without a drive, symlink or junction aliases, `..` after a link
   (helper: `ithax.service.paths.canonical`);
-- loops that never check for cancellation; waits with no time limit;
+- loops that never check for cancellation; waits with no time limit: every `join`, `wait`,
+  `communicate` or queue `get` in `src` passes a timeout or carries a comment naming what
+  ends it (P22; a `with lock:` around work that never waits on I/O or another lock needs
+  neither); in tests, a fixed `time.sleep` used to wait for something, where a deadline loop,
+  an Event or `tests/overlap.py` belongs (`tests/test_conventions.py` requires a `# sleep:`
+  reason on any sleep outside a loop; #247);
 - a save of several files that restores old files after its commit point, or a recovery that
   admits a folder whose recorded change it could not finish: either can pair one revision with
   another's model (helper: `ithax.service.commit`, redo only; `tests/service/test_commit.py`
