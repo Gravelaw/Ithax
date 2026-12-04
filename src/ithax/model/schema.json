@@ -22,7 +22,17 @@
     "objective": {"$ref": "#/$defs/linear_objective"},
     "sets": {
       "type": "object",
-      "additionalProperties": {"type": "array", "items": {"type": "string"}}
+      "additionalProperties": {
+        "anyOf": [
+          {"type": "array", "items": {"type": "string"}},
+          {
+            "type": "object",
+            "required": ["alias"],
+            "additionalProperties": false,
+            "properties": {"alias": {"type": "string"}}
+          }
+        ]
+      }
     },
     "tables": {"type": "object", "additionalProperties": {"$ref": "#/$defs/table"}},
     "run": {"$ref": "#/$defs/run"}
@@ -200,7 +210,8 @@
       "additionalProperties": false,
       "properties": {
         "variable": {"type": "string"},
-        "coefficient": {}
+        "coefficient": {},
+        "index": {"$ref": "#/$defs/set_ids"}
       }
     },
     "table": {
