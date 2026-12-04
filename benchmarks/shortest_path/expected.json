@@ -1,0 +1,58 @@
+[
+  {
+    "metric": "objective",
+    "value": 9.0,
+    "method": "sig_figs_4",
+    "source": "Cormen, Leiserson, Rivest and Stein, Introduction to Algorithms, 3rd edition (MIT Press, 2009), Figure 24.6: Dijkstra's algorithm from s gives d(x) = 9 by the path s, y, t, x (5 + 3 + 1); the other simple paths to x are longer (s, t, x 11; s, y, z, x 13; s, y, x 14), so the path is the only shortest one, and the network-flow linear program of a shortest path has an integral optimum (its matrix is totally unimodular)",
+    "milestone": "M20"
+  },
+  {
+    "metric": "variables.flow[s,y]",
+    "value": 1.0,
+    "method": "sig_figs_4",
+    "source": "Cormen, Leiserson, Rivest and Stein, Introduction to Algorithms, 3rd edition (MIT Press, 2009), Figure 24.6: Dijkstra's algorithm from s gives d(x) = 9 by the path s, y, t, x (5 + 3 + 1); the other simple paths to x are longer (s, t, x 11; s, y, z, x 13; s, y, x 14), so the path is the only shortest one, and the network-flow linear program of a shortest path has an integral optimum (its matrix is totally unimodular)",
+    "milestone": "M20"
+  },
+  {
+    "metric": "variables.flow[y,t]",
+    "value": 1.0,
+    "method": "sig_figs_4",
+    "source": "Cormen, Leiserson, Rivest and Stein, Introduction to Algorithms, 3rd edition (MIT Press, 2009), Figure 24.6: Dijkstra's algorithm from s gives d(x) = 9 by the path s, y, t, x (5 + 3 + 1); the other simple paths to x are longer (s, t, x 11; s, y, z, x 13; s, y, x 14), so the path is the only shortest one, and the network-flow linear program of a shortest path has an integral optimum (its matrix is totally unimodular)",
+    "milestone": "M20"
+  },
+  {
+    "metric": "variables.flow[t,x]",
+    "value": 1.0,
+    "method": "sig_figs_4",
+    "source": "Cormen, Leiserson, Rivest and Stein, Introduction to Algorithms, 3rd edition (MIT Press, 2009), Figure 24.6: Dijkstra's algorithm from s gives d(x) = 9 by the path s, y, t, x (5 + 3 + 1); the other simple paths to x are longer (s, t, x 11; s, y, z, x 13; s, y, x 14), so the path is the only shortest one, and the network-flow linear program of a shortest path has an integral optimum (its matrix is totally unimodular)",
+    "milestone": "M20"
+  },
+  {
+    "metric": "variables.flow[s,t]",
+    "value": 0.0,
+    "method": "sig_figs_4",
+    "source": "Cormen, Leiserson, Rivest and Stein, Introduction to Algorithms, 3rd edition (MIT Press, 2009), Figure 24.6: Dijkstra's algorithm from s gives d(x) = 9 by the path s, y, t, x (5 + 3 + 1); the other simple paths to x are longer (s, t, x 11; s, y, z, x 13; s, y, x 14), so the path is the only shortest one, and the network-flow linear program of a shortest path has an integral optimum (its matrix is totally unimodular)",
+    "milestone": "M20"
+  },
+  {
+    "metric": "variables.flow[y,x]",
+    "value": 0.0,
+    "method": "sig_figs_4",
+    "source": "Cormen, Leiserson, Rivest and Stein, Introduction to Algorithms, 3rd edition (MIT Press, 2009), Figure 24.6: Dijkstra's algorithm from s gives d(x) = 9 by the path s, y, t, x (5 + 3 + 1); the other simple paths to x are longer (s, t, x 11; s, y, z, x 13; s, y, x 14), so the path is the only shortest one, and the network-flow linear program of a shortest path has an integral optimum (its matrix is totally unimodular)",
+    "milestone": "M20"
+  },
+  {
+    "metric": "variables.flow[y,z]",
+    "value": 0.0,
+    "method": "sig_figs_4",
+    "source": "Cormen, Leiserson, Rivest and Stein, Introduction to Algorithms, 3rd edition (MIT Press, 2009), Figure 24.6: Dijkstra's algorithm from s gives d(x) = 9 by the path s, y, t, x (5 + 3 + 1); the other simple paths to x are longer (s, t, x 11; s, y, z, x 13; s, y, x 14), so the path is the only shortest one, and the network-flow linear program of a shortest path has an integral optimum (its matrix is totally unimodular)",
+    "milestone": "M20"
+  },
+  {
+    "metric": "variables.flow[z,x]",
+    "value": 0.0,
+    "method": "sig_figs_4",
+    "source": "Cormen, Leiserson, Rivest and Stein, Introduction to Algorithms, 3rd edition (MIT Press, 2009), Figure 24.6: Dijkstra's algorithm from s gives d(x) = 9 by the path s, y, t, x (5 + 3 + 1); the other simple paths to x are longer (s, t, x 11; s, y, z, x 13; s, y, x 14), so the path is the only shortest one, and the network-flow linear program of a shortest path has an integral optimum (its matrix is totally unimodular)",
+    "milestone": "M20"
+  }
+]

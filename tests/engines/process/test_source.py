@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from conftest import ContextMaker, recorder
 
+from ithax.engines.process.arrivals import RateSchedule
 from ithax.engines.process.blocks import Context, Item, Source
 from ithax.model.catalogue import PROCESS_TYPES
 from ithax.model.streams import generator_for
@@ -210,3 +211,14 @@ def test_a_rate_too_small_for_a_float_to_invert_creates_nothing(
     block.start()
     context.env.run(until=1e6)
     assert sink.times == []
+
+
+def test_a_tiny_period_at_an_ordinary_rate_still_reaches_its_arrivals() -> None:
+    """Review of PR #373: a period of 1e-310 s fully covered at 1 per second gives 1e-310
+    expected arrivals per period, so the cycle count overflows, but the time does not:
+    the cumulative value 1 is reached at 1 s."""
+    schedule = RateSchedule(
+        {"period": 1e-310, "pieces": [{"start": 0.0, "end": 1e-310, "rate": 1.0}]}
+    )
+    assert schedule.time_of(1.0) == pytest.approx(1.0)
+    assert schedule.time_of(2.5) == pytest.approx(2.5)

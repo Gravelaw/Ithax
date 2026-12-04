@@ -157,6 +157,7 @@ def schema_pass(document: object) -> list[Issue]:
         for issue in [
             *_linear_or_terms(document),
             *_newer_keys(document),
+            *_per_member_keys(document),
             *_newer_rates(document),
             *_newer_settings(document),
         ]:
@@ -175,6 +176,8 @@ def schema_pass(document: object) -> list[Issue]:
 _INDEXED_MINOR = "2"
 # The minor version that added rate units in a constraint's value (#77).
 _RATE_MINOR = "3"
+# The minor version that added set aliases, a term's index and bounds per member (#258).
+_PER_MEMBER_MINOR = "4"
 
 
 def _holders(document: Mapping[str, Any]) -> list[tuple[list[Segment], Mapping[str, Any]]]:
@@ -259,9 +262,9 @@ def _newer_rates(document: Mapping[str, Any]) -> list[Issue]:
 #: "Versioning"; M19). Each M19 addition adds its row here.
 NEWER_SETTINGS: Mapping[tuple[str, str], str] = MappingProxyType(
     {
-        ("source", "arrival_rate"): "4",
-        ("server", "patience"): "5",
-        ("queue", "patience"): "5",
+        ("source", "arrival_rate"): "5",
+        ("server", "patience"): "6",
+        ("queue", "patience"): "6",
     }
 )
 
@@ -324,6 +327,53 @@ def _newer_keys(document: Mapping[str, Any]) -> list[Issue]:
             )
         )
     return issues
+
+
+def _per_member_places(document: Mapping[str, Any]) -> list[tuple[list[Segment], str]]:
+    """Where a file uses what format 0.4 added (#258), each with what it is: an alias
+    set, a term's ``index``, a table as a variable's bound."""
+    places: list[tuple[list[Segment], str]] = []
+    sets = document.get("sets")
+    if isinstance(sets, dict):
+        places += [
+            (["sets", name], "An alias set") for name, v in sets.items() if isinstance(v, dict)
+        ]
+    for at, holder in _holders(document):
+        terms = holder.get("terms")
+        if isinstance(terms, list):
+            places += [
+                ([*at, "terms", position, "index"], "A term's 'index'")
+                for position, term in enumerate(terms)
+                if isinstance(term, dict) and "index" in term
+            ]
+    variables = document.get("variables")
+    if document.get("domain") == "optimization" and isinstance(variables, list):
+        places += [
+            (["variables", index, key], "A table as a bound")
+            for index, item in enumerate(variables)
+            if isinstance(item, dict)
+            for key in ("lower", "upper")
+            if isinstance(item.get(key), dict)
+        ]
+    return places
+
+
+def _per_member_keys(document: Mapping[str, Any]) -> list[Issue]:
+    """E100 for each use of what format 0.4 added in a file whose minor is older (spec 1
+    "Versioning"; #258)."""
+    if not _older_than(document, _PER_MEMBER_MINOR):
+        return []
+    version = document.get("format_version")
+    return [
+        _issue(
+            at,
+            document,
+            f"{what} arrived in format version 0.{_PER_MEMBER_MINOR}, but this file is format "
+            f"version {version}, which has none.",
+            f"Set 'format_version' to \"0.{_PER_MEMBER_MINOR}\", or remove it.",
+        )
+        for at, what in _per_member_places(document)
+    ]
 
 
 # Integers longer than this many bits (about 4,200 decimal digits) are replaced before

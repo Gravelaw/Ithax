@@ -1,5 +1,5 @@
 """``patience`` on a server or a queue in the model layer (spec 2 "Reneging"; #353, D11;
-judge decision on #359): format 0.5 adds it, so an older file holding it is E100; a block
+judge decision on #359): format 0.6 adds it, so an older file holding it is E100; a block
 with ``patience`` is a loss point, so W201 neither fires on it nor propagates past it."""
 
 import json
@@ -33,12 +33,12 @@ def test_without_patience_the_same_server_is_w201() -> None:
     assert [issue.code for issue in issues(document)] == ["W201"]
 
 
-def test_patience_in_a_file_of_format_0_4_is_e100() -> None:
+def test_patience_in_a_file_of_format_0_5_is_e100() -> None:
     document = reneging()
-    document["format_version"] = "0.4"
+    document["format_version"] = "0.5"
     [issue] = issues(document)
     assert (issue.code, issue.path) == ("E100", "/components/1/params/patience")
-    assert issue.hint == "Set 'format_version' to \"0.5\", or remove 'patience'."
+    assert issue.hint == "Set 'format_version' to \"0.6\", or remove 'patience'."
 
 
 def test_a_queue_takes_patience_too() -> None:
@@ -57,7 +57,7 @@ def test_a_queue_takes_patience_too() -> None:
         {"from": "server.out", "to": "exit.in"},
     ]
     assert issues(document) == []
-    document["format_version"] = "0.4"
+    document["format_version"] = "0.5"
     assert [(issue.code, issue.path) for issue in issues(document)] == [
         ("E100", "/components/1/params/patience"),
         ("E100", "/components/2/params/patience"),

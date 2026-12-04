@@ -835,6 +835,16 @@ describe("the properties panel", () => {
     expect(service.component("rush")?.params.arrival_rate).toEqual({
       pieces: [{ rate: "75 1/h" }],
     });
+    // A rate takes no parameter (judge decision on #359): its parameter controls are hidden.
+    const ticks = within(piece)
+      .getAllByRole("checkbox", { name: /^Use parameter for/ })
+      .map((item) => item.getAttribute("aria-label"));
+    expect(ticks).toHaveLength(2); // start and end only
+    expect(ticks.some((label) => /rate/i.test(label ?? ""))).toBe(false);
+    // The whole table can be removed, so the source can take an interarrival time again.
+    await user.click(within(group).getByRole("button", { name: "Remove arrival rate" }));
+    await settled(toolbar);
+    expect(service.component("rush")?.params.arrival_rate).toBeUndefined();
   });
 });
 

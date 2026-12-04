@@ -5,7 +5,6 @@ converted (``ithax.model.units``), and each one that cannot be is an issue at it
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import replace
 from types import MappingProxyType
 from typing import Any
 
@@ -938,9 +937,9 @@ class _Builder:
         E176 to E178, E123 for a table value, coefficient or ``rhs``) gives ``None``."""
         document = self.document
         before = len(self.issues)
-        sets = {name: tuple(members) for name, members in document.get("sets", {}).items()}
+        sets, aliases = self.set_members(document.get("sets", {}))
         for name, members in sets.items():
-            if not members:
+            if not members and name not in aliases:
                 self.issue(
                     "E177",
                     ("sets", name),
@@ -953,39 +952,12 @@ class _Builder:
             table = self.table(name, raw, sets)
             if table is not None:
                 tables[name] = table
-        index = _Index(sets, tables, frozenset(raw_tables), {})
+        index = _Index(sets, tables, frozenset(raw_tables), {}, aliases)
         variables: list[IndexedVariable] = []
         for position, raw in enumerate(document["variables"]):
-            at = ("variables", position)
-            variable_id: str = raw["id"]
-            kind = self.word(
-                raw["type"],
-                _VARIABLE_TYPES,
-                f"the 'type' of variable '{variable_id}'",
-                (*at, "type"),
-            )
-            bounds: dict[str, int | float | None] = {}
-            for key in ("lower", "upper"):
-                bounds[key] = (
-                    self.bound(raw[key], f"the '{key}' of variable '{variable_id}'", (*at, key))
-                    if key in raw
-                    else None
-                )
-            over = self.index_sets(
-                raw.get("over", []), sets, f"The 'over' of variable '{variable_id}'", (*at, "over")
-            )
-            # The first variable of an id is the one a term names (a repeat is E110).
-            index.variables.setdefault(variable_id, over)
-            if kind is not None and over is not None:
-                variables.append(
-                    IndexedVariable(
-                        id=variable_id,
-                        type=kind,  # type: ignore[arg-type]  # one of _VARIABLE_TYPES
-                        lower=bounds["lower"],
-                        upper=bounds["upper"],
-                        over=over,
-                    )
-                )
+            variable = self.variable(position, raw, index)
+            if variable is not None:
+                variables.append(variable)
         objective_raw = document["objective"]
         sense = self.word(
             objective_raw["sense"], _SENSES, "the 'sense' of the objective", ("objective", "sense")
@@ -1033,6 +1005,7 @@ class _Builder:
         ):
             return None
         declared = IndexedProgram(
+            aliases=MappingProxyType(aliases),
             sets=MappingProxyType(sets),
             tables=MappingProxyType(tables),
             variables=tuple(variables),
@@ -1064,6 +1037,63 @@ class _Builder:
                 "Write coefficients whose sum is a number of at most about 1.8e308.",
             )
             return None
+
+    def set_members(
+        self, raw: Mapping[str, Any]
+    ) -> tuple[dict[str, tuple[str, ...]], dict[str, str]]:
+        """Each set's members, in the order the file declares the sets, and each alias with
+        the set it names (format 0.4; #258). An alias names a set with members: one naming
+        no set, or another alias, is E176 and has no members."""
+        aliases = {name: value["alias"] for name, value in raw.items() if isinstance(value, dict)}
+        listed = {name: tuple(value) for name, value in raw.items() if name not in aliases}
+        for name, target in aliases.items():
+            if target in listed:
+                continue
+            what = "an alias itself" if target in aliases else "not a set in 'sets'"
+            self.issue(
+                "E176",
+                ("sets", name, "alias"),
+                f"The set '{name}' is an alias of '{target}', which is {what}.",
+                "An alias names a set that lists its members; name that set instead.",
+            )
+        members = {name: listed.get(aliases.get(name, name), ()) for name in raw}
+        return members, aliases
+
+    def variable(
+        self, position: int, raw: Mapping[str, Any], index: _Index
+    ) -> IndexedVariable | None:
+        """A declared variable: its type, its ``over`` and its bounds, each a number or, in
+        format 0.4, a table over sets of its ``over`` (#258)."""
+        at = ("variables", position)
+        variable_id: str = raw["id"]
+        kind = self.word(
+            raw["type"], _VARIABLE_TYPES, f"the 'type' of variable '{variable_id}'", (*at, "type")
+        )
+        over = self.index_sets(
+            raw.get("over", []),
+            index.sets,
+            f"The 'over' of variable '{variable_id}'",
+            (*at, "over"),
+        )
+        # The first variable of an id is the one a term names (a repeat is E110).
+        index.variables.setdefault(variable_id, over)
+        bounds: dict[str, int | float | TableRef | None] = {}
+        complete = True
+        for key in ("lower", "upper"):
+            where = f"the '{key}' of variable '{variable_id}'"
+            bounds[key] = (
+                self.bound(raw[key], where, (*at, key), over, index) if key in raw else None
+            )
+            complete = complete and (key not in raw or bounds[key] is not None)
+        if kind is None or over is None or not complete:
+            return None
+        return IndexedVariable(
+            id=variable_id,
+            type=kind,  # type: ignore[arg-type]  # one of _VARIABLE_TYPES
+            lower=bounds["lower"],
+            upper=bounds["upper"],
+            over=over,
+        )
 
     def index_sets(
         self, names: Sequence[str], sets: Mapping[str, tuple[str, ...]], where: str, at: Segments
@@ -1216,7 +1246,6 @@ class _Builder:
         for position, item in enumerate(raw):
             term_at = (*at, "terms", position)
             place = f"the 'coefficient' of term {position + 1} in {owner}"
-            where = place[0].upper() + place[1:]
             variable: str = item["variable"]
             coefficient = self.table_ref(
                 item.get("coefficient", 1), place, (*term_at, "coefficient")
@@ -1230,51 +1259,129 @@ class _Builder:
                     _missing_hint("variable", variable, index.variables, "variables"),
                 )
                 complete = False
-            if coefficient is None:
+            read, term_index = self.term_index(item.get("index"), variable, owner, term_at, index)
+            if coefficient is None or not read:
                 complete = False
                 continue
             if isinstance(coefficient, TableRef):
-                table = self.known_table(coefficient, where, (*term_at, "coefficient"), index)
-                over = index.variables.get(variable)
-                if table is None:
+                own = term_index if term_index is not None else index.variables.get(variable)
+                if not self.coefficient_table(
+                    coefficient, variable, own, owner, bound, index, term_at
+                ):
                     complete = False
-                elif bound is not None and over is not None:
-                    unbound = [name for name in table.over if name not in (*bound, *over)]
-                    if unbound:
-                        naming = (
-                            f"neither the 'for' of {owner} nor the 'over' of '{variable}' names"
-                            if bound
-                            else f"the 'over' of '{variable}' does not name"
-                        )
-                        # Only a constraint has a 'for'; the objective's hint offers none
-                        # (Reviewer A, #83).
-                        sets_of = f"the 'over' of '{variable}'" + (
-                            "" if owner == OBJECTIVE else f" or the 'for' of {owner}"
-                        )
-                        self.issue(
-                            "E178",
-                            (*term_at, "coefficient"),
-                            f"{where} is the table '{coefficient.table}', over the set "
-                            f"'{unbound[0]}', which {naming}, so no member of it is chosen.",
-                            f"Use a table over sets that {sets_of} names.",
-                        )
-                        complete = False
-            terms.append(Term(variable, coefficient))
+            terms.append(Term(variable, coefficient, term_index))
         return tuple(terms) if complete else None
 
-    def bound(self, value: object, where: str, at: Segments) -> int | float | None:
-        """A variable's ``lower`` or ``upper``: a plain number. A table written there gets
-        a hint toward a constraint with ``for`` (Reviewer A, #83), since a bound holds
-        one number for every member."""
-        before = len(self.issues)
-        number = self.number(value, where, at)
-        if number is None and isinstance(value, Mapping):
-            self.issues[before] = replace(
-                self.issues[before],
-                hint="Bounds are plain numbers; for a bound per member, add a constraint "
-                "with 'for'.",
+    def coefficient_table(
+        self,
+        coefficient: TableRef,
+        variable: str,
+        over: tuple[str, ...] | None,
+        owner: str,
+        bound: tuple[str, ...] | None,
+        index: _Index,
+        term_at: Segments,
+    ) -> bool:
+        """Whether a term's ``$table`` coefficient can be read: E176 for no such table, E178
+        for a table over a set that neither the ``for`` (``bound``) nor the term's sets
+        (``over``: its ``index``, or its variable's ``over``) name."""
+        position = int(term_at[-1]) + 1
+        place = f"the 'coefficient' of term {position} in {owner}"
+        where = place[0].upper() + place[1:]
+        table = self.known_table(coefficient, where, (*term_at, "coefficient"), index)
+        if table is None:
+            return False
+        if bound is None or over is None:
+            return True
+        unbound = [name for name in table.over if name not in (*bound, *over)]
+        if not unbound:
+            return True
+        naming = (
+            f"neither the 'for' of {owner} nor the 'over' of '{variable}' names"
+            if bound
+            else f"the 'over' of '{variable}' does not name"
+        )
+        # Only a constraint has a 'for'; the objective's hint offers none (Reviewer A, #83).
+        sets_of = f"the 'over' of '{variable}'" + (
+            "" if owner == OBJECTIVE else f" or the 'for' of {owner}"
+        )
+        self.issue(
+            "E178",
+            (*term_at, "coefficient"),
+            f"{where} is the table '{coefficient.table}', over the set "
+            f"'{unbound[0]}', which {naming}, so no member of it is chosen.",
+            f"Use a table over sets that {sets_of} names.",
+        )
+        return False
+
+    def term_index(
+        self,
+        raw: Sequence[str] | None,
+        variable: str,
+        owner: str,
+        at: Segments,
+        index: _Index,
+    ) -> tuple[bool, tuple[str, ...] | None]:
+        """A term's ``index`` (format 0.4; #258): whether it was read, and the set filling
+        each place of the variable's ``over`` (``None`` when the term has none). E176 for a
+        set not in ``sets``; E178 for a set named twice, a count other than the variable's
+        sets, or a set whose members differ from its place's (neither it, nor an alias of
+        it, nor the set it aliases)."""
+        if raw is None:
+            return True, None
+        position = int(at[-1]) + 1
+        where = f"The 'index' of term {position} in {owner}"
+        names = self.index_sets(raw, index.sets, where, (*at, "index"))
+        over = index.variables.get(variable)
+        if names is None:
+            return False, None
+        if over is None:
+            return True, names
+        if len(names) != len(over):
+            self.issue(
+                "E178",
+                (*at, "index"),
+                f"{where} names {len(names)} sets, but '{variable}' is over {len(over)}: "
+                f"{', '.join(repr(name) for name in over)}.",
+                f"Name one set for each set of the 'over' of '{variable}', in its order.",
             )
-        return number
+            return False, None
+        for name, place in zip(names, over, strict=True):
+            if index.base(name) != index.base(place):
+                self.issue(
+                    "E178",
+                    (*at, "index"),
+                    f"{where} puts the set '{name}' in the place of '{place}', and their "
+                    "members differ.",
+                    f"Name '{place}' there, or an alias of it.",
+                )
+                return False, None
+        return True, names
+
+    def bound(
+        self, value: object, where: str, at: Segments, over: tuple[str, ...] | None, index: _Index
+    ) -> int | float | TableRef | None:
+        """A variable's ``lower`` or ``upper``: a plain number, or (format 0.4; #258) a table
+        over sets the variable's ``over`` names, one bound per member: E176 for no such
+        table, E178 for a table over another set."""
+        bound = self.table_ref(value, where, at)
+        if not isinstance(bound, TableRef):
+            return bound
+        table = self.known_table(bound, where[0].upper() + where[1:], at, index)
+        if table is None or over is None:
+            return None
+        unbound = [name for name in table.over if name not in over]
+        if unbound:
+            self.issue(
+                "E178",
+                at,
+                f"{where[0].upper() + where[1:]} is the table '{bound.table}', over the set "
+                f"'{unbound[0]}', which the variable's 'over' does not name, so no member of "
+                "it is chosen.",
+                "Use a table over sets the variable's 'over' names.",
+            )
+            return None
+        return bound
 
     def rhs(
         self,
