@@ -1,0 +1,9 @@
+# ctest -R '^(InductionHeating2|InductionHeating4|HelmholtzPlaneWaves|mgdyn2D_steady_wire|mgdyn2D_em_harmonic|VectorHelmholtzWaveguide|CapacitanceMatrix)$' in the Elmer 26.2 (release-26.2.1, a19504a) build tree, 2026-12-03
+1/7 Test  #37: CapacitanceMatrix ................   Passed    0.26 sec
+2/7 Test #242: HelmholtzPlaneWaves ..............   Passed    0.77 sec
+3/7 Test #258: InductionHeating2 ................   Passed    0.50 sec
+4/7 Test #260: InductionHeating4 ................   Passed    0.94 sec
+5/7 Test #612: VectorHelmholtzWaveguide .........   Passed    2.27 sec
+6/7 Test #727: mgdyn2D_em_harmonic ..............   Passed    0.82 sec
+7/7 Test #731: mgdyn2D_steady_wire ..............   Passed    0.36 sec
+100% tests passed, 0 tests failed out of 7

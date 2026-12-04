@@ -1,0 +1,78 @@
+! Spec 6 annex G trial: coaxial line cross-section, as ../getdp/coax.pro.
+! trial_coax.py fills the @...@ fields (body and boundary ids from mesh.names, current density).
+Check Keywords "Warn"
+Header
+  Mesh DB "." "coax"
+End
+Simulation
+  Max Output Level = 5
+  Coordinate System = "Cartesian"
+  Simulation Type = Steady
+  Steady State Max Iterations = 1
+End
+Constants
+  Permittivity of Vacuum = 8.8541878128e-12
+  Permeability of Vacuum = 1.25663706212e-6
+End
+Body 1
+  Name = "core"
+  Target Bodies(1) = @CORE@
+  Equation = 1
+  Material = 1
+  Body Force = 1
+End
+Body 2
+  Name = "gap"
+  Target Bodies(1) = @GAP@
+  Equation = 2
+  Material = 1
+End
+Material 1
+  Relative Permittivity = 1
+  Relative Permeability = 1
+  Electric Conductivity = 0
+End
+Body Force 1
+  Current Density = @JZ@
+End
+Equation 1
+  Active Solvers(2) = 1 2
+End
+Equation 2
+  Active Solvers(3) = 1 2 3
+End
+Solver 1
+  Equation = "MGDynamics2D"
+  Variable = "Az"
+  Procedure = "MagnetoDynamics2D" "MagnetoDynamics2D"
+  Linear System Solver = "Direct"
+  Linear System Direct Method = "UMFPack"
+End
+Solver 2
+  Equation = "MGDynamicsCalc"
+  Procedure = "MagnetoDynamics" "MagnetoDynamicsCalcFields"
+  Potential Variable = String "Az"
+  Separate Magnetic Energy = Logical True
+  Calculate Nodal Fields = Logical False
+  Linear System Solver = "Direct"
+  Linear System Direct Method = "UMFPack"
+End
+Solver 3
+  Equation = "Stat Elec Solver"
+  Variable = "Potential"
+  Procedure = "StatElecSolve" "StatElecSolver"
+  Calculate Electric Energy = True
+  Linear System Solver = "Direct"
+  Linear System Direct Method = "UMFPack"
+End
+Boundary Condition 1
+  Name = "inner"
+  Target Boundaries(1) = @INNER@
+  Potential = 1.0
+End
+Boundary Condition 2
+  Name = "outer"
+  Target Boundaries(1) = @OUTER@
+  Potential = 0.0
+  Az = 0.0
+End

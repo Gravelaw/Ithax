@@ -1,0 +1,16 @@
+// Reynolds equation for a plane inclined slider, infinitely wide (zero flux on the sides).
+// div(h^3 grad p) = 6 mu U dh/dx, p = 0 at inlet and outlet. SI units.
+real L = 0.1, B = 0.1, mu = 0.05, U = 5.0, ho = 20e-6, Kr = 1.0;  // h_in = (1 + Kr) ho
+int nx = 200, ny = 4;
+mesh Th = square(nx, ny, [L * x, B * y]);
+fespace Vh(Th, P2);
+Vh p, v;
+func h = ho * (1 + Kr - Kr * x / L);
+problem reynolds(p, v) = int2d(Th)(h^3 * (dx(p) * dx(v) + dy(p) * dy(v)))
+    + int2d(Th)(6 * mu * U * (-Kr * ho / L) * v) + on(4, 2, p = 0);
+reynolds;
+real W = int2d(Th)(p) / B;
+real pmax = p[].max;
+cout.precision(10);
+cout << "RESULT load_per_width_N_per_m " << W << endl;
+cout << "RESULT pmax_Pa " << pmax << endl;

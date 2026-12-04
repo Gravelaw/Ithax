@@ -30,9 +30,13 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, TextIO
 
-from ithax.service.config import default_config_dir
-from ithax.service.discovery import ServiceInfo, probe, read_service_file
-from ithax.service.paths import canonical
+from ithax.service_protocol import (
+    ServiceInfo,
+    canonical,
+    default_config_dir,
+    probe,
+    read_service_file,
+)
 
 __all__ = [
     "LOG_FILE",

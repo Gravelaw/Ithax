@@ -45,6 +45,7 @@ dev = [
     "pytest-cov>=7.1",
     "types-jsonschema>=4.26.0.20261006",
     "httpx2>=2.16.0",
+    "import-linter>=2.17",
 ]
 
 # Spec 1 "Engine contract": adapters are discovered through this group; the entry-point name
@@ -121,10 +122,13 @@ known-third-party = ["mcp"]
 "src/ithax/strict_json.py" = ["TID251"]
 "src/ithax/files.py" = ["TID251"]
 "scripts/**" = ["TID251"]
-# Research trial scripts (docs/research/spec-2-trials/, spec-5-trials/): run once in a scratch environment,
-# not product code; they call engines' own generators and JSON, not the house helpers.
-"docs/research/spec-5-trials/**" = ["ANN", "TID251", "E501"]
+# Research trial scripts (docs/research/spec-2-trials/, spec-5-trials/, spec-6-trials/, spec-7-trials/): run once in
+# a scratch environment, not product code; they call engines' own generators and JSON, not the house helpers.
+# Their docstrings carry download URLs and SHA-256 pins, which do not wrap (E501).
 "docs/research/spec-2-trials/**" = ["ANN", "TID251", "E501", "B905"]
+"docs/research/spec-5-trials/**" = ["ANN", "TID251", "E501"]
+"docs/research/spec-6-trials/**" = ["ANN", "TID251", "E501"]
+"docs/research/spec-7-trials/**" = ["ANN", "TID251", "E501"]
 
 [tool.mypy]
 python_version = "3.12"
@@ -166,3 +170,29 @@ branch = true
 # `python -m ithax.runs.worker` runs its guarded line only as a script; main() itself is
 # tested in process, and the module is run as a real subprocess (tests/runs/test_worker.py).
 exclude_also = ['if __name__ == "__main__":']
+
+# The import layers (retrospective P16 item 3; #245), checked by `lint-imports` in
+# scripts/check.sh. A module may import from layers below its own, never above.
+[tool.importlinter]
+root_package = "ithax"
+
+[[tool.importlinter.contracts]]
+name = "Layers: model < engines < runs, templates, findings < service < mcp, launcher"
+type = "layers"
+layers = [
+    "ithax.mcp | ithax.launcher",
+    "ithax.service",
+    "ithax.runs | ithax.templates | ithax.findings",
+    "ithax.engines",
+    "ithax.model",
+]
+# The loader looks up the installed engines lazily (E102) until they are passed in
+# (docs/decisions/2026-12-04-service-protocol-module.md).
+ignore_imports = ["ithax.model.loading -> ithax.engines.registry"]
+
+[[tool.importlinter.contracts]]
+name = "The MCP server and the launcher are clients: they reach the service only by its protocol"
+type = "forbidden"
+source_modules = ["ithax.mcp", "ithax.launcher"]
+forbidden_modules = ["ithax.service", "ithax.runs", "ithax.engines"]
+

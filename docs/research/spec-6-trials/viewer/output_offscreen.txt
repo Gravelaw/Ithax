@@ -1,0 +1,26 @@
+vtk: 9.7.2; DISPLAY=''
+default-no-display: OK vtkEGLRenderWindow 1.52 s, image (400, 800, 3), 41630 coloured pixels; EGL version string:  1.5 | EGL vendor string:  Mesa Project | EGL client APIs:  OpenGL OpenGL_ES
+  exit status 0
+xvfb: OK vtkXOpenGLRenderWindow 1.18 s, image (400, 800, 3), 41630 coloured pixels; server glx vendor string:  SGI | server glx version string:  1.4 | server glx extensions:  GLX_ARB_context_flush_control GLX_ARB_create_context GLX_ARB_create_context_no_error GLX_ARB_create_context_profile GLX_ARB_fbconfig_float GLX_ARB_framebuffer_sRGB GLX_ARB_multisample GLX_EXT_create_context_es_profile GLX_EXT
+  exit status 0
+egl: OK vtkEGLRenderWindow 1.00 s, image (400, 800, 3), 41630 coloured pixels; EGL version string:  1.5 | EGL vendor string:  Mesa Project | EGL client APIs:  OpenGL OpenGL_ES
+  exit status 0
+[0m[33m2026-12-03 20:09:59.555 (   1.425s) [    7FAC12F7E080]vtkOSOpenGLRenderWindow:150   WARN| libOSMesa not found. It appears that OSMesa is not installed in your system. Please install the OSMesa library from your distribution's package manager.[0m
+  exit status 139
+  surf = grid.extract_surface(nonlinear_subdivision=0).triangulate()
+volume mesh: 22211 points, 12308 quadratic tetrahedra; outer surface: 2847 points, 5694 triangles
+  decimate 0%: 5694 triangles; .vtp 100662 bytes; .glb 169364 bytes
+  decimate 50%: 2846 triangles; .vtp 53694 bytes; .glb 85823 bytes
+  decimate 90%: 568 triangles; .vtp 13654 bytes; .glb 18995 bytes
+  4096 .
+  4096 ..
+  25436 plate_default-no-display.png
+  25436 plate_egl.png
+  25436 plate_payload.png
+  25436 plate_xvfb.png
+  169364 surface_0.glb
+  100662 surface_0.vtp
+  85823 surface_50.glb
+  53694 surface_50.vtp
+  18995 surface_90.glb
+  13654 surface_90.vtp

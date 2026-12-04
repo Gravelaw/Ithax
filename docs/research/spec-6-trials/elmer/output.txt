@@ -1,0 +1,6 @@
+gmsh 4.15.2
+known C' 4.013036793e-11 F/m, L' 3.272588724e-07 H/m
+ELMER SOLVER (v 26.2)
+h 5.000e-04 m, 535 triangles: C' 4.014560501e-11 (rel +3.80e-04), L' 3.254738000e-07 (rel -5.45e-03); Elmer time 0.49 s
+h 2.500e-04 m, 2029 triangles: C' 4.013458177e-11 (rel +1.05e-04), L' 3.267796000e-07 (rel -1.46e-03); Elmer time 0.47 s
+h 1.250e-04 m, 7734 triangles: C' 4.013075666e-11 (rel +9.69e-06), L' 3.271326000e-07 (rel -3.86e-04); Elmer time 0.39 s

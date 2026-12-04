@@ -1,0 +1,4 @@
+pyroomacoustics 0.10.1, room [10.0, 8.0, 4.0] m, fs 16000 Hz, c 343.0 m/s, T30 fit
+alpha 0.3392 order  47: ISM 0.587 s, Sabine 0.500 s (+17.5%), Eyring 0.409 s (+43.5%)
+alpha 0.1696 order  95: ISM 1.304 s, Sabine 1.000 s (+30.4%), Eyring 0.913 s (+42.9%)
+alpha 0.0848 order 191: ISM 2.812 s, Sabine 2.000 s (+40.6%), Eyring 1.914 s (+46.9%)

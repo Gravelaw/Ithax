@@ -1,0 +1,5 @@
+getdp 3.2.0, gmsh 4.15.2
+known C' 4.013036793e-11 F/m, L' 3.272588722e-07 H/m
+h 5.000e-04 m, 535 triangles: C' 4.014560501e-11 (rel +3.80e-04), L' 3.254738694e-07 (rel -5.45e-03); getdp time 0.89 s
+h 2.500e-04 m, 2029 triangles: C' 4.013458177e-11 (rel +1.05e-04), L' 3.267795742e-07 (rel -1.46e-03); getdp time 0.90 s
+h 1.250e-04 m, 7734 triangles: C' 4.013075666e-11 (rel +9.69e-06), L' 3.271326205e-07 (rel -3.86e-04); getdp time 1.02 s

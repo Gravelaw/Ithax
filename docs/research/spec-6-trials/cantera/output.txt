@@ -1,0 +1,4 @@
+cantera 3.2.0, mechanism gri30.yaml
+phi 0.8: T_ad 1995.7 K, X_CO 5.0886e-04, time 0.159 s
+phi 1.0: T_ad 2224.6 K, X_CO 8.9535e-03, time 0.089 s; published 2224.25 K, difference +0.4 K
+phi 1.2: T_ad 2135.3 K, X_CO 4.5189e-02, time 0.104 s
