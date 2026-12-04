@@ -178,8 +178,11 @@ def check_licences(installed: Mapping[str, str], record: Mapping[str, Any]) -> l
     """Every problem with the licences: an installed distribution (name to version) that
     ``record["distributions"]`` does not list at that version, a listed one that is not
     installed, and any licence term, of a distribution, of what it bundles or of the
-    Python, that ``record["compatible"]`` does not list."""
+    Python, that ``record["compatible"]`` does not list; for a distribution recorded with
+    ``"invocation": "process"``, which Ithax never imports (spec 1 "Engine licence rule"),
+    a term ``record["separate_process"]`` lists is allowed as well."""
     compatible = set(record["compatible"])
+    separate = compatible | set(record.get("separate_process", []))
     recorded = {normalise(name): (name, entry) for name, entry in record["distributions"].items()}
     found = {normalise(name): (name, version) for name, version in installed.items()}
     problems: list[str] = []
@@ -194,17 +197,19 @@ def check_licences(installed: Mapping[str, str], record: Mapping[str, Any]) -> l
     for key, (name, _) in sorted(recorded.items()):
         if key not in found:
             problems.append(f"{name} is in licences.json but not installed")
-    expressions: list[tuple[str, str]] = [("Python", record["python"]["licence"])]
+    python = record["python"]
+    expressions = [("Python", python["licence"], compatible)]
     expressions += [
-        (f"Python's {item['name']}", item["licence"]) for item in record["python"]["bundled"]
+        (f"Python's {item['name']}", item["licence"], compatible) for item in python["bundled"]
     ]
     for name, entry in record["distributions"].items():
-        expressions.append((name, entry["licence"]))
+        allowed = separate if entry.get("invocation") == "process" else compatible
+        expressions.append((name, entry["licence"], allowed))
         for bundled in entry.get("bundled", []):
-            expressions.append((f"{name}'s bundled code", bundled.split(": ", 1)[-1]))
-    for name, expression in expressions:
+            expressions.append((f"{name}'s bundled code", bundled.split(": ", 1)[-1], allowed))
+    for name, expression, allowed in expressions:
         for term in licence_terms(expression):
-            if term not in compatible:
+            if term not in allowed:
                 problems.append(f"{name}: the licence term '{term}' is not recorded as compatible")
     return problems
 
@@ -354,6 +359,11 @@ def third_party_text(record: Mapping[str, Any], crates: Sequence[Mapping[str, st
     for name, entry in sorted(record["distributions"].items(), key=lambda item: item[0].lower()):
         lines.append(f"  - {name} {entry['version']}: {entry['licence']}")
         lines += [f"      bundles {bundled}" for bundled in entry.get("bundled", [])]
+        if entry.get("notices"):
+            lines += [
+                "      runs only in its own process; licence texts and sources: ",
+                f"      python/share/ithax/{entry['notices']}/",
+            ]
     lines += [
         "",
         "The interface (python/share/ithax/ui): its npm packages and their licences are in",
@@ -664,6 +674,7 @@ def build(out: Path, prebuilt: bool) -> Path:
             ROOT / "templates", share / "templates", ignore=shutil.ignore_patterns("__pycache__")
         )
         shutil.copytree(PACKAGING / "python-licences", stage / "python" / "licenses")
+        shutil.copytree(PACKAGING / "engine-licences", share / "engine-licences")
         (stage / "lib").mkdir()
         shutil.copy2(shell, stage / "lib" / "ithax-desktop")
         (stage / "bin").mkdir()

@@ -1,5 +1,5 @@
 {
-  "about": "Every component the Linux package bundles, with its licence (SPDX), checked against the installed package at build time by scripts/package_linux.py: each installed distribution must be listed here with its version, and each licence term must be in 'compatible', the terms judged compatible with distributing the whole under AGPL-3.0 (docs/research/spec-3-linux-packaging.md; docs/DECISIONS.md, 2026-11-09 · M11, The Linux package). Licences of distributions were read from their PyPI metadata (License-Expression, License, classifiers) and licence files on 2026-11-09.",
+  "about": "Every component the Linux package bundles, with its licence (SPDX), checked against the installed package at build time by scripts/package_linux.py: each installed distribution must be listed here with its version, and each licence term must be in 'compatible', the terms judged compatible with distributing the whole under AGPL-3.0 (docs/research/spec-3-linux-packaging.md; docs/DECISIONS.md, 2026-11-09 · M11, The Linux package). Licences of distributions were read from their PyPI metadata (License-Expression, License, classifiers) and licence files on 2026-11-09. 'separate_process' lists terms that are not judged compatible for a combined work but may be distributed in code that runs only in its own process, never imported by Ithax: they are allowed only in a distribution recorded with \"invocation\": \"process\", whose licence texts and source pointers are in its 'notices' folder (spec 1 'Engine licence rule'; docs/decisions/2026-12-03-nonlinear-engine.md and 2026-12-04-pyscipopt-dependency.md).",
   "compatible": [
     "0BSD",
     "Apache-2.0",
@@ -19,6 +19,11 @@
     "X11",
     "Zlib",
     "ZPL-2.1"
+  ],
+  "separate_process": [
+    "CeCILL-C",
+    "EPL-1.0",
+    "EPL-2.0"
   ],
   "python": {
     "name": "CPython",
@@ -265,6 +270,25 @@
     "pyomo": {
       "version": "6.10.1",
       "licence": "BSD-3-Clause"
+    },
+    "pyscipopt": {
+      "version": "6.3.0",
+      "licence": "MIT",
+      "invocation": "process",
+      "notices": "engine-licences/pyscipopt",
+      "bundled": [
+        "SCIP 10.0.2: Apache-2.0",
+        "SoPlex 8.0.2: Apache-2.0",
+        "Ipopt 3.14.19: EPL-2.0",
+        "MUMPS 5.8.2: CeCILL-C AND BSD-3-Clause",
+        "METIS 5.1.1-DistDGL-v0.5: Apache-2.0",
+        "CppAD 20180000.0: EPL-1.0",
+        "nauty 2.8.8: Apache-2.0",
+        "sassy 2.1: MIT",
+        "zlib 1.2.11: Zlib",
+        "libgfortran: GPL-3.0-or-later WITH GCC-exception-3.1",
+        "libquadmath: LGPL-2.1-or-later"
+      ]
     },
     "python-multipart": {
       "version": "0.0.33",
