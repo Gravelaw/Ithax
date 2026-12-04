@@ -1,6 +1,6 @@
 # Spec 1: Model Format and Engine Contract
 
-> Version 1.10 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.11 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 A model is one JSON file that passes a published schema. Every engine is a plugin that implements the same five functions. The interface, the engines and any AI assistant all work through these two contracts.
 
@@ -613,4 +613,4 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-12-04, set aliases, a term's `index` and bounds per member (#258, M10-30, M10-31; M20): "Top-level keys" and "Indexed optimization" add them as format 0.4; "Versioning" makes the reader 0.4; the E176 and E178 rows add their cases. Version 1.8.
 - 2026-12-04, overlapping shifts (#256; M4-29, M19): "Validation issues" adds E198 (from M19's range, E198, E199 and E500 to E519, which the orchestrator gave the parallel milestones on 2026-12-04), two shifts of one schedule that overlap, where they added up (spec 2 "Schedule"). A file with overlapping shifts that loaded before now has this error; the M19 row of the build guide asks for it, and no file of the compatibility corpus has one. Version 1.9.
 - 2026-12-04, nonlinear expressions and a default engine per domain (#348, B1; M20): "Nonlinear expressions" adds `expression` to the objective and constraints (format 0.5, the next minor after #371's 0.4) and E520; "Versioning" makes the reader 0.5; "Top-level keys" lets a domain's default adapter run a model when several are installed and `run.engine` names none. Version 1.10.
-- 2026-12-04, solver settings (#347, E1 M5-1 and M5-10; M20): "Top-level keys" adds `solver` with `time_limit` and `mip_gap` (format 0.6, after #376's 0.5); "Versioning" and E123 name them. Version 1.10.
+- 2026-12-04, solver settings (#347, E1 M5-1 and M5-10; M20): "Top-level keys" adds `solver` with `time_limit` and `mip_gap` (format 0.6, after #376's 0.5); "Versioning" and E123 name them. Version 1.11.
