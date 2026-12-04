@@ -30,11 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from pythonnet import load
 from trial_children import path_arg
 
-load("coreclr")
-import clr  # noqa: E402
-
-FOLDER = str(path_arg(1))
-for name in (
+ASSEMBLIES = (
     "CapeOpen",
     "DWSIM.Automation",
     "DWSIM.Interfaces",
@@ -42,15 +38,25 @@ for name in (
     "DWSIM.SharedClasses",
     "DWSIM.Thermodynamics",
     "DWSIM.UnitOperations",
-):
-    clr.AddReference(os.path.join(FOLDER, name + ".dll"))
+)
 
-from DWSIM.Automation import Automation3  # noqa: E402
-from DWSIM.GlobalSettings import Settings  # noqa: E402
-from DWSIM.Interfaces.Enums.GraphicObjects import ObjectType  # noqa: E402
-from DWSIM.Thermodynamics import PropertyPackages  # noqa: E402
-from DWSIM.UnitOperations import UnitOperations  # noqa: E402
-from System.IO import Directory  # noqa: E402
+
+def load_dwsim(folder: str) -> None:
+    """Load DWSIM's assemblies from ``folder`` and bind the names the cases use. Done in
+    main(), not at import, so importing this file runs nothing (review of #303)."""
+    global Automation3, Settings, ObjectType, PropertyPackages, UnitOperations, Directory  # noqa: PLW0603
+    load("coreclr")
+    import clr
+
+    for name in ASSEMBLIES:
+        clr.AddReference(os.path.join(folder, name + ".dll"))
+    from DWSIM.Automation import Automation3
+    from DWSIM.GlobalSettings import Settings
+    from DWSIM.Interfaces.Enums.GraphicObjects import ObjectType
+    from DWSIM.Thermodynamics import PropertyPackages
+    from DWSIM.UnitOperations import UnitOperations
+    from System.IO import Directory
+
 
 KNOWN_TB = 373.124
 
@@ -113,7 +119,9 @@ def heater(automation) -> None:
 
 
 def main() -> None:
-    Directory.SetCurrentDirectory(FOLDER)
+    folder = str(path_arg(1))
+    load_dwsim(folder)
+    Directory.SetCurrentDirectory(folder)
     Settings.SolverMode = 0
     began = time.perf_counter()
     automation = Automation3()

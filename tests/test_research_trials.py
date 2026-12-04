@@ -256,35 +256,35 @@ def test_every_trial_module_imports(path: Path) -> None:
     """Each trial imports in a fresh interpreter, from its own folder, with engines that are
     not installed stubbed; work happens only under ``main()`` (review of #303, eighth
     finding: five CalculiX trials failed at import after a refactor)."""
-    done = subprocess.run(
+    done = import_trial(path)
+    assert done.returncode == 0, done.stderr[-2000:]
+
+
+def import_trial(path: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
         [sys.executable, "-I", str(IMPORTER), str(path)],
         capture_output=True,
         text=True,
         timeout=TIMEOUT_S * 2,
         check=False,
     )
-    assert done.returncode == 0, done.stderr[-2000:]
 
 
-def test_the_import_check_finds_a_missing_name(tmp_path: Path) -> None:
+def test_the_import_check_never_stubs_our_own_code(tmp_path: Path) -> None:
+    """A missing name in the helper or in a sibling module fails; an engine that is not
+    installed is still stubbed (review of #303, ninth finding)."""
+    header = f"import sys\nsys.path.insert(0, {str(RESEARCH)!r})\n"
     (tmp_path / "helper.py").write_text("def present() -> int:\n    return 1\n")
-    (tmp_path / "trial.py").write_text(
-        "import helper\nimport no_such_engine\nX = helper.absent()\n"
-    )
-    done = subprocess.run(
-        [sys.executable, "-I", str(IMPORTER), str(tmp_path / "trial.py")],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert done.returncode != 0 and "AttributeError" in done.stderr
-    (tmp_path / "trial.py").write_text(
-        "import helper\nimport no_such_engine\nX = helper.present()\n"
-    )
-    ok = subprocess.run(
-        [sys.executable, "-I", str(IMPORTER), str(tmp_path / "trial.py")], check=False
-    )
-    assert ok.returncode == 0
+    trial = tmp_path / "trial.py"
+    trial.write_text(header + "from trial_children import no_such_name\n")
+    assert "ImportError" in import_trial(trial).stderr
+    trial.write_text(header + "import helper\nX = helper.absent()\n")
+    assert "AttributeError" in import_trial(trial).stderr
+    trial.write_text(header + "from helper import absent\n")
+    assert "ImportError" in import_trial(trial).stderr
+    trial.write_text(header + "import helper\nimport no_such_engine\nX = helper.present()\n")
+    done = import_trial(trial)
+    assert done.returncode == 0, done.stderr
 
 
 def test_the_check_passes_the_helper() -> None:

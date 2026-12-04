@@ -73,8 +73,12 @@ class SubmoduleFinder(importlib.abc.MetaPathFinder, importlib.abc.Loader):
         pass
 
 
+RESEARCH = Path(__file__).resolve().parents[1] / "docs" / "research"
+
+
 def own_imports(path: Path, seen: set[Path]) -> set[str]:
-    """Top-level modules imported by a trial file and by the trial modules beside it."""
+    """Top-level modules imported by a trial file and, through them, by every module of
+    ours it reaches (beside it, or in another trial folder it puts on ``sys.path``)."""
     if path in seen or not path.exists():
         return set()
     seen.add(path)
@@ -85,14 +89,24 @@ def own_imports(path: Path, seen: set[Path]) -> set[str]:
         elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
             names.add(node.module.split(".")[0])
     for name in sorted(names):
-        names |= own_imports(path.parent / f"{name}.py", seen)
+        for found in [path.parent / f"{name}.py", *RESEARCH.rglob(f"{name}.py")]:
+            names |= own_imports(found, seen)
     return names
 
 
+def repository_modules(path: Path) -> set[str]:
+    """Names that are our own code: every module under ``docs/research/`` (the helpers, every
+    trial folder) and beside the trial. These are never stubbed, wherever ``sys.path``
+    points, so a broken import of our own code fails (review of #303, ninth finding)."""
+    files = [*RESEARCH.rglob("*.py"), *path.parent.rglob("*.py")]
+    return {f.stem for f in files} | {f.parent.name for f in files if f.name == "__init__.py"}
+
+
 def stub_missing(path: Path) -> None:
-    """Only the names a trial imports that are not installed are stubbed, so an installed
-    library's own optional imports still fail the way it expects."""
-    for name in sorted(own_imports(path, set())):
+    """Stub only the names a trial imports that are neither our own code nor installed, so
+    an installed library's optional imports also still fail the way it expects."""
+    ours = repository_modules(path)
+    for name in sorted(own_imports(path, set()) - ours):
         if importlib.util.find_spec(name) is None:
             sys.modules[name] = stub_module(name)
 
