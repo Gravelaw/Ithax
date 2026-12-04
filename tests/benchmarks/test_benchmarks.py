@@ -212,13 +212,20 @@ def search_values(
 
 
 def solution_values(solution: Mapping[str, Any]) -> dict[str, list[float]]:
-    """An optimization solution as one value per metric: ``objective`` and
-    ``variables.<id>``; empty unless the status is ``optimal``, so every row then fails
-    as not reported."""
+    """An optimization solution as one value per metric: ``objective``,
+    ``variables.<id>`` and, where the solve gives one, ``constraints.<id>.dual`` (#346);
+    empty unless the status is ``optimal``, so every row then fails as not reported."""
     if solution["status"] != "optimal":
         return {}
     values = {"objective": [float(solution["objective"])]}
     values.update({f"variables.{name}": [float(v)] for name, v in solution["variables"].items()})
+    values.update(
+        {
+            f"constraints.{name}.dual": [float(item["dual"])]
+            for name, item in solution["constraints"].items()
+            if item.get("dual") is not None
+        }
+    )
     return values
 
 
@@ -298,9 +305,14 @@ def failures(
 
 def emitted_metrics(model: Model) -> set[str]:
     """Every metric the process adapter reports for ``model`` (spec 1 "Metric names"), or
-    for an optimization model the ``objective`` and each ``variables.<id>``."""
+    for an optimization model the ``objective``, each ``variables.<id>`` and, for a program
+    of continuous variables only, each ``constraints.<id>.dual`` (#346)."""
     if model.program is not None:
-        return {"objective"} | {f"variables.{v.id}" for v in model.program.variables}
+        program = model.program
+        duals = {f"constraints.{c.id}.dual" for c in program.constraints}
+        continuous = all(v.type == "continuous" for v in program.variables)
+        variables = {f"variables.{v.id}" for v in program.variables}
+        return {"objective"} | variables | (duals if continuous else set())
     metrics = {
         f"{component.id}.{measure}"
         for component in model.components
@@ -394,8 +406,9 @@ def test_the_m10_transport_case_uses_the_indexed_layout() -> None:
     document, expected = read_case("transport")
     assert document["format_version"] == "0.2"
     assert set(document["sets"]) == {"depots", "customers"}
-    assert {row.milestone for row in expected} == {"M10"}
-    assert len(expected) == 13
+    milestones = [row.milestone for row in expected]
+    # Its 13 M10 rows, and from M20 the seven duals (#346).
+    assert (milestones.count("M10"), milestones.count("M20"), len(milestones)) == (13, 7, 20)
 
 
 @pytest.mark.parametrize("case", CASES)
