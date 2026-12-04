@@ -34,7 +34,9 @@ def _texts(rows: list[dict[str, Any]]) -> bool:
     return all(isinstance(value, str) for row in rows for value in row.values())
 
 
-@settings(max_examples=examples(60), deadline=None)
+# Each example reads every installed package's metadata (about 0.12 s): at most 2,000 at
+# night, about 4 minutes (#340).
+@settings(max_examples=examples(60, at_most=2000), deadline=None)
 @given(RECORDS)
 def test_any_licence_list_gives_a_listing(record: dict[str, Any]) -> None:
     body = listing(STATE, record)

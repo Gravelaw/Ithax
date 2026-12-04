@@ -32,9 +32,12 @@ PROFILE = os.environ.get("HYPOTHESIS_PROFILE") or ("ci" if os.environ.get("CI") 
 settings.load_profile(PROFILE)
 
 
-def examples(count: int) -> int:
+def examples(count: int, *, at_most: int | None = None) -> int:
     """A test's own example count: ``count`` in a short profile, and at least the profile's
-    count in a long one."""
+    count in a long one, but no more than ``at_most``, for a test whose examples are slow
+    (the first nightly run, #340: 20,000 licence listings at 0.12 s each passed the 10-minute
+    limit for one test)."""
     if PROFILE in LONG_PROFILES:
-        return max(count, settings.get_profile(PROFILE).max_examples)
+        longer = max(count, settings.get_profile(PROFILE).max_examples)
+        return longer if at_most is None else max(count, min(longer, at_most))
     return count
