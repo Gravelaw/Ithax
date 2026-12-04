@@ -5,6 +5,7 @@ converted (``ithax.model.units``), and each one that cannot be is an issue at it
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import replace
 from types import MappingProxyType
 from typing import Any
 
@@ -69,6 +70,7 @@ from ithax.model.model import (
     Scenario,
     Search,
     SettingValue,
+    SolverSettings,
     Table,
     TableRef,
     Term,
@@ -1006,6 +1008,7 @@ class _Builder:
                         expression=expression,
                     )
                 )
+        settings = self.solver_settings(document.get("solver", {}))
         if (
             len(self.issues) != before
             or sense is None
@@ -1027,7 +1030,7 @@ class _Builder:
             constraints=tuple(constraints),
         )
         try:
-            return declared, expand(declared)
+            return declared, replace(expand(declared), settings=settings)
         except CoefficientTooLarge as problem:
             place: Segments = (
                 ("objective",)
@@ -1058,6 +1061,38 @@ class _Builder:
                 "Write coefficients whose sum is a number of at most about 1.8e308.",
             )
             return None
+
+    def solver_settings(self, raw: Mapping[str, Any]) -> SolverSettings:
+        """The ``solver`` object (format 0.7; #347): ``time_limit``, a time above zero, in
+        seconds, and ``mip_gap``, a plain number from 0 to 1. Each problem is an issue
+        (E140 or E141 for the time, E123 for a value out of its range or of the wrong kind)."""
+        time_limit: float | None = None
+        if "time_limit" in raw:
+            where, at = "the 'time_limit' of 'solver'", ("solver", "time_limit")
+            limit = self.quantity(raw["time_limit"], Dimension.TIME, where, at)
+            if limit is not None and limit.magnitude <= 0:
+                self.issue(
+                    "E123",
+                    at,
+                    f"In {where}, {_show(raw['time_limit'])} is not above zero.",
+                    "Write a time above zero, such as \"5 min\", or remove 'time_limit'.",
+                )
+            elif limit is not None:
+                time_limit = limit.magnitude
+        mip_gap: float | None = None
+        if "mip_gap" in raw:
+            where, at = "the 'mip_gap' of 'solver'", ("solver", "mip_gap")
+            gap = self.number(raw["mip_gap"], where, at)
+            if gap is not None and not 0 <= gap <= 1:
+                self.issue(
+                    "E123",
+                    at,
+                    f"In {where}, {_show(gap)} is outside 0 to 1.",
+                    "Write the gap as a fraction from 0 to 1, such as 0.01 for 1%.",
+                )
+            elif gap is not None:
+                mip_gap = float(gap)
+        return SolverSettings(time_limit=time_limit, mip_gap=mip_gap)
 
     def optional_expression(
         self, holder: Mapping[str, Any], owner: str, at: Segments

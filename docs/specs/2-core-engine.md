@@ -1,6 +1,6 @@
 # Spec 2: Core Engine for Process Simulation and Optimization
 
-> Version 1.7 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.8 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 Two engine adapters, both in Python: discrete-event simulation on SimPy, and optimization on HiGHS; Optuna is a search driver inside the experiment manager, not an adapter. Together with an experiment manager they make Phase 1 a complete product.
 
@@ -320,18 +320,19 @@ A model with `"domain": "optimization"` uses `variables`, `objective` and `const
 `summary.json` for `optimization` is:
 
 ```json
-{"model": "Product mix", "status": "optimal", "objective": 2200,
+{"model": "Product mix", "status": "optimal", "objective": 2200, "gap": 0,
+ "settings": {"time_limit": null, "mip_gap": null},
  "variables": {"chairs": 24, "tables": 14},
  "constraints": {"wood": {"tight": true, "slack": 0, "dual": 1},
                  "labour": {"tight": true, "slack": 0, "dual": 4}}}
 ```
 
-`status` is `optimal`, `infeasible` or `unbounded`; `experiments` is absent and `run` still applies.
+`status` is `optimal`, `feasible` (from 1.8, #347), `infeasible` or `unbounded`; `gap` is the relative gap of an `optimal` or `feasible` answer (0 for a linear program; `null` otherwise, or when HiGHS gives no finite bound, or the plan's objective is 0 and the bound is not, or when the gap is beyond the largest float, about 1.8e308, as an objective of 1e-300 with a bound of 1e10 gives; the status is still decided on the exact gap, and the plan is reported), and `settings` the model's `solver` settings, a time in seconds or `null`; `experiments` is absent and `run` still applies.
 
 How the HiGHS adapter fills it (AKS-108, from `docs/research/spec-2-solver-layer.md`; proposed default, owner to confirm):
 
 - **Solve.** HiGHS through Pyomo's `pyomo.contrib.solver` interface (`SolverFactory("highs")`), in-process through `highspy`, with HiGHS's default options and no time limit of its own: the run target's limits (spec 1, E192) apply.
-- **Status.** Pyomo's termination condition `convergenceCriteriaSatisfied` is `optimal`; `provenInfeasible` and `locallyInfeasible` are `infeasible`; `unbounded` is `unbounded`. `infeasibleOrUnbounded`, which HiGHS can leave for an integer program after presolve, is settled by one more solve with HiGHS's `presolve` `off`, mapped the same way. Any other ending, or `infeasibleOrUnbounded` again, has no `status` of the three, so the run fails with E190 (in Phase 2 a solve stopped by its limit with a good solution becomes a `feasible` status with its gap, with `time_limit` and `mip_gap` settings, instead of E190: E1 M5-1, M5-10) and `log.txt` names the condition.
+- **Status.** Pyomo's termination condition `convergenceCriteriaSatisfied` is `optimal`; `provenInfeasible` and `locallyInfeasible` are `infeasible`; `unbounded` is `unbounded`. `infeasibleOrUnbounded`, which HiGHS can leave for an integer program after presolve, is settled by one more solve with HiGHS's `presolve` `off`, mapped the same way. Any other ending, or `infeasibleOrUnbounded` again, has no `status` of the three, so the run fails with E190 and `log.txt` names the condition. **Feasible** (#347; E1 M5-1, M5-10; M20): the model's `solver` settings pass to HiGHS as `time_limit` and `mip_rel_gap`. A program with an `integer` or `binary` variable that stops at `maxTimeLimit`, `iterationLimit` or `interrupted` with a plan is `feasible`; a linear program stopped so stays E190, since a stopped simplex basis need not meet every constraint, as does any stop with no plan. An answer HiGHS calls optimal is `optimal` only when its gap, |incumbent − bound| / |incumbent|, is at most HiGHS's default `mip_rel_gap`, 10⁻⁴, the gap spec 2 has called optimal since M5; above it (a `mip_gap` setting lets HiGHS stop there) it is `feasible`. A `feasible` answer reports its plan, objective and slacks as an optimal one does, every `dual` `null`, and no alternate-optimum probe.
 - **Values.** `objective`, each variable's value, each slack and each dual are HiGHS's, cleaned of solver noise (#76): an `integer` or `binary` variable is reported rounded to its whole number, and any other number within 64 units in the last place of a whole number is reported as that number, never as −0.0, the unit taken at the size of the numbers it is computed from (a slack's `rhs` and terms, the objective's terms), so a meant fraction such as 1,000,000,000.25 is kept. HiGHS gives the product mix 24.000000000000004 chairs and a wood slack of 5.7e-14; it reports 24 and 0. The slacks and the objective are read at the values reported. Other values are not rounded; the interface chooses the display. For `infeasible` and `unbounded`, `objective` is `null` and `variables` and `constraints` are empty objects: an unbounded program has no optimum to report.
 - **Slack and tight.** A constraint's `slack` is `rhs` minus its left-hand side for `<=`, the left-hand side minus `rhs` for `>=`, and minus the distance between them for `==`; it is not rounded (the product mix's binding `wood` constraint has slack 5.7e-14, not the 0 of the example above). A constraint is `tight` when |`slack`| ≤ 10⁻⁶, at least as loose as HiGHS's default feasibility tolerances (10⁻⁷ for a linear program, 10⁻⁶ for an integer one).
 - **Edge cases.** A constraint whose `linear` is empty has the left-hand side 0 and is judged without the solver, exactly: one that does not hold makes the model `infeasible`. A model with no variables is `optimal` with `objective` 0 when every constraint holds. A variable that neither the objective nor any constraint names still gets a value within its bounds.
@@ -465,5 +466,6 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-12-04, duals served (#346, E1 M5-15, M20): "Mathematical optimization in the model file" gives each constraint of `summary.json` its `dual`, `null` for a program with an integer variable; the product mix and transport benchmarks check them. Version 1.3.
 - 2026-12-04, set aliases, a term's `index` and bounds per member (#258, M10-30, M10-31; M20): "Indexed problems" describes them and narrows "Limits of this layout"; "Benchmarks" and "Benchmark definitions" add the shortest path (M20). Version 1.4.
 - 2026-12-04, overlapping shifts (#256; M4-29, M19): "Schedule" says the shifts of one schedule do not overlap, which is spec 1's E198, where overlapping shifts added up. Version 1.5.
+- 2026-12-04, a `feasible` status (#347, E1 M5-1 and M5-10; M20): "Status" adds `feasible`, the `solver` settings and the gap rule; the summary layout adds `gap` and `settings`; a gap beyond the largest float is `null` (review of PR #375). Version 1.8.
 - 2026-12-04, a store's queue (#255; M4-20, M19): "Statistic definitions" adds `<store>.queue_length.mean` and `<store>.queue_length.max`, the items waiting for stock, and the time series `<store>.queue_length`; the store backlog benchmark checks both exactly. Version 1.6.
 - 2026-12-04, M18 (#108, #344; owner decision D1; judge decisions on #300 and #301): "Simulation-based optimization" adds "Selection", KN after the search when `search.indifference_zone` is given, the search has no constraints and 2 to 500 settings are compared, and `search.selection` in the result with its wording; a search without δ is unchanged; `separated` requires the best's favour. Version 1.7.

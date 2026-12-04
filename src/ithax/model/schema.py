@@ -181,6 +181,8 @@ _PER_MEMBER_MINOR = "4"
 _EXPRESSION_MINOR = "5"
 # The minor version that added a search's ``indifference_zone`` (#108).
 _ZONE_MINOR = "6"
+# The minor version that added the solver settings (#347).
+_SOLVER_MINOR = "7"
 
 
 def _holders(document: Mapping[str, Any]) -> list[tuple[list[Segment], Mapping[str, Any]]]:
@@ -316,8 +318,8 @@ def _newer_keys(document: Mapping[str, Any]) -> list[Issue]:
 
 
 def _per_member_places(document: Mapping[str, Any]) -> list[tuple[list[Segment], str]]:
-    """Where a file uses what format 0.4 added (#258), each with what it is: an alias
-    set, a term's ``index``, a table as a variable's bound."""
+    """Where a file uses what format 0.4 added (#258, #347), each with what it is: the
+    ``solver`` settings, an alias set, a term's ``index``, a table as a variable's bound."""
     places: list[tuple[list[Segment], str]] = []
     sets = document.get("sets")
     if isinstance(sets, dict):
@@ -357,6 +359,10 @@ def _expression_places(document: Mapping[str, Any]) -> list[tuple[list[Segment],
 _LATER_MINORS = (
     (_PER_MEMBER_MINOR, _per_member_places),
     (_EXPRESSION_MINOR, _expression_places),
+    (
+        _SOLVER_MINOR,
+        lambda document: [(["solver"], "The 'solver' settings")] if "solver" in document else [],
+    ),
 )
 
 
