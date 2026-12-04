@@ -75,7 +75,7 @@ They move to records once #244 lands. Nothing was appended to `docs/DECISIONS.md
 
 ## Left
 
-Follow-up issues to file for Phase 3 (titles; `phase:3` unless noted):
+Follow-up issues for Phase 3, tracked in #322 and filed one by one when P3-1 is planned (#315):
 
 1. Phase 3 milestone table for the owner, confirming P3-1 to P3-5 and the backlog (#315), with specs 6 and 7's acceptance rows tagged.
 2. Structures end to end: STEP to Gmsh to CalculiX and code\_aster to VTU to vtk.js in the Tauri shell (the rest of #122).
