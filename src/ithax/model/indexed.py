@@ -87,6 +87,7 @@ def _linear(
     """``linear`` plus every term, with the sets of ``bound`` fixed to its members.
     ``CoefficientTooLarge`` when a sum cannot be computed (``constraint`` names where)."""
     coefficients: dict[str, int | float] = dict(linear)
+    last: dict[str, int] = {}
     over = {variable.id: variable.over for variable in reversed(program.variables)}
     for position, term in enumerate(terms):
         sets = over[term.variable]
@@ -102,9 +103,13 @@ def _linear(
             # Float addition overflows to infinity without raising (review of PR #53).
             if isinstance(total, float) and not math.isfinite(total):
                 raise CoefficientTooLarge(constraint, position, name)
-            if not floats_exactly(total):
-                raise CoefficientTooLarge(constraint, position, name, inexact=True)
             coefficients[name] = total
+            last[name] = position
+    # Exactness is judged on each finished sum, so whole terms that cancel (2**60 + 1 - 1)
+    # load whatever their order (review of PR #374); the last term adding to it is named.
+    for name, position in last.items():
+        if not floats_exactly(coefficients[name]):
+            raise CoefficientTooLarge(constraint, position, name, inexact=True)
     return MappingProxyType(coefficients)
 
 

@@ -87,3 +87,13 @@ def test_a_process_whole_number_is_not_e197() -> None:
             component["params"]["capacity"] = INEXACT
             break
     assert "E197" not in [code for code, _ in found(coffee)]
+
+
+def test_whole_coefficients_that_cancel_to_an_exact_sum_load() -> None:
+    # Review of PR #374: 2**60 + 1 - 1 is 2**60, which a float holds; the order of the terms
+    # does not change that.
+    document = copy.deepcopy(TRANSPORT)
+    document["variables"].append({"id": "x", "type": "continuous", "lower": 0})
+    terms = [{"variable": "x", "coefficient": value} for value in (2**60, 1, -1)]
+    document["constraints"].append({"id": "cap", "terms": terms, "op": "<=", "rhs": 5})
+    assert found(document) == []
