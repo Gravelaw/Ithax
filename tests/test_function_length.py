@@ -14,10 +14,10 @@ import ithax
 SRC = Path(ithax.__file__).resolve().parent
 MAX_LINES = 60
 ALLOWED = {
-    "model/loading.py::_Builder.build",
-    "model/loading.py::_Builder.component",
-    "model/loading.py::_Builder.distribution",
-    "model/loading.py::_Builder.program",
+    "model/loading/building.py::_Builder.build",
+    "model/loading/building.py::_Builder.component",
+    "model/loading/building.py::_Builder.distribution",
+    "model/loading/building.py::_Builder.program",
     "model/migration.py::migrate",
     "model/schema.py::_issues_from_error",
     "model/validation.py::identifier_issues",
