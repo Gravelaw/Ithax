@@ -56,11 +56,12 @@ def test_each_rule_is_silent_on_its_silent_fixture(rule: str) -> None:
     assert rule not in rules_of(find(summary, model))
 
 
-def test_the_rules_are_the_five_of_spec_4() -> None:
+def test_the_rules_are_the_six_of_spec_4() -> None:
     assert RULES == (
         "bottleneck",
         "unstable",
         "idle_capacity",
+        "pool_use",
         "not_enough_runs",
         "optimization_result",
     )
@@ -962,3 +963,57 @@ def test_an_18000_variable_optimization_gives_a_short_finding() -> None:
     assert ", and 15420 others not at 0, and 2572 others at 0." in found.text
     variables = found.evidence["variables"]
     assert isinstance(variables, dict) and len(variables) == 18_002
+
+
+# --- pool_use (M19, #257; M8-5, M10-67) ----------------------------------------------------
+
+
+def set_utilization(summary: dict[str, Any], metric: str, value: float) -> None:
+    summary["scenarios"]["default"]["metrics"][metric]["mean"] = value
+
+
+def test_a_busy_pool_names_the_servers_that_wait_for_it() -> None:
+    summary, model = read_run("pool_use_fires")
+    [finding] = [item for item in find(summary, model) if item.rule == "pool_use"]
+    assert finding.text == (
+        "nurses is busy 89% of the time: exam_rooms and treatment_rooms wait for its units."
+    )
+    assert (finding.severity, finding.component, finding.scenario) == ("info", "nurses", "default")
+    assert finding.evidence == {"nurses.utilization": pytest.approx(0.889, abs=0.001)}
+
+
+def test_a_pool_at_0_80_is_silent_and_the_threshold_moves_it() -> None:
+    summary, model = read_run("pool_use_silent")
+    assert "pool_use" not in rules_of(find(summary, model, Thresholds()))
+    found = find(summary, model, Thresholds(bottleneck_utilization=0.80))
+    assert texts(found, "pool_use") == [
+        "nurses is busy 80% of the time: exam_rooms and treatment_rooms wait for its units."
+    ]
+
+
+def test_an_idle_pool_is_idle_capacity_of_its_own_and_not_when_scheduled() -> None:
+    summary, model = read_run("pool_use_silent")
+    set_utilization(summary, "nurses.utilization", 0.25)
+    assert texts(find(summary, model), "pool_use") == ["nurses is idle 75% of the time."]
+    summary, model = read_run("pool_use_silent", add_schedule("nurses"))
+    set_utilization(summary, "nurses.utilization", 0.25)
+    assert texts(find(summary, model), "pool_use") == []
+
+
+def test_a_scheduled_busy_pool_is_busy_of_the_time_it_was_available() -> None:
+    summary, model = read_run("pool_use_fires", add_schedule("nurses"))
+    assert texts(find(summary, model), "pool_use") == [
+        "nurses is busy 89% of the time it was available: exam_rooms and treatment_rooms "
+        "wait for its units."
+    ]
+
+
+def test_a_pool_without_a_utilization_is_not_judged() -> None:
+    summary, model = read_run("pool_use_fires")
+    del summary["scenarios"]["default"]["metrics"]["nurses.utilization"]
+    assert "pool_use" not in rules_of(find(summary, model))
+
+
+def test_pool_use_comes_after_idle_capacity() -> None:
+    summary, model = read_run("pool_use_fires")
+    assert rules_of(find(summary, model)) == ["idle_capacity", "pool_use", "not_enough_runs"]

@@ -12,8 +12,9 @@ An optimization model has no experiments, so ``translate`` takes no experiment i
 (``None``) and writes ``workdir/input.json`` (``ithax.engines.optimize.translate``).
 ``run`` solves it (``ithax.engines.optimize.solver``) and writes
 ``workdir/output/solution.json``: the ``summary.json`` layout of spec 2 (``status``,
-``objective``, ``variables``, ``constraints``), with the duals of a continuous program and
-the solver's name and version beside it, and ``alternate``: whether a probe found a
+``objective``, ``variables``, ``constraints``, each constraint with its ``dual``, ``null`` for
+a program with an integer or binary variable; #346), with the duals again and the solver's
+name and version beside it, and ``alternate``: whether a probe found a
 second plan of the same objective (#176). ``collect`` returns the layout as
 ``Results.solution``, with no tables, and W211 among its warnings when ``alternate``.
 
@@ -119,7 +120,11 @@ class HighsAdapter:
             },
             "variables": outcome.values,
             "constraints": {
-                name: {"tight": is_tight(slack), "slack": slack}
+                name: {
+                    "tight": is_tight(slack),
+                    "slack": slack,
+                    "dual": None if outcome.duals is None else outcome.duals[name],
+                }
                 for name, slack in outcome.slacks.items()
             },
             "duals": outcome.duals,
