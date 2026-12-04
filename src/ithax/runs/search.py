@@ -635,7 +635,9 @@ class _Searcher:
                 selection,
             )
         best = feasible[0]
-        separated = len(feasible) > 1 and _separated(best, feasible[1], self.experiment.confidence)
+        separated = len(feasible) > 1 and _separated(
+            best, feasible[1], self.experiment.confidence, self.judge.objective.sense
+        )
         return SearchResult(
             self.method,
             self.search.variables,
@@ -663,10 +665,12 @@ def _values_by_replication(table: Table, metric: str) -> dict[int, float]:
     }
 
 
-def _separated(best: Candidate, other: Candidate, confidence: float) -> bool:
-    """Whether the paired difference of the objective between two confirmed candidates
-    excludes zero (spec 2 "Between scenarios": same replication numbers, NaN pairs left
-    out, n ≥ 2 and |mean| > half-width)."""
+def _separated(best: Candidate, other: Candidate, confidence: float, sense: str) -> bool:
+    """Whether the best is clearly better than ``other``: the paired difference of the
+    objective between the two confirmed candidates excludes zero (spec 2 "Between
+    scenarios": same replication numbers, NaN pairs left out, n ≥ 2 and |mean| >
+    half-width) and favours the best in the objective's sense. A KN selection can confirm
+    worse than the runner-up; it is then not "separated" (review of #367)."""
     assert best.confirmation is not None and other.confirmation is not None
     first = best.confirmation.objective_values
     second = other.confirmation.objective_values
@@ -675,7 +679,10 @@ def _separated(best: Candidate, other: Candidate, confidence: float) -> bool:
         for rep in sorted(first.keys() & second.keys())
         if not math.isnan(first[rep]) and not math.isnan(second[rep])
     ]
-    return estimate(differences, confidence).separated
+    found = estimate(differences, confidence)
+    if not found.separated or found.mean is None:
+        return False
+    return found.mean < 0 if sense == "minimize" else found.mean > 0
 
 
 def run_search(
