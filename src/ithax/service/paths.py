@@ -16,41 +16,19 @@ resolving leaves apart, such as a different letter case on Windows).
 
 ``projects.json`` stores canonical paths (rule 5, owner to confirm): the folder itself,
 not the name a client used, so a registration survives the alias being removed.
+
+``canonical``, ``fully_qualified`` and ``same_folder`` live in ``ithax.service_protocol``
+(#245, P16), which the MCP server and the launcher import without the service; this
+module re-exports them.
 """
 
 from __future__ import annotations
 
-import os
-from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
+from ithax.service_protocol import (
+    PATH_FLAVOUR,
+    canonical,
+    fully_qualified,
+    same_folder,
+)
 
 __all__ = ["PATH_FLAVOUR", "canonical", "fully_qualified", "same_folder"]
-
-#: The path rules of the platform the service runs on; a test replaces it to check
-#: Windows paths on any platform.
-PATH_FLAVOUR: type[PurePath] = PureWindowsPath if os.name == "nt" else PurePosixPath
-
-
-def fully_qualified(path: str, flavour: type[PurePath] | None = None) -> bool:
-    """Whether ``path`` names one folder wherever the service is started: on Windows a
-    drive and a root (``C:\\projects``) or a share (``\\\\server\\share``), elsewhere a
-    root."""
-    return (flavour or PATH_FLAVOUR)(path).is_absolute()
-
-
-def canonical(path: str | os.PathLike[str]) -> Path:
-    """``path`` resolved to its real path: made absolute against the working folder, with
-    each link followed before the ``..`` after it is applied, as the file system reads it
-    (``alias/../project`` with ``alias`` naming ``real/child`` is ``real/project``). A
-    lexical normalisation first, as ``os.path.abspath`` does, would drop the alias and
-    give ``project`` beside it (review of PR #34)."""
-    return Path(path).resolve()
-
-
-def same_folder(first: Path, second: Path) -> bool:
-    """Whether ``first`` and ``second`` name the same folder."""
-    if canonical(first) == canonical(second):
-        return True
-    try:
-        return os.path.samefile(first, second)
-    except OSError:
-        return False

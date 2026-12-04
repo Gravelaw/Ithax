@@ -431,7 +431,7 @@ def test_both_project_endpoints_refuse_a_windows_path_without_drive_or_share(
 ) -> None:
     """``os.path.isabs`` on Windows takes ``\\projects\\demo`` as absolute although it has no
     drive, so it would be persisted and later name a folder on whichever drive is current."""
-    monkeypatch.setattr("ithax.service.paths.PATH_FLAVOUR", PureWindowsPath)
+    monkeypatch.setattr("ithax.service_protocol.PATH_FLAVOUR", PureWindowsPath)
     for route, body in (
         ("/v1/projects", {"name": "Demo", "path": path}),
         ("/v1/projects/open", {"path": path}),
