@@ -128,6 +128,18 @@ def test_run_kn_on_values_near_the_float_limit_does_not_raise() -> None:
     assert outcome.selected in (0, 1, None)
 
 
+def test_run_kn_is_cut_short_when_an_observation_is_beyond_kn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Review of #367: a ValueError from KN.observe falls back like one from KN's start.
+    def refuse(self: object, values: object) -> None:
+        raise ValueError("beyond a float")
+
+    monkeypatch.setattr("ithax.runs.selection.KN.observe", refuse)
+    runner = scripted({0: 0.0, 1: 0.0}, spread=1.0)
+    assert run_kn([0, 1], 10, 10, 0.5, 0.05, True, runner) == KnOutcome(None)
+
+
 def test_run_kn_reports_a_cancel() -> None:
     def cancelled(key: int, first: int, count: int) -> None:
         return None

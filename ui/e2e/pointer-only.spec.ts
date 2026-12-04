@@ -229,9 +229,9 @@ test("the coffee shop is built, run and viewed by pointer, through documented ro
   await enter(page, "Seed", "12345");
 
   // The saved model is the example's, except `ui` and `format_version`: a new project is
-  // written at the reader's version, 0.3 since #77, and the example is 0.1.
+  // written at the reader's version, 0.4 since #108 (0.3 since #77), and the example is 0.1.
   const stored = (await service.api("GET", `/v1/projects/${pid}/model`)).body as { model: Model };
-  expect(stored.model.format_version).toBe("0.3");
+  expect(stored.model.format_version).toBe("0.4");
   expect(example.format_version).toBe("0.1");
   expect(withoutUi({ ...stored.model, format_version: "0.1" })).toEqual(withoutUi(example));
 
