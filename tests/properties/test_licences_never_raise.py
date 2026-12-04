@@ -12,6 +12,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from ithax.service.licences import licence_record, listing
+from properties.profiles import examples
 from properties.strategies import HOSTILE_STRINGS, JSON_VALUES
 
 #: Lists shaped like the real one, with hostile names and values in every place.
@@ -33,7 +34,7 @@ def _texts(rows: list[dict[str, Any]]) -> bool:
     return all(isinstance(value, str) for row in rows for value in row.values())
 
 
-@settings(max_examples=60, deadline=None)
+@settings(max_examples=examples(60), deadline=None)
 @given(RECORDS)
 def test_any_licence_list_gives_a_listing(record: dict[str, Any]) -> None:
     body = listing(STATE, record)
@@ -41,7 +42,7 @@ def test_any_licence_list_gives_a_listing(record: dict[str, Any]) -> None:
     assert _texts(body["packages"]) and _texts(body["crates"]) and _texts(body["python"]["bundled"])
 
 
-@settings(max_examples=60, deadline=None)
+@settings(max_examples=examples(60), deadline=None)
 @given(st.one_of(st.binary(max_size=200), JSON_VALUES.map(lambda v: json.dumps(v).encode())))
 def test_any_licence_file_reads_as_an_object(raw: bytes) -> None:
     with tempfile.TemporaryDirectory() as folder:
