@@ -315,9 +315,10 @@ def range_issues(model: Model) -> list[Issue]:
             if spec.keyed_by is not None and isinstance(value, Mapping) and value:
                 issues += _all_zero(model, component.id, spec, value, at, where)
         if component.type == "schedule":
-            issues += _shift_issues(model, index, component)
+            issues += _shift_issues(model, index, component, _flagged(issues, index, "shifts"))
         if component.type == "source":
-            issues += _piece_issues(model, index, component)
+            flagged = _flagged(issues, index, "arrival_rate/pieces")
+            issues += _piece_issues(model, index, component, flagged)
     return issues
 
 
@@ -378,7 +379,18 @@ class _Intervals:
     overlap_hint: str
 
 
-def _shift_issues(model: Model, index: int, component: Component) -> list[Issue]:
+def _flagged(issues: Sequence[Issue], index: int, setting: str) -> set[int]:
+    """The entries of a list setting of component ``index`` that already have an issue
+    (an E123 on one of their fields): they are not compared again (review of PR #361)."""
+    prefix = f"/components/{index}/params/{setting}/"
+    return {
+        int(issue.path[len(prefix) :].split("/")[0])
+        for issue in issues
+        if issue.path.startswith(prefix)
+    }
+
+
+def _shift_issues(model: Model, index: int, component: Component, flagged: set[int]) -> list[Issue]:
     period_spec = PROCESS_TYPES["schedule"].setting("period")
     assert period_spec is not None
     words = _Intervals(
@@ -392,10 +404,10 @@ def _shift_issues(model: Model, index: int, component: Component) -> list[Issue]
     shifts = component.settings["shifts"]
     assert isinstance(shifts, tuple)
     period = component.settings.get("period", period_spec.default)
-    return _interval_issues(model, component.id, words, shifts, period, period_spec)
+    return _interval_issues(model, component.id, words, shifts, period, period_spec, flagged)
 
 
-def _piece_issues(model: Model, index: int, component: Component) -> list[Issue]:
+def _piece_issues(model: Model, index: int, component: Component, flagged: set[int]) -> list[Issue]:
     """The checks of shifts, for the pieces of a source's ``arrival_rate`` (#352)."""
     table = component.settings.get("arrival_rate")
     if not isinstance(table, Mapping):
@@ -414,7 +426,7 @@ def _piece_issues(model: Model, index: int, component: Component) -> list[Issue]
     pieces = table["pieces"]
     assert isinstance(pieces, tuple)
     period = table.get("period", period_spec.default)
-    return _interval_issues(model, component.id, words, pieces, period, period_spec)
+    return _interval_issues(model, component.id, words, pieces, period, period_spec, flagged)
 
 
 def _interval_issues(
@@ -424,6 +436,7 @@ def _interval_issues(
     intervals: tuple[SettingValue, ...],
     period: SettingValue | str | None,
     period_spec: SettingSpec,
+    flagged: set[int],
 ) -> list[Issue]:
     """E123 for an interval that does not end after it starts or ends after the period,
     then E198 for intervals that overlap (``_overlap_issues``)."""
@@ -440,7 +453,9 @@ def _interval_issues(
         assert isinstance(interval, Mapping)
         start, end = interval["start"], interval["end"]
         assert isinstance(start, Quantity | ParamRef) and isinstance(end, Quantity | ParamRef)
-        if not all(_fits(model, item, "quantity") for item in (start, end, period)):
+        if number in flagged or not all(
+            _fits(model, item, "quantity") for item in (start, end, period)
+        ):
             continue
         found = _bounds_issue(model, component, words, number, (start, end), period, period_bad)
         if found is None:
