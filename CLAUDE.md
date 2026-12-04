@@ -39,8 +39,9 @@ spec your issue names.
    helper and add a check that catches the next one (guide "Review findings").
 9. A count or CI result in the record is copied from a named command's output; a CI result
    with its run ID and head SHA.
-10. End with a summary (`docs/sessions/<yyyy-mm-dd>-M<n>.md`: Built, Checks passing,
-    Decisions logged, Awaiting owner, Readings, Left) and update `docs/STATUS.md`.
+10. End with a summary (`docs/sessions/<yyyy-mm-dd>-M<n>.md`: Built, Checks passing, Not
+    verified, Decisions logged, Awaiting owner, Readings, Left) and update `docs/STATUS.md`.
+    A milestone closes after a fix-only stabilisation ticket (guide "Milestones").
 
 ## Rules the tools enforce (do not work around them)
 

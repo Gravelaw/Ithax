@@ -171,3 +171,44 @@ def test_the_dependencies_check_finds_an_entry_that_lost_its_line() -> None:
         "## 2026-11-15 · M14 · Kept\n\n- **Decision:** d.\n- **Dependencies added:** none.\n"
     )
     assert entries_without_dependencies(text) == ["## 2026-11-15 · M15 · Lost"]
+
+
+# The summary headings and the PR body carry "Not verified" (retrospective P25; #251, #252):
+# the guide's "Session summary" names the headings, and CLAUDE.md, the close-milestone skill
+# and the PR template follow it.
+SUMMARY_HEADINGS = (
+    "Built",
+    "Checks passing",
+    "Not verified",
+    "Decisions logged",
+    "Awaiting owner",
+    "Readings",
+    "Left",
+)
+PR_TEMPLATE = ROOT / ".github" / "pull_request_template.md"
+CLOSE_MILESTONE = SKILLS / "close-milestone" / "SKILL.md"
+
+
+def test_the_guide_names_the_summary_headings_in_order() -> None:
+    """The guide's "Session summary" lists the headings, "Not verified" among them."""
+    text = BUILD_GUIDE.read_text(encoding="utf-8")
+    assert "with the headings " + ", ".join(SUMMARY_HEADINGS) + "." in text
+
+
+def test_claude_md_names_the_summary_headings_in_order() -> None:
+    """CLAUDE.md's rule 10 lists the same headings, in the same order."""
+    text = " ".join(CLAUDE_MD.read_text(encoding="utf-8").split())
+    assert ": " + ", ".join(SUMMARY_HEADINGS) + ")" in text
+
+
+def test_the_close_milestone_skill_writes_the_summary_headings_in_order() -> None:
+    """The skill's summary step has one bullet per heading, in the guide's order."""
+    text = CLOSE_MILESTONE.read_text(encoding="utf-8")
+    bullets = re.findall(r"^   - ([A-Z][a-z]+(?: [a-z]+)?)[.:]", text, re.MULTILINE)
+    assert tuple(b for b in bullets if b in SUMMARY_HEADINGS) == SUMMARY_HEADINGS
+
+
+def test_the_pr_template_has_a_not_verified_line() -> None:
+    """Every PR body says what was not run or not checked (P25)."""
+    lines = PR_TEMPLATE.read_text(encoding="utf-8").splitlines()
+    assert any(line.startswith("Not verified: ") for line in lines)
