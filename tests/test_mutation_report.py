@@ -92,7 +92,8 @@ def test_a_failed_results_read_is_reported_with_what_was_listed(
 def test_the_workflow_stops_mutmut_cleanly_and_reports_whatever_happened() -> None:
     text = WORKFLOW.read_text(encoding="utf-8")
     assert "timeout --signal=INT --kill-after=5m 190m mutmut run" in text
-    assert "|| [ $? -eq 124 ]" in text
+    # The step's exit rule is checked by running it (tests/test_workflows.py, #372).
+    assert '[ "$status" -eq 124 ] || [ "$elapsed" -ge 11400 ]' in text
     assert "|| status=$?" in text and '--status "$status"' in text
 
 

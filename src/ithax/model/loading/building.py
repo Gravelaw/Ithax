@@ -84,7 +84,7 @@ from ithax.model.units import (
     read_quantity,
 )
 from ithax.model.validation import InstalledEngine, engine_issues
-from ithax.strict_json import is_number
+from ithax.strict_json import floats_exactly, is_number
 
 #: Each node with a list of arguments, and whether a count of them fits (#348).
 _ARITY: dict[str, Callable[[int], bool]] = {
@@ -1027,6 +1027,17 @@ class _Builder:
                 if problem.constraint is None
                 else f"constraint '{declared.constraints[problem.constraint].id}'"
             )
+            if problem.inexact:
+                self.issue(
+                    "E197",
+                    (*place, "terms", problem.term, "coefficient"),
+                    f"The 'coefficient' of term {problem.term + 1} in {where}, added to the "
+                    f"other coefficients of '{problem.variable}', gives a whole number a float "
+                    "cannot hold exactly, and the solver works in floats.",
+                    "Write coefficients whose sum is at most 2**53 (9,007,199,254,740,992) in "
+                    "size, or one a float holds exactly.",
+                )
+                return None
             self.issue(
                 "E123",
                 (*place, "terms", problem.term, "coefficient"),
@@ -1083,7 +1094,7 @@ class _Builder:
         JSON nesting limit (64 levels) bounds the recursion."""
         where = f"the 'expression' of {owner}"
         if is_number(raw):
-            number = self.number(raw, where, at)
+            number = self.exact_number(raw, where, at)
             return None if number is None else Expression("number", number=number)
         if isinstance(raw, dict) and len(raw) == 1:
             ((kind, value),) = raw.items()
@@ -1244,7 +1255,7 @@ class _Builder:
                     "Write one number here, or correct the table's 'over'.",
                 )
                 return
-            number = self.number(value, f"table '{name}' at {label}", at)
+            number = self.exact_number(value, f"table '{name}' at {label}", at)
             if number is not None:
                 values[members] = number
             return
@@ -1300,7 +1311,11 @@ class _Builder:
                 'Write a number, or {"$table": "<table id>"} naming a table.',
             )
             return None
-        return self.number(value, where, at)
+        return self.exact_number(value, where, at)
+
+    def exact_number(self, value: object, where: str, at: Segments) -> int | float | None:
+        """A plain number a float holds exactly (E123, then E197; #259)."""
+        return self.exact(self.number(value, where, at), where, at)
 
     def known_table(self, ref: TableRef, where: str, at: Segments, index: _Index) -> Table | None:
         """The table ``ref`` names; E176 when no table has that id. ``None`` also for a table
@@ -1510,11 +1525,35 @@ class _Builder:
                 f"the coefficient of '{variable_id}' in {owner}",
                 (*at, "linear", variable_id),
             )
+            number = self.exact(
+                number,
+                f"the coefficient of '{variable_id}' in {owner}",
+                at=(*at, "linear", variable_id),
+            )
             if number is None:
                 complete = False
             else:
                 coefficients[variable_id] = number
         return MappingProxyType(coefficients) if complete else None
+
+    def exact(self, number: int | float | None, where: str, at: Segments) -> int | float | None:
+        """``number``, or ``None`` with E197 when it is a whole number a float cannot hold
+        exactly (#259): HiGHS solves in floats, so the model would not be the one written."""
+        if number is None or floats_exactly(number):
+            return number
+        try:
+            becomes = f"a float would hold it as {int(float(number))}"
+        except OverflowError:
+            becomes = "it is beyond the largest float, about 1.8e308"
+        self.issue(
+            "E197",
+            at,
+            f"In {where}, {_show(number)} is a whole number a float cannot hold exactly: "
+            f"{becomes}, and the solver works in floats.",
+            "Write a number of at most 2**53 (9,007,199,254,740,992) in size, or one a float "
+            "holds exactly; rescale the model's units if it needs larger numbers.",
+        )
+        return None
 
     # --- run ---
 

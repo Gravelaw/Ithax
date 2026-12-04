@@ -40,6 +40,7 @@ __all__ = [
     "WRAPPING_DEPTH",
     "UnreadableJSON",
     "encode_json",
+    "floats_exactly",
     "is_finite_real",
     "is_number",
     "is_whole",
@@ -158,6 +159,18 @@ def is_finite_real(value: object) -> TypeGuard[int | float]:
     converted to a float, so a whole number above about 1.8e308 (``10**309``) is admitted
     rather than overflowing."""
     return is_whole(value) or (isinstance(value, float) and math.isfinite(value))
+
+
+def floats_exactly(value: int | float) -> bool:
+    """Whether a float holds the JSON number ``value`` exactly (#259): always for a float; for
+    a whole number, when it converts without overflow to a float equal to it (every whole
+    number up to 2**53 in size, and larger ones a float can write, such as 2**60)."""
+    if isinstance(value, float):
+        return True
+    try:
+        return int(float(value)) == value
+    except OverflowError:
+        return False
 
 
 def whole_in(value: object, minimum: int, maximum: int) -> int | None:
