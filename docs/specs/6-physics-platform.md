@@ -50,7 +50,7 @@ Decided by #313 (2026-12-04, option A with conditions). Spec 1 creates a run fol
    - mesh and check quality (E455, W463);
    - count the engine's problem size and estimate memory and time (E456, W461).
 
-   The job has progress and cancel, and falls under spec 1's run limits (E192 for time and memory) and process-group cleanup. Its output goes to a manager-owned project cache keyed by the SHA-256 of the geometry, region and mesh inputs plus the Gmsh version, as FMUs are cached (spec 5), so an unchanged model is not meshed again. One new route starts it ahead of a run, with an MCP tool and a parity test: `POST /v1/projects/{pid}/prepare`, answering with its issues and the estimate.
+   The job has progress and cancel, and falls under spec 1's run limits (E192 for time and memory) and process-group cleanup. Its output goes to a manager-owned project cache, as FMUs are cached (spec 5), so an unchanged model is not meshed again. The key is the SHA-256 of the resolved mesh inputs, not of the model's fields: the resolved preset and element order from `run.fidelity`; the resolved values of every parameter that geometry, regions or mesh refer to; the content hash of each imported STEP file; and the Gmsh version. The same model at two fidelity levels is two cache entries, and a changed parameter that the geometry uses misses the cache (review of #319). One new route starts it ahead of a run, with an MCP tool and a parity test: `POST /v1/projects/{pid}/prepare`, answering with its issues and the estimate.
 3. **Create.** On no error, the manager creates the run folder, copies the cached mesh to `runs/<rid>/mesh/model.msh`, and records its SHA-256 in the manifest. Adapters still write only in `engine/`.
 4. **Run.** `translate`, `run` and `collect` as in spec 1. `translate` starts no engine program. Every engine and pre-processing program (`blockMesh`, `decomposePar`) runs inside `run`, in a child process group the adapter stops and reaps on cancel.
 
@@ -485,6 +485,7 @@ Milestones are the placeholders of #315 until the owner confirms Phase 3's table
 - [ ] (P3-2) A STEP part is imported, regions named, meshed and viewed without leaving the app.
 - [ ] (P3-2) Region names survive a remesh at a different size and a change of a shape parameter.
 - [ ] (P3-2) A region rule that matches nothing, the wrong dimension, or several entities where one is needed is E450 or E451. A support and a load on the same motion is E452.
+- [ ] (P3-2) The same model prepared at Sketch, then at Standard fidelity, gives two cache entries; changing a parameter that the geometry, regions or mesh refer to misses the cache, and changing one they do not refer to hits it.
 - [ ] (P3-2) The prepare step runs in a worker process. A cancel during meshing leaves no process behind, and no run is created.
 - [ ] (P3-2) A mesh with an inverted element is E455; a minimum SICN below 0.1 gives W463.
 - [ ] (P3-3) The estimator's predicted peak memory is between 0.5 and 2 times the measured value for each annex A benchmark run of at least 10,000 equations: the cantilever and the plate at their two finest meshes, with each constant set fitted on the other benchmark. Measured on 4 cores in an 8 GiB control group, M10's proxy for the low tier.
@@ -515,7 +516,7 @@ The order "each annex passes its benchmarks before the next annex's work starts"
 - #307: spec 1's rule defines a separate process and a driver; the libraries imported in worker processes with their records; Gmsh on request, never bundled until the lawyer reads Blossom; pycalphad's bundled databases removed; Kratos through a driver; DWSIM not adopted.
 - #309: annex C's two gates; no OpenCourant package or Siemens library installed.
 - #312: material data's licence classes narrowed; spec 7's record and attribution rules.
-- #313: the prepare step as a manager-owned job with one route; `mesh` holds overrides only; E455 for inverted elements and W463 below 0.1; E456 on memory times 1.5 from 10,000 equations; W459 removed; compat fixtures.
+- #313: the prepare step as a manager-owned job with one route; its cache keyed by the resolved mesh inputs (preset and element order, referenced parameter values, STEP content hashes, Gmsh version), widened on review of this PR as a correction to the judge's condition, with an acceptance row; `mesh` holds overrides only; E455 for inverted elements and W463 below 0.1; E456 on memory times 1.5 from 10,000 equations; W459 removed; compat fixtures.
 - #314: fields in SI under `runs/<rid>/fields/`; routes under `/v1/runs/{rid}/`, the array route at `fields/arrays/`; the binary and JSON contracts; MCP tools for the index and probe only; a round-trip test before the text binds.
 
 - #308: engine installation on demand, no silent root installs, ParMETIS refused mechanically, routes marked run or not run, Yade and DWSIM conditions; corrections to the SU2, DAMASK, MFiX, preCICE, LAMMPS and Kratos lines.
