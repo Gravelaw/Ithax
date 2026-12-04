@@ -216,3 +216,19 @@ def test_dominance_with_a_tolerance_cannot_cycle() -> None:
     corners = [(b, b + 2, b + 1), (b + 1, b, b + 2), (b + 2, b + 1, b)]
     points = [Point(MappingProxyType(dict(zip("abc", c, strict=True))), {}) for c in corners]
     assert not any(_dominates(goals, p, q) for p in points for q in points)
+
+
+def test_a_goal_unbounded_on_the_first_optimum_adds_no_dominated_plan(tmp_path: Path) -> None:
+    # Review of PR #377: minimize x, maximize y, 0 <= x <= 1, y >= 0: y has no best, so no
+    # plan is Pareto optimal and none is reported, for either method.
+    for method in ("weighted_sum", "epsilon_constraint"):
+        document = two_goals(
+            method=method,
+            objectives=[{"id": "y_goal", "sense": "maximize", "linear": {"y": 1}}],
+        )
+        document["variables"] = [
+            {"id": "x", "type": "continuous", "lower": 0, "upper": 1},
+            {"id": "y", "type": "continuous", "lower": 0},
+        ]
+        document["constraints"] = []
+        assert front(document, tmp_path / method)["front"] == []

@@ -6,7 +6,8 @@ Nothing here optimizes: each point is a linear program built from the model's an
 f_k, each turned to a minimization by its sign s_i:
 
 - **Payoff table.** For each objective, its best value, then (lexicographically) the best
-  sum of the others' scaled values with it held there, so each row is Pareto optimal. The
+  sum of the others' scaled values with it held there, so each row is Pareto optimal; a row
+  whose second solve is not optimal (another goal unbounded there) is left out. The
   ideal is each objective's best; the nadir estimate its worst over the rows; the range
   their difference (1 where it is 0).
 - **Weighted sum.** For each weight vector of a grid of ``points - 1`` steps over the
@@ -112,7 +113,11 @@ def _payoff(
         if stop():
             return []
         lexicographic = _solve(program, _combined(others), (hold,), options)
-        rows.append(_point(goals, lexicographic if lexicographic.status == "optimal" else best))
+        # The first solve's plan is one of many when the others can still improve on its
+        # optimal face; unless the tie-break settles it, it is no Pareto point (review of
+        # PR #377), so the row is left out.
+        if lexicographic.status == "optimal":
+            rows.append(_point(goals, lexicographic))
     return rows
 
 
