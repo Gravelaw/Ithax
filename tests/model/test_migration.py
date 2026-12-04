@@ -165,7 +165,7 @@ def test_a_fresh_program_has_no_migration_registered() -> None:
 
 
 def test_format_version_is_shared_with_the_schema_pass() -> None:
-    assert FORMAT_VERSION == "0.5"
+    assert FORMAT_VERSION == "0.6"
     assert SCHEMA_FORMAT_VERSION is FORMAT_VERSION
 
 
@@ -299,7 +299,7 @@ def test_a_major_with_a_migration_can_be_opened_after_converting() -> None:
         f"{FORMAT_VERSION}."
     )
     assert issue.hint == (
-        "This program can convert the file to format version 0.5. Convert it when the "
+        "This program can convert the file to format version 0.6. Convert it when the "
         "program offers to; the file is rewritten only after you agree."
     )
 
@@ -309,7 +309,7 @@ def test_the_schema_pass_says_when_a_file_can_be_converted(test_migrations: None
     document["format_version"] = TEST_VERSION
     issue = only(schema_pass(document))
     assert issue.code == "E101"
-    assert "can convert the file to format version 0.5" in issue.hint
+    assert "can convert the file to format version 0.6" in issue.hint
 
 
 def test_loading_never_migrates(test_migrations: None) -> None:
@@ -511,18 +511,18 @@ OLDER_MINOR_FILES = sorted(
 )
 
 
-def test_the_reader_is_0_5_and_its_minor_changes_need_no_migration() -> None:
+def test_the_reader_is_0_6_and_its_minor_changes_need_no_migration() -> None:
     """Spec 1 "Versioning": a minor increase is additive, so format 0.2 (the indexed
     optimization keys), 0.3 (rate units, #77) and 0.4 (component settings, #352) register
     no migration."""
-    assert FORMAT_VERSION == "0.5"
+    assert FORMAT_VERSION == "0.6"
     assert MIGRATIONS.pairs() == ()
 
 
 @pytest.mark.parametrize(
     "path", OLDER_MINOR_FILES, ids=[f"{path.parent.name}/{path.name}" for path in OLDER_MINOR_FILES]
 )
-def test_the_0_1_examples_and_benchmarks_still_open_under_the_0_5_reader(path: Path) -> None:
+def test_the_0_1_examples_and_benchmarks_still_open_under_the_0_6_reader(path: Path) -> None:
     document = json.loads(path.read_text(encoding="utf-8"))
     if path.parent.name == "transport":
         assert document["format_version"] == "0.2"
@@ -530,6 +530,8 @@ def test_the_0_1_examples_and_benchmarks_still_open_under_the_0_5_reader(path: P
         assert document["format_version"] == "0.4"  # #352
     elif path.parent.name == "mm1_reneging":
         assert document["format_version"] == "0.5"  # #353
+    elif path.parent.name == "assemble_deterministic":
+        assert document["format_version"] == "0.6"  # #354
     else:
         assert document["format_version"] == "0.1"
     result = load_document(document)

@@ -11,7 +11,7 @@ parallel up to ``workers``.
 from ithax.engines.process.adapter import ProcessAdapter
 from ithax.model.catalogue import PROCESS_TYPES, output_ports
 
-# Spec 2 "Process block library" and "Block reference": the twelve types, written out here
+# Spec 2 "Process block library" and "Block reference": the types, written out here
 # rather than read from the catalogue, so that a type lost from both would still fail.
 SPEC_2_TYPES = {
     "source",
@@ -21,6 +21,7 @@ SPEC_2_TYPES = {
     "branch",
     "batch",
     "unbatch",
+    "assemble",
     "store",
     "resource_pool",
     "schedule",

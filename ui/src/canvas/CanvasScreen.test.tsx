@@ -815,6 +815,23 @@ describe("the properties panel", () => {
     await settled(toolbar);
     expect(service.component("shifts")?.params.shifts).toEqual([{ capacity: 2 }]);
   });
+  it("names an assemble's parts, which become its input ports", { timeout: 20_000 }, async () => {
+    const model = coffeeShop();
+    model.components?.push({ id: "kit", type: "assemble", params: {}, ui: { x: 0, y: 200 } });
+    const { fake, service, toolbar, user } = renderCanvas({ model });
+    await select(user, "kit");
+    await user.type(screen.getByRole("textbox", { name: "Add to parts" }), "wheel{Enter}");
+    await settled(toolbar);
+    expect(sentEdits(fake).at(-1)).toEqual([
+      { edit: "set_setting", id: "kit", path: "/parts", value: { wheel: 1 } },
+    ]);
+    await user.clear(screen.getByRole("textbox", { name: "wheel" }));
+    await user.type(screen.getByRole("textbox", { name: "wheel" }), "2{Enter}");
+    await settled(toolbar);
+    expect(service.component("kit")?.params.parts).toEqual({ wheel: 2 });
+    await waitFor(() => expect(node("kit").querySelectorAll(".port.target")).toHaveLength(1));
+  });
+
   // Review of PR #373: an object with fixed fields (`arrival_rate`) has a field per key.
   it("edits a source's arrival rate, its period and its pieces, field by field", {
     timeout: 20_000,

@@ -1,0 +1,72 @@
+{
+  "format_version": "0.6",
+  "meta": {
+    "name": "Assembly, deterministic benchmark",
+    "description": "Spec 2 benchmark assembly (#354, D11): source a every 1 min and source b every 1.5 min, both from 0, into an assemble block taking 2 parts from a and 1 from b, then a sink. Item k is made when a's part 2k + 1 arrives, at 2k + 1 min, so 3,000 items in 6,000 min."
+  },
+  "domain": "process",
+  "components": [
+    {
+      "id": "a",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "constant",
+          "value": "1 min"
+        }
+      }
+    },
+    {
+      "id": "b",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "constant",
+          "value": "1.5 min"
+        }
+      }
+    },
+    {
+      "id": "kit",
+      "type": "assemble",
+      "params": {
+        "parts": {
+          "a": 2,
+          "b": 1
+        }
+      }
+    },
+    {
+      "id": "exit",
+      "type": "sink",
+      "params": {}
+    }
+  ],
+  "connections": [
+    {
+      "from": "a.out",
+      "to": "kit.a"
+    },
+    {
+      "from": "b.out",
+      "to": "kit.b"
+    },
+    {
+      "from": "kit.out",
+      "to": "exit.in"
+    }
+  ],
+  "experiments": [
+    {
+      "id": "benchmark",
+      "length": "100 h",
+      "warmup": "0 h",
+      "replications": 2,
+      "seed": 1020
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}

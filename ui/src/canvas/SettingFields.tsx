@@ -766,6 +766,64 @@ function KeyedField({
   );
 }
 
+/** An object whose keys the user names, such as an assemble's `parts` (issue 354). */
+function NamedField({
+  ctx,
+  setting,
+  segments,
+  required,
+}: {
+  ctx: FieldContext;
+  setting: SettingDescription;
+  segments: Segments;
+  required: boolean;
+}) {
+  const busy = useBusy();
+  const id = useId();
+  const value = valueAt(ctx.component.params, segments);
+  const keys =
+    typeof value === "object" && value !== null && !Array.isArray(value) ? Object.keys(value) : [];
+  const values = setting.values ?? PLAIN;
+  const name = words(setting.name).toLowerCase();
+  return (
+    <fieldset className="group">
+      <legend className="field-label">{labelOf(setting, required)}</legend>
+      <FieldIssues issues={ctx.issues.get(pointer(segments))} />
+      {keys.map((key) => (
+        <div key={key} className="row-group">
+          <ValueField
+            ctx={ctx}
+            setting={values}
+            segments={[...segments, key]}
+            required
+            label={key}
+          />
+          <button
+            type="button"
+            className="secondary small-button"
+            {...lock(ctx.readOnly, busy)}
+            onClick={() => clear(ctx, [...segments, key])}
+          >
+            Remove {key}
+          </button>
+        </div>
+      ))}
+      <Field label={`Add to ${name}`} htmlFor={id} issues={undefined}>
+        <CommitInput
+          id={id}
+          value=""
+          mono
+          readOnly={ctx.readOnly}
+          onCommit={(text) => {
+            const key = text.trim();
+            if (key !== "" && !keys.includes(key)) write(ctx, [...segments, key], 1);
+          }}
+        />
+      </Field>
+    </fieldset>
+  );
+}
+
 /** A list of objects with fixed fields, such as a schedule's `shifts`. */
 function RowsField({
   ctx,
@@ -920,6 +978,9 @@ export function SettingField({
   if (setting.kind === "object") {
     if (setting.keyed_by) {
       return <KeyedField ctx={ctx} setting={setting} segments={segments} required={required} />;
+    }
+    if (setting.values) {
+      return <NamedField ctx={ctx} setting={setting} segments={segments} required={required} />;
     }
     if (setting.many && setting.fields) {
       return <RowsField ctx={ctx} setting={setting} segments={segments} required={required} />;

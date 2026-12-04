@@ -19,7 +19,11 @@ export type Category = "flow" | "work" | "resource" | "other";
 
 export const GROUPS: readonly { category: Category; label: string; types: readonly string[] }[] = [
   { category: "flow", label: "Flow", types: ["source", "sink", "delay", "branch"] },
-  { category: "work", label: "Work", types: ["server", "queue", "batch", "unbatch", "store"] },
+  {
+    category: "work",
+    label: "Work",
+    types: ["server", "queue", "batch", "unbatch", "assemble", "store"],
+  },
   { category: "resource", label: "Resources", types: ["resource_pool", "schedule", "failure"] },
 ];
 
@@ -105,7 +109,8 @@ export function splitEnd(end: string): [string, string] | null {
   return [end.slice(0, dot), end.slice(dot + 1)];
 }
 
-/** A component's ports: its type's inputs and outputs, a branch's routes as outputs. */
+/** A component's ports: its type's inputs and outputs, a branch's routes as outputs and an
+ * assemble's parts as inputs. */
 export function portsOf(
   component: Component,
   type: ComponentType | undefined,
@@ -118,7 +123,16 @@ export function portsOf(
       ? listed.filter((item): item is string => typeof item === "string")
       : [];
   }
-  return { inputs: type.inputs, outputs };
+  let inputs = type.inputs;
+  if (type.inputs_from) {
+    // An assemble's input ports are the keys of its `parts` (issue 354).
+    const parts = own(component.params, type.inputs_from);
+    inputs =
+      typeof parts === "object" && parts !== null && !Array.isArray(parts)
+        ? Object.keys(parts)
+        : [];
+  }
+  return { inputs, outputs };
 }
 
 /** What kind of reference line a setting draws (`design-system.md` "Line styles"). */

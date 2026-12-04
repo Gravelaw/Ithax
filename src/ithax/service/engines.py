@@ -96,6 +96,7 @@ def describe_component(
         "inputs": list(block.inputs),
         "outputs": list(block.outputs),
         "outputs_from": block.outputs_from,
+        "inputs_from": block.inputs_from,
         "settings": [describe_setting(spec) for spec in block.settings],
         "metrics": list(block.metrics),
     }

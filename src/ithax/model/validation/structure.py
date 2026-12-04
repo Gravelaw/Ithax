@@ -69,6 +69,7 @@ def identifier_issues(model: Model) -> list[Issue]:
     issues += _reserved(components, RESERVED_COMPONENT_IDS)
     for index, component in enumerate(model.components):
         issues += _route_issues(index, component)
+        issues += _part_issues(index, component)
     parameters = [
         _Entry(name, ("parameters", name), None, "The id of a parameter", f"parameter {name}")
         for name in model.parameters
@@ -202,6 +203,48 @@ def _route_issues(index: int, component: Component) -> list[Issue]:
         f"each route of {_quote(component.id)} names its own output port",
         hint="Remove the repeated route, or rename it.",
     )
+
+
+def _part_issues(index: int, component: Component) -> list[Issue]:
+    """For an assemble's ``parts`` (#354; judge decision on #359): E123 when it has no
+    entry, E111 for a key that is not an identifier, and E123 for the key ``out``, the
+    block's output port; each key names an input port."""
+    block = PROCESS_TYPES[component.type]
+    if block.inputs_from is None:
+        return []
+    parts = component.settings[block.inputs_from]  # required, so present when built
+    assert isinstance(parts, Mapping)
+    at = ("components", index, "params", block.inputs_from)
+    if not parts:
+        return [
+            _issue(
+                "E123",
+                at,
+                f"The '{block.inputs_from}' of {_quote(component.id)} is empty; it needs at "
+                "least one part.",
+                'Add a part: its input port\'s name and how many it takes, as in {"wheel": 2}.',
+                component.id,
+            )
+        ]
+    entries = [
+        _Entry(name, (*at, name), component.id, f"A part of {_quote(component.id)}", "")
+        for name in parts
+        if name not in block.outputs
+    ]
+    issues = _identifier_list(entries, "")
+    issues += [
+        _issue(
+            "E123",
+            (*at, name),
+            f"A part of {_quote(component.id)} is named {_quote(name)}, the name of its output "
+            "port.",
+            "Name the part after what it is, as in 'wheel'.",
+            component.id,
+        )
+        for name in parts
+        if name in block.outputs
+    ]
+    return issues
 
 
 def _identifier_list(

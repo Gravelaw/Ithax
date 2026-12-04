@@ -264,11 +264,14 @@ NEWER_SETTINGS: Mapping[tuple[str, str], str] = MappingProxyType(
         ("queue", "patience"): "5",
     }
 )
+#: Component types added after format 0.3, with the minor that added each (#354).
+NEWER_TYPES: Mapping[str, str] = MappingProxyType({"assemble": "6"})
 
 
 def _newer_settings(document: Mapping[str, Any]) -> list[Issue]:
-    """E100 for each component setting of ``NEWER_SETTINGS`` in a file whose minor is
-    older than the one that added it: a reader of that minor would not know it."""
+    """E100 for each component type of ``NEWER_TYPES`` and each component setting of
+    ``NEWER_SETTINGS`` in a file whose minor is older than the one that added it: a reader
+    of that minor would not know it."""
     components = document.get("components")
     if document.get("domain") != "process" or not isinstance(components, list):
         return []
@@ -277,6 +280,19 @@ def _newer_settings(document: Mapping[str, Any]) -> list[Issue]:
         given = component.get("params") if isinstance(component, dict) else None
         kind = component.get("type") if isinstance(component, dict) else None
         if not isinstance(given, dict) or not isinstance(kind, str):
+            continue
+        added = NEWER_TYPES.get(kind)
+        if added is not None and _older_than(document, added):
+            issues.append(
+                _issue(
+                    ["components", index, "type"],
+                    document,
+                    f"The component type '{kind}' of '{component.get('id')}' arrived in "
+                    f"format version 0.{added}, but this file is format version "
+                    f"{document['format_version']}, which has no '{kind}'.",
+                    f"Set 'format_version' to \"0.{added}\", or use another type.",
+                )
+            )
             continue
         for key in given:
             minor = NEWER_SETTINGS.get((kind, key))

@@ -256,6 +256,11 @@ class Block:
         except KeyError:
             raise ValueError(f"output port '{self.id}.{port}' is not connected") from None
 
+    def inlet(self, port: str) -> Block:
+        """What an item reaching input port ``port`` is given to: the block itself, or for
+        an ``assemble`` one block per input (#354)."""
+        return self
+
     def bind(self, blocks: Mapping[str, Block]) -> None:
         """Finds the blocks its settings name (a server's ``pool``, a schedule's or failure's
         ``target``), once every block exists and before any starts; most name none."""
@@ -1010,6 +1015,57 @@ class Queue(Block):
         return {"queue_length": self.queue_length.value}
 
 
+class _Inlet(Block):
+    """One input of an ``assemble``: it always accepts and passes each item on with its
+    port; it counts 0 waiting items for ``shortest_queue`` (judge decision on #359)."""
+
+    def __init__(self, owner: Assemble, port: str) -> None:
+        super().__init__(f"{owner.id}.{port}", {}, owner.context, owner.rng)
+        self.owner = owner
+        self.port = port
+
+    def receive(self, item: Item) -> None:
+        self.owner.take(self.port, item)
+
+
+class Assemble(Block):
+    """Takes ``parts[port]`` items from each input port and makes one item of them (spec 2
+    "Assembly"; #354, D11; judge decision on #359): a batch holding the parts, by port name
+    (code point) and then in arrival order, created at the earliest part's creation time.
+    Parts wait first in, first out per input, and the inputs always accept; an assembled
+    item the next block refuses waits for space there, as a formed batch does."""
+
+    outputs = ("out",)
+
+    def configure(self, settings: Mapping[str, Any]) -> None:
+        self.parts = {str(port): int(count) for port, count in settings["parts"].items()}
+        self.held: dict[str, deque[Item]] = {port: deque() for port in self.parts}
+        self._inlets: dict[str, _Inlet] = {}
+
+    def inlet(self, port: str) -> Block:
+        if port not in self.parts:
+            raise ValueError(f"'{self.id}' has no input port '{port}'")
+        if port not in self._inlets:
+            self._inlets[port] = _Inlet(self, port)
+        return self._inlets[port]
+
+    def take(self, port: str, item: Item) -> None:
+        item.arrived = self.now
+        self.held[port].append(item)
+        if all(len(self.held[name]) >= count for name, count in self.parts.items()):
+            self._assemble()
+
+    def _assemble(self) -> None:
+        parts: list[Item] = []
+        for port in sorted(self.parts):
+            line = self.held[port]
+            parts += [line.popleft() for _ in range(self.parts[port])]
+        made = Item(
+            created=min(part.created for part in parts), arrived=self.now, contents=tuple(parts)
+        )
+        self.send(made, self.target("out"), _nothing)
+
+
 class Batch(Block):
     """Collects ``size`` units and releases them as one batch, created when its first unit
     was. With ``timeout``, a batch still collecting when that time has passed since its
@@ -1329,6 +1385,7 @@ BLOCK_TYPES: Mapping[str, type[Block]] = MappingProxyType(
         "queue": Queue,
         "batch": Batch,
         "unbatch": Unbatch,
+        "assemble": Assemble,
         "store": Store,
         "resource_pool": ResourcePool,
         "schedule": Schedule,

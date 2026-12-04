@@ -268,6 +268,7 @@ export interface ComponentType {
   inputs: string[];
   outputs: string[];
   outputs_from: string | null;
+  inputs_from?: string | null;
   settings: SettingDescription[];
   metrics: string[];
 }

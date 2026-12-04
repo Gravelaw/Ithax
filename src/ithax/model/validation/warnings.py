@@ -308,7 +308,7 @@ def _outputs(
     if inflow is None or not inflow:
         return {port: inflow for port in ports}  # nothing known, or nothing arrives
     stops = (
-        component.type == "store"
+        component.type in ("store", "assemble")  # an assembly's rate is not propagated
         or "patience" in settings  # a loss point (#353)
         or (component.type == "queue" and settings.get("on_full") == "discard")
         or (component.type == "batch" and "timeout" in settings)
