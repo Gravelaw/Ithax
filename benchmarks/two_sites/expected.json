@@ -1,0 +1,30 @@
+[
+  {
+    "metric": "objective",
+    "value": 5.45,
+    "method": "sig_figs_4",
+    "source": "Enumerated over the 7 choices of at most two sites: with a site open its output is its target, else 0; y = (0, 1, 1) costs 1.2 + 2.0 + 1.5^2 = 5.45, the least (y = (1, 1, 0) costs 2 + 9 = 11, y = (1, 0, 1) 2.8 + 6.25 = 9.05); docs/research/spec-2-nonlinear-engine-trial.md",
+    "milestone": "M20"
+  },
+  {
+    "metric": "variables.y0",
+    "value": 0.0,
+    "method": "sig_figs_4",
+    "source": "Enumerated over the 7 choices of at most two sites: with a site open its output is its target, else 0; y = (0, 1, 1) costs 1.2 + 2.0 + 1.5^2 = 5.45, the least (y = (1, 1, 0) costs 2 + 9 = 11, y = (1, 0, 1) 2.8 + 6.25 = 9.05); docs/research/spec-2-nonlinear-engine-trial.md",
+    "milestone": "M20"
+  },
+  {
+    "metric": "variables.y1",
+    "value": 1.0,
+    "method": "sig_figs_4",
+    "source": "Enumerated over the 7 choices of at most two sites: with a site open its output is its target, else 0; y = (0, 1, 1) costs 1.2 + 2.0 + 1.5^2 = 5.45, the least (y = (1, 1, 0) costs 2 + 9 = 11, y = (1, 0, 1) 2.8 + 6.25 = 9.05); docs/research/spec-2-nonlinear-engine-trial.md",
+    "milestone": "M20"
+  },
+  {
+    "metric": "variables.y2",
+    "value": 1.0,
+    "method": "sig_figs_4",
+    "source": "Enumerated over the 7 choices of at most two sites: with a site open its output is its target, else 0; y = (0, 1, 1) costs 1.2 + 2.0 + 1.5^2 = 5.45, the least (y = (1, 1, 0) costs 2 + 9 = 11, y = (1, 0, 1) 2.8 + 6.25 = 9.05); docs/research/spec-2-nonlinear-engine-trial.md",
+    "milestone": "M20"
+  }
+]

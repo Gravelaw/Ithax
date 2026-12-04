@@ -28,8 +28,9 @@ def test_engines_lists_the_installed_adapters(client: TestClient) -> None:
     response = client.get("/v1/engines")
     assert response.status_code == 200
     engines = response.json()
-    assert [engine["name"] for engine in engines] == ["highs", "simpy"]
-    simpy = engines[1]
+    assert [engine["name"] for engine in engines] == ["highs", "scip", "simpy"]
+    simpy = engines[2]
+    assert engines[1]["invocation"] == "process" and engines[1]["licence"] == "Apache-2.0"
     assert simpy == {
         "name": "simpy",
         "version": installed_adapters()["simpy"].version,

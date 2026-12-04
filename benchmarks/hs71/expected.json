@@ -1,0 +1,37 @@
+[
+  {
+    "metric": "objective",
+    "value": 17.0140173,
+    "method": "sig_figs_4",
+    "source": "Hock, W. and Schittkowski, K. (1981), Test Examples for Nonlinear Programming Codes, Lecture Notes in Economics and Mathematical Systems 187, Springer, problem 71: f* = 17.0140173 at x* = (1, 4.7429994, 3.8211503, 1.3794082); docs/research/spec-2-nonlinear-engine-trial.md",
+    "milestone": "M20"
+  },
+  {
+    "metric": "variables.x1",
+    "value": 1.0,
+    "method": "sig_figs_4",
+    "source": "Hock, W. and Schittkowski, K. (1981), Test Examples for Nonlinear Programming Codes, Lecture Notes in Economics and Mathematical Systems 187, Springer, problem 71: f* = 17.0140173 at x* = (1, 4.7429994, 3.8211503, 1.3794082); docs/research/spec-2-nonlinear-engine-trial.md",
+    "milestone": "M20"
+  },
+  {
+    "metric": "variables.x2",
+    "value": 4.7429994,
+    "method": "sig_figs_4",
+    "source": "Hock, W. and Schittkowski, K. (1981), Test Examples for Nonlinear Programming Codes, Lecture Notes in Economics and Mathematical Systems 187, Springer, problem 71: f* = 17.0140173 at x* = (1, 4.7429994, 3.8211503, 1.3794082); docs/research/spec-2-nonlinear-engine-trial.md",
+    "milestone": "M20"
+  },
+  {
+    "metric": "variables.x3",
+    "value": 3.8211503,
+    "method": "sig_figs_4",
+    "source": "Hock, W. and Schittkowski, K. (1981), Test Examples for Nonlinear Programming Codes, Lecture Notes in Economics and Mathematical Systems 187, Springer, problem 71: f* = 17.0140173 at x* = (1, 4.7429994, 3.8211503, 1.3794082); docs/research/spec-2-nonlinear-engine-trial.md",
+    "milestone": "M20"
+  },
+  {
+    "metric": "variables.x4",
+    "value": 1.3794082,
+    "method": "sig_figs_4",
+    "source": "Hock, W. and Schittkowski, K. (1981), Test Examples for Nonlinear Programming Codes, Lecture Notes in Economics and Mathematical Systems 187, Springer, problem 71: f* = 17.0140173 at x* = (1, 4.7429994, 3.8211503, 1.3794082); docs/research/spec-2-nonlinear-engine-trial.md",
+    "milestone": "M20"
+  }
+]
