@@ -6,6 +6,7 @@ workers run; progress reports a fraction and "Scenario 1 of 2, replication 12 of
 """
 
 import copy
+import gc
 import multiprocessing
 import re
 import threading
@@ -17,6 +18,7 @@ import pytest
 from conftest import ModelMaker, line
 
 from ithax.engines.adapter import Progress, RunIssue
+from ithax.engines.process import runner
 from ithax.engines.process.runner import (
     REPLICATIONS_SCHEMA,
     init_worker,
@@ -226,11 +228,21 @@ def test_a_worker_reads_the_input_once_and_runs_pairs(
     engine = two_scenarios(make_model, tmp_path, length="30 min")
     stop = multiprocessing.get_context("spawn").Event()
     init_worker(str(tmp_path), stop)
-    serial = run_all(tmp_path, engine, lambda progress: None, threading.Event(), 1)
-    assert serial is not None
-    assert run_task(1, 2) == serial[(1, 2)]
-    stop.set()
-    assert run_task(0, 0) is None
+    try:
+        serial = run_all(tmp_path, engine, lambda progress: None, threading.Event(), 1)
+        assert serial is not None
+        assert run_task(1, 2) == serial[(1, 2)]
+        stop.set()
+        assert run_task(0, 0) is None
+    finally:
+        # This process is not a worker: it lets go of the stop event, and collects the
+        # SimPy graphs that still hold it here, rather than leave the event to a later
+        # collection, which on Python 3.12 can run inside the multiprocessing resource
+        # tracker and raise ReentrantCallError (#298).
+        runner._worker_input.clear()
+        runner._worker_stop.clear()
+        del stop
+        gc.collect()
 
 
 def test_the_table_has_the_spec_columns_in_scenario_and_replication_order(

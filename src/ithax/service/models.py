@@ -19,7 +19,7 @@ from __future__ import annotations
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 from starlette.concurrency import run_in_threadpool
 from starlette.websockets import WebSocket
 
@@ -28,6 +28,7 @@ from ithax.service.errors import ServiceError
 from ithax.service.events import forward
 from ithax.service.model_store import base_revision
 from ithax.service.state import ServiceState, service_state
+from ithax.strict_json import MAX_DEPTH, nesting_depth
 
 __all__ = ["EditBatch", "router"]
 
@@ -45,6 +46,14 @@ class EditBatch(BaseModel):
 
     edits: Any
     base_revision: int | None = None
+
+    @field_validator("edits", mode="plain")
+    @classmethod
+    def _bounded(cls, edits: object) -> object:
+        """The body, one level above ``edits``, nests at most ``MAX_DEPTH`` levels (#290)."""
+        if nesting_depth(edits, MAX_DEPTH - 1) > MAX_DEPTH - 1:
+            raise ValueError(f"the request nests more than {MAX_DEPTH} levels deep")
+        return edits
 
 
 @router.get("/{pid}/model")

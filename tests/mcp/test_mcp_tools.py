@@ -34,6 +34,7 @@ from mcp_support import (
 from ithax.mcp.client import ServiceClient
 from ithax.mcp.tools import TOOLS, check_arguments, run_tool, tool_named
 from ithax.service.discovery import ServiceInfo
+from ithax.strict_json import MAX_DEPTH, nesting_depth
 
 COFFEE_SHOP = ROOT / "examples" / "coffee_shop.json"
 READ_TOOLS = {
@@ -278,6 +279,28 @@ def test_list_projects_get_model_and_validate_model(
         validated = await mcp_client.call_tool("validate_model", {"project_id": pid})
         assert not validated.is_error
         assert payload(validated) == {"revision": 1, "issues": []}
+
+    run(check, client)
+
+
+def test_get_model_serves_a_model_of_64_levels(client: ServiceClient, http: httpx2.Client) -> None:
+    """A model at the 64-level limit (#290) comes back through ``GET .../model``, whose
+    ``{model, revision}`` answer is one level deeper, and through the MCP client, which reads
+    that answer with ``read_json`` (review of PR #302)."""
+    pid = new_project(http)
+    deep: object = 0
+    for _ in range(60):
+        deep = [deep]
+    model = json.loads(COFFEE_SHOP.read_text(encoding="utf-8"))
+    model["components"][0]["ui"] = {"n": deep}  # the file: 3 + 1 + 60 = 64 levels
+    assert nesting_depth(model) == MAX_DEPTH
+    assert http.put(f"/v1/projects/{pid}/model", json=model).status_code == 200
+    assert http.get(f"/v1/projects/{pid}/model").json()["model"] == model
+
+    async def check(mcp_client: Client) -> None:
+        result = await mcp_client.call_tool("get_model", {"project_id": pid})
+        assert not result.is_error
+        assert payload(result) == {"model": model, "revision": 1}
 
     run(check, client)
 

@@ -14,7 +14,7 @@ The build guide's rule 5 and its "Questions before a milestone" procedure (owner
    - a target platform;
    - a guide rule, a milestone or a convention.
 
-   Anything else is a **reversible reading**. Take the simplest reading and record it in `docs/DECISIONS.md` (and in the spec, with a dated line). List it in one line under "Readings" in the session summary. Do not file it.
+   Anything else is a **reversible reading**. Take the simplest reading and record it in a decision record under `docs/decisions/` (and in the spec, with a dated line). List it in one line under "Readings" in the session summary. Do not file it.
 2. Check that no open issue already asks it.
 3. Open a GitHub issue from `.github/ISSUE_TEMPLATE/` (research or chore), titled `Owner decision: <the question>`. Give it the labels `phase:*` and `type:research`.
    - **Why and what:** the question in one sentence, and what prompted it.
@@ -25,4 +25,4 @@ The build guide's rule 5 and its "Questions before a milestone" procedure (owner
    - **Source:** the spec section or the issue.
 4. List it under "Awaiting owner" in the session summary, with its default and date (at most ten items).
    - Build only what does not depend on it.
-5. If the date passes unanswered, record it in `docs/DECISIONS.md` as "default applied" and go ahead.
+5. If the date passes unanswered, record it in `docs/decisions/` as "default applied" and go ahead.

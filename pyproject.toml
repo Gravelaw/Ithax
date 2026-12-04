@@ -8,7 +8,7 @@ description = "Low-code simulation, modelling and optimization (working name)"
 readme = "README.md"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 dynamic = ["version"]
 dependencies = [
     "defusedxml>=0.7.1",
@@ -129,7 +129,7 @@ known-third-party = ["mcp"]
 "docs/research/spec-7-trials/**" = ["ANN", "TID251", "E501"]
 
 [tool.mypy]
-python_version = "3.11"
+python_version = "3.12"
 strict = true
 files = ["src", "tests", "scripts/package_linux.py", "scripts/hooks", "scripts/decisions_append_only.py"]
 
