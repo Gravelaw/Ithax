@@ -1,59 +1,104 @@
-# Merge readiness while Codex cannot review
+# Merge readiness while Codex review is unavailable
 
 ## Status
 
 Accepted, 2026-12-04, M17. Judge decision (owner-delegated, 2026-12-04), under
-`2026-12-03-judge-delegation.md`; the owner may overrule it. Rule A stands; Rule B is
-temporary. The text of the rules is as the orchestrating session relayed it on 2026-12-04.
+`2026-12-03-judge-delegation.md`; the owner may overrule it. Rule A and its amendment stand;
+Rule B is temporary. The Decision below is the judge's text as the orchestrating session
+relayed it verbatim.
 
 ## Context
 
-The guide's "Merge readiness" asks, for a PR's current head SHA, that Codex's last review
-refer to that SHA. On 2026-12-04 Codex reached its usage limit (its reply on #303), so no new
-Codex review runs until it resets. Two cases then block merging: a head that differs from a
-Codex-cleared commit only by a merge of `main` (as the orchestrator's update-branch makes),
-and a PR Codex has not reviewed at all.
+Codex replied on PR #303 "You have reached your Codex usage limits for code reviews". The
+guide's "Merge readiness" (P19) asks, for a PR's current head SHA, that Codex's last review
+refer to that SHA, so no PR could merge: neither a head that differs from a Codex-cleared
+commit only by a merge of `main`, nor a PR Codex has not reviewed at all.
 
 ## Decision
 
-**Rule A (standing).** A head that differs from a Codex-cleared commit only by a merge of
-`main`, with no conflicts and the same PR patch-id, may merge on green CI and 0 open threads.
-The patch-ids go in the record.
+**Judge decision (owner-delegated), 2026-12-04: merge readiness while Codex review is
+unavailable.** Codex replied on PR #303 "You have reached your Codex usage limits for code
+reviews". Until Codex reviews again, the merge-readiness check (guide "Merge readiness",
+P19) is applied as follows. Everything else in the check is unchanged: CI all-green on the
+head SHA, 0 unresolved review threads, mergeable state clean, not a draft, base `main`,
+squash merge pinned to the SHA, and start again if a commit is pushed after these were read.
 
-**Rule A, amendment of 2026-12-04: stacked PRs after a squash merge.** A merge of `main` whose
-conflicts are resolved to `main`'s exact version still counts as Rule A when:
+**Rule A (merge-of-main heads; standing rule, does not lapse).** A PR may merge without a
+Codex review of its head SHA when all of these hold:
 
-1. Codex cleared the PR's own diff `B..C`, and all threads are resolved;
-2. `git diff --name-only origin/main <head>` lists only files that are in
-   `git diff --name-only B C`;
-3. `git diff origin/main <head> | git patch-id` equals `git diff B C | git patch-id`;
-4. every other file is identical to `main`;
-5. CI is green on the head, and `main` hasn't moved since the checks were read;
-6. lower PRs in the stack merge first.
+1. Codex completed a review of an earlier commit C of the PR with
+   `has_unresolved_findings=false`, and every thread is resolved.
+2. Every commit after C on the PR branch is a merge commit whose first parent is C (or an
+   earlier such merge) and whose second parent is a commit on `main`.
+3. The PR's own diff is unchanged:
+   `git diff $(git merge-base C <main-parent>) C | git patch-id` equals
+   `git diff <main-parent> <head> | git patch-id`. Both IDs are copied into the merge record.
+4. CI is all-green on the new head, recorded with its run ID and head SHA.
 
-If condition 2 or 3 fails, Rule B applies. A hand edit to a file is allowed only if
-conditions 2 and 3 still hold afterwards.
+If the merge needed conflict resolution, or condition 3 fails, the head counts as new content
+and Rule B applies, except as the amendment below allows.
 
-**Rule B (temporary).**
+**Rule A, amendment of 2026-12-04 (stacked PRs after a squash merge).** A merge of `main`
+into a PR branch that needed conflict resolution still falls under Rule A when all of these
+hold, each copied from a named command's output into the merge record:
 
-- PRs that change shipped product code wait for Codex: `src/ithax/`, `ui/` outside tests,
-  `desktop/`, `packaging/`, the model format, or `/v1`.
-- Other PRs may merge on a substitute review. That is an independent reviewer subagent, given
-  only the diff and `AGENTS.md`. Its findings are posted as threads and handled like Codex
-  findings, then it re-reviews the final head SHA.
-- Codex findings opened before the outage must still be fixed.
-- Each B-merged PR is listed in #332 for a catch-up Codex review.
-- Rule B lapses at the first completed Codex review. The orchestrating session comes back to
-  the judge on 2026-12-07 if Codex is still out.
+1. The PR was stacked on a PR that has since been squash-merged into `main`, and Codex
+   completed a review of the PR's commit C with `has_unresolved_findings=false`, covering at
+   least the PR's own diff (stack base B to C). All threads are resolved.
+2. `git diff --name-only origin/main <head>` lists only files that appear in
+   `git diff --name-only B C`.
+3. `git diff origin/main <head> | git patch-id` equals `git diff B C | git patch-id`.
+4. Every other file is identical to `main`. Condition 2 already implies this, since
+   `git diff origin/main <head>` shows no other path; record that output.
+5. CI is all-green on the head, with run ID and head SHA, and `origin/main` has not moved
+   since conditions 2 to 4 were read, or they are read again.
+6. A lower PR of the stack is merged before the PR above it.
+
+If condition 2 or 3 fails, the head carries new content and Rule B applies; for a PR not
+eligible for B.2, that means waiting for Codex. A resolution that hand-edits a file is
+allowed only if conditions 2 and 3 still hold afterwards.
+
+**Rule B (new content; temporary).** While Codex cannot review:
+
+1. A PR that changes shipped product code waits for Codex. Product code means `src/ithax/`,
+   `ui/` outside tests, `desktop/`, `packaging/`, or anything that changes the model format
+   or a `/v1` response.
+2. Any other PR (docs, research notes, specs' prose, CI workflows, scripts, tests and test
+   tooling) may merge on a substitute review. The substitute is an independent review
+   subagent that did not write the code, is given only the PR diff against `main` and
+   AGENTS.md, and reviews by the AGENTS.md review classes. Its findings are posted as review
+   threads on the PR and handled exactly as Codex findings: fixed with a test or answered,
+   thread resolved, second finding of a class fixed as a class. The substitute then
+   re-reviews the final head SHA and reports no open findings for that SHA; this report is
+   posted as a PR comment naming the SHA and stands in for the Codex review-state comment.
+3. An open Codex finding from before the outage is still fixed and its thread resolved before
+   merge. The outage waives no finding.
+4. Each PR merged under B.2 is listed in one tracking issue, "Codex catch-up reviews"
+   (#332), with its number and merge SHA. When Codex is available, a Codex review is
+   requested for each. Every finding is fixed in a follow-up PR before the milestone is
+   closed.
+5. A spec change that alters a user-visible answer, the model format, `/v1`, or a guide rule
+   is not eligible for B.2, whatever files it touches.
+
+**Lapse.** Rule B lapses at the first completed Codex review after this date, or when the
+owner says otherwise; from then every PR needs the Codex review of its head SHA again, except
+under Rule A. If Codex is still unavailable on 2026-12-07, or a product-code PR blocks a
+milestone's acceptance checks before then, the orchestrator comes back to the judge or the
+owner and does not widen B.2 itself.
+
+**Guide.** Rule A and its amendment depart from the letter of "Codex's last review refers to
+that SHA", so the guide's "Merge readiness" bullet is amended in the same PR with a dated line
+under "Changes in this version" (CLAUDE.md rule 5). Rule B is temporary and is recorded as a
+decision only.
 
 ## Consequences
 
-- A merge of `main` no longer needs a fresh Codex review when the PR's own change is
-  unchanged, which the patch-ids show; the guide's "Merge readiness" says so.
-- While Rule B holds, test, tooling and documentation PRs keep merging, and PRs that change
+- Under Rule B.5 a guide change cannot merge on a substitute review, so the guide amendment
+  that the judge's last paragraph asks for is a separate PR that waits for Codex; this record
+  merges first, on a substitute review (the orchestrating session's ruling of 2026-12-04).
+- While Rule B holds, test, tooling and documentation PRs keep merging and PRs that change
   product code queue for Codex; sessions order their work so the former come first.
-- A substitute review is weaker than Codex's; #332 lists what it let through, for a catch-up
-  review.
+- #332 lists what merged on a substitute review, for a catch-up Codex review.
 
 ## Dependencies added
 
