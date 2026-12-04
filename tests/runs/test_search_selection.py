@@ -113,6 +113,11 @@ def test_run_kn_is_cut_short_by_an_undefined_objective() -> None:
     assert run_kn([0, 1], 10, 10, 0.5, 0.05, True, runner) == KnOutcome(None)
 
 
+def test_run_kn_is_cut_short_by_a_zone_too_small_for_a_float() -> None:
+    runner = scripted({0: 0.0, 1: 0.0}, spread=1.0)
+    assert run_kn([0, 1], 10, 10, 1e-200, 0.05, True, runner) == KnOutcome(None)
+
+
 def test_run_kn_reports_a_cancel() -> None:
     def cancelled(key: int, first: int, count: int) -> None:
         return None

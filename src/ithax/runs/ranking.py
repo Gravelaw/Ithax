@@ -126,7 +126,10 @@ def run_kn(
     stage = _stage(keys, first, n0, sign, run)
     if isinstance(stage, KnOutcome):
         return stage
-    kn = KN(stage, delta, alpha)
+    try:
+        kn = KN(stage, delta, alpha)
+    except ValueError:  # h2 S2 / delta2 beyond a float: the zone is too small for the data
+        return KnOutcome(None)
     while kn.selected is None:  # bound: KN stops by r = max N_i + 1, n0 replications a round
         batch = _stage(kn.survivors, first + kn.r, n0, sign, run)
         if isinstance(batch, KnOutcome):
