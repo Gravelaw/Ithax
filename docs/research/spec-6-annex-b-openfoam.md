@@ -170,3 +170,5 @@ Scripts and outputs in `docs/research/spec-6-trials/openfoam/`. OpenFOAM 14 (`op
 - `trial_cht_smoke.sh` → `output_cht.txt`: the Foundation CHT tutorial `coolingCylinder2D` with `foamMultiRun`, shortened to 2 s.
 - `trial_su2.py` → `output_su2.txt`: SU2 incompressible Poiseuille at two meshes.
 - **Not tried:** turbulent, VOF, buoyant, porous, MRF and non-Newtonian cases; parallel runs (`decomposePar`, `mpirun`); WSL 2 itself; Code\_Saturne; SU2 compressible or adjoint runs; `fluentMeshToFoam`.
+
+Rerun on 2026-12-04 after every engine launch moved to `run_supervised` in `docs/research/trial_children.py` (review of #303, fourth finding): `trial_gmsh_to_foam.py` gave the same results to every printed digit, and peak memory, where printed, within 2.1 MB. Wall times differ because the machine ran the full check suite at the same time, so the times above are kept from the earlier run.

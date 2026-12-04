@@ -95,3 +95,7 @@ Scripts and outputs in `docs/research/spec-6-trials/estimation/`; install and ru
 - `trial_ccx_validate.py` → `output_ccx_validate.txt`: plate with a hole, four sizes, both solvers.
 - `fit_estimator.py` → `output_fit.txt`: power-law fits, predictions for the plate, OpenFOAM cost per cell-iteration from the annex B output.
 - Not tried: threads (abandoned under shared load), PARDISO and PaStiX (not in the Ubuntu build), hexahedral elements, contact and nonlinear steps (several factorisations per run), modal analysis (ARPACK), and any explicit or DEM engine.
+
+Rerun on 2026-12-04 after every engine launch moved to `run_supervised` in `docs/research/trial_children.py` (review of #303, fourth finding): `trial_ccx_validate.py` gave the same results to every printed digit, and peak memory, where printed, within 2.1 MB. Wall times differ because the machine ran the full check suite at the same time, so the times above are kept from the earlier run.
+
+`trial_ccx_scaling.py` was not rerun after the launch change of 2026-12-04 (review of #303, fourth finding): its timings are the point of the trial and need an idle machine (the non-gating `estimator` job runs it), and the change touches only how the process is started.

@@ -79,3 +79,7 @@ Three trials, each the same case: steel spheres of radius 1 mm, density 7800 kg/
 `docs/research/spec-6-trials/yade/trial_hertz.py`, run by `yadedaily -n -x`, output in `output.txt`: pair without damping t_c 5.327178e-06 s (relative −1.80e-08), δ_max relative −1.61e-08, restitution 1.00000000; with `en` = 0.8, t_c 5.464258e-06 s and restitution 0.79993475. Each run took under 0.1 s.
 
 Not tried: tangential (Mindlin) forces, rolling resistance, many-particle packings, parallel runs, any fluid coupling, Yade's Python API in-process (GPL, so not proposed).
+
+Rerun on 2026-12-04 after every engine launch moved to `run_supervised` in `docs/research/trial_children.py` (review of #303, fourth finding): the LAMMPS (system build) and LIGGGHTS Hertz trials gave the same results to every printed digit, and peak memory, where printed, within 2.1 MB. Wall times differ because the machine ran the full check suite at the same time, so the times above are kept from the earlier run.
+
+The LAMMPS wheel run was not rerun after the launch change of 2026-12-04 (review of #303, fourth finding): the engine is no longer installed in this session's container, and the change touches only how the process is started.
