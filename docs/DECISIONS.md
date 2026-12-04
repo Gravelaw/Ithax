@@ -4021,3 +4021,9 @@ Relayed by the orchestrating session on 2026-11-15, and also recorded on #103 an
 - **State at the close:** GitHub shows no tag and no release (`gh api repos/Gravelaw/Ithax/tags` and `/releases` return empty lists on 2026-12-03). #102 and #103 are open.
 - **Spec sections updated:** build guide, "Milestones" (the M16 row, dated in the row).
 - **Dependencies added:** none.
+
+---
+
+**Frozen on 2026-12-03 (M17, #244).** This is the Phase 1 log. From Phase 2 each decision is its own file under `docs/decisions/`, named `YYYY-MM-DD-<slug>.md` (`docs/decisions/README.md`; retrospective P15; judge decision on #289). No entry is added here.
+
+<!-- frozen: Phase 2 decisions are files under docs/decisions/ (#244) -->
