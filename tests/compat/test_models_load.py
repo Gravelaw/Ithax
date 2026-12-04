@@ -13,7 +13,7 @@ from ithax.model.loading import load_text
 
 CORPUS = Path(__file__).resolve().parent / "models"
 FILES = sorted(CORPUS.glob("*/*.json"))
-#: The corpus at its start (2026-11-14), the first 0.3 files and the first 0.5 file (2026-12-04).
+#: The corpus at its start (2026-11-14), the first 0.3 files and the first 0.6 file (2026-12-04).
 #: The count may rise, never fall.
 FLOOR = 33
 

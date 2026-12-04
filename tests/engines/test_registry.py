@@ -402,3 +402,16 @@ def test_selection_defaults_to_the_installed_adapters() -> None:
     selection = select_adapter("process", None)
     assert isinstance(selection.adapter, ProcessAdapter)
     assert selection.adapter.capabilities().component_types == PROCESS_TYPES
+
+
+def test_several_optimization_adapters_and_no_run_engine_choose_highs() -> None:
+    # #348: the optimization domain's default engine; SCIP runs a model that names it.
+    from ithax.engines.optimize.adapter import HighsAdapter
+
+    class Other(HighsAdapter):
+        name = "scip"
+
+    adapters: dict[str, EngineAdapter] = {"highs": HighsAdapter(), "scip": Other()}
+    assert isinstance(select_adapter("optimization", None, adapters).adapter, HighsAdapter)
+    chosen = select_adapter("optimization", "scip", adapters).adapter
+    assert isinstance(chosen, Other)

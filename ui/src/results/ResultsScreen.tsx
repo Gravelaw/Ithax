@@ -28,6 +28,7 @@ import {
   barGroups,
   barsOption,
   decisionsOption,
+  frontOption,
   overTime,
   overTimeOption,
   timeseriesMetrics,
@@ -48,6 +49,8 @@ import {
   scenariosOf,
   searchesOf,
   solutionOf,
+  type TradeOff,
+  tradeOffOf,
 } from "./summary";
 import "./results.css";
 
@@ -246,6 +249,7 @@ function Shown({
   const scenarios = scenariosOf(summary);
   const differences = differencesOf(summary);
   const searches = searchesOf(summary);
+  const tradeOff = tradeOffOf(summary);
   const footer = footerOf(summary, run);
   const exports = usePendingRequest();
   const [exportProblem, setExportProblem] = useState<ApiResult<unknown> | null>(null);
@@ -367,6 +371,7 @@ function Shown({
       ) : null}
 
       {kind === "optimization" ? <Plan solution={solutionOf(summary)} /> : null}
+      {tradeOff !== null ? <Front tradeOff={tradeOff} /> : null}
       {searches.map(({ scenario, search }) => (
         <Trials key={scenario ?? ""} search={search} scenario={scenario} />
       ))}
@@ -704,6 +709,53 @@ function Trials({ search, scenario }: { search: Search; scenario: string | null 
           be untried.
         </p>
       ) : null}
+    </>
+  );
+}
+
+function Front({ tradeOff }: { tradeOff: TradeOff }) {
+  const colours = useSeriesColours();
+  const method = tradeOff.method === "weighted_sum" ? "weighted sums" : "the ε-constraint method";
+  return (
+    <>
+      <h2 className="heading">The trade-off</h2>
+      <p>
+        {tradeOff.points.length} plans that no other plan beats in every goal, found by {method}.
+      </p>
+      {tradeOff.objectives.length >= 2 && tradeOff.points.length > 0 ? (
+        <figure className="result-chart">
+          <figcaption className="subheading">The trade-off front</figcaption>
+          <Chart
+            option={frontOption(tradeOff, colours)}
+            label={`The plans of the front by ${tradeOff.objectives[0]} and ${tradeOff.objectives[1]}. The table below gives every goal's value.`}
+          />
+        </figure>
+      ) : null}
+      <div className="table-wrap">
+        <table className="data-table">
+          <caption>The plans of the front, from the worst first goal to the best</caption>
+          <thead>
+            <tr>
+              <th scope="col">Plan</th>
+              {tradeOff.objectives.map((name) => (
+                <th scope="col" key={name} className="mono">
+                  {name}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {tradeOff.points.map((point, index) => (
+              <tr key={point.values.join(",")}>
+                <th scope="row">{index + 1}</th>
+                {point.values.map((value, column) => (
+                  <td key={tradeOff.objectives[column]}>{figures(value, 4)}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </>
   );
 }

@@ -26,10 +26,10 @@ pytestmark = pytest.mark.filterwarnings("error")
 def zoned(
     recipe: str, zone: Any = "0.5 s", *, constrained: bool = False, **options: Any
 ) -> dict[str, Any]:
-    """``searching`` at format 0.5 with ``indifference_zone`` and, unless ``constrained``,
+    """``searching`` at format 0.6 with ``indifference_zone`` and, unless ``constrained``,
     no constraints."""
     document = searching(recipe, indifference_zone=zone, **options)
-    document["format_version"] = "0.5"
+    document["format_version"] = "0.6"
     if not constrained:
         document["constraints"] = []
     return document
@@ -110,7 +110,7 @@ def test_run_kn_runs_rounds_of_survivors_until_it_selects() -> None:
 
 
 def test_run_kn_is_cut_short_by_an_undefined_objective() -> None:
-    runner = scripted({0: 0.0, 1: 0.0}, spread=1.0, nan_after=25)
+    runner = scripted({0: 0.0, 1: 0.0}, spread=1.0, nan_after=20)  # the first value KN takes
     assert run_kn([0, 1], 10, 10, 0.5, 0.05, True, runner) == KnOutcome(None)
 
 
@@ -263,3 +263,28 @@ def test_kn_at_its_cap_names_the_settings_left_and_claims_nothing(tmp_path: Path
         "from the usual confirmation of the best search averages, not a KN selection. A "
         "larger indifference zone lets it finish."
     )
+
+
+def test_kn_never_observes_past_its_cap(tmp_path: Path) -> None:
+    # Review of #367: with n0 = 30 the rounds overshot the cap of 1000 to 1020.
+    runner = scripted({0: 0.0, 1: 0.0}, spread=1.0)
+    outcome = run_kn([0, 1], 30, 30, 1e-200, 0.05, True, runner)
+    assert outcome.capped and outcome.cap == KN_REPLICATION_CAP
+    assert max(first + count for _, first, count in runner.calls) == 30 + KN_REPLICATION_CAP
+
+
+def test_an_undefined_value_kn_never_reaches_is_not_used() -> None:
+    # Review of #367: first stages alternate 0 and 1 in opposite order; replication 20
+    # (1000 against 0) selects candidate 0, and the NaN at the end of that round is unused.
+    def runner(key: int, first: int, count: int) -> dict[int, float]:
+        values = {}
+        for rep in range(first, first + count):
+            if rep < 20:
+                values[rep] = float((rep + key) % 2)
+            elif rep == 20:
+                values[rep] = 1000.0 if key == 0 else 0.0
+            else:
+                values[rep] = math.nan if rep == first + count - 1 else 0.0
+        return values
+
+    assert run_kn([0, 1], 10, 10, 0.5, 0.05, True, runner) == KnOutcome(0)

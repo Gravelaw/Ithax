@@ -1,8 +1,7 @@
 {
-  "format_version": "0.5",
+  "format_version": "0.1",
   "meta": {
-    "name": "How many machines?",
-    "description": "The coffee shop (examples/coffee_shop.json) asking how many tills to open: customers every 2 minutes, 1.5 minutes at a till, both at random. The experiment searches the parameter tills from 1 to 5 for the shortest mean wait, while each till stays busy at least 35% of the time. The run is 200 h including 10 h of warm-up, so 190 h are measured, for each candidate. Erlang C gives the answer the search finds: 2 tills, a wait of 14.7 s at 37.5% busy (benchmarks/machine_count)."
+    "name": "Coffee shop"
   },
   "domain": "process",
   "parameters": {
@@ -41,6 +40,25 @@
       "id": "exit",
       "type": "sink",
       "params": {}
+    },
+    {
+      "id": "day_shift",
+      "type": "schedule",
+      "params": {
+        "target": "till",
+        "shifts": [
+          {
+            "start": "0 h",
+            "end": "8 h",
+            "capacity": 1
+          },
+          {
+            "start": "6 h",
+            "end": "14 h",
+            "capacity": 1
+          }
+        ]
+      }
     }
   ],
   "connections": [
@@ -53,33 +71,13 @@
       "to": "exit.in"
     }
   ],
-  "objectives": [
-    {
-      "id": "wait",
-      "metric": "till.wait.mean",
-      "sense": "minimize"
-    }
-  ],
-  "constraints": [
-    {
-      "id": "busy",
-      "metric": "till.utilization",
-      "op": ">=",
-      "value": 0.35
-    }
-  ],
   "experiments": [
     {
       "id": "base",
       "length": "200 h",
       "warmup": "10 h",
       "replications": 30,
-      "seed": 12345,
-      "search": {
-        "objective": "wait",
-        "budget": 10,
-        "indifference_zone": "30 s"
-      }
+      "seed": 12345
     }
   ],
   "run": {

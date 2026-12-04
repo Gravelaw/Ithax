@@ -147,19 +147,9 @@ def test_a_unit_busy_when_capacity_falls_finishes_then_stops(make_model: ModelMa
     assert metrics["exit.count"] == 3.0
 
 
-def test_overlapping_shifts_add_up_and_never_exceed_the_nominal_capacity(
-    make_model: ModelMaker,
-) -> None:
-    """Shifts of 1 over [0, 200) and 1 over [100, 300) every 400 s on a server of 2 give
-    1, 2, 1 and 0 over the four 100 s quarters; a shift of 3 on a server of 1 gives 1."""
-    overlapping = [
-        source(max_items=1),
-        server(capacity=2),
-        schedule([shift("0 s", "200 s", 1), shift("100 s", "300 s", 1)]),
-        sink(),
-    ]
-    metrics = metrics_of_model(make_model(overlapping, LINE, length="400 s"))
-    assert metrics["till.scheduled_fraction"] == (100 + 200 + 100) / (2 * 400)
+def test_a_shift_never_exceeds_the_nominal_capacity(make_model: ModelMaker) -> None:
+    """A shift of 3 on a server of 1 gives 1. Overlapping shifts, which added up before
+    M19, are E198 (spec 2 "Schedule"; #256), so the model loader refuses them."""
     over = [
         source("10 s", max_items=3),
         server(capacity=1, service="100 s"),

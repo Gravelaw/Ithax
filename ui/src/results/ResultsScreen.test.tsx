@@ -11,6 +11,7 @@ import { FakeService, SETTINGS } from "../test/fakes";
 import { readPdf } from "../test/readPdf";
 import {
   aRun,
+  frontSummary,
   LINE_FINDINGS,
   lineSummary,
   optionsSummary,
@@ -330,6 +331,34 @@ describe("a run's results", () => {
     expect(document.querySelector(".results-footer")).toHaveTextContent(
       "Replications and confidence: not replicated",
     );
+  });
+
+  it("shows a trade-off's front as a chart and a table (issue 351)", async () => {
+    show(service(frontSummary(), []));
+    expect(await screen.findByRole("heading", { name: "The trade-off" })).toBeVisible();
+    expect(
+      screen.getByText(
+        "3 plans that no other plan beats in every goal, found by the ε-constraint method.",
+      ),
+    ).toBeVisible();
+    const table = screen.getByRole("table", { name: /plans of the front/ });
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((cell) => cell.textContent),
+    ).toEqual(["Plan", "objective", "y_goal"]);
+    expect(within(table).getByRole("rowheader", { name: "2" }).closest("tr")).toHaveTextContent(
+      "21.50.5",
+    );
+    expect(
+      screen.getByRole("img", { name: /The plans of the front by objective and y_goal/ }),
+    ).toBeVisible();
+  });
+
+  it("shows no trade-off for a plan without one", async () => {
+    show(service(planSummary(), []));
+    await screen.findByRole("heading", { name: "The best plan" });
+    expect(screen.queryByRole("heading", { name: "The trade-off" })).toBeNull();
   });
 
   it("shows an empty plan and a table that cannot be read", async () => {
