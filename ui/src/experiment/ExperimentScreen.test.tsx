@@ -22,6 +22,9 @@ const PROJECT: Project = {
   model_revision: 0,
   path: "/p1",
   available: true,
+  opened: null,
+  template: null,
+  lesson_step: null,
 };
 const EDITS = `/v1/projects/${PID}/model/edits`;
 const MODEL = `/v1/projects/${PID}/model`;

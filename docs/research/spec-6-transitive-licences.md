@@ -16,7 +16,7 @@ These need no compatibility record under spec 1's rule, because Ithax never impo
 | --- | --- | --- | --- | --- |
 | CalculiX ccx 2.21 (Ubuntu) and 2.24 (conda-forge) | GPL-2.0-only: about 1,110 source headers say "version 2", and 12 say "or later". Debian's copyright file agrees. conda-forge's metadata says or-later, which is wrong | SPOOLES (public domain), ARPACK, LAPACK, BLAS (BSD), the GCC runtimes; `cubtri.f` is ACM Algorithm 584; `umat_johnson_cook.f` carries its own permission line | Process only. Lawyer: the ACM algorithm terms | `spec-6-annex-a-calculix.md` |
 | code_aster 18.1.17 (conda-forge) | GPL-3.0-or-later (source headers). conda's metadata says GPL-3.0-only, which is wrong | **The MPI build links ParMETIS 4.0.3**, whose licence allows only non-profit and evaluation use and forbids redistribution. The sequential `nompi` build links METIS only | Sequential build only (owner question) | `spec-6-annex-a-code-aster.md` |
-| SU2 8.5.0 (conda-forge) | LGPL-2.1-or-later (`LICENSE.md`, headers). The conda recipe says GPL-2.0-or-later, which is wrong | **The MPI build compiles in ParMETIS** | Serial build only (owner question) | `spec-6-annex-b-openfoam.md` |
+| SU2 8.5.0 (conda-forge) | LGPL-2.1-or-later (`LICENSE.md`, headers). The conda recipe says GPL-2.0-or-later, which is wrong | **The MPI build compiles in ParMETIS** | No install route: the council found every conda-forge SU2 8.x build compiles ParMETIS in (`spec-6-7-council/licences.md`, F1), so SU2 waits for a ParMETIS-free build (#308) | `spec-6-annex-b-openfoam.md` |
 | OpenFOAM 14 (Foundation) and v2512 (ESI) | GPL-3.0-or-later (`COPYING`, Debian copyright) | Scotch libraries | Process only | `spec-6-annex-b-openfoam.md` |
 | preCICE 3.5.0 | LGPL-3 (upstream does not say "or later") | — | Process only. Its CalculiX adapter is a patched GPL-3.0 ccx build | `spec-6-coupling-precice.md` |
 | LAMMPS 20240207 (apt), wheel 2025.7.22.4.0 | GPL-2.0-only (README: "version 2") | The wheel needs the mpich wheel | Process only | `spec-6-annex-f-particles.md` |
@@ -73,7 +73,7 @@ The notes named in the tables, and the files each one lists under its own Source
 Proposed (owner to confirm through the owner questions of spec 6 version 0.3):
 
 - **Every engine in spec 6's annexes runs as a separate process**, whatever its licence, unless a later record says otherwise. The libraries imported are Gmsh (in a meshing worker), pycalphad and kawin (in a worker), VTK and PyVista.
-- **No build that links ParMETIS** is installed: code_aster `nompi` and serial SU2.
+- **No build that links ParMETIS** is installed: code_aster `nompi`; SU2 waits for a build without it (#308).
 - **A licence record names the file read**, never only the package metadata, and states "-only" or "-or-later" from that file.
 - **The licences page and any package add third-party licence texts the wheels omit:** Gmsh's contrib code, the OCCT notice, and VTK's third-party notices.
 - **To the lawyer:** Blossom's terms, ACM Algorithm 584 in CalculiX, DWSIM's bundled parts, Elmer's mixed LGPL and GPL modules, and the CeCILL-C reading carried over from spec 5.
