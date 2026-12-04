@@ -44,6 +44,7 @@ from ithax.model.model import (
     Variable,
 )
 from ithax.model.units import Dimension, Quantity
+from ithax.strict_json import nesting_depth
 
 ROOT = Path(__file__).resolve().parents[2]
 COFFEE_SHOP_PATH = ROOT / "examples" / "coffee_shop.json"
@@ -1218,14 +1219,38 @@ def test_loading_does_not_change_the_document() -> None:
     assert document == before
 
 
-def test_a_deeply_nested_ui_loads() -> None:
+def ui_nested(levels: int) -> dict[str, Any]:
+    """The shop with its first component's ``ui`` holding ``levels`` nested objects: the file
+    is then ``levels + 3`` deep (the file, ``components``, the component)."""
     nested: dict[str, Any] = {}
-    for _ in range(20_000):
+    for _ in range(levels - 1):
         nested = {"n": nested}
     document = coffee()
     document["components"][0]["ui"] = nested
+    return document
+
+
+def test_a_ui_nested_to_64_levels_in_all_loads() -> None:
+    """Spec 1 "Validation": 64 levels, the top-level object being level 1 (#290)."""
+    document = ui_nested(61)
+    assert nesting_depth(document) == 64
     model = model_of(document)
-    assert model.components[0].ui == nested
+    assert model.components[0].ui == document["components"][0]["ui"]
+    assert not load_text(json.dumps(document)).errors
+
+
+@pytest.mark.parametrize("levels", [62, 20_000])
+def test_a_file_nested_past_64_levels_is_e100_naming_the_limit(levels: int) -> None:
+    """Too deep, whether parsed here or handed in parsed (#290); never a RecursionError."""
+    document = ui_nested(levels)
+    results = [load_document(document)]
+    if levels < 500:  # json.dumps itself recurses; 200,000 levels of text are tested above
+        results.append(load_text(json.dumps(document)))
+    for result in results:
+        (issue,) = result.issues
+        assert (issue.code, issue.path, result.model) == ("E100", "", None)
+        assert "nested too deeply" in issue.message
+        assert "64 levels" in issue.hint
 
 
 def test_seed_limit_fits_a_signed_64_bit_integer() -> None:

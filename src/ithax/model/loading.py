@@ -107,7 +107,7 @@ from ithax.model.units import (
     read_quantity,
 )
 from ithax.model.validation import InstalledEngine, engine_issues, meaning_pass, value_issues
-from ithax.strict_json import is_number
+from ithax.strict_json import MAX_DEPTH, is_number, too_deep
 
 __all__ = [
     "SEED_LIMIT",
@@ -265,10 +265,7 @@ def load_text(
             "Correct the JSON at that place; a JSON validator shows what is wrong.",
         )
     except RecursionError:
-        return _unreadable(
-            "The file is nested too deeply to be read.",
-            "Model files nest objects and arrays only a few levels deep; check the file.",
-        )
+        return _too_deep()
     # An object replaced by a later duplicate key has gone, but the object holding that
     # duplicate key is in the document, so a duplicate always yields an issue here.
     if duplicates and (issues := _duplicate_key_issues(document, duplicates)):
@@ -290,6 +287,8 @@ def load_document(
     ``document`` is not changed. The model may share the JSON values of a component's
     ``ui`` and of ``run.target`` and ``run.fidelity`` with it.
     """
+    if too_deep(document):
+        return _too_deep()
     built, partial = _build(document, seed_source, engines)
     if built.model is None:
         if partial is None:
@@ -414,6 +413,16 @@ def _parse_int(text: str) -> int:
 
 def _unreadable(message: str, hint: str) -> LoadResult:
     return LoadResult(None, (Issue("E100", None, "", message, hint),))
+
+
+def _too_deep() -> LoadResult:
+    """E100 for a file nested past ``MAX_DEPTH`` (spec 1 "Validation"; #290)."""
+    return _unreadable(
+        f"The file is nested too deeply to be read: more than {MAX_DEPTH} levels of objects "
+        "and arrays.",
+        f"A model file may nest objects and arrays at most {MAX_DEPTH} levels deep, counting "
+        "the top-level object as level 1; model files need only a few.",
+    )
 
 
 def _duplicate_key_issues(
