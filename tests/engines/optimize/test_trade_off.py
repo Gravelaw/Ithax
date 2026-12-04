@@ -256,7 +256,7 @@ def test_the_solver_settings_reach_every_point_of_the_front(
     from ithax.engines.optimize import front as front_module
 
     seen: list[dict[str, object]] = []
-    real = front_module.solve
+    from ithax.engines.optimize.solver import solve as real
 
     def spy(program: Any, *, options: Any = None, **rest: Any) -> Any:
         seen.append(dict(options or {}))
