@@ -1,5 +1,5 @@
 {
-  "format_version": "0.5",
+  "format_version": "0.6",
   "meta": {
     "name": "M/M/1+M benchmark (reneging)",
     "description": "Spec 2 benchmark M/M/1+M, Palm's model (#353, D11): exponential arrivals, mean 1 min; one server, exponential service, mean 1 min; each waiting item has an exponential patience of mean 2 min (theta = 0.5 per min) and leaves when it runs out."

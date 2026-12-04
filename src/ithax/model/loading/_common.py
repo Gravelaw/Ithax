@@ -5,7 +5,7 @@ model's defaults and the type aliases.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TypeVar
 
 from ithax.model.issues import Issue
@@ -97,6 +97,12 @@ class _Index:
     tables: Mapping[str, Table]
     table_names: frozenset[str]
     variables: dict[str, tuple[str, ...] | None]
+    #: Each alias set and the set whose members it has (format 0.4; #258).
+    aliases: Mapping[str, str] = field(default_factory=dict)
+
+    def base(self, name: str) -> str:
+        """The set ``name`` stands for: the set an alias names, or ``name`` itself."""
+        return self.aliases.get(name, name)
 
 
 @dataclass(frozen=True)

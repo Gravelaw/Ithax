@@ -1,5 +1,5 @@
 """The ``assemble`` block in the model layer (spec 2 "Assembly"; #354, D11; judge decision
-on #359): format 0.6 adds the type, so an older file holding it is E100; its input ports
+on #359): format 0.7 adds the type, so an older file holding it is E100; its input ports
 are the keys of ``parts``, which has at least one entry, each an identifier other than
 ``out`` with a whole quantity of at least 1."""
 
@@ -38,12 +38,12 @@ def test_the_benchmark_loads_and_its_ports_are_its_parts() -> None:
     assert result.model.components[2].input_ports == ("a", "b")
 
 
-def test_assemble_in_a_file_of_format_0_5_is_e100() -> None:
+def test_assemble_in_a_file_of_format_0_6_is_e100() -> None:
     document = kit()
-    document["format_version"] = "0.5"
+    document["format_version"] = "0.6"
     [issue] = issues(document)
     assert (issue.code, issue.path) == ("E100", "/components/2/type")
-    assert issue.hint == "Set 'format_version' to \"0.6\", or use another type."
+    assert issue.hint == "Set 'format_version' to \"0.7\", or use another type."
 
 
 def test_a_connection_to_a_port_not_in_parts_is_e130() -> None:

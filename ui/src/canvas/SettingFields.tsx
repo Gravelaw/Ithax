@@ -412,14 +412,24 @@ function ValueField({
           />
         )}
       </div>
-      <ParameterLink ctx={ctx} segments={segments} value={value} fieldId={id} onUnlink={unlink} />
-      <TryChange
-        ctx={ctx}
-        segments={segments}
-        value={value}
-        name={title}
-        kind={time ? "quantity" : setting.integer ? "integer" : "number"}
-      />
+      {setting.takes_parameter === false ? null : (
+        <>
+          <ParameterLink
+            ctx={ctx}
+            segments={segments}
+            value={value}
+            fieldId={id}
+            onUnlink={unlink}
+          />
+          <TryChange
+            ctx={ctx}
+            segments={segments}
+            value={value}
+            name={title}
+            kind={time ? "quantity" : setting.integer ? "integer" : "number"}
+          />
+        </>
+      )}
     </Field>
   );
 }
@@ -906,6 +916,8 @@ function GroupField({
   segments: Segments;
   required: boolean;
 }) {
+  const busy = useBusy();
+  const value = valueAt(ctx.component.params, segments);
   return (
     <fieldset className="group">
       <legend className="field-label">{labelOf(setting, required)}</legend>
@@ -918,6 +930,16 @@ function GroupField({
           segments={[...segments, field.name]}
         />
       ))}
+      {required || value === undefined ? null : (
+        <button
+          type="button"
+          className="secondary small-button"
+          {...lock(ctx.readOnly, busy)}
+          onClick={() => clear(ctx, segments)}
+        >
+          Remove {words(setting.name).toLowerCase()}
+        </button>
+      )}
     </fieldset>
   );
 }

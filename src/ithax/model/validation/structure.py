@@ -148,6 +148,8 @@ def _index_identifier_issues(declared: IndexedProgram) -> list[Issue]:
         "each table needs its own id",
     )
     for name, members in declared.sets.items():
+        if name in declared.aliases:  # its members are its set's, checked there
+            continue
         issues += _identifier_list(
             [
                 _Entry(

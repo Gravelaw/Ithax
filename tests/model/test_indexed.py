@@ -68,10 +68,9 @@ def codes_at(document: dict[str, Any]) -> list[tuple[str, str]]:
 # --- the version ---------------------------------------------------------------------------
 
 
-def test_the_reader_is_format_0_6() -> None:
-    """0.2 added the indexed keys (AKS-123); 0.3 added rate units (#77); 0.4 component
-    settings (#352)."""
-    assert FORMAT_VERSION == "0.6"
+def test_the_reader_is_format_0_7() -> None:
+    """Each minor since 0.2 only adds (spec 1 "Versioning" lists what each added)."""
+    assert FORMAT_VERSION == "0.7"
 
 
 def test_the_transport_benchmark_is_format_0_2_and_loads() -> None:
@@ -535,19 +534,18 @@ def test_an_unbound_constraint_coefficient_hint_offers_the_constraints_for() -> 
 
 
 @pytest.mark.parametrize("key", ["lower", "upper"])
-def test_a_table_as_a_variable_bound_is_e123_with_a_hint_for_bounds_per_member(key: str) -> None:
-    """Reviewer A (#83): a bound written as a table reference has no unit to remove."""
+def test_a_table_as_a_bound_in_a_file_before_0_4_is_e100(key: str) -> None:
+    """Reviewer A (#83) hinted at a constraint with 'for'; from format 0.4 a bound may be a
+    table (#258), so an older file is told to move to 0.4."""
     document = transport()
     document["variables"][0][key] = {"$table": "supply"}
     [issue] = issues_of(document)
-    assert (issue.code, issue.path) == ("E123", f"/variables/0/{key}")
+    assert (issue.code, issue.path) == ("E100", f"/variables/0/{key}")
     assert issue.message == (
-        f"In the '{key}' of variable 'ship', an object is not a number; a plain number with "
-        "no unit is expected."
+        "A table as a bound arrived in format version 0.4, but this file is format version "
+        "0.2, which has none."
     )
-    assert issue.hint == (
-        "Bounds are plain numbers; for a bound per member, add a constraint with 'for'."
-    )
+    assert issue.hint == "Set 'format_version' to \"0.4\", or remove it."
 
 
 def test_a_table_coefficient_bound_by_the_term_variable_is_allowed() -> None:

@@ -14,7 +14,8 @@ Every object is frozen and every mapping is read-only. Experiment defaults of sp
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Literal, TypeAlias
 
 from ithax.model.catalogue import PROCESS_TYPES, output_ports
@@ -292,21 +293,26 @@ class Table:
 @dataclass(frozen=True)
 class Term:
     """A term of an indexed objective or constraint: ``variable`` times ``coefficient``,
-    summed over the variable's sets that the constraint's ``for`` does not name."""
+    summed over the variable's sets that the constraint's ``for`` does not name. ``index``
+    (format 0.4; #258) names the set that fills each position of the variable's ``over``,
+    each that position's set or one with the same members (an alias), so that a constraint
+    for ``nodes`` can read ``flow[j,i]``; ``None`` reads the variable by its own ``over``."""
 
     variable: str
     coefficient: int | float | TableRef
+    index: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
 class IndexedVariable:
     """A variable as the file declares it: one variable per combination of members of the
-    sets ``over`` (one variable, keeping its id, when ``over`` is empty)."""
+    sets ``over`` (one variable, keeping its id, when ``over`` is empty). A bound may be a
+    table over sets of ``over``, one bound per member (format 0.4; #258)."""
 
     id: str
     type: Literal["continuous", "integer", "binary"]
-    lower: int | float | None
-    upper: int | float | None
+    lower: int | float | TableRef | None
+    upper: int | float | TableRef | None
     over: tuple[str, ...]
 
 
@@ -343,6 +349,9 @@ class IndexedProgram:
     variables: tuple[IndexedVariable, ...]
     objective: IndexedObjective
     constraints: tuple[IndexedConstraint, ...]
+    #: Each alias set (format 0.4; #258) and the set whose members it has; ``sets`` holds
+    #: the alias with those members.
+    aliases: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
 
 
 @dataclass(frozen=True)

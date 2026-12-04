@@ -1,15 +1,20 @@
-"""The milestone the build has reached, for the benchmark harness (AKS-100).
+"""How far the build has got, for the benchmark harness (AKS-100).
 
-Spec 2 "Benchmark definitions": cases whose milestone is later than the current one are
-skipped. Bump ``CURRENT_MILESTONE`` when the next milestone starts (M13 since #72).
+Spec 2 "Benchmark definitions": a case runs when its milestone (its latest row's) is at or
+before ``LAST_CLOSED``, or is one of the ``ACTIVE`` milestones; any other case is skipped.
+M18, M19 and M20 run at the same time (owner instruction of 2026-12-04), so one "current"
+milestone no longer describes the build
+(docs/decisions/2026-12-04-benchmark-milestones.md). Move a milestone from ``ACTIVE`` to
+``LAST_CLOSED`` when it closes, and add the next one to ``ACTIVE`` when it starts.
 """
 
 import pytest
 
-CURRENT_MILESTONE = "M13"
+LAST_CLOSED = "M17"
+ACTIVE = frozenset({"M18", "M19", "M20"})
 
 
 @pytest.fixture
-def current_milestone() -> str:
-    """The current milestone, ``CURRENT_MILESTONE``."""
-    return CURRENT_MILESTONE
+def build_progress() -> tuple[str, frozenset[str]]:
+    """The last closed milestone and the active ones, ``LAST_CLOSED`` and ``ACTIVE``."""
+    return LAST_CLOSED, ACTIVE

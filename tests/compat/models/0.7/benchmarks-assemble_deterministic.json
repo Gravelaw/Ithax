@@ -1,5 +1,5 @@
 {
-  "format_version": "0.6",
+  "format_version": "0.7",
   "meta": {
     "name": "Assembly, deterministic benchmark",
     "description": "Spec 2 benchmark assembly (#354, D11): source a every 1 min and source b every 1.5 min, both from 0, into an assemble block taking 2 parts from a and 1 from b, then a sink. Item k is made when a's part 2k + 1 arrives, at 2k + 1 min, so 3,000 items in 6,000 min."

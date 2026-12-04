@@ -10,7 +10,6 @@ from typing import Any
 
 import pytest
 from jsonschema import Draft202012Validator, ValidationError
-from versions import ABOVE_READER
 
 from ithax.model import schema as schema_module
 from ithax.model.issues import Issue
@@ -59,6 +58,10 @@ TOP_LEVEL_KEYS = [
 ]
 PROCESS_ONLY = ["components", "connections", "experiments", "objectives"]
 OPTIMIZATION_ONLY = ["variables", "objective", "sets", "tables"]
+
+
+#: A minor above the reader's, which it does not open.
+ABOVE = f"0.{int(FORMAT_VERSION.split('.')[1]) + 1}"
 
 
 def coffee() -> dict[str, Any]:
@@ -122,10 +125,10 @@ def test_model_schema_returns_a_fresh_copy() -> None:
     assert list(model_schema()["properties"]) == TOP_LEVEL_KEYS
 
 
-def test_the_reader_is_0_6_and_opens_the_spec_1_example_of_0_1() -> None:
-    """Spec 1 "Versioning": the reader is 0.4 since #352 (0.3 since #77, 0.2 since AKS-123;
-    each a minor, additive change), so the 0.1 example still opens."""
-    assert FORMAT_VERSION == "0.6"
+def test_the_reader_is_0_7_and_opens_the_spec_1_example_of_0_1() -> None:
+    """Spec 1 "Versioning": each minor since 0.1 only adds (the spec lists what each
+    added), so the 0.1 example still opens."""
+    assert FORMAT_VERSION == "0.7"
     assert COFFEE_SHOP["format_version"] == "0.1"
     assert schema_pass(COFFEE_SHOP) == []
 
@@ -754,7 +757,7 @@ def test_unknown_major_version(version: str) -> None:
     )
 
 
-@pytest.mark.parametrize("version", [ABOVE_READER, "0.10", "0.99"])
+@pytest.mark.parametrize("version", [ABOVE, "0.10", "0.99"])
 def test_minor_version_above_the_reader(version: str) -> None:
     document = coffee()
     document["format_version"] = version
