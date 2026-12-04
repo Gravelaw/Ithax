@@ -90,8 +90,10 @@ Open questions:
 Scripts and outputs in `docs/research/spec-6-trials/viewer/`; each script's docstring or header gives its install and run lines.
 
 - `trial_offscreen.py` and `run_offscreen.py` → `output_offscreen.txt`, `plate_offscreen_egl.png`: four render windows, payload sizes.
-- `web/` (`viewer_vtkjs.js`, `viewer_three.js`, `page.html`, `run.mjs`, `package.json`) → `web/output_web.txt`: vtk.js and three.js in headless Chromium and WebKit through Playwright 1.63.0.
+- `web/` (`viewer_vtkjs.js`, `viewer_three.js`, `page.html`, `run.mjs`, `package.json`), run by `run_web.py` → `web/output_web.txt`: vtk.js and three.js in headless Chromium and WebKit through Playwright 1.63.0.
 - `vtk_licences.py` → `output_vtk_licences.txt`; `npm_facts.py` → `output_npm_facts.txt`.
 - Not tried: Trame; WebGL inside the Tauri shell (WebKitGTK) and under WSL 2; slices, probes and animation in the browser; a mesh larger than 22,211 points; picking faces in the browser to name regions.
 
 Rewritten in Python under `docs/research/trial_children.py` on 2026-12-04, as `run_offscreen.py` and `vtk_licences.py` (review of #303, fifth finding: a shell driver passed no stop on to what it started), and rerun: every back end gave the same result and image (41,630 coloured pixels), OSMesa the same segmentation fault (reported as signal −11 rather than the shell's 139), the payload sizes were the same to the byte, and `vtk_licences.py` gave the same output as before.
+
+`web/run.mjs` starts browsers through Playwright, so it now runs only under the Python driver `run_web.py`, which supervises node and its browsers as one process group (review of #303). Rerun on 2026-12-04 on the built copy: the same points, cells, range, WebGL version and coloured pixels in both browsers; only the times changed.

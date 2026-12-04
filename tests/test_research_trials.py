@@ -8,8 +8,10 @@ process another way (``subprocess`` and its functions, ``os.system``, ``os.popen
 ``pty``, ``multiprocessing``), and that the helper stops and reaps every child when its
 driver gets SIGTERM, when a deadline passes, and when one child fails. A blocking launch
 is in the class too (review of #303, fourth finding): SIGTERM to the driver alone never
-reached the engine of a plain ``subprocess.run``. No trial is a shell script, for the same
-reason (fifth finding)."""
+reached the engine of a plain ``subprocess.run``. For the same reason every trial's entry
+point is a Python driver: no shell or make script, no executable non-Python file but a
+one-line ``exec`` wrapper, and no JavaScript launch that no Python driver supervises (fifth
+finding)."""
 
 import importlib.util
 import os
@@ -30,7 +32,8 @@ HELPER = RESEARCH / "trial_children.py"
 TRIALS = [RESEARCH / "spec-6-trials", RESEARCH / "spec-7-trials"]
 OTHER_WAYS = re.compile(
     r"\bsubprocess\b|\bPopen\b|\bcheck_(?:output|call)\b|\bos\.(?:system|popen|fork\w*|exec\w*"
-    r"|spawn\w*|posix_spawn\w*|wait4)\b|\bpty\b|\bmultiprocessing\b"
+    r"|spawn\w*|posix_spawn\w*|wait4|startfile)\b|\bpty\b|\bmultiprocessing\b"
+    r"|\bconcurrent\.futures\b|\bProcessPoolExecutor\b|\bcreate_subprocess_\w+|\bctypes\b|\bpexpect\b"
 )
 TIMEOUT_S = 30.0
 
@@ -60,35 +63,93 @@ def alive(pid: int) -> bool:
     return stat.rsplit(")", 1)[1].split()[0] != "Z"
 
 
-SHELLS = {".sh", ".bash", ".zsh", ".ksh"}
+SCRIPTS = {".sh", ".bash", ".zsh", ".ksh", ".fish", ".ps1", ".bat", ".cmd", ".ipynb", ".mk"}
+MAKEFILES = {"Makefile", "makefile", "GNUmakefile"}
+#: The one form a non-Python entry point may take: it starts nothing but the Python driver.
+WRAPPER = re.compile(r'#!/bin/sh\nexec python3? -I [\w./-]+\.py "\$@"\n')
+JS = {".js", ".mjs", ".cjs", ".ts"}
+JS_LAUNCH = re.compile(r"child_process|\.launch\(|\bspawn\(|\bexecFile|\bfork\(")
 
 
-def shell_scripts(folder: Path) -> list[Path]:
-    """Files a shell would run: a shell suffix, or a ``#!`` line naming no Python."""
+def entry_point_problems(folder: Path) -> list[Path]:
+    """Files that could start a process other than through a Python driver: a script or
+    Makefile, or any file but Python with a ``#!`` line or the executable bit, unless it is
+    exactly the one-line ``exec python3 -I driver.py "$@"`` wrapper."""
     found = []
     for path in sorted(p for p in folder.rglob("*") if p.is_file()):
-        if path.suffix in SHELLS:
+        if path.suffix in SCRIPTS or path.name in MAKEFILES:
             found.append(path)
         elif path.suffix != ".py":
             with path.open("rb") as handle:
-                first = handle.readline(200)
-            if first.startswith(b"#!") and b"python" not in first:
+                head = handle.read(300)
+            if (head.startswith(b"#!") or path.stat().st_mode & 0o111) and not WRAPPER.fullmatch(
+                head.decode("utf-8", "replace")
+            ):
                 found.append(path)
     return found
 
 
-def test_no_trial_is_a_shell_script() -> None:
-    """A shell driver passes no stop on to what it started (review of #303, fifth finding)."""
-    found = [str(path.relative_to(ROOT)) for folder in TRIALS for path in shell_scripts(folder)]
-    assert not found, f"write these in Python through docs/research/trial_children.py: {found}"
+def unsupervised_js(folder: Path) -> list[Path]:
+    """JavaScript that starts a process (a browser, a child) and that no Python driver
+    under ``trial_children`` names."""
+    drivers = [p.read_text("utf-8") for p in folder.rglob("*.py")]
+    drivers = [text for text in drivers if "trial_children" in text]
+    return [
+        path
+        for path in sorted(folder.rglob("*"))
+        if path.suffix in JS
+        and "node_modules" not in path.parts
+        and JS_LAUNCH.search(path.read_text("utf-8", "replace"))
+        and not any(path.name in text for text in drivers)
+    ]
 
 
-def test_the_shell_check_finds_a_script(tmp_path: Path) -> None:
-    (tmp_path / "run.sh").write_text("ccx -i job\n")
-    (tmp_path / "run").write_text("#!/usr/bin/env bash\nccx -i job\n")
-    (tmp_path / "trial.py").write_text("#!/usr/bin/env python3\n")
-    (tmp_path / "output.txt").write_text("#! not a script, but a shell would run it\n")
-    assert [p.name for p in shell_scripts(tmp_path)] == ["output.txt", "run", "run.sh"]
+def test_every_trial_entry_point_is_a_python_driver() -> None:
+    """A shell, make or JavaScript driver passes no stop on to what it started (review of
+    #303, fifth finding): every trial starts from Python, through ``trial_children``."""
+    found = [
+        str(path.relative_to(ROOT))
+        for folder in TRIALS
+        for path in entry_point_problems(folder) + unsupervised_js(folder)
+    ]
+    assert not found, f"start these from a Python driver through trial_children: {found}"
+
+
+def test_the_entry_point_check_finds_each_kind(tmp_path: Path) -> None:
+    files = {
+        "run.sh": "ccx -i job\n",
+        "run": "#!/usr/bin/env bash\nccx -i job\n",
+        "Makefile": "all:\n\tccx -i job\n",
+        "trial.ipynb": "{}\n",
+        "run.ps1": "ccx -i job\n",
+        "data.bin": "x",
+        "wrapper": '#!/bin/sh\nexec python3 -I driver.py "$@"\n',
+        "wrapper_plus": '#!/bin/sh\nexec python3 -I driver.py "$@"\nccx -i job\n',
+        "driver.py": "#!/usr/bin/env python3\n",
+        "output.txt": "plain\n",
+    }
+    for name, text in files.items():
+        (tmp_path / name).write_text(text)
+    (tmp_path / "data.bin").chmod(0o755)
+    (tmp_path / "wrapper").chmod(0o755)
+    found = [p.name for p in entry_point_problems(tmp_path)]
+    assert found == [
+        "Makefile",
+        "data.bin",
+        "run",
+        "run.ps1",
+        "run.sh",
+        "trial.ipynb",
+        "wrapper_plus",
+    ]
+
+
+def test_the_js_check_wants_a_python_driver(tmp_path: Path) -> None:
+    (tmp_path / "run.mjs").write_text("const browser = await chromium.launch();\n")
+    (tmp_path / "page.js").write_text("draw();\n")
+    assert [p.name for p in unsupervised_js(tmp_path)] == ["run.mjs"]
+    (tmp_path / "run_web.py").write_text("from trial_children import run_supervised  # run.mjs\n")
+    assert unsupervised_js(tmp_path) == []
 
 
 def test_no_trial_starts_a_process_outside_the_helper() -> None:
@@ -180,6 +241,20 @@ def test_a_terminated_driver_of_a_blocking_run_leaves_no_child(tmp_path: Path) -
     command = SLEEPER.format(pid=pid)
     script.write_text(BLOCKING_DRIVER.format(research=str(RESEARCH), command=command), "utf-8")
     driver = subprocess.Popen([sys.executable, str(script)], start_new_session=True)
+    wait_until(lambda: written(pid))
+    driver.send_signal(signal.SIGTERM)
+    check_none_left(driver, [pid], -signal.SIGTERM)
+
+
+def test_a_terminated_viewer_trial_leaves_no_child(tmp_path: Path) -> None:
+    """SIGTERM to run_offscreen.py alone while its render step (a stand-in for the venv's
+    Python, which writes its pid and sleeps) is running."""
+    pid = tmp_path / "render.pid"
+    stand_in = tmp_path / "python"
+    stand_in.write_text(f"#!/bin/sh\necho $$ > {pid}\nexec sleep 300\n")
+    stand_in.chmod(0o755)
+    trial = RESEARCH / "spec-6-trials" / "viewer" / "run_offscreen.py"
+    driver = subprocess.Popen([sys.executable, str(trial), str(stand_in)], start_new_session=True)
     wait_until(lambda: written(pid))
     driver.send_signal(signal.SIGTERM)
     check_none_left(driver, [pid], -signal.SIGTERM)
