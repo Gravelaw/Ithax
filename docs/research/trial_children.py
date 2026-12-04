@@ -23,6 +23,15 @@ status. A signal that arrives before ``supervise`` starts finds no child to leav
 A process that does not end after SIGKILL (uninterruptible sleep) is waited for at most
 ``kill_wait_s`` and then reported, never waited on forever. A trial is a script run by
 hand, never product code.
+
+Nesting: a supervised child may itself be a driver that supervises engines (review of
+#303, sixth finding: ``run_open_reader.py`` runs ``trial_taylor.py``). Its engines sit in
+their own sessions, which the parent's SIGKILL to the child's group does not reach, so the
+inner cleanup must finish first. Each supervisor puts its grace in the children's
+environment as ``ITHAX_TRIAL_GRACE_S``; a supervisor that finds it there caps its own grace
+and its kill wait at a quarter of it each. The inner one then sends SIGKILL to its engines
+at a quarter of the parent's grace after the parent's SIGTERM, and has reaped them or
+given up by half of it, before the parent's SIGKILL; the rule holds at every depth.
 """
 
 from __future__ import annotations
@@ -73,6 +82,16 @@ class _Running:
 
 
 STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
+GRACE_ENV = "ITHAX_TRIAL_GRACE_S"
+
+
+def _nested_limit(seconds: float) -> float:
+    """``seconds``, capped at a quarter of the parent supervisor's grace when there is one."""
+    try:
+        parent = float(os.environ[GRACE_ENV])
+    except (KeyError, ValueError):
+        return seconds
+    return min(seconds, parent / 4) if parent > 0 else seconds
 
 
 class _StopRequest:
@@ -162,14 +181,16 @@ def _stop_all(runs: list[_Running], grace_s: float, kill_wait_s: float) -> None:
                 run.outcome.stopped = True
 
 
-def _start(child: Child) -> _Running:
+def _start(child: Child, grace_s: float) -> _Running:
+    env = dict(child.env if child.env is not None else os.environ)
+    env[GRACE_ENV] = repr(grace_s)  # a nested supervisor finishes its cleanup first
     log = open(child.log, "wb") if child.log else None
     err = open(child.err, "wb") if child.err else None
     try:
         proc = subprocess.Popen(
             list(child.cmd),
             cwd=child.cwd,
-            env=dict(child.env) if child.env is not None else None,
+            env=env,
             stdout=log if log else None,
             stderr=err if err else (subprocess.STDOUT if log else None),
             start_new_session=True,
@@ -192,13 +213,14 @@ def supervise(
 
     Nothing started here is left running when this returns. A stop signal ends the driver
     with that signal's status once every child is stopped and reaped."""
+    grace_s, kill_wait_s = _nested_limit(grace_s), _nested_limit(kill_wait_s)
     runs: list[_Running] = []
     with _stop_on_signals() as request:
         try:
             for child in children:
                 if request.signum is not None:
                     break
-                runs.append(_start(child))
+                runs.append(_start(child, grace_s))
             end = time.monotonic() + deadline_s
             while any(r.outcome is None for r in runs) and request.signum is None:
                 _poll(runs)

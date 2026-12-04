@@ -260,6 +260,39 @@ def test_a_terminated_viewer_trial_leaves_no_child(tmp_path: Path) -> None:
     check_none_left(driver, [pid], -signal.SIGTERM)
 
 
+def test_a_terminated_outer_driver_of_a_nested_supervisor_leaves_no_child(tmp_path: Path) -> None:
+    """Two levels, default graces: the outer driver supervises an inner driver that
+    supervises an engine stand-in ignoring SIGTERM. SIGTERM to the outer driver alone
+    (review of #303, sixth finding)."""
+    pid, note = tmp_path / "engine.pid", tmp_path / "engine.note"
+    inner = tmp_path / "inner.py"
+    inner.write_text(
+        DRIVER.format(
+            research=str(RESEARCH),
+            commands=[STAYER.format(pid=pid, note=note)],
+            options={"deadline_s": 600.0},
+        ),
+        "utf-8",
+    )
+    driver = start_driver(tmp_path, [f"exec {sys.executable} {inner}"])
+    wait_until(lambda: written(pid))
+    driver.send_signal(signal.SIGTERM)
+    check_none_left(driver, [pid], -signal.SIGTERM)
+    assert written(note), "the engine got SIGTERM from the inner supervisor first"
+
+
+def test_a_nested_supervisor_caps_its_grace_at_a_quarter_of_its_parent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tc = helper()
+    assert tc._nested_limit(5.0) == 5.0
+    monkeypatch.setenv(tc.GRACE_ENV, "5.0")
+    assert tc._nested_limit(5.0) == 1.25
+    assert tc._nested_limit(0.5) == 0.5
+    monkeypatch.setenv(tc.GRACE_ENV, "not a number")
+    assert tc._nested_limit(5.0) == 5.0
+
+
 def test_a_terminated_driver_leaves_no_child(tmp_path: Path) -> None:
     pids = [tmp_path / f"pid.{n}" for n in (1, 2)]
     driver = start_driver(tmp_path, [SLEEPER.format(pid=p) for p in pids])
