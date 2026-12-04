@@ -123,7 +123,7 @@ async def _follow(websocket: WebSocket, listener: Listener) -> None:
     leaves."""
     leaving = asyncio.ensure_future(until_closed(websocket))
     try:
-        while True:
+        while True:  # bound: the socket closing or a final state
             getting = asyncio.ensure_future(listener.next())
             # ends: an event, or the socket closing (``leaving``)
             await asyncio.wait({leaving, getting}, return_when=asyncio.FIRST_COMPLETED)
