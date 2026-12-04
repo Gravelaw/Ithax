@@ -186,7 +186,8 @@
       "properties": {
         "sense": {},
         "linear": {"type": "object"},
-        "terms": {"$ref": "#/$defs/terms"}
+        "terms": {"$ref": "#/$defs/terms"},
+        "expression": {}
       }
     },
     "linear_constraint": {
@@ -198,6 +199,7 @@
         "for": {"$ref": "#/$defs/set_ids"},
         "linear": {"type": "object"},
         "terms": {"$ref": "#/$defs/terms"},
+        "expression": {},
         "op": {},
         "rhs": {}
       }

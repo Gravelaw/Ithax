@@ -139,6 +139,7 @@ def expand(program: IndexedProgram) -> LinearProgram:
     objective = LinearObjective(
         sense=program.objective.sense,
         linear=_linear(program, program.objective.linear, program.objective.terms, {}, None),
+        expression=program.objective.expression,
     )
     constraints = tuple(
         LinearConstraint(
@@ -146,6 +147,7 @@ def expand(program: IndexedProgram) -> LinearProgram:
             linear=_linear(program, constraint.linear, constraint.terms, combination, position),
             op=constraint.op,
             rhs=_coefficient(program, constraint.rhs, combination),
+            expression=constraint.expression,
         )
         for position, constraint in enumerate(program.constraints)
         for combination in combinations(program.sets, constraint.over)

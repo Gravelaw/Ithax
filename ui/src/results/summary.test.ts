@@ -1,6 +1,14 @@
 /** Reading `summary.json` (spec 1, spec 2) for the Results screen, defensively. */
 import { describe, expect, it } from "vitest";
-import { aRun, lineSummary, optionsSummary, planSummary, RID, searchSummary } from "../test/runs";
+import {
+  aRun,
+  frontSummary,
+  lineSummary,
+  optionsSummary,
+  planSummary,
+  RID,
+  searchSummary,
+} from "../test/runs";
 import {
   differencesOf,
   estimateOf,
@@ -11,6 +19,7 @@ import {
   scenariosOf,
   searchOf,
   solutionOf,
+  tradeOffOf,
 } from "./summary";
 
 describe("summary.json", () => {
@@ -134,5 +143,44 @@ describe("summary.json", () => {
     expect(bare[0]).toBe("Model: not recorded");
     expect(bare[2]).toBe("Fidelity: not recorded");
     expect(bare[4]).toBe("Engine: not recorded");
+  });
+});
+
+describe("tradeOffOf", () => {
+  it("reads the front's objectives and points in order (issue 351)", () => {
+    expect(tradeOffOf(frontSummary())).toEqual({
+      method: "epsilon_constraint",
+      objectives: ["objective", "y_goal"],
+      points: [
+        {
+          values: [3, 0],
+          variables: [
+            ["x", 3],
+            ["y", 0],
+          ],
+        },
+        {
+          values: [1.5, 0.5],
+          variables: [
+            ["x", 1.5],
+            ["y", 0.5],
+          ],
+        },
+        {
+          values: [0, 2],
+          variables: [
+            ["x", 0],
+            ["y", 2],
+          ],
+        },
+      ],
+    });
+  });
+
+  it("is null without a trade-off, and skips a point with a value missing", () => {
+    expect(tradeOffOf(planSummary())).toBeNull();
+    const summary = frontSummary();
+    (summary.trade_off as { front: unknown[] }).front.push({ objective: 1 });
+    expect(tradeOffOf(summary)?.points).toHaveLength(3);
   });
 });

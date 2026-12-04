@@ -34,6 +34,7 @@ from types import MappingProxyType
 from ithax.engines.adapter import Capabilities, EngineAdapter
 from ithax.model.issues import Issue
 from ithax.model.validation import InstalledEngine, engine_issues
+from ithax.model.validation.engines import DEFAULT_ENGINES
 
 __all__ = [
     "ENTRY_POINT_GROUP",
@@ -161,11 +162,11 @@ def select_adapter(
     issues = engine_issues(domain, engine, installed_engines(adapters))
     if issues:
         return Selection(None, tuple(issues))
-    chosen = [
-        adapter
+    chosen = {
+        name: adapter
         for name, adapter in adapters.items()
         if domain in adapter.capabilities().domains and engine in (None, name)
-    ]
-    # engine_issues found exactly one engine, and every engine is an adapter.
-    [adapter] = chosen
+    }
+    # engine_issues found exactly one engine, or several and the domain's default.
+    adapter = next(iter(chosen.values())) if len(chosen) == 1 else chosen[DEFAULT_ENGINES[domain]]
     return Selection(adapter, ())
