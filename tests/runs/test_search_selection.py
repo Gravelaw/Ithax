@@ -118,6 +118,16 @@ def test_run_kn_is_cut_short_by_a_zone_too_small_for_a_float() -> None:
     assert run_kn([0, 1], 10, 10, 1e-200, 0.05, True, runner) == KnOutcome(None)
 
 
+def test_run_kn_on_values_near_the_float_limit_does_not_raise() -> None:
+    # Review of #367: one setting at 0, the other alternating 0 and 1e155, zone 1e155.
+    def runner(key: int, first: int, count: int) -> dict[int, float]:
+        return {rep: 0.0 if key == 0 or rep % 2 else 1e155 for rep in range(first, first + count)}
+
+    outcome = run_kn([0, 1], 10, 10, 1e155, 0.05, False, runner)
+    assert outcome.cancelled is False
+    assert outcome.selected in (0, 1, None)
+
+
 def test_run_kn_reports_a_cancel() -> None:
     def cancelled(key: int, first: int, count: int) -> None:
         return None
@@ -185,3 +195,23 @@ def test_kn_cut_short_falls_back_to_the_top_three_confirmation(tmp_path: Path) -
     assert found["selection"]["guarantee"] is False
     assert found["selection"]["reason"] == "stopped_early"
     assert found["best"] == {"set": {"tills": 1}}
+
+
+def test_kn_selecting_the_baseline_confirms_it_once(tmp_path: Path) -> None:
+    # Review of #367: confirming the baseline twice made engine/confirm-000 twice.
+    found = search_of_summary(run(zoned("bowl", value=4), tmp_path))
+    assert found["best"] == {"set": {"tills": 4}}
+    assert found["selection"]["guarantee"] is True
+    assert confirmed(found) == [4]
+    stages = [item["stage"] for item in found["candidates"][0]["evaluations"]]
+    assert stages == ["search", "selection", "confirmation"]
+
+
+def test_the_kn_winner_keeps_its_tables_when_the_baseline_confirms_better(
+    tmp_path: Path,
+) -> None:
+    # Review of #367: the winner's confirmation tables were dropped as "not the best".
+    found = search_of_summary(run(zoned("swap"), tmp_path))
+    assert found["best"] == {"set": {"tills": 5}}
+    assert found["selection"]["procedure"] == "kn"
+    assert found["objective"]["after"] > found["objective"]["before"]
