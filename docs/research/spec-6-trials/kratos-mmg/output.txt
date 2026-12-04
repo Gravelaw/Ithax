@@ -1,0 +1,80 @@
+ |  /           |                  
+ ' /   __| _` | __|  _ \   __|    
+ . \  |   (   | |   (   |\__ \  
+_|\_\_|  \__,_|\__|\___/ ____/
+           Multi-Physics 10.4."4"--0-Release-x86_64
+           Compiled for GNU/Linux and Python3.13 with GCC-15.2
+Compiled with threading and MPI support. Threading support with OpenMP.
+Maximum number of threads: 4.
+Running without MPI.
+Importing    KratosMeshingApplication 
+Initializing KratosMeshingApplication...
+Importing    KratosStructuralMechanicsApplication 
+    KRATOS   ___|  |                   |                   |
+           \___ \  __|  __| |   |  __| __| |   |  __| _` | |
+                 | |   |    |   | (    |   |   | |   (   | |
+           _____/ \__|_|   \__,_|\___|\__|\__,_|_|  \__,_|_| MECHANICS
+Initializing KratosStructuralMechanicsApplication...
+Importing    KratosConstitutiveLawsApplication 
+Initializing KratosConstitutiveLawsApplication...
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to Kratos 10.4."4"--0-Release-x86_64
+CPT before remesh: 121 nodes, 200 elements, 200 integration points; max |TEMPERATURE - exact| = 0.000e+00; ACCUMULATED_PLASTIC_STRAIN |error| max 0.000e+00, mean 0.000e+00, max more than 0.2 from the edges 0.000e+00
+CPT after remesh : 865 nodes, 1637 elements, 1637 integration points; max |TEMPERATURE - exact| = 1.776e-15; ACCUMULATED_PLASTIC_STRAIN |error| max 1.203e-01, mean 4.047e-02, max more than 0.2 from the edges 1.102e-01
+LST before remesh: 121 nodes, 200 elements, 200 integration points; max |TEMPERATURE - exact| = 0.000e+00; ACCUMULATED_PLASTIC_STRAIN |error| max 0.000e+00, mean 0.000e+00, max more than 0.2 from the edges 0.000e+00
+LST after remesh : 865 nodes, 1637 elements, 1637 integration points; max |TEMPERATURE - exact| = 1.776e-15; ACCUMULATED_PLASTIC_STRAIN |error| max 3.460e+00, mean 8.946e-02, max more than 0.2 from the edges 2.745e+00
+find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+[WARNING] InternalVariablesInterpolationProcess: WARNING:: It wasn't impossible to find any Gauss Point from where interpolate the internal variables
+Deregistering MeshingApplication
+Deregistering StructuralMechanicsApplication
+Deregistering ConstitutiveLawsApplication
+Deregistering KratosMultiphysics

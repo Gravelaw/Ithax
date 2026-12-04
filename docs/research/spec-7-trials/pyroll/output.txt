@@ -1,0 +1,7 @@
+pyroll-core 3.1.18, pyroll-basic 3.1.0
+out height 16.0000 mm, out width 197.7646 mm
+out strain 0.264392, strain rate 11.756689 1/s, out temperature 1105.849 degC
+flow stress PyRolL 115.133797 MPa, Hensel-Spittel here 114.920920 MPa, rel diff +1.85e-03
+mean flow stress 110.895 MPa, contact length sqrt(R dh) 28.284 mm, PyRolL contact length 28.213 mm
+roll force PyRolL 845.02 kN, slab estimate 886.47 kN, ratio 0.953
+roll torque PyRolL 11.709 kNm

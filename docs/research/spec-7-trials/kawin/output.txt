@@ -1,0 +1,7 @@
+kawin 0.5.0, pycalphad 0.12.0, numpy 2.5.5
+KWN solve, 500 h at 723.15 K: 63.1 s
+  t     1.00 h: volume fraction 0.00792, number density 3.991e+22 /m3, mean radius 3.432 nm
+  t     9.87 h: volume fraction 0.01546, number density 4.004e+22 /m3, mean radius 4.393 nm
+  t   100.06 h: volume fraction 0.01547, number density 3.167e+22 /m3, mean radius 4.655 nm
+  t   500.00 h: volume fraction 0.01550, number density 1.374e+22 /m3, mean radius 6.113 nm
+pycalphad equilibrium AL3ZR phase fraction: 0.01560

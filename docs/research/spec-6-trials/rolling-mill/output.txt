@@ -1,0 +1,59 @@
+PhysicRollModel reference runs, 2026-12-03
+Commit b531427b6b5b88b731b411ed8b5626c4b03baba2 (branch claude/rolling-mill-stress-simulation-5kydfq), scratch clone, Python 3.13.18 venv
+
+## 1. python scripts/smoke.py
+PASS: baseline, v0.3 foundations, disconnected sensors, bundled asset checksums
+{
+  "mass_flow_kg_s": 10.8,
+  "separating_force_n": 2200485.4436219567,
+  "roll_mechanical_power_w": 220924.09743962932
+}
+
+real	0m0.084s
+user	0m0.068s
+sys	0m0.015s
+exit=0
+
+## 2. python scripts/run_literature_study.py --out <scratch>/aa5052-rerun --speed-interpretation roll_surface --strain-convention log_thickness --stress-convention uniaxial --prior-log-strain 0.05
+wall time: real 0m2.728s
+pass predicted_force_n measured_force_n force_rel_resid_% predicted_slip_% measured_slip_% slip_rel_resid_%
+1 4690313 5143900.0 -8.82 2.3074 1.5 53.83
+2 4772709 5017400.0 -4.88 2.6263 1.82 44.3
+3 4582181 4301800.0 6.52 2.8999 2.27 27.75
+force_mean_absolute_relative_residual 0.06737522512830252
+slip_mean_absolute_relative_residual 0.4196025851556124
+peak_force_change_fraction -0.018544860805461694 candidate_count 2564 accepted_search_count 1682
+status CONDITIONAL_MECHANICS_ONLY_NOT_ALUMINIUM_VALIDATION
+## cmp <scratch>/aa5052-rerun/summary.json artifacts/aa5052/summary.json
+IDENTICAL_TO_COMMITTED (cmp exit 0)
+
+## 3. python -m physicroll.limitations --check docs/limitations.md
+up to date
+real 0m53.783s; exit=0
+(generated block, docs/limitations.md line 622:)
+The benchmark harness records 211 project values in 34 cases. 11 carry the verdict "within the agreement band" (project / reference 0.9 to 1.1); 72 record a project value for which no published value exists. The other 128 are listed here, i
+
+## 4. python -m unittest discover -s tests (full suite, 172 entries under tests/)
+NOT COMPLETED: started 19:58 UTC in the background with a 60 min limit; stopped by the limit
+after about 60 min wall time (at 35 min elapsed it had used 24 min 11 s of CPU), no result line printed.
+No pass count is claimed for the full suite. A subset is recorded below.
+
+## 5. Subset of core physics test modules (instead of the full suite)
+Two import styles are mixed in tests/: some modules import `tests.<x>` (need the repo root on the path),
+others import sibling modules directly (need tests/ on the path). `discover -s tests` handles both; a
+hand-picked list does not, so the subset was run in two parts.
+
+From the repo root:
+python -m unittest tests.test_model tests.test_model_cross_checks tests.test_mechanics_audit tests.test_contact_increment tests.test_literature tests.test_chatter tests.test_roll_stack tests.test_observations tests.test_equipment_sensors tests.test_studies tests.test_schedule_search
+ERROR: test_observations (unittest.loader._FailedTest.test_observations)   <- ModuleNotFoundError: No module named 'test_model' (import style, not a test failure)
+ERROR: test_studies (unittest.loader._FailedTest.test_studies)             <- same import-style loader error
+Ran 116 tests in 31.058s
+FAILED (errors=2)
+
+From tests/ (the two modules above):
+python -m unittest test_observations test_studies
+Ran 6 tests in 0.001s
+OK
+
+Summary: 116 - 2 loader entries + 6 = 120 tests ran across the eleven modules; 0 assertion failures,
+0 errors other than the two import-path loader entries, which pass when run from tests/.

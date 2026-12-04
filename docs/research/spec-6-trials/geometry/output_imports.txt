@@ -1,0 +1,4 @@
+ocpnovtk import OCP.BRepPrimAPI: 0.58 0.57 0.53 s; venv size 380M
+b123 import build123d: 1.97 2.16 2.06 s; venv size 978M
+cq import cadquery: 2.59 1.71 1.81 s; venv size 1.7G
+gm import gmsh: 0.13 0.12 0.10 s; venv size 849M

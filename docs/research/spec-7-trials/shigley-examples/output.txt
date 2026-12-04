@@ -1,0 +1,12 @@
+Ex 8-2 km frusta: computed 15.974 Mlbf/in, printed 15.97 Mlbf/in, rel diff +2.31e-04
+Ex 8-2 km Wileman: computed 15.734 Mlbf/in, printed 15.73 Mlbf/in, rel diff +2.35e-04
+Ex 8-4 kb: computed 5.2054 Mlbf/in, printed 5.21 Mlbf/in, rel diff -8.76e-04
+Ex 8-4 km: computed 8.9526 Mlbf/in, printed 8.95 Mlbf/in, rel diff +2.93e-04
+Ex 8-4 C: computed 0.36767 -, printed 0.368 -, rel diff -9.08e-04
+Ex 10-1 Sut: computed 324.2 kpsi, printed 324 kpsi, rel diff +6.03e-04
+Ex 10-1 Fy: computed 6.4459 lbf, printed 6.44 lbf, rel diff +9.21e-04
+Ex 10-1 k: computed 4.1156 lbf/in, printed 4.12 lbf/in, rel diff -1.06e-03
+Ex 11-1 C10: computed 3211.4 lbf, printed 3211 lbf, rel diff +1.30e-04
+Ex 14-1 V: computed 628.32 ft/min, printed 628 ft/min, rel diff +5.07e-04
+Ex 14-1 Wt: computed 364.27 lbf, printed 365 lbf, rel diff -2.00e-03
+Ex 14-1 hp: computed 6.9357 hp, printed 6.95 hp, rel diff -2.06e-03

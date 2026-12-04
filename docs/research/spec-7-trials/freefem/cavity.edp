@@ -1,0 +1,19 @@
+// Helmholtz eigenproblem in a rigid-walled 2D cavity (Neumann on all walls).
+// -laplace(p) = k^2 p; frequencies f = c k / (2 pi). SI units.
+real Lx = 1.0, Ly = 0.6, c = 343.0;
+int n = 60;
+mesh Th = square(n, n * Ly / Lx, [Lx * x, Ly * y]);
+fespace Vh(Th, P2);
+Vh p, q;
+real sigma = 1.0;  // shift
+varf a(p, q) = int2d(Th)(dx(p) * dx(q) + dy(p) * dy(q) - sigma * p * q);
+varf b(p, q) = int2d(Th)(p * q);
+matrix A = a(Vh, Vh, solver = sparsesolver);
+matrix M = b(Vh, Vh, solver = CG, eps = 1e-20);
+int nev = 8;
+real[int] ev(nev);
+Vh[int] eV(nev);
+int k = EigenValue(A, M, sym = true, sigma = sigma, value = ev, vector = eV, tol = 1e-12, maxit = 0, ncv = 0);
+cout.precision(10);
+cout << "RESULT converged " << k << endl;
+for (int i = 0; i < min(k, nev); i++) cout << "RESULT f_Hz " << c * sqrt(max(ev[i], 0.0)) / (2 * pi) << endl;

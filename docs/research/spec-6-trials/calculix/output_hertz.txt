@@ -1,0 +1,14 @@
+ccx 2.21 (/usr/bin/ccx)
+E* = 115384.62 MPa, R = 10.0 mm (cylinder on flat: R* = R)
+SURFACE TO SURFACE fine size 0.02: nodes=3689 elements=1161 (quad8) ccx exit=0 wall=23.53 s peak RSS=89.1 MiB
+  F' = 384.42 N/mm; Hertz: b = 0.2060 mm, p0 = 1188.2 MPa
+  ccx: peak -sigma_yy on block surface = 1170.3 MPa (-1.51 %); loaded strip edge between x = 0.2115 and the next node; block surface nodes in strip = 23
+  ccx contact output CPRESS max = 1170.9 MPa (-1.46 %)
+SURFACE TO SURFACE fine size 0.01: nodes=10209 elements=3305 (quad8) ccx exit=0 wall=55.04 s peak RSS=226.8 MiB
+  F' = 384.42 N/mm; Hertz: b = 0.2060 mm, p0 = 1188.2 MPa
+  ccx: peak -sigma_yy on block surface = 1168.5 MPa (-1.66 %); loaded strip edge between x = 0.2108 and the next node; block surface nodes in strip = 44
+  ccx contact output CPRESS max = 1170.9 MPa (-1.46 %)
+MORTAR fine size 0.02: nodes=3689 elements=1161 (quad8) ccx exit=201 wall=0.72 s peak RSS=59.6 MiB
+  ccx failed; last lines:         read job_WarnSlaveNodeUnallowedMpc.nam inp |         Remove the faces to which these |         nodes belong from the slave face |         definition
+MORTAR fine size 0.01: nodes=10209 elements=3305 (quad8) ccx exit=201 wall=2.22 s peak RSS=147.1 MiB
+  ccx failed; last lines:         read job_WarnSlaveNodeUnallowedMpc.nam inp |         Remove the faces to which these |         nodes belong from the slave face |         definition

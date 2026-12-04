@@ -1,0 +1,48 @@
+=== venv b123 
+OCP 8.0.1.1 argv []
+named face at (0.0, 20.0, 2.5) -> clamped_end
+named face at (100.0, 20.0, 2.5) -> loaded_end
+named face at (50.0, 20.0, 2.5) -> hole
+  'plate' in STEP text: True
+  'clamped_end' in STEP text: False
+  'loaded_end' in STEP text: False
+  'hole' in STEP text: False
+read back with STEPCAFControl_Reader
+  free shape 1: 'plate', 0 named sub-shapes
+=== venv b123 --subshape-names
+OCP 8.0.1.1 argv ['--subshape-names']
+write.stepcaf.subshapes.name = False
+read.stepcaf.subshapes.name = False
+named face at (0.0, 20.0, 2.5) -> clamped_end
+named face at (100.0, 20.0, 2.5) -> loaded_end
+named face at (50.0, 20.0, 2.5) -> hole
+  'plate' in STEP text: True
+  'clamped_end' in STEP text: False
+  'loaded_end' in STEP text: False
+  'hole' in STEP text: False
+read back with STEPCAFControl_Reader
+  free shape 1: 'plate', 0 named sub-shapes
+=== venv cq 
+OCP 7.9.3.1 argv []
+named face at (0.0, 20.0, 2.5) -> clamped_end
+named face at (100.0, 20.0, 2.5) -> loaded_end
+named face at (50.0, 20.0, 2.5) -> hole
+  'plate' in STEP text: True
+  'clamped_end' in STEP text: False
+  'loaded_end' in STEP text: False
+  'hole' in STEP text: False
+read back with STEPCAFControl_Reader
+  free shape 1: 'plate', 0 named sub-shapes
+=== venv cq --subshape-names
+OCP 7.9.3.1 argv ['--subshape-names']
+write.stepcaf.subshapes.name = False
+read.stepcaf.subshapes.name = False
+named face at (0.0, 20.0, 2.5) -> clamped_end
+named face at (100.0, 20.0, 2.5) -> loaded_end
+named face at (50.0, 20.0, 2.5) -> hole
+  'plate' in STEP text: True
+  'clamped_end' in STEP text: False
+  'loaded_end' in STEP text: False
+  'hole' in STEP text: False
+read back with STEPCAFControl_Reader
+  free shape 1: 'plate', 0 named sub-shapes
