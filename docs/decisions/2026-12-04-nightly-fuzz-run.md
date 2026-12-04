@@ -1,0 +1,37 @@
+# The nightly fuzz run: 20,000 examples per property test, failures filed as one issue
+
+## Status
+
+Accepted, 2026-12-04, M17. A reading of #248 (guide rule 5); reversible.
+
+## Context
+
+#248 asks for a scheduled workflow that runs the property tests in `tests/properties/` "with a
+much larger example count, within a stated time limit", that opens or updates an issue carrying
+the failing example on failure, and that does not gate PRs. It names neither the count, the
+schedule, nor how the issue is found again.
+
+## Decision
+
+- A new Hypothesis profile, `nightly`: 20,000 examples per test (200 times a PR run's 100),
+  no deadline, and `print_blob`, so each failure prints the `@reproduce_failure` line that
+  replays it. `thorough` (2,000) stays for runs by hand.
+- `.github/workflows/fuzz.yml` runs it at 03:17 UTC each night and by hand, on four xdist
+  workers, with a 30-minute limit. It took 110 s on four workers here on 2026-12-04, so the
+  limit leaves room for the tests to grow.
+- Hypothesis's example database (`.hypothesis`) is kept between runs in the Actions cache,
+  saved even when the run fails, so a failing example is tried first the next night.
+- On failure, `scripts/fuzz_report.py` turns pytest's output into the issue body: the run's
+  address, the failing tests, and each failing example with its replay line, or the output's
+  last 60 lines when it finds no example. The workflow comments on the open issue titled
+  "Fuzz: a property test failed", found by a search of open issues, or opens one.
+- `checks.yml` does not run it, and `all-green` does not need it.
+
+## Consequences
+
+A failure found at night is reported once and then followed up on one issue until that issue
+is closed. The job needs `issues: write`; the rest of the workflow only reads.
+
+## Dependencies added
+
+None.
