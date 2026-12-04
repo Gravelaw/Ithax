@@ -33,7 +33,15 @@ that reads input, and say whether the shared helper was bypassed:
   such as `constructor` in the interface (helper: `ithax.strict_json.read_json`);
 - Windows paths without a drive, symlink or junction aliases, `..` after a link
   (helper: `ithax.service.paths.canonical`);
-- loops that never check for cancellation; waits with no time limit;
+- loops that never check for cancellation; waits with no time limit: every `join`, `wait`,
+  `communicate` or queue `get` in `src` passes a timeout or carries a comment naming what
+  ends it (P22; a `with lock:` around work that never waits on I/O or another lock needs
+  neither); in tests, a fixed `time.sleep` used to wait for something, where a deadline loop,
+  an Event or `tests/overlap.py` belongs (`tests/test_conventions.py` requires a `# sleep:`
+  reason on any sleep outside a loop; #247);
+- a `while True` whose `# bound:` comment does not match what ends it: a deadline that is
+  reset inside the loop, a count never advanced, "none" on a loop that should end (P22;
+  `tests/test_conventions.py` only checks that the comment is there; #247);
 - a save of several files that restores old files after its commit point, or a recovery that
   admits a folder whose recorded change it could not finish: either can pair one revision with
   another's model (helper: `ithax.service.commit`, redo only; `tests/service/test_commit.py`
@@ -53,6 +61,14 @@ that reads input, and say whether the shared helper was bypassed:
   `ui/src/results/display.ts`; `ui/src/results/units.test.ts` checks every unit with 0, tiny,
   huge, negative and NaN entries, and fails when other interface code scales by a unit's
   size; PR #196, two findings);
+- a limit on a model (JSON depth, a value JSON cannot hold) checked on what a request
+  carries or on one reader, rather than on the model a write would save and on every reader
+  of the messages that wrap it: an edit's value lands deeper in the model than in its
+  request, and an answer wraps the model one level more (helpers: `model_store.admit`, the
+  one gate every saved model passes, with `MAX_DEPTH`; `strict_json.MAX_JSON_DEPTH` for
+  envelopes; check: `test_a_model_the_store_accepts_it_can_read_back` in
+  `tests/service/test_models.py`, every write path at depths 63 to 66; PR #302, two
+  findings).
 - interface state written from a stale draft or after a screen has closed;
 - the focus moved into the side panel while it is a closed overlay, where the target is hidden
   and inert, so the action does nothing (helper: `useSheet`'s `reveal` in

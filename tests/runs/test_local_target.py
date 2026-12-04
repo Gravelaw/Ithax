@@ -654,3 +654,37 @@ def test_recovery_fails_runs_whose_process_is_gone_with_e191(tmp_path: Path) -> 
     live.cancel()
     assert recover_interrupted(runs) == ["20261106T000005-AAAAAA"]
     assert recover_interrupted(tmp_path / "nothing") == []
+
+
+class _UnkillableWorker:
+    """A worker that never ends, as a process in uninterruptible sleep would not; the pid
+    is one no process has, so nothing real is signalled."""
+
+    def __init__(self) -> None:
+        self.joins: list[float | None] = []
+        self.signals: list[str] = []
+
+    def join(self, timeout: float | None = None) -> None:
+        self.joins.append(timeout)
+
+    def is_alive(self) -> bool:
+        return True
+
+    def terminate(self) -> None:
+        self.signals.append("terminate")
+
+    def kill(self) -> None:
+        self.signals.append("kill")
+
+
+def test_stopping_a_worker_that_outlives_sigkill_still_ends_in_time(tmp_path: Path) -> None:
+    """Every wait on the worker has a time limit (P22, #247), even after SIGKILL."""
+    run = target(tmp_path, DummyAdapter(), kill_grace_s=0.01).create(
+        file_bytes(coffee_shop()), "base"
+    )
+    worker = _UnkillableWorker()
+    run._stop(worker, 2**22 + 12345, 0.01)  # type: ignore[arg-type]
+    assert worker.signals == ["terminate", "kill"]
+    assert worker.joins == [0.01, 0.01, 0.01] and None not in worker.joins
+    assert "did not end even when killed" in log_text(run)
+    run.cancel()

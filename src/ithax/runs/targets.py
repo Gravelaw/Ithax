@@ -355,7 +355,7 @@ class LocalRun:
         experiment = next((item for item in model.experiments if item.id == experiment_id), None)
         self._search = experiment is not None and experiment.search is not None
         target.runs_root.mkdir(parents=True, exist_ok=True)
-        while True:
+        while True:  # bound: a fresh run id each pass; ids repeat rarely
             created = now()
             run_id = new_run_id(created)
             folder = target.runs_root / run_id
@@ -691,7 +691,7 @@ class LocalRun:
         memory: int | None = None
         next_memory = 0.0
         reporting = True
-        while True:
+        while True:  # bound: worker end; limits and cancel grace stop it
             # The pipe closing does not mean the worker has ended (its interpreter may still
             # wait for threads or children), so it is watched until it has.
             if not reporting:
@@ -700,7 +700,7 @@ class LocalRun:
                     break
             elif receive.poll(POLL_S):
                 try:
-                    message = receive.recv()
+                    message = receive.recv()  # ends at once: poll() saw data or EOF
                 except EOFError:
                     reporting = False
                     continue
@@ -747,8 +747,13 @@ class LocalRun:
             worker.join(self._target.kill_grace_s)
             if worker.is_alive():
                 worker.kill()
-                worker.join()
-                self.log("worker killed: it did not end when terminated")
+                # Bounded too (P22): a process in uninterruptible sleep can outlive SIGKILL.
+                worker.join(self._target.kill_grace_s)
+                self.log(
+                    "worker killed: it did not end when terminated"
+                    if not worker.is_alive()
+                    else "the worker did not end even when killed; it is left to the system"
+                )
             for child in started:
                 with contextlib.suppress(OSError):  # it may have ended already
                     os.kill(child, _KILL)
