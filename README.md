@@ -58,7 +58,7 @@ projects and settings stay in `~/.local/share/ithax` and `~/.config/ithax`.
 
 ## Development
 
-Python 3.11 or later, Node 22, and for the desktop shell Rust with Tauri's Linux packages
+Python 3.12 or later, Node 22, and for the desktop shell Rust with Tauri's Linux packages
 (see `.github/workflows/checks.yml`, job `desktop`).
 
 ```bash

@@ -243,7 +243,9 @@ def test_no_mcp_tool_reads_or_writes_outside_the_project_folder(tmp_path: Path) 
         return listing and reads and record["path"] is not None and under(record["path"], roots)
 
     def transport(record: dict[str, Any]) -> bool:
-        return record["path"] == os.devnull and not writes(record)
+        # The interpreter's own reads: the null device, and the entropy device that
+        # CPython 3.12.13's ``random`` opens to seed itself on import (#281).
+        return record["path"] in (os.devnull, "/dev/urandom") and not writes(record)
 
     assert "" not in roots and all(os.path.isabs(root) for root in roots)
     # The hook saw the process work: its own modules, among them the tools.
