@@ -79,6 +79,23 @@ A prepare error refuses the run as E172 does: no run is created and `POST .../ru
 - **Bindings.** A point load and a point probe need exactly one entity; every other binding takes one or more. A support and a load on the same component of motion of the same entity overlap (E452).
 - **Names.** Region ids follow spec 1's identifier rules and share the model's id space with materials, loads and supports (E110). `model` is reserved (E112). Each region becomes a Gmsh physical group named `r_<id>`, and then an engine set named `r_<id>`: `*NSET`/`*ELSET`/`*SURFACE` in CalculiX, `GROUP_MA` in code\_aster's MED file, a patch in OpenFOAM, a body or boundary in Elmer. Each adapter maps `r_<id>` back to the id when it collects. The prefix keeps a user's id from meeting an engine's own name (CalculiX's `NALL` and `EALL`, read without regard to case; OpenFOAM's `defaultFaces`), as spec 5's `c_<id>` does. Each adapter's tests use regions named after those words.
 
+
+### Generated names
+
+A reading of 2026-12-04 (review of #319), not an owner decision. A spec 1 identifier is at most 64 characters (`^[a-z][a-z0-9_]{0,63}$`, E111). A name that Ithax builds from one, with a prefix, is therefore longer and is not itself an identifier. Each such name has its own grammar and limit, derived from spec 1's, and one helper in the manager builds and checks them all:
+
+| Name | Built as | Grammar | At most | Used in |
+| --- | --- | --- | --- | --- |
+| Region group | `r_` + region id | `^r_[a-z][a-z0-9_]{0,63}$` | 66 characters | Gmsh physical groups and engine sets |
+| Region array | `region_` + region id | `^region_[a-z][a-z0-9_]{0,63}$` | 71 characters | `.vtu` files, the field index, the array route |
+| Field array | the field's name (`displacement`, `von_mises`) | a spec 1 identifier | 64 characters | the same |
+| Metric | `<region>.<measure>.<statistic>`, then `.<time statistic>` if transient | spec 1 "Metric names" | no limit in spec 1 | tables and `summary.json` |
+
+- Every generated name is derived from ids alone, never from a position in a list, so reordering regions or arrays renames nothing.
+- The array route's `{array}` accepts exactly the field-array and region-array grammars. Anything else is 404, as an unknown array is, since the writer writes no other name.
+- An engine whose names are shorter than 66 characters declares its limit in `Capabilities` (`max_name_length`). A region group that would exceed it is written as `r_`, then the id cut to fit, then `_` and the first 8 hex digits of the id's SHA-256. It is still derived from the id alone, and the adapter maps it back when it collects. If two regions would get the same name, the run is refused before it starts (E457). code\_aster's limit for `GROUP_MA` names is read from its documentation at annex A (P3-3); CalculiX's and OpenFOAM's are recorded with their adapters.
+- Other names in the run folder (`model.msh`, the cache entry, one `.vtu` per output time) are fixed words or hashes, not built from ids.
+
 ## Meshing (Proposed, #307, #313)
 
 - **Engine.** Gmsh 4.15.2 from PyPI, imported only in the prepare worker. The trial found one 92.6 MB library holding OCCT 7.8.1, FLTK, PETSc, MED, Netgen, Mmg and Blossom. `import gmsh` needs the system OpenGL and X11 libraries even without a display, which the Linux package must depend on (`spec-6-gmsh.md`).
@@ -134,7 +151,7 @@ A model holds data only: no key takes engine input text (an `.inp` deck, an Open
 | E454 | prepare | A static or buckling step leaves a body free to move as a rigid body |
 | E455 | prepare | The mesh has an inverted element: minimum SICN at or below 0 |
 | E456 | prepare | The predicted peak memory, times 1.5, exceeds `run_memory_limit_bytes`. Applied from 10,000 equations, on memory only, never on predicted time. Its hint offers a lower fidelity or a remote target |
-| E457 | meaning | A physics entry, load, support or analysis kind is not supported by the chosen engine (`Capabilities.catalogue`) |
+| E457 | meaning | A physics entry, load, support or analysis kind is not supported by the chosen engine (`Capabilities.catalogue`), or two region groups would share a name shortened to the engine's `max_name_length` |
 | E458 | load | A material library record has no source or no licence |
 | W460 | results | A result passes the sanity bound: a displacement larger than the model's bounding-box diagonal in a small-strain step, or a non-finite value. A `collect` warning, listed after the `validate` warnings |
 | W461 | prepare | The predicted time is above `run_time_limit_s`; the run will be stopped at the limit (E192) unless the user raises it in Settings |
@@ -174,7 +191,7 @@ Decided by #314 (2026-12-04, a variant of option A).
   - one `.vtu` per output time;
   - a `.pvd` time index;
   - faces and edges as their own blocks of a `.vtm`;
-  - for each named region, a 0/1 array `region_<id>` on the cells of its dimension, so face regions and overlapping regions are both represented.
+  - for each named region, a 0/1 array `region_<id>` on the cells of its dimension, so face regions and overlapping regions are both represented. The name is at most 71 characters ("Generated names").
 
   `region_<id>` names result arrays. The `r_<id>` names of "Geometry and named regions" are a different layer: names inside an engine's own files.
 - **Units.** Coordinates and fields are stored in SI, with each array's unit named in the index. The interface chooses display units.
@@ -195,7 +212,7 @@ Decided by #314 (2026-12-04, a variant of option A).
   | `GET /v1/runs/{rid}/fields/arrays/{array}?time=<i>` | One array at one time, as little-endian Float32 in the surface's point order; the request names the surface's id; components and count in headers or the index | No |
   | `POST /v1/runs/{rid}/fields/probe` | Values at points, as float64 from the full-resolution result, through `strict_json`; `null` outside the mesh; a per-request point cap, with 400 above it | Yes, with a parity test |
 
-  - Array names are spec 1 identifiers.
+  - Array names follow "Generated names": a spec 1 identifier for a field, `region_<id>` (at most 71 characters) for a region.
   - An unknown run, array or time is 404. A finished run without fields answers 200 with empty lists. A run not `done` is E188, as for tables. No new issue codes.
   - Over the size limit the service decimates instead of erroring. The limits, 200,000 triangles and 16 MB per response, are reversible defaults; they go into spec 3's tier table once measured.
   - The surface is decimated once, after `collect`, in the manager's child process.
@@ -271,6 +288,7 @@ Physics adapters implement the spec 1 contract (`capabilities`, `validate`, `tra
 | `catalogue` | `dict[str, tuple[str, ...]]` | Spec 7 entry id to the analysis kinds the adapter supports it in |
 | `mesh_elements` | `tuple[str, ...]` | Gmsh element types and orders accepted |
 | `mesh_min_quality` | `float` | The minimum SICN below which it warns (W463), if above 0.1 |
+| `max_name_length` | `int` | The longest region group name its input files hold, if under 66 ("Generated names") |
 | `fidelities` | `tuple[str, ...]` | Levels offered (default `("standard",)`) |
 | `calibrated_workers` | `tuple[int, ...]` | Thread counts the estimator constants exist for; `parallel_modes` is unchanged |
 | `estimator` | data | The constants of "Resource estimator", keyed by element order, analysis kind, solver option and threads |
@@ -487,6 +505,7 @@ Milestones are the placeholders of #315 until the owner confirms Phase 3's table
 - [ ] (P3-2) A region rule that matches nothing, the wrong dimension, or several entities where one is needed is E450 or E451. A support and a load on the same motion is E452.
 - [ ] (P3-2) The same model prepared at Sketch, then at Standard fidelity, gives two cache entries; changing a parameter that the geometry, regions or mesh refer to misses the cache, and changing one they do not refer to hits it.
 - [ ] (P3-2) The prepare step runs in a worker process. A cancel during meshing leaves no process behind, and no run is created.
+- [ ] (P3-2) A region whose id is 64 characters long meshes and keeps its region group through CalculiX and code\_aster, shortened by the hashed rule where the engine's limit is lower, and its results map back to the id. Two such regions that would share a shortened name are refused (E457).
 - [ ] (P3-2) A mesh with an inverted element is E455; a minimum SICN below 0.1 gives W463.
 - [ ] (P3-3) The estimator's predicted peak memory is between 0.5 and 2 times the measured value for each annex A benchmark run of at least 10,000 equations: the cantilever and the plate at their two finest meshes, with each constant set fitted on the other benchmark. Measured on 4 cores in an 8 GiB control group, M10's proxy for the low tier.
 - [ ] (P3-3) A run whose predicted memory, times 1.5, exceeds `run_memory_limit_bytes` is not created (E456), from 10,000 equations; predicted time only warns (W461).
@@ -499,6 +518,7 @@ Milestones are the placeholders of #315 until the owner confirms Phase 3's table
 - [ ] (P3-3) The licences page lists every engine the environment manager installed, with the licence of its decision record (which names the file read, since a package's own files may hold only its recipe's licence), and the third-party notices the wheels omit (Gmsh's contrib code, VTK's third parties).
 - [ ] (P3-3) An environment containing ParMETIS is refused, and the package check finds no ParMETIS symbol in an installed library.
 - [ ] (P3-4) The field routes return the index, the surface (decimated to 200,000 triangles and 16 MB), an array at one time in the surface's point order, and a probe; an unknown run, array or time is 404; a run not `done` is E188; the index and probe have MCP tools with parity tests, and their shapes are in `tests/compat/api/v1/`.
+- [ ] (P3-4) A region whose id is 64 characters long has its 71-character `region_<id>` array written, listed in the index and served by the array route. A 72-character array name, or any name outside both array grammars, is 404.
 - [ ] (P3-4) A transient result with two overlapping regions round-trips through PyVista with the right member counts and summed cell volume.
 - [ ] (P3-4) WebGL renders the viewer in the Tauri shell on Linux and under WSL 2.
 - [ ] (P3-4, owner) The Linux package, or the AppImage, installs annex A's engine and runs a Sketch template under WSL 2 on Windows.
@@ -509,6 +529,8 @@ Milestones are the placeholders of #315 until the owner confirms Phase 3's table
 The order "each annex passes its benchmarks before the next annex's work starts" is a milestone rule in the build guide (#315), not a test here.
 
 ## Changes in this version
+
+2026-12-04, review of #319, a reading (not an owner decision): "Generated names" gives each name built from a spec 1 identifier (`r_<id>`, `region_<id>`) its own grammar and limit, at most 66 and 71 characters. The array route accepts exactly those grammars, an engine with a shorter limit gets a hashed name derived from the id, and two acceptance rows use a 64-character region id.
 
 2026-12-04, owner decisions by the owner's delegated judge, applied in version 0.3 (#121); each has its decision record under `docs/decisions/`, and `docs/research/spec-6-7-owner-decisions.md` keeps the research record:
 
