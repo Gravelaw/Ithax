@@ -4,7 +4,7 @@ converted (``ithax.model.units``), and each one that cannot be is an issue at it
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import replace
 from types import MappingProxyType
 from typing import Any
@@ -45,12 +45,14 @@ from ithax.model.loading._common import (
     _present,
 )
 from ithax.model.model import (
+    FUNCTIONS,
     Component,
     Connection,
     DataRef,
     Distribution,
     Endpoint,
     Experiment,
+    Expression,
     IndexedConstraint,
     IndexedObjective,
     IndexedProgram,
@@ -83,6 +85,14 @@ from ithax.model.units import (
 )
 from ithax.model.validation import InstalledEngine, engine_issues
 from ithax.strict_json import is_number
+
+#: Each node with a list of arguments, and whether a count of them fits (#348).
+_ARITY: dict[str, Callable[[int], bool]] = {
+    "sum": lambda count: count >= 1,
+    "product": lambda count: count >= 1,
+    "divide": lambda count: count == 2,
+    "power": lambda count: count == 2,
+}
 
 
 def _show(value: object) -> str:
@@ -964,6 +974,7 @@ class _Builder:
                 raw["op"], _LINEAR_OPS, f"the 'op' of constraint '{constraint_id}'", (*at, "op")
             )
             rhs = self.rhs(raw["rhs"], owner, at, over, index)
+            expression = self.optional_expression(raw, owner, at)
             if (
                 over is not None
                 and linear is not None
@@ -979,6 +990,7 @@ class _Builder:
                         terms=terms,
                         op=op,  # type: ignore[arg-type]  # one of _LINEAR_OPS
                         rhs=rhs,
+                        expression=expression,
                     )
                 )
         settings = self.solver_settings(document.get("solver", {}))
@@ -998,6 +1010,7 @@ class _Builder:
                 sense=sense,  # type: ignore[arg-type]  # one of _SENSES
                 linear=objective_linear,
                 terms=objective_terms,
+                expression=self.optional_expression(objective_raw, OBJECTIVE, ("objective",)),
             ),
             constraints=tuple(constraints),
         )
@@ -1024,7 +1037,7 @@ class _Builder:
             return None
 
     def solver_settings(self, raw: Mapping[str, Any]) -> SolverSettings:
-        """The ``solver`` object (format 0.4; #347): ``time_limit``, a time above zero, in
+        """The ``solver`` object (format 0.6; #347): ``time_limit``, a time above zero, in
         seconds, and ``mip_gap``, a plain number from 0 to 1. Each problem is an issue
         (E140 or E141 for the time, E123 for a value out of its range or of the wrong kind)."""
         time_limit: float | None = None
@@ -1054,6 +1067,60 @@ class _Builder:
             elif gap is not None:
                 mip_gap = float(gap)
         return SolverSettings(time_limit=time_limit, mip_gap=mip_gap)
+
+    def optional_expression(
+        self, holder: Mapping[str, Any], owner: str, at: Segments
+    ) -> Expression | None:
+        """The ``expression`` of the objective or a constraint (format 0.5; #348), or
+        ``None`` when it has none or it has issues (which the caller counts)."""
+        if "expression" not in holder:
+            return None
+        return self.expression(holder["expression"], owner, (*at, "expression"))
+
+    def expression(self, raw: object, owner: str, at: Segments) -> Expression | None:
+        """One node of a nonlinear expression and those under it (spec 1 "Nonlinear
+        expressions"): E520 for a node of no known form, E123 or E197 for a number. The
+        JSON nesting limit (64 levels) bounds the recursion."""
+        where = f"the 'expression' of {owner}"
+        if is_number(raw):
+            number = self.number(raw, where, at)
+            return None if number is None else Expression("number", number=number)
+        if isinstance(raw, dict) and len(raw) == 1:
+            ((kind, value),) = raw.items()
+            if kind == "variable" and isinstance(value, str):
+                return Expression("variable", name=value)
+            if kind in FUNCTIONS:
+                child = self.expression(value, owner, (*at, kind))
+                return None if child is None else Expression(kind, (child,))
+            fits = _ARITY.get(kind)
+            if fits is not None and isinstance(value, list) and fits(len(value)):
+                return self.expression_node(kind, value, owner, (*at, kind))
+        place = (*at, "variable") if isinstance(raw, dict) and set(raw) == {"variable"} else at
+        self.issue(
+            "E520",
+            place,
+            f"In {where}, {_show(raw)} is not an expression node.",
+            'Write a number, {"variable": "<id>"}, {"sum": [...]}, {"product": [...]}, '
+            '{"divide": [a, b]}, {"power": [a, <number>]}, or one of '
+            f"{', '.join(FUNCTIONS)} with one expression.",
+        )
+        return None
+
+    def expression_node(
+        self, kind: str, value: Sequence[object], owner: str, at: Segments
+    ) -> Expression | None:
+        """A ``sum``, ``product``, ``divide`` or ``power`` node whose argument count fits."""
+        if kind == "power" and not is_number(value[1]):
+            self.issue(
+                "E520",
+                (*at, 1),
+                f"In the 'expression' of {owner}, the exponent {_show(value[1])} is not a number.",
+                'Write the exponent as a plain number, as in {"power": [x, 2]}.',
+            )
+            return None
+        args = [self.expression(item, owner, (*at, place)) for place, item in enumerate(value)]
+        found = [item for item in args if item is not None]
+        return Expression(kind, tuple(found)) if len(found) == len(args) else None
 
     def set_members(
         self, raw: Mapping[str, Any]

@@ -40,7 +40,7 @@ def best_by_dynamic_programming() -> int:
 def knapsack(**solver: Any) -> dict[str, Any]:
     names = [f"item{i}" for i in range(COUNT)]
     document: dict[str, Any] = {
-        "format_version": "0.4",
+        "format_version": "0.6",
         "meta": {"name": "Forty-item knapsack"},
         "domain": "optimization",
         "variables": [{"id": name, "type": "binary"} for name in names],
@@ -176,9 +176,9 @@ def test_an_unknown_setting_fails_the_schema() -> None:
     assert ("E100", "/solver/threads") in codes(knapsack(threads=4))
 
 
-def test_solver_settings_arrived_in_0_4() -> None:
+def test_solver_settings_arrived_in_0_6() -> None:
     document = knapsack(mip_gap=0.1)
-    document["format_version"] = "0.3"
+    document["format_version"] = "0.5"
     assert codes(document) == [("E100", "/solver")]
 
 
@@ -187,7 +187,7 @@ def test_a_process_model_has_no_solver_settings() -> None:
         (Path(__file__).resolve().parents[3] / "examples" / "coffee_shop.json").read_text("utf-8")
     )
     coffee = copy.deepcopy(coffee)
-    coffee["format_version"] = "0.4"
+    coffee["format_version"] = "0.6"
     coffee["solver"] = {"mip_gap": 0.1}
     assert ("E100", "/solver") in codes(coffee)
 

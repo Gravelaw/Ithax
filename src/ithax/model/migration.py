@@ -48,7 +48,7 @@ __all__ = [
 # which added the indexed optimization keys, and 0.3 since #77, which added rate units in
 # a constraint's value): it opens any file with the same major version and a minor
 # version no higher than this one.
-FORMAT_VERSION = "0.4"
+FORMAT_VERSION = "0.6"
 
 # A migration takes a parsed model file of its "from" major (a dict it may change) and
 # returns the file rewritten in its "to" major, with ``format_version`` set to a version of

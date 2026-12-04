@@ -8,7 +8,7 @@ import type { Finding, Issue, Summary } from "../api/types";
 import { own } from "../canvas/own";
 import { figures, metricPhrase, metricWords, rangeText, UNDEFINED, valueText } from "./display";
 import type { Block } from "./pdf";
-import { differencesOf, kindOf, scenariosOf, searchOf, solutionOf } from "./summary";
+import { differencesOf, kindOf, scenariosOf, searchOf, solutionOf, tradeOffOf } from "./summary";
 
 /** The rules' names in plain words (spec 4 "Findings in plain language"). */
 export const RULE_NAMES: Readonly<Record<string, string>> = {
@@ -121,6 +121,16 @@ export function reportBlocks(
     for (const limit of solution.limits) {
       const slack = limit.slack === null ? UNDEFINED : figures(limit.slack, 4);
       line(`${limit.name}: ${limit.tight ? "fully used" : "not fully used"}, slack ${slack}`);
+    }
+    const tradeOff = tradeOffOf(summary);
+    if (tradeOff !== null) {
+      heading("Trade-off");
+      tradeOff.points.forEach((point, index) => {
+        const values = point.values.map(
+          (value, column) => `${tradeOff.objectives[column]} ${figures(value, 4)}`,
+        );
+        line(`Plan ${index + 1}: ${values.join(", ")}`);
+      });
     }
     return blocks;
   }

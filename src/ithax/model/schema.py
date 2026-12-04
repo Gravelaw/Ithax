@@ -174,9 +174,12 @@ def schema_pass(document: object) -> list[Issue]:
 _INDEXED_MINOR = "2"
 # The minor version that added rate units in a constraint's value (#77).
 _RATE_MINOR = "3"
-# The minor version that added set aliases, a term's index and bounds per member (#258),
-# and the solver settings (#347).
+# The minor version that added set aliases, a term's index and bounds per member (#258).
 _PER_MEMBER_MINOR = "4"
+# The minor version that added nonlinear expressions (#348).
+_EXPRESSION_MINOR = "5"
+# The minor version that added the solver settings (#347).
+_SOLVER_MINOR = "6"
 
 
 def _holders(document: Mapping[str, Any]) -> list[tuple[list[Segment], Mapping[str, Any]]]:
@@ -202,7 +205,7 @@ def _linear_or_terms(document: Mapping[str, Any]) -> list[Issue]:
     ``terms`` (spec 1 "Top-level keys"): ``linear`` is reported missing, as before 0.2."""
     issues: list[Issue] = []
     for at, holder in _holders(document):
-        if "linear" in holder or "terms" in holder:
+        if "linear" in holder or "terms" in holder or "expression" in holder:
             continue
         where = _describe(at, document, capital=True)
         place = _describe(at, document, capital=False)
@@ -292,8 +295,6 @@ def _per_member_places(document: Mapping[str, Any]) -> list[tuple[list[Segment],
     """Where a file uses what format 0.4 added (#258, #347), each with what it is: the
     ``solver`` settings, an alias set, a term's ``index``, a table as a variable's bound."""
     places: list[tuple[list[Segment], str]] = []
-    if "solver" in document:
-        places.append((["solver"], "The 'solver' settings"))
     sets = document.get("sets")
     if isinstance(sets, dict):
         places += [
@@ -319,21 +320,41 @@ def _per_member_places(document: Mapping[str, Any]) -> list[tuple[list[Segment],
     return places
 
 
+def _expression_places(document: Mapping[str, Any]) -> list[tuple[list[Segment], str]]:
+    """Where a file uses a nonlinear ``expression``, which format 0.5 added (#348)."""
+    return [
+        ([*at, "expression"], "A nonlinear 'expression'")
+        for at, holder in _holders(document)
+        if "expression" in holder
+    ]
+
+
+#: Each later minor and where a file uses what it added (spec 1 "Versioning").
+_LATER_MINORS = (
+    (_PER_MEMBER_MINOR, _per_member_places),
+    (_EXPRESSION_MINOR, _expression_places),
+    (
+        _SOLVER_MINOR,
+        lambda document: [(["solver"], "The 'solver' settings")] if "solver" in document else [],
+    ),
+)
+
+
 def _per_member_keys(document: Mapping[str, Any]) -> list[Issue]:
-    """E100 for each use of what format 0.4 added in a file whose minor is older (spec 1
-    "Versioning"; #258)."""
-    if not _older_than(document, _PER_MEMBER_MINOR):
-        return []
+    """E100 for each use of what format 0.4 (#258) or a later minor added in a file whose
+    minor is older (spec 1 "Versioning")."""
     version = document.get("format_version")
     return [
         _issue(
             at,
             document,
-            f"{what} arrived in format version 0.{_PER_MEMBER_MINOR}, but this file is format "
+            f"{what} arrived in format version 0.{minor}, but this file is format "
             f"version {version}, which has none.",
-            f"Set 'format_version' to \"0.{_PER_MEMBER_MINOR}\", or remove it.",
+            f"Set 'format_version' to \"0.{minor}\", or remove it.",
         )
-        for at, what in _per_member_places(document)
+        for minor, places in _LATER_MINORS
+        if _older_than(document, minor)
+        for at, what in places(document)
     ]
 
 

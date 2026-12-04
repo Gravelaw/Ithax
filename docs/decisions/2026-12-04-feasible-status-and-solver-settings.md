@@ -14,7 +14,8 @@ optimal, and what the gap is.
 
 ## Decision
 
-- **Where.** A top-level `solver` object, `optimization` only, format 0.4:
+- **Where.** A top-level `solver` object, `optimization` only, format 0.6 (0.4 and 0.5 closed
+  with #371 and #376):
   `{"time_limit": "<time>", "mip_gap": <0 to 1>}`, both optional. `time_limit` is a quantity
   converted to seconds at load (spec 1 "Units"), above zero; `mip_gap` a fraction. A wrong
   value is E123, a wrong unit E140, an unreadable time E141: no new code. They are solver
