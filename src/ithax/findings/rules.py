@@ -512,22 +512,51 @@ def _search_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
             text = (
                 f"Best found: {settings}. {metric} {verb} from {shown(before)} to {shown(after)}."
             )
-    text += _runner_up_text(search, best) + _sampled_text(search, infeasible=False)
+    text += _runner_up_text(search, best, summary, model) + _sampled_text(search, infeasible=False)
     return [Finding("optimization_result", "info", None, scenario, text, evidence)]
 
 
-def _runner_up_text(search: Mapping[str, Any], best: Mapping[str, Any]) -> str:
+def _runner_up_text(
+    search: Mapping[str, Any], best: Mapping[str, Any], summary: Mapping[str, Any], model: Model
+) -> str:
     """Whether the best is separated from the next confirmed feasible setting, when there
-    is one (spec 2: the result states whether the best is separated)."""
-    runner_up = any(
-        candidate["confirmed"] and candidate["feasible"] and candidate["set"] != best
+    is one (spec 2: the result states whether the best is separated). A KN selection whose
+    confirmed average is worse than another confirmed setting's says so (review of #367)."""
+    others = [
+        candidate
         for candidate in search["candidates"]
-    )
-    if not runner_up:
+        if candidate["confirmed"] and candidate["feasible"] and candidate["set"] != best
+    ]
+    if not others:
         return ""
     if search["separated"]:
         return " It is clearly better than the next best setting tried."
+    if search.get("selection", {}).get("procedure") == "kn" and _confirms_worse(
+        search, best, others, _search_sense(summary, model)
+    ):
+        return (
+            " Its confirmed average is worse than another setting's: KN chose it on its own "
+            "replications, which its guarantee covers, and the confirmation did not agree."
+        )
     return " The next best setting tried cannot be told apart from it yet."
+
+
+def _confirms_worse(
+    search: Mapping[str, Any],
+    best: Mapping[str, Any],
+    others: Sequence[Mapping[str, Any]],
+    sense: str,
+) -> bool:
+    """Whether another confirmed setting's mean objective beats the best's."""
+    metric = search["objective"]["metric"]
+    after = search["objective"]["after"]
+    means = [candidate["metrics"].get(metric, {}).get("mean") for candidate in others]
+    if after is None:
+        return False
+    better = [
+        m for m in means if m is not None and (m < after if sense == "minimize" else m > after)
+    ]
+    return bool(better) and best is not None
 
 
 def _sampled_text(search: Mapping[str, Any], *, infeasible: bool) -> str:
