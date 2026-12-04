@@ -59,3 +59,54 @@ def test_time_of_is_the_exact_inverse_rounded(
         assert math.isinf(found)
     else:
         assert found == expected or math.isclose(found, expected, rel_tol=1e-9)
+
+
+def exact_two_pieces(table: dict[str, float], cumulative: float) -> float:
+    """Two pieces [0, a) at r1 and [b, c) at r2 of a period p, by exact arithmetic, the
+    earliest time (spec 2 "Arrival rate")."""
+    p, a, b, c = (Fraction(table[key]) for key in ("p", "a", "b", "c"))
+    r1, r2 = Fraction(table["r1"]), Fraction(table["r2"])
+    first, mass = r1 * a, r1 * a + r2 * (c - b)
+    value = Fraction(cumulative)
+    cycles = math.floor(value / mass)
+    rest = value - cycles * mass
+    if rest == 0:
+        cycles, rest = cycles - 1, mass
+    inside = rest / r1 if rest <= first else b + (rest - first) / r2
+    return float(cycles * p + inside)
+
+
+SHARES = st.floats(min_value=0.01, max_value=1.0)
+
+
+@settings(max_examples=examples(300))
+@given(
+    shares=st.tuples(SHARES, SHARES, SHARES).map(sorted),
+    rates=st.tuples(st.floats(1e-6, 1e6), st.floats(1e-6, 1e6)),
+    cumulative=st.floats(min_value=1e-3, max_value=1e4),
+    at_boundary=st.booleans(),
+)
+def test_two_pieces_with_a_gap_keep_the_earliest_time(
+    shares: list[float], rates: tuple[float, float], cumulative: float, at_boundary: bool
+) -> None:
+    """Review of PR #373: a value reached at the end of the first piece is reached there,
+    not at the start of the second after the gap."""
+    p = 10.0
+    a, b, c = (round(share * p, 3) for share in shares)
+    if not 0 < a < b < c <= p:
+        return
+    table = {"p": p, "a": a, "b": b, "c": c, "r1": rates[0], "r2": rates[1]}
+    if at_boundary:
+        cumulative = rates[0] * a  # the first piece's end, as floats compute it
+    schedule = RateSchedule(
+        {
+            "period": p,
+            "pieces": [
+                {"start": 0.0, "end": a, "rate": rates[0]},
+                {"start": b, "end": c, "rate": rates[1]},
+            ],
+        }
+    )
+    found = schedule.time_of(cumulative)
+    expected = exact_two_pieces(table, cumulative)
+    assert found == expected or math.isclose(found, expected, rel_tol=1e-9, abs_tol=1e-12)

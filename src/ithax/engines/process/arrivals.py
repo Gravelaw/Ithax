@@ -84,19 +84,17 @@ class RateSchedule:
 
     def _float_time(self, cumulative: float, ratio: float) -> float | None:
         """The time in floats, or ``None`` when the remainder within a period is within
-        rounding of a period's edge: which side it falls on decides between the end of one
-        period's last busy piece and the next period, so the exact path decides (property
-        test, review of PR #373)."""
+        rounding of a period's edge or of a boundary between pieces: which side it falls on
+        decides between the end of one busy piece and the next after a gap, so the exact
+        path decides (property test, review of PR #373)."""
         cycles = math.floor(ratio)
         rest = cumulative - cycles * self.per_period
         slack = _ROUNDING * max(cumulative, self.per_period)
         if rest <= slack or rest >= self.per_period - slack:
             return None
-        start, rate, before = self._pieces[0]
-        for piece in self._pieces[1:]:
-            if piece[2] > rest:
-                break
-            start, rate, before = piece
+        if any(abs(rest - before) <= slack for _, _, before in self._pieces[1:]):
+            return None  # at an internal boundary: the exact path decides the side
+        start, rate, before = next(piece for piece in reversed(self._pieces) if piece[2] < rest)
         return cycles * self.period + start + (rest - before) / rate
 
     def _exact_time(self, cumulative: Fraction) -> float:
@@ -104,11 +102,9 @@ class RateSchedule:
         rest = cumulative - cycles * self._mass
         if rest == 0 and cycles > 0:  # the end of the period before (see _float_time)
             cycles, rest = cycles - 1, self._mass
-        start, rate, before = self._exact[0]
-        for piece in self._exact[1:]:
-            if piece[2] > rest:
-                break
-            start, rate, before = piece
+        # The last piece starting below the value: one that it reaches exactly at a piece's
+        # end keeps that piece, not the next after a gap (review of PR #373).
+        start, rate, before = next(piece for piece in reversed(self._exact) if piece[2] < rest)
         exact = cycles * Fraction(self.period) + start + (rest - before) / rate
         try:
             return float(exact)

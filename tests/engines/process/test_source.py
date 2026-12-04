@@ -249,3 +249,25 @@ def test_a_whole_number_of_periods_is_reached_at_the_last_piece_s_end() -> None:
     assert RateSchedule(table).time_of(1.0) == pytest.approx(199.5)
     exact = {"period": 4.0, "pieces": [{"start": 0.0, "end": 2.0, "rate": 0.5}]}
     assert RateSchedule(exact).time_of(3.0) == 10.0  # 3 periods' worth: end of the third's piece
+
+
+def test_a_value_reached_at_a_piece_s_end_stays_before_the_gap() -> None:
+    """Review of PR #373: unit-rate pieces over [0, 1) and [5, 6) of each 10 s; the value 1
+    is reached at 1 s, not at 5 s; and 0.1 per second over [0, 9) with 1 per second over
+    [50, 60) reaches 0.9 at 9 s."""
+    gap = {
+        "period": 10.0,
+        "pieces": [
+            {"start": 0.0, "end": 1.0, "rate": 1.0},
+            {"start": 5.0, "end": 6.0, "rate": 1.0},
+        ],
+    }
+    assert RateSchedule(gap).time_of(1.0) == 1.0
+    slow = {
+        "period": 60.0,
+        "pieces": [
+            {"start": 0.0, "end": 9.0, "rate": 0.1},
+            {"start": 50.0, "end": 60.0, "rate": 1.0},
+        ],
+    }
+    assert RateSchedule(slow).time_of(0.9) == pytest.approx(9.0)
