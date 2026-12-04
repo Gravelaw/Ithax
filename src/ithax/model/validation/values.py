@@ -272,7 +272,7 @@ def range_issues(model: Model) -> list[Issue]:
     - a shift that does not end after it starts, or ends after the schedule's ``period``
       (spec 2 "Schedule": start and end lie within ``period``);
 
-    and E126 for shifts of one schedule that overlap (``_overlap_issues``).
+    and E198 for shifts of one schedule that overlap (``_overlap_issues``).
 
     A value from a parameter is checked for every value the model gives the parameter;
     a reference with E150 or E152 is skipped.
@@ -425,7 +425,7 @@ def _shift_issues(model: Model, index: int, component: Component) -> list[Issue]
 def _overlap_issues(
     model: Model, index: int, component: str, shifts: list[tuple[int, Scalar, Scalar]]
 ) -> list[Issue]:
-    """E126 for a shift that overlaps an earlier one of the same schedule (spec 2
+    """E198 for a shift that overlaps an earlier one of the same schedule (spec 2
     "Schedule"; M4-29, #256), checked for every value the model gives a parameter. Each
     shift is reported once, against the first earlier shift it overlaps; shifts that touch
     (one ends where the other starts) do not overlap. Only shifts without an E123 of their
@@ -441,7 +441,7 @@ def _overlap_issues(
             (a, b, c, d), case = failure
             issues.append(
                 _issue(
-                    "E126",
+                    "E198",
                     ("components", index, "params", "shifts", number, "start"),
                     f"In the 'shifts' setting of {_quote(component)}, item {number + 1} "
                     f"('start' {_time_text(c)}, 'end' {_time_text(d)}) overlaps item "
