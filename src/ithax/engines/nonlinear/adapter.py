@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results
+from ithax.engines.features import unsupported
 from ithax.engines.optimize.solver import clean, is_tight
 from ithax.files import atomic_write
 from ithax.model.issues import Issue
@@ -127,7 +128,15 @@ def driver_input(program: LinearProgram) -> dict[str, Any]:
             }
             for item in program.constraints
         ],
-        "limits": {},
+        # The model's solver settings, which SCIP takes as limits/time and limits/gap.
+        "limits": {
+            key: value
+            for key, value in (
+                ("time_limit", program.settings.time_limit),
+                ("mip_gap", program.settings.mip_gap),
+            )
+            if value is not None
+        },
         "types": {item.id: item.type for item in program.variables},
     }
 
@@ -171,9 +180,10 @@ class ScipAdapter:
         )
 
     def validate(self, model: Model) -> list[Issue]:
-        """Checks beyond the common ones (E300 to E399): none. Every expression node spec 1
+        """Checks beyond the common ones: E523 for each feature SCIP does not solve, a
+        ``trade_off`` (review of PR #381: it was dropped). Every expression node spec 1
         allows is one SCIP takes (E520 refuses the rest)."""
-        return []
+        return unsupported(model, "scip")
 
     def translate(self, model: Model, experiment_id: str | None, workdir: Path) -> None:
         """Writes the driver's input to ``workdir/input.json``."""
@@ -231,12 +241,15 @@ class ScipAdapter:
         found = read_json_object_file(workdir / OUTPUT_FILE)
         given = read_json_object_file(workdir / INPUT_FILE)
         status = status_of(found["status"], found["solutions"])
+        limits: Mapping[str, float] = given.get("limits", {})
+        settings = {key: limits.get(key) for key in ("time_limit", "mip_gap")}
         if status is None:
             raise RuntimeError(f"SCIP ended with the status {found['status']}")
         if status not in ("optimal", "feasible"):
             empty: dict[str, Any] = {
                 "objective": None,
                 "gap": None,
+                "settings": settings,
                 "variables": {},
                 "constraints": {},
             }
@@ -261,6 +274,7 @@ class ScipAdapter:
             "status": status,
             "objective": None if objective is None else clean(objective),
             "gap": found["gap"],
+            "settings": settings,
             "variables": variables,
             "constraints": constraints,
         }
