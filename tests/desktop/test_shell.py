@@ -329,7 +329,7 @@ def test_the_shell_starts_the_service_and_reaches_home(display: str, tmp_path: P
                 )
                 web.click(web.find("//a[@id='away']", timeout_s=5))
                 web.run("setTimeout(() => { window.location.href = 'https://example.com/'; });")
-                time.sleep(2.0)
+                time.sleep(2.0)  # sleep: a window in which nothing may happen
                 assert asked == []
             assert web.url() == f"http://127.0.0.1:{info.port}/v1/ui/"
             assert len(web.handles()) == 1

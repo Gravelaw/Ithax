@@ -123,7 +123,7 @@ def wait_until_ready(
     within ``timeout_s`` seconds or ``process`` fails first. A start that exits with status
     0 found another service starting, so waiting goes on until the time is up."""
     deadline = time.monotonic() + timeout_s
-    while True:
+    while True:  # bound: deadline, timeout_s
         found = running_service(config_dir)
         if found is not None:
             return found

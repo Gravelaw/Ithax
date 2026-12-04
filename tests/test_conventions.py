@@ -323,3 +323,94 @@ def read_settings(path):
     return _stored(path)
 """
     assert unsettled_reads(source) == [4, 7, 13]
+
+
+# No test synchronises by sleeping (P22; JPL D-60411 rule 7; #247). A sleep in a test is a
+# polling interval inside a loop with a deadline, or it says on its line why it is not
+# synchronisation: `# sleep: <a window in which nothing may happen, simulated work, a delay
+# injected into the step under test, or a period being measured>`. Waiting for something
+# to happen is a deadline loop, an Event or `tests/overlap.py`, never a fixed sleep.
+TESTS = Path(__file__).resolve().parent
+SLEEP_REASON = "# sleep: "
+
+
+def bare_sleeps(source: str) -> list[int]:
+    """The lines of ``source`` with a ``time.sleep`` or ``asyncio.sleep`` call outside every
+    loop and without a ``# sleep:`` reason."""
+    lines = source.splitlines()
+    found: list[int] = []
+
+    def visit(node: ast.AST, in_loop: bool) -> None:
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
+            in_loop = False
+        loop = in_loop or isinstance(node, ast.While | ast.For | ast.AsyncFor)
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "sleep"
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id in ("time", "asyncio")
+            and not in_loop
+            and SLEEP_REASON not in lines[node.lineno - 1]
+        ):
+            found.append(node.lineno)
+        for child in ast.iter_child_nodes(node):
+            visit(child, loop)
+
+    visit(ast.parse(source), False)
+    return found
+
+
+def test_no_test_synchronises_by_sleeping() -> None:
+    bare = [
+        f"{path.relative_to(TESTS.parent)}:{line}"
+        for path in sorted(TESTS.rglob("*.py"))
+        for line in bare_sleeps(path.read_text(encoding="utf-8"))
+    ]
+    assert bare == []
+
+
+def test_bare_sleeps_finds_a_fixed_sleep_and_allows_polling_and_reasons() -> None:
+    assert bare_sleeps("import time\ntime.sleep(0.5)\n") == [2]
+    assert bare_sleeps("import asyncio\nasync def f():\n    await asyncio.sleep(1)\n") == [3]
+    assert bare_sleeps("import time\nwhile x:\n    time.sleep(0.05)\n") == []
+    assert bare_sleeps("import time\ntime.sleep(1)  # sleep: a window\n") == []
+    # A function defined inside a loop is not polling in that loop.
+    looped = "import time\nfor i in x:\n    def f():\n        time.sleep(1)\n"
+    assert bare_sleeps(looped) == [4]
+
+
+# Every loop names its bound (P22; Power of Ten rule 2, JPL D-60411 rule 3; #247): a
+# `while True` (or `while 1`) carries `# bound: <what ends it>` on its own line, a deadline,
+# a count, a cancel check or "none" with what stops it, so review checks the stated bound.
+BOUND = "# bound: "
+
+
+def unbounded_loops(source: str) -> list[int]:
+    """The lines of ``source`` holding a ``while`` on a constant true test with no
+    ``# bound:`` comment."""
+    lines = source.splitlines()
+    return [
+        node.lineno
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.While)
+        and isinstance(node.test, ast.Constant)
+        and bool(node.test.value)
+        and BOUND not in lines[node.lineno - 1]
+    ]
+
+
+def test_every_while_true_names_its_bound() -> None:
+    missing = [
+        f"{path.relative_to(SRC.parent)}:{line}"
+        for path in sorted(SRC.rglob("*.py"))
+        for line in unbounded_loops(path.read_text(encoding="utf-8"))
+    ]
+    assert missing == []
+
+
+def test_unbounded_loops_finds_each_form() -> None:
+    assert unbounded_loops("while True:\n    pass\n") == [1]
+    assert unbounded_loops("while 1:\n    pass\n") == [1]
+    assert unbounded_loops("while True:  # bound: deadline\n    pass\n") == []
+    assert unbounded_loops("while x:\n    pass\nwhile False:\n    pass\n") == []

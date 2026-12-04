@@ -1,0 +1,68 @@
+clinic_patient_flow: warm-up 36000 s of 720000 s, 30 replications
+  default exam_rooms.queue_length: check ok (5% change); MSER-5 d*=2/40 batches, cut at 36000 s, agrees
+  default exam_rooms.utilization: check ok (1% change); MSER-5 d*=0/40 batches, cut at 0 s, agrees
+  default model.wip: check ok (3% change); MSER-5 d*=2/40 batches, cut at 36000 s, agrees
+  default nurses.utilization: check ok (1% change); MSER-5 d*=1/40 batches, cut at 18000 s, agrees
+  default treatment_rooms.queue_length: check ok (0% change); MSER-5 d*=2/40 batches, cut at 36000 s, agrees
+  default treatment_rooms.utilization: check ok (1% change); MSER-5 d*=1/40 batches, cut at 18000 s, agrees
+coffee_shop: warm-up 36000 s of 756000 s, 30 replications
+  default model.wip: check ok (2% change); MSER-5 d*=2/40 batches, cut at 37800 s, LATER
+  default till.queue_length: check ok (3% change); MSER-5 d*=2/40 batches, cut at 37800 s, LATER
+  default till.utilization: check ok (0% change); MSER-5 d*=0/40 batches, cut at 0 s, agrees
+how_many_machines: skipped, its experiment is a search
+inventory_reorder_point: warm-up 4.32e+06 s of 8.64e+07 s, 30 replications
+  default model.wip: check ok (2% change); MSER-5 d*=0/40 batches, cut at 0 s, agrees
+  default stock.stock: check ok (0% change); MSER-5 d*=1/40 batches, cut at 2.16e+06 s, agrees
+machine_breakdowns: warm-up 36000 s of 720000 s, 30 replications
+  default machine.queue_length: check ok (4% change); MSER-5 d*=3/40 batches, cut at 54000 s, LATER
+  default machine.utilization: check ok (2% change); MSER-5 d*=0/40 batches, cut at 0 s, agrees
+  default model.wip: check ok (3% change); MSER-5 d*=3/40 batches, cut at 54000 s, LATER
+three_machine_line: warm-up 72000 s of 360000 s, 30 replications
+  default buffer.queue_length: check ok (1% change); MSER-5 d*=1/40 batches, cut at 9000 s, agrees
+  default cut.queue_length: check ok (17% change); MSER-5 d*=2/40 batches, cut at 18000 s, agrees
+  default cut.utilization: check ok (1% change); MSER-5 d*=6/40 batches, cut at 54000 s, agrees
+  default model.wip: check ok (5% change); MSER-5 d*=2/40 batches, cut at 18000 s, agrees
+  default paint.queue_length: check ok (2% change); MSER-5 d*=1/40 batches, cut at 9000 s, agrees
+  default paint.utilization: check ok (1% change); MSER-5 d*=1/40 batches, cut at 9000 s, agrees
+  default weld.queue_length: check ok; MSER-5 d*=0/40 batches, cut at 0 s, agrees
+  default weld.utilization: check ok (0% change); MSER-5 d*=1/40 batches, cut at 9000 s, agrees
+warehouse_pick_pack: warm-up 86400 s of 777600 s, 30 replications
+  default model.wip: check ok (3% change); MSER-5 d*=0/43 batches, cut at 0 s, agrees
+  default packer.queue_length: check ok (4% change); MSER-5 d*=0/43 batches, cut at 0 s, agrees
+  default packer.utilization: check ok (1% change); MSER-5 d*=0/43 batches, cut at 0 s, agrees
+  default pickers.queue_length: check ok (4% change); MSER-5 d*=0/43 batches, cut at 0 s, agrees
+  default pickers.utilization: check ok (1% change); MSER-5 d*=0/43 batches, cut at 0 s, agrees
+clinic_patient_flow (warm-up set to 0): warm-up 0 s of 720000 s, 30 replications
+  default exam_rooms.queue_length: check ok (10% change); MSER-5 d*=2/40 batches, cut at 36000 s, LATER
+  default exam_rooms.utilization: check ok (1% change); MSER-5 d*=0/40 batches, cut at 0 s, agrees
+  default model.wip: check ok (6% change); MSER-5 d*=2/40 batches, cut at 36000 s, LATER
+  default nurses.utilization: check ok (2% change); MSER-5 d*=1/40 batches, cut at 18000 s, LATER
+  default treatment_rooms.queue_length: check ok (4% change); MSER-5 d*=2/40 batches, cut at 36000 s, LATER
+  default treatment_rooms.utilization: check ok (3% change); MSER-5 d*=1/40 batches, cut at 18000 s, LATER
+coffee_shop (warm-up set to 0): warm-up 0 s of 756000 s, 30 replications
+  default model.wip: check ok (2% change); MSER-5 d*=2/40 batches, cut at 37800 s, LATER
+  default till.queue_length: check ok (3% change); MSER-5 d*=2/40 batches, cut at 37800 s, LATER
+  default till.utilization: check ok (0% change); MSER-5 d*=0/40 batches, cut at 0 s, agrees
+how_many_machines: skipped, its experiment is a search
+inventory_reorder_point (warm-up set to 0): warm-up 0 s of 8.64e+07 s, 30 replications
+  default model.wip: check ok (1% change); MSER-5 d*=0/40 batches, cut at 0 s, agrees
+  default stock.stock: check ok (2% change); MSER-5 d*=1/40 batches, cut at 2.16e+06 s, LATER
+machine_breakdowns (warm-up set to 0): warm-up 0 s of 720000 s, 30 replications
+  default machine.queue_length: check ok (5% change); MSER-5 d*=3/40 batches, cut at 54000 s, LATER
+  default machine.utilization: check ok (1% change); MSER-5 d*=0/40 batches, cut at 0 s, agrees
+  default model.wip: check ok (4% change); MSER-5 d*=3/40 batches, cut at 54000 s, LATER
+three_machine_line (warm-up set to 0): warm-up 0 s of 360000 s, 30 replications
+  default buffer.queue_length: check ok (13% change); MSER-5 d*=1/40 batches, cut at 9000 s, LATER
+  default cut.queue_length: check ok (40% change); MSER-5 d*=2/40 batches, cut at 18000 s, LATER
+  default cut.utilization: check ok (4% change); MSER-5 d*=6/40 batches, cut at 54000 s, LATER
+  default model.wip: check ok (18% change); MSER-5 d*=2/40 batches, cut at 18000 s, LATER
+  default paint.queue_length: check ok (0% change); MSER-5 d*=1/40 batches, cut at 9000 s, LATER
+  default paint.utilization: check ok (1% change); MSER-5 d*=1/40 batches, cut at 9000 s, LATER
+  default weld.queue_length: check ok; MSER-5 d*=0/40 batches, cut at 0 s, agrees
+  default weld.utilization: check ok (2% change); MSER-5 d*=1/40 batches, cut at 9000 s, LATER
+warehouse_pick_pack (warm-up set to 0): warm-up 0 s of 777600 s, 30 replications
+  default model.wip: check ok (6% change); MSER-5 d*=0/43 batches, cut at 0 s, agrees
+  default packer.queue_length: check ok (2% change); MSER-5 d*=0/43 batches, cut at 0 s, agrees
+  default packer.utilization: check ok (0% change); MSER-5 d*=0/43 batches, cut at 0 s, agrees
+  default pickers.queue_length: check ok (8% change); MSER-5 d*=0/43 batches, cut at 0 s, agrees
+  default pickers.utilization: check ok (2% change); MSER-5 d*=0/43 batches, cut at 0 s, agrees

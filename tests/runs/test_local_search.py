@@ -132,10 +132,10 @@ def test_a_cancel_while_a_candidate_runs_ends_the_search_cancelled(tmp_path: Pat
     thread = threading.Thread(target=run.execute)
     thread.start()
     deadline = time.monotonic() + 60
-    while "evaluation search-001" not in log_text(run):
+    # Until search-001's worker has started, so the cancel reaches a running candidate.
+    while "worker started" not in log_text(run).partition("evaluation search-001")[2]:
         assert time.monotonic() < deadline
         time.sleep(0.05)
-    time.sleep(0.5)
     run.cancel()
     thread.join(timeout=30)
     assert not thread.is_alive()

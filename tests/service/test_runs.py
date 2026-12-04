@@ -542,7 +542,7 @@ def slow_final(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
 
     def state(run_id: str, new: str) -> None:
         if new in FINAL:
-            time.sleep(1.0)
+            time.sleep(1.0)  # sleep: a delay injected into the step under test
         original(run_id, new)
 
     monkeypatch.setattr(feed, "state", state)
@@ -1209,7 +1209,7 @@ def slow_unlock(monkeypatch: pytest.MonkeyPatch) -> None:
 
     def release(self: RunLock, *, remove: bool = False) -> None:
         if remove:
-            time.sleep(1.0)
+            time.sleep(1.0)  # sleep: a delay injected into the step under test
         original(self, remove=remove)
 
     monkeypatch.setattr(RunLock, "release", release)
