@@ -1,6 +1,6 @@
 # Spec 4: Content, Learning and AI Access
 
-> Version 1.3 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.4 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 This spec covers what makes the tool usable by non-experts: ready-made templates, lessons, findings in plain language, and an MCP server so any assistant can build and run models.
 
@@ -353,4 +353,4 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-11-16, M14 closed (#71, #82, #83, #98 and #158): no further change to this spec at the close. Version 1.0.
 - 2026-11-16, the Phase 1 review (#101; the owner approved the checklist `docs/research/phase-1-review.md` on 2026-11-16): the version line drops "owner to confirm" (2026-11-09 B2); "Template library" keeps the ten templates and puts an eleventh and template expansion in Phase 3 (2026-11-09 B7 item 3); "MCP server" adds C6's rule; "Limits" says data import through the assistant is Phase 2 (D15); the Learn walkthrough row is done by agents in roles every phase plus one or two people at v0.1.0 (C1, C2), and a row adds the different-assistant trial of every phase (C6). Version 1.1.
 - 2026-12-04, a finding rule for resource pools (#257; M8-5, M10-67, M19): "Finding rules" adds `pool_use`, a pool busy at least 0.85 or, unscheduled, below 0.30 of the time, with its fixtures, wording and place in the order; the clinic template's nurses (0.80), which no rule judged, stay silent. Version 1.2.
-- 2026-12-04, M18 (#253; judge decision on #364): "Finding rules" adds `sketch_preview`, given first for every `sketch` run, with its fixtures. Version 1.3.
+- 2026-12-04, M18 (#253; judge decision on #364): "Finding rules" adds `sketch_preview`, given first for every `sketch` run, with its fixtures. Version 1.4.
