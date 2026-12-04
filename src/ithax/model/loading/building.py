@@ -1036,7 +1036,7 @@ class _Builder:
     def optional_expression(
         self, holder: Mapping[str, Any], owner: str, at: Segments
     ) -> Expression | None:
-        """The ``expression`` of the objective or a constraint (format 0.4; #348), or
+        """The ``expression`` of the objective or a constraint (format 0.5; #348), or
         ``None`` when it has none or it has issues (which the caller counts)."""
         if "expression" not in holder:
             return None

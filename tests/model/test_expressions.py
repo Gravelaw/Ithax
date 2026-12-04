@@ -40,7 +40,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def hs71() -> dict[str, Any]:
     xs = [{"variable": f"x{i}"} for i in range(1, 5)]
     return {
-        "format_version": "0.4",
+        "format_version": "0.5",
         "meta": {"name": "HS71"},
         "domain": "optimization",
         "run": {"target": "local", "fidelity": "standard", "engine": "scip"},
@@ -121,12 +121,14 @@ def test_an_expression_alone_makes_a_constraint_that_decides_something() -> None
     assert "E179" not in [code for code, _ in issues(hs71())]
 
 
-def test_expressions_arrived_in_0_4() -> None:
+def test_expressions_arrived_in_0_5() -> None:
     document = hs71()
-    document["format_version"] = "0.3"
+    document["format_version"] = "0.4"
     found = issues(document)
     assert ("E100", "/objective/expression") in found
     assert ("E100", "/constraints/0/expression") in found
+    message = next(i.message for i in load_document(document).issues if i.code == "E100")
+    assert "arrived in format version 0.5" in message
 
 
 def test_a_nonlinear_model_without_run_engine_goes_to_highs_which_refuses_it() -> None:

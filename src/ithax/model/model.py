@@ -246,7 +246,7 @@ FUNCTIONS = ("exp", "log", "sqrt", "abs", "sin", "cos")
 
 @dataclass(frozen=True)
 class Expression:
-    """A node of a nonlinear expression (format 0.4; #348): ``number`` (``number`` set),
+    """A node of a nonlinear expression (format 0.5; #348): ``number`` (``number`` set),
     ``variable`` (``name`` set, a flat or expanded variable name), ``sum`` and ``product``
     (one or more ``args``), ``divide`` (two), ``power`` (a base and a ``number`` node), or
     one of ``FUNCTIONS`` (one)."""

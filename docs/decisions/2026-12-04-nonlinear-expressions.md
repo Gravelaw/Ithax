@@ -22,7 +22,8 @@ and gives E102 when there are several and `run.engine` is absent, so a second
   expression handlers take, and the SCIP driver of #369 builds). A tree, not a text formula,
   so there is no parser to write and each node has a JSON pointer for its issue. Anything
   else is E520 (M20's block, `2026-12-04-validation-code-blocks.md`); an unknown variable is
-  E175. Format 0.4, with the other M20 keys.
+  E175. Format 0.5: 0.4 closed when #371 merged, so each later addition takes the next
+  minor (the orchestrating session's ruling of 2026-12-04).
 - **Default engine.** When several installed adapters take a domain and `run.engine` names
   none, the domain's default runs it: `highs` for `optimization` (`process` has none). A
   nonlinear model names `"engine": "scip"`; HiGHS refuses an expression with E300 (its own
