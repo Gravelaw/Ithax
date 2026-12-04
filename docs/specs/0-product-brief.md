@@ -184,7 +184,7 @@ The background for this brief is in the research brief, "Low-Code Simulation, Mo
 
 ## Changes in this version
 
-- 2026-12-04, owner decision #315 (#121): Phase 3's order points to spec 6's placeholder milestones and backlog, in place of the annex letter order.
+- 2026-12-04, owner decision #315 (#121): Phase 3's order points to spec 6's placeholder milestones and backlog, in place of the annex letter order (`docs/decisions/2026-12-04-phase-3-milestones.md`).
 
 2026-11-05, version 0.2, spec review council:
 

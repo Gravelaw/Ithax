@@ -134,7 +134,8 @@ Corrections applied:
 ## Decision
 
 - Apply each verdict in the spec PR of #121, with dated lines in specs 6 and 7 and the build guide.
-- Close #306 to #315, citing this note. Their decision records follow #244.
+- Close #306 to #315, citing this note.
+- Each verdict has its decision record, written once #244's layout landed (#299): #306 `docs/decisions/2026-12-04-openfoam-line.md`, #307 `docs/decisions/2026-12-04-physics-library-imports.md`, #308 `docs/decisions/2026-12-04-physics-engine-installation.md`, #309 `docs/decisions/2026-12-04-annex-c-opencourant.md`, #310 `docs/decisions/2026-12-04-rule-7-physics.md`, #311 `docs/decisions/2026-12-04-physics-new-domains.md`, #312 `docs/decisions/2026-12-04-material-data-licences.md`, #313 `docs/decisions/2026-12-04-physics-model-file-prepare.md`, #314 `docs/decisions/2026-12-04-physics-result-format.md`, #315 `docs/decisions/2026-12-04-phase-3-milestones.md`.
 - Awaiting the owner: confirming Naraghi et al. (2014)'s CC BY statement in a browser (#312), and any verdict the owner overrules.
 
 ## Tested

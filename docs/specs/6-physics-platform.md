@@ -510,19 +510,19 @@ The order "each annex passes its benchmarks before the next annex's work starts"
 
 ## Changes in this version
 
-2026-12-04, owner decisions by the owner's delegated judge, applied in version 0.3 (#121); recorded in `docs/research/spec-6-7-owner-decisions.md`:
+2026-12-04, owner decisions by the owner's delegated judge, applied in version 0.3 (#121); each has its decision record under `docs/decisions/`, and `docs/research/spec-6-7-owner-decisions.md` keeps the research record:
 
-- #306: Foundation 14 only, never bundled; the line, release and build in each manifest; the licences page's names and trademark acknowledgement.
-- #307: spec 1's rule defines a separate process and a driver; the libraries imported in worker processes with their records; Gmsh on request, never bundled until the lawyer reads Blossom; pycalphad's bundled databases removed; Kratos through a driver; DWSIM not adopted.
-- #309: annex C's two gates; no OpenCourant package or Siemens library installed.
-- #312: material data's licence classes narrowed; spec 7's record and attribution rules.
-- #313: the prepare step as a manager-owned job with one route; its cache keyed by the resolved mesh inputs (preset and element order, referenced parameter values, STEP content hashes, Gmsh version), widened on review of this PR as a correction to the judge's condition, with an acceptance row; `mesh` holds overrides only; E455 for inverted elements and W463 below 0.1; E456 on memory times 1.5 from 10,000 equations; W459 removed; compat fixtures.
-- #314: fields in SI under `runs/<rid>/fields/`; routes under `/v1/runs/{rid}/`, the array route at `fields/arrays/`; the binary and JSON contracts; MCP tools for the index and probe only; a round-trip test before the text binds.
+- #306: Foundation 14 only, never bundled; the line, release and build in each manifest; the licences page's names and trademark acknowledgement; `docs/decisions/2026-12-04-openfoam-line.md`.
+- #307: spec 1's rule defines a separate process and a driver; the libraries imported in worker processes with their records; Gmsh on request, never bundled until the lawyer reads Blossom; pycalphad's bundled databases removed; Kratos through a driver; DWSIM not adopted; `docs/decisions/2026-12-04-physics-library-imports.md`.
+- #309: annex C's two gates; no OpenCourant package or Siemens library installed; `docs/decisions/2026-12-04-annex-c-opencourant.md`.
+- #312: material data's licence classes narrowed; spec 7's record and attribution rules; `docs/decisions/2026-12-04-material-data-licences.md`.
+- #313: the prepare step as a manager-owned job with one route; its cache keyed by the resolved mesh inputs (preset and element order, referenced parameter values, STEP content hashes, Gmsh version), widened on review of this PR as a correction to the judge's condition, with an acceptance row; `mesh` holds overrides only; E455 for inverted elements and W463 below 0.1; E456 on memory times 1.5 from 10,000 equations; W459 removed; compat fixtures; `docs/decisions/2026-12-04-physics-model-file-prepare.md`.
+- #314: fields in SI under `runs/<rid>/fields/`; routes under `/v1/runs/{rid}/`, the array route at `fields/arrays/`; the binary and JSON contracts; MCP tools for the index and probe only; a round-trip test before the text binds; `docs/decisions/2026-12-04-physics-result-format.md`.
 
-- #308: engine installation on demand, no silent root installs, ParMETIS refused mechanically, routes marked run or not run, Yade and DWSIM conditions; corrections to the SU2, DAMASK, MFiX, preCICE, LAMMPS and Kratos lines.
-- #310: rule 7 rewritten in the build guide; annex D's build is the orchestration, with a transfer benchmark gate per method; the factor between the trial's transfer methods corrected to 28.8.
-- #311: no annex J; a "Deferred domains" list for acoustics; bearing and EHL calculators in annex A; PyRolL a planned hot-rolling engine under annex D; injection moulding as calculators in annex I.
-- #315: placeholder milestones P3-1 to P3-5 and a backlog; the rolling template's scope and data conditions; spec 5's Phase 3 items in the backlog.
+- #308: engine installation on demand, no silent root installs, ParMETIS refused mechanically, routes marked run or not run, Yade and DWSIM conditions; corrections to the SU2, DAMASK, MFiX, preCICE, LAMMPS and Kratos lines; `docs/decisions/2026-12-04-physics-engine-installation.md`.
+- #310: rule 7 rewritten in the build guide; annex D's build is the orchestration, with a transfer benchmark gate per method; the factor between the trial's transfer methods corrected to 28.8; `docs/decisions/2026-12-04-rule-7-physics.md`.
+- #311: no annex J; a "Deferred domains" list for acoustics; bearing and EHL calculators in annex A; PyRolL a planned hot-rolling engine under annex D; injection moulding as calculators in annex I; `docs/decisions/2026-12-04-physics-new-domains.md`.
+- #315: placeholder milestones P3-1 to P3-5 and a backlog; the rolling template's scope and data conditions; spec 5's Phase 3 items in the backlog; `docs/decisions/2026-12-04-phase-3-milestones.md`.
 
 2026-12-03, version 0.3, spec 6 and 7 research session and council (#121):
 

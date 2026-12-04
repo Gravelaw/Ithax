@@ -245,11 +245,11 @@ Done in this research (notes `docs/research/spec-7-*.md`): standard models for e
 
 2026-12-04, owner decisions by the owner's delegated judge (#121):
 
-- #311: acoustics rows deferred, no annex J; ROSS and Elmer ReynoldsSolver planned with no milestone; the roll-bite film and a Λ ratio row in Rolling; PyRolL a planned hot-rolling engine, not the rolling template's; injection-moulding calculators only once a worked example is found.
-- #310: rule 6 follows the new rule 7; implicit rolling calculators name their unknown, bracket and source.
-- #315: the Rolling group is P3-1.
-- #312: material data's licence classes narrowed (CC BY-SA not admitted now), the record's locator and licence version, CC BY attribution, the ODbL rules, NIST's acknowledgement, the Fe–C database conditions, and the calculators' rules on tables and compliance claims.
-- #306, #308, #309: the conjugate-heat, FSI, grain-contact and impact rows name their decisions.
+- #311: acoustics rows deferred, no annex J; ROSS and Elmer ReynoldsSolver planned with no milestone; the roll-bite film and a Λ ratio row in Rolling; PyRolL a planned hot-rolling engine, not the rolling template's; injection-moulding calculators only once a worked example is found; `docs/decisions/2026-12-04-physics-new-domains.md`.
+- #310: rule 6 follows the new rule 7; implicit rolling calculators name their unknown, bracket and source; `docs/decisions/2026-12-04-rule-7-physics.md`.
+- #315: the Rolling group is P3-1; `docs/decisions/2026-12-04-phase-3-milestones.md`.
+- #312: material data's licence classes narrowed (CC BY-SA not admitted now), the record's locator and licence version, CC BY attribution, the ODbL rules, NIST's acknowledgement, the Fe–C database conditions, and the calculators' rules on tables and compliance claims; `docs/decisions/2026-12-04-material-data-licences.md`.
+- #306, #308, #309: the conjugate-heat, FSI, grain-contact and impact rows name their decisions (`docs/decisions/2026-12-04-openfoam-line.md`, `docs/decisions/2026-12-04-physics-engine-installation.md`, `docs/decisions/2026-12-04-annex-c-opencourant.md`).
 
 2026-12-03, version 0.3, spec 6 and 7 research session and council (#121):
 
