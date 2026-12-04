@@ -119,7 +119,7 @@ class Service:
         raise AssertionError("the service did not answer within 60 s")
 
     def idle_memory(self) -> int | None:
-        time.sleep(IDLE_WAIT_S)
+        time.sleep(IDLE_WAIT_S)  # sleep: the idle period being measured
         return process_tree_memory(self.process.pid)
 
     def stop(self) -> None:
