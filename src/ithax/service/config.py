@@ -9,7 +9,6 @@ platform (spec 3 "Discovery", AKS-110, owner to confirm).
 from __future__ import annotations
 
 import base64
-import os
 import secrets
 import sys
 import time
@@ -21,6 +20,12 @@ from ithax.engines.adapter import EngineAdapter
 from ithax.service.hardware import Hardware
 from ithax.service.idle_settings import DEFAULT_IDLE_MINUTES
 from ithax.service.paths import canonical
+from ithax.service_protocol import (
+    APP_FOLDER,
+    LEGACY_APP_FOLDER,
+    default_config_dir,
+    default_data_dir,
+)
 
 __all__ = [
     "APP_FOLDER",
@@ -38,12 +43,6 @@ __all__ = [
     "new_token",
 ]
 
-#: The folder name under the platform's configuration and data folders (owner decision C8).
-APP_FOLDER = "ithax"
-#: The folder name before the product was named (#70). A folder of that name is used, for
-#: one release, when the ``ithax`` folder does not exist, so projects and settings made
-#: before the rename are still found; the ``ithax`` folder wins once it exists.
-LEGACY_APP_FOLDER = "lcsim"
 
 #: Spec 3 "Lifetime": exit after 30 idle minutes unless ``idle_timeout_minutes`` in
 #: ``settings.json`` or ``--idle-minutes`` says otherwise (owner decision B5, AKS-141).
@@ -63,70 +62,6 @@ def new_token() -> str:
     A secret, not simulation randomness, so the spec 1 stream scheme does not apply.
     """
     return base64.urlsafe_b64encode(secrets.token_bytes(TOKEN_BYTES)).rstrip(b"=").decode("ascii")
-
-
-def _platform_folder(
-    env: Mapping[str, str],
-    platform: str,
-    home: Path,
-    *,
-    windows_variable: str,
-    windows_default: str,
-    xdg_variable: str,
-    xdg_default: str,
-) -> Path:
-    if platform == "win32":
-        base = env.get(windows_variable)
-        root = Path(base) if base else home / windows_default
-    elif platform == "darwin":
-        root = home / "Library" / "Application Support"
-    else:
-        base = env.get(xdg_variable)
-        # The XDG specification ignores a relative path.
-        root = Path(base) if base and Path(base).is_absolute() else home / xdg_default
-    folder, legacy = root / APP_FOLDER, root / LEGACY_APP_FOLDER
-    return legacy if not folder.exists() and legacy.is_dir() else folder
-
-
-def default_config_dir(
-    env: Mapping[str, str] | None = None,
-    platform: str | None = None,
-    home: Path | None = None,
-) -> Path:
-    """The per-user configuration folder: ``%APPDATA%\\ithax`` on Windows,
-    ``~/Library/Application Support/ithax`` on macOS, ``$XDG_CONFIG_HOME/ithax``
-    (default ``~/.config/ithax``) elsewhere.
-
-    The arguments default to the running process's environment, platform and home folder.
-    """
-    return _platform_folder(
-        os.environ if env is None else env,
-        sys.platform if platform is None else platform,
-        Path.home() if home is None else home,
-        windows_variable="APPDATA",
-        windows_default="AppData/Roaming",
-        xdg_variable="XDG_CONFIG_HOME",
-        xdg_default=".config",
-    )
-
-
-def default_data_dir(
-    env: Mapping[str, str] | None = None,
-    platform: str | None = None,
-    home: Path | None = None,
-) -> Path:
-    """The per-user data folder, which holds ``projects/``: ``%LOCALAPPDATA%\\ithax`` on
-    Windows, ``~/Library/Application Support/ithax`` on macOS, ``$XDG_DATA_HOME/ithax``
-    (default ``~/.local/share/ithax``) elsewhere."""
-    return _platform_folder(
-        os.environ if env is None else env,
-        sys.platform if platform is None else platform,
-        Path.home() if home is None else home,
-        windows_variable="LOCALAPPDATA",
-        windows_default="AppData/Local",
-        xdg_variable="XDG_DATA_HOME",
-        xdg_default=".local/share",
-    )
 
 
 #: The source checkout holding ``src/ithax``: the folder three levels above this file.
