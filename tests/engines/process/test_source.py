@@ -274,7 +274,7 @@ def test_a_value_reached_at_a_piece_s_end_stays_before_the_gap() -> None:
 
 
 def test_an_arrival_time_beyond_the_floats_is_infinity() -> None:
-    """``engines.exact.reported`` gives ``None`` beyond the largest float; the schedule reads
+    """``model.exact.reported`` gives ``None`` beyond the largest float; the schedule reads
     that as never (PR #375's helper)."""
     import math
     from fractions import Fraction

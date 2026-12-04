@@ -45,8 +45,10 @@ that reads input, and say whether the shared helper was bypassed:
   loses precision in a subnormal, or overflows to infinity while the answer itself is a
   finite float: compute it exactly, with fractions, where floats cannot (the exact path of
   `ithax.engines.process.arrivals.RateSchedule`), and test it against the exact value across
-  the whole float range (`tests/properties/test_arrival_inversion.py`; PR #373, four
-  findings);
+  the whole float range (`tests/properties/test_arrival_inversion.py`; PR #373, five
+  findings). A check of whether such a result fits a float, in validation or an engine,
+  goes through `ithax.model.exact` so the two agree (`tests/test_conventions.py` flags
+  `fsum` and an `isfinite` of arithmetic in `model/validation`);
 - lone surrogate strings, JSON `null` where an object is expected, duplicate keys, and keys
   such as `constructor` in the interface (helper: `ithax.strict_json.read_json`);
 - Windows paths without a drive, symlink or junction aliases, `..` after a link

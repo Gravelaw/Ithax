@@ -4,9 +4,7 @@ smallest values settings take (E123), distribution fields (E160) and data (E162)
 
 from __future__ import annotations
 
-import contextlib
 import itertools
-import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
@@ -18,6 +16,7 @@ from ithax.model.catalogue import (
     SettingSpec,
 )
 from ithax.model.data import EMPTY_DATA_INDEX, DataColumn, DataIndex, fits_in_seconds
+from ithax.model.exact import arrival_mass, reported
 from ithax.model.issues import Issue
 from ithax.model.model import (
     Component,
@@ -450,10 +449,9 @@ def _too_many_arrivals(
             scalars.append(value)
 
     def finite(numbers: list[int | float]) -> bool:
+        # Exactly, as the source computes it (``model.exact``; review of PR #373).
         triples = zip(numbers[0::3], numbers[1::3], numbers[2::3], strict=True)
-        with contextlib.suppress(OverflowError):
-            return math.isfinite(math.fsum(rate * (end - start) for start, end, rate in triples))
-        return False
+        return reported(arrival_mass(triples)) is not None
 
     failure = _first_failure(model, scalars, finite)
     if failure is None:

@@ -254,8 +254,8 @@ def test_a_gap_beyond_the_largest_float_is_reported_as_none() -> None:
     # about 1e310, beyond a float; the status still compares it exactly.
     from fractions import Fraction
 
-    from ithax.engines import exact as exact_module
     from ithax.engines.optimize import solver
+    from ithax.model import exact as exact_module
 
     class Results:
         incumbent_objective = 1e-300

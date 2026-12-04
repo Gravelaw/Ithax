@@ -209,3 +209,43 @@ def test_expected_arrivals_too_many_for_a_float_are_e123() -> None:
     [issue] = issues(document)
     assert (issue.code, issue.path) == ("E123", RATE)
     assert "more arrivals per period than a number can hold" in issue.message
+
+
+def huge(start: float, end: float, rate: float) -> dict[str, Any]:
+    """One piece over a period that ends with it, in SI units."""
+    document = day()
+    params(document)["arrival_rate"] = {
+        "pieces": [{"start": f"{start!r} s", "end": f"{end!r} s", "rate": f"{rate!r} 1/s"}],
+        "period": f"{end!r} s",
+    }
+    return document
+
+
+def test_expected_arrivals_that_fit_only_exactly_are_not_e123() -> None:
+    """Review of PR #373: ``end - start`` rounds up to a float that overflows when multiplied
+    by the rate, but the exact expected arrivals fit."""
+    document = huge(5.045391295352642e178, 8.012993063345078e179, 2.394225430041575e128)
+    assert "E123" not in [code for code, _ in codes(document)]
+
+
+BOUNDARY = [
+    (5.045391295352642e178, 8.012993063345078e179, 2.394225430041575e128),
+    (0.0, 1.0, 1.7976931348623157e308),
+    (0.0, 2.0, 1e308),
+    (0.0, 1.7e308, 1.05),
+    (0.0, 1.7e308, 1.06),
+    (1e300, 1.7e308, 1.0576),
+]
+
+
+@pytest.mark.parametrize(("start", "end", "rate"), BOUNDARY)
+def test_validation_and_the_source_agree_at_the_end_of_the_floats(
+    start: float, end: float, rate: float
+) -> None:
+    """E123 exactly when the source's expected arrivals per period are beyond a float: both
+    use ``ithax.model.exact`` (review of PR #373)."""
+    from ithax.engines.process.arrivals import RateSchedule
+
+    schedule = RateSchedule({"pieces": [{"start": start, "end": end, "rate": rate}], "period": end})
+    rejected = ("E123", RATE) in codes(huge(start, end, rate))
+    assert rejected == (schedule.per_period == float("inf"))

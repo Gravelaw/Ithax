@@ -17,7 +17,7 @@ from collections.abc import Mapping
 from fractions import Fraction
 from typing import Any
 
-from ithax.engines.exact import reported
+from ithax.model.exact import piece_mass, reported
 
 __all__ = ["DEFAULT_PERIOD_S", "RateSchedule"]
 
@@ -60,7 +60,7 @@ class RateSchedule:
             if rate > 0.0:
                 self._pieces.append((start, rate, _floated(mass)))
                 self._exact.append((Fraction(start), Fraction(rate), mass))
-                mass += Fraction(rate) * (Fraction(end) - Fraction(start))
+                mass += piece_mass(start, end, rate)
         self._mass = mass
         #: Whether the source creates nothing: every rate is 0.
         self.silent = mass == 0
@@ -112,6 +112,6 @@ class RateSchedule:
 
 
 def _floated(exact: Fraction) -> float:
-    """``exact`` as a float, or infinity beyond the largest float (``engines.exact``)."""
+    """``exact`` as a float, or infinity beyond the largest float (``model.exact``)."""
     value = reported(exact)
     return math.inf if value is None else value
