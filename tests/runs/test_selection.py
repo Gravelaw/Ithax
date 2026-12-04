@@ -154,8 +154,21 @@ def test_squares_near_the_float_limit_still_decide() -> None:
     assert kn.n_il(0, 1) in (5, 6)
 
 
-def test_a_later_observation_beyond_the_scale_is_a_value_error() -> None:
+def test_a_later_observation_far_beyond_the_first_stage_is_taken() -> None:
     kn = KN({0: [0.0, 1e-300, 0.0], 1: [0.0, 0.0, 1e-300]}, delta=1e-300, alpha=0.05)
     assert kn.selected is None
-    with pytest.raises(ValueError, match="too large"):
-        kn.observe({0: 1e308, 1: 0.0})
+    kn.observe({0: 1e308, 1: 0.0})
+    assert kn.mean(0) == pytest.approx(1e308 / 4)
+    assert kn.selected == 0
+    with pytest.raises(ValueError, match="finite"):
+        KN({0: [0.0, math.inf], 1: [0.0, 0.0]}, delta=1.0, alpha=0.05)
+
+
+def test_a_small_pair_keeps_its_variance_beside_a_huge_system() -> None:
+    # Review of #362: one global scale rounded the small pair's squares to 0. N_01 is
+    # h2 S2 / delta2 with S2 = 2 (differences -1 and 1): about 798 for k = 3, n0 = 2.
+    kn = KN({0: [0.0, 0.0], 1: [-1.0, 1.0], 2: [-1e200, -1e200]}, delta=1.0, alpha=0.05)
+    expected = kn.constants.h2 * 2.0
+    assert kn.n_il(0, 1) == math.floor(expected)
+    assert 790 < expected < 800
+    assert kn.selected is None
