@@ -2,6 +2,8 @@
 into the issue body, and ``.github/workflows/fuzz.yml`` runs on its schedule only, at length,
 within a time limit, and opens or updates an issue on failure."""
 
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -115,8 +117,33 @@ def test_the_workflow_files_the_report_on_failure() -> None:
 
 
 def test_the_nightly_profile_is_much_larger_than_a_pr_run() -> None:
-    conftest = (ROOT / "tests" / "properties" / "conftest.py").read_text(encoding="utf-8")
+    profiles = (ROOT / "tests" / "properties" / "profiles.py").read_text(encoding="utf-8")
     assert (
         'settings.register_profile("nightly", max_examples=20_000, deadline=None, print_blob=True)'
-        in conftest
+        in profiles
     )
+
+
+def test_a_tests_own_count_gives_way_to_a_long_profile() -> None:
+    script = (
+        "import sys; sys.path.insert(0, 'tests');"
+        "from properties.profiles import examples; print(examples(60), examples(30_000))"
+    )
+
+    def run(profile: str) -> str:
+        env = {**os.environ, "HYPOTHESIS_PROFILE": profile}
+        done = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        assert done.returncode == 0, done.stderr
+        return done.stdout.strip()
+
+    assert run("ci") == "60 30000"
+    assert run("nightly") == "20000 30000"
+    assert run("thorough") == "2000 30000"

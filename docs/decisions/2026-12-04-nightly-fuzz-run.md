@@ -16,6 +16,10 @@ schedule, nor how the issue is found again.
 - A new Hypothesis profile, `nightly`: 20,000 examples per test (200 times a PR run's 100),
   no deadline, and `print_blob`, so each failure prints the `@reproduce_failure` line that
   replays it. `thorough` (2,000) stays for runs by hand.
+- A test that sets its own example count does so through `properties.profiles.examples(n)`:
+  `n` in a short profile, at least the profile's count in `thorough` and `nightly`. A literal
+  `max_examples=` overrode the long profiles, so three tests stayed at 60 and 300 examples at
+  night (review of PR #331); `tests/test_conventions.py` now fails on one.
 - `.github/workflows/fuzz.yml` runs it at 03:17 UTC each night and by hand, on four xdist
   workers, with a 30-minute limit. It took 110 s on four workers here on 2026-12-04, so the
   limit leaves room for the tests to grow.
