@@ -766,7 +766,7 @@ def failure_capacity_issues(model: Model) -> list[Issue]:
     for index, component in enumerate(model.components):
         target = component.settings.get("target") if component.type == "failure" else None
         server = servers.get(target) if isinstance(target, str) else None
-        if server is None:
+        if server is None or component.settings.get("per_unit") is True:  # #357: each unit
             continue
         for case in cases:
             capacity = _exact(model, _scalar(server.settings["capacity"]), "integer", case)

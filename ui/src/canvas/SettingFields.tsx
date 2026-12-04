@@ -944,6 +944,37 @@ function GroupField({
   );
 }
 
+/** True or false, such as a failure's `per_unit` (issue 357): unticking clears it. */
+function BooleanField({
+  ctx,
+  setting,
+  segments,
+}: {
+  ctx: FieldContext;
+  setting: SettingDescription;
+  segments: Segments;
+}) {
+  const busy = useBusy();
+  const value = valueAt(ctx.component.params, segments);
+  return (
+    <div className="field">
+      <label className="tick">
+        <input
+          type="checkbox"
+          checked={value === true}
+          {...lock(ctx.readOnly, busy)}
+          onChange={(event) => {
+            if (event.currentTarget.checked) write(ctx, segments, true);
+            else clear(ctx, segments);
+          }}
+        />{" "}
+        {words(setting.name)}
+      </label>
+      <FieldIssues issues={ctx.issues.get(pointer(segments))} />
+    </div>
+  );
+}
+
 /** One setting, by its kind. */
 export function SettingField({
   ctx,
@@ -960,6 +991,9 @@ export function SettingField({
     return (
       <DistributionField ctx={ctx} setting={setting} segments={segments} required={required} />
     );
+  }
+  if (setting.kind === "boolean") {
+    return <BooleanField ctx={ctx} setting={setting} segments={segments} />;
   }
   if (setting.kind === "number" || setting.kind === "quantity") {
     return <ValueField ctx={ctx} setting={setting} segments={segments} required={required} />;

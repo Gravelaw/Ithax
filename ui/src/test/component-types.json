@@ -447,6 +447,32 @@
         "kind": "distribution",
         "required": true,
         "dimension": "time"
+      },
+      {
+        "name": "per_unit",
+        "kind": "boolean",
+        "required": false
+      },
+      {
+        "name": "preventive",
+        "kind": "object",
+        "required": false,
+        "fields": [
+          {
+            "name": "age",
+            "kind": "quantity",
+            "required": true,
+            "dimension": "time",
+            "minimum": 0,
+            "exclusive_minimum": true
+          },
+          {
+            "name": "duration",
+            "kind": "distribution",
+            "required": true,
+            "dimension": "time"
+          }
+        ]
       }
     ],
     "metrics": []

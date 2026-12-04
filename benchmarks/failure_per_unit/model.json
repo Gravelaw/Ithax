@@ -1,0 +1,75 @@
+{
+  "format_version": "0.8",
+  "domain": "process",
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  },
+  "connections": [
+    {
+      "from": "arrivals.out",
+      "to": "till.in"
+    },
+    {
+      "from": "till.out",
+      "to": "exit.in"
+    }
+  ],
+  "meta": {
+    "name": "Failure per unit benchmark",
+    "description": "Spec 2 benchmark failure per unit (#357, D13): the M/M/2 arrivals and server (arrivals mean 1 min, two units, service mean 1.5 min) with a failure of time_to_failure exponential mean 100 min and time_to_repair exponential mean 25 min on each unit (per_unit). Each unit is up 100/125 = 0.8 of the time on its own, so the server has at least one unit up 1 - 0.2^2 = 0.96 of the time."
+  },
+  "components": [
+    {
+      "id": "arrivals",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "exponential",
+          "mean": "1 min"
+        }
+      }
+    },
+    {
+      "id": "till",
+      "type": "server",
+      "params": {
+        "capacity": 2,
+        "service": {
+          "dist": "exponential",
+          "mean": "1.5 min"
+        }
+      }
+    },
+    {
+      "id": "wear",
+      "type": "failure",
+      "params": {
+        "target": "till",
+        "time_to_failure": {
+          "dist": "exponential",
+          "mean": "100 min"
+        },
+        "time_to_repair": {
+          "dist": "exponential",
+          "mean": "25 min"
+        },
+        "per_unit": true
+      }
+    },
+    {
+      "id": "exit",
+      "type": "sink",
+      "params": {}
+    }
+  ],
+  "experiments": [
+    {
+      "id": "benchmark",
+      "length": "200 h",
+      "warmup": "10 h",
+      "replications": 100,
+      "seed": 1021
+    }
+  ]
+}

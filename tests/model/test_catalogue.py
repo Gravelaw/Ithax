@@ -137,6 +137,8 @@ SETTINGS = [
     ("failure", "target", SettingKind.IDENTIFIER, True),
     ("failure", "time_to_failure", SettingKind.DISTRIBUTION, True),
     ("failure", "time_to_repair", SettingKind.DISTRIBUTION, True),
+    ("failure", "per_unit", SettingKind.BOOLEAN, False),
+    ("failure", "preventive", SettingKind.OBJECT, False),
 ]
 
 
