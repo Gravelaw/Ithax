@@ -89,11 +89,14 @@ async function connect(page: Page, from: string, to: string): Promise<void> {
   await settled(page);
 }
 
-async function distribution(page: Page, mean: string): Promise<void> {
-  await page.getByLabel("Distribution", { exact: true }).selectOption("exponential");
+/** Sets the distribution ``setting`` (its group, such as "Service"): a server also has a
+ * ``patience`` distribution since #353, so each control is looked up within its group. */
+async function distribution(page: Page, setting: string, mean: string): Promise<void> {
+  const group = page.getByRole("group", { name: setting });
+  await group.getByLabel("Distribution", { exact: true }).selectOption("exponential");
   await settled(page);
-  await page.getByLabel("Unit of Mean").selectOption("min");
-  await page.getByRole("textbox", { name: "Mean", exact: true }).fill(mean);
+  await group.getByLabel("Unit of Mean").selectOption("min");
+  await group.getByRole("textbox", { name: "Mean", exact: true }).fill(mean);
   await commit(page);
   await settled(page);
 }
@@ -112,7 +115,7 @@ test("a coffee shop built by pointer equals the example except ui", async ({
   expect((await model(service, pid)).components.map((item) => item.params)).toEqual([{}, {}, {}]);
 
   await rename(page, "source_1", "arrivals");
-  await distribution(page, "2");
+  await distribution(page, "Interarrival", "2");
 
   // The parameter, from the side panel with nothing selected.
   await page.locator(".react-flow__pane").click({ position: { x: 300, y: 30 } });
@@ -129,7 +132,7 @@ test("a coffee shop built by pointer equals the example except ui", async ({
   await page.getByRole("checkbox", { name: "Use parameter for Capacity" }).check();
   await page.getByRole("combobox", { name: "Parameter for Capacity" }).selectOption("tills");
   await settled(page);
-  await distribution(page, "1.5");
+  await distribution(page, "Service", "1.5");
 
   await rename(page, "sink_1", "exit");
 
