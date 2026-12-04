@@ -93,11 +93,25 @@ decision only.
 
 ## Consequences
 
-- Under Rule B.5 a guide change cannot merge on a substitute review, so the guide amendment
-  that the judge's last paragraph asks for is a separate PR that waits for Codex; this record
-  merges first, on a substitute review (the orchestrating session's ruling of 2026-12-04).
-- While Rule B holds, test, tooling and documentation PRs keep merging and PRs that change
-  product code queue for Codex; sessions order their work so the former come first.
+Readings of this decision (guide rule 5), outside the judge's text:
+
+- **The guide amendment is a separate PR, #336.** The judge's last paragraph asks for the
+  guide to be amended "in the same PR", but the judge's own Rule B.5 bars a guide change from
+  merging on a substitute review, which was the only review this PR could have. So this PR
+  holds the record and #336 holds the guide amendment and its "Changes in this version"
+  line, waiting for Codex (the orchestrating session's ruling, 2026-12-04). Until #336
+  merges, the guide's "Merge readiness" and Rule A disagree, and Rule A applies.
+- **The checks the judge lists as unchanged.** "Mergeable state clean" and "squash merge
+  pinned to the SHA" are the orchestrating session's practice, not the guide's text. The
+  guide's own checks, including the maintainer's spec check (P25, #251), still apply.
+- **When Rule B lapses.** The preamble says "until Codex reviews again", and the Lapse
+  paragraph says "the first completed Codex review after this date". Both are read as one
+  end point: the first Codex review completed after this decision, including one later on
+  2026-12-04.
+- **Rule B has lapsed.** The owner reset the Codex limits on 2026-12-04, and Codex then
+  completed a review of #335 at `462e284`. From then on every PR needs a Codex review of its
+  head SHA again, except under Rule A. Findings a substitute review had already posted (on
+  #331, #333 and #334) are still fixed.
 - #332 lists what merged on a substitute review, for a catch-up Codex review.
 
 ## Dependencies added
