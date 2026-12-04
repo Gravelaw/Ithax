@@ -1,0 +1,170 @@
+{
+  "format_version": "0.4",
+  "meta": {
+    "name": "Shortest path",
+    "description": "The shortest path from s to x in the directed graph of Cormen, Leiserson, Rivest and Stein, Introduction to Algorithms, 3rd edition, Figure 24.6 (Dijkstra's algorithm), written as a network flow: one unit leaves s and reaches x, each arc carries at most one unit (a bound per member), and flow is conserved at every node through the alias 'to' (spec 2 Benchmark definitions)."
+  },
+  "domain": "optimization",
+  "sets": {
+    "nodes": [
+      "s",
+      "t",
+      "x",
+      "y",
+      "z"
+    ],
+    "to": {
+      "alias": "nodes"
+    }
+  },
+  "tables": {
+    "length": {
+      "over": [
+        "nodes",
+        "to"
+      ],
+      "values": {
+        "s": {
+          "s": 0,
+          "t": 10,
+          "x": 0,
+          "y": 5,
+          "z": 0
+        },
+        "t": {
+          "s": 0,
+          "t": 0,
+          "x": 1,
+          "y": 2,
+          "z": 0
+        },
+        "x": {
+          "s": 0,
+          "t": 0,
+          "x": 0,
+          "y": 0,
+          "z": 4
+        },
+        "y": {
+          "s": 0,
+          "t": 3,
+          "x": 9,
+          "y": 0,
+          "z": 2
+        },
+        "z": {
+          "s": 7,
+          "t": 0,
+          "x": 6,
+          "y": 0,
+          "z": 0
+        }
+      }
+    },
+    "arc": {
+      "over": [
+        "nodes",
+        "to"
+      ],
+      "values": {
+        "s": {
+          "s": 0,
+          "t": 1,
+          "x": 0,
+          "y": 1,
+          "z": 0
+        },
+        "t": {
+          "s": 0,
+          "t": 0,
+          "x": 1,
+          "y": 1,
+          "z": 0
+        },
+        "x": {
+          "s": 0,
+          "t": 0,
+          "x": 0,
+          "y": 0,
+          "z": 1
+        },
+        "y": {
+          "s": 0,
+          "t": 1,
+          "x": 1,
+          "y": 0,
+          "z": 1
+        },
+        "z": {
+          "s": 1,
+          "t": 0,
+          "x": 1,
+          "y": 0,
+          "z": 0
+        }
+      }
+    },
+    "supply": {
+      "over": [
+        "nodes"
+      ],
+      "values": {
+        "s": 1,
+        "t": 0,
+        "x": -1,
+        "y": 0,
+        "z": 0
+      }
+    }
+  },
+  "variables": [
+    {
+      "id": "flow",
+      "type": "continuous",
+      "lower": 0,
+      "upper": {
+        "$table": "arc"
+      },
+      "over": [
+        "nodes",
+        "to"
+      ]
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "terms": [
+      {
+        "variable": "flow",
+        "coefficient": {
+          "$table": "length"
+        }
+      }
+    ]
+  },
+  "constraints": [
+    {
+      "id": "balance",
+      "for": [
+        "nodes"
+      ],
+      "terms": [
+        {
+          "variable": "flow"
+        },
+        {
+          "variable": "flow",
+          "coefficient": -1,
+          "index": [
+            "to",
+            "nodes"
+          ]
+        }
+      ],
+      "op": "==",
+      "rhs": {
+        "$table": "supply"
+      }
+    }
+  ]
+}

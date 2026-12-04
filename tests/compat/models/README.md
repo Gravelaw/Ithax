@@ -19,6 +19,6 @@ service writes for a new `process` project (`projects_store.default_model`), and
 `optimization` project is E179 until it has a variable, so it is not in the corpus, which
 holds models that load with zero errors.
 
-On 2026-12-04 (M18, #108) it gained `0.4/`: `search-indifference-zone.json` is the
-`how_many_machines` template at 0.4 with 0.4's addition, a search `indifference_zone` of
+On 2026-12-04 (M18, #108) it gained `0.5/`: `search-indifference-zone.json` is the
+`how_many_machines` template at 0.5 with 0.5's addition, a search `indifference_zone` of
 `"30 s"`.

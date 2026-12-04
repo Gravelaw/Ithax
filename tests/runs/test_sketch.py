@@ -85,7 +85,7 @@ def test_a_sketch_search_keeps_its_budget_numbering_and_states_no_guarantee(
     tmp_path: Path,
 ) -> None:
     document = searching("bowl", indifference_zone="0.5 s")
-    document["format_version"] = "0.4"
+    document["format_version"] = "0.5"
     document["constraints"] = []
     document["run"]["fidelity"] = "sketch"
     outcome = run(document, tmp_path)

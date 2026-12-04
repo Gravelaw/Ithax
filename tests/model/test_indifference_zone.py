@@ -1,9 +1,9 @@
-"""A search's ``indifference_zone`` (format 0.4; #108; judge decision on #300,
+"""A search's ``indifference_zone`` (format 0.5; #108; judge decision on #300,
 ``docs/decisions/2026-12-03-ranking-and-selection-rule.md``, condition 1).
 
 Optional and above 0, in the same forms as a constraint's ``value`` and of the kind the
 search objective's metric is measured in, converted at load. A bad value is E170. The key in
-a file whose ``format_version`` is below 0.4 is E100 with a hint.
+a file whose ``format_version`` is below 0.5 is E100 with a hint.
 """
 
 import copy
@@ -22,7 +22,7 @@ MACHINES: dict[str, Any] = json.loads(
 )
 
 
-def machines(zone: Any, version: str = "0.4", metric: str | None = None) -> dict[str, Any]:
+def machines(zone: Any, version: str = "0.5", metric: str | None = None) -> dict[str, Any]:
     """The how-many-machines template (its search minimises ``till.wait.mean``, a time),
     with ``indifference_zone`` set on its search."""
     document = copy.deepcopy(MACHINES)
@@ -85,9 +85,9 @@ def test_a_zone_of_the_wrong_kind_is_e170() -> None:
     assert ("E170", ZONE_PATH) in issues_of(machines("30 1/h"))
 
 
-@pytest.mark.parametrize("version", ["0.0", "0.1", "0.2", "0.3"])
+@pytest.mark.parametrize("version", ["0.0", "0.1", "0.2", "0.3", "0.4"])
 def test_the_key_in_an_older_minor_is_e100(version: str) -> None:
     issues = load_document(machines("30 s", version=version)).issues
     found = [issue for issue in issues if issue.path == ZONE_PATH]
     assert [issue.code for issue in found] == ["E100"]
-    assert "Set 'format_version' to \"0.4\"" in (found[0].hint or "")
+    assert "Set 'format_version' to \"0.5\"" in (found[0].hint or "")

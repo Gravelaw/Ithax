@@ -40,6 +40,13 @@ def test_eta_solves_the_defining_equation(k: int, n0: int, alpha: float) -> None
     assert constants.h2 == pytest.approx(2 * constants.eta * (n0 - 1), rel=1e-15)
 
 
+def test_a_subnormal_alpha_keeps_its_representable_constant() -> None:
+    # Review of #362: 2 alpha / (k - 1) underflowed to 0; h2 is about 7.36146e72.
+    assert kn_constants(5, 10, 5e-324).h2 == pytest.approx(7.36146e72, rel=1e-5)
+    with pytest.raises(ValueError, match="beyond a float"):
+        kn_constants(500, 2, 5e-324)
+
+
 @pytest.mark.parametrize(("k", "n0", "alpha"), [(1, 10, 0.05), (2, 1, 0.05), (2, 10, 1.0)])
 def test_constants_refuse_bad_inputs(k: int, n0: int, alpha: float) -> None:
     with pytest.raises(ValueError):

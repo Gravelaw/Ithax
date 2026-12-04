@@ -11,6 +11,7 @@ import math
 from collections.abc import Mapping, Sequence
 from fractions import Fraction
 
+import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -20,6 +21,8 @@ from properties.profiles import examples
 #: Finite floats of every size, the float limits and subnormals included.
 FINITE = st.floats(allow_nan=False, allow_infinity=False)
 ZONES = st.floats(min_value=5e-324, allow_nan=False, allow_infinity=False)
+#: Error probabilities in (0, 1), subnormals included (review of #362).
+ALPHAS = st.floats(min_value=5e-324, max_value=1.0, exclude_max=True)
 #: Observations after the first stage.
 STEPS = 30
 
@@ -27,12 +30,15 @@ Outcome = tuple[dict[int, int], int | None, int]
 
 
 def oracle(
-    stage: Mapping[int, Sequence[float]], later: Sequence[Mapping[int, float]], delta: float
+    stage: Mapping[int, Sequence[float]],
+    later: Sequence[Mapping[int, float]],
+    delta: float,
+    alpha: float = 0.05,
 ) -> Outcome:
     """(eliminated at r, selected, r) by the published procedure, in exact rationals."""
     keys = sorted(stage)
     k, n0 = len(keys), len(stage[keys[0]])
-    h2 = Fraction(kn_constants(k, n0, 0.05).h2)
+    h2 = Fraction(kn_constants(k, n0, alpha).h2)
     d = Fraction(delta)
     data = {key: [Fraction(x) for x in stage[key]] for key in keys}
 
@@ -80,9 +86,12 @@ def oracle(
 
 
 def run(
-    stage: Mapping[int, Sequence[float]], later: Sequence[Mapping[int, float]], delta: float
+    stage: Mapping[int, Sequence[float]],
+    later: Sequence[Mapping[int, float]],
+    delta: float,
+    alpha: float = 0.05,
 ) -> Outcome:
-    kn = KN(stage, delta, 0.05)
+    kn = KN(stage, delta, alpha)
     for values in later:
         if kn.selected is not None:
             break
@@ -91,13 +100,19 @@ def run(
 
 
 @settings(max_examples=examples(300), deadline=None)
-@given(k=st.integers(2, 4), n0=st.integers(2, 4), data=st.data(), delta=ZONES)
+@given(k=st.integers(2, 4), n0=st.integers(2, 4), data=st.data(), delta=ZONES, alpha=ALPHAS)
 def test_kn_decides_as_the_published_procedure(
-    k: int, n0: int, data: st.DataObject, delta: float
+    k: int, n0: int, data: st.DataObject, delta: float, alpha: float
 ) -> None:
     stage = {key: data.draw(st.lists(FINITE, min_size=n0, max_size=n0)) for key in range(k)}
     later = [{key: data.draw(FINITE) for key in range(k)} for _ in range(STEPS)]
-    assert run(stage, later, delta) == oracle(stage, later, delta)
+    try:
+        kn_constants(k, n0, alpha)
+    except ValueError:  # a constant beyond a float: KN refuses it the same way
+        with pytest.raises(ValueError):
+            KN(stage, delta, alpha)
+        return
+    assert run(stage, later, delta, alpha) == oracle(stage, later, delta, alpha)
 
 
 def test_codex_cases_decide_as_the_published_procedure() -> None:
