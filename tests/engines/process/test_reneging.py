@@ -9,8 +9,10 @@ passes straight through a queue, never reneges.
 
 from typing import Any
 
+import pytest
 from conftest import ModelMaker, constant, metrics_of_model
 
+from ithax.engines.process import blocks
 from ithax.model.catalogue import PROCESS_TYPES
 from ithax.model.migration import FORMAT_VERSION
 
@@ -114,3 +116,67 @@ def test_an_item_passing_straight_through_a_queue_never_reneges(make_model: Mode
     assert metrics["line.reneged"] == 3 / 100
     assert metrics["line.wait.mean"] == 0.0  # only item 0, which passed straight through
     assert metrics["exit.count"] == 1.0
+
+
+def test_a_backlog_starts_each_patience_once(
+    make_model: ModelMaker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of PR #386: 200 items at 0 s fill a queue before a server of ``queue_capacity``
+    0; each service end offers the queue's backlog again, and only items not yet in the
+    line start a patience, so 200 starts, not one per waiting item per offer."""
+    starts: list[int] = []
+    original = blocks._Patience.start
+
+    def counted(self: blocks._Patience, item: Any) -> None:
+        starts.append(id(item))
+        original(self, item)
+
+    monkeypatch.setattr(blocks._Patience, "start", counted)
+    model = make_model(
+        [
+            {
+                "id": "arrivals",
+                "type": "source",
+                "params": {"interarrival": constant("0 s"), "max_items": 200},
+            },
+            {
+                "id": "line",
+                "type": "queue",
+                "params": {"capacity": 500, "patience": constant("1 h")},
+            },
+            till("1 s", queue_capacity=0),
+            SINK,
+        ],
+        [("arrivals.out", "line.in"), ("line.out", "till.in"), ("till.out", "exit.in")],
+        length="1000 s",
+        format_version=FORMAT_VERSION,
+    )
+    metrics = metrics_of_model(model)
+    assert metrics["exit.count"] == 200.0
+    assert len(starts) <= 200
+
+
+def test_without_patience_a_backlog_starts_nothing(
+    make_model: ModelMaker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A queue without ``patience`` calls ``start`` at most once per item (it returns at
+    once), not once per waiting item per offer."""
+    starts: list[int] = []
+    monkeypatch.setattr(blocks._Patience, "start", lambda _self, item: starts.append(id(item)))
+    model = make_model(
+        [
+            {
+                "id": "arrivals",
+                "type": "source",
+                "params": {"interarrival": constant("0 s"), "max_items": 50},
+            },
+            {"id": "line", "type": "queue", "params": {"capacity": 100}},
+            till("1 s", queue_capacity=0),
+            SINK,
+        ],
+        [("arrivals.out", "line.in"), ("line.out", "till.in"), ("till.out", "exit.in")],
+        length="1000 s",
+        format_version=FORMAT_VERSION,
+    )
+    assert metrics_of_model(model)["exit.count"] == 50.0
+    assert len(starts) <= 50

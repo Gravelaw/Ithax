@@ -505,6 +505,9 @@ class _Patience:
         self.sampler = None if setting is None else sampler_from_json(setting)
         # The items waiting with a patience running, by identity, with their token.
         self._running: dict[int, int] = {}
+        # The items held for an offer that have not joined the line yet, by identity
+        # (review of PR #386: a stall starts only these, not the whole line again).
+        self._held: dict[int, Item] = {}
         self._tokens = 0
         self.reneged = 0
 
@@ -522,8 +525,20 @@ class _Patience:
 
         context.env.timeout(self.sampler(self.block.rng)).callbacks.append(expire)
 
+    def hold(self, item: Item) -> None:
+        """``item`` waits for an offer; its patience starts if the offer is refused."""
+        if self.sampler is not None:
+            self._held[id(item)] = item
+
+    def start_held(self) -> None:
+        """The offer was refused: each held item joins the line."""
+        held, self._held = self._held, {}
+        for item in held.values():
+            self.start(item)
+
     def stop(self, item: Item) -> None:
         self._running.pop(id(item), None)
+        self._held.pop(id(item), None)
 
     def _expire(self, item: Item, token: int) -> None:
         if self._running.get(id(item)) != token:
@@ -932,7 +947,9 @@ class Queue(Block):
         if self._stalled:
             self.queue_length.set(self.now, len(self.waiting))
             self.patience.start(item)
-        elif not self._pending:
+            return
+        self.patience.hold(item)
+        if not self._pending:
             self._pending = True
             self.context.transfers.run(self._offer)
 
@@ -977,8 +994,7 @@ class Queue(Block):
             else:
                 self._stalled = True
                 self.queue_length.set(self.now, len(self.waiting))
-                for item in self.waiting:  # these wait: they join the line (#353)
-                    self.patience.start(item)
+                self.patience.start_held()  # these wait: they join the line (#353)
                 target.blocked.append(self._pull)
 
     def _pull(self) -> None:
