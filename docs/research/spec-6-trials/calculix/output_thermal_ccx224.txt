@@ -1,0 +1,10 @@
+ccx 2.24 (/tmp/claude-0/-home-user-Ithax/7a835ae3-0143-501f-b2ed-dd40cf594c69/scratchpad/mm/ccx224/bin/ccx)
+Known: sigma_xx = -E alpha dT = -252.000 MPa; fin tip theta = 45.9098 K (mL = 1.4142)
+thermal stress size 5.0: nodes=621 elements=80 (hex20) ccx exit=0 wall=0.13 s peak RSS=15.5 MiB
+  sigma_xx min -251.990 max -251.990 MPa (-0.0040 % mean vs exact); max |sigma_yy|, |sigma_zz|, |tau| = 1.81e-10 MPa
+fin size 5.0: nodes=621 elements=80 (hex20) ccx exit=0 wall=0.20 s peak RSS=12.9 MiB
+  mean tip theta = 45.9092 K (-0.001 % vs 1D fin formula)
+thermal stress size 2.5: nodes=3665 elements=640 (hex20) ccx exit=0 wall=0.93 s peak RSS=69.2 MiB
+  sigma_xx min -251.990 max -251.990 MPa (-0.0040 % mean vs exact); max |sigma_yy|, |sigma_zz|, |tau| = 3.37e-10 MPa
+fin size 2.5: nodes=3665 elements=640 (hex20) ccx exit=0 wall=0.48 s peak RSS=23.5 MiB
+  mean tip theta = 45.9213 K (+0.025 % vs 1D fin formula)

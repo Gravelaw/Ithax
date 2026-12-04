@@ -1,0 +1,37 @@
+python 3.12.3  build123d 0.13.0
+import build123d: 7.23 s
+plate L=100.0 W=40.0 t=5.0 r=5.0
+  built volume=19607.300918 expected=19607.300918
+  STEP written: 19045 bytes
+  solids=1 faces=7 edges=15 volume=19607.300918
+   face  0 PLANE    area=  200.0000 centre=(   0.000,   0.000,   2.500)
+   face  1 PLANE    area=  500.0000 centre=(  50.000, -20.000,   2.500)
+   face  2 PLANE    area= 3921.4602 centre=(  50.000,   0.000,   5.000)
+   face  3 PLANE    area=  500.0000 centre=(  50.000,  20.000,   2.500)
+   face  4 PLANE    area= 3921.4602 centre=(  50.000,   0.000,   0.000)
+   face  5 PLANE    area=  200.0000 centre=( 100.000,   0.000,   2.500)
+   face  6 CYLINDER area=  157.0796 centre=(  45.000,  -0.000,   2.500)
+  named (built):     {'clamped_end': [0], 'loaded_end': [5], 'hole': [6], 'other': [1, 2, 3, 4]}
+  named (reimported):{'clamped_end': [0], 'loaded_end': [5], 'hole': [6], 'other': [1, 2, 3, 4]}
+plate L=120.0 W=40.0 t=5.0 r=8.0
+  built volume=22994.690351 expected=22994.690351
+  STEP written: 19045 bytes
+  solids=1 faces=7 edges=15 volume=22994.690351
+   face  0 PLANE    area=  200.0000 centre=(   0.000,   0.000,   2.500)
+   face  1 PLANE    area=  600.0000 centre=(  60.000, -20.000,   2.500)
+   face  2 PLANE    area= 4598.9381 centre=(  60.000,   0.000,   5.000)
+   face  3 PLANE    area=  600.0000 centre=(  60.000,  20.000,   2.500)
+   face  4 PLANE    area= 4598.9381 centre=(  60.000,   0.000,   0.000)
+   face  5 PLANE    area=  200.0000 centre=( 120.000,   0.000,   2.500)
+   face  6 CYLINDER area=  251.3274 centre=(  52.000,  -0.000,   2.500)
+  named (built):     {'clamped_end': [0], 'loaded_end': [5], 'hole': [6], 'other': [1, 2, 3, 4]}
+  named (reimported):{'clamped_end': [0], 'loaded_end': [5], 'hole': [6], 'other': [1, 2, 3, 4]}
+labels through STEP
+  label 'clamped_end' present in STEP text: False
+  label 'loaded_end' present in STEP text: False
+  label 'hole' present in STEP text: False
+  label 'plate' present in STEP text: True
+  re-imported labels: top='plate' faces=['']
+NIST FTC-11 import 0.007 s
+  solids=1 faces=6 volume=5129.386 bbox=(63.0000002, 63.0000002, 3.0000002000000014)
+  face kinds: {'CYLINDER': 2, 'PLANE': 2, 'TORUS': 2}

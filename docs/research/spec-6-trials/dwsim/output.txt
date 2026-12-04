@@ -1,0 +1,5 @@
+DWSIM.Automation 9.0.5.0, start 3.0 s
+boil    errors 0: T 373.1243 K, IAPWS-95 373.124 K, difference +0.0003 K
+        time 0.35 s
+heater  errors 0: T_out 323.9281 K, h_in 112.6650 kJ/kg, h_out 212.6650 kJ/kg, h_out - h_in 100.000000 kJ/kg, known 100 kJ/kg
+        time 0.06 s

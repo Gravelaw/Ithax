@@ -1,0 +1,28 @@
+mesh tet
+  Gmsh 4.15.2: 135917 tetrahedra, 0 hexahedra, size 0.0007 m
+  gmshToFoam exit 0, wall 1.39 s, peak RSS 157.7 MB
+    | Patch 0 gets name inlet
+    | Patch 1 gets name outlet
+    | Patch 2 gets name walls
+  patch inlet: type patch, nFaces 544
+  patch outlet: type patch, nFaces 544
+  patch walls: type patch, nFaces 19128
+  cellZones file present: True; names 'fluid' in it: True
+  foamDictionary set walls type wall: exit 0
+  checkMesh exit 0; Mesh OK.
+  foamRun exit 0, wall 72.93 s, peak RSS 261.4 MB, cells 135917, SIMPLE iterations 218, Re(Dh) = 10
+  kinematic dp between x=0.04 and 0.08: 1.293976e-03, Shah and London 1.138200e-03, rel. error +1.369e-01
+mesh hex
+  Gmsh 4.15.2: 0 tetrahedra, 46529 hexahedra, size 0.000625 m
+  gmshToFoam exit 0, wall 0.68 s, peak RSS 157.7 MB
+    | Patch 0 gets name inlet
+    | Patch 1 gets name outlet
+    | Patch 2 gets name walls
+  patch inlet: type patch, nFaces 289
+  patch outlet: type patch, nFaces 289
+  patch walls: type patch, nFaces 10948
+  cellZones file present: True; names 'fluid' in it: True
+  foamDictionary set walls type wall: exit 0
+  checkMesh exit 0; Mesh OK.
+  foamRun exit 0, wall 13.13 s, peak RSS 199.2 MB, cells 46529, SIMPLE iterations 112, Re(Dh) = 10
+  kinematic dp between x=0.04 and 0.08: 1.123265e-03, Shah and London 1.138200e-03, rel. error -1.312e-02

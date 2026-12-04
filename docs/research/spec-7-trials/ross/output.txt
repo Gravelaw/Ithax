@@ -1,0 +1,17 @@
+ross 3.2.0, mu(40 degC) 2.796789e-02 Pa s
+W     500 N: ROSS eps 0.20816, attitude   74.903 deg; closed form W(eps)    497.03 N (-5.94e-03), phi(eps) 74.839 deg
+W    2000 N: ROSS eps 0.49374, attitude   54.237 deg; closed form W(eps)   1997.85 N (-1.07e-03), phi(eps) 54.137 deg
+W    8000 N: ROSS eps 0.72799, attitude   37.028 deg; closed form W(eps)   8192.54 N (+2.41e-02), phi(eps) 36.488 deg
+Good news: It is possible to use REFPROP on your system! However, the library 
+could not be loaded. Please make sure that REFPROP is available on your system.
+
+Neither found in current location nor found in system PATH.
+If you already obtained a copy of REFPROP from http://www.nist.gov/srd/, 
+add location of REFPROP to the PATH environment variable or your library path.
+
+In case you do not use Windows, have a look at https://github.com/jowr/librefprop.so 
+to find instructions on how to compile your own version of the REFPROP library.
+
+COOLPROP_REFPROP_ROOT: ?
+ALTERNATIVE_REFPROP_PATH: /home/user/Ithax/docs/research/spec-7-trials/ross
+ERROR: Could not load REFPROP (librefprop.so) due to: /home/user/Ithax/docs/research/spec-7-trials/ross/librefprop.so: cannot open shared object file: No such file or directory. Make sure the library is in your system search path. In case you run 64bit Windows and you have a REFPROP license, try installing the 64bit DLL from NIST. 

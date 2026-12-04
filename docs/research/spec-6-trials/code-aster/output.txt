@@ -1,0 +1,14 @@
+code_aster 18.1.17 (n/a)
+Known: EB 0.190476 mm, Timoshenko 0.191933 mm, cantilever f1 (EB) 835.51 Hz
+hex20 size 5.0: nodes=621 elements=80 exit=0 wall=2.2 s peak RSS=353 MiB
+  mean tip uy = 0.189946 mm (-0.28 % vs EB, -1.04 % vs Timoshenko)
+  first two frequencies: 834.79, 834.79 Hz (-0.09 % vs EB)
+hex20 size 2.5: nodes=3665 elements=640 exit=0 wall=3.9 s peak RSS=421 MiB
+  mean tip uy = 0.190416 mm (-0.03 % vs EB, -0.79 % vs Timoshenko)
+  first two frequencies: 833.41, 833.41 Hz (-0.25 % vs EB)
+tet10 size 5.0: nodes=998 elements=433 exit=0 wall=2.1 s peak RSS=355 MiB
+  mean tip uy = 0.190178 mm (-0.16 % vs EB, -0.91 % vs Timoshenko)
+  first two frequencies: 834.10, 834.25 Hz (-0.17 % vs EB)
+tet10 size 2.5: nodes=6602 elements=3586 exit=0 wall=4.7 s peak RSS=442 MiB
+  mean tip uy = 0.190427 mm (-0.03 % vs EB, -0.78 % vs Timoshenko)
+  first two frequencies: 833.36, 833.37 Hz (-0.26 % vs EB)

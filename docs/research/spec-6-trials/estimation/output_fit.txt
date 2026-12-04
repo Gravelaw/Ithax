@@ -1,0 +1,31 @@
+ITERATIVE CHOLESKY: calibrated on 5 cantilever runs, 19503 to 300114 equations
+  memory_MB = 0.001889 * n^0.962;  cpu_s = 4.179e-07 * n^1.527
+    cantilever n=   2883: memory      4.0 /     10.2 MB =  0.39; time    0.08 /    0.15 s =  0.54
+    cantilever n=   9243: memory     12.3 /     16.1 MB =  0.76; time    0.48 /    0.63 s =  0.76
+    cantilever n=  19503: memory     25.2 /     26.3 MB =  0.96; time    1.49 /    1.57 s =  0.95
+    cantilever n=  44322: memory     55.6 /     53.2 MB =  1.04; time    5.22 /    5.02 s =  1.04
+    cantilever n=  85599: memory    104.7 /    102.4 MB =  1.02; time   14.26 /   13.06 s =  1.09
+    cantilever n= 170271: memory    202.8 /    202.1 MB =  1.00; time   40.77 /   43.86 s =  0.93
+    cantilever n= 300114: memory    349.7 /    359.5 MB =  0.97; time   96.88 /   97.01 s =  1.00
+    plate     n=  27668: memory     35.3 /     36.0 MB =  0.98 (within 2x); time    2.54 /    1.66 s =  1.53
+    plate     n=  66026: memory     81.5 /     74.3 MB =  1.10 (within 2x); time    9.59 /    5.09 s =  1.88
+    plate     n= 181541: memory    215.7 /    205.1 MB =  1.05 (within 2x); time   44.96 /   15.25 s =  2.95
+    plate     n= 443194: memory    508.8 /    514.3 MB =  0.99 (within 2x); time  175.71 /   75.81 s =  2.32
+SPOOLES: calibrated on 5 cantilever runs, 19503 to 300114 equations
+  memory_MB = 0.0002694 * n^1.268;  cpu_s = 4.172e-08 * n^1.694
+    cantilever n=   2883: memory      6.5 /     15.4 MB =  0.42; time    0.03 /    0.06 s =  0.50
+    cantilever n=   9243: memory     28.7 /     35.6 MB =  0.80; time    0.22 /    0.32 s =  0.68
+    cantilever n=  19503: memory     73.8 /     76.8 MB =  0.96; time    0.77 /    0.82 s =  0.94
+    cantilever n=  44322: memory    209.0 /    204.5 MB =  1.02; time    3.09 /    3.09 s =  1.00
+    cantilever n=  85599: memory    481.4 /    459.2 MB =  1.05; time    9.43 /    8.49 s =  1.11
+    cantilever n= 170271: memory   1151.1 /   1138.2 MB =  1.01; time   30.22 /   28.21 s =  1.07
+    cantilever n= 300114: memory   2361.0 /   2459.9 MB =  0.96; time   78.92 /   88.24 s =  0.89
+    plate     n=  27668: memory    115.0 /    106.8 MB =  1.08 (within 2x); time    1.39 /    1.47 s =  0.95
+    plate     n=  66026: memory    346.4 /    295.4 MB =  1.17 (within 2x); time    6.07 /    4.76 s =  1.28
+    plate     n= 181541: memory   1248.5 /   1079.6 MB =  1.16 (within 2x); time   33.69 /   24.68 s =  1.36
+    plate     n= 443194: memory   3869.9 /   3373.8 MB =  1.15 (within 2x); time  152.75 /  121.85 s =  1.25
+nested dissection, 3D: factor storage exponent 4/3 = 1.333, operations exponent 2
+OpenFOAM 14 lid-driven cavity (from ../openfoam/output.txt):
+  n=32: cells 1024, iterations 160, wall 0.40 s, peak 125.4 MB -> 2.44 us per cell-iteration
+  n=64: cells 4096, iterations 520, wall 2.11 s, peak 130.9 MB -> 0.99 us per cell-iteration
+  n=128: cells 16384, iterations 1850, wall 31.18 s, peak 155.9 MB -> 1.03 us per cell-iteration

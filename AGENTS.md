@@ -45,6 +45,14 @@ that reads input, and say whether the shared helper was bypassed:
 - a `while True` whose `# bound:` comment does not match what ends it: a deadline that is
   reset inside the loop, a count never advanced, "none" on a loop that should end (P22;
   `tests/test_conventions.py` only checks that the comment is there; #247);
+- a stop that signals or reaps only a process's leader: a descendant that ignores SIGTERM, or
+  whose parent has already exited, survives. Each child runs in its own process group, and
+  every group gets SIGKILL after the grace period whether or not its leader has ended (helper
+  for research trials: `docs/research/trial_children.py`, whose `run_supervised` is the
+  blocking form; a plain blocking `subprocess.run`, or a shell, make or JavaScript driver, passes
+  no stop on to its child, so every trial's entry point is a Python driver, reading its
+  arguments through the helper, which makes paths absolute before a child runs elsewhere;
+  `tests/test_research_trials.py`; PR #303, seven findings; the run worker's stop path is #316);
 - a save of several files that restores old files after its commit point, or a recovery that
   admits a folder whose recorded change it could not finish: either can pair one revision with
   another's model (helper: `ithax.service.commit`, redo only; `tests/service/test_commit.py`

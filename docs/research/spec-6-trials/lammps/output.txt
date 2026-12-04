@@ -1,0 +1,8 @@
+== /usr/bin/lmp: Large-scale Atomic/Molecular Massively Parallel Simulator - 7 Feb 2024 - Update 1
+pair    t_c 5.327178e-06 s, delta_max 3.619898e-06 m, e 1.00000000 (target 1.0); Hertz t_c 5.327178e-06 s (rel -1.80e-08), delta_max 3.619898e-06 m (rel -1.61e-08); wall time 0.51 s
+wall    t_c 7.029254e-06 s, delta_max 2.388242e-06 m, e 1.00000000 (target 1.0); Hertz t_c 7.029254e-06 s (rel -1.04e-08), delta_max 2.388242e-06 m (rel -6.04e-09); wall time 0.51 s
+pair_e  FAILED: ERROR: Illegal model type coeff_restitution (src/GRANULAR/granular_model.cpp:151)
+== /tmp/claude-0/-home-user-Ithax/7a835ae3-0143-501f-b2ed-dd40cf594c69/scratchpad/fgh/venv/lib/python3.12/site-packages/lammps/lmp: Large-scale Atomic/Molecular Massively Parallel Simulator - 22 Jul 2025 - Update 4
+pair    t_c 5.327178e-06 s, delta_max 3.619898e-06 m, e 1.00000000 (target 1.0); Hertz t_c 5.327178e-06 s (rel -1.80e-08), delta_max 3.619898e-06 m (rel -1.61e-08); wall time 0.10 s
+wall    t_c 7.029254e-06 s, delta_max 2.388242e-06 m, e 1.00000000 (target 1.0); Hertz t_c 7.029254e-06 s (rel -1.04e-08), delta_max 2.388242e-06 m (rel -6.04e-09); wall time 0.10 s
+pair_e  t_c 5.458789e-06 s, delta_max 3.324113e-06 m, e 0.80000239 (target 0.8); wall time 0.09 s
