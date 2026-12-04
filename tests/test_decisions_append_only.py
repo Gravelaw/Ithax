@@ -125,3 +125,65 @@ def test_ci_runs_the_check_and_all_green_needs_it() -> None:
     assert "needs: [checks, interface, desktop, package, decisions]" in workflow
     # A pull request is compared with the branch it goes into, a push with its "before".
     assert "format('origin/{0}', github.base_ref) || github.event.before" in workflow
+
+
+FROZEN_BASE = "# Log\n\n## Entry\n\n" + decisions_append_only.FROZEN + "\n"
+
+
+def test_the_freeze_line_can_be_appended_once() -> None:
+    base = fixture("base.md")
+    assert decisions_append_only.frozen_problems(base, base + decisions_append_only.FROZEN) == []
+
+
+def test_after_the_freeze_no_line_is_added() -> None:
+    assert decisions_append_only.frozen_problems(FROZEN_BASE, FROZEN_BASE + "\n\n") == []
+    assert decisions_append_only.frozen_problems(FROZEN_BASE, FROZEN_BASE + "## New\n") == [
+        "line 6 was added to the frozen file: '## New'"
+    ]
+
+
+def write_record(repo: Path, name: str, text: str) -> None:
+    path = repo / "docs" / "decisions" / name
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", name)
+
+
+def test_the_command_fails_a_line_added_to_the_frozen_log(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    git(repo, "checkout", "-q", "main")
+    (repo / "docs" / "DECISIONS.md").write_text(FROZEN_BASE, encoding="utf-8")
+    git(repo, "commit", "-q", "-am", "freeze")
+    git(repo, "checkout", "-q", "-B", "work")
+    (repo / "docs" / "DECISIONS.md").write_text(FROZEN_BASE + "## Late\n", encoding="utf-8")
+    git(repo, "commit", "-q", "-am", "late entry")
+    assert decisions_append_only.main(["main", "--repo", str(repo)]) == 1
+    assert "is frozen" in capsys.readouterr().err
+
+
+def test_the_command_lets_a_record_grow_and_a_new_one_appear(repo: Path) -> None:
+    git(repo, "checkout", "-q", "main")
+    write_record(repo, "2026-12-03-a.md", "# A\n\n## Status\n\nAccepted.\n")
+    git(repo, "checkout", "-q", "-B", "work")
+    write_record(repo, "2026-12-03-a.md", "# A\n\n## Status\n\nAccepted.\nMore.\n")
+    write_record(repo, "2026-12-04-b.md", "# B\n")
+    (repo / "docs" / "decisions" / "README.md").write_text("Anything.\n", encoding="utf-8")
+    assert decisions_append_only.main(["main", "--repo", str(repo)]) == 0
+
+
+def test_the_command_fails_a_record_changed_or_removed(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    git(repo, "checkout", "-q", "main")
+    write_record(repo, "2026-12-03-a.md", "# A\n\n## Status\n\nAccepted.\n")
+    write_record(repo, "2026-12-03-b.md", "# B\n")
+    git(repo, "checkout", "-q", "-B", "work")
+    write_record(repo, "2026-12-03-a.md", "# A\n\n## Status\n\nSuperseded.\n")
+    git(repo, "rm", "-q", "docs/decisions/2026-12-03-b.md")
+    git(repo, "commit", "-q", "-m", "remove b")
+    assert decisions_append_only.main(["main", "--repo", str(repo)]) == 1
+    err = capsys.readouterr().err
+    assert "::error file=docs/decisions/2026-12-03-a.md,line=5::" in err
+    assert "docs/decisions/2026-12-03-b.md was removed" in err
