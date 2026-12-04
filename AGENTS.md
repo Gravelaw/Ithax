@@ -34,6 +34,9 @@ that reads input, and say whether the shared helper was bypassed:
 - Windows paths without a drive, symlink or junction aliases, `..` after a link
   (helper: `ithax.service.paths.canonical`);
 - loops that never check for cancellation; waits with no time limit;
+- a `while True` whose `# bound:` comment does not match what ends it: a deadline that is
+  reset inside the loop, a count never advanced, "none" on a loop that should end (P22;
+  `tests/test_conventions.py` only checks that the comment is there; #247);
 - a save of several files that restores old files after its commit point, or a recovery that
   admits a folder whose recorded change it could not finish: either can pair one revision with
   another's model (helper: `ithax.service.commit`, redo only; `tests/service/test_commit.py`

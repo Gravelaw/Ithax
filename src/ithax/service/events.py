@@ -110,7 +110,7 @@ async def forward(websocket: WebSocket, listener: Listener, revision: int) -> No
     revision)."""
     leaving = asyncio.ensure_future(until_closed(websocket))
     try:
-        while True:
+        while True:  # bound: the socket closing
             getting = asyncio.ensure_future(listener.next())
             await asyncio.wait({leaving, getting}, return_when=asyncio.FIRST_COMPLETED)
             if leaving.done():

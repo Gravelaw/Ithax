@@ -193,7 +193,7 @@ def _own_or_find(config_dir: Path, out: TextIO, err: TextIO) -> RunLock | int:
     """The service lock, or the exit status of a second start: 0 when the service
     holding the lock answers, 1 when none answers within ``STARTUP_WAIT_S``."""
     deadline = time.monotonic() + STARTUP_WAIT_S
-    while True:
+    while True:  # bound: deadline, STARTUP_WAIT_S
         try:
             return take_lock(config_dir / SERVICE_LOCK)
         except BlockingIOError:
