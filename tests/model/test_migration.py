@@ -270,7 +270,7 @@ def test_route_of_a_very_long_major_never_converts_it_to_a_number() -> None:
 # --- can_open and version_issue (the reader, version 0.1) ------------------------------------
 
 
-@pytest.mark.parametrize("version", ["0.0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6"])
+@pytest.mark.parametrize("version", ["0.0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8"])
 def test_the_reader_opens_its_own_major_up_to_its_minor(version: str) -> None:
     assert can_open(version)
     assert version_issue(version) is None
@@ -324,7 +324,7 @@ def test_loading_never_migrates(test_migrations: None) -> None:
 # --- migrate ----------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("version", ["0.0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6"])
+@pytest.mark.parametrize("version", ["0.0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8"])
 def test_migrate_within_the_readers_major_returns_an_unchanged_copy(version: str) -> None:
     document = coffee()
     document["format_version"] = version
@@ -512,10 +512,10 @@ OLDER_MINOR_FILES = sorted(
 )
 
 
-def test_the_reader_is_0_6_and_its_minor_changes_need_no_migration() -> None:
+def test_the_reader_is_0_8_and_its_minor_changes_need_no_migration() -> None:
     """Spec 1 "Versioning": a minor increase is additive, so no minor registers a
     migration."""
-    assert FORMAT_VERSION == "0.6"
+    assert FORMAT_VERSION == "0.8"
     assert MIGRATIONS.pairs() == ()
 
 
@@ -529,7 +529,7 @@ def test_the_older_examples_and_benchmarks_still_open_under_the_reader(path: Pat
     elif path.parent.name == "shortest_path":
         assert document["format_version"] == "0.4"
     elif path.parent.name.startswith("arrival_rate"):
-        assert document["format_version"] == "0.6"
+        assert document["format_version"] == "0.8"
     else:
         assert document["format_version"] == "0.1"
     result = load_document(document)

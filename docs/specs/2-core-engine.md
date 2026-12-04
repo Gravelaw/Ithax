@@ -1,6 +1,6 @@
 # Spec 2: Core Engine for Process Simulation and Optimization
 
-> Version 1.7 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.9 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 Two engine adapters, both in Python: discrete-event simulation on SimPy, and optimization on HiGHS; Optuna is a search driver inside the experiment manager, not an adapter. Together with an experiment manager they make Phase 1 a complete product.
 
@@ -82,7 +82,7 @@ The sections below are binding. Where they differ from the summary above, these 
 
 | Type | Ports | Settings | Behaviour |
 | --- | --- | --- | --- |
-| `source` | `out` | `interarrival` (distribution) or, from format 0.6, `arrival_rate` (see "Arrival rate"), optional `first_arrival` (time quantity, not with `arrival_rate`), `max_items` (integer) | Creates one item, waits one interarrival time, repeats. The first item is created at `first_arrival`, 0 s when absent; after `max_items` items the source stops (proposed default, owner to confirm). With `arrival_rate`, items arrive at a rate that changes over a repeating period |
+| `source` | `out` | `interarrival` (distribution) or, from format 0.8, `arrival_rate` (see "Arrival rate"), optional `first_arrival` (time quantity, not with `arrival_rate`), `max_items` (integer) | Creates one item, waits one interarrival time, repeats. The first item is created at `first_arrival`, 0 s when absent; after `max_items` items the source stops (proposed default, owner to confirm). With `arrival_rate`, items arrive at a rate that changes over a repeating period |
 | `server` | `in`, `out` | `capacity` (integer), `service` (distribution), optional `queue_capacity` (integer), `discipline`, `pool` | Items wait in the server's own queue, then hold one unit of capacity for one service time |
 | `delay` | `in`, `out` | `time` (distribution) | Holds each item for the sampled time; no queue, no capacity limit |
 | `branch` | `in`, one output per route | `routes` (array of identifiers, required; one output port per entry, named by the entry), `rule` (`probability` or `shortest_queue`), `weights` (object keyed by route, required for `probability`) | Sends each item down one route |
@@ -466,4 +466,4 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-12-04, duals served (#346, E1 M5-15, M20): "Mathematical optimization in the model file" gives each constraint of `summary.json` its `dual`, `null` for a program with an integer variable; the product mix and transport benchmarks check them. Version 1.3.
 - 2026-12-04, set aliases, a term's `index` and bounds per member (#258, M10-30, M10-31; M20): "Indexed problems" describes them and narrows "Limits of this layout"; "Benchmarks" and "Benchmark definitions" add the shortest path (M20). Version 1.4.
 - 2026-12-04, overlapping shifts (#256; M4-29, M19): "Schedule" says the shifts of one schedule do not overlap, which is spec 1's E198, where overlapping shifts added up. Version 1.5.
-- 2026-12-04, arrival rates (#352; D10; judge decision on #359): "Block reference" lets a source take `arrival_rate` in place of `interarrival`; the new rule "Arrival rate" gives its shape, checks and sampling by inversion; "Benchmark definitions" adds the arrival rate case, a day and to noon. Version 1.7.
+- 2026-12-04, arrival rates (#352; D10; judge decision on #359): "Block reference" lets a source take `arrival_rate` in place of `interarrival`; the new rule "Arrival rate" gives its shape, checks and sampling by inversion; "Benchmark definitions" adds the arrival rate case, a day and to noon. Version 1.9.

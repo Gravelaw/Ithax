@@ -262,7 +262,7 @@ def _newer_rates(document: Mapping[str, Any]) -> list[Issue]:
 
 #: Component settings added after format 0.3, with the minor that added each (spec 1
 #: "Versioning"; M19). Each M19 addition adds its row here.
-NEWER_SETTINGS: Mapping[tuple[str, str], str] = MappingProxyType({("source", "arrival_rate"): "6"})
+NEWER_SETTINGS: Mapping[tuple[str, str], str] = MappingProxyType({("source", "arrival_rate"): "8"})
 
 
 def _newer_settings(document: Mapping[str, Any]) -> list[Issue]:

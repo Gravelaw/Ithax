@@ -2,7 +2,7 @@
 spec 2 "Block reference"; #352, D10; judge decision on #359, recorded in
 ``docs/decisions/2026-12-04-m19-format-shapes.md``).
 
-Format 0.6 adds it: a file of an older minor holding it is E100. A source takes exactly
+Format 0.8 adds it: a file of an older minor holding it is E100. A source takes exactly
 one of ``interarrival`` and ``arrival_rate``, and no ``first_arrival`` with the latter;
 a piece's ``rate`` is a rate quantity written out (not a plain number, a time or a
 parameter), at least 0; pieces lie within the period, end after they start and do not
@@ -49,16 +49,16 @@ def test_the_benchmark_loads_with_zero_issues() -> None:
     assert issues(day()) == []
 
 
-def test_arrival_rate_in_a_file_of_format_0_5_is_e100() -> None:
+def test_arrival_rate_in_a_file_of_format_0_7_is_e100() -> None:
     document = day()
-    document["format_version"] = "0.5"
+    document["format_version"] = "0.7"
     [issue] = issues(document)
     assert (issue.code, issue.path) == ("E100", RATE)
     assert issue.message == (
-        "The setting 'arrival_rate' of 'arrivals' arrived in format version 0.6, but this "
-        "file is format version 0.5, which has no 'arrival_rate'."
+        "The setting 'arrival_rate' of 'arrivals' arrived in format version 0.8, but this "
+        "file is format version 0.7, which has no 'arrival_rate'."
     )
-    assert issue.hint == "Set 'format_version' to \"0.6\", or remove 'arrival_rate'."
+    assert issue.hint == "Set 'format_version' to \"0.8\", or remove 'arrival_rate'."
 
 
 def test_a_source_needs_interarrival_or_arrival_rate() -> None:

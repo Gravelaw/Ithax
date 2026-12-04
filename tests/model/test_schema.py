@@ -125,10 +125,10 @@ def test_model_schema_returns_a_fresh_copy() -> None:
     assert list(model_schema()["properties"]) == TOP_LEVEL_KEYS
 
 
-def test_the_reader_is_0_6_and_opens_the_spec_1_example_of_0_1() -> None:
+def test_the_reader_is_0_8_and_opens_the_spec_1_example_of_0_1() -> None:
     """Spec 1 "Versioning": each minor since 0.1 only adds (the spec lists what each
     added), so the 0.1 example still opens."""
-    assert FORMAT_VERSION == "0.6"
+    assert FORMAT_VERSION == "0.8"
     assert COFFEE_SHOP["format_version"] == "0.1"
     assert schema_pass(COFFEE_SHOP) == []
 
