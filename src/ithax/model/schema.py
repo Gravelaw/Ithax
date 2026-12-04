@@ -185,6 +185,9 @@ _EXPRESSION_MINOR = "5"
 _ZONE_MINOR = "6"
 # The minor version that added the solver settings (#347).
 _SOLVER_MINOR = "7"
+# The minor version that added several objectives, ``trade_off`` (#349; the merge queue's
+# number, 0.6 to 0.8 being other milestones').
+_TRADE_OFF_MINOR = "9"
 
 
 def _holders(document: Mapping[str, Any]) -> list[tuple[list[Segment], Mapping[str, Any]]]:
@@ -398,6 +401,10 @@ _LATER_MINORS = (
     (
         _SOLVER_MINOR,
         lambda document: [(["solver"], "The 'solver' settings")] if "solver" in document else [],
+    ),
+    (
+        _TRADE_OFF_MINOR,
+        lambda document: [(["trade_off"], "A 'trade_off'")] if "trade_off" in document else [],
     ),
 )
 
