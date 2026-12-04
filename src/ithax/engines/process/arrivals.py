@@ -22,6 +22,9 @@ __all__ = ["DEFAULT_PERIOD_S", "RateSchedule"]
 #: Beyond 2**53 periods a float cannot tell one period's start from the next.
 _EXACT_CYCLES = 2.0**53
 
+#: How far, as a share of the numbers involved, float rounding can move a remainder.
+_ROUNDING = 16 * sys.float_info.epsilon
+
 #: Spec 2: the period of an ``arrival_rate`` without one, as a schedule's.
 DEFAULT_PERIOD_S = 86_400.0
 
@@ -75,15 +78,20 @@ class RateSchedule:
             ratio = cumulative / self.per_period
             if ratio < _EXACT_CYCLES:
                 time = self._float_time(cumulative, ratio)
-                if math.isfinite(time):
+                if time is not None and math.isfinite(time):
                     return time
         return self._exact_time(Fraction(cumulative))
 
-    def _float_time(self, cumulative: float, ratio: float) -> float:
+    def _float_time(self, cumulative: float, ratio: float) -> float | None:
+        """The time in floats, or ``None`` when the remainder within a period is within
+        rounding of a period's edge: which side it falls on decides between the end of one
+        period's last busy piece and the next period, so the exact path decides (property
+        test, review of PR #373)."""
         cycles = math.floor(ratio)
         rest = cumulative - cycles * self.per_period
-        if rest >= self.per_period:  # rounding at a period's end
-            cycles, rest = cycles + 1, 0.0
+        slack = _ROUNDING * max(cumulative, self.per_period)
+        if rest <= slack or rest >= self.per_period - slack:
+            return None
         start, rate, before = self._pieces[0]
         for piece in self._pieces[1:]:
             if piece[2] > rest:
@@ -94,6 +102,8 @@ class RateSchedule:
     def _exact_time(self, cumulative: Fraction) -> float:
         cycles = math.floor(cumulative / self._mass)
         rest = cumulative - cycles * self._mass
+        if rest == 0 and cycles > 0:  # the end of the period before (see _float_time)
+            cycles, rest = cycles - 1, self._mass
         start, rate, before = self._exact[0]
         for piece in self._exact[1:]:
             if piece[2] > rest:

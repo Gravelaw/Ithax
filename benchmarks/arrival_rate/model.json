@@ -1,5 +1,5 @@
 {
-  "format_version": "0.5",
+  "format_version": "0.6",
   "meta": {
     "name": "Arrival rate, JaamSim's example",
     "description": "Spec 2 benchmark arrival rate (#352, D10): a source with a piecewise-constant arrival rate, 75 per hour (one every 0.8 min) from 8 h to 12 h and 48 per hour (one every 1.25 min) from 12 h to 17 h, none at other times, then a sink. One day: on average 300 + 240 = 540 arrivals (JaamSim User Manual 2021-04, section 13.6)."

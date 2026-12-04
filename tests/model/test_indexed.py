@@ -68,10 +68,9 @@ def codes_at(document: dict[str, Any]) -> list[tuple[str, str]]:
 # --- the version ---------------------------------------------------------------------------
 
 
-def test_the_reader_is_format_0_5() -> None:
-    """0.2 added the indexed keys (AKS-123); 0.3 added rate units (#77); 0.4 aliases and
-    bounds per member (#258); 0.5 a source's arrival rate (#352)."""
-    assert FORMAT_VERSION == "0.5"
+def test_the_reader_is_format_0_6() -> None:
+    """Each minor since 0.2 only adds (spec 1 "Versioning" lists what each added)."""
+    assert FORMAT_VERSION == "0.6"
 
 
 def test_the_transport_benchmark_is_format_0_2_and_loads() -> None:

@@ -20,11 +20,14 @@ CUMULATIVE = st.floats(min_value=1e-6, max_value=1e9, allow_nan=False)
 
 
 def exact_time(period: float, cover: float, rate: float, cumulative: float) -> float:
-    """One piece over [0, cover * period) of each period, at ``rate``."""
+    """One piece over [0, cover * period) of each period, at ``rate``: the earliest time
+    the cumulative rate reaches ``cumulative`` (spec 2 "Arrival rate")."""
     end = Fraction(period) * Fraction(cover)
     mass = Fraction(rate) * end
     cycles = math.floor(Fraction(cumulative) / mass)
     rest = Fraction(cumulative) - cycles * mass
+    if rest == 0:  # the earliest time: the end of the busy piece of the period before
+        cycles, rest = cycles - 1, mass
     time = cycles * Fraction(period) + rest / Fraction(rate)
     try:
         return float(time)

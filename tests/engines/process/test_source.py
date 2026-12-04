@@ -239,3 +239,13 @@ def test_an_intermediate_mean_interarrival_that_overflows_is_not_used() -> None:
     cumulative value 0.001 is about 1e307 s, which a float holds."""
     table = {"period": 1e290, "pieces": [{"start": 0.0, "end": 1e290, "rate": 1e-310}]}
     assert RateSchedule(table).time_of(0.001) == pytest.approx(1e307)
+
+
+def test_a_whole_number_of_periods_is_reached_at_the_last_piece_s_end() -> None:
+    """Property test, review of PR #373: 0.01 per second over [0, 0.5) s of each 1 s; the
+    cumulative value 1 is about 200 periods' worth, reached at the end of the busy half of
+    the 200th period, 199.5 s, not at 200 s, where the next period starts."""
+    table = {"period": 1.0, "pieces": [{"start": 0.0, "end": 0.5, "rate": 0.01}]}
+    assert RateSchedule(table).time_of(1.0) == pytest.approx(199.5)
+    exact = {"period": 4.0, "pieces": [{"start": 0.0, "end": 2.0, "rate": 0.5}]}
+    assert RateSchedule(exact).time_of(3.0) == 10.0  # 3 periods' worth: end of the third's piece

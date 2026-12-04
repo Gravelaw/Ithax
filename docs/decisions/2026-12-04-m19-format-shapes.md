@@ -72,7 +72,7 @@ Reason: an item at time 0 would add an arrival and bias the 540-a-day benchmark,
 - Benchmark: a two-class non-preemptive M/M/1 (Cobham), with the classes split by an `attribute` branch to two sinks.
 
 Every addition takes the next free format minor when its PR merges (spec 1 "Versioning");
-`arrival_rate` takes 0.5 (#352), after M20's 0.4 (#258).
+`arrival_rate` takes 0.6 (#352), after M20's 0.4 (#258) and 0.5 (#348).
 
 ## Consequences
 
