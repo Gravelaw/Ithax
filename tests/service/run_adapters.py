@@ -7,7 +7,8 @@ is a package), and ``spawn`` passes ``sys.path`` to the child.
 ``GatedAdapter`` (engine name ``gated``) reports ``Progress(0.5, "Waiting")`` and then waits
 until a file named ``GO`` appears in its workdir (the run folder's ``engine/``), or until it
 is cancelled; a test controls when each run ends by writing that file. Its results are a
-``replications`` table holding a NaN value and a ``timeseries`` table.
+``replications`` table holding a NaN value and a ``timeseries`` table. ``StubbornGatedAdapter``
+(engine name ``stubborn``) ignores SIGTERM and cancel instead (#246).
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import signal
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -92,3 +94,22 @@ class GatedAdapter:
             }
         )
         return Results(tables={"replications": replications, "timeseries": timeseries}, warnings=[])
+
+
+class StubbornGatedAdapter(GatedAdapter):
+    """Engine name ``stubborn``: ignores SIGTERM and cancel, reports ``WAITING`` once SIGTERM
+    is ignored, and waits until killed (at most 60 s; POSIX; #246)."""
+
+    name = "stubborn"
+
+    def run(
+        self,
+        workdir: Path,
+        on_progress: Callable[[Progress], None],
+        cancel: CancelToken,
+        workers: int,
+    ) -> None:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        (workdir / RUN_RECORD).write_text(json.dumps({"pid": os.getpid(), "workers": workers}))
+        on_progress(Progress(0.5, WAITING))
+        time.sleep(60)  # sleep: simulated work that hangs until stopped
