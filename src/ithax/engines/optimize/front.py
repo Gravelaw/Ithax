@@ -27,7 +27,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 
-from ithax.engines.optimize.solver import Outcome, clean, solve
+from ithax.engines.optimize.solver import Outcome, clean, generated_name, solve
 from ithax.model.model import Goal, LinearConstraint, LinearObjective, LinearProgram
 
 __all__ = ["AUGMENT", "Point", "front"]
@@ -72,7 +72,7 @@ def _combined(parts: Sequence[tuple[float, Goal]]) -> dict[str, float]:
 def _limit(name: str, goal: Goal, bound: float) -> LinearConstraint:
     """s * goal <= s * bound: no worse than ``bound``."""
     op = "<=" if goal.sense == "minimize" else ">="
-    return LinearConstraint(name, MappingProxyType(dict(goal.linear)), op, bound)  # type: ignore[arg-type]
+    return LinearConstraint(generated_name(name), MappingProxyType(dict(goal.linear)), op, bound)  # type: ignore[arg-type]
 
 
 def _solve(
@@ -95,15 +95,22 @@ def _point(goals: Sequence[Goal], outcome: Outcome) -> Point:
 
 
 def _payoff(
-    program: LinearProgram, goals: Sequence[Goal], options: Mapping[str, object]
+    program: LinearProgram,
+    goals: Sequence[Goal],
+    options: Mapping[str, object],
+    stop: Callable[[], bool],
 ) -> list[Point]:
     rows: list[Point] = []
     for goal in goals:
+        if stop():  # review of PR #377: no solve starts once the run is cancelled
+            return []
         best = _solve(program, _combined([(1.0, goal)]), (), options)
         if best.status != "optimal":
             continue
         others = [(1.0, other) for other in goals if other is not goal]
         hold = _limit("trade_off_hold", goal, _value(goal.linear, best.values))
+        if stop():
+            return []
         lexicographic = _solve(program, _combined(others), (hold,), options)
         rows.append(_point(goals, lexicographic if lexicographic.status == "optimal" else best))
     return rows
@@ -167,11 +174,10 @@ def _same(a: float, b: float) -> bool:
 
 
 def _dominates(goals: Sequence[Goal], a: Point, b: Point) -> bool:
-    no_worse = all(
-        _sign(g) * a.values[g.id] <= _sign(g) * b.values[g.id]
-        or _same(a.values[g.id], b.values[g.id])
-        for g in goals
-    )
+    """Whether ``a`` is no worse than ``b`` in every objective, exactly, and better by more
+    than ``SAME`` in one. "No worse" takes no tolerance, so dominance is a strict partial
+    order and cannot cycle (review of PR #377); near-equal points are merged as repeats."""
+    no_worse = all(_sign(g) * a.values[g.id] <= _sign(g) * b.values[g.id] for g in goals)
     better = any(
         _sign(g) * a.values[g.id] < _sign(g) * b.values[g.id]
         and not _same(a.values[g.id], b.values[g.id])
@@ -186,10 +192,11 @@ def front(
     stop: Callable[[], bool] = lambda: False,
 ) -> list[Point]:
     """The trade-off front of ``program`` (which has a ``trade_off``); empty when no point
-    solves to optimality. ``stop`` is asked before each solve after the payoff table."""
+    solves to optimality, or when ``stop``, asked before each solve, is true during the
+    payoff table."""
     given = dict(options or {})
     goals = _goals(program)
-    rows = _payoff(program, goals, given)
+    rows = _payoff(program, goals, given, stop)
     if not rows:
         return []
     found = [*rows, *_candidates(program, goals, rows, given, stop)]

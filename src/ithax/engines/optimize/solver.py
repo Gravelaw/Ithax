@@ -60,6 +60,7 @@ __all__ = [
     "SolverStopped",
     "Status",
     "clean",
+    "generated_name",
     "is_alternate",
     "is_tight",
     "probe_weights",
@@ -215,8 +216,19 @@ def _pyomo_model(program: LinearProgram) -> _Built:
             expression = body == rhs
         component = pyo.Constraint(expr=expression)
         model.add_component(f"c_{len(constraints)}", component)
+        if constraint.id in constraints:
+            # A generated constraint named like a model's would overwrite it (review of PR
+            # #377); every generated name comes from generated_name, so this never happens.
+            raise ValueError(f"the program names the constraint {constraint.id!r} twice")
         constraints[constraint.id] = component
     return _Built(model, variables, constraints)
+
+
+def generated_name(label: str) -> str:
+    """The name of a constraint Ithax adds for a solve (a trade-off's bound, #349): it
+    starts with ``#``, which no identifier and no expanded name holds, so it never meets a
+    model's constraint (review of PR #377)."""
+    return f"#{label}"
 
 
 def _solve_once(model: _PyomoModel, options: Mapping[str, object]) -> _PyomoResults:

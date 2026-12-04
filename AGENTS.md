@@ -42,6 +42,11 @@ that reads input, and say whether the shared helper was bypassed:
   neither); in tests, a fixed `time.sleep` used to wait for something, where a deadline loop,
   an Event or `tests/overlap.py` belongs (`tests/test_conventions.py` requires a `# sleep:`
   reason on any sleep outside a loop; #247);
+- a name Ithax makes up beside the names a model gives: a constraint added for a solve, or a
+  key written next to user ids in a result. A generated constraint is named through
+  `ithax.engines.optimize.solver.generated_name` (a `#` no identifier holds), and the solver
+  refuses a constraint name used twice; a result key beside user ids is a reserved id the
+  loader refuses (`RESERVED_GOAL_IDS`, E521; review of PR #377);
 - a `while True` whose `# bound:` comment does not match what ends it: a deadline that is
   reset inside the loop, a count never advanced, "none" on a loop that should end (P22;
   `tests/test_conventions.py` only checks that the comment is there; #247);

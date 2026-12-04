@@ -139,3 +139,80 @@ def test_a_trade_off_arrived_in_0_4() -> None:
     document = two_goals()
     document["format_version"] = "0.3"
     assert codes(document) == [("E100", "/trade_off")]
+
+
+# --- review of PR #377 -------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("reserved", ["objective", "variables"])
+def test_a_goal_named_like_a_key_of_a_front_point_is_e521(reserved: str) -> None:
+    goal = {"id": reserved, "sense": "minimize", "linear": {"y": 1}}
+    assert codes(two_goals(objectives=[goal])) == [("E521", "/trade_off/objectives/0/id")]
+
+
+def test_a_model_constraint_named_like_a_generated_one_does_not_clash(tmp_path: Path) -> None:
+    # Generated bounds are named through solver.generated_name, which no identifier matches.
+    document = two_goals()
+    document["constraints"].append(
+        {"id": "trade_off_y_goal", "linear": {"x": 1}, "op": "<=", "rhs": 3}
+    )
+    document["constraints"].append(
+        {"id": "trade_off_hold", "linear": {"y": 1}, "op": "<=", "rhs": 2}
+    )
+    assert pairs(front(document, tmp_path)) == [(3, 0), (1.5, 0.5), (1, 1), (0.5, 1.5), (0, 2)]
+
+
+def test_two_constraints_of_one_name_are_refused_by_the_solver() -> None:
+    # The check that catches the next generated-name clash: no silent overwrite.
+    from types import MappingProxyType
+
+    from ithax.engines.optimize.solver import solve
+    from ithax.model.model import LinearConstraint, LinearObjective, LinearProgram, Variable
+
+    limit = LinearConstraint("c", MappingProxyType({"x": 1.0}), "<=", 1.0)
+    program = LinearProgram(
+        variables=(Variable("x", "continuous", 0, None),),
+        objective=LinearObjective("maximize", MappingProxyType({"x": 1.0})),
+        constraints=(limit, limit),
+    )
+    with pytest.raises(ValueError, match="'c' twice"):
+        solve(program)
+
+
+def test_generated_names_cannot_be_identifiers() -> None:
+    from ithax.engines.optimize.solver import generated_name
+    from ithax.model.validation._common import IDENTIFIER_PATTERN as IDENTIFIER
+
+    assert generated_name("hold").startswith("#")
+    assert IDENTIFIER.fullmatch(generated_name("hold")) is None
+
+
+def test_the_payoff_table_stops_once_cancelled(monkeypatch: pytest.MonkeyPatch) -> None:
+    from ithax.engines.optimize import front as front_module
+
+    calls: list[object] = []
+
+    def counted(*args: Any) -> Any:
+        calls.append(args)
+        raise AssertionError("no solve starts once cancelled")
+
+    monkeypatch.setattr(front_module, "_solve", counted)
+    result = load_document(two_goals())
+    assert result.model is not None and result.model.program is not None
+    assert front_module.front(result.model.program, stop=lambda: True) == []
+    assert calls == []
+
+
+def test_dominance_with_a_tolerance_cannot_cycle() -> None:
+    # Review of PR #377: corners (b, b+2, b+1), (b+1, b, b+2), (b+2, b+1, b) with b = 1e9
+    # dominate none of each other, so all three stay.
+    from types import MappingProxyType
+
+    from ithax.engines.optimize.front import Point, _dominates
+    from ithax.model.model import Goal
+
+    b = 1e9
+    goals = [Goal(name, "minimize", MappingProxyType({})) for name in ("a", "b", "c")]
+    corners = [(b, b + 2, b + 1), (b + 1, b, b + 2), (b + 2, b + 1, b)]
+    points = [Point(MappingProxyType(dict(zip("abc", c, strict=True))), {}) for c in corners]
+    assert not any(_dominates(goals, p, q) for p in points for q in points)

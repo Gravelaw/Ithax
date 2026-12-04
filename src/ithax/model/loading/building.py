@@ -85,6 +85,9 @@ from ithax.model.units import (
 from ithax.model.validation import InstalledEngine, engine_issues
 from ithax.strict_json import is_number
 
+#: Ids a goal may not take: the first objective's, and the plan's key in each point of the
+#: front (review of PR #377).
+RESERVED_GOAL_IDS = ("objective", "variables")
 #: The methods of a ``trade_off`` (#349), and the most solves one may take.
 _METHODS = ("weighted_sum", "epsilon_constraint")
 MAX_SOLVES = 1000
@@ -1084,7 +1087,7 @@ class _Builder:
             )
             return None
         goals: list[Goal] = []
-        seen = {"objective"}
+        seen = set(RESERVED_GOAL_IDS)
         before = len(self.issues)
         for position, item in enumerate(raw):
             here = (*at, position)
@@ -1093,7 +1096,7 @@ class _Builder:
                     "E521",
                     (*here, "id"),
                     f"The goal id '{item['id']}' is already used in 'trade_off'.",
-                    "Give each goal its own id other than 'objective'.",
+                    "Give each goal its own id other than 'objective' and 'variables'.",
                 )
             seen.add(item["id"])
             owner = f"goal '{item['id']}'"
