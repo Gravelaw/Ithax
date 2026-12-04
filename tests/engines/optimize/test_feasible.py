@@ -40,7 +40,7 @@ def best_by_dynamic_programming() -> int:
 def knapsack(**solver: Any) -> dict[str, Any]:
     names = [f"item{i}" for i in range(COUNT)]
     document: dict[str, Any] = {
-        "format_version": "0.6",
+        "format_version": "0.7",
         "meta": {"name": "Forty-item knapsack"},
         "domain": "optimization",
         "variables": [{"id": name, "type": "binary"} for name in names],
@@ -176,9 +176,9 @@ def test_an_unknown_setting_fails_the_schema() -> None:
     assert ("E100", "/solver/threads") in codes(knapsack(threads=4))
 
 
-def test_solver_settings_arrived_in_0_6() -> None:
+def test_solver_settings_arrived_in_0_7() -> None:
     document = knapsack(mip_gap=0.1)
-    document["format_version"] = "0.5"
+    document["format_version"] = "0.6"
     assert codes(document) == [("E100", "/solver")]
 
 
@@ -187,7 +187,7 @@ def test_a_process_model_has_no_solver_settings() -> None:
         (Path(__file__).resolve().parents[3] / "examples" / "coffee_shop.json").read_text("utf-8")
     )
     coffee = copy.deepcopy(coffee)
-    coffee["format_version"] = "0.6"
+    coffee["format_version"] = "0.7"
     coffee["solver"] = {"mip_gap": 0.1}
     assert ("E100", "/solver") in codes(coffee)
 
@@ -218,3 +218,32 @@ def test_a_gap_is_none_without_a_finite_bound_or_with_a_zero_plan() -> None:
     assert solver._gap(Results(3.0, float("inf")), continuous=False) is None
     assert solver._gap(Results(0.0, 1.0), continuous=False) is None
     assert solver._gap(Results(0.0, 0.0), continuous=False) == 0
+
+
+def test_the_gap_is_compared_exactly_at_the_threshold() -> None:
+    # Review of PR #375: these two floats give a float gap of exactly 1e-4, while the exact
+    # ratio is above it, so the answer is feasible, not optimal.
+    from fractions import Fraction
+
+    from ithax.engines.optimize import solver
+
+    class Results:
+        incumbent_objective = 8325635763.4449
+        objective_bound = 8324803199.868555
+
+    exact = solver.exact_gap(Results(), continuous=False)
+    assert exact is not None
+    assert abs(8325635763.4449 - 8324803199.868555) / 8325635763.4449 == 1e-4
+    assert exact > Fraction(solver.PROVEN_GAP)
+    assert exact == abs(Fraction(8325635763.4449) - Fraction(8324803199.868555)) / Fraction(
+        8325635763.4449
+    )
+
+
+def test_a_program_with_no_variables_has_a_gap_of_0() -> None:
+    # Review of PR #375: the no-variable path is optimal with gap 0, as any linear program.
+    from ithax.engines.optimize.solver import solve
+    from ithax.model.model import LinearObjective, LinearProgram
+
+    found = solve(LinearProgram((), LinearObjective("minimize", {}), ()))
+    assert (found.status, found.gap) == ("optimal", 0.0)

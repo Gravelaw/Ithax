@@ -179,7 +179,7 @@ _PER_MEMBER_MINOR = "4"
 # The minor version that added nonlinear expressions (#348).
 _EXPRESSION_MINOR = "5"
 # The minor version that added the solver settings (#347).
-_SOLVER_MINOR = "6"
+_SOLVER_MINOR = "7"
 
 
 def _holders(document: Mapping[str, Any]) -> list[tuple[list[Segment], Mapping[str, Any]]]:

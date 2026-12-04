@@ -53,6 +53,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
+from fractions import Fraction
 from typing import Any, Literal, TypeAlias
 
 import pyomo.environ as pyo
@@ -269,16 +270,25 @@ def _status(results: _PyomoResults, integer: bool = False) -> Status | None:
     return _STATUSES.get(results.termination_condition)
 
 
-def _gap(results: _PyomoResults, continuous: bool) -> float | None:
-    """HiGHS's relative gap, |incumbent - bound| / |incumbent| (0 for a linear program)."""
+def exact_gap(results: _PyomoResults, continuous: bool) -> Fraction | None:
+    """HiGHS's relative gap, |incumbent - bound| / |incumbent|, computed exactly from the
+    two floats (0 for a linear program); ``None`` without a finite bound, or for an
+    incumbent of 0 with a bound that is not. Exact, so the comparison with ``PROVEN_GAP``
+    cannot be turned by rounding (review of PR #375)."""
     if continuous:
-        return 0.0
+        return Fraction(0)
     incumbent, bound = results.incumbent_objective, results.objective_bound
     if incumbent is None or bound is None or not math.isfinite(bound):
         return None
     if incumbent == 0:
-        return 0.0 if bound == 0 else None
-    return float(abs(incumbent - bound) / abs(incumbent))
+        return Fraction(0) if bound == 0 else None
+    return abs(Fraction(incumbent) - Fraction(bound)) / abs(Fraction(incumbent))
+
+
+def _gap(results: _PyomoResults, continuous: bool) -> float | None:
+    """``exact_gap`` as the float ``summary.json`` reports."""
+    exact = exact_gap(results, continuous)
+    return None if exact is None else float(exact)
 
 
 def options_for(settings: SolverSettings) -> dict[str, object]:
@@ -314,7 +324,8 @@ def solve(
         cleaned = {
             item.id: clean(constant[item.id], float(item.rhs)) for item in program.constraints
         }
-        return Outcome("optimal", 0.0, {}, cleaned, dict.fromkeys(constant, 0.0))
+        # A program with no variables is a linear one: its gap is 0 (review of PR #375).
+        return Outcome("optimal", 0.0, {}, cleaned, dict.fromkeys(constant, 0.0), gap=0.0)
     built = _pyomo_model(program)
     given = dict(options or {})
     results = _solve_once(built.model, given)
@@ -325,8 +336,9 @@ def solve(
         raise SolverStopped(results.termination_condition.name)
     if status not in ("optimal", "feasible"):
         return _nothing(status)
-    gap = _gap(results, continuous)
-    if status == "optimal" and (gap is None or gap > PROVEN_GAP):
+    exact = exact_gap(results, continuous)
+    gap = None if exact is None else float(exact)
+    if status == "optimal" and (exact is None or exact > Fraction(PROVEN_GAP)):
         status = "feasible"
     loader = results.solution_loader
     loader.load_vars()

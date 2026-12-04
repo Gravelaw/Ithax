@@ -1,6 +1,6 @@
 # Spec 2: Core Engine for Process Simulation and Optimization
 
-> Version 1.6 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.8 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 Two engine adapters, both in Python: discrete-event simulation on SimPy, and optimization on HiGHS; Optuna is a search driver inside the experiment manager, not an adapter. Together with an experiment manager they make Phase 1 a complete product.
 
@@ -327,7 +327,7 @@ A model with `"domain": "optimization"` uses `variables`, `objective` and `const
                  "labour": {"tight": true, "slack": 0, "dual": 4}}}
 ```
 
-`status` is `optimal`, `feasible` (from 1.5, #347), `infeasible` or `unbounded`; `gap` is the relative gap of an `optimal` or `feasible` answer (0 for a linear program; `null` otherwise, or when HiGHS gives no finite bound, or the plan's objective is 0 and the bound is not), and `settings` the model's `solver` settings, a time in seconds or `null`; `experiments` is absent and `run` still applies.
+`status` is `optimal`, `feasible` (from 1.8, #347), `infeasible` or `unbounded`; `gap` is the relative gap of an `optimal` or `feasible` answer (0 for a linear program; `null` otherwise, or when HiGHS gives no finite bound, or the plan's objective is 0 and the bound is not), and `settings` the model's `solver` settings, a time in seconds or `null`; `experiments` is absent and `run` still applies.
 
 How the HiGHS adapter fills it (AKS-108, from `docs/research/spec-2-solver-layer.md`; proposed default, owner to confirm):
 
@@ -465,4 +465,4 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-12-04, duals served (#346, E1 M5-15, M20): "Mathematical optimization in the model file" gives each constraint of `summary.json` its `dual`, `null` for a program with an integer variable; the product mix and transport benchmarks check them. Version 1.3.
 - 2026-12-04, set aliases, a term's `index` and bounds per member (#258, M10-30, M10-31; M20): "Indexed problems" describes them and narrows "Limits of this layout"; "Benchmarks" and "Benchmark definitions" add the shortest path (M20). Version 1.4.
 - 2026-12-04, overlapping shifts (#256; M4-29, M19): "Schedule" says the shifts of one schedule do not overlap, which is spec 1's E198, where overlapping shifts added up. Version 1.5.
-- 2026-12-04, a `feasible` status (#347, E1 M5-1 and M5-10; M20): "Status" adds `feasible`, the `solver` settings and the gap rule; the summary layout adds `gap` and `settings`. Version 1.6.
+- 2026-12-04, a `feasible` status (#347, E1 M5-1 and M5-10; M20): "Status" adds `feasible`, the `solver` settings and the gap rule; the summary layout adds `gap` and `settings`. Version 1.8.

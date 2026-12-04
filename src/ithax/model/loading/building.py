@@ -1037,7 +1037,7 @@ class _Builder:
             return None
 
     def solver_settings(self, raw: Mapping[str, Any]) -> SolverSettings:
-        """The ``solver`` object (format 0.6; #347): ``time_limit``, a time above zero, in
+        """The ``solver`` object (format 0.7; #347): ``time_limit``, a time above zero, in
         seconds, and ``mip_gap``, a plain number from 0 to 1. Each problem is an issue
         (E140 or E141 for the time, E123 for a value out of its range or of the wrong kind)."""
         time_limit: float | None = None
