@@ -230,3 +230,30 @@ def test_wrong_arguments_and_a_constant_that_is_not_a_number(tmp_path: Path) -> 
     source.write_text('{"variables": NaN}', encoding="utf-8")
     with pytest.raises(ValueError, match="NaN"):
         main([str(source), str(tmp_path / "out.json")])
+
+
+@pytest.mark.parametrize(
+    ("node", "op", "rhs"),
+    [(0, "<=", 1), ({"product": [2, 3]}, "==", 6), ({"sum": [1, {"exp": 0}]}, ">=", 2)],
+)
+def test_a_constant_constraint_that_holds_is_kept_beside_the_solve(
+    node: Any, op: str, rhs: float
+) -> None:
+    # Review of PR #369: a constant compared with a number is a bool, which addCons refuses.
+    found = solve(
+        program(
+            [variable("x", 0, 1)],
+            var("x"),
+            [{"name": "c", "expression": node, "op": op, "rhs": rhs}],
+        )
+    )
+    assert found["status"] == "optimal"
+    assert found["activities"]["c"] == pytest.approx(rhs if op != "<=" else 0)
+
+
+def test_a_constant_constraint_that_fails_makes_the_program_infeasible() -> None:
+    limit = {"name": "c", "expression": 2, "op": "<=", "rhs": 1}
+    found = solve(program([variable("x", 0, 1)], var("x"), [limit]))
+    assert found["status"] == "infeasible"
+    assert (found["solutions"], found["objective"], found["values"]) == (0, None, {})
+    assert found["scip_version"].startswith("10.")

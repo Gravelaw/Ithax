@@ -100,6 +100,8 @@ def build(program: Mapping[str, Any]) -> tuple[Model, dict[str, Any], dict[str, 
     for item in program["constraints"]:
         body = expression(item["expression"], variables)
         bodies[item["name"]] = body
+        if isinstance(body, float):  # a constant: judged by holds(), not given to SCIP
+            continue
         sense = {"<=": body <= item["rhs"], ">=": body >= item["rhs"], "==": body == item["rhs"]}
         model.addCons(sense[item["op"]], name=item["name"])
     objective = program["objective"]
@@ -116,11 +118,38 @@ def build(program: Mapping[str, Any]) -> tuple[Model, dict[str, Any], dict[str, 
     return model, variables, bodies
 
 
+def holds(value: float, op: str, rhs: float) -> bool:
+    """Whether a constant constraint ``value op rhs`` holds, exactly (as spec 2 judges a
+    constraint with no variable)."""
+    return {"<=": value <= rhs, ">=": value >= rhs, "==": value == rhs}[op]
+
+
+def _activity(model: Model, body: Term) -> float:
+    return body if isinstance(body, float) else float(model.getVal(body))
+
+
 def solve(program: Mapping[str, Any]) -> dict[str, Any]:
-    """Solves ``program``; the output object of the module's docstring."""
+    """Solves ``program``; the output object of the module's docstring. A constraint whose
+    expression is a constant is judged here (review of PR #369): one that fails makes the
+    program ``infeasible`` without a solve."""
     model, variables, bodies = build(program)
-    model.optimize()
     version = f"{model.getMajorVersion()}.{model.getMinorVersion()}.{model.getTechVersion()}"
+    broken = any(
+        isinstance(bodies[item["name"]], float)
+        and not holds(bodies[item["name"]], item["op"], item["rhs"])
+        for item in program["constraints"]
+    )
+    if broken:
+        return {
+            "scip_version": version,
+            "status": "infeasible",
+            "solutions": 0,
+            "objective": None,
+            "gap": None,
+            "values": {},
+            "activities": {},
+        }
+    model.optimize()
     found = model.getNSols() > 0
     return {
         "scip_version": version,
@@ -129,7 +158,9 @@ def solve(program: Mapping[str, Any]) -> dict[str, Any]:
         "objective": _finite(model.getObjVal()) if found else None,
         "gap": _finite(model.getGap()) if found else None,
         "values": {name: model.getVal(var) for name, var in variables.items()} if found else {},
-        "activities": {name: model.getVal(body) for name, body in bodies.items()} if found else {},
+        "activities": {name: _activity(model, body) for name, body in bodies.items()}
+        if found
+        else {},
     }
 
 
