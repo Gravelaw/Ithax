@@ -337,7 +337,7 @@ class Source(Block):
 
     def start(self) -> None:
         if self.rate is not None:
-            if self.rate.per_period > 0.0:  # all rates 0: nothing to create, nothing drawn
+            if not self.rate.silent:  # all rates 0: nothing to create, nothing drawn
                 self.context.env.process(self._create_at_rate(self.rate))
             return
         self.context.env.process(self._create())

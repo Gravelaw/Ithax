@@ -32,6 +32,12 @@ that reads input, and say whether the shared helper was bypassed:
   overflows near 1e308 or turns a finite rate into "inf per hour" (helpers:
   `ithax.model.units.in_unit` and `UNIT_SIZES`; `inUnit` in `ui/src/results/display.ts`;
   `tests/test_conventions.py` flags a literal 60, 3600 or 86400 outside `units.py`; PR #165);
+- arithmetic derived from finite inputs (a product, a quotient, a sum) that underflows to 0,
+  loses precision in a subnormal, or overflows to infinity while the answer itself is a
+  finite float: compute it exactly, with fractions, where floats cannot (the exact path of
+  `ithax.engines.process.arrivals.RateSchedule`), and test it against the exact value across
+  the whole float range (`tests/properties/test_arrival_inversion.py`; PR #373, four
+  findings);
 - lone surrogate strings, JSON `null` where an object is expected, duplicate keys, and keys
   such as `constructor` in the interface (helper: `ithax.strict_json.read_json`);
 - Windows paths without a drive, symlink or junction aliases, `..` after a link

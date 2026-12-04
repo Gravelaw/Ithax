@@ -222,3 +222,20 @@ def test_a_tiny_period_at_an_ordinary_rate_still_reaches_its_arrivals() -> None:
     )
     assert schedule.time_of(1.0) == pytest.approx(1.0)
     assert schedule.time_of(2.5) == pytest.approx(2.5)
+
+
+def test_a_mass_that_underflows_a_float_is_kept_exactly() -> None:
+    """Review of PR #373: 1e-14 per second over a period of 1e-310 s is 1e-324 expected
+    arrivals per period, which is 0.0 in floats; the source is not silent, and the
+    cumulative value 1 is reached at 1e14 s."""
+    table = {"period": 1e-310, "pieces": [{"start": 0.0, "end": 1e-310, "rate": 1e-14}]}
+    schedule = RateSchedule(table)
+    assert not schedule.silent
+    assert schedule.time_of(1.0) == pytest.approx(1e14)
+
+
+def test_an_intermediate_mean_interarrival_that_overflows_is_not_used() -> None:
+    """Review of PR #373: a period of 1e290 s at 1e-310 per second; the time of the
+    cumulative value 0.001 is about 1e307 s, which a float holds."""
+    table = {"period": 1e290, "pieces": [{"start": 0.0, "end": 1e290, "rate": 1e-310}]}
+    assert RateSchedule(table).time_of(0.001) == pytest.approx(1e307)
