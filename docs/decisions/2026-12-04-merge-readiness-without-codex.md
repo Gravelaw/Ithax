@@ -108,8 +108,9 @@ Readings of this decision (guide rule 5), outside the judge's text:
   paragraph says "the first completed Codex review after this date". Both are read as one
   end point: the first Codex review completed after this decision, including one later on
   2026-12-04.
-- **Rule B has lapsed.** The owner reset the Codex limits on 2026-12-04, and Codex then
-  completed a review of #335 at `462e284`. From then on every PR needs a Codex review of its
+- **Rule B has lapsed.** The owner reset the Codex limits on 2026-12-04, and the first
+  Codex review to complete after that was of #336 at `d4899c9`, at 04:51:25Z (its comment
+  7401710272); #335 at `462e284` followed at 04:52:26Z. From then on every PR needs a Codex review of its
   head SHA again, except under Rule A. Findings a substitute review had already posted (on
   #331, #333 and #334) are still fixed.
 - #332 lists what merged on a substitute review, for a catch-up Codex review.
