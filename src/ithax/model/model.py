@@ -240,22 +240,43 @@ class Variable:
     upper: int | float | None
 
 
+#: The forms of a nonlinear expression's node (spec 1 "Nonlinear expressions"; #348).
+FUNCTIONS = ("exp", "log", "sqrt", "abs", "sin", "cos")
+
+
+@dataclass(frozen=True)
+class Expression:
+    """A node of a nonlinear expression (format 0.5; #348): ``number`` (``number`` set),
+    ``variable`` (``name`` set, a flat or expanded variable name), ``sum`` and ``product``
+    (one or more ``args``), ``divide`` (two), ``power`` (a base and a ``number`` node), or
+    one of ``FUNCTIONS`` (one)."""
+
+    kind: str
+    args: tuple[Expression, ...] = ()
+    number: int | float | None = None
+    name: str | None = None
+
+
 @dataclass(frozen=True)
 class LinearObjective:
-    """The ``optimization`` objective: ``linear`` maps variable id to coefficient."""
+    """The ``optimization`` objective: ``linear`` maps variable id to coefficient, plus a
+    nonlinear ``expression`` when the file gives one (#348)."""
 
     sense: Sense
     linear: Mapping[str, int | float]
+    expression: Expression | None = None
 
 
 @dataclass(frozen=True)
 class LinearConstraint:
-    """An ``optimization`` constraint: the sum of ``linear`` ``op`` ``rhs``."""
+    """An ``optimization`` constraint: the sum of ``linear`` and ``expression`` (#348; none
+    when ``None``) ``op`` ``rhs``."""
 
     id: str
     linear: Mapping[str, int | float]
     op: Literal["<=", ">=", "=="]
     rhs: int | float
+    expression: Expression | None = None
 
 
 @dataclass(frozen=True)
@@ -318,6 +339,7 @@ class IndexedObjective:
     sense: Sense
     linear: Mapping[str, int | float]
     terms: tuple[Term, ...]
+    expression: Expression | None = None
 
 
 @dataclass(frozen=True)
@@ -331,6 +353,8 @@ class IndexedConstraint:
     terms: tuple[Term, ...]
     op: Literal["<=", ">=", "=="]
     rhs: int | float | TableRef
+    #: The same in every constraint the ``for`` declares (#348).
+    expression: Expression | None = None
 
 
 @dataclass(frozen=True)

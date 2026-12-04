@@ -196,6 +196,36 @@ export function solutionOf(summary: Summary): Solution {
   };
 }
 
+export interface FrontPoint {
+  /** Each objective's value, in the order of `TradeOff.objectives`. */
+  values: number[];
+  variables: [string, number][];
+}
+
+export interface TradeOff {
+  method: string;
+  /** `objective` first, then the goals' ids (spec 2 "Several objectives"; issue 349). */
+  objectives: string[];
+  points: FrontPoint[];
+}
+
+/**
+ * An optimization's trade-off front (issue 351), or `null` without one. A point with a value
+ * that is not a number is left out.
+ */
+export function tradeOffOf(summary: Summary): TradeOff | null {
+  const raw = summary.trade_off;
+  if (!isRecord(raw) || !Array.isArray(raw.objectives) || !Array.isArray(raw.front)) return null;
+  const objectives = raw.objectives.filter((item): item is string => typeof item === "string");
+  const points = raw.front.flatMap((point): FrontPoint[] => {
+    if (!isRecord(point)) return [];
+    const values = objectives.map((name) => numberOrNull(point[name]) ?? null);
+    if (values.some((value) => value === null)) return [];
+    return [{ values: values as number[], variables: Object.entries(numbersOf(point.variables)) }];
+  });
+  return { method: typeof raw.method === "string" ? raw.method : "", objectives, points };
+}
+
 /**
  * The footer of spec 3 "Screens" 6, one item per entry: model name, run id, fidelity
  * label, replications and confidence, engine name and version, and the sentence.
