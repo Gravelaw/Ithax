@@ -171,3 +171,24 @@ def test_a_model_is_held_to_64_levels_and_a_message_to_72() -> None:
         strict_json.encode_json(nested(73))
     with pytest.raises(strict_json.UnreadableJSON):
         strict_json.read_json(json.dumps(nested(73)).encode("utf-8"))
+
+
+# --- floats_exactly (#259) ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("value", "exact"),
+    [
+        (0, True),
+        (2**53, True),
+        (2**53 + 1, False),
+        (-(2**53) - 1, False),
+        (2**60, True),  # a power of two is held exactly
+        (2**60 + 1, False),
+        (10**400, False),  # beyond the largest float
+        (1.5, True),
+        (1e308, True),
+    ],
+)
+def test_floats_exactly(value: int | float, exact: bool) -> None:
+    assert strict_json.floats_exactly(value) is exact
