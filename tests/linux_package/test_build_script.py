@@ -135,6 +135,46 @@ def test_an_incompatible_licence_term_is_a_problem() -> None:
     ]
 
 
+def test_a_separate_process_term_is_allowed_only_for_a_process_engine() -> None:
+    # Spec 1 "Engine licence rule"; docs/decisions/2026-12-04-pyscipopt-dependency.md.
+    document = record()
+    assert document["distributions"]["pyscipopt"]["invocation"] == "process"
+    assert {"EPL-2.0", "CeCILL-C"} <= set(document["separate_process"])
+    document["distributions"]["simpy"]["bundled"] = ["thing: EPL-2.0"]
+    installed = {name: entry["version"] for name, entry in document["distributions"].items()}
+    assert build.check_licences(installed, document) == [
+        "simpy's bundled code: the licence term 'EPL-2.0' is not recorded as compatible",
+    ]
+
+
+def test_a_process_engine_still_refuses_a_term_on_neither_list() -> None:
+    document = record()
+    document["distributions"]["pyscipopt"]["bundled"].append("thing: SSPL-1.0")
+    installed = {name: entry["version"] for name, entry in document["distributions"].items()}
+    assert build.check_licences(installed, document) == [
+        "pyscipopt's bundled code: the licence term 'SSPL-1.0' is not recorded as compatible",
+    ]
+
+
+def test_every_process_engine_ships_its_licence_texts_and_sources() -> None:
+    for name, entry in record()["distributions"].items():
+        if entry.get("invocation") != "process":
+            continue
+        folder = PACKAGING / "engine-licences" / name
+        assert entry["notices"] == f"engine-licences/{name}"
+        assert (folder / "SOURCES.txt").is_file()
+        sources = (folder / "SOURCES.txt").read_text("utf-8")
+        for bundled in entry["bundled"]:
+            assert bundled.split(":", 1)[0].split(" ", 1)[0] in sources, bundled
+        for text in folder.iterdir():
+            assert text.read_text("utf-8").strip(), text.name
+
+
+def test_the_separate_process_terms_are_not_compatible_terms() -> None:
+    document = record()
+    assert not set(document["separate_process"]) & set(document["compatible"])
+
+
 def test_no_gpl_only_or_non_free_term_is_recorded_as_compatible() -> None:
     compatible = set(record()["compatible"])
     assert not {term for term in compatible if term.startswith(("GPL-2.0", "SSPL", "BUSL"))}
@@ -355,6 +395,9 @@ def test_the_notices_name_every_component_and_where_its_licence_is() -> None:
     for name, entry in document["distributions"].items():
         assert f"  - {name} {entry['version']}: {entry['licence']}" in text
     assert "      bundles libgfortran: GPL-3.0-or-later WITH GCC-exception-3.1" in text
+    assert "      bundles Ipopt 3.14.19: EPL-2.0" in text
+    assert "      runs only in its own process; licence texts and sources: " in text
+    assert "python/share/ithax/engine-licences/pyscipopt/" in text
     assert "python/share/ithax/ui/THIRD-PARTY-NOTICES.txt" in text
     assert "  - tauri 2.12.5: Apache-2.0 OR MIT" in text
     assert text.endswith("not bundled.\n")
