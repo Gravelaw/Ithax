@@ -7,7 +7,10 @@ for one constraint per combination, named the same way. A term adds its variable
 coefficient (a plain number, or a table's value at the members of the table's sets), summed
 over the variable's sets that the constraint's ``for`` does not name; a set the ``for``
 names takes the constraint's member. Combinations follow the members' order, the first set
-outermost; coefficients of one variable from ``linear`` and from terms add up.
+outermost; coefficients of one variable from ``linear`` and from terms add up. A term with
+an ``index`` reads its variable with each position filled by the set ``index`` names there
+(an alias, format 0.4), and a bound that is a table gives each variable its member's value
+(#258).
 
 ``expand`` assumes a declaration the loader has checked (every set, table and variable a
 term or ``$table`` names exists, every table is complete and every index is bound); the
@@ -33,7 +36,7 @@ from ithax.model.model import (
 )
 from ithax.strict_json import floats_exactly
 
-__all__ = ["CoefficientTooLarge", "combinations", "expand", "expanded_name"]
+__all__ = ["CoefficientTooLarge", "bound_of", "combinations", "expand", "expanded_name"]
 
 
 class CoefficientTooLarge(Exception):
@@ -77,6 +80,14 @@ def _coefficient(
     return table.values[tuple(binding[name] for name in table.over)]
 
 
+def bound_of(
+    program: IndexedProgram, bound: int | float | TableRef | None, binding: Mapping[str, str]
+) -> int | float | None:
+    """A variable's ``lower`` or ``upper`` for the members of ``binding``: the number, the
+    table's value at those members (format 0.4; #258), or ``None`` for no bound."""
+    return None if bound is None else _coefficient(program, bound, binding)
+
+
 def _linear(
     program: IndexedProgram,
     linear: Mapping[str, int | float],
@@ -90,7 +101,7 @@ def _linear(
     last: dict[str, int] = {}
     over = {variable.id: variable.over for variable in reversed(program.variables)}
     for position, term in enumerate(terms):
-        sets = over[term.variable]
+        sets = term.index if term.index is not None else over[term.variable]
         free = [name for name in sets if name not in bound]
         for combination in combinations(program.sets, free):
             binding = {**bound, **combination}
@@ -119,8 +130,8 @@ def expand(program: IndexedProgram) -> LinearProgram:
         Variable(
             id=expanded_name(variable.id, list(combination.values())),
             type=variable.type,
-            lower=variable.lower,
-            upper=variable.upper,
+            lower=bound_of(program, variable.lower, combination),
+            upper=bound_of(program, variable.upper, combination),
         )
         for variable in program.variables
         for combination in combinations(program.sets, variable.over)
