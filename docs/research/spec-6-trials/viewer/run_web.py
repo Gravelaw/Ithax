@@ -20,4 +20,3 @@ if __name__ == "__main__":
     folder = path_arg(1)
     done = run_supervised(["node", "run.mjs", str(folder)], 900.0, cwd=folder, merge_stderr=True)
     print(done.stdout, end="")
-    sys.exit(0 if done.returncode == 0 else 1)

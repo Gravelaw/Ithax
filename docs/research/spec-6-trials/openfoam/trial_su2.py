@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from trial_children import Child, env_text, path_arg, run_one
+from trial_children import Child, env_text, fresh_folder, path_arg, run_one
 
 H, LENGTH, UM, MU = 0.01, 0.2, 0.01, 1e-5
 
@@ -97,8 +97,7 @@ def main() -> None:
     )
     for ny in (10, 20):
         nx = 10 * ny
-        case = root / f"su2_channel_ny{ny}"
-        case.mkdir(parents=True, exist_ok=True)
+        case = fresh_folder(root / f"su2_channel_ny{ny}")
         write_mesh(case / "channel.su2", nx, ny)
         (case / "channel.cfg").write_text(CONFIG)
         out = run_one(

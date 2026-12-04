@@ -139,6 +139,7 @@ def main() -> None:
             ],
             3600.0,
             cwd=wd,
+            check=False,  # exit: a failed case is recorded with its last lines, then skipped
         )
         wall = time.perf_counter() - t0
         rss = int(

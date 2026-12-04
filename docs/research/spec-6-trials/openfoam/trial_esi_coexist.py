@@ -22,7 +22,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from foamcase import fatal_lines, foam_env, n_cells, read_xy, run, write_dict
-from trial_children import path_arg
+from trial_children import fresh_folder, path_arg
 from trial_openfoam import SCHEMES, SIMPLE_SOLUTION, block_mesh
 
 HERE = Path(__file__).resolve().parent
@@ -44,7 +44,7 @@ def main() -> None:
     print(f"variables both set, with different values ({len(shared)}): {' '.join(shared[:12])} ...")
 
     side, zt, nu, n = 0.1, 0.01, 1e-3, 64
-    case = root / "esi_cavity_n64"
+    case = fresh_folder(root / "esi_cavity_n64")
     write_dict(case / "system/fvSchemes", "fvSchemes", SCHEMES)
     write_dict(case / "system/fvSolution", "fvSolution", SIMPLE_SOLUTION)
     write_dict(
@@ -117,7 +117,9 @@ functions
     worst = max(abs(sim_u[round(y, 4)] - u) for y, u in ghia)
     print(f"  max |u - u_Ghia| / lid over {len(ghia)} points: {worst:.4f}")
     print(f"  u at y/L = 0.5: {sim_u[0.5]:+.5f} (Ghia -0.20581)")
-    r = run(["foamRun"], case, fnd)
+    r = run(
+        ["foamRun"], case, fnd, check=False
+    )  # exit: an ESI case under Foundation, expected to fail
     print(f"  the same case under Foundation foamRun: exit {r.returncode}")
     for line in fatal_lines(r.log, 3):
         print("    | " + line)

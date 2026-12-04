@@ -53,10 +53,12 @@ class RunResult:
     log: str
 
 
-def run(cmd: list[str], case: Path, env: dict[str, str]) -> RunResult:
-    """Run one OpenFOAM tool in a case; record wall time and peak memory."""
+def run(cmd: list[str], case: Path, env: dict[str, str], *, check: bool = True) -> RunResult:
+    """Run one OpenFOAM tool in a case; record wall time and peak memory. A non-zero exit
+    raises, unless ``check=False`` (see trial_children)."""
     log_path = case / f"log.{cmd[0]}"
-    out = run_one(Child([*cmd, "-case", str(case)], env=env, log=log_path), deadline_s=3600.0)
+    child = Child([*cmd, "-case", str(case)], env=env, log=log_path)
+    out = run_one(child, deadline_s=3600.0, check=check)
     wall, code = out.wall_s, out.returncode
     return RunResult(" ".join(cmd), code, wall, out.maxrss_mb, log_path.read_text(errors="replace"))
 

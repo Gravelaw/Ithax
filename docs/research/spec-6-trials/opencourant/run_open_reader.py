@@ -73,7 +73,9 @@ def backtrace(tree: Path, first: Path) -> None:
         "-np",
         "1",
     ]
-    done = run_supervised(cmd, 600.0, cwd=first, env=env)
+    done = run_supervised(
+        cmd, 600.0, cwd=first, env=env, check=False
+    )  # exit: gdb runs a crashing starter
     lines = [
         line for line in (done.stdout + done.stderr).splitlines() if re.search(r"signal|^#", line)
     ]

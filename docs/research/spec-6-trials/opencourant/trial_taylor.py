@@ -260,7 +260,9 @@ def write_engine(path: Path, name: str, p: dict[str, float]) -> None:
 
 
 def run(cmd: list[str], cwd: Path, log: str) -> int:
-    return run_one(Child(cmd, cwd, None, cwd / log), 3600.0).returncode
+    return run_one(
+        Child(cmd, cwd, None, cwd / log), 3600.0, check=False
+    ).returncode  # exit: recorded per case; the open-reader starter fails
 
 
 def read_csv(path: Path) -> tuple[list[str], list[list[float]]]:

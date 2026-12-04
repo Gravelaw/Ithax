@@ -48,6 +48,7 @@ def cavity() -> None:
 
 
 if __name__ == "__main__":
-    print(run_supervised(["FreeFem++", "-nw"], 60.0).stdout.splitlines()[0])
+    banner = run_supervised(["FreeFem++", "-nw"], 60.0, check=False)  # exit: no script, exits 1
+    print(banner.stdout.splitlines()[0])
     slider()
     cavity()

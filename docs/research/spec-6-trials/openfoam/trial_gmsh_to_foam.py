@@ -22,7 +22,7 @@ from pathlib import Path
 
 import gmsh
 from foamcase import fatal_lines, find_set_file, foam_env, n_cells, read_xy, run, write_dict
-from trial_children import path_arg
+from trial_children import fresh_folder, path_arg
 from trial_openfoam import SCHEMES, SIMPLE_SOLUTION, sets_function
 
 LENGTH, SIDE, UM, NU = 0.1, 0.01, 0.01, 1e-5
@@ -67,7 +67,7 @@ def main() -> None:
 
 
 def duct(root: Path, env: dict[str, str], label: str, size: float, hexes: bool) -> None:
-    case = root / f"duct_{label}"
+    case = fresh_folder(root / f"duct_{label}")
     write_dict(
         case / "system/controlDict",
         "controlDict",

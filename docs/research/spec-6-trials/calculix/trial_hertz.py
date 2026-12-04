@@ -118,7 +118,7 @@ def main() -> None:
             wd.mkdir(parents=True, exist_ok=True)
             mesh = build(fine)
             deck(wd, mesh, 0.01, kind)
-            r = ccxlib.run_ccx(wd)
+            r = ccxlib.run_ccx(wd, check=False)  # exit: MORTAR fails in ccx 2.21 and 2.24; recorded
             print(f"{kind} fine size {fine}: {ccxlib.resource_line(r, mesh)}")
             if r.returncode != 0:
                 print("  ccx failed; last lines:", " | ".join(r.stdout.strip().splitlines()[-4:]))

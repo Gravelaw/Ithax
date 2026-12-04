@@ -129,7 +129,10 @@ def run(lmp: str, text: str) -> tuple[str, float]:
         Path(folder, "in.case").write_text(text)
         began = time.perf_counter()
         done = run_supervised(
-            [lmp, "-in", "in.case", "-log", "log.lammps", "-screen", "none"], 600.0, cwd=folder
+            [lmp, "-in", "in.case", "-log", "log.lammps", "-screen", "none"],
+            600.0,
+            cwd=folder,
+            check=False,  # exit: a failure is a finding, reported as FAILED and not parsed
         )
         seconds = time.perf_counter() - began
         log = Path(folder, "log.lammps").read_text() if Path(folder, "log.lammps").exists() else ""

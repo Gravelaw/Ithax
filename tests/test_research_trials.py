@@ -287,6 +287,40 @@ def test_the_import_check_never_stubs_our_own_code(tmp_path: Path) -> None:
     assert done.returncode == 0, done.stderr
 
 
+def unexplained_check_false(source: str) -> list[int]:
+    """Calls that pass ``check=False`` with no ``# exit:`` comment on any of their lines."""
+    lines = source.splitlines()
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Call) and any(
+            k.arg == "check" and isinstance(k.value, ast.Constant) and k.value.value is False
+            for k in node.keywords
+        ):
+            span = lines[node.lineno - 1 : (node.end_lineno or node.lineno)]
+            if not any("# exit:" in line for line in span):
+                found.append(node.lineno)
+    return found
+
+
+def test_every_expected_failure_says_why() -> None:
+    """Runs fail on a non-zero exit by default, so no result is read from a failed run
+    (review of #303, tenth finding); a run expected to fail says why."""
+    found = [
+        f"{path.relative_to(ROOT)}:{n}"
+        for path in [HELPER, *TRIAL_MODULES]
+        for n in unexplained_check_false(path.read_text("utf-8"))
+    ]
+    assert not found, f"add an '# exit:' comment saying why the failure is expected: {found}"
+
+
+def test_the_exit_check_finds_an_unexplained_one() -> None:
+    source = (
+        "run(a, check=False)\nrun(b, check=False)  # exit: expected\n"
+        "run(\n    c,\n    check=False,\n)  # exit: on the closing line\nrun(d, check=True)\n"
+    )
+    assert unexplained_check_false(source) == [1]
+
+
 def test_the_check_passes_the_helper() -> None:
     assert not OTHER_WAYS.search("done = run_supervised(cmd, 600.0, cwd=folder, check=True)")
 
@@ -441,15 +475,39 @@ def test_a_signal_during_spawn_leaves_no_child(tmp_path: Path) -> None:
 
 def test_a_deadline_stops_and_reaps_every_child() -> None:
     tc = helper()
-    outcomes = tc.supervise([tc.Child(["sleep", "300"]) for _ in range(2)], deadline_s=0.2)
+    outcomes = tc.supervise(
+        [tc.Child(["sleep", "300"]) for _ in range(2)], deadline_s=0.2, check=False
+    )
     assert [o.returncode for o in outcomes] == [-signal.SIGTERM, -signal.SIGTERM]
     assert all(o.stopped for o in outcomes)
+
+
+def test_a_failed_run_raises_by_default_with_its_output(tmp_path: Path) -> None:
+    """No result is read from a failed run (review of #303, tenth finding)."""
+    tc = helper()
+    with pytest.raises(tc.TrialFailed, match="boom"):
+        tc.run_supervised(["sh", "-c", "echo boom; exit 4"], 60.0)
+    log = tmp_path / "log"
+    with pytest.raises(tc.TrialFailed, match="bang"):
+        tc.run_one(tc.Child(["sh", "-c", "echo bang; exit 5"], log=log), 60.0)
+    assert tc.run_supervised(["sh", "-c", "exit 6"], 60.0, check=False).returncode == 6
+
+
+def test_fresh_folder_and_remove_outputs_leave_nothing_from_before(tmp_path: Path) -> None:
+    tc = helper()
+    (tmp_path / "case").mkdir()
+    (tmp_path / "case" / "old.dat").write_text("old")
+    assert list(tc.fresh_folder(tmp_path / "case").iterdir()) == []
+    (tmp_path / "job.dat").write_text("old")
+    (tmp_path / "job.inp").write_text("keep")
+    tc.remove_outputs(tmp_path, "job.dat", "job.frd")
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["case", "job.inp"]
 
 
 def test_a_failing_child_stops_its_peer() -> None:
     tc = helper()
     outcomes = tc.supervise(
-        [tc.Child(["sh", "-c", "exit 3"]), tc.Child(["sleep", "300"])], deadline_s=60.0
+        [tc.Child(["sh", "-c", "exit 3"]), tc.Child(["sleep", "300"])], deadline_s=60.0, check=False
     )
     assert outcomes[0].returncode == 3
     assert outcomes[1].returncode == -signal.SIGTERM
@@ -473,7 +531,7 @@ def test_a_descendant_that_ignores_sigterm_is_killed(tmp_path: Path) -> None:
     tc = helper()
     pid_file = tmp_path / "pid"
     child = tc.Child(["sh", "-c", STUBBORN.format(pid_file)])
-    outcomes = tc.supervise([child], deadline_s=2.0, grace_s=0.5)
+    outcomes = tc.supervise([child], deadline_s=2.0, grace_s=0.5, check=False)
     descendant = int(pid_file.read_text())
     try:
         assert outcomes[0].stopped
@@ -510,7 +568,7 @@ def test_a_child_that_cannot_be_reaped_is_reported_not_waited_on(
     monkeypatch.setattr(tc, "_poll", lambda runs: None)  # as uninterruptible sleep looks
     child = tc.Child(["sh", "-c", SLEEPER.format(pid=pid)])
     start = time.monotonic()
-    outcomes = tc.supervise([child], deadline_s=0.3, grace_s=0.2, kill_wait_s=0.5)
+    outcomes = tc.supervise([child], deadline_s=0.3, grace_s=0.2, kill_wait_s=0.5, check=False)
     assert time.monotonic() - start < 5.0
     assert outcomes[0].stopped
     assert outcomes[0].returncode == -signal.SIGKILL

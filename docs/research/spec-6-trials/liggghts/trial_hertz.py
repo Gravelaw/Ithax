@@ -114,7 +114,10 @@ def run(exe: str, text: str) -> tuple[str, float]:
         Path(folder, "in.case").write_text(text)
         began = time.perf_counter()
         done = run_supervised(
-            [exe, "-in", "in.case", "-log", "log.liggghts", "-screen", "none"], 600.0, cwd=folder
+            [exe, "-in", "in.case", "-log", "log.liggghts", "-screen", "none"],
+            600.0,
+            cwd=folder,
+            check=False,  # exit: a failure is a finding, reported as FAILED and not parsed
         )
         seconds = time.perf_counter() - began
         log = Path(folder, "log.liggghts").read_text()

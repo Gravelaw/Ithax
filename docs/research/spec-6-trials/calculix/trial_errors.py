@@ -59,7 +59,7 @@ def main() -> None:
             (wd / "job.inp").write_text(invert_first_element(text))
         elif mutate is not None:
             (wd / "job.inp").write_text(mutate(text))
-        r = ccxlib.run_ccx(wd)
+        r = ccxlib.run_ccx(wd, check=False)  # exit: broken decks, expected to fail
         msgs = [ln.strip() for ln in r.stdout.splitlines() if "*ERROR" in ln or "*WARNING" in ln]
         uniq = list(dict.fromkeys(msgs))
         print(f"{name}: exit {r.returncode}, wall {r.wall_s:.2f} s")

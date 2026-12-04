@@ -111,8 +111,6 @@ def solve(bin_dir: Path, folder: Path, area: float) -> tuple[float, float, str]:
     (folder / "case.sif").write_text(text)
     (folder / "ELMERSOLVER_STARTINFO").write_text("case.sif\n")
     done = run_supervised([str(bin_dir / "ElmerSolver"), "case.sif"], 600.0, cwd=folder)
-    if done.returncode != 0:
-        raise RuntimeError(done.stdout[-2000:] + done.stderr[-500:])
     electric = float(re.search(r"Tot\. Electric Energy\s*:\s*(\S+)", done.stdout).group(1))
     magnetic = float(re.search(r"Magnetic Field Energy:\s*(\S+)", done.stdout).group(1))
     version = re.search(r"ELMER SOLVER \(v [^)]*\)", done.stdout).group(0)

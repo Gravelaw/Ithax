@@ -85,7 +85,7 @@ U
 
 def main() -> None:
     print(
-        f"ccx: {run_supervised(['ccx', '-v'], 60.0).stdout.strip()}"
+        f"ccx: {run_supervised(['ccx', '-v'], 60.0, check=False).stdout.strip()}"  # exit: ccx -v exits 201
         f"; gmsh {gmsh.__version__}; threads=1; plate with hole"
     )
     print("solver,size_mm,nodes,equations,wall_s,cpu_s,peak_rss_mb,tip_uy_mm,load1")

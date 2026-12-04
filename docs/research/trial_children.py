@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import os
 import resource
+import shutil
 import signal
 import subprocess
 import sys
@@ -216,11 +217,15 @@ def supervise(
     stop_all_on_failure: bool = True,
     grace_s: float = 5.0,
     kill_wait_s: float = 10.0,
+    check: bool = True,
 ) -> list[Outcome]:
     """Start every child, wait for all of them within ``deadline_s``, and return how each ended.
 
     Nothing started here is left running when this returns. A stop signal ends the driver
-    with that signal's status once every child is stopped and reaped."""
+    with that signal's status once every child is stopped and reaped. With ``check`` (the
+    default), a child that did not end with exit 0 raises ``TrialFailed`` once all are
+    reaped, so no result is read from a failed run (review of #303, tenth finding); a caller
+    that expects a failure passes ``check=False`` with an ``# exit:`` comment saying why."""
     grace_s, kill_wait_s = _nested_limit(grace_s), _nested_limit(kill_wait_s)
     runs: list[_Running] = []
     with _stop_on_signals() as request:
@@ -238,12 +243,43 @@ def supervise(
                 time.sleep(0.05)
         finally:
             _stop_all(runs, grace_s, kill_wait_s)
-    return [r.outcome for r in runs if r.outcome is not None]
+    outcomes = [r.outcome for r in runs if r.outcome is not None]
+    failures = [(r, r.outcome) for r in runs if r.outcome is not None and r.outcome.returncode != 0]
+    if check and failures:
+        run, outcome = failures[0]
+        tail = _tail(run.child.log) if run.child.log else ""
+        raise TrialFailed(outcome.returncode, list(run.child.cmd), tail, "")
+    return outcomes
 
 
-def run_one(child: Child, deadline_s: float) -> Outcome:
+def run_one(child: Child, deadline_s: float, *, check: bool = True) -> Outcome:
     """``supervise`` for a single child."""
-    return supervise([child], deadline_s)[0]
+    return supervise([child], deadline_s, check=check)[0]
+
+
+class TrialFailed(subprocess.CalledProcessError):
+    """A child that did not end with exit 0; its message carries the end of its output."""
+
+    def __str__(self) -> str:
+        tail = "\n".join(f"{self.output or ''}\n{self.stderr or ''}".strip().splitlines()[-20:])
+        return f"{super().__str__()}\n{tail}" if tail else super().__str__()
+
+
+def _tail(path: Path) -> str:
+    return "\n".join(_text(path).splitlines()[-20:])
+
+
+def fresh_folder(path: Path) -> Path:
+    """``path`` emptied and created, so nothing read from it can come from an earlier run."""
+    shutil.rmtree(path, ignore_errors=True)
+    path.mkdir(parents=True)
+    return path
+
+
+def remove_outputs(folder: Path, *names: str) -> None:
+    """Remove an engine's output files from ``folder`` before it runs there again."""
+    for name in names:
+        (folder / name).unlink(missing_ok=True)
 
 
 @dataclass
@@ -265,20 +301,22 @@ def run_supervised(
     *,
     cwd: Path | None = None,
     env: Mapping[str, str] | None = None,
-    check: bool = False,
+    check: bool = True,
     merge_stderr: bool = False,
 ) -> Completed:
     """Run one command to its end, as ``subprocess.run`` with captured text output would,
-        but under ``supervise``: its own process group, a deadline, and stop signals to the
-        driver passed on to it (review of #303, fourth finding). With ``check``, a non-zero
-        end raises ``subprocess.CalledProcessError``. With ``merge_stderr``, stderr goes to stdout
-    in the order written, as a shell's ``2>&1`` would, and ``stderr`` is empty."""
+    but under ``supervise``: its own process group, a deadline, and stop signals to the
+    driver passed on to it (review of #303, fourth finding). With ``check`` (the default), a
+    non-zero end raises ``TrialFailed`` with the end of the output. With ``merge_stderr``,
+    stderr goes to stdout in the order written, as a shell's ``2>&1`` would, and ``stderr``
+    is empty."""
     with tempfile.TemporaryDirectory(prefix="trial-") as folder:
         out, err = Path(folder) / "stdout", Path(folder) / "stderr"
-        outcome = run_one(Child(cmd, cwd, env, out, None if merge_stderr else err), deadline_s)
+        child = Child(cmd, cwd, env, out, None if merge_stderr else err)
+        outcome = run_one(child, deadline_s, check=False)  # exit: checked below, with the output
         done = Completed(outcome, _text(out), _text(err))
     if check and done.returncode != 0:
-        raise subprocess.CalledProcessError(done.returncode, list(cmd), done.stdout, done.stderr)
+        raise TrialFailed(done.returncode, list(cmd), done.stdout, done.stderr)
     return done
 
 

@@ -30,7 +30,9 @@ def render(
     if window:
         env[WINDOW] = window
     cmd = [*prefix, py, str(HERE / "trial_offscreen.py"), out, label]
-    done = run_supervised(cmd, 900.0, env=env, merge_stderr=True)
+    done = run_supervised(
+        cmd, 900.0, env=env, merge_stderr=True, check=False
+    )  # exit: recorded per back end; OSMesa crashes
     lines = [line for line in done.stdout.splitlines() if line.strip()]
     return [*lines, f"  exit status {done.returncode}"]
 

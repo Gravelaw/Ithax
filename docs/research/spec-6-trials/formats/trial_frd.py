@@ -56,7 +56,10 @@ def convert(work: Path) -> None:
     for old in work.glob("job*.vtu"):
         old.unlink()
     t = time.perf_counter()
-    p = run_supervised([sys.executable, "-m", "ccx2paraview", str(work / "job.frd"), "vtu"], 600.0)
+    cmd = [sys.executable, "-m", "ccx2paraview", str(work / "job.frd"), "vtu"]
+    p = run_supervised(
+        cmd, 600.0, check=False
+    )  # exit: ccx2paraview 3.2.0 crashes on stresses; recorded
     vtus = sorted(work.glob("job*.vtu"))
     err = (p.stderr.strip().splitlines() or [""])[-1]
     print(

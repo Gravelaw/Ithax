@@ -67,7 +67,7 @@ def getdp(folder: Path, resolution: str, out: str) -> float:
     args = ["getdp", "coax.pro", "-msh", "coax.msh", "-solve", resolution, "-v", "2"]
     for name, value in (("a", A), ("b", B), ("I", CURRENT), ("V", VOLT)):
         args += ["-setnumber", name, repr(value)]
-    run_supervised(args, 600.0, cwd=folder, check=True)
+    run_supervised(args, 600.0, cwd=folder)
     return float((folder / out).read_text().split()[-1])
 
 

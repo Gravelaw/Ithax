@@ -36,7 +36,10 @@ import gmsh
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from trial_children import env_command, env_path, run_supervised
+from trial_children import env_command, env_path, remove_outputs, run_supervised
+
+#: What ccx writes beside job.inp; removed before each run (review of #303, tenth finding).
+OUTPUTS = (".dat", ".frd", ".sta", ".cvg", ".12d", ".out", ".exo")
 
 # Gmsh element type -> (CalculiX type family, corner count, CalculiX edge list
 # for mid-side nodes as pairs of corner indices, face list as corner indices).
@@ -222,7 +225,7 @@ def runs_folder(default: str = "/tmp/ithax-ccx-runs") -> Path:
 
 
 def ccx_version() -> str:
-    out = run_supervised([ccx_binary(), "-v"], 60.0).stdout
+    out = run_supervised([ccx_binary(), "-v"], 60.0, check=False).stdout  # exit: ccx -v exits 201
     m = re.search(r"Version\s+(\S+)", out)
     return f"ccx {m.group(1) if m else '?'} ({ccx_binary()})"
 
@@ -236,8 +239,10 @@ class RunResult:
     workdir: Path
 
 
-def run_ccx(workdir: Path, job: str = "job", threads: int = 1) -> RunResult:
-    """Run ccx as a separate process in `workdir`, under /usr/bin/time -v."""
+def run_ccx(workdir: Path, job: str = "job", threads: int = 1, *, check: bool = True) -> RunResult:
+    """Run ccx as a separate process in `workdir`, under /usr/bin/time -v. The outputs of an
+    earlier run there are removed first; a non-zero exit raises unless ``check=False``."""
+    remove_outputs(workdir, *(f"{job}{s}" for s in OUTPUTS), "spooles.out", "time.txt")
     env = dict(os.environ, OMP_NUM_THREADS=str(threads), CCX_NPROC_EQUATION_SOLVER=str(threads))
     t0 = time.perf_counter()
     p = run_supervised(
@@ -245,6 +250,7 @@ def run_ccx(workdir: Path, job: str = "job", threads: int = 1) -> RunResult:
         3600.0,
         cwd=workdir,
         env=env,
+        check=check,
     )
     wall = time.perf_counter() - t0
     timetxt = (workdir / "time.txt").read_text()
