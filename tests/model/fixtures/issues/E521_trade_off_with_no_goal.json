@@ -1,5 +1,5 @@
 {
-  "format_version": "0.4",
+  "format_version": "0.9",
   "meta": {
     "name": "Two goals",
     "description": "Minimize x and y over x + y >= 2 and x + 3y >= 3 with 0 <= x <= 3 and 0 <= y <= 2: the trade-off front is the broken line through (0, 2), (1.5, 0.5) and (3, 0) (spec 2 Benchmark definitions, M20)."

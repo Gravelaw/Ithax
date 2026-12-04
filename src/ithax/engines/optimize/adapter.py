@@ -79,8 +79,30 @@ class HighsAdapter:
         )
 
     def validate(self, model: Model) -> list[Issue]:
-        """Checks beyond the common ones (codes E300 to E399): none so far."""
-        return []
+        """Checks beyond the common ones (codes E300 to E399): E300 for each nonlinear
+        ``expression`` (#348), which HiGHS cannot solve; SCIP can."""
+        declared = model.declared
+        if declared is None:
+            return []
+        places: list[tuple[tuple[str | int, ...], str]] = []
+        if declared.objective.expression is not None:
+            places.append((("objective",), "the objective"))
+        places += [
+            (("constraints", index), f"constraint '{item.id}'")
+            for index, item in enumerate(declared.constraints)
+            if item.expression is not None
+        ]
+        return [
+            Issue(
+                code="E300",
+                component=None,
+                path="/" + "/".join(str(part) for part in (*at, "expression")),
+                message=f"The 'expression' of {owner} is nonlinear, and HiGHS solves linear "
+                "and integer programs only.",
+                hint="Set 'engine' in 'run' to 'scip', which solves nonlinear models.",
+            )
+            for at, owner in places
+        ]
 
     def translate(self, model: Model, experiment_id: str | None, workdir: Path) -> None:
         """Writes ``model``'s program to ``workdir/input.json``. An optimization model has

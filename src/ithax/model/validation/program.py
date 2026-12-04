@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 
 from ithax.model.indexed import bound_of, combinations, expanded_name
 from ithax.model.issues import Issue
 from ithax.model.model import (
+    FUNCTIONS,
+    Expression,
+    IndexedProgram,
     Model,
     TableRef,
 )
@@ -70,6 +73,49 @@ def program_issues(model: Model) -> list[Issue]:
                     hint,
                 )
             )
+    issues += _expression_variable_issues(declared, known)
+    return issues
+
+
+def expression_variables(
+    node: Expression, at: tuple[Segment, ...]
+) -> Iterator[tuple[tuple[Segment, ...], str]]:
+    """Each variable a nonlinear expression names (#348), with the path to its node: a
+    ``sum``'s third argument is under ``("sum", 2)``, a function's under its name."""
+    if node.name is not None:
+        yield at, node.name
+    elif node.kind in FUNCTIONS:
+        yield from expression_variables(node.args[0], (*at, node.kind))
+    else:
+        for position, child in enumerate(node.args):
+            yield from expression_variables(child, (*at, node.kind, position))
+
+
+def _expression_variable_issues(declared: IndexedProgram, known: set[str]) -> list[Issue]:
+    """E175 for each variable a nonlinear expression names that is not in ``variables``."""
+    holders: list[tuple[tuple[Segment, ...], str, Expression | None]] = [
+        (("objective",), "the objective", declared.objective.expression)
+    ]
+    holders += [
+        (("constraints", index), f"constraint {_quote(item.id)}", item.expression)
+        for index, item in enumerate(declared.constraints)
+    ]
+    issues: list[Issue] = []
+    for at, owner, expression in holders:
+        if expression is None:
+            continue
+        for path, name in expression_variables(expression, (*at, "expression")):
+            if name not in known:
+                issues.append(
+                    _issue(
+                        "E175",
+                        (*path, "variable"),
+                        f"The expression of {owner} names {_quote(name)}, which is not a "
+                        "variable in 'variables'.",
+                        f"Correct the name to one of the variables, or add a variable "
+                        f"{_quote(name)}.",
+                    )
+                )
     return issues
 
 
@@ -124,7 +170,7 @@ def decision_issues(model: Model) -> list[Issue]:
             )
         )
     for index, constraint in enumerate(declared.constraints):
-        if constraint.linear or constraint.terms:
+        if constraint.linear or constraint.terms or constraint.expression is not None:
             continue
         name = _quote(constraint.id)
         issues.append(

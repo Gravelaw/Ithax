@@ -13,11 +13,11 @@ models the format, the methods' details and the results' layout were open. Resea
 
 ## Decision
 
-- **Format** (0.4): a top-level `trade_off` `{method, objectives, points}`; the model's
+- **Format** (0.9, the number the orchestrating session's merge queue gives it): a top-level `trade_off` `{method, objectives, points}`; the model's
   `objective` stays the first objective, named `objective` in results; each goal is `{id,
   sense, linear}` (flat or expanded variable names; `terms` are not taken, to keep the
   expansion's error paths unchanged). `points` from 2 to 101, default 5; more than 1,000
-  solves is E521, as are no goal and a repeated or reserved id.
+  solves, the payoff table's two per objective included, is E521, as are no goal and a repeated or reserved id.
 - **Methods**: AUGMECON's lexicographic payoff table and range scaling for both; weighted sum
   over a simplex grid; ε-constraint over an even grid from ideal to nadir; an augmenting sum
   of 10⁻⁶ times every scaled objective; non-dominated points kept without repeats, ordered by

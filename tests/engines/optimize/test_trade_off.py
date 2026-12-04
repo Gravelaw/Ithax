@@ -135,9 +135,9 @@ def test_too_many_solves_are_e521() -> None:
     assert codes(two_goals(objectives=goals, points=101)) == [("E521", "/trade_off/points")]
 
 
-def test_a_trade_off_arrived_in_0_4() -> None:
+def test_a_trade_off_arrived_in_0_9() -> None:
     document = two_goals()
-    document["format_version"] = "0.3"
+    document["format_version"] = "0.8"
     assert codes(document) == [("E100", "/trade_off")]
 
 
@@ -232,3 +232,11 @@ def test_a_goal_unbounded_on_the_first_optimum_adds_no_dominated_plan(tmp_path: 
         ]
         document["constraints"] = []
         assert front(document, tmp_path / method)["front"] == []
+
+
+def test_the_solve_budget_counts_the_payoff_table() -> None:
+    # Review of PR #377: 3 more goals with epsilon-constraint and 10 points is 1,000 grid
+    # solves plus 8 for the payoff table, so it is refused.
+    goals = [{"id": f"g{i}", "sense": "minimize", "linear": {"y": 1}} for i in range(3)]
+    assert codes(two_goals(objectives=goals, points=10)) == [("E521", "/trade_off/points")]
+    assert codes(two_goals(objectives=goals[:2], points=10)) == []

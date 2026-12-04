@@ -1,6 +1,6 @@
 # Spec 2: Core Engine for Process Simulation and Optimization
 
-> Version 1.6 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.10 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 Two engine adapters, both in Python: discrete-event simulation on SimPy, and optimization on HiGHS; Optuna is a search driver inside the experiment manager, not an adapter. Together with an experiment manager they make Phase 1 a complete product.
 
@@ -476,4 +476,4 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-12-04, duals served (#346, E1 M5-15, M20): "Mathematical optimization in the model file" gives each constraint of `summary.json` its `dual`, `null` for a program with an integer variable; the product mix and transport benchmarks check them. Version 1.3.
 - 2026-12-04, set aliases, a term's `index` and bounds per member (#258, M10-30, M10-31; M20): "Indexed problems" describes them and narrows "Limits of this layout"; "Benchmarks" and "Benchmark definitions" add the shortest path (M20). Version 1.4.
 - 2026-12-04, overlapping shifts (#256; M4-29, M19): "Schedule" says the shifts of one schedule do not overlap, which is spec 1's E198, where overlapping shifts added up. Version 1.5.
-- 2026-12-04, several objectives (#349, B1; M20): "Several objectives" adds weighted sum and ε-constraint on HiGHS with a payoff table and the front in `summary.json`; "Benchmarks" and "Benchmark definitions" add the trade-off case. Version 1.6.
+- 2026-12-04, several objectives (#349, B1; M20): "Several objectives" adds weighted sum and ε-constraint on HiGHS with a payoff table and the front in `summary.json`; "Benchmarks" and "Benchmark definitions" add the trade-off case. Version 1.10.
