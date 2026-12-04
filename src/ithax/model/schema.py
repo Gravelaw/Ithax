@@ -159,6 +159,7 @@ def schema_pass(document: object) -> list[Issue]:
             *_per_member_keys(document),
             *_newer_rates(document),
             *_newer_search_keys(document),
+            *_search_objective(document),
         ]:
             at = issue.path.split("/")[1:]
             if issue.path in taken or any(
@@ -181,6 +182,8 @@ _PER_MEMBER_MINOR = "4"
 _EXPRESSION_MINOR = "5"
 # The minor version that added a search's ``indifference_zone`` (#108).
 _ZONE_MINOR = "6"
+# The minor version that added a search's ``objectives`` (#350).
+_OBJECTIVES_MINOR = "10"
 
 
 def _holders(document: Mapping[str, Any]) -> list[tuple[list[Segment], Mapping[str, Any]]]:
@@ -225,7 +228,11 @@ def _older_than(document: Mapping[str, Any], minor: str) -> bool:
     """Whether the file's ``format_version`` is of major 0 with a minor below ``minor``."""
     version = document.get("format_version")
     parsed = parse_version(version) if isinstance(version, str) else None
-    return parsed is not None and parsed[0] == "0" and (len(parsed[1]), parsed[1]) < (1, minor)
+    # A minor is compared as a number written without leading zeros: by its length, then
+    # its digits, so 0.9 is older than 0.10 (#350).
+    if parsed is None or parsed[0] != "0":
+        return False
+    return (len(parsed[1]), parsed[1]) < (len(minor), minor)
 
 
 def _newer_rates(document: Mapping[str, Any]) -> list[Issue]:
@@ -353,10 +360,46 @@ def _expression_places(document: Mapping[str, Any]) -> list[tuple[list[Segment],
     ]
 
 
+def _searches(document: Mapping[str, Any]) -> list[tuple[list[Segment], Mapping[str, Any]]]:
+    """Each experiment's ``search`` that is an object, with its path."""
+    experiments = document.get("experiments")
+    return [
+        (["experiments", index, "search"], item["search"])
+        for index, item in enumerate(experiments if isinstance(experiments, list) else [])
+        if isinstance(item, dict) and isinstance(item.get("search"), dict)
+    ]
+
+
+def _objectives_places(document: Mapping[str, Any]) -> list[tuple[list[Segment], str]]:
+    """Where a file uses a search's ``objectives``, which format 0.10 added (#350)."""
+    return [
+        ([*at, "objectives"], "A search's 'objectives'")
+        for at, search in _searches(document)
+        if "objectives" in search
+    ]
+
+
+def _search_objective(document: Mapping[str, Any]) -> list[Issue]:
+    """E100 for a search with neither ``objective`` nor ``objectives`` (#350): ``objective``
+    is reported missing, as before 0.10."""
+    return [
+        _issue(
+            [*at, "objective"],
+            document,
+            f"{_describe(at, document, capital=True)} is missing the required key 'objective'.",
+            "Name the objective the search optimizes, or, in format 0.10, list two or more in "
+            "'objectives'.",
+        )
+        for at, search in _searches(document)
+        if "objective" not in search and "objectives" not in search
+    ]
+
+
 #: Each later minor and where a file uses what it added (spec 1 "Versioning").
 _LATER_MINORS = (
     (_PER_MEMBER_MINOR, _per_member_places),
     (_EXPRESSION_MINOR, _expression_places),
+    (_OBJECTIVES_MINOR, _objectives_places),
 )
 
 

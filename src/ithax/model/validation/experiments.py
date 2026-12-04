@@ -42,7 +42,8 @@ def experiment_issues(model: Model) -> list[Issue]:
       above 0 s, a search ``budget`` below 1 or search ``replications`` below 2, a search
       ``indifference_zone`` not above 0 or of another kind than its objective's metric
       (format 0.6, #108).
-    - E171: ``search.objective`` that is not the id of an objective in ``objectives``; a
+    - E171: ``search.objective``, or an id in ``search.objectives`` (format 0.10, #350),
+      that is not the id of an objective in ``objectives``; a
       search variable that is a parameter without both ``min`` and ``max``; a search with
       no variables (none listed, or no parameter with both ``min`` and ``max``); a search
       variable named a second time (at the repeat); a search in an experiment that lists
@@ -60,13 +61,23 @@ def experiment_issues(model: Model) -> list[Issue]:
         name = _quote(experiment.id)
         search_at = ("experiments", index, "search")
         issues += _zone_issues(model, search, search_at, name)
-        if search.objective not in objectives:
+        named = (
+            [
+                (("objectives", n), f"Objective {n + 1} in the 'objectives'", item)
+                for n, item in enumerate(search.objectives)
+            ]
+            if search.objectives
+            else [(("objective",), "The 'objective'", search.objective)]
+        )
+        for where, what, item in named:
+            if item in objectives:
+                continue
             issues.append(
                 _issue(
                     "E171",
-                    (*search_at, "objective"),
-                    f"The 'objective' of the search of experiment {name} is "
-                    f"{_quote(search.objective)}, which is not the id of an objective in "
+                    (*search_at, *where),
+                    f"{what} of the search of experiment {name} is "
+                    f"{_quote(item)}, which is not the id of an objective in "
                     "'objectives'.",
                     f"Name one of the objectives{_listed(objectives)}."
                     if objectives

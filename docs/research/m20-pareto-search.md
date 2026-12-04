@@ -19,8 +19,9 @@ dominance was decided on the confirmed means.
   is in 5.0.0.
   - Its constructor refuses `population_size < 2`, and any size below the crossover's
     `n_parents` (2 for the default `UniformCrossover`).
-  - `constraints_func` takes one value per constraint; a value of 0 or less means the
-    constraint holds. The model's `constraints` can map onto it.
+  - `constraints_func` is deprecated in 5.0.0 (a `FutureWarning`). The M5 search already
+    reports constraints through `Trial.set_constraint` (a value of 0 or less holds), which
+    NSGA-II reads too, so the Pareto search uses that instead (found while building).
   - Checked with `inspect.signature` on the installed package.
 - **The M5 search** (`src/ithax/runs/search.py`; spec 2 "Simulation-based optimization")
   already has most of what is needed:
@@ -38,7 +39,7 @@ dominance was decided on the confirmed means.
 ## Decisions for the build
 
 1. **Sampler.**
-   - `NSGAIISampler(seed=<the M5 seed>, population_size=P, constraints_func=...)`, with every
+   - `NSGAIISampler(seed=<the M5 seed>, population_size=P)`, with every
      other argument at its default.
    - P = max(2, min(50, budget // 5)), so a budget gives at least five generations. With the
      default budget of 50, P is 10.

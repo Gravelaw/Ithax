@@ -47,10 +47,11 @@ __all__ = [
 # The format version this reader writes and reads (spec 1 "Versioning"; 0.2 since AKS-123,
 # which added the indexed optimization keys, and 0.3 since #77, which added rate units in
 # a constraint's value, 0.4 since #258, which added set aliases, a term's index and bounds
-# per member, 0.5 since #348, which added nonlinear expressions, and 0.6 since #108, which
-# added a search's indifference_zone): it opens any file with the same major version and a
-# minor version no higher than this one.
-FORMAT_VERSION = "0.6"
+# per member, 0.5 since #348, which added nonlinear expressions, 0.6 since #108, which
+# added a search's indifference_zone, and 0.10 since #350, which added a search's
+# objectives; 0.7 to 0.9 are the merge queue's numbers for #347, #352 and #349): it opens any
+# file with the same major version and a minor version no higher than this one.
+FORMAT_VERSION = "0.10"
 
 # A migration takes a parsed model file of its "from" major (a dict it may change) and
 # returns the file rewritten in its "to" major, with ``format_version`` set to a version of

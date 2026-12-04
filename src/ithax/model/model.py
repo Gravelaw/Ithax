@@ -180,6 +180,9 @@ class Search:
     #: The indifference zone δ of ranking and selection (format 0.6; #108), in the
     #: objective metric's kind: a plain number, or a time or rate quantity in SI units.
     indifference_zone: int | float | Quantity | None = None
+    #: A Pareto search's objectives (format 0.10; #350), two or more ids in file order, the
+    #: first also in ``objective``; empty for a search of one objective.
+    objectives: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
