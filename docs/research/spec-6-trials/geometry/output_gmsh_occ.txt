@@ -1,0 +1,22 @@
+gmsh 4.15.2  import 0.18 s
+Gmsh build options: 64Bit ALGLIB[contrib] ANN[contrib] Bamg Blas[petsc] Blossom Cgns DIntegration Dlopen DomHex Eigen[contrib] Fltk Gmm[contrib] Hxt Jpeg Kbipack Lapack[petsc] LinuxJoystick MathEx[contrib] Med Mesh Metis[contrib] Mmg Mpeg Netgen Nii2mesh ONELAB ONELABMetamodel OpenCASCADE OpenCASCADE-CAF OpenGL OpenMP OptHom PETSc Parser Plugins Png Post QuadMeshingTools QuadTri Solver TetGen/BR TinyXML2[contrib] Untangle Voro++[contrib] WinslowUntangler Zlib tinyobjloader
+roll R=0.1 L=1.0 c=0.01: volume=0.031355189 exact=0.031355189
+  faces [(1, 'Cylinder'), (2, 'Cone'), (3, 'Cone'), (4, 'Plane'), (5, 'Plane')]
+  named (built): {'end_z0': [4], 'end_zL': [5], 'barrel': [1], 'chamfer': [2, 3], 'other': []}
+[32;1m
+[32;1m
+  STEP 10855 bytes; re-imported [(3, 1)]
+  named (reimported): {'end_z0': [4], 'end_zL': [5], 'barrel': [1], 'chamfer': [2, 3], 'other': []}
+roll R=0.15 L=1.6 c=0.02: volume=0.112737100 exact=0.112737100
+  faces [(1, 'Cylinder'), (2, 'Cone'), (3, 'Cone'), (4, 'Plane'), (5, 'Plane')]
+  named (built): {'end_z0': [4], 'end_zL': [5], 'barrel': [1], 'chamfer': [2, 3], 'other': []}
+[32;1m
+[32;1m
+  STEP 10856 bytes; re-imported [(3, 1)]
+  named (reimported): {'end_z0': [4], 'end_zL': [5], 'barrel': [1], 'chamfer': [2, 3], 'other': []}
+NIST FTC-11: importShapes 0.006 s -> [(3, 1)]
+  volumes=1 surfaces=6 kinds={'Unknown': 4, 'Plane': 2} volume=5129.386
+  bbox=[-34.0954, -34.0954, -1.5, 34.0954, 34.0954, 1.5348]
+plate_named.step with Geometry.OCCImportLabels=1
+  entity (3,1) name='Shapes/plate'
+  physical groups: []

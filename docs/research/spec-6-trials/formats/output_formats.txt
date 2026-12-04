@@ -1,0 +1,81 @@
+pyvista 0.49.3, vtk (9, 7, 2)
+gmsh 4.15.2: 4434 nodes; physical groups [(2, 'clamped_end'), (2, 'loaded_end'), (2, 'hole'), (3, 'plate')]
+  gmsh wrote plate41.msh: 293870 bytes
+  gmsh wrote plate41b.msh: 338211 bytes
+  gmsh wrote plate22.msh: 309003 bytes
+  gmsh wrote plate_gmsh.inp: 349079 bytes
+
+meshio 5.3.5 read .msh 4.1:
+      points=4434 cells=[('triangle6', 42), ('triangle6', 42), ('triangle6', 34), ('tetra10', 2119)]
+      cell_sets={'clamped_end': [42, 0, 0, 0], 'loaded_end': [0, 42, 0, 0], 'hole': [0, 0, 34, 0], 'plate': [0, 0, 0, 2119], 'gmsh:bounding_entities': [4, 4, 4, 7]}
+      point_sets={}
+      cell_data=['gmsh:physical', 'gmsh:geometrical'] point_data=['gmsh:dim_tags'] field_data={'clamped_end': array([2, 2]), 'loaded_end': array([3, 2]), 'hole': array([4, 2]), 'plate': array([1, 3])}
+
+  meshio read plate41b.msh (338211 bytes):
+      points=4434 cells=[('triangle6', 42), ('triangle6', 42), ('triangle6', 34), ('tetra10', 2119)]
+      cell_sets={'clamped_end': [42, 0, 0, 0], 'loaded_end': [0, 42, 0, 0], 'hole': [0, 0, 34, 0], 'plate': [0, 0, 0, 2119], 'gmsh:bounding_entities': [4, 4, 4, 7]}
+      point_sets={}
+      cell_data=['gmsh:physical', 'gmsh:geometrical'] point_data=['gmsh:dim_tags'] field_data={'clamped_end': array([2, 2]), 'loaded_end': array([3, 2]), 'hole': array([4, 2]), 'plate': array([1, 3])}
+
+  meshio read plate22.msh (309003 bytes):
+      points=4434 cells=[('triangle6', 118), ('tetra10', 2119)]
+      cell_sets={}
+      point_sets={}
+      cell_data=['gmsh:physical', 'gmsh:geometrical'] point_data=[] field_data={'clamped_end': array([2, 2]), 'loaded_end': array([3, 2]), 'hole': array([4, 2]), 'plate': array([1, 3])}
+Element type not available: CPS6
+Error: Couldn't read file /tmp/tmplx96dkph/plate_gmsh.inp as abaqus
+  meshio read plate_gmsh.inp (349079 bytes):
+      FAILED SystemExit: 1
+  .msh 4.1 as read -> .inp (466477 bytes)
+      read back: points=4434 cells=[('triangle6', 42), ('triangle6', 42), ('triangle6', 34), ('tetra10', 2119)]
+      cell_sets={'clamped_end': [42, 0, 0, 0], 'gmsh:bounding_entities': [0, 0, 4, 3], 'loaded_end': [0, 42, 0, 0], 'hole': [0, 0, 34, 0], 'plate': [0, 0, 0, 2119]}
+      point_sets={}
+      cell_data=[] point_data=[] field_data={}
+Info: VTU format cannot write cell_sets. Converting them to cell_data...
+  .msh 4.1 as read -> .vtu (135427 bytes)
+      read back: points=4434 cells=[('triangle6', 118), ('tetra10', 2119)]
+      cell_sets={}
+      point_sets={}
+      cell_data=['gmsh:physical', 'gmsh:geometrical', 'clamped_end-loaded_end-hole-plate-gmsh:bounding_entities'] point_data=['gmsh:dim_tags'] field_data={}
+  .msh 4.1 as read -> .xdmf: FAILED KeyError: np.int64(36)
+  .msh 4.1 as read -> .med: FAILED WriteError: MED files cannot have two sections of the same cell type.
+  .msh 4.1 as read -> .exo (382983 bytes)
+      read back: points=4434 cells=[('triangle6', 42), ('triangle6', 42), ('triangle6', 34), ('tetra10', 2119)]
+      cell_sets={}
+      point_sets={}
+      cell_data=[] point_data=['gmsh:dim_tags'] field_data={}
+  .msh 4.1, blocks merged by type -> .inp (455781 bytes)
+      read back: points=4434 cells=[('triangle6', 118), ('tetra10', 2119)]
+      cell_sets={}
+      point_sets={}
+      cell_data=[] point_data=[] field_data={}
+  .msh 4.1, blocks merged by type -> .vtu (134389 bytes)
+      read back: points=4434 cells=[('triangle6', 118), ('tetra10', 2119)]
+      cell_sets={}
+      point_sets={}
+      cell_data=['gmsh:physical'] point_data=[] field_data={}
+  .msh 4.1, blocks merged by type -> .xdmf: FAILED KeyError: np.int64(36)
+  .msh 4.1, blocks merged by type -> .med (324080 bytes)
+      read back: points=4434 cells=[('tetra10', 2119), ('triangle6', 118)]
+      cell_sets={}
+      point_sets={}
+      cell_data=['gmsh:physical'] point_data=[] field_data={'med:nom': [[]]}
+  .msh 4.1, blocks merged by type -> .exo (306991 bytes)
+      read back: points=4434 cells=[('triangle6', 118), ('tetra10', 2119)]
+      cell_sets={}
+      point_sets={}
+      cell_data=[] point_data=[] field_data={}
+  keyword lines meshio wrote to .inp: ['*ELEMENT, TYPE=C3D10MH', '*ELEMENT, TYPE=CPE6', '*ELSET, ELSET=clamped_end', '*ELSET, ELSET=gmsh:bounding_entities', '*ELSET, ELSET=hole', '*ELSET, ELSET=loaded_end', '*ELSET, ELSET=plate']
+  keyword lines Gmsh wrote to .inp (Mesh.SaveGroupsOfNodes=1): ['*ELEMENT, type=C3D10, ELSET=Volume1', '*ELEMENT, type=CPS6, ELSET=Surface1', '*ELEMENT, type=CPS6, ELSET=Surface6', '*ELEMENT, type=CPS6, ELSET=Surface7', '*ELSET,ELSET=clamped_end', '*ELSET,ELSET=hole', '*ELSET,ELSET=loaded_end', '*ELSET,ELSET=plate', '*NSET,NSET=clamped_end', '*NSET,NSET=hole', '*NSET,NSET=loaded_end', '*NSET,NSET=plate']
+quadratic tetrahedra node order (volume by VTK):
+  meshio .msh -> .vtu: VTK volume of tetrahedra=19614.3746 (exact 19607.3009), negative cells=0
+
+  control, mid-side nodes 9 and 10 swapped on purpose: VTK volume of tetrahedra=4901.6914 (exact 19607.3009), negative cells=0
+Info: VTU format cannot write cell_sets. Converting them to cell_data...
+  meshio .inp -> meshio -> .vtu: VTK volume of tetrahedra=19614.3746 (exact 19607.3009), negative cells=0
+
+  pyvista reads .msh 4.1 directly (via meshio): VTK volume of tetrahedra=19614.3746 (exact 19607.3009), negative cells=0
+result .vtu (174666 bytes) read by pyvista: arrays ['displacement'] + ['cell_id']; max |u - u_written| = 0.000e+00; cell type 24 (24 = VTK_QUADRATIC_TETRA)
+XDMF time series (600765 bytes with .h5): meshio read back times [0.0, 0.5, 1.0]
+  pyvista.read(.xdmf): MultiBlock of 2 blocks, first: UnstructuredGrid n_points=4434 arrays=['displacement']
+VTKHDF (1855712 bytes): pyvista wrote and read back, cell type 24, max |u - u_written| = 0.000e+00
