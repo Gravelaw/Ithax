@@ -41,7 +41,7 @@ def experiment_issues(model: Model) -> list[Issue]:
       ``replications`` below 2, ``confidence`` outside (0, 1), ``record_interval`` not
       above 0 s, a search ``budget`` below 1 or search ``replications`` below 2, a search
       ``indifference_zone`` not above 0 or of another kind than its objective's metric
-      (format 0.4, #108).
+      (format 0.5, #108).
     - E171: ``search.objective`` that is not the id of an objective in ``objectives``; a
       search variable that is a parameter without both ``min`` and ``max``; a search with
       no variables (none listed, or no parameter with both ``min`` and ``max``); a search

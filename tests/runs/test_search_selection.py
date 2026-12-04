@@ -26,10 +26,10 @@ pytestmark = pytest.mark.filterwarnings("error")
 def zoned(
     recipe: str, zone: Any = "0.5 s", *, constrained: bool = False, **options: Any
 ) -> dict[str, Any]:
-    """``searching`` at format 0.4 with ``indifference_zone`` and, unless ``constrained``,
+    """``searching`` at format 0.5 with ``indifference_zone`` and, unless ``constrained``,
     no constraints."""
     document = searching(recipe, indifference_zone=zone, **options)
-    document["format_version"] = "0.4"
+    document["format_version"] = "0.5"
     if not constrained:
         document["constraints"] = []
     return document
