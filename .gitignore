@@ -19,3 +19,6 @@ desktop/src-tauri/gen/
 
 # Hypothesis example database (tests/properties; #99, P6)
 .hypothesis/
+
+# mutmut work tree (scripts/mutation_report.py; #249)
+mutants/

@@ -133,7 +133,7 @@ known-third-party = ["mcp"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["src", "tests", "scripts/package_linux.py", "scripts/hooks", "scripts/decisions_append_only.py", "scripts/fuzz_report.py", "scripts/api_types.py"]
+files = ["src", "tests", "scripts/package_linux.py", "scripts/hooks", "scripts/decisions_append_only.py", "scripts/fuzz_report.py", "scripts/api_types.py", "scripts/mutation_report.py"]
 
 # pyarrow 26.0.1 ships no type information (no py.typed, no stubs); pyarrow-stubs follows
 # pyarrow 20. Its tables are typed as Any (docs/DECISIONS.md, AKS-97).
@@ -196,3 +196,8 @@ type = "forbidden"
 source_modules = ["ithax.mcp", "ithax.launcher"]
 forbidden_modules = ["ithax.service", "ithax.runs", "ithax.engines"]
 
+[tool.mutmut]
+source_paths = ["src/"]
+only_mutate = ["src/ithax/model/*", "src/ithax/strict_json.py"]
+pytest_add_cli_args_test_selection = ["tests/model/", "tests/properties/", "tests/compat/", "tests/test_strict_json.py"]
+also_copy = ["benchmarks/", "examples/", "templates/"]
