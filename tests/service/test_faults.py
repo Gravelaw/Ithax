@@ -1,0 +1,259 @@
+"""Fault injection for the engine service process (#246; retrospective P12).
+
+A real service process (``gated_service.py``) holds a run unfinished, and the test then
+stops the service by SIGTERM, SIGINT, SIGTERM twice, SIGHUP or SIGKILL, kills the run's
+worker, makes the worker ignore SIGTERM, makes stopping the runs raise, or makes the service
+fail to start. Whatever happens, the project and the run folder are left in a state that
+loads (``read_project``, ``read_run_manifest``), no worker is left running, and the next
+service started on the same folders serves the run in a final state.
+
+A cancel while the results are written goes through the same ``LocalRun._finish`` in the
+service as anywhere else, so it is tested once, in ``tests/runs/test_faults.py``.
+"""
+
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import httpx2
+import pytest
+
+from ithax.runs.lock import LOCK_FILE
+from ithax.runs.manifest import read_run_manifest
+from ithax.service.discovery import SERVICE_FILE, ServiceInfo, read_service_file
+from ithax.service.projects_store import read_project
+from service.run_adapters import RUN_RECORD, WAITING
+
+pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX signals")
+
+ROOT = Path(__file__).resolve().parents[2]
+LAUNCHER = Path(__file__).resolve().parent / "gated_service.py"
+TIMEOUT_S = 120.0
+
+
+def wait_until(condition: Callable[[], object], timeout_s: float = TIMEOUT_S) -> None:
+    deadline = time.monotonic() + timeout_s
+    while not condition():
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.05)
+
+
+@dataclass
+class Service:
+    process: subprocess.Popen[str]
+    info: ServiceInfo
+
+    def client(self) -> httpx2.Client:
+        return httpx2.Client(
+            base_url=f"http://127.0.0.1:{self.info.port}",
+            headers={"Authorization": f"Bearer {self.info.token}", "X-Client": "mcp"},
+            trust_env=False,
+            timeout=30,
+        )
+
+    def ended(self) -> int:
+        """Waits for the service process to end; its exit status."""
+        self.process.communicate(timeout=TIMEOUT_S)
+        return self.process.returncode
+
+
+def start(tmp_path: Path, **env: str) -> subprocess.Popen[str]:
+    return subprocess.Popen(
+        [
+            sys.executable,
+            str(LAUNCHER),
+            "--config-dir",
+            str(tmp_path / "config"),
+            "--data-dir",
+            str(tmp_path / "data"),
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env={**os.environ, **env},
+    )
+
+
+@contextmanager
+def service(tmp_path: Path, **env: str) -> Iterator[Service]:
+    """A gated service on ``tmp_path``'s folders, started anew (its ``service.json`` names
+    this process), and ended at the end if a test left it running."""
+    config_dir = tmp_path / "config"
+    process = start(tmp_path, **env)
+
+    def serving() -> bool:
+        found = read_service_file(config_dir)
+        return found is not None and found.pid == process.pid
+
+    try:
+        wait_until(lambda: serving() or process.poll() is not None)
+        info = read_service_file(config_dir)
+        assert info is not None and info.pid == process.pid, process.communicate()
+        yield Service(process, info)
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.communicate()
+
+
+@dataclass
+class HeldRun:
+    project: Path
+    folder: Path
+    rid: str
+    worker: int
+
+
+def held_run(running: Service, engine: str = "gated") -> HeldRun:
+    """A run of the coffee shop on ``engine``, started and waiting in its worker."""
+    model: dict[str, Any] = json.loads((ROOT / "examples" / "coffee_shop.json").read_text())
+    model["experiments"][0].update(length="2 h", warmup="0 s", replications=2)
+    model["run"]["engine"] = engine
+    with running.client() as client:
+        pid = client.post("/v1/projects", json={"name": "Coffee shop"}).json()["id"]
+        assert client.put(f"/v1/projects/{pid}/model", content=json.dumps(model)).status_code == 200
+        response = client.post(f"/v1/projects/{pid}/runs", json={"experiment_id": "base"})
+        assert response.status_code == 202, response.text
+        rid = response.json()["run_id"]
+        wait_until(lambda: client.get(f"/v1/runs/{rid}").json()["message"] == WAITING)
+        project = Path(client.get("/v1/projects").json()[0]["path"])
+    folder = project / "runs" / rid
+    worker = json.loads((folder / "engine" / RUN_RECORD).read_text(encoding="utf-8"))["pid"]
+    return HeldRun(project, folder, rid, worker)
+
+
+def process_ended(pid: int) -> bool:
+    """Gone, or a zombie no one has reaped yet."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="ascii")
+    except (FileNotFoundError, ProcessLookupError):
+        return True
+    return stat[stat.rindex(")") + 2] == "Z"
+
+
+def left_loadable(run: HeldRun) -> dict[str, Any]:
+    """The project and the run folder load and no worker is left; the run's manifest."""
+    assert read_project(run.project) is not None
+    wait_until(lambda: process_ended(run.worker))
+    manifest = read_run_manifest(run.folder)
+    assert manifest is not None
+    return manifest
+
+
+def interrupted(manifest: dict[str, Any]) -> None:
+    """The run ended failed with E191 (the service stopped it), and released its lock."""
+    assert manifest["state"] == "failed" and manifest["error"]["code"] == "E191"
+    assert manifest["ended"] is not None
+
+
+def served_after_restart(tmp_path: Path, run: HeldRun) -> dict[str, Any]:
+    """Starts the service again on the same folders; the run as it serves it."""
+    with service(tmp_path) as again, again.client() as client:
+        found: dict[str, Any] = client.get(f"/v1/runs/{run.rid}").json()
+        listed = client.get("/v1/projects").json()
+        assert [Path(entry["path"]) for entry in listed] == [run.project]
+        again.process.send_signal(signal.SIGTERM)
+        again.ended()
+    return found
+
+
+# --- a stop signal --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("number", [signal.SIGTERM, signal.SIGINT], ids=["SIGTERM", "SIGINT"])
+def test_a_service_stopped_by_a_signal_interrupts_its_run(tmp_path: Path, number: int) -> None:
+    # Without a run: test_main.py, test_a_service_stopped_by_a_signal_removes_its_file.
+    with service(tmp_path) as running:
+        run = held_run(running)
+        running.process.send_signal(number)
+        assert running.ended() == -number
+    assert not (tmp_path / "config" / SERVICE_FILE).exists()
+    manifest = left_loadable(run)
+    interrupted(manifest)
+    assert not (run.folder / LOCK_FILE).exists()
+    assert served_after_restart(tmp_path, run)["state"] == "failed"
+
+
+def test_sigterm_sent_twice_still_interrupts_the_run_and_removes_the_file(tmp_path: Path) -> None:
+    with service(tmp_path) as running:
+        run = held_run(running)
+        running.process.send_signal(signal.SIGTERM)
+        running.process.send_signal(signal.SIGTERM)
+        assert running.ended() == -signal.SIGTERM
+    assert not (tmp_path / "config" / SERVICE_FILE).exists()
+    interrupted(left_loadable(run))
+
+
+@pytest.mark.parametrize("number", [signal.SIGHUP, signal.SIGKILL], ids=["SIGHUP", "SIGKILL"])
+def test_a_service_ended_without_cleanup_leaves_a_run_the_next_start_recovers(
+    tmp_path: Path, number: int
+) -> None:
+    # SIGHUP is not one of the signals uvicorn handles, so it ends the service as SIGKILL
+    # does: service.json and the run's lock are left, and the worker, which watches the
+    # process that started it, ends by itself.
+    with service(tmp_path) as running:
+        run = held_run(running)
+        running.process.send_signal(number)
+        assert running.ended() == -number
+    manifest = left_loadable(run)
+    assert manifest["state"] == "running"
+    found = served_after_restart(tmp_path, run)
+    assert found["state"] == "failed" and found["error"]["code"] == "E191"
+    interrupted(left_loadable(run))
+
+
+# --- the run's worker -------------------------------------------------------------------------
+
+
+def test_a_killed_worker_fails_its_run_and_the_service_keeps_serving(tmp_path: Path) -> None:
+    with service(tmp_path) as running, running.client() as client:
+        run = held_run(running)
+        os.kill(run.worker, signal.SIGKILL)
+        wait_until(lambda: client.get(f"/v1/runs/{run.rid}").json()["state"] == "failed")
+        assert client.get(f"/v1/runs/{run.rid}").json()["error"]["code"] == "E190"
+        assert client.get("/v1/system").status_code == 200
+        manifest = left_loadable(run)
+        assert manifest["state"] == "failed" and manifest["error"]["code"] == "E190"
+
+
+def test_a_worker_that_ignores_sigterm_is_killed_when_the_service_stops(tmp_path: Path) -> None:
+    with service(tmp_path) as running:
+        run = held_run(running, engine="stubborn")
+        running.process.send_signal(signal.SIGTERM)
+        assert running.ended() == -signal.SIGTERM
+    interrupted(left_loadable(run))
+    assert "killed" in (run.folder / "log.txt").read_text(encoding="utf-8")
+    assert not (tmp_path / "config" / SERVICE_FILE).exists()
+
+
+# --- starting and cleaning up -----------------------------------------------------------------
+
+
+def test_a_service_that_cannot_start_leaves_nothing_behind(tmp_path: Path) -> None:
+    # Its runs cannot start, so its start fails after it took the lock and wrote the file.
+    process = start(tmp_path, ITHAX_TEST_START_RAISES="1")
+    _, stderr = process.communicate(timeout=TIMEOUT_S)
+    assert process.returncode != 0
+    assert "start detail 1729" in stderr
+    assert not (tmp_path / "config" / SERVICE_FILE).exists()
+    # The lock was released: the next start serves.
+    with service(tmp_path) as running, running.client() as client:
+        assert client.get("/v1/system").status_code == 200
+
+
+def test_an_exception_while_stopping_the_runs_still_removes_the_file(tmp_path: Path) -> None:
+    with service(tmp_path, ITHAX_TEST_STOP_RAISES="1") as running:
+        run = held_run(running)
+        running.process.send_signal(signal.SIGTERM)
+        running.ended()
+    assert not (tmp_path / "config" / SERVICE_FILE).exists()
+    interrupted(left_loadable(run))
+    assert served_after_restart(tmp_path, run)["state"] == "failed"

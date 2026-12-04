@@ -440,3 +440,26 @@ class GroupLeavingCancelledAdapter(GroupLeavingAdapter):
 
 class GroupLeavingLimitAdapter(GroupLeavingAdapter):
     ending = "limit"
+
+
+#: The file ``SearchTermIgnoringAdapter`` writes in ``search-001`` once SIGTERM is ignored.
+TERM_IGNORED = "term_ignored"
+
+
+class SearchTermIgnoringAdapter(SearchAdapter):
+    """At the second evaluation of a search (``search-001``), ignores SIGTERM and cancel,
+    writes ``TERM_IGNORED``, and sleeps for 30 s (POSIX; #246)."""
+
+    def run(
+        self,
+        workdir: Path,
+        on_progress: Callable[[Progress], None],
+        cancel: CancelToken,
+        workers: int,
+    ) -> None:
+        if workdir.name == "search-001":
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+            (workdir / TERM_IGNORED).write_text("", encoding="utf-8")
+            time.sleep(30)  # sleep: simulated work that hangs until stopped
+            return
+        super().run(workdir, on_progress, cancel, workers)
