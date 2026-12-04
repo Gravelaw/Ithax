@@ -201,7 +201,7 @@ def _linear_or_terms(document: Mapping[str, Any]) -> list[Issue]:
     ``terms`` (spec 1 "Top-level keys"): ``linear`` is reported missing, as before 0.2."""
     issues: list[Issue] = []
     for at, holder in _holders(document):
-        if "linear" in holder or "terms" in holder:
+        if "linear" in holder or "terms" in holder or "expression" in holder:
             continue
         where = _describe(at, document, capital=True)
         place = _describe(at, document, capital=False)
@@ -297,6 +297,8 @@ def _per_member_places(document: Mapping[str, Any]) -> list[tuple[list[Segment],
             (["sets", name], "An alias set") for name, v in sets.items() if isinstance(v, dict)
         ]
     for at, holder in _holders(document):
+        if "expression" in holder:
+            places.append(([*at, "expression"], "A nonlinear 'expression'"))
         terms = holder.get("terms")
         if isinstance(terms, list):
             places += [
