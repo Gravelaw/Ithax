@@ -46,10 +46,22 @@ jobs:
       # Stopped cleanly before the step's limit (review of PR #334): `timeout` sends mutmut
       # itself SIGINT, on which it stops its workers and keeps the results it has, then
       # SIGKILL 5 minutes later; a run cut short this way is not a failure, and the mutants
-      # it did not try are reported as "not checked".
+      # it did not try are reported as "not checked". A run is cut short when `timeout`
+      # says so (124) or when it has used the whole 190 minutes (11400 s), whatever status
+      # it returned: run 47279855811 was cut at 190 minutes and returned 1 (#372). Any
+      # other non-zero status fails the step.
       - name: Run mutmut
         timeout-minutes: 200
-        run: timeout --signal=INT --kill-after=5m 190m mutmut run --max-children 4 || [ $? -eq 124 ]
+        run: |
+          start=$(date +%s)
+          status=0
+          timeout --signal=INT --kill-after=5m 190m mutmut run --max-children 4 || status=$?
+          elapsed=$(( $(date +%s) - start ))
+          echo "mutmut: status $status after $elapsed s"
+          if [ "$status" -eq 0 ] || [ "$status" -eq 124 ] || [ "$elapsed" -ge 11400 ]; then
+            exit 0
+          fi
+          exit "$status"
       # Runs whatever happened above. A results file mutmut cannot read makes
       # `mutmut results` fail; that failure goes into the report instead of stopping it.
       - name: Write the report
