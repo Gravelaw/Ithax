@@ -54,7 +54,7 @@ def test_a_search_run_writes_the_full_run_folder(tmp_path: Path) -> None:
     assert run.state == "queued"
     assert run.execute() == "done"
     manifest = read_manifest(run.folder)
-    assert list(manifest) == [*MANIFEST_KEYS, "optimizer"]
+    assert list(manifest) == [*MANIFEST_KEYS, "fidelity", "optimizer"]
     assert manifest["optimizer"] == {"name": "exhaustive", "version": None}
     assert manifest["state"] == "done" and manifest["fraction"] == 1.0
     assert manifest["experiment_id"] == "base" and manifest["scenario_ids"] == ["default"]

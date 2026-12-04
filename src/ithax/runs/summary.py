@@ -51,12 +51,11 @@ def format_length(seconds: float) -> str:
 
 def fidelity_label(fidelity: str, replications: int, length: float, confidence: float) -> str:
     """The text the interface shows (spec 1 "Run folder and results"), such as "Standard:
-    30 replications of 200 h, 95% confidence"; ``length`` is in seconds."""
+    30 replications of 200 h, 95% confidence", or "Sketch (preview): 5 replications of
+    200 h, 95% confidence" with the count a sketch ran (#253); ``length`` is in seconds."""
     percent = f"{confidence * 100:g}"
-    return (
-        f"{fidelity.capitalize()}: {replications} replications of {format_length(length)}, "
-        f"{percent}% confidence"
-    )
+    name = "Sketch (preview)" if fidelity == "sketch" else fidelity.capitalize()
+    return f"{name}: {replications} replications of {format_length(length)}, {percent}% confidence"
 
 
 def _fidelity(model: Model) -> str:
@@ -127,6 +126,12 @@ def build_summary(
             fidelity, experiment.replications, experiment.length.magnitude, confidence
         ),
         "replications": experiment.replications,
+        # A sketch's requested count beside the count it ran (#253).
+        **(
+            {"replications_requested": experiment.replications_requested}
+            if experiment.replications_requested is not None
+            else {}
+        ),
         "confidence": confidence,
         "scenarios": {
             scenario.id: {

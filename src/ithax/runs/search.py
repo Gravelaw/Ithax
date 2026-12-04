@@ -75,6 +75,7 @@ from ithax.model.model import (
 )
 from ithax.model.streams import optimizer_generator
 from ithax.model.units import Dimension, Quantity
+from ithax.runs.fidelity import is_sketch
 from ithax.runs.ranking import Selection, run_kn, selection_entry, selection_reason
 from ithax.runs.statistics import MetricEstimate, across_replications, estimate
 from ithax.runs.summary import build_summary
@@ -176,6 +177,12 @@ class SearchResult:
         assert self.best.confirmation is not None
         assert self.best.confirmation.results is not None
         return self.best.confirmation.results
+
+
+def confirmation_first(search: Search) -> int:
+    """The number of a confirmation's first replication: ``search.replications`` (#79), or
+    the requested count a ``sketch`` keeps (#253)."""
+    return search.replications if search.confirmation_first is None else search.confirmation_first
 
 
 def search_of(model: Model, experiment_id: str) -> tuple[int, Experiment, Search]:
@@ -397,7 +404,7 @@ class _Searcher:
         replications, first = (
             (self.search.replications, 0)
             if stage == "search"
-            else (self.experiment.replications, self.search.replications)
+            else (self.experiment.replications, confirmation_first(self.search))
         )
         return self._run_range(values, stage, folder, label, replications, first)
 
@@ -573,6 +580,8 @@ class _Searcher:
         delta = None if zone is None else float(_number(zone))
         confidence = self.experiment.confidence
         reason = selection_reason(delta, bool(self.judge.constraints), len(compared))
+        if reason is None and is_sketch(self.model):
+            reason = "sketch_preview"  # KN never runs in a sketch (#253)
         if reason is None and delta is not None:
             maximize = self.judge.objective.sense == "maximize"
             first = self.search.replications
@@ -706,7 +715,7 @@ def search_summary(
     best = result.best
     assert best.confirmation is not None
     best_model = candidate_model(
-        model, experiment_id, best.values, experiment.replications, search.replications
+        model, experiment_id, best.values, experiment.replications, confirmation_first(search)
     )
     summary = build_summary(best_model, experiment_id, result.best_results, warnings)
     objectives = {objective.id: objective for objective in model.objectives}

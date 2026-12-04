@@ -128,7 +128,7 @@ def test_a_local_run_of_the_product_mix_writes_the_full_run_folder(tmp_path: Pat
     ]
     assert (folder / "model.json").read_bytes() == model_file
     manifest = read_manifest(folder)
-    assert list(manifest) == list(MANIFEST_KEYS)
+    assert list(manifest) == [*MANIFEST_KEYS, "fidelity"]
     assert manifest["state"] == "done" and manifest["fraction"] == 1.0
     assert manifest["experiment_id"] is None
     assert manifest["scenario_ids"] == []

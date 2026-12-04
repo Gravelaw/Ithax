@@ -49,7 +49,12 @@ KN_REPLICATION_CAP = 1000
 
 #: Why a selection gives no guarantee.
 Reason = Literal[
-    "no_indifference_zone", "constraints", "too_many_settings", "too_few_settings", "stopped_early"
+    "no_indifference_zone",
+    "constraints",
+    "too_many_settings",
+    "too_few_settings",
+    "stopped_early",
+    "sketch_preview",
 ]
 
 #: Runs ``count`` replications of the compared setting ``key`` from replication ``first`` and
@@ -160,6 +165,7 @@ _REASON_TEXT: Mapping[Reason, str] = {
     "too_many_settings": f"more than {MAX_COMPARED} settings were compared.",
     "too_few_settings": "fewer than two settings had a defined objective.",
     "stopped_early": "the selection procedure stopped early.",
+    "sketch_preview": "this is a sketch preview; run at Standard fidelity for one.",
 }
 
 

@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from ithax.engines.adapter import Progress
+from ithax.engines.optimize.adapter import HighsAdapter
 from ithax.engines.process.adapter import ProcessAdapter
 from ithax.model.issues import Issue
 from ithax.model.loading import load_document
@@ -96,25 +97,32 @@ def test_validate_errors_refuse_the_run(tmp_path: Path) -> None:
 
 
 def test_a_fidelity_not_offered_is_e173(tmp_path: Path) -> None:
+    # The process adapter offers standard and sketch (#253); detailed is not offered.
     assert OFFERED_FIDELITIES == ("standard",)
     document = coffee_shop()
-    document["run"]["fidelity"] = "sketch"
+    document["run"]["fidelity"] = "detailed"
     model = load(document)
-    issues = fidelity_issues(model)
+    issues = fidelity_issues(model, ProcessAdapter())
     assert [issue.as_dict() for issue in issues] == [
         {
             "code": "E173",
             "severity": "error",
             "component": None,
             "path": "/run/fidelity",
-            "message": 'The fidelity "sketch" is not offered by this engine; Phase 1 engines '
-            'offer "standard" only.',
-            "hint": "Set 'fidelity' in 'run' to \"standard\".",
+            "message": 'The fidelity "detailed" is not offered by this engine, which offers '
+            '"standard" or "sketch" only.',
+            "hint": "Set 'fidelity' in 'run' to \"standard\" or \"sketch\".",
         }
     ]
     outcome = run_experiment(ProcessAdapter(), model, "base", tmp_path)
     assert outcome == RunOutcome("refused", tuple(issues), None, None)
-    assert fidelity_issues(load(coffee_shop())) == []
+    assert fidelity_issues(load(coffee_shop()), ProcessAdapter()) == []
+    sketch = coffee_shop()
+    sketch["run"]["fidelity"] = "sketch"
+    assert fidelity_issues(load(sketch), ProcessAdapter()) == []
+    # Without an adapter, standard alone (the optimization adapter offers no sketch).
+    assert [issue.code for issue in fidelity_issues(load(sketch))] == ["E173"]
+    assert HighsAdapter().capabilities().fidelities == ("standard",)
 
 
 def test_a_cancelled_run_is_not_collected(tmp_path: Path) -> None:

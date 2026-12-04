@@ -60,6 +60,7 @@ class DummyAdapter:
             parallel_modes=("replications",),
             licence="MIT",
             invocation="in-process",
+            fidelities=("standard", "sketch"),  # as the process adapter (#253)
         )
 
     def validate(self, model: Model) -> list[Issue]:
