@@ -48,10 +48,10 @@ __all__ = [
 # which added the indexed optimization keys, and 0.3 since #77, which added rate units in
 # a constraint's value, 0.4 since #258, which added set aliases, a term's index and bounds
 # per member, 0.5 since #348, which added nonlinear expressions, 0.6 since #108, which
-# added a search's indifference_zone, and 0.7 since #347, which added the solver settings):
-# it opens any file with the same major version and a minor version no higher than this
-# one.
-FORMAT_VERSION = "0.7"
+# added a search's indifference_zone, 0.7 since #347, which added the solver settings,
+# and 0.8 since #352, which added a source's ``arrival_rate``): it opens any file with the
+# same major version and a minor version no higher than this one.
+FORMAT_VERSION = "0.8"
 
 # A migration takes a parsed model file of its "from" major (a dict it may change) and
 # returns the file rewritten in its "to" major, with ``format_version`` set to a version of

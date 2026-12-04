@@ -255,6 +255,7 @@ def test_a_gap_beyond_the_largest_float_is_reported_as_none() -> None:
     from fractions import Fraction
 
     from ithax.engines.optimize import solver
+    from ithax.model import exact as exact_module
 
     class Results:
         incumbent_objective = 1e-300
@@ -263,8 +264,8 @@ def test_a_gap_beyond_the_largest_float_is_reported_as_none() -> None:
     exact = solver.exact_gap(Results(), continuous=False)
     assert exact is not None and exact > Fraction(solver.PROVEN_GAP)
     assert solver._gap(Results(), continuous=False) is None
-    assert solver.reported(None) is None
-    assert solver.reported(Fraction(1, 4)) == 0.25
+    assert exact_module.reported(None) is None
+    assert exact_module.reported(Fraction(1, 4)) == 0.25
 
 
 def test_a_plan_with_a_gap_beyond_a_float_keeps_its_plan(

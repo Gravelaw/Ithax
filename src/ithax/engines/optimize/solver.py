@@ -60,6 +60,7 @@ import pyomo.environ as pyo
 from pyomo.contrib.solver.common.factory import SolverFactory
 from pyomo.contrib.solver.common.results import Results, TerminationCondition
 
+from ithax.model.exact import reported
 from ithax.model.model import LinearConstraint, LinearProgram, SolverSettings
 
 __all__ = [
@@ -283,19 +284,6 @@ def exact_gap(results: _PyomoResults, continuous: bool) -> Fraction | None:
     if incumbent == 0:
         return Fraction(0) if bound == 0 else None
     return abs(Fraction(incumbent) - Fraction(bound)) / abs(Fraction(incumbent))
-
-
-def reported(exact: Fraction | None) -> float | None:
-    """The float ``summary.json`` reports for an exact number: ``None`` for ``None``, or
-    for one beyond the largest float, about 1.8e308 (review of PR #375: an incumbent of
-    1e-300 with a bound of 1e10). Every exact number the engine reports passes through
-    here; ``tests/test_conventions.py`` finds a ``float()`` of one anywhere else."""
-    if exact is None:
-        return None
-    try:
-        return float(exact)
-    except OverflowError:
-        return None
 
 
 def _gap(results: _PyomoResults, continuous: bool) -> float | None:

@@ -294,12 +294,10 @@ def _outputs(
     settings = component.settings
     if component.type == "source":
         fed = graph.feeds.get((component.id, "out"))
-        interarrival = settings["interarrival"]
-        assert isinstance(interarrival, Distribution)
-        mean = _mean(model, interarrival, Dimension.TIME, case)
-        if (fed is not None and _admits_less(graph.by_id[fed])) or mean is None or mean <= 0:
+        rate = _source_rate(model, component, case)
+        if (fed is not None and _admits_less(graph.by_id[fed])) or rate is None:
             return {"out": None}
-        return {"out": {(): 1 / mean}}
+        return {"out": {(): rate}}
     if inflow is None or not inflow:
         return {port: inflow for port in ports}  # nothing known, or nothing arrives
     stops = (
@@ -325,6 +323,82 @@ def _outputs(
     if component.type == "branch":
         return _branch_outputs(model, component, inflow, case)
     return {port: inflow for port in ports}  # server, delay, blocking queue
+
+
+def _source_rate(model: Model, source: Component, case: _Case) -> Fraction | None:
+    """A source's mean arrival rate per second: 1 over the mean interarrival time, or with
+    an ``arrival_rate`` the expected arrivals per period over the period (judge decision on
+    #359), 0 when every rate is 0; ``None`` when it cannot be read."""
+    table = source.settings.get("arrival_rate")
+    if not isinstance(table, Mapping):
+        interarrival = source.settings["interarrival"]
+        assert isinstance(interarrival, Distribution)
+        mean = _mean(model, interarrival, Dimension.TIME, case)
+        return None if mean is None or mean <= 0 else 1 / mean
+    period = table.get("period", _DAY)
+    assert isinstance(period, Quantity | ParamRef)
+    length = _exact(model, period, "quantity", case)
+    per_period = _per_period(model, table, case)
+    if per_period is None or length is None or length <= 0:
+        return None
+    return per_period / length
+
+
+_DAY = Quantity(86_400.0, Dimension.TIME)
+
+
+def _per_period(model: Model, table: Mapping[str, SettingValue], case: _Case) -> Fraction | None:
+    """The expected arrivals per period of an ``arrival_rate`` in the case: the sum of rate
+    times length over its pieces; ``None`` when a piece cannot be read (an error says so)."""
+    pieces = table["pieces"]
+    assert isinstance(pieces, tuple)
+    total = Fraction(0)
+    for piece in pieces:
+        assert isinstance(piece, Mapping)
+        values = [_exact(model, _scalar(piece[key]), "quantity", case) for key in _PIECE]
+        if any(value is None for value in values):
+            return None
+        start, end, rate = (value for value in values if value is not None)
+        if end <= start or rate < 0:
+            return None
+        total += rate * (end - start)
+    return total
+
+
+_PIECE = ("start", "end", "rate")
+
+
+def _silent(table: Mapping[str, SettingValue]) -> bool:
+    """Whether every piece's ``rate`` is 0 (a rate is never a parameter)."""
+    pieces = table["pieces"]
+    assert isinstance(pieces, tuple)
+    return all(
+        isinstance(piece, Mapping)
+        and isinstance(piece["rate"], Quantity)
+        and piece["rate"].magnitude == 0
+        for piece in pieces
+    )
+
+
+def silent_source_issues(model: Model) -> list[Issue]:
+    """W500 (#352; judge decision on #359) for a source whose ``arrival_rate`` has every
+    rate zero (or no pieces): it creates no items."""
+    issues: list[Issue] = []
+    for index, component in enumerate(model.components):
+        table = component.settings.get("arrival_rate") if component.type == "source" else None
+        if not isinstance(table, Mapping) or not _silent(table):
+            continue
+        issues.append(
+            _issue(
+                "W500",
+                ("components", index, "params", "arrival_rate"),
+                f"Every rate in the 'arrival_rate' of {_quote(component.id)} is 0, so it "
+                "creates no items.",
+                "Give at least one piece a 'rate' above 0, or remove the source.",
+                component.id,
+            )
+        )
+    return issues
 
 
 def _scalar(value: SettingValue) -> Scalar:

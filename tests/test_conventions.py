@@ -537,7 +537,7 @@ def test_fixed_example_counts_finds_a_literal_and_allows_the_helper() -> None:
 
 # An exact number an engine reports goes through one helper (review of PR #375: a
 # ``float()`` of an exact gap of about 1e310 raised OverflowError and lost a feasible plan):
-# ``ithax.engines.optimize.solver.reported`` gives ``None`` beyond the largest float. This
+# ``ithax.model.exact.reported`` gives ``None`` beyond the largest float. This
 # check finds, in each function under ``src/ithax/engines``, a ``float()`` of an expression
 # built from ``Fraction(...)``, ``exact_gap(...)`` or a name assigned from one.
 EXACT_SOURCES = frozenset({"Fraction", "exact_gap"})
@@ -636,3 +636,43 @@ def test_float_percentages_finds_scaling_by_100_outside_the_helpers_only() -> No
         "def other(x):\n    return x * 10\n"
     )
     assert float_percentages(source) == [2, 4]
+
+
+# A check in model validation of whether derived arithmetic fits a float computes it exactly
+# through ``ithax.model.exact`` (review of PR #373: ``rate * (end - start)`` overflowed in
+# floats where the exact product fits, so validation rejected a table the source runs).
+# This finds, under ``src/ithax/model/validation``, ``math.fsum`` and a ``math.isfinite`` of
+# arithmetic.
+FLOAT_RANGE_TESTS = frozenset({"isfinite", "fsum"})
+
+
+def float_range_arithmetic(source: str) -> list[int]:
+    """The lines of ``source`` with ``fsum(...)``, or ``isfinite(...)`` of arithmetic."""
+    found: list[int] = []
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.Call) or _called(node) not in FLOAT_RANGE_TESTS:
+            continue
+        arithmetic = any(
+            isinstance(inner, ast.BinOp) for arg in node.args for inner in ast.walk(arg)
+        )
+        if _called(node) == "fsum" or arithmetic:
+            found.append(node.lineno)
+    return found
+
+
+def test_validation_checks_derived_arithmetic_exactly() -> None:
+    unguarded = [
+        f"{path.relative_to(SRC.parent)}:{line}"
+        for path in sorted((SRC / "model" / "validation").rglob("*.py"))
+        for line in float_range_arithmetic(path.read_text(encoding="utf-8"))
+    ]
+    assert unguarded == []
+
+
+def test_the_float_range_check_finds_what_it_should() -> None:
+    source = (
+        "def a(x, y):\n    return math.isfinite(x * y)\n"
+        "def b(xs):\n    return math.fsum(xs)\n"
+        "def c(x):\n    return math.isfinite(x)\n"
+    )
+    assert float_range_arithmetic(source) == [2, 4]

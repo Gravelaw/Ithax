@@ -65,10 +65,6 @@ OPTIMIZATION_ONLY = ["variables", "objective", "sets", "tables", "solver"]
 ABOVE = f"0.{int(FORMAT_VERSION.split('.')[1]) + 1}"
 
 
-#: A minor above the reader's, which it does not open.
-ABOVE = f"0.{int(FORMAT_VERSION.split('.')[1]) + 1}"
-
-
 def coffee() -> dict[str, Any]:
     return copy.deepcopy(COFFEE_SHOP)
 
@@ -130,11 +126,11 @@ def test_model_schema_returns_a_fresh_copy() -> None:
     assert list(model_schema()["properties"]) == TOP_LEVEL_KEYS
 
 
-def test_the_reader_is_0_7_and_opens_the_spec_1_example_of_0_1() -> None:
-    """Spec 1 "Versioning": the reader is 0.7 since #347 (0.6 since #108, 0.5 since #348,
-    0.4 since #258, 0.3 since #77, 0.2 since AKS-123; each a minor, additive change), so the
-    0.1 example still opens."""
-    assert FORMAT_VERSION == "0.7"
+def test_the_reader_is_0_8_and_opens_the_spec_1_example_of_0_1() -> None:
+    """Spec 1 "Versioning": the reader is 0.8 since #352 (0.7 since #347, 0.6 since #108,
+    0.5 since #348, 0.4 since #258, 0.3 since #77, 0.2 since AKS-123; each a minor, additive
+    change), so the 0.1 example still opens."""
+    assert FORMAT_VERSION == "0.8"
     assert COFFEE_SHOP["format_version"] == "0.1"
     assert schema_pass(COFFEE_SHOP) == []
 
