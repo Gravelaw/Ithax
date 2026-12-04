@@ -243,6 +243,9 @@ def search_metrics(recipe: str, values: dict[str, float], replication: int) -> d
     - ``flat``: wait 10 + (r mod 3 - 1) x tills, utilization 1: every candidate has mean
       wait 10 over 30 replications, and two differ by a spread around 0.
     - ``nan``: wait NaN for tills 2, otherwise tills; utilization 1.
+    - ``swap``: wait -tills before replication 20 and 10 x tills from it, utilization 1: on
+      replications 10 to 19 (KN's first stage after a search stage of 10) tills 5 is best
+      with no spread, while over 10 to 39 (the confirmation) the baseline, tills 1, is.
     - ``stale``: as ``nan`` from replication 10 on (after a search stage of 10), so tills 2
       has a defined search-stage mean and an undefined objective in KN's runs (#108).
     - ``mixed``: wait (rate - 1)² + (delay / 60 - 2)² + (tills - 2)², utilization 1.
@@ -263,6 +266,8 @@ def search_metrics(recipe: str, values: dict[str, float], replication: int) -> d
         return {"till.wait.mean": tills, "till.utilization": utilization}
     if recipe == "flat":
         return {"till.wait.mean": 10 + (r % 3 - 1) * tills, "till.utilization": 1.0}
+    if recipe == "swap":
+        return {"till.wait.mean": -tills if r < 20 else 10 * tills, "till.utilization": 1.0}
     if recipe == "stale":
         undefined = tills == 2 and r >= 10
         return {"till.wait.mean": math.nan if undefined else tills, "till.utilization": 1.0}

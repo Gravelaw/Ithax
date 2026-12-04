@@ -385,6 +385,8 @@ class _Searcher:
         )
         self.progress = _Progress(on_progress, float(total))
         self.candidates: list[Candidate] = []
+        #: The candidate KN selected, once it has (#108).
+        self.selected: int | None = None
 
     def _run(
         self, values: Sequence[ParameterValue], stage: Stage, folder: str, label: str
@@ -514,9 +516,12 @@ class _Searcher:
         )
 
     def _keep_needed_tables(self) -> None:
-        """Drops the tables of every confirmation but the baseline's and the best so far."""
+        """Drops the tables of every confirmation but the baseline's, the best so far and
+        the setting KN selected."""
         feasible = self._confirmed_feasible()
         keep = {0} if not feasible else {0, feasible[0].index}
+        if self.selected is not None:
+            keep.add(self.selected)
         for item in self.candidates:
             if item.index not in keep and item.confirmation is not None:
                 item.confirmation = self._drop_tables(item.confirmation)
@@ -576,7 +581,12 @@ class _Searcher:
                 return None
             if outcome.selected is not None:
                 chosen = self.candidates[outcome.selected]
-                if not self.confirm(self.candidates[0]) or not self.confirm(chosen):
+                # The selected setting keeps its tables whatever its confirmed mean, and
+                # the baseline is confirmed once even when KN selects it (review of #367).
+                self.selected = chosen.index
+                if not self.confirm(self.candidates[0]):
+                    return None
+                if chosen.index != 0 and not self.confirm(chosen):
                     return None
                 return Selection("kn", True, delta, confidence, len(compared), None, chosen.index)
             reason = "stopped_early"
