@@ -412,14 +412,24 @@ function ValueField({
           />
         )}
       </div>
-      <ParameterLink ctx={ctx} segments={segments} value={value} fieldId={id} onUnlink={unlink} />
-      <TryChange
-        ctx={ctx}
-        segments={segments}
-        value={value}
-        name={title}
-        kind={time ? "quantity" : setting.integer ? "integer" : "number"}
-      />
+      {setting.takes_parameter === false ? null : (
+        <>
+          <ParameterLink
+            ctx={ctx}
+            segments={segments}
+            value={value}
+            fieldId={id}
+            onUnlink={unlink}
+          />
+          <TryChange
+            ctx={ctx}
+            segments={segments}
+            value={value}
+            name={title}
+            kind={time ? "quantity" : setting.integer ? "integer" : "number"}
+          />
+        </>
+      )}
     </Field>
   );
 }
@@ -836,6 +846,46 @@ function RowsField({
   );
 }
 
+/** An object with fixed fields (a source's `arrival_rate`, issue 352): one field per key. */
+function GroupField({
+  ctx,
+  setting,
+  segments,
+  required,
+}: {
+  ctx: FieldContext;
+  setting: SettingDescription;
+  segments: Segments;
+  required: boolean;
+}) {
+  const busy = useBusy();
+  const value = valueAt(ctx.component.params, segments);
+  return (
+    <fieldset className="group">
+      <legend className="field-label">{labelOf(setting, required)}</legend>
+      <FieldIssues issues={ctx.issues.get(pointer(segments))} />
+      {(setting.fields ?? []).map((field) => (
+        <SettingField
+          key={field.name}
+          ctx={ctx}
+          setting={field}
+          segments={[...segments, field.name]}
+        />
+      ))}
+      {required || value === undefined ? null : (
+        <button
+          type="button"
+          className="secondary small-button"
+          {...lock(ctx.readOnly, busy)}
+          onClick={() => clear(ctx, segments)}
+        >
+          Remove {words(setting.name).toLowerCase()}
+        </button>
+      )}
+    </fieldset>
+  );
+}
+
 /** One setting, by its kind. */
 export function SettingField({
   ctx,
@@ -895,6 +945,9 @@ export function SettingField({
     }
     if (setting.many && setting.fields) {
       return <RowsField ctx={ctx} setting={setting} segments={segments} required={required} />;
+    }
+    if (setting.fields) {
+      return <GroupField ctx={ctx} setting={setting} segments={segments} required={required} />;
     }
   }
   return <TextSetting ctx={ctx} setting={setting} segments={segments} required={required} />;

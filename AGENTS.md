@@ -31,11 +31,24 @@ that reads input, and say whether the shared helper was bypassed:
   engine output, also its intermediate sums, squares and quotients, which lose range near
   1e308 and among subnormals: where a decision depends on them, compute it exactly
   (`fractions.Fraction`) and test it against a separate transcription of the published
-  formula, as KN does (`tests/properties/test_kn_range.py`; PRs #362 and #367);
+  formula, as KN does (`tests/properties/test_kn_range.py`; PRs #362 and #367); an exact
+  number an engine reports becomes a float only through
+  `ithax.engines.optimize.solver.reported`, which gives `null` beyond the largest float
+  (checked by `tests/test_conventions.py`; PR #375), and a findings text scales a number
+  (a percentage) only through `ithax.findings.display.scaled` or `percent`, which take the
+  product exactly once it leaves float range (checked the same way);
 - a quantity scaled by a unit's size by hand (`value * 3600`, `seconds / 60`), which
   overflows near 1e308 or turns a finite rate into "inf per hour" (helpers:
   `ithax.model.units.in_unit` and `UNIT_SIZES`; `inUnit` in `ui/src/results/display.ts`;
   `tests/test_conventions.py` flags a literal 60, 3600 or 86400 outside `units.py`; PR #165);
+- arithmetic derived from finite inputs (a product, a quotient, a sum) that underflows to 0,
+  loses precision in a subnormal, or overflows to infinity while the answer itself is a
+  finite float: compute it exactly, with fractions, where floats cannot (the exact path of
+  `ithax.engines.process.arrivals.RateSchedule`), and test it against the exact value across
+  the whole float range (`tests/properties/test_arrival_inversion.py`; PR #373, five
+  findings). A check of whether such a result fits a float, in validation or an engine,
+  goes through `ithax.model.exact` so the two agree (`tests/test_conventions.py` flags
+  `fsum` and an `isfinite` of arithmetic in `model/validation`);
 - lone surrogate strings, JSON `null` where an object is expected, duplicate keys, and keys
   such as `constructor` in the interface (helper: `ithax.strict_json.read_json`);
 - Windows paths without a drive, symlink or junction aliases, `..` after a link
@@ -46,6 +59,11 @@ that reads input, and say whether the shared helper was bypassed:
   neither); in tests, a fixed `time.sleep` used to wait for something, where a deadline loop,
   an Event or `tests/overlap.py` belongs (`tests/test_conventions.py` requires a `# sleep:`
   reason on any sleep outside a loop; #247);
+- a name Ithax makes up beside the names a model gives: a constraint added for a solve, or a
+  key written next to user ids in a result. A generated constraint is named through
+  `ithax.engines.optimize.solver.generated_name` (a `#` no identifier holds), and the solver
+  refuses a constraint name used twice; a result key beside user ids is a reserved id the
+  loader refuses (`RESERVED_GOAL_IDS`, E521; review of PR #377);
 - a `while True` whose `# bound:` comment does not match what ends it: a deadline that is
   reset inside the loop, a count never advanced, "none" on a loop that should end (P22;
   `tests/test_conventions.py` only checks that the comment is there; #247);

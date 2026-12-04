@@ -103,9 +103,11 @@ def test_output_ports_of_other_types_ignore_routes() -> None:
 
 # (type, setting, kind, required) for every setting of spec 2 "Block reference".
 SETTINGS = [
-    ("source", "interarrival", SettingKind.DISTRIBUTION, True),
+    # Required unless `arrival_rate` is given (#352).
+    ("source", "interarrival", SettingKind.DISTRIBUTION, False),
     ("source", "first_arrival", SettingKind.QUANTITY, False),
     ("source", "max_items", SettingKind.NUMBER, False),
+    ("source", "arrival_rate", SettingKind.OBJECT, False),
     ("server", "capacity", SettingKind.NUMBER, True),
     ("server", "service", SettingKind.DISTRIBUTION, True),
     ("server", "queue_capacity", SettingKind.NUMBER, False),
@@ -312,7 +314,7 @@ def test_shifts_are_a_list_of_start_end_capacity_objects() -> None:
         ("sink", ("throughput", "cycle_time.mean", "count")),
         ("batch", ("wait.mean",)),
         ("resource_pool", ("utilization",)),
-        ("store", ("stock.mean", "stockouts", "orders")),
+        ("store", ("stock.mean", "stockouts", "orders", "queue_length.mean", "queue_length.max")),
         ("source", ("created", "discarded")),
         ("delay", ()),
         ("branch", ()),

@@ -35,6 +35,29 @@
       }
     },
     "tables": {"type": "object", "additionalProperties": {"$ref": "#/$defs/table"}},
+    "trade_off": {
+      "type": "object",
+      "required": ["method", "objectives"],
+      "additionalProperties": false,
+      "properties": {
+        "method": {},
+        "points": {},
+        "objectives": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "sense", "linear"],
+            "additionalProperties": false,
+            "properties": {"id": {"type": "string"}, "sense": {}, "linear": {"type": "object"}}
+          }
+        }
+      }
+    },
+    "solver": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"time_limit": {}, "mip_gap": {}}
+    },
     "run": {"$ref": "#/$defs/run"}
   },
   "allOf": [
@@ -47,7 +70,9 @@
           "variables": {"not": {}},
           "objective": {"not": {}},
           "sets": {"not": {}},
-          "tables": {"not": {}}
+          "tables": {"not": {}},
+          "trade_off": {"not": {}},
+          "solver": {"not": {}}
         }
       }
     },

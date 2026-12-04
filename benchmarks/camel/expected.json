@@ -1,0 +1,9 @@
+[
+  {
+    "metric": "objective",
+    "value": -1.0316285,
+    "method": "sig_figs_4",
+    "source": "Dixon, L. C. W. and Szego, G. P. (eds.) (1978), Towards Global Optimisation 2, North-Holland: the six-hump camel's global minimum -1.0316285 at (0.0898, -0.7126) and (-0.0898, 0.7126); docs/research/spec-2-nonlinear-engine-trial.md",
+    "milestone": "M20"
+  }
+]

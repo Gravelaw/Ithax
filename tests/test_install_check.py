@@ -32,7 +32,7 @@ def test_phase_1_engines_are_highs_and_simpy() -> None:
 def test_a_complete_installation_has_no_problem(ui_dir: Path) -> None:
     report = check(ui_dir, TEMPLATES)
     assert report.problems == []
-    assert report.engines == ["highs", "simpy"]
+    assert report.engines == ["highs", "scip", "simpy"]
     assert report.templates == 10
 
 
@@ -69,7 +69,7 @@ def test_main_reports_a_complete_installation(ui_dir: Path) -> None:
     assert err.getvalue() == ""
     python = ".".join(str(part) for part in sys.version_info[:3])
     assert out.getvalue() == (
-        f"Ithax {ithax.__version__} on Python {python}: engines highs, simpy; "
+        f"Ithax {ithax.__version__} on Python {python}: engines highs, scip, simpy; "
         f"the interface in {ui_dir}; 10 templates in {TEMPLATES}.\n"
     )
 

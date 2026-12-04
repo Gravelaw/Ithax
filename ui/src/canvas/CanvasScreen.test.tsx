@@ -815,6 +815,37 @@ describe("the properties panel", () => {
     await settled(toolbar);
     expect(service.component("shifts")?.params.shifts).toEqual([{ capacity: 2 }]);
   });
+  // Review of PR #373: an object with fixed fields (`arrival_rate`) has a field per key.
+  it("edits a source's arrival rate, its period and its pieces, field by field", {
+    timeout: 20_000,
+  }, async () => {
+    const model = coffeeShop();
+    model.components?.push({ id: "rush", type: "source", params: {}, ui: { x: 0, y: 200 } });
+    const { fake, service, toolbar, user } = renderCanvas({ model });
+    await select(user, "rush");
+    const group = screen.getByRole("group", { name: "Arrival rate (optional)" });
+    await user.click(within(group).getByRole("button", { name: "Add to pieces" }));
+    await settled(toolbar);
+    expect(sentEdits(fake).at(-1)).toEqual([
+      { edit: "set_setting", id: "rush", path: "/arrival_rate", value: { pieces: [{}] } },
+    ]);
+    const piece = within(group).getByRole("group", { name: "Pieces 1" });
+    await user.type(within(piece).getByRole("textbox", { name: "Rate" }), "75 1/h{Enter}");
+    await settled(toolbar);
+    expect(service.component("rush")?.params.arrival_rate).toEqual({
+      pieces: [{ rate: "75 1/h" }],
+    });
+    // A rate takes no parameter (judge decision on #359): its parameter controls are hidden.
+    const ticks = within(piece)
+      .getAllByRole("checkbox", { name: /^Use parameter for/ })
+      .map((item) => item.getAttribute("aria-label"));
+    expect(ticks).toHaveLength(2); // start and end only
+    expect(ticks.some((label) => /rate/i.test(label ?? ""))).toBe(false);
+    // The whole table can be removed, so the source can take an interarrival time again.
+    await user.click(within(group).getByRole("button", { name: "Remove arrival rate" }));
+    await settled(toolbar);
+    expect(service.component("rush")?.params.arrival_rate).toBeUndefined();
+  });
 });
 
 describe("the Parameters section", () => {
