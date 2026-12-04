@@ -1,6 +1,6 @@
 # Spec 1: Model Format and Engine Contract
 
-> Version 1.17 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.18 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 A model is one JSON file that passes a published schema. Every engine is a plugin that implements the same five functions. The interface, the engines and any AI assistant all work through these two contracts.
 
@@ -615,4 +615,4 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-12-04, nonlinear expressions and a default engine per domain (#348, B1; M20): "Nonlinear expressions" adds `expression` to the objective and constraints (format 0.5, the next minor after #371's 0.4) and E520; "Versioning" makes the reader 0.5; "Top-level keys" lets a domain's default adapter run a model when several are installed and `run.engine` names none. Version 1.10.
 - 2026-12-04, E197 and the E500 to E599 blocks (#259, M20; the orchestrating session's allocation for M18 to M20): "Validation issues" adds E197, a whole number a float cannot hold exactly in an `optimization` model, and reserves E500 to E599 and W500 to W599 in blocks per milestone. Version 1.11.
 - 2026-12-04, M18 (#108; judge decision on #300, `docs/decisions/2026-12-03-ranking-and-selection-rule.md`, condition 1): format 0.6 adds the optional `search.indifference_zone` ("Experiments", its E170 cases, "Versioning": the reader is 0.6, the key below 0.6 is E100 with a hint, a new project is written at 0.6). Files at 0.0 to 0.5 load as before (`tests/compat`). The judge's record named format 0.4; M20's #258 and #348 took 0.4 and 0.5 first, so this takes 0.6 (`docs/decisions/2026-12-04-indifference-zone-format-minor.md`). Version 1.13.
-- 2026-12-04, M18 (#254; M5-21): a `search` in an experiment that lists scenarios runs within each scenario (spec 2); E171's case for it is retired, not reused ("Experiments", "Validation issues"). A file that was E171 for it now loads (`tests/compat/test_widened.py`). Version 1.17.
+- 2026-12-04, M18 (#254; M5-21): a `search` in an experiment that lists scenarios runs within each scenario (spec 2); E171's case for it is retired, not reused ("Experiments", "Validation issues"). A file that was E171 for it now loads (`tests/compat/test_widened.py`). Version 1.18.
