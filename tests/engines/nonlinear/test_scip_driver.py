@@ -269,3 +269,18 @@ def test_scips_infinity_is_written_as_null() -> None:
     assert reported(model, -model.infinity()) is None
     assert reported(model, float("inf")) is None
     assert reported(model, 0.25) == 0.25
+
+
+def test_a_variable_at_scips_infinity_is_written_as_null() -> None:
+    # Review of PR #369: every number the driver writes passes through `reported`; a lower
+    # bound of 1e20 is SCIP's infinity, so x's value and the activity reading it are null.
+    found = solve(
+        program(
+            [variable("x", 1e20, None), variable("y", 0, 1)],
+            var("y"),
+            [{"name": "c", "expression": var("x"), "op": ">=", "rhs": 0}],
+        )
+    )
+    assert found["status"] == "optimal"
+    assert found["values"] == {"x": None, "y": 0.0}
+    assert found["activities"] == {"c": None}

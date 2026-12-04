@@ -16,7 +16,8 @@ The output is a JSON object: ``scip_version``, ``status`` (SCIP's own word, such
 ``optimal``, ``infeasible``, ``timelimit`` or ``gaplimit``), ``solutions`` (how many SCIP
 found), and for the best one ``objective``, ``gap`` (``null`` when SCIP's is infinite),
 ``values`` by variable and ``activities`` (each constraint's expression) by constraint;
-with no solution these are ``null`` and empty objects. A nonlinear objective is written as
+with no solution these are ``null`` and empty objects. Any number SCIP gives as infinite (its
+``1e20`` included) is written as ``null``. A nonlinear objective is written as
 SCIP takes it, an extra free variable bounded by the objective's expression (its epigraph).
 """
 
@@ -126,8 +127,9 @@ def holds(value: float, op: str, rhs: float) -> bool:
     return {"<=": value <= rhs, ">=": value >= rhs, "==": value == rhs}[op]
 
 
-def _activity(model: Model, body: Term) -> float:
-    return body if isinstance(body, float) else float(model.getVal(body))
+def _activity(model: Model, body: Term) -> float | None:
+    value = body if isinstance(body, float) else float(model.getVal(body))
+    return reported(model, value)
 
 
 def solve(program: Mapping[str, Any]) -> dict[str, Any]:
@@ -159,7 +161,9 @@ def solve(program: Mapping[str, Any]) -> dict[str, Any]:
         "solutions": model.getNSols(),
         "objective": reported(model, model.getObjVal()) if found else None,
         "gap": reported(model, model.getGap()) if found else None,
-        "values": {name: model.getVal(var) for name, var in variables.items()} if found else {},
+        "values": {name: reported(model, model.getVal(var)) for name, var in variables.items()}
+        if found
+        else {},
         "activities": {name: _activity(model, body) for name, body in bodies.items()}
         if found
         else {},
