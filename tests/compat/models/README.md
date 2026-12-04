@@ -10,3 +10,11 @@ removed. `tests/compat/test_models_load.py` loads every file and requires zero e
 
 It started on 2026-11-14 with every model of `examples/`, `templates/` and `benchmarks/` at
 the close of Phase 1: 30 files, 27 at format 0.1 and 3 at format 0.2.
+
+On 2026-12-04 (M17) it gained `0.3/`: no example, template or benchmark is written at 0.3, but
+the service has written every new project at the reader's version, 0.3, since #77 (spec 1
+"Versioning"), so saved projects exist at 0.3. `service-new_process_project.json` is what the
+service writes for a new `process` project (`projects_store.default_model`), and
+`rate-unit-constraint.json` uses 0.3's addition, a constraint `value` with a rate unit. A new
+`optimization` project is E179 until it has a variable, so it is not in the corpus, which
+holds models that load with zero errors.
