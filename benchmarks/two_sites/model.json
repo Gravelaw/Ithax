@@ -1,0 +1,135 @@
+{
+  "format_version": "0.5",
+  "meta": {
+    "name": "Two of three sites",
+    "description": "Open at most two of three sites, each with a fixed cost and a quadratic cost of its output's distance from a target: a mixed-integer nonlinear program (spec 2 Benchmark definitions, M20)."
+  },
+  "domain": "optimization",
+  "run": {
+    "target": "local",
+    "fidelity": "standard",
+    "engine": "scip"
+  },
+  "variables": [
+    {
+      "id": "x0",
+      "type": "continuous",
+      "lower": 0,
+      "upper": 3
+    },
+    {
+      "id": "x1",
+      "type": "continuous",
+      "lower": 0,
+      "upper": 3
+    },
+    {
+      "id": "x2",
+      "type": "continuous",
+      "lower": 0,
+      "upper": 3
+    },
+    {
+      "id": "y0",
+      "type": "binary"
+    },
+    {
+      "id": "y1",
+      "type": "binary"
+    },
+    {
+      "id": "y2",
+      "type": "binary"
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "linear": {
+      "y0": 0.8,
+      "y1": 1.2,
+      "y2": 2.0
+    },
+    "expression": {
+      "sum": [
+        {
+          "power": [
+            {
+              "sum": [
+                {
+                  "variable": "x0"
+                },
+                -1.5
+              ]
+            },
+            2
+          ]
+        },
+        {
+          "power": [
+            {
+              "sum": [
+                {
+                  "variable": "x1"
+                },
+                -2.5
+              ]
+            },
+            2
+          ]
+        },
+        {
+          "power": [
+            {
+              "sum": [
+                {
+                  "variable": "x2"
+                },
+                -3.0
+              ]
+            },
+            2
+          ]
+        }
+      ]
+    }
+  },
+  "constraints": [
+    {
+      "id": "open0",
+      "linear": {
+        "x0": 1,
+        "y0": -3
+      },
+      "op": "<=",
+      "rhs": 0
+    },
+    {
+      "id": "open1",
+      "linear": {
+        "x1": 1,
+        "y1": -3
+      },
+      "op": "<=",
+      "rhs": 0
+    },
+    {
+      "id": "open2",
+      "linear": {
+        "x2": 1,
+        "y2": -3
+      },
+      "op": "<=",
+      "rhs": 0
+    },
+    {
+      "id": "sites",
+      "linear": {
+        "y0": 1,
+        "y1": 1,
+        "y2": 1
+      },
+      "op": "<=",
+      "rhs": 2
+    }
+  ]
+}

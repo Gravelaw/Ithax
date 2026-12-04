@@ -832,6 +832,28 @@ def test_a_mathematical_optimization_with_no_optimum(status: str, text: str) -> 
     assert found.evidence == {"status": status}
 
 
+def test_a_feasible_answer_says_it_stopped_within_its_gap() -> None:
+    # #347: a solve stopped at its limit with a plan, and how far from the best possible.
+    run = read_run("optimization_result_program")
+    run[0].update({"status": "feasible", "gap": 0.0123})
+    found = program_finding(run[0], run)
+    assert found.severity == "info"
+    assert found.text.endswith(
+        " The solve stopped at its limit with this plan, which is within 1.23% of the best "
+        "possible."
+    )
+    assert found.evidence["status"] == "feasible" and found.evidence["gap"] == 0.0123
+
+
+def test_a_feasible_answer_without_a_gap_says_so() -> None:
+    run = read_run("optimization_result_program")
+    run[0].update({"status": "feasible", "gap": None})
+    assert program_finding(run[0], run).text.endswith(
+        " The solve stopped at its limit with this plan; how far it is from the best "
+        "possible is not known."
+    )
+
+
 # --- the finding object and determinism ----------------------------------------------------
 
 
