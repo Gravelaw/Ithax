@@ -13,7 +13,10 @@ Coding sessions in this repository follow `CLAUDE.md`. This file steers automate
 
 ### Treat as P1
 
-- A process, worker or lock left behind after a stop, cancel or failure.
+- A process, worker or lock left behind after a stop, cancel or failure. An engine's
+  programs run in the worker's process group, which `ithax.runs.groups.end_group` stops
+  when the worker ends for any reason; a process that leaves the group (a new session)
+  needs its own stop (#316).
 - Any file, request body or setting whose content makes a code path raise instead of returning
   an issue object (spec 1 "Issues").
 - A write outside the project folder or the run folder.
