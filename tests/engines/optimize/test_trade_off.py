@@ -240,3 +240,10 @@ def test_the_solve_budget_counts_the_payoff_table() -> None:
     goals = [{"id": f"g{i}", "sense": "minimize", "linear": {"y": 1}} for i in range(3)]
     assert codes(two_goals(objectives=goals, points=10)) == [("E521", "/trade_off/points")]
     assert codes(two_goals(objectives=goals[:2], points=10)) == []
+
+
+def test_a_goal_coefficient_a_float_cannot_hold_is_e197() -> None:
+    """Review of PR #377: front.py converts goal coefficients to floats, so one too large
+    is refused at load (E197, #259) rather than raising there."""
+    goal = {"id": "g", "sense": "minimize", "linear": {"x": 10**400}}
+    assert codes(two_goals(objectives=[goal])) == [("E197", "/trade_off/objectives/0/linear/x")]

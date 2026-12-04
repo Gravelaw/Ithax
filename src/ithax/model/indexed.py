@@ -34,6 +34,7 @@ from ithax.model.model import (
     Term,
     Variable,
 )
+from ithax.strict_json import floats_exactly
 
 __all__ = ["CoefficientTooLarge", "bound_of", "combinations", "expand", "expanded_name"]
 
@@ -44,11 +45,16 @@ class CoefficientTooLarge(Exception):
     float. ``constraint`` is the declared constraint's position, ``None`` for the objective;
     ``term`` the term's position; ``variable`` the expanded name (review of PR #53)."""
 
-    def __init__(self, constraint: int | None, term: int, variable: str) -> None:
+    def __init__(
+        self, constraint: int | None, term: int, variable: str, inexact: bool = False
+    ) -> None:
         super().__init__(f"the coefficients of {variable} add up to a number too large")
         self.constraint = constraint
         self.term = term
         self.variable = variable
+        #: The sum is a whole number a float cannot hold exactly (E197, #259), not one too
+        #: large for a float at all (E123).
+        self.inexact = inexact
 
 
 def expanded_name(identifier: str, members: Sequence[str]) -> str:
@@ -92,6 +98,7 @@ def _linear(
     """``linear`` plus every term, with the sets of ``bound`` fixed to its members.
     ``CoefficientTooLarge`` when a sum cannot be computed (``constraint`` names where)."""
     coefficients: dict[str, int | float] = dict(linear)
+    last: dict[str, int] = {}
     over = {variable.id: variable.over for variable in reversed(program.variables)}
     for position, term in enumerate(terms):
         sets = term.index if term.index is not None else over[term.variable]
@@ -108,6 +115,12 @@ def _linear(
             if isinstance(total, float) and not math.isfinite(total):
                 raise CoefficientTooLarge(constraint, position, name)
             coefficients[name] = total
+            last[name] = position
+    # Exactness is judged on each finished sum, so whole terms that cancel (2**60 + 1 - 1)
+    # load whatever their order (review of PR #374); the last term adding to it is named.
+    for name, position in last.items():
+        if not floats_exactly(coefficients[name]):
+            raise CoefficientTooLarge(constraint, position, name, inexact=True)
     return MappingProxyType(coefficients)
 
 
