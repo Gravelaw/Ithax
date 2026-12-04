@@ -46,9 +46,14 @@ from typing import IO, Any
 
 from ithax.mcp.limits import StartedRuns
 from ithax.model.issues import Issue
-from ithax.service.discovery import ServiceInfo, probe, read_service_file
-from ithax.service.main import LOCAL_ADDRESS, STARTUP_WAIT_S
-from ithax.service.paths import canonical
+from ithax.service_protocol import (
+    LOCAL_ADDRESS,
+    STARTUP_WAIT_S,
+    ServiceInfo,
+    canonical,
+    probe,
+    read_service_file,
+)
 from ithax.strict_json import UnreadableJSON, json_text, read_json
 
 __all__ = [
