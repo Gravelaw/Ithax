@@ -22,13 +22,15 @@ research sessions, so wall time depends on their load: each row also records CPU
 
 import os
 import re
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 import gmsh
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from trial_children import run_supervised
 
 SIZES = [5.0, 3.5, 2.5, 1.8, 1.4, 1.1, 0.9]
 SOLVERS = {"SPOOLES": "SPOOLES", "ITERATIVE CHOLESKY": "ITERATIVE CHOLESKY"}
@@ -109,13 +111,8 @@ def volume_only(text: str) -> str:
 def run(job: Path, threads: int) -> tuple[float, float, int, float]:
     """Wall seconds, CPU seconds (user + system), peak RSS in kB, mean tip uy."""
     env = dict(os.environ, OMP_NUM_THREADS=str(threads), CCX_NPROC_EQUATION_SOLVER=str(threads))
-    p = subprocess.run(
-        ["/usr/bin/time", "-v", "ccx", "-i", job.stem],
-        cwd=job.parent,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
+    p = run_supervised(
+        ["/usr/bin/time", "-v", "ccx", "-i", job.stem], 3600.0, cwd=job.parent, env=env
     )
     wall = re.search(r"Elapsed \(wall clock\) time .*: (?:(\d+):)?(\d+):([\d.]+)", p.stderr)
     assert wall, p.stderr[-2000:]
@@ -138,7 +135,7 @@ def run(job: Path, threads: int) -> tuple[float, float, int, float]:
 def main() -> None:
     threads = int(sys.argv[sys.argv.index("--threads") + 1]) if "--threads" in sys.argv else 1
     print(
-        f"ccx: {subprocess.run(['ccx', '-v'], capture_output=True, text=True).stdout.strip()}"
+        f"ccx: {run_supervised(['ccx', '-v'], 60.0).stdout.strip()}"
         f"; gmsh {gmsh.__version__}; threads={threads}"
     )
     print("solver,size_mm,nodes,equations,wall_s,cpu_s,peak_rss_mb,tip_uy_mm,load1")

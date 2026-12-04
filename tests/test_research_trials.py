@@ -3,10 +3,12 @@ worker or lock left behind after a stop, cancel or failure" is P1).
 
 The spec 6 and 7 trial scripts start engines through one helper,
 ``docs/research/trial_children.py``. This test checks that no trial script starts a
-process another way (``Popen``, ``os.fork``, ``os.wait4``, ``multiprocessing``), and that
-the helper stops and reaps every child when its driver gets SIGTERM, when a deadline
-passes, and when one child fails. Blocking ``subprocess.run`` calls are not in this class:
-the child is the driver's only work and a terminal's Ctrl-C reaches both."""
+process another way (``subprocess`` and its functions, ``os.system``, ``os.popen``, the
+``os.exec*``, ``os.spawn*``, ``os.posix_spawn*`` and ``os.fork*`` families, ``os.wait4``,
+``pty``, ``multiprocessing``), and that the helper stops and reaps every child when its
+driver gets SIGTERM, when a deadline passes, and when one child fails. A blocking launch
+is in the class too (review of #303, fourth finding): SIGTERM to the driver alone never
+reached the engine of a plain ``subprocess.run``."""
 
 import importlib.util
 import os
@@ -25,7 +27,10 @@ ROOT = Path(__file__).resolve().parent.parent
 RESEARCH = ROOT / "docs" / "research"
 HELPER = RESEARCH / "trial_children.py"
 TRIALS = [RESEARCH / "spec-6-trials", RESEARCH / "spec-7-trials"]
-OTHER_WAYS = re.compile(r"\bPopen\b|\bos\.fork\b|\bos\.wait4\b|\bmultiprocessing\b")
+OTHER_WAYS = re.compile(
+    r"\bsubprocess\b|\bPopen\b|\bcheck_(?:output|call)\b|\bos\.(?:system|popen|fork\w*|exec\w*"
+    r"|spawn\w*|posix_spawn\w*|wait4)\b|\bpty\b|\bmultiprocessing\b"
+)
 TIMEOUT_S = 30.0
 
 
@@ -65,9 +70,30 @@ def test_no_trial_starts_a_process_outside_the_helper() -> None:
     assert not found, f"start these through docs/research/trial_children.py: {found}"
 
 
-def test_the_check_finds_a_popen() -> None:
-    assert OTHER_WAYS.search("p = subprocess.Popen(cmd)")
-    assert not OTHER_WAYS.search("subprocess.run(cmd, check=True)")
+@pytest.mark.parametrize(
+    "line",
+    [
+        "p = subprocess.Popen(cmd)",
+        "subprocess.run(cmd, check=True)",
+        "import subprocess",
+        "from subprocess import check_output",
+        "out = check_output(cmd)",
+        "os.system('ccx -i job')",
+        "os.popen('ccx -v').read()",
+        "os.execvp('ccx', args)",
+        "os.spawnlp(os.P_WAIT, 'ccx', 'ccx')",
+        "os.posix_spawnp('ccx', args, env)",
+        "os.forkpty()",
+        "import pty",
+        "from multiprocessing import Pool",
+    ],
+)
+def test_the_check_finds_every_other_way(line: str) -> None:
+    assert OTHER_WAYS.search(line)
+
+
+def test_the_check_passes_the_helper() -> None:
+    assert not OTHER_WAYS.search("done = run_supervised(cmd, 600.0, cwd=folder, check=True)")
 
 
 DRIVER = """
@@ -105,6 +131,26 @@ def check_none_left(driver: subprocess.Popen[bytes], pid_files: list[Path], stat
         if driver.poll() is None:
             os.killpg(driver.pid, signal.SIGKILL)
             driver.wait()
+
+
+BLOCKING_DRIVER = """
+import sys
+sys.path.insert(0, {research!r})
+from trial_children import run_supervised
+run_supervised(["sh", "-c", {command!r}], 600.0)
+"""
+
+
+def test_a_terminated_driver_of_a_blocking_run_leaves_no_child(tmp_path: Path) -> None:
+    """SIGTERM to the driver alone, not its group, while a blocking engine stand-in runs."""
+    pid = tmp_path / "engine.pid"
+    script = tmp_path / "blocking.py"
+    command = SLEEPER.format(pid=pid)
+    script.write_text(BLOCKING_DRIVER.format(research=str(RESEARCH), command=command), "utf-8")
+    driver = subprocess.Popen([sys.executable, str(script)], start_new_session=True)
+    wait_until(lambda: written(pid))
+    driver.send_signal(signal.SIGTERM)
+    check_none_left(driver, [pid], -signal.SIGTERM)
 
 
 def test_a_terminated_driver_leaves_no_child(tmp_path: Path) -> None:

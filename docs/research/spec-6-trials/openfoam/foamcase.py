@@ -3,20 +3,19 @@
 Used by trial_openfoam.py and trial_gmsh_to_foam.py (spec 6 annex B research).
 Only standard library. The OpenFOAM environment is captured once by sourcing
 $FOAM_BASHRC (default /opt/openfoam14/etc/bashrc) in bash and passed to every
-subprocess, as an adapter would do; nothing is installed or compiled here.
+child process, as an adapter would do; nothing is installed or compiled here.
 """
 
 from __future__ import annotations
 
 import os
 import re
-import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from trial_children import Child, run_one
+from trial_children import Child, run_one, run_supervised
 
 HEADER = """FoamFile
 {{
@@ -30,16 +29,14 @@ HEADER = """FoamFile
 def foam_env(bashrc: str | None = None) -> dict[str, str]:
     """Return the environment after sourcing OpenFOAM's bashrc."""
     rc = bashrc or os.environ.get("FOAM_BASHRC", "/opt/openfoam14/etc/bashrc")
-    out = subprocess.run(
-        ["bash", "-c", f"source {rc} >/dev/null 2>&1; env -0"],
-        check=True,
-        capture_output=True,
+    out = run_supervised(
+        ["bash", "-c", f"source {rc} >/dev/null 2>&1; env -0"], 60.0, check=True
     ).stdout
     env: dict[str, str] = {}
-    for item in out.split(b"\0"):
-        if b"=" in item:
-            k, v = item.split(b"=", 1)
-            env[k.decode()] = v.decode()
+    for item in out.split("\0"):
+        if "=" in item:
+            k, v = item.split("=", 1)
+            env[k] = v
     return env
 
 

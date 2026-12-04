@@ -25,13 +25,15 @@ First-order triangles; three mesh sizes.
 import math
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
 
 import gmsh
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from trial_children import run_supervised
 
 A, B, CURRENT, VOLT = 1.0e-3, 4.0e-3, 1.0, 1.0
 EPS0, MU0 = 8.8541878128e-12, 1.25663706212e-6
@@ -90,11 +92,11 @@ def names(folder: Path) -> dict[str, int]:
 
 
 def solve(bin_dir: Path, folder: Path, area: float) -> tuple[float, float, str]:
-    subprocess.run(
+    run_supervised(
         [str(bin_dir / "ElmerGrid"), "14", "2", "coax.msh", "-autoclean"],
+        600.0,
         cwd=folder,
         check=True,
-        capture_output=True,
     )
     ids = names(folder)
     text = (HERE / "coax.sif").read_text()
@@ -108,13 +110,7 @@ def solve(bin_dir: Path, folder: Path, area: float) -> tuple[float, float, str]:
         text = text.replace(f"@{key}@", str(value))
     (folder / "case.sif").write_text(text)
     (folder / "ELMERSOLVER_STARTINFO").write_text("case.sif\n")
-    done = subprocess.run(
-        [str(bin_dir / "ElmerSolver"), "case.sif"],
-        cwd=folder,
-        check=False,
-        capture_output=True,
-        text=True,
-    )
+    done = run_supervised([str(bin_dir / "ElmerSolver"), "case.sif"], 600.0, cwd=folder)
     if done.returncode != 0:
         raise RuntimeError(done.stdout[-2000:] + done.stderr[-500:])
     electric = float(re.search(r"Tot\. Electric Energy\s*:\s*(\S+)", done.stdout).group(1))

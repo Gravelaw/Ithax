@@ -41,10 +41,12 @@ from __future__ import annotations
 
 import math
 import os
-import subprocess
 import sys
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from trial_children import Child, run_one, run_supervised
 
 R = 3.2  # rod radius, mm
 L = 32.4  # rod length, mm
@@ -258,10 +260,7 @@ def write_engine(path: Path, name: str, p: dict[str, float]) -> None:
 
 
 def run(cmd: list[str], cwd: Path, log: str) -> int:
-    with open(cwd / log, "w") as fh:
-        return subprocess.run(
-            cmd, cwd=cwd, stdout=fh, stderr=subprocess.STDOUT, check=False
-        ).returncode
+    return run_one(Child(cmd, cwd, None, cwd / log), 3600.0).returncode
 
 
 def read_csv(path: Path) -> tuple[list[str], list[list[float]]]:
@@ -332,10 +331,10 @@ def main() -> None:
         )
         run([str(exe / "th_to_csv_linux64_gf"), f"{name.upper()}T01"], d, "th_to_csv.log")
         anims = sorted(d.glob(f"{name.upper()}A[0-9][0-9][0-9]"))
-        with open(d / "last.vtk", "w") as fh:
-            subprocess.run(
-                [str(exe / "anim_to_vtk_linux64_gf"), anims[-1].name], cwd=d, stdout=fh, check=True
-            )
+        vtk = run_supervised(
+            [str(exe / "anim_to_vtk_linux64_gf"), anims[-1].name], 600.0, cwd=d, check=True
+        )
+        (d / "last.vtk").write_text(vtk.stdout)
         # anim_to_vtk appends the rigid wall's drawing points after the rod's nodes
         xyz = read_vtk_points(d / "last.vtk")[: len(pts) * (N_LEN + 1)]
         zmax = max(z for _, _, z in xyz)

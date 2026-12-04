@@ -1,10 +1,12 @@
 """Supervise the engine processes a research trial starts, so none outlives the trial.
 
-Used by the spec 6 and 7 trial scripts that start engines with ``Popen`` (review of #303:
-a terminated driver left both preCICE participants running; ``AGENTS.md`` treats a process
-left behind after a stop as P1). ``tests/test_research_trials.py`` checks that no trial
-script starts a process any other way, and that no child outlives its driver in each case
-below.
+Used by every spec 6 and 7 trial script that starts a process (review of #303: a
+terminated driver left both preCICE participants running, and a blocking
+``subprocess.run`` passed no stop on to its engine; ``AGENTS.md`` treats a process left
+behind after a stop as P1). ``supervise`` runs children side by side; ``run_supervised``
+is the blocking form with captured output. ``tests/test_research_trials.py`` checks that
+no trial script starts a process any other way, and that no child outlives its driver in
+each case below.
 
 Each child starts in its own session (its own process group), so a stop reaches the
 engine and anything it started (mpirun, a shell). ``supervise`` waits for every child
@@ -29,6 +31,7 @@ import os
 import resource
 import signal
 import subprocess
+import tempfile
 import time
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -46,6 +49,7 @@ class Child:
     cwd: Path | None = None
     env: Mapping[str, str] | None = None
     log: Path | None = None
+    err: Path | None = None  # stderr's own file; without it stderr goes to ``log``
 
 
 @dataclass
@@ -160,14 +164,19 @@ def _stop_all(runs: list[_Running], grace_s: float, kill_wait_s: float) -> None:
 
 def _start(child: Child) -> _Running:
     log = open(child.log, "wb") if child.log else None
-    proc = subprocess.Popen(
-        list(child.cmd),
-        cwd=child.cwd,
-        env=dict(child.env) if child.env is not None else None,
-        stdout=log if log else None,
-        stderr=subprocess.STDOUT if log else None,
-        start_new_session=True,
-    )
+    err = open(child.err, "wb") if child.err else None
+    try:
+        proc = subprocess.Popen(
+            list(child.cmd),
+            cwd=child.cwd,
+            env=dict(child.env) if child.env is not None else None,
+            stdout=log if log else None,
+            stderr=err if err else (subprocess.STDOUT if log else None),
+            start_new_session=True,
+        )
+    finally:
+        if err is not None:  # the child holds its own copy
+            err.close()
     return _Running(child, proc, time.perf_counter(), log)
 
 
@@ -205,3 +214,41 @@ def supervise(
 def run_one(child: Child, deadline_s: float) -> Outcome:
     """``supervise`` for a single child."""
     return supervise([child], deadline_s)[0]
+
+
+@dataclass
+class Completed:
+    """A blocking run's result: how it ended, and its output as text."""
+
+    outcome: Outcome
+    stdout: str
+    stderr: str
+
+    @property
+    def returncode(self) -> int:
+        return self.outcome.returncode
+
+
+def run_supervised(
+    cmd: Sequence[str],
+    deadline_s: float,
+    *,
+    cwd: Path | None = None,
+    env: Mapping[str, str] | None = None,
+    check: bool = False,
+) -> Completed:
+    """Run one command to its end, as ``subprocess.run`` with captured text output would,
+    but under ``supervise``: its own process group, a deadline, and stop signals to the
+    driver passed on to it (review of #303, fourth finding). With ``check``, a non-zero
+    end raises ``subprocess.CalledProcessError``."""
+    with tempfile.TemporaryDirectory(prefix="trial-") as folder:
+        out, err = Path(folder) / "stdout", Path(folder) / "stderr"
+        outcome = run_one(Child(cmd, cwd, env, out, err), deadline_s)
+        done = Completed(outcome, _text(out), _text(err))
+    if check and done.returncode != 0:
+        raise subprocess.CalledProcessError(done.returncode, list(cmd), done.stdout, done.stderr)
+    return done
+
+
+def _text(path: Path) -> str:
+    return path.read_bytes().decode(errors="replace") if path.exists() else ""

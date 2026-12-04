@@ -25,7 +25,6 @@ import contextlib
 import os
 import re
 import shutil
-import subprocess
 import sys
 import time
 from collections.abc import Iterator
@@ -35,6 +34,9 @@ from typing import Any, TextIO
 
 import gmsh
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from trial_children import run_supervised
 
 # Gmsh element type -> (CalculiX type family, corner count, CalculiX edge list
 # for mid-side nodes as pairs of corner indices, face list as corner indices).
@@ -215,7 +217,7 @@ def ccx_binary() -> str:
 
 
 def ccx_version() -> str:
-    out = subprocess.run([ccx_binary(), "-v"], capture_output=True, text=True).stdout
+    out = run_supervised([ccx_binary(), "-v"], 60.0).stdout
     m = re.search(r"Version\s+(\S+)", out)
     return f"ccx {m.group(1) if m else '?'} ({ccx_binary()})"
 
@@ -233,12 +235,11 @@ def run_ccx(workdir: Path, job: str = "job", threads: int = 1) -> RunResult:
     """Run ccx as a separate process in `workdir`, under /usr/bin/time -v."""
     env = dict(os.environ, OMP_NUM_THREADS=str(threads), CCX_NPROC_EQUATION_SOLVER=str(threads))
     t0 = time.perf_counter()
-    p = subprocess.run(
+    p = run_supervised(
         ["/usr/bin/time", "-v", "-o", "time.txt", ccx_binary(), "-i", job],
+        3600.0,
         cwd=workdir,
         env=env,
-        capture_output=True,
-        text=True,
     )
     wall = time.perf_counter() - t0
     timetxt = (workdir / "time.txt").read_text()

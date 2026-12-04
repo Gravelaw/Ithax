@@ -1,7 +1,7 @@
 """Spec 6 annex B trial: SU2 incompressible solver on plane Poiseuille flow.
 
 Writes a structured quadrilateral mesh in SU2's native format, a configuration
-file, runs SU2_CFD as a subprocess, and reads restart_flow.csv. Known answer as
+file, runs SU2_CFD as a child process, and reads restart_flow.csv. Known answer as
 in trial_openfoam.py: u_max = 1.5 Um, dp/dx = -12 mu Um / h^2 (rho = 1).
 
 Install: SU2 8.5.0 from conda-forge, e.g. with micromamba

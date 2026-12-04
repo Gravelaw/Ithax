@@ -18,11 +18,13 @@ Known answer: Hertz (Johnson, Contact Mechanics, 1985, section 11.4), as in the 
 """
 
 import math
-import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from trial_children import run_supervised
 
 R, RHO, E, NU = 1.0e-3, 7800.0, 2.0e11, 0.3
 
@@ -111,12 +113,8 @@ def run(exe: str, text: str) -> tuple[str, float]:
     with tempfile.TemporaryDirectory() as folder:
         Path(folder, "in.case").write_text(text)
         began = time.perf_counter()
-        done = subprocess.run(
-            [exe, "-in", "in.case", "-log", "log.liggghts", "-screen", "none"],
-            cwd=folder,
-            capture_output=True,
-            text=True,
-            check=False,
+        done = run_supervised(
+            [exe, "-in", "in.case", "-log", "log.liggghts", "-screen", "none"], 600.0, cwd=folder
         )
         seconds = time.perf_counter() - began
         log = Path(folder, "log.liggghts").read_text()
