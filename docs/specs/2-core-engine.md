@@ -1,6 +1,6 @@
 # Spec 2: Core Engine for Process Simulation and Optimization
 
-> Version 1.4 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.5 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 Two engine adapters, both in Python: discrete-event simulation on SimPy, and optimization on HiGHS; Optuna is a search driver inside the experiment manager, not an adapter. Together with an experiment manager they make Phase 1 a complete product.
 
@@ -320,18 +320,19 @@ A model with `"domain": "optimization"` uses `variables`, `objective` and `const
 `summary.json` for `optimization` is:
 
 ```json
-{"model": "Product mix", "status": "optimal", "objective": 2200,
+{"model": "Product mix", "status": "optimal", "objective": 2200, "gap": 0,
+ "settings": {"time_limit": null, "mip_gap": null},
  "variables": {"chairs": 24, "tables": 14},
  "constraints": {"wood": {"tight": true, "slack": 0},
                  "labour": {"tight": true, "slack": 0}}}
 ```
 
-`status` is `optimal`, `infeasible` or `unbounded`; `experiments` is absent and `run` still applies.
+`status` is `optimal`, `feasible` (from 1.5, #347), `infeasible` or `unbounded`; `gap` is the relative gap of an `optimal` or `feasible` answer (0 for a linear program; `null` otherwise, or when HiGHS gives no finite bound, or the plan's objective is 0 and the bound is not), and `settings` the model's `solver` settings, a time in seconds or `null`; `experiments` is absent and `run` still applies.
 
 How the HiGHS adapter fills it (AKS-108, from `docs/research/spec-2-solver-layer.md`; proposed default, owner to confirm):
 
 - **Solve.** HiGHS through Pyomo's `pyomo.contrib.solver` interface (`SolverFactory("highs")`), in-process through `highspy`, with HiGHS's default options and no time limit of its own: the run target's limits (spec 1, E192) apply.
-- **Status.** Pyomo's termination condition `convergenceCriteriaSatisfied` is `optimal`; `provenInfeasible` and `locallyInfeasible` are `infeasible`; `unbounded` is `unbounded`. `infeasibleOrUnbounded`, which HiGHS can leave for an integer program after presolve, is settled by one more solve with HiGHS's `presolve` `off`, mapped the same way. Any other ending, or `infeasibleOrUnbounded` again, has no `status` of the three, so the run fails with E190 (in Phase 2 a solve stopped by its limit with a good solution becomes a `feasible` status with its gap, with `time_limit` and `mip_gap` settings, instead of E190: E1 M5-1, M5-10) and `log.txt` names the condition.
+- **Status.** Pyomo's termination condition `convergenceCriteriaSatisfied` is `optimal`; `provenInfeasible` and `locallyInfeasible` are `infeasible`; `unbounded` is `unbounded`. `infeasibleOrUnbounded`, which HiGHS can leave for an integer program after presolve, is settled by one more solve with HiGHS's `presolve` `off`, mapped the same way. Any other ending, or `infeasibleOrUnbounded` again, has no `status` of the three, so the run fails with E190 and `log.txt` names the condition. **Feasible** (#347; E1 M5-1, M5-10; M20): the model's `solver` settings pass to HiGHS as `time_limit` and `mip_rel_gap`. A program with an `integer` or `binary` variable that stops at `maxTimeLimit`, `iterationLimit` or `interrupted` with a plan is `feasible`; a linear program stopped so stays E190, since a stopped simplex basis need not meet every constraint, as does any stop with no plan. An answer HiGHS calls optimal is `optimal` only when its gap, |incumbent − bound| / |incumbent|, is at most HiGHS's default `mip_rel_gap`, 10⁻⁴, the gap spec 2 has called optimal since M5; above it (a `mip_gap` setting lets HiGHS stop there) it is `feasible`. A `feasible` answer reports its plan, objective and slacks as an optimal one does, every `dual` `null`, and no alternate-optimum probe.
 - **Values.** `objective`, each variable's value, each slack and each dual are HiGHS's, cleaned of solver noise (#76): an `integer` or `binary` variable is reported rounded to its whole number, and any other number within 64 units in the last place of a whole number is reported as that number, never as −0.0, the unit taken at the size of the numbers it is computed from (a slack's `rhs` and terms, the objective's terms), so a meant fraction such as 1,000,000,000.25 is kept. HiGHS gives the product mix 24.000000000000004 chairs and a wood slack of 5.7e-14; it reports 24 and 0. The slacks and the objective are read at the values reported. Other values are not rounded; the interface chooses the display. For `infeasible` and `unbounded`, `objective` is `null` and `variables` and `constraints` are empty objects: an unbounded program has no optimum to report.
 - **Slack and tight.** A constraint's `slack` is `rhs` minus its left-hand side for `<=`, the left-hand side minus `rhs` for `>=`, and minus the distance between them for `==`; it is not rounded (the product mix's binding `wood` constraint has slack 5.7e-14, not the 0 of the example above). A constraint is `tight` when |`slack`| ≤ 10⁻⁶, at least as loose as HiGHS's default feasibility tolerances (10⁻⁷ for a linear program, 10⁻⁶ for an integer one).
 - **Edge cases.** A constraint whose `linear` is empty has the left-hand side 0 and is judged without the solver, exactly: one that does not hold makes the model `infeasible`. A model with no variables is `optimal` with `objective` 0 when every constraint holds. A variable that neither the objective nor any constraint names still gets a value within its bounds.
@@ -462,3 +463,4 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-11-14, M13 closed (#69, #72, #73, #74, #75, #76, #77, #79, #80, #81, #84, #85, #86, #132, #176 and the two hints of #83): no further change to this spec at the close. Version 1.1.
 - 2026-11-16, the Phase 1 review (#101; the owner approved the checklist `docs/research/phase-1-review.md` on 2026-11-16): the version line drops "owner to confirm" (2026-11-09 B2); the block defaults, and the six council defaults of "Block reference" each, are confirmed for Phase 1 and tested again in the agent walkthroughs (2026-11-09 B3, C1); "Optimization" adds the Phase 2 objective types and several objectives (B1); the Phase 2 and 3 process constructs (D10, D11), the failure-per-unit note (D13, W203), the source's schedule in Phase 2 (D10, M4-1), no cap on scenarios (B6), ranking and selection in Phase 2 (D1), the warm-up check kept for 0.x (E1 M3-2), `feasible` and duals in Phase 2 (E1 M5-1, M5-10, M5-15), a noise-aware search (E1 M5-23), the `sketch` fidelity in Phase 2 (B7 item 1) and the Phase 2 research items. Version 1.2.
 - 2026-12-04, set aliases, a term's `index` and bounds per member (#258, M10-30, M10-31; M20): "Indexed problems" describes them and narrows "Limits of this layout"; "Benchmarks" and "Benchmark definitions" add the shortest path (M20). Version 1.4.
+- 2026-12-04, a `feasible` status (#347, E1 M5-1 and M5-10; M20): "Status" adds `feasible`, the `solver` settings and the gap rule; the summary layout adds `gap` and `settings`. Version 1.5.

@@ -174,7 +174,8 @@ def schema_pass(document: object) -> list[Issue]:
 _INDEXED_MINOR = "2"
 # The minor version that added rate units in a constraint's value (#77).
 _RATE_MINOR = "3"
-# The minor version that added set aliases, a term's index and bounds per member (#258).
+# The minor version that added set aliases, a term's index and bounds per member (#258),
+# and the solver settings (#347).
 _PER_MEMBER_MINOR = "4"
 
 
@@ -288,9 +289,11 @@ def _newer_keys(document: Mapping[str, Any]) -> list[Issue]:
 
 
 def _per_member_places(document: Mapping[str, Any]) -> list[tuple[list[Segment], str]]:
-    """Where a file uses what format 0.4 added (#258), each with what it is: an alias
-    set, a term's ``index``, a table as a variable's bound."""
+    """Where a file uses what format 0.4 added (#258, #347), each with what it is: the
+    ``solver`` settings, an alias set, a term's ``index``, a table as a variable's bound."""
     places: list[tuple[list[Segment], str]] = []
+    if "solver" in document:
+        places.append((["solver"], "The 'solver' settings"))
     sets = document.get("sets")
     if isinstance(sets, dict):
         places += [

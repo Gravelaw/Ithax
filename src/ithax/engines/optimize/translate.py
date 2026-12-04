@@ -20,6 +20,7 @@ from ithax.model.model import (
     LinearObjective,
     LinearProgram,
     Model,
+    SolverSettings,
     Variable,
 )
 from ithax.strict_json import encode_json, read_json_object_file
@@ -69,6 +70,10 @@ def write_input(model: Model, workdir: Path) -> Path:
             }
             for constraint in program.constraints
         ],
+        "settings": {
+            "time_limit": program.settings.time_limit,
+            "mip_gap": program.settings.mip_gap,
+        },
     }
     data = encode_json(document)
     workdir.mkdir(parents=True, exist_ok=True)
@@ -98,4 +103,6 @@ def read_input(workdir: Path) -> LinearProgram:
             )
             for item in document["constraints"]
         ),
+        # An input written before #347 has no settings.
+        settings=SolverSettings(**document.get("settings", {})),
     )

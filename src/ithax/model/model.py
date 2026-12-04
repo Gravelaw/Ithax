@@ -259,12 +259,22 @@ class LinearConstraint:
 
 
 @dataclass(frozen=True)
+class SolverSettings:
+    """The ``solver`` object of an ``optimization`` model (format 0.4; #347): a time
+    limit in seconds and a relative gap at which a solve may stop; ``None`` for none."""
+
+    time_limit: float | None = None
+    mip_gap: float | None = None
+
+
+@dataclass(frozen=True)
 class LinearProgram:
     """The ``optimization`` domain's content (spec 2 "Mathematical optimization")."""
 
     variables: tuple[Variable, ...]
     objective: LinearObjective
     constraints: tuple[LinearConstraint, ...]
+    settings: SolverSettings = SolverSettings()
 
 
 @dataclass(frozen=True)

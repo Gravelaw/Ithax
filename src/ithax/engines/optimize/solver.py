@@ -17,8 +17,16 @@ outcome raises. The termination condition decides the status:
 - ``unbounded``: ``unbounded``;
 - ``infeasibleOrUnbounded``: one more solve with HiGHS's ``presolve`` ``off``, mapped the
   same way;
-- anything else, and ``infeasibleOrUnbounded`` again: ``SolverStopped`` naming the
-  condition, which the run target reports as E190 (spec 2 has no fourth status).
+- ``maxTimeLimit``, ``iterationLimit`` or ``interrupted`` with a plan found, for a program
+  with an integer or binary variable: ``feasible`` (#347; E1 M5-1, M5-10), read as an
+  optimal answer is but with no duals;
+- anything else, and ``infeasibleOrUnbounded`` again, or a limit reached with no plan:
+  ``SolverStopped`` naming the condition, which the run target reports as E190.
+
+An ``optimal`` or ``feasible`` answer has a ``gap``: 0 for a program of continuous variables,
+otherwise HiGHS's relative gap, |incumbent - bound| / |incumbent|. An answer whose gap is
+above HiGHS's default ``mip_rel_gap`` (``PROVEN_GAP``), which a model's ``mip_gap`` setting
+lets HiGHS stop at, is ``feasible``, not ``optimal``.
 
 A slack is ``rhs`` minus the left-hand side for ``<=``, the left-hand side minus ``rhs``
 for ``>=``, and minus the gap between them for ``==``; a constraint is tight when the
@@ -51,10 +59,11 @@ import pyomo.environ as pyo
 from pyomo.contrib.solver.common.factory import SolverFactory
 from pyomo.contrib.solver.common.results import Results, TerminationCondition
 
-from ithax.model.model import LinearConstraint, LinearProgram
+from ithax.model.model import LinearConstraint, LinearProgram, SolverSettings
 
 __all__ = [
     "NOISE_ULPS",
+    "PROVEN_GAP",
     "TIGHT_TOLERANCE",
     "Outcome",
     "SolverStopped",
@@ -62,6 +71,7 @@ __all__ = [
     "clean",
     "is_alternate",
     "is_tight",
+    "options_for",
     "probe_weights",
     "solve",
     "solver_version",
@@ -78,8 +88,21 @@ TIGHT_TOLERANCE = 1e-6
 #: the value (review of PR #164: 1,000,000,000.25 is not 1,000,000,000).
 NOISE_ULPS = 64
 
-#: The ``summary.json`` statuses of spec 2.
-Status = Literal["optimal", "infeasible", "unbounded"]
+#: The ``summary.json`` statuses of spec 2 (``feasible`` from #347).
+Status = Literal["optimal", "feasible", "infeasible", "unbounded"]
+
+#: HiGHS's default ``mip_rel_gap``: the gap within which HiGHS, and spec 2, call an integer
+#: program's answer optimal (HiGHS 1.16.0's option default; spec 2 "Benchmark results").
+PROVEN_GAP = 1e-4
+
+#: Termination conditions that stop a solve at a limit, with a plan if HiGHS found one.
+_LIMITS = frozenset(
+    {
+        TerminationCondition.maxTimeLimit,
+        TerminationCondition.iterationLimit,
+        TerminationCondition.interrupted,
+    }
+)
 
 # Pyomo ships no type information, so its objects are typed through these names.
 _PyomoModel: TypeAlias = pyo.ConcreteModel
@@ -121,6 +144,9 @@ class Outcome:
     duals: dict[str, float] | None
     #: For ``optimal``: whether a probe found a second plan of the same objective (#176).
     alternate: bool = False
+    #: For ``optimal`` and ``feasible``: the relative gap (#347); ``None`` when HiGHS gives
+    #: no bound, or the plan's objective is 0 and the bound is not.
+    gap: float | None = None
 
 
 def clean(value: float, scale: float = 0.0) -> float:
@@ -233,8 +259,37 @@ def _solve_once(model: _PyomoModel, options: Mapping[str, object]) -> _PyomoResu
     )
 
 
-def _status(results: _PyomoResults) -> Status | None:
+def _status(results: _PyomoResults, integer: bool = False) -> Status | None:
+    """The status of a solve. A limit reached with a plan is ``feasible`` only for a program
+    with an integer variable, whose plans HiGHS keeps feasible; a linear program stopped by a
+    limit may hold a basis that breaks a constraint, so it has no status."""
+    found = results.incumbent_objective is not None
+    if integer and found and results.termination_condition in _LIMITS:
+        return "feasible"
     return _STATUSES.get(results.termination_condition)
+
+
+def _gap(results: _PyomoResults, continuous: bool) -> float | None:
+    """HiGHS's relative gap, |incumbent - bound| / |incumbent| (0 for a linear program)."""
+    if continuous:
+        return 0.0
+    incumbent, bound = results.incumbent_objective, results.objective_bound
+    if incumbent is None or bound is None or not math.isfinite(bound):
+        return None
+    if incumbent == 0:
+        return 0.0 if bound == 0 else None
+    return float(abs(incumbent - bound) / abs(incumbent))
+
+
+def options_for(settings: SolverSettings) -> dict[str, object]:
+    """HiGHS's options for a model's ``solver`` settings (#347): ``time_limit`` in seconds
+    and ``mip_rel_gap``."""
+    options: dict[str, object] = {}
+    if settings.time_limit is not None:
+        options["time_limit"] = float(settings.time_limit)
+    if settings.mip_gap is not None:
+        options["mip_rel_gap"] = float(settings.mip_gap)
+    return options
 
 
 def _nothing(status: Status) -> Outcome:
@@ -265,11 +320,14 @@ def solve(
     results = _solve_once(built.model, given)
     if results.termination_condition == TerminationCondition.infeasibleOrUnbounded:
         results = _solve_once(built.model, {**given, **_PRESOLVE_OFF})
-    status = _status(results)
+    status = _status(results, integer=not continuous)
     if status is None:
         raise SolverStopped(results.termination_condition.name)
-    if status != "optimal":
+    if status not in ("optimal", "feasible"):
         return _nothing(status)
+    gap = _gap(results, continuous)
+    if status == "optimal" and (gap is None or gap > PROVEN_GAP):
+        status = "feasible"
     loader = results.solution_loader
     loader.load_vars()
     values = _reported_values(program, built)
@@ -278,7 +336,7 @@ def solve(
         for item in program.constraints
     }
     duals: dict[str, float] | None = None
-    if continuous:
+    if continuous and status == "optimal":
         # An integer program has none: get_duals() raises NoDualsError for it.
         found = loader.get_duals()
         duals = {
@@ -288,7 +346,9 @@ def solve(
     objective = clean(
         float(pyo.value(built.model.objective)), _size(program.objective.linear, values)
     )
-    found = Outcome("optimal", objective, values, slacks, duals)
+    found = Outcome(status, objective, values, slacks, duals, gap=gap)
+    if status == "feasible":
+        return found
     return replace(found, alternate=_has_alternate(program, found, given, stop))
 
 

@@ -54,10 +54,11 @@ TOP_LEVEL_KEYS = [
     "objective",
     "sets",
     "tables",
+    "solver",
     "run",
 ]
 PROCESS_ONLY = ["components", "connections", "experiments", "objectives"]
-OPTIMIZATION_ONLY = ["variables", "objective", "sets", "tables"]
+OPTIMIZATION_ONLY = ["variables", "objective", "sets", "tables", "solver"]
 
 
 #: A minor above the reader's, which it does not open.
@@ -561,7 +562,7 @@ def test_unknown_top_level_key_hint_lists_the_keys_of_the_model_domain() -> None
     issue = only(schema_pass(document))
     assert issue.hint == (
         "Remove 'notes' or correct its spelling. The keys allowed here are: format_version, "
-        "meta, domain, parameters, constraints, variables, objective, sets, tables, run."
+        "meta, domain, parameters, constraints, variables, objective, sets, tables, solver, run."
     )
 
 

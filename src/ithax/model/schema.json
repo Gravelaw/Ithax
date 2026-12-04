@@ -35,6 +35,11 @@
       }
     },
     "tables": {"type": "object", "additionalProperties": {"$ref": "#/$defs/table"}},
+    "solver": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"time_limit": {}, "mip_gap": {}}
+    },
     "run": {"$ref": "#/$defs/run"}
   },
   "allOf": [
@@ -47,7 +52,8 @@
           "variables": {"not": {}},
           "objective": {"not": {}},
           "sets": {"not": {}},
-          "tables": {"not": {}}
+          "tables": {"not": {}},
+          "solver": {"not": {}}
         }
       }
     },

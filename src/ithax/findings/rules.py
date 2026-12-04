@@ -520,6 +520,20 @@ def _tight_text(tight: Sequence[str], constrained: bool) -> str:
     return f", with {_listed(named)} tight."
 
 
+def _stopped_text(gap: object) -> str:
+    """The sentence a ``feasible`` answer adds (#347): the solve stopped at its limit, and
+    the gap, as a percentage to three significant figures, when it is known."""
+    if not isinstance(gap, int | float):
+        return (
+            " The solve stopped at its limit with this plan; how far it is from the best "
+            "possible is not known."
+        )
+    return (
+        " The solve stopped at its limit with this plan, which is within "
+        f"{figures(gap * 100, 3)}% of the best possible."
+    )
+
+
 def _program_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
     status = summary["status"]
     if status == "infeasible":
@@ -548,6 +562,9 @@ def _program_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
         "variables": dict(variables),
         "tight": list(tight),
     }
+    if status == "feasible":
+        text += _stopped_text(summary.get("gap"))
+        evidence["gap"] = summary.get("gap")
     # The adapter's W211 (#176; owner option B): other plans reach the same objective.
     if any(issue.get("code") == "W211" for issue in summary["warnings"]):
         text += " Other plans reach the same objective; this is one of them."
