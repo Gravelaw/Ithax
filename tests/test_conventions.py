@@ -414,3 +414,83 @@ def test_unbounded_loops_finds_each_form() -> None:
     assert unbounded_loops("while 1:\n    pass\n") == [1]
     assert unbounded_loops("while True:  # bound: deadline\n    pass\n") == []
     assert unbounded_loops("while x:\n    pass\nwhile False:\n    pass\n") == []
+
+
+# Nothing a run starts leaves the run worker's process group (#316): the group is how a stop
+# reaches every process an engine starts (ithax.runs.groups). A new session or process group
+# anywhere else in src fails here, so an adapter cannot escape the group silently; an
+# engine that needs one must stop it itself, and is added below with the reason.
+GROUP_ESCAPES = frozenset(
+    {
+        "start_new_session",
+        "process_group",
+        "preexec_fn",
+        "creationflags",
+        "setsid",
+        "setpgid",
+        "setpgrp",
+        "CREATE_NEW_PROCESS_GROUP",
+        "DETACHED_PROCESS",
+    }
+)
+#: (file under src/ithax, function): why it may.
+GROUP_ESCAPE_ALLOWED = {
+    # The run worker's own group: the worker leads it and the service adopts it.
+    ("runs/groups.py", "lead_group"): "the worker becomes its group's leader",
+    ("runs/groups.py", "adopt_group"): "the service makes the worker a group leader",
+    # These detach the service itself from the launcher or the MCP server, so that it
+    # outlives them; the service is not a run's child.
+    ("launcher/launch.py", "detach_options"): "starts the service, not a run",
+    ("mcp/client.py", "detached_options"): "starts the service, not a run",
+    # The Windows flags those two functions use, defined at module level beside them.
+    ("launcher/launch.py", ""): "the Windows flags of detach_options",
+    ("mcp/client.py", ""): "the Windows flags of detached_options",
+}
+
+
+def group_escapes(source: str) -> list[tuple[str, int, str]]:
+    """Each (enclosing function, line, name) where ``source`` uses a name in
+    ``GROUP_ESCAPES``: a keyword argument, an attribute, or a name."""
+    found: list[tuple[str, int, str]] = []
+
+    def visit(node: ast.AST, function: str) -> None:
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            function = node.name
+        name = None
+        if isinstance(node, ast.keyword):
+            name = node.arg
+        elif isinstance(node, ast.Attribute):
+            name = node.attr
+        elif isinstance(node, ast.Name | ast.Constant) and isinstance(
+            getattr(node, "id", getattr(node, "value", None)), str
+        ):
+            name = getattr(node, "id", None) or str(getattr(node, "value", ""))
+        for escape in GROUP_ESCAPES:
+            if name is not None and (name == escape or name.lstrip("_") == escape):
+                found.append((function, getattr(node, "lineno", 0), escape))
+        for child in ast.iter_child_nodes(node):
+            visit(child, function)
+
+    visit(ast.parse(source), "")
+    return found
+
+
+def test_no_process_leaves_the_run_workers_group_outside_the_allowed_places() -> None:
+    escapes = [
+        f"{path.relative_to(SRC)}:{line} {name} in {function or 'the module'}"
+        for path in sorted(SRC.rglob("*.py"))
+        for function, line, name in group_escapes(path.read_text(encoding="utf-8"))
+        if (str(path.relative_to(SRC)), function) not in GROUP_ESCAPE_ALLOWED
+    ]
+    assert escapes == []
+
+
+def test_group_escapes_finds_each_way_out() -> None:
+    assert group_escapes("subprocess.Popen(c, start_new_session=True)\n") == [
+        ("", 1, "start_new_session")
+    ]
+    assert group_escapes("def f():\n    os.setsid()\n") == [("f", 2, "setsid")]
+    assert group_escapes("Popen(c, process_group=0)\n")[0][2] == "process_group"
+    assert group_escapes("Popen(c, preexec_fn=os.setpgrp)\n") != []
+    assert group_escapes("x = {'start_new_session': True}\n") == [("", 1, "start_new_session")]
+    assert group_escapes("Popen(c)\n") == []
