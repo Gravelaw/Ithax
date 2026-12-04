@@ -247,7 +247,7 @@
         "dimension": "time"
       }
     ],
-    "metrics": ["stock.mean", "stockouts", "orders"]
+    "metrics": ["stock.mean", "stockouts", "orders", "queue_length.mean", "queue_length.max"]
   },
   "resource_pool": {
     "type": "resource_pool",
