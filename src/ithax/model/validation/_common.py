@@ -1,0 +1,346 @@
+"""Shared by the meaning pass's rule groups: identifier patterns, reserved ids, the
+cases a parameter's values give, the values of settings, and the wording helpers.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from fractions import Fraction
+from typing import Literal
+
+from ithax.model.catalogue import (
+    DISTRIBUTIONS,
+    PROCESS_TYPES,
+    FieldKind,
+    SettingKind,
+    SettingSpec,
+)
+from ithax.model.issues import Issue, pointer
+from ithax.model.model import (
+    Component,
+    Distribution,
+    Endpoint,
+    Model,
+    ParameterValue,
+    ParamRef,
+    Scalar,
+    SettingValue,
+)
+from ithax.model.units import UNIT_SIZES, Dimension, Quantity, in_unit
+
+Segment = str | int
+
+
+# Spec 1 "Identifiers". Matched with ``fullmatch``: ``$`` would also match before a final
+# newline.
+IDENTIFIER_PATTERN = re.compile(r"[a-z][a-z0-9_]{0,63}")
+
+
+# Spec 1 "Identifiers": reserved ids and why.
+RESERVED_COMPONENT_IDS: dict[str, str] = {
+    "model": "'model' is the prefix of metrics of the whole model, such as 'model.wip.mean'",
+    "optimizer": "'optimizer' is the random-stream key of the simulation-based search",
+}
+
+
+RESERVED_SCENARIO_ID = "default"
+
+
+_DEFAULT_REASON = "'default' is the id of the scenario an experiment has when it lists no scenarios"
+
+
+# Spec 2 "Block reference", "Targets": a server (or pool) takes at most one of each.
+_ONE_PER_TARGET: dict[str, str] = {
+    "schedule": "a server or resource pool may have only one schedule",
+    "failure": "a server may have only one failure",
+}
+
+
+# What a setting or distribution field takes: a whole number, a plain number or a time.
+Expects = Literal["integer", "number", "quantity"]
+
+
+# The parameter types that fit each, and how a message names it (spec 1 "Parameters": an
+# `integer` is a whole number, a `number` a plain number, a `quantity` a time).
+_FITS: dict[Expects, tuple[str, ...]] = {
+    "integer": ("integer",),
+    "number": ("integer", "number"),
+    "quantity": ("quantity",),
+}
+
+
+@dataclass(frozen=True)
+class _Case:
+    """Values of parameters that a check is made with: ``values`` replaces the ``value``
+    of the parameters it names; ``text`` says so in a message ("" for none)."""
+
+    values: Mapping[str, ParameterValue]
+    text: str
+
+
+def _magnitude(value: int | float | Quantity) -> int | float:
+    return value.magnitude if isinstance(value, Quantity) else value
+
+
+def _resolve(model: Model, scalar: Scalar, case: _Case) -> int | float:
+    if isinstance(scalar, ParamRef):
+        value = case.values.get(scalar.parameter, model.parameters[scalar.parameter].value)
+        return _magnitude(value)
+    return _magnitude(scalar)
+
+
+@dataclass(frozen=True)
+class _Slot:
+    """One number or time a component's setting or distribution field holds."""
+
+    at: tuple[Segment, ...]
+    where: str  # as in "the 'capacity' setting of 'till'"
+    component: str
+    value: Scalar
+    expects: Expects
+    spec: SettingSpec | None  # the setting, for its minimum; None for a distribution field
+
+
+@dataclass(frozen=True)
+class _Use:
+    """One distribution a component's setting holds."""
+
+    at: tuple[Segment, ...]
+    where: str
+    component: str
+    distribution: Distribution
+    dimension: Dimension
+
+
+def _setting_values(
+    index: int, component: Component
+) -> tuple[
+    list[_Slot], list[_Use], list[tuple[SettingSpec, SettingValue, tuple[Segment, ...], str]]
+]:
+    """The slots and distributions of a component, and every setting value with its spec,
+    path and description (for the checks on arrays and objects)."""
+    slots: list[_Slot] = []
+    uses: list[_Use] = []
+    values: list[tuple[SettingSpec, SettingValue, tuple[Segment, ...], str]] = []
+
+    def walk(
+        spec: SettingSpec, value: SettingValue, at: tuple[Segment, ...], where: str, one: bool
+    ) -> None:
+        values.append((spec, value, at, where))
+        if spec.many and not one:
+            assert isinstance(value, tuple)
+            for number, item in enumerate(value):
+                walk(spec, item, (*at, number), f"item {number + 1} of {where}", True)
+            return
+        if spec.kind is SettingKind.NUMBER or spec.kind is SettingKind.QUANTITY:
+            assert isinstance(value, int | float | Quantity | ParamRef)
+            expects: Expects = (
+                "quantity"
+                if spec.kind is SettingKind.QUANTITY
+                else "integer"
+                if spec.integer
+                else "number"
+            )
+            slots.append(_Slot(at, where, component.id, value, expects, spec))
+        elif spec.kind is SettingKind.DISTRIBUTION:
+            assert isinstance(value, Distribution) and spec.dimension is not None
+            uses.append(_Use(at, where, component.id, value, spec.dimension))
+            slots.extend(_field_slots(at, where, component.id, value, spec.dimension))
+        elif spec.kind is SettingKind.OBJECT:
+            assert isinstance(value, Mapping)
+            if spec.values is not None:
+                for key, item in value.items():
+                    walk(
+                        spec.values,
+                        item,
+                        (*at, key),
+                        f"the {spec.values.name} of {_quote(key)} in {where}",
+                        False,
+                    )
+            else:
+                for field in spec.fields:
+                    if field.name in value:
+                        walk(
+                            field,
+                            value[field.name],
+                            (*at, field.name),
+                            f"the '{field.name}' of {where}",
+                            False,
+                        )
+
+    block = PROCESS_TYPES[component.type]
+    for spec in block.settings:
+        if spec.name in component.settings:
+            walk(
+                spec,
+                component.settings[spec.name],
+                ("components", index, "params", spec.name),
+                f"the '{spec.name}' setting of {_quote(component.id)}",
+                False,
+            )
+    return slots, uses, values
+
+
+def _field_slots(
+    at: tuple[Segment, ...],
+    where: str,
+    component: str,
+    distribution: Distribution,
+    dimension: Dimension,
+) -> Iterator[_Slot]:
+    spec = DISTRIBUTIONS[distribution.dist]
+    kinds = {field.name: field.kind for form in spec.forms for field in form}
+    for name, value in distribution.fields.items():
+        plain = kinds[name] is FieldKind.NUMBER or dimension is Dimension.DIMENSIONLESS
+        yield _Slot(
+            (*at, name),
+            f"the '{name}' field of {where}",
+            component,
+            value,
+            "number" if plain else "quantity",
+            None,
+        )
+    for number, value in enumerate(distribution.values or ()):
+        yield _Slot(
+            (*at, "values", number),
+            f"value {number + 1} of the 'values' field of {where}",
+            component,
+            value,
+            "number" if dimension is Dimension.DIMENSIONLESS else "quantity",
+            None,
+        )
+
+
+def _fits(model: Model, value: Scalar, expects: Expects) -> bool:
+    """False for a reference to an unknown parameter or one of a type that does not fit."""
+    if not isinstance(value, ParamRef):
+        return True
+    parameter = model.parameters.get(value.parameter)
+    return parameter is not None and parameter.type in _FITS[expects]
+
+
+def _first_by_id(components: Sequence[Component]) -> dict[str, Component]:
+    """Components by id; with a repeated id (E110), the first of them."""
+    by_id: dict[str, Component] = {}
+    for component in components:
+        by_id.setdefault(component.id, component)
+    return by_id
+
+
+# A hint lists the model's component ids only when there are this many or fewer.
+_LISTED_IDS = 12
+
+
+def _known_ids_hint(ids: Sequence[str]) -> str:
+    if not ids:
+        return "Add the component, or remove the connection."
+    if len(ids) > _LISTED_IDS:
+        return "Correct the id to one of the model's components."
+    return f"Correct the id; the model's components are {_words(ids, last='and')}."
+
+
+def _listed(names: Sequence[str]) -> str:
+    """``: 'a' or 'b'`` for a short list; ``, such as 'a', ... or 'l'`` for a long one."""
+    if len(names) > _LISTED_IDS:
+        return f", such as {_words(names[:_LISTED_IDS])}"
+    return f": {_words(names)}"
+
+
+def _text(end: Endpoint) -> str:
+    return f"{end.component}.{end.port}"
+
+
+def _quote(text: str) -> str:
+    return f"'{text}'"
+
+
+def _sentence(text: str) -> str:
+    """``text`` with its first letter in upper case, to open a sentence."""
+    return text[:1].upper() + text[1:]
+
+
+def _number_text(value: int | float) -> str:
+    """A number as a message shows it: ``3``, ``0.95``; never a long one."""
+    if isinstance(value, int):
+        return "a very large whole number" if value.bit_length() > 64 else str(value)
+    if value.is_integer() and abs(value) < 1e15:
+        return str(int(value))
+    return repr(value)
+
+
+# Phase 1 time units above the second, largest first (their sizes: ``UNIT_SIZES``).
+_LARGER_TIME_UNITS = ("d", "h", "min")
+
+
+def _time_text(seconds: int | float) -> str:
+    """A time in seconds as a message shows it, in the largest unit that holds it
+    exactly: ``8 h``, ``90 s``, ``-5 min``."""
+    for unit in _LARGER_TIME_UNITS:
+        count = in_unit(seconds, unit)
+        if abs(seconds) >= UNIT_SIZES[unit] and count is not None and count.is_integer():
+            return f"{_number_text(count)} {unit}"
+    return f"{_number_text(seconds)} s"
+
+
+def _rate_text(per_second: Fraction | float) -> str:
+    """A rate in items per second as a message shows it: per hour to four figures, or
+    per second when the hourly figure is beyond a float (review of PR #165)."""
+    per_hour = in_unit(per_second, "1/h")
+    if per_hour is None:
+        return f"{_figures(Fraction(per_second))} per second"
+    return f"{per_hour:.4g} per hour"
+
+
+def _figures(value: Fraction, digits: int = 4) -> str:
+    """An exact number as a message shows it, to ``digits`` significant figures."""
+    try:
+        return f"{float(value):.{digits}g}"
+    except OverflowError:
+        return "a very large number"
+
+
+def _duration(seconds: Fraction | float, digits: int = 4) -> str:
+    """A time in seconds, to ``digits`` significant figures, in the largest Phase 1 unit
+    it reaches: ``2.5 min``, ``1.53 h``, ``45 s``; beyond the range of a float (the
+    clipped mean of a normal whose fields are near it), ``a very long time``. A
+    ``Fraction`` here is always a mean of finite floats, so its conversion cannot
+    overflow."""
+    value = float(seconds)
+    if not math.isfinite(value):
+        return "a very long time"
+    for unit in _LARGER_TIME_UNITS:
+        shown = in_unit(value, unit)
+        if abs(value) >= UNIT_SIZES[unit] and shown is not None:
+            return f"{shown:.{digits}g} {unit}"
+    return f"{value:.{digits}g} s"
+
+
+def _shown(value: int | float, expects: Expects) -> str:
+    return _time_text(value) if expects == "quantity" else _number_text(value)
+
+
+def _value_text(value: ParameterValue) -> str:
+    if isinstance(value, Quantity):
+        return _time_text(value.magnitude)
+    return _number_text(value)
+
+
+def _words(words: Sequence[str], *, quote: bool = True, last: str = "or") -> str:
+    """``'a', 'b' or 'c'``; callers never pass an empty list."""
+    shown = [_quote(word) if quote else word for word in words]
+    if len(shown) == 1:
+        return shown[0]
+    return ", ".join(shown[:-1]) + f" {last} " + shown[-1]
+
+
+def _issue(
+    code: str,
+    at: Sequence[Segment],
+    message: str,
+    hint: str,
+    component: str | None = None,
+) -> Issue:
+    return Issue(code, component, pointer(*at), message, hint)
