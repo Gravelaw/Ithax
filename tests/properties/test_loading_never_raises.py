@@ -12,6 +12,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from ithax.model.loading import load_document, load_text
+from properties.profiles import examples
 from properties.strategies import JSON_VALUES
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -37,7 +38,7 @@ def test_any_document_gives_a_model_or_an_issue(document: object) -> None:
 
 # No deadline: a valid model reaches the engine discovery and the meaning pass, and the first
 # such call took 920 ms when this test was tried on 2026-11-09.
-@settings(max_examples=300, deadline=None)
+@settings(max_examples=examples(300), deadline=None)
 @given(st.sampled_from(LEAVES), JSON_VALUES)
 def test_the_example_with_one_hostile_leaf_gives_a_model_or_an_issue(
     path: tuple[object, ...], value: object

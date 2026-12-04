@@ -19,6 +19,9 @@ const PROJECT: Project = {
   model_revision: 0,
   path: "/p1",
   available: true,
+  opened: null,
+  template: null,
+  lesson_step: null,
 };
 const OLD = "20261108T090000-AAAAAA";
 const NEXT = "20261108T110000-BBBBBB";
