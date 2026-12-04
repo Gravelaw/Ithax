@@ -110,7 +110,7 @@ def test_spec_1_lists_the_38_schema_and_meaning_codes() -> None:
     E176 to E178 (sets and tables of an indexed optimization model), so there are 33; #84
     adds W203 (a failure on a server of capacity above 1) and #80 E179 (a plan with nothing
     to decide), so there are 35; #95 adds W204 (a process model with no blocks), so there are
-    36; #256 adds E126 (overlapping shifts), so there are 37; #352 adds W205 (a source whose
+    36; #256 adds E198 (overlapping shifts), so there are 37; #352 adds W500 (a source whose
     rates are all zero), so there are 38."""
     assert len(spec_1_issue_codes()) == 38
     assert ("E175", "meaning") in spec_1_issue_codes()

@@ -273,7 +273,7 @@ def range_issues(model: Model) -> list[Issue]:
     - a shift that does not end after it starts, or ends after the schedule's ``period``
       (spec 2 "Schedule": start and end lie within ``period``);
 
-    and E126 for shifts of one schedule that overlap (``_overlap_issues``).
+    and E198 for shifts of one schedule that overlap (``_overlap_issues``).
 
     A value from a parameter is checked for every value the model gives the parameter;
     a reference with E150 or E152 is skipped.
@@ -426,7 +426,7 @@ def _interval_issues(
     period_spec: SettingSpec,
 ) -> list[Issue]:
     """E123 for an interval that does not end after it starts or ends after the period,
-    then E126 for intervals that overlap (``_overlap_issues``)."""
+    then E198 for intervals that overlap (``_overlap_issues``)."""
     assert isinstance(period, Quantity | ParamRef) and period_spec.minimum is not None
     issues: list[Issue] = []
     period_bad = _fits(model, period, "quantity") and (
@@ -495,7 +495,7 @@ def _bounds_issue(
 def _overlap_issues(
     model: Model, component: str, words: _Intervals, intervals: list[tuple[int, Scalar, Scalar]]
 ) -> list[Issue]:
-    """E126 for an interval that overlaps an earlier one of the same setting: shifts of one
+    """E198 for an interval that overlaps an earlier one of the same setting: shifts of one
     schedule (spec 2 "Schedule"; M4-29, #256) or pieces of one ``arrival_rate`` (#352),
     checked for every value the model gives a parameter. Each interval is reported once,
     against the first earlier one it overlaps; intervals that touch (one ends where the
@@ -512,7 +512,7 @@ def _overlap_issues(
             (a, b, c, d), case = failure
             issues.append(
                 _issue(
-                    "E126",
+                    "E198",
                     (*words.at, number, "start"),
                     f"In {words.container}, item {number + 1} ('start' {_time_text(c)}, "
                     f"'end' {_time_text(d)}) overlaps item {other + 1} ('start' "

@@ -6,7 +6,7 @@ Format 0.4 adds it: a file of an older minor holding it is E100. A source takes 
 one of ``interarrival`` and ``arrival_rate``, and no ``first_arrival`` with the latter;
 a piece's ``rate`` is a rate quantity written out (not a plain number, a time or a
 parameter), at least 0; pieces lie within the period, end after they start and do not
-overlap; all rates zero is W205; W201 uses the mean rate over the period.
+overlap; all rates zero is W500; W201 uses the mean rate over the period.
 """
 
 import copy
@@ -108,7 +108,7 @@ def test_overlapping_pieces_are_e126_and_touching_pieces_are_not() -> None:
     document = day()
     params(document)["arrival_rate"]["pieces"][1]["start"] = "11 h"
     [issue] = issues(document)
-    assert (issue.code, issue.path) == ("E126", f"{RATE}/pieces/1/start")
+    assert (issue.code, issue.path) == ("E198", f"{RATE}/pieces/1/start")
     assert issue.message == (
         "In the 'pieces' of the 'arrival_rate' setting of 'arrivals', item 2 ('start' 11 h, "
         "'end' 17 h) overlaps item 1 ('start' 8 h, 'end' 12 h); pieces must not overlap."
@@ -120,7 +120,7 @@ def test_every_rate_zero_is_w205() -> None:
     for piece in params(document)["arrival_rate"]["pieces"]:
         piece["rate"] = "0 1/h"
     [issue] = issues(document)
-    assert (issue.code, issue.severity, issue.path) == ("W205", "warning", RATE)
+    assert (issue.code, issue.severity, issue.path) == ("W500", "warning", RATE)
     assert issue.component == "arrivals"
     assert "creates no items" in issue.message
 

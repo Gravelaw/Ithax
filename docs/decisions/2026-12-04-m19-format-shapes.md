@@ -80,7 +80,7 @@ Every addition takes the next free format minor when its PR merges (spec 1 "Vers
   benchmark with a known answer and a file in `tests/compat/models/`.
 - A setting of a newer minor in an older file is E100 (`ithax.model.schema.NEWER_SETTINGS`,
   one row per addition).
-- #352 adds W205 (a source whose rates are all zero) and uses E126 for overlapping pieces
+- #352 adds W500 (a source whose rates are all zero) and uses E198 for overlapping pieces
   as for overlapping shifts.
 
 ## Dependencies added

@@ -1412,7 +1412,7 @@ def test_many_parameters_are_checked_at_all_lowest_and_all_highest_bounds() -> N
     assert issue.message.count("at its 'min'") == 13
 
 
-# --- E126: shifts of one schedule that overlap (spec 2 "Schedule"; M4-29, #256) ------------
+# --- E198: shifts of one schedule that overlap (spec 2 "Schedule"; M4-29, #256) ------------
 
 
 def test_overlapping_shifts_are_e126_at_the_later_shift() -> None:
@@ -1423,7 +1423,7 @@ def test_overlapping_shifts_are_e126_at_the_later_shift() -> None:
     ]
     issues = [issue for issue in range_issues(built(added(coffee(), schedule(shifts))))]
     assert [(issue.code, issue.path) for issue in issues] == [
-        ("E126", "/components/3/params/shifts/2/start")
+        ("E198", "/components/3/params/shifts/2/start")
     ]
     assert issues[0].component == "rota"
     assert issues[0].message == (
@@ -1451,7 +1451,7 @@ def test_overlap_is_checked_for_every_parameter_value() -> None:
     ]
     document = added(coffee(), schedule(shifts))
     document["parameters"]["close"] = {"value": "8 h", "type": "quantity", "max": "10 h"}
-    issue = only(range_issues(built(document)), "E126", "/components/3/params/shifts/1/start")
+    issue = only(range_issues(built(document)), "E198", "/components/3/params/shifts/1/start")
     assert "('start' 0 s, 'end' 10 h) with the parameter 'close' at its 'max'" in issue.message
 
 

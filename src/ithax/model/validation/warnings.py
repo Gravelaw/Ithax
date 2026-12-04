@@ -367,7 +367,7 @@ def _per_period(table: Mapping[str, SettingValue]) -> Fraction | None:
 
 
 def silent_source_issues(model: Model) -> list[Issue]:
-    """W205 (#352; judge decision on #359) for a source whose ``arrival_rate`` has every
+    """W500 (#352; judge decision on #359) for a source whose ``arrival_rate`` has every
     rate zero (or no pieces): it creates no items."""
     issues: list[Issue] = []
     for index, component in enumerate(model.components):
@@ -376,7 +376,7 @@ def silent_source_issues(model: Model) -> list[Issue]:
             continue
         issues.append(
             _issue(
-                "W205",
+                "W500",
                 ("components", index, "params", "arrival_rate"),
                 f"Every rate in the 'arrival_rate' of {_quote(component.id)} is 0, so it "
                 "creates no items.",

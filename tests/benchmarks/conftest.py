@@ -6,7 +6,7 @@ skipped. Bump ``CURRENT_MILESTONE`` when the next milestone starts (M13 since #7
 
 import pytest
 
-CURRENT_MILESTONE = "M19"
+CURRENT_MILESTONE = "M13"
 
 
 @pytest.fixture

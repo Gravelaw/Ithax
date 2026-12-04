@@ -149,7 +149,7 @@ def test_a_unit_busy_when_capacity_falls_finishes_then_stops(make_model: ModelMa
 
 def test_a_shift_never_exceeds_the_nominal_capacity(make_model: ModelMaker) -> None:
     """A shift of 3 on a server of 1 gives 1. Overlapping shifts, which added up before
-    M19, are E126 (spec 2 "Schedule"; #256), so the model loader refuses them."""
+    M19, are E198 (spec 2 "Schedule"; #256), so the model loader refuses them."""
     over = [
         source("10 s", max_items=3),
         server(capacity=1, service="100 s"),

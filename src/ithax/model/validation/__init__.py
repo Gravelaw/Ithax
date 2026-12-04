@@ -31,7 +31,7 @@ ranges"):
   parameter whose ``type`` does not fit the setting or field that refers to it).
 - ``range_issues``: E123 for a number or time below the smallest value its setting takes
   (the catalogue's ``minimum``), a branch with no routes, weights that are all zero, and a
-  shift that does not end after it starts or ends after its ``period``; and E126 for
+  shift that does not end after it starts or ends after its ``period``; and E198 for
   shifts of one schedule that overlap.
 - ``distribution_issues``: E160 for distribution fields that are inconsistent (spec 1
   "Distributions" and its E160 row).
@@ -155,7 +155,7 @@ def value_issues(model: Model) -> list[Issue]:
 def meaning_pass(model: Model, data: DataIndex = EMPTY_DATA_INDEX) -> list[Issue]:
     """The meaning pass: part A (identifiers, settings that name things, connections),
     then part B (parameters, references, ranges, distributions, data, experiments,
-    metrics), then the warnings (W200 to W205). ``data`` is the project's data index
+    metrics), then the warnings (W200 to W204, W500). ``data`` is the project's data index
     (default: nothing imported).
 
     E102 is not here: the loader checks it before building (``engine_issues``).
