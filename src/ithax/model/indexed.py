@@ -31,6 +31,7 @@ from ithax.model.model import (
     Term,
     Variable,
 )
+from ithax.strict_json import floats_exactly
 
 __all__ = ["CoefficientTooLarge", "combinations", "expand", "expanded_name"]
 
@@ -41,11 +42,16 @@ class CoefficientTooLarge(Exception):
     float. ``constraint`` is the declared constraint's position, ``None`` for the objective;
     ``term`` the term's position; ``variable`` the expanded name (review of PR #53)."""
 
-    def __init__(self, constraint: int | None, term: int, variable: str) -> None:
+    def __init__(
+        self, constraint: int | None, term: int, variable: str, inexact: bool = False
+    ) -> None:
         super().__init__(f"the coefficients of {variable} add up to a number too large")
         self.constraint = constraint
         self.term = term
         self.variable = variable
+        #: The sum is a whole number a float cannot hold exactly (E197, #259), not one too
+        #: large for a float at all (E123).
+        self.inexact = inexact
 
 
 def expanded_name(identifier: str, members: Sequence[str]) -> str:
@@ -96,6 +102,8 @@ def _linear(
             # Float addition overflows to infinity without raising (review of PR #53).
             if isinstance(total, float) and not math.isfinite(total):
                 raise CoefficientTooLarge(constraint, position, name)
+            if not floats_exactly(total):
+                raise CoefficientTooLarge(constraint, position, name, inexact=True)
             coefficients[name] = total
     return MappingProxyType(coefficients)
 

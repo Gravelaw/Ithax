@@ -57,3 +57,33 @@ def test_the_example_with_one_hostile_leaf_gives_a_model_or_an_issue(
 def test_any_bytes_or_text_gives_a_model_or_an_issue(text: bytes | str) -> None:
     result = load_text(text)
     assert result.model is not None or result.issues
+
+
+PRODUCT_MIX = json.loads(
+    (Path(__file__).resolve().parents[2] / "benchmarks" / "product_mix" / "model.json").read_text(
+        "utf-8"
+    )
+)
+
+
+@settings(max_examples=examples(300), deadline=None)
+@given(
+    st.integers(min_value=-(10**400), max_value=10**400)
+    | st.integers(min_value=2**52, max_value=2**64),
+    st.sampled_from([("constraints", 0, "rhs"), ("objective", "linear", "chairs")]),
+)
+def test_a_whole_number_in_an_optimization_model_is_e197_exactly_when_inexact(
+    number: int, path: tuple[object, ...]
+) -> None:
+    # #259: a whole number loads when a float holds it exactly, and is E197 otherwise.
+    document = copy.deepcopy(PRODUCT_MIX)
+    holder = document
+    for key in path[:-1]:
+        holder = holder[key]
+    holder[path[-1]] = number
+    codes = [issue.code for issue in load_document(document).issues if issue.code == "E197"]
+    try:
+        exact = int(float(number)) == number
+    except OverflowError:
+        exact = False
+    assert codes == ([] if exact else ["E197"])
