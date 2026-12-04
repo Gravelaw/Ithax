@@ -246,6 +246,47 @@ def test_the_readers_make_paths_absolute(tmp_path: Path, monkeypatch: pytest.Mon
     assert tc.env_command("TRIAL_MISSING") is None
 
 
+IMPORTER = Path(__file__).resolve().parent / "research_trial_import.py"
+ALL_TRIALS = [RESEARCH / "spec-5-trials", *TRIALS]
+TRIAL_MODULES = sorted(p for folder in ALL_TRIALS for p in folder.rglob("*.py"))
+
+
+@pytest.mark.parametrize("path", TRIAL_MODULES, ids=lambda p: str(p.relative_to(RESEARCH)))
+def test_every_trial_module_imports(path: Path) -> None:
+    """Each trial imports in a fresh interpreter, from its own folder, with engines that are
+    not installed stubbed; work happens only under ``main()`` (review of #303, eighth
+    finding: five CalculiX trials failed at import after a refactor)."""
+    done = subprocess.run(
+        [sys.executable, "-I", str(IMPORTER), str(path)],
+        capture_output=True,
+        text=True,
+        timeout=TIMEOUT_S * 2,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+
+
+def test_the_import_check_finds_a_missing_name(tmp_path: Path) -> None:
+    (tmp_path / "helper.py").write_text("def present() -> int:\n    return 1\n")
+    (tmp_path / "trial.py").write_text(
+        "import helper\nimport no_such_engine\nX = helper.absent()\n"
+    )
+    done = subprocess.run(
+        [sys.executable, "-I", str(IMPORTER), str(tmp_path / "trial.py")],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode != 0 and "AttributeError" in done.stderr
+    (tmp_path / "trial.py").write_text(
+        "import helper\nimport no_such_engine\nX = helper.present()\n"
+    )
+    ok = subprocess.run(
+        [sys.executable, "-I", str(IMPORTER), str(tmp_path / "trial.py")], check=False
+    )
+    assert ok.returncode == 0
+
+
 def test_the_check_passes_the_helper() -> None:
     assert not OTHER_WAYS.search("done = run_supervised(cmd, 600.0, cwd=folder, check=True)")
 

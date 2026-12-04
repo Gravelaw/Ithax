@@ -24,7 +24,7 @@ import ccxlib
 import gmsh
 
 W2, L2, R, SIG = 50.0, 150.0, 10.0, 100.0
-RUNS = ccxlib.env_path("TRIAL_RUNS", "/tmp/ithax-ccx-runs")
+RUNS = ccxlib.runs_folder()
 
 
 def build(hole_size: float) -> ccxlib.Mesh:

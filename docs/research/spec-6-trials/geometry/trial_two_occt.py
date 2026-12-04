@@ -30,18 +30,24 @@ else:
     import gmsh
 # isort: on
 
-print(f"order={order} build123d {bd.__version__} gmsh {gmsh.__version__}")
-with tempfile.TemporaryDirectory() as d:
-    step = Path(d) / "box.step"
-    bd.export_step(bd.Box(10, 20, 30), step)
-    gmsh.initialize(["-noenv"])
-    gmsh.option.setNumber("General.Terminal", 0)
-    gmsh.model.occ.importShapes(str(step))
-    gmsh.model.occ.synchronize()
-    vol = gmsh.model.occ.getMass(3, 1)
-    gmsh.option.setNumber("Mesh.MeshSizeMax", 5.0)
-    gmsh.model.mesh.generate(3)
-    tags, _, _ = gmsh.model.mesh.getNodes()
-    print(f"  gmsh volume of build123d box={vol:.6f} (exact 6000), nodes={len(tags)}")
-    gmsh.finalize()
-print("  ok")
+
+def main() -> None:
+    print(f"order={order} build123d {bd.__version__} gmsh {gmsh.__version__}")
+    with tempfile.TemporaryDirectory() as d:
+        step = Path(d) / "box.step"
+        bd.export_step(bd.Box(10, 20, 30), step)
+        gmsh.initialize(["-noenv"])
+        gmsh.option.setNumber("General.Terminal", 0)
+        gmsh.model.occ.importShapes(str(step))
+        gmsh.model.occ.synchronize()
+        vol = gmsh.model.occ.getMass(3, 1)
+        gmsh.option.setNumber("Mesh.MeshSizeMax", 5.0)
+        gmsh.model.mesh.generate(3)
+        tags, _, _ = gmsh.model.mesh.getNodes()
+        print(f"  gmsh volume of build123d box={vol:.6f} (exact 6000), nodes={len(tags)}")
+        gmsh.finalize()
+    print("  ok")
+
+
+if __name__ == "__main__":
+    main()

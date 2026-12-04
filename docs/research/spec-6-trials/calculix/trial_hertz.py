@@ -31,7 +31,7 @@ import ccxlib
 import gmsh
 
 R, E, NU = 10.0, 210000.0, 0.3
-RUNS = ccxlib.env_path("TRIAL_RUNS", "/tmp/ithax-ccx-runs")
+RUNS = ccxlib.runs_folder()
 
 
 def build(fine: float) -> ccxlib.Mesh:

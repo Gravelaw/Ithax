@@ -25,7 +25,7 @@ import numpy as np
 
 L, H, B, P = 100.0, 10.0, 10.0, 100.0
 E, NU = 210000.0, 0.3
-RUNS = ccxlib.env_path("TRIAL_RUNS", "/tmp/ithax-ccx-runs")
+RUNS = ccxlib.runs_folder()
 
 
 def build(workdir: Path, kind: str, size: float) -> ccxlib.Mesh:

@@ -36,7 +36,7 @@ import gmsh
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from trial_children import env_command, run_supervised
+from trial_children import env_command, env_path, run_supervised
 
 # Gmsh element type -> (CalculiX type family, corner count, CalculiX edge list
 # for mid-side nodes as pairs of corner indices, face list as corner indices).
@@ -214,6 +214,11 @@ def _write_set(f: TextIO, kw: str, name: str, ids: list[int]) -> None:
 def ccx_binary() -> str:
     """The ccx executable: $CCX if set (e.g. a conda-forge build), else ccx on PATH."""
     return env_command("CCX") or shutil.which("ccx") or "ccx"
+
+
+def runs_folder(default: str = "/tmp/ithax-ccx-runs") -> Path:
+    """Where the trials put their run folders: $TRIAL_RUNS, or ``default``, made absolute."""
+    return env_path("TRIAL_RUNS", default)
 
 
 def ccx_version() -> str:
