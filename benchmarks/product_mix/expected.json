@@ -19,5 +19,19 @@
     "method": "sig_figs_4",
     "source": "Enumeration of the vertices of the feasible region (fundamental theorem of linear programming): (0, 0) 0, (0, 20) 1,600, (45, 0) 2,025, (24, 14) 2,200; the best is the single vertex (24, 14), unique since the duals 1 and 4 are both positive; docs/research/spec-2-benchmark-sources.md, M5",
     "milestone": "M5"
+  },
+  {
+    "metric": "constraints.wood.dual",
+    "value": 1.0,
+    "method": "sig_figs_4",
+    "source": "Dual values solve y_wood (5, 20) + y_labour (10, 15) = (45, 80) at the vertex (24, 14), where both limits bind: y_wood = 1, y_labour = 4, and 400 x 1 + 450 x 4 = 2,200 equals the primal objective (strong duality); docs/research/spec-2-benchmark-sources.md, M5 part; served from M20 (#346)",
+    "milestone": "M20"
+  },
+  {
+    "metric": "constraints.labour.dual",
+    "value": 4.0,
+    "method": "sig_figs_4",
+    "source": "Dual values solve y_wood (5, 20) + y_labour (10, 15) = (45, 80) at the vertex (24, 14), where both limits bind: y_wood = 1, y_labour = 4, and 400 x 1 + 450 x 4 = 2,200 equals the primal objective (strong duality); docs/research/spec-2-benchmark-sources.md, M5 part; served from M20 (#346)",
+    "milestone": "M20"
   }
 ]

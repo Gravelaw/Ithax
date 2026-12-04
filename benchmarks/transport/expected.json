@@ -89,5 +89,54 @@
     "method": "sig_figs_4",
     "source": "LP duality certificate (spec 2 'Benchmark definitions', transport): the plan meets every limit; dual prices u = (0, -3, -2) for the supply limits of north, centre and south and v = (4, 6, 6, 5) for the demand limits of city, harbour, park and market satisfy u <= 0, v >= 0 and cost - u - v >= 0 on every route, with equality on the six used routes; the plan's cost 2,690 equals the dual value -600 - 500 + 720 + 1,320 + 900 + 850 = 2,690, so it is optimal; the unused routes' reduced costs 3, 6, 2, 6, 4 and 4 are positive, so it is unique; checked by tests/benchmarks/test_transport_certificate.py, M10",
     "milestone": "M10"
+  },
+  {
+    "metric": "constraints.supply[north].dual",
+    "value": 0.0,
+    "method": "sig_figs_4",
+    "source": "LP duality certificate (spec 2 'Benchmark definitions', transport): dual prices u = (0, -3, -2) for the supply limits of north, centre and south and v = (4, 6, 6, 5) for the demand limits of city, harbour, park and market; the plan is not degenerate (six used routes and north's unused supply make seven basic values for seven limits), so these prices are the only ones; checked by tests/benchmarks/test_transport_certificate.py; served from M20 (#346)",
+    "milestone": "M20"
+  },
+  {
+    "metric": "constraints.supply[centre].dual",
+    "value": -3.0,
+    "method": "sig_figs_4",
+    "source": "LP duality certificate (spec 2 'Benchmark definitions', transport): dual prices u = (0, -3, -2) for the supply limits of north, centre and south and v = (4, 6, 6, 5) for the demand limits of city, harbour, park and market; the plan is not degenerate (six used routes and north's unused supply make seven basic values for seven limits), so these prices are the only ones; checked by tests/benchmarks/test_transport_certificate.py; served from M20 (#346)",
+    "milestone": "M20"
+  },
+  {
+    "metric": "constraints.supply[south].dual",
+    "value": -2.0,
+    "method": "sig_figs_4",
+    "source": "LP duality certificate (spec 2 'Benchmark definitions', transport): dual prices u = (0, -3, -2) for the supply limits of north, centre and south and v = (4, 6, 6, 5) for the demand limits of city, harbour, park and market; the plan is not degenerate (six used routes and north's unused supply make seven basic values for seven limits), so these prices are the only ones; checked by tests/benchmarks/test_transport_certificate.py; served from M20 (#346)",
+    "milestone": "M20"
+  },
+  {
+    "metric": "constraints.demand[city].dual",
+    "value": 4.0,
+    "method": "sig_figs_4",
+    "source": "LP duality certificate (spec 2 'Benchmark definitions', transport): dual prices u = (0, -3, -2) for the supply limits of north, centre and south and v = (4, 6, 6, 5) for the demand limits of city, harbour, park and market; the plan is not degenerate (six used routes and north's unused supply make seven basic values for seven limits), so these prices are the only ones; checked by tests/benchmarks/test_transport_certificate.py; served from M20 (#346)",
+    "milestone": "M20"
+  },
+  {
+    "metric": "constraints.demand[harbour].dual",
+    "value": 6.0,
+    "method": "sig_figs_4",
+    "source": "LP duality certificate (spec 2 'Benchmark definitions', transport): dual prices u = (0, -3, -2) for the supply limits of north, centre and south and v = (4, 6, 6, 5) for the demand limits of city, harbour, park and market; the plan is not degenerate (six used routes and north's unused supply make seven basic values for seven limits), so these prices are the only ones; checked by tests/benchmarks/test_transport_certificate.py; served from M20 (#346)",
+    "milestone": "M20"
+  },
+  {
+    "metric": "constraints.demand[park].dual",
+    "value": 6.0,
+    "method": "sig_figs_4",
+    "source": "LP duality certificate (spec 2 'Benchmark definitions', transport): dual prices u = (0, -3, -2) for the supply limits of north, centre and south and v = (4, 6, 6, 5) for the demand limits of city, harbour, park and market; the plan is not degenerate (six used routes and north's unused supply make seven basic values for seven limits), so these prices are the only ones; checked by tests/benchmarks/test_transport_certificate.py; served from M20 (#346)",
+    "milestone": "M20"
+  },
+  {
+    "metric": "constraints.demand[market].dual",
+    "value": 5.0,
+    "method": "sig_figs_4",
+    "source": "LP duality certificate (spec 2 'Benchmark definitions', transport): dual prices u = (0, -3, -2) for the supply limits of north, centre and south and v = (4, 6, 6, 5) for the demand limits of city, harbour, park and market; the plan is not degenerate (six used routes and north's unused supply make seven basic values for seven limits), so these prices are the only ones; checked by tests/benchmarks/test_transport_certificate.py; served from M20 (#346)",
+    "milestone": "M20"
   }
 ]
