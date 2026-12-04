@@ -66,7 +66,7 @@ def test_a_failing_example_is_reported_with_its_test_and_replay_line() -> None:
     assert "FAILED test_f.py::test_small - AssertionError:" in body
     assert "Failing example in `test_small`:" in body
     assert "@reproduce_failure('6.170.15', b'AEEygA==')" in body
-    assert "No failing example" not in body
+    assert "No failing example" not in body and "The output's last" not in body
 
 
 def test_the_older_falsifying_example_wording_is_read_too() -> None:
@@ -80,8 +80,70 @@ def test_output_without_an_example_is_reported_by_its_last_lines() -> None:
     log = "\n".join(f"line {n}" for n in range(100)) + "\nERROR tests/properties - boom\n"
     body = fuzz_report.report(log, RUN)
     assert "ERROR tests/properties - boom" in body
-    assert f"its last {fuzz_report.TAIL_LINES} lines" in body
+    assert "No failing example was found for: tests/properties." in body
+    assert f"The output's last {fuzz_report.TAIL_LINES} lines:" in body
     assert "line 41\n" in body and "line 40\n" not in body
+
+
+#: pytest's output for two tests, as Hypothesis 6.170.15 printed it: ``test_two_bugs`` found
+#: two distinct failures, reported as an exception group, and ``test_one_bug`` one.
+GROUP_LOG = (ROOT / "tests" / "fuzz_fixtures" / "exception-group.log").read_text(encoding="utf-8")
+
+
+def test_each_failure_of_an_exception_group_is_reported() -> None:
+    examples = fuzz_report.failing_examples(GROUP_LOG)
+    assert [section for section, _ in examples] == [
+        "test_two_bugs",
+        "test_two_bugs",
+        "test_one_bug",
+    ]
+    small, big, one = (example for _, example in examples)
+    assert small.startswith("Failing test case: test_two_bugs(\n    n=-11,\n)")
+    assert small.endswith(
+        "@reproduce_failure('6.170.15', b'AEH1') as a decorator on your test function"
+    )
+    assert big.startswith("Failing test case: test_two_bugs(\n    n=11,\n)")
+    assert "b'AEEL'" in big and "+----" not in big
+    assert one.startswith("Failing test case: test_one_bug(\n    n=50,\n)")
+    body = fuzz_report.report(GROUP_LOG, RUN)
+    assert body.count("Failing example in `test_two_bugs`:") == 2
+    assert "No failing example" not in body and "The output's last" not in body
+
+
+def test_a_failing_test_without_an_example_beside_others_is_named_with_the_tail() -> None:
+    # Review of PR #331: the tail was added only when no example at all was found, so a
+    # hang or an error beside a found example went unreported.
+    log = GROUP_LOG.replace(
+        "2 failed in 0.19s",
+        "ERROR tests/properties/test_h.py::test_hangs - Failed: Timeout\n3 failed in 0.19s",
+    )
+    body = fuzz_report.report(log, RUN)
+    assert body.count("Failing example in") == 3
+    assert "No failing example was found for: test_hangs." in body
+    assert (
+        "ERROR tests/properties/test_h.py::test_hangs - Failed: Timeout"
+        in body.split("The output's last")[1]
+    )
+
+
+def test_a_hang_stopped_by_the_time_limit_is_reported_with_the_hung_tests_stack() -> None:
+    # Review of PR #331: a hang reached the job's limit and no issue was filed. Now
+    # `timeout --signal=INT` stops pytest first; this is its output, with the stack that
+    # `-o faulthandler_timeout` wrote (pytest 9.2, xdist, 2026-12-04).
+    log = (ROOT / "tests" / "fuzz_fixtures" / "hang.log").read_text(encoding="utf-8")
+    [dump] = fuzz_report.hang_dumps(log)
+    assert dump.startswith("Timeout (0:00:04)!\nThread 0x")
+    assert 'tests/properties/test_hang.py", line 7 in test_hangs' in dump
+    assert "KeyboardInterrupt" not in dump
+    body = fuzz_report.report(log, RUN)
+    assert "A test ran past the time limit; every thread's stack:" in body
+    assert "KeyboardInterrupt" in body.split("The output's last")[1]
+
+
+def test_a_test_is_named_from_its_summary_line() -> None:
+    assert fuzz_report.test_name("FAILED a/b.py::test_x[SIGINT] - boom") == "test_x[SIGINT]"
+    assert fuzz_report.test_name("ERROR a/b.py::C::test_y") == "test_y"
+    assert fuzz_report.test_name("ERROR a/b.py - collection") == "a/b.py"
 
 
 def test_a_long_report_is_cut_below_githubs_limit() -> None:
@@ -111,7 +173,7 @@ def test_the_workflow_runs_on_schedule_at_length_and_never_gates_a_pr() -> None:
 def test_the_workflow_files_the_report_on_failure() -> None:
     text = WORKFLOW.read_text(encoding="utf-8")
     assert "issues: write" in text
-    assert "if: failure()" in text
+    assert "if: failure() || cancelled()" in text
     assert 'python scripts/fuzz_report.py "$RUNNER_TEMP/fuzz.log" "$RUN_URL"' in text
     assert "/comments" in text and 'repos/$GITHUB_REPOSITORY/issues" -f "title=' in text
 

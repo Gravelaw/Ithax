@@ -23,12 +23,20 @@ schedule, nor how the issue is found again.
 - `.github/workflows/fuzz.yml` runs it at 03:17 UTC each night and by hand, on four xdist
   workers, with a 30-minute limit. It took 110 s on four workers here on 2026-12-04, so the
   limit leaves room for the tests to grow.
+- Its limits stop it cleanly (review of PR #331): pytest runs under
+  `timeout --signal=INT --kill-after=2m 20m`, so a hang ends the test step, not the job, and
+  the report still runs; the step's limit is 25 minutes and the job's 30. A test running past
+  10 minutes has every thread's stack written to the log (pytest's own `faulthandler_timeout`;
+  no new dependency, where pytest-timeout would be one), and the report shows it. The issue
+  step runs on `failure() || cancelled()`.
 - Hypothesis's example database (`.hypothesis`) is kept between runs in the Actions cache,
   saved even when the run fails, so a failing example is tried first the next night.
 - On failure, `scripts/fuzz_report.py` turns pytest's output into the issue body: the run's
   address, the failing tests, and each failing example with its replay line, or the output's
-  last 60 lines when it finds no example. The workflow comments on the open issue titled
-  "Fuzz: a property test failed", found by a search of open issues, or opens one.
+  last 60 lines for any failing test without an example. A test that found several distinct
+  failures prints them as an exception group, whose lines start with `|`; each is read. The
+  workflow comments on the open issue titled "Fuzz: a property test failed", found by a
+  search of open issues, or opens one.
 - `checks.yml` does not run it, and `all-green` does not need it.
 
 ## Consequences

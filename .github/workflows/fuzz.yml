@@ -6,8 +6,9 @@ name: fuzz
 # 110 s on four workers on 2026-12-04; the job's limit is 30 minutes.
 #
 # It never gates a PR: it runs only on its schedule and by hand, and checks.yml's all-green
-# does not need it. A failure opens an issue titled "Fuzz: a property test failed" with the
-# failing examples (scripts/fuzz_report.py), or comments on that issue while it is open.
+# does not need it. A failure, a hang stopped by the time limit, or a cancelled run opens an
+# issue titled "Fuzz: a property test failed" with the failing examples or the hung test's
+# stack (scripts/fuzz_report.py), or comments on that issue while it is open.
 # Hypothesis's example database is kept between runs, so a failing example is tried first
 # the next night until it is fixed.
 
@@ -49,19 +50,25 @@ jobs:
           path: .hypothesis
           key: fuzz-hypothesis-${{ github.run_id }}
           restore-keys: fuzz-hypothesis-
+      # Stopped cleanly before the job's limit, so the report below still runs (review of
+      # PR #331): `timeout` sends SIGINT, which pytest ends on, after 20 minutes, and
+      # SIGKILL 2 minutes later. A test still running after 10 minutes has every thread's
+      # stack written to the log (`faulthandler_timeout`), which names a hung test.
       - name: Run the property tests at length
+        timeout-minutes: 25
         env:
           HYPOTHESIS_PROFILE: nightly
         run: |
           set -o pipefail
-          pytest tests/properties -n 4 2>&1 | tee "$RUNNER_TEMP/fuzz.log"
+          timeout --signal=INT --kill-after=2m 20m \
+            pytest tests/properties -n 4 -o faulthandler_timeout=600 2>&1 | tee "$RUNNER_TEMP/fuzz.log"
       - if: always()
         uses: actions/cache/save@v4
         with:
           path: .hypothesis
           key: fuzz-hypothesis-${{ github.run_id }}
       - name: Open or update the fuzz issue
-        if: failure()
+        if: failure() || cancelled()
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

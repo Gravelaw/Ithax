@@ -137,3 +137,9 @@ that reads input, and say whether the shared helper was bypassed:
   and without a service started; PR #211, three findings). Such a wrapper also closes no
   descriptor it inherits: the AppImage runtime's keepalive pipe is one
   (`test_apprun_keeps_every_descriptor_it_inherits`).
+- a scheduled workflow whose time limit, or a cancel, stops its long work uncleanly or skips
+  its report: a step's `timeout-minutes` signals the shell, not the tool, and a job's cancels
+  every step that runs only on `failure()`. Run each long tool (`pytest`, `mutmut run`) under
+  `timeout --signal=INT --kill-after=<n>m <m>m` with `<m>` below the step's and the job's
+  limits, and run each report step on `failure() || cancelled()` or `always()` (check:
+  `tests/test_workflows.py`; reviews of PRs #331 and #334).
