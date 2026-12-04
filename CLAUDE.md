@@ -59,7 +59,7 @@ spec your issue names.
 
 ## Conventions the tools do not check
 
-- Python 3.11 or later; full type hints; mypy --strict over `src` and `tests`.
+- Python 3.12 or later; full type hints; mypy --strict over `src` and `tests`.
 - Units are converted at load; no unit strings past the model layer.
 - Engines write only inside their run folder.
 - Each new dependency is recorded in a decision record with its licence.
