@@ -43,15 +43,23 @@ jobs:
           uv sync --locked --extra dev --python "$(command -v python)"
           uv pip install --python .venv/bin/python "$MUTMUT"
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      # Stopped cleanly before the step's limit (review of PR #334): `timeout` sends mutmut
+      # itself SIGINT, on which it stops its workers and keeps the results it has, then
+      # SIGKILL 5 minutes later; a run cut short this way is not a failure, and the mutants
+      # it did not try are reported as "not checked".
       - name: Run mutmut
         timeout-minutes: 200
-        run: mutmut run --max-children 4
+        run: timeout --signal=INT --kill-after=5m 190m mutmut run --max-children 4 || [ $? -eq 124 ]
+      # Runs whatever happened above. A results file mutmut cannot read makes
+      # `mutmut results` fail; that failure goes into the report instead of stopping it.
       - name: Write the report
         if: always()
         run: |
-          mutmut results --all true > results.txt
+          status=0
+          mutmut results --all true > results.txt 2> results-errors.txt || status=$?
           mutmut export-cicd-stats || true
-          python scripts/mutation_report.py results.txt > mutation-report.md
+          python scripts/mutation_report.py results.txt --status "$status" \
+            --errors results-errors.txt > mutation-report.md
           head -n 40 mutation-report.md >> "$GITHUB_STEP_SUMMARY"
       - if: always()
         uses: actions/upload-artifact@v4
@@ -60,6 +68,7 @@ jobs:
           path: |
             mutation-report.md
             results.txt
+            results-errors.txt
             mutants/mutmut-cicd-stats.json
           if-no-files-found: warn
           retention-days: 30

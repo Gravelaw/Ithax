@@ -29,8 +29,13 @@ so the tool is recorded here, in the place the freeze names for Phase 2 decision
 - The workflow runs on Sundays at 04:41 UTC and by hand. mutmut makes 10,751 mutants of these
   paths; a local run on four workers, sharing the machine with other checks, tried 5,982 of
   them in 50 minutes (4,997 killed, 816 survived, 146 timed out, 23 with no tests), and the
-  report for those took 8 minutes. So `mutmut run` stops at 200 minutes and the job at 240,
-  and a run cut short is still reported, its untried mutants counted as "not checked". Under
+  report for those took 8 minutes. So `mutmut run` runs under
+  `timeout --signal=INT --kill-after=5m 190m`, inside a 200-minute step in a 240-minute job:
+  SIGINT reaches mutmut itself, which stops its workers and keeps its results (review of PR
+  #334; a step's own limit signals the shell, which left mutmut running), and a run cut
+  short is still reported, its untried mutants counted as "not checked". When
+  `mutmut results` cannot read a results file it fails; its exit status and error output go
+  into the report, which is still published. Under
   CI the `ci` Hypothesis profile applies (derandomized), so a mutant's fate does not depend on
   random examples.
   `scripts/mutation_report.py` writes the counts by status and each mutant not killed, with

@@ -70,13 +70,39 @@ def test_the_command_writes_the_report(tmp_path: Path, capsys: pytest.CaptureFix
     assert "5 mutants; 2 killed." in capsys.readouterr().out
 
 
+def test_a_failed_results_read_is_reported_with_what_was_listed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Review of PR #334: one results file mutmut could not read made `mutmut results` fail,
+    # and under `bash -e` no report was published.
+    results = tmp_path / "results.txt"
+    results.write_text(RESULTS.splitlines(keepends=True)[0], encoding="utf-8")
+    errors = tmp_path / "errors.txt"
+    errors.write_text("json.decoder.JSONDecodeError: Expecting value\n", encoding="utf-8")
+    command = f"{sys.executable} -c 'print(1)'"
+    arguments = [str(results), "--mutmut", command, "--status", "1", "--errors", str(errors)]
+    assert mutation_report.main(arguments) == 0
+    body = capsys.readouterr().out
+    assert "`mutmut results` failed with exit status 1" in body
+    assert "JSONDecodeError: Expecting value" in body
+    assert "1 mutants; 1 killed." in body
+    assert "failed with" not in mutation_report.report({}, str)
+
+
+def test_the_workflow_stops_mutmut_cleanly_and_reports_whatever_happened() -> None:
+    text = WORKFLOW.read_text(encoding="utf-8")
+    assert "timeout --signal=INT --kill-after=5m 190m mutmut run" in text
+    assert "|| [ $? -eq 124 ]" in text
+    assert "|| status=$?" in text and '--status "$status"' in text
+
+
 def test_the_workflow_runs_weekly_publishes_the_report_and_gates_nothing() -> None:
     text = WORKFLOW.read_text(encoding="utf-8")
     on = text.split("\non:\n", 1)[1].split("\n\n", 1)[0]
     assert "schedule:" in on and "workflow_dispatch:" in on
     assert "pull_request" not in on and "push" not in on
     assert "MUTMUT: mutmut==" in text
-    assert "python scripts/mutation_report.py results.txt > mutation-report.md" in text
+    assert "python scripts/mutation_report.py results.txt --status" in text
     assert "actions/upload-artifact@v4" in text and "name: mutation-report" in text
     checks = (ROOT / ".github" / "workflows" / "checks.yml").read_text(encoding="utf-8")
     assert "mutation" not in checks

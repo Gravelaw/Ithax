@@ -7,8 +7,12 @@ mutants by status, and writes a Markdown report: the counts, then each mutant th
 neither killed nor left unchecked by a run cut short, with its status and the diff
 ``mutmut show`` prints for it. The report is published as an artifact; nothing gates on it.
 
-Usage: ``python scripts/mutation_report.py <results file> [--mutmut <command>]``; the
-report goes to standard output.
+When ``mutmut results`` failed (a results file it could not read, as a run cut short can
+leave), its exit status and error output are given with ``--status`` and ``--errors``; the
+report says so first and counts what was read, so it is still published (review of PR #334).
+
+Usage: ``python scripts/mutation_report.py <results file> [--mutmut <command>]
+[--status <n>] [--errors <file>]``; the report goes to standard output.
 """
 
 import argparse
@@ -39,25 +43,36 @@ def statuses(results: str) -> dict[str, str]:
     return found
 
 
-def report(by_name: dict[str, str], show: Callable[[str], str]) -> str:
-    """The report: counts by status, then each mutant not in ``NOT_SHOWN`` with
-    ``show(name)``."""
+def report(
+    by_name: dict[str, str], show: Callable[[str], str], *, status: int = 0, errors: str = ""
+) -> str:
+    """The report: a note when ``mutmut results`` exited with ``status`` other than 0, then
+    counts by status, then each mutant not in ``NOT_SHOWN`` with ``show(name)``."""
     counts = Counter(by_name.values())
     killed = counts.get("killed", 0)
-    lines = [
-        "# Mutation testing: src/ithax/model/ and src/ithax/strict_json.py",
-        "",
+    lines = ["# Mutation testing: src/ithax/model/ and src/ithax/strict_json.py", ""]
+    if status != 0:
+        lines += [
+            f"`mutmut results` failed with exit status {status}; the counts below are what it",
+            "listed before it stopped. Its error output:",
+            "",
+            "```",
+            errors.rstrip("\n")[-4000:] or "(none)",
+            "```",
+            "",
+        ]
+    lines += [
         f"{len(by_name)} mutants; {killed} killed.",
         "",
         "| Status | Mutants |",
         "|---|---|",
-        *(f"| {status} | {count} |" for status, count in sorted(counts.items())),
+        *(f"| {state} | {count} |" for state, count in sorted(counts.items())),
         "",
     ]
-    for name, status in sorted(by_name.items()):
-        if status in NOT_SHOWN:
+    for name, state in sorted(by_name.items()):
+        if state in NOT_SHOWN:
             continue
-        lines += [f"## {name}: {status}", "", "```diff", show(name).rstrip("\n"), "```", ""]
+        lines += [f"## {name}: {state}", "", "```diff", show(name).rstrip("\n"), "```", ""]
     return "\n".join(lines)
 
 
@@ -86,9 +101,15 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("results", type=Path)
     parser.add_argument("--mutmut", default="mutmut", help="the command that runs mutmut")
+    parser.add_argument("--status", type=int, default=0, help="mutmut results' exit status")
+    parser.add_argument("--errors", type=Path, help="mutmut results' error output")
     args = parser.parse_args(argv)
-    by_name = statuses(args.results.read_text(encoding="utf-8"))
-    sys.stdout.write(report(by_name, mutmut_show(shlex.split(args.mutmut))))
+    by_name = statuses(args.results.read_text(encoding="utf-8", errors="replace"))
+    errors = ""
+    if args.errors is not None and args.errors.exists():
+        errors = args.errors.read_text(encoding="utf-8", errors="replace")
+    show = mutmut_show(shlex.split(args.mutmut))
+    sys.stdout.write(report(by_name, show, status=args.status, errors=errors))
     return 0
 
 
