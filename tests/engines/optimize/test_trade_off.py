@@ -247,3 +247,23 @@ def test_a_goal_coefficient_a_float_cannot_hold_is_e197() -> None:
     is refused at load (E197, #259) rather than raising there."""
     goal = {"id": "g", "sense": "minimize", "linear": {"x": 10**400}}
     assert codes(two_goals(objectives=[goal])) == [("E197", "/trade_off/objectives/0/linear/x")]
+
+
+def test_the_solver_settings_reach_every_point_of_the_front(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With #347 merged, a model's ``solver`` settings pass to each of the front's solves."""
+    from ithax.engines.optimize import front as front_module
+
+    seen: list[dict[str, object]] = []
+    real = front_module.solve
+
+    def spy(program: Any, *, options: Any = None, **rest: Any) -> Any:
+        seen.append(dict(options or {}))
+        return real(program, options=options, **rest)
+
+    monkeypatch.setattr(front_module, "solve", spy)
+    document = two_goals()
+    document["solver"] = {"time_limit": "1 min", "mip_gap": 0.01}
+    assert front(document, tmp_path)["front"]
+    assert seen and all(o == {"time_limit": 60.0, "mip_rel_gap": 0.01} for o in seen)

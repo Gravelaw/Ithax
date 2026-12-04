@@ -568,7 +568,8 @@ def test_unknown_top_level_key_hint_lists_the_keys_of_the_model_domain() -> None
     issue = only(schema_pass(document))
     assert issue.hint == (
         "Remove 'notes' or correct its spelling. The keys allowed here are: format_version, "
-        "meta, domain, parameters, constraints, variables, objective, sets, tables, trade_off, solver, run."
+        "meta, domain, parameters, constraints, variables, objective, sets, tables, trade_off, "
+        "solver, run."
     )
 
 

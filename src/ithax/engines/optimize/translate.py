@@ -22,8 +22,8 @@ from ithax.model.model import (
     LinearObjective,
     LinearProgram,
     Model,
-    TradeOff,
     SolverSettings,
+    TradeOff,
     Variable,
 )
 from ithax.strict_json import encode_json, read_json_object_file
