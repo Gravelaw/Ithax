@@ -96,6 +96,13 @@ pbalk = sum(p[n] * (1 - 1 / (n + 1)) for n in range(len(p)))
 print(
     f"   p0..p3 {[round(x, 6) for x in p[:4]]} Poisson {[round(x, 6) for x in pois[:4]]} P(balk)={pbalk:.6f} (join prob (1-e^-rho)/rho, so balk = e^-1 = {math.exp(-1):.6f})"
 )
+# n is the number in the system (in service and waiting). Indexed by the number waiting,
+# max(n - 1, 0), the same b gives another answer (review of PR #305):
+pw = bd(lambda n: lam / (max(n - 1, 0) + 1), lambda n: mu)
+pbalk_w = sum(pw[n] * (1 - 1 / (max(n - 1, 0) + 1)) for n in range(len(pw)))
+print(
+    f"   indexed by the number waiting instead: P(balk)={pbalk_w:.6f} (1/(1+e) = {1 / (1 + math.e):.6f})"
+)
 
 print("2a. assembly, deterministic: A every 1 min (2 per kit), B every 1.5 min (1 per kit)")
 

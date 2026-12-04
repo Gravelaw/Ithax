@@ -6,6 +6,7 @@
    simulated time fraction at K (=loss by PASTA): 0.0871
 1c. balking b_n=1/(n+1) (join prob), lam=1, mu=1: birth-death gives Poisson(lam/mu)
    p0..p3 [0.367879, 0.367879, 0.18394, 0.061313] Poisson [0.367879, 0.367879, 0.18394, 0.061313] P(balk)=0.367879 (join prob (1-e^-rho)/rho, so balk = e^-1 = 0.367879)
+   indexed by the number waiting instead: P(balk)=0.268941 (1/(1+e) = 0.268941)
 2a. assembly, deterministic: A every 1 min (2 per kit), B every 1.5 min (1 per kit)
    identity rate=min(1/2, 1/1.5)=0.5/min -> 3000 kits in 6000 min; run: 3000 kits, left {'A': 0, 'B': 1000}
 2b. assembly, Poisson A and B rate 1 each, 1 of each per kit, instant assembly (Harrison 1973 unstable)

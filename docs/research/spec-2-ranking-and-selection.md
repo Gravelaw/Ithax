@@ -56,6 +56,8 @@ and Kim's F_B procedure; these correct the table and bullets above:
 - **Ithax always samples on CRN** (spec 1's stream key), so the "CRN no" rows (Rinott, NSGS)
   were unreachable. KN's cap of 500 is a cost limit, not a validity limit.
 
+- **#304 (judge, 2026-12-03): no per-constraint tolerance for now** (`docs/decisions/2026-12-03-constrained-search-tolerance.md`). If a later milestone adds one: the claim is a single combined statement, not two guarantees, since F_B may pass a candidate within ε of a bound that then wins KN; "F_B then KN" needs a data rule (screen both together from n₀, or give KN fresh replications); Andradóttir and Kim (2010) covers one constraint, with neither of its forms uniformly better, so no saving in replications is established, and for several constraints the Healey–Andradóttir–Kim follow-up (cited from memory, to verify) applies; β = (α/2)/(ks) with KN at α/2 and the original k is correct under CRN.
+
 ## Sources
 
 All read 2026-12-03.
