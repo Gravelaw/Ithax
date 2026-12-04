@@ -17,6 +17,8 @@ from collections.abc import Mapping
 from fractions import Fraction
 from typing import Any
 
+from ithax.engines.exact import reported
+
 __all__ = ["DEFAULT_PERIOD_S", "RateSchedule"]
 
 #: Beyond 2**53 periods a float cannot tell one period's start from the next.
@@ -56,7 +58,7 @@ class RateSchedule:
         mass = Fraction(0)
         for start, end, rate in pieces:
             if rate > 0.0:
-                self._pieces.append((start, rate, float(mass)))
+                self._pieces.append((start, rate, _floated(mass)))
                 self._exact.append((Fraction(start), Fraction(rate), mass))
                 mass += Fraction(rate) * (Fraction(end) - Fraction(start))
         self._mass = mass
@@ -64,7 +66,7 @@ class RateSchedule:
         self.silent = mass == 0
         #: Λ over one period, the expected arrivals per period, as a float (0.0 when it
         #: underflows; ``silent`` says whether it is 0).
-        self.per_period = float(mass) if mass < Fraction(sys.float_info.max) else math.inf
+        self.per_period = _floated(mass)
         self._fast = (
             _normal(self.per_period)
             and _normal(self.period)
@@ -105,8 +107,11 @@ class RateSchedule:
         # The last piece starting below the value: one that it reaches exactly at a piece's
         # end keeps that piece, not the next after a gap (review of PR #373).
         start, rate, before = next(piece for piece in reversed(self._exact) if piece[2] < rest)
-        exact = cycles * Fraction(self.period) + start + (rest - before) / rate
-        try:
-            return float(exact)
-        except OverflowError:  # beyond the floats: never reached in a run
-            return math.inf
+        # Beyond the floats is infinity: never reached in a run.
+        return _floated(cycles * Fraction(self.period) + start + (rest - before) / rate)
+
+
+def _floated(exact: Fraction) -> float:
+    """``exact`` as a float, or infinity beyond the largest float (``engines.exact``)."""
+    value = reported(exact)
+    return math.inf if value is None else value

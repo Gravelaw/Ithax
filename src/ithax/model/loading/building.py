@@ -5,6 +5,7 @@ converted (``ithax.model.units``), and each one that cannot be is an issue at it
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import replace
 from types import MappingProxyType
 from typing import Any
 
@@ -69,6 +70,7 @@ from ithax.model.model import (
     Scenario,
     Search,
     SettingValue,
+    SolverSettings,
     Table,
     TableRef,
     Term,
@@ -891,6 +893,15 @@ class _Builder:
                 for parameter in self.parameters.values()
                 if parameter.min is not None and parameter.max is not None
             )
+        zone = None
+        if "indifference_zone" in raw:
+            zone = self.metric_value(
+                raw["indifference_zone"],
+                where("indifference_zone"),
+                (*search_at, "indifference_zone"),
+            )
+            if zone is None:
+                return None
         if not isinstance(budget, int) or not isinstance(replications, int):
             return None
         return Search(
@@ -898,6 +909,7 @@ class _Builder:
             budget=budget,
             variables=variables,
             replications=replications,
+            indifference_zone=zone,
         )
 
     # --- objectives and constraints of a process model ---
@@ -913,6 +925,18 @@ class _Builder:
             return None
         return MetricObjective(id=raw["id"], metric=raw["metric"], sense=sense)  # type: ignore[arg-type]
 
+    def metric_value(
+        self, raw_value: object, where: str, at: Sequence[Segment]
+    ) -> int | float | Quantity | None:
+        """A value compared with a metric: a plain number, a time quantity, or (format 0.3,
+        #77) a rate quantity, by the unit it is written in. Whether the kind fits the metric
+        is a meaning-pass check."""
+        if is_number(raw_value):
+            return self.number(raw_value, where, at)
+        written = quantity_dimension(raw_value) if isinstance(raw_value, str) else None
+        dimension = Dimension.RATE if written is Dimension.RATE else Dimension.TIME
+        return self.quantity(raw_value, dimension, where, at)
+
     def metric_constraint(self, index: int, raw: Mapping[str, Any]) -> MetricConstraint | None:
         constraint_id: str = raw["id"]
         at = ("constraints", index)
@@ -921,15 +945,8 @@ class _Builder:
         )
         # A plain number, a time quantity, or (format 0.3, #77) a rate quantity, by the unit
         # it is written in. Whether the kind fits the metric is a meaning-pass check.
-        raw_value = raw["value"]
         where = f"the 'value' of constraint '{constraint_id}'"
-        value: int | float | Quantity | None
-        if is_number(raw_value):
-            value = self.number(raw_value, where, (*at, "value"))
-        else:
-            written = quantity_dimension(raw_value) if isinstance(raw_value, str) else None
-            dimension = Dimension.RATE if written is Dimension.RATE else Dimension.TIME
-            value = self.quantity(raw_value, dimension, where, (*at, "value"))
+        value = self.metric_value(raw["value"], where, (*at, "value"))
         if op is None or value is None:
             return None
         return MetricConstraint(
@@ -1009,6 +1026,7 @@ class _Builder:
                         expression=expression,
                     )
                 )
+        settings = self.solver_settings(document.get("solver", {}))
         if (
             len(self.issues) != before
             or sense is None
@@ -1030,7 +1048,7 @@ class _Builder:
             constraints=tuple(constraints),
         )
         try:
-            return declared, expand(declared)
+            return declared, replace(expand(declared), settings=settings)
         except CoefficientTooLarge as problem:
             place: Segments = (
                 ("objective",)
@@ -1061,6 +1079,38 @@ class _Builder:
                 "Write coefficients whose sum is a number of at most about 1.8e308.",
             )
             return None
+
+    def solver_settings(self, raw: Mapping[str, Any]) -> SolverSettings:
+        """The ``solver`` object (format 0.7; #347): ``time_limit``, a time above zero, in
+        seconds, and ``mip_gap``, a plain number from 0 to 1. Each problem is an issue
+        (E140 or E141 for the time, E123 for a value out of its range or of the wrong kind)."""
+        time_limit: float | None = None
+        if "time_limit" in raw:
+            where, at = "the 'time_limit' of 'solver'", ("solver", "time_limit")
+            limit = self.quantity(raw["time_limit"], Dimension.TIME, where, at)
+            if limit is not None and limit.magnitude <= 0:
+                self.issue(
+                    "E123",
+                    at,
+                    f"In {where}, {_show(raw['time_limit'])} is not above zero.",
+                    "Write a time above zero, such as \"5 min\", or remove 'time_limit'.",
+                )
+            elif limit is not None:
+                time_limit = limit.magnitude
+        mip_gap: float | None = None
+        if "mip_gap" in raw:
+            where, at = "the 'mip_gap' of 'solver'", ("solver", "mip_gap")
+            gap = self.number(raw["mip_gap"], where, at)
+            if gap is not None and not 0 <= gap <= 1:
+                self.issue(
+                    "E123",
+                    at,
+                    f"In {where}, {_show(gap)} is outside 0 to 1.",
+                    "Write the gap as a fraction from 0 to 1, such as 0.01 for 1%.",
+                )
+            elif gap is not None:
+                mip_gap = float(gap)
+        return SolverSettings(time_limit=time_limit, mip_gap=mip_gap)
 
     def optional_expression(
         self, holder: Mapping[str, Any], owner: str, at: Segments

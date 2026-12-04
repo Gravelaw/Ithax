@@ -69,7 +69,9 @@ def codes_at(document: dict[str, Any]) -> list[tuple[str, str]]:
 
 
 def test_the_reader_is_format_0_8() -> None:
-    """Each minor since 0.2 only adds (spec 1 "Versioning" lists what each added)."""
+    """0.2 added the indexed keys (AKS-123); 0.3 added rate units (#77); 0.4 aliases and
+    bounds per member (#258); 0.5 nonlinear expressions (#348); 0.7 solver settings (#347);
+    0.8 arrival rates (#352)."""
     assert FORMAT_VERSION == "0.8"
 
 

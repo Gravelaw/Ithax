@@ -271,3 +271,15 @@ def test_a_value_reached_at_a_piece_s_end_stays_before_the_gap() -> None:
         ],
     }
     assert RateSchedule(slow).time_of(0.9) == pytest.approx(9.0)
+
+
+def test_an_arrival_time_beyond_the_floats_is_infinity() -> None:
+    """``engines.exact.reported`` gives ``None`` beyond the largest float; the schedule reads
+    that as never (PR #375's helper)."""
+    import math
+    from fractions import Fraction
+
+    from ithax.engines.process import arrivals
+
+    assert arrivals._floated(Fraction(10) ** 400) == math.inf
+    assert arrivals._floated(Fraction(1, 4)) == 0.25

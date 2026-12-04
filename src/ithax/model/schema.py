@@ -159,6 +159,7 @@ def schema_pass(document: object) -> list[Issue]:
             *_newer_keys(document),
             *_per_member_keys(document),
             *_newer_rates(document),
+            *_newer_search_keys(document),
             *_newer_settings(document),
         ]:
             at = issue.path.split("/")[1:]
@@ -180,6 +181,10 @@ _RATE_MINOR = "3"
 _PER_MEMBER_MINOR = "4"
 # The minor version that added nonlinear expressions (#348).
 _EXPRESSION_MINOR = "5"
+# The minor version that added a search's ``indifference_zone`` (#108).
+_ZONE_MINOR = "6"
+# The minor version that added the solver settings (#347).
+_SOLVER_MINOR = "7"
 
 
 def _holders(document: Mapping[str, Any]) -> list[tuple[list[Segment], Mapping[str, Any]]]:
@@ -227,6 +232,40 @@ def _older_than(document: Mapping[str, Any], minor: str) -> bool:
     return parsed is not None and parsed[0] == "0" and (len(parsed[1]), parsed[1]) < (1, minor)
 
 
+#: Component settings added after format 0.3, with the minor that added each (spec 1
+#: "Versioning"; M19). Each M19 addition adds its row here.
+NEWER_SETTINGS: Mapping[tuple[str, str], str] = MappingProxyType({("source", "arrival_rate"): "8"})
+
+
+def _newer_settings(document: Mapping[str, Any]) -> list[Issue]:
+    """E100 for each component setting of ``NEWER_SETTINGS`` in a file whose minor is
+    older than the one that added it: a reader of that minor would not know it."""
+    components = document.get("components")
+    if document.get("domain") != "process" or not isinstance(components, list):
+        return []
+    issues: list[Issue] = []
+    for index, component in enumerate(components):
+        given = component.get("params") if isinstance(component, dict) else None
+        kind = component.get("type") if isinstance(component, dict) else None
+        if not isinstance(given, dict) or not isinstance(kind, str):
+            continue
+        for key in given:
+            minor = NEWER_SETTINGS.get((kind, key))
+            if minor is None or not _older_than(document, minor):
+                continue
+            issues.append(
+                _issue(
+                    ["components", index, "params", key],
+                    document,
+                    f"The setting '{key}' of '{component.get('id')}' arrived in format "
+                    f"version 0.{minor}, but this file is format version "
+                    f"{document['format_version']}, which has no '{key}'.",
+                    f"Set 'format_version' to \"0.{minor}\", or remove '{key}'.",
+                )
+            )
+    return issues
+
+
 def _newer_rates(document: Mapping[str, Any]) -> list[Issue]:
     """E100 for each ``process`` constraint ``value`` written with a rate unit in a file
     whose minor is below 0.3 (#77): a reader of that minor would not read it."""
@@ -260,35 +299,24 @@ def _newer_rates(document: Mapping[str, Any]) -> list[Issue]:
     return issues
 
 
-#: Component settings added after format 0.3, with the minor that added each (spec 1
-#: "Versioning"; M19). Each M19 addition adds its row here.
-NEWER_SETTINGS: Mapping[tuple[str, str], str] = MappingProxyType({("source", "arrival_rate"): "8"})
-
-
-def _newer_settings(document: Mapping[str, Any]) -> list[Issue]:
-    """E100 for each component setting of ``NEWER_SETTINGS`` in a file whose minor is
-    older than the one that added it: a reader of that minor would not know it."""
-    components = document.get("components")
-    if document.get("domain") != "process" or not isinstance(components, list):
+def _newer_search_keys(document: Mapping[str, Any]) -> list[Issue]:
+    """E100 for a search's ``indifference_zone`` in a file whose minor is below 0.6 (#108):
+    a reader of that minor would not know it."""
+    experiments = document.get("experiments")
+    if not isinstance(experiments, list) or not _older_than(document, _ZONE_MINOR):
         return []
     issues: list[Issue] = []
-    for index, component in enumerate(components):
-        given = component.get("params") if isinstance(component, dict) else None
-        kind = component.get("type") if isinstance(component, dict) else None
-        if not isinstance(given, dict) or not isinstance(kind, str):
-            continue
-        for key in given:
-            minor = NEWER_SETTINGS.get((kind, key))
-            if minor is None or not _older_than(document, minor):
-                continue
+    for index, item in enumerate(experiments):
+        search = item.get("search") if isinstance(item, dict) else None
+        if isinstance(search, dict) and "indifference_zone" in search:
             issues.append(
                 _issue(
-                    ["components", index, "params", key],
+                    ["experiments", index, "search", "indifference_zone"],
                     document,
-                    f"The setting '{key}' of '{component.get('id')}' arrived in format "
-                    f"version 0.{minor}, but this file is format version "
-                    f"{document['format_version']}, which has no '{key}'.",
-                    f"Set 'format_version' to \"0.{minor}\", or remove '{key}'.",
+                    "The key 'indifference_zone' arrived in format version "
+                    f"0.{_ZONE_MINOR}, but this file is format version "
+                    f"{document['format_version']}, which has no 'indifference_zone'.",
+                    f"Set 'format_version' to \"0.{_ZONE_MINOR}\", or remove 'indifference_zone'.",
                 )
             )
     return issues
@@ -326,8 +354,8 @@ def _newer_keys(document: Mapping[str, Any]) -> list[Issue]:
 
 
 def _per_member_places(document: Mapping[str, Any]) -> list[tuple[list[Segment], str]]:
-    """Where a file uses what format 0.4 added (#258), each with what it is: an alias
-    set, a term's ``index``, a table as a variable's bound."""
+    """Where a file uses what format 0.4 added (#258, #347), each with what it is: the
+    ``solver`` settings, an alias set, a term's ``index``, a table as a variable's bound."""
     places: list[tuple[list[Segment], str]] = []
     sets = document.get("sets")
     if isinstance(sets, dict):
@@ -367,6 +395,10 @@ def _expression_places(document: Mapping[str, Any]) -> list[tuple[list[Segment],
 _LATER_MINORS = (
     (_PER_MEMBER_MINOR, _per_member_places),
     (_EXPRESSION_MINOR, _expression_places),
+    (
+        _SOLVER_MINOR,
+        lambda document: [(["solver"], "The 'solver' settings")] if "solver" in document else [],
+    ),
 )
 
 
