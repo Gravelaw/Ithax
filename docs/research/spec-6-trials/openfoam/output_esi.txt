@@ -1,0 +1,12 @@
+ESI: WM_PROJECT_VERSION=v2512 WM_PROJECT_DIR=/usr/lib/openfoam/openfoam2512 FOAM_APPBIN=/usr/lib/openfoam/openfoam2512/platforms/linux64GccDPInt32Opt/bin
+Foundation: WM_PROJECT_VERSION=14 WM_PROJECT_DIR=/opt/openfoam14 FOAM_APPBIN=/opt/openfoam14/platforms/linux64GccDPInt32Opt/bin
+variables both set, with different values (18): FOAM_APP FOAM_APPBIN FOAM_ETC FOAM_LIBBIN FOAM_MPI FOAM_RUN FOAM_SITE_APPBIN FOAM_SITE_LIBBIN FOAM_SOLVERS FOAM_SRC FOAM_TUTORIALS FOAM_USER_APPBIN ...
+  ESI blockMesh: exit 0, wall 0.08 s, peak RSS 39.0 MB
+  ESI simpleFoam: exit 0, wall 3.44 s, peak RSS 67.5 MB
+  cells 4096, SIMPLE iterations 520; ['SIMPLE solution converged in 520 iterations']
+  sampled files: ['vline_U.xy']
+  max |u - u_Ghia| / lid over 17 points: 0.0048
+  u at y/L = 0.5: -0.20751 (Ghia -0.20581)
+  the same case under Foundation foamRun: exit 1
+    | --> FOAM FATAL ERROR: 
+    | solver not specified in the controlDict or on the command-line

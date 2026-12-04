@@ -1,0 +1,28 @@
+pycalphad 0.12.0, numpy 2.5.5
+overall 0.40 wt% C for eutectoids, 3.50 wt% C for eutectics; 'just above' is the equilibrium 0.01 K above the invariant
+mc_fe 2.062 as published, given as path: UnicodeDecodeError: 'utf-8' codec can't decode byte 0xe9 in position 828: invalid continuation byte
+mc_fe 2.062 as published, given as latin-1 text: ParseException: Invalid TDB syntax.
+Naraghi 2014 (CC BY 4.0), file as published
+  metastable eutectoid (CEMENTITE): T 1042.86 K = 769.71 C; just above: FCC_A1 0.856 wt% C, BCC_A2 0.031 wt% C
+  metastable eutectic (CEMENTITE): T 1421.20 K = 1148.05 C; just above: GLASS_LIQ 4.368 wt% C, FCC_A1 2.077 wt% C
+  stable eutectoid (GRAPHITE): T 1054.41 K = 781.26 C; just above: FCC_A1 0.800 wt% C, BCC_A2 0.030 wt% C
+  stable eutectic (GRAPHITE): T 1427.08 K = 1153.93 C; just above: GLASS_LIQ 4.323 wt% C, FCC_A1 2.050 wt% C
+  time 3.5 s
+Naraghi 2014, BCC magnetic term read as Xiong model (AFM factor 0)
+  metastable eutectoid (CEMENTITE): T 1001.42 K = 728.27 C; just above: FCC_A1 0.747 wt% C, BCC_A2 0.019 wt% C
+  metastable eutectic (CEMENTITE): T 1421.20 K = 1148.05 C; just above: GLASS_LIQ 4.368 wt% C, FCC_A1 2.077 wt% C
+  stable eutectoid (GRAPHITE): T 1011.03 K = 737.88 C; just above: FCC_A1 0.676 wt% C, BCC_A2 0.018 wt% C
+  stable eutectic (GRAPHITE): T 1427.08 K = 1153.93 C; just above: GLASS_LIQ 4.323 wt% C, FCC_A1 2.050 wt% C
+  time 2.9 s
+MatCalc mc_fe 2.062 (ODbL)
+  metastable eutectoid (CEMENTITE): T 999.69 K = 726.54 C; just above: FCC_A1 0.762 wt% C, BCC_A2 0.019 wt% C
+  metastable eutectic (CEMENTITE): T 1421.31 K = 1148.16 C; just above: LIQUID 4.384 wt% C, FCC_A1 2.054 wt% C
+  stable eutectoid (GRAPHITE): T 1011.18 K = 738.03 C; just above: FCC_A1 0.681 wt% C, BCC_A2 0.018 wt% C
+  stable eutectic (GRAPHITE): T 1426.59 K = 1153.44 C; just above: LIQUID 4.338 wt% C, FCC_A1 2.029 wt% C
+  time 2.6 s
+cfe_broshe (pycalphad tests)
+  metastable eutectoid (CEMENTITE_D011): T 999.69 K = 726.54 C; just above: FCC_A1 0.762 wt% C, BCC_A2 0.019 wt% C
+  metastable eutectic (CEMENTITE_D011): T 1421.32 K = 1148.17 C; just above: LIQUID 4.384 wt% C, FCC_A1 2.054 wt% C
+  stable eutectoid (GRAPHITE): T 1011.18 K = 738.03 C; just above: FCC_A1 0.681 wt% C, BCC_A2 0.018 wt% C
+  stable eutectic (GRAPHITE): T 1426.59 K = 1153.44 C; just above: LIQUID 4.338 wt% C, FCC_A1 2.029 wt% C
+  time 6.4 s

@@ -494,3 +494,42 @@ def test_group_escapes_finds_each_way_out() -> None:
     assert group_escapes("Popen(c, preexec_fn=os.setpgrp)\n") != []
     assert group_escapes("x = {'start_new_session': True}\n") == [("", 1, "start_new_session")]
     assert group_escapes("Popen(c)\n") == []
+
+
+PROPERTIES = TESTS / "properties"
+PROFILES = PROPERTIES / "profiles.py"
+
+
+def fixed_example_counts(source: str) -> list[int]:
+    """Lines that set ``max_examples=`` to anything but a call of ``examples(...)``: such a
+    count overrides the long Hypothesis profiles too (review of PR #331)."""
+    lines: list[int] = []
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.keyword) or node.arg != "max_examples":
+            continue
+        value = node.value
+        helper = (
+            isinstance(value, ast.Call)
+            and isinstance(value.func, ast.Name)
+            and value.func.id == "examples"
+        )
+        if not helper:
+            lines.append(node.lineno)
+    return lines
+
+
+def test_property_tests_set_their_example_count_through_the_helper() -> None:
+    found = {
+        f"{path.relative_to(TESTS)}:{line}"
+        for path in sorted(PROPERTIES.rglob("*.py"))
+        if path != PROFILES
+        for line in fixed_example_counts(path.read_text(encoding="utf-8"))
+    }
+    assert not found, f"max_examples set without properties.profiles.examples: {sorted(found)}"
+
+
+def test_fixed_example_counts_finds_a_literal_and_allows_the_helper() -> None:
+    assert fixed_example_counts("@settings(max_examples=60)\ndef f(): pass\n") == [1]
+    assert fixed_example_counts("s = settings(deadline=None,\n    max_examples=N)\n") == [2]
+    assert fixed_example_counts("@settings(max_examples=examples(60))\ndef f(): pass\n") == []
+    assert fixed_example_counts("settings(deadline=None)\n") == []

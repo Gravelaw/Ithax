@@ -1,0 +1,8 @@
+ccx 2.24 (/tmp/claude-0/-home-user-Ithax/7a835ae3-0143-501f-b2ed-dd40cf594c69/scratchpad/mm/ccx224/bin/ccx)
+Known (Heywood, Peterson chart 4.1), d/W = 0.20: Kt_net = 2.5190, Kt_gross = 3.1488
+CPS8 hole size 1.0: nodes=1688 elements=525 (quad8) ccx exit=0 wall=0.48 s peak RSS=40.3 MiB; frd nodes=1688
+  sigma_xx at (0, R) = 316.81 MPa -> Kt_gross = 3.1681 (+0.61 % vs Heywood); max sigma_xx in model = 316.81
+CPS8 hole size 0.5: nodes=2574 elements=811 (quad8) ccx exit=0 wall=0.67 s peak RSS=57.7 MiB; frd nodes=2574
+  sigma_xx at (0, R) = 316.35 MPa -> Kt_gross = 3.1635 (+0.47 % vs Heywood); max sigma_xx in model = 316.35
+CPS8 hole size 0.25: nodes=4818 elements=1543 (quad8) ccx exit=0 wall=1.22 s peak RSS=102.8 MiB; frd nodes=4818
+  sigma_xx at (0, R) = 316.10 MPa -> Kt_gross = 3.1610 (+0.39 % vs Heywood); max sigma_xx in model = 316.10

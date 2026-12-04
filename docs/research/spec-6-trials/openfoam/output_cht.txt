@@ -1,0 +1,8 @@
+Allrun: wall 3.80 s, peak RSS of the largest child 137844 KB
+regions: fluid polyMesh solid 
+regionSolvers in controlDict:  { fluid fluid; solid solid; } 
+time steps run: 200
+fluid DILUPBiCGStab:  Solving for e, Initial residual = 1, Final residual = 9.8988396e-07, No Iterations 21
+solid DICPCG:  Solving for e, Initial residual = 1, Final residual = 9.6745233e-07, No Iterations 20
+last time: Time=2s
+      End

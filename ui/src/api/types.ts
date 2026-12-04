@@ -1,7 +1,11 @@
 /**
  * The service's response bodies, as spec 3 "Endpoints" and spec 1 "Validation issues"
  * define them. Only what the interface reads is typed; later tickets add their routes here.
+ * A route that declares `response_model` in the service has its type generated into
+ * `schema.ts` (scripts/api_types.py, issue 250) and taken from there; M28 does this for all.
  */
+
+import type { ProjectEntry } from "./schema";
 
 /** A spec 1 issue object: the interface shows these as the service wrote them. */
 export interface Issue {
@@ -21,31 +25,14 @@ export interface ErrorBody {
 
 export type TierName = "low" | "mid" | "high";
 
-/** `GET /v1/system`. */
-export interface SystemInfo {
-  cores: number;
-  memory: number | null;
-  graphics: string[] | null;
-  tier: TierName;
-  workers: number;
-}
+/** `GET /v1/system`, generated from the route's response model (`schema.ts`, issue 250). */
+export type { SystemInfo } from "./schema";
 
 export type Domain = "process" | "optimization";
 
-/** A project as `GET /v1/projects` lists it. */
-export interface Project {
-  id: string;
-  name: string | null;
-  created: string | null;
-  layout_version: number | null;
-  model_revision: number | null;
-  path: string;
-  available: boolean;
-  /** The interface's notes (#97): when last opened, the template, the lesson's step. */
-  opened?: string | null;
-  template?: string | null;
-  lesson_step?: number | null;
-}
+/** A project as `GET /v1/projects` lists it, generated from the route's response model
+ * (`schema.ts`, issue 250). The notes (issue 97) are always present, `null` when unknown. */
+export type Project = ProjectEntry;
 
 /** `PATCH /v1/projects/{pid}` (#97). */
 export interface ChangeProject {

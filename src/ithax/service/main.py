@@ -70,6 +70,10 @@ from ithax.service.discovery import (
 from ithax.service.idle_settings import read_idle_settings
 from ithax.service.paths import canonical
 from ithax.service.projects_store import utc_now
+from ithax.service_protocol import (
+    LOCAL_ADDRESS,
+    STARTUP_WAIT_S,
+)
 
 __all__ = [
     "DUMP_AFTER_S",
@@ -83,15 +87,10 @@ __all__ = [
     "raise_again",
 ]
 
-#: Spec 3 "Local only".
-LOCAL_ADDRESS = "127.0.0.1"
 
 #: The lock a running service holds in its configuration folder (AKS-110).
 SERVICE_LOCK = "service.lock"
 
-#: How long a second start waits for a service that is still starting: twice spec 3's
-#: proposed "ready within 5 seconds" (AKS-110).
-STARTUP_WAIT_S = 10.0
 
 #: How long a stopped service waits for open connections and requests (#158).
 GRACEFUL_SHUTDOWN_S = 5

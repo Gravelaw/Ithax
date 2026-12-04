@@ -1,0 +1,6 @@
+Welcome to Yade 20261105-9673~0a44ad3~noble1 
+Using python version: 3.13.18 (main, Oct 26 2026, 15:28:15) [GCC 13.3.0]
+XMLRPC info provider on http://localhost:21000
+Yade 20261105-9673~0a44ad3~noble1
+pair    t_c 5.327178e-06 s, delta_max 3.619898e-06 m, e 1.00000000 (target 1.0); Hertz t_c 5.327178e-06 s (rel -1.80e-08), delta_max 3.619898e-06 m (rel -1.61e-08); time 0.07 s
+pair_e  t_c 5.464258e-06 s, delta_max 3.310634e-06 m, e 0.79993475 (target 0.8); time 0.08 s

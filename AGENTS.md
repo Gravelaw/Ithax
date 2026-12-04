@@ -45,6 +45,14 @@ that reads input, and say whether the shared helper was bypassed:
 - a `while True` whose `# bound:` comment does not match what ends it: a deadline that is
   reset inside the loop, a count never advanced, "none" on a loop that should end (P22;
   `tests/test_conventions.py` only checks that the comment is there; #247);
+- a stop that signals or reaps only a process's leader: a descendant that ignores SIGTERM, or
+  whose parent has already exited, survives. Each child runs in its own process group, and
+  every group gets SIGKILL after the grace period whether or not its leader has ended (helper
+  for research trials: `docs/research/trial_children.py`, whose `run_supervised` is the
+  blocking form; a plain blocking `subprocess.run`, or a shell, make or JavaScript driver, passes
+  no stop on to its child, so every trial's entry point is a Python driver, reading its
+  arguments through the helper, which makes paths absolute before a child runs elsewhere;
+  `tests/test_research_trials.py`; PR #303, seven findings; the run worker's stop path is #316);
 - a save of several files that restores old files after its commit point, or a recovery that
   admits a folder whose recorded change it could not finish: either can pair one revision with
   another's model (helper: `ithax.service.commit`, redo only; `tests/service/test_commit.py`
@@ -137,3 +145,9 @@ that reads input, and say whether the shared helper was bypassed:
   and without a service started; PR #211, three findings). Such a wrapper also closes no
   descriptor it inherits: the AppImage runtime's keepalive pipe is one
   (`test_apprun_keeps_every_descriptor_it_inherits`).
+- a scheduled workflow whose time limit, or a cancel, stops its long work uncleanly or skips
+  its report: a step's `timeout-minutes` signals the shell, not the tool, and a job's cancels
+  every step that runs only on `failure()`. Run each long tool (`pytest`, `mutmut run`) under
+  `timeout --signal=INT --kill-after=<n>m <m>m` with `<m>` below the step's and the job's
+  limits, and run each report step on `failure() || cancelled()` or `always()` (check:
+  `tests/test_workflows.py`; reviews of PRs #331 and #334).

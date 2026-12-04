@@ -1,0 +1,62 @@
+FF                                                                       [100%]
+=================================== FAILURES ===================================
+________________________________ test_two_bugs _________________________________
+  + Exception Group Traceback (most recent call last):
+  |   File "tests/properties/test_g.py", line 3, in test_two_bugs
+  |     @given(st.integers())
+  |                    ^^^
+  | ExceptionGroup: Hypothesis found 2 distinct failures. (2 sub-exceptions)
+  +-+---------------- 1 ----------------
+    | Traceback (most recent call last):
+    |   File "tests/properties/test_g.py", line 8, in test_two_bugs
+    |     raise KeyError("small")
+    | KeyError: 'small'
+    | Failing test case: test_two_bugs(
+    |     n=-11,
+    | )
+    | Explanation:
+    |     These lines were always and only run by failing test cases:
+    |         tests/properties/test_g.py:8
+    | 
+    | You can reproduce this test case by temporarily adding @reproduce_failure('6.170.15', b'AEH1') as a decorator on your test function
+    +---------------- 2 ----------------
+    | Traceback (most recent call last):
+    |   File "tests/properties/test_g.py", line 6, in test_two_bugs
+    |     raise ValueError("big")
+    | ValueError: big
+    | Failing test case: test_two_bugs(
+    |     n=11,
+    | )
+    | Explanation:
+    |     These lines were always and only run by failing test cases:
+    |         tests/properties/test_g.py:6
+    | 
+    | You can reproduce this test case by temporarily adding @reproduce_failure('6.170.15', b'AEEL') as a decorator on your test function
+    +------------------------------------
+_________________________________ test_one_bug _________________________________
+
+    @settings(print_blob=True)
+>   @given(st.integers())
+                   ^^^
+
+tests/properties/test_g.py:11: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+n = 50
+
+    @settings(print_blob=True)
+    @given(st.integers())
+    def test_one_bug(n):
+>       assert n < 50
+E       assert 50 < 50
+E       Failing test case: test_one_bug(
+E           n=50,
+E       )
+E       
+E       You can reproduce this test case by temporarily adding @reproduce_failure('6.170.15', b'AEEy') as a decorator on your test function
+
+tests/properties/test_g.py:13: AssertionError
+=========================== short test summary info ============================
+FAILED tests/properties/test_g.py::test_two_bugs - ExceptionGroup: Hypothesis found 2 distinct...
+FAILED tests/properties/test_g.py::test_one_bug - assert 50 < 50
+2 failed in 0.19s
