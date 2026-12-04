@@ -25,7 +25,6 @@ import contextlib
 import os
 import re
 import shutil
-import subprocess
 import sys
 import time
 from collections.abc import Iterator
@@ -35,6 +34,20 @@ from typing import Any, TextIO
 
 import gmsh
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from trial_children import (
+    Outcome,
+    env_command,
+    env_path,
+    exit_status,
+    remove_outputs,
+    run_supervised,
+    succeeded,
+)
+
+#: What ccx writes beside job.inp; removed before each run (review of #303, tenth finding).
+OUTPUTS = (".dat", ".frd", ".sta", ".cvg", ".12d", ".out", ".exo")
 
 # Gmsh element type -> (CalculiX type family, corner count, CalculiX edge list
 # for mid-side nodes as pairs of corner indices, face list as corner indices).
@@ -211,39 +224,51 @@ def _write_set(f: TextIO, kw: str, name: str, ids: list[int]) -> None:
 
 def ccx_binary() -> str:
     """The ccx executable: $CCX if set (e.g. a conda-forge build), else ccx on PATH."""
-    return os.environ.get("CCX") or shutil.which("ccx") or "ccx"
+    return env_command("CCX") or shutil.which("ccx") or "ccx"
+
+
+def ran(r: RunResult) -> bool:
+    """Whether ccx finished: exit 0, not stopped, not timed out (trial_children.succeeded)."""
+    return succeeded(r.outcome)
+
+
+def runs_folder(default: str = "/tmp/ithax-ccx-runs") -> Path:
+    """Where the trials put their run folders: $TRIAL_RUNS, or ``default``, made absolute."""
+    return env_path("TRIAL_RUNS", default)
 
 
 def ccx_version() -> str:
-    out = subprocess.run([ccx_binary(), "-v"], capture_output=True, text=True).stdout
+    out = run_supervised([ccx_binary(), "-v"], 60.0, check=False).stdout  # exit: ccx -v exits 201
     m = re.search(r"Version\s+(\S+)", out)
     return f"ccx {m.group(1) if m else '?'} ({ccx_binary()})"
 
 
 @dataclass
 class RunResult:
-    returncode: int
+    outcome: Outcome  # read through succeeded() and exit_status()
     wall_s: float
     max_rss_kb: int
     stdout: str
     workdir: Path
 
 
-def run_ccx(workdir: Path, job: str = "job", threads: int = 1) -> RunResult:
-    """Run ccx as a separate process in `workdir`, under /usr/bin/time -v."""
+def run_ccx(workdir: Path, job: str = "job", threads: int = 1, *, check: bool = True) -> RunResult:
+    """Run ccx as a separate process in `workdir`, under /usr/bin/time -v. The outputs of an
+    earlier run there are removed first; a non-zero exit raises unless ``check=False``."""
+    remove_outputs(workdir, *(f"{job}{s}" for s in OUTPUTS), "spooles.out", "time.txt")
     env = dict(os.environ, OMP_NUM_THREADS=str(threads), CCX_NPROC_EQUATION_SOLVER=str(threads))
     t0 = time.perf_counter()
-    p = subprocess.run(
+    p = run_supervised(
         ["/usr/bin/time", "-v", "-o", "time.txt", ccx_binary(), "-i", job],
+        3600.0,
         cwd=workdir,
         env=env,
-        capture_output=True,
-        text=True,
+        check=check,
     )
     wall = time.perf_counter() - t0
     timetxt = (workdir / "time.txt").read_text()
     rss = int(re.search(r"Maximum resident set size \(kbytes\): (\d+)", timetxt).group(1))
-    return RunResult(p.returncode, wall, rss, p.stdout + p.stderr, workdir)
+    return RunResult(p.outcome, wall, rss, p.stdout + p.stderr, workdir)
 
 
 def read_frd(path: Path) -> dict[str, list[dict[int, list[float]]]]:
@@ -317,5 +342,5 @@ def dat_table(path: Path, header_regex: str, last: bool = False) -> list[list[fl
 def resource_line(r: RunResult, mesh: Mesh) -> str:
     return (
         f"nodes={len(mesh.nodes)} elements={len(mesh.elements)} ({mesh.kind}) "
-        f"ccx exit={r.returncode} wall={r.wall_s:.2f} s peak RSS={r.max_rss_kb / 1024:.1f} MiB"
+        f"ccx exit={exit_status(r.outcome)} wall={r.wall_s:.2f} s peak RSS={r.max_rss_kb / 1024:.1f} MiB"
     )

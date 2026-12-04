@@ -323,3 +323,174 @@ def read_settings(path):
     return _stored(path)
 """
     assert unsettled_reads(source) == [4, 7, 13]
+
+
+# No test synchronises by sleeping (P22; JPL D-60411 rule 7; #247). A sleep in a test is a
+# polling interval inside a loop with a deadline, or it says on its line why it is not
+# synchronisation: `# sleep: <a window in which nothing may happen, simulated work, a delay
+# injected into the step under test, or a period being measured>`. Waiting for something
+# to happen is a deadline loop, an Event or `tests/overlap.py`, never a fixed sleep.
+TESTS = Path(__file__).resolve().parent
+SLEEP_REASON = "# sleep: "
+
+
+def bare_sleeps(source: str) -> list[int]:
+    """The lines of ``source`` with a ``time.sleep`` or ``asyncio.sleep`` call outside every
+    loop and without a ``# sleep:`` reason."""
+    lines = source.splitlines()
+    found: list[int] = []
+
+    def visit(node: ast.AST, in_loop: bool) -> None:
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
+            in_loop = False
+        loop = in_loop or isinstance(node, ast.While | ast.For | ast.AsyncFor)
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "sleep"
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id in ("time", "asyncio")
+            and not in_loop
+            and SLEEP_REASON not in lines[node.lineno - 1]
+        ):
+            found.append(node.lineno)
+        for child in ast.iter_child_nodes(node):
+            visit(child, loop)
+
+    visit(ast.parse(source), False)
+    return found
+
+
+def test_no_test_synchronises_by_sleeping() -> None:
+    bare = [
+        f"{path.relative_to(TESTS.parent)}:{line}"
+        for path in sorted(TESTS.rglob("*.py"))
+        for line in bare_sleeps(path.read_text(encoding="utf-8"))
+    ]
+    assert bare == []
+
+
+def test_bare_sleeps_finds_a_fixed_sleep_and_allows_polling_and_reasons() -> None:
+    assert bare_sleeps("import time\ntime.sleep(0.5)\n") == [2]
+    assert bare_sleeps("import asyncio\nasync def f():\n    await asyncio.sleep(1)\n") == [3]
+    assert bare_sleeps("import time\nwhile x:\n    time.sleep(0.05)\n") == []
+    assert bare_sleeps("import time\ntime.sleep(1)  # sleep: a window\n") == []
+    # A function defined inside a loop is not polling in that loop.
+    looped = "import time\nfor i in x:\n    def f():\n        time.sleep(1)\n"
+    assert bare_sleeps(looped) == [4]
+
+
+# Every loop names its bound (P22; Power of Ten rule 2, JPL D-60411 rule 3; #247): a
+# `while True` (or `while 1`) carries `# bound: <what ends it>` on its own line, a deadline,
+# a count, a cancel check or "none" with what stops it, so review checks the stated bound.
+BOUND = "# bound: "
+
+
+def unbounded_loops(source: str) -> list[int]:
+    """The lines of ``source`` holding a ``while`` on a constant true test with no
+    ``# bound:`` comment."""
+    lines = source.splitlines()
+    return [
+        node.lineno
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.While)
+        and isinstance(node.test, ast.Constant)
+        and bool(node.test.value)
+        and BOUND not in lines[node.lineno - 1]
+    ]
+
+
+def test_every_while_true_names_its_bound() -> None:
+    missing = [
+        f"{path.relative_to(SRC.parent)}:{line}"
+        for path in sorted(SRC.rglob("*.py"))
+        for line in unbounded_loops(path.read_text(encoding="utf-8"))
+    ]
+    assert missing == []
+
+
+def test_unbounded_loops_finds_each_form() -> None:
+    assert unbounded_loops("while True:\n    pass\n") == [1]
+    assert unbounded_loops("while 1:\n    pass\n") == [1]
+    assert unbounded_loops("while True:  # bound: deadline\n    pass\n") == []
+    assert unbounded_loops("while x:\n    pass\nwhile False:\n    pass\n") == []
+
+
+# Nothing a run starts leaves the run worker's process group (#316): the group is how a stop
+# reaches every process an engine starts (ithax.runs.groups). A new session or process group
+# anywhere else in src fails here, so an adapter cannot escape the group silently; an
+# engine that needs one must stop it itself, and is added below with the reason.
+GROUP_ESCAPES = frozenset(
+    {
+        "start_new_session",
+        "process_group",
+        "preexec_fn",
+        "creationflags",
+        "setsid",
+        "setpgid",
+        "setpgrp",
+        "CREATE_NEW_PROCESS_GROUP",
+        "DETACHED_PROCESS",
+    }
+)
+#: (file under src/ithax, function): why it may.
+GROUP_ESCAPE_ALLOWED = {
+    # The run worker's own group: the worker leads it and the service adopts it.
+    ("runs/groups.py", "lead_group"): "the worker becomes its group's leader",
+    ("runs/groups.py", "adopt_group"): "the service makes the worker a group leader",
+    # These detach the service itself from the launcher or the MCP server, so that it
+    # outlives them; the service is not a run's child.
+    ("launcher/launch.py", "detach_options"): "starts the service, not a run",
+    ("mcp/client.py", "detached_options"): "starts the service, not a run",
+    # The Windows flags those two functions use, defined at module level beside them.
+    ("launcher/launch.py", ""): "the Windows flags of detach_options",
+    ("mcp/client.py", ""): "the Windows flags of detached_options",
+}
+
+
+def group_escapes(source: str) -> list[tuple[str, int, str]]:
+    """Each (enclosing function, line, name) where ``source`` uses a name in
+    ``GROUP_ESCAPES``: a keyword argument, an attribute, or a name."""
+    found: list[tuple[str, int, str]] = []
+
+    def visit(node: ast.AST, function: str) -> None:
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            function = node.name
+        name = None
+        if isinstance(node, ast.keyword):
+            name = node.arg
+        elif isinstance(node, ast.Attribute):
+            name = node.attr
+        elif isinstance(node, ast.Name | ast.Constant) and isinstance(
+            getattr(node, "id", getattr(node, "value", None)), str
+        ):
+            name = getattr(node, "id", None) or str(getattr(node, "value", ""))
+        for escape in GROUP_ESCAPES:
+            if name is not None and (name == escape or name.lstrip("_") == escape):
+                found.append((function, getattr(node, "lineno", 0), escape))
+        for child in ast.iter_child_nodes(node):
+            visit(child, function)
+
+    visit(ast.parse(source), "")
+    return found
+
+
+def test_no_process_leaves_the_run_workers_group_outside_the_allowed_places() -> None:
+    escapes = [
+        f"{path.relative_to(SRC)}:{line} {name} in {function or 'the module'}"
+        for path in sorted(SRC.rglob("*.py"))
+        for function, line, name in group_escapes(path.read_text(encoding="utf-8"))
+        if (str(path.relative_to(SRC)), function) not in GROUP_ESCAPE_ALLOWED
+    ]
+    assert escapes == []
+
+
+def test_group_escapes_finds_each_way_out() -> None:
+    assert group_escapes("subprocess.Popen(c, start_new_session=True)\n") == [
+        ("", 1, "start_new_session")
+    ]
+    assert group_escapes("def f():\n    os.setsid()\n") == [("f", 2, "setsid")]
+    assert group_escapes("Popen(c, process_group=0)\n")[0][2] == "process_group"
+    assert group_escapes("Popen(c, preexec_fn=os.setpgrp)\n") != []
+    assert group_escapes("x = {'start_new_session': True}\n") == [("", 1, "start_new_session")]
+    assert group_escapes("Popen(c)\n") == []

@@ -1,7 +1,7 @@
 """Spec 6 annex B trial: SU2 incompressible solver on plane Poiseuille flow.
 
 Writes a structured quadrilateral mesh in SU2's native format, a configuration
-file, runs SU2_CFD as a subprocess, and reads restart_flow.csv. Known answer as
+file, runs SU2_CFD as a child process, and reads restart_flow.csv. Known answer as
 in trial_openfoam.py: u_max = 1.5 Um, dp/dx = -12 mu Um / h^2 (rho = 1).
 
 Install: SU2 8.5.0 from conda-forge, e.g. with micromamba
@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from trial_children import Child, run_one
+from trial_children import Child, env_text, exit_status, fresh_folder, path_arg, run_one
 
 H, LENGTH, UM, MU = 0.01, 0.2, 0.01, 1e-5
 
@@ -91,14 +91,13 @@ SCREEN_WRT_FREQ_INNER= 500
 
 
 def main() -> None:
-    bindir, root = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
+    bindir, root = path_arg(1), path_arg(2)
     env = dict(
-        os.environ, PATH=f"{bindir}:{os.environ['PATH']}", OMPI_MCA_rmaps_base_oversubscribe="1"
+        os.environ, PATH=f"{bindir}:{env_text('PATH')}", OMPI_MCA_rmaps_base_oversubscribe="1"
     )
     for ny in (10, 20):
         nx = 10 * ny
-        case = root / f"su2_channel_ny{ny}"
-        case.mkdir(parents=True, exist_ok=True)
+        case = fresh_folder(root / f"su2_channel_ny{ny}")
         write_mesh(case / "channel.su2", nx, ny)
         (case / "channel.cfg").write_text(CONFIG)
         out = run_one(
@@ -110,7 +109,7 @@ def main() -> None:
             ),
             deadline_s=3600.0,
         )
-        wall, code, rss_mb = out.wall_s, out.returncode, out.maxrss_mb
+        wall, code, rss_mb = out.wall_s, exit_status(out), out.maxrss_mb
         logtext = (case / "log.SU2_CFD").read_text(errors="replace")
         version = logtext.split("Release", 1)[1].split("|", 1)[0].strip()
         conv = "converged" if "All convergence criteria satisfied" in logtext else "NOT converged"

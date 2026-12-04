@@ -8,7 +8,7 @@ description = "Low-code simulation, modelling and optimization (working name)"
 readme = "README.md"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 dynamic = ["version"]
 dependencies = [
     "defusedxml>=0.7.1",
@@ -121,15 +121,16 @@ known-third-party = ["mcp"]
 "src/ithax/strict_json.py" = ["TID251"]
 "src/ithax/files.py" = ["TID251"]
 "scripts/**" = ["TID251"]
-# Research trial scripts (docs/research/spec-5-trials/, spec-6-trials/, spec-7-trials/): run once in a scratch environment,
-# not product code; they call engines' own generators and JSON, not the house helpers.
-"docs/research/spec-5-trials/**" = ["ANN", "TID251"]
+# Research trial scripts (docs/research/spec-2-trials/, spec-5-trials/, spec-6-trials/, spec-7-trials/): run once in
+# a scratch environment, not product code; they call engines' own generators and JSON, not the house helpers.
 # Their docstrings carry download URLs and SHA-256 pins, which do not wrap (E501).
+"docs/research/spec-2-trials/**" = ["ANN", "TID251", "E501", "B905"]
+"docs/research/spec-5-trials/**" = ["ANN", "TID251", "E501"]
 "docs/research/spec-6-trials/**" = ["ANN", "TID251", "E501"]
 "docs/research/spec-7-trials/**" = ["ANN", "TID251", "E501"]
 
 [tool.mypy]
-python_version = "3.11"
+python_version = "3.12"
 strict = true
 files = ["src", "tests", "scripts/package_linux.py", "scripts/hooks", "scripts/decisions_append_only.py"]
 

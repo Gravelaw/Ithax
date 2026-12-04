@@ -1,0 +1,33 @@
+pyscipopt 6.3.0, SCIP 10.0, pyomo 6.11.0, cyipopt 1.7.0
+enumeration: servers s*=10 f*=76.6666667; facilities y*=(0, 1, 1) f*=5.4500000
+SCIP hs71: optimal f=17.0140165 x=(1.0, 4.7428, 3.8214, 1.3794) gap=0.00e+00 (0.13 s)
+SCIP camel: optimal f=-1.0316290 x=(-0.0899, 0.7127) gap=0.00e+00 (0.11 s)
+SCIP servers: optimal f=76.6666666 x=(10.0, 0.6667) gap=0.00e+00 (0.01 s)
+SCIP facilities: optimal f=5.4499998 x=(0.0, 1.0, 1.0, 0.0, 2.5, 2.9999) gap=0.00e+00 (0.01 s)
+cyipopt (scipy interface) hs71: status=1 f=17.0140173 x=(1.0, 4.743, 3.8211, 1.3794) (0.03 s)
+cyipopt (scipy interface) camel from (1.5, -0.5): status=1 f=-0.2154638 x=(1.7036, -0.7961) (0.02 s)
+Exception ignored in: <function AmplInterface.__del__ at 0x7fbdc700dc60>
+Traceback (most recent call last):
+  File "/tmp/claude-0/-home-user-Ithax/db1e0d3a-e37e-5281-b960-f6bb683d7f5c/scratchpad/b1/.venv/lib/python3.13/site-packages/pyomo/contrib/pynumero/asl.py", line 310, in __del__
+    self.ASLib.EXTERNAL_AmplInterface_free_memory(self._obj)
+AttributeError: 'NoneType' object has no attribute 'EXTERNAL_AmplInterface_free_memory'
+Pyomo+cyipopt hs71: failed: RuntimeError: Cannot load the PyNumero ASL interface (pynumero_ASL) (0.27 s)
+Exception ignored in: <function AmplInterface.__del__ at 0x7fbdc700dc60>
+Traceback (most recent call last):
+  File "/tmp/claude-0/-home-user-Ithax/db1e0d3a-e37e-5281-b960-f6bb683d7f5c/scratchpad/b1/.venv/lib/python3.13/site-packages/pyomo/contrib/pynumero/asl.py", line 310, in __del__
+    self.ASLib.EXTERNAL_AmplInterface_free_memory(self._obj)
+AttributeError: 'NoneType' object has no attribute 'EXTERNAL_AmplInterface_free_memory'
+Pyomo+cyipopt camel from (1.5, -0.5): failed: RuntimeError: Cannot load the PyNumero ASL interface (pynumero_ASL) (0.00 s)
+Pyomo+ipopt (executable) hs71: failed: ApplicationError: No executable found for solver 'ipopt' (0.00 s)
+Pyomo+scip (executable) facilities: failed: ApplicationError: No executable found for solver 'scip' (0.00 s)
+deprecated. Either specify deactivated Blocks as targets to activate them if
+transforming them is the desired behavior.  (deprecated in 6.9.3) (called from
+/tmp/claude-0/-home-user-Ithax/db1e0d3a-e37e-5281-b960-
+f6bb683d7f5c/scratchpad/b1/.venv/lib/python3.13/site-
+packages/pyomo/core/base/transformation.py:75)
+Exception ignored in: <function AmplInterface.__del__ at 0x7fbdc700dc60>
+Traceback (most recent call last):
+  File "/tmp/claude-0/-home-user-Ithax/db1e0d3a-e37e-5281-b960-f6bb683d7f5c/scratchpad/b1/.venv/lib/python3.13/site-packages/pyomo/contrib/pynumero/asl.py", line 310, in __del__
+    self.ASLib.EXTERNAL_AmplInterface_free_memory(self._obj)
+AttributeError: 'NoneType' object has no attribute 'EXTERNAL_AmplInterface_free_memory'
+Pyomo MindtPy (HiGHS + cyipopt) facilities: failed: RuntimeError: Cannot load the PyNumero ASL interface (pynumero_ASL) (0.08 s)

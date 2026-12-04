@@ -22,19 +22,21 @@ Run:
 from __future__ import annotations
 
 import math
-import os
 import re
 import shutil
-import subprocess
+import sys
 import time
 from pathlib import Path
 
 import gmsh
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from trial_children import env_path, exit_status, run_supervised, succeeded
+
 L, H, B, P = 100.0, 10.0, 10.0, 100.0
 E, NU, RHO = 210000.0, 0.3, 7.85e-9
-ASTER = Path(os.environ.get("ASTER", "/tmp/aster-seq"))
-RUNS = Path(os.environ.get("TRIAL_RUNS", "/tmp/ithax-aster-runs"))
+ASTER = env_path("ASTER", "/tmp/aster-seq")
+RUNS = env_path("TRIAL_RUNS", "/tmp/ithax-aster-runs")
 
 COMM = """
 DEBUT(LANG='EN')
@@ -113,9 +115,7 @@ def main() -> None:
     k = 10 * (1 + NU) / (12 + 11 * NU)
     d_t = d_eb + P * L / (k * E / (2 * (1 + NU)) * B * H)
     f1 = 1.8751**2 / (2 * math.pi * L**2) * math.sqrt(E * i_ / (RHO * B * H))
-    out = subprocess.run(
-        [str(ASTER / "bin" / "run_aster"), "--version"], capture_output=True, text=True
-    )
+    out = run_supervised([str(ASTER / "bin" / "run_aster"), "--version"], 120.0)
     print(out.stdout.strip().splitlines()[-1])
     print(f"Known: EB {d_eb:.6f} mm, Timoshenko {d_t:.6f} mm, cantilever f1 (EB) {f1:.2f} Hz")
     for kind, size in (("hex20", 5.0), ("hex20", 2.5), ("tet10", 5.0), ("tet10", 2.5)):
@@ -126,7 +126,7 @@ def main() -> None:
         (wd / "job.comm").write_text(COMM.format(E=E, NU=NU, RHO=RHO, FY=-P / (H * B)))
         (wd / "job.export").write_text(EXPORT.format(wd=wd))
         t0 = time.perf_counter()
-        p = subprocess.run(
+        p = run_supervised(
             [
                 "/usr/bin/time",
                 "-v",
@@ -137,9 +137,9 @@ def main() -> None:
                 str(wd / "work"),
                 str(wd / "job.export"),
             ],
+            3600.0,
             cwd=wd,
-            capture_output=True,
-            text=True,
+            check=False,  # exit: a failed case is recorded with its last lines, then skipped
         )
         wall = time.perf_counter() - t0
         rss = int(
@@ -148,10 +148,10 @@ def main() -> None:
             ).group(1)
         )
         print(
-            f"{kind} size {size}: nodes={nn} elements={ne} exit={p.returncode} wall={wall:.1f} s "
+            f"{kind} size {size}: nodes={nn} elements={ne} exit={exit_status(p)} wall={wall:.1f} s "
             f"peak RSS={rss / 1024:.0f} MiB"
         )
-        if p.returncode != 0:
+        if not succeeded(p):
             print("  last lines: " + " | ".join(p.stdout.strip().splitlines()[-6:]))
             continue
         tables = (wd / "tables.txt").read_text()

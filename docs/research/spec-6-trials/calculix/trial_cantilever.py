@@ -17,7 +17,6 @@ Run folders are created under $TRIAL_RUNS (default: /tmp/ithax-ccx-runs).
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import ccxlib
@@ -26,7 +25,7 @@ import numpy as np
 
 L, H, B, P = 100.0, 10.0, 10.0, 100.0
 E, NU = 210000.0, 0.3
-RUNS = Path(os.environ.get("TRIAL_RUNS", "/tmp/ithax-ccx-runs"))
+RUNS = ccxlib.runs_folder()
 
 
 def build(workdir: Path, kind: str, size: float) -> ccxlib.Mesh:

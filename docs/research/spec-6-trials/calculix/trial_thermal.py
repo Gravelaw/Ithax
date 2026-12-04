@@ -22,7 +22,6 @@ Install: see ccxlib.py. Run:
 from __future__ import annotations
 
 import math
-import os
 from pathlib import Path
 
 import ccxlib
@@ -32,7 +31,7 @@ import numpy as np
 L, H, B = 100.0, 10.0, 10.0
 E, NU, ALPHA, DT = 210000.0, 0.3, 12e-6, 100.0
 K_COND, H_FILM, THETA_B = 0.05, 25e-6, 100.0  # W/(mm K), W/(mm^2 K), K
-RUNS = Path(os.environ.get("TRIAL_RUNS", "/tmp/ithax-ccx-runs"))
+RUNS = ccxlib.runs_folder()
 
 
 def build(size: float) -> ccxlib.Mesh:

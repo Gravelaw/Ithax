@@ -4013,3 +4013,17 @@ Relayed by the orchestrating session on 2026-11-15, and also recorded on #103 an
 - **Issues:** the orchestrating session retitles the issues that name the old numbers.
 - **Spec sections updated:** build guide, "Milestones"; `docs/research/phase-2-milestones.md`, the table and readings 1, 2 and 4.
 - **Dependencies added:** none.
+
+## 2026-12-03 · M16 · M16 closes with the owner checks and the v0.1.0 tag still open (#102, #103)
+
+- **Decision (owner, 2026-12-03):** close M16 now, without waiting for #102 and #103. The owner ran `/close-milestone M16` while both were open. Asked how to go on, the owner chose to close without them and to list them under "Awaiting owner". The other two options were to wait for the gate, or to record checks or a tag done outside GitHub.
+- **What changes:** the guide's M16 gate (build guide, "Milestones") was "Issues #88, #101, #102 and #103 are closed: … the owner checks are done, and v0.1.0 is tagged". It now asks for #88 and #101. The owner checks (#102, listed in `docs/release/v0.1.0-owner-checks.md`) and the tag (#103, prepared on `release/0.1` at a9944f7, version 0.1.0, by `docs/release/v0.1.0.md`) stay open with the owner. They are not M17's or any later milestone's gate.
+- **State at the close:** GitHub shows no tag and no release (`gh api repos/Gravelaw/Ithax/tags` and `/releases` return empty lists on 2026-12-03). #102 and #103 are open.
+- **Spec sections updated:** build guide, "Milestones" (the M16 row, dated in the row).
+- **Dependencies added:** none.
+
+---
+
+**Frozen on 2026-12-03 (M17, #244).** This is the Phase 1 log. From Phase 2 each decision is its own file under `docs/decisions/`, named `YYYY-MM-DD-<slug>.md` (`docs/decisions/README.md`; retrospective P15; judge decision on #289). No entry is added here.
+
+<!-- frozen: Phase 2 decisions are files under docs/decisions/ (#244) -->

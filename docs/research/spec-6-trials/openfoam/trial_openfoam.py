@@ -28,10 +28,10 @@ Run:
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
 from foamcase import fatal_lines, find_set_file, foam_env, n_cells, read_xy, run, write_dict
+from trial_children import exit_status, fresh_folder, path_arg
 
 HERE = Path(__file__).resolve().parent
 
@@ -132,7 +132,7 @@ def sets_function(
 def report(tag: str, results: list) -> None:
     for r in results:
         print(
-            f"  {tag} {r.cmd.split()[0]:<8} exit {r.returncode}  wall {r.wall_s:6.2f} s  "
+            f"  {tag} {r.cmd.split()[0]:<8} exit {exit_status(r.outcome)}  wall {r.wall_s:6.2f} s  "
             f"peak RSS {r.maxrss_mb:6.1f} MB"
         )
 
@@ -141,7 +141,7 @@ def poiseuille(root: Path, env: dict[str, str], ny: int) -> None:
     h, length, zt = 0.01, 0.2, 0.001
     um, nu = 0.01, 1e-5
     nx = 10 * ny
-    case = root / f"channel_ny{ny}"
+    case = fresh_folder(root / f"channel_ny{ny}")
     common(case, nu)
     patches = """
     inlet  { type patch; faces ((0 4 7 3)); }
@@ -209,7 +209,7 @@ def poiseuille(root: Path, env: dict[str, str], ny: int) -> None:
 
 def cavity(root: Path, env: dict[str, str], n: int) -> None:
     side, zt, lid, nu = 0.1, 0.01, 1.0, 1e-3  # Re = lid * side / nu = 100
-    case = root / f"cavity_n{n}"
+    case = fresh_folder(root / f"cavity_n{n}")
     common(case, nu)
     patches = """
     movingWall { type wall; faces ((3 7 6 2)); }
@@ -264,28 +264,28 @@ def cavity(root: Path, env: dict[str, str], n: int) -> None:
 
 
 def errors(root: Path, env: dict[str, str]) -> None:
-    case = root / "broken"
+    case = fresh_folder(root / "broken")
     write_dict(case / "system/controlDict", "controlDict", control(10, ""))
     write_dict(
         case / "system/blockMeshDict",
         "blockMeshDict",
         "vertices ( (0 0 0) );\nblocks ( hex (0 1 2 3 4 5 6 7) (1 1 1) simpleGrading (1 1 1) );\n",
     )
-    r = run(["blockMesh"], case, env)
-    print(f"  blockMesh with 1 vertex for a hex: exit {r.returncode}")
+    r = run(["blockMesh"], case, env, check=False)  # exit: a broken case, expected to fail
+    print(f"  blockMesh with 1 vertex for a hex: exit {exit_status(r.outcome)}")
     for line in fatal_lines(r.log):
         print("    | " + line)
     case2 = root / "cavity_n32"
     (case2 / "0/p").rename(case2 / "0/p.hidden")
-    r2 = run(["foamRun"], case2, env)
+    r2 = run(["foamRun"], case2, env, check=False)  # exit: 0/p removed, expected to fail
     (case2 / "0/p.hidden").rename(case2 / "0/p")
-    print(f"  foamRun with 0/p missing: exit {r2.returncode}")
+    print(f"  foamRun with 0/p missing: exit {exit_status(r2.outcome)}")
     for line in fatal_lines(r2.log):
         print("    | " + line)
 
 
 def main() -> None:
-    root = Path(sys.argv[1]).resolve()
+    root = path_arg(1)
     root.mkdir(parents=True, exist_ok=True)
     env = foam_env()
     print(

@@ -61,7 +61,7 @@ from ithax.service.projects_store import (
     read_project,
     write_json,
 )
-from ithax.strict_json import MAX_WHOLE
+from ithax.strict_json import MAX_DEPTH, MAX_WHOLE, too_deep
 
 __all__ = [
     "CONFLICT",
@@ -109,9 +109,21 @@ class Written:
 
 def admit(document: object) -> bytes | Issue:
     """The admission gate: the bytes ``model.json`` would hold for ``document``, or an
-    E100 issue at the first value that stops it from being written (a number JSON cannot
-    hold, or text that is not valid Unicode). Such a file cannot be read unambiguously,
-    so spec 1 makes it a schema-pass issue; the issue never quotes the value."""
+    E100 issue: the model nests deeper than ``MAX_DEPTH`` (#290), or a value stops it from
+    being written (a number JSON cannot hold, or text that is not valid Unicode). Such a
+    file cannot be read unambiguously, so spec 1 makes it a schema-pass issue; the issue
+    never quotes the value. Every saved model passes here, so a model the store accepts is
+    one it can read back (review of PR #302: an edit can land deeper than its request)."""
+    if too_deep(document):
+        return Issue(
+            code="E100",
+            component=None,
+            path="",
+            message=f"The model cannot be stored: it is nested too deeply, more than "
+            f"{MAX_DEPTH} levels of objects and arrays.",
+            hint=f"A model may nest objects and arrays at most {MAX_DEPTH} levels deep, "
+            "counting the top-level object as level 1.",
+        )
     try:
         return encode_json(document)
     except ValueError:
@@ -211,9 +223,10 @@ class ModelStore:
         try:
             # The model file's own admission names the place of a value that read_json would
             # refuse outright (see ithax.strict_json; #99, P5).
-            return json.loads(raw.decode("utf-8-sig"))  # noqa: TID251
+            document = json.loads(raw.decode("utf-8-sig"))  # noqa: TID251
         except (UnicodeDecodeError, ValueError, RecursionError):
             raise ValueError("not JSON") from None
+        return document  # its depth is checked by ``admit``, with the other admission rules
 
     @classmethod
     def _stored(cls, folder: Path) -> _Stored:

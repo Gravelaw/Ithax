@@ -59,6 +59,7 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from multiprocessing.connection import Connection
 from multiprocessing.process import BaseProcess
+from multiprocessing.synchronize import Event as ProcessEvent
 from pathlib import Path
 from typing import Any
 
@@ -69,6 +70,8 @@ from ithax.model.issues import Issue, pointer
 from ithax.model.loading import SeedSource, load_text
 from ithax.model.model import Model
 from ithax.model.units import in_unit
+from ithax.runs.cancel import RunCancel
+from ithax.runs.groups import adopt_group, end_group
 from ithax.runs.ids import new_run_id
 from ithax.runs.limits import Limits, descendant_ids, limit_exceeded, process_tree_memory
 from ithax.runs.lock import LOCK_FILE, RunLock, is_held, take_lock
@@ -339,16 +342,21 @@ class LocalRun:
         self._adapter = adapter
         self._warnings = warnings
         self._mutex = threading.RLock()
-        self._cancel = multiprocessing.get_context("spawn").Event()
+        self._cancel = RunCancel()
         self._cancelled_at: float | None = None
         self._interrupted = False
         self._started_at = 0.0
         self._memory_noted = False
-        self._on_report: Callable[[float, str], None] = self._record_progress
+        # A search's evaluation reports through its own callback while its worker runs;
+        # otherwise reports go to _record_progress. Not a bound method of self stored on
+        # self: that cycle leaves the run, and its spawn Event, for the cycle collector,
+        # which on Python 3.12 can finalize the Event inside the multiprocessing resource
+        # tracker and raise ReentrantCallError (#298).
+        self._on_report: Callable[[float, str], None] | None = None
         experiment = next((item for item in model.experiments if item.id == experiment_id), None)
         self._search = experiment is not None and experiment.search is not None
         target.runs_root.mkdir(parents=True, exist_ok=True)
-        while True:
+        while True:  # bound: a fresh run id each pass; ids repeat rarely
             created = now()
             run_id = new_run_id(created)
             folder = target.runs_root / run_id
@@ -551,7 +559,7 @@ class LocalRun:
             try:
                 failure = self._run_worker(folder)
             finally:
-                self._on_report = self._record_progress
+                self._on_report = None
             if failure is not None:
                 raise _EvaluationFailed(*failure)
             if self._cancel.is_set():
@@ -601,6 +609,11 @@ class LocalRun:
         """Runs ``run`` in ``workdir`` in a spawned worker; the issue (E190, E192, or the one
         a ``RunIssue`` carries, #74) and the details for ``log.txt`` when it failed,
         otherwise ``None`` (finished or cancelled)."""
+        with self._cancel.for_worker() as shared:
+            return self._run_worker_with(workdir, shared)
+
+    def _run_worker_with(self, workdir: Path, shared: ProcessEvent) -> tuple[Issue, str] | None:
+        """``_run_worker`` with the worker's process event, ``shared``."""
         context = multiprocessing.get_context("spawn")
         receive, send = context.Pipe(duplex=False)
         worker = context.Process(
@@ -608,7 +621,7 @@ class LocalRun:
             args=(
                 type(self._adapter),
                 str(workdir),
-                self._cancel,
+                shared,
                 self._target.workers,
                 send,
             ),
@@ -626,21 +639,33 @@ class LocalRun:
         send.close()
         pid = worker.pid
         assert pid is not None  # set by start()
+        adopt_group(pid)
         self.log(f"worker started, process {pid}")
         try:
-            report, exceeded = self._watch(worker, pid, receive)
+            report, exceeded = self._watched(worker, pid, receive)
+        finally:
+            # Whatever ended the worker, nothing its engine started outlives it (#316).
+            end_group(pid, self._target.limit_grace_s, self._target.kill_grace_s, self.log)
+        exit_code = worker.exitcode
+        self.log(f"worker ended, exit status {exit_code}")
+        return self._failure(report, exceeded, exit_code)
+
+    def _watched(
+        self, worker: BaseProcess, pid: int, receive: Connection
+    ) -> tuple[tuple[Any, ...] | None, str | None]:
+        """``_watch``, and the receiving end closed; on a failure to watch, the worker
+        stopped first."""
+        try:
+            return self._watch(worker, pid, receive)
         except BaseException:
             # Watching failed (a hook raised): the worker must not outlive the run, so it is
             # told to stop, given the limit grace, then ended with what it started (review
             # of PR #36).
             self._cancel.set()
             self._stop(worker, pid, self._target.limit_grace_s)
-            receive.close()
             raise
-        receive.close()
-        exit_code = worker.exitcode
-        self.log(f"worker ended, exit status {exit_code}")
-        return self._failure(report, exceeded, exit_code)
+        finally:
+            receive.close()
 
     def _failure(
         self, report: tuple[Any, ...] | None, exceeded: str | None, exit_code: int | None
@@ -679,7 +704,7 @@ class LocalRun:
         memory: int | None = None
         next_memory = 0.0
         reporting = True
-        while True:
+        while True:  # bound: worker end; limits and cancel grace stop it
             # The pipe closing does not mean the worker has ended (its interpreter may still
             # wait for threads or children), so it is watched until it has.
             if not reporting:
@@ -688,12 +713,12 @@ class LocalRun:
                     break
             elif receive.poll(POLL_S):
                 try:
-                    message = receive.recv()
+                    message = receive.recv()  # ends at once: poll() saw data or EOF
                 except EOFError:
                     reporting = False
                     continue
                 if message[0] == "progress":
-                    self._on_report(float(message[1]), str(message[2]))
+                    (self._on_report or self._record_progress)(float(message[1]), str(message[2]))
                 else:
                     report = message
             clock = time.monotonic()
@@ -735,8 +760,13 @@ class LocalRun:
             worker.join(self._target.kill_grace_s)
             if worker.is_alive():
                 worker.kill()
-                worker.join()
-                self.log("worker killed: it did not end when terminated")
+                # Bounded too (P22): a process in uninterruptible sleep can outlive SIGKILL.
+                worker.join(self._target.kill_grace_s)
+                self.log(
+                    "worker killed: it did not end when terminated"
+                    if not worker.is_alive()
+                    else "the worker did not end even when killed; it is left to the system"
+                )
             for child in started:
                 with contextlib.suppress(OSError):  # it may have ended already
                     os.kill(child, _KILL)

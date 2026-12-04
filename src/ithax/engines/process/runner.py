@@ -22,9 +22,11 @@ pair just finished: "Scenario 1 of 2, replication 12 of 30".
 from __future__ import annotations
 
 import multiprocessing
+import traceback
 from collections.abc import Callable, Mapping
 from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
 from functools import partial
+from multiprocessing.context import SpawnContext
 from multiprocessing.synchronize import Event as ProcessEvent
 from pathlib import Path
 from typing import Any, TypeAlias
@@ -153,6 +155,30 @@ def _run_in_workers(
     ``done``, or ``None`` when ``cancel`` was set."""
     context = multiprocessing.get_context("spawn")
     stop = context.Event()
+    try:
+        return _in_pool(context, stop, workdir, tasks, record, cancel, workers, done)
+    except BaseException as error:
+        # The traceback keeps each frame it passed with its locals, the pool and ``stop``
+        # among them; a caller that keeps the error in a cycle would leave ``stop`` to the
+        # cycle collector, which on Python 3.12 can finalize it inside the multiprocessing
+        # resource tracker and raise ReentrantCallError (#298). The finished frames are
+        # cleared (their lines stay in the traceback) and this frame lets go of ``stop``.
+        traceback.clear_frames(error.__traceback__)
+        del stop
+        raise
+
+
+def _in_pool(
+    context: SpawnContext,
+    stop: ProcessEvent,
+    workdir: Path,
+    tasks: list[Task],
+    record: Callable[[Task, Outcome], None],
+    cancel: CancelToken,
+    workers: int,
+    done: dict[Task, Outcome],
+) -> dict[Task, Outcome] | None:
+    """``_run_in_workers`` in a pool of ``context`` processes told to stop by ``stop``."""
     with ProcessPoolExecutor(
         max_workers=min(workers, len(tasks)),
         mp_context=context,
@@ -170,7 +196,7 @@ def _run_in_workers(
                     return None  # leaving the block waits for the running pairs to stop
                 finished, pending = wait(pending, timeout=POLL_SECONDS, return_when=FIRST_COMPLETED)
                 for future in sorted(finished, key=futures.__getitem__):
-                    outcome = future.result()
+                    outcome = future.result()  # ends at once: wait() returned it done
                     assert outcome is not None  # only a set stop event gives None
                     record(futures[future], outcome)
         except BaseException:

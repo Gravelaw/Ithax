@@ -90,16 +90,21 @@ def measure(rows):
     return t_c, -min(r[1] for r in rows), -rows[-1][2] / 2.0
 
 
-mass = 4.0 / 3.0 * math.pi * R**3 * RHO
-known = hertz(mass / 2, R / 2, 1.0 / (2 * (1 - NU**2) / E), 2.0)
-print(f"Yade {getattr(config, 'version', '?')}")
-for name, en in (("pair", None), ("pair_e", 0.8)):
-    rows, seconds = run(en)
-    t_c, delta, e = measure(rows)
-    line = f"{name:7s} t_c {t_c:.6e} s, delta_max {delta:.6e} m, e {e:.8f} (target {en or 1.0})"
-    if en is None:
-        line += (
-            f"; Hertz t_c {known[1]:.6e} s (rel {t_c / known[1] - 1:+.2e}),"
-            f" delta_max {known[0]:.6e} m (rel {delta / known[0] - 1:+.2e})"
-        )
-    print(line + f"; time {seconds:.2f} s")
+def main() -> None:
+    mass = 4.0 / 3.0 * math.pi * R**3 * RHO
+    known = hertz(mass / 2, R / 2, 1.0 / (2 * (1 - NU**2) / E), 2.0)
+    print(f"Yade {getattr(config, 'version', '?')}")
+    for name, en in (("pair", None), ("pair_e", 0.8)):
+        rows, seconds = run(en)
+        t_c, delta, e = measure(rows)
+        line = f"{name:7s} t_c {t_c:.6e} s, delta_max {delta:.6e} m, e {e:.8f} (target {en or 1.0})"
+        if en is None:
+            line += (
+                f"; Hertz t_c {known[1]:.6e} s (rel {t_c / known[1] - 1:+.2e}),"
+                f" delta_max {known[0]:.6e} m (rel {delta / known[0] - 1:+.2e})"
+            )
+        print(line + f"; time {seconds:.2f} s")
+
+
+if __name__ == "__main__":
+    main()

@@ -336,7 +336,7 @@ class Source(Block):
         if self.first_arrival > 0.0:
             yield env.timeout(self.first_arrival)
         made = 0
-        while True:
+        while True:  # bound: max_items, else the run's end time
             self._make_one()
             made += 1
             if self.max_items is not None and made >= self.max_items:
@@ -1148,7 +1148,7 @@ class Schedule(Block):
         assert self.subject is not None
         cycle = 0.0
         index = 0
-        while True:
+        while True:  # bound: none; SimPy stops it at the run's end
             index += 1
             if index == len(self.segments):
                 index = 0
@@ -1181,7 +1181,7 @@ class Failure(Block):
     def _run(self) -> Generator[simpy.Event, Any, None]:
         env = self.context.env
         assert self.subject is not None
-        while True:
+        while True:  # bound: none; SimPy stops it at the run's end
             yield env.timeout(self.time_to_failure(self.rng))
             self.subject.fail()
             yield env.timeout(self.time_to_repair(self.rng))
