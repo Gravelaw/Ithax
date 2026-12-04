@@ -157,6 +157,7 @@ def schema_pass(document: object) -> list[Issue]:
             *_linear_or_terms(document),
             *_newer_keys(document),
             *_newer_rates(document),
+            *_newer_search_keys(document),
         ]:
             at = issue.path.split("/")[1:]
             if issue.path in taken or any(
@@ -173,6 +174,8 @@ def schema_pass(document: object) -> list[Issue]:
 _INDEXED_MINOR = "2"
 # The minor version that added rate units in a constraint's value (#77).
 _RATE_MINOR = "3"
+# The minor version that added a search's ``indifference_zone`` (#108).
+_ZONE_MINOR = "4"
 
 
 def _holders(document: Mapping[str, Any]) -> list[tuple[list[Segment], Mapping[str, Any]]]:
@@ -250,6 +253,29 @@ def _newer_rates(document: Mapping[str, Any]) -> list[Issue]:
                 f"number of items per second: '{value}' is {per_second:.4g}.",
             )
         )
+    return issues
+
+
+def _newer_search_keys(document: Mapping[str, Any]) -> list[Issue]:
+    """E100 for a search's ``indifference_zone`` in a file whose minor is below 0.4 (#108):
+    a reader of that minor would not know it."""
+    experiments = document.get("experiments")
+    if not isinstance(experiments, list) or not _older_than(document, _ZONE_MINOR):
+        return []
+    issues: list[Issue] = []
+    for index, item in enumerate(experiments):
+        search = item.get("search") if isinstance(item, dict) else None
+        if isinstance(search, dict) and "indifference_zone" in search:
+            issues.append(
+                _issue(
+                    ["experiments", index, "search", "indifference_zone"],
+                    document,
+                    "The key 'indifference_zone' arrived in format version "
+                    f"0.{_ZONE_MINOR}, but this file is format version "
+                    f"{document['format_version']}, which has no 'indifference_zone'.",
+                    f"Set 'format_version' to \"0.{_ZONE_MINOR}\", or remove 'indifference_zone'.",
+                )
+            )
     return issues
 
 

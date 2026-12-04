@@ -231,7 +231,7 @@ def test_a_lower_minor_loads_with_defaults_filled_in_memory() -> None:
 
 def test_schema_issues_stop_loading() -> None:
     document = coffee()
-    document["format_version"] = "0.4"
+    document["format_version"] = "0.5"
     issue = only_issue(document)
     assert issue.code == "E101"
     document = coffee()

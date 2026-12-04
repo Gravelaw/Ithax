@@ -133,7 +133,8 @@
         "objective": {"type": "string"},
         "budget": {},
         "variables": {"type": "array", "items": {"type": "string"}},
-        "replications": {}
+        "replications": {},
+        "indifference_zone": {}
       }
     },
     "metric_objective": {

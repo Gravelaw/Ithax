@@ -176,6 +176,9 @@ class Search:
     budget: int
     variables: tuple[str, ...]
     replications: int
+    #: The indifference zone δ of ranking and selection (format 0.4; #108), in the
+    #: objective metric's kind: a plain number, or a time or rate quantity in SI units.
+    indifference_zone: int | float | Quantity | None = None
 
 
 @dataclass(frozen=True)
