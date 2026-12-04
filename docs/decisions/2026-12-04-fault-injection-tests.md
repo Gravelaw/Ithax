@@ -42,12 +42,20 @@ from #326: repeated signals, SIGHUP, a signal during spawn and an exception duri
     and the next start marks the run E191;
   - a service whose runs cannot start: it exits non-zero, removes `service.json` and
     releases its lock;
-  - an exception while the service stops its runs: the run E191 and `service.json` removed.
+  - an exception raised by stopping the runs, before it interrupts them or once it has
+    stopped them: the service logs it ("Application shutdown failed"), still removes
+    `service.json` and ends by the signal; a run it did not interrupt is left `running` and
+    the next start marks it E191.
+
+- The tests give SIGHUP its default action for the processes they start
+  (`tests/signals.py`): an ignored SIGHUP is inherited, so under `nohup` the SIGHUP cases
+  would test nothing (review of PR #335).
 
 ## Consequences
 
-The service does not clean up on SIGHUP (a closed terminal); the next start recovers. Whether
-it should handle SIGHUP as it does SIGTERM is a product question, left for a later issue.
+The service does not clean up on SIGHUP (a closed terminal); the next start recovers. That
+is filed as #337, a product change that waits for Codex; the SIGHUP test case pins today's
+behaviour until then.
 
 ## Dependencies added
 

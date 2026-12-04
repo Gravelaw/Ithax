@@ -31,12 +31,20 @@ from ithax.runs.manifest import read_run_manifest
 from ithax.service.discovery import SERVICE_FILE, ServiceInfo, read_service_file
 from ithax.service.projects_store import read_project
 from service.run_adapters import RUN_RECORD, WAITING
+from signals import default_sighup
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX signals")
 
 ROOT = Path(__file__).resolve().parents[2]
 LAUNCHER = Path(__file__).resolve().parent / "gated_service.py"
 TIMEOUT_S = 120.0
+
+
+@pytest.fixture(autouse=True)
+def sighup_by_default() -> Iterator[None]:
+    """Processes the test starts end on SIGHUP, even under ``nohup`` (review of PR #335)."""
+    with default_sighup():
+        yield
 
 
 def wait_until(condition: Callable[[], object], timeout_s: float = TIMEOUT_S) -> None:
@@ -50,6 +58,7 @@ def wait_until(condition: Callable[[], object], timeout_s: float = TIMEOUT_S) ->
 class Service:
     process: subprocess.Popen[str]
     info: ServiceInfo
+    stderr: str = ""
 
     def client(self) -> httpx2.Client:
         return httpx2.Client(
@@ -60,8 +69,9 @@ class Service:
         )
 
     def ended(self) -> int:
-        """Waits for the service process to end; its exit status."""
-        self.process.communicate(timeout=TIMEOUT_S)
+        """Waits for the service process to end; its exit status. Its error output is kept
+        in ``stderr``."""
+        _, self.stderr = self.process.communicate(timeout=TIMEOUT_S)
         return self.process.returncode
 
 
@@ -148,10 +158,13 @@ def left_loadable(run: HeldRun) -> dict[str, Any]:
     return manifest
 
 
-def interrupted(manifest: dict[str, Any]) -> None:
-    """The run ended failed with E191 (the service stopped it), and released its lock."""
+def interrupted(run: HeldRun) -> None:
+    """The run's folder and project load, it ended failed with E191 (the service stopped
+    it), and it released its lock (review of PR #335)."""
+    manifest = left_loadable(run)
     assert manifest["state"] == "failed" and manifest["error"]["code"] == "E191"
     assert manifest["ended"] is not None
+    assert not (run.folder / LOCK_FILE).exists()
 
 
 def served_after_restart(tmp_path: Path, run: HeldRun) -> dict[str, Any]:
@@ -176,9 +189,7 @@ def test_a_service_stopped_by_a_signal_interrupts_its_run(tmp_path: Path, number
         running.process.send_signal(number)
         assert running.ended() == -number
     assert not (tmp_path / "config" / SERVICE_FILE).exists()
-    manifest = left_loadable(run)
-    interrupted(manifest)
-    assert not (run.folder / LOCK_FILE).exists()
+    interrupted(run)
     assert served_after_restart(tmp_path, run)["state"] == "failed"
 
 
@@ -189,7 +200,7 @@ def test_sigterm_sent_twice_still_interrupts_the_run_and_removes_the_file(tmp_pa
         running.process.send_signal(signal.SIGTERM)
         assert running.ended() == -signal.SIGTERM
     assert not (tmp_path / "config" / SERVICE_FILE).exists()
-    interrupted(left_loadable(run))
+    interrupted(run)
 
 
 @pytest.mark.parametrize("number", [signal.SIGHUP, signal.SIGKILL], ids=["SIGHUP", "SIGKILL"])
@@ -207,7 +218,7 @@ def test_a_service_ended_without_cleanup_leaves_a_run_the_next_start_recovers(
     assert manifest["state"] == "running"
     found = served_after_restart(tmp_path, run)
     assert found["state"] == "failed" and found["error"]["code"] == "E191"
-    interrupted(left_loadable(run))
+    interrupted(run)
 
 
 # --- the run's worker -------------------------------------------------------------------------
@@ -229,7 +240,7 @@ def test_a_worker_that_ignores_sigterm_is_killed_when_the_service_stops(tmp_path
         run = held_run(running, engine="stubborn")
         running.process.send_signal(signal.SIGTERM)
         assert running.ended() == -signal.SIGTERM
-    interrupted(left_loadable(run))
+    interrupted(run)
     assert "killed" in (run.folder / "log.txt").read_text(encoding="utf-8")
     assert not (tmp_path / "config" / SERVICE_FILE).exists()
 
@@ -249,11 +260,19 @@ def test_a_service_that_cannot_start_leaves_nothing_behind(tmp_path: Path) -> No
         assert client.get("/v1/system").status_code == 200
 
 
-def test_an_exception_while_stopping_the_runs_still_removes_the_file(tmp_path: Path) -> None:
-    with service(tmp_path, ITHAX_TEST_STOP_RAISES="1") as running:
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_an_exception_while_stopping_the_runs_still_removes_the_file(
+    tmp_path: Path, when: str
+) -> None:
+    # Stopping the runs raises before it interrupts them, or once it has stopped them. The
+    # service still removes service.json, ends by the signal, and logs the exception; a run
+    # it did not interrupt is recovered by the next start (E191).
+    with service(tmp_path, ITHAX_TEST_STOP_RAISES=when) as running:
         run = held_run(running)
         running.process.send_signal(signal.SIGTERM)
-        running.ended()
+        assert running.ended() == -signal.SIGTERM
+    assert "RuntimeError: cleanup detail 6174" in running.stderr
     assert not (tmp_path / "config" / SERVICE_FILE).exists()
-    interrupted(left_loadable(run))
-    assert served_after_restart(tmp_path, run)["state"] == "failed"
+    found = served_after_restart(tmp_path, run)
+    assert found["state"] == "failed" and found["error"]["code"] == "E191"
+    interrupted(run)

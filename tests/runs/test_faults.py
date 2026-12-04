@@ -18,7 +18,7 @@ import re
 import signal
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -42,11 +42,19 @@ from ithax.runs.lock import LOCK_FILE
 from ithax.runs.manifest import read_run_manifest
 from ithax.runs.states import FINAL_STATES
 from ithax.runs.targets import LocalRun, LocalTarget, recover_interrupted
+from signals import default_sighup
 
 #: How long a test waits for a run to reach a point or to end.
 WAIT_S = 60.0
 #: The log line a worker start writes, with its process id.
 STARTED = re.compile(r"worker started, process (\d+)")
+
+
+@pytest.fixture(autouse=True)
+def sighup_by_default() -> Iterator[None]:
+    """Processes the test starts end on SIGHUP, even under ``nohup`` (review of PR #335)."""
+    with default_sighup():
+        yield
 
 
 def created(

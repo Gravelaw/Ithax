@@ -3,9 +3,10 @@
 (``run_adapters.py``) installed beside the product's adapters, so a test can hold a run of a
 real service process unfinished for as long as it needs (AKS-112).
 
-With ``ITHAX_TEST_STOP_RAISES`` set, stopping the runs as the service stops raises once the
-runs are stopped, and with ``ITHAX_TEST_START_RAISES`` set, starting them raises, so a test
-can see what an exception during cleanup or a failed start leaves (#246).
+With ``ITHAX_TEST_STOP_RAISES`` set to ``before`` or ``after``, stopping the runs as the
+service stops raises before it interrupts them or once it has stopped them, and with
+``ITHAX_TEST_START_RAISES`` set, starting them raises, so a test can see what an exception
+during cleanup or a failed start leaves (#246).
 
 The run's worker is started with ``spawn``, which imports this file again as the worker's
 main module; the guard keeps the service from starting there, and the worker finds
@@ -29,14 +30,16 @@ if __name__ == "__main__":
         "gated": GatedAdapter(),
         "stubborn": StubbornGatedAdapter(),
     }
-    if os.environ.get("ITHAX_TEST_STOP_RAISES"):
+    raises = os.environ.get("ITHAX_TEST_STOP_RAISES")
+    if raises:
         stop = RunService.stop
 
-        def stop_then_raise(self: RunService, timeout_s: float = 30.0) -> None:
-            stop(self, timeout_s)
+        def stop_and_raise(self: RunService, timeout_s: float = 30.0) -> None:
+            if raises == "after":
+                stop(self, timeout_s)
             raise RuntimeError("cleanup detail 6174")
 
-        RunService.stop = stop_then_raise  # type: ignore[method-assign]
+        RunService.stop = stop_and_raise  # type: ignore[method-assign]
     if os.environ.get("ITHAX_TEST_START_RAISES"):
 
         def refuse_to_start(self: RunService) -> None:
