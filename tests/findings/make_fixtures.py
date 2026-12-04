@@ -88,6 +88,14 @@ def _close_scenarios(document: Document) -> Document:
     return changed
 
 
+def _busy_nurses(document: Document) -> Document:
+    """The clinic with patients every 4.5 min in place of 5 min: the nurses, an M/M/2 queue,
+    are busy 8 / 4.5 / 2 = 0.889 of the time, at least 0.85, and the clinic stays stable."""
+    changed = copy.deepcopy(document)
+    changed["components"][0]["params"]["interarrival"]["mean"] = "4.5 min"
+    return changed
+
+
 @dataclass(frozen=True)
 class Case:
     """One run: the file it starts from, the change made, and the fixtures it writes."""
@@ -107,6 +115,7 @@ class Case:
 
 COFFEE = "examples/coffee_shop.json"
 LINE = "examples/three_machine_line.json"
+CLINIC = "templates/clinic_patient_flow/model.json"
 
 CASES = (
     Case(
@@ -170,6 +179,22 @@ CASES = (
         "with 1 h of warm-up and 10 replications (seed 12345). Each scenario's wait is "
         "uncertain, but common random numbers separate the paired difference.",
         ("not_enough_runs_scenarios",),
+    ),
+    Case(
+        CLINIC,
+        _unchanged,
+        "templates/clinic_patient_flow/model.json unchanged (experiment base: 30 "
+        "replications of 200 h with 10 h of warm-up, seed 12345): two nurses, a resource "
+        "pool, busy 0.80 of the time in theory (M/M/2), between the pool thresholds.",
+        ("pool_use_silent",),
+    ),
+    Case(
+        CLINIC,
+        _busy_nurses,
+        "templates/clinic_patient_flow/model.json with patients every 4.5 min in place of "
+        "5 min, so the nurses are busy 8 / 4.5 / 2 = 0.889 of the time in theory, at least "
+        "0.85; otherwise unchanged (seed 12345).",
+        ("pool_use_fires",),
     ),
 )
 

@@ -4,6 +4,7 @@ decision ``docs/decisions/2026-12-03-ranking-and-selection-rule.md``, condition 
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -16,11 +17,34 @@ def test_constants_follow_the_formula() -> None:
     constants = kn_constants(2, 3, 0.05)
     assert constants.eta == pytest.approx(4.5)
     assert constants.h2 == pytest.approx(18.0)
-    # Kim and Nelson's (s, S) example: k = 5, n0 = 10, 1 - alpha = 0.95.
+    # Kim and Nelson's (s, S) example: k = 5, n0 = 10, 1 - alpha = 0.95, pinned as literals
+    # (judge decision on the KN reading, 2026-12-04, change a).
     five = kn_constants(5, 10, 0.05)
-    expected = 0.5 * ((0.1 / 4) ** (-2 / 9) - 1)
-    assert five.eta == pytest.approx(expected)
-    assert five.h2 == pytest.approx(18 * expected)
+    assert five.eta == pytest.approx(0.63497, abs=1e-5)
+    assert five.h2 == pytest.approx(11.4294, abs=1e-4)
+
+
+@pytest.mark.parametrize("k", [2, 5, 100, 500])
+@pytest.mark.parametrize("n0", [3, 10, 20])
+@pytest.mark.parametrize("alpha", [0.01, 0.05, 0.1])
+def test_eta_solves_the_defining_equation(k: int, n0: int, alpha: float) -> None:
+    """Judge decision on the KN reading, change b: with c = 1, eta solves
+    1/2 (1 + 2 eta) ** (-(n0 - 1) / 2) = alpha / (k - 1), and h2 = 2 eta (n0 - 1)
+    (Kim and Nelson 2001, ACM TOMACS 11(3), section 3; the closed form is printed in Kim
+    and Nelson's WSC 2003 tutorial, p. 109, and as Tsai and Nelson's generic procedure with
+    m0 = 0; the TOMACS page itself was not readable here, see
+    ``docs/decisions/2026-12-04-kn-worked-example.md``)."""
+    constants = kn_constants(k, n0, alpha)
+    left = 0.5 * (1 + 2 * constants.eta) ** (-(n0 - 1) / 2)
+    assert left == pytest.approx(alpha / (k - 1), rel=1e-12)
+    assert constants.h2 == pytest.approx(2 * constants.eta * (n0 - 1), rel=1e-15)
+
+
+def test_a_subnormal_alpha_keeps_its_representable_constant() -> None:
+    # Review of #362: 2 alpha / (k - 1) underflowed to 0; h2 is about 7.36146e72.
+    assert kn_constants(5, 10, 5e-324).h2 == pytest.approx(7.36146e72, rel=1e-5)
+    with pytest.raises(ValueError, match="beyond a float"):
+        kn_constants(500, 2, 5e-324)
 
 
 @pytest.mark.parametrize(("k", "n0", "alpha"), [(1, 10, 0.05), (2, 1, 0.05), (2, 10, 1.0)])
@@ -101,10 +125,10 @@ def _pcs(correlation: float, seed: int, macroreplications: int) -> float:
 @pytest.mark.benchmark
 @pytest.mark.parametrize("correlation", [0.0, 0.5])
 def test_slippage_benchmark_meets_the_guarantee(correlation: float) -> None:
-    # Theorem 1: PCS >= 1 - alpha = 0.95. With 400 macroreplications the standard error at
-    # 0.95 is about 0.011; the gate allows three of them below.
-    pcs = _pcs(correlation, seed=20261204, macroreplications=400)
-    assert pcs >= 0.95 - 3 * math.sqrt(0.95 * 0.05 / 400)
+    # Theorem 1: PCS >= 1 - alpha = 0.95. With 2,000 macroreplications the standard error at
+    # 0.95 is about 0.0049; the gate allows three of them below (0.935).
+    pcs = _pcs(correlation, seed=20261204, macroreplications=2000)
+    assert pcs >= 0.95 - 3 * math.sqrt(0.95 * 0.05 / 2000)
 
 
 def test_stops_when_screening_lowers_the_limit_below_r() -> None:
@@ -128,14 +152,23 @@ def test_stops_when_screening_lowers_the_limit_below_r() -> None:
 
 @pytest.mark.parametrize("delta", [1e-200, 1e200])
 def test_a_zone_at_the_float_limits_is_handled(delta: float) -> None:
-    # Review of #362: delta**2 under- or overflows; the quotient is computed in steps.
-    if delta > 1:
-        kn = KN({0: [1.0, 2.0, 3.0], 1: [0.0, 0.0, 0.0]}, delta=delta, alpha=0.05)
-        assert kn.n_il(0, 1) == 0
-        assert kn.selected == 0
-    else:
-        with pytest.raises(ValueError, match="too large"):
-            KN({0: [1.0, 2.0, 3.0], 1: [0.0, 0.0, 0.0]}, delta=delta, alpha=0.05)
+    # Review of #362: delta**2 under- or overflows a float; KN's arithmetic is exact.
+    kn = KN({0: [1.0, 2.0, 3.0], 1: [0.0, 0.0, 0.0]}, delta=delta, alpha=0.05)
+    # h2 S2 / delta2 with h2 = 18 and S2 = 1, exactly.
+    expected = Fraction(18) / (Fraction(delta) * Fraction(delta))
+    assert kn.n_il(0, 1) == math.floor(expected)
+    assert (kn.selected is None) == (expected >= 3)
+
+
+def test_codex_examples_of_lost_range_decide_as_published() -> None:
+    # Reviews of #362. A subnormal zone keeps a representable screening width: W(3) is near
+    # 9.83e-322, so both systems survive r = 3.
+    width = KN({0: [0.0, 1e-322, 0.0], 1: [0.0, 0.0, 0.0]}, delta=1e-323, alpha=0.05)
+    assert width.survivors == (0, 1)
+    assert width.w_il(0, 1, 3) == pytest.approx(9.83e-322, rel=0.02)
+    # Subnormal observations keep their mean: system 1's constant 5e-324 beats 0 at once.
+    tiny = KN({0: [0.0, 0.0], 1: [5e-324, 5e-324]}, delta=5e-324, alpha=0.05)
+    assert tiny.selected == 1
 
 
 def test_sums_near_the_float_limit_still_decide() -> None:

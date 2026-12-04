@@ -243,6 +243,8 @@ def search_metrics(recipe: str, values: dict[str, float], replication: int) -> d
     - ``flat``: wait 10 + (r mod 3 - 1) x tills, utilization 1: every candidate has mean
       wait 10 over 30 replications, and two differ by a spread around 0.
     - ``nan``: wait NaN for tills 2, otherwise tills; utilization 1.
+    - ``huge``: wait 0 before replication 12 and 1e308 from it, utilization 1: KN's
+      rounds reach values whose sum is beyond a float (review of #367).
     - ``swap``: wait -tills before replication 20 and 10 x tills from it, utilization 1: on
       replications 10 to 19 (KN's first stage after a search stage of 10) tills 5 is best
       with no spread, while over 10 to 39 (the confirmation) the baseline, tills 1, is.
@@ -266,6 +268,8 @@ def search_metrics(recipe: str, values: dict[str, float], replication: int) -> d
         return {"till.wait.mean": tills, "till.utilization": utilization}
     if recipe == "flat":
         return {"till.wait.mean": 10 + (r % 3 - 1) * tills, "till.utilization": 1.0}
+    if recipe == "huge":
+        return {"till.wait.mean": 0.0 if r < 12 else 1e308, "till.utilization": 1.0}
     if recipe == "swap":
         return {"till.wait.mean": -tills if r < 20 else 10 * tills, "till.utilization": 1.0}
     if recipe == "stale":

@@ -30,8 +30,15 @@ steps map onto runs of the engine, and how the selected setting's reported metri
   selected setting is the best. If its confirmation leaves the objective undefined, the best
   falls back to today's ranking and the selection states no guarantee (`stopped_early`).
 - **Cut short.** An undefined objective in a KN run stops KN; today's top-three confirmation
-  then runs, with reason `stopped_early`. A cancel ends the search as before. There is no
-  replication cap: KN stops by r = max N_i + 1.
+  then runs, with reason `stopped_early`. A cancel ends the search as before. KN is cut short
+  once a survivor has had max(1000, 10 n₀) KN replications (`KN_REPLICATION_CAP`): KN's
+  decisions are exact (#362), so a zone far too small for the noise gives an astronomically
+  large max N_i + 1 instead of an error, and the cap turns that into the stated fallback. The
+  orchestrator accepted the cap (2026-12-04) on one condition, which is built: at the cap the
+  result says so plainly, with `reason` `replication_cap`, the candidates still in
+  contention (`in_contention`), a statement that there is no guarantee and that the best
+  shown is the confirmation's, not a KN selection, and the remedy, a larger indifference
+  zone (`test_kn_at_its_cap_names_the_settings_left_and_claims_nothing`).
 - **Unit in the wording.** δ is shown in SI units with the objective metric's unit from the
   `replications` table (`s` for a time).
 

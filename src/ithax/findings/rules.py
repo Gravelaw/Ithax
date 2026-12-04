@@ -18,6 +18,9 @@ The rules, in spec 4's order (``RULES``):
 - ``unstable``: one finding for each server named by a W201 issue in ``warnings``.
 - ``idle_capacity``: in each scenario, each server below ``idle_utilization`` that no
   ``schedule`` changes (on the server or on its pool).
+- ``pool_use``: in each scenario, each resource pool whose utilization is at least
+  ``bottleneck_utilization`` (busy: the servers that name it wait for its units), or below
+  ``idle_utilization`` when no ``schedule`` changes it (idle); M19, #257.
 - ``not_enough_runs``: in each scenario, one finding listing every key metric whose
   half-width is above ``relative_half_width`` of its mean, a time's mean being at least
   ``min_time_s`` and a rate's at least ``min_rate_per_s``; and for each pair of scenarios,
@@ -28,8 +31,9 @@ The rules, in spec 4's order (``RULES``):
   optimization") or a mathematical optimization's solution.
 
 Findings come in a fixed order: ``optimization_result``, then ``unstable``, then for each
-scenario in the summary's order ``bottleneck``, ``idle_capacity`` (servers in model order)
-and ``not_enough_runs``, then the scenario pairs in the summary's ``differences`` order.
+scenario in the summary's order ``bottleneck``, ``idle_capacity`` (servers in model order),
+``pool_use`` (pools in model order) and ``not_enough_runs``, then the scenario pairs in
+the summary's ``differences`` order.
 
 The readings of spec 4 these rules make are proposed defaults, owner to confirm
 (``docs/DECISIONS.md``, AKS-117; research note ``docs/research/spec-4-findings-wording.md``).
@@ -59,7 +63,9 @@ __all__ = [
     "n_required",
 ]
 
-Rule = Literal["bottleneck", "unstable", "idle_capacity", "not_enough_runs", "optimization_result"]
+Rule = Literal[
+    "bottleneck", "unstable", "idle_capacity", "pool_use", "not_enough_runs", "optimization_result"
+]
 Severity = Literal["info", "warning"]
 
 #: Spec 4's rules, in its order.
@@ -67,6 +73,7 @@ RULES: tuple[Rule, ...] = (
     "bottleneck",
     "unstable",
     "idle_capacity",
+    "pool_use",
     "not_enough_runs",
     "optimization_result",
 )
@@ -319,6 +326,35 @@ def _idle_capacity(
             text = f"{server} is idle {percent(1 - utilization)} {_of_the_time(server, varying)}."
             evidence: dict[str, JsonValue] = {f"{server}.utilization": utilization}
             found.append(Finding("idle_capacity", "info", server, scenario, text, evidence))
+    return found
+
+
+def _pool_use(
+    scenario: str, metrics: Metrics, model: Model, thresholds: Thresholds
+) -> list[Finding]:
+    """Each pool at least ``bottleneck_utilization`` busy, or below ``idle_utilization``
+    with no ``schedule`` on it (spec 4 "Finding rules"; M8-5, M10-67, #257)."""
+    scheduled = _targets(model, "schedule")
+    found: list[Finding] = []
+    for pool in (item.id for item in model.components if item.type == "resource_pool"):
+        utilization = _mean(metrics, f"{pool}.utilization")
+        if utilization is None:
+            continue
+        if utilization >= thresholds.bottleneck_utilization:
+            users = [
+                item.id
+                for item in model.components
+                if item.type == "server" and item.settings.get("pool") == pool
+            ]
+            time = "of the time it was available" if pool in scheduled else "of the time"
+            text = f"{pool} is busy {percent(utilization)} {time}"
+            text += f": {_listed(users)} wait for its units." if users else "."
+        elif utilization < thresholds.idle_utilization and pool not in scheduled:
+            text = f"{pool} is idle {percent(1 - utilization)} of the time."
+        else:
+            continue
+        evidence: dict[str, JsonValue] = {f"{pool}.utilization": utilization}
+        found.append(Finding("pool_use", "info", pool, scenario, text, evidence))
     return found
 
 
@@ -583,6 +619,7 @@ def find(
         metrics: Metrics = results["metrics"]
         found += _bottleneck(scenario, metrics, model, thresholds)
         found += _idle_capacity(scenario, metrics, model, thresholds)
+        found += _pool_use(scenario, metrics, model, thresholds)
         found += _not_enough_runs(scenario, metrics, model, thresholds)
     for pair in summary["differences"]:
         found += _cannot_tell_apart(pair, scenarios, model, thresholds)

@@ -15,6 +15,7 @@ export const RULE_NAMES: Readonly<Record<string, string>> = {
   bottleneck: "Bottleneck",
   unstable: "Cannot keep up",
   idle_capacity: "Idle capacity",
+  pool_use: "Pool use",
   not_enough_runs: "Not enough runs",
   optimization_result: "Optimization result",
 };
@@ -31,7 +32,7 @@ export const NO_FINDING = "No finding rule fired at the thresholds in Settings."
 const HEADLINE_MEASURES = [".wait.mean", ".cycle_time.mean", ".throughput", ".queue_length.mean"];
 
 /** The findings that name a cause (spec 4 "Finding rules"). */
-const CAUSES = ["bottleneck", "idle_capacity"];
+const CAUSES = ["bottleneck", "idle_capacity", "pool_use"];
 
 /**
  * The headline (canvas-interactions.md "Results say why"; #94). With two options or more
