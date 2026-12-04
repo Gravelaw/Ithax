@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from ithax_scip_driver.__main__ import expression, main, solve
+from ithax_scip_driver.__main__ import expression, main, reported, solve
 
 
 def var(name: str) -> dict[str, str]:
@@ -257,3 +257,15 @@ def test_a_constant_constraint_that_fails_makes_the_program_infeasible() -> None
     assert found["status"] == "infeasible"
     assert (found["solutions"], found["objective"], found["values"]) == (0, None, {})
     assert found["scip_version"].startswith("10.")
+
+
+def test_scips_infinity_is_written_as_null() -> None:
+    # Review of PR #369: SCIPgetGap returns SCIP's infinity (1e20, a finite float) when the
+    # bounds have opposite signs; it is no number to report.
+    from pyscipopt import Model
+
+    model = Model()
+    assert reported(model, model.infinity()) is None
+    assert reported(model, -model.infinity()) is None
+    assert reported(model, float("inf")) is None
+    assert reported(model, 0.25) == 0.25

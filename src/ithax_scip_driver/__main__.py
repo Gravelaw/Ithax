@@ -82,8 +82,10 @@ def expression(node: object, variables: Mapping[str, Term]) -> Term:
     raise ValueError(f"not an expression: {node!r}")
 
 
-def _finite(value: float) -> float | None:
-    return value if math.isfinite(value) else None
+def reported(model: Model, value: float) -> float | None:
+    """``value`` as the output gives it: ``None`` for an infinite value, SCIP's own infinity
+    (1e20 by default, a finite float) included (review of PR #369)."""
+    return None if not math.isfinite(value) or model.isInfinity(abs(value)) else value
 
 
 def build(program: Mapping[str, Any]) -> tuple[Model, dict[str, Any], dict[str, Any]]:
@@ -155,8 +157,8 @@ def solve(program: Mapping[str, Any]) -> dict[str, Any]:
         "scip_version": version,
         "status": model.getStatus(),
         "solutions": model.getNSols(),
-        "objective": _finite(model.getObjVal()) if found else None,
-        "gap": _finite(model.getGap()) if found else None,
+        "objective": reported(model, model.getObjVal()) if found else None,
+        "gap": reported(model, model.getGap()) if found else None,
         "values": {name: model.getVal(var) for name, var in variables.items()} if found else {},
         "activities": {name: _activity(model, body) for name, body in bodies.items()}
         if found
