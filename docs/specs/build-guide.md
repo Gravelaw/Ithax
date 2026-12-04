@@ -5,7 +5,7 @@ This tab tells a coding session how to turn the specs into software: where thing
 ## Session rules
 
 1. **Read first.** Before any work, read this guide and the spec for the current milestone.
-2. **Two or three milestones per session, in order.** Do not start the next until the current one's acceptance checks pass (owner decision F8, 2026-11-13).
+2. **Two or three milestones per session, in order.** Do not start the next until the current one's acceptance checks pass (owner decision F8, 2026-11-13). Exception: M18, M19 and M20 run at the same time in three sessions, each keeping this gate for its own milestone (owner instruction, 2026-12-04, `docs/decisions/2026-12-04-parallel-phase-2-milestones.md`).
 3. **Research before code.** Complete the research items tagged with the current milestone and save one note per item in `docs/research/`.
 4. **Tests before implementation.** Write the acceptance checks as failing tests, then make them pass.
 5. **Never guess silently; sort before you ask.** If a spec is unclear or seems wrong, sort the question (owner decisions F2, F8 and D18, 2026-11-13, and of 2026-11-14; retrospective P14).
@@ -194,6 +194,7 @@ If the real adapter and the prototype's reference values disagree on a result, t
 
 ## Changes in this version
 
+- 2026-12-04, M18 (#343), owner instruction: rule 2 names its exception, M18, M19 and M20 run in parallel in three sessions (`docs/decisions/2026-12-04-parallel-phase-2-milestones.md`).
 - 2026-12-04, owner decisions #310 and #315, decided by the owner's delegated judge (#121): rule 7 rewritten for implicit formulas, field transfer and weak-form engines (#310); Phase 3's placeholder milestones, the annex order rule and the start after M29 (#315); `docs/decisions/2026-12-04-rule-7-physics.md`, `docs/decisions/2026-12-04-phase-3-milestones.md`.
 - 2026-12-03, M17 (#244): "Session procedure" replaces the DECISIONS entry template with dated decision records under `docs/decisions/` and no hand-kept index (judge decision on #289, the D18 approval for this wording); rule 5, "Engine gaps", "Repository layout", the Dependencies convention and the definition of done point to them, and `docs/DECISIONS.md` is frozen.
 - 2026-12-03, M17 (#252): "Milestones" adds the fix-only stabilisation step that closes a milestone; "Merge readiness" adds the maintainer's spec check; "Session summary" and the "Pull requests" convention add a "Not verified" heading. The text is P25's, adopted by the default of #251 on 2026-11-18.
