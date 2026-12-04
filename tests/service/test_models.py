@@ -997,3 +997,33 @@ def test_a_model_of_64_levels_is_served_and_its_answer_reads_back(client: TestCl
     response = client.get(f"/v1/projects/{pid}/model")
     assert response.status_code == 200
     assert read_json(response.content)["model"] == model  # type: ignore[index]
+
+
+@pytest.mark.parametrize("depth", [63, 64, 65, 66])
+@pytest.mark.parametrize("way", ["put", "edit"])
+def test_a_model_the_store_accepts_it_can_read_back(
+    client: TestClient, way: str, depth: int
+) -> None:
+    """Whatever way a model is written, the store saves it only when it can read it back:
+    at most 64 levels (#290). An edit's value can land deeper in the model than it sits in
+    the request (Codex on PR #302: ``/service/mean`` is 5 levels down), so the limit is
+    checked on the model saved, in ``admit``, not on the request."""
+    pid = seeded(client)
+    if way == "put":
+        model = shop()
+        model["components"][0]["ui"] = {"n": deep(depth - 4)}
+        response = put(client, pid, model, base_revision=1)
+    else:
+        value = deep(depth - 5)  # components, the component, params, service, mean
+        till = {"edit": "set_setting", "id": "till", "path": "/service/mean", "value": value}
+        response = edit(client, pid, till, base_revision=1)
+    saved = client.get(f"/v1/projects/{pid}/model")
+    assert saved.status_code == 200, saved.text
+    if depth <= 64:
+        assert response.status_code == 200, response.text
+        assert saved.json()["revision"] == 2
+    else:
+        assert response.status_code == 400
+        assert_error(response.json(), "E100" if way == "put" else "E180")
+        assert "nested too deeply" in response.json()["issues"][0]["message"]
+        assert saved.json()["revision"] == 1
