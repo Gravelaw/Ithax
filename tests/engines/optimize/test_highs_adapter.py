@@ -157,8 +157,16 @@ def test_the_product_mix_solution_has_the_spec_2_layout(tmp_path: Path) -> None:
     assert solution["variables"] == pytest.approx({"chairs": 24, "tables": 14}, rel=1e-12)
     assert list(solution["constraints"]) == ["wood", "labour"]
     for item in solution["constraints"].values():
-        assert list(item) == ["tight", "slack"]
+        assert list(item) == ["tight", "slack", "dual"]
         assert item["tight"] is True and abs(item["slack"]) <= 1e-6
+
+
+def test_each_constraint_reports_its_dual(tmp_path: Path) -> None:
+    # Spec 2 "Duals" (#346, E1 M5-15): the change in the objective per unit increase of the
+    # rhs; the product mix's are 1 and 4 (docs/research/spec-2-benchmark-sources.md).
+    solution = solved(PRODUCT_MIX, tmp_path)
+    duals = {name: item["dual"] for name, item in solution["constraints"].items()}
+    assert duals == pytest.approx({"wood": 1, "labour": 4}, rel=1e-12)
 
 
 def test_a_constraint_with_room_is_not_tight(tmp_path: Path) -> None:
@@ -167,7 +175,11 @@ def test_a_constraint_with_room_is_not_tight(tmp_path: Path) -> None:
         {"id": "space", "linear": {"chairs": 1, "tables": 1}, "op": "<=", "rhs": 100}
     )
     solution = solved(document, tmp_path)
-    assert solution["constraints"]["space"] == {"tight": False, "slack": pytest.approx(62)}
+    assert solution["constraints"]["space"] == {
+        "tight": False,
+        "slack": pytest.approx(62),
+        "dual": 0.0,
+    }
 
 
 def test_the_engine_output_also_holds_the_duals_and_the_solver(tmp_path: Path) -> None:
@@ -183,6 +195,7 @@ def test_an_integer_program_records_no_duals(tmp_path: Path) -> None:
     solution = solved(document, tmp_path)
     assert solution["status"] == "optimal"
     assert json.loads((tmp_path / SOLUTION_FILE).read_text(encoding="utf-8"))["duals"] is None
+    assert [item["dual"] for item in solution["constraints"].values()] == [None, None]
 
 
 def test_an_infeasible_model(tmp_path: Path) -> None:
@@ -319,7 +332,11 @@ def test_an_indexed_model_solves_to_the_benchmark_plan_by_expanded_names(tmp_pat
     assert solution["objective"] == pytest.approx(2690)
     assert solution["variables"]["ship[north,city]"] == pytest.approx(180)
     assert solution["variables"]["ship[centre,harbour]"] == pytest.approx(200)
-    assert solution["constraints"]["supply[north]"] == {"tight": False, "slack": pytest.approx(30)}
+    assert solution["constraints"]["supply[north]"] == {
+        "tight": False,
+        "slack": pytest.approx(30),
+        "dual": 0.0,
+    }
     assert solution["constraints"]["supply[centre]"]["tight"]
 
 
