@@ -54,7 +54,7 @@ spec your issue names.
 | No input makes a loader raise; problems are issue objects with a code | `tests/properties/` (routes: review) |
 | A model file that loads keeps loading; `/v1` responses keep their fields | `tests/compat/` |
 | `docs/DECISIONS.md` is frozen; a record in `docs/decisions/` only grows | CI job `decisions`, `tests/test_decisions.py` |
-| Layers: model < engines < runs, templates, findings < service < mcp, launcher | review |
+| Layers: model < engines < runs, templates, findings < service < mcp, launcher; MCP and the launcher reach the service only through `ithax.service_protocol` | `lint-imports` (`pyproject.toml`), in `scripts/check.sh` |
 | Every `while True` names its bound (`# bound: ...`) | `tests/test_conventions.py` |
 | No test waits by a fixed sleep (`# sleep:` says why one is not waiting) | `tests/test_conventions.py` |
 | Warnings are errors; functions stay short | pytest `filterwarnings`, `tests/test_function_length.py` |
