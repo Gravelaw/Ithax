@@ -27,7 +27,11 @@ These are in `docs/retrospective/phase-1-engineering-review.md`. Look for them o
 that reads input, and say whether the shared helper was bypassed:
 
 - integers beyond float range, values near 1e308 and their sums, NaN and infinity
-  (helpers: `ithax.strict_json.real_in`, `ithax.strict_json.whole_in`);
+  (helpers: `ithax.strict_json.real_in`, `ithax.strict_json.whole_in`); in a calculator on
+  engine output, also its intermediate sums, squares and quotients, which lose range near
+  1e308 and among subnormals: where a decision depends on them, compute it exactly
+  (`fractions.Fraction`) and test it against a separate transcription of the published
+  formula, as KN does (`tests/properties/test_kn_range.py`; PRs #362 and #367);
 - a quantity scaled by a unit's size by hand (`value * 3600`, `seconds / 60`), which
   overflows near 1e308 or turns a finite rate into "inf per hour" (helpers:
   `ithax.model.units.in_unit` and `UNIT_SIZES`; `inUnit` in `ui/src/results/display.ts`;
