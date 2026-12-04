@@ -75,6 +75,7 @@ from ithax.model.model import (
 )
 from ithax.model.streams import optimizer_generator
 from ithax.model.units import Dimension, Quantity
+from ithax.runs.ranking import Selection, run_kn, selection_entry, selection_reason
 from ithax.runs.statistics import MetricEstimate, across_replications, estimate
 from ithax.runs.summary import build_summary
 
@@ -108,7 +109,7 @@ SCENARIO = "default"
 #: How a search proposes its candidates.
 Method = Literal["exhaustive", "optuna"]
 #: The two stages of a candidate's evaluation (spec 2 "Simulation-based optimization").
-Stage = Literal["search", "confirmation"]
+Stage = Literal["search", "selection", "confirmation"]
 
 #: Runs one candidate evaluation: ``evaluate(model, experiment_id, folder, on_progress)``
 #: creates ``folder`` (a subfolder of ``engine/`` that does not exist yet), calls the
@@ -146,6 +147,8 @@ class Candidate:
     values: tuple[ParameterValue, ...]
     search: Evaluation
     confirmation: Evaluation | None = None
+    #: KN's runs of this candidate (#108), in order, their tables dropped.
+    selections: list[Evaluation] = field(default_factory=list)
 
     @property
     def latest(self) -> Evaluation:
@@ -164,6 +167,7 @@ class SearchResult:
     status: Literal["feasible", "infeasible"]
     separated: bool
     asks: int
+    selection: Selection
 
     @property
     def best_results(self) -> Results:
@@ -393,6 +397,17 @@ class _Searcher:
             if stage == "search"
             else (self.experiment.replications, self.search.replications)
         )
+        return self._run_range(values, stage, folder, label, replications, first)
+
+    def _run_range(
+        self,
+        values: Sequence[ParameterValue],
+        stage: Stage,
+        folder: str,
+        label: str,
+        replications: int,
+        first: int,
+    ) -> Evaluation | None:
         model = candidate_model(self.model, self.experiment_id, values, replications, first)
         on_progress = self.progress.stage(float(replications), label)
         results = self.evaluate(model, self.experiment_id, self.workdir / folder, on_progress)
@@ -523,8 +538,60 @@ class _Searcher:
                 break
         return True
 
-    def result(self, asks: int) -> SearchResult:
+    def _kn_run(self, key: int, first: int, count: int) -> Mapping[int, float] | None:
+        """KN's runner: ``count`` replications of candidate ``key`` from ``first``."""
+        candidate = self.candidates[key]
+        number = len(candidate.selections)
+        found = self._run_range(
+            candidate.values,
+            "selection",
+            f"select-{key:03d}-{number:03d}",
+            f"Selection, candidate {key + 1}",
+            count,
+            first,
+        )
+        if found is None:
+            return None
+        candidate.selections.append(self._drop_tables(found))
+        return found.objective_values
+
+    def select(self) -> Selection | None:
+        """The selection after the search stage (``ithax.runs.ranking``): KN when the rule
+        gives it, then the baseline's and the selected candidate's confirmation; otherwise,
+        or when KN is cut short, the top-three confirmation. ``None`` when cancelled."""
+        compared = [
+            item.index
+            for item in self.candidates
+            if self.judge.objective_mean(item.search.metrics) is not None
+        ]
+        zone = self.search.indifference_zone
+        delta = None if zone is None else float(_number(zone))
+        confidence = self.experiment.confidence
+        reason = selection_reason(delta, bool(self.judge.constraints), len(compared))
+        if reason is None and delta is not None:
+            maximize = self.judge.objective.sense == "maximize"
+            first = self.search.replications
+            outcome = run_kn(compared, first, first, delta, 1 - confidence, maximize, self._kn_run)
+            if outcome.cancelled:
+                return None
+            if outcome.selected is not None:
+                chosen = self.candidates[outcome.selected]
+                if not self.confirm(self.candidates[0]) or not self.confirm(chosen):
+                    return None
+                return Selection("kn", True, delta, confidence, len(compared), None, chosen.index)
+            reason = "stopped_early"
+        if not self.confirmation():
+            return None
+        return Selection("top_three", False, delta, confidence, len(compared), reason)
+
+    def result(self, asks: int, selection: Selection) -> SearchResult:
         feasible = self._confirmed_feasible()
+        if selection.selected is not None:
+            chosen = [item for item in feasible if item.index == selection.selected]
+            if chosen:
+                feasible = chosen + [item for item in feasible if item is not chosen[0]]
+            else:  # KN's choice is undefined on confirmation: no guarantee stands
+                selection = replace(selection, guarantee=False, reason="stopped_early")
         if not feasible:
             return SearchResult(
                 self.method,
@@ -534,6 +601,7 @@ class _Searcher:
                 "infeasible",
                 False,
                 asks,
+                selection,
             )
         best = feasible[0]
         separated = len(feasible) > 1 and _separated(best, feasible[1], self.experiment.confidence)
@@ -545,6 +613,7 @@ class _Searcher:
             "feasible",
             separated,
             asks,
+            selection,
         )
 
 
@@ -597,9 +666,12 @@ def run_search(
         finished = searcher.exhaustive()
     else:
         finished, asks = searcher.optuna()
-    if not finished or not searcher.confirmation():
+    if not finished:
         return None
-    return searcher.result(asks)
+    selection = searcher.select()
+    if selection is None:
+        return None
+    return searcher.result(asks, selection)
 
 
 def _si_set(variables: Sequence[str], values: Sequence[ParameterValue]) -> dict[str, int | float]:
@@ -649,9 +721,16 @@ def search_summary(
             "after": mean(best.confirmation),
         },
         "separated": result.separated,
+        "selection": selection_entry(result.selection, _unit(best, metric)),
         "candidates": [_candidate_entry(result, candidate) for candidate in result.candidates],
     }
     return summary
+
+
+def _unit(candidate: Candidate, metric: str) -> str:
+    """The unit of ``metric`` in the candidate's latest evaluation ("" when undefined)."""
+    found = candidate.latest.metrics.get(metric)
+    return "" if found is None else found.unit
 
 
 def _candidate_entry(result: SearchResult, candidate: Candidate) -> dict[str, Any]:
@@ -664,7 +743,7 @@ def _candidate_entry(result: SearchResult, candidate: Candidate) -> dict[str, An
         "confirmed": candidate.confirmation is not None,
         "evaluations": [
             dict(item.record)
-            for item in (candidate.search, candidate.confirmation)
+            for item in (candidate.search, *candidate.selections, candidate.confirmation)
             if item is not None
         ],
     }

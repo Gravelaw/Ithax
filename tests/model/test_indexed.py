@@ -69,7 +69,8 @@ def codes_at(document: dict[str, Any]) -> list[tuple[str, str]]:
 
 
 def test_the_reader_is_format_0_4() -> None:
-    """0.2 added the indexed keys (AKS-123); 0.3 added rate units (#77); 0.4 the indifference zone (#108)."""
+    """0.2 added the indexed keys (AKS-123); 0.3 added rate units (#77); 0.4 a search's
+    indifference zone (#108)."""
     assert FORMAT_VERSION == "0.4"
 
 

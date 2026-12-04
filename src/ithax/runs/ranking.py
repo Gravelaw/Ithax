@@ -1,0 +1,179 @@
+"""Which selection a search uses after its search stage, and the KN run when it applies
+(owner decision D1; judge decisions on #300 and #301,
+``docs/decisions/2026-12-03-ranking-and-selection-rule.md`` and
+``2026-12-03-constrained-search-selection.md``).
+
+The rule, from facts the model already gives:
+
+| ``indifference_zone`` | constraints | settings compared | selection |
+|---|---|---|---|
+| absent | any | any | the top-three confirmation, no guarantee |
+| given | present | any | the top-three confirmation, no guarantee: constraints |
+| given | none | 2 to 500 | KN on common random numbers, Theorem 1's guarantee |
+| given | none | 1, or over 500 | the top-three confirmation, no guarantee |
+
+KN cut short (an undefined objective in a replication) falls back to the top-three
+confirmation, with no guarantee. The compared settings are every search candidate whose
+search-stage mean objective is defined; KN's first stage is ``n0`` fresh replications of
+each, numbered from ``first``, and each later round runs ``n0`` more replications of every
+survivor ahead of KN's decisions, which still take one replication at a time in replication
+order (reading, ``docs/decisions/2026-12-04-kn-in-the-search.md``).
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from ithax.runs.selection import KN
+
+__all__ = [
+    "MAX_COMPARED",
+    "KnOutcome",
+    "Reason",
+    "Selection",
+    "run_kn",
+    "selection_entry",
+    "selection_reason",
+]
+
+#: KN's cost limit on the number of settings compared (Kim and Nelson 2003, 3.5).
+MAX_COMPARED = 500
+
+#: Why a selection gives no guarantee.
+Reason = Literal[
+    "no_indifference_zone", "constraints", "too_many_settings", "too_few_settings", "stopped_early"
+]
+
+#: Runs ``count`` replications of the compared setting ``key`` from replication ``first`` and
+#: returns its objective value in each replication, or ``None`` when the run was cancelled.
+Runner = Callable[[int, int, int], Mapping[int, float] | None]
+
+
+@dataclass(frozen=True)
+class Selection:
+    """How a search chose its best: ``procedure`` ``kn`` or ``top_three``, whether the
+    Theorem 1 guarantee holds, the indifference zone δ (SI, ``None`` when absent), the
+    experiment's confidence 1 - alpha, how many settings were compared, why there is no
+    guarantee, and the candidate KN selected."""
+
+    procedure: Literal["kn", "top_three"]
+    guarantee: bool
+    indifference_zone: float | None
+    confidence: float
+    compared: int
+    reason: Reason | None
+    selected: int | None = None
+
+
+@dataclass(frozen=True)
+class KnOutcome:
+    """KN's selection, or ``cancelled``, or ``None`` with neither when it was cut short."""
+
+    selected: int | None
+    cancelled: bool = False
+
+
+def selection_reason(zone: float | None, constrained: bool, compared: int) -> Reason | None:
+    """Why the rule gives no guarantee, or ``None`` when KN applies."""
+    if zone is None:
+        return "no_indifference_zone"
+    if constrained:
+        return "constraints"
+    if compared > MAX_COMPARED:
+        return "too_many_settings"
+    if compared < 2:
+        return "too_few_settings"
+    return None
+
+
+def _ordered(values: Mapping[int, float], first: int, count: int) -> list[float] | None:
+    """The values of replications ``first`` to ``first + count - 1`` in order, or ``None``
+    when one is missing or not finite (an undefined objective)."""
+    row = [values.get(rep, math.nan) for rep in range(first, first + count)]
+    return row if all(math.isfinite(value) for value in row) else None
+
+
+def _stage(
+    keys: Sequence[int], first: int, count: int, sign: float, run: Runner
+) -> dict[int, list[float]] | KnOutcome:
+    stage: dict[int, list[float]] = {}
+    for key in keys:
+        values = run(key, first, count)
+        if values is None:
+            return KnOutcome(None, cancelled=True)
+        row = _ordered(values, first, count)
+        if row is None:
+            return KnOutcome(None)
+        stage[key] = [sign * value for value in row]
+    return stage
+
+
+def run_kn(
+    keys: Sequence[int],
+    first: int,
+    n0: int,
+    delta: float,
+    alpha: float,
+    maximize: bool,
+    run: Runner,
+) -> KnOutcome:
+    """KN over the settings ``keys`` (at least two), largest mean best when ``maximize``,
+    smallest otherwise."""
+    sign = 1.0 if maximize else -1.0
+    stage = _stage(keys, first, n0, sign, run)
+    if isinstance(stage, KnOutcome):
+        return stage
+    kn = KN(stage, delta, alpha)
+    while kn.selected is None:  # bound: KN stops by r = max N_i + 1, n0 replications a round
+        batch = _stage(kn.survivors, first + kn.r, n0, sign, run)
+        if isinstance(batch, KnOutcome):
+            return batch
+        for step in range(n0):
+            if kn.selected is not None:
+                break
+            kn.observe({key: batch[key][step] for key in kn.survivors})
+    return KnOutcome(kn.selected)
+
+
+#: The plain-words reason after "No correct-selection guarantee: " (condition 6 of #300).
+_REASON_TEXT: Mapping[Reason, str] = {
+    "no_indifference_zone": "the search gives no indifference zone.",
+    "constraints": "this search has constraints. The constraints were checked on the "
+    "confirmed averages.",
+    "too_many_settings": f"more than {MAX_COMPARED} settings were compared.",
+    "too_few_settings": "fewer than two settings had a defined objective.",
+    "stopped_early": "the selection procedure stopped early.",
+}
+
+
+def statement(selection: Selection, unit: str) -> str:
+    """What the result may claim (judge decision on #300, condition 6): Theorem 1 over the
+    settings compared, never "within δ of the best" or "optimal"."""
+    if not selection.guarantee or selection.indifference_zone is None:
+        reason = selection.reason or "stopped_early"
+        return f"No correct-selection guarantee: {_REASON_TEXT[reason]}"
+    zone = f"{selection.indifference_zone:.6g} {unit}".strip()
+    return (
+        f"Compared {selection.compared} settings. If one of them is truly better than every "
+        f"other by at least {zone}, this method picks it at least "
+        f"{selection.confidence * 100:.6g}% of the time. This assumes replication results "
+        "are roughly normal."
+    )
+
+
+def selection_entry(selection: Selection, unit: str) -> dict[str, Any]:
+    """``summary.json``'s ``search.selection`` (condition 8 of #300): ``{procedure,
+    guarantee, indifference_zone, confidence, compared, reason, statement}``,
+    ``indifference_zone`` in SI units or ``null``."""
+    return {
+        "procedure": selection.procedure,
+        "guarantee": selection.guarantee,
+        "indifference_zone": selection.indifference_zone,
+        "confidence": selection.confidence,
+        "compared": selection.compared,
+        "reason": selection.reason,
+        "statement": statement(selection, unit),
+    }
