@@ -875,6 +875,15 @@ class _Builder:
                 for parameter in self.parameters.values()
                 if parameter.min is not None and parameter.max is not None
             )
+        zone = None
+        if "indifference_zone" in raw:
+            zone = self.metric_value(
+                raw["indifference_zone"],
+                where("indifference_zone"),
+                (*search_at, "indifference_zone"),
+            )
+            if zone is None:
+                return None
         if not isinstance(budget, int) or not isinstance(replications, int):
             return None
         return Search(
@@ -882,6 +891,7 @@ class _Builder:
             budget=budget,
             variables=variables,
             replications=replications,
+            indifference_zone=zone,
         )
 
     # --- objectives and constraints of a process model ---
@@ -897,6 +907,18 @@ class _Builder:
             return None
         return MetricObjective(id=raw["id"], metric=raw["metric"], sense=sense)  # type: ignore[arg-type]
 
+    def metric_value(
+        self, raw_value: object, where: str, at: Sequence[Segment]
+    ) -> int | float | Quantity | None:
+        """A value compared with a metric: a plain number, a time quantity, or (format 0.3,
+        #77) a rate quantity, by the unit it is written in. Whether the kind fits the metric
+        is a meaning-pass check."""
+        if is_number(raw_value):
+            return self.number(raw_value, where, at)
+        written = quantity_dimension(raw_value) if isinstance(raw_value, str) else None
+        dimension = Dimension.RATE if written is Dimension.RATE else Dimension.TIME
+        return self.quantity(raw_value, dimension, where, at)
+
     def metric_constraint(self, index: int, raw: Mapping[str, Any]) -> MetricConstraint | None:
         constraint_id: str = raw["id"]
         at = ("constraints", index)
@@ -905,15 +927,8 @@ class _Builder:
         )
         # A plain number, a time quantity, or (format 0.3, #77) a rate quantity, by the unit
         # it is written in. Whether the kind fits the metric is a meaning-pass check.
-        raw_value = raw["value"]
         where = f"the 'value' of constraint '{constraint_id}'"
-        value: int | float | Quantity | None
-        if is_number(raw_value):
-            value = self.number(raw_value, where, (*at, "value"))
-        else:
-            written = quantity_dimension(raw_value) if isinstance(raw_value, str) else None
-            dimension = Dimension.RATE if written is Dimension.RATE else Dimension.TIME
-            value = self.quantity(raw_value, dimension, where, (*at, "value"))
+        value = self.metric_value(raw["value"], where, (*at, "value"))
         if op is None or value is None:
             return None
         return MetricConstraint(

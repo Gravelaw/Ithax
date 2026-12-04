@@ -90,7 +90,13 @@ def depletion_line(make_model: ModelMaker, **experiment: Any) -> Any:
 
 def test_the_store_type_is_registered_with_its_metrics() -> None:
     assert BLOCK_TYPES["store"] is Store
-    assert PROCESS_TYPES["store"].metrics == ("stock.mean", "stockouts", "orders")
+    assert PROCESS_TYPES["store"].metrics == (
+        "stock.mean",
+        "stockouts",
+        "orders",
+        "queue_length.mean",
+        "queue_length.max",
+    )
 
 
 def test_stock_depletes_reorders_and_releases_waiting_items(make_model: ModelMaker) -> None:
@@ -110,6 +116,10 @@ def test_stock_depletes_reorders_and_releases_waiting_items(make_model: ModelMak
     # On hand: 1 over [0, 60), [150, 180), [270, 300), [390, 420) and [510, 540), 0
     # otherwise (each delivery is taken at its instant).
     assert metrics["shelf.stock.mean"] == (60 + 4 * 30) / 600
+    # Waiting for stock (#255): one item over [120, 150), [240, 270), [360, 390) and
+    # [480, 510), none otherwise.
+    assert metrics["shelf.queue_length.mean"] == 4 * 30 / 600
+    assert metrics["shelf.queue_length.max"] == 1.0
     assert metrics["exit.count"] == 10.0
     assert metrics["exit.cycle_time.mean"] == (4 * 30) / 10
     assert metrics["arrivals.discarded"] == 0.0  # a store always accepts
@@ -472,14 +482,15 @@ def test_the_store_s_draws_leave_other_streams_unchanged(make_model: ModelMaker)
     assert fixed["shelf.orders"] > 0 and drawn["shelf.orders"] > 0
 
 
-def test_the_time_series_of_a_store_is_its_stock(make_model: ModelMaker) -> None:
-    """Spec 2 "Statistic definitions": the store's time-persistent statistic is its stock on
-    hand, ``<store>.stock``, the value after the events of each instant."""
+def test_the_time_series_of_a_store_are_its_stock_and_queue(make_model: ModelMaker) -> None:
+    """Spec 2 "Statistic definitions": the store's time-persistent statistics are its stock
+    on hand, ``<store>.stock``, and the items waiting for stock, ``<store>.queue_length``
+    (#255), each the value after the events of each instant."""
     model = make_model(
         [source(), store(0, 0, 3, "100 s"), sink()], LINE, length="300 s", record_interval="50 s"
     )
     series = series_of_model(model)
-    assert list(series) == ["shelf.stock", "model.wip"]
+    assert list(series) == ["shelf.stock", "shelf.queue_length", "model.wip"]
     assert series["shelf.stock"] == [
         (0.0, 0.0),
         (50.0, 0.0),
@@ -488,9 +499,25 @@ def test_the_time_series_of_a_store_is_its_stock(make_model: ModelMaker) -> None
         (200.0, 0.0),
         (250.0, 1.0),
     ]
+    # The items waiting for stock (#255): item 0 waits from 0 s to the delivery at 100 s,
+    # and the item of 200 s for the delivery at 250 s.
+    assert series["shelf.queue_length"] == [
+        (0.0, 1.0),
+        (50.0, 1.0),
+        (100.0, 0.0),
+        (150.0, 0.0),
+        (200.0, 1.0),
+        (250.0, 0.0),
+    ]
 
 
 def test_the_store_s_levels_and_metrics_before_any_event(make_context: ContextMaker) -> None:
     block = block_store(make_context(0.0, 10.0), initial=4)
-    assert block.levels() == {"stock": 4.0}
-    assert block.metrics() == {"stock.mean": 4.0, "stockouts": 0.0, "orders": 0.0}
+    assert block.levels() == {"stock": 4.0, "queue_length": 0.0}
+    assert block.metrics() == {
+        "stock.mean": 4.0,
+        "stockouts": 0.0,
+        "orders": 0.0,
+        "queue_length.mean": 0.0,
+        "queue_length.max": 0.0,
+    }
