@@ -136,3 +136,26 @@ def test_a_zone_at_the_float_limits_is_handled(delta: float) -> None:
     else:
         with pytest.raises(ValueError, match="too large"):
             KN({0: [1.0, 2.0, 3.0], 1: [0.0, 0.0, 0.0]}, delta=delta, alpha=0.05)
+
+
+def test_sums_near_the_float_limit_still_decide() -> None:
+    # Review of #362: 1e308 + 1e308 overflows a float sum; KN scales by a power of two
+    # first, and the constant paired differences select system 0 at once.
+    kn = KN({0: [1e308, 1e308], 1: [0.0, 0.0]}, delta=1.0, alpha=0.05)
+    assert kn.selected == 0
+    assert kn.mean(0) == 1e308
+
+
+def test_squares_near_the_float_limit_still_decide() -> None:
+    # Review of #367: deviations of 1e155 square beyond a float unscaled.
+    kn = KN({0: [0.0, 0.0, 0.0], 1: [0.0, 1e155, 0.0]}, delta=1e155, alpha=0.05)
+    assert kn.selected is None or kn.selected in (0, 1)
+    # h2 S2 / delta2 = 18 x (1e310 / 3) / 1e310 = 6, less a rounding: N_01 is 5 or 6.
+    assert kn.n_il(0, 1) in (5, 6)
+
+
+def test_a_later_observation_beyond_the_scale_is_a_value_error() -> None:
+    kn = KN({0: [0.0, 1e-300, 0.0], 1: [0.0, 0.0, 1e-300]}, delta=1e-300, alpha=0.05)
+    assert kn.selected is None
+    with pytest.raises(ValueError, match="too large"):
+        kn.observe({0: 1e308, 1: 0.0})
