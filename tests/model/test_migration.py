@@ -270,7 +270,9 @@ def test_route_of_a_very_long_major_never_converts_it_to_a_number() -> None:
 # --- can_open and version_issue (the reader, version 0.1) ------------------------------------
 
 
-@pytest.mark.parametrize("version", ["0.0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.10"])
+@pytest.mark.parametrize(
+    "version", ["0.0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "0.10"]
+)
 def test_the_reader_opens_its_own_major_up_to_its_minor(version: str) -> None:
     assert can_open(version)
     assert version_issue(version) is None
@@ -324,7 +326,9 @@ def test_loading_never_migrates(test_migrations: None) -> None:
 # --- migrate ----------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("version", ["0.0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.10"])
+@pytest.mark.parametrize(
+    "version", ["0.0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "0.10"]
+)
 def test_migrate_within_the_readers_major_returns_an_unchanged_copy(version: str) -> None:
     document = coffee()
     document["format_version"] = version
@@ -516,7 +520,8 @@ OLDER_MINOR_FILES = sorted(
 def test_the_reader_is_0_10_and_its_minor_changes_need_no_migration() -> None:
     """Spec 1 "Versioning": a minor increase is additive, so format 0.2 (the indexed
     optimization keys), 0.3 (rate units, #77), 0.4 (aliases and bounds per member, #258),
-    0.5 (nonlinear expressions, #348), 0.6 (a search's indifference zone, #108) and 0.10 (a
+    0.5 (nonlinear expressions, #348), 0.6 (a search's indifference zone, #108), 0.7
+    (solver settings, #347), 0.8 (arrival rates, #352), 0.9 (a trade-off, #349) and 0.10 (a
     search's objectives, #350) register no migration."""
     assert FORMAT_VERSION == "0.10"
     assert MIGRATIONS.pairs() == ()
@@ -531,6 +536,12 @@ def test_the_older_examples_and_benchmarks_still_open_under_the_reader(path: Pat
         assert document["format_version"] == "0.2"
     elif path.parent.name == "shortest_path":
         assert document["format_version"] == "0.4"
+    elif path.parent.name.startswith("arrival_rate"):
+        assert document["format_version"] == "0.8"
+    elif path.parent.name == "trade_off":
+        assert document["format_version"] == "0.9"
+    elif path.parent.name in ("hs71", "camel", "server_count", "two_sites"):
+        assert document["format_version"] == "0.5"
     elif path.parent.name == "pareto_tills":
         assert document["format_version"] == "0.10"
     else:

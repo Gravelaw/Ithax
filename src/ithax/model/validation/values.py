@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import itertools
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 
 from ithax.model.catalogue import (
     DISTRIBUTIONS,
@@ -15,6 +16,7 @@ from ithax.model.catalogue import (
     SettingSpec,
 )
 from ithax.model.data import EMPTY_DATA_INDEX, DataColumn, DataIndex, fits_in_seconds
+from ithax.model.exact import arrival_mass, reported
 from ithax.model.issues import Issue
 from ithax.model.model import (
     Component,
@@ -315,6 +317,9 @@ def range_issues(model: Model) -> list[Issue]:
                 issues += _all_zero(model, component.id, spec, value, at, where)
         if component.type == "schedule":
             issues += _shift_issues(model, index, component, _flagged(issues, index, "shifts"))
+        if component.type == "source":
+            flagged = _flagged(issues, index, "arrival_rate/pieces")
+            issues += _piece_issues(model, index, component, flagged)
     return issues
 
 
@@ -362,6 +367,19 @@ def _all_zero(
     ]
 
 
+@dataclass(frozen=True)
+class _Intervals:
+    """The words for the intervals of one setting: a schedule's shifts or an
+    ``arrival_rate``'s pieces (spec 2 "Schedule" and "Block reference")."""
+
+    at: tuple[Segment, ...]  # the path of the list
+    container: str  # "the 'shifts' setting of 'rota'"
+    noun: str  # "shift"
+    period: str  # "the schedule's 'period'"
+    overlap: str  # "shifts of one schedule must not overlap."
+    overlap_hint: str
+
+
 def _flagged(issues: Sequence[Issue], index: int, setting: str) -> set[int]:
     """The entries of a list setting of component ``index`` that already have an issue
     (an E123 on one of their fields): they are not compared again (review of PR #361)."""
@@ -375,11 +393,93 @@ def _flagged(issues: Sequence[Issue], index: int, setting: str) -> set[int]:
 
 def _shift_issues(model: Model, index: int, component: Component, flagged: set[int]) -> list[Issue]:
     period_spec = PROCESS_TYPES["schedule"].setting("period")
-    assert period_spec is not None and isinstance(period_spec.default, Quantity)
-    assert period_spec.minimum is not None
-    period = component.settings.get("period", period_spec.default)
+    assert period_spec is not None
+    words = _Intervals(
+        ("components", index, "params", "shifts"),
+        f"the 'shifts' setting of {_quote(component.id)}",
+        "shift",
+        "the schedule's 'period'",
+        "shifts of one schedule must not overlap.",
+        "Move or shorten one of them; to have more units at once, raise one shift's 'capacity'.",
+    )
     shifts = component.settings["shifts"]
-    assert isinstance(period, Quantity | ParamRef) and isinstance(shifts, tuple)
+    assert isinstance(shifts, tuple)
+    period = component.settings.get("period", period_spec.default)
+    return _interval_issues(model, component.id, words, shifts, period, period_spec, flagged)
+
+
+def _piece_issues(model: Model, index: int, component: Component, flagged: set[int]) -> list[Issue]:
+    """The checks of shifts, for the pieces of a source's ``arrival_rate`` (#352)."""
+    table = component.settings.get("arrival_rate")
+    if not isinstance(table, Mapping):
+        return []
+    rate_spec = PROCESS_TYPES["source"].setting("arrival_rate")
+    assert rate_spec is not None
+    period_spec = next(field for field in rate_spec.fields if field.name == "period")
+    words = _Intervals(
+        ("components", index, "params", "arrival_rate", "pieces"),
+        f"the 'pieces' of the 'arrival_rate' setting of {_quote(component.id)}",
+        "piece",
+        "the 'period' of its 'arrival_rate'",
+        "pieces must not overlap.",
+        "Move or shorten one of them; to have more arrivals at once, raise one piece's 'rate'.",
+    )
+    pieces = table["pieces"]
+    assert isinstance(pieces, tuple)
+    period = table.get("period", period_spec.default)
+    issues = _interval_issues(model, component.id, words, pieces, period, period_spec, flagged)
+    if not issues and not flagged:
+        issues = _too_many_arrivals(model, words.at[:-1], component.id, pieces)
+    return issues
+
+
+def _too_many_arrivals(
+    model: Model, at: tuple[Segment, ...], component: str, pieces: tuple[SettingValue, ...]
+) -> list[Issue]:
+    """E123 when the expected arrivals per period, the sum of rate times length, is not a
+    finite float in some case (review of PR #373): the source could not invert it."""
+    scalars: list[Scalar] = []
+    for piece in pieces:
+        assert isinstance(piece, Mapping)
+        for key in ("start", "end", "rate"):
+            value = piece[key]
+            assert isinstance(value, Quantity | ParamRef)
+            if not _fits(model, value, "quantity"):
+                return []
+            scalars.append(value)
+
+    def finite(numbers: list[int | float]) -> bool:
+        # Exactly, as the source computes it (``model.exact``; review of PR #373).
+        triples = zip(numbers[0::3], numbers[1::3], numbers[2::3], strict=True)
+        return reported(arrival_mass(triples)) is not None
+
+    failure = _first_failure(model, scalars, finite)
+    if failure is None:
+        return []
+    return [
+        _issue(
+            "E123",
+            at,
+            f"The 'arrival_rate' setting of {_quote(component)} expects more arrivals per "
+            f"period than a number can hold{failure[1]}.",
+            "Lower the rates, or shorten the period.",
+            component,
+        )
+    ]
+
+
+def _interval_issues(
+    model: Model,
+    component: str,
+    words: _Intervals,
+    intervals: tuple[SettingValue, ...],
+    period: SettingValue | str | None,
+    period_spec: SettingSpec,
+    flagged: set[int],
+) -> list[Issue]:
+    """E123 for an interval that does not end after it starts or ends after the period,
+    then E198 for intervals that overlap (``_overlap_issues``)."""
+    assert isinstance(period, Quantity | ParamRef) and period_spec.minimum is not None
     issues: list[Issue] = []
     period_bad = _fits(model, period, "quantity") and (
         _first_failure(
@@ -388,64 +488,76 @@ def _shift_issues(model: Model, index: int, component: Component, flagged: set[i
         is not None
     )
     sound: list[tuple[int, Scalar, Scalar]] = []
-    for number, shift in enumerate(shifts):
-        assert isinstance(shift, Mapping)
-        start, end = shift["start"], shift["end"]
+    for number, interval in enumerate(intervals):
+        assert isinstance(interval, Mapping)
+        start, end = interval["start"], interval["end"]
         assert isinstance(start, Quantity | ParamRef) and isinstance(end, Quantity | ParamRef)
         if number in flagged or not all(
             _fits(model, item, "quantity") for item in (start, end, period)
         ):
             continue
-        at = ("components", index, "params", "shifts", number, "end")
-        where = f"item {number + 1} of the 'shifts' setting of {_quote(component.id)}"
-        failure = _first_failure(model, [start, end], lambda times: times[0] < times[1])
-        if failure is not None:
-            (begin, finish), case = failure
-            issues.append(
-                _issue(
-                    "E123",
-                    at,
-                    f"In {where}, the 'end' ({_time_text(finish)}) is not after the 'start' "
-                    f"({_time_text(begin)}){case}.",
-                    "Make each shift end after it starts; split a shift that runs past the "
-                    "end of the period into two.",
-                    component.id,
-                )
-            )
-            continue
-        if period_bad:
-            sound.append((number, start, end))
-            continue  # a `period` not above 0 s has its own issue
-        failure = _first_failure(model, [end, period], lambda times: times[0] <= times[1])
-        if failure is None:
+        found = _bounds_issue(model, component, words, number, (start, end), period, period_bad)
+        if found is None:
             sound.append((number, start, end))
         else:
-            (finish, length), case = failure
-            issues.append(
-                _issue(
-                    "E123",
-                    at,
-                    f"In {where}, the 'end' ({_time_text(finish)}) is after the end of the "
-                    f"schedule's 'period' ({_time_text(length)}){case}; a shift lies within "
-                    "the period.",
-                    "End the shift within the period, or lengthen 'period'.",
-                    component.id,
-                )
-            )
-    return issues + _overlap_issues(model, index, component.id, sound)
+            issues.append(found)
+    return issues + _overlap_issues(model, component, words, sound)
+
+
+def _bounds_issue(
+    model: Model,
+    component: str,
+    words: _Intervals,
+    number: int,
+    interval: tuple[Quantity | ParamRef, Quantity | ParamRef],
+    period: Quantity | ParamRef,
+    period_bad: bool,
+) -> Issue | None:
+    """E123 for an interval that does not end after it starts, or (unless the period has
+    its own issue) ends after the period; ``None`` when it is sound."""
+    start, end = interval
+    at = (*words.at, number, "end")
+    where = f"item {number + 1} of {words.container}"
+    failure = _first_failure(model, [start, end], lambda times: times[0] < times[1])
+    if failure is not None:
+        (begin, finish), case = failure
+        return _issue(
+            "E123",
+            at,
+            f"In {where}, the 'end' ({_time_text(finish)}) is not after the 'start' "
+            f"({_time_text(begin)}){case}.",
+            f"Make each {words.noun} end after it starts; split a {words.noun} that runs past "
+            "the end of the period into two.",
+            component,
+        )
+    if period_bad:
+        return None  # a `period` not above 0 s has its own issue
+    failure = _first_failure(model, [end, period], lambda times: times[0] <= times[1])
+    if failure is None:
+        return None
+    (finish, length), case = failure
+    return _issue(
+        "E123",
+        at,
+        f"In {where}, the 'end' ({_time_text(finish)}) is after the end of {words.period} "
+        f"({_time_text(length)}){case}; a {words.noun} lies within the period.",
+        f"End the {words.noun} within the period, or lengthen 'period'.",
+        component,
+    )
 
 
 def _overlap_issues(
-    model: Model, index: int, component: str, shifts: list[tuple[int, Scalar, Scalar]]
+    model: Model, component: str, words: _Intervals, intervals: list[tuple[int, Scalar, Scalar]]
 ) -> list[Issue]:
-    """E198 for a shift that overlaps an earlier one of the same schedule (spec 2
-    "Schedule"; M4-29, #256), checked for every value the model gives a parameter. Each
-    shift is reported once, against the first earlier shift it overlaps; shifts that touch
-    (one ends where the other starts) do not overlap. Only shifts without an E123 of their
-    own are compared."""
+    """E198 for an interval that overlaps an earlier one of the same setting: shifts of one
+    schedule (spec 2 "Schedule"; M4-29, #256) or pieces of one ``arrival_rate`` (#352),
+    checked for every value the model gives a parameter. Each interval is reported once,
+    against the first earlier one it overlaps; intervals that touch (one ends where the
+    other starts) do not overlap. Only intervals without an E123 of their own are
+    compared."""
     issues: list[Issue] = []
-    for later, (number, start, end) in enumerate(shifts):
-        for other, first, last in shifts[:later]:
+    for later, (number, start, end) in enumerate(intervals):
+        for other, first, last in intervals[:later]:
             failure = _first_failure(
                 model, [first, last, start, end], lambda t: not (t[0] < t[3] and t[2] < t[1])
             )
@@ -455,14 +567,11 @@ def _overlap_issues(
             issues.append(
                 _issue(
                     "E198",
-                    ("components", index, "params", "shifts", number, "start"),
-                    f"In the 'shifts' setting of {_quote(component)}, item {number + 1} "
-                    f"('start' {_time_text(c)}, 'end' {_time_text(d)}) overlaps item "
-                    f"{other + 1} ('start' {_time_text(a)}, 'end' {_time_text(b)}){case}; "
-                    "shifts of one schedule "
-                    "must not overlap.",
-                    "Move or shorten one of them; to have more units at once, raise one "
-                    "shift's 'capacity'.",
+                    (*words.at, number, "start"),
+                    f"In {words.container}, item {number + 1} ('start' {_time_text(c)}, "
+                    f"'end' {_time_text(d)}) overlaps item {other + 1} ('start' "
+                    f"{_time_text(a)}, 'end' {_time_text(b)}){case}; {words.overlap}",
+                    words.overlap_hint,
                     component,
                 )
             )

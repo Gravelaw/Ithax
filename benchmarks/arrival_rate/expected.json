@@ -1,0 +1,16 @@
+[
+  {
+    "metric": "arrivals.created",
+    "value": 540.0,
+    "method": "three_se",
+    "source": "JaamSim User Manual 2021-04, section 13.6 (NonStatExponentialDist): arrivals only from 8 h to 17 h, every 0.8 min to noon and every 1.25 min after, so the expected count is the integral of the rate, 75/h x 4 h + 48/h x 5 h = 300 + 240 = 540 a day; the count is Poisson, so its standard error over 100 replications is about sqrt(540/100) = 2.3. docs/research/spec-2-time-varying-arrivals.md.",
+    "milestone": "M19"
+  },
+  {
+    "metric": "exit.count",
+    "value": 540.0,
+    "method": "three_se",
+    "source": "JaamSim User Manual 2021-04, section 13.6 (NonStatExponentialDist): arrivals only from 8 h to 17 h, every 0.8 min to noon and every 1.25 min after, so the expected count is the integral of the rate, 75/h x 4 h + 48/h x 5 h = 300 + 240 = 540 a day; the count is Poisson, so its standard error over 100 replications is about sqrt(540/100) = 2.3. docs/research/spec-2-time-varying-arrivals.md.",
+    "milestone": "M19"
+  }
+]

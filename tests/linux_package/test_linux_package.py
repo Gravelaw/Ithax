@@ -138,7 +138,7 @@ def clean_install(archive: Path, offline: bool, tmp_path: Path) -> tuple[float, 
 def assert_first_result(result: dict[str, Any]) -> None:
     assert result["interface_title"] == "Ithax"
     assert result["templates"] == TEMPLATES
-    assert result["engines"] == ["highs", "simpy"]
+    assert result["engines"] == ["highs", "scip", "simpy"]
     assert result["run_state"] == "done"
     # The coffee shop's till.wait.mean within 3 standard errors of the M/M/1 value, 270 s
     # (spec 2's pass rule; the template's expected.json).
@@ -146,6 +146,12 @@ def assert_first_result(result: dict[str, Any]) -> None:
     error = result["till_wait_half_width_s"] / student_t.ppf(0.5 + result["confidence"] / 2, n - 1)
     assert abs(result["till_wait_mean_s"] - 270.0) <= 3 * error
     assert result["findings"] == []
+    # The judge decision on #291 (#348): the package's SCIP solves an NLP and a MINLP offline.
+    nonlinear = result["nonlinear"]
+    assert nonlinear["hs71"]["status"] == "optimal"
+    assert abs(nonlinear["hs71"]["objective"] - 17.0140173) < 1e-5
+    assert nonlinear["servers"]["status"] == "optimal"
+    assert abs(nonlinear["servers"]["objective"] - 76.6666667) < 1e-5
 
 
 def test_the_checksum_file_verifies_the_archive(archive: Path) -> None:
