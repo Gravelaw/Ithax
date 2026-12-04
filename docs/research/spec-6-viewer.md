@@ -29,7 +29,7 @@ Playwright's WebKit is not the WebKitGTK 4.1 that Tauri loads (2.54.2 in spec 3'
 
 ### The VTK wheel and its licences
 
-`vtk_licences.sh` (`output_vtk_licences.txt`):
+`vtk_licences.py` (`output_vtk_licences.txt`):
 
 - `vtk` 9.7.2 (2026-11-04): wheel 139.7 MB, `vtkmodules` 564 MB installed. `METADATA` says `License: BSD`; the only licence file is `licenses/LICENSE`, VTK's `Copyright.txt` (BSD-3-Clause, Ken Martin, Will Schroeder, Bill Lorensen). The third-party licences are not in the wheel.
 - It bundles 36 third-party libraries: cgns, exodusII, expat, fmt, freetype, gl2ps, glad, h5hut, hdf5 (and hl), ioss, jpeg, jsoncpp, kissfft, libharu, libproj, libxml2, loguru, lz4, lzma, metaio, netcdf, ogg, png, pugixml, scn, sqlite, sys, theora, tiff, token, verdict, vpic, x11, xdmf2, zlib.
@@ -38,7 +38,7 @@ Playwright's WebKit is not the WebKitGTK 4.1 that Tauri loads (2.54.2 in spec 3'
 
 ### Off-screen rendering for reports
 
-`run_offscreen.sh` and `trial_offscreen.py` (`output_offscreen.txt`) render the plate with a hole, 22,211 points in 12,308 quadratic tetrahedra, with a made-up scalar field, to an 800 × 400 PNG:
+`run_offscreen.py` and `trial_offscreen.py` (`output_offscreen.txt`) render the plate with a hole, 22,211 points in 12,308 quadratic tetrahedra, with a made-up scalar field, to an 800 × 400 PNG:
 
 | Render window | How chosen | Result |
 | --- | --- | --- |
@@ -89,7 +89,9 @@ Open questions:
 
 Scripts and outputs in `docs/research/spec-6-trials/viewer/`; each script's docstring or header gives its install and run lines.
 
-- `trial_offscreen.py` and `run_offscreen.sh` → `output_offscreen.txt`, `plate_offscreen_egl.png`: four render windows, payload sizes.
+- `trial_offscreen.py` and `run_offscreen.py` → `output_offscreen.txt`, `plate_offscreen_egl.png`: four render windows, payload sizes.
 - `web/` (`viewer_vtkjs.js`, `viewer_three.js`, `page.html`, `run.mjs`, `package.json`) → `web/output_web.txt`: vtk.js and three.js in headless Chromium and WebKit through Playwright 1.63.0.
-- `vtk_licences.sh` → `output_vtk_licences.txt`; `npm_facts.py` → `output_npm_facts.txt`.
+- `vtk_licences.py` → `output_vtk_licences.txt`; `npm_facts.py` → `output_npm_facts.txt`.
 - Not tried: Trame; WebGL inside the Tauri shell (WebKitGTK) and under WSL 2; slices, probes and animation in the browser; a mesh larger than 22,211 points; picking faces in the browser to name regions.
+
+Rewritten in Python under `docs/research/trial_children.py` on 2026-12-04, as `run_offscreen.py` and `vtk_licences.py` (review of #303, fifth finding: a shell driver passed no stop on to what it started), and rerun: every back end gave the same result and image (41,630 coloured pixels), OSMesa the same segmentation fault (reported as signal −11 rather than the shell's 139), the payload sizes were the same to the byte, and `vtk_licences.py` gave the same output as before.

@@ -8,7 +8,8 @@ process another way (``subprocess`` and its functions, ``os.system``, ``os.popen
 ``pty``, ``multiprocessing``), and that the helper stops and reaps every child when its
 driver gets SIGTERM, when a deadline passes, and when one child fails. A blocking launch
 is in the class too (review of #303, fourth finding): SIGTERM to the driver alone never
-reached the engine of a plain ``subprocess.run``."""
+reached the engine of a plain ``subprocess.run``. No trial is a shell script, for the same
+reason (fifth finding)."""
 
 import importlib.util
 import os
@@ -57,6 +58,37 @@ def alive(pid: int) -> bool:
     except FileNotFoundError:
         return False
     return stat.rsplit(")", 1)[1].split()[0] != "Z"
+
+
+SHELLS = {".sh", ".bash", ".zsh", ".ksh"}
+
+
+def shell_scripts(folder: Path) -> list[Path]:
+    """Files a shell would run: a shell suffix, or a ``#!`` line naming no Python."""
+    found = []
+    for path in sorted(p for p in folder.rglob("*") if p.is_file()):
+        if path.suffix in SHELLS:
+            found.append(path)
+        elif path.suffix != ".py":
+            with path.open("rb") as handle:
+                first = handle.readline(200)
+            if first.startswith(b"#!") and b"python" not in first:
+                found.append(path)
+    return found
+
+
+def test_no_trial_is_a_shell_script() -> None:
+    """A shell driver passes no stop on to what it started (review of #303, fifth finding)."""
+    found = [str(path.relative_to(ROOT)) for folder in TRIALS for path in shell_scripts(folder)]
+    assert not found, f"write these in Python through docs/research/trial_children.py: {found}"
+
+
+def test_the_shell_check_finds_a_script(tmp_path: Path) -> None:
+    (tmp_path / "run.sh").write_text("ccx -i job\n")
+    (tmp_path / "run").write_text("#!/usr/bin/env bash\nccx -i job\n")
+    (tmp_path / "trial.py").write_text("#!/usr/bin/env python3\n")
+    (tmp_path / "output.txt").write_text("#! not a script, but a shell would run it\n")
+    assert [p.name for p in shell_scripts(tmp_path)] == ["output.txt", "run", "run.sh"]
 
 
 def test_no_trial_starts_a_process_outside_the_helper() -> None:

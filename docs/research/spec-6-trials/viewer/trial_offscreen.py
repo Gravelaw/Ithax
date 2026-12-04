@@ -5,12 +5,12 @@ it (the distance from the hole axis; not a solver result), and renders one PNG o
 Also extracts the outer surface, decimates it, and writes the decimated surface as .vtp and
 glTF (.glb), the candidate payloads for the interface's viewer, reporting their sizes.
 
-The render window is chosen by VTK at run time; run_offscreen.sh runs this script under
+The render window is chosen by VTK at run time; run_offscreen.py runs this script under
 each back end in turn (no display, Xvfb, EGL, OSMesa) and records what works.
 
 Install (scratch venv, outside the repository):
     uv venv -p 3.12 gm && VIRTUAL_ENV=$PWD/gm uv pip install gmsh==4.15.2 pyvista==0.49.3
-Run: bash run_offscreen.sh <venv python> > output_offscreen.txt
+Run: bash run_offscreen.py <venv python> > output_offscreen.txt
 """
 
 import sys

@@ -236,14 +236,16 @@ def run_supervised(
     cwd: Path | None = None,
     env: Mapping[str, str] | None = None,
     check: bool = False,
+    merge_stderr: bool = False,
 ) -> Completed:
     """Run one command to its end, as ``subprocess.run`` with captured text output would,
-    but under ``supervise``: its own process group, a deadline, and stop signals to the
-    driver passed on to it (review of #303, fourth finding). With ``check``, a non-zero
-    end raises ``subprocess.CalledProcessError``."""
+        but under ``supervise``: its own process group, a deadline, and stop signals to the
+        driver passed on to it (review of #303, fourth finding). With ``check``, a non-zero
+        end raises ``subprocess.CalledProcessError``. With ``merge_stderr``, stderr goes to stdout
+    in the order written, as a shell's ``2>&1`` would, and ``stderr`` is empty."""
     with tempfile.TemporaryDirectory(prefix="trial-") as folder:
         out, err = Path(folder) / "stdout", Path(folder) / "stderr"
-        outcome = run_one(Child(cmd, cwd, env, out, err), deadline_s)
+        outcome = run_one(Child(cmd, cwd, env, out, None if merge_stderr else err), deadline_s)
         done = Completed(outcome, _text(out), _text(err))
     if check and done.returncode != 0:
         raise subprocess.CalledProcessError(done.returncode, list(cmd), done.stdout, done.stderr)

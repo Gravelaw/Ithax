@@ -22,11 +22,11 @@ Read and tried on 2026-12-03 in the research container (Ubuntu 24.04, Python 3.1
 | FreeCAD as a library | conda-forge build 2026.09.16 | conda-forge only, 121.8 MB package plus Qt and the rest | not installed | | `LGPL-2.1-or-later` (conda-forge); `LICENSE` in the repository is LGPL-2.1 |
 | Gmsh's OCC kernel | Gmsh 4.15.2 (2026-03-24), OCC 7.8.1 inside (`gmsh -info`: "OCC version : 7.8.1") | PyPI wheel, 40.0 MB; needed for meshing anyway | (gmsh alone is small; the venv measured also held VTK) | 0.10–0.13 s | GPL-2.0-or-later with a linking exception; see the meshing note |
 
-Sizes and dates are from PyPI and the anaconda.org API (`output_wheel_sizes.txt`, `output_conda_facts.txt`); import times from `time_imports.sh` (`output_imports.txt`, three fresh interpreters each; the first build123d import in the trial took 7.23 s with a cold file cache).
+Sizes and dates are from PyPI and the anaconda.org API (`output_wheel_sizes.txt`, `output_conda_facts.txt`); import times from `time_imports.py` (`output_imports.txt`, three fresh interpreters each; the first build123d import in the trial took 7.23 s with a cold file cache).
 
 ### What the OCP wheels bundle
 
-`inspect_ocp_wheels.sh` (`output_ocp_wheels.txt`) read the installed files:
+`inspect_ocp_wheels.py` (`output_ocp_wheels.txt`) read the installed files:
 
 - `cadquery-ocp-novtk` 8.0.1.1.0 holds 76 shared libraries: 51 OCCT toolkits (`libTK*`) and 25 others copied by auditwheel from AlmaLinux 8 packages (its SBOM): FreeImage 3.17.0, LibRaw 0.19.5, OpenEXR/IlmBase 2.2.0, JasPer 2.0.14, jxrlib, libjpeg-turbo, libpng, libtiff, libwebp, OpenJPEG, Little CMS, FreeType 2.9.1, fontconfig, fmt 6.2.1, bzip2, xz, libuuid and GCC's `libgomp`. No VTK, no TBB.
 - `cadquery-ocp` 7.9.3.1.1 holds 69: 47 OCCT toolkits and 22 others from Ubuntu 20.04 packages, the same image libraries plus `libjbig` and `libzstd`.
@@ -88,5 +88,7 @@ Scripts and outputs in `docs/research/spec-6-trials/geometry/`; each script's do
 - `trial_ocp_xcaf_names.py` → `output_ocp_xcaf_names.txt`, writes `plate_named.step`: face names as XCAF sub-shape labels, under OCP 8.0.1 and 7.9.3; not carried.
 - `trial_gmsh_occ.py` → `output_gmsh_occ.txt`: chamfered roll at two parameter sets, STEP round trip, NIST FTC-11, `OCCImportLabels` on `plate_named.step`.
 - `trial_two_occt.py` → `output_two_occt.txt`: build123d and Gmsh in one process.
-- `time_imports.sh` → `output_imports.txt`; `wheel_sizes.py` → `output_wheel_sizes.txt`; `conda_facts.sh` → `output_conda_facts.txt`; `inspect_ocp_wheels.sh` → `output_ocp_wheels.txt`.
+- `time_imports.py` → `output_imports.txt`; `wheel_sizes.py` → `output_wheel_sizes.txt`; `conda_facts.py` → `output_conda_facts.txt`; `inspect_ocp_wheels.py` → `output_ocp_wheels.txt`.
 - Not tried: 2D sketches and axisymmetric sections; fillets; a STEP assembly of several parts; STEP files from commercial CAD with face names; pythonocc-core and FreeCAD (conda only); Windows.
+
+Rewritten in Python under `docs/research/trial_children.py` on 2026-12-04, as `time_imports.py`, `conda_facts.py` and `inspect_ocp_wheels.py` (review of #303, fifth finding: a shell driver passed no stop on to what it started), and rerun: `conda_facts.py` and `inspect_ocp_wheels.py` gave the same output as before. `time_imports.py` gave the same warm import times within 0.6 s; its first, cold-cache times were 11 to 36 s on a busy machine, and the `gm` venv had grown to 905M from extra packages, so the table keeps the earlier run.

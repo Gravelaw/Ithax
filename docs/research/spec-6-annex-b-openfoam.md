@@ -167,8 +167,10 @@ Scripts and outputs in `docs/research/spec-6-trials/openfoam/`. OpenFOAM 14 (`op
 - `trial_openfoam.py` with `foamcase.py` → `output.txt`: Poiseuille at three meshes, cavity at three meshes against Ghia (`ghia_u_re100.txt`), two error cases. Whole run 41 s.
 - `trial_esi_coexist.py` → `output_esi.txt`: the ESI line next to the Foundation line; cavity 64 × 64 with `simpleFoam`.
 - `trial_gmsh_to_foam.py` → `output_gmsh.txt`: Gmsh physical groups to OpenFOAM patches, square duct on tetrahedra and hexahedra.
-- `trial_cht_smoke.sh` → `output_cht.txt`: the Foundation CHT tutorial `coolingCylinder2D` with `foamMultiRun`, shortened to 2 s.
+- `trial_cht_smoke.py` → `output_cht.txt`: the Foundation CHT tutorial `coolingCylinder2D` with `foamMultiRun`, shortened to 2 s.
 - `trial_su2.py` → `output_su2.txt`: SU2 incompressible Poiseuille at two meshes.
 - **Not tried:** turbulent, VOF, buoyant, porous, MRF and non-Newtonian cases; parallel runs (`decomposePar`, `mpirun`); WSL 2 itself; Code\_Saturne; SU2 compressible or adjoint runs; `fluentMeshToFoam`.
 
 Rerun on 2026-12-04 after every engine launch moved to `run_supervised` in `docs/research/trial_children.py` (review of #303, fourth finding): `trial_gmsh_to_foam.py` gave the same results to every printed digit, and peak memory, where printed, within 2.1 MB. Wall times differ because the machine ran the full check suite at the same time, so the times above are kept from the earlier run.
+
+Rewritten in Python under `docs/research/trial_children.py` on 2026-12-04, as `trial_cht_smoke.py` (review of #303, fifth finding: a shell driver passed no stop on to what it started), and rerun: the same regions, solvers, 200 time steps and residual lines; Allrun took 2.20 s against 3.80 s.
