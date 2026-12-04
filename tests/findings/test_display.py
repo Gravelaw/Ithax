@@ -5,7 +5,7 @@ import math
 
 import pytest
 
-from ithax.findings.display import figures, percent, quantity, value_text
+from ithax.findings.display import figures, percent, quantity, scaled, value_text
 
 
 @pytest.mark.parametrize(
@@ -99,3 +99,22 @@ def test_figures_names_a_value_that_is_not_finite(value: float, shown: str) -> N
 def test_figures_of_the_largest_float_does_not_overflow_when_it_rounds() -> None:
     """Review of PR #165: three figures of 1.797e308 round up past the largest float."""
     assert figures(1.7976931348623157e308).startswith("179,769,313")
+
+
+def test_a_scaled_value_beyond_a_float_keeps_its_magnitude() -> None:
+    # Review of PR #375: a gap of 1e307 as a percentage is about 1e309, beyond a float.
+    text = scaled(1e307, 100)
+    assert text.startswith("1,000,000,") and text.count(",") == 103
+    assert scaled(0.25, 100) == "25"
+    assert scaled(math.inf, 100) == "beyond any number"
+    assert value_text("till.utilization", 1e307, "1").endswith("000%")
+    assert percent(1e307) == f"{int(1e307) * 100}%"
+    assert percent(math.inf) == "beyond any number%"
+
+
+def test_a_stopped_solve_states_a_huge_gap_in_full() -> None:
+    from ithax.findings.rules import _stopped_text
+
+    assert _stopped_text(1e307).endswith(",000% of the best possible.")
+    assert "beyond any number" not in _stopped_text(1e307)
+    assert "within 0.065% of" in _stopped_text(0.00065)

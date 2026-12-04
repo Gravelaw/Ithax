@@ -1,6 +1,7 @@
 /** The PDF report's content (AKS-138). */
 import { describe, expect, it } from "vitest";
 import {
+  frontSummary,
   LINE_FINDINGS,
   lineSummary,
   optionsSummary,
@@ -153,5 +154,13 @@ describe('the comparison headline (#94; canvas-interactions.md "Results say why"
     expect(metricPhrase("weld.wait.mean")).toBe("the average wait at weld");
     expect(metricPhrase("model.wip.mean")).toBe("the average items in the system");
     expect(metricPhrase("plain")).toBe("plain");
+  });
+});
+
+describe("the trade-off in the report (issue 351)", () => {
+  it("lists each plan of the front with every goal", () => {
+    const text = texts(reportBlocks(frontSummary(), [], []));
+    expect(text).toContain("Trade-off");
+    expect(text).toContain("Plan 2: objective 1.5, y_goal 0.5");
   });
 });

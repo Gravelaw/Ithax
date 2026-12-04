@@ -533,3 +533,146 @@ def test_fixed_example_counts_finds_a_literal_and_allows_the_helper() -> None:
     assert fixed_example_counts("s = settings(deadline=None,\n    max_examples=N)\n") == [2]
     assert fixed_example_counts("@settings(max_examples=examples(60))\ndef f(): pass\n") == []
     assert fixed_example_counts("settings(deadline=None)\n") == []
+
+
+# An exact number an engine reports goes through one helper (review of PR #375: a
+# ``float()`` of an exact gap of about 1e310 raised OverflowError and lost a feasible plan):
+# ``ithax.model.exact.reported`` gives ``None`` beyond the largest float. This
+# check finds, in each function under ``src/ithax/engines``, a ``float()`` of an expression
+# built from ``Fraction(...)``, ``exact_gap(...)`` or a name assigned from one.
+EXACT_SOURCES = frozenset({"Fraction", "exact_gap"})
+EXACT_HELPER = "reported"
+
+
+def _is_exact(node: ast.AST, exact: set[str]) -> bool:
+    """Whether ``node`` is an exact number: a source's call, an exact name, or arithmetic on
+    one, or a call on one (``abs(e)``); ``reported(e)`` and ``float(e)`` are floats."""
+    if isinstance(node, ast.Call):
+        name = _called(node)
+        if name in EXACT_SOURCES:
+            return True
+        if name in (EXACT_HELPER, "float"):
+            return False
+    if isinstance(node, ast.Name):
+        return node.id in exact
+    return any(_is_exact(child, exact) for child in ast.iter_child_nodes(node))
+
+
+def exact_floats(source: str) -> list[int]:
+    """The lines of ``source`` where ``float()`` converts an exact number outside
+    ``EXACT_HELPER``."""
+    found: list[int] = []
+    for function in ast.walk(ast.parse(source)):
+        if not isinstance(function, ast.FunctionDef) or function.name == EXACT_HELPER:
+            continue
+        exact: set[str] = set()
+        for node in ast.walk(function):
+            if isinstance(node, ast.Assign) and _is_exact(node.value, exact):
+                exact |= {t.id for t in node.targets if isinstance(t, ast.Name)}
+        for node in ast.walk(function):
+            if isinstance(node, ast.Call) and _called(node) == "float" and node.args:
+                if _is_exact(node.args[0], exact):
+                    found.append(node.lineno)
+    return found
+
+
+def test_exact_numbers_are_reported_through_one_helper() -> None:
+    unguarded = [
+        f"{path.relative_to(SRC.parent)}:{line}"
+        for path in sorted((SRC / "engines").rglob("*.py"))
+        for line in exact_floats(path.read_text(encoding="utf-8"))
+    ]
+    assert unguarded == []
+
+
+def test_exact_floats_finds_a_conversion_outside_the_helper_only() -> None:
+    source = (
+        "def gap(r):\n    e = exact_gap(r, False)\n    return float(e)\n"
+        "def ratio(a):\n    return float(Fraction(a) / 3)\n"
+        "def reported(e):\n    return float(e)\n"
+        "def plain(x):\n    return float(x)\n"
+        "def guarded(r):\n    e = exact_gap(r, False)\n    g = reported(e)\n    return float(g)\n"
+        "def summed(r):\n    e = exact_gap(r, False)\n    return float(abs(e) + 1)\n"
+    )
+    assert exact_floats(source) == [3, 5, 16]
+
+
+# A number the findings show as a percentage is scaled exactly (review of PR #375: a gap of
+# 1e307 times 100 left the range of a float and read "beyond any number%"). This check finds
+# a product or quotient by 100 in ``ithax.findings`` outside ``display.scaled`` and
+# ``display.percent``, which take the product as a fraction.
+SCALERS = frozenset({"scaled", "percent"})
+
+
+def float_percentages(source: str) -> list[int]:
+    """The lines of ``source`` that multiply or divide by 100 outside ``SCALERS``."""
+    found: list[int] = []
+    for function in ast.walk(ast.parse(source)):
+        if not isinstance(function, ast.FunctionDef) or function.name in SCALERS:
+            continue
+        for node in ast.walk(function):
+            if not isinstance(node, ast.BinOp) or not isinstance(node.op, ast.Mult | ast.Div):
+                continue
+            sides = (node.left, node.right)
+            if any(isinstance(side, ast.Constant) and side.value == 100 for side in sides):
+                found.append(node.lineno)
+    return sorted(set(found))
+
+
+def test_findings_scale_percentages_through_one_helper() -> None:
+    unguarded = [
+        f"{path.relative_to(SRC.parent)}:{line}"
+        for path in sorted((SRC / "findings").rglob("*.py"))
+        for line in float_percentages(path.read_text(encoding="utf-8"))
+    ]
+    assert unguarded == []
+
+
+def test_float_percentages_finds_scaling_by_100_outside_the_helpers_only() -> None:
+    source = (
+        "def text(gap):\n    return f'{gap * 100}%'\n"
+        "def share(x):\n    return 100 * x / 100\n"
+        "def scaled(v, f):\n    return v * 100\n"
+        "def other(x):\n    return x * 10\n"
+    )
+    assert float_percentages(source) == [2, 4]
+
+
+# A check in model validation of whether derived arithmetic fits a float computes it exactly
+# through ``ithax.model.exact`` (review of PR #373: ``rate * (end - start)`` overflowed in
+# floats where the exact product fits, so validation rejected a table the source runs).
+# This finds, under ``src/ithax/model/validation``, ``math.fsum`` and a ``math.isfinite`` of
+# arithmetic.
+FLOAT_RANGE_TESTS = frozenset({"isfinite", "fsum"})
+
+
+def float_range_arithmetic(source: str) -> list[int]:
+    """The lines of ``source`` with ``fsum(...)``, or ``isfinite(...)`` of arithmetic."""
+    found: list[int] = []
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.Call) or _called(node) not in FLOAT_RANGE_TESTS:
+            continue
+        arithmetic = any(
+            isinstance(inner, ast.BinOp) for arg in node.args for inner in ast.walk(arg)
+        )
+        if _called(node) == "fsum" or arithmetic:
+            found.append(node.lineno)
+    return found
+
+
+def test_validation_checks_derived_arithmetic_exactly() -> None:
+    unguarded = [
+        f"{path.relative_to(SRC.parent)}:{line}"
+        for path in sorted((SRC / "model" / "validation").rglob("*.py"))
+        for line in float_range_arithmetic(path.read_text(encoding="utf-8"))
+    ]
+    assert unguarded == []
+
+
+def test_the_float_range_check_finds_what_it_should() -> None:
+    source = (
+        "def a(x, y):\n    return math.isfinite(x * y)\n"
+        "def b(xs):\n    return math.fsum(xs)\n"
+        "def c(x):\n    return math.isfinite(x)\n"
+    )
+    assert float_range_arithmetic(source) == [2, 4]

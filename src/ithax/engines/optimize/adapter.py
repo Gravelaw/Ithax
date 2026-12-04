@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results
-from ithax.engines.optimize.solver import is_tight, solve, solver_version
+from ithax.engines.optimize.solver import is_tight, options_for, solve, solver_version
 from ithax.engines.optimize.translate import INPUT_FILE, read_input, write_input
 from ithax.files import atomic_write
 from ithax.model.issues import Issue
@@ -44,7 +44,7 @@ __all__ = ["ALTERNATE_OPTIMA", "INPUT_FILE", "SOLUTION_FILE", "SOLUTION_KEYS", "
 #: Where ``run`` writes the solution, relative to ``workdir``.
 SOLUTION_FILE = Path("output") / "solution.json"
 #: Spec 2: the keys of an optimization ``summary.json`` that come from the adapter.
-SOLUTION_KEYS = ("status", "objective", "variables", "constraints")
+SOLUTION_KEYS = ("status", "objective", "gap", "settings", "variables", "constraints")
 
 #: Spec 1 W211 (#176; owner option B): the plan shown is one of several optimal plans.
 ALTERNATE_OPTIMA = Issue(
@@ -78,8 +78,30 @@ class HighsAdapter:
         )
 
     def validate(self, model: Model) -> list[Issue]:
-        """Checks beyond the common ones (codes E300 to E399): none so far."""
-        return []
+        """Checks beyond the common ones (codes E300 to E399): E300 for each nonlinear
+        ``expression`` (#348), which HiGHS cannot solve; SCIP can."""
+        declared = model.declared
+        if declared is None:
+            return []
+        places: list[tuple[tuple[str | int, ...], str]] = []
+        if declared.objective.expression is not None:
+            places.append((("objective",), "the objective"))
+        places += [
+            (("constraints", index), f"constraint '{item.id}'")
+            for index, item in enumerate(declared.constraints)
+            if item.expression is not None
+        ]
+        return [
+            Issue(
+                code="E300",
+                component=None,
+                path="/" + "/".join(str(part) for part in (*at, "expression")),
+                message=f"The 'expression' of {owner} is nonlinear, and HiGHS solves linear "
+                "and integer programs only.",
+                hint="Set 'engine' in 'run' to 'scip', which solves nonlinear models.",
+            )
+            for at, owner in places
+        ]
 
     def translate(self, model: Model, experiment_id: str | None, workdir: Path) -> None:
         """Writes ``model``'s program to ``workdir/input.json``. An optimization model has
@@ -106,13 +128,18 @@ class HighsAdapter:
         if cancel.is_set():
             return
         on_progress(Progress(0.0, "Solving with HiGHS"))
-        outcome = solve(program, stop=cancel.is_set)
+        outcome = solve(program, options=options_for(program.settings), stop=cancel.is_set)
         if cancel.is_set():
             return
         document: dict[str, Any] = {
             "solver": {"name": "HiGHS", "version": solver_version()},
             "status": outcome.status,
             "objective": outcome.objective,
+            "gap": outcome.gap,
+            "settings": {
+                "time_limit": program.settings.time_limit,
+                "mip_gap": program.settings.mip_gap,
+            },
             "variables": outcome.values,
             "constraints": {
                 name: {
@@ -133,8 +160,8 @@ class HighsAdapter:
         """The solution ``run`` wrote, in the spec 2 layout, as ``Results.solution``;
         ``FileNotFoundError`` when ``run`` did not finish."""
         document = read_json_object_file(workdir / SOLUTION_FILE)
-        # A solution written before #176 has no "alternate".
+        # A solution written before #176 has no "alternate", and one before #347 no "gap"
+        # and "settings".
         warnings = [ALTERNATE_OPTIMA] if document.get("alternate") is True else []
-        return Results(
-            tables={}, warnings=warnings, solution={key: document[key] for key in SOLUTION_KEYS}
-        )
+        solution = {key: document[key] for key in SOLUTION_KEYS if key in document}
+        return Results(tables={}, warnings=warnings, solution=solution)

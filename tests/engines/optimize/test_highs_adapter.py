@@ -107,6 +107,7 @@ def test_translate_writes_the_program_with_floats(tmp_path: Path) -> None:
             {"id": "wood", "linear": {"chairs": 5.0, "tables": 20.0}, "op": "<=", "rhs": 400.0},
             {"id": "labour", "linear": {"chairs": 10.0, "tables": 15.0}, "op": "<=", "rhs": 450.0},
         ],
+        "settings": {"time_limit": None, "mip_gap": None},
     }
     assert all(isinstance(value, float) for value in written["objective"]["linear"].values())
 
@@ -139,12 +140,11 @@ def test_translate_refuses_a_process_model(tmp_path: Path) -> None:
         HighsAdapter().translate(load(coffee), None, tmp_path)
 
 
-def test_a_number_too_large_for_a_float_stops_translate(tmp_path: Path) -> None:
-    # The loader accepts any JSON integer; HiGHS works in floats. The run fails with E190.
+def test_a_number_too_large_for_a_float_does_not_load() -> None:
+    # It stopped translate with E190 until #259; the loader now reports E197.
     document = copy.deepcopy(PRODUCT_MIX)
     document["constraints"][0]["rhs"] = 10**400
-    with pytest.raises(OverflowError):
-        HighsAdapter().translate(load(document), None, tmp_path)
+    assert [issue.code for issue in load_document(document).issues] == ["E197"]
 
 
 # --- run and collect ----------------------------------------------------------------------------
@@ -152,7 +152,9 @@ def test_a_number_too_large_for_a_float_stops_translate(tmp_path: Path) -> None:
 
 def test_the_product_mix_solution_has_the_spec_2_layout(tmp_path: Path) -> None:
     solution = solved(PRODUCT_MIX, tmp_path)
-    assert list(solution) == ["status", "objective", "variables", "constraints"]
+    assert list(solution) == ["status", "objective", "gap", "settings", "variables", "constraints"]
+    assert solution["gap"] == 0
+    assert solution["settings"] == {"time_limit": None, "mip_gap": None}
     assert solution["status"] == "optimal"
     assert solution["objective"] == pytest.approx(2200, rel=1e-12)
     assert solution["variables"] == pytest.approx({"chairs": 24, "tables": 14}, rel=1e-12)
@@ -207,6 +209,8 @@ def test_an_infeasible_model(tmp_path: Path) -> None:
     assert solved(document, tmp_path) == {
         "status": "infeasible",
         "objective": None,
+        "gap": None,
+        "settings": {"time_limit": None, "mip_gap": None},
         "variables": {},
         "constraints": {},
     }
@@ -219,6 +223,8 @@ def test_an_unbounded_model(tmp_path: Path) -> None:
     assert solved(document, tmp_path) == {
         "status": "unbounded",
         "objective": None,
+        "gap": None,
+        "settings": {"time_limit": None, "mip_gap": None},
         "variables": {},
         "constraints": {},
     }
@@ -307,7 +313,7 @@ def test_translate_writes_an_indexed_model_expanded_into_the_flat_layout(tmp_pat
     the twelve routes and the seven limits by their expanded names; no sets or tables."""
     write_input(load(transport()), tmp_path)
     document = json.loads((tmp_path / INPUT_FILE).read_text(encoding="utf-8"))
-    assert set(document) == {"variables", "objective", "constraints"}
+    assert set(document) == {"variables", "objective", "constraints", "settings"}
     assert [item["id"] for item in document["variables"]][:2] == [
         "ship[north,city]",
         "ship[north,harbour]",

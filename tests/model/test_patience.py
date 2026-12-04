@@ -33,12 +33,12 @@ def test_without_patience_the_same_server_is_w201() -> None:
     assert [issue.code for issue in issues(document)] == ["W201"]
 
 
-def test_patience_in_a_file_of_format_0_5_is_e100() -> None:
+def test_patience_in_a_file_of_format_0_10_is_e100() -> None:
     document = reneging()
-    document["format_version"] = "0.5"
+    document["format_version"] = "0.10"
     [issue] = issues(document)
     assert (issue.code, issue.path) == ("E100", "/components/1/params/patience")
-    assert issue.hint == "Set 'format_version' to \"0.6\", or remove 'patience'."
+    assert issue.hint == "Set 'format_version' to \"0.11\", or remove 'patience'."
 
 
 def test_a_queue_takes_patience_too() -> None:
@@ -57,7 +57,7 @@ def test_a_queue_takes_patience_too() -> None:
         {"from": "server.out", "to": "exit.in"},
     ]
     assert issues(document) == []
-    document["format_version"] = "0.5"
+    document["format_version"] = "0.10"
     assert [(issue.code, issue.path) for issue in issues(document)] == [
         ("E100", "/components/1/params/patience"),
         ("E100", "/components/2/params/patience"),
