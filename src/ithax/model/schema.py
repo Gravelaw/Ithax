@@ -37,7 +37,7 @@ from typing import Any
 from jsonschema import Draft202012Validator, ValidationError
 
 from ithax.model.issues import Issue, pointer
-from ithax.model.migration import FORMAT_VERSION, parse_version, version_issue
+from ithax.model.migration import FORMAT_VERSION, minor_below, version_issue
 from ithax.model.units import Dimension, QuantityError, parse_quantity, quantity_dimension
 from ithax.strict_json import is_whole, read_json
 
@@ -226,13 +226,7 @@ def _linear_or_terms(document: Mapping[str, Any]) -> list[Issue]:
 
 def _older_than(document: Mapping[str, Any], minor: str) -> bool:
     """Whether the file's ``format_version`` is of major 0 with a minor below ``minor``."""
-    version = document.get("format_version")
-    parsed = parse_version(version) if isinstance(version, str) else None
-    # A minor is compared as a number written without leading zeros: by its length, then
-    # its digits, so 0.9 is older than 0.10 (#350).
-    if parsed is None or parsed[0] != "0":
-        return False
-    return (len(parsed[1]), parsed[1]) < (len(minor), minor)
+    return minor_below(document.get("format_version"), "0", minor)
 
 
 def _newer_rates(document: Mapping[str, Any]) -> list[Issue]:

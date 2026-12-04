@@ -500,6 +500,7 @@ def test_module_lists_its_public_names() -> None:
         "MigrationResult",
         "can_open",
         "migrate",
+        "minor_below",
         "parse_version",
         "version_issue",
     }
@@ -537,3 +538,31 @@ def test_the_older_examples_and_benchmarks_still_open_under_the_reader(path: Pat
     result = load_document(document)
     assert result.model is not None, [issue.as_dict() for issue in result.issues]
     assert result.model.format_version == document["format_version"]
+
+
+# --- a minor compares as a number (#350) ---------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("version", "minor", "below"),
+    [
+        ("0.9", "10", True),
+        ("0.10", "10", False),
+        ("0.10", "9", False),
+        ("0.11", "10", False),
+        ("0.2", "10", True),
+        ("1.0", "10", False),
+        ("0.09", "10", False),
+        (None, "10", False),
+    ],
+)
+def test_a_minor_compares_as_a_number(version: Any, minor: str, below: bool) -> None:
+    from ithax.model.migration import minor_below
+
+    assert minor_below(version, "0", minor) is below
+
+
+@pytest.mark.parametrize(("version", "opens"), [("0.9", True), ("0.10", True), ("0.11", False)])
+def test_the_reader_opens_up_to_0_10_by_number(version: str, opens: bool) -> None:
+    assert can_open(version) is opens
+    assert (version_issue(version) is None) is opens

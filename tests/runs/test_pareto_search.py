@@ -7,7 +7,9 @@ gives wait 10 / tills + (staff - 2)² and utilization 1 / tills, so with "minimi
 """
 
 import json
+import math
 import threading
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -134,9 +136,43 @@ def test_dominance_is_exact_and_crowding_keeps_the_ends() -> None:
     assert not pareto.dominates([0, 3], [1, 2])
     points = {0: [0.0, 4.0], 1: [1.0, 3.0], 2: [3.0, 1.0], 3: [4.0, 0.0], 4: [2.0, 2.0]}
     distance = pareto.crowding(points)
-    assert distance[0] == distance[3] == float("inf")
-    assert distance[1] == pytest.approx(2 * 2 / 4)
-    assert pareto.crowding({0: [1.0, 1.0], 1: [1.0, 1.0]}) == {0: float("inf"), 1: float("inf")}
+    assert distance[0] is None and distance[3] is None
+    assert distance[1] == Fraction(1)
+    assert pareto.crowding({0: [1.0, 1.0], 1: [1.0, 1.0]}) == {0: None, 1: None}
+    assert pareto.crowding({0: [math.inf, 1.0], 1: [1.0, 2.0], 2: [2.0, 0.0]})[0] is None
+    assert pareto.crowding({0: [math.inf, 1.0], 1: [math.nan, 2.0]}) == {0: None, 1: None}
+
+
+def test_crowding_is_exact_beside_a_range_near_the_largest_float() -> None:
+    """Review of PR #385: gaps near 1e-300 over a span near 1e308 underflow to 0 in floats,
+    so the cap kept candidates by number; exactly, the widest gaps are kept."""
+    xs = [0.0, *(k * (k + 1) / 2 * 1e-300 for k in range(1, 21)), 1e308]
+    points = {key: [x, -x] for key, x in enumerate(xs)}
+    kept, truncated = pareto.to_confirm(points)
+    assert truncated and kept == [0, *range(3, 22)]
+
+
+def test_finding_the_front_stops_when_asked() -> None:
+    points = {key: [float(key), -float(key)] for key in range(30)}
+    with pytest.raises(pareto.Stopped):
+        pareto.to_confirm(points, lambda: True)
+    with pytest.raises(pareto.Stopped):
+        pareto.crowding(points, lambda: True)
+
+
+def test_a_stop_while_the_front_is_found_ends_the_search(tmp_path: Path) -> None:
+    result = load_document(document())
+    assert result.model is not None
+    adapter = SearchAdapter()
+
+    def evaluate(model: Any, experiment: str, folder: Path, report: Any) -> Any:
+        folder.mkdir(parents=True)
+        adapter.translate(model, experiment, folder)
+        adapter.run(folder, report, threading.Event(), 1)
+        return adapter.collect(folder)
+
+    assert run_search(result.model, "base", tmp_path, evaluate, stop=lambda: True) is None
+    assert not (tmp_path / "confirm-000").exists()
 
 
 def test_the_finding_names_the_front_and_how_it_was_decided(tmp_path: Path) -> None:

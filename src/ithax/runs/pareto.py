@@ -12,17 +12,23 @@ mean is negated), so "better" is "smaller" in every place. Nothing here runs a m
   between its neighbours divided by the objective's range, summed over the objectives.
 - **Which are confirmed.** The non-dominated points of the search stage, at most
   ``CONFIRM_LIMIT`` of them by crowding distance, the largest first and ties by key, so
-  the ends of the front are always kept.
+  the ends of the front are always kept. The distances are exact (``Fraction``), so a gap
+  near the smallest float is not lost beside a range near the largest (review of PR #385).
+- **Stopping.** The filtering is quadratic in the candidates, so each function asks
+  ``stop`` once per point and raises ``Stopped`` when it is true (review of PR #385: a
+  cancel must not wait for it).
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from fractions import Fraction
 
 __all__ = [
     "CONFIRM_LIMIT",
     "FRONT_BASIS",
+    "Stopped",
     "crowding",
     "dominates",
     "front_basis",
@@ -38,6 +44,19 @@ FRONT_BASIS = (
     "Non-dominated on confirmed means of {n} replications each; means are estimates, so a "
     "point near another may swap places in a rerun with another seed."
 )
+
+
+class Stopped(Exception):
+    """``stop`` was true while the front was being found."""
+
+
+def _never() -> bool:
+    return False
+
+
+def _check(stop: Callable[[], bool]) -> None:
+    if stop():
+        raise Stopped
 
 
 def front_basis(replications: int) -> str:
@@ -57,38 +76,59 @@ def dominates(a: Sequence[float], b: Sequence[float]) -> bool:
     return all(x <= y for x, y in pairs) and any(x < y for x, y in pairs)
 
 
-def non_dominated(points: Mapping[int, Sequence[float]]) -> list[int]:
+def non_dominated(
+    points: Mapping[int, Sequence[float]], stop: Callable[[], bool] = _never
+) -> list[int]:
     """The keys of the points no other point dominates, in key order."""
-    return sorted(
-        key
-        for key, point in points.items()
-        if not any(dominates(other, point) for other in points.values())
-    )
+    kept = []
+    for key, point in points.items():
+        _check(stop)
+        if not any(dominates(other, point) for other in points.values()):
+            kept.append(key)
+    return sorted(kept)
 
 
-def crowding(points: Mapping[int, Sequence[float]]) -> dict[int, float]:
-    """Each point's crowding distance among ``points``."""
-    distance = dict.fromkeys(points, 0.0)
+def crowding(
+    points: Mapping[int, Sequence[float]], stop: Callable[[], bool] = _never
+) -> dict[int, Fraction | None]:
+    """Each point's crowding distance among ``points``, exactly; ``None`` is infinite (an
+    end of the front in some objective, or a mean that is not finite)."""
+    distance: dict[int, Fraction | None] = dict.fromkeys(points, Fraction(0))
     count = len(next(iter(points.values()), ()))
     for objective in range(count):
-        ordered = sorted(points, key=lambda key: (points[key][objective], key))
-        low, high = points[ordered[0]][objective], points[ordered[-1]][objective]
-        distance[ordered[0]] = distance[ordered[-1]] = math.inf
-        span = high - low
-        if not span or not math.isfinite(span):
+        _check(stop)
+        for key in points:
+            if not math.isfinite(points[key][objective]):
+                distance[key] = None
+        finite = [key for key in points if math.isfinite(points[key][objective])]
+        if not finite:
+            continue
+        ordered = sorted(finite, key=lambda key: (points[key][objective], key))
+        exact = {key: Fraction(points[key][objective]) for key in ordered}
+        distance[ordered[0]] = distance[ordered[-1]] = None
+        span = exact[ordered[-1]] - exact[ordered[0]]
+        if not span:
             continue
         for before, key, after in zip(ordered, ordered[1:], ordered[2:], strict=False):
-            gap = (points[after][objective] - points[before][objective]) / span
-            distance[key] += gap
+            found = distance[key]
+            if found is not None:
+                distance[key] = found + (exact[after] - exact[before]) / span
     return distance
 
 
-def to_confirm(points: Mapping[int, Sequence[float]]) -> tuple[list[int], bool]:
+def to_confirm(
+    points: Mapping[int, Sequence[float]], stop: Callable[[], bool] = _never
+) -> tuple[list[int], bool]:
     """The keys of the non-dominated ``points`` to confirm, in key order, and whether any
-    were left out by ``CONFIRM_LIMIT``."""
-    front = {key: points[key] for key in non_dominated(points)}
+    were left out by ``CONFIRM_LIMIT``. ``Stopped`` when ``stop`` became true."""
+    front = {key: points[key] for key in non_dominated(points, stop)}
     if len(front) <= CONFIRM_LIMIT:
         return sorted(front), False
-    distance = crowding(front)
-    kept = sorted(front, key=lambda key: (-distance[key], key))[:CONFIRM_LIMIT]
+    distance = crowding(front, stop)
+
+    def rank(key: int) -> tuple[bool, Fraction, int]:
+        found = distance[key]
+        return (found is not None, -(found or Fraction(0)), key)
+
+    kept = sorted(front, key=rank)[:CONFIRM_LIMIT]
     return sorted(kept), True

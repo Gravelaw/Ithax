@@ -575,7 +575,12 @@ class LocalRun:
 
         try:
             result = run_search(
-                self._model, self._experiment_id, self.engine_folder, evaluate, progress
+                self._model,
+                self._experiment_id,
+                self.engine_folder,
+                evaluate,
+                progress,
+                self._cancel.is_set,
             )
             if result is None:
                 return self._end_cancelled()

@@ -40,6 +40,7 @@ __all__ = [
     "MigrationResult",
     "can_open",
     "migrate",
+    "minor_below",
     "parse_version",
     "version_issue",
 ]
@@ -77,6 +78,14 @@ def parse_version(version: str) -> tuple[str, str] | None:
 def _number_key(digits: str) -> tuple[int, str]:
     """Sort key for a digit string without leading zeros: numeric order, no ``int()``."""
     return len(digits), digits
+
+
+def minor_below(version: object, major: str, minor: str) -> bool:
+    """Whether ``version`` is ``MAJOR.MINOR`` of ``major`` with a minor below ``minor``,
+    compared as numbers, so 0.9 is below 0.10 (#350). Every comparison of a version goes
+    through here or ``_readable``."""
+    parts = parse_version(version) if isinstance(version, str) else None
+    return parts is not None and parts[0] == major and _number_key(parts[1]) < _number_key(minor)
 
 
 def _major(value: int | str) -> str:

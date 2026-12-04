@@ -414,6 +414,8 @@ class _Searcher:
         self.selected: int | None = None
         #: Whether the search has several objectives and returns a front (#350).
         self.pareto = len(self.search.objectives) > 1
+        #: Asked while the front is found, which runs in this process (review of PR #385).
+        self.stop: Callable[[], bool] = lambda: False
 
     def _run(
         self, values: Sequence[ParameterValue], stage: Stage, folder: str, label: str
@@ -664,7 +666,10 @@ class _Searcher:
         """Confirms the baseline and the search stage's front, at most
         ``pareto.CONFIRM_LIMIT`` of it by crowding distance; whether any was left out, or
         ``None`` when cancelled."""
-        chosen, truncated = pareto.to_confirm(self._points(confirmed=False))
+        try:
+            chosen, truncated = pareto.to_confirm(self._points(confirmed=False), self.stop)
+        except pareto.Stopped:
+            return None
         for index in [0, *(key for key in chosen if key != 0)]:
             if not self.confirm(self.candidates[index]):
                 return None
@@ -771,14 +776,16 @@ def run_search(
     workdir: Path,
     evaluate: Evaluate,
     on_progress: Callable[[Progress], None] | None = None,
+    stop: Callable[[], bool] = lambda: False,
 ) -> SearchResult | None:
     """Runs the search of experiment ``experiment_id``; each evaluation goes to a subfolder
     of ``workdir``: ``search-<n>`` for candidate n's search stage and ``confirm-<n>`` for its
     confirmation (n from 000, the baseline). Returns ``None`` when an evaluation was
-    cancelled."""
+    cancelled, or when ``stop`` became true while a Pareto front was being found."""
     searcher = _Searcher(
         model, experiment_id, workdir, evaluate, on_progress or (lambda progress: None)
     )
+    searcher.stop = stop
     asks = 0
     if searcher.method == "exhaustive":
         finished = searcher.exhaustive()
