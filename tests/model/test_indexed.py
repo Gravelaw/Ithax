@@ -68,10 +68,11 @@ def codes_at(document: dict[str, Any]) -> list[tuple[str, str]]:
 # --- the version ---------------------------------------------------------------------------
 
 
-def test_the_reader_is_format_0_6() -> None:
+def test_the_reader_is_format_0_11() -> None:
     """0.2 added the indexed keys (AKS-123); 0.3 added rate units (#77); 0.4 aliases and
-    bounds per member (#258); 0.5 a source's arrival rate (#352); 0.6 patience (#353)."""
-    assert FORMAT_VERSION == "0.6"
+    bounds per member (#258); 0.5 nonlinear expressions (#348); 0.7 solver settings (#347);
+    0.8 arrival rates (#352); 0.11 patience (#353)."""
+    assert FORMAT_VERSION == "0.11"
 
 
 def test_the_transport_benchmark_is_format_0_2_and_loads() -> None:
@@ -652,7 +653,7 @@ def test_a_hint_lists_at_most_twelve_names() -> None:
 
 
 @pytest.mark.parametrize("holder", [("objective",), ("constraints", 2)])
-def test_coefficients_too_large_to_add_are_e123_not_an_exception(
+def test_a_coefficient_too_large_for_a_float_is_e197_not_an_exception(
     holder: tuple[str | int, ...],
 ) -> None:
     """Review of PR #53: a whole number too large for a float in `linear`, plus a float term
@@ -666,10 +667,30 @@ def test_coefficients_too_large_to_add_are_e123_not_an_exception(
     target["linear"] = {"x": 10**400}
     target.setdefault("terms", []).append({"variable": "x", "coefficient": 1.0})
     position = len(target["terms"]) - 1
-    path = "/" + "/".join(map(str, holder)) + f"/terms/{position}/coefficient"
+    # From #259 the whole number is E197 where it is written, before anything is added.
+    del position
     [issue] = issues_of(document)
-    assert (issue.code, issue.path) == ("E123", path)
-    assert "'x'" in issue.message and "too large" in issue.message
+    assert (issue.code, issue.path) == ("E197", "/" + "/".join(map(str, holder)) + "/linear/x")
+
+
+@pytest.mark.parametrize("holder", [("objective",), ("constraints", 2)])
+def test_exact_whole_coefficients_whose_sum_is_inexact_are_e197(
+    holder: tuple[str | int, ...],
+) -> None:
+    """#259: 2**60 and 1 are each held exactly by a float, but their sum is not."""
+    document = transport()
+    document["variables"].append({"id": "x", "type": "continuous", "lower": 0})
+    document["constraints"].append({"id": "cap", "linear": {"x": 1}, "op": "<=", "rhs": 5})
+    target: Any = document
+    for segment in holder:
+        target = target[segment]
+    target["linear"] = {"x": 2**60}
+    target.setdefault("terms", []).append({"variable": "x", "coefficient": 1})
+    position = len(target["terms"]) - 1
+    [issue] = issues_of(document)
+    path = "/" + "/".join(map(str, holder)) + f"/terms/{position}/coefficient"
+    assert (issue.code, issue.path) == ("E197", path)
+    assert "'x'" in issue.message
 
 
 @pytest.mark.parametrize("holder", [("objective",), ("constraints", 2)])

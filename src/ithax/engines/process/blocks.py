@@ -337,7 +337,7 @@ class Source(Block):
 
     def start(self) -> None:
         if self.rate is not None:
-            if self.rate.per_period > 0.0:  # all rates 0: nothing to create, nothing drawn
+            if not self.rate.silent:  # all rates 0: nothing to create, nothing drawn
                 self.context.env.process(self._create_at_rate(self.rate))
             return
         self.context.env.process(self._create())
@@ -1104,6 +1104,8 @@ class Store(Block):
         # Items waiting for stock, oldest first.
         self.waiting: deque[Item] = deque()
         self.stock = TimeWeighted(self.context.window, float(self.on_hand))
+        # The items waiting for stock, over time (#255).
+        self.queue_length = TimeWeighted(self.context.window)
         self.stockouts = 0
         self.orders = 0
 
@@ -1123,6 +1125,7 @@ class Store(Block):
             if self.context.window.observes(self.now):
                 self.stockouts += 1
             self.waiting.append(item)
+            self.queue_length.set(self.now, len(self.waiting))
             self._review()
 
     def _take_unit(self) -> None:
@@ -1149,6 +1152,7 @@ class Store(Block):
         self.stock.set(self.now, self.on_hand)
         while self.waiting and self.on_hand > 0:
             item = self.waiting.popleft()
+            self.queue_length.set(self.now, len(self.waiting))
             self._take_unit()
             self.send(item, self.target("out"), _nothing)
 
@@ -1157,10 +1161,12 @@ class Store(Block):
             "stock.mean": self.stock.mean(),
             "stockouts": float(self.stockouts),
             "orders": self.orders / self.context.window.period,
+            "queue_length.mean": self.queue_length.mean(),
+            "queue_length.max": self.queue_length.maximum(),
         }
 
     def levels(self) -> dict[str, float]:
-        return {"stock": float(self.on_hand)}
+        return {"stock": float(self.on_hand), "queue_length": float(len(self.waiting))}
 
 
 class ResourcePool(Units):

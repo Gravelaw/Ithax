@@ -177,6 +177,9 @@ class Search:
     budget: int
     variables: tuple[str, ...]
     replications: int
+    #: The indifference zone δ of ranking and selection (format 0.6; #108), in the
+    #: objective metric's kind: a plain number, or a time or rate quantity in SI units.
+    indifference_zone: int | float | Quantity | None = None
 
 
 @dataclass(frozen=True)
@@ -240,22 +243,52 @@ class Variable:
     upper: int | float | None
 
 
+#: The forms of a nonlinear expression's node (spec 1 "Nonlinear expressions"; #348).
+FUNCTIONS = ("exp", "log", "sqrt", "abs", "sin", "cos")
+
+
+@dataclass(frozen=True)
+class Expression:
+    """A node of a nonlinear expression (format 0.5; #348): ``number`` (``number`` set),
+    ``variable`` (``name`` set, a flat or expanded variable name), ``sum`` and ``product``
+    (one or more ``args``), ``divide`` (two), ``power`` (a base and a ``number`` node), or
+    one of ``FUNCTIONS`` (one)."""
+
+    kind: str
+    args: tuple[Expression, ...] = ()
+    number: int | float | None = None
+    name: str | None = None
+
+
 @dataclass(frozen=True)
 class LinearObjective:
-    """The ``optimization`` objective: ``linear`` maps variable id to coefficient."""
+    """The ``optimization`` objective: ``linear`` maps variable id to coefficient, plus a
+    nonlinear ``expression`` when the file gives one (#348)."""
 
     sense: Sense
     linear: Mapping[str, int | float]
+    expression: Expression | None = None
 
 
 @dataclass(frozen=True)
 class LinearConstraint:
-    """An ``optimization`` constraint: the sum of ``linear`` ``op`` ``rhs``."""
+    """An ``optimization`` constraint: the sum of ``linear`` and ``expression`` (#348; none
+    when ``None``) ``op`` ``rhs``."""
 
     id: str
     linear: Mapping[str, int | float]
     op: Literal["<=", ">=", "=="]
     rhs: int | float
+    expression: Expression | None = None
+
+
+@dataclass(frozen=True)
+class SolverSettings:
+    """The ``solver`` object of an ``optimization`` model (format 0.4; #347): a time
+    limit in seconds and a relative gap at which a solve may stop; ``None`` for none."""
+
+    time_limit: float | None = None
+    mip_gap: float | None = None
 
 
 @dataclass(frozen=True)
@@ -265,6 +298,7 @@ class LinearProgram:
     variables: tuple[Variable, ...]
     objective: LinearObjective
     constraints: tuple[LinearConstraint, ...]
+    settings: SolverSettings = SolverSettings()
 
 
 @dataclass(frozen=True)
@@ -318,6 +352,7 @@ class IndexedObjective:
     sense: Sense
     linear: Mapping[str, int | float]
     terms: tuple[Term, ...]
+    expression: Expression | None = None
 
 
 @dataclass(frozen=True)
@@ -331,6 +366,8 @@ class IndexedConstraint:
     terms: tuple[Term, ...]
     op: Literal["<=", ">=", "=="]
     rhs: int | float | TableRef
+    #: The same in every constraint the ``for`` declares (#348).
+    expression: Expression | None = None
 
 
 @dataclass(frozen=True)

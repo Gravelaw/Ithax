@@ -159,6 +159,7 @@ def schema_pass(document: object) -> list[Issue]:
             *_newer_keys(document),
             *_per_member_keys(document),
             *_newer_rates(document),
+            *_newer_search_keys(document),
             *_newer_settings(document),
         ]:
             at = issue.path.split("/")[1:]
@@ -178,6 +179,12 @@ _INDEXED_MINOR = "2"
 _RATE_MINOR = "3"
 # The minor version that added set aliases, a term's index and bounds per member (#258).
 _PER_MEMBER_MINOR = "4"
+# The minor version that added nonlinear expressions (#348).
+_EXPRESSION_MINOR = "5"
+# The minor version that added a search's ``indifference_zone`` (#108).
+_ZONE_MINOR = "6"
+# The minor version that added the solver settings (#347).
+_SOLVER_MINOR = "7"
 
 
 def _holders(document: Mapping[str, Any]) -> list[tuple[list[Segment], Mapping[str, Any]]]:
@@ -203,7 +210,7 @@ def _linear_or_terms(document: Mapping[str, Any]) -> list[Issue]:
     ``terms`` (spec 1 "Top-level keys"): ``linear`` is reported missing, as before 0.2."""
     issues: list[Issue] = []
     for at, holder in _holders(document):
-        if "linear" in holder or "terms" in holder:
+        if "linear" in holder or "terms" in holder or "expression" in holder:
             continue
         where = _describe(at, document, capital=True)
         place = _describe(at, document, capital=False)
@@ -222,7 +229,51 @@ def _older_than(document: Mapping[str, Any], minor: str) -> bool:
     """Whether the file's ``format_version`` is of major 0 with a minor below ``minor``."""
     version = document.get("format_version")
     parsed = parse_version(version) if isinstance(version, str) else None
-    return parsed is not None and parsed[0] == "0" and (len(parsed[1]), parsed[1]) < (1, minor)
+    return (
+        parsed is not None
+        and parsed[0] == "0"
+        and (len(parsed[1]), parsed[1]) < (len(minor), minor)
+    )
+
+
+#: Component settings added after format 0.3, with the minor that added each (spec 1
+#: "Versioning"; M19). Each M19 addition adds its row here.
+NEWER_SETTINGS: Mapping[tuple[str, str], str] = MappingProxyType(
+    {
+        ("source", "arrival_rate"): "8",
+        ("server", "patience"): "11",
+        ("queue", "patience"): "11",
+    }
+)
+
+
+def _newer_settings(document: Mapping[str, Any]) -> list[Issue]:
+    """E100 for each component setting of ``NEWER_SETTINGS`` in a file whose minor is
+    older than the one that added it: a reader of that minor would not know it."""
+    components = document.get("components")
+    if document.get("domain") != "process" or not isinstance(components, list):
+        return []
+    issues: list[Issue] = []
+    for index, component in enumerate(components):
+        given = component.get("params") if isinstance(component, dict) else None
+        kind = component.get("type") if isinstance(component, dict) else None
+        if not isinstance(given, dict) or not isinstance(kind, str):
+            continue
+        for key in given:
+            minor = NEWER_SETTINGS.get((kind, key))
+            if minor is None or not _older_than(document, minor):
+                continue
+            issues.append(
+                _issue(
+                    ["components", index, "params", key],
+                    document,
+                    f"The setting '{key}' of '{component.get('id')}' arrived in format "
+                    f"version 0.{minor}, but this file is format version "
+                    f"{document['format_version']}, which has no '{key}'.",
+                    f"Set 'format_version' to \"0.{minor}\", or remove '{key}'.",
+                )
+            )
+    return issues
 
 
 def _newer_rates(document: Mapping[str, Any]) -> list[Issue]:
@@ -258,41 +309,24 @@ def _newer_rates(document: Mapping[str, Any]) -> list[Issue]:
     return issues
 
 
-#: Component settings added after format 0.3, with the minor that added each (spec 1
-#: "Versioning"; M19). Each M19 addition adds its row here.
-NEWER_SETTINGS: Mapping[tuple[str, str], str] = MappingProxyType(
-    {
-        ("source", "arrival_rate"): "5",
-        ("server", "patience"): "6",
-        ("queue", "patience"): "6",
-    }
-)
-
-
-def _newer_settings(document: Mapping[str, Any]) -> list[Issue]:
-    """E100 for each component setting of ``NEWER_SETTINGS`` in a file whose minor is
-    older than the one that added it: a reader of that minor would not know it."""
-    components = document.get("components")
-    if document.get("domain") != "process" or not isinstance(components, list):
+def _newer_search_keys(document: Mapping[str, Any]) -> list[Issue]:
+    """E100 for a search's ``indifference_zone`` in a file whose minor is below 0.6 (#108):
+    a reader of that minor would not know it."""
+    experiments = document.get("experiments")
+    if not isinstance(experiments, list) or not _older_than(document, _ZONE_MINOR):
         return []
     issues: list[Issue] = []
-    for index, component in enumerate(components):
-        given = component.get("params") if isinstance(component, dict) else None
-        kind = component.get("type") if isinstance(component, dict) else None
-        if not isinstance(given, dict) or not isinstance(kind, str):
-            continue
-        for key in given:
-            minor = NEWER_SETTINGS.get((kind, key))
-            if minor is None or not _older_than(document, minor):
-                continue
+    for index, item in enumerate(experiments):
+        search = item.get("search") if isinstance(item, dict) else None
+        if isinstance(search, dict) and "indifference_zone" in search:
             issues.append(
                 _issue(
-                    ["components", index, "params", key],
+                    ["experiments", index, "search", "indifference_zone"],
                     document,
-                    f"The setting '{key}' of '{component.get('id')}' arrived in format "
-                    f"version 0.{minor}, but this file is format version "
-                    f"{document['format_version']}, which has no '{key}'.",
-                    f"Set 'format_version' to \"0.{minor}\", or remove '{key}'.",
+                    "The key 'indifference_zone' arrived in format version "
+                    f"0.{_ZONE_MINOR}, but this file is format version "
+                    f"{document['format_version']}, which has no 'indifference_zone'.",
+                    f"Set 'format_version' to \"0.{_ZONE_MINOR}\", or remove 'indifference_zone'.",
                 )
             )
     return issues
@@ -330,8 +364,8 @@ def _newer_keys(document: Mapping[str, Any]) -> list[Issue]:
 
 
 def _per_member_places(document: Mapping[str, Any]) -> list[tuple[list[Segment], str]]:
-    """Where a file uses what format 0.4 added (#258), each with what it is: an alias
-    set, a term's ``index``, a table as a variable's bound."""
+    """Where a file uses what format 0.4 added (#258, #347), each with what it is: the
+    ``solver`` settings, an alias set, a term's ``index``, a table as a variable's bound."""
     places: list[tuple[list[Segment], str]] = []
     sets = document.get("sets")
     if isinstance(sets, dict):
@@ -358,21 +392,41 @@ def _per_member_places(document: Mapping[str, Any]) -> list[tuple[list[Segment],
     return places
 
 
+def _expression_places(document: Mapping[str, Any]) -> list[tuple[list[Segment], str]]:
+    """Where a file uses a nonlinear ``expression``, which format 0.5 added (#348)."""
+    return [
+        ([*at, "expression"], "A nonlinear 'expression'")
+        for at, holder in _holders(document)
+        if "expression" in holder
+    ]
+
+
+#: Each later minor and where a file uses what it added (spec 1 "Versioning").
+_LATER_MINORS = (
+    (_PER_MEMBER_MINOR, _per_member_places),
+    (_EXPRESSION_MINOR, _expression_places),
+    (
+        _SOLVER_MINOR,
+        lambda document: [(["solver"], "The 'solver' settings")] if "solver" in document else [],
+    ),
+)
+
+
 def _per_member_keys(document: Mapping[str, Any]) -> list[Issue]:
-    """E100 for each use of what format 0.4 added in a file whose minor is older (spec 1
-    "Versioning"; #258)."""
-    if not _older_than(document, _PER_MEMBER_MINOR):
-        return []
+    """E100 for each use of what format 0.4 (#258) or a later minor added in a file whose
+    minor is older (spec 1 "Versioning")."""
     version = document.get("format_version")
     return [
         _issue(
             at,
             document,
-            f"{what} arrived in format version 0.{_PER_MEMBER_MINOR}, but this file is format "
+            f"{what} arrived in format version 0.{minor}, but this file is format "
             f"version {version}, which has none.",
-            f"Set 'format_version' to \"0.{_PER_MEMBER_MINOR}\", or remove it.",
+            f"Set 'format_version' to \"0.{minor}\", or remove it.",
         )
-        for at, what in _per_member_places(document)
+        for minor, places in _LATER_MINORS
+        if _older_than(document, minor)
+        for at, what in places(document)
     ]
 
 

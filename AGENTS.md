@@ -27,11 +27,28 @@ These are in `docs/retrospective/phase-1-engineering-review.md`. Look for them o
 that reads input, and say whether the shared helper was bypassed:
 
 - integers beyond float range, values near 1e308 and their sums, NaN and infinity
-  (helpers: `ithax.strict_json.real_in`, `ithax.strict_json.whole_in`);
+  (helpers: `ithax.strict_json.real_in`, `ithax.strict_json.whole_in`); in a calculator on
+  engine output, also its intermediate sums, squares and quotients, which lose range near
+  1e308 and among subnormals: where a decision depends on them, compute it exactly
+  (`fractions.Fraction`) and test it against a separate transcription of the published
+  formula, as KN does (`tests/properties/test_kn_range.py`; PRs #362 and #367); an exact
+  number an engine reports becomes a float only through
+  `ithax.engines.optimize.solver.reported`, which gives `null` beyond the largest float
+  (checked by `tests/test_conventions.py`; PR #375), and a findings text scales a number
+  (a percentage) only through `ithax.findings.display.scaled` or `percent`, which take the
+  product exactly once it leaves float range (checked the same way);
 - a quantity scaled by a unit's size by hand (`value * 3600`, `seconds / 60`), which
   overflows near 1e308 or turns a finite rate into "inf per hour" (helpers:
   `ithax.model.units.in_unit` and `UNIT_SIZES`; `inUnit` in `ui/src/results/display.ts`;
   `tests/test_conventions.py` flags a literal 60, 3600 or 86400 outside `units.py`; PR #165);
+- arithmetic derived from finite inputs (a product, a quotient, a sum) that underflows to 0,
+  loses precision in a subnormal, or overflows to infinity while the answer itself is a
+  finite float: compute it exactly, with fractions, where floats cannot (the exact path of
+  `ithax.engines.process.arrivals.RateSchedule`), and test it against the exact value across
+  the whole float range (`tests/properties/test_arrival_inversion.py`; PR #373, five
+  findings). A check of whether such a result fits a float, in validation or an engine,
+  goes through `ithax.model.exact` so the two agree (`tests/test_conventions.py` flags
+  `fsum` and an `isfinite` of arithmetic in `model/validation`);
 - lone surrogate strings, JSON `null` where an object is expected, duplicate keys, and keys
   such as `constructor` in the interface (helper: `ithax.strict_json.read_json`);
 - Windows paths without a drive, symlink or junction aliases, `..` after a link
