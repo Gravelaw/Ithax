@@ -3,16 +3,24 @@
 Used by the spec 6 and 7 trial scripts that start engines with ``Popen`` (review of #303:
 a terminated driver left both preCICE participants running; ``AGENTS.md`` treats a process
 left behind after a stop as P1). ``tests/test_research_trials.py`` checks that no trial
-script starts a process any other way, and that a driver killed with SIGTERM leaves no
-child behind.
+script starts a process any other way, and that no child outlives its driver in each case
+below.
 
 Each child starts in its own session (its own process group), so a stop reaches the
 engine and anything it started (mpirun, a shell). ``supervise`` waits for every child
 with a deadline. On the deadline, on a child that fails while ``stop_all_on_failure`` is
-set, or on SIGTERM or SIGINT to the driver, it sends SIGTERM to every group, waits
+set, or on SIGTERM, SIGINT or SIGHUP to the driver, it sends SIGTERM to every group, waits
 ``grace_s``, sends SIGKILL to every group, whether or not its leader has ended, and reaps
-them all before it returns or re-raises. A trial is a script run by hand, never product
-code.
+them all.
+
+Stop signals never interrupt the code: the handler only records the first one, and the
+wait loop and the spawn loop check it, so a signal during a spawn, or a second signal
+during cleanup, cannot leave a child unrecorded or skip the SIGKILL (review of #303,
+third finding). After cleanup, a driver stopped by a signal ends with that signal's
+status. A signal that arrives before ``supervise`` starts finds no child to leave behind.
+A process that does not end after SIGKILL (uninterruptible sleep) is waited for at most
+``kill_wait_s`` and then reported, never waited on forever. A trial is a script run by
+hand, never product code.
 """
 
 from __future__ import annotations
@@ -60,21 +68,33 @@ class _Running:
     outcome: Outcome | None = field(default=None)
 
 
-class Stopped(RuntimeError):
-    """The driver was asked to stop (SIGTERM or SIGINT) while children were running."""
+STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
+
+
+class _StopRequest:
+    """The first stop signal the driver received, if any; recorded, never raised."""
+
+    def __init__(self) -> None:
+        self.signum: int | None = None
+
+    def handler(self, signum: int, _frame: FrameType | None) -> None:
+        if self.signum is None:
+            self.signum = signum
 
 
 @contextmanager
-def _stop_on_signals() -> Iterator[None]:
-    def handler(signum: int, _frame: FrameType | None) -> None:
-        raise Stopped(f"signal {signum}")
-
-    previous = {s: signal.signal(s, handler) for s in (signal.SIGTERM, signal.SIGINT)}
+def _stop_on_signals() -> Iterator[_StopRequest]:
+    """Records stop signals while children run; afterwards restores the old handlers and,
+    if a signal came, delivers it again so the driver ends with that signal's status."""
+    request = _StopRequest()
+    previous = {s: signal.signal(s, request.handler) for s in STOP_SIGNALS}
     try:
-        yield
+        yield request
     finally:
         for s, h in previous.items():
             signal.signal(s, h)
+    if request.signum is not None:
+        signal.raise_signal(request.signum)
 
 
 def _reap(run: _Running, status: int, usage: resource.struct_rusage, stopped: bool) -> None:
@@ -106,26 +126,49 @@ def _signal_groups(groups: Sequence[int], sig: int) -> None:
             pass
 
 
-def _stop_all(runs: list[_Running], grace_s: float) -> None:
+def _wait_for(runs: list[_Running], seconds: float) -> None:
+    end = time.monotonic() + seconds
+    while time.monotonic() < end and any(r.outcome is None for r in runs):
+        _poll(runs)
+        time.sleep(0.02)
+    _poll(runs)
+
+
+def _stop_all(runs: list[_Running], grace_s: float, kill_wait_s: float) -> None:
     """SIGTERM every group, wait ``grace_s`` for the leaders, SIGKILL every group, reap.
 
     Groups are tracked apart from their leaders: a leader that exits on SIGTERM can leave
     a descendant that ignores it, so every group gets SIGKILL whether or not its leader
-    has been reaped (review of #303)."""
+    has been reaped. The SIGKILL step runs even if the SIGTERM step fails, and a leader
+    still not reaped ``kill_wait_s`` after SIGKILL is reported, not waited on forever."""
     groups = [r.proc.pid for r in runs]  # each child leads its own session and group
-    _signal_groups(groups, signal.SIGTERM)
-    end = time.monotonic() + grace_s
-    while time.monotonic() < end and any(r.outcome is None for r in runs):
-        _poll(runs)
-        time.sleep(0.05)
-    _signal_groups(groups, signal.SIGKILL)
-    for run in runs:  # after SIGKILL: a blocking wait cannot hang
-        if run.outcome is None:
-            _, status, usage = os.wait4(run.proc.pid, 0)
-            _reap(run, status, usage, stopped=True)
-    for run in runs:
-        if run.outcome is not None and run.outcome.returncode < 0:
-            run.outcome.stopped = True
+    try:
+        _signal_groups(groups, signal.SIGTERM)
+        _wait_for(runs, grace_s)
+    finally:
+        _signal_groups(groups, signal.SIGKILL)
+        _wait_for(runs, kill_wait_s)
+        for run in runs:
+            if run.outcome is None:  # uninterruptible sleep: report it, do not hang
+                run.proc.returncode = -signal.SIGKILL  # sent; Popen must not wait on it
+                run.outcome = Outcome(" ".join(run.child.cmd), -signal.SIGKILL, 0.0, 0.0, True)
+                pid = run.proc.pid
+                print(f"trial_children: pid {pid} not reaped {kill_wait_s} s after SIGKILL")
+            elif run.outcome.returncode < 0:
+                run.outcome.stopped = True
+
+
+def _start(child: Child) -> _Running:
+    log = open(child.log, "wb") if child.log else None
+    proc = subprocess.Popen(
+        list(child.cmd),
+        cwd=child.cwd,
+        env=dict(child.env) if child.env is not None else None,
+        stdout=log if log else None,
+        stderr=subprocess.STDOUT if log else None,
+        start_new_session=True,
+    )
+    return _Running(child, proc, time.perf_counter(), log)
 
 
 def supervise(
@@ -134,33 +177,28 @@ def supervise(
     *,
     stop_all_on_failure: bool = True,
     grace_s: float = 5.0,
+    kill_wait_s: float = 10.0,
 ) -> list[Outcome]:
     """Start every child, wait for all of them within ``deadline_s``, and return how each ended.
 
-    Nothing started here is left running when this returns or raises."""
+    Nothing started here is left running when this returns. A stop signal ends the driver
+    with that signal's status once every child is stopped and reaped."""
     runs: list[_Running] = []
-    with _stop_on_signals():
+    with _stop_on_signals() as request:
         try:
             for child in children:
-                log = open(child.log, "wb") if child.log else None
-                proc = subprocess.Popen(
-                    list(child.cmd),
-                    cwd=child.cwd,
-                    env=dict(child.env) if child.env is not None else None,
-                    stdout=log if log else None,
-                    stderr=subprocess.STDOUT if log else None,
-                    start_new_session=True,
-                )
-                runs.append(_Running(child, proc, time.perf_counter(), log))
+                if request.signum is not None:
+                    break
+                runs.append(_start(child))
             end = time.monotonic() + deadline_s
-            while any(r.outcome is None for r in runs):
+            while any(r.outcome is None for r in runs) and request.signum is None:
                 _poll(runs)
                 failed = any(r.outcome is not None and r.outcome.returncode != 0 for r in runs)
                 if time.monotonic() > end or (stop_all_on_failure and failed):
                     break
                 time.sleep(0.05)
         finally:
-            _stop_all(runs, grace_s)
+            _stop_all(runs, grace_s, kill_wait_s)
     return [r.outcome for r in runs if r.outcome is not None]
 
 

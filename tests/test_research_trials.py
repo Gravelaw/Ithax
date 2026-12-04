@@ -19,6 +19,8 @@ from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 RESEARCH = ROOT / "docs" / "research"
 HELPER = RESEARCH / "trial_children.py"
@@ -72,27 +74,81 @@ DRIVER = """
 import sys
 sys.path.insert(0, {research!r})
 from trial_children import Child, supervise
-sleeper = "echo $$ > {{}}; exec sleep 300"
-supervise([Child(["sh", "-c", sleeper.format(p)]) for p in {pids!r}], deadline_s=600.0)
+supervise([Child(["sh", "-c", c]) for c in {commands!r}], **{options!r})
 """
+SLEEPER = "echo $$ > {pid}; exec sleep 300"
+# Traps SIGTERM, notes it in a file and keeps running, so only SIGKILL ends it; the note
+# tells the test that cleanup has begun.
+STAYER = "trap 'echo term >> {note}' TERM; echo $$ > {pid}; while :; do sleep 0.1; done"
 
 
-def test_a_terminated_driver_leaves_no_child(tmp_path: Path) -> None:
-    pid_files = [str(tmp_path / f"pid.{n}") for n in (1, 2)]
+def start_driver(tmp_path: Path, commands: list[str], **options: float) -> subprocess.Popen[bytes]:
     script = tmp_path / "driver.py"
-    script.write_text(DRIVER.format(research=str(RESEARCH), pids=pid_files), "utf-8")
-    driver = subprocess.Popen([sys.executable, str(script)], start_new_session=True)
+    options.setdefault("deadline_s", 600.0)
+    script.write_text(
+        DRIVER.format(research=str(RESEARCH), commands=commands, options=options), "utf-8"
+    )
+    return subprocess.Popen([sys.executable, str(script)], start_new_session=True)
+
+
+def written(path: Path) -> bool:
+    return path.exists() and path.read_text().strip() != ""
+
+
+def check_none_left(driver: subprocess.Popen[bytes], pid_files: list[Path], status: int) -> None:
+    """The driver ends with ``status``, and no child whose pid file exists outlives it."""
     try:
-        wait_until(lambda: all(Path(p).exists() and Path(p).read_text().strip() for p in pid_files))
-        children = [int(Path(p).read_text()) for p in pid_files]
-        assert all(alive(pid) for pid in children)
-        driver.send_signal(signal.SIGTERM)
-        driver.wait(timeout=TIMEOUT_S)
-        assert not any(alive(pid) for pid in children)
+        assert driver.wait(timeout=TIMEOUT_S) == status
+        children = [int(p.read_text()) for p in pid_files if written(p)]
+        wait_until(lambda: not any(alive(pid) for pid in children), timeout_s=5.0)
     finally:
         if driver.poll() is None:
             os.killpg(driver.pid, signal.SIGKILL)
             driver.wait()
+
+
+def test_a_terminated_driver_leaves_no_child(tmp_path: Path) -> None:
+    pids = [tmp_path / f"pid.{n}" for n in (1, 2)]
+    driver = start_driver(tmp_path, [SLEEPER.format(pid=p) for p in pids])
+    wait_until(lambda: all(written(p) for p in pids))
+    assert all(alive(int(p.read_text())) for p in pids)
+    driver.send_signal(signal.SIGTERM)
+    check_none_left(driver, pids, -signal.SIGTERM)
+
+
+def test_a_hangup_leaves_no_child(tmp_path: Path) -> None:
+    pid = tmp_path / "pid"
+    driver = start_driver(tmp_path, [SLEEPER.format(pid=pid)])
+    wait_until(lambda: written(pid))
+    driver.send_signal(signal.SIGHUP)
+    check_none_left(driver, [pid], -signal.SIGHUP)
+
+
+def test_a_second_sigterm_during_cleanup_still_kills(tmp_path: Path) -> None:
+    pid, note = tmp_path / "pid", tmp_path / "note"
+    driver = start_driver(tmp_path, [STAYER.format(pid=pid, note=note)], grace_s=3.0)
+    wait_until(lambda: written(pid))
+    driver.send_signal(signal.SIGTERM)
+    wait_until(lambda: written(note))  # cleanup has sent SIGTERM; it is in its grace period
+    driver.send_signal(signal.SIGTERM)
+    check_none_left(driver, [pid], -signal.SIGTERM)
+
+
+def test_a_signal_during_deadline_cleanup_still_kills(tmp_path: Path) -> None:
+    pid, note = tmp_path / "pid", tmp_path / "note"
+    command = STAYER.format(pid=pid, note=note)
+    driver = start_driver(tmp_path, [command], deadline_s=0.5, grace_s=3.0)
+    wait_until(lambda: written(note))  # the deadline passed and cleanup began
+    driver.send_signal(signal.SIGINT)
+    check_none_left(driver, [pid], -signal.SIGINT)  # Python ends an uncaught Ctrl-C by SIGINT
+
+
+def test_a_signal_during_spawn_leaves_no_child(tmp_path: Path) -> None:
+    pids = [tmp_path / f"pid.{n}" for n in range(4)]
+    first = f"echo $$ > {pids[0]}; kill -TERM $PPID; exec sleep 300"
+    commands = [first] + [SLEEPER.format(pid=p) for p in pids[1:]]
+    driver = start_driver(tmp_path, commands)
+    check_none_left(driver, pids, -signal.SIGTERM)
 
 
 def test_a_deadline_stops_and_reaps_every_child() -> None:
@@ -137,3 +193,37 @@ def test_a_descendant_that_ignores_sigterm_is_killed(tmp_path: Path) -> None:
     finally:
         if alive(descendant):
             os.kill(descendant, signal.SIGKILL)
+
+
+def test_an_error_in_cleanup_still_sends_sigkill(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tc = helper()
+    pid, note = tmp_path / "pid", tmp_path / "note"
+    real = tc._signal_groups
+
+    def failing(groups: list[int], sig: int) -> None:
+        if sig == signal.SIGTERM:
+            raise PermissionError("cleanup failed")
+        real(groups, sig)
+
+    monkeypatch.setattr(tc, "_signal_groups", failing)
+    child = tc.Child(["sh", "-c", STAYER.format(pid=pid, note=note)])
+    with pytest.raises(PermissionError):
+        tc.supervise([child], deadline_s=1.0)
+    wait_until(lambda: not alive(int(pid.read_text())), timeout_s=5.0)
+
+
+def test_a_child_that_cannot_be_reaped_is_reported_not_waited_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tc = helper()
+    pid = tmp_path / "pid"
+    monkeypatch.setattr(tc, "_poll", lambda runs: None)  # as uninterruptible sleep looks
+    child = tc.Child(["sh", "-c", SLEEPER.format(pid=pid)])
+    start = time.monotonic()
+    outcomes = tc.supervise([child], deadline_s=0.3, grace_s=0.2, kill_wait_s=0.5)
+    assert time.monotonic() - start < 5.0
+    assert outcomes[0].stopped
+    assert outcomes[0].returncode == -signal.SIGKILL
+    os.waitpid(int(pid.read_text()), 0)  # reap the killed child the test hid from the helper
