@@ -230,3 +230,14 @@ def test_the_kn_winner_keeps_its_tables_when_the_baseline_confirms_better(
     assert found["best"] == {"set": {"tills": 5}}
     assert found["selection"]["procedure"] == "kn"
     assert found["objective"]["after"] > found["objective"]["before"]
+
+
+def test_kn_rounds_of_huge_values_compute_no_statistics(tmp_path: Path) -> None:
+    # Review of #367: summary statistics of a KN round overflowed on 1e308 values, which
+    # KN itself handles exactly. With 2 confirmation replications (10 and 11, all 0) the
+    # rest of the search sees only zeros.
+    document = zoned("huge", high=2, replications=10)
+    document["experiments"][0]["replications"] = 2
+    found = search_of_summary(run(document, tmp_path))
+    assert found["selection"]["procedure"] in ("kn", "top_three")
+    assert found["status"] == "feasible"

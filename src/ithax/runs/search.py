@@ -314,6 +314,11 @@ class _Judge:
                 margins.append(mean - value)
         return margins
 
+    def objective_values(self, results: Results) -> dict[int, float]:
+        """The objective metric's value in each replication of the ``replications`` table."""
+        table = results.tables.get("replications")
+        return {} if table is None else _values_by_replication(table, self.objective.metric)
+
     def evaluation(self, results: Results) -> Evaluation:
         table = results.tables.get("replications")
         metrics = (
@@ -422,6 +427,10 @@ class _Searcher:
             "first_replication": first,
             "replications": replications,
         }
+        if stage == "selection":
+            # KN needs only the objective in each replication: no statistics, whose sums
+            # could overflow on values KN itself handles exactly (review of #367).
+            return Evaluation(None, {}, False, self.judge.objective_values(results), record)
         return replace(self.judge.evaluation(results), record=record)
 
     def _drop_tables(self, evaluation: Evaluation) -> Evaluation:
