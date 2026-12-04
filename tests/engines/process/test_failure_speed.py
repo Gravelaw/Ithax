@@ -1,0 +1,131 @@
+"""A failure that slows a unit (spec 2 "Failure"; #356, D11; judge decision on #359,
+``docs/decisions/2026-12-04-m19-format-shapes.md`` section 5).
+
+With ``speed`` above 0 a failure slows a unit to that fraction of its rate until the
+repair instead of stopping it: nothing is suspended, a service in progress keeps its
+remaining work at the new rate, a free full-speed unit is taken before a slowed one, and
+the slowed time counts as failed for ``availability``.
+"""
+
+from typing import Any
+
+from conftest import ModelMaker, constant, metrics_of_model
+
+from ithax.model.migration import FORMAT_VERSION
+
+
+def source(every: str, count: int) -> dict[str, Any]:
+    params = {"interarrival": constant(every), "max_items": count}
+    return {"id": "arrivals", "type": "source", "params": params}
+
+
+def server(service: str, capacity: int = 1) -> dict[str, Any]:
+    params = {"capacity": capacity, "service": constant(service)}
+    return {"id": "till", "type": "server", "params": params}
+
+
+def slowing(up: str, down: str, speed: float, **settings: Any) -> dict[str, Any]:
+    params = {
+        "target": "till",
+        "time_to_failure": constant(up),
+        "time_to_repair": constant(down),
+        "speed": speed,
+        **settings,
+    }
+    return {"id": "wear", "type": "failure", "params": params}
+
+
+SINK = {"id": "exit", "type": "sink", "params": {}}
+LINE = [("arrivals.out", "till.in"), ("till.out", "exit.in")]
+
+
+def run(make_model: ModelMaker, *components: dict[str, Any], length: str) -> dict[str, float]:
+    model = make_model(list(components), LINE, length=length, format_version=FORMAT_VERSION)
+    return metrics_of_model(model)
+
+
+def test_a_service_in_progress_keeps_its_remaining_work(make_model: ModelMaker) -> None:
+    """One item served 10 s from 0 s; the unit slows to 0.5 over [4, 8) s: 4 s of work
+    done, 2 s done slowly, 4 s left at full speed, so it leaves at 12 s."""
+    metrics = run(
+        make_model,
+        source("1000 s", 1),
+        server("10 s"),
+        slowing("4 s", "4 s", 0.5),
+        SINK,
+        length="100 s",
+    )
+    assert metrics["exit.cycle_time.mean"] == 12.0
+
+
+def test_a_free_full_speed_unit_is_taken_first(make_model: ModelMaker) -> None:
+    """Capacity 2, both free when one slows to 0.25 at 1 s for 100 s; an item at 2 s takes
+    the full-speed unit and leaves at 12 s; a second at 3 s takes the slowed one: 40 s."""
+    metrics = run(
+        make_model,
+        {
+            "id": "arrivals",
+            "type": "source",
+            "params": {
+                "interarrival": constant("1 s"),
+                "first_arrival": "2 s",
+                "max_items": 2,
+            },
+        },
+        server("10 s", capacity=2),
+        slowing("1 s", "100 s", 0.25),
+        SINK,
+        length="60 s",
+    )
+    assert metrics["exit.cycle_time.mean"] == (10.0 + 40.0) / 2
+
+
+def test_a_slowed_unit_counts_as_failed_for_availability(make_model: ModelMaker) -> None:
+    """Up 30 s, slowed 10 s, over 400 s: available 0.75; nothing is suspended."""
+    metrics = run(
+        make_model,
+        source("5 s", 80),
+        server("1 s"),
+        slowing("30 s", "10 s", 0.5),
+        SINK,
+        length="400 s",
+    )
+    assert metrics["till.availability"] == 0.75
+    assert metrics["exit.count"] == 80.0
+
+
+def test_a_free_slowed_unit_recovers_unused(make_model: ModelMaker) -> None:
+    """Slowed over [10, 30) s with no item: the free slowed unit recovers at 30 s, and an
+    item at 31 s is served 5 s at full speed."""
+    metrics = run(
+        make_model,
+        {
+            "id": "arrivals",
+            "type": "source",
+            "params": {"interarrival": constant("1 s"), "first_arrival": "31 s", "max_items": 1},
+        },
+        server("5 s"),
+        slowing("10 s", "20 s", 0.5),
+        SINK,
+        length="100 s",
+    )
+    assert metrics["exit.cycle_time.mean"] == 5.0
+
+
+def test_preventive_replacement_still_stops_the_unit(make_model: ModelMaker) -> None:
+    """``speed`` applies to repair only: replaced at age 5 s for 5 s, the unit stops, and
+    the item served 8 s from 0 s waits out [5, 10) s and leaves at 13 s."""
+    metrics = run(
+        make_model,
+        source("1000 s", 1),
+        server("8 s"),
+        slowing(
+            "100 s",
+            "1 s",
+            0.5,
+            preventive={"age": "5 s", "duration": constant("5 s")},
+        ),
+        SINK,
+        length="100 s",
+    )
+    assert metrics["exit.cycle_time.mean"] == 13.0

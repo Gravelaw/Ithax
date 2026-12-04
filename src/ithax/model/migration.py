@@ -46,9 +46,9 @@ __all__ = [
 
 # The format version this reader writes and reads (spec 1 "Versioning" lists what each minor
 # added: 0.2 AKS-123, 0.3 #77, 0.4 #258, 0.5 #348, 0.6 #108, 0.7 #347, 0.8 #352, 0.11 #353,
-# 0.12 #354, 0.13 #357): it opens any file with the same major version and a minor version no higher
-# than this one.
-FORMAT_VERSION = "0.13"
+# 0.12 #354, 0.13 #357, 0.14 #356): it opens any file with the same major version and a
+# minor version no higher than this one.
+FORMAT_VERSION = "0.14"
 
 # A migration takes a parsed model file of its "from" major (a dict it may change) and
 # returns the file rewritten in its "to" major, with ``format_version`` set to a version of

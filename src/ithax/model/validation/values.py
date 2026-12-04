@@ -284,14 +284,13 @@ def range_issues(model: Model) -> list[Issue]:
         slots, _, values = _setting_values(index, component)
         for slot in slots:
             spec = slot.spec
-            if spec is None or spec.minimum is None or not _fits(model, slot.value, slot.expects):
+            bounded = spec is not None and (spec.minimum is not None or spec.maximum is not None)
+            if spec is None or not bounded or not _fits(model, slot.value, slot.expects):
                 continue
-            minimum, exclusive = spec.minimum, spec.exclusive_minimum
-            failure = _first_failure(model, [slot.value], _at_least(minimum, exclusive))
+            rule = _range_rule(spec, slot.expects)
+            failure = _first_failure(model, [slot.value], _within(spec))
             if failure is not None:
                 shown = _shown(failure[0][0], slot.expects)
-                bound = _shown(minimum, slot.expects)
-                rule = f"above {bound}" if exclusive else f"at least {bound}"
                 issues.append(
                     _issue(
                         "E123",
@@ -321,6 +320,35 @@ def range_issues(model: Model) -> list[Issue]:
             flagged = _flagged(issues, index, "arrival_rate/pieces")
             issues += _piece_issues(model, index, component, flagged)
     return issues
+
+
+def _within(spec: SettingSpec) -> Callable[[list[int | float]], bool]:
+    """A test that one number lies within the setting's ``minimum`` and ``maximum``."""
+    low = (
+        (lambda _: True)
+        if spec.minimum is None
+        else _at_least(spec.minimum, spec.exclusive_minimum)
+    )
+    high = spec.maximum
+
+    def below(number: int | float) -> bool:
+        if high is None:
+            return True
+        return number < high if spec.exclusive_maximum else number <= high
+
+    return lambda numbers: low(numbers) and below(numbers[0])
+
+
+def _range_rule(spec: SettingSpec, expects: Expects) -> str:
+    """The range a setting takes, as a message says it: ``at least 0 and below 1``."""
+    parts: list[str] = []
+    if spec.minimum is not None:
+        bound = _shown(spec.minimum, expects)
+        parts.append(f"above {bound}" if spec.exclusive_minimum else f"at least {bound}")
+    if spec.maximum is not None:
+        bound = _shown(spec.maximum, expects)
+        parts.append(f"below {bound}" if spec.exclusive_maximum else f"at most {bound}")
+    return " and ".join(parts)
 
 
 def _at_least(minimum: int | float, exclusive: bool) -> Callable[[list[int | float]], bool]:

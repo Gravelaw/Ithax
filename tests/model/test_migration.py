@@ -513,13 +513,14 @@ OLDER_MINOR_FILES = sorted(
 )
 
 
-def test_the_reader_is_0_13_and_its_minor_changes_need_no_migration() -> None:
+def test_the_reader_is_0_14_and_its_minor_changes_need_no_migration() -> None:
     """Spec 1 "Versioning": a minor increase is additive, so format 0.2 (the indexed
     optimization keys), 0.3 (rate units, #77), 0.4 (aliases and bounds per member, #258),
     0.5 (nonlinear expressions, #348), 0.6 (a search's indifference zone, #108) and 0.7
     (solver settings, #347) 0.8 (arrival rates, #352) 0.11 (patience, #353), 0.12 (assemble,
-    #354) and 0.13 (failure per unit, #357) register no migration."""
-    assert FORMAT_VERSION == "0.13"
+    #354) 0.13 (failure per unit, #357) and 0.14 (speed, #356) register no
+    migration."""
+    assert FORMAT_VERSION == "0.14"
     assert MIGRATIONS.pairs() == ()
 
 
@@ -540,6 +541,8 @@ def test_the_older_examples_and_benchmarks_still_open_under_the_reader(path: Pat
         assert document["format_version"] == "0.12"  # #354
     elif path.parent.name.startswith("failure_p"):
         assert document["format_version"] == "0.13"  # #357
+    elif path.parent.name == "failure_speed":
+        assert document["format_version"] == "0.14"  # #356
     else:
         assert document["format_version"] == "0.1"
     result = load_document(document)

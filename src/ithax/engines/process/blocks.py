@@ -415,6 +415,19 @@ class _Hold:
     broken: bool = False
     #: Holds a pool unit.
     granted: bool = False
+    #: The speed of its unit: below 1 while the unit is slowed by a failure with ``speed``
+    #: (#356), which ``slow`` names.
+    speed: float = 1.0
+    slow: _Slow | None = None
+
+
+@dataclass(eq=False)
+class _Slow:
+    """A unit of a server slowed to ``speed`` by a failure with ``speed`` (#356; judge
+    decision on #359): the hold on it, or ``None`` while the unit is free."""
+
+    speed: float
+    hold: _Hold | None = None
 
 
 class Units(Block):
@@ -438,6 +451,7 @@ class Units(Block):
         self._on_rise = on_rise
         self.scheduled = capacity
         self.failed = 0
+        self.degraded = 0
         self.has_schedule = False
         self.has_failure = False
         window = self.context.window
@@ -465,7 +479,8 @@ class Units(Block):
         available = self.available
         self.available_units.set(now, available)
         self.scheduled_units.set(now, min(self.scheduled, self.capacity))
-        self.up.set(now, 1.0 if self.failed < self.capacity else 0.0)
+        # A slowed unit counts as failed for ``availability`` (judge decision on #359).
+        self.up.set(now, 1.0 if self.failed + self.degraded < self.capacity else 0.0)
         self.counted_busy.set(now, min(self.busy, available))
 
     def set_scheduled(self, capacity: int) -> None:
@@ -605,8 +620,9 @@ class Server(Units):
         # Holds in service by start order, and holds waiting for the pool by seizing order.
         self._serving: dict[int, _Hold] = {}
         self._reserving: dict[int, _Hold] = {}
-        # Holds on a failed unit, oldest failure first.
+        # Holds on a failed unit, oldest failure first; free slowed units (#356).
         self._broken: deque[_Hold] = deque()
+        self._slow_free: deque[_Slow] = deque()
         self._setup_units(int(settings["capacity"]), self._capacity_rose)
         self.queue_length = TimeWeighted(self.context.window)
         self.waits = Tally()
@@ -657,9 +673,14 @@ class Server(Units):
 
     def _seize(self, item: Item) -> None:
         """The item takes a unit, then a pool unit when the server has a pool."""
+        free = self.available - self.held
         self.held += 1
         self._seized += 1
         hold = _Hold(item, self._seized)
+        if self._slow_free and free <= len(self._slow_free):  # no free full-speed unit
+            hold.slow = self._slow_free.popleft()
+            hold.slow.hold = hold
+            hold.speed = hold.slow.speed
         if self.pool is None or self.pool.take(self, hold):
             hold.granted = self.pool is not None
             self._begin(hold)
@@ -691,7 +712,9 @@ class Server(Units):
         self.track()
         self._serve(hold, self.service(self.rng))
 
-    def _serve(self, hold: _Hold, duration: float) -> None:
+    def _serve(self, hold: _Hold, work: float) -> None:
+        """Serves ``work`` seconds of full-speed service on the hold's unit."""
+        duration = work if hold.speed == 1.0 else work / hold.speed
         hold.ends = self.now + duration
         hold.timer += 1
         timer = hold.timer
@@ -708,9 +731,12 @@ class Server(Units):
         del self._serving[hold.started]
         hold.state = "finished"
         self._finished += 1
-        self.send(hold.item, self.target("out"), self._release)
+        self.send(hold.item, self.target("out"), lambda: self._release(hold))
 
-    def _release(self) -> None:
+    def _release(self, hold: _Hold) -> None:
+        if hold.slow is not None:  # the slowed unit is free again
+            hold.slow.hold = None
+            self._slow_free.append(hold.slow)
         self._finished -= 1
         self.busy -= 1
         self.busy_units.set(self.now, self.busy)
@@ -741,7 +767,7 @@ class Server(Units):
             if self._serving:
                 hold = self._serving.pop(max(self._serving))
                 hold.timer += 1  # cancels its end
-                hold.remaining = hold.ends - self.now
+                hold.remaining = (hold.ends - self.now) * hold.speed  # full-speed work
                 hold.state = "suspended"
                 hold.broken = True
                 self.busy -= 1
@@ -776,6 +802,44 @@ class Server(Units):
         self.track()
         if self.available > before:
             self.context.transfers.run(self._capacity_rose)
+
+    def degrade(self, speed: float) -> _Slow:
+        """A unit slows to ``speed`` now (#356; judge decision on #359): a free full-speed
+        unit if there is one, otherwise the full-speed unit of the item in service that
+        started last, whose remaining work goes on at the new speed; nothing is
+        suspended."""
+        slow = _Slow(speed)
+        self.degraded += 1
+        fast = [hold for hold in self._serving.values() if hold.slow is None]
+        if self.available - self.held <= len(self._slow_free) and fast:
+            hold = max(fast, key=lambda each: each.started)
+            hold.slow, slow.hold = slow, hold
+            self._rescale(hold, speed)
+        else:
+            self._slow_free.append(slow)
+        self.track()
+        return slow
+
+    def restore(self, slow: _Slow) -> None:
+        """The slowed unit works at full speed again."""
+        self.degraded -= 1
+        if slow.hold is None:
+            self._slow_free.remove(slow)
+        else:
+            hold, slow.hold = slow.hold, None
+            hold.slow = None
+            self._rescale(hold, 1.0)
+        self.track()
+
+    def _rescale(self, hold: _Hold, speed: float) -> None:
+        """The hold's unit works at ``speed`` from now; its service in progress keeps its
+        remaining work."""
+        if hold.state == "serving":
+            work = (hold.ends - self.now) * hold.speed
+            hold.speed = speed
+            self._serve(hold, work)
+        else:
+            hold.speed = speed
 
     def metrics(self) -> dict[str, float]:
         return {
@@ -1350,7 +1414,8 @@ class Failure(Block):
     on calendar time, then a ``time_to_repair`` drawn at the failure. With ``per_unit`` one
     such process runs for each unit of the target's nominal capacity; with ``preventive``
     a process whose drawn life reaches ``age`` takes its unit down at ``age`` for a drawn
-    ``duration`` instead (#357, D13, #239)."""
+    ``duration`` instead (#357, D13, #239). With ``speed`` above 0 a failure slows a unit to
+    that fraction of its rate until the repair instead of stopping it (#356)."""
 
     def configure(self, settings: Mapping[str, Any]) -> None:
         self.target_id = str(settings["target"])
@@ -1360,6 +1425,7 @@ class Failure(Block):
         preventive = settings.get("preventive")
         self.age: float | None = None if preventive is None else float(preventive["age"])
         self.duration = None if preventive is None else sampler_from_json(preventive["duration"])
+        self.speed = float(settings.get("speed", 0.0))
         self.subject: Server | None = None
 
     def bind(self, blocks: Mapping[str, Block]) -> None:
@@ -1385,6 +1451,12 @@ class Failure(Block):
                 yield env.timeout(self.age)
                 self.subject.fail()
                 yield env.timeout(self.duration(self.rng))
+            elif self.speed > 0.0:  # the unit slows instead of stopping (#356)
+                yield env.timeout(life)
+                slow = self.subject.degrade(self.speed)
+                yield env.timeout(self.time_to_repair(self.rng))
+                self.subject.restore(slow)
+                continue
             else:
                 yield env.timeout(life)
                 self.subject.fail()

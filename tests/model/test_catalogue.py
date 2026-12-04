@@ -138,6 +138,7 @@ SETTINGS = [
     ("failure", "time_to_failure", SettingKind.DISTRIBUTION, True),
     ("failure", "time_to_repair", SettingKind.DISTRIBUTION, True),
     ("failure", "per_unit", SettingKind.BOOLEAN, False),
+    ("failure", "speed", SettingKind.NUMBER, False),
     ("failure", "preventive", SettingKind.OBJECT, False),
 ]
 
@@ -197,6 +198,7 @@ def test_counts_and_capacities_are_whole_numbers(type_name: str, setting: str) -
 # queue capacity, stock level, shift capacity or weight at least 0; `first_arrival` and a
 # shift's `start` and `end` at least 0 s; `timeout` and `period` above 0 s.
 MINIMUMS = [
+    ("failure", "speed", 0, False),
     ("source", "first_arrival", 0, False),
     ("source", "max_items", 1, False),
     ("server", "capacity", 1, False),
@@ -446,3 +448,16 @@ def test_every_process_type_has_a_one_sentence_description() -> None:
         assert block.description, name
         assert block.description.endswith("."), name
         assert block.description.count(". ") == 0, name
+
+
+def test_a_failure_speed_is_below_1() -> None:
+    """#356: the only setting with a largest value, which it may not reach."""
+    found = spec("failure", "speed")
+    assert (found.maximum, found.exclusive_maximum) == (1, True)
+    others = [
+        (block.name, setting.name)
+        for block in PROCESS_TYPES.values()
+        for setting in block.settings
+        if setting.maximum is not None
+    ]
+    assert others == [("failure", "speed")]

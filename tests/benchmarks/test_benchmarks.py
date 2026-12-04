@@ -101,6 +101,8 @@ STATED_SETTINGS = {
     "arrival_rate_noon": (100, 12, 0),
     # "Assembly, deterministic" (#354).
     "assemble_deterministic": (2, 100, 0),
+    # "Partial availability" (#356): 50 cycles of 120 min.
+    "failure_speed": (2, 100, 0),
 }
 
 MILESTONE = re.compile(r"^M(\d+)$")

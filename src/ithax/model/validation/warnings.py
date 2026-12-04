@@ -629,6 +629,19 @@ def _down_shares(
     return shares
 
 
+def _slowed_speed(model: Model, failures: Sequence[Component], case: _Case) -> Fraction | None:
+    """The ``speed`` of a block's failure, 0 without one (E125 allows one failure per
+    target); ``None`` when it cannot be known, or with ``preventive``, whose downtime is a
+    full stop while a repair is slowed (#356)."""
+    speeds = [failure.settings.get("speed") for failure in failures]
+    given = [speed for speed in speeds if speed is not None]
+    if not given:
+        return Fraction(0)
+    if len(failures) != 1 or "preventive" in failures[0].settings:
+        return None
+    return _exact(model, _scalar(given[0]), "number", case)
+
+
 def _mean_capacity(
     model: Model, graph: _Graph, component: Component, case: _Case
 ) -> tuple[Fraction, bool] | None:
@@ -652,6 +665,13 @@ def _mean_capacity(
     shares = _down_shares(model, failures, nominal, case)
     if shares is None or (per_unit and schedules):  # which units a schedule takes is unknown
         return None
+    speed = _slowed_speed(model, failures, case)
+    if speed is None:
+        return None
+    if speed > 0:  # a slowed unit still gives ``speed`` of a unit (#356)
+        if schedules:
+            return None
+        return nominal - (1 - speed) * sum(shares, Fraction(0)), True
     failed = {0: Fraction(1)}  # the distribution of the number of failed units
     for share in shares:
         step: dict[int, Fraction] = {}
