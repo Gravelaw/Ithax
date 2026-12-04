@@ -16,8 +16,9 @@ applied to engine output: a calculator, not a solver (guide rule 7). It selects 
   the largest first-stage mean is selected.
 - **Screening** at r observations: system i survives when X̄_i(r) ≥ X̄_l(r) - W_il(r) for
   every other survivor l of the previous step, W_il(r) = max{0, (δ/2r)(h²S²_il/δ² - r)}.
-- **Stopping.** One survivor is selected. Otherwise each survivor takes one more observation;
-  at r = max_{i survives} N_i + 1 the survivor with the largest mean is selected.
+- **Stopping.** One survivor is selected. Otherwise, once r reaches max_{i survives} N_i + 1
+  (also when screening has just lowered that limit to r or below), the survivor with the
+  largest mean is selected; before, each survivor takes one more observation.
 
 Ties between equal means go to the earlier system (the lower key), as in the search's rank.
 The procedure only decides; the caller runs the replications and may run them ahead in
@@ -59,7 +60,8 @@ class KN:
     """One run of KN over the systems of ``first_stage``: a mapping from each system's key
     to its n₀ first-stage observations, in replication order, the same replication numbers
     for every system (common random numbers). ``delta`` is the indifference zone δ > 0 and
-    ``alpha`` the error alpha. Every observation must be a finite number."""
+    ``alpha`` the error alpha. Every observation must be a finite number. ``ValueError``
+    when h2 S2_il / delta2 is not a finite float (a zone too small for the data)."""
 
     def __init__(
         self, first_stage: Mapping[int, Sequence[float]], delta: float, alpha: float
@@ -78,7 +80,12 @@ class KN:
             for other in keys:
                 if other != i:
                     pairs = [a - b for a, b in zip(first_stage[i], first_stage[other], strict=True)]
-                    self._scaled[(i, other)] = self.constants.h2 * _variance(pairs) / delta**2
+                    # Divided by delta twice, not by delta**2: the square can overflow or
+                    # underflow where the quotient is representable (review of #362).
+                    scaled = self.constants.h2 * _variance(pairs) / delta / delta
+                    if not math.isfinite(scaled):
+                        raise ValueError("h2 S2 / delta2 is too large for a float")
+                    self._scaled[(i, other)] = scaled
         self.r = n0
         self.survivors: tuple[int, ...] = tuple(keys)
         self.eliminated: dict[int, int] = {}
@@ -86,7 +93,7 @@ class KN:
         if n0 > self._limit():
             self.selected = self._leader()
         else:
-            self._screen()
+            self._screen_and_stop()
 
     def n_il(self, i: int, other: int) -> int:
         """N_il = ⌊h²S²_il/δ²⌋."""
@@ -133,7 +140,15 @@ class KN:
         for key in self.survivors:
             self._sums[key] += values[key]
         self.r += 1
-        if self.r == self._limit() + 1:
+        if self.r >= self._limit() + 1:
             self.selected = self._leader()
         else:
-            self._screen()
+            self._screen_and_stop()
+
+    def _screen_and_stop(self) -> None:
+        """Screens, then stops at once when the survivors' limit max N_i + 1 is already
+        reached: eliminating the systems with the largest N_i can lower it below r, and KN
+        takes no observation past it (review of #362)."""
+        self._screen()
+        if self.selected is None and self.r >= self._limit() + 1:
+            self.selected = self._leader()
