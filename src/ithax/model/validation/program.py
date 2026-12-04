@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from ithax.model.indexed import bound_of, combinations, expanded_name
 from ithax.model.issues import Issue
 from ithax.model.model import (
     Model,
+    TableRef,
 )
 from ithax.model.validation._common import (
     _LISTED_IDS,
@@ -69,24 +71,31 @@ def program_issues(model: Model) -> list[Issue]:
 def bound_issues(model: Model) -> list[Issue]:
     """E123 (#81) for each ``optimization`` variable, as the file declares it, whose
     ``lower`` is above its ``upper``: no value meets both, at its ``lower``. Equal bounds
-    fix the variable and pass."""
+    fix the variable and pass. With a table as a bound (format 0.4; #258), the first member
+    whose bounds cross is named."""
     declared = model.declared
     if declared is None:
         return []
     issues: list[Issue] = []
     for index, variable in enumerate(declared.variables):
-        low, high = variable.lower, variable.upper
-        if low is None or high is None or low <= high:
-            continue
-        issues.append(
-            _issue(
-                "E123",
-                ("variables", index, "lower"),
-                f"The 'lower' of variable {_quote(variable.id)} is {_number_text(low)}, which "
-                f"is above its 'upper', {_number_text(high)}, so no value can meet both.",
-                "Make 'lower' no larger than 'upper'.",
+        per_member = isinstance(variable.lower, TableRef) or isinstance(variable.upper, TableRef)
+        over = variable.over if per_member else ()
+        for combination in combinations(declared.sets, over):
+            low = bound_of(declared, variable.lower, combination)
+            high = bound_of(declared, variable.upper, combination)
+            if low is None or high is None or low <= high:
+                continue
+            name = expanded_name(variable.id, list(combination.values()))
+            issues.append(
+                _issue(
+                    "E123",
+                    ("variables", index, "lower"),
+                    f"The 'lower' of variable {_quote(name)} is {_number_text(low)}, which "
+                    f"is above its 'upper', {_number_text(high)}, so no value can meet both.",
+                    "Make 'lower' no larger than 'upper'.",
+                )
             )
-        )
+            break
     return issues
 
 
