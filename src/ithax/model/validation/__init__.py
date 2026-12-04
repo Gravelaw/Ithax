@@ -101,6 +101,7 @@ from ithax.model.validation.warnings import (
     failure_capacity_issues,
     flow_rates,
     load_issues,
+    silent_source_issues,
     unreachable_issues,
 )
 
@@ -130,6 +131,7 @@ __all__ = [
     "range_issues",
     "reference_issues",
     "setting_issues",
+    "silent_source_issues",
     "unreachable_issues",
 ]
 
@@ -153,7 +155,7 @@ def value_issues(model: Model) -> list[Issue]:
 def meaning_pass(model: Model, data: DataIndex = EMPTY_DATA_INDEX) -> list[Issue]:
     """The meaning pass: part A (identifiers, settings that name things, connections),
     then part B (parameters, references, ranges, distributions, data, experiments,
-    metrics), then the warnings (W200, W201, W202, W203, W204). ``data`` is the project's data index
+    metrics), then the warnings (W200 to W205). ``data`` is the project's data index
     (default: nothing imported).
 
     E102 is not here: the loader checks it before building (``engine_issues``).
@@ -177,4 +179,5 @@ def meaning_pass(model: Model, data: DataIndex = EMPTY_DATA_INDEX) -> list[Issue
         *clipping_issues(model),
         *failure_capacity_issues(model),
         *empty_model_issues(model),
+        *silent_source_issues(model),
     ]

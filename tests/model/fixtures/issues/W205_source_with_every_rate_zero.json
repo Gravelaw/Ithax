@@ -1,0 +1,54 @@
+{
+  "format_version": "0.4",
+  "meta": {
+    "name": "Arrivals at rate zero"
+  },
+  "domain": "process",
+  "components": [
+    {
+      "id": "arrivals",
+      "type": "source",
+      "params": {
+        "arrival_rate": {
+          "period": "24 h",
+          "pieces": [
+            {
+              "start": "8 h",
+              "end": "12 h",
+              "rate": "0 1/h"
+            },
+            {
+              "start": "12 h",
+              "end": "17 h",
+              "rate": "0 1/h"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "exit",
+      "type": "sink",
+      "params": {}
+    }
+  ],
+  "connections": [
+    {
+      "from": "arrivals.out",
+      "to": "exit.in"
+    }
+  ],
+  "experiments": [
+    {
+      "id": "benchmark",
+      "length": "24 h",
+      "warmup": "0 h",
+      "replications": 100,
+      "seed": 20261204
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}

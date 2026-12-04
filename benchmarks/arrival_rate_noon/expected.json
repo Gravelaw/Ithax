@@ -1,0 +1,9 @@
+[
+  {
+    "metric": "exit.count",
+    "value": 300.0,
+    "method": "three_se",
+    "source": "JaamSim User Manual 2021-04, section 13.6: 75/h from 8 h to noon, nothing before 8 h, so the expected count to noon is 75 x 4 = 300, written {8 h 0} {12 h 300} in JaamSim's cumulative form; Poisson, standard error about sqrt(300/100) = 1.7 over 100 replications. docs/research/spec-2-time-varying-arrivals.md.",
+    "milestone": "M19"
+  }
+]

@@ -90,6 +90,9 @@ STATED_SETTINGS = {
     # Spec 2 "Benchmark definitions": "The coffee shop", whose experiment is 30 replications
     # of 200 h with 10 h of warm-up.
     "machine_count": (30, 200, 10),
+    # Spec 2 "Benchmark definitions": "Arrival rate" (#352), one day, and to noon.
+    "arrival_rate": (100, 24, 0),
+    "arrival_rate_noon": (100, 12, 0),
 }
 
 MILESTONE = re.compile(r"^M(\d+)$")

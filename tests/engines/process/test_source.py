@@ -117,3 +117,80 @@ def test_an_unconnected_or_unknown_port_is_refused(make_context: ContextMaker) -
         block.target("out")
     with pytest.raises(ValueError, match="'arrivals' has no output port 'in'"):
         block.connect("in", recorder(context))
+
+
+# --- arrival_rate (#352, D10; judge decision on #359) --------------------------------------
+
+HOUR = 3600.0
+
+
+def rates(*pieces: tuple[float, float, float], period: float | None = None) -> dict[str, Any]:
+    """An engine-input ``arrival_rate``: pieces of (start h, end h, rate per hour)."""
+    table: dict[str, Any] = {
+        "pieces": [
+            {"start": start * HOUR, "end": end * HOUR, "rate": rate / HOUR}
+            for start, end, rate in pieces
+        ]
+    }
+    if period is not None:
+        table["period"] = period * HOUR
+    return table
+
+
+def test_arrival_times_invert_the_cumulative_rate(make_context: ContextMaker) -> None:
+    """Inversion: arrival i is at the time the cumulative rate reaches the sum of the first
+    i exponential(1) draws of the source's stream. With 2 per hour from 1 h to 2 h and 1
+    per hour from 3 h to 4 h, repeating every 4 h, a cumulative y in [0, 2) lands at
+    1 h + y/2 h, in [2, 3) at 3 h + (y - 2) h, and the next period adds 3 per 4 h."""
+    context = make_context(0.0, 40 * HOUR)
+    block = source(context, {"arrival_rate": rates((1, 2, 2), (3, 4, 1), period=4)})
+    sink = recorder(context)
+    block.connect("out", sink)
+    block.start()
+    context.env.run(until=40 * HOUR)
+
+    def inverse(y: float) -> float:
+        cycles, rest = divmod(y, 3.0)
+        inside = 1 + rest / 2 if rest < 2 else 3 + (rest - 2)
+        return (4 * cycles + inside) * HOUR
+
+    stream = generator_for(7, 0, "arrivals")
+    cumulative = list(itertools.accumulate(stream.exponential(1.0) for _ in range(len(sink.times))))
+    assert sink.times == pytest.approx([inverse(y) for y in cumulative], rel=1e-12)
+    assert len(sink.times) > 20
+    assert all(1 <= (time / HOUR) % 4 < 2 or 3 <= (time / HOUR) % 4 < 4 for time in sink.times)
+
+
+def test_no_item_at_time_zero_and_the_period_defaults_to_24_hours(
+    make_context: ContextMaker,
+) -> None:
+    context = make_context(0.0, 72 * HOUR)
+    block = source(context, {"arrival_rate": rates((0, 1, 30))})
+    sink = recorder(context)
+    block.connect("out", sink)
+    block.start()
+    context.env.run(until=72 * HOUR)
+    assert sink.times and sink.times[0] > 0.0
+    assert {int(time // (24 * HOUR)) for time in sink.times} == {0, 1, 2}
+    assert all((time / HOUR) % 24 < 1 for time in sink.times)
+
+
+def test_max_items_stops_a_rate_schedule(make_context: ContextMaker) -> None:
+    context = make_context(0.0, 24 * HOUR)
+    block = source(context, {"arrival_rate": rates((0, 24, 60)), "max_items": 3})
+    sink = recorder(context)
+    block.connect("out", sink)
+    block.start()
+    context.env.run(until=24 * HOUR)
+    assert len(sink.times) == 3
+
+
+def test_all_rates_zero_creates_nothing_and_draws_nothing(make_context: ContextMaker) -> None:
+    context = make_context(0.0, 48 * HOUR)
+    block = source(context, {"arrival_rate": rates((0, 8, 0), (9, 10, 0))})
+    sink = recorder(context)
+    block.connect("out", sink)
+    block.start()
+    context.env.run(until=48 * HOUR)
+    assert sink.times == []
+    assert block.rng.random() == generator_for(7, 0, "arrivals").random()

@@ -103,9 +103,11 @@ def test_output_ports_of_other_types_ignore_routes() -> None:
 
 # (type, setting, kind, required) for every setting of spec 2 "Block reference".
 SETTINGS = [
-    ("source", "interarrival", SettingKind.DISTRIBUTION, True),
+    # Required unless `arrival_rate` is given (#352).
+    ("source", "interarrival", SettingKind.DISTRIBUTION, False),
     ("source", "first_arrival", SettingKind.QUANTITY, False),
     ("source", "max_items", SettingKind.NUMBER, False),
+    ("source", "arrival_rate", SettingKind.OBJECT, False),
     ("server", "capacity", SettingKind.NUMBER, True),
     ("server", "service", SettingKind.DISTRIBUTION, True),
     ("server", "queue_capacity", SettingKind.NUMBER, False),

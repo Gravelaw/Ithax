@@ -32,6 +32,7 @@ import re
 from collections.abc import Mapping, Sequence
 from functools import cache
 from importlib import resources
+from types import MappingProxyType
 from typing import Any
 
 from jsonschema import Draft202012Validator, ValidationError
@@ -157,6 +158,7 @@ def schema_pass(document: object) -> list[Issue]:
             *_linear_or_terms(document),
             *_newer_keys(document),
             *_newer_rates(document),
+            *_newer_settings(document),
         ]:
             at = issue.path.split("/")[1:]
             if issue.path in taken or any(
@@ -250,6 +252,40 @@ def _newer_rates(document: Mapping[str, Any]) -> list[Issue]:
                 f"number of items per second: '{value}' is {per_second:.4g}.",
             )
         )
+    return issues
+
+
+#: Component settings added after format 0.3, with the minor that added each (spec 1
+#: "Versioning"; M19). Each M19 addition adds its row here.
+NEWER_SETTINGS: Mapping[tuple[str, str], str] = MappingProxyType({("source", "arrival_rate"): "4"})
+
+
+def _newer_settings(document: Mapping[str, Any]) -> list[Issue]:
+    """E100 for each component setting of ``NEWER_SETTINGS`` in a file whose minor is
+    older than the one that added it: a reader of that minor would not know it."""
+    components = document.get("components")
+    if document.get("domain") != "process" or not isinstance(components, list):
+        return []
+    issues: list[Issue] = []
+    for index, component in enumerate(components):
+        given = component.get("params") if isinstance(component, dict) else None
+        kind = component.get("type") if isinstance(component, dict) else None
+        if not isinstance(given, dict) or not isinstance(kind, str):
+            continue
+        for key in given:
+            minor = NEWER_SETTINGS.get((kind, key))
+            if minor is None or not _older_than(document, minor):
+                continue
+            issues.append(
+                _issue(
+                    ["components", index, "params", key],
+                    document,
+                    f"The setting '{key}' of '{component.get('id')}' arrived in format "
+                    f"version 0.{minor}, but this file is format version "
+                    f"{document['format_version']}, which has no '{key}'.",
+                    f"Set 'format_version' to \"0.{minor}\", or remove '{key}'.",
+                )
+            )
     return issues
 
 

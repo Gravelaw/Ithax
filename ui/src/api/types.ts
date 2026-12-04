@@ -254,6 +254,9 @@ export interface SettingDescription {
   exclusive_minimum?: boolean;
   min_items?: number;
   default?: unknown;
+  required_unless?: string;
+  excludes?: string[];
+  takes_parameter?: boolean;
 }
 
 /** `GET /v1/schema/components/{type}`. */

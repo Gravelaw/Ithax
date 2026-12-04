@@ -380,9 +380,13 @@ class _Builder:
         for spec in block.settings:
             setting_at = (*at, "params", spec.name)
             if spec.name not in params:
-                if spec.required or (
-                    spec.required_when is not None
-                    and params.get(spec.required_when[0]) == spec.required_when[1]
+                if (
+                    spec.required
+                    or (
+                        spec.required_when is not None
+                        and params.get(spec.required_when[0]) == spec.required_when[1]
+                    )
+                    or (spec.required_unless is not None and spec.required_unless not in params)
                 ):
                     complete = False
                     self.issue(
@@ -394,6 +398,17 @@ class _Builder:
                         component_id,
                     )
                 continue
+            for excluded in spec.excludes:
+                if excluded in params:
+                    complete = False
+                    self.issue(
+                        "E123",
+                        (*at, "params", excluded),
+                        f"Component '{component_id}' has both '{spec.name}' and '{excluded}'; "
+                        f"'{excluded}' cannot be used with '{spec.name}'.",
+                        f"Remove '{excluded}' or '{spec.name}'.",
+                        component_id,
+                    )
             value = self.setting(
                 spec,
                 params[spec.name],
@@ -446,6 +461,9 @@ class _Builder:
         kind = spec.kind
         if kind is SettingKind.NUMBER or kind is SettingKind.QUANTITY:
             reference = _param_ref(value)
+            if reference is not None and not spec.takes_parameter:
+                self.wrong_kind(value, "a value written out, not a parameter", where, at, component)
+                return None
             if reference is not None:
                 return reference
             if kind is SettingKind.NUMBER:
@@ -1323,6 +1341,8 @@ def _settings_text(block: BlockType) -> str:
 
 
 def _condition_text(spec: SettingSpec) -> str:
+    if spec.required_unless is not None:
+        return f", or '{spec.required_unless}' in its place"
     if spec.required or spec.required_when is None:
         return ""
     setting, word = spec.required_when

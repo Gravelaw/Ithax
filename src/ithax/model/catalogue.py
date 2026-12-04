@@ -105,6 +105,15 @@ class SettingSpec:
     # The default the spec states for an optional setting, if any; the loader leaves an
     # absent setting absent, and the engine applies this.
     default: str | Quantity | None = None
+    # Required unless the setting named here is given (`interarrival` unless
+    # `arrival_rate`; #352).
+    required_unless: str | None = None
+    # Settings that may not be given with this one (`arrival_rate` excludes `interarrival`
+    # and `first_arrival`): each given is E123 (#352).
+    excludes: tuple[str, ...] = ()
+    # NUMBER and QUANTITY: whether a {"$param": id} reference is allowed (not for an
+    # `arrival_rate` piece's `rate` in M19, judge decision on #359).
+    takes_parameter: bool = True
 
 
 @dataclass(frozen=True)
@@ -164,8 +173,47 @@ def _time(
     )
 
 
-def _distribution(name: str) -> SettingSpec:
-    return SettingSpec(name, SettingKind.DISTRIBUTION, True, dimension=Dimension.TIME)
+def _distribution(name: str, *, required_unless: str | None = None) -> SettingSpec:
+    return SettingSpec(
+        name,
+        SettingKind.DISTRIBUTION,
+        required_unless is None,
+        dimension=Dimension.TIME,
+        required_unless=required_unless,
+    )
+
+
+_DAY = Quantity(86_400.0, Dimension.TIME)
+
+# A source's `arrival_rate` (spec 2 "Block reference"; #352, D10; judge decision on #359):
+# pieces of a piecewise-constant rate over a repeating period, as a schedule's shifts.
+_ARRIVAL_RATE = SettingSpec(
+    "arrival_rate",
+    SettingKind.OBJECT,
+    False,
+    fields=(
+        SettingSpec(
+            "pieces",
+            SettingKind.OBJECT,
+            True,
+            many=True,
+            fields=(
+                _time("start"),
+                _time("end"),
+                SettingSpec(
+                    "rate",
+                    SettingKind.QUANTITY,
+                    True,
+                    dimension=Dimension.RATE,
+                    minimum=0,
+                    takes_parameter=False,
+                ),
+            ),
+        ),
+        _time("period", required=False, default=_DAY, above_zero=True),
+    ),
+    excludes=("interarrival", "first_arrival"),
+)
 
 
 def _word(name: str, choices: tuple[str, ...], default: str | None) -> SettingSpec:
@@ -199,14 +247,17 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                 outputs=("out",),
                 outputs_from=None,
                 settings=(
-                    _distribution("interarrival"),
+                    _distribution("interarrival", required_unless="arrival_rate"),
                     _time("first_arrival", required=False),
                     _number("max_items", required=False, minimum=1),
+                    _ARRIVAL_RATE,
                 ),
                 metrics=("created", "discarded"),
                 description=(
-                    "Creates one item, waits one interarrival time, and repeats; the first item "
-                    "arrives at first_arrival, and the source stops after max_items items."
+                    "Creates one item, waits one interarrival time, and repeats (or, with "
+                    "arrival_rate, creates items at a rate that changes over a repeating "
+                    "period); the first item arrives at first_arrival, and the source stops "
+                    "after max_items items."
                 ),
             ),
             BlockType(

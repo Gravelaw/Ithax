@@ -1,0 +1,55 @@
+{
+  "format_version": "0.4",
+  "meta": {
+    "name": "Arrival rate to noon, JaamSim's example",
+    "description": "Spec 2 benchmark arrival rate (#352, D10): a source with a piecewise-constant arrival rate, 75 per hour (one every 0.8 min) from 8 h to 12 h and 48 per hour (one every 1.25 min) from 12 h to 17 h, none at other times, then a sink. Run to noon: on average 75 x 4 = 300 arrivals, none before 8 h (JaamSim User Manual 2021-04, section 13.6)."
+  },
+  "domain": "process",
+  "components": [
+    {
+      "id": "arrivals",
+      "type": "source",
+      "params": {
+        "arrival_rate": {
+          "period": "24 h",
+          "pieces": [
+            {
+              "start": "8 h",
+              "end": "12 h",
+              "rate": "75 1/h"
+            },
+            {
+              "start": "12 h",
+              "end": "17 h",
+              "rate": "48 1/h"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "exit",
+      "type": "sink",
+      "params": {}
+    }
+  ],
+  "connections": [
+    {
+      "from": "arrivals.out",
+      "to": "exit.in"
+    }
+  ],
+  "experiments": [
+    {
+      "id": "benchmark",
+      "length": "12 h",
+      "warmup": "0 h",
+      "replications": 100,
+      "seed": 20261204
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}

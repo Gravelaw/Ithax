@@ -294,12 +294,10 @@ def _outputs(
     settings = component.settings
     if component.type == "source":
         fed = graph.feeds.get((component.id, "out"))
-        interarrival = settings["interarrival"]
-        assert isinstance(interarrival, Distribution)
-        mean = _mean(model, interarrival, Dimension.TIME, case)
-        if (fed is not None and _admits_less(graph.by_id[fed])) or mean is None or mean <= 0:
+        rate = _source_rate(model, component, case)
+        if (fed is not None and _admits_less(graph.by_id[fed])) or rate is None:
             return {"out": None}
-        return {"out": {(): 1 / mean}}
+        return {"out": {(): rate}}
     if inflow is None or not inflow:
         return {port: inflow for port in ports}  # nothing known, or nothing arrives
     stops = (
@@ -325,6 +323,68 @@ def _outputs(
     if component.type == "branch":
         return _branch_outputs(model, component, inflow, case)
     return {port: inflow for port in ports}  # server, delay, blocking queue
+
+
+def _source_rate(model: Model, source: Component, case: _Case) -> Fraction | None:
+    """A source's mean arrival rate per second: 1 over the mean interarrival time, or with
+    an ``arrival_rate`` the expected arrivals per period over the period (judge decision on
+    #359); ``None`` when it cannot be read or is not above 0."""
+    table = source.settings.get("arrival_rate")
+    if not isinstance(table, Mapping):
+        interarrival = source.settings["interarrival"]
+        assert isinstance(interarrival, Distribution)
+        mean = _mean(model, interarrival, Dimension.TIME, case)
+        return None if mean is None or mean <= 0 else 1 / mean
+    per_period = _per_period(table)
+    period = table.get("period", _DAY)
+    if per_period is None or not isinstance(period, Quantity) or period.magnitude <= 0:
+        return None
+    rate = per_period / Fraction(period.magnitude)
+    return rate if rate > 0 else None
+
+
+_DAY = Quantity(86_400.0, Dimension.TIME)
+
+
+def _per_period(table: Mapping[str, SettingValue]) -> Fraction | None:
+    """The expected arrivals per period of an ``arrival_rate``: the sum of rate times
+    length over its pieces; ``None`` when a piece cannot be read (an error says so)."""
+    pieces = table["pieces"]
+    assert isinstance(pieces, tuple)
+    total = Fraction(0)
+    for piece in pieces:
+        assert isinstance(piece, Mapping)
+        start, end, rate = piece["start"], piece["end"], piece["rate"]
+        if not all(isinstance(item, Quantity) for item in (start, end, rate)):
+            return None
+        assert isinstance(start, Quantity) and isinstance(end, Quantity)
+        assert isinstance(rate, Quantity)
+        length = Fraction(end.magnitude) - Fraction(start.magnitude)
+        if length <= 0 or rate.magnitude < 0:
+            return None
+        total += Fraction(rate.magnitude) * length
+    return total
+
+
+def silent_source_issues(model: Model) -> list[Issue]:
+    """W205 (#352; judge decision on #359) for a source whose ``arrival_rate`` has every
+    rate zero (or no pieces): it creates no items."""
+    issues: list[Issue] = []
+    for index, component in enumerate(model.components):
+        table = component.settings.get("arrival_rate") if component.type == "source" else None
+        if not isinstance(table, Mapping) or _per_period(table) != 0:
+            continue
+        issues.append(
+            _issue(
+                "W205",
+                ("components", index, "params", "arrival_rate"),
+                f"Every rate in the 'arrival_rate' of {_quote(component.id)} is 0, so it "
+                "creates no items.",
+                "Give at least one piece a 'rate' above 0, or remove the source.",
+                component.id,
+            )
+        )
+    return issues
 
 
 def _scalar(value: SettingValue) -> Scalar:

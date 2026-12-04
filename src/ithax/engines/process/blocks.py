@@ -59,6 +59,7 @@ from typing import Any, ClassVar
 import numpy
 import simpy
 
+from ithax.engines.process.arrivals import RateSchedule
 from ithax.engines.process.statistics import Tally, TimeWeighted, Window
 from ithax.model.distributions import Sampler, sampler_from_numbers
 
@@ -314,14 +315,20 @@ class Block:
 
 class Source(Block):
     """Creates one item, waits one interarrival time, repeats. The first item is created at
-    ``first_arrival`` (0 s when absent); after ``max_items`` items the source stops. An
+    ``first_arrival`` (0 s when absent); after ``max_items`` items the source stops. With
+    ``arrival_rate`` in place of ``interarrival``, items arrive at that changing rate
+    (``arrivals.RateSchedule``; #352). An
     item the next block cannot accept is discarded and counted (spec 2 "Source when
     blocked")."""
 
     outputs = ("out",)
 
     def configure(self, settings: Mapping[str, Any]) -> None:
-        self.interarrival = sampler_from_json(settings["interarrival"])
+        table = settings.get("arrival_rate")
+        self.rate = None if table is None else RateSchedule(table)
+        self.interarrival = (
+            None if table is not None else sampler_from_json(settings["interarrival"])
+        )
         self.first_arrival = float(settings.get("first_arrival", 0.0))
         max_items = settings.get("max_items")
         self.max_items: int | None = None if max_items is None else int(max_items)
@@ -329,9 +336,28 @@ class Source(Block):
         self.discarded = 0
 
     def start(self) -> None:
+        if self.rate is not None:
+            if self.rate.per_period > 0.0:  # all rates 0: nothing to create, nothing drawn
+                self.context.env.process(self._create_at_rate(self.rate))
+            return
         self.context.env.process(self._create())
 
+    def _create_at_rate(self, rate: RateSchedule) -> Generator[simpy.Event, Any, None]:
+        """Arrivals by inversion of the cumulative rate (``arrivals``): one exponential(1)
+        draw at time 0 and one after each item, none at time 0 (judge decision on #359)."""
+        env = self.context.env
+        cumulative = 0.0
+        made = 0
+        while True:  # bound: max_items, else the run's end time
+            cumulative += self.rng.exponential(1.0)
+            yield env.timeout(max(0.0, rate.time_of(cumulative) - env.now))
+            self._make_one()
+            made += 1
+            if self.max_items is not None and made >= self.max_items:
+                return
+
     def _create(self) -> Generator[simpy.Event, Any, None]:
+        assert self.interarrival is not None
         env = self.context.env
         if self.first_arrival > 0.0:
             yield env.timeout(self.first_arrival)

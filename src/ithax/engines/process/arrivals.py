@@ -1,0 +1,55 @@
+"""Arrivals at a rate that changes over time: a source's ``arrival_rate`` (spec 2 "Block
+reference" and "Time-varying arrivals"; #352, D10; judge decision on #359).
+
+The rate is piecewise constant over a repeating ``period``: each piece gives a rate per
+second over ``start`` ≤ t mod ``period`` < ``end``, and the rate is 0 where no piece is
+listed. Arrivals are a nonhomogeneous Poisson process sampled by inversion (Leemis and
+Park, as Rossetti's Arena textbook, section 6.1, describes it): the cumulative rate
+Λ(t) is piecewise linear, so arrival i is at Λ⁻¹(y_i), where y_i is the sum of the first i
+exponential(1) draws. This is a closed-form inverse, not an iteration.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping
+from typing import Any
+
+__all__ = ["DEFAULT_PERIOD_S", "RateSchedule"]
+
+#: Spec 2: the period of an ``arrival_rate`` without one, as a schedule's.
+DEFAULT_PERIOD_S = 86_400.0
+
+
+class RateSchedule:
+    """The cumulative rate of an engine-input ``arrival_rate`` and its inverse."""
+
+    def __init__(self, table: Mapping[str, Any]) -> None:
+        self.period = float(table.get("period", DEFAULT_PERIOD_S))
+        pieces = sorted(
+            (float(piece["start"]), float(piece["end"]), float(piece["rate"]))
+            for piece in table["pieces"]
+        )
+        # (start, rate, the cumulative rate at start) of each piece with a rate above 0.
+        self._pieces: list[tuple[float, float, float]] = []
+        total = 0.0
+        for start, end, rate in pieces:
+            if rate > 0.0:
+                self._pieces.append((start, rate, total))
+                total += rate * (end - start)
+        #: Λ over one period: the expected arrivals per period.
+        self.per_period = total
+
+    def time_of(self, cumulative: float) -> float:
+        """Λ⁻¹: the earliest time at which the cumulative rate reaches ``cumulative``.
+        Callers check ``per_period`` above 0 first."""
+        cycles = math.floor(cumulative / self.per_period)
+        rest = cumulative - cycles * self.per_period
+        if rest >= self.per_period:  # rounding at a period's end
+            cycles, rest = cycles + 1, 0.0
+        start, rate, before = self._pieces[0]
+        for piece in self._pieces[1:]:
+            if piece[2] > rest:
+                break
+            start, rate, before = piece
+        return cycles * self.period + start + (rest - before) / rate
