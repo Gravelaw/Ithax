@@ -1,6 +1,7 @@
 """A search within each scenario (#254; M5-21): an experiment with a ``search`` that lists
 scenarios runs the search once per scenario, from the scenario's values."""
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -111,3 +112,35 @@ def test_the_machine_count_search_within_two_scenarios_finds_each_theory_best(
     for name in ("usual", "rush"):
         metrics = outcome.summary["scenarios"][name]["metrics"]
         assert metrics["till.utilization"]["mean"] == pytest.approx(0.375, rel=0.02)
+
+
+def test_a_scenario_value_with_a_search_bound_is_checked_together() -> None:
+    """Review of #380: a uniform service from `low` (1 s, searched 1 to 4 s) to `high` (5 s,
+    no bounds); scenario `tight` sets `high` to 2 s, so `low` at its max, 4 s, would put the
+    minimum above the maximum. Validation checks the scenario's value with the search
+    bound together and refuses the file (E160) instead of failing the run."""
+    from ithax.model.loading import load_document
+
+    document = json.loads(
+        (
+            Path(__file__).resolve().parents[2] / "templates" / "how_many_machines" / "model.json"
+        ).read_text(encoding="utf-8")
+    )
+    document["parameters"]["low"] = {"value": "1 s", "type": "quantity", "min": "1 s", "max": "4 s"}
+    document["parameters"]["high"] = {"value": "5 s", "type": "quantity"}
+    till = next(item for item in document["components"] if item["id"] == "till")
+    till["params"]["service"] = {
+        "dist": "uniform",
+        "min": {"$param": "low"},
+        "max": {"$param": "high"},
+    }
+    experiment = document["experiments"][0]
+    experiment["search"]["variables"] = ["low"]
+    experiment["scenarios"] = [{"id": "tight", "set": {"high": "2 s"}}]
+    issues = load_document(document).issues
+    found = [issue for issue in issues if issue.code == "E160"]
+    assert found, [issue.as_dict() for issue in issues]
+    assert "scenario 'tight'" in found[0].message
+    # Without the scenario the same search is fine.
+    experiment["scenarios"] = []
+    assert not [issue for issue in load_document(document).issues if issue.code == "E160"]

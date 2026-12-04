@@ -1,6 +1,6 @@
 # Spec 2: Core Engine for Process Simulation and Optimization
 
-> Version 1.7 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.12 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 Two engine adapters, both in Python: discrete-event simulation on SimPy, and optimization on HiGHS; Optuna is a search driver inside the experiment manager, not an adapter. Together with an experiment manager they make Phase 1 a complete product.
 
@@ -466,4 +466,4 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-12-04, set aliases, a term's `index` and bounds per member (#258, M10-30, M10-31; M20): "Indexed problems" describes them and narrows "Limits of this layout"; "Benchmarks" and "Benchmark definitions" add the shortest path (M20). Version 1.4.
 - 2026-12-04, overlapping shifts (#256; M4-29, M19): "Schedule" says the shifts of one schedule do not overlap, which is spec 1's E198, where overlapping shifts added up. Version 1.5.
 - 2026-12-04, M18 (#108, #344; owner decision D1; judge decisions on #300 and #301): "Simulation-based optimization" adds "Selection", KN after the search when `search.indifference_zone` is given, the search has no constraints and 2 to 500 settings are compared, and `search.selection` in the result with its wording; a search without δ is unchanged. Version 1.6.
-- 2026-12-04, M18 (#254; M5-21): "Simulation-based optimization", "Scenarios": a search runs within each listed scenario, from the scenario's values, with `searches` in place of `search` in the result; one search without scenarios is unchanged. Version 1.7.
+- 2026-12-04, M18 (#254; M5-21): "Simulation-based optimization", "Scenarios": a search runs within each listed scenario, from the scenario's values, with `searches` in place of `search` in the result; one search without scenarios is unchanged. Version 1.12.

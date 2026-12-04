@@ -101,6 +101,33 @@ def _cases(model: Model, names: Sequence[str]) -> list[_Case]:
                 )
     if len(names) > 1:
         cases += _corners(model, names)
+    cases += _scenario_search_cases(model, names)
+    return cases
+
+
+def _scenario_search_cases(model: Model, names: Sequence[str]) -> list[_Case]:
+    """For a search within each listed scenario (#254): the scenario's fixed values of
+    ``names`` together with every corner of the bounds of the search variables among
+    ``names``, since the search varies those from the scenario's setting (review of #380)."""
+    cases: list[_Case] = []
+    for experiment in model.experiments:
+        search = experiment.search
+        if search is None or experiment.default_scenario_added:
+            continue
+        varied = [name for name in names if name in search.variables]
+        if not varied:
+            continue
+        for scenario in experiment.scenarios:
+            fixed = {
+                name: scenario.set[name]
+                for name in names
+                if name in scenario.set and name not in search.variables
+            }
+            if not fixed:
+                continue
+            where = f" in scenario {_quote(scenario.id)} of experiment {_quote(experiment.id)}"
+            for corner in _corners(model, varied):
+                cases.append(_Case({**fixed, **corner.values}, where + corner.text))
     return cases
 
 
