@@ -37,6 +37,9 @@ function made(name: string): Project {
     model_revision: 0,
     path: "/data/projects/new",
     available: true,
+    opened: null,
+    template: null,
+    lesson_step: null,
   };
 }
 

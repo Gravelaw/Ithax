@@ -25,7 +25,7 @@ from ithax.service.state import ServiceState, service_state
 from ithax.service.templates import find_template
 from ithax.strict_json import MAX_WHOLE
 
-__all__ = ["ChangeProject", "CreateProject", "OpenProject", "router"]
+__all__ = ["ChangeProject", "CreateProject", "OpenProject", "ProjectEntry", "router"]
 
 router = APIRouter(prefix="/v1/projects")
 
@@ -80,6 +80,26 @@ class ChangeProject(BaseModel):
     _writable = field_validator("name")(lambda value: _unicode(value))
 
 
+class ProjectEntry(BaseModel):
+    """A project as ``GET /v1/projects`` lists it (``ProjectRegistry.view``): its record's
+    fields, each ``null`` when the project cannot be read (``available`` ``false``), and the
+    interface's notes, each ``null`` when unknown (#97). The route's ``response_model``
+    (#250)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    name: str | None
+    created: str | None
+    layout_version: int | None
+    model_revision: int | None
+    path: str
+    available: bool
+    opened: str | None
+    template: str | None
+    lesson_step: int | None
+
+
 def _absolute(path: str) -> Path:
     """``path`` as its canonical path; 400 with E184 when it is not fully qualified."""
     if not fully_qualified(path):
@@ -98,7 +118,7 @@ def _absolute(path: str) -> Path:
     return canonical(path)
 
 
-@router.get("")
+@router.get("", response_model=list[ProjectEntry])
 def list_projects(state: State) -> list[dict[str, Any]]:
     """The registered projects, in the order registered."""
     return state.projects.entries()

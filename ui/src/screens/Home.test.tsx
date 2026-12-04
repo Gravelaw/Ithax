@@ -23,6 +23,9 @@ function project(id: string, name: string, available = true): Project {
     model_revision: available ? 0 : null,
     path: `/data/projects/${id}`,
     available,
+    opened: null,
+    template: null,
+    lesson_step: null,
   };
 }
 
