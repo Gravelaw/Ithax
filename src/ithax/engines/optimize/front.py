@@ -30,7 +30,8 @@ from dataclasses import dataclass
 from fractions import Fraction
 from types import MappingProxyType
 
-from ithax.engines.optimize.solver import Outcome, clean, generated_name, reported, solve
+from ithax.engines.optimize.solver import Outcome, clean, generated_name, solve
+from ithax.model.exact import reported
 from ithax.model.model import Goal, LinearConstraint, LinearObjective, LinearProgram
 
 __all__ = ["AUGMENT", "Point", "front"]

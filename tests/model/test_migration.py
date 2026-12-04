@@ -520,7 +520,8 @@ def test_the_reader_is_0_9_and_its_minor_changes_need_no_migration() -> None:
     """Spec 1 "Versioning": a minor increase is additive, so format 0.2 (the indexed
     optimization keys), 0.3 (rate units, #77), 0.4 (aliases and bounds per member, #258),
     0.5 (nonlinear expressions, #348), 0.6 (a search's indifference zone, #108), 0.7
-    (solver settings, #347) and 0.9 (a trade-off, #349) register no migration."""
+    (solver settings, #347), 0.8 (arrival rates, #352) and 0.9 (a trade-off, #349) register
+    no migration."""
     assert FORMAT_VERSION == "0.9"
     assert MIGRATIONS.pairs() == ()
 
@@ -534,6 +535,8 @@ def test_the_older_examples_and_benchmarks_still_open_under_the_reader(path: Pat
         assert document["format_version"] == "0.2"
     elif path.parent.name == "shortest_path":
         assert document["format_version"] == "0.4"
+    elif path.parent.name.startswith("arrival_rate"):
+        assert document["format_version"] == "0.8"
     elif path.parent.name == "trade_off":
         assert document["format_version"] == "0.9"
     else:

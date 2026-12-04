@@ -3,7 +3,7 @@
     "type": "source",
     "domain": "process",
     "engine": "simpy",
-    "description": "Creates one item, waits one interarrival time, and repeats; the first item arrives at first_arrival, and the source stops after max_items items.",
+    "description": "Creates one item, waits one interarrival time, and repeats (or, with arrival_rate, creates items at a rate that changes over a repeating period); the first item arrives at first_arrival, and the source stops after max_items items.",
     "inputs": [],
     "outputs": ["out"],
     "outputs_from": null,
@@ -11,8 +11,9 @@
       {
         "name": "interarrival",
         "kind": "distribution",
-        "required": true,
-        "dimension": "time"
+        "required": false,
+        "dimension": "time",
+        "required_unless": "arrival_rate"
       },
       {
         "name": "first_arrival",
@@ -27,6 +28,53 @@
         "required": false,
         "integer": true,
         "minimum": 1
+      },
+      {
+        "name": "arrival_rate",
+        "kind": "object",
+        "required": false,
+        "fields": [
+          {
+            "name": "pieces",
+            "kind": "object",
+            "required": true,
+            "many": true,
+            "fields": [
+              {
+                "name": "start",
+                "kind": "quantity",
+                "required": true,
+                "dimension": "time",
+                "minimum": 0
+              },
+              {
+                "name": "end",
+                "kind": "quantity",
+                "required": true,
+                "dimension": "time",
+                "minimum": 0
+              },
+              {
+                "name": "rate",
+                "kind": "quantity",
+                "required": true,
+                "dimension": "rate",
+                "minimum": 0,
+                "takes_parameter": false
+              }
+            ]
+          },
+          {
+            "name": "period",
+            "kind": "quantity",
+            "required": false,
+            "dimension": "time",
+            "minimum": 0,
+            "exclusive_minimum": true,
+            "default": "86400 s"
+          }
+        ],
+        "excludes": ["interarrival", "first_arrival"]
       }
     ],
     "metrics": ["created", "discarded"]
