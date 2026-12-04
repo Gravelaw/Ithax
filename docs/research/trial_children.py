@@ -9,9 +9,10 @@ child behind.
 Each child starts in its own session (its own process group), so a stop reaches the
 engine and anything it started (mpirun, a shell). ``supervise`` waits for every child
 with a deadline. On the deadline, on a child that fails while ``stop_all_on_failure`` is
-set, or on SIGTERM or SIGINT to the driver, it sends SIGTERM to every group still
-running, waits ``grace_s``, sends SIGKILL, and reaps them all before it returns or
-re-raises. A trial is a script run by hand, never product code.
+set, or on SIGTERM or SIGINT to the driver, it sends SIGTERM to every group, waits
+``grace_s``, sends SIGKILL to every group, whether or not its leader has ended, and reaps
+them all before it returns or re-raises. A trial is a script run by hand, never product
+code.
 """
 
 from __future__ import annotations
@@ -97,25 +98,31 @@ def _poll(runs: list[_Running]) -> None:
                 _reap(run, status, usage, stopped=False)
 
 
+def _signal_groups(groups: Sequence[int], sig: int) -> None:
+    for group in groups:
+        try:
+            os.killpg(group, sig)
+        except ProcessLookupError:  # every process of that group has ended
+            pass
+
+
 def _stop_all(runs: list[_Running], grace_s: float) -> None:
-    """SIGTERM every group still running, SIGKILL after ``grace_s``, reap each one."""
-    live = [r for r in runs if r.outcome is None]
-    for sig in (signal.SIGTERM, signal.SIGKILL):
-        for run in live:
-            try:
-                os.killpg(run.proc.pid, sig)
-            except ProcessLookupError:
-                pass
-        end = time.monotonic() + grace_s
-        while time.monotonic() < end and any(r.outcome is None for r in live):
-            _poll(live)
-            time.sleep(0.05)
-        live = [r for r in live if r.outcome is None]
-        if not live:
-            break
-    for run in live:  # after SIGKILL: a blocking wait cannot hang
-        _, status, usage = os.wait4(run.proc.pid, 0)
-        _reap(run, status, usage, stopped=True)
+    """SIGTERM every group, wait ``grace_s`` for the leaders, SIGKILL every group, reap.
+
+    Groups are tracked apart from their leaders: a leader that exits on SIGTERM can leave
+    a descendant that ignores it, so every group gets SIGKILL whether or not its leader
+    has been reaped (review of #303)."""
+    groups = [r.proc.pid for r in runs]  # each child leads its own session and group
+    _signal_groups(groups, signal.SIGTERM)
+    end = time.monotonic() + grace_s
+    while time.monotonic() < end and any(r.outcome is None for r in runs):
+        _poll(runs)
+        time.sleep(0.05)
+    _signal_groups(groups, signal.SIGKILL)
+    for run in runs:  # after SIGKILL: a blocking wait cannot hang
+        if run.outcome is None:
+            _, status, usage = os.wait4(run.proc.pid, 0)
+            _reap(run, status, usage, stopped=True)
     for run in runs:
         if run.outcome is not None and run.outcome.returncode < 0:
             run.outcome.stopped = True

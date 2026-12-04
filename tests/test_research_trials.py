@@ -44,11 +44,12 @@ def wait_until(condition: Callable[[], object], timeout_s: float = TIMEOUT_S) ->
 
 
 def alive(pid: int) -> bool:
+    """True while ``pid`` runs; a zombie waiting for its new parent to reap it has ended."""
     try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+    except FileNotFoundError:
         return False
-    return True
+    return stat.rsplit(")", 1)[1].split()[0] != "Z"
 
 
 def test_no_trial_starts_a_process_outside_the_helper() -> None:
@@ -117,3 +118,22 @@ def test_children_that_finish_are_reported_as_they_ended(tmp_path: Path) -> None
     outcome = tc.run_one(tc.Child(["sh", "-c", "echo hello"], log=log), deadline_s=60.0)
     assert (outcome.returncode, outcome.stopped) == (0, False)
     assert log.read_text() == "hello\n"
+
+
+# The leader exits on SIGTERM; its child ignores SIGTERM (an ignored signal stays ignored
+# across exec), so only a SIGKILL to the whole group ends it (review of #303).
+STUBBORN = 'sh -c "trap \\"\\" TERM; echo \\$\\$ > {}; exec sleep 300" & wait'
+
+
+def test_a_descendant_that_ignores_sigterm_is_killed(tmp_path: Path) -> None:
+    tc = helper()
+    pid_file = tmp_path / "pid"
+    child = tc.Child(["sh", "-c", STUBBORN.format(pid_file)])
+    outcomes = tc.supervise([child], deadline_s=2.0, grace_s=0.5)
+    descendant = int(pid_file.read_text())
+    try:
+        assert outcomes[0].stopped
+        wait_until(lambda: not alive(descendant), timeout_s=5.0)
+    finally:
+        if alive(descendant):
+            os.kill(descendant, signal.SIGKILL)
