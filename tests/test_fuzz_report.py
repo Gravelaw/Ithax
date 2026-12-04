@@ -189,7 +189,8 @@ def test_the_nightly_profile_is_much_larger_than_a_pr_run() -> None:
 def test_a_tests_own_count_gives_way_to_a_long_profile() -> None:
     script = (
         "import sys; sys.path.insert(0, 'tests');"
-        "from properties.profiles import examples; print(examples(60), examples(30_000))"
+        "from properties.profiles import examples;"
+        "print(examples(60), examples(30_000), examples(60, at_most=2000))"
     )
 
     def run(profile: str) -> str:
@@ -206,6 +207,6 @@ def test_a_tests_own_count_gives_way_to_a_long_profile() -> None:
         assert done.returncode == 0, done.stderr
         return done.stdout.strip()
 
-    assert run("ci") == "60 30000"
-    assert run("nightly") == "20000 30000"
-    assert run("thorough") == "2000 30000"
+    assert run("ci") == "60 30000 60"
+    assert run("nightly") == "20000 30000 2000"
+    assert run("thorough") == "2000 30000 2000"

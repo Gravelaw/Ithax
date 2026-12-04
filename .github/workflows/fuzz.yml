@@ -2,8 +2,10 @@ name: fuzz
 
 # The nightly fuzz run (#248; docs/retrospective/proposed-agent-setup.md, P23): the property
 # tests in tests/properties/ with the `nightly` Hypothesis profile, 20,000 examples per test
-# against the 100 of a PR run, as curl, OSS-Fuzz and syzbot run theirs at length. It took
-# 110 s on four workers on 2026-12-04; the job's limit is 30 minutes.
+# against the 100 of a PR run (2,000 for the slow licence listing; #340), as curl, OSS-Fuzz
+# and syzbot run theirs at length. `HYPOTHESIS_PROFILE=nightly pytest tests/properties -n 4
+# -o faulthandler_timeout=600` took 296 s on four workers on 2026-12-04 (#341); the step's
+# limit is 25 minutes and the job's 30.
 #
 # It never gates a PR: it runs only on its schedule and by hand, and checks.yml's all-green
 # does not need it. A failure, a hang stopped by the time limit, or a cancelled run opens an
