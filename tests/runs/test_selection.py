@@ -105,3 +105,34 @@ def test_slippage_benchmark_meets_the_guarantee(correlation: float) -> None:
     # 0.95 is about 0.011; the gate allows three of them below.
     pcs = _pcs(correlation, seed=20261204, macroreplications=400)
     assert pcs >= 0.95 - 3 * math.sqrt(0.95 * 0.05 / 400)
+
+
+def test_stops_when_screening_lowers_the_limit_below_r() -> None:
+    # Review of #362: N_23 = 4 h2 = 232 sets the limit while 2 and 3 survive; N_02 = 58.
+    # Both are screened out at r = 59, leaving 0 and 1 (tied, N_01 = 0) with a limit of
+    # 58 < 59, so KN selects at once instead of observing for ever.
+    kn = KN(
+        {0: [0.0] * 3, 1: [0.0] * 3, 2: [1.0, -1.0, 0.0], 3: [-1.0, 1.0, 0.0]},
+        delta=1.0,
+        alpha=0.05,
+    )
+    assert (kn.n_il(2, 3), kn.n_il(0, 2)) == (232, 58)
+    while kn.r < 58:  # bound: r rises by one a step to 58
+        kn.observe(dict.fromkeys(kn.survivors, 0.0))
+    assert kn.selected is None
+    kn.observe({0: 0.0, 1: 0.0, 2: -1e6, 3: -1e6})
+    assert kn.r == 59
+    assert kn.eliminated == {2: 59, 3: 59}
+    assert kn.selected == 0
+
+
+@pytest.mark.parametrize("delta", [1e-200, 1e200])
+def test_a_zone_at_the_float_limits_is_handled(delta: float) -> None:
+    # Review of #362: delta**2 under- or overflows; the quotient is computed in steps.
+    if delta > 1:
+        kn = KN({0: [1.0, 2.0, 3.0], 1: [0.0, 0.0, 0.0]}, delta=delta, alpha=0.05)
+        assert kn.n_il(0, 1) == 0
+        assert kn.selected == 0
+    else:
+        with pytest.raises(ValueError, match="too large"):
+            KN({0: [1.0, 2.0, 3.0], 1: [0.0, 0.0, 0.0]}, delta=delta, alpha=0.05)
