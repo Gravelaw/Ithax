@@ -157,6 +157,7 @@ describe("objectives, constraints and the search", () => {
       "till.scheduled_fraction",
       "till.queue_length.mean",
       "till.queue_length.max",
+      "till.reneged",
       "exit.throughput",
       "exit.cycle_time.mean",
       "exit.count",

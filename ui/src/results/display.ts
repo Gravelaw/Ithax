@@ -159,6 +159,7 @@ const STATISTICS: Readonly<Record<string, string>> = {
   "stock.mean": "average stock",
   stockouts: "stockouts",
   orders: "orders placed",
+  reneged: "left the queue",
   created: "items created",
   count: "items finished",
   discarded: "items discarded",

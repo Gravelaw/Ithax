@@ -489,6 +489,60 @@ class Units(Block):
         return min(busy, available) / available if available > 0 else 0.0
 
 
+class _Patience:
+    """Reneging for a block with ``patience`` (spec 2 "Reneging"; #353, D11; judge decision
+    on #359): ``start`` draws an item's patience from the block's stream when it joins the
+    waiting line, ``stop`` forgets it when it leaves the line any other way, and when the
+    patience runs out first the block's ``renege`` is called, as a transfer step."""
+
+    def __init__(self, block: Server | Queue, setting: Mapping[str, Any] | None) -> None:
+        self.block = block
+        self.sampler = None if setting is None else sampler_from_json(setting)
+        # The items waiting with a patience running, by identity, with their token.
+        self._running: dict[int, int] = {}
+        self._tokens = 0
+        self.reneged = 0
+
+    def start(self, item: Item) -> None:
+        if self.sampler is None or id(item) in self._running:
+            return
+        self._tokens += 1
+        token = self._tokens
+        self._running[id(item)] = token
+        context = self.block.context
+
+        def expire(_event: simpy.Event) -> None:
+            if self._running.get(id(item)) == token:
+                context.transfers.run(lambda: self._expire(item, token))
+
+        context.env.timeout(self.sampler(self.block.rng)).callbacks.append(expire)
+
+    def stop(self, item: Item) -> None:
+        self._running.pop(id(item), None)
+
+    def _expire(self, item: Item, token: int) -> None:
+        if self._running.get(id(item)) != token:
+            return
+        del self._running[id(item)]
+        context = self.block.context
+        now = context.env.now
+        context.wip.add(now, -item.count())
+        if context.window.observes(now):
+            self.reneged += 1
+        self.block.renege(item)
+
+    def rate(self) -> float:
+        return self.reneged / self.block.context.window.period
+
+
+def _remove(line: deque[Item], item: Item) -> None:
+    """Removes ``item`` itself from ``line``: items equal in value are different items."""
+    for index, held in enumerate(line):
+        if held is item:
+            del line[index]
+            return
+
+
 class Server(Units):
     """Items wait in the server's own queue, then hold one unit of capacity for one service
     time; ``discipline`` ``fifo`` (default) or ``lifo`` picks the next waiting item. With
@@ -536,6 +590,7 @@ class Server(Units):
         self._setup_units(int(settings["capacity"]), self._capacity_rose)
         self.queue_length = TimeWeighted(self.context.window)
         self.waits = Tally()
+        self.patience = _Patience(self, settings.get("patience"))
 
     def bind(self, blocks: Mapping[str, Block]) -> None:
         if self.pool_id is not None:
@@ -571,7 +626,14 @@ class Server(Units):
             self._seize(item)
         else:
             self.waiting.append(item)
+            self.patience.start(item)
         self._note_queue()
+
+    def renege(self, item: Item) -> None:
+        """A waiting item whose patience ran out leaves the model."""
+        _remove(self.waiting, item)
+        self._note_queue()
+        self.space_freed()
 
     def _seize(self, item: Item) -> None:
         """The item takes a unit, then a pool unit when the server has a pool."""
@@ -642,7 +704,9 @@ class Server(Units):
     def _fill(self) -> None:
         """Waiting items take units while units are available."""
         while self.waiting and self.held < self.available:
-            self._seize(self._next())
+            item = self._next()
+            self.patience.stop(item)
+            self._seize(item)
             self._note_queue()
 
     def _capacity_rose(self) -> None:
@@ -705,6 +769,7 @@ class Server(Units):
             ),
             "queue_length.mean": self.queue_length.mean(),
             "queue_length.max": self.queue_length.maximum(),
+            "reneged": self.patience.rate(),
         }
 
     def levels(self) -> dict[str, float]:
@@ -827,9 +892,16 @@ class Queue(Block):
         self.queue_length = TimeWeighted(self.context.window)
         self.waits = Tally()
         self.discarded = 0
+        self.patience = _Patience(self, settings.get("patience"))
 
     def accepts(self) -> bool:
         return self.discards or len(self.waiting) < self.capacity
+
+    def renege(self, item: Item) -> None:
+        """A held item whose patience ran out leaves the model; the queue has room again."""
+        _remove(self.waiting, item)
+        self.queue_length.set(self.now, len(self.waiting))
+        self.space_freed()
 
     def waiting_items(self) -> int:
         return len(self.waiting) + len(self._arrivals)
@@ -854,6 +926,7 @@ class Queue(Block):
         self.waiting.append(item)
         if self._stalled:
             self.queue_length.set(self.now, len(self.waiting))
+            self.patience.start(item)
         elif not self._pending:
             self._pending = True
             self.context.transfers.run(self._offer)
@@ -899,11 +972,15 @@ class Queue(Block):
             else:
                 self._stalled = True
                 self.queue_length.set(self.now, len(self.waiting))
+                for item in self.waiting:  # these wait: they join the line (#353)
+                    self.patience.start(item)
                 target.blocked.append(self._pull)
 
     def _pull(self) -> None:
         """The step in the next block's ``blocked`` line: space has freed there."""
         self._stalled = False
+        if not self.waiting:  # every held item reneged meanwhile
+            return
         self._take()
         if self.waiting and not self._pending:
             self._pending = True
@@ -913,6 +990,7 @@ class Queue(Block):
         """Moves the unit the discipline picks to the next block, which accepts it now."""
         now = self.now
         item = self.waiting.pop() if self.lifo else self.waiting.popleft()
+        self.patience.stop(item)
         self.queue_length.set(now, min(self.queue_length.value, len(self.waiting)))
         if self.context.window.observes(now):
             self.waits.observe(now - item.arrived)
@@ -925,6 +1003,7 @@ class Queue(Block):
             "queue_length.max": self.queue_length.maximum(),
             "wait.mean": self.waits.mean(),
             "discarded": self.discarded / self.context.window.period,
+            "reneged": self.patience.rate(),
         }
 
     def levels(self) -> dict[str, float]:

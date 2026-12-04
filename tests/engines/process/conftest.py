@@ -30,6 +30,7 @@ def model_document(
     scenarios: Sequence[Mapping[str, Any]] | None = None,
     parameters: Mapping[str, Any] | None = None,
     record_interval: str | None = None,
+    format_version: str = "0.1",
 ) -> dict[str, Any]:
     experiment: dict[str, Any] = {
         "id": "e",
@@ -43,7 +44,7 @@ def model_document(
     if scenarios is not None:
         experiment["scenarios"] = list(scenarios)
     return {
-        "format_version": "0.1",
+        "format_version": format_version,
         "meta": {"name": "Test"},
         "domain": "process",
         "parameters": dict(parameters or {}),

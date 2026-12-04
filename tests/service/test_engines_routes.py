@@ -108,6 +108,7 @@ def test_a_server_is_described_in_full(client: TestClient) -> None:
             "default": "fifo",
         },
         {"name": "pool", "kind": "identifier", "required": False, "refers_to": ["resource_pool"]},
+        {"name": "patience", "kind": "distribution", "required": False, "dimension": "time"},
     ]
     assert server["inputs"] == ["in"]
     assert server["outputs"] == ["out"]

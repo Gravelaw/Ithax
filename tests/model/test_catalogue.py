@@ -113,6 +113,7 @@ SETTINGS = [
     ("server", "queue_capacity", SettingKind.NUMBER, False),
     ("server", "discipline", SettingKind.IDENTIFIER, False),
     ("server", "pool", SettingKind.IDENTIFIER, False),
+    ("server", "patience", SettingKind.DISTRIBUTION, False),
     ("delay", "time", SettingKind.DISTRIBUTION, True),
     ("branch", "routes", SettingKind.IDENTIFIER, True),
     ("branch", "rule", SettingKind.IDENTIFIER, True),
@@ -120,6 +121,7 @@ SETTINGS = [
     ("queue", "capacity", SettingKind.NUMBER, True),
     ("queue", "discipline", SettingKind.IDENTIFIER, False),
     ("queue", "on_full", SettingKind.IDENTIFIER, False),
+    ("queue", "patience", SettingKind.DISTRIBUTION, False),
     ("batch", "size", SettingKind.NUMBER, True),
     ("batch", "timeout", SettingKind.QUANTITY, False),
     ("store", "initial", SettingKind.NUMBER, True),
@@ -308,9 +310,13 @@ def test_shifts_are_a_list_of_start_end_capacity_objects() -> None:
                 "scheduled_fraction",
                 "queue_length.mean",
                 "queue_length.max",
+                "reneged",
             ),
         ),
-        ("queue", ("queue_length.mean", "queue_length.max", "wait.mean", "discarded")),
+        (
+            "queue",
+            ("queue_length.mean", "queue_length.max", "wait.mean", "discarded", "reneged"),
+        ),
         ("sink", ("throughput", "cycle_time.mean", "count")),
         ("batch", ("wait.mean",)),
         ("resource_pool", ("utilization",)),
@@ -342,7 +348,7 @@ def test_measure_kinds() -> None:
     times = {name for name, kind in MEASURE_KINDS.items() if kind is MeasureKind.TIME}
     rates = {name for name, kind in MEASURE_KINDS.items() if kind is MeasureKind.RATE}
     assert times == {"wait.mean", "cycle_time.mean"}
-    assert rates == {"throughput", "orders", "discarded"}
+    assert rates == {"throughput", "orders", "discarded", "reneged"}
 
 
 # --- distributions (spec 1 "Distributions") -----------------------------------------------

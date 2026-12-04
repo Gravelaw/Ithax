@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from versions import ABOVE_READER
 
 from ithax.model.issues import Issue
 from ithax.model.loading import (
@@ -231,7 +232,7 @@ def test_a_lower_minor_loads_with_defaults_filled_in_memory() -> None:
 
 def test_schema_issues_stop_loading() -> None:
     document = coffee()
-    document["format_version"] = "0.5"
+    document["format_version"] = ABOVE_READER
     issue = only_issue(document)
     assert issue.code == "E101"
     document = coffee()

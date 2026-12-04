@@ -1,0 +1,23 @@
+[
+  {
+    "metric": "server.reneged",
+    "value": 0.005217254758333333,
+    "method": "three_se",
+    "source": "Palm's M/M/1+M (Erlang-A with one server; Mandelbaum and Zeltyn 2005, sections 3 and 4.5-4.6): the number in system is a birth-death chain with birth rate lambda = 1/min and death rate mu + (j - 1) theta above 0 (mu = 1/min, theta = 0.5/min), so p_j is proportional to the product of lambda/(mu + (k - 1) theta) for k = 1 to j; then E[Q] = sum (j - 1) p_j = 0.626071 and P(abandon) = theta E[Q]/lambda = 0.313035, which equals 1 - mu(1 - p_0)/lambda by flow conservation. docs/research/spec-2-missing-constructs.md item 1. Reneged items per second: lambda P(abandon) = 0.313035/60.",
+    "milestone": "M19"
+  },
+  {
+    "metric": "server.queue_length.mean",
+    "value": 0.626070571,
+    "method": "three_se",
+    "source": "Palm's M/M/1+M (Erlang-A with one server; Mandelbaum and Zeltyn 2005, sections 3 and 4.5-4.6): the number in system is a birth-death chain with birth rate lambda = 1/min and death rate mu + (j - 1) theta above 0 (mu = 1/min, theta = 0.5/min), so p_j is proportional to the product of lambda/(mu + (k - 1) theta) for k = 1 to j; then E[Q] = sum (j - 1) p_j = 0.626071 and P(abandon) = theta E[Q]/lambda = 0.313035, which equals 1 - mu(1 - p_0)/lambda by flow conservation. docs/research/spec-2-missing-constructs.md item 1. The time-average number waiting is E[Q] = 0.626071.",
+    "milestone": "M19"
+  },
+  {
+    "metric": "exit.throughput",
+    "value": 0.011449411908333334,
+    "method": "three_se",
+    "source": "Palm's M/M/1+M (Erlang-A with one server; Mandelbaum and Zeltyn 2005, sections 3 and 4.5-4.6): the number in system is a birth-death chain with birth rate lambda = 1/min and death rate mu + (j - 1) theta above 0 (mu = 1/min, theta = 0.5/min), so p_j is proportional to the product of lambda/(mu + (k - 1) theta) for k = 1 to j; then E[Q] = sum (j - 1) p_j = 0.626071 and P(abandon) = theta E[Q]/lambda = 0.313035, which equals 1 - mu(1 - p_0)/lambda by flow conservation. docs/research/spec-2-missing-constructs.md item 1. Served items per second: lambda (1 - P(abandon)) = 0.686965/60.",
+    "milestone": "M19"
+  }
+]
