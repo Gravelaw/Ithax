@@ -505,33 +505,38 @@ def test_fresh_folder_and_remove_outputs_leave_nothing_from_before(tmp_path: Pat
 
 
 #: Traps SIGTERM and exits 0, as a solver that saves and quits on a stop would.
-QUITTER = "trap 'exit 0' TERM; while :; do sleep 0.05; done"
+QUITTER = "trap 'exit 0' TERM; touch {ready}; while :; do sleep 0.05; done"
+#: Long enough for the shell to install its trap on a loaded machine.
+TRAP_DEADLINE_S = 2.0
 
 
-def test_a_child_that_exits_0_after_the_deadline_has_not_succeeded() -> None:
+def test_a_child_that_exits_0_after_the_deadline_has_not_succeeded(tmp_path: Path) -> None:
     """Review of #303, eleventh finding: a run stopped at its deadline is never a finished
     run, whatever its exit code."""
     tc = helper()
+    quitter = ["sh", "-c", QUITTER.format(ready=tmp_path / "ready")]
     with pytest.raises(tc.TrialTimedOut):
-        tc.supervise([tc.Child(["sh", "-c", QUITTER])], deadline_s=0.3, grace_s=2.0)
+        tc.supervise([tc.Child(quitter)], deadline_s=TRAP_DEADLINE_S)
     with pytest.raises(tc.TrialTimedOut):
-        tc.run_supervised(["sh", "-c", QUITTER], 0.3)
-    (outcome,) = tc.supervise(
-        [tc.Child(["sh", "-c", QUITTER])], deadline_s=0.3, grace_s=2.0, check=False
-    )
+        tc.run_supervised(quitter, TRAP_DEADLINE_S)
+    (outcome,) = tc.supervise([tc.Child(quitter)], deadline_s=TRAP_DEADLINE_S, check=False)
     assert (outcome.returncode, outcome.timed_out, outcome.stopped) == (0, True, True)
     assert not tc.succeeded(outcome)
     assert tc.exit_status(outcome) == "0 after the deadline"
-    done = tc.run_supervised(["sh", "-c", QUITTER], 0.3, check=False)
+    done = tc.run_supervised(quitter, TRAP_DEADLINE_S, check=False)
     assert done.outcome.timed_out and not tc.succeeded(done)
 
 
-def test_a_peer_stopped_after_a_failure_has_not_succeeded() -> None:
+def test_a_peer_stopped_after_a_failure_has_not_succeeded(tmp_path: Path) -> None:
     tc = helper()
+    ready = tmp_path / "ready"
+    fail_once_ready = f"while [ ! -f {ready} ]; do sleep 0.02; done; exit 3"
     failing, peer = tc.supervise(
-        [tc.Child(["sh", "-c", "exit 3"]), tc.Child(["sh", "-c", QUITTER])],
+        [
+            tc.Child(["sh", "-c", fail_once_ready]),
+            tc.Child(["sh", "-c", QUITTER.format(ready=ready)]),
+        ],
         deadline_s=60.0,
-        grace_s=2.0,
         check=False,
     )
     assert failing.returncode == 3 and not failing.stopped
@@ -545,7 +550,7 @@ def test_a_nested_run_that_times_out_fails_its_parent(tmp_path: Path) -> None:
     inner.write_text(
         f"import sys\nsys.path.insert(0, {str(RESEARCH)!r})\n"
         "from trial_children import run_supervised\n"
-        f"run_supervised(['sh', '-c', {QUITTER!r}], 0.3)\n",
+        f"run_supervised(['sh', '-c', {QUITTER.format(ready=tmp_path / 'ready')!r}], 2.0)\n",
         "utf-8",
     )
     with pytest.raises(tc.TrialFailed, match="timed out"):
