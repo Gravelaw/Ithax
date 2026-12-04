@@ -11,7 +11,13 @@ from typing import Any
 
 import pytest
 
-from ithax.engines.nonlinear.adapter import INPUT_FILE, OUTPUT_FILE, ScipAdapter, status_of
+from ithax.engines.nonlinear.adapter import (
+    INPUT_FILE,
+    LOG_FILE,
+    OUTPUT_FILE,
+    ScipAdapter,
+    status_of,
+)
 from ithax.engines.registry import installed_adapters
 from ithax.model.loading import load_document
 
@@ -119,3 +125,24 @@ def test_a_cancel_stops_the_driver_and_writes_nothing(tmp_path: Path) -> None:
     cancel.set()
     adapter.run(tmp_path, lambda _: None, cancel, 1)
     assert not (tmp_path / OUTPUT_FILE).exists()
+
+
+def test_a_driver_writing_much_to_stderr_does_not_stall(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of PR #381: 200 KB on stderr would fill a pipe nobody reads while the adapter
+    waits; the stderr goes to a file in the run folder, and its tail into the error."""
+    driver = tmp_path / "noisy" / "noisy_driver.py"
+    driver.parent.mkdir()
+    driver.write_text(
+        "import sys\nsys.stderr.write('x' * 200_000 + 'the end')\nsys.exit(3)\n", "utf-8"
+    )
+    monkeypatch.syspath_prepend(str(driver.parent))
+    monkeypatch.setenv("PYTHONPATH", str(driver.parent))
+    monkeypatch.setattr("ithax.engines.nonlinear.adapter.DRIVER", "noisy_driver")
+    workdir = tmp_path / "run"
+    workdir.mkdir()
+    with pytest.raises(RuntimeError, match=r"failed \(3\): x+the end$"):
+        ScipAdapter().run(workdir, lambda _: None, threading.Event(), 1)
+    assert (workdir / LOG_FILE).stat().st_size == 200_007
+    assert not (workdir / OUTPUT_FILE).exists()

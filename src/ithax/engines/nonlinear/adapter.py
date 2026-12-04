@@ -33,10 +33,15 @@ from ithax.model.issues import Issue
 from ithax.model.model import Expression, JsonValue, LinearProgram, Model
 from ithax.strict_json import encode_json, read_json_object_file
 
-__all__ = ["GRACE_S", "INPUT_FILE", "OUTPUT_FILE", "ScipAdapter", "status_of"]
+__all__ = ["DRIVER", "GRACE_S", "INPUT_FILE", "LOG_FILE", "OUTPUT_FILE", "ScipAdapter", "status_of"]
 
 INPUT_FILE = Path("input.json")
 OUTPUT_FILE = Path("output") / "scip.json"
+#: The driver's standard error, written to a file so a full pipe cannot stall it (review of
+#: PR #381); its tail goes into the error when the driver fails.
+LOG_FILE = Path("driver.log")
+#: The driver module run with ``python -m``.
+DRIVER = "ithax_scip_driver"
 #: How long a cancelled driver has to end after SIGTERM before it is killed.
 GRACE_S = 5.0
 #: How often ``run`` looks at the driver and the cancel token.
@@ -197,16 +202,12 @@ class ScipAdapter:
         output.parent.mkdir(parents=True, exist_ok=True)
         partial = output.with_suffix(".part")
         on_progress(Progress(0.0, "Solving with SCIP"))
-        command = [
-            sys.executable,
-            "-m",
-            "ithax_scip_driver",
-            str(workdir / INPUT_FILE),
-            str(partial),
-        ]
-        with subprocess.Popen(
-            command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE
-        ) as process:
+        command = [sys.executable, "-m", DRIVER, str(workdir / INPUT_FILE), str(partial)]
+        log = workdir / LOG_FILE
+        with (
+            log.open("wb") as stderr,
+            subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=stderr) as process,
+        ):
             while True:  # bound: the driver's end, or the cancel token
                 try:
                     process.wait(timeout=POLL_S)
@@ -216,11 +217,10 @@ class ScipAdapter:
                         _stop(process)
                         partial.unlink(missing_ok=True)
                         return
-            # The driver has ended, so its stderr is closed: this read cannot block.
-            errors = process.stderr.read().decode("utf-8", "replace") if process.stderr else ""
         if process.returncode != 0 or not partial.exists():
             partial.unlink(missing_ok=True)
-            raise RuntimeError(f"the SCIP driver failed ({process.returncode}): {errors[-2000:]}")
+            errors = log.read_bytes()[-2000:].decode("utf-8", "replace")
+            raise RuntimeError(f"the SCIP driver failed ({process.returncode}): {errors}")
         atomic_write(output, partial.read_bytes())
         partial.unlink()
         on_progress(Progress(1.0, "Solved with SCIP"))
