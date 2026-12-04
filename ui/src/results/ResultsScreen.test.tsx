@@ -264,6 +264,20 @@ describe("a run's results", () => {
     ).toBeTruthy();
   });
 
+  it("shows each scenario's search under its own heading (#254)", async () => {
+    const one = searchSummary();
+    const { search, ...rest } = one;
+    show(service({ ...rest, searches: { calm: search, busy: search } }, SEARCH_FINDINGS));
+    expect(
+      await screen.findByRole("heading", { name: "The search in scenario calm" }),
+    ).toBeVisible();
+    expect(screen.getByRole("heading", { name: "The search in scenario busy" })).toBeVisible();
+    expect(screen.getAllByRole("table", { name: "All trials, in the order tried" })).toHaveLength(
+      2,
+    );
+    expect(screen.queryByRole("heading", { name: "The search" })).toBeNull();
+  });
+
   it("labels an Optuna search's best as the best of those tried, not proven (#85)", async () => {
     const sampled = searchSummary();
     Object.assign(sampled.search as Record<string, unknown>, { method: "optuna", tried: 12 });

@@ -46,7 +46,7 @@ import {
   type Search,
   type Solution,
   scenariosOf,
-  searchOf,
+  searchesOf,
   solutionOf,
 } from "./summary";
 import "./results.css";
@@ -245,7 +245,7 @@ function Shown({
   const kind = kindOf(summary);
   const scenarios = scenariosOf(summary);
   const differences = differencesOf(summary);
-  const search = searchOf(summary);
+  const searches = searchesOf(summary);
   const footer = footerOf(summary, run);
   const exports = usePendingRequest();
   const [exportProblem, setExportProblem] = useState<ApiResult<unknown> | null>(null);
@@ -367,7 +367,9 @@ function Shown({
       ) : null}
 
       {kind === "optimization" ? <Plan solution={solutionOf(summary)} /> : null}
-      {search !== null ? <Trials search={search} /> : null}
+      {searches.map(({ scenario, search }) => (
+        <Trials key={scenario ?? ""} search={search} scenario={scenario} />
+      ))}
       {scenarios.length > 0 ? <KeyNumbers scenarios={scenarios} /> : null}
       {differences.length > 0 ? (
         <>
@@ -614,12 +616,14 @@ function OverTimeChart({ rows }: { rows: readonly TableRow[] }) {
   );
 }
 
-function Trials({ search }: { search: Search }) {
+function Trials({ search, scenario }: { search: Search; scenario: string | null }) {
   const colours = useSeriesColours();
   const points = useMemo(() => trialPoints(search), [search]);
   return (
     <>
-      <h2 className="heading">The search</h2>
+      <h2 className="heading">
+        {scenario === null ? "The search" : `The search in scenario ${scenario}`}
+      </h2>
       <figure className="result-chart">
         <figcaption className="subheading">Every trial, and the best found</figcaption>
         <Chart

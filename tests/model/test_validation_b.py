@@ -1130,19 +1130,11 @@ def test_a_search_variable_named_twice_is_e171_at_the_repeat() -> None:
     assert issue.component is None
 
 
-def test_a_search_in_an_experiment_with_scenarios_is_e171() -> None:
-    """A search runs its own candidates, not scenarios (AKS-109, owner to confirm)."""
+def test_a_search_in_an_experiment_with_scenarios_is_no_longer_e171() -> None:
+    """A search runs within each scenario (#254); the case of E171 is retired."""
     document = machine_count()
     document["experiments"][0]["scenarios"] = [{"id": "two", "set": {"tills": 2}}]
-    issue = only(experiment_issues(built(document)), "E171", "/experiments/0/scenarios")
-    assert issue.message == (
-        "Experiment 'base' has a search and also lists scenarios; a search runs its own "
-        "candidates from the parameters' values, not scenarios."
-    )
-    assert issue.hint == (
-        "Move the scenarios to an experiment without a search, or remove 'scenarios'."
-    )
-    # An empty list is the default scenario, as without the key.
+    assert experiment_issues(built(document)) == []
     document["experiments"][0]["scenarios"] = []
     assert experiment_issues(built(document)) == []
 

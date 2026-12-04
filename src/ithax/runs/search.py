@@ -368,8 +368,10 @@ class _Searcher:
         workdir: Path,
         evaluate: Evaluate,
         on_progress: Callable[[Progress], None],
+        prefix: str = "",
     ) -> None:
         _, self.experiment, self.search = search_of(model, experiment_id)
+        self.prefix = prefix
         self.model = model
         self.experiment_id = experiment_id
         self.workdir = workdir
@@ -408,6 +410,7 @@ class _Searcher:
         replications: int,
         first: int,
     ) -> Evaluation | None:
+        folder = self.prefix + folder
         model = candidate_model(self.model, self.experiment_id, values, replications, first)
         on_progress = self.progress.stage(float(replications), label)
         results = self.evaluate(model, self.experiment_id, self.workdir / folder, on_progress)
@@ -653,13 +656,14 @@ def run_search(
     workdir: Path,
     evaluate: Evaluate,
     on_progress: Callable[[Progress], None] | None = None,
+    prefix: str = "",
 ) -> SearchResult | None:
     """Runs the search of experiment ``experiment_id``; each evaluation goes to a subfolder
     of ``workdir``: ``search-<n>`` for candidate n's search stage and ``confirm-<n>`` for its
-    confirmation (n from 000, the baseline). Returns ``None`` when an evaluation was
-    cancelled."""
+    confirmation (n from 000, the baseline), each name after ``prefix`` (a search within a
+    scenario, #254). Returns ``None`` when an evaluation was cancelled."""
     searcher = _Searcher(
-        model, experiment_id, workdir, evaluate, on_progress or (lambda progress: None)
+        model, experiment_id, workdir, evaluate, on_progress or (lambda progress: None), prefix
     )
     asks = 0
     if searcher.method == "exhaustive":
