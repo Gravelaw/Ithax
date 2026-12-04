@@ -518,9 +518,9 @@ OLDER_MINOR_FILES = sorted(
 
 def test_the_reader_is_0_9_and_its_minor_changes_need_no_migration() -> None:
     """Spec 1 "Versioning": a minor increase is additive, so format 0.2 (the indexed
-    optimization keys), 0.3 (rate units, #77), 0.4 (aliases and bounds per member, #258) and
-    0.5 (nonlinear expressions, #348)
-    register no migration."""
+    optimization keys), 0.3 (rate units, #77), 0.4 (aliases and bounds per member, #258),
+    0.5 (nonlinear expressions, #348), 0.6 (a search's indifference zone, #108), 0.7
+    (solver settings, #347) and 0.9 (a trade-off, #349) register no migration."""
     assert FORMAT_VERSION == "0.9"
     assert MIGRATIONS.pairs() == ()
 

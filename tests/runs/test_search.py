@@ -297,6 +297,7 @@ def test_the_summary_is_the_best_confirmation_with_the_search_object(tmp_path: P
         "best",
         "objective",
         "separated",
+        "selection",
         "candidates",
     ]
     # #85: how the candidates were chosen, and how many distinct settings were run.

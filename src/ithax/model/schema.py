@@ -158,6 +158,7 @@ def schema_pass(document: object) -> list[Issue]:
             *_newer_keys(document),
             *_per_member_keys(document),
             *_newer_rates(document),
+            *_newer_search_keys(document),
         ]:
             at = issue.path.split("/")[1:]
             if issue.path in taken or any(
@@ -178,6 +179,10 @@ _RATE_MINOR = "3"
 _PER_MEMBER_MINOR = "4"
 # The minor version that added nonlinear expressions (#348).
 _EXPRESSION_MINOR = "5"
+# The minor version that added a search's ``indifference_zone`` (#108).
+_ZONE_MINOR = "6"
+# The minor version that added the solver settings (#347).
+_SOLVER_MINOR = "7"
 # The minor version that added several objectives, ``trade_off`` (#349; the merge queue's
 # number, 0.6 to 0.8 being other milestones').
 _TRADE_OFF_MINOR = "9"
@@ -261,6 +266,29 @@ def _newer_rates(document: Mapping[str, Any]) -> list[Issue]:
     return issues
 
 
+def _newer_search_keys(document: Mapping[str, Any]) -> list[Issue]:
+    """E100 for a search's ``indifference_zone`` in a file whose minor is below 0.6 (#108):
+    a reader of that minor would not know it."""
+    experiments = document.get("experiments")
+    if not isinstance(experiments, list) or not _older_than(document, _ZONE_MINOR):
+        return []
+    issues: list[Issue] = []
+    for index, item in enumerate(experiments):
+        search = item.get("search") if isinstance(item, dict) else None
+        if isinstance(search, dict) and "indifference_zone" in search:
+            issues.append(
+                _issue(
+                    ["experiments", index, "search", "indifference_zone"],
+                    document,
+                    "The key 'indifference_zone' arrived in format version "
+                    f"0.{_ZONE_MINOR}, but this file is format version "
+                    f"{document['format_version']}, which has no 'indifference_zone'.",
+                    f"Set 'format_version' to \"0.{_ZONE_MINOR}\", or remove 'indifference_zone'.",
+                )
+            )
+    return issues
+
+
 def _newer_keys(document: Mapping[str, Any]) -> list[Issue]:
     """E100 for each key of format 0.2 in a file whose minor is older (spec 1
     "Versioning"): a reader of that minor would not know it."""
@@ -293,8 +321,8 @@ def _newer_keys(document: Mapping[str, Any]) -> list[Issue]:
 
 
 def _per_member_places(document: Mapping[str, Any]) -> list[tuple[list[Segment], str]]:
-    """Where a file uses what format 0.4 added (#258), each with what it is: an alias
-    set, a term's ``index``, a table as a variable's bound."""
+    """Where a file uses what format 0.4 added (#258, #347), each with what it is: the
+    ``solver`` settings, an alias set, a term's ``index``, a table as a variable's bound."""
     places: list[tuple[list[Segment], str]] = []
     sets = document.get("sets")
     if isinstance(sets, dict):
@@ -334,6 +362,10 @@ def _expression_places(document: Mapping[str, Any]) -> list[tuple[list[Segment],
 _LATER_MINORS = (
     (_PER_MEMBER_MINOR, _per_member_places),
     (_EXPRESSION_MINOR, _expression_places),
+    (
+        _SOLVER_MINOR,
+        lambda document: [(["solver"], "The 'solver' settings")] if "solver" in document else [],
+    ),
     (
         _TRADE_OFF_MINOR,
         lambda document: [(["trade_off"], "A 'trade_off'")] if "trade_off" in document else [],

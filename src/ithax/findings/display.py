@@ -15,6 +15,8 @@ units as in `summary.json`; the text uses display units"; research note
 from __future__ import annotations
 
 import math
+from decimal import Context
+from fractions import Fraction
 
 from ithax.model.units import UNIT_SIZES, in_unit
 
@@ -48,9 +50,31 @@ def figures(value: float, digits: int = 3) -> str:
     return text
 
 
+def scaled(value: float, factor: int, digits: int = 3) -> str:
+    """``value`` x ``factor`` as ``figures`` shows it, the product taken exactly, so a value
+    near the largest float keeps its magnitude rather than becoming "beyond any number"
+    (review of PR #375: a gap of 1e307 as a percentage). Every scaling of an engine's
+    number in the findings goes through here or ``percent``; ``tests/test_conventions.py``
+    finds a product or quotient by 100 anywhere else in ``ithax.findings``."""
+    if not math.isfinite(value):
+        return figures(value, digits)
+    product = Fraction(value) * factor
+    try:
+        return figures(float(product), digits)
+    except OverflowError:
+        rounded = Context(prec=digits).divide(product.numerator, product.denominator)
+        return f"{rounded:,f}"
+
+
 def percent(fraction: float) -> str:
-    """A fraction as a whole percentage, a half rounding up: 0.900985 is "90%"."""
-    return f"{math.floor(fraction * 100 + 0.5)}%"
+    """A fraction as a whole percentage, a half rounding up: 0.900985 is "90%". A product
+    beyond a float is taken exactly instead (review of PR #375)."""
+    if not math.isfinite(fraction):
+        return f"{figures(fraction)}%"
+    product = fraction * 100
+    if math.isfinite(product):
+        return f"{math.floor(product + 0.5)}%"
+    return f"{math.floor(Fraction(fraction) * 100 + Fraction(1, 2))}%"
 
 
 def _time_unit(seconds: float) -> str:
@@ -82,5 +106,5 @@ def value_text(metric: str, value: float, unit: str, *, like: float | None = Non
     """A metric's value as the text shows it: a fraction metric as a percentage to three
     figures ("90.1%"), otherwise as ``quantity`` shows it."""
     if unit == "1" and metric.endswith(_FRACTIONS):
-        return f"{figures(value * 100)}%"
+        return f"{scaled(value, 100)}%"
     return quantity(value, unit, like=like)

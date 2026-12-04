@@ -31,7 +31,12 @@ that reads input, and say whether the shared helper was bypassed:
   engine output, also its intermediate sums, squares and quotients, which lose range near
   1e308 and among subnormals: where a decision depends on them, compute it exactly
   (`fractions.Fraction`) and test it against a separate transcription of the published
-  formula, as KN does (`tests/properties/test_kn_range.py`; PRs #362 and #367);
+  formula, as KN does (`tests/properties/test_kn_range.py`; PRs #362 and #367); an exact
+  number an engine reports becomes a float only through
+  `ithax.engines.optimize.solver.reported`, which gives `null` beyond the largest float
+  (checked by `tests/test_conventions.py`; PR #375), and a findings text scales a number
+  (a percentage) only through `ithax.findings.display.scaled` or `percent`, which take the
+  product exactly once it leaves float range (checked the same way);
 - a quantity scaled by a unit's size by hand (`value * 3600`, `seconds / 60`), which
   overflows near 1e308 or turns a finite rate into "inf per hour" (helpers:
   `ithax.model.units.in_unit` and `UNIT_SIZES`; `inUnit` in `ui/src/results/display.ts`;

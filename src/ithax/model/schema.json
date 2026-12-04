@@ -53,6 +53,11 @@
         }
       }
     },
+    "solver": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"time_limit": {}, "mip_gap": {}}
+    },
     "run": {"$ref": "#/$defs/run"}
   },
   "allOf": [
@@ -66,7 +71,8 @@
           "objective": {"not": {}},
           "sets": {"not": {}},
           "tables": {"not": {}},
-          "trade_off": {"not": {}}
+          "trade_off": {"not": {}},
+          "solver": {"not": {}}
         }
       }
     },
@@ -162,7 +168,8 @@
         "objective": {"type": "string"},
         "budget": {},
         "variables": {"type": "array", "items": {"type": "string"}},
-        "replications": {}
+        "replications": {},
+        "indifference_zone": {}
       }
     },
     "metric_objective": {

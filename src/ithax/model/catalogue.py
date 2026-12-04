@@ -307,7 +307,13 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                     _number("order_quantity", minimum=1),
                     _distribution("lead_time"),
                 ),
-                metrics=("stock.mean", "stockouts", "orders"),
+                metrics=(
+                    "stock.mean",
+                    "stockouts",
+                    "orders",
+                    "queue_length.mean",
+                    "queue_length.max",
+                ),
                 description=(
                     "Each arriving item takes one unit of stock and leaves at once, or waits for a"
                     " delivery when stock is zero; an order of order_quantity is placed when stock"

@@ -23,6 +23,7 @@ from ithax.model.model import (
     LinearProgram,
     Model,
     TradeOff,
+    SolverSettings,
     Variable,
 )
 from ithax.strict_json import encode_json, read_json_object_file
@@ -72,6 +73,10 @@ def write_input(model: Model, workdir: Path) -> Path:
             }
             for constraint in program.constraints
         ],
+        "settings": {
+            "time_limit": program.settings.time_limit,
+            "mip_gap": program.settings.mip_gap,
+        },
     }
     if program.trade_off is not None:
         document["trade_off"] = {
@@ -111,6 +116,8 @@ def read_input(workdir: Path) -> LinearProgram:
             for item in document["constraints"]
         ),
         trade_off=_trade_off(document.get("trade_off")),
+        # An input written before #347 has no settings.
+        settings=SolverSettings(**document.get("settings", {})),
     )
 
 

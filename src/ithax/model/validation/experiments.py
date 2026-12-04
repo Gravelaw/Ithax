@@ -18,6 +18,7 @@ from ithax.model.model import (
     Component,
     Experiment,
     Model,
+    Search,
 )
 from ithax.model.units import Dimension, Quantity
 from ithax.model.validation._common import (
@@ -38,7 +39,9 @@ def experiment_issues(model: Model) -> list[Issue]:
 
     - E170: ``length`` not above 0 s, ``warmup`` below 0 s or not less than ``length``,
       ``replications`` below 2, ``confidence`` outside (0, 1), ``record_interval`` not
-      above 0 s, a search ``budget`` below 1 or search ``replications`` below 2.
+      above 0 s, a search ``budget`` below 1 or search ``replications`` below 2, a search
+      ``indifference_zone`` not above 0 or of another kind than its objective's metric
+      (format 0.6, #108).
     - E171: ``search.objective`` that is not the id of an objective in ``objectives``; a
       search variable that is a parameter without both ``min`` and ``max``; a search with
       no variables (none listed, or no parameter with both ``min`` and ``max``); a search
@@ -56,6 +59,7 @@ def experiment_issues(model: Model) -> list[Issue]:
             continue
         name = _quote(experiment.id)
         search_at = ("experiments", index, "search")
+        issues += _zone_issues(model, search, search_at, name)
         if search.objective not in objectives:
             issues.append(
                 _issue(
@@ -128,6 +132,39 @@ def experiment_issues(model: Model) -> list[Issue]:
                     )
                 )
     return issues
+
+
+def _zone_issues(model: Model, search: Search, at: tuple[Segment, ...], name: str) -> list[Issue]:
+    """E170 for a search's ``indifference_zone`` (#108): it must be above 0, and of the
+    kind the objective's metric is measured in, as a constraint's ``value`` is."""
+    zone = search.indifference_zone
+    if zone is None:
+        return []
+    path = (*at, "indifference_zone")
+    owner = f"The 'indifference_zone' of the search of experiment {name}"
+    magnitude = zone.magnitude if isinstance(zone, Quantity) else zone
+    if not magnitude > 0:
+        return [
+            _issue(
+                "E170",
+                path,
+                f"{owner} is {_constraint_value_text(zone)}; it must be above 0.",
+                "Give the smallest difference in the objective worth telling apart, above 0.",
+            )
+        ]
+    metric = next((o.metric for o in model.objectives if o.id == search.objective), None)
+    kind = None if metric is None else MEASURE_KINDS.get(metric.partition(".")[2])
+    if kind is None or _value_fits(zone, kind):
+        return []
+    return [
+        _issue(
+            "E170",
+            path,
+            f"{owner} is {_constraint_value_text(zone)}, but the objective's metric "
+            f"{_quote(metric or '')} {_MEASURED[kind]}.",
+            _KIND_HINT[kind],
+        )
+    ]
 
 
 def _experiment_values(index: int, experiment: Experiment) -> list[Issue]:
