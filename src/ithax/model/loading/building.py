@@ -4,7 +4,9 @@ converted (``ithax.model.units``), and each one that cannot be is an issue at it
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import replace
 from types import MappingProxyType
 from typing import Any
 
@@ -52,6 +54,7 @@ from ithax.model.model import (
     Endpoint,
     Experiment,
     Expression,
+    Goal,
     IndexedConstraint,
     IndexedObjective,
     IndexedProgram,
@@ -69,9 +72,11 @@ from ithax.model.model import (
     Scenario,
     Search,
     SettingValue,
+    SolverSettings,
     Table,
     TableRef,
     Term,
+    TradeOff,
 )
 from ithax.model.units import (
     Dimension,
@@ -82,7 +87,7 @@ from ithax.model.units import (
     read_quantity,
 )
 from ithax.model.validation import InstalledEngine, engine_issues
-from ithax.strict_json import is_number
+from ithax.strict_json import floats_exactly, is_number
 
 #: Each node with a list of arguments, and whether a count of them fits (#348).
 _ARITY: dict[str, Callable[[int], bool]] = {
@@ -91,6 +96,23 @@ _ARITY: dict[str, Callable[[int], bool]] = {
     "divide": lambda count: count == 2,
     "power": lambda count: count == 2,
 }
+#: Ids a goal may not take: the first objective's, and the plan's key in each point of the
+#: front (review of PR #377).
+RESERVED_GOAL_IDS = ("objective", "variables")
+#: The methods of a ``trade_off`` (#349), and the most solves one may take.
+_METHODS = ("weighted_sum", "epsilon_constraint")
+MAX_SOLVES = 1000
+
+
+def solve_count(method: str, objectives: int, points: int) -> int:
+    """How many solves a trade-off takes: two per objective for the payoff table (review of
+    PR #377), then for ε-constraint one per combination of the other objectives' points,
+    and for weighted sum one per weight vector of a grid of ``points - 1`` steps over the
+    simplex."""
+    payoff = 2 * objectives
+    if method == "epsilon_constraint":
+        return payoff + int(points ** (objectives - 1))
+    return payoff + math.comb(points - 1 + objectives - 1, objectives - 1)
 
 
 def _show(value: object) -> str:
@@ -389,9 +411,13 @@ class _Builder:
         for spec in block.settings:
             setting_at = (*at, "params", spec.name)
             if spec.name not in params:
-                if spec.required or (
-                    spec.required_when is not None
-                    and params.get(spec.required_when[0]) == spec.required_when[1]
+                if (
+                    spec.required
+                    or (
+                        spec.required_when is not None
+                        and params.get(spec.required_when[0]) == spec.required_when[1]
+                    )
+                    or (spec.required_unless is not None and spec.required_unless not in params)
                 ):
                     complete = False
                     self.issue(
@@ -403,6 +429,17 @@ class _Builder:
                         component_id,
                     )
                 continue
+            for excluded in spec.excludes:
+                if excluded in params:
+                    complete = False
+                    self.issue(
+                        "E123",
+                        (*at, "params", excluded),
+                        f"Component '{component_id}' has both '{spec.name}' and '{excluded}'; "
+                        f"'{excluded}' cannot be used with '{spec.name}'.",
+                        f"Remove '{excluded}' or '{spec.name}'.",
+                        component_id,
+                    )
             value = self.setting(
                 spec,
                 params[spec.name],
@@ -455,6 +492,9 @@ class _Builder:
         kind = spec.kind
         if kind is SettingKind.NUMBER or kind is SettingKind.QUANTITY:
             reference = _param_ref(value)
+            if reference is not None and not spec.takes_parameter:
+                self.wrong_kind(value, "a value written out, not a parameter", where, at, component)
+                return None
             if reference is not None:
                 return reference
             if kind is SettingKind.NUMBER:
@@ -873,6 +913,15 @@ class _Builder:
                 for parameter in self.parameters.values()
                 if parameter.min is not None and parameter.max is not None
             )
+        zone = None
+        if "indifference_zone" in raw:
+            zone = self.metric_value(
+                raw["indifference_zone"],
+                where("indifference_zone"),
+                (*search_at, "indifference_zone"),
+            )
+            if zone is None:
+                return None
         if not isinstance(budget, int) or not isinstance(replications, int):
             return None
         return Search(
@@ -880,6 +929,7 @@ class _Builder:
             budget=budget,
             variables=variables,
             replications=replications,
+            indifference_zone=zone,
         )
 
     # --- objectives and constraints of a process model ---
@@ -895,6 +945,18 @@ class _Builder:
             return None
         return MetricObjective(id=raw["id"], metric=raw["metric"], sense=sense)  # type: ignore[arg-type]
 
+    def metric_value(
+        self, raw_value: object, where: str, at: Sequence[Segment]
+    ) -> int | float | Quantity | None:
+        """A value compared with a metric: a plain number, a time quantity, or (format 0.3,
+        #77) a rate quantity, by the unit it is written in. Whether the kind fits the metric
+        is a meaning-pass check."""
+        if is_number(raw_value):
+            return self.number(raw_value, where, at)
+        written = quantity_dimension(raw_value) if isinstance(raw_value, str) else None
+        dimension = Dimension.RATE if written is Dimension.RATE else Dimension.TIME
+        return self.quantity(raw_value, dimension, where, at)
+
     def metric_constraint(self, index: int, raw: Mapping[str, Any]) -> MetricConstraint | None:
         constraint_id: str = raw["id"]
         at = ("constraints", index)
@@ -903,15 +965,8 @@ class _Builder:
         )
         # A plain number, a time quantity, or (format 0.3, #77) a rate quantity, by the unit
         # it is written in. Whether the kind fits the metric is a meaning-pass check.
-        raw_value = raw["value"]
         where = f"the 'value' of constraint '{constraint_id}'"
-        value: int | float | Quantity | None
-        if is_number(raw_value):
-            value = self.number(raw_value, where, (*at, "value"))
-        else:
-            written = quantity_dimension(raw_value) if isinstance(raw_value, str) else None
-            dimension = Dimension.RATE if written is Dimension.RATE else Dimension.TIME
-            value = self.quantity(raw_value, dimension, where, (*at, "value"))
+        value = self.metric_value(raw["value"], where, (*at, "value"))
         if op is None or value is None:
             return None
         return MetricConstraint(
@@ -991,6 +1046,8 @@ class _Builder:
                         expression=expression,
                     )
                 )
+        trade_off = self.trade_off(document["trade_off"]) if "trade_off" in document else None
+        settings = self.solver_settings(document.get("solver", {}))
         if (
             len(self.issues) != before
             or sense is None
@@ -999,6 +1056,7 @@ class _Builder:
         ):
             return None
         declared = IndexedProgram(
+            trade_off=trade_off,
             aliases=MappingProxyType(aliases),
             sets=MappingProxyType(sets),
             tables=MappingProxyType(tables),
@@ -1012,7 +1070,7 @@ class _Builder:
             constraints=tuple(constraints),
         )
         try:
-            return declared, expand(declared)
+            return declared, replace(expand(declared), settings=settings)
         except CoefficientTooLarge as problem:
             place: Segments = (
                 ("objective",)
@@ -1024,6 +1082,17 @@ class _Builder:
                 if problem.constraint is None
                 else f"constraint '{declared.constraints[problem.constraint].id}'"
             )
+            if problem.inexact:
+                self.issue(
+                    "E197",
+                    (*place, "terms", problem.term, "coefficient"),
+                    f"The 'coefficient' of term {problem.term + 1} in {where}, added to the "
+                    f"other coefficients of '{problem.variable}', gives a whole number a float "
+                    "cannot hold exactly, and the solver works in floats.",
+                    "Write coefficients whose sum is at most 2**53 (9,007,199,254,740,992) in "
+                    "size, or one a float holds exactly.",
+                )
+                return None
             self.issue(
                 "E123",
                 (*place, "terms", problem.term, "coefficient"),
@@ -1032,6 +1101,38 @@ class _Builder:
                 "Write coefficients whose sum is a number of at most about 1.8e308.",
             )
             return None
+
+    def solver_settings(self, raw: Mapping[str, Any]) -> SolverSettings:
+        """The ``solver`` object (format 0.7; #347): ``time_limit``, a time above zero, in
+        seconds, and ``mip_gap``, a plain number from 0 to 1. Each problem is an issue
+        (E140 or E141 for the time, E123 for a value out of its range or of the wrong kind)."""
+        time_limit: float | None = None
+        if "time_limit" in raw:
+            where, at = "the 'time_limit' of 'solver'", ("solver", "time_limit")
+            limit = self.quantity(raw["time_limit"], Dimension.TIME, where, at)
+            if limit is not None and limit.magnitude <= 0:
+                self.issue(
+                    "E123",
+                    at,
+                    f"In {where}, {_show(raw['time_limit'])} is not above zero.",
+                    "Write a time above zero, such as \"5 min\", or remove 'time_limit'.",
+                )
+            elif limit is not None:
+                time_limit = limit.magnitude
+        mip_gap: float | None = None
+        if "mip_gap" in raw:
+            where, at = "the 'mip_gap' of 'solver'", ("solver", "mip_gap")
+            gap = self.number(raw["mip_gap"], where, at)
+            if gap is not None and not 0 <= gap <= 1:
+                self.issue(
+                    "E123",
+                    at,
+                    f"In {where}, {_show(gap)} is outside 0 to 1.",
+                    "Write the gap as a fraction from 0 to 1, such as 0.01 for 1%.",
+                )
+            elif gap is not None:
+                mip_gap = float(gap)
+        return SolverSettings(time_limit=time_limit, mip_gap=mip_gap)
 
     def optional_expression(
         self, holder: Mapping[str, Any], owner: str, at: Segments
@@ -1048,7 +1149,7 @@ class _Builder:
         JSON nesting limit (64 levels) bounds the recursion."""
         where = f"the 'expression' of {owner}"
         if is_number(raw):
-            number = self.number(raw, where, at)
+            number = self.exact_number(raw, where, at)
             return None if number is None else Expression("number", number=number)
         if isinstance(raw, dict) and len(raw) == 1:
             ((kind, value),) = raw.items()
@@ -1086,6 +1187,71 @@ class _Builder:
         args = [self.expression(item, owner, (*at, place)) for place, item in enumerate(value)]
         found = [item for item in args if item is not None]
         return Expression(kind, tuple(found)) if len(found) == len(args) else None
+
+    def trade_off(self, raw: Mapping[str, Any]) -> TradeOff | None:
+        """The ``trade_off`` (format 0.4; #349): its method, its goals beside ``objective``
+        and its points per goal (5 when left out). E123 for a word or count out of its list
+        or range; E521 for no goal, a goal id used twice or named ``objective``, or more
+        than ``MAX_SOLVES`` solves."""
+        at: Segments = ("trade_off",)
+        method = self.word(raw["method"], _METHODS, "the 'method' of 'trade_off'", (*at, "method"))
+        points: int | float | None = 5
+        if "points" in raw:
+            where = "the 'points' of 'trade_off'"
+            points = self.number(raw["points"], where, (*at, "points"), integer=True)
+            if points is not None and not 2 <= points <= 101:
+                self.issue(
+                    "E123",
+                    (*at, "points"),
+                    f"In {where}, {points} is outside 2 to 101.",
+                    "Take from 2 to 101 points along each goal.",
+                )
+                points = None
+        goals = self.goals(raw["objectives"])
+        if method is None or points is None or goals is None:
+            return None
+        if solve_count(method, len(goals) + 1, int(points)) > MAX_SOLVES:
+            self.issue(
+                "E521",
+                (*at, "points"),
+                f"The 'trade_off' needs more than {MAX_SOLVES} solves with {len(goals) + 1} "
+                f"objectives and {points} points along each.",
+                "Take fewer points, or fewer objectives.",
+            )
+            return None
+        return TradeOff(method, goals, int(points))  # type: ignore[arg-type]  # one of _METHODS
+
+    def goals(self, raw: Sequence[Mapping[str, Any]]) -> tuple[Goal, ...] | None:
+        """The objectives of a ``trade_off`` beside ``objective``: at least one, each with
+        its own id other than ``objective``."""
+        at: Segments = ("trade_off", "objectives")
+        if not raw:
+            self.issue(
+                "E521",
+                at,
+                "The 'objectives' of 'trade_off' is empty.",
+                "Add the objective to weigh against 'objective'.",
+            )
+            return None
+        goals: list[Goal] = []
+        seen = set(RESERVED_GOAL_IDS)
+        before = len(self.issues)
+        for position, item in enumerate(raw):
+            here = (*at, position)
+            if item["id"] in seen:
+                self.issue(
+                    "E521",
+                    (*here, "id"),
+                    f"The goal id '{item['id']}' is already used in 'trade_off'.",
+                    "Give each goal its own id other than 'objective' and 'variables'.",
+                )
+            seen.add(item["id"])
+            owner = f"goal '{item['id']}'"
+            sense = self.word(item["sense"], _SENSES, f"the 'sense' of {owner}", (*here, "sense"))
+            linear = self.linear(item["linear"], owner, here)
+            if sense is not None and linear is not None:
+                goals.append(Goal(item["id"], sense, linear))  # type: ignore[arg-type]
+        return tuple(goals) if len(self.issues) == before else None
 
     def set_members(
         self, raw: Mapping[str, Any]
@@ -1209,7 +1375,7 @@ class _Builder:
                     "Write one number here, or correct the table's 'over'.",
                 )
                 return
-            number = self.number(value, f"table '{name}' at {label}", at)
+            number = self.exact_number(value, f"table '{name}' at {label}", at)
             if number is not None:
                 values[members] = number
             return
@@ -1265,7 +1431,11 @@ class _Builder:
                 'Write a number, or {"$table": "<table id>"} naming a table.',
             )
             return None
-        return self.number(value, where, at)
+        return self.exact_number(value, where, at)
+
+    def exact_number(self, value: object, where: str, at: Segments) -> int | float | None:
+        """A plain number a float holds exactly (E123, then E197; #259)."""
+        return self.exact(self.number(value, where, at), where, at)
 
     def known_table(self, ref: TableRef, where: str, at: Segments, index: _Index) -> Table | None:
         """The table ``ref`` names; E176 when no table has that id. ``None`` also for a table
@@ -1475,11 +1645,35 @@ class _Builder:
                 f"the coefficient of '{variable_id}' in {owner}",
                 (*at, "linear", variable_id),
             )
+            number = self.exact(
+                number,
+                f"the coefficient of '{variable_id}' in {owner}",
+                at=(*at, "linear", variable_id),
+            )
             if number is None:
                 complete = False
             else:
                 coefficients[variable_id] = number
         return MappingProxyType(coefficients) if complete else None
+
+    def exact(self, number: int | float | None, where: str, at: Segments) -> int | float | None:
+        """``number``, or ``None`` with E197 when it is a whole number a float cannot hold
+        exactly (#259): HiGHS solves in floats, so the model would not be the one written."""
+        if number is None or floats_exactly(number):
+            return number
+        try:
+            becomes = f"a float would hold it as {int(float(number))}"
+        except OverflowError:
+            becomes = "it is beyond the largest float, about 1.8e308"
+        self.issue(
+            "E197",
+            at,
+            f"In {where}, {_show(number)} is a whole number a float cannot hold exactly: "
+            f"{becomes}, and the solver works in floats.",
+            "Write a number of at most 2**53 (9,007,199,254,740,992) in size, or one a float "
+            "holds exactly; rescale the model's units if it needs larger numbers.",
+        )
+        return None
 
     # --- run ---
 
@@ -1497,6 +1691,8 @@ def _settings_text(block: BlockType) -> str:
 
 
 def _condition_text(spec: SettingSpec) -> str:
+    if spec.required_unless is not None:
+        return f", or '{spec.required_unless}' in its place"
     if spec.required or spec.required_when is None:
         return ""
     setting, word = spec.required_when

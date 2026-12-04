@@ -47,7 +47,7 @@ from dataclasses import dataclass, field, fields
 from fractions import Fraction
 from typing import Any, Literal
 
-from ithax.findings.display import figures, percent, quantity, value_text
+from ithax.findings.display import figures, percent, quantity, scaled, value_text
 from ithax.model.model import JsonValue, Model, ParameterType
 from ithax.strict_json import is_finite_real, is_number
 
@@ -264,7 +264,7 @@ def _listed(names: Sequence[str]) -> str:
 
 
 def _share_text(share: float) -> str:
-    return f"{share * 100:g}%"
+    return f"{scaled(share, 100, 6)}%"
 
 
 # --- the rules -----------------------------------------------------------------------------
@@ -512,22 +512,51 @@ def _search_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
             text = (
                 f"Best found: {settings}. {metric} {verb} from {shown(before)} to {shown(after)}."
             )
-    text += _runner_up_text(search, best) + _sampled_text(search, infeasible=False)
+    text += _runner_up_text(search, best, summary, model) + _sampled_text(search, infeasible=False)
     return [Finding("optimization_result", "info", None, scenario, text, evidence)]
 
 
-def _runner_up_text(search: Mapping[str, Any], best: Mapping[str, Any]) -> str:
+def _runner_up_text(
+    search: Mapping[str, Any], best: Mapping[str, Any], summary: Mapping[str, Any], model: Model
+) -> str:
     """Whether the best is separated from the next confirmed feasible setting, when there
-    is one (spec 2: the result states whether the best is separated)."""
-    runner_up = any(
-        candidate["confirmed"] and candidate["feasible"] and candidate["set"] != best
+    is one (spec 2: the result states whether the best is separated). A KN selection whose
+    confirmed average is worse than another confirmed setting's says so (review of #367)."""
+    others = [
+        candidate
         for candidate in search["candidates"]
-    )
-    if not runner_up:
+        if candidate["confirmed"] and candidate["feasible"] and candidate["set"] != best
+    ]
+    if not others:
         return ""
     if search["separated"]:
         return " It is clearly better than the next best setting tried."
+    if search.get("selection", {}).get("procedure") == "kn" and _confirms_worse(
+        search, best, others, _search_sense(summary, model)
+    ):
+        return (
+            " Its confirmed average is worse than another setting's: KN chose it on its own "
+            "replications, which its guarantee covers, and the confirmation did not agree."
+        )
     return " The next best setting tried cannot be told apart from it yet."
+
+
+def _confirms_worse(
+    search: Mapping[str, Any],
+    best: Mapping[str, Any],
+    others: Sequence[Mapping[str, Any]],
+    sense: str,
+) -> bool:
+    """Whether another confirmed setting's mean objective beats the best's."""
+    metric = search["objective"]["metric"]
+    after = search["objective"]["after"]
+    means = [candidate["metrics"].get(metric, {}).get("mean") for candidate in others]
+    if after is None:
+        return False
+    better = [
+        m for m in means if m is not None and (m < after if sense == "minimize" else m > after)
+    ]
+    return bool(better) and best is not None
 
 
 def _sampled_text(search: Mapping[str, Any], *, infeasible: bool) -> str:
@@ -554,6 +583,20 @@ def _tight_text(tight: Sequence[str], constrained: bool) -> str:
         others = len(tight) - NAMED
         named.append(f"{others} other constraint{'s' if others > 1 else ''}")
     return f", with {_listed(named)} tight."
+
+
+def _stopped_text(gap: object) -> str:
+    """The sentence a ``feasible`` answer adds (#347): the solve stopped at its limit, and
+    the gap, as a percentage to three significant figures, when it is known."""
+    if not isinstance(gap, int | float):
+        return (
+            " The solve stopped at its limit with this plan; how far it is from the best "
+            "possible is not known."
+        )
+    return (
+        " The solve stopped at its limit with this plan, which is within "
+        f"{scaled(gap, 100, 3)}% of the best possible."
+    )
 
 
 def _program_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
@@ -584,6 +627,9 @@ def _program_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
         "variables": dict(variables),
         "tight": list(tight),
     }
+    if status == "feasible":
+        text += _stopped_text(summary.get("gap"))
+        evidence["gap"] = summary.get("gap")
     # The adapter's W211 (#176; owner option B): other plans reach the same objective.
     if any(issue.get("code") == "W211" for issue in summary["warnings"]):
         text += " Other plans reach the same objective; this is one of them."
