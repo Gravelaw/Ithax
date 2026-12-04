@@ -1,0 +1,8 @@
+order=build123d-first build123d 0.13.0 gmsh 4.15.2
+  gmsh volume of build123d box=6000.000000 (exact 6000), nodes=286
+  ok
+exit 0
+order=gmsh-first build123d 0.13.0 gmsh 4.15.2
+  gmsh volume of build123d box=6000.000000 (exact 6000), nodes=286
+  ok
+exit 0

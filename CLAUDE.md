@@ -2,8 +2,8 @@
 
 This file is a map (retrospective P8). The build guide, `docs/specs/build-guide.md`, holds the
 rules, milestones, known gaps and procedures, and decides wherever this file is shorter.
-Milestone status is in `docs/STATUS.md`, decisions in `docs/DECISIONS.md` (one record per
-decision from Phase 2, guide "Session procedure"), specs in `docs/specs/`. Read the guide sections and the
+Milestone status is in `docs/STATUS.md`, decisions in `docs/decisions/` (one file per
+decision, `YYYY-MM-DD-<slug>.md`; `docs/DECISIONS.md` is the frozen Phase 1 log), specs in `docs/specs/`. Read the guide sections and the
 spec your issue names.
 
 ## Commands
@@ -26,7 +26,7 @@ spec your issue names.
 3. Tests before implementation. Acceptance rows tagged with the milestone are the gates;
    benchmarks are gates; rows marked "owner" are listed, not gated.
 4. Never guess silently (guide rule 5): a blocking question is filed as an "Owner decision"
-   GitHub issue before the work; a reversible reading is logged in `docs/DECISIONS.md` and
+   GitHub issue before the work; a reversible reading is a record in `docs/decisions/` and is
    listed in one line under "Readings".
 5. A decision that departs from a spec changes the spec in the same PR, with a dated line
    under its "Changes in this version". Never write to the owner's Claude Docs.
@@ -39,8 +39,9 @@ spec your issue names.
    helper and add a check that catches the next one (guide "Review findings").
 9. A count or CI result in the record is copied from a named command's output; a CI result
    with its run ID and head SHA.
-10. End with a summary (`docs/sessions/<yyyy-mm-dd>-M<n>.md`: Built, Checks passing,
-    Decisions logged, Awaiting owner, Readings, Left) and update `docs/STATUS.md`.
+10. End with a summary (`docs/sessions/<yyyy-mm-dd>-M<n>.md`: Built, Checks passing, Not
+    verified, Decisions logged, Awaiting owner, Readings, Left) and update `docs/STATUS.md`.
+    A milestone closes after a fix-only stabilisation ticket (guide "Milestones").
 
 ## Rules the tools enforce (do not work around them)
 
@@ -52,17 +53,21 @@ spec your issue names.
 | Numbers checked with `strict_json.is_whole`, `is_number`, `whole_in`, `real_in` | `tests/test_conventions.py` |
 | No input makes a loader raise; problems are issue objects with a code | `tests/properties/` (routes: review) |
 | A model file that loads keeps loading; `/v1` responses keep their fields | `tests/compat/` |
-| `docs/DECISIONS.md` only grows at its end | CI job `decisions` |
-| Layers: model < engines < runs, templates, findings < service < mcp, launcher | review |
+| `docs/DECISIONS.md` is frozen; a record in `docs/decisions/` only grows | CI job `decisions`, `tests/test_decisions.py` |
+| Layers: model < engines < runs, templates, findings < service < mcp, launcher; MCP and the launcher reach the service only through `ithax.service_protocol` | `lint-imports` (`pyproject.toml`), in `scripts/check.sh` |
+| Every `while True` names its bound (`# bound: ...`) | `tests/test_conventions.py` |
+| No test waits by a fixed sleep (`# sleep:` says why one is not waiting) | `tests/test_conventions.py` |
 | Warnings are errors; functions stay short | pytest `filterwarnings`, `tests/test_function_length.py` |
 | Format, lint, types | hooks in `.claude/settings.json`, then `scripts/check.sh` |
 
 ## Conventions the tools do not check
 
-- Python 3.11 or later; full type hints; mypy --strict over `src` and `tests`.
+- Python 3.12 or later; full type hints; mypy --strict over `src` and `tests`.
 - Units are converted at load; no unit strings past the model layer.
 - Engines write only inside their run folder.
-- Each new dependency is recorded in `docs/DECISIONS.md` with its licence.
+- Every wait in `src` (`join`, `wait`, `communicate`, a queue's `get`) has a time limit, or a
+  comment naming what ends it (P22).
+- Each new dependency is recorded in a decision record with its licence.
 - Commits: small, one purpose, `M<n>: <imperative summary>`, `specs: ...` or `docs: ...`.
 
 ## Skills (`.claude/skills/`)

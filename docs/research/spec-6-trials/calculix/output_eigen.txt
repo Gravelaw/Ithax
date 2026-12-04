@@ -1,0 +1,17 @@
+ccx 2.21 (/usr/bin/ccx)
+Known: f1 = 586.333 Hz (Euler-Bernoulli, simply supported); P_cr = 43179.5 N (Euler, pinned)
+With shear (k = 0.8497): f1 ~ 583.885 Hz (-0.42 %), P_cr = 42909.5 N (-0.63 %)
+frequency C3D20R size 5.0: nodes=1221 elements=160 (hex20) ccx exit=0 wall=0.32 s peak RSS=23.7 MiB
+  mode 1: 583.738 Hz (-0.44 % vs EB)
+  mode 2: 583.894 Hz (-0.42 % vs EB)
+  mode 3: 2304.802 Hz (+293.09 % vs EB)
+buckle C3D20R size 5.0: nodes=1221 elements=160 (hex20) ccx exit=0 wall=0.47 s peak RSS=25.9 MiB
+  mode 1: factor 42741.7 N (-1.01 % vs Euler)
+  mode 2: factor 42825.8 N (-0.82 % vs Euler)
+frequency C3D20R size 2.5: nodes=7265 elements=1280 (hex20) ccx exit=0 wall=3.11 s peak RSS=143.5 MiB
+  mode 1: 583.659 Hz (-0.46 % vs EB)
+  mode 2: 583.838 Hz (-0.43 % vs EB)
+  mode 3: 2303.588 Hz (+292.88 % vs EB)
+buckle C3D20R size 2.5: nodes=7265 elements=1280 (hex20) ccx exit=0 wall=4.66 s peak RSS=147.8 MiB
+  mode 1: factor 42820.4 N (-0.83 % vs Euler)
+  mode 2: factor 42838.1 N (-0.79 % vs Euler)

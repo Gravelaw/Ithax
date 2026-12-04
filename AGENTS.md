@@ -13,7 +13,10 @@ Coding sessions in this repository follow `CLAUDE.md`. This file steers automate
 
 ### Treat as P1
 
-- A process, worker or lock left behind after a stop, cancel or failure.
+- A process, worker or lock left behind after a stop, cancel or failure. An engine's
+  programs run in the worker's process group, which `ithax.runs.groups.end_group` stops
+  when the worker ends for any reason; a process that leaves the group (a new session)
+  needs its own stop (#316).
 - Any file, request body or setting whose content makes a code path raise instead of returning
   an issue object (spec 1 "Issues").
 - A write outside the project folder or the run folder.
@@ -33,7 +36,23 @@ that reads input, and say whether the shared helper was bypassed:
   such as `constructor` in the interface (helper: `ithax.strict_json.read_json`);
 - Windows paths without a drive, symlink or junction aliases, `..` after a link
   (helper: `ithax.service.paths.canonical`);
-- loops that never check for cancellation; waits with no time limit;
+- loops that never check for cancellation; waits with no time limit: every `join`, `wait`,
+  `communicate` or queue `get` in `src` passes a timeout or carries a comment naming what
+  ends it (P22; a `with lock:` around work that never waits on I/O or another lock needs
+  neither); in tests, a fixed `time.sleep` used to wait for something, where a deadline loop,
+  an Event or `tests/overlap.py` belongs (`tests/test_conventions.py` requires a `# sleep:`
+  reason on any sleep outside a loop; #247);
+- a `while True` whose `# bound:` comment does not match what ends it: a deadline that is
+  reset inside the loop, a count never advanced, "none" on a loop that should end (P22;
+  `tests/test_conventions.py` only checks that the comment is there; #247);
+- a stop that signals or reaps only a process's leader: a descendant that ignores SIGTERM, or
+  whose parent has already exited, survives. Each child runs in its own process group, and
+  every group gets SIGKILL after the grace period whether or not its leader has ended (helper
+  for research trials: `docs/research/trial_children.py`, whose `run_supervised` is the
+  blocking form; a plain blocking `subprocess.run`, or a shell, make or JavaScript driver, passes
+  no stop on to its child, so every trial's entry point is a Python driver, reading its
+  arguments through the helper, which makes paths absolute before a child runs elsewhere;
+  `tests/test_research_trials.py`; PR #303, seven findings; the run worker's stop path is #316);
 - a save of several files that restores old files after its commit point, or a recovery that
   admits a folder whose recorded change it could not finish: either can pair one revision with
   another's model (helper: `ithax.service.commit`, redo only; `tests/service/test_commit.py`
@@ -53,6 +72,14 @@ that reads input, and say whether the shared helper was bypassed:
   `ui/src/results/display.ts`; `ui/src/results/units.test.ts` checks every unit with 0, tiny,
   huge, negative and NaN entries, and fails when other interface code scales by a unit's
   size; PR #196, two findings);
+- a limit on a model (JSON depth, a value JSON cannot hold) checked on what a request
+  carries or on one reader, rather than on the model a write would save and on every reader
+  of the messages that wrap it: an edit's value lands deeper in the model than in its
+  request, and an answer wraps the model one level more (helpers: `model_store.admit`, the
+  one gate every saved model passes, with `MAX_DEPTH`; `strict_json.MAX_JSON_DEPTH` for
+  envelopes; check: `test_a_model_the_store_accepts_it_can_read_back` in
+  `tests/service/test_models.py`, every write path at depths 63 to 66; PR #302, two
+  findings).
 - interface state written from a stale draft or after a screen has closed;
 - the focus moved into the side panel while it is a closed overlay, where the target is hidden
   and inert, so the action does nothing (helper: `useSheet`'s `reveal` in
@@ -74,11 +101,14 @@ that reads input, and say whether the shared helper was bypassed:
   actions run in one; `useCurrent` in `ui/src/components/useCurrent.ts` for an action that
   reads state when it runs, not when it was queued; a test per site lets a slower request
   finish after a newer action; PR #200 and its stack, four findings).
-- a change to `docs/DECISIONS.md` other than new lines at its end: a merge whose conflict was
-  resolved by hand and dropped main's last lines, an entry inserted by date mid-file, or an
-  old entry edited. The file is the frozen Phase 1 log; only append, and record a correction
-  as a new entry (check: the CI job `decisions`, `scripts/decisions_append_only.py`, fails
-  when the base's file is not an exact prefix of the change's; PR #189 and PR #213 lost lines).
+- a change to `docs/DECISIONS.md`, or to a record under `docs/decisions/` other than new lines
+  at its end: a merge whose conflict was resolved by hand and dropped lines, an entry inserted
+  mid-file, or an old entry edited. `docs/DECISIONS.md` is the frozen Phase 1 log and takes no
+  new lines; each Phase 2 decision is a new file `docs/decisions/YYYY-MM-DD-<slug>.md`, and a
+  correction is a new record that names the one it supersedes (check: the CI job
+  `decisions`, `scripts/decisions_append_only.py`, fails when the frozen log gains a line or a
+  record at the base is removed or changed; `tests/test_decisions.py` checks names and
+  headings; PR #189 and PR #213 lost lines; #244).
 - a review checklist or spec edit that leaves out part of an accepted decision: a decision
   with a now-part and a later-phase part kept only for its first part, or an open owner
   question in a spec that a decision has already answered. Map every owner-decision item,

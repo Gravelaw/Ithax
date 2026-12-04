@@ -1,0 +1,14 @@
+ccx 2.21 (/usr/bin/ccx)
+Known: Euler-Bernoulli 0.190476 mm, Timoshenko (k=0.8497) 0.191933 mm
+C3D20R size 5.0: nodes=621 elements=80 (hex20) ccx exit=0 wall=0.14 s peak RSS=16.1 MiB
+  mean tip uy = 0.190130 mm; vs EB -0.18 %, vs Timoshenko -0.94 %
+  run folder files: ['beam.step', 'job.12d', 'job.cvg', 'job.dat', 'job.frd', 'job.inp', 'job.sta', 'spooles.out', 'time.txt']
+C3D20R size 2.5: nodes=3665 elements=640 (hex20) ccx exit=0 wall=1.11 s peak RSS=70.7 MiB
+  mean tip uy = 0.190467 mm; vs EB -0.00 %, vs Timoshenko -0.76 %
+  run folder files: ['beam.step', 'job.12d', 'job.cvg', 'job.dat', 'job.frd', 'job.inp', 'job.sta', 'spooles.out', 'time.txt']
+C3D10 size 5.0: nodes=998 elements=433 (tet10) ccx exit=0 wall=0.16 s peak RSS=17.6 MiB
+  mean tip uy = 0.190178 mm; vs EB -0.16 %, vs Timoshenko -0.91 %
+  run folder files: ['beam.step', 'job.12d', 'job.cvg', 'job.dat', 'job.frd', 'job.inp', 'job.sta', 'spooles.out', 'time.txt']
+C3D10 size 2.5: nodes=6598 elements=3582 (tet10) ccx exit=0 wall=1.11 s peak RSS=78.1 MiB
+  mean tip uy = 0.190432 mm; vs EB -0.02 %, vs Timoshenko -0.78 %
+  run folder files: ['beam.step', 'job.12d', 'job.cvg', 'job.dat', 'job.frd', 'job.inp', 'job.sta', 'spooles.out', 'time.txt']

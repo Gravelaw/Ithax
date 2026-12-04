@@ -129,7 +129,7 @@ class StubbornAdapter(DummyAdapter):
         self, workdir: Path, on_progress: Callable[[Progress], None], cancel: CancelToken
     ) -> None:
         on_progress(Progress(0.1, "Ignoring cancel"))
-        time.sleep(30)
+        time.sleep(30)  # sleep: simulated work that hangs until stopped
 
 
 class FailingAdapter(DummyAdapter):
@@ -177,7 +177,7 @@ class SpawningStubbornAdapter(DummyAdapter):
         child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
         (workdir / GRANDCHILD_RECORD).write_text(json.dumps(child.pid), encoding="utf-8")
         on_progress(Progress(0.1, "Ignoring cancel"))
-        time.sleep(30)
+        time.sleep(30)  # sleep: simulated work that hangs until stopped
 
 
 class LingeringAdapter(DummyAdapter):
@@ -206,7 +206,7 @@ class TermIgnoringAdapter(DummyAdapter):
     ) -> None:
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         on_progress(Progress(0.1, "Ignoring cancel and SIGTERM"))
-        time.sleep(30)
+        time.sleep(30)  # sleep: simulated work that hangs until stopped
 
 
 class IterationLimitedAdapter(HighsAdapter):
@@ -380,3 +380,63 @@ class SearchSlowAdapter(SearchAdapter):
                 time.sleep(0.05)
             return
         super().run(workdir, on_progress, cancel, workers)
+
+
+GROUP_RECORD = "group.json"
+
+# A leader that exits on SIGTERM, with a child that ignores SIGTERM and writes its pid only
+# once SIGTERM is ignored; the leader records both pids, then waits (#316).
+_STUBBORN_CHILD = (
+    "import os, signal, sys, time\n"
+    "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+    "open(sys.argv[1], 'w').write(str(os.getpid()))\n"
+    "time.sleep(60)  # sleep: simulated work that hangs until stopped\n"
+)
+_LEADER = (
+    "import json, os, subprocess, sys, time\n"
+    "ready = sys.argv[1] + '.child'\n"
+    "subprocess.Popen([sys.executable, '-c', sys.argv[2], ready])\n"
+    "deadline = time.monotonic() + 20\n"
+    "while not os.path.exists(ready) or not open(ready).read():\n"
+    "    assert time.monotonic() < deadline\n"
+    "    time.sleep(0.02)\n"
+    "child = int(open(ready).read())\n"
+    "open(sys.argv[1] + '.tmp', 'w').write(json.dumps([os.getpid(), child]))\n"
+    "os.replace(sys.argv[1] + '.tmp', sys.argv[1])\n"
+    "time.sleep(60)  # sleep: simulated work that hangs until stopped\n"
+)
+
+
+class GroupLeavingAdapter(DummyAdapter):
+    """Starts an engine program (a leader that exits on SIGTERM and its child that ignores
+    it), records both pids in ``group.json``, and then, by ``ending``: returns at once
+    (``done``), waits for cancel (``cancelled``) or hangs past a limit (``limit``)."""
+
+    ending = "done"
+
+    def work(
+        self, workdir: Path, on_progress: Callable[[Progress], None], cancel: CancelToken
+    ) -> None:
+        record = workdir / GROUP_RECORD
+        subprocess.Popen([sys.executable, "-c", _LEADER, str(record), _STUBBORN_CHILD])
+        deadline = time.monotonic() + 20
+        while not record.exists():
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+        on_progress(Progress(0.1, "engine started"))
+        if self.ending == "cancelled":
+            while not cancel.is_set():
+                assert time.monotonic() < deadline
+                time.sleep(0.02)
+        elif self.ending == "limit":
+            time.sleep(30)  # sleep: simulated work that hangs until stopped
+        else:
+            super().work(workdir, on_progress, cancel)  # the outputs of a normal end
+
+
+class GroupLeavingCancelledAdapter(GroupLeavingAdapter):
+    ending = "cancelled"
+
+
+class GroupLeavingLimitAdapter(GroupLeavingAdapter):
+    ending = "limit"

@@ -30,9 +30,13 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, TextIO
 
-from ithax.service.config import default_config_dir
-from ithax.service.discovery import ServiceInfo, probe, read_service_file
-from ithax.service.paths import canonical
+from ithax.service_protocol import (
+    ServiceInfo,
+    canonical,
+    default_config_dir,
+    probe,
+    read_service_file,
+)
 
 __all__ = [
     "LOG_FILE",
@@ -123,7 +127,7 @@ def wait_until_ready(
     within ``timeout_s`` seconds or ``process`` fails first. A start that exits with status
     0 found another service starting, so waiting goes on until the time is up."""
     deadline = time.monotonic() + timeout_s
-    while True:
+    while True:  # bound: deadline, timeout_s
         found = running_service(config_dir)
         if found is not None:
             return found

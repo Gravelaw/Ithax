@@ -1,0 +1,10 @@
+FreeFem++ - version 4.13 ( - git no git) 64bits
+slider: FreeFEM W/B 9.930193e+05 N/m, closed form 9.930193e+05 N/m, rel diff -4.01e-10
+cavity mode 0: FreeFEM 0.0000 Hz, closed form 0.0000 Hz
+cavity mode 1: FreeFEM 171.5000 Hz, closed form 171.5000 Hz, rel diff +5.25e-09
+cavity mode 2: FreeFEM 285.8333 Hz, closed form 285.8333 Hz, rel diff +4.01e-08
+cavity mode 3: FreeFEM 333.3361 Hz, closed form 333.3361 Hz, rel diff +1.17e-07
+cavity mode 4: FreeFEM 343.0000 Hz, closed form 343.0000 Hz, rel diff +8.28e-08
+cavity mode 5: FreeFEM 446.4861 Hz, closed form 446.4859 Hz, rel diff +4.11e-07
+cavity mode 6: FreeFEM 514.5002 Hz, closed form 514.5000 Hz, rel diff +4.20e-07
+cavity mode 7: FreeFEM 571.6670 Hz, closed form 571.6667 Hz, rel diff +6.41e-07

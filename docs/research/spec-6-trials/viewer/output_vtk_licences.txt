@@ -1,0 +1,54 @@
+== vtk-9.7.2.dist-info
+License: BSD
+Classifier: License :: OSI Approved :: BSD License
+License-File: LICENSE
+License
+licence files: ./licenses/LICENSE
+first line of licences/LICENSE: Module:    Copyright.txt
+== bundled third-party libraries
+cgns exodusII expat fmt freetype gl2ps glad h5hut hdf5 hdf5_hl ioss jpeg jsoncpp kissfft libharu libproj libxml2 loguru lz4 lzma metaio netcdf ogg png pugixml scn sqlite sys theora tiff token verdict vpic x11 xdmf2 zlib 
+== SPDX identifiers declared in VTK v9.7.2 ThirdParty/*/CMakeLists.txt
+cgns: Zlib
+diy2: BSD-3-Clause
+doubleconversion: (no SPDX line found)
+eigen: BSD-3-Clause
+exodusII: BSD-3-Clause
+expat: MIT
+exprtk: MIT
+fast_float: MIT
+fides: BSD-3-Clause
+fmt: MIT
+freetype: FTL
+gl2ps: GL2PS
+glad: GLAD
+h5hut: BSD-3-Clause
+hdf5: BSD-3-Clause
+ioss: BSD-3-Clause
+jpeg: IJG AND BSD-3-Clause AND ZLIB
+jsoncpp: MIT
+kissfft: BSD-3-Clause
+libharu: Zlib
+libproj: MIT
+libxml2: MIT
+loguru: LicenseRef-PublicDomain-loguru
+lz4: BSD-2-Clause
+lzma: LicenseRef-PublicDomain-lzma
+metaio: (no SPDX line found)
+netcdf: BSD-3-Clause
+nlohmannjson: MIT
+ogg: BSD-3-Clause
+pegtl: MIT
+png: Libpng
+pugixml: MIT
+scn: Apache-2.0 AND BSL-1.0
+sqlite: blessing
+theora: BSD-3-Clause
+tiff: libtiff
+token: BSD-3-Clause
+utf8: BSL-1.0
+verdict: BSD-3-Clause
+viskores: BSD-3-Clause
+vpic: LicenseRef-BSD-3-Clause-USGov
+x11: (no SPDX line found)
+xdmf2: LicenseRef-BSD-4-Clause-Modif
+zlib: Zlib

@@ -1,0 +1,9 @@
+Rinott h(k=4, n0=20, P*=0.90) = 2.7201 (published 2.720)
+Rinott h(k=10, n0=20, P*=0.95) = 3.8753 (no published value read)
+Rinott airline N_i = [699, 486, 527, 357] (published 699 485 527 356)
+Bechhofer k=4 P*=0.99 delta/sigma=0.2: h=2.6849 n=361 (published 361)
+Bechhofer k=4 P*=0.95 delta/sigma=0.6: h=2.0621 n=24 (published 24)
+KN k=5 n0=10 1-alpha=0.95: eta=0.6350 h^2=11.4294
+OCBA paper exp. 1 TOA: [38, 62] P(CS)=0.8104 (published N2=38 N3=62, 81.1%)
+OCBA paper exp. 2 TOA: [348, 134, 72, 46] P(CS)=0.9724 (published 348 134 72 46, 97.2%)
+OCBA rule (2) exp. 2 with true means/variances, N1=0: [421.5 105.4  46.8  26.3]

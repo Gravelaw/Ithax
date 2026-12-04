@@ -39,6 +39,7 @@ from ithax.mcp.limits import MAX_UNFINISHED_RUNS, RUN_LIMIT
 from ithax.mcp.tools import MAX_DEPTH, TOOLS, check_arguments, run_tool, tool_named
 from ithax.model.edits import EDIT_KINDS
 from ithax.service.discovery import ServiceInfo
+from overlap import Overlap
 
 FINAL = ("done", "failed", "cancelled")
 
@@ -989,14 +990,15 @@ def test_two_calls_at_once_cannot_both_pass_the_limit(
     arguments = {"project_id": "p", "experiment_id": "base"}
     made: list[str] = []
     lock = threading.Lock()
+    overlap = Overlap()
 
     def respond(recorded: Recorded) -> tuple[int, bytes, dict[str, str]]:
         if recorded.method == "POST":
             with lock:
                 made.append(f"r{len(made) + 1}")
                 return 202, json.dumps({"run_id": made[-1]}).encode(), {}
-        # Every status check is slow, so two calls without the lock would overlap.
-        time.sleep(0.3)
+        # Two calls without the lock would both be checking status here at once.
+        overlap.enter()
         return 200, b'{"state": "running"}', {}
 
     stub.respond = respond
