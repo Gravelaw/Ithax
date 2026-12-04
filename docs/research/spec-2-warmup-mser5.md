@@ -81,6 +81,9 @@ M18). This note's proposal for M18, which does not change spec 2 now:
 - If the owner wants MSER-5 to warn, it needs its own threshold (for example, a cut more than
   one batch after the warm-up) and an owner decision, since it changes a user-visible answer.
 
+M18 (#345) recorded this comparison and kept W210 unchanged, without adding MSER-5:
+`docs/decisions/2026-12-04-warmup-check-stays.md`.
+
 ## Tested
 
 - The trial script above, both passes, exit 0; counts from `output.txt`.
