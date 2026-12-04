@@ -1,6 +1,6 @@
 # Spec 2: Core Engine for Process Simulation and Optimization
 
-> Version 1.2 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.3 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 Two engine adapters, both in Python: discrete-event simulation on SimPy, and optimization on HiGHS; Optuna is a search driver inside the experiment manager, not an adapter. Together with an experiment manager they make Phase 1 a complete product.
 
@@ -276,7 +276,7 @@ A model with `"domain": "optimization"` uses `variables`, `objective` and `const
 - Variable types: `continuous`, `integer`, `binary`. `lower` and `upper` are plain numbers; a bound left out means no bound on that side (write `"lower": 0` for a non-negative variable).
 - `objective.sense` is `minimize` or `maximize`; a constraint's `op` is `<=`, `>=` or `==`; coefficients and `rhs` are plain numbers.
 - Phase 1 supports linear objectives and constraints only; Phase 2 widens them ("Optimization" above, B1).
-- Results report each variable's value, the objective value, and for each constraint whether it is tight.
+- Results report each variable's value, the objective value, and for each constraint whether it is tight and its dual (from 1.3, #346).
 - Indexed problems, such as a transport plan over many routes, use sets and tables (format 0.2, below).
 
 **Indexed problems** (AKS-123, built for the transport plan template; owner to confirm). Spec 1 "Top-level keys" gives the keys and their issue codes. A set names the members a decision or limit repeats over; a table gives a number per member, or per combination of members; a variable with `over` stands for one variable per combination of members of its sets, a constraint with `for` for one constraint per combination of members of its sets, and a term adds a variable times a coefficient, summed over the variable's sets that the constraint's `for` does not name. The transport plan, three depots supplying four customers at a cost per crate on each route:
@@ -319,8 +319,8 @@ A model with `"domain": "optimization"` uses `variables`, `objective` and `const
 ```json
 {"model": "Product mix", "status": "optimal", "objective": 2200,
  "variables": {"chairs": 24, "tables": 14},
- "constraints": {"wood": {"tight": true, "slack": 0},
-                 "labour": {"tight": true, "slack": 0}}}
+ "constraints": {"wood": {"tight": true, "slack": 0, "dual": 1},
+                 "labour": {"tight": true, "slack": 0, "dual": 4}}}
 ```
 
 `status` is `optimal`, `infeasible` or `unbounded`; `experiments` is absent and `run` still applies.
@@ -333,7 +333,7 @@ How the HiGHS adapter fills it (AKS-108, from `docs/research/spec-2-solver-layer
 - **Slack and tight.** A constraint's `slack` is `rhs` minus its left-hand side for `<=`, the left-hand side minus `rhs` for `>=`, and minus the distance between them for `==`; it is not rounded (the product mix's binding `wood` constraint has slack 5.7e-14, not the 0 of the example above). A constraint is `tight` when |`slack`| ≤ 10⁻⁶, at least as loose as HiGHS's default feasibility tolerances (10⁻⁷ for a linear program, 10⁻⁶ for an integer one).
 - **Edge cases.** A constraint whose `linear` is empty has the left-hand side 0 and is judged without the solver, exactly: one that does not hold makes the model `infeasible`. A model with no variables is `optimal` with `objective` 0 when every constraint holds. A variable that neither the objective nor any constraint names still gets a value within its bounds.
 - **Alternate optima** (#176, owner option B; `docs/research/m13-alternate-optima.md`). After an `optimal` solve with variables, the adapter probes the optimal set with at most two more HiGHS solves: the model's constraints plus the objective no worse than its optimum, minimizing and then maximizing Σ √sᵢ xᵢ, where sᵢ is the i-th square-free integer (2, 3, 5, 6, 7, 10, …) in the model's variable order. A probe's plan that reaches the same objective (within 10⁻⁶, relative above 1) and differs from the plan found (an integer or binary variable by its rounded value, a continuous one by more than 10⁻⁶, relative above 1), or an unbounded probe, means other plans reach the same objective: `collect` adds spec 1 W211 to the warnings. A probe that ends otherwise, or finds a strictly better plan (HiGHS's integer gap), claims nothing, and no probe starts once the run is cancelled (review of PR #178). The plan, the objective, the slacks and the status are the first solve's. On the shipped models only the staff rota template (7 optimal rotas of 9) gives W211.
-- **Duals.** `summary.json` holds no duals; serving them is the first Phase 2 optimization item (E1 M5-15). For a model whose variables are all `continuous`, the adapter's own output (`engine/output/solution.json`, spec 1 "Division of labour") records each constraint's dual, the change in the objective per unit increase of its `rhs`; an integer program has none.
+- **Duals** (E1 M5-15; #346, M20). Each constraint in `summary.json` has its `dual`: the change in the objective per unit increase of its `rhs`, as HiGHS gives it, cleaned like the other values. It is positive when a larger `rhs` raises the objective, so a binding `<=` limit of a maximization and a binding `>=` limit of a minimization have a dual of at least 0, and a constraint with room has 0. The product mix's are 1 (`wood`) and 4 (`labour`), the transport plan's are spec 2's dual prices. A model with an `integer` or `binary` variable has no duals: each `dual` is `null`, since a dual of the relaxation, or of the program with its integers fixed, would answer a different question. A model with no variables has `dual` 0 for each constraint. `engine/output/solution.json` keeps them under `duals` as well.
 
 ### Simulation-based optimization
 
@@ -458,3 +458,4 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-11-14, HiGHS 1.16.0 (#132): the optimization benchmarks' results say that every row passes with HiGHS 1.16.0 as well; its default tolerances are 1.15.1's (primal and dual 10⁻⁷, MIP feasibility 10⁻⁶, MIP gap 10⁻⁴).
 - 2026-11-14, M13 closed (#69, #72, #73, #74, #75, #76, #77, #79, #80, #81, #84, #85, #86, #132, #176 and the two hints of #83): no further change to this spec at the close. Version 1.1.
 - 2026-11-16, the Phase 1 review (#101; the owner approved the checklist `docs/research/phase-1-review.md` on 2026-11-16): the version line drops "owner to confirm" (2026-11-09 B2); the block defaults, and the six council defaults of "Block reference" each, are confirmed for Phase 1 and tested again in the agent walkthroughs (2026-11-09 B3, C1); "Optimization" adds the Phase 2 objective types and several objectives (B1); the Phase 2 and 3 process constructs (D10, D11), the failure-per-unit note (D13, W203), the source's schedule in Phase 2 (D10, M4-1), no cap on scenarios (B6), ranking and selection in Phase 2 (D1), the warm-up check kept for 0.x (E1 M3-2), `feasible` and duals in Phase 2 (E1 M5-1, M5-10, M5-15), a noise-aware search (E1 M5-23), the `sketch` fidelity in Phase 2 (B7 item 1) and the Phase 2 research items. Version 1.2.
+- 2026-12-04, duals served (#346, E1 M5-15, M20): "Mathematical optimization in the model file" gives each constraint of `summary.json` its `dual`, `null` for a program with an integer variable; the product mix and transport benchmarks check them. Version 1.3.
