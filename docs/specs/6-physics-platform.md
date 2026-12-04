@@ -19,7 +19,7 @@ Phase 3 builds the shared services every physics solver needs once, then adds so
   - The annex structure.
 - **Out:**
   - The list of physical effects and which engine provides each (spec 7).
-  - Any field computed by Ithax's own code: no Ithax code integrates a field, solves a linear system, or transfers a field between meshes (guide rule 7; Q5).
+  - Any field computed by Ithax's own code: no Ithax code integrates a field, solves a linear system, or transfers a field between meshes (guide rule 7, #310).
   - Acoustics and vibro-acoustics, deferred ("Deferred domains", #311).
   - Spec 5's Phase 3 items. These are the multibody 3D preview, contacts and vehicles, pedestrians, biomechanics, co-simulation and agent spaces (#231, #237). They stay in spec 5, in Phase 3's backlog (#315); spec 0's phase table points to that list. The multibody 3D preview will use this spec's viewer, in the backlog, not in the viewer milestone.
 
@@ -27,38 +27,38 @@ Phase 3 builds the shared services every physics solver needs once, then adds so
 
 | Service | Does | Basis (version tried) | Licence (as read) | Invocation | State |
 | --- | --- | --- | --- | --- | --- |
-| Geometry | Builds parametric shapes; imports STEP; 2D sketches for plane and axisymmetric models | Gmsh's OpenCASCADE kernel, `gmsh.model.occ` (Gmsh 4.15.2, OCCT 7.8.1); build123d 0.13 only if a template needs lofts, sweeps or shells | Gmsh GPL-2.0-or-later with a linking exception | Prepare worker process (Q2) | Proposed (Q2, Q8) |
-| Named regions | The user names faces, edges and volumes (`inlet`, `clamped_end`, `die_surface`). Names carry through to every solver | Product code: geometric rules re-evaluated after every rebuild | — | Prepare worker | Proposed (Q8) |
-| Meshing | Mesh from geometry and a size preset; quality check; remesh keeping names | Gmsh 4.15.2 Python API | As geometry | Prepare worker | Proposed (Q2, Q8) |
-| Material data | A library of materials with the properties each physics option needs, each value with its source and licence; import of user data | Product code; open data (spec 7 "Material data") | Per record | — | Proposed (Q7) |
-| Results | Converts each engine's output to one result format; extracts scalars, profiles, probes and spectra | VTK 9.7 through PyVista 0.49 | BSD-3-Clause, MIT | Manager's child process | Proposed (Q9) |
-| Viewer | Fields on the 3D model, slices, probes, animation; profiles and spectra as plots | vtk.js 38 in the interface | BSD-3-Clause | Interface | Proposed (Q9) |
-| Resource estimator | Predicts peak memory and time from the mesh before a run is created | Product code, a power law per engine, element order, analysis kind and thread count, calibrated in CI | — | Prepare worker | Proposed (Q8) |
-| Coupling | Runs two solvers together across a shared surface | preCICE 3.5 | LGPL-3.0-only (upstream does not say "only" or "or later"; the conservative reading) | Each solver its own process | Open (Q1) |
+| Geometry | Builds parametric shapes; imports STEP; 2D sketches for plane and axisymmetric models | Gmsh's OpenCASCADE kernel, `gmsh.model.occ` (Gmsh 4.15.2, OCCT 7.8.1); build123d 0.13 only if a template needs lofts, sweeps or shells | Gmsh GPL-2.0-or-later with a linking exception | Prepare worker process (#307) | Proposed (#307, #313) |
+| Named regions | The user names faces, edges and volumes (`inlet`, `clamped_end`, `die_surface`). Names carry through to every solver | Product code: geometric rules re-evaluated after every rebuild | — | Prepare worker | Proposed (#313) |
+| Meshing | Mesh from geometry and a size preset; quality check; remesh keeping names | Gmsh 4.15.2 Python API | As geometry | Prepare worker | Proposed (#307, #313) |
+| Material data | A library of materials with the properties each physics option needs, each value with its source and licence; import of user data | Product code; open data (spec 7 "Material data") | Per record | — | Proposed (#312) |
+| Results | Converts each engine's output to one result format; extracts scalars, profiles, probes and spectra | VTK 9.7 through PyVista 0.49 | BSD-3-Clause, MIT | Manager's child process | Proposed (#314) |
+| Viewer | Fields on the 3D model, slices, probes, animation; profiles and spectra as plots | vtk.js 38 in the interface | BSD-3-Clause | Interface | Proposed (#314) |
+| Resource estimator | Predicts peak memory and time from the mesh before a run is created | Product code, a power law per engine, element order, analysis kind and thread count, calibrated in CI | — | Prepare worker | Proposed (#313) |
+| Coupling | Runs two solvers together across a shared surface | preCICE 3.5 | LGPL-3.0-only (upstream does not say "only" or "or later"; the conservative reading) | Each solver its own process | Open (#306) |
 
 Sources: `spec-6-geometry.md`, `spec-6-gmsh.md`, `spec-6-mesh-result-formats.md`, `spec-6-viewer.md`, `spec-6-estimation.md`, `spec-6-coupling-precice.md`, `spec-6-transitive-licences.md`.
 
-## The prepare step (Proposed, Q8)
+## The prepare step (Proposed, #313)
 
-Spec 1 creates a run folder only after every pre-run check has passed, and an estimate needs a mesh. So a physics run gains one step between spec 1's checks and the run's creation:
+Decided by #313 (2026-12-04, option A with conditions). Spec 1 creates a run folder only after every pre-run check has passed, and an estimate needs a mesh. So a physics run gains one step between spec 1's checks and the run's creation. The five adapter methods are unchanged; the manager and the meshing service own the step.
 
-1. **Validate.** The model layer runs spec 1's schema and meaning passes, with E102, E173 and E457 against the installed adapters, as for every domain.
-2. **Prepare.** In a spawned prepare worker process, never in the service process (Gmsh keeps one global model per process; `spec-6-gmsh.md`):
+1. **Validate.** The model layer runs spec 1's schema and meaning passes, with E102, E173 and E457 against the installed adapters, as for every domain. `POST .../validate`, the interface's live check, never meshes.
+2. **Prepare.** A job in a spawned prepare worker process, never in the service process (Gmsh keeps one global model per process; `spec-6-gmsh.md`):
    - build the geometry;
    - evaluate the region rules (E450 to E452);
    - check supports against rigid-body motion (E454);
-   - mesh and check quality (E455);
+   - mesh and check quality (E455, W463);
    - count the engine's problem size and estimate memory and time (E456, W461).
 
-   The worker writes the mesh to a project cache keyed by the SHA-256 of the geometry, region and mesh inputs, so an unchanged model is not meshed again. It follows spec 1's cancel rule (a check at least once a second; on cancel the worker is killed and its group reaped). It has a time limit of its own, `prepare_time_limit_s`, a new setting with default 300 s.
-3. **Create.** On no error, the manager creates the run folder, copies the cached mesh to `mesh/model.msh`, and records its SHA-256 in the manifest.
-4. **Run.** `translate`, `run` and `collect` as in spec 1. `translate` starts no engine program. Every engine and pre-processing program (`blockMesh`, `decomposePar`) runs inside `run`, in a child process the adapter kills on cancel.
+   The job has progress and cancel, and falls under spec 1's run limits (E192 for time and memory) and process-group cleanup. Its output goes to a manager-owned project cache keyed by the SHA-256 of the geometry, region and mesh inputs plus the Gmsh version, as FMUs are cached (spec 5), so an unchanged model is not meshed again. One new route starts it ahead of a run, with an MCP tool and a parity test: `POST /v1/projects/{pid}/prepare`, answering with its issues and the estimate.
+3. **Create.** On no error, the manager creates the run folder, copies the cached mesh to `runs/<rid>/mesh/model.msh`, and records its SHA-256 in the manifest. Adapters still write only in `engine/`.
+4. **Run.** `translate`, `run` and `collect` as in spec 1. `translate` starts no engine program. Every engine and pre-processing program (`blockMesh`, `decomposePar`) runs inside `run`, in a child process group the adapter stops and reaps on cancel.
 
-A prepare error refuses the run as E172 does: no run is created and `POST .../runs` answers 422 with the issues. `POST .../validate`, the interface's live check, runs only step 1. A request flag `prepare: true` also runs step 2 and returns its issues and the estimate, so the interface can show them before the user starts a run.
+A prepare error refuses the run as E172 does: no run is created and `POST .../runs` answers 422 with the issues.
 
-**Packages.** Geometry, regions, meshing and the estimator live in a new package `ithax.geometry`, a peer of `ithax.engines` above `ithax.model` in the layer order (model < geometry, engines < runs, templates, findings < service < mcp, launcher). It is added to `CLAUDE.md`'s layer row and to M17's import-linter contract when it is built.
+**Packages.** Geometry, regions, meshing and the estimator live in a new package `ithax.geometry`, a peer of `ithax.engines` above `ithax.model` in the layer order (model < geometry, engines < runs, templates, findings < service < mcp, launcher). It is added to `CLAUDE.md`'s layer row and to M17's import-linter contract when it is built. The Gmsh import in the worker rests on #307.
 
-## Geometry and named regions (Proposed, Q8)
+## Geometry and named regions (Proposed, #313)
 
 - **Kernel.** Parametric shapes and STEP import go through `gmsh.model.occ`:
   - shapes: box, cylinder, sphere, cone, torus, extrusion and revolution of a 2D sketch;
@@ -79,30 +79,30 @@ A prepare error refuses the run as E172 does: no run is created and `POST .../ru
 - **Bindings.** A point load and a point probe need exactly one entity; every other binding takes one or more. A support and a load on the same component of motion of the same entity overlap (E452).
 - **Names.** Region ids follow spec 1's identifier rules and share the model's id space with materials, loads and supports (E110). `model` is reserved (E112). Each region becomes a Gmsh physical group named `r_<id>`, and then an engine set named `r_<id>`: `*NSET`/`*ELSET`/`*SURFACE` in CalculiX, `GROUP_MA` in code\_aster's MED file, a patch in OpenFOAM, a body or boundary in Elmer. Each adapter maps `r_<id>` back to the id when it collects. The prefix keeps a user's id from meeting an engine's own name (CalculiX's `NALL` and `EALL`, read without regard to case; OpenFOAM's `defaultFaces`), as spec 5's `c_<id>` does. Each adapter's tests use regions named after those words.
 
-## Meshing (Proposed, Q2, Q8)
+## Meshing (Proposed, #307, #313)
 
 - **Engine.** Gmsh 4.15.2 from PyPI, imported only in the prepare worker. The trial found one 92.6 MB library holding OCCT 7.8.1, FLTK, PETSc, MED, Netgen, Mmg and Blossom. `import gmsh` needs the system OpenGL and X11 libraries even without a display, which the Linux package must depend on (`spec-6-gmsh.md`).
 - **Master mesh.** Gmsh's `.msh` 4.1, with one physical group per named region. Each adapter writes its engine's input from the mesh through Gmsh's API itself. meshio is not used: in the trial it wrote wrong CalculiX element types (C3D10MH, CPE6) and no node sets, and called `sys.exit` on a failed read (`spec-6-mesh-result-formats.md`).
 - **Size presets.** `coarse`, `standard` and `fine`, each a characteristic length as a fraction of the model's bounding-box diagonal, with local sizes on named regions. The fractions are set per annex from its benchmarks.
-- **Quality.** After meshing, the minimum scaled Jacobian (Gmsh's SICN) is checked against the engine's limit from `Capabilities.mesh_min_quality`; below it is E455. Netgen optimisation runs by default: in the trial it raised the minimum SICN from 0.296 to 0.445.
+- **Quality.** After meshing, the minimum scaled Jacobian (Gmsh's SICN) is checked. At or below 0 (an inverted element) is E455; below 0.1, or below the engine's own `Capabilities.mesh_min_quality` if that is higher, is W463 (#313). Netgen optimisation runs by default: in the trial it raised the minimum SICN from 0.296 to 0.445.
 - **Element order and shape.**
   - Quadratic elements by default. CalculiX met the 1 % rules below with them on six of seven annex A benchmarks; Hertz contact, at −1.66 %, has a 3 % rule.
   - Hexahedra where the geometry allows (transfinite or recombined). In the annex B duct trial, OpenFOAM on tetrahedra was 13.7 % off a known pressure drop and on hexahedra 1.3 % off. CalculiX's C3D10 and C3D20R agreed on the cantilever, so the preference is per engine.
-  - Quad recombination uses `Mesh.RecombinationAlgorithm = 0` (simple), not the default Blossom, until a lawyer has read Blossom's terms (Q2).
+  - Quad recombination uses `Mesh.RecombinationAlgorithm = 0` (simple), not the default Blossom, until a lawyer has read Blossom's terms (#307).
 - **Remesh keeps names.** In the trial, physical group names, group tags and entity tags were identical at sizes 4, 2 and 1 mm and after a change of the hole diameter.
 
-## Model file for physics domains (Proposed framework, Q8; vocabulary Open)
+## Model file for physics domains (Proposed framework, #313; vocabulary Open)
 
-The next free minor format version after spec 5's, additive: a file of an older version loads unchanged. Every rule of spec 1 holds unless this section says otherwise: identifiers, parameters and `$param`, quantities, unknown keys, `ui`, `run`. This section fixes the framework. Each annex spec fills in its vocabulary: load kinds, support kinds, physics settings, analysis kinds and measures.
+Decided by #313 for its framework. The next free minor format version after spec 5's, additive: a file of an older version loads unchanged. A physics key in a file of an older minor is E100, with the hint to set `format_version`. Each physics domain gets fixtures under `tests/compat/models/<minor>/`, and a test shows every 0.1 and 0.2 fixture loads unchanged. Every rule of spec 1 holds unless this section says otherwise: identifiers, parameters and `$param`, quantities, unknown keys, `ui`, `run`. This section fixes the framework. Each annex spec fills in its vocabulary: load kinds, support kinds, physics settings, analysis kinds and measures.
 
 | Key | `solid`, `fluid`, `explicit`, `forming`, `electromagnetic`, `manufacturing` (annexes A to D, G, I) | `particles` (F) | `materials` (E) | `flowsheet` (H) |
 | --- | --- | --- | --- | --- |
 | `geometry` | required | required | not allowed | not allowed |
 | `regions` | required | required | not allowed | not allowed |
-| `mesh` | required | not allowed (particles) | not allowed | not allowed |
+| `mesh` | optional overrides | not allowed (particles) | not allowed | not allowed |
 | `materials` | required | required | required | not allowed |
 | `physics` | required | required | required | not allowed |
-| `loads`, `supports` | allowed | allowed | not allowed | not allowed |
+| `loads`, `supports` | allowed where the annex declares them, else E100 | allowed where the annex declares them, else E100 | not allowed | not allowed |
 | `analysis` | required | required | required | required |
 | `components`, `connections` | not allowed | not allowed | not allowed | required (an annex H spec) |
 | `experiments`, `objectives`, `constraints` | as spec 5 | as spec 5 | as spec 5 | as spec 5 |
@@ -112,9 +112,10 @@ The next free minor format version after spec 5's, additive: a file of an older 
 - **`materials`:** id to a library reference `{library, id}` or a user record in spec 7's record format; and `assign`, region id to material id. A library is a versioned file in the package, `materials/<library>.json`. The run's manifest records the library's version and each record's source.
 - **`physics`:** a list of spec 7 entry ids (spec 7 "Ids"), each bound to regions, with the entry's settings.
 - **`loads`, `supports`:** each `{id, kind, region, ...}`, bound to a region by id, never to a mesh number, so it survives remeshing. Supports are not called `constraints`, which keeps spec 5's metric limits.
-- **`mesh`:** `preset`, optional local sizes by region, `order` (1 or 2).
-- **`analysis`:** a list of steps run in order, each `{kind, ...}` (annex A: `static`, `frequency` with `modes`, `buckling` with `modes`, `harmonic` with frequencies, `transient`, `heat` with `steady` true or false). A transient step's `length` and `record_interval` come from the experiment, as in spec 5's stepped domains, never from `analysis`.
-- **Experiments:** deterministic as spec 5. `replications` and `warmup` are not allowed; `seed` is allowed for studies.
+- **`mesh`:** optional overrides only: local sizes by region, `order` (1 or 2). The preset comes from `run.fidelity`; there is no second fidelity key.
+- **`analysis`:** solver steps only, never a second experiment list: a list of steps run in order, each `{kind, ...}` (annex A: `static`, `frequency` with `modes`, `buckling` with `modes`, `harmonic` with frequencies, `transient`, `heat` with `steady` true or false). A transient step's `length` and `record_interval` come from the experiment, as in spec 5's stepped domains, never from `analysis`.
+- **Experiments:** what a run starts from, deterministic as spec 5: `replications` and `warmup` are E100; `seed` is allowed for studies. `constraints` and `objectives` keep their process meaning.
+- **Quantities.** Every length, tolerance, offset and radius in `geometry`, `regions`, `mesh`, `loads` and `supports` is a quantity, converted to SI at load. Each region rule carries its own tolerance.
 
 A model holds data only: no key takes engine input text (an `.inp` deck, an OpenFOAM dictionary, a Radioss block), as spec 5 holds for Modelica and MJCF.
 
@@ -122,7 +123,7 @@ A model holds data only: no key takes engine input text (an `.inp` deck, an Open
 
 **Metric names** follow spec 1: `<region>.<measure>.<statistic>` for a steady step, and `<region>.<measure>.<statistic>.<time statistic>` for a transient step. Examples: `loaded_end.displacement_y.min`, and `body.von_mises.max.final` for the maximum over the region at the last time. Statistics over a region are `max`, `min`, `mean` (volume-weighted on a volume region, area-weighted on a face) and `integral`. Time statistics are spec 5's `final`, `max`, `min`, `time_of_max` and `mean`. A frequency step reports `model.mode_<k>_frequency.value` and a buckling step `model.mode_<k>_factor.value`. A deterministic metric in `summary.json` is `{mean: v, half_width: null, unit, n: 1}`. The measures each annex reports are in its annex spec.
 
-**Issue codes.** E450 to E499 and W450 to W499 are spec 6's; E300 to E399 stay engine-specific (spec 1).
+**Issue codes.** E450 to E499 and W450 to W499 are reserved for spec 6, each with its pass; codes that need the geometry are pass `prepare`, never schema or meaning (#313). E300 to E399 stay engine-specific (spec 1). The complete-issue-code fixture is extended with them.
 
 | Code | Pass | Meaning |
 | --- | --- | --- |
@@ -131,14 +132,14 @@ A model holds data only: no key takes engine input text (an `.inp` deck, an Open
 | E452 | prepare | A support and a load act on the same component of motion of the same entity |
 | E453 | meaning | A material lacks a property its physics entry needs (spec 7 rule 1); the issue names the property |
 | E454 | prepare | A static or buckling step leaves a body free to move as a rigid body |
-| E455 | prepare | The mesh's minimum quality is below the engine's limit |
-| E456 | prepare | The predicted peak memory exceeds `run_memory_limit_bytes` |
+| E455 | prepare | The mesh has an inverted element: minimum SICN at or below 0 |
+| E456 | prepare | The predicted peak memory, times 1.5, exceeds `run_memory_limit_bytes`. Applied from 10,000 equations, on memory only, never on predicted time. Its hint offers a lower fidelity or a remote target |
 | E457 | meaning | A physics entry, load, support or analysis kind is not supported by the chosen engine (`Capabilities.catalogue`) |
 | E458 | load | A material library record has no source or no licence |
-| W459 | prepare | The predicted peak memory is within a factor of two of `run_memory_limit_bytes`; the run may fail |
 | W460 | results | A result passes the sanity bound: a displacement larger than the model's bounding-box diagonal in a small-strain step, or a non-finite value. A `collect` warning, listed after the `validate` warnings |
 | W461 | prepare | The predicted time is above `run_time_limit_s`; the run will be stopped at the limit (E192) unless the user raises it in Settings |
 | W462 | meaning | A model temperature lies outside a material record's temperature range |
+| W463 | prepare | The mesh's minimum SICN is below 0.1, or below the engine's stated limit |
 
 **E454, the rigid-body check.**
 - Each support kind removes stated rigid motions, as read from the support's kind and its region's geometry. A `fixed` face removes all of them; a symmetry plane removes the translation along its normal and the two rotations about axes in the plane. Annex A lists each support kind's motions.
@@ -148,49 +149,62 @@ A model holds data only: no key takes engine input text (an `.inp` deck, an Open
 
 The check comes from the CalculiX trial: a model with no supports ran to exit 0 and returned displacements of 1.7e11 mm. A misspelt keyword was also ignored with exit 0 (`spec-6-annex-a-calculix.md`). The model holds no deck text, so a misspelt keyword can only come from an adapter defect; adapter tests check every keyword the adapter writes against the engine's manual.
 
-## Spec 1 edits when this lands (Proposed, Q8)
+## Spec 1 edits when this lands (Proposed, #313, #314)
 
 Each edit lands with its milestone, with a compat test (`tests/compat/`):
 
 - "Top-level keys": the physics keys and domains above, in the next free minor format version.
-- "Validation issues": the `prepare` pass and E450 to E458, W459 to W462; the passes list gains `prepare` and `results`.
-- "Before a run exists" and "Where each method runs": the prepare step, its worker, cache and refusal as E172 is refused.
+- "Validation issues": the `prepare` pass and E450 to E458, W460 to W463; the passes list gains `prepare` and `results`.
+- "Before a run exists" and "Where each method runs": the prepare job, its worker, cache and refusal as E172 is refused.
 - `run.fidelity`: `sketch`, `standard` and `detailed` for physics domains; E173 reads the chosen adapter's `Capabilities.fidelities` instead of a constant.
 - "Metric names": the region and time statistics above; `model` reserved as a region id.
-- "Run folder and results": `mesh/model.msh` (the manager's) and `fields/` (copied by the manager from `engine/` after `collect`); the manifest keys `mesh_sha256`, `geometry_files`, `engine.build` and `materials`.
-- `Results`: the fields below, additive as spec 5's `method`.
-- `Capabilities`: the fields of "Field-solver adapter contract".
-- Settings (spec 3): `prepare_time_limit_s`.
+- "Run folder and results" and "Files": `mesh/model.msh` and `fields/` (`.vtu`, `.pvd`, `.vtm`), both the manager's; raw engine output stays in `engine/`. The manifest only gains fields: `mesh_sha256`, `geometry_files`, `engine.build`, `materials`.
+- "Identical runs": fields compare array-equal.
+- `Results` and `Capabilities`: the fields of "Field-solver adapter contract", each with a default. `GET /v1/engines` only gains fields; `tests/compat/api/v1` is re-recorded with additions only.
 
-## Material data (Proposed, Q7)
+## Material data (Proposed, #312)
 
-Spec 7 "Material data" defines the record and the property names. The starter library ships only records whose licence allows redistribution (Q7). A thermodynamic database for annex E is a file in the library with its own licence and notice; the Fe–C database is ODbL 1.0 (spec 7).
+Spec 7 "Material data" defines the record and the property names. The starter library ships only records whose licence allows redistribution (#312). A thermodynamic database for annex E is a file of its own with its licence and notice; the Fe–C database is ODbL 1.0 (spec 7).
 
-## Results and viewer (Proposed, Q9)
+## Results and viewer (Proposed, #314)
 
-- **Fields in the run folder.** `collect` returns `Results.fields`, a folder inside `engine/` holding:
+Decided by #314 (2026-12-04, a variant of option A).
+
+- **Fields in the run folder.** `collect` returns `Results.fields`, file references under `engine/`, never arrays in memory. The manager converts and copies them to `runs/<rid>/fields/`:
   - one `.vtu` per output time;
   - a `.pvd` time index;
-  - for each named region, a 0/1 array `region_<id>` on the cells of its dimension. Faces and edges are written as their own blocks of a `.vtm`, so face regions and overlapping regions are both represented, and no sidecar is needed.
+  - faces and edges as their own blocks of a `.vtm`;
+  - for each named region, a 0/1 array `region_<id>` on the cells of its dimension, so face regions and overlapping regions are both represented.
 
-  The manager copies the folder to `fields/` in the run folder. Fields are in SI. `collect` also returns `Results.provenance` (the engine's package build, each material record's source), which the manager writes to the manifest. The adapter never writes outside `engine/` (spec 1).
-- **Scalars, profiles and spectra.** Scalars go to the spec 1 tables by metric name. Profiles (a field along a line, such as roll crown across the width) and spectra are tables with their own layouts, defined with the first annex that needs them (`spec-6-rolling-mill-case.md`).
+  `region_<id>` names result arrays. The `r_<id>` names of "Geometry and named regions" are a different layer: names inside an engine's own files.
+- **Units.** Coordinates and fields are stored in SI, with each array's unit named in the index. The interface chooses display units.
+- **Provenance.** `Results.provenance` (the engine's package build, each material record's source) is optional; the manager writes it to the manifest. The adapter never writes outside `engine/` (spec 1).
+- **Scalars, profiles and spectra.** Scalar outputs go through the existing `replications` table and the `summary.json` metrics, so objectives, constraints, findings and studies work unchanged. Profiles (a field along a line, such as roll crown across the width) and spectra are tables with their own layouts, defined with the first milestone that needs them (P3-4; `spec-6-rolling-mill-case.md`).
 - **Readers per engine.**
-  - CalculiX: an Ithax `.frd` reader is still to be written. It is checked against the `.dat` values to six significant digits, the agreement ccx2paraview 3.2.0 reached on displacements before it crashed on stresses with numpy 2.5.
+  - CalculiX: Ithax's own `.frd` reader, still to be written. It is checked against the `.dat` values to six significant digits, the agreement ccx2paraview 3.2.0 reached on displacements before it crashed on stresses with numpy 2.5.
   - OpenFOAM: VTK's own reader, which keeps patch names.
   - Others: in their annexes.
 
-  Reading a file format is not a solver.
-- **Routes** (Proposed, Q9; each with an MCP tool and a parity test, C6):
+  Neither ccx2paraview (GPL-3.0, broken with current numpy) nor meshio is a dependency. Reading a file format is not a solver. VTKHDF is revisited for large transient results.
+- **Routes**, under `/v1/runs/{rid}/`:
 
-  | Route | Returns |
-  | --- | --- |
-  | `GET /v1/projects/{pid}/runs/{rid}/fields` | Index: output times, arrays with units, regions |
-  | `GET .../fields/surface` | The outer surface, decimated, as binary VTP |
-  | `GET .../fields/{array}?time=<i>` | One array at one time, as Float32 |
-  | `POST .../fields/probe` | Values at points or along a line, as JSON |
+  | Route | Returns | MCP tool |
+  | --- | --- | --- |
+  | `GET /v1/runs/{rid}/fields` | The index, through `strict_json`: times, and arrays each with unit, components, location, and min and max per time | Yes, with a parity test |
+  | `GET /v1/runs/{rid}/fields/surface` | The outer surface as binary VTP, with an id (ETag or hash) | No |
+  | `GET /v1/runs/{rid}/fields/arrays/{array}?time=<i>` | One array at one time, as little-endian Float32 in the surface's point order; the request names the surface's id; components and count in headers or the index | No |
+  | `POST /v1/runs/{rid}/fields/probe` | Values at points, as float64 from the full-resolution result, through `strict_json`; `null` outside the mesh; a per-request point cap, with 400 above it | Yes, with a parity test |
 
-  A run not `done` is E188, as for tables. The surface is decimated once, after `collect`, in the manager's child process. The limits are 200,000 triangles and 16 MB per response.
+  - Array names are spec 1 identifiers.
+  - An unknown run, array or time is 404. A finished run without fields answers 200 with empty lists. A run not `done` is E188, as for tables. No new issue codes.
+  - Over the size limit the service decimates instead of erroring. The limits, 200,000 triangles and 16 MB per response, are reversible defaults; they go into spec 3's tier table once measured.
+  - The surface is decimated once, after `collect`, in the manager's child process.
+  - The index and probe shapes are recorded in `tests/compat/api/v1/`, with one test fixing the binary routes' content types and headers.
+  - The VTP and Float32 routes are not MCP tools, as `/v1/licences` is not.
+- **Not covered yet:**
+  - slices;
+  - spec 5's multibody preview (per-body surfaces, seven numbers per body per frame), which stays in the backlog with its own routes or a mapping onto these.
+- **Before this text binds:** one transient result with two overlapping regions (per-region arrays, `.pvd` and `.vtm`) is round-tripped through PyVista, checking member counts and summed cell volume. `spec-6-trials/formats` does not yet exercise this.
 - **Interface.** vtk.js draws the surface and fields.
   - In the trial, vtk.js 38.1.1 and three.js 0.187.0 both rendered with WebGL2, in software, in headless Chromium and in Playwright's WebKit.
   - WebGL was not tried in Tauri's WebKitGTK window or under WSL 2. A desktop-shell check runs before the viewer milestone.
@@ -199,7 +213,7 @@ Spec 7 "Material data" defines the record and the property names. The starter li
 - **Report images.** PyVista renders off screen, in a child process. In the trial EGL and Xvfb both rendered; OSMesa ended in a segmentation fault where its library was missing. The Linux package depends on Mesa's EGL libraries.
 - **Signals and spectra.** A time series from a transient run, or a measured signal, can be turned into a spectrum (numpy FFT, windowed), with a rotating machine's order frequencies drawn on it. This is a calculator under spec 7 rule 6.
 
-## Resource estimator (Proposed, Q8)
+## Resource estimator (Proposed, #313)
 
 - **Model.** For each engine, element order, analysis kind, solver option and thread count, the adapter carries data `(m0, a, b, t0, c, d)`. Memory is `max(m0, a·nᵇ)` and CPU time is `max(t0, c·nᵈ)`.
   - n is the engine's problem size, computed by an adapter function `problem_size(mesh summary, analysis)`: equations for implicit finite elements, cells × iterations for CFD, elements × steps for explicit dynamics, particles × steps for DEM.
@@ -219,22 +233,21 @@ Spec 7 "Material data" defines the record and the property names. The starter li
 
   Calibration is a non-gating CI job (`.github/workflows/spec6-trials.yml`, job `estimator`). The constants are data in the adapter, changed with the engine version.
 - **Use** (in the prepare step).
-  - If the predicted memory exceeds `run_memory_limit_bytes` (spec 3), the run is not created (E456).
-  - If it is within a factor of two of the limit (the estimator's stated accuracy), W459 warns.
-  - If the predicted time exceeds `run_time_limit_s`, W461 warns.
+  - If the predicted memory, times 1.5, exceeds `run_memory_limit_bytes` (spec 3), the run is not created (E456, #313). The check applies from 10,000 equations, where the estimator's accuracy was measured.
+  - If the predicted time exceeds `run_time_limit_s`, W461 warns. Time never refuses a run.
   - The app offers the coarser mesh preset or a remote target.
   - For a `remote` target, the estimate is compared with the memory the target reports; until it reports one, E456 is not applied there.
 
-## Coupling (Open, Q1)
+## Coupling (Open, #306)
 
 preCICE 3.5.0 moved data between two solver processes correctly in the trial: radial-basis mapping reproduced a linear field to 8.9e-16 (`spec-6-coupling-precice.md`). Each coupled solver runs as its own process. Ithax writes `precice-config.xml` and each solver's adapter configuration, and records the coupling settings and preCICE's iteration logs in the manifest. Two findings keep coupling Open:
 
-- preCICE's OpenFOAM adapter supports only the ESI line, while annex I needs the Foundation line (Q1).
+- preCICE's OpenFOAM adapter supports only the ESI line (as the research note quotes it; precice.org was not reachable to the judge), while annex I needs the Foundation line. #306 keeps Foundation 14 only; when the coupling milestone is scheduled, preCICE's adapter support is read again, and adding ESI then is a new owner decision.
 - Its CalculiX adapter is a patched GPL-3.0 build of CalculiX 2.20 (`ccx_preCICE`). Its Ubuntu 24.04 package lists dependencies that cannot be installed there.
 
 Coupling follows spec 5's conditions for stepping engines together, plus two of its own: a published FSI or conjugate-heat benchmark with a known answer, and no nearest-neighbour mapping in benchmarks.
 
-## Fidelity ladder (Proposed, Q8)
+## Fidelity ladder (Proposed, #313)
 
 For a physics model, the fidelity is a choice of mesh preset and element order within one model and one adapter. It never means another geometry:
 
@@ -249,7 +262,7 @@ For a physics model, the fidelity is a choice of mesh preset and element order w
 - The label is `<Level>: <engine> <version>, <Results.method>`. The method text comes from the adapter (spec 5): for example "Standard: CalculiX 2.24, static, C3D10, 300114 equations". Numbers are written without separators.
 - Spec 7's calculators (the Sketch rolling formulas, machine elements) are a separate kind of program. They wait on spec 5's decision on where calculators live (#234, item 6) and are not a fidelity of a field model.
 
-## Field-solver adapter contract (Proposed, Q8)
+## Field-solver adapter contract (Proposed, #313)
 
 Physics adapters implement the spec 1 contract (`capabilities`, `validate`, `translate`, `run`, `collect`) unchanged. `Capabilities` gains additive fields:
 
@@ -257,7 +270,7 @@ Physics adapters implement the spec 1 contract (`capabilities`, `validate`, `tra
 | --- | --- | --- |
 | `catalogue` | `dict[str, tuple[str, ...]]` | Spec 7 entry id to the analysis kinds the adapter supports it in |
 | `mesh_elements` | `tuple[str, ...]` | Gmsh element types and orders accepted |
-| `mesh_min_quality` | `float` | The minimum SICN below which it refuses a mesh (E455) |
+| `mesh_min_quality` | `float` | The minimum SICN below which it warns (W463), if above 0.1 |
 | `fidelities` | `tuple[str, ...]` | Levels offered (default `("standard",)`) |
 | `calibrated_workers` | `tuple[int, ...]` | Thread counts the estimator constants exist for; `parallel_modes` is unchanged |
 | `estimator` | data | The constants of "Resource estimator", keyed by element order, analysis kind, solver option and threads |
@@ -267,7 +280,9 @@ Physics adapters implement the spec 1 contract (`capabilities`, `validate`, `tra
 
 `Results` gains `fields` (a path inside `engine/`) and `provenance` (a dict); the manager writes both out, as "Results and viewer" says.
 
-Every annex engine runs as a separate process through its own files (`invocation` `process`). The libraries of Q2 are imported only in worker processes: Gmsh in the prepare worker, pycalphad and kawin in the run worker. The adapter:
+Every annex engine runs as a separate process (`invocation` `process`), as spec 1's engine licence rule defines one (#307): either the engine's own program, driven through its files or command line; or a driver that lives in its own directory with its own licence file, is licensed apart from Ithax's AGPL under permissive terms compatible with every licence loaded in its process, imports nothing from `ithax`, talks to Ithax only through files, pipes or sockets, and loads no module whose licence conflicts with the engine's. One check enforces the driver's form: no `ithax` import, a licence file present, imports limited to a recorded list. The session that lands the check applies it to the #291 SCIP worker and the planned OpenSim worker, or files an issue for each that fails.
+
+The libraries #307 allows are imported only in worker processes: Gmsh in the prepare worker; pycalphad, kawin, Cantera and pyroomacoustics in the run worker; VTK and PyVista in the manager's child process. Each needs a decision record naming the licence file read (never metadata alone), "-only" or "-or-later", and its bundled code. When pycalphad is bundled, its `pycalphad/tests/databases/` folder (55 `.tdb` and 7 `.dat` files, some ODbL, some without a licence) is removed and a package test fails if one is present, and the LGPL and GPL texts and source pointers of GMP, MPFR, MPC and FLINT, with the LLVM and zstd notices, go into `packaging/linux/licences.json` and `python-licences`. When VTK and Cantera are bundled, the third-party notices their wheels omit are added (VTK's 36 libraries; SUNDIALS, HDF5, OpenBLAS). The adapter:
 
 - sets up the engine's environment in a child shell, never in the service's own environment (OpenFOAM's `etc/bashrc`);
 - writes every input file from the model, inside `engine/`;
@@ -287,12 +302,13 @@ Decided by #308 (2026-12-04, option A with conditions). The environment manager 
 | Route | Engines | How pinned | Run in this research |
 | --- | --- | --- | --- |
 | conda-forge through micromamba, user-level | CalculiX 2.24; code\_aster 18.1, the `nompi` build only | Build string and SHA-256 from `repodata.json` | Yes, both |
-| PyPI wheel in its own environment, user-level | LAMMPS (it needs the mpich wheel and `LD_LIBRARY_PATH` set to its library), Kratos (annex D, process only: BSD-4-Clause), PyRolL and ROSS (spec 7) | Version and wheel SHA-256 | Yes, all four |
-| A vendor's signed Ubuntu repository, needs root | OpenFOAM 14 (Foundation) | Package version and build; `.deb` SHA-256 | Yes |
+| PyPI wheel, user-level, on request | Gmsh 4.15.2, SHA-256 pinned, never in the Linux package or the AppImage until a lawyer has read the Blossom terms and the missing third-party texts (#307) | Version and wheel SHA-256 | Yes |
+| PyPI wheel in its own environment, user-level | LAMMPS (it needs the mpich wheel and `LD_LIBRARY_PATH` set to its library), Kratos (annex D, only through a separate driver under spec 1's rule, #307), PyRolL and ROSS (spec 7) | Version and wheel SHA-256 | Yes, all four |
+| A vendor's signed Ubuntu repository, needs root | OpenFOAM 14 (Foundation) from the Foundation's signed apt repository (signed index, or SHA-256 checked against it); never bundled (#306) | Package version and build; the line and release ("Foundation", "14") and the build recorded in each run's manifest | Yes |
 | A pinned `.deb` from the project's GitHub release, needs root | preCICE 3.5 | `.deb` SHA-256 | Yes |
-| Source build from a pinned tag | Elmer 26.2 (878 s in the trial); AdditiveFOAM 2.0 with ExaCA | Tag, commit and archive SHA-256 | Elmer yes; AdditiveFOAM not run (refused in the research container; the trials workflow's manual job builds it) |
+| Source build from a pinned tag, on the user's machine | Elmer 26.2 (878 s in the trial); AdditiveFOAM 2.0 with ExaCA (no prebuilt binary shipped, no tutorial dictionary copied: the adapter writes every dictionary, #306) | Tag, commit and archive SHA-256 | Elmer yes; AdditiveFOAM not run (refused in the research container; the trials workflow's manual job builds it) |
 | None yet | SU2 and DAMASK (no route without ParMETIS); `ccx_preCICE` (its Ubuntu 24.04 package lists dependencies that cannot be installed); Yade (until annex F settles its open TCP ports 9000 and 21000) | — | SU2 and Yade ran in the research only through routes not adopted here |
-| The user installs it from its vendor | DWSIM (annex H): Ithax detects it at the user's path and only links to DWSIM's own download | Ithax checks the version it finds | Yes |
+| Not adopted | DWSIM (annex H): neither adopted nor downloaded until the lawyer has read its bundled parts (#307); if then adopted, Ithax detects it at the user's path and only links to its download (#308) | — | Yes, in the research only |
 
 - **A route is confirmed** only once it has run in a trial or a non-gating CI job; any other route is marked "not run", as in the table.
 - **No silent root installs.** For a route that needs root (OpenFOAM 14, preCICE), the environment manager shows the exact commands, pins and checksums, and the user runs or approves them. User-level routes (conda-forge, PyPI) are preferred where one exists.
@@ -301,7 +317,8 @@ Decided by #308 (2026-12-04, option A with conditions). The environment manager 
   - The MPI build of code\_aster on conda-forge links ParMETIS; its `nompi` build does not, so code\_aster runs on one process.
   - Every conda-forge SU2 8.x build compiles ParMETIS in (`docs/research/spec-6-7-council/licences.md`, F1), so SU2 waits for a ParMETIS-free build.
   - DAMASK waits because it has no verified route; the council found conda-forge's PETSc 3.26 builds depending on `parmetis` (F2).
-- **Never downloaded:** OpenCourant's released package, whose deck reader and H3D libraries Siemens licenses for use only, with no right to redistribute (#309); DWSIM, whose bundled parts await the lawyer.
+- **Never installed:** OpenCourant's released package, or any build linking `libhm_reader`, `libh3dwriter` or `libh3dreader`; CI installs none of them either (#309). Their Siemens licence grants use only and is silent on redistribution.
+- **The licences page** names OpenFOAM, the OpenFOAM Foundation, Scotch and AdditiveFOAM (ORNL), and carries the OPENFOAM trademark acknowledgement, whose wording is verified first; Ithax claims no endorsement (#306). It also carries "This product includes Kratos Multi-Physics technology", in any advertising of a Kratos-backed feature too (#307).
 - **WSL 2.** Every route is a Linux route and runs under WSL 2 as on Linux (owner decision of 2026-11-16, #207). None was tried under WSL 2. An acceptance row below covers it.
 - Option C of #308 (ParMETIS builds after a lawyer's reading) may reopen after the legal review. Publishing an Elmer build artefact is a separate annex G question.
 
@@ -312,13 +329,13 @@ Each annex is its own short spec, written when its turn comes, from the notes be
 | Annex | Covers | First engine | Then | Licence (as read) | Run | Note |
 | --- | --- | --- | --- | --- | --- | --- |
 | A | Structural and thermal, with contact and friction; bearing and EHL calculators (#311) | CalculiX 2.24 | code\_aster 18.1 (sequential build) as a cross-check (F18, #122) and for viscoelasticity and metallurgy; ROSS 3.2 for fluid-film bearings and Elmer ReynoldsSolver for films, planned with no milestone (#311) | CalculiX **GPL-2.0-only** (about 1,110 source headers say "version 2"; conda-forge's or-later is wrong); code\_aster GPL-3.0-or-later; ROSS Apache-2.0 | Yes: seven benchmarks; code\_aster equal to CalculiX on one mesh to six digits | `spec-6-annex-a-calculix.md`, `spec-6-annex-a-code-aster.md` |
-| B | Fluid flow and coupled heat transfer | OpenFOAM 14, Foundation line (Q1) | SU2 8.5 for compressible flow and adjoint shape optimisation; it waits for a build without ParMETIS (#308) | OpenFOAM GPL-3.0-or-later; SU2 LGPL-2.1-or-later (the conda recipe's GPL is wrong) | Yes: Poiseuille second order, cavity within 0.0048 of Ghia's u, duct 1.3 % | `spec-6-annex-b-openfoam.md` |
-| C | Explicit dynamics and sheet forming | OpenCourant, the maintained fork of OpenRadioss, after its first formal release (Q4) | None adopted; Kratos or MOOSE if OpenCourant stalls | AGPL-3.0-or-later; its released starter needs Siemens's proprietary deck reader, and the open reader built from source crashed on every deck (Q4) | Yes: elastic bar on a wall within 0.11 %; copper rod shortening +2.6 % against a code-to-code reference, on one coarse mesh | `spec-6-annex-c-explicit.md` |
-| D | Bulk forming with automatic remeshing | Orchestration over annex A or C engines, with Mmg as remesher and field transfer by Kratos (rule 7); PyRolL 3.1, planned for hot groove rolling, not the rolling template's engine (#311) | code\_aster `PROJ_CHAMP` for transfer | Mmg LGPL-3.0-or-later; Kratos BSD-4-Clause, with an advertising clause and no licence file in its wheels, bundling Mmg 5.5.1 (Q2); PyRolL BSD-3-Clause | Transfer only: nodal field exact (1.8e-15), closest-point integration-point transfer 0.12 on a field of range 3 | `spec-6-annex-d-remeshing.md`, `spec-7-forming-friction.md` |
+| B | Fluid flow and coupled heat transfer | OpenFOAM 14, Foundation line only (#306); never bundled | SU2 8.5 for compressible flow and adjoint shape optimisation; it waits for a build without ParMETIS (#308) | OpenFOAM GPL-3.0-or-later; SU2 LGPL-2.1-or-later (the conda recipe's GPL is wrong) | Yes: Poiseuille second order, cavity within 0.0048 of Ghia's u, duct 1.3 % | `spec-6-annex-b-openfoam.md` |
+| C | Explicit dynamics and sheet forming | OpenCourant, the maintained fork of OpenRadioss, once both gates of #309 hold: a formal release (v2026.1 or later, pinned by URL and SHA-256) and an open-reader starter that reads Ithax's decks | None adopted; Kratos or MOOSE if OpenCourant stalls | AGPL-3.0-or-later; its released starter needs Siemens's proprietary deck reader, never installed; the open reader built from source crashed on every deck (#309) | Yes: elastic bar on a wall within 0.11 %; copper rod shortening +2.6 % against a code-to-code reference, on one coarse mesh | `spec-6-annex-c-explicit.md` |
+| D | Bulk forming with automatic remeshing | Orchestration over annex A or C engines, with Mmg as remesher and field transfer by Kratos (rule 7); PyRolL 3.1, planned for hot groove rolling, not the rolling template's engine (#311) | code\_aster `PROJ_CHAMP` for transfer | Mmg LGPL-3.0-or-later; Kratos BSD-4-Clause, with an advertising clause and no licence file in its wheels, bundling Mmg 5.5.1 (#307: through a driver only); PyRolL BSD-3-Clause | Transfer only: nodal field exact (1.8e-15), closest-point integration-point transfer 0.12 on a field of range 3 | `spec-6-annex-d-remeshing.md`, `spec-7-forming-friction.md` |
 | E | Materials and metallurgy | pycalphad 0.12 for equilibria; code\_aster for transformations and hardness | DAMASK 3.1 for crystal plasticity, once it has a verified route without ParMETIS (#308); kawin 0.5 for precipitation, after the annex E benchmarks (#315) | pycalphad MIT (symengine bundles LGPL-3.0-or-later libraries); DAMASK **AGPL-3.0-or-later** | Yes: Fe–C eutectoid 999.69 K at 0.762 wt% C, eutectic 1421.31 K, against 999.68 K and 1421.31 K published | `spec-6-annex-e-materials.md` |
 | F | Particles and bulk solids | LAMMPS with its GRANULAR package (#308) | Yade, once its open TCP ports are settled; LIGGGHTS-PUBLIC not adopted (last code commit 2023-04) | LAMMPS **GPL-2.0-only**; Yade, LIGGGHTS GPL-2.0-or-later | Yes: Hertz contact time within 1.8e-8 in all three | `spec-6-annex-f-particles.md` |
 | G | Electromagnetics | Elmer 26.2 (source build) | GetDP 3.2 for 2D; openEMS for radio frequency (not run) | Elmer library and its EM, Helmholtz and acoustics modules LGPL-2.1-or-later, nine modules GPL-2.0-or-later; GetDP GPL-2.0-or-later; openEMS GPL-3.0-or-later | Yes: coaxial line capacitance and inductance, Elmer equal to GetDP | `spec-6-annex-g-electromagnetics.md` |
-| H | Chemical process flowsheets | DWSIM 9.0, installed by the user and detected by Ithax (#308) | IDAES 2.13 (to try); Cantera 3.2 for reacting-gas calculations | DWSIM GPL-3.0-or-later, bundling EPL, Artistic-2.0 and unlicensed parts; IDAES BSD-3-Clause-LBNL; Cantera BSD-3-Clause | Yes: DWSIM headless on Linux; Cantera flame temperature 2224.6 K against a computed 2224.25 K | `spec-6-annex-h-flowsheets.md` |
+| H | Chemical process flowsheets | None adopted: DWSIM 9.0 waits for the lawyer's reading of its bundled parts (#307) | IDAES 2.13 (to try); Cantera 3.2 for reacting-gas calculations | DWSIM GPL-3.0-or-later, bundling EPL, Artistic-2.0 and unlicensed parts; IDAES BSD-3-Clause-LBNL; Cantera BSD-3-Clause | Yes: DWSIM headless on Linux; Cantera flame temperature 2224.6 K against a computed 2224.25 K | `spec-6-annex-h-flowsheets.md` |
 | I | Casting, welding and additive manufacturing; injection-moulding calculators, each once a published worked example is found (#311) | AdditiveFOAM 2.0 with ExaCA 2.0 on OpenFOAM 14 | OpenFOAM 14's `solidificationMelting` model for casting | AdditiveFOAM GPL-3.0-or-later; ExaCA MIT | No: building it was outside this session's permissions; the trials workflow's manual job `additivefoam` builds it | `spec-6-annex-i-manufacturing.md` |
 
 Not adopted, with the reason in the note named:
@@ -330,7 +347,7 @@ Not adopted, with the reason in the note named:
 - Code\_Saturne: source build only.
 - CFDEMcoupling-PUBLIC: it is held at OpenFOAM 6.
 
-Shared services: Gmsh GPL-2.0-or-later with a linking exception, recorded as a `LicenseRef` (`LICENSE.txt` of the 4.15.2 wheel; Blossom and TetGen/BR, compiled in with "for use in Gmsh" terms, are for the lawyer, Q2); preCICE LGPL-3.0-only; VTK BSD-3-Clause; vtk.js BSD-3-Clause (its `spark-md5` taken under MIT).
+Shared services: Gmsh GPL-2.0-or-later with a linking exception, recorded as a `LicenseRef` (`LICENSE.txt` of the 4.15.2 wheel; Blossom and TetGen/BR, compiled in with "for use in Gmsh" terms, are for the lawyer, #307; Gmsh's exception covers Netgen, METIS, OpenCASCADE and ParaView only, not MED, PETSc or Blossom, and TetGen/BR is relicensed under Gmsh's terms in `CREDITS.txt`, a lower-risk confirmation); preCICE LGPL-3.0-only; VTK BSD-3-Clause; vtk.js BSD-3-Clause (its `spark-md5` taken under MIT).
 
 ## Deferred domains (#311)
 
@@ -382,9 +399,9 @@ The owner's prototype, PhysicRollModel (commit `b531427`, Apache-2.0), screens s
 
   Two of its product ideas, measured observations kept beside a run and separate assessment axes (applicability, numerical verification, qualification), would touch `/v1`. They are a follow-up for the owner, not proposed here.
 
-## Service, MCP and interface (Proposed, Q9)
+## Service, MCP and interface (Proposed, #314)
 
-Every Phase 3 feature has a thin `/v1` route and an MCP tool with a parity test (C6): geometry rebuild, regions (list, evaluate, the `prepare` flag of validate), meshing, materials, the estimate and the field routes above. The interface's screens are left to each milestone's design step. Picking a face in the viewer to create a `pick` region needs a trial before the geometry milestone.
+Every Phase 3 feature has a thin `/v1` route, and an MCP tool with a parity test where #314 allows one (C6): geometry rebuild, regions (list, evaluate), the prepare job (`POST /v1/projects/{pid}/prepare`), materials, the estimate, and the field index and probe. The interface's screens are left to each milestone's design step. Picking a face in the viewer to create a `pick` region needs a trial before the geometry milestone.
 
 ## Benchmarks (Proposed per annex)
 
@@ -426,7 +443,7 @@ Still to do, each before its own annex spec:
 - **#122, structures end to end.** code\_aster from a STEP file; a CalculiX result through the Ithax `.frd` reader into VTU and vtk.js in the Tauri shell.
 - **Interface study per annex.** How PrePoMax, FreeCAD FEM and others guide setup. Annex A's is in its note; the others are not done.
 - **Annex C:**
-  - a starter built with the open deck reader that reads the decks Ithax writes (Q4);
+  - the gates of #309, checked when annex C starts: a formal OpenCourant release pinned by URL and SHA-256 (AGPL-3.0-or-later, `process`), its upkeep re-read; a starter built with the open deck reader that reads the decks Ithax writes; `readelf -d` on starter and engine shows no Siemens library; H3D output off, results through `anim_to_vtk` and `th_to_csv`; every `extlib` component the build fetches with its licence read, any Siemens-licensed one stopping the build. Ithax does not repair the open reader. If the gates do not hold when annex C would be scheduled, a new owner decision chooses a fallback (MOOSE, or Kratos through a driver);
   - a Taylor test with a measured final length, from the paper's numbers.
 - **Annex D:**
   - a forming run with a remesh in the loop;
@@ -443,19 +460,19 @@ Still to do, each before its own annex spec:
 
 ## Owner decisions
 
-Ten blocking questions, each filed as an "Owner decision" GitHub issue on 2026-12-03 with its options, a recommended default and the date the default applies (2026-12-05). The options are in each issue; the default is the first. The owner delegated these decisions to a judge; a row marked "Decided" gives its verdict, which the owner may overrule. Each verdict is recorded in `docs/research/spec-6-7-owner-decisions.md` until the decision records of #244 exist.
+Ten blocking questions, each filed as an "Owner decision" GitHub issue on 2026-12-03 with its options, a recommended default and the date the default applies (2026-12-05). The options are in each issue; the default is the first. The owner delegated these decisions to a judge; every row gives its verdict, which the owner may overrule. The verdicts are not legal advice; each stays subject to the lawyer's review before the first public release (F4). Each verdict is recorded in `docs/research/spec-6-7-owner-decisions.md` until the decision records of #244 exist.
 
 | # | Question | Recommended default | Blocks | Issue |
 | --- | --- | --- | --- | --- |
-| Q1 | One OpenFOAM line or two | Foundation 14 only; coupling with OpenFOAM waits until preCICE's adapter supports a current Foundation release | Annexes B and I; coupling | #306 |
-| Q2 | Where engine code may run, and which libraries are imported: Gmsh (with Blossom, TetGen/BR and missing notices), pycalphad (with LGPL-3.0-or-later libraries and NIMS databases), kawin, VTK, PyVista, Cantera, pyroomacoustics; and whether a driver script Ithax writes, which imports an engine whose licence is not AGPL-compatible (Kratos BSD-4-Clause, DWSIM's EPL parts), counts as a separate process | Accept the libraries, each only in a worker process, each recorded with the file read; pycalphad bundled without its NIMS and COST507 databases; Gmsh installed by the environment manager, not bundled, until a lawyer reads Blossom and TetGen/BR. A separate process is the engine's own program, or a driver licensed apart from Ithax under the engine's terms; spec 1's rule says so and a check enforces it | Geometry, meshing, results; annexes D, E, H | #307 |
+| Q1 | One OpenFOAM line or two | **Decided 2026-12-04 (A with conditions):** Foundation 14 only, never bundled, from the Foundation's signed apt repository; coupling with OpenFOAM stays Open; AdditiveFOAM built on the user's machine; the licences page names OpenFOAM, the Foundation, Scotch and AdditiveFOAM, with the trademark acknowledgement | Annexes B and I; coupling | #306 |
+| Q2 | Where engine code may run, and which libraries are imported | **Decided 2026-12-04 (A with changes):** spec 1's rule defines a separate process (the engine's own program, or a separately licensed driver) with a check; Gmsh, pycalphad, kawin, VTK, PyVista, Cantera and pyroomacoustics in worker processes, each with a decision record; Gmsh on request from PyPI, never bundled until the lawyer reads Blossom; Kratos through a driver; DWSIM not adopted | Geometry, meshing, results; annexes D, E, H | #307 |
 | Q3 | Engine choices and installation | **Decided 2026-12-04 (A with conditions):** the "Engine installation" section as revised; no ParMETIS, refused mechanically; no silent root installs; engines on demand; a route is confirmed only once it has run | Environment manager; annexes A, B, F, G, H | #308 |
-| Q4 | Annex C on OpenCourant, whose released starter needs a proprietary reader that may not be redistributed | The environment manager never downloads the released package; annex C uses only a starter built with the open reader, once one reads Ithax's decks (in the trial it crashed on every deck); start annex C after OpenCourant's first formal release | Annex C | #309 |
+| Q4 | Annex C on OpenCourant, whose released starter needs a proprietary reader | **Decided 2026-12-04 (A):** no released OpenCourant package through Ithax; annex C starts only when a formal release and an open-reader starter that reads Ithax's decks both exist | Annex C | #309 |
 | Q5 | Guide rule 7 for physics: field transfer, scalar root finding in calculators, weak-form engines | **Decided 2026-12-04 (A, stricter text):** rule 7 rewritten in the build guide: one bracketing SciPy root finder through one helper for an implicit formula in one unknown; field transfer only by an engine or one named library routine, gated by a transfer benchmark; weak-form engines research only | Annex D; rolling calculators | #310 |
 | Q6 | New domains placed in annexes | **Decided 2026-12-04 (a variant of C):** no annex J; acoustics deferred ("Deferred domains"); bearing and EHL calculators in annex A; the roll-bite film in spec 7's Rolling group; ROSS and Elmer ReynoldsSolver planned with no milestone; PyRolL a planned hot-rolling engine under annex D, not the rolling template's; injection moulding in annex I, calculators only, each once a worked example is found | Spec 0's annex list stays A to I | #311 |
-| Q7 | Licences for material data and standards | Accept CC0, CC BY and NIST non-SRD data (public domain in the US only); ODbL and CC BY-SA data each in its own file with its notice kept, and the ODbL §4.3 notice on results computed from it; no coefficients from paywalled papers until a lawyer reads the EU database right; calculators re-derive formulas and never copy a table or chart, from a standard or a textbook | Material library; annex E; machine-element calculators | #312 |
-| Q8 | The physics model file, the prepare step and the adapter contract | As the sections "The prepare step" to "Field-solver adapter contract", with the spec 1 edits listed | Every physics milestone | #313 |
-| Q9 | Result format and the viewer's `/v1` routes | VTU, `.vtm` and `.pvd` with `region_<id>` arrays; the four routes above, each with an MCP tool | Results and viewer | #314 |
+| Q7 | Licences for material data and standards | **Decided 2026-12-04 (A, narrowed):** CC0, CC BY 4.0, ODbL 1.0 with DbCL 1.0, NIST non-SRD; CC BY-SA not admitted until a template needs it; NIST SRD, self-use, unread terms and paywalled tables refused; calculators re-derive formulas, copy no table, and claim no compliance with a standard | Material library; annex E; machine-element calculators | #312 |
+| Q8 | The physics model file, the prepare step and the adapter contract | **Decided 2026-12-04 (A with conditions):** prepare runs before the run as a manager-owned job; no sixth adapter method; fidelity stays `run.fidelity`; the conditions are in the sections named | Every physics milestone | #313 |
+| Q9 | Result format and the viewer's `/v1` routes | **Decided 2026-12-04 (a variant of A):** VTU in SI; fields in `runs/<rid>/fields/`; the array route under `fields/arrays/`; MCP tools for the index and probe only | Results and viewer | #314 |
 | Q10 | Phase 3 milestones and order | **Decided 2026-12-04 (a variant of A):** placeholders P3-1 rolling calculators and the Sketch rolling template (after #234 item 6 and M26); P3-2 geometry, regions, meshing and the prepare step; P3-3 annex A with a student template; P3-4 results and viewer, with profiles, signals and spectra; P3-5 rolling at Standard; then an unordered backlog: annexes B to I, spec 5's Phase 3 items (the multibody preview among them), precipitation after annex E, the deferred domains. No Phase 3 milestone starts before M29 closes | Phase 3's milestone table | #315 |
 
 ## Acceptance tests
@@ -469,9 +486,9 @@ Milestones are the placeholders of #315 until the owner confirms Phase 3's table
 - [ ] (P3-2) Region names survive a remesh at a different size and a change of a shape parameter.
 - [ ] (P3-2) A region rule that matches nothing, the wrong dimension, or several entities where one is needed is E450 or E451. A support and a load on the same motion is E452.
 - [ ] (P3-2) The prepare step runs in a worker process. A cancel during meshing leaves no process behind, and no run is created.
-- [ ] (P3-2) A mesh below the engine's quality limit is E455.
+- [ ] (P3-2) A mesh with an inverted element is E455; a minimum SICN below 0.1 gives W463.
 - [ ] (P3-3) The estimator's predicted peak memory is between 0.5 and 2 times the measured value for each annex A benchmark run of at least 10,000 equations: the cantilever and the plate at their two finest meshes, with each constant set fitted on the other benchmark. Measured on 4 cores in an 8 GiB control group, M10's proxy for the low tier.
-- [ ] (P3-3) A run whose predicted memory exceeds `run_memory_limit_bytes` is not created (E456). Within a factor of two of the limit it warns (W459).
+- [ ] (P3-3) A run whose predicted memory, times 1.5, exceeds `run_memory_limit_bytes` is not created (E456), from 10,000 equations; predicted time only warns (W461).
 - [ ] (P3-3) A static model with no supports is refused before the run (E454). The Hertz benchmark, held by symmetry and a prescribed displacement, passes the check.
 - [ ] (P3-3) A material missing a required property is E453. A physics entry the engine does not support is E457.
 - [ ] (P3-3) A displacement beyond the sanity bound gives W460.
@@ -480,7 +497,8 @@ Milestones are the placeholders of #315 until the owner confirms Phase 3's table
 - [ ] (P3-3) Every annex A benchmark passes its rule.
 - [ ] (P3-3) The licences page lists every engine the environment manager installed, with the licence of its decision record (which names the file read, since a package's own files may hold only its recipe's licence), and the third-party notices the wheels omit (Gmsh's contrib code, VTK's third parties).
 - [ ] (P3-3) An environment containing ParMETIS is refused, and the package check finds no ParMETIS symbol in an installed library.
-- [ ] (P3-4) The field routes return the index, the surface within 200,000 triangles and 16 MB, an array at one time, and a probe; a run not `done` is E188.
+- [ ] (P3-4) The field routes return the index, the surface (decimated to 200,000 triangles and 16 MB), an array at one time in the surface's point order, and a probe; an unknown run, array or time is 404; a run not `done` is E188; the index and probe have MCP tools with parity tests, and their shapes are in `tests/compat/api/v1/`.
+- [ ] (P3-4) A transient result with two overlapping regions round-trips through PyVista with the right member counts and summed cell volume.
 - [ ] (P3-4) WebGL renders the viewer in the Tauri shell on Linux and under WSL 2.
 - [ ] (P3-4, owner) The Linux package, or the AppImage, installs annex A's engine and runs a Sketch template under WSL 2 on Windows.
 - [ ] (P3-4) Width profiles, time signals and spectra are served and plotted as well as 3D fields.
@@ -491,7 +509,14 @@ The order "each annex passes its benchmarks before the next annex's work starts"
 
 ## Changes in this version
 
-2026-12-04, owner decisions by the owner's delegated judge, applied in version 0.3 (#121):
+2026-12-04, owner decisions by the owner's delegated judge, applied in version 0.3 (#121); recorded in `docs/research/spec-6-7-owner-decisions.md`:
+
+- #306: Foundation 14 only, never bundled; the line, release and build in each manifest; the licences page's names and trademark acknowledgement.
+- #307: spec 1's rule defines a separate process and a driver; the libraries imported in worker processes with their records; Gmsh on request, never bundled until the lawyer reads Blossom; pycalphad's bundled databases removed; Kratos through a driver; DWSIM not adopted.
+- #309: annex C's two gates; no OpenCourant package or Siemens library installed.
+- #312: material data's licence classes narrowed; spec 7's record and attribution rules.
+- #313: the prepare step as a manager-owned job with one route; `mesh` holds overrides only; E455 for inverted elements and W463 below 0.1; E456 on memory times 1.5 from 10,000 equations; W459 removed; compat fixtures.
+- #314: fields in SI under `runs/<rid>/fields/`; routes under `/v1/runs/{rid}/`, the array route at `fields/arrays/`; the binary and JSON contracts; MCP tools for the index and probe only; a round-trip test before the text binds.
 
 - #308: engine installation on demand, no silent root installs, ParMETIS refused mechanically, routes marked run or not run, Yade and DWSIM conditions; corrections to the SU2, DAMASK, MFiX, preCICE, LAMMPS and Kratos lines.
 - #310: rule 7 rewritten in the build guide; annex D's build is the orchestration, with a transfer benchmark gate per method; the factor between the trial's transfer methods corrected to 28.8.
@@ -505,7 +530,7 @@ The order "each annex passes its benchmarks before the next annex's work starts"
   - the prepare step, with its worker, cache and the `ithax.geometry` package;
   - geometry and named regions as rules with the `r_<id>` prefix;
   - meshing on Gmsh;
-  - the model file framework for physics domains, with E450 to E458 and W459 to W462 and the rigid-body check;
+  - the model file framework for physics domains, with E450 to E458 and W460 to W463 and the rigid-body check;
   - the list of spec 1 edits;
   - results and viewer, with `Results.fields` and `provenance` and the field routes;
   - the resource estimator with CalculiX constants;

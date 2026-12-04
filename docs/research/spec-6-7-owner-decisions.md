@@ -14,7 +14,12 @@ Each verdict is recorded here as it arrived, until the decision records of #244 
 | #310 | Guide rule 7 for physics | A in substance, with stricter text; B and C rejected. Rule 7 is replaced by the judge's text | Build guide rule 7; spec 6 "Annex D"; spec 7 rule 6 and the Rolling group |
 | #311 | New domains | A variant of C (below) | Spec 6 annex table, "Deferred domains" and "Scope"; spec 7 Lubrication, Acoustics, Rolling and Injection moulding |
 | #315 | Phase 3 milestones and order | A variant of A (below) | Build guide "Milestones"; spec 6 "Owner decisions", "Reference case" and "Acceptance tests" |
-| #306, #307, #309, #312, #313, #314 | — | Not yet received | — |
+| #306 | One OpenFOAM line or two | A, with conditions | Spec 6 "Coupling", "Engine installation" and the annex table |
+| #307 | Libraries imported, and what a separate process is | A, with changes | Spec 1 "Engine licence rule"; spec 6 "Field-solver adapter contract", "Engine installation" and the annex table |
+| #309 | Annex C on OpenCourant | A | Spec 6 annex table, "Engine installation" and "Research before building" |
+| #312 | Licences for material data and standards | A, narrowed | Spec 7 "Material data" and "Machine elements" |
+| #313 | The physics model file, prepare step and adapter contract | A, with conditions | Spec 6 "The prepare step" to "Field-solver adapter contract" |
+| #314 | Result format and the viewer's routes | A variant of A | Spec 6 "Results and viewer", "Spec 1 edits" and acceptance rows |
 
 ### #308, conditions
 
@@ -101,6 +106,23 @@ Corrections applied:
 - The template is "modelled on the prototype's case", a screening tool on synthetic, uncalibrated models (force residual 6.74 %, forward-slip residual 41.96 % against Shao 2015).
 - Shear-factor friction was not found in OpenCourant or CalculiX 2.22; code\_aster and Kratos were not checked.
 
+### #306, #307, #309, #312, #313 and #314
+
+These came in two messages on 2026-12-04, with one principle across #306, #307, #309 and #312: Ithax's package distributes only what has a licence text that was read and recorded as redistributable; everything else is fetched by the environment manager from the upstream's own channel onto the user's machine, or is not used. The verdicts are not legal advice; each stays subject to the lawyer's review before the first public release (F4). The judge could not read the council's licence report; this session checked it against the verdicts and found no contradiction (its F4 driver class is what #307's rule settles, and its F10 ODbL findings are what #312 requires).
+
+- **#306 (A):** Foundation 14 only; coupling with OpenFOAM stays Open. Never bundled; installed from the Foundation's signed apt repository; `process`, GPL-3.0-or-later read from `/opt/openfoam14/COPYING`; the package build, line and release in each manifest. AdditiveFOAM is built on the user's machine, with no prebuilt binary and no copied tutorial dictionaries. The licences page names OpenFOAM, the Foundation, Scotch and AdditiveFOAM (ORNL), with the OPENFOAM trademark acknowledgement, whose wording is verified first; no endorsement is claimed. Adding ESI is a new owner decision when the coupling milestone is scheduled. laserbeamFoam, directChillFoam and beamWeldFoam stay references.
+- **#307 (A with changes):**
+  - Spec 1's rule defines a separate process: the engine's own program, or a driver in its own directory, with its own licence file, licensed apart from the AGPL under permissive terms compatible with everything loaded beside it, importing nothing from `ithax`, talking only through files, pipes or sockets. One check enforces the driver's form, and the session that lands it applies it to the #291 SCIP worker and the planned OpenSim worker.
+  - Gmsh, pycalphad, kawin, VTK, PyVista, Cantera and pyroomacoustics may be imported, each only in a worker process and each with a decision record.
+  - Gmsh is installed on request from PyPI, never bundled until the lawyer reads Blossom (TetGen/BR is relicensed under Gmsh's terms; its exception covers Netgen, METIS, OpenCASCADE and ParaView only).
+  - A bundled pycalphad leaves out its `tests/databases/` (55 `.tdb`, 7 `.dat`), with a package test, and adds the GMP, MPFR, MPC, FLINT, LLVM and zstd texts. Bundled VTK and Cantera add their missing third-party notices.
+  - Kratos runs only through a driver, with its acknowledgement.
+  - DWSIM is not adopted or downloaded.
+- **#309 (A):** no released OpenCourant package through Ithax, and no build linking Siemens's libraries, in CI either. Annex C starts only when a formal release and an open-reader starter that reads Ithax's decks both exist, checked with `readelf -d`, with H3D off and every `extlib` licence read. Ithax does not repair the open reader. Annex D's explicit restart waits with annex C; its Kratos remeshing does not, but follows #307. If the gates fail when annex C would be scheduled, a new owner decision chooses a fallback. The trial's use of the released package stays as recorded history.
+- **#312 (A, narrowed):** CC0, CC BY 4.0, ODbL 1.0 with DbCL 1.0 and NIST non-SRD accepted; CC BY-SA not admitted now; NIST SRD, self-use, unread terms and paywalled tables refused. Every value carries source with locator, licence with version, read and checked. The CC BY, ODbL and NIST rules, the Fe–C database on MatCalc's `mc_fe` subset, Naraghi only after the owner confirms its CC BY statement in a browser, the calculators' rules on tables, worked examples and compliance claims, and roll data user-supplied: all as spec 7 "Material data" now says.
+- **#313 (A with conditions):** prepare runs before the run as a manager-owned job with progress, cancel, limits and one route; no sixth adapter method; fidelity stays `run.fidelity`; a cache keyed with the Gmsh version; STEP snapshotted with its SHA-256; the next free minor format version, additive, with compat fixtures; `mesh` holds overrides only; quantities in SI; E450 to E499 and W450 to W499 reserved, geometry codes in the `prepare` pass; E455 for an inverted element and a warning below SICN 0.1; E456 on memory × 1.5 from 10,000 equations, never on time; `Results.fields` as file references; scalars through the existing tables. The judge flagged that `tests/compat/models/` has no 0.3 folder although the reader is at 0.3; reported to the orchestrating session.
+- **#314 (a variant of A):** fields in SI under `runs/<rid>/fields/`; routes under `/v1/runs/{rid}/` with the array route at `fields/arrays/{array}`; the binary contract (little-endian Float32 in the surface's point order, a surface id, decimation over the limit); the JSON contract (strict_json, 404s, a point cap, no new codes); MCP tools for the index and probe only; compat records; a round trip of overlapping regions before the text binds; slices and the multibody preview not covered; Ithax's own `.frd` reader, with neither ccx2paraview nor meshio as a dependency.
+
 ## Sources
 
 - Issues #306 to #315 and the orchestrating session's messages of 2026-12-03 and 2026-12-04 relaying the judge's verdicts.
@@ -109,8 +131,8 @@ Corrections applied:
 ## Decision
 
 - Apply each verdict in the spec PR of #121, with dated lines in specs 6 and 7 and the build guide.
-- Close #308, #310, #311 and #315, citing this note. Their decision records follow #244.
-- The remaining six verdicts are applied the same way when they arrive. A question with no verdict by 2026-12-05 takes its default, recorded here as "default applied".
+- Close #306 to #315, citing this note. Their decision records follow #244.
+- Awaiting the owner: confirming Naraghi et al. (2014)'s CC BY statement in a browser (#312), and any verdict the owner overrules.
 
 ## Tested
 

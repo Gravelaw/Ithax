@@ -28,7 +28,7 @@ Every entry is still `planned` (rule 3): no adapter exists. Evidence is research
 | `flow_load` | Drag, lift and pressure loads from flow | Computed from the flow solution | OpenFOAM 14 (`forces` function object), SU2 | B | Docs |
 | `buoyancy` | Buoyancy and natural convection | Density variation with temperature (Boussinesq) | OpenFOAM 14 | B | Docs |
 | `free_surface` | Surface tension and free surfaces | Volume-of-fluid method | OpenFOAM 14 (`incompressibleVoF`) | B, I | Docs |
-| `impact` | Impact and shock | Explicit time integration | OpenCourant (Q4) | C | Test: elastic bar on a rigid wall (`spec-6-annex-c-explicit.md`) |
+| `impact` | Impact and shock | Explicit time integration | OpenCourant, once #309's gates hold | C | Test: elastic bar on a rigid wall (`spec-6-annex-c-explicit.md`) |
 | `em_force` | Magnetic and electric forces | Maxwell's equations | Elmer | G | Docs |
 | `beam_truss` | Trusses, beams and frames | 1D beam and truss elements | CalculiX (B31, B32, expanded to 3D), code\_aster | A | Docs |
 
@@ -47,7 +47,7 @@ Every entry is still `planned` (rule 3): no adapter exists. Evidence is research
 | --- | --- | --- | --- | --- | --- |
 | `contact` | Contact between bodies | Penalty or constraint methods | CalculiX (node-to-face, face-to-face; mortar contact failed on 2D elements), code\_aster, OpenCourant | A, C | Test: Hertz cylinder on flat, −1.66 % (CalculiX); rigid wall (OpenCourant) |
 | `coulomb_friction` | Sliding friction | Coulomb law | CalculiX, OpenCourant | A, C | Docs |
-| `forming_friction` | Friction in forming at high pressure | Shear-factor (Tresca) law, or Coulomb with a shear cap `min(μp, m·k)` | None found in an open engine. Offered as a labelled Coulomb approximation (Q10) | D | None (`spec-7-forming-friction.md`) |
+| `forming_friction` | Friction in forming at high pressure | Shear-factor (Tresca) law, or Coulomb with a shear cap `min(μp, m·k)` | Not found in OpenCourant or CalculiX 2.22; code\_aster and Kratos not checked. A labelled Coulomb approximation is the default once annex D has a milestone (#315) | D | None (`spec-7-forming-friction.md`) |
 | `friction_heat` | Heat from friction | Frictional work added to the heat equation | CalculiX (`*GAP HEAT GENERATION`, coupled steps), OpenCourant | A, C, D | Docs |
 | `wear` | Wear of tools and surfaces | Archard law from contact pressure and sliding distance | Product code (calculator) on solver output | A, D | — |
 
@@ -85,7 +85,7 @@ The friction law for forming follows the process class (`spec-7-forming-friction
 | `conduction` | Conduction | Fourier's law | CalculiX | A | Test: cooling fin, +0.025 % |
 | `surface_heat` | Surface convection, radiation, applied heat flux | Boundary conditions on named regions | CalculiX (`*FILM`, `*RADIATE`, `*DFLUX`) | A | Test: fin with convection |
 | `cavity_radiation` | Radiation between surfaces | View-factor (cavity) radiation | CalculiX | A | Docs (manual) |
-| `conjugate_heat` | Heat exchange between fluid and solid | Multi-region conjugate heat transfer in one solver; two solvers coupled when the solid also needs stress | OpenFOAM 14 `foamMultiRun`; two solvers through preCICE (Open, Q1) | B | Ran: OpenFOAM's multi-region tutorial, no known answer |
+| `conjugate_heat` | Heat exchange between fluid and solid | Multi-region conjugate heat transfer in one solver; two solvers coupled when the solid also needs stress | OpenFOAM 14 `foamMultiRun`; two solvers through preCICE (Open, #306) | B | Ran: OpenFOAM's multi-region tutorial, no known answer |
 | `melting` | Melting and solidification | Enthalpy method with latent heat | OpenFOAM 14 `solidificationMelting`; AdditiveFOAM 2.0 | I | Docs |
 | `plastic_work_heat` | Heat from plastic work | Fraction of plastic work added as heat (Taylor–Quinney) | OpenCourant (LAW2 all work, LAW103 a fraction); not found in CalculiX | C, D | Docs |
 | `induction_heating` | Induction and resistance heating | Eddy currents coupled to heat | Elmer | G | Ran: Elmer's regression tests `InductionHeating2`, `InductionHeating4`, against stored results |
@@ -98,7 +98,7 @@ The friction law for forming follows the process class (`spec-7-forming-friction
 | `compressible_flow` | High-speed compressible flow, shape optimisation | Compressible solvers with adjoint method | SU2 8.5, serial build | B | Test: laminar Poiseuille, against the flow rate SU2 carries (−5.1 % against the nominal); compressible and adjoint Docs |
 | `two_phase_flow` | Two fluids with an interface | Volume-of-fluid method | OpenFOAM 14 | B | Docs |
 | `special_fluids` | Non-Newtonian fluids, porous media, rotating machinery | Solver options | OpenFOAM 14 | B | Docs |
-| `fsi` | Fluid-structure interaction | Coupled solvers | preCICE 3.5 (Open, Q1) | B | Test of preCICE alone: data exchange between two processes |
+| `fsi` | Fluid-structure interaction | Coupled solvers | preCICE 3.5 (Open, #306) | B | Test of preCICE alone: data exchange between two processes |
 | `particle_laden_flow` | Particles carried by a fluid | Coupled particle and flow solvers | None adopted: MFiX dropped (licence, distribution); OpenFOAM's Lagrangian solvers and Yade's OpenFOAM coupling to try | F | None |
 
 ## Materials and metallurgy
@@ -112,7 +112,7 @@ The friction law for forming follows the process class (`spec-7-forming-friction
 | `carbon_diffusion` | Carbon diffusion in case hardening | Fick's laws | To confirm: a diffusion solver (CalculiX's heat analogy, Elmer) | E | None |
 | `recrystallization` | Recrystallization and grain growth in hot forming | Semi-empirical kinetics (Sellars; Beynon–Sellars; Hodgson–Gibbs), pass by pass | Product code (calculator) on solver output; DAMASK for research | D, E | — (`spec-7-microstructure.md`) |
 | `solidification_grains` | Grain structure from solidification | Cellular automata on thermal history | AdditiveFOAM with ExaCA 2.0 (MIT) | I | Docs |
-| `precipitation` | Precipitation and ageing | Kampmann–Wagner numerical (KWN) nucleation and growth | kawin 0.5 (MIT), an engine: it integrates a size distribution. After the annex E benchmarks (Q10) | E | Test: Al–Zr precipitate fraction 0.01550 at 500 h against 0.01560 at equilibrium (`spec-7-microstructure.md`) |
+| `precipitation` | Precipitation and ageing | Kampmann–Wagner numerical (KWN) nucleation and growth | kawin 0.5 (MIT), an engine: it integrates a size distribution. After the annex E benchmarks, in Phase 3's backlog (#315) | E | Test: Al–Zr precipitate fraction 0.01550 at 500 h against 0.01560 at equilibrium (`spec-7-microstructure.md`) |
 
 ## Electromagnetics and particles
 
@@ -121,7 +121,7 @@ The friction law for forming follows the process class (`spec-7-forming-friction
 | `static_em` | Static electric and magnetic fields | Low-frequency Maxwell | Elmer (2D and 3D); GetDP for 2D | G | Test: coaxial line, C′ and L′, Elmer equal to GetDP |
 | `eddy_current` | Eddy currents | Low-frequency Maxwell, harmonic | Elmer | G | Ran: Elmer's regression test `mgdyn2D_em_harmonic`, against stored results |
 | `rf_waves` | Radio-frequency waves and antennas | Time-domain Maxwell; vector Helmholtz | openEMS (not built); Elmer VectorHelmholtz | G | Docs (openEMS); Ran: Elmer's regression test `VectorHelmholtzWaveguide`, against stored results |
-| `grain_contact` | Contact between grains | Hertz normal contact; Mindlin tangential | LAMMPS GRANULAR (Q6), Yade; LIGGGHTS-PUBLIC not adopted | F | Test: Hertz contact time (normal only; tangential not tested) |
+| `grain_contact` | Contact between grains | Hertz normal contact; Mindlin tangential | LAMMPS GRANULAR (#308), Yade once its open ports are settled; LIGGGHTS-PUBLIC not adopted | F | Test: Hertz contact time (normal only; tangential not tested) |
 
 ## Acoustics (deferred, #311)
 
@@ -161,7 +161,7 @@ From the rolling-mill reference case (spec 6); P3-1 builds the calculators and t
 
 ## Machine elements and standard calculations
 
-Closed-form or code-based calculations, not field solvers: product code under the calculator rule, each tested against a published worked example. Calculators re-derive textbook formulas and name the standard as the design basis. No table or chart from a standard or a textbook is typed into Ithax (Q7; `spec-7-machine-elements.md`).
+Closed-form or code-based calculations, not field solvers: product code under the calculator rule, each tested against a published worked example. Calculators re-derive formulas, cited to the original paper or an open source, and name the standard as the design basis; none claims compliance with ISO, AGMA or DIN. No table, chart or figure from a standard or a textbook is copied into Ithax: a tabulated factor from a standard is a user input with its clause named, or comes from an openly licensed closed form (#312; `spec-7-machine-elements.md`).
 
 | Id | Effect | Standard model | Engine | Annex | Evidence |
 | --- | --- | --- | --- | --- | --- |
@@ -172,24 +172,34 @@ Closed-form or code-based calculations, not field solvers: product code under th
 | `spring_design` | Springs | Closed-form helical spring design | Product code (calculator) | A or Phase 2 | Test: Shigley Example 10-1 |
 | `belt_drive` | Belt and chain drives | Euler–Eytelwein; closed-form drive design | Product code (calculator) | A or Phase 2 | — |
 
-The Shigley examples came within 2.1e-3 of the printed answers. The numbers were taken from third-party copies and are re-read from a purchased copy before they become tests (proposed tolerance 0.5 %). A calculator re-derives each formula from its source and copies no table or chart, from a standard or a textbook: both are protected (Q7).
+The Shigley examples came within 2.1e-3 of the printed answers. The numbers were taken from third-party copies and are re-read from a purchased copy before they become tests (proposed tolerance 0.5 %). Each worked example is cited by reference, with its inputs and result restated and no text or figure copied (#312).
 
-## Material data (Proposed, Q7)
+## Material data (Proposed, #312)
 
-- **One record per value:** `property`, `value`, `unit`, `temperature` range, `source` (DOI or URL), `licence`, `read` (date), `checked` (a value from the same source that the record reproduces) and an optional `note` for errata found. A library record without a source or licence is E458 (spec 6). A model temperature outside a record's range is W462.
+Decided by #312 (2026-12-04, option A narrowed). Ithax's package distributes only data whose licence text was read and recorded as redistributable.
+
+- **One record per value:** `property`, `value`, `unit`, `temperature` range, `source` with a locator (DOI, table or page), `licence` with its version, `read` (date), `checked` (a value from the same source that the record reproduces) and an optional `note`. A library record missing any of these is E458 (spec 6). A model temperature outside a record's range is W462.
 - **Property names** are identifiers, defined once here and extended by each annex spec with its entries' required properties (rule 1): `density`, `youngs_modulus`, `poisson_ratio`, `thermal_expansion`, `conductivity`, `specific_heat`, `yield_stress`, `hardening` (a law and its coefficients), `flow_stress` (a law and its coefficients), `viscosity`, `electrical_conductivity`, `relative_permeability`.
-- **A library** is a versioned file in the package, `materials/<library>.json`, with a semantic `version` recorded in each run's manifest.
+- **A library** is a versioned file in the package, `materials/<library>.json`, with a semantic `version` recorded in each run's manifest. `packaging/linux/licences.json` and the licences page list each data file with its licence and attribution.
 - **Licence classes:**
-  - Accepted: CC0, CC BY 4.0, and NIST data that is not SRD (public domain in the US only; elsewhere its terms are read per source).
-  - Accepted in a file of its own, with its notice kept: CC BY-SA, and ODbL 1.0 with DbCL 1.0. A result computed from ODbL data carries the ODbL §4.3 notice.
-  - Refused: "self-use only" sources such as MatNavi, sources whose terms could not be read, and coefficients copied from paywalled papers until a lawyer has read the EU database right (Q7).
+  - Accepted: CC0; CC BY 4.0 (earlier versions only after their text is read); ODbL 1.0 with DbCL 1.0; NIST data that is not SRD, whose terms give a worldwide right to copy, modify and distribute with an acknowledgement and a change notice.
+  - Not admitted now: CC BY-SA, which needs its own decision when a named template needs it.
+  - Refused: NIST SRD; "self-use only" sources such as MatNavi; sources whose terms could not be read; tables from paywalled papers.
+- **CC BY:** the attribution names the author, title, DOI and licence, and says whether the value was changed. A printed value that does not reproduce is not admitted until its check passes. A correction is recorded as a change.
+- **ODbL:**
+  - each ODbL database or subset is a file of its own, under ODbL 1.0, with the licence text and the upstream notice kept (§4.2);
+  - the subset is published openly in the repository as a derivative database (§4.4, §4.6);
+  - it is never merged into a file of data under other licences, and no technical restriction is applied to it;
+  - every result computed from it (result file, report, export) carries the §4.3 notice.
+- **NIST non-SRD:** NIST is acknowledged, and a modified value is marked as modified.
 - **A calculator check per coefficient set:** each set reproduces a value printed in its source before it enters the library. The trial (Dai et al. 2020, Al–4.8Mg, CC BY) shows why:
   - Tables 2 and 4 were reproduced 20 of 20.
   - Table 3 was reproduced 16 of 20: its 460 °C column is computed at 440 °C.
   - Equation 16 reproduced none of Table 5's 12 values.
   - Equation 24 and Table 6 disagree on one sign.
-- **The Fe–C database** for annex E is the Fe–C subset of MatCalc's open steel database (ODbL 1.0, DbCL 1.0, stated in the file). For pycalphad it is converted by a filter that changes no number and keeps the file's ODbL notice and copyright line (the trial's converter dropped them; ODbL §4.2 forbids that). Naraghi et al. (2014) are a cross-check; their CC BY 4.0 licence is still to be confirmed from the publisher's page. Not redistributable: Hallstedt's Fe–C collection, the NIMS files, and pycalphad's own `cfe_broshe.tdb` and the other NIMS and COST507 databases its wheel ships, which a bundled pycalphad leaves out (Q2).
-- **Gaps:** roll materials (no openly licensed source found); steel hot flow stress from a CC BY C–Mn source, still to choose; an end-quench curve that may be reproduced.
+- **The Fe–C database** for annex E is the `mc_fe` subset of MatCalc's open steel database (ODbL 1.0, DbCL 1.0, stated in the file), under the ODbL rules above. For pycalphad it is converted by a filter that changes no number and keeps the file's ODbL notice and copyright line (the trial's converter dropped them; §4.2 forbids that). Naraghi et al. (2014) are used only after the owner confirms its CC BY statement in a browser (the publisher's page returned 403 here). The databases inside the pycalphad wheel are not a licence source. Not redistributable: Hallstedt's Fe–C collection, the NIMS files, and the databases pycalphad's wheel ships.
+- **Not copied:** Johnson and Cook's 1983 constants. Roll-material data stays user-supplied until an accepted source is found.
+- **Gaps:** roll materials; steel hot flow stress from a CC BY 4.0 C–Mn source, still to choose; an end-quench curve that may be reproduced.
 
 ## What the materials research found
 
@@ -238,6 +248,8 @@ Done in this research (notes `docs/research/spec-7-*.md`): standard models for e
 - #311: acoustics rows deferred, no annex J; ROSS and Elmer ReynoldsSolver planned with no milestone; the roll-bite film and a Λ ratio row in Rolling; PyRolL a planned hot-rolling engine, not the rolling template's; injection-moulding calculators only once a worked example is found.
 - #310: rule 6 follows the new rule 7; implicit rolling calculators name their unknown, bracket and source.
 - #315: the Rolling group is P3-1.
+- #312: material data's licence classes narrowed (CC BY-SA not admitted now), the record's locator and licence version, CC BY attribution, the ODbL rules, NIST's acknowledgement, the Fe–C database conditions, and the calculators' rules on tables and compliance claims.
+- #306, #308, #309: the conjugate-heat, FSI, grain-contact and impact rows name their decisions.
 
 2026-12-03, version 0.3, spec 6 and 7 research session and council (#121):
 
