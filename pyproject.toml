@@ -28,6 +28,10 @@ dependencies = [
     # dependency of fastapi (#99, P9). The version installed on 2026-11-13.
     "pydantic>=2.14.3",
     "pyomo>=6.10.1",
+    # SCIP for nonlinear and mixed-integer nonlinear models (#348). Run only in a separate
+    # process, never imported by ithax (the contract below;
+    # docs/decisions/2026-12-04-pyscipopt-dependency.md).
+    "pyscipopt>=6.3.0",
     "python-multipart>=0.0.33",
     "scipy>=1.17.1",
     "simpy>=4.1.2",
@@ -175,6 +179,7 @@ exclude_also = ['if __name__ == "__main__":']
 # scripts/check.sh. A module may import from layers below its own, never above.
 [tool.importlinter]
 root_package = "ithax"
+include_external_packages = true
 
 [[tool.importlinter.contracts]]
 name = "Layers: model < engines < runs, templates, findings < service < mcp, launcher"
@@ -195,6 +200,14 @@ name = "The MCP server and the launcher are clients: they reach the service only
 type = "forbidden"
 source_modules = ["ithax.mcp", "ithax.launcher"]
 forbidden_modules = ["ithax.service", "ithax.runs", "ithax.engines"]
+
+[[tool.importlinter.contracts]]
+# Spec 1 "Engine licence rule": SCIP's wheel bundles Ipopt (EPL-2.0) and MUMPS (CeCILL-C),
+# so SCIP runs only in its own driver process (docs/decisions/2026-12-03-nonlinear-engine.md).
+name = "Ithax never imports SCIP: it runs only in its driver process"
+type = "forbidden"
+source_modules = ["ithax"]
+forbidden_modules = ["pyscipopt"]
 
 [tool.mutmut]
 source_paths = ["src/"]
