@@ -31,7 +31,8 @@ ranges"):
   parameter whose ``type`` does not fit the setting or field that refers to it).
 - ``range_issues``: E123 for a number or time below the smallest value its setting takes
   (the catalogue's ``minimum``), a branch with no routes, weights that are all zero, and a
-  shift that does not end after it starts or ends after its ``period``.
+  shift that does not end after it starts or ends after its ``period``; and E126 for
+  shifts of one schedule that overlap.
 - ``distribution_issues``: E160 for distribution fields that are inconsistent (spec 1
   "Distributions" and its E160 row).
 - ``data_issues``: E162 for an ``empirical`` ``data`` reference against the project's

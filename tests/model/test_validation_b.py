@@ -1410,3 +1410,55 @@ def test_many_parameters_are_checked_at_all_lowest_and_all_highest_bounds() -> N
     issue = only(range_issues(built(document)), "E123", "/components/2/params/weights")
     assert "with 'r0' at its 'min', 'r1' at its 'min'," in issue.message
     assert issue.message.count("at its 'min'") == 13
+
+
+# --- E126: shifts of one schedule that overlap (spec 2 "Schedule"; M4-29, #256) ------------
+
+
+def test_overlapping_shifts_are_e126_at_the_later_shift() -> None:
+    shifts = [
+        {"start": "0 h", "end": "8 h", "capacity": 1},
+        {"start": "8 h", "end": "16 h", "capacity": 2},
+        {"start": "6 h", "end": "10 h", "capacity": 1},
+    ]
+    issues = [issue for issue in range_issues(built(added(coffee(), schedule(shifts))))]
+    assert [(issue.code, issue.path) for issue in issues] == [
+        ("E126", "/components/3/params/shifts/2/start")
+    ]
+    assert issues[0].component == "rota"
+    assert issues[0].message == (
+        "In the 'shifts' setting of 'rota', item 3 ('start' 6 h, 'end' 10 h) overlaps item 1 "
+        "('start' 0 s, 'end' 8 h); shifts of one schedule must not overlap."
+    )
+    assert issues[0].hint == (
+        "Move or shorten one of them; to have more units at once, raise one shift's 'capacity'."
+    )
+
+
+def test_shifts_that_touch_do_not_overlap() -> None:
+    shifts = [
+        {"start": "8 h", "end": "16 h", "capacity": 2},
+        {"start": "0 h", "end": "8 h", "capacity": 1},
+        {"start": "16 h", "end": "24 h", "capacity": 1},
+    ]
+    assert range_issues(built(added(coffee(), schedule(shifts)))) == []
+
+
+def test_overlap_is_checked_for_every_parameter_value() -> None:
+    shifts = [
+        {"start": "0 h", "end": {"$param": "close"}, "capacity": 1},
+        {"start": "8 h", "end": "16 h", "capacity": 1},
+    ]
+    document = added(coffee(), schedule(shifts))
+    document["parameters"]["close"] = {"value": "8 h", "type": "quantity", "max": "10 h"}
+    issue = only(range_issues(built(document)), "E126", "/components/3/params/shifts/1/start")
+    assert "('start' 0 s, 'end' 10 h) with the parameter 'close' at its 'max'" in issue.message
+
+
+def test_a_shift_with_its_own_issue_is_not_compared() -> None:
+    shifts = [
+        {"start": "8 h", "end": "4 h", "capacity": 1},
+        {"start": "0 h", "end": "12 h", "capacity": 1},
+    ]
+    issues = range_issues(built(added(coffee(), schedule(shifts))))
+    assert [issue.code for issue in issues] == ["E123"]
