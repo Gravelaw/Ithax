@@ -53,6 +53,14 @@ that reads input, and say whether the shared helper was bypassed:
   `ui/src/results/display.ts`; `ui/src/results/units.test.ts` checks every unit with 0, tiny,
   huge, negative and NaN entries, and fails when other interface code scales by a unit's
   size; PR #196, two findings);
+- a limit on a model (JSON depth, a value JSON cannot hold) checked on what a request
+  carries or on one reader, rather than on the model a write would save and on every reader
+  of the messages that wrap it: an edit's value lands deeper in the model than in its
+  request, and an answer wraps the model one level more (helpers: `model_store.admit`, the
+  one gate every saved model passes, with `MAX_DEPTH`; `strict_json.MAX_JSON_DEPTH` for
+  envelopes; check: `test_a_model_the_store_accepts_it_can_read_back` in
+  `tests/service/test_models.py`, every write path at depths 63 to 66; PR #302, two
+  findings).
 - interface state written from a stale draft or after a screen has closed;
 - the focus moved into the side panel while it is a closed overlay, where the target is hidden
   and inert, so the action does nothing (helper: `useSheet`'s `reveal` in
