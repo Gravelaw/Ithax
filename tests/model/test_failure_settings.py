@@ -178,7 +178,7 @@ def test_the_chance_of_failing_first_is_exact_across_the_float_range(exponent: i
     from ithax.model.validation.warnings import _failed_before
 
     ratio = Fraction(10) ** exponent
-    failed, survived = _failed_before(ratio)
+    failed, survived = _failed_before(ratio, Fraction(1))
     assert 0 < failed <= 1 and 0 <= survived < 1
     assert abs(failed + survived - 1) < Fraction(1, 10**15)
     if ratio < Fraction(1, 10**6):
@@ -201,3 +201,24 @@ def test_w201_keeps_the_chance_of_replacement_when_failing_rounds_to_1() -> None
     [issue] = issues(document)
     assert issue.code == "W201"
     assert "capacity of 0.002343" in issue.message
+
+
+def test_w201_keeps_a_tiny_survival_that_a_long_replacement_brings_back() -> None:
+    """Review of PR #388: mean life 1e-300 s, replaced at 2.001e-297 s (a ratio of 2,001)
+    for 1e308 s, repair 0 s: the survival, about e^-2001, times 1e308 s over the uptime
+    leaves a down share near 9.48e-262, so a load of 1 - 1e-300 is W201."""
+    document = loaded("failure_preventive", {"dist": "constant", "value": "1 s"})
+    document["components"][0]["params"] = {
+        "arrival_rate": {
+            "pieces": [{"start": "1e-300 s", "end": "1 s", "rate": "1 1/s"}],
+            "period": "1 s",
+        }
+    }
+    params = document["components"][2]["params"]
+    params["time_to_failure"] = {"dist": "exponential", "mean": "1e-300 s"}
+    params["time_to_repair"] = {"dist": "constant", "value": "0 s"}
+    params["preventive"] = {
+        "age": "2.001e-297 s",
+        "duration": {"dist": "constant", "value": "1e308 s"},
+    }
+    assert [code for code, _ in codes(document)] == ["W201"]
