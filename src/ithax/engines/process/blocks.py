@@ -419,6 +419,10 @@ class _Hold:
     #: (#356), which ``slow`` names.
     speed: float = 1.0
     slow: _Slow | None = None
+    #: The full-speed work left when the current rate began, and when it began: kept apart
+    #: from ``ends``, which a tiny speed can put beyond the floats (review of PR #390).
+    work: float = 0.0
+    since: float = 0.0
 
 
 @dataclass(eq=False)
@@ -713,9 +717,15 @@ class Server(Units):
         self._serve(hold, self.service(self.rng))
 
     def _serve(self, hold: _Hold, work: float) -> None:
-        """Serves ``work`` seconds of full-speed service on the hold's unit."""
+        """Serves ``work`` seconds of full-speed service on the hold's unit; at a speed so
+        slow that the end is beyond the floats, no end is scheduled until the speed
+        changes (review of PR #390)."""
         duration = work if hold.speed == 1.0 else work / hold.speed
+        hold.work, hold.since = work, self.now
         hold.ends = self.now + duration
+        if not math.isfinite(hold.ends):
+            hold.timer += 1  # cancels any end already scheduled
+            return
         hold.timer += 1
         timer = hold.timer
 
@@ -767,7 +777,7 @@ class Server(Units):
             if self._serving:
                 hold = self._serving.pop(max(self._serving))
                 hold.timer += 1  # cancels its end
-                hold.remaining = (hold.ends - self.now) * hold.speed  # full-speed work
+                hold.remaining = self._work_left(hold)
                 hold.state = "suspended"
                 hold.broken = True
                 self.busy -= 1
@@ -806,17 +816,24 @@ class Server(Units):
     def degrade(self, speed: float) -> _Slow:
         """A unit slows to ``speed`` now (#356; judge decision on #359): a free full-speed
         unit if there is one, otherwise the full-speed unit of the item in service that
-        started last, whose remaining work goes on at the new speed; nothing is
-        suspended."""
+        started last, whose remaining work goes on at the new speed, otherwise that of the
+        item waiting for a pool that seized last; nothing is suspended."""
         slow = _Slow(speed)
         self.degraded += 1
         fast = [hold for hold in self._serving.values() if hold.slow is None]
-        if self.available - self.held <= len(self._slow_free) and fast:
-            hold = max(fast, key=lambda each: each.started)
+        # Then the unit of the item waiting for a pool that seized last, whose service
+        # begins slowed (review of PR #390).
+        waiting = [hold for hold in self._reserving.values() if hold.slow is None]
+        if self.available - self.held > len(self._slow_free) or not (fast or waiting):
+            self._slow_free.append(slow)
+        else:
+            hold = (
+                max(fast, key=lambda each: each.started)
+                if fast
+                else max(waiting, key=lambda each: each.seized)
+            )
             hold.slow, slow.hold = slow, hold
             self._rescale(hold, speed)
-        else:
-            self._slow_free.append(slow)
         self.track()
         return slow
 
@@ -835,11 +852,18 @@ class Server(Units):
         """The hold's unit works at ``speed`` from now; its service in progress keeps its
         remaining work."""
         if hold.state == "serving":
-            work = (hold.ends - self.now) * hold.speed
+            work = self._work_left(hold)
             hold.speed = speed
             self._serve(hold, work)
         else:
             hold.speed = speed
+
+    def _work_left(self, hold: _Hold) -> float:
+        """The full-speed work a hold in service has left now: its time to its end at full
+        speed, as before #356; otherwise its work less what its rate has done since."""
+        if hold.speed == 1.0:
+            return hold.ends - self.now
+        return max(0.0, hold.work - (self.now - hold.since) * hold.speed)
 
     def metrics(self) -> dict[str, float]:
         return {

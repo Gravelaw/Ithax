@@ -129,3 +129,54 @@ def test_preventive_replacement_still_stops_the_unit(make_model: ModelMaker) -> 
         length="100 s",
     )
     assert metrics["exit.cycle_time.mean"] == 13.0
+
+
+def test_a_speed_too_slow_for_a_float_end_keeps_its_work(make_model: ModelMaker) -> None:
+    """Review of PR #390: served 6 s from 0 s, slowed to 5e-324 over [4, 8) s: its end
+    at that speed is beyond the floats, yet its 2 s of work left go on at the repair, so
+    it leaves at 10 s, before the next slowing at 12 s."""
+    metrics = run(
+        make_model,
+        source("1000 s", 1),
+        server("6 s"),
+        slowing("4 s", "4 s", 5e-324),
+        SINK,
+        length="100 s",
+    )
+    assert metrics["exit.cycle_time.mean"] == 10.0
+
+
+def test_the_unit_of_an_item_waiting_for_a_pool_slows(make_model: ModelMaker) -> None:
+    """Review of PR #390: one pool unit, held by ``other``'s item over [0, 10) s; ``till``'s
+    item seizes its only unit at 1 s and waits for the pool; the unit slows to 0.5 at 2 s
+    for 100 s, so the 5 s service begun at 10 s ends at 20 s (19 s in the model)."""
+
+    def once(name: str, first: str) -> dict[str, Any]:
+        params = {"interarrival": constant("1000 s"), "first_arrival": first, "max_items": 1}
+        return {"id": name, "type": "source", "params": params}
+
+    components = [
+        once("first", "0 s"),
+        once("arrivals", "1 s"),
+        {
+            "id": "other",
+            "type": "server",
+            "params": {"capacity": 1, "service": constant("10 s"), "pool": "staff"},
+        },
+        {
+            "id": "till",
+            "type": "server",
+            "params": {"capacity": 1, "service": constant("5 s"), "pool": "staff"},
+        },
+        {"id": "staff", "type": "resource_pool", "params": {"capacity": 1}},
+        slowing("2 s", "100 s", 0.5),
+        SINK,
+    ]
+    connections = [
+        ("first.out", "other.in"),
+        ("arrivals.out", "till.in"),
+        ("other.out", "exit.in"),
+        ("till.out", "exit.in"),
+    ]
+    model = make_model(components, connections, length="100 s", format_version=FORMAT_VERSION)
+    assert metrics_of_model(model)["exit.cycle_time.mean"] == (10.0 + 19.0) / 2
