@@ -14,6 +14,16 @@ mean is negated), so "better" is "smaller" in every place. Nothing here runs a m
   ``CONFIRM_LIMIT`` of them by crowding distance, the largest first and ties by key, so
   the ends of the front are always kept. The distances are exact (``Fraction``), so a gap
   near the smallest float is not lost beside a range near the largest (review of PR #385).
+- **NSGA-II** (``NsgaII``; #401, owner decision #233): pymoo's ``NSGA2`` driven by ask and
+  tell, so the caller evaluates each point (a simulation, or ZDT1's formula in its
+  benchmark). Every argument is pymoo's default (SBX crossover, polynomial mutation, binary
+  tournament, rank and crowding survival, duplicates eliminated) except the population, a
+  first population drawn uniformly within the bounds with the given point as its first
+  member, and a repair that clips to the bounds and rounds each integer variable. The seed
+  is given (pymoo draws from its own ``numpy`` generator made from it). Each point is told
+  as its minimization vector and its constraint margins (pymoo's ``G``, feasible at 0 or
+  less); a point with an undefined or non-finite objective is told as violating one more
+  constraint, and a margin that is not finite as ``LARGE_MARGIN``.
 - **Stopping.** The filtering is quadratic in the candidates, so each function asks
   ``stop`` once per point and raises ``Stopped`` when it is true (review of PR #385: a
   cancel must not wait for it).
@@ -23,11 +33,27 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from fractions import Fraction
+from typing import Any
+
+import numpy as np
+import numpy.typing as npt
+from pymoo.algorithms.moo.nsga2 import NSGA2
+from pymoo.core.evaluator import Evaluator
+from pymoo.core.problem import Problem
+from pymoo.core.repair import Repair
+from pymoo.core.sampling import Sampling
+from pymoo.core.termination import NoTermination
+from pymoo.operators.sampling.rnd import FloatRandomSampling
+from pymoo.problems.static import StaticProblem
 
 __all__ = [
     "CONFIRM_LIMIT",
     "FRONT_BASIS",
+    "LARGE_MARGIN",
+    "NsgaII",
+    "Space",
     "Stopped",
     "crowding",
     "dominates",
@@ -44,6 +70,10 @@ FRONT_BASIS = (
     "Non-dominated on confirmed means of {n} replications each; means are estimates, so a "
     "point near another may swap places in a rerun with another seed."
 )
+
+#: How a margin that is not finite is told to NSGA-II: worse than any finite one a mean
+#: gives, while sums of a few of them stay finite.
+LARGE_MARGIN = 1e300
 
 
 class Stopped(Exception):
@@ -132,3 +162,109 @@ def to_confirm(
 
     kept = sorted(front, key=rank)[:CONFIRM_LIMIT]
     return sorted(kept), True
+
+
+#: Points as pymoo holds them: one row per point, one column per variable.
+Points = npt.NDArray[np.float64]
+
+
+@dataclass(frozen=True)
+class Space:
+    """The variables NSGA-II searches: each one's bounds, and whether it is an integer."""
+
+    lows: tuple[float, ...]
+    highs: tuple[float, ...]
+    integer: tuple[bool, ...]
+
+
+class _Round(Repair):  # type: ignore[misc]  # pymoo is untyped
+    """Clips each point to the bounds and rounds each integer variable."""
+
+    def __init__(self, integer: Sequence[bool]) -> None:
+        super().__init__()
+        self.integer = np.asarray(integer, dtype=bool)
+
+    def _do(self, problem: Problem, X: Points, **kwargs: object) -> Points:
+        found: Points = np.clip(X, problem.xl, problem.xu)
+        found[:, self.integer] = np.round(found[:, self.integer])
+        return found
+
+
+class _FirstThenUniform(Sampling):  # type: ignore[misc]  # pymoo is untyped
+    """pymoo's uniform first population, with ``first`` as its first point when given."""
+
+    def __init__(self, first: Sequence[float] | None) -> None:
+        super().__init__()
+        self.first = first
+
+    def _do(
+        self,
+        problem: Problem,
+        n_samples: int,
+        random_state: np.random.Generator | None = None,
+        **kwargs: object,
+    ) -> Points:
+        found = FloatRandomSampling().do(problem, n_samples, random_state=random_state)
+        points: Points = found.get("X")
+        if self.first is not None:
+            points[0] = self.first
+        return points
+
+
+class NsgaII:
+    """pymoo's NSGA-II on ``space``, asked for a population of points at a time and told
+    their objectives and constraint margins."""
+
+    def __init__(
+        self,
+        space: Space,
+        *,
+        objectives: int,
+        constraints: int,
+        population: int,
+        seed: int,
+        first: Sequence[float] | None = None,
+    ) -> None:
+        self.problem = Problem(
+            n_var=len(space.lows),
+            n_obj=objectives,
+            n_ieq_constr=constraints + 1,  # the last: the objectives are defined
+            xl=np.asarray(space.lows, dtype=float),
+            xu=np.asarray(space.highs, dtype=float),
+        )
+        sampling = _FirstThenUniform(first)
+        self.algorithm = NSGA2(pop_size=population, sampling=sampling, repair=_Round(space.integer))
+        self.algorithm.setup(self.problem, termination=NoTermination(), seed=seed, verbose=False)
+        self.asked: Any = None
+
+    def ask(self) -> list[tuple[float, ...]]:
+        """The next population's points, each variable's value as a float."""
+        self.asked = self.algorithm.ask()
+        return [tuple(float(value) for value in point) for point in self.asked.get("X")]
+
+    def tell(
+        self, points: Sequence[Sequence[float] | None], margins: Sequence[Sequence[float]]
+    ) -> None:
+        """Each asked point's minimization vector (``None`` when undefined) and constraint
+        margins, in the order asked."""
+        count = len(self.asked)
+        if len(points) != count or len(margins) != count:
+            raise ValueError(f"told {len(points)} points for {count} points")
+        objectives = self.problem.n_obj
+        f_rows, g_rows = [], []
+        for point, margin in zip(points, margins, strict=True):
+            defined = point is not None and all(math.isfinite(value) for value in point)
+            f_rows.append(list(point) if point is not None and defined else [0.0] * objectives)
+            told = [value if math.isfinite(value) else LARGE_MARGIN for value in margin]
+            g_rows.append([*told, 0.0 if defined else 1.0])
+        told_problem = StaticProblem(self.problem, F=np.asarray(f_rows), G=np.asarray(g_rows))
+        Evaluator().eval(told_problem, self.asked)
+        self.algorithm.tell(infills=self.asked)
+
+    def front(self) -> list[list[float]]:
+        """The minimization vectors of the feasible non-dominated points of the population."""
+        found = self.algorithm.opt
+        if found is None:
+            return []
+        feasible = found.get("CV")[:, 0] <= 0
+        return [[float(v) for v in row] for row in found.get("F")[feasible]]

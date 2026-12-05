@@ -47,8 +47,14 @@ labour"), done by the ``evaluate`` function the caller gives (in-process for
   replication numbers, at the experiment's ``confidence``) excludes zero; ``False`` with no
   runner-up.
 
-Optuna's sequences repeat on the same Optuna and numpy versions only (research note), so
-``optimizer_record`` names the method and the Optuna version for the manifest.
+- **Several objectives** (#350, #401): the exhaustive path as above; otherwise pymoo's
+  NSGA-II (``pareto.NsgaII``, ``method`` ``pymoo``) in place of TPE, asked a population at a
+  time, with the same seed, the baseline first, stopping as TPE does; the front is then
+  confirmed and found by ``ithax.runs.pareto``.
+
+Optuna's and pymoo's sequences repeat on the same Optuna or pymoo and numpy versions only
+(research note), so ``optimizer_record`` names the method and its library's version for the
+manifest.
 """
 
 from __future__ import annotations
@@ -61,6 +67,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import optuna
+import pymoo
 from optuna.trial import Trial, TrialState
 
 from ithax.engines.adapter import Progress, Results, Table
@@ -109,7 +116,7 @@ CONFIRM_GROUP = 3
 SCENARIO = "default"
 
 #: How a search proposes its candidates.
-Method = Literal["exhaustive", "optuna"]
+Method = Literal["exhaustive", "optuna", "pymoo"]
 #: The two stages of a candidate's evaluation (spec 2 "Simulation-based optimization").
 Stage = Literal["search", "selection", "confirmation"]
 
@@ -242,22 +249,27 @@ def combination_count(model: Model, search: Search) -> int | None:
 
 
 def search_method(model: Model, search: Search) -> Method:
-    """``exhaustive`` when the integer combinations fit the budget, else ``optuna``. The
-    combinations are counted, never listed, here (a range may hold 10⁹ values)."""
+    """``exhaustive`` when the integer combinations fit the budget, else ``optuna`` for one
+    objective and ``pymoo`` (NSGA-II) for several (#401). The combinations are counted,
+    never listed, here (a range may hold 10⁹ values)."""
     count = combination_count(model, search)
-    return "exhaustive" if count is not None and count <= search.budget else "optuna"
+    if count is not None and count <= search.budget:
+        return "exhaustive"
+    return "pymoo" if len(search.objectives) > 1 else "optuna"
 
 
 def optimizer_record(method: Method) -> dict[str, str | None]:
-    """The manifest's ``optimizer``: ``{name, version}``, the Optuna version for an Optuna
-    search and ``None`` for an exhaustive one."""
+    """The manifest's ``optimizer``: ``{name, version}``, the Optuna or pymoo version for a
+    sampled search and ``None`` for an exhaustive one."""
     if method == "optuna":
         return {"name": "optuna", "version": optuna.__version__}
+    if method == "pymoo":
+        return {"name": "pymoo", "version": pymoo.__version__}
     return {"name": "exhaustive", "version": None}
 
 
 def tpe_seed(seed: int) -> int:
-    """The TPE sampler's seed: the first draw in [0, 2³²) of the stream
+    """The TPE sampler's seed, and NSGA-II's (#401): the first draw in [0, 2³²) of the stream
     ``<seed>:0:optimizer`` (``numpy.random.RandomState`` accepts no larger seed)."""
     return int(optimizer_generator(seed).integers(0, 2**32))
 
@@ -497,16 +509,52 @@ class _Searcher:
         return True
 
     def _study(self) -> optuna.Study:
-        """TPE on one objective; NSGA-II on several (#350), in their senses."""
+        """TPE on the objective, in its sense."""
         optuna.logging.set_verbosity(optuna.logging.WARNING)
-        seed = tpe_seed(self.experiment.seed)
-        if not self.pareto:
-            sampler = optuna.samplers.TPESampler(seed=seed)
-            return optuna.create_study(direction=self.judge.objective.sense, sampler=sampler)
-        size = pareto.population_size(self.search.budget)
-        found = optuna.samplers.NSGAIISampler(seed=seed, population_size=size)
-        senses = [goal.sense for goal in self.judge.goals]
-        return optuna.create_study(directions=senses, sampler=found)
+        sampler = optuna.samplers.TPESampler(seed=tpe_seed(self.experiment.seed))
+        return optuna.create_study(direction=self.judge.objective.sense, sampler=sampler)
+
+    def _driver(self) -> pareto.NsgaII:
+        """pymoo's NSGA-II on the variables, the baseline first (#401)."""
+        bounds = [_bounds(parameter) for parameter in self.parameters]
+        space = pareto.Space(
+            lows=tuple(float(low) for low, _ in bounds),
+            highs=tuple(float(high) for _, high in bounds),
+            integer=tuple(parameter.type == "integer" for parameter in self.parameters),
+        )
+        return pareto.NsgaII(
+            space,
+            objectives=len(self.judge.goals),
+            constraints=len(self.judge.constraints),
+            population=pareto.population_size(self.search.budget),
+            seed=tpe_seed(self.experiment.seed),
+            first=[float(_number(value)) for value in self.baseline()],
+        )
+
+    def nsga_ii(self) -> tuple[bool, int]:
+        """Asks NSGA-II a population at a time and tells it each candidate's means; stops as
+        ``optuna`` does: at ``budget`` distinct candidates or after ``ASK_LIMIT_FACTOR`` x
+        ``budget`` asks, even within a population (that population is not told)."""
+        driver = self._driver()
+        seen: dict[tuple[ParameterValue, ...], Candidate] = {}
+        asks = 0
+        limit = ASK_LIMIT_FACTOR * self.search.budget
+        while len(self.candidates) < self.search.budget and asks < limit:
+            points: list[list[float] | None] = []
+            margins: list[list[float]] = []
+            for raw in driver.ask():
+                if len(self.candidates) >= self.search.budget or asks >= limit:
+                    return True, asks
+                asks += 1
+                values = tuple(_value(p, v) for p, v in zip(self.parameters, raw, strict=True))
+                candidate = seen.get(values) or self.add(values)
+                if candidate is None:
+                    return False, asks
+                seen[values] = candidate
+                points.append(self.judge.point(candidate.search.metrics))
+                margins.append(self.judge.margins(candidate.search.metrics))
+            driver.tell(points, margins)
+        return True, asks
 
     def optuna(self) -> tuple[bool, int]:
         study = self._study()
@@ -535,12 +583,11 @@ class _Searcher:
                 self.judge.constraints, self.judge.margins(metrics), strict=True
             ):
                 trial.set_constraint(constraint.id, margin)
-            found = [self.judge.mean(metrics, goal.metric) for goal in self.judge.goals]
-            means = [mean for mean in found if mean is not None]
-            if len(means) < len(found):
+            mean = self.judge.objective_mean(metrics)
+            if mean is None:
                 study.tell(trial, state=TrialState.FAIL)
             else:
-                study.tell(trial, means if self.pareto else means[0])
+                study.tell(trial, mean)
         return True, asks
 
     def _suggest(self, trial: Trial, name: str, parameter: Parameter) -> ParameterValue:
@@ -807,6 +854,8 @@ def run_search(
     asks = 0
     if searcher.method == "exhaustive":
         finished = searcher.exhaustive()
+    elif searcher.method == "pymoo":
+        finished, asks = searcher.nsga_ii()
     else:
         finished, asks = searcher.optuna()
     if not finished:

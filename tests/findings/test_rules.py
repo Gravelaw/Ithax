@@ -692,11 +692,13 @@ def test_a_search_over_a_quantity_shows_it_in_display_units() -> None:
     )
 
 
-def test_an_optuna_search_says_its_best_is_of_the_settings_tried_not_proven() -> None:
-    """#85 (M5-23): Optuna samples the settings, with no proof that a better one is not
-    left untried, so the finding says its best is the best of those tried."""
+@pytest.mark.parametrize("method", ["optuna", "pymoo"])
+def test_a_sampled_search_says_its_best_is_of_the_settings_tried_not_proven(method: str) -> None:
+    """#85 (M5-23): Optuna and pymoo's NSGA-II (#401) sample the settings, with no proof
+    that a better one is not left untried, so the finding says its best is the best of
+    those tried."""
     run = read_run("optimization_result_fires")
-    run[0]["search"].update({"method": "optuna", "tried": 12})
+    run[0]["search"].update({"method": method, "tried": 12})
     assert search_finding(run[0], run).text == (
         "Best found: tills = 2. till.wait.mean improved from 4.36 min to 14.6 s. It is "
         "clearly better than the next best setting tried. It is the best of 12 settings "
