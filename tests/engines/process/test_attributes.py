@@ -17,6 +17,7 @@ from ithax.engines.process.blocks import (
     Queue,
     Server,
     Source,
+    _Line,
     attribute_of,
 )
 from ithax.model.streams import generator_for
@@ -160,3 +161,23 @@ def test_an_item_that_reneges_leaves_a_priority_line(make_context: ContextMaker)
     context.env.run(until=100.0)
     assert (len(till.waiting), till.patience.reneged) == (0, 2)
     assert [done.attributes["rank"] for done in out.items] == [9.0]
+
+
+def test_a_priority_line_drops_the_items_that_left() -> None:
+    """Review of PR #402: items that renege are marked in the heap; once they outnumber the
+    waiting ones the heap is rebuilt, so 100,000 arrivals and departures with one waiting
+    keep it small, and the order, smallest first and first in on a tie, is unchanged."""
+    line = _Line("till", {"discipline": "priority", "priority_attribute": "rank"})
+    keep = [item(rank=2.0, order=1.0), item(rank=1.0, order=2.0), item(rank=2.0, order=3.0)]
+    for kept in keep:
+        line.append(kept)
+    for _ in range(100_000):
+        passing = item(rank=0.0)
+        line.append(passing)
+        line.remove(passing)
+        assert len(line._heap) <= 2 * len(line) + 2
+    assert len(line) == 3
+    assert [line.take().attributes["order"] for _ in range(3)] == [2.0, 1.0, 3.0]
+    line.append(item(rank=5.0))
+    only = line.take()
+    assert only.attributes["rank"] == 5.0 and len(line) == 0

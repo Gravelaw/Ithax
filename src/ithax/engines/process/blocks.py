@@ -159,11 +159,24 @@ class _Line:
                 continue
             return item
 
+    def _compact(self) -> None:
+        """Drops the marked items once they outnumber the waiting ones, so the heap stays
+        within twice the line however many leave before a take (review of PR #402): at
+        most one rebuild per as many removals as it keeps, amortised O(log n) each."""
+        if self._count == 0:
+            self._heap.clear()
+            self._gone.clear()
+        elif len(self._gone) > self._count:
+            self._heap = [entry for entry in self._heap if id(entry[2]) not in self._gone]
+            heapq.heapify(self._heap)
+            self._gone.clear()
+
     def remove(self, item: Item) -> None:
         """Removes ``item`` itself, which is in the line: items equal in value differ."""
         self._count -= 1
         if self._attribute is not None:
             self._gone.add(id(item))
+            self._compact()
             return
         for index, held in enumerate(self._items):
             if held is item:
