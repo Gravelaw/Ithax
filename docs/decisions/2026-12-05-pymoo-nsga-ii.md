@@ -71,7 +71,7 @@ M20 close (#399) found the search still on Optuna. pymoo joined the dependencies
 ## Consequences
 
 - Specs: spec 2 1.21 ("Several objectives: a Pareto search", "Result", "Result layout",
-  "Benchmark definitions": ZDT1); spec 1 1.27 (the manifest's `optimizer`); spec 4 1.6
+  "Benchmark definitions": ZDT1); spec 1 1.28 (the manifest's `optimizer`); spec 4 1.6
   (`optimization_result`).
 - Code:
   - `ithax.runs.pareto` (`Space`, `NsgaII`);
