@@ -66,6 +66,15 @@ export interface Target {
   path: string[];
   /** A service or process time: the waiting question is asked. */
   work: boolean;
+  /** The setting's dimension, from the service's catalogue: "time", or "dimensionless"
+   * for plain numbers (issue 358). */
+  dimension: string;
+}
+
+/** Whether a column fits a target: one with a time unit fits a time, one of plain numbers
+ * a dimensionless setting, as the service's check of a data reference (E162) says. */
+export function columnFits(target: Target, unit: string | null): boolean {
+  return (unit === null) === (target.dimension === "dimensionless");
 }
 
 /** Every distribution setting of the model's blocks, in model order: a block's own, and
@@ -76,21 +85,22 @@ export function targetsOf(model: Model, types: Record<string, ComponentType>): T
     for (const setting of own<ComponentType>(types, component.type)?.settings ?? []) {
       const nested =
         setting.kind === "object" && setting.many !== true && component.params?.[setting.name];
-      const paths: string[][] =
+      const paths: [string[], string | undefined][] =
         setting.kind === "distribution"
-          ? [[setting.name]]
+          ? [[[setting.name], setting.dimension]]
           : nested !== undefined && nested !== null && nested !== false
             ? (setting.fields ?? [])
                 .filter((field) => field.kind === "distribution")
-                .map((field) => [setting.name, field.name])
+                .map((field) => [[setting.name, field.name], field.dimension])
             : [];
-      for (const path of paths) {
+      for (const [path, dimension] of paths) {
         found.push({
           key: `${component.id}/${path.join("/")}`,
           id: component.id,
           setting: path.join(" "),
           path,
           work: WORK_TIMES.some(([type, name]) => type === component.type && name === path[0]),
+          dimension: dimension ?? "time",
         });
       }
     }
@@ -740,7 +750,7 @@ function UseFor({
   types: Record<string, ComponentType>;
 }) {
   const busy = useBusy();
-  const targets = targetsOf(model, types);
+  const targets = targetsOf(model, types).filter((item) => columnFits(item, fit.unit));
   // Drafts of this action: they go whenever the model shown changes (rule 3).
   const [targetKey, setTargetKey] = useDraft<string>("");
   const [choice, setChoice] = useDraft<"fitted" | "data">("fitted");

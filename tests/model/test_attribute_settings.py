@@ -82,3 +82,58 @@ def test_a_match_keyed_by_an_unknown_route_is_refused() -> None:
     found = issues(document)
     assert found and all(code.startswith("E") for code, _ in found)
     assert all(path.startswith("/components/1/params/matches") for _, path in found)
+
+
+HUGE = 10**309  # a whole number beyond the largest float
+
+
+@pytest.mark.parametrize(
+    ("name", "index", "path", "value"),
+    [
+        # Reviews of PR #402: each reached a float() in the engine and raised.
+        ("attribute_routing", 1, ["matches", "one"], HUGE),
+        ("attribute_routing", 0, ["attributes", "kind"], {"dist": "constant", "value": HUGE}),
+        ("priority_mm1", 2, ["capacity"], HUGE),
+    ],
+)
+def test_a_plain_number_beyond_the_floats_is_e123(
+    name: str, index: int, path: list[str], value: Any
+) -> None:
+    document = case(name)
+    holder = params(document, index)
+    for key in path[:-1]:
+        holder = holder[key]
+    holder[path[-1]] = value
+    [(code, at)] = issues(document)
+    assert code == "E123"
+    assert at.startswith(f"/components/{index}/params/{'/'.join(path)}")
+
+
+def test_an_empirical_value_beyond_the_floats_is_e123() -> None:
+    document = case("attribute_routing")
+    params(document, 0)["attributes"]["kind"] = {"dist": "empirical", "values": [1, HUGE]}
+    assert issues(document) == [("E123", "/components/0/params/attributes/kind/values/1")]
+
+
+def test_a_weight_beyond_the_floats_is_e123() -> None:
+    document = case("attribute_routing")
+    split = params(document, 1)
+    split.update(rule="probability", weights={"one": HUGE, "two": 1})
+    del split["attribute"], split["matches"]
+    assert issues(document) == [("E123", "/components/1/params/weights/one")]
+
+
+@pytest.mark.parametrize("routes", [["one", "two"], ["one"]])
+def test_matches_may_all_be_0(routes: list[str]) -> None:
+    """Review of PR #402: the check that some weight is above 0 is for weights only; a
+    branch that matches 0, the value of a missing attribute, loads, one route or two."""
+    document = case("attribute_routing")
+    split = params(document, 1)
+    split["routes"] = routes
+    split["matches"] = dict.fromkeys(routes, 0)
+    document["connections"] = [
+        link for link in document["connections"] if link["from"] != "split.two" or "two" in routes
+    ]
+    if routes == ["one"]:
+        document["components"] = [c for c in document["components"] if c["id"] != "exit_two"]
+    assert issues(document) == []
