@@ -180,6 +180,18 @@ def _time(
     )
 
 
+def _stock(name: str, *, minimum: int) -> SettingSpec:
+    """A store's whole-number level that ``order_up_to`` can take the place of (#355)."""
+    return SettingSpec(
+        name,
+        SettingKind.NUMBER,
+        False,
+        integer=True,
+        minimum=minimum,
+        required_unless="order_up_to",
+    )
+
+
 def _distribution(name: str, *, required_unless: str | None = None) -> SettingSpec:
     return SettingSpec(
         name,
@@ -393,9 +405,14 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                 outputs_from=None,
                 settings=(
                     _number("initial"),
-                    _number("reorder_point"),
-                    _number("order_quantity", minimum=1),
+                    _stock("reorder_point", minimum=0),
+                    _stock("order_quantity", minimum=1),
                     _distribution("lead_time"),
+                    # The policy (#355): periodic review, an order-up-to level in place of
+                    # the quantity (and, optionally, of the reorder point), and multiples.
+                    _time("review_period", required=False, above_zero=True),
+                    _number("order_up_to", required=False, minimum=1),
+                    SettingSpec("multiples", SettingKind.BOOLEAN, False, default=None),
                 ),
                 metrics=(
                     "stock.mean",
@@ -407,7 +424,8 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                 description=(
                     "Each arriving item takes one unit of stock and leaves at once, or waits for a"
                     " delivery when stock is zero; an order of order_quantity is placed when stock"
-                    " on hand plus on order falls to reorder_point."
+                    " on hand plus on order falls to reorder_point, or, with order_up_to, an order"
+                    " that lifts it to that level; review_period reviews only at its multiples."
                 ),
             ),
             BlockType(

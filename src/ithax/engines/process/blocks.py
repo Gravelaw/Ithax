@@ -1352,8 +1352,18 @@ class Store(Block):
     outputs = ("out",)
 
     def configure(self, settings: Mapping[str, Any]) -> None:
-        self.reorder_point = int(settings["reorder_point"])
-        self.order_quantity = int(settings["order_quantity"])
+        # The policy (#355): with ``order_up_to`` S an order lifts the position to S, and the
+        # reorder point is S - 1 unless given; otherwise an order is ``order_quantity``, or
+        # with ``multiples`` the least multiple of it that lifts the position above the
+        # point. With ``review_period`` the store reviews at its multiples, not at demands.
+        level = settings.get("order_up_to")
+        self.order_up_to = None if level is None else int(level)
+        point = settings.get("reorder_point")
+        self.reorder_point = int(point) if point is not None else int(settings["order_up_to"]) - 1
+        self.order_quantity = int(settings.get("order_quantity", 0))
+        self.multiples = bool(settings.get("multiples", False))
+        period = settings.get("review_period")
+        self.review_period = None if period is None else float(period)
         self.lead_time = sampler_from_json(settings["lead_time"])
         self.on_hand = int(settings["initial"])
         self.on_order = 0
@@ -1366,7 +1376,20 @@ class Store(Block):
         self.orders = 0
 
     def start(self) -> None:
-        self._review()
+        if self.review_period is None:
+            self._review()
+        else:
+            self.context.env.process(self._reviews(self.review_period))
+
+    def _reviews(self, period: float) -> Generator[simpy.Event, Any, None]:
+        """Reviews at 0 and at each multiple of ``period``, timed from 0 so no error adds
+        up (``clock.delay_until``)."""
+        env = self.context.env
+        count = 0
+        while True:  # bound: none; SimPy stops it at the run's end
+            self._review()
+            count += 1
+            yield env.timeout(delay_until(env.now, count * period))
 
     def waiting_items(self) -> int:
         return len(self.waiting)
@@ -1375,13 +1398,18 @@ class Store(Block):
         item.arrived = self.now
         if self.on_hand > 0:
             self._take_unit()
-            self._review()
+            self._demanded()
             self.send(item, self.target("out"), _nothing)
         else:
             if self.context.window.observes(self.now):
                 self.stockouts += 1
             self.waiting.append(item)
             self.queue_length.set(self.now, len(self.waiting))
+            self._demanded()
+
+    def _demanded(self) -> None:
+        """A demand reviews the position under continuous review only."""
+        if self.review_period is None:
             self._review()
 
     def _take_unit(self) -> None:
@@ -1394,17 +1422,31 @@ class Store(Block):
         return self.on_hand + self.on_order - len(self.waiting)
 
     def _review(self) -> None:
-        if self.position() > self.reorder_point:
+        position = self.position()
+        if position > self.reorder_point:
             return
-        self.on_order += self.order_quantity
+        amount = self._amount(position)
+        self.on_order += amount
         if self.context.window.observes(self.now):
             self.orders += 1
         delivery = self.context.env.timeout(self.lead_time(self.rng))
-        delivery.callbacks.append(lambda _event: self.context.transfers.run(self._deliver))
+        delivery.callbacks.append(
+            lambda _event: self.context.transfers.run(lambda: self._deliver(amount))
+        )
 
-    def _deliver(self) -> None:
-        self.on_order -= self.order_quantity
-        self.on_hand += self.order_quantity
+    def _amount(self, position: int) -> int:
+        """The units one order brings, at a position at or below the reorder point."""
+        if self.order_up_to is not None:
+            return self.order_up_to - position
+        if self.multiples:
+            return (
+                (self.reorder_point - position) // self.order_quantity + 1
+            ) * self.order_quantity
+        return self.order_quantity
+
+    def _deliver(self, amount: int) -> None:
+        self.on_order -= amount
+        self.on_hand += amount
         self.stock.set(self.now, self.on_hand)
         while self.waiting and self.on_hand > 0:
             item = self.waiting.popleft()

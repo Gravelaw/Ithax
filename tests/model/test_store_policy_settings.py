@@ -1,0 +1,100 @@
+"""A store's policy settings in the model layer (#355; D11, M4-15; spec 2 "Store"):
+``review_period``, ``order_up_to`` and ``multiples``, added in format 0.15. ``order_up_to``
+takes the place of ``order_quantity`` and, optionally, of ``reorder_point``."""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from ithax.model.issues import Issue
+from ithax.model.loading import load_document
+
+ROOT = Path(__file__).resolve().parents[2]
+PARAMS = "/components/1/params"
+
+
+def case(name: str) -> dict[str, Any]:
+    path = ROOT / "benchmarks" / name / "model.json"
+    document = json.loads(path.read_text("utf-8"))
+    assert isinstance(document, dict)
+    return document
+
+
+def params(document: dict[str, Any]) -> dict[str, Any]:
+    found = document["components"][1]["params"]
+    assert isinstance(found, dict)
+    return found
+
+
+def issues(document: dict[str, Any]) -> list[Issue]:
+    return list(load_document(document).issues)
+
+
+@pytest.mark.parametrize("name", ["store_periodic", "store_multiples"])
+def test_the_benchmarks_load_with_zero_issues(name: str) -> None:
+    assert issues(case(name)) == []
+
+
+@pytest.mark.parametrize(
+    ("name", "setting"),
+    [
+        ("store_periodic", "review_period"),
+        ("store_periodic", "order_up_to"),
+        ("store_multiples", "multiples"),
+    ],
+)
+def test_each_setting_in_a_file_of_format_0_14_is_e100(name: str, setting: str) -> None:
+    document = case(name)
+    document["format_version"] = "0.14"
+    found = [issue for issue in issues(document) if issue.path == f"{PARAMS}/{setting}"]
+    [issue] = found
+    assert issue.code == "E100"
+    assert issue.hint == f"Set 'format_version' to \"0.15\", or remove '{setting}'."
+
+
+@pytest.mark.parametrize(("setting", "value"), [("order_quantity", 5), ("multiples", True)])
+def test_order_up_to_with_a_fixed_quantity_is_e500(setting: str, value: Any) -> None:
+    document = case("store_periodic")
+    params(document)[setting] = value
+    [issue] = issues(document)
+    assert (issue.code, issue.path) == ("E500", f"{PARAMS}/{setting}")
+    assert "order_up_to" in issue.message
+
+
+def test_multiples_false_with_order_up_to_is_allowed() -> None:
+    document = case("store_periodic")
+    params(document)["multiples"] = False
+    assert issues(document) == []
+
+
+@pytest.mark.parametrize("reorder_point", [20, 25])
+def test_order_up_to_at_or_below_the_reorder_point_is_e501(reorder_point: int) -> None:
+    document = case("store_periodic")
+    params(document)["reorder_point"] = reorder_point
+    [issue] = issues(document)
+    assert (issue.code, issue.path) == ("E501", f"{PARAMS}/order_up_to")
+
+
+def test_a_reorder_point_below_order_up_to_is_allowed() -> None:
+    document = case("store_periodic")
+    params(document)["reorder_point"] = 12  # (R, s, S)
+    assert issues(document) == []
+
+
+@pytest.mark.parametrize("setting", ["reorder_point", "order_quantity"])
+def test_without_order_up_to_the_fixed_settings_are_required(setting: str) -> None:
+    document = case("store_multiples")
+    del params(document)[setting]
+    [issue] = issues(document)
+    assert (issue.code, issue.path) == ("E122", f"{PARAMS}/{setting}")
+    assert issue.message.endswith(f"'{setting}', or 'order_up_to' in its place.")
+
+
+@pytest.mark.parametrize(("setting", "value"), [("review_period", "0 h"), ("order_up_to", 0)])
+def test_out_of_range_values_are_e123(setting: str, value: Any) -> None:
+    document = case("store_periodic")
+    params(document)[setting] = value
+    found = [issue.code for issue in issues(document) if issue.path == f"{PARAMS}/{setting}"]
+    assert found == ["E123"]

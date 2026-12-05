@@ -1,0 +1,23 @@
+[
+  {
+    "metric": "store.stock.mean",
+    "value": 13.0,
+    "method": "exact",
+    "source": "Cycle arithmetic in minutes: demands at 3 + 6k, reviews at 60k, deliveries 30 min after a review, so no two coincide. A review at or below 20 orders the least multiple of 4 that lifts the position above 20. The review at 0 finds 30 and orders nothing; at 60 the position is 20 and it orders 4, so 24; at 120 it is 14 and orders 8 (22); at 180 it is 12 and orders 12 (24); from then on the hours alternate, an hour from 14 ordering 8 and an hour from 12 ordering 12, a 2 h cycle from 120 min. An hour from 14 on hand: 14 for 3 min, 13, 12, 11 and 10 for 6 min each, 9 for 3 min, the delivery of 8 at 30 min past making 17 for 3 min, then 16, 15, 14 and 13 for 6 min each and 12 for 3 min: 780 unit-minutes. An hour from 12: 12 for 3, 11 to 8 for 6 each, 7 for 3, the delivery of 12 making 19 for 3, 18 to 15 for 6 each and 14 for 3: 780. The mean is 780/60 = 13.0, and the observed period, 2 h to 1,002 h, is 500 whole cycles.",
+    "milestone": "M19"
+  },
+  {
+    "metric": "store.orders",
+    "value": 0.0002777777777777778,
+    "method": "exact",
+    "source": "Cycle arithmetic in minutes: demands at 3 + 6k, reviews at 60k, deliveries 30 min after a review, so no two coincide. A review at or below 20 orders the least multiple of 4 that lifts the position above 20. The review at 0 finds 30 and orders nothing; at 60 the position is 20 and it orders 4, so 24; at 120 it is 14 and orders 8 (22); at 180 it is 12 and orders 12 (24); from then on the hours alternate, an hour from 14 ordering 8 and an hour from 12 ordering 12, a 2 h cycle from 120 min. Every review from 60 min orders: 1,000 orders at the reviews from 2 h to 1,001 h, one an hour, 1/3,600 per second. With a fixed order of 4 (no 'multiples') the same reviews would bring 4 units an hour against a demand of 10.",
+    "milestone": "M19"
+  },
+  {
+    "metric": "store.stockouts",
+    "value": 0.0,
+    "method": "exact",
+    "source": "Cycle arithmetic in minutes: demands at 3 + 6k, reviews at 60k, deliveries 30 min after a review, so no two coincide. A review at or below 20 orders the least multiple of 4 that lifts the position above 20. The review at 0 finds 30 and orders nothing; at 60 the position is 20 and it orders 4, so 24; at 120 it is 14 and orders 8 (22); at 180 it is 12 and orders 12 (24); from then on the hours alternate, an hour from 14 ordering 8 and an hour from 12 ordering 12, a 2 h cycle from 120 min. The stock is lowest at 7, just before the delivery at 30 min past in an hour from 12, so no demand finds it at 0.",
+    "milestone": "M19"
+  }
+]

@@ -346,6 +346,50 @@ def range_issues(model: Model) -> list[Issue]:
         if component.type == "source":
             flagged = _flagged(issues, index, "arrival_rate/pieces")
             issues += _piece_issues(model, index, component, flagged)
+        if component.type == "store" and "order_up_to" in component.settings:
+            issues += _order_up_to_issues(model, index, component, issues)
+    return issues
+
+
+def _order_up_to_issues(
+    model: Model, index: int, component: Component, found: Sequence[Issue]
+) -> list[Issue]:
+    """A store's ``order_up_to`` (#355; spec 2 "Store"): E500 for ``order_quantity`` or
+    ``multiples`` beside it, which order fixed amounts where it orders the difference; E501
+    for a ``reorder_point`` it does not exceed, for any value of their parameters, so an
+    order always lifts the position above the point. Settings with an E123 are skipped."""
+    at = ("components", index, "params")
+    issues = [
+        _issue(
+            "E500",
+            (*at, name),
+            f"Store {_quote(component.id)} has both 'order_up_to' and '{name}'; an order lifts "
+            "the position to 'order_up_to', so it has no fixed quantity.",
+            f"Remove '{name}', or remove 'order_up_to' to order fixed quantities.",
+            component.id,
+        )
+        for name in ("order_quantity", "multiples")
+        if component.settings.get(name, False) not in (False, None)
+    ]
+    point, level = component.settings.get("reorder_point"), component.settings["order_up_to"]
+    paths = {f"/components/{index}/params/{name}" for name in ("reorder_point", "order_up_to")}
+    if point is None or any(issue.path in paths for issue in found):
+        return issues
+    assert isinstance(point, Scalar) and isinstance(level, Scalar)
+    failure = _first_failure(model, [point, level], lambda pair: pair[0] < pair[1])
+    if failure is not None:
+        (low, high), case = failure
+        issues.append(
+            _issue(
+                "E501",
+                (*at, "order_up_to"),
+                f"Store {_quote(component.id)} has 'order_up_to' {_value_text(high)} at or "
+                f"below its 'reorder_point' {_value_text(low)}{case}; an order must lift the "
+                "position above the reorder point.",
+                "Raise 'order_up_to' above 'reorder_point', or lower 'reorder_point'.",
+                component.id,
+            )
+        )
     return issues
 
 
