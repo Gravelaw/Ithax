@@ -54,14 +54,18 @@ def test_a_number_variable_fixed_by_its_bounds_ends_the_search_at_one_candidate(
     assert search["front"] and search["tried"] == 1
 
 
-def test_a_space_smaller_than_the_population_ends_without_raising(tmp_path: Path) -> None:
-    """Two settings and a population of 4: NSGA-II runs out of new points long before the
-    budget of 20, and the search ends with the distinct settings it reached."""
-    found = document(high=2, budget=20)
+@pytest.mark.parametrize("high", [2, 3])
+@pytest.mark.parametrize("seed", [1, 7, 12345])
+def test_a_space_smaller_than_the_population_is_tried_whole(
+    tmp_path: Path, high: int, seed: int
+) -> None:
+    """Review of PR #405: tills 1 to 2 with a population of 4 once tried only tills 1. The
+    first population holds every tills; then NSGA-II has no new point and the search ends."""
+    found = document(high=high, budget=20)
+    found["experiments"][0]["seed"] = seed
     found["parameters"]["rate"] = {"value": 1.5, "type": "number", "min": 1.5, "max": 1.5}
     found["experiments"][0]["search"]["variables"] = ["tills", "rate"]
     search = run(found, tmp_path)
     assert search["method"] == "pymoo"
     tills = [c["set"]["tills"] for c in search["candidates"]]
-    assert tills[0] == 1 and len(set(tills)) == len(tills) and set(tills) <= {1, 2}
-    assert search["tried"] == len(tills) and search["front"]
+    assert tills[0] == 1 and sorted(tills) == list(range(1, high + 1))

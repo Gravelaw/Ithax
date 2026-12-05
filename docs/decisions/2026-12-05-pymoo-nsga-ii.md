@@ -26,10 +26,14 @@ M20 close (#399) found the search still on Optuna. pymoo joined the dependencies
   - a repair that clips to the bounds and rounds each `integer` variable.
 - The seed is TPE's: the first draw of `<seed>:0:optimizer`. pymoo makes its own numpy
   generator from it, and nothing seeds numpy's global generator.
-- Constraints are pymoo's `G`, with each margin as TPE's `set_constraint` takes it. One more
-  column marks a candidate whose objectives' means are undefined or not finite. Such a
-  candidate is told objectives of 0 and is infeasible, which pymoo's constrained dominance
-  ranks behind every feasible point. A non-finite margin is told as 10³⁰⁰.
+- Constraints are pymoo's `G`, derived from the search's own decision (review of PR #405):
+  `pareto.satisfied` (a margin of 0 or less, −∞ included) decides whether a constraint
+  holds, for feasibility and for pymoo alike, and `pareto.violation` gives 0 when it holds and
+  the margin, at most 10³⁰⁰, when it does not. One more column marks a candidate whose
+  objectives' means are undefined; it is told objectives of 0 and is infeasible, which
+  pymoo's constrained dominance ranks behind every feasible point. A mean that is not finite
+  is ranked at ±10³⁰⁰ (NaN as the worst), and the candidate stays feasible, as the search
+  judges it.
 - Asking stops as for TPE: at `budget` distinct candidates, or after 10 × `budget` asks. It
   may stop inside a population, which is then not told. A repeated candidate is not run
   again.
@@ -45,11 +49,15 @@ M20 close (#399) found the search still on Optuna. pymoo joined the dependencies
   baseline itself.
 - NSGA-II's first population draws each integer variable uniformly over its integers, as
   pymoo's `IntegerRandomSampling` does: a rounded uniform float would give each end half
-  the weight.
+  the weight. When an integer variable has no more values than the population, its values
+  are dealt in a shuffled cycle to the members after the baseline, the baseline's value
+  last, so every value is in the first population. Crossover and mutation stay pymoo's
+  defaults with the rounding repair: once the first population covers a small range, they
+  need not cross a rounding step to reach a value.
 - pymoo returns no population once duplicate elimination leaves no new point. The driver's
   ask is then empty, and the search ends with what it evaluated, as at 10 × `budget` asks.
-  A small space ends early: tills 1 to 2 with population 4 tried only tills 1 for one seed,
-  since NSGA-II's mutation rarely crosses a rounding step.
+  A space no larger than the population is then tried whole (tests over seeds 1, 7 and 12345
+  for tills 1 to 2 and 1 to 3).
 
 ## Consequences
 

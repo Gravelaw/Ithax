@@ -856,3 +856,52 @@ def test_fractions_of_numbers_finds_each_conversion_outside_the_helper() -> None
     )
     assert fractions_of_numbers(source, "exact") == [4, 8]
     assert fractions_of_numbers(source) == [2, 4, 8]
+
+
+# Whether a search's constraint holds is decided once, by ``pareto.satisfied`` (review of PR
+# #405: the NSGA-II adapter re-derived it from a float margin and told a satisfied -inf as a
+# violation). This check finds a comparison of a margin with 0 in ``ithax.runs`` outside it.
+def _names_margin(node: ast.expr) -> bool:
+    name = (
+        node.id
+        if isinstance(node, ast.Name)
+        else node.attr
+        if isinstance(node, ast.Attribute)
+        else ""
+    )
+    return "margin" in name.lower()
+
+
+def margin_decisions(source: str) -> list[int]:
+    """The lines of ``source`` that compare a margin with 0 outside ``satisfied``."""
+    found: list[int] = []
+    for function in ast.walk(ast.parse(source)):
+        if not isinstance(function, ast.FunctionDef) or function.name == "satisfied":
+            continue
+        for node in ast.walk(function):
+            if not isinstance(node, ast.Compare):
+                continue
+            sides = [node.left, *node.comparators]
+            zero = any(isinstance(side, ast.Constant) and side.value == 0 for side in sides)
+            if zero and any(_names_margin(side) for side in sides):
+                found.append(node.lineno)
+    return sorted(set(found))
+
+
+def test_a_constraint_is_decided_through_one_helper() -> None:
+    unguarded = [
+        f"{path.relative_to(SRC.parent)}:{line}"
+        for path in sorted((SRC / "runs").rglob("*.py"))
+        for line in margin_decisions(path.read_text(encoding="utf-8"))
+    ]
+    assert unguarded == []
+
+
+def test_margin_decisions_finds_a_comparison_outside_the_helper_only() -> None:
+    source = (
+        "def feasible(margins):\n    return all(margin <= 0 for margin in margins)\n"
+        "def told(self):\n    return 0 < self.margin\n"
+        "def satisfied(margin):\n    return margin <= 0\n"
+        "def other(margin, x):\n    return margin < LARGE or x <= 0\n"
+    )
+    assert margin_decisions(source) == [2, 4]

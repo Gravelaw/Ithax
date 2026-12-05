@@ -66,8 +66,7 @@ def test_a_batch_told_with_the_wrong_length_is_refused() -> None:
 
 
 def test_the_first_population_draws_every_integer_of_a_small_range() -> None:
-    """Uniform over the integers, so both ends of a range are as likely as its middle
-    (review of PR #405)."""
+    """Without a first point too (review of PR #405)."""
     space = pareto.Space(lows=(0.0,), highs=(2.0,), integer=(True,))
     asked = pareto.NsgaII(space, objectives=2, constraints=0, population=30, seed=3).ask()
     assert {point[0] for point in asked} == {0.0, 1.0, 2.0}
@@ -83,3 +82,31 @@ def test_no_new_point_is_an_empty_ask_and_nothing_to_tell() -> None:
     assert found.ask() == []
     with pytest.raises(ValueError, match="0 points"):
         found.tell([[0.0, 0.0]], [[]])
+
+
+def test_a_satisfied_margin_that_overflowed_keeps_its_point_feasible() -> None:
+    """Review of PR #405: -inf is satisfied and +inf broken, as the search judges them; a
+    mean that is not finite is still a defined point, ranked at the float limit."""
+    found = driver(constraints=1)
+    batch = found.ask()
+    points: list[list[float] | None] = [[0.0, 0.0]] * len(batch)
+    points[1] = [math.inf, -math.inf]
+    margins = [[math.inf]] * len(batch)
+    margins[0] = [-math.inf]
+    margins[1] = [-1.0]
+    found.tell(points, margins)
+    assert sorted(found.front()) == [[0.0, 0.0], [pareto.LARGE_MARGIN, -pareto.LARGE_MARGIN]]
+
+
+def test_every_integer_appears_in_the_first_population_when_the_range_fits() -> None:
+    """Review of PR #405 (tills 1 to 2 tried only 1): the integers are dealt in a shuffled
+    cycle, the baseline first, so a range of at most ``population`` values is covered whole."""
+    for seed in range(20):
+        for high in (1.0, 2.0, 3.0):
+            space = pareto.Space(lows=(0.0, 1.5), highs=(high, 1.5), integer=(True, False))
+            found = pareto.NsgaII(
+                space, objectives=2, constraints=0, population=4, seed=seed, first=[0.0, 1.5]
+            )
+            asked = found.ask()
+            assert asked[0] == (0.0, 1.5)
+            assert {point[0] for point in asked} == {float(k) for k in range(int(high) + 1)}

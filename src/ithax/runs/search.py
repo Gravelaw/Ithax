@@ -386,7 +386,7 @@ class _Judge:
             else across_replications(table, [SCENARIO], self.confidence)[SCENARIO]
         )
         feasible = self.point(metrics) is not None and all(
-            margin <= 0 for margin in self.margins(metrics)
+            pareto.satisfied(margin) for margin in self.margins(metrics)
         )
         values = {} if table is None else _values_by_replication(table, self.objective.metric)
         return Evaluation(results, metrics, feasible, values)

@@ -22,8 +22,10 @@ mean is negated), so "better" is "smaller" in every place. Nothing here runs a m
   member, and a repair that clips to the bounds and rounds each integer variable. The seed
   is given (pymoo draws from its own ``numpy`` generator made from it). Each point is told
   as its minimization vector and its constraint margins (pymoo's ``G``, feasible at 0 or
-  less); a point with an undefined or non-finite objective is told as violating one more
-  constraint, and a margin that is not finite as ``LARGE_MARGIN``.
+  less). Whether a constraint holds is decided once, by ``satisfied``, and ``violation``
+  derives pymoo's ``G`` from it (review of PR #405); a point whose objectives are undefined
+  is told as violating one more constraint, and a mean that is not finite is ranked at
+  ±``LARGE_MARGIN``.
 - **Stopping.** The filtering is quadratic in the candidates, so each function asks
   ``stop`` once per point and raises ``Stopped`` when it is true (review of PR #385: a
   cancel must not wait for it).
@@ -60,7 +62,9 @@ __all__ = [
     "front_basis",
     "non_dominated",
     "population_size",
+    "satisfied",
     "to_confirm",
+    "violation",
 ]
 
 #: The most front candidates confirmed besides the baseline (the research note, decision 2).
@@ -74,6 +78,29 @@ FRONT_BASIS = (
 #: How a margin that is not finite is told to NSGA-II: worse than any finite one a mean
 #: gives, while sums of a few of them stay finite.
 LARGE_MARGIN = 1e300
+
+
+def satisfied(margin: float) -> bool:
+    """Whether a constraint holds, from its margin (``value - mean`` for ``>=``, ``mean -
+    value`` for ``<=``): at 0 or below. The one place a search decides it (review of PR
+    #405). A float difference has the sign of the exact one, an overflow included (-inf
+    holds, +inf does not), and a NaN margin, from a NaN mean, does not hold."""
+    return margin <= 0
+
+
+def violation(margin: float) -> float:
+    """pymoo's ``G`` for a margin, from ``satisfied``: 0 when it holds, otherwise the margin,
+    at most ``LARGE_MARGIN`` (an infinite or NaN violation is ``LARGE_MARGIN``)."""
+    if satisfied(margin):
+        return 0.0
+    return margin if margin < LARGE_MARGIN else LARGE_MARGIN
+
+
+def _ranked(value: float) -> float:
+    """A mean as pymoo ranks it: within ±``LARGE_MARGIN``, NaN as the worst."""
+    if math.isnan(value):
+        return LARGE_MARGIN
+    return min(LARGE_MARGIN, max(-LARGE_MARGIN, value))
 
 
 class Stopped(Exception):
@@ -196,10 +223,25 @@ class _FirstThenUniform(Sampling):  # type: ignore[misc]  # pymoo is untyped
     never reach one end; review of PR #405), with ``first`` as its first point when
     given."""
 
-    def __init__(self, first: Sequence[float] | None, integer: Sequence[bool]) -> None:
+    def __init__(
+        self, first: Sequence[float] | None, integer: Sequence[bool], space: Space
+    ) -> None:
         super().__init__()
         self.first = first
         self.integer = np.asarray(integer, dtype=bool)
+        self.space = space
+
+    def _values(self, column: int, at_most: int) -> list[float] | None:
+        """An integer variable's values, the first point's last; ``None`` when it has more
+        than ``at_most``."""
+        low, high = self.space.lows[column], self.space.highs[column]
+        if high - low + 1 > at_most:
+            return None
+        values = [low + step for step in range(int(high - low) + 1)]
+        if self.first is not None and self.first[column] in values:
+            values.remove(self.first[column])
+            values.append(self.first[column])
+        return values
 
     def _do(
         self,
@@ -214,9 +256,23 @@ class _FirstThenUniform(Sampling):  # type: ignore[misc]  # pymoo is untyped
         span = high - low
         fraction = (points[:, self.integer] - low) / np.where(span > 0, span, 1.0)
         points[:, self.integer] = np.minimum(low + np.floor(fraction * (span + 1)), high)
+        assert random_state is not None  # pymoo's Sampling.do always gives its generator
+        for column in np.flatnonzero(self.integer):
+            self._deal(points, int(column), random_state)
         if self.first is not None:
             points[0] = self.first
         return points
+
+    def _deal(self, points: Points, column: int, random_state: np.random.Generator) -> None:
+        """When an integer variable has no more values than the population, every value is
+        dealt in a shuffled cycle to the rows after the first point (the first point's own
+        value last), so the population holds each one (review of PR #405)."""
+        rows = len(points) - (0 if self.first is None else 1)
+        values = self._values(column, at_most=len(points))
+        if values is None:
+            return
+        dealt = [values[index % len(values)] for index in range(rows)]
+        points[len(points) - rows :, column] = random_state.permutation(dealt)
 
 
 class NsgaII:
@@ -240,7 +296,7 @@ class NsgaII:
             xl=np.asarray(space.lows, dtype=float),
             xu=np.asarray(space.highs, dtype=float),
         )
-        sampling = _FirstThenUniform(first, space.integer)
+        sampling = _FirstThenUniform(first, space.integer, space)
         self.algorithm = NSGA2(pop_size=population, sampling=sampling, repair=_Round(space.integer))
         self.algorithm.setup(self.problem, termination=NoTermination(), seed=seed, verbose=False)
         self.asked: Any = None
@@ -268,10 +324,8 @@ class NsgaII:
         objectives = self.problem.n_obj
         f_rows, g_rows = [], []
         for point, margin in zip(points, margins, strict=True):
-            defined = point is not None and all(math.isfinite(value) for value in point)
-            f_rows.append(list(point) if point is not None and defined else [0.0] * objectives)
-            told = [value if math.isfinite(value) else LARGE_MARGIN for value in margin]
-            g_rows.append([*told, 0.0 if defined else 1.0])
+            f_rows.append([0.0] * objectives if point is None else [_ranked(v) for v in point])
+            g_rows.append([*(violation(value) for value in margin), 1.0 if point is None else 0.0])
         told_problem = StaticProblem(self.problem, F=np.asarray(f_rows), G=np.asarray(g_rows))
         Evaluator().eval(told_problem, self.asked)
         self.algorithm.tell(infills=self.asked)
