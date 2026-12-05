@@ -252,3 +252,71 @@ def test_the_reader_version_check_finds_a_stale_copy() -> None:
         "A file written by the service (a new project) gets the reader's version, 0.6;"
     )
     assert [version for _, version in reader_versions(text)] == ["0.9", "0.6", "0.9", "0.6", "0.6"]
+
+
+# A spec paragraph replaced in a PR must not stay beside its replacement (reviews of #380:
+# a merge of main left the old "Versioning" paragraph and the old `search.objective`
+# paragraph next to their new text). Within a section, no two paragraphs or list items open
+# with the same text, and a paragraph's bold lead-in (`**Topic**` starting the line, not a
+# list item, whose lead-ins repeat by design, such as each benchmark's "Rows.") appears once.
+SPECS = ROOT / "docs" / "specs"
+OPENING = 80
+LEAD_IN = re.compile(r"\*\*([^*]+)\*\*")
+LIST_ITEM = re.compile(r"\s*(?:- |\d+\. )")
+
+
+def repeated_openings(text: str) -> list[str]:
+    """The paragraphs and list items of ``text`` that open, within their section, as an
+    earlier one does, and the paragraph lead-ins a section repeats."""
+    found: list[str] = []
+    openings: set[str] = set()
+    lead_ins: set[str] = set()
+    in_code = False
+    for line in text.splitlines():
+        if line.startswith("```"):
+            in_code = not in_code
+        if in_code or line.startswith("```"):
+            continue
+        if line.startswith("#"):
+            openings, lead_ins = set(), set()
+            continue
+        if not line.strip() or line.startswith(("|", ">")):
+            continue
+        item = LIST_ITEM.match(line)
+        body = line[item.end() :] if item else line
+        if len(body) >= OPENING:
+            if body[:OPENING] in openings:
+                found.append(body[:OPENING])
+            openings.add(body[:OPENING])
+        lead = None if item else LEAD_IN.match(line)
+        if lead is not None:
+            if lead.group(1) in lead_ins:
+                found.append(lead.group(0))
+            lead_ins.add(lead.group(1))
+    return found
+
+
+@pytest.mark.parametrize("spec", sorted(SPECS.glob("*.md")), ids=lambda path: path.name)
+def test_no_spec_section_keeps_a_replaced_paragraph(spec: Path) -> None:
+    assert repeated_openings(spec.read_text(encoding="utf-8")) == []
+
+
+def test_the_replaced_paragraph_check_finds_both_kinds() -> None:
+    opening = "`search.objective` (required) names an id in top-level `objectives` and so on, "
+    old = opening + "the old text."
+    new = opening + "the new text."
+    text = "\n".join(
+        [
+            "## A",
+            old,
+            new,
+            "**Topic.** One.",
+            "**Topic.** Two.",
+            "- **Rows.** a list item's lead-in may repeat.",
+            "- **Rows.** a list item's lead-in may repeat, again.",
+            "## B",
+            old,
+            "**Topic.** Another section.",
+        ]
+    )
+    assert repeated_openings(text) == [new[:OPENING], "**Topic.**"]
