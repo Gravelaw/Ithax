@@ -22,7 +22,8 @@ labour"), done by the ``evaluate`` function the caller gives (in-process for
   (``ithax.model.streams.optimizer_generator``); ``TPESampler(seed=...)`` with every other
   argument at its default; an in-memory study in the objective's direction; the baseline
   enqueued as trial 0; ask and tell one trial at a time; ``suggest_int`` for an ``integer``
-  variable, ``suggest_float`` for a ``number`` and for a ``quantity`` (in seconds), in
+  variable, on its offset from ``min`` (``_Codec``; review of PR #405), ``suggest_float``
+  for a ``number`` and for a ``quantity`` (in seconds), in
   ``variables`` order; one ``Trial.set_constraint`` per constraint, ``value - mean`` for
   ``>=`` and ``mean - value`` for ``<=`` (feasible at 0 or less), ``math.inf`` when the mean
   is undefined; the objective's mean told, or ``TrialState.FAIL`` when it is undefined. A
@@ -274,6 +275,37 @@ def tpe_seed(seed: int) -> int:
     return int(optimizer_generator(seed).integers(0, 2**32))
 
 
+class _Codec:
+    """A variable's values to and from a sampler's numbers, for TPE and NSGA-II alike
+    (review of PR #405). An ``integer`` variable is sampled as its offset from ``min``, 0 to
+    ``max - min`` (a Python ``int`` for TPE, a float for NSGA-II: exact while the span is
+    at most 2⁵³, a coarser grid beyond it), and decoded as ``min`` plus the rounded offset,
+    kept within ``[min, max]``; so a value no float holds is never rounded. A ``number`` or
+    ``quantity`` variable is sampled as its value (in seconds) and kept within its bounds.
+    The first candidate is always the baseline itself, never a decoded one."""
+
+    def __init__(self, parameter: Parameter) -> None:
+        self.parameter = parameter
+        self.integer = parameter.type == "integer"
+        self.low, self.high = _bounds(parameter)
+
+    def upper(self) -> int | float:
+        """The sampler's upper bound; its lower bound is ``lower()``."""
+        return int(self.high) - int(self.low) if self.integer else float(self.high)
+
+    def lower(self) -> int | float:
+        return 0 if self.integer else float(self.low)
+
+    def encode(self, value: ParameterValue) -> int | float:
+        number = _number(value)
+        return int(number) - int(self.low) if self.integer else float(number)
+
+    def decode(self, raw: int | float) -> ParameterValue:
+        if self.integer:
+            return _value(self.parameter, min(int(self.high), int(self.low) + max(0, round(raw))))
+        return _value(self.parameter, min(float(self.high), max(float(self.low), float(raw))))
+
+
 def _value(parameter: Parameter, raw: int | float) -> ParameterValue:
     """A suggested or enumerated value as the parameter's type holds it."""
     if parameter.type == "integer":
@@ -421,6 +453,7 @@ class _Searcher:
         self.workdir = workdir
         self.evaluate = evaluate
         self.parameters = [model.parameters[name] for name in self.search.variables]
+        self.codecs = [_Codec(parameter) for parameter in self.parameters]
         self.judge = _Judge(model, self.search, self.experiment.confidence)
         self.method = search_method(model, self.search)
         count = combination_count(model, self.search)
@@ -516,11 +549,10 @@ class _Searcher:
 
     def _driver(self) -> pareto.NsgaII:
         """pymoo's NSGA-II on the variables, the baseline first (#401)."""
-        bounds = [_bounds(parameter) for parameter in self.parameters]
         space = pareto.Space(
-            lows=tuple(float(low) for low, _ in bounds),
-            highs=tuple(float(high) for _, high in bounds),
-            integer=tuple(parameter.type == "integer" for parameter in self.parameters),
+            lows=tuple(float(codec.lower()) for codec in self.codecs),
+            highs=tuple(float(codec.upper()) for codec in self.codecs),
+            integer=tuple(codec.integer for codec in self.codecs),
         )
         return pareto.NsgaII(
             space,
@@ -528,13 +560,17 @@ class _Searcher:
             constraints=len(self.judge.constraints),
             population=pareto.population_size(self.search.budget),
             seed=tpe_seed(self.experiment.seed),
-            first=[float(_number(value)) for value in self.baseline()],
+            first=[
+                float(codec.encode(value))
+                for codec, value in zip(self.codecs, self.baseline(), strict=True)
+            ],
         )
 
     def nsga_ii(self) -> tuple[bool, int]:
         """Asks NSGA-II a population at a time and tells it each candidate's means; stops as
         ``optuna`` does: at ``budget`` distinct candidates or after ``ASK_LIMIT_FACTOR`` x
-        ``budget`` asks, even within a population (that population is not told)."""
+        ``budget`` asks, even within a population (that population is not told), and when
+        NSGA-II can propose no new point (review of PR #405)."""
         driver = self._driver()
         seen: dict[tuple[ParameterValue, ...], Candidate] = {}
         asks = 0
@@ -542,11 +578,14 @@ class _Searcher:
         while len(self.candidates) < self.search.budget and asks < limit:
             points: list[list[float] | None] = []
             margins: list[list[float]] = []
-            for raw in driver.ask():
+            asked = driver.ask()
+            if not asked:
+                break
+            for raw in asked:
                 if len(self.candidates) >= self.search.budget or asks >= limit:
                     return True, asks
                 asks += 1
-                values = tuple(_value(p, v) for p, v in zip(self.parameters, raw, strict=True))
+                values = self.decoded(raw, first=asks == 1)
                 candidate = seen.get(values) or self.add(values)
                 if candidate is None:
                     return False, asks
@@ -560,7 +599,12 @@ class _Searcher:
         study = self._study()
         names = self.search.variables
         baseline = zip(names, self.baseline(), strict=True)
-        study.enqueue_trial({name: _number(value) for name, value in baseline})
+        study.enqueue_trial(
+            {
+                name: codec.encode(value)
+                for (name, value), codec in zip(baseline, self.codecs, strict=True)
+            }
+        )
         seen: dict[tuple[ParameterValue, ...], Candidate] = {}
         asks = 0
         while len(self.candidates) < self.search.budget:
@@ -568,9 +612,12 @@ class _Searcher:
                 break
             trial = study.ask()
             asks += 1
-            values = tuple(
-                self._suggest(trial, name, parameter)
-                for name, parameter in zip(names, self.parameters, strict=True)
+            values = self.decoded(
+                [
+                    self._suggest(trial, n, codec)
+                    for n, codec in zip(names, self.codecs, strict=True)
+                ],
+                first=asks == 1,
             )
             candidate = seen.get(values)
             if candidate is None:
@@ -590,11 +637,17 @@ class _Searcher:
                 study.tell(trial, mean)
         return True, asks
 
-    def _suggest(self, trial: Trial, name: str, parameter: Parameter) -> ParameterValue:
-        low, high = _bounds(parameter)
-        if parameter.type == "integer":
-            return _value(parameter, trial.suggest_int(name, int(low), int(high)))
-        return _value(parameter, trial.suggest_float(name, float(low), float(high)))
+    def decoded(self, raw: Sequence[int | float], *, first: bool) -> tuple[ParameterValue, ...]:
+        """A sampler's numbers as the variables' values; the first candidate is the
+        baseline, exactly, whatever the sampler holds for it."""
+        if first:
+            return self.baseline()
+        return tuple(codec.decode(number) for codec, number in zip(self.codecs, raw, strict=True))
+
+    def _suggest(self, trial: Trial, name: str, codec: _Codec) -> int | float:
+        if codec.integer:
+            return trial.suggest_int(name, int(codec.lower()), int(codec.upper()))
+        return trial.suggest_float(name, float(codec.lower()), float(codec.upper()))
 
     def confirm(self, candidate: Candidate) -> bool:
         label = f"Confirmation, candidate {candidate.index + 1}"

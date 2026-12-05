@@ -63,3 +63,23 @@ def test_a_batch_told_with_the_wrong_length_is_refused() -> None:
     found.ask()
     with pytest.raises(ValueError, match="6 points"):
         found.tell([[0.0, 0.0]], [[]])
+
+
+def test_the_first_population_draws_every_integer_of_a_small_range() -> None:
+    """Uniform over the integers, so both ends of a range are as likely as its middle
+    (review of PR #405)."""
+    space = pareto.Space(lows=(0.0,), highs=(2.0,), integer=(True,))
+    asked = pareto.NsgaII(space, objectives=2, constraints=0, population=30, seed=3).ask()
+    assert {point[0] for point in asked} == {0.0, 1.0, 2.0}
+
+
+def test_no_new_point_is_an_empty_ask_and_nothing_to_tell() -> None:
+    """pymoo returns no population once duplicate elimination leaves none (review of PR
+    #405): the ask is empty, and telling it nothing is refused."""
+    space = pareto.Space(lows=(1.5,), highs=(1.5,), integer=(False,))
+    found = pareto.NsgaII(space, objectives=2, constraints=0, population=2, seed=1, first=[1.5])
+    assert found.ask() == [(1.5,)]
+    found.tell([[0.0, 0.0]], [[]])
+    assert found.ask() == []
+    with pytest.raises(ValueError, match="0 points"):
+        found.tell([[0.0, 0.0]], [[]])

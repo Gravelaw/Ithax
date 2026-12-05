@@ -37,11 +37,24 @@ M20 close (#399) found the search still on Optuna. pymoo joined the dependencies
   repeats only on the same pymoo and numpy versions. The findings and the Results screen
   treat `pymoo` like `optuna`: its best is of the settings tried.
 - One objective keeps Optuna's TPE, and the exhaustive path is unchanged.
+- Variables pass to and from both samplers through one pair of conversions (review of PR
+  #405). An integer variable is its offset from `min`, decoded as `min` plus the rounded
+  offset within `[min, max]`, so a whole number no float holds (2⁵³ + 1) is never rounded.
+  For NSGA-II the offset is a float, exact while `max − min` is at most 2⁵³; beyond that the
+  search moves on a coarser grid, still within the bounds. The first candidate is always the
+  baseline itself.
+- NSGA-II's first population draws each integer variable uniformly over its integers, as
+  pymoo's `IntegerRandomSampling` does: a rounded uniform float would give each end half
+  the weight.
+- pymoo returns no population once duplicate elimination leaves no new point. The driver's
+  ask is then empty, and the search ends with what it evaluated, as at 10 × `budget` asks.
+  A small space ends early: tills 1 to 2 with population 4 tried only tills 1 for one seed,
+  since NSGA-II's mutation rarely crosses a rounding step.
 
 ## Consequences
 
 - Specs: spec 2 1.21 ("Several objectives: a Pareto search", "Result", "Result layout",
-  "Benchmark definitions": ZDT1); spec 1 1.25 (the manifest's `optimizer`); spec 4 1.6
+  "Benchmark definitions": ZDT1); spec 1 1.27 (the manifest's `optimizer`); spec 4 1.6
   (`optimization_result`).
 - Code:
   - `ithax.runs.pareto` (`Space`, `NsgaII`);

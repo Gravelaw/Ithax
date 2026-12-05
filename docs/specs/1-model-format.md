@@ -1,6 +1,6 @@
 # Spec 1: Model Format and Engine Contract
 
-> Version 1.25 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.27 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 A model is one JSON file that passes a published schema. Every engine is a plugin that implements the same five functions. The interface, the engines and any AI assistant all work through these two contracts.
 
@@ -633,4 +633,4 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-12-04, assembly (#354; D11; judge decision on #359): format 0.12 (the orchestrator's fixed merge queue of 2026-12-04). "Components and ports" gives an `assemble` one input port per key of `parts`; "Versioning" makes this reader 0.12, whose addition is that type. An empty `parts` or a part named `out` is E123, a part name that is not an identifier E111. An edit that brings in a key, component type or setting of a later minor raises the file to the lowest minor that has it (review of PR #387). Version 1.22.
 - 2026-12-04, failure per unit and preventive replacement (#357; D13, #239; judge decision on #359): format 0.13 (the orchestrator's fixed merge queue of 2026-12-04). "Versioning" names the two settings, and the W203 row says it is silent for a failure with `per_unit`. W201 counts both, and a `data` `duration` is snapshotted as `<component>.preventive.duration.parquet` (review of PR #388). Version 1.23.
 - 2026-12-04, partial availability (#356; D11; judge decision on #359): format 0.14 (the orchestrator's fixed merge queue of 2026-12-04). "Versioning" makes this reader 0.14, whose addition is a failure's `speed`; a `speed` outside [0, 1) is E123; W201 counts a slowed unit at its speed. Version 1.24.
-- 2026-12-05, pymoo's NSGA-II (#401, owner decision #233; M20): `manifest.json`'s `optimizer` may name `pymoo` with its version, for a sampled search with several objectives (spec 2). Version 1.25.
+- 2026-12-05, pymoo's NSGA-II (#401, owner decision #233; M20): `manifest.json`'s `optimizer` may name `pymoo` with its version, for a sampled search with several objectives (spec 2). Version 1.27.

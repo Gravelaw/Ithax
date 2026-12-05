@@ -191,11 +191,15 @@ class _Round(Repair):  # type: ignore[misc]  # pymoo is untyped
 
 
 class _FirstThenUniform(Sampling):  # type: ignore[misc]  # pymoo is untyped
-    """pymoo's uniform first population, with ``first`` as its first point when given."""
+    """pymoo's uniform first population, each integer variable uniform over its integers
+    (a rounded uniform float would give each end half the weight, and a small range might
+    never reach one end; review of PR #405), with ``first`` as its first point when
+    given."""
 
-    def __init__(self, first: Sequence[float] | None) -> None:
+    def __init__(self, first: Sequence[float] | None, integer: Sequence[bool]) -> None:
         super().__init__()
         self.first = first
+        self.integer = np.asarray(integer, dtype=bool)
 
     def _do(
         self,
@@ -206,6 +210,10 @@ class _FirstThenUniform(Sampling):  # type: ignore[misc]  # pymoo is untyped
     ) -> Points:
         found = FloatRandomSampling().do(problem, n_samples, random_state=random_state)
         points: Points = found.get("X")
+        low, high = problem.xl[self.integer], problem.xu[self.integer]
+        span = high - low
+        fraction = (points[:, self.integer] - low) / np.where(span > 0, span, 1.0)
+        points[:, self.integer] = np.minimum(low + np.floor(fraction * (span + 1)), high)
         if self.first is not None:
             points[0] = self.first
         return points
@@ -232,22 +240,29 @@ class NsgaII:
             xl=np.asarray(space.lows, dtype=float),
             xu=np.asarray(space.highs, dtype=float),
         )
-        sampling = _FirstThenUniform(first)
+        sampling = _FirstThenUniform(first, space.integer)
         self.algorithm = NSGA2(pop_size=population, sampling=sampling, repair=_Round(space.integer))
         self.algorithm.setup(self.problem, termination=NoTermination(), seed=seed, verbose=False)
         self.asked: Any = None
 
     def ask(self) -> list[tuple[float, ...]]:
-        """The next population's points, each variable's value as a float."""
-        self.asked = self.algorithm.ask()
-        return [tuple(float(value) for value in point) for point in self.asked.get("X")]
+        """The next population's points, each variable's value as a float; empty when
+        NSGA-II can make no point it has not made before (pymoo returns no population once
+        duplicate elimination leaves none; review of PR #405), and then nothing is to be
+        told."""
+        asked = self.algorithm.ask()
+        if asked is None or len(asked) == 0:
+            self.asked = None
+            return []
+        self.asked = asked
+        return [tuple(float(value) for value in point) for point in asked.get("X")]
 
     def tell(
         self, points: Sequence[Sequence[float] | None], margins: Sequence[Sequence[float]]
     ) -> None:
         """Each asked point's minimization vector (``None`` when undefined) and constraint
         margins, in the order asked."""
-        count = len(self.asked)
+        count = 0 if self.asked is None else len(self.asked)
         if len(points) != count or len(margins) != count:
             raise ValueError(f"told {len(points)} points for {count} points")
         objectives = self.problem.n_obj
