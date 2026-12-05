@@ -9,9 +9,11 @@ the slowed time counts as failed for ``availability``.
 
 from typing import Any
 
-from conftest import ModelMaker, constant, metrics_of_model
+from conftest import ContextMaker, ModelMaker, constant, metrics_of_model, recorder
 
+from ithax.engines.process.blocks import Item, Server
 from ithax.model.migration import FORMAT_VERSION
+from ithax.model.streams import generator_for
 
 
 def source(every: str, count: int) -> dict[str, Any]:
@@ -200,3 +202,28 @@ def test_a_subnormal_work_survives_a_rescale(make_model: ModelMaker) -> None:
         format_version=FORMAT_VERSION,
     )
     assert metrics_of_model(model)["exit.cycle_time.mean"] == 1e-323
+
+
+def test_a_unit_slowed_then_stopped_counts_once_for_availability(
+    make_context: ContextMaker,
+) -> None:
+    """Review of PR #390: on a capacity-2 server with both units serving, one process slows
+    the item that started last, then another stops a unit, which suspends that same
+    slowed item. One unit is still up at full speed, so ``availability`` stays 1 over the
+    overlap, not 0."""
+    context = make_context(0.0, 100.0)
+    till = Server(
+        "till",
+        {"capacity": 2, "service": {"dist": "constant", "value": 50.0}},
+        context,
+        generator_for(7, 0, "till"),
+    )
+    till.has_failure = True
+    till.connect("out", recorder(context))
+    for _ in range(2):
+        till.receive(Item(0.0, 0.0))
+    context.env.run(until=1.0)
+    till.degrade(0.5)
+    till.fail()
+    assert (till.failed, till.degraded) == (1, 1)
+    assert till.up.value == 1.0

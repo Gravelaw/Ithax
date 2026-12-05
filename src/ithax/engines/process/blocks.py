@@ -487,8 +487,14 @@ class Units(Block):
         self.available_units.set(now, available)
         self.scheduled_units.set(now, min(self.scheduled, self.capacity))
         # A slowed unit counts as failed for ``availability`` (judge decision on #359).
-        self.up.set(now, 1.0 if self.failed + self.degraded < self.capacity else 0.0)
+        down = self.failed + self.degraded - self._slowed_and_failed()
+        self.up.set(now, 1.0 if down < self.capacity else 0.0)
         self.counted_busy.set(now, min(self.busy, available))
+
+    def _slowed_and_failed(self) -> int:
+        """Units both slowed and failed, counted once for ``availability`` (#356); none
+        on a block without slowing."""
+        return 0
 
     def set_scheduled(self, capacity: int) -> None:
         """The scheduled capacity becomes ``capacity`` now (spec 2 "Schedule")."""
@@ -821,6 +827,14 @@ class Server(Units):
         self.track()
         if self.available > before:
             self.context.transfers.run(self._capacity_rose)
+
+    def _slowed_and_failed(self) -> int:
+        """Units a failure with ``speed`` slowed that another failure has also stopped:
+        a suspended hold on a slowed unit, or a slowed free unit beyond the free units
+        still available (review of PR #390)."""
+        suspended = sum(1 for hold in self._broken if hold.slow is not None)
+        free = max(0, self.available - self.held)
+        return suspended + max(0, len(self._slow_free) - free)
 
     def degrade(self, speed: float) -> _Slow:
         """A unit slows to ``speed`` now (#356; judge decision on #359): a free full-speed
