@@ -341,3 +341,33 @@ def test_values_that_overflow_in_seconds_are_refused_even_when_the_index_says_ot
     assert "seconds" in problem.issues[0].message
     runs = tmp_path / "runs"
     assert not runs.exists() or not list(runs.iterdir())
+
+
+def test_a_nested_preventive_duration_from_data_is_snapshotted(tmp_path: Path) -> None:
+    """Review of PR #388: a failure's ``preventive`` ``duration`` is a distribution inside
+    an object; a ``data`` one is copied and given to the engine like a top-level one, named
+    by its path, ``preventive.duration``."""
+    from ithax.model.migration import FORMAT_VERSION
+
+    document = breakdown()
+    document["format_version"] = FORMAT_VERSION
+    params = document["components"][2]["params"]
+    params["time_to_failure"] = {"dist": "constant", "value": "3 h"}
+    params["time_to_repair"] = {"dist": "constant", "value": "10 min"}
+    params["preventive"] = {"age": "1 h", "duration": data_ref("repairs.csv", "down_min")}
+    data = imported(tmp_path, "repairs.csv", repairs(), {"up_h": "h", "down_min": "min"})
+    run = target(tmp_path, data).create(file_bytes(document), "benchmark")
+    folder = run.folder / DATA_FOLDER
+    assert [path.name for path in folder.iterdir()] == ["breakdown.preventive.duration.parquet"]
+    entries = read_manifest(run.folder)["data_files"]
+    assert [(entry["setting"], entry["column"]) for entry in entries] == [
+        ("preventive.duration", "down_min")
+    ]
+    run.execute()
+    assert run.state == "done", (run.folder / "log.txt").read_text()
+    engine_input = json.loads((run.folder / "engine" / "input.json").read_text())
+    settings = engine_input["scenarios"][0]["components"][2]["settings"]
+    assert settings["preventive"]["duration"] == {
+        "dist": "empirical",
+        "values": [1200.0, 2100.0, 600.0, 1500.0, 1800.0],
+    }

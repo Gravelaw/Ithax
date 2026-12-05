@@ -123,3 +123,23 @@ def test_w201_is_not_judged_for_replacement_of_another_life() -> None:
         "max": "9 h",
     }
     assert codes(document) == []
+
+
+def test_w201_takes_an_exponential_life_far_beyond_its_age() -> None:
+    """Review of PR #388: mean 1e-300 s replaced at 1e300 s, a ratio beyond a float: the
+    unit fails first for certain, and loading raises nothing."""
+    document = loaded("failure_preventive", {"dist": "constant", "value": "0.99 min"})
+    params = document["components"][2]["params"]
+    params["time_to_failure"] = {"dist": "exponential", "mean": "1e-300 s"}
+    params["preventive"]["age"] = "1e300 s"
+    [issue] = issues(document)
+    assert issue.code == "W201"
+    assert "capacity of 1.389e-304" in issue.message  # up 1e-300 s of each 2 h cycle
+
+
+def test_w201_counts_per_unit_processes_without_listing_them() -> None:
+    """Review of PR #388: a capacity of 1e20 with ``per_unit`` is judged at once: 0.8 of
+    the units on average."""
+    document = loaded("failure_per_unit", {"dist": "constant", "value": "1 min"})
+    document["components"][1]["params"]["capacity"] = 10**20
+    assert issues(document) == []
