@@ -272,7 +272,22 @@ def test_route_of_a_very_long_major_never_converts_it_to_a_number() -> None:
 
 @pytest.mark.parametrize(
     "version",
-    ["0.0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "0.10", "0.11", "0.12"],
+    [
+        "0.0",
+        "0.1",
+        "0.2",
+        "0.3",
+        "0.4",
+        "0.5",
+        "0.6",
+        "0.7",
+        "0.8",
+        "0.9",
+        "0.10",
+        "0.11",
+        "0.12",
+        "0.13",
+    ],
 )
 def test_the_reader_opens_its_own_major_up_to_its_minor(version: str) -> None:
     assert can_open(version)
@@ -329,7 +344,22 @@ def test_loading_never_migrates(test_migrations: None) -> None:
 
 @pytest.mark.parametrize(
     "version",
-    ["0.0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "0.10", "0.11", "0.12"],
+    [
+        "0.0",
+        "0.1",
+        "0.2",
+        "0.3",
+        "0.4",
+        "0.5",
+        "0.6",
+        "0.7",
+        "0.8",
+        "0.9",
+        "0.10",
+        "0.11",
+        "0.12",
+        "0.13",
+    ],
 )
 def test_migrate_within_the_readers_major_returns_an_unchanged_copy(version: str) -> None:
     document = coffee()
@@ -519,14 +549,14 @@ OLDER_MINOR_FILES = sorted(
 )
 
 
-def test_the_reader_is_0_12_and_its_minor_changes_need_no_migration() -> None:
+def test_the_reader_is_0_13_and_its_minor_changes_need_no_migration() -> None:
     """Spec 1 "Versioning": a minor increase is additive, so format 0.2 (the indexed
     optimization keys), 0.3 (rate units, #77), 0.4 (aliases and bounds per member, #258),
     0.5 (nonlinear expressions, #348), 0.6 (a search's indifference zone, #108), 0.7
     (solver settings, #347), 0.8 (arrival rates, #352), 0.9 (a trade-off, #349) and 0.10 (a
     search's objectives, #350) register no migration. 0.11 (patience,
-    #353) likewise. 0.12 (assemble, #354) likewise."""
-    assert FORMAT_VERSION == "0.12"
+    #353) likewise. 0.12 (assemble, #354) likewise. 0.13 (failure per unit, #357) likewise."""
+    assert FORMAT_VERSION == "0.13"
     assert MIGRATIONS.pairs() == ()
 
 
@@ -551,6 +581,8 @@ def test_the_older_examples_and_benchmarks_still_open_under_the_reader(path: Pat
         assert document["format_version"] == "0.11"  # #353
     elif path.parent.name == "assemble_deterministic":
         assert document["format_version"] == "0.12"  # #354
+    elif path.parent.name.startswith("failure_p"):
+        assert document["format_version"] == "0.13"  # #357
     else:
         assert document["format_version"] == "0.1"
     result = load_document(document)
@@ -582,8 +614,15 @@ def test_a_minor_compares_as_a_number(version: Any, minor: str, below: bool) -> 
 
 @pytest.mark.parametrize(
     ("version", "opens"),
-    [("0.9", True), ("0.10", True), ("0.11", True), ("0.12", True), ("0.13", False)],
+    [
+        ("0.9", True),
+        ("0.10", True),
+        ("0.11", True),
+        ("0.12", True),
+        ("0.13", True),
+        ("0.14", False),
+    ],
 )
-def test_the_reader_opens_up_to_0_12_by_number(version: str, opens: bool) -> None:
+def test_the_reader_opens_up_to_0_13_by_number(version: str, opens: bool) -> None:
     assert can_open(version) is opens
     assert (version_issue(version) is None) is opens

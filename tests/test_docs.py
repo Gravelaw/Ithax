@@ -320,3 +320,32 @@ def test_the_replaced_paragraph_check_finds_both_kinds() -> None:
         ]
     )
     assert repeated_openings(text) == [new[:OPENING], "**Topic.**"]
+
+
+# Every hint in spec 1 that sets a version names a well-formed MAJOR.MINOR (review of PR
+# #388: a merge spliced a sentence into a hint, leaving `"0. Format 0.13 adds ….12"`).
+_VERSION_HINT = 'set `format_version` to `"'
+_WELL_FORMED = re.compile(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"`')
+
+
+def malformed_version_hints(text: str) -> list[str]:
+    """The text after each version hint of ``text`` that does not start with a version."""
+    found: list[str] = []
+    start = text.find(_VERSION_HINT)
+    while start != -1:  # bound: each pass moves past one occurrence
+        after = text[start + len(_VERSION_HINT) :]
+        if _WELL_FORMED.match(after) is None:
+            found.append(after[:60])
+        start = text.find(_VERSION_HINT, start + 1)
+    return found
+
+
+def test_every_version_hint_of_spec_1_names_a_version() -> None:
+    assert malformed_version_hints(SPEC_1.read_text(encoding="utf-8")) == []
+
+
+def test_the_version_hint_check_finds_a_spliced_hint() -> None:
+    good = 'with a hint to set `format_version` to `"0.12"` or use another type.'
+    bad = 'set `format_version` to `"0. Format 0.13 adds a setting.12"` or use another type.'
+    assert malformed_version_hints(good) == []
+    assert malformed_version_hints(bad) == [bad[len(_VERSION_HINT) :][:60]]

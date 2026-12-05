@@ -1347,12 +1347,19 @@ class Schedule(Block):
 class Failure(Block):
     """Fails one unit of its ``target`` server at a time (spec 2 "Failure"): a
     ``time_to_failure`` drawn from this block's own stream at time 0 and after each repair,
-    on calendar time, then a ``time_to_repair`` drawn at the failure."""
+    on calendar time, then a ``time_to_repair`` drawn at the failure. With ``per_unit`` one
+    such process runs for each unit of the target's nominal capacity; with ``preventive``
+    a process whose drawn life reaches ``age`` takes its unit down at ``age`` for a drawn
+    ``duration`` instead (#357, D13, #239)."""
 
     def configure(self, settings: Mapping[str, Any]) -> None:
         self.target_id = str(settings["target"])
         self.time_to_failure = sampler_from_json(settings["time_to_failure"])
         self.time_to_repair = sampler_from_json(settings["time_to_repair"])
+        self.per_unit = bool(settings.get("per_unit", False))
+        preventive = settings.get("preventive")
+        self.age: float | None = None if preventive is None else float(preventive["age"])
+        self.duration = None if preventive is None else sampler_from_json(preventive["duration"])
         self.subject: Server | None = None
 
     def bind(self, blocks: Mapping[str, Block]) -> None:
@@ -1362,15 +1369,26 @@ class Failure(Block):
         subject.has_failure = True
 
     def start(self) -> None:
-        self.context.env.process(self._run())
+        assert self.subject is not None
+        # One process, or one per unit of the nominal capacity, started in order so that
+        # their time-0 draws come in process order (judge decision on #359).
+        for _ in range(self.subject.capacity if self.per_unit else 1):
+            self.context.env.process(self._run())
 
     def _run(self) -> Generator[simpy.Event, Any, None]:
         env = self.context.env
         assert self.subject is not None
         while True:  # bound: none; SimPy stops it at the run's end
-            yield env.timeout(self.time_to_failure(self.rng))
-            self.subject.fail()
-            yield env.timeout(self.time_to_repair(self.rng))
+            life = self.time_to_failure(self.rng)
+            if self.age is not None and self.duration is not None and life >= self.age:
+                # Preventive replacement at ``age``: the drawn life is dropped (#357).
+                yield env.timeout(self.age)
+                self.subject.fail()
+                yield env.timeout(self.duration(self.rng))
+            else:
+                yield env.timeout(life)
+                self.subject.fail()
+                yield env.timeout(self.time_to_repair(self.rng))
             self.subject.repair()
 
 

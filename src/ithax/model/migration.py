@@ -54,7 +54,7 @@ __all__ = [
 # trade_off, 0.10 since #350, which added a search's objectives, and 0.11 since #353,
 # which added ``patience``): it opens any file
 # with the same major version and a minor version no higher than this one.
-FORMAT_VERSION = "0.12"
+FORMAT_VERSION = "0.13"
 
 # A migration takes a parsed model file of its "from" major (a dict it may change) and
 # returns the file rewritten in its "to" major, with ``format_version`` set to a version of

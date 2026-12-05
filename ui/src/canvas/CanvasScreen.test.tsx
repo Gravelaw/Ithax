@@ -815,6 +815,26 @@ describe("the properties panel", () => {
     await settled(toolbar);
     expect(service.component("shifts")?.params.shifts).toEqual([{ capacity: 2 }]);
   });
+  it("ticks a failure's per-unit box, and unticks it to clear it", async () => {
+    const model = coffeeShop();
+    model.components?.push({
+      id: "wear",
+      type: "failure",
+      params: { target: "till" },
+      ui: { x: 0, y: 200 },
+    });
+    const { fake, service, toolbar, user } = renderCanvas({ model });
+    await select(user, "wear");
+    await user.click(screen.getByRole("checkbox", { name: "Per unit" }));
+    await settled(toolbar);
+    expect(sentEdits(fake).at(-1)).toEqual([
+      { edit: "set_setting", id: "wear", path: "/per_unit", value: true },
+    ]);
+    await user.click(screen.getByRole("checkbox", { name: "Per unit" }));
+    await settled(toolbar);
+    expect(service.component("wear")?.params.per_unit).toBeUndefined();
+  });
+
   it("names an assemble's parts, which become its input ports", { timeout: 20_000 }, async () => {
     const model = coffeeShop();
     model.components?.push({ id: "kit", type: "assemble", params: {}, ui: { x: 0, y: 200 } });

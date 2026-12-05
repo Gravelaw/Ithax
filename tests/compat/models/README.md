@@ -28,3 +28,7 @@ benchmark at 0.11, whose addition is a server's `patience`.
 
 On 2026-12-04 (M19, #354) it gained `0.12/`: `benchmarks-assemble_deterministic.json` is the
 deterministic assembly benchmark at 0.12, whose addition is the `assemble` type.
+
+On 2026-12-04 (M19, #357) it gained `0.13/`: `benchmarks-failure_per_unit.json` and
+`benchmarks-failure_preventive.json` are the failure benchmarks at 0.13, whose additions are a
+failure's `per_unit` and `preventive`.

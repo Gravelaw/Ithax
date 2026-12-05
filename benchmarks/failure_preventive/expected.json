@@ -1,0 +1,9 @@
+[
+  {
+    "metric": "till.availability",
+    "value": 0.7241379310344828,
+    "method": "three_se",
+    "source": "Age replacement as a renewal-reward process (Barlow and Proschan, Mathematical Theory of Reliability, chapter 4; Ross, Introduction to Probability Models, renewal-reward theorem): life X uniform on [0, 10 h], replacement age a = 6 h. A cycle is up for min(X, a), E = a - a^2/20 = 4.2 h, then down 2 h after a failure (P(X < a) = 0.6) or 1 h after a replacement (0.4): E[down] = 1.6 h. Long-run availability 4.2/(4.2 + 1.6) = 0.724138.",
+    "milestone": "M19"
+  }
+]

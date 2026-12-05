@@ -558,19 +558,117 @@ def _schedule_segments(
     ]
 
 
-def _down_shares(model: Model, failures: Sequence[Component], case: _Case) -> list[Fraction]:
-    """For each failure block, the share of time its one unit is down: mean repair time
-    over mean time to failure plus mean repair time, an alternating renewal process on
-    calendar time (spec 2 "Failure"). Empty when a mean cannot be known."""
-    shares: list[Fraction] = []
+def _age_cycle(
+    distribution: Distribution, fields: Mapping[str, Fraction], age: Fraction, replacing: Fraction
+) -> tuple[Fraction, Fraction, Fraction] | None:
+    """For a life X of ``distribution`` replaced at ``age``: E[min(X, age)], the mean time
+    up in a cycle, P(X < age), the chance the cycle ends in a failure, and P(X >= age), each
+    kept apart (age replacement as a renewal-reward process: Barlow and Proschan, chapter
+    4). ``None`` for a
+    distribution other than constant, uniform or exponential."""
+    if distribution.dist == "constant":
+        value = fields["value"]
+        return (value, Fraction(1), Fraction(0)) if value < age else (age, Fraction(0), Fraction(1))
+    if distribution.dist == "uniform":
+        low, high = fields["min"], fields["max"]
+        if high <= low:  # E160 when below; equal is the constant ``low``
+            return (low, Fraction(1), Fraction(0)) if low < age else (age, Fraction(0), Fraction(1))
+        if age <= low:
+            return age, Fraction(0), Fraction(1)
+        if age >= high:
+            return (low + high) / 2, Fraction(1), Fraction(0)
+        width = high - low
+        failed = (age - low) / width
+        return low + (width**2 - (high - age) ** 2) / (2 * width), failed, 1 - failed
+    if distribution.dist == "exponential" and fields["mean"] > 0:
+        failed, survived = _failed_before(age / fields["mean"], replacing / fields["mean"])
+        return fields["mean"] * failed, failed, survived
+    return None
+
+
+#: Below this ratio of age to mean life, 1 - exp(-r) is summed exactly as r - r^2/2 + r^3/6:
+#: the next term is below r^4/24, under a float's precision relative to r.
+_SERIES_BELOW = Fraction(1, 100_000)
+
+
+#: A survival whose part of the down share, survival times the replacement over the mean
+#: life, is below 2^-1200 is taken as 0: far below any float, so it cannot move a
+#: comparison of means built from floats (review of PR #388).
+_NEGLIGIBLE_LOG = 1200 * math.log(2)
+
+
+def _ln(value: Fraction) -> float:
+    """The natural log of a positive fraction, from its whole numerator and denominator, so
+    it neither overflows nor underflows."""
+    return math.log(value.numerator) - math.log(value.denominator)
+
+
+def _failed_before(ratio: Fraction, weight: Fraction) -> tuple[Fraction, Fraction]:
+    """P(X < age) = 1 - exp(-ratio) and P(X >= age) = exp(-ratio) for an exponential life,
+    ratio = age / mean, each kept apart so neither is lost by rounding the other (reviews
+    of PR #388): a small ratio by its series, exactly; otherwise the survival as a power of
+    a float ``exp`` of a part of the ratio no larger than 700, which a float holds to full
+    precision. ``weight`` is the replacement over the mean life, by which the survival enters
+    the down share: the survival is taken as 0 only where that product is below 2^-1200,
+    a bound from the cycle's own inputs."""
+    if ratio < _SERIES_BELOW:
+        failed = ratio - ratio**2 / 2 + ratio**3 / 6
+        return failed, 1 - failed
+    if ratio <= 700:  # each from its own float function, both to full precision
+        shown = float(ratio)
+        return Fraction(-math.expm1(-shown)), Fraction(math.exp(-shown))
+    # Beyond 700 the survival is below 1e-304 of a cycle's uptime; it still counts where
+    # the replacement is long enough to bring it into the down share.
+    limit = Fraction(max(700.0, _ln(weight) + _NEGLIGIBLE_LOG)) if weight > 0 else Fraction(700)
+    if ratio > limit:
+        return Fraction(1), Fraction(0)
+    parts = math.ceil(ratio / 700)
+    survived = Fraction(math.exp(-float(ratio / parts))) ** parts
+    return 1 - survived, survived
+
+
+def _down_share(model: Model, failure: Component, case: _Case) -> Fraction | None:
+    """The share of time one unit of a failure process is down: mean time down over mean
+    cycle, an alternating renewal process on calendar time (spec 2 "Failure"); with
+    ``preventive``, the cycle ends at a failure or at the replacement age, whichever comes
+    first (review of PR #388). ``None`` when a mean cannot be known."""
+    up, down = (failure.settings[name] for name in ("time_to_failure", "time_to_repair"))
+    assert isinstance(up, Distribution) and isinstance(down, Distribution)
+    up_mean = _mean(model, up, Dimension.TIME, case)
+    down_mean = _mean(model, down, Dimension.TIME, case)
+    if up_mean is None or down_mean is None:
+        return None
+    preventive = failure.settings.get("preventive")
+    if isinstance(preventive, Mapping):
+        age = _exact(model, _scalar(preventive["age"]), "quantity", case)
+        duration = preventive["duration"]
+        assert isinstance(duration, Distribution)
+        fields = _fields(model, up, Dimension.TIME, case)
+        replacing = _mean(model, duration, Dimension.TIME, case)
+        cycle = None
+        if age is not None and age > 0 and fields is not None:  # E123 otherwise
+            cycle = _age_cycle(up, fields, age, replacing if replacing is not None else Fraction(0))
+        if cycle is None or replacing is None:
+            return None
+        up_mean, failed, survived = cycle
+        down_mean = failed * down_mean + survived * replacing
+    if up_mean + down_mean <= 0:
+        return None
+    return down_mean / (up_mean + down_mean)
+
+
+def _down_shares(
+    model: Model, failures: Sequence[Component], nominal: Fraction, case: _Case
+) -> list[tuple[Fraction, Fraction]] | None:
+    """The down share of each failure's processes and how many it runs: one, or one per unit
+    of ``nominal`` capacity with ``per_unit`` (#357), counted, not listed, since a capacity
+    has no upper bound (review of PR #388). ``None`` when a share cannot be known."""
+    shares: list[tuple[Fraction, Fraction]] = []
     for failure in failures:
-        up, down = (failure.settings[name] for name in ("time_to_failure", "time_to_repair"))
-        assert isinstance(up, Distribution) and isinstance(down, Distribution)
-        up_mean = _mean(model, up, Dimension.TIME, case)
-        down_mean = _mean(model, down, Dimension.TIME, case)
-        if up_mean is None or down_mean is None or up_mean + down_mean <= 0:
-            return []
-        shares.append(down_mean / (up_mean + down_mean))
+        share = _down_share(model, failure, case)
+        if share is None:
+            return None
+        shares.append((share, nominal if failure.settings.get("per_unit") is True else Fraction(1)))
     return shares
 
 
@@ -593,11 +691,16 @@ def _mean_capacity(
         if found is None:
             return None
         segments = found
-    shares = _down_shares(model, failures, case)
-    if len(shares) != len(failures):
+    per_unit = any(failure.settings.get("per_unit") is True for failure in failures)
+    shares = _down_shares(model, failures, nominal, case)
+    if shares is None or (per_unit and schedules):  # which units a schedule takes is unknown
         return None
+    processes = sum((count for _, count in shares), Fraction(0))
+    if not schedules and processes <= nominal:  # never more failed units than units
+        lost = sum((share * count for share, count in shares), Fraction(0))
+        return nominal - lost, bool(failures)
     failed = {0: Fraction(1)}  # the distribution of the number of failed units
-    for share in shares:
+    for share, _ in shares:  # one process each: ``per_unit`` under a schedule returned above
         step: dict[int, Fraction] = {}
         for count, chance in failed.items():
             step[count] = step.get(count, Fraction(0)) + chance * (1 - share)
@@ -770,7 +873,7 @@ def failure_capacity_issues(model: Model) -> list[Issue]:
     for index, component in enumerate(model.components):
         target = component.settings.get("target") if component.type == "failure" else None
         server = servers.get(target) if isinstance(target, str) else None
-        if server is None:
+        if server is None or component.settings.get("per_unit") is True:  # #357: each unit
             continue
         for case in cases:
             capacity = _exact(model, _scalar(server.settings["capacity"]), "integer", case)

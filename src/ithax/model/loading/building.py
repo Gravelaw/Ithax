@@ -504,6 +504,11 @@ class _Builder:
         if kind is SettingKind.DISTRIBUTION:
             assert spec.dimension is not None
             return self.distribution(value, spec.dimension, where, at, component)
+        if kind is SettingKind.BOOLEAN:
+            if not isinstance(value, bool):
+                self.wrong_kind(value, "true or false", where, at, component)
+                return None
+            return value
         if kind is SettingKind.IDENTIFIER:
             if spec.choices:
                 return self.word(value, spec.choices, where, at, component)

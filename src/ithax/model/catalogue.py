@@ -67,6 +67,7 @@ class SettingKind(Enum):
     DISTRIBUTION = "distribution"  # a distribution object of spec 1 "Distributions"
     IDENTIFIER = "identifier"  # a name: a component, a route, or a word from `choices`
     OBJECT = "object"  # an object with fixed `fields`, or keyed by another setting
+    BOOLEAN = "boolean"  # true or false (a failure's `per_unit`, #357)
 
 
 @dataclass(frozen=True)
@@ -447,6 +448,22 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                     _reference("target", ("server",)),
                     _distribution("time_to_failure"),
                     _distribution("time_to_repair"),
+                    # One process per unit, and preventive replacement (#357, D13, #239).
+                    SettingSpec("per_unit", SettingKind.BOOLEAN, False, default=None),
+                    SettingSpec(
+                        "preventive",
+                        SettingKind.OBJECT,
+                        False,
+                        fields=(
+                            _time("age", above_zero=True),
+                            SettingSpec(
+                                "duration",
+                                SettingKind.DISTRIBUTION,
+                                True,
+                                dimension=Dimension.TIME,
+                            ),
+                        ),
+                    ),
                 ),
                 metrics=(),
                 description=(

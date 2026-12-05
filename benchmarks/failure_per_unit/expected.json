@@ -1,0 +1,9 @@
+[
+  {
+    "metric": "till.availability",
+    "value": 0.96,
+    "method": "three_se",
+    "source": "Two units, each an alternating renewal process up 100 min and down 25 min on average, independent (one failure process per unit): each is up 100/(100 + 25) = 0.8 of the time in the long run, so at least one is up 1 - (1 - 0.8)^2 = 0.96 of the time (Barlow and Proschan, Mathematical Theory of Reliability, availability of independent units in parallel).",
+    "milestone": "M19"
+  }
+]
