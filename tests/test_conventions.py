@@ -904,6 +904,13 @@ def test_model_numbers_become_floats_through_one_helper() -> None:
         for path in FLOAT_SCOPE
         for function, line in bare_floats(path.read_text(encoding="utf-8"))
         if (path.name, function) not in FLOAT_ALLOWED
+    ]
+    assert unguarded == []
+
+
+def test_bare_floats_finds_each_call_with_its_function() -> None:
+    source = "def a(x):\n    return float(x)\ndef b(x):\n    return to_float(x)\nfloat(1)\n"
+    assert bare_floats(source) == [("a", 2), ("", 5)]
 
 
 # Whether a search's constraint holds is decided once, by ``pareto.satisfied`` (review of PR
@@ -943,11 +950,6 @@ def test_a_constraint_is_decided_through_one_helper() -> None:
         for line in margin_decisions(path.read_text(encoding="utf-8"))
     ]
     assert unguarded == []
-
-
-def test_bare_floats_finds_each_call_with_its_function() -> None:
-    source = "def a(x):\n    return float(x)\ndef b(x):\n    return to_float(x)\nfloat(1)\n"
-    assert bare_floats(source) == [("a", 2), ("", 5)]
 
 
 def test_margin_decisions_finds_a_comparison_outside_the_helper_only() -> None:
