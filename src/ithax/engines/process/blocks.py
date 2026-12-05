@@ -61,6 +61,7 @@ import numpy
 import simpy
 
 from ithax.engines.process.arrivals import RateSchedule
+from ithax.engines.process.clock import delay_until
 from ithax.engines.process.statistics import Tally, TimeWeighted, Window
 from ithax.model.distributions import Sampler, sampler_from_numbers
 from ithax.model.exact import reported
@@ -360,7 +361,7 @@ class Source(Block):
             due = rate.time_of(cumulative)
             if due == math.inf:
                 return
-            yield env.timeout(max(0.0, due - env.now))
+            yield env.timeout(delay_until(env.now, due))
             self._make_one()
             made += 1
             if self.max_items is not None and made >= self.max_items:
@@ -778,7 +779,7 @@ class Server(Units):
             if not math.isfinite(hold.ends):
                 hold.timer += 1  # cancels any end already scheduled
                 return
-            duration = hold.ends - now
+            duration = delay_until(now, hold.ends)  # fires at the exact end
         hold.timer += 1
         timer = hold.timer
 
@@ -1514,7 +1515,7 @@ class Schedule(Block):
                 index = 0
                 cycle += self.period
             offset, capacity = self.segments[index]
-            yield env.timeout(cycle + offset - env.now)
+            yield env.timeout(delay_until(env.now, cycle + offset))
             self.subject.set_scheduled(capacity)
 
 

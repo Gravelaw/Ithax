@@ -753,3 +753,49 @@ def test_unguarded_cleanup_kills_finds_a_bare_kill_in_finally_only() -> None:
         "try:\n    run()\nfinally:\n    os.killpg(group, 9)\n"
     )
     assert unguarded_cleanup_kills(source) == [4, 18]
+
+
+# A SimPy timeout fires at ``now + delay``, so a delay of ``end - now`` can land one float
+# after ``end`` (review of PR #390, the fourth finding of the class "a hold's time and work
+# lose range or precision"). Every timeout to an absolute time takes its delay from
+# ``ithax.engines.process.clock.delay_until``; this check finds a subtraction of ``now``
+# (``now``, ``env.now``, ``self.now``) anywhere else in the process engine, a delay kept in a
+# variable included.
+CLOCK = "clock.py"
+
+
+def _is_now(node: ast.expr) -> bool:
+    return (isinstance(node, ast.Name) and node.id == "now") or (
+        isinstance(node, ast.Attribute) and node.attr == "now"
+    )
+
+
+def delays_from_now(source: str) -> list[int]:
+    """The lines of ``source`` that subtract ``now`` from a time."""
+    return sorted(
+        node.lineno
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Sub) and _is_now(node.right)
+    )
+
+
+def test_timeouts_to_a_time_go_through_delay_until() -> None:
+    engine = SRC / "engines" / "process"
+    unguarded = [
+        f"{path.relative_to(SRC.parent)}:{line}"
+        for path in sorted(engine.rglob("*.py"))
+        if path.name != CLOCK
+        for line in delays_from_now(path.read_text(encoding="utf-8"))
+    ]
+    assert unguarded == []
+
+
+def test_delays_from_now_finds_each_subtraction_of_now() -> None:
+    source = (
+        "def a(env, due):\n    yield env.timeout(due - env.now)\n"
+        "def b(self, hold):\n    d = hold.ends - self.now\n    return d\n"
+        "def c(now, end):\n    return end - now\n"
+        "def d(now, item):\n    return now - item.arrived\n"
+        "def e(env, due):\n    yield env.timeout(delay_until(env.now, due))\n"
+    )
+    assert delays_from_now(source) == [2, 4, 7]

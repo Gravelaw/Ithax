@@ -316,6 +316,33 @@ def test_a_slowed_hold_keeps_its_exact_work_left(
         assert hold.ends == 2.0
 
 
+def test_a_slowed_service_ends_at_its_exact_end_and_counts_before_the_run_end(
+    make_context: ContextMaker,
+) -> None:
+    """Review of PR #390: a 0.01 s service begun at 0.02 on a unit slowed to 0.3 ends at
+    0.05333333333333334, the exact end rounded once, which lies after the exact end.
+    Scheduled as ``end - now`` from 0.02 it fired one float later, so a run ending there
+    lost the item. No delay from 0.02 reaches that float; the service ends at the latest
+    time SimPy can reach before it, so the item is in a run that ends there."""
+    end = 0.05333333333333334
+    context = make_context(0.0, math.inf)
+    context.env.run(until=0.02)
+    till = Server(
+        "till",
+        {"capacity": 1, "service": {"dist": "constant", "value": 0.01}},
+        context,
+        generator_for(7, 0, "till"),
+    )
+    till.has_failure = True
+    out = recorder(context)
+    till.connect("out", out)
+    till.degrade(0.3)
+    till.receive(Item(0.02, 0.02))
+    assert Fraction(0.02) + Fraction(0.01) / Fraction(0.3) < Fraction(end)
+    context.env.run(until=end)
+    assert out.times == [math.nextafter(end, 0.0)]
+
+
 def test_a_slowed_unit_holding_a_blocked_item_is_down(make_context: ContextMaker) -> None:
     """Review of PR #390: a capacity-1 server whose item has finished but is blocked
     downstream; its unit slows, and no failure stops it. The only unit is slowed, so
