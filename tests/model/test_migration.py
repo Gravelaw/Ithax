@@ -577,7 +577,9 @@ def test_a_minor_compares_as_a_number(version: Any, minor: str, below: bool) -> 
     assert minor_below(version, "0", minor) is below
 
 
-@pytest.mark.parametrize(("version", "opens"), [("0.9", True), ("0.10", True), ("0.11", False)])
-def test_the_reader_opens_up_to_0_10_by_number(version: str, opens: bool) -> None:
+@pytest.mark.parametrize(
+    ("version", "opens"), [("0.9", True), ("0.10", True), ("0.11", True), ("0.12", False)]
+)
+def test_the_reader_opens_up_to_0_11_by_number(version: str, opens: bool) -> None:
     assert can_open(version) is opens
     assert (version_issue(version) is None) is opens
