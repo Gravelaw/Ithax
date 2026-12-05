@@ -10,8 +10,8 @@ milestone no longer describes the build
 
 import pytest
 
-LAST_CLOSED = "M18"
-ACTIVE = frozenset({"M19", "M20"})
+LAST_CLOSED = "M19"
+ACTIVE = frozenset({"M20"})
 
 
 @pytest.fixture
