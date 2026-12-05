@@ -32,7 +32,7 @@ from dummy_adapters import (
     SlowAdapter,
     TermIgnoringAdapter,
 )
-from test_local_target import coffee_shop, file_bytes, process_ended
+from test_local_target import coffee_shop, file_bytes
 from test_search import searching
 
 from ithax.engines.adapter import EngineAdapter
@@ -42,6 +42,7 @@ from ithax.runs.lock import LOCK_FILE
 from ithax.runs.manifest import read_run_manifest
 from ithax.runs.states import FINAL_STATES
 from ithax.runs.targets import LocalRun, LocalTarget, recover_interrupted
+from processes import process_ended
 from signals import default_sighup
 
 #: How long a test waits for a run to reach a point or to end.
