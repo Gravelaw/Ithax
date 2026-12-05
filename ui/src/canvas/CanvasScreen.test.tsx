@@ -770,16 +770,20 @@ describe("the properties panel", () => {
     );
     const { fake, service, toolbar, user } = renderCanvas({ model });
     await select(user, "split");
-    expect(screen.getByText("One entry for each of Routes; none yet.")).toBeVisible();
+    // Weights and matches (#358) are both keyed by the routes.
+    for (const hint of screen.getAllByText("One entry for each of Routes; none yet.")) {
+      expect(hint).toBeVisible();
+    }
     await user.type(screen.getByRole("textbox", { name: "Routes" }), "left, right{Enter}");
     await settled(toolbar);
     expect(service.component("split")?.params.routes).toEqual(["left", "right"]);
-    await user.type(screen.getByRole("textbox", { name: "left" }), "3{Enter}");
+    const weights = () => within(screen.getByRole("group", { name: /^Weights/ }));
+    await user.type(weights().getByRole("textbox", { name: "left" }), "3{Enter}");
     await settled(toolbar);
     expect(sentEdits(fake).at(-1)).toEqual([
       { edit: "set_setting", id: "split", path: "/weights", value: { left: 3 } },
     ]);
-    await user.type(screen.getByRole("textbox", { name: "right" }), "1{Enter}");
+    await user.type(weights().getByRole("textbox", { name: "right" }), "1{Enter}");
     await settled(toolbar);
     expect(sentEdits(fake).at(-1)).toEqual([
       { edit: "set_setting", id: "split", path: "/weights/right", value: 1 },

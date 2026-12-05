@@ -933,3 +933,40 @@ def empty_model_issues(model: Model) -> list[Issue]:
             "are the smallest model that runs.",
         )
     ]
+
+
+# The setting that names the attribute an item is read by, per type and its word (#358).
+_ATTRIBUTE_READERS = {
+    "server": ("discipline", "priority", "priority_attribute"),
+    "queue": ("discipline", "priority", "priority_attribute"),
+    "branch": ("rule", "attribute", "attribute"),
+}
+
+
+def unknown_attribute_issues(model: Model) -> list[Issue]:
+    """W501 (#358) for a ``priority_attribute`` or a branch's ``attribute`` that no source
+    gives: every item reads it as 0, so a priority serves first in first out and a branch
+    sends every item down the route that matches 0, else its last route."""
+    given = {
+        str(name)
+        for component in model.components
+        if component.type == "source" and isinstance(component.settings.get("attributes"), Mapping)
+        for name in component.settings["attributes"]  # type: ignore[union-attr]
+    }
+    issues: list[Issue] = []
+    for index, component in enumerate(model.components):
+        setting, word, name_setting = _ATTRIBUTE_READERS.get(component.type, ("", "", ""))
+        name = component.settings.get(name_setting) if setting else None
+        if component.settings.get(setting) != word or not isinstance(name, str) or name in given:
+            continue
+        issues.append(
+            _issue(
+                "W501",
+                ("components", index, "params", name_setting),
+                f"No source gives the attribute {_quote(name)} that the '{name_setting}' of "
+                f"{_quote(component.id)} names, so every item reads it as 0.",
+                f"Add {_quote(name)} to a source's 'attributes', or correct its spelling.",
+                component.id,
+            )
+        )
+    return issues

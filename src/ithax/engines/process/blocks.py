@@ -87,6 +87,7 @@ __all__ = [
     "Transfers",
     "Unbatch",
     "Units",
+    "attribute_of",
     "sampler_from_json",
 ]
 
@@ -95,16 +96,45 @@ __all__ = [
 class Item:
     """One unit moving through the model: when it was created, when it arrived at the block
     now holding it, and, for a batch, the units it holds in the order the batch collected
-    them (empty for a single item). A batch's ``created`` is its first unit's."""
+    them (empty for a single item). A batch's ``created`` is its first unit's, and so are
+    its ``attributes`` (#358), the numbers a source drew for the item, by name."""
 
     created: float
     arrived: float
     contents: tuple[Item, ...] = ()
+    attributes: Mapping[str, float] = field(default_factory=dict)
 
     def count(self) -> int:
         """The number of items the unit is: 1 for a single item, the items of every unit
         it holds for a batch."""
         return sum(part.count() for part in self.contents) if self.contents else 1
+
+
+def attribute_of(item: Item, name: str) -> float:
+    """An item's attribute ``name``; 0 for an item that has none of that name (#358)."""
+    return item.attributes.get(name, 0.0)
+
+
+def _take_least(line: deque[Item], name: str) -> Item:
+    """Removes and returns the item of ``line`` with the smallest attribute ``name``, the
+    first of them on a tie (the ``priority`` discipline, #358)."""
+    index = min(range(len(line)), key=lambda at: attribute_of(line[at], name))
+    item = line[index]
+    del line[index]
+    return item
+
+
+def _discipline(block_id: str, settings: Mapping[str, Any]) -> Callable[[deque[Item]], Item]:
+    """What takes the next waiting item from a server's or queue's line (spec 2
+    "Discipline"): the first (``fifo``), the last (``lifo``) or, with ``priority``, the one
+    of smallest ``priority_attribute``."""
+    discipline = settings.get("discipline", "fifo")
+    if discipline == "priority":
+        name = str(settings["priority_attribute"])
+        return lambda line: _take_least(line, name)
+    if discipline not in DISCIPLINES:
+        raise ValueError(f"'{block_id}' has discipline {discipline!r}")
+    return deque.popleft if discipline == "fifo" else deque.pop
 
 
 #: How many transfer steps run between two calls of a ``Transfers``' ``should_stop``.
@@ -340,6 +370,11 @@ class Source(Block):
         self.first_arrival = float(settings.get("first_arrival", 0.0))
         max_items = settings.get("max_items")
         self.max_items: int | None = None if max_items is None else int(max_items)
+        # Each attribute's sampler, drawn in this order for every item made (#358).
+        self.attributes = {
+            str(name): sampler_from_json(distribution)
+            for name, distribution in (settings.get("attributes") or {}).items()
+        }
         self.created = 0
         self.discarded = 0
 
@@ -386,9 +421,10 @@ class Source(Block):
         if observed:
             self.created += 1
         out = self.target("out")
+        drawn = {name: draw(self.rng) for name, draw in self.attributes.items()}
         if out.accepts():
             self.context.wip.add(now, 1)
-            out.receive(Item(created=now, arrived=now))
+            out.receive(Item(created=now, arrived=now, attributes=drawn))
         elif observed:
             self.discarded += 1
 
@@ -657,12 +693,7 @@ class Server(Units):
         self.service = sampler_from_json(settings["service"])
         queue_capacity = settings.get("queue_capacity")
         self.queue_capacity: int | None = None if queue_capacity is None else int(queue_capacity)
-        discipline = settings.get("discipline", "fifo")
-        if discipline not in DISCIPLINES:
-            raise ValueError(f"'{self.id}' has discipline {discipline!r}")
-        self._next: Callable[[], Item] = (
-            self._waiting_first if discipline == "fifo" else self._waiting_last
-        )
+        self._pick = _discipline(self.id, settings)
         pool = settings.get("pool")
         self.pool_id: str | None = None if pool is None else str(pool)
         self.pool: ResourcePool | None = None
@@ -694,12 +725,6 @@ class Server(Units):
             pool = blocks[self.pool_id]
             assert isinstance(pool, ResourcePool)  # validation checks the type (E124)
             self.pool = pool
-
-    def _waiting_first(self) -> Item:
-        return self.waiting.popleft()
-
-    def _waiting_last(self) -> Item:
-        return self.waiting.pop()
 
     def accepts(self) -> bool:
         return (
@@ -828,7 +853,7 @@ class Server(Units):
     def _fill(self) -> None:
         """Waiting items take units while units are available."""
         while self.waiting and self.held < self.available:
-            item = self._next()
+            item = self._pick(self.waiting)
             self.patience.stop(item)
             self._seize(item)
             self._note_queue()
@@ -1007,7 +1032,7 @@ ON_FULL = ("block", "discard")
 
 
 #: The branch rules of spec 2 "Branch rules".
-BRANCH_RULES = ("probability", "shortest_queue")
+BRANCH_RULES = ("probability", "shortest_queue", "attribute")
 
 
 class Branch(Block):
@@ -1025,6 +1050,12 @@ class Branch(Block):
         # weights are divided by the largest first, which keeps every ratio, so that the
         # sum of valid finite weights (two of 1e308) cannot overflow to infinity.
         largest = max(weights)
+        # ``attribute`` (#358): the attribute read, and each route's value, in route order.
+        self.attribute = str(settings.get("attribute", ""))
+        matches = settings.get("matches") or {}
+        self._matches = [
+            (route, float(matches[route])) for route in self.routes if route in matches
+        ]
         self._sums: list[float] = []
         total = 0.0
         for weight in weights:
@@ -1035,7 +1066,10 @@ class Branch(Block):
         return self.routes
 
     def receive(self, item: Item) -> None:
-        route = self._by_weight() if self.rule == "probability" else self._shortest()
+        if self.rule == "attribute":
+            route = self._by_attribute(item)
+        else:
+            route = self._by_weight() if self.rule == "probability" else self._shortest()
         self.send(item, self.target(route), _nothing)
 
     def _by_weight(self) -> str:
@@ -1047,6 +1081,11 @@ class Branch(Block):
             if point < running:
                 return route
         return self.routes[-1]
+
+    def _by_attribute(self, item: Item) -> str:
+        """The first route whose value equals the item's attribute; else the last route."""
+        value = attribute_of(item, self.attribute)
+        return next((route for route, match in self._matches if match == value), self.routes[-1])
 
     def _shortest(self) -> str:
         """The route whose next block has the fewest waiting items; the earliest on a tie."""
@@ -1075,10 +1114,7 @@ class Queue(Block):
 
     def configure(self, settings: Mapping[str, Any]) -> None:
         self.capacity = int(settings["capacity"])
-        discipline = settings.get("discipline", "fifo")
-        if discipline not in DISCIPLINES:
-            raise ValueError(f"'{self.id}' has discipline {discipline!r}")
-        self.lifo = discipline == "lifo"
+        self._pick = _discipline(self.id, settings)
         on_full = settings.get("on_full", "block")
         if on_full not in ON_FULL:
             raise ValueError(f"'{self.id}' has on_full {on_full!r}")
@@ -1194,7 +1230,7 @@ class Queue(Block):
     def _take(self) -> None:
         """Moves the unit the discipline picks to the next block, which accepts it now."""
         now = self.now
-        item = self.waiting.pop() if self.lifo else self.waiting.popleft()
+        item = self._pick(self.waiting)
         self.patience.stop(item)
         self.queue_length.set(now, min(self.queue_length.value, len(self.waiting)))
         if self.context.window.observes(now):
@@ -1261,7 +1297,10 @@ class Assemble(Block):
             line = self.held[port]
             parts += [line.popleft() for _ in range(self.parts[port])]
         made = Item(
-            created=min(part.created for part in parts), arrived=self.now, contents=tuple(parts)
+            created=min(part.created for part in parts),
+            arrived=self.now,
+            contents=tuple(parts),
+            attributes=parts[0].attributes,
         )
         self.send(made, self.target("out"), _nothing)
 
@@ -1303,7 +1342,12 @@ class Batch(Block):
         arrivals = [part.arrived for part in parts]
         self.collecting = []
         self._formed += 1
-        unit = Item(created=parts[0].created, arrived=self.now, contents=parts)
+        unit = Item(
+            created=parts[0].created,
+            arrived=self.now,
+            contents=parts,
+            attributes=parts[0].attributes,
+        )
 
         def moved() -> None:
             now = self.now

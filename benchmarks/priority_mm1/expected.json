@@ -1,0 +1,37 @@
+[
+  {
+    "metric": "exit_high.cycle_time.mean",
+    "value": 120.0,
+    "method": "three_se",
+    "source": "Cobham's formula for a non-preemptive priority M/G/1 (A. Cobham, Priority assignment in waiting line problems, Operations Research 2(1), 1954): class k waits W0 / ((1 - sigma_(k-1)) (1 - sigma_k)), W0 = sum lambda_i E[S_i^2] / 2, sigma_k the load of classes 1 to k. Here lambda 0.3 and 0.4 a minute, exponential service of mean 1 min (E[S^2] = 2 min^2): W0 = 0.7 min, sigma_1 = 0.3, sigma_2 = 0.7; class 1 waits 0.7/0.7 = 1 min and its cycle time adds the 1 min service: 2 min, 120 s.",
+    "milestone": "M19"
+  },
+  {
+    "metric": "exit_low.cycle_time.mean",
+    "value": 260.0,
+    "method": "three_se",
+    "source": "Cobham's formula for a non-preemptive priority M/G/1 (A. Cobham, Priority assignment in waiting line problems, Operations Research 2(1), 1954): class k waits W0 / ((1 - sigma_(k-1)) (1 - sigma_k)), W0 = sum lambda_i E[S_i^2] / 2, sigma_k the load of classes 1 to k. Here lambda 0.3 and 0.4 a minute, exponential service of mean 1 min (E[S^2] = 2 min^2): W0 = 0.7 min, sigma_1 = 0.3, sigma_2 = 0.7; class 2 waits 0.7/(0.7 x 0.3) = 10/3 min and its cycle time adds the 1 min service: 13/3 min, 260 s.",
+    "milestone": "M19"
+  },
+  {
+    "metric": "till.wait.mean",
+    "value": 140.0,
+    "method": "three_se",
+    "source": "Cobham's formula for a non-preemptive priority M/G/1 (A. Cobham, Priority assignment in waiting line problems, Operations Research 2(1), 1954): class k waits W0 / ((1 - sigma_(k-1)) (1 - sigma_k)), W0 = sum lambda_i E[S_i^2] / 2, sigma_k the load of classes 1 to k. Here lambda 0.3 and 0.4 a minute, exponential service of mean 1 min (E[S^2] = 2 min^2): W0 = 0.7 min, sigma_1 = 0.3, sigma_2 = 0.7; the mean over all items weights each class by its share of the arrivals, (0.3 x 1 + 0.4 x 10/3)/0.7 = 7/3 min, 140 s (the conservation law: sum rho_k W_k = rho W0/(1 - rho) = 1.6333).",
+    "milestone": "M19"
+  },
+  {
+    "metric": "till.utilization",
+    "value": 0.7,
+    "method": "three_se",
+    "source": "Utilization rho = (0.3 + 0.4) x 1 min = 0.7; a discipline that serves whenever an item waits does not change it.",
+    "milestone": "M19"
+  },
+  {
+    "metric": "exit_high.throughput",
+    "value": 0.005,
+    "method": "three_se",
+    "source": "A stable queue passes its arrival rate, and the branch sends every class 1 item to exit_high: 0.3 a minute, 1/200 per second.",
+    "milestone": "M19"
+  }
+]
