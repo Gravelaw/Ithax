@@ -1,0 +1,118 @@
+{
+  "format_version": "0.5",
+  "meta": {
+    "name": "Six-hump camel",
+    "description": "The six-hump camel function of Dixon and Szego (1978), nonconvex with two global minima (spec 2 Benchmark definitions, M20)."
+  },
+  "domain": "optimization",
+  "run": {
+    "target": "local",
+    "fidelity": "standard",
+    "engine": "scip"
+  },
+  "variables": [
+    {
+      "id": "x",
+      "type": "continuous",
+      "lower": -3,
+      "upper": 3
+    },
+    {
+      "id": "y",
+      "type": "continuous",
+      "lower": -2,
+      "upper": 2
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": {
+      "sum": [
+        {
+          "product": [
+            {
+              "sum": [
+                4,
+                {
+                  "product": [
+                    -2.1,
+                    {
+                      "power": [
+                        {
+                          "variable": "x"
+                        },
+                        2
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "divide": [
+                    {
+                      "power": [
+                        {
+                          "variable": "x"
+                        },
+                        4
+                      ]
+                    },
+                    3
+                  ]
+                }
+              ]
+            },
+            {
+              "power": [
+                {
+                  "variable": "x"
+                },
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "product": [
+            {
+              "variable": "x"
+            },
+            {
+              "variable": "y"
+            }
+          ]
+        },
+        {
+          "product": [
+            {
+              "sum": [
+                -4,
+                {
+                  "product": [
+                    4,
+                    {
+                      "power": [
+                        {
+                          "variable": "y"
+                        },
+                        2
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "power": [
+                {
+                  "variable": "y"
+                },
+                2
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "constraints": []
+}

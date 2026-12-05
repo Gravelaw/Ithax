@@ -62,3 +62,42 @@ def test_a_queue_takes_patience_too() -> None:
         ("E100", "/components/1/params/patience"),
         ("E100", "/components/2/params/patience"),
     ]
+
+
+def constant(value: str) -> dict[str, str]:
+    return {"dist": "constant", "value": value}
+
+
+def pooled(patience: bool) -> dict[str, Any]:
+    """Review of PR #386: a two-unit pool shared by two capacity-one servers, ``busy`` (an
+    item every 1 s, service 10 s) and ``calm`` (every 10 s, service 1 s)."""
+    busy: dict[str, Any] = {"capacity": 1, "service": constant("10 s"), "pool": "staff"}
+    if patience:
+        busy["patience"] = constant("1 s")
+    document = reneging()
+    document["components"] = [
+        {"id": "a", "type": "source", "params": {"interarrival": constant("1 s")}},
+        {"id": "b", "type": "source", "params": {"interarrival": constant("10 s")}},
+        {"id": "busy", "type": "server", "params": busy},
+        {
+            "id": "calm",
+            "type": "server",
+            "params": {"capacity": 1, "service": constant("1 s"), "pool": "staff"},
+        },
+        {"id": "staff", "type": "resource_pool", "params": {"capacity": 2}},
+        {"id": "exit", "type": "sink", "params": {}},
+    ]
+    document["connections"] = [
+        {"from": "a.out", "to": "busy.in"},
+        {"from": "b.out", "to": "calm.in"},
+        {"from": "busy.out", "to": "exit.in"},
+        {"from": "calm.out", "to": "exit.in"},
+    ]
+    return document
+
+
+def test_a_pool_with_a_patient_server_is_not_judged() -> None:
+    """Items that renege never ask for a pool unit, so the pool's demand is unknown: no
+    W201 for the pool, as for the server itself."""
+    assert [(issue.code, issue.component) for issue in issues(pooled(True))] == []
+    assert ("W201", "staff") in [(issue.code, issue.component) for issue in issues(pooled(False))]

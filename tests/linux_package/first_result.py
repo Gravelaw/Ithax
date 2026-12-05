@@ -23,10 +23,12 @@ import re
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
 TEMPLATE = "coffee_shop"
@@ -69,6 +71,76 @@ def outbound_blocked() -> dict[str, str]:
     except OSError as error:
         seen["connect"] = f"failed: {error}"
     return seen
+
+
+#: A small nonlinear program (Hock and Schittkowski 1981, problem 71: 17.0140173) and a small
+#: mixed-integer one (5s + 40w with w(s - 4) >= 4, s whole: 76.667 at s = 10), as the SCIP
+#: driver takes them (#348; the judge decision on #291 asks the package to solve both offline).
+_XS = [{"variable": f"x{i}"} for i in range(1, 5)]
+NONLINEAR = {
+    "hs71": {
+        "variables": [
+            {"name": f"x{i}", "type": "continuous", "lower": 1.0, "upper": 5.0} for i in range(1, 5)
+        ],
+        "objective": {
+            "sense": "minimize",
+            "expression": {"sum": [{"product": [_XS[0], _XS[3], {"sum": _XS[:3]}]}, _XS[2]]},
+        },
+        "constraints": [
+            {"name": "product", "expression": {"product": _XS}, "op": ">=", "rhs": 25.0},
+            {
+                "name": "squares",
+                "expression": {"sum": [{"power": [x, 2]} for x in _XS]},
+                "op": "==",
+                "rhs": 40.0,
+            },
+        ],
+        "limits": {},
+    },
+    "servers": {
+        "variables": [
+            {"name": "s", "type": "integer", "lower": 5.0, "upper": 30.0},
+            {"name": "w", "type": "continuous", "lower": 0.0, "upper": None},
+        ],
+        "objective": {
+            "sense": "minimize",
+            "expression": {
+                "sum": [{"product": [5, {"variable": "s"}]}, {"product": [40, {"variable": "w"}]}]
+            },
+        },
+        "constraints": [
+            {
+                "name": "wait",
+                "expression": {"product": [{"variable": "w"}, {"sum": [{"variable": "s"}, -4]}]},
+                "op": ">=",
+                "rhs": 4.0,
+            }
+        ],
+        "limits": {},
+    },
+}
+
+
+def nonlinear() -> dict[str, Any]:
+    """Each of ``NONLINEAR`` solved by the package's SCIP driver, run by the package's own
+    Python as the ``scip`` adapter runs it: the status and objective it wrote."""
+    found: dict[str, Any] = {}
+    with tempfile.TemporaryDirectory() as folder:
+        for name, program in NONLINEAR.items():
+            source, target = Path(folder) / f"{name}.json", Path(folder) / f"{name}.out.json"
+            source.write_text(json.dumps(program), encoding="utf-8")
+            done = subprocess.run(
+                [sys.executable, "-m", "ithax_scip_driver", str(source), str(target)],
+                check=False,
+                capture_output=True,
+                timeout=RUN_WAIT_S,
+            )
+            if done.returncode != 0:
+                found[name] = {"error": done.stderr.decode("utf-8", "replace")[-500:]}
+                continue
+            written = json.loads(target.read_text(encoding="utf-8"))
+            found[name] = {"status": written["status"], "objective": written["objective"]}
+    return found
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -125,6 +197,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     result["confidence"] = answer["summary"]["confidence"]
     result["findings"] = [finding["rule"] for finding in answer["findings"]]
     result["first_result_s"] = round(time.monotonic() - started, 2)
+    result["nonlinear"] = nonlinear()
     print(json.dumps(result))
     return 0
 
