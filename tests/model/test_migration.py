@@ -15,7 +15,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from versions import READER_VERSIONS
 
 from ithax.model import migration as migration_module
 from ithax.model.issues import Issue
@@ -271,7 +270,25 @@ def test_route_of_a_very_long_major_never_converts_it_to_a_number() -> None:
 # --- can_open and version_issue (the reader, version 0.1) ------------------------------------
 
 
-@pytest.mark.parametrize("version", [*READER_VERSIONS])
+@pytest.mark.parametrize(
+    "version",
+    [
+        "0.0",
+        "0.1",
+        "0.2",
+        "0.3",
+        "0.4",
+        "0.5",
+        "0.6",
+        "0.7",
+        "0.8",
+        "0.9",
+        "0.10",
+        "0.11",
+        "0.12",
+        "0.13",
+    ],
+)
 def test_the_reader_opens_its_own_major_up_to_its_minor(version: str) -> None:
     assert can_open(version)
     assert version_issue(version) is None
@@ -325,7 +342,25 @@ def test_loading_never_migrates(test_migrations: None) -> None:
 # --- migrate ----------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("version", [*READER_VERSIONS])
+@pytest.mark.parametrize(
+    "version",
+    [
+        "0.0",
+        "0.1",
+        "0.2",
+        "0.3",
+        "0.4",
+        "0.5",
+        "0.6",
+        "0.7",
+        "0.8",
+        "0.9",
+        "0.10",
+        "0.11",
+        "0.12",
+        "0.13",
+    ],
+)
 def test_migrate_within_the_readers_major_returns_an_unchanged_copy(version: str) -> None:
     document = coffee()
     document["format_version"] = version
@@ -501,6 +536,7 @@ def test_module_lists_its_public_names() -> None:
         "MigrationResult",
         "can_open",
         "migrate",
+        "minor_below",
         "parse_version",
         "version_issue",
     }
@@ -517,9 +553,10 @@ def test_the_reader_is_0_14_and_its_minor_changes_need_no_migration() -> None:
     """Spec 1 "Versioning": a minor increase is additive, so format 0.2 (the indexed
     optimization keys), 0.3 (rate units, #77), 0.4 (aliases and bounds per member, #258),
     0.5 (nonlinear expressions, #348), 0.6 (a search's indifference zone, #108), 0.7
-    (solver settings, #347), 0.8 (arrival rates, #352), 0.9 (a trade-off, #349) and 0.11
-    (patience, #353) register no migration; 0.12 (assemble, #354) and 0.13 (failure per unit,
-    #357) neither. 0.14 (speed, #356) likewise."""
+    (solver settings, #347), 0.8 (arrival rates, #352), 0.9 (a trade-off, #349) and 0.10 (a
+    search's objectives, #350) register no migration. 0.11 (patience,
+    #353) likewise. 0.12 (assemble, #354) likewise. 0.13 (failure per unit,
+    # #357) likewise. 0.14 (speed, #356) likewise."""
     assert FORMAT_VERSION == "0.14"
     assert MIGRATIONS.pairs() == ()
 
@@ -539,6 +576,8 @@ def test_the_older_examples_and_benchmarks_still_open_under_the_reader(path: Pat
         assert document["format_version"] == "0.9"
     elif path.parent.name in ("hs71", "camel", "server_count", "two_sites"):
         assert document["format_version"] == "0.5"
+    elif path.parent.name == "pareto_tills":
+        assert document["format_version"] == "0.10"
     elif path.parent.name == "mm1_reneging":
         assert document["format_version"] == "0.11"  # #353
     elif path.parent.name == "assemble_deterministic":
@@ -552,3 +591,41 @@ def test_the_older_examples_and_benchmarks_still_open_under_the_reader(path: Pat
     result = load_document(document)
     assert result.model is not None, [issue.as_dict() for issue in result.issues]
     assert result.model.format_version == document["format_version"]
+
+
+# --- a minor compares as a number (#350) ---------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("version", "minor", "below"),
+    [
+        ("0.9", "10", True),
+        ("0.10", "10", False),
+        ("0.10", "9", False),
+        ("0.11", "10", False),
+        ("0.2", "10", True),
+        ("1.0", "10", False),
+        ("0.09", "10", False),
+        (None, "10", False),
+    ],
+)
+def test_a_minor_compares_as_a_number(version: Any, minor: str, below: bool) -> None:
+    from ithax.model.migration import minor_below
+
+    assert minor_below(version, "0", minor) is below
+
+
+@pytest.mark.parametrize(
+    ("version", "opens"),
+    [
+        ("0.9", True),
+        ("0.10", True),
+        ("0.11", True),
+        ("0.12", True),
+        ("0.13", True),
+        ("0.14", False),
+    ],
+)
+def test_the_reader_opens_up_to_0_14_by_number(version: str, opens: bool) -> None:
+    assert can_open(version) is opens
+    assert (version_issue(version) is None) is opens

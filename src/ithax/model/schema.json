@@ -162,10 +162,10 @@
     },
     "search": {
       "type": "object",
-      "required": ["objective"],
       "additionalProperties": false,
       "properties": {
         "objective": {"type": "string"},
+        "objectives": {"type": "array", "items": {"type": "string"}},
         "budget": {},
         "variables": {"type": "array", "items": {"type": "string"}},
         "replications": {},

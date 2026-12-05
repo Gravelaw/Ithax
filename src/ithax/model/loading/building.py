@@ -927,15 +927,66 @@ class _Builder:
             )
             if zone is None:
                 return None
-        if not isinstance(budget, int) or not isinstance(replications, int):
+        objectives = self.search_objectives(experiment_id, raw, search_at)
+        if not isinstance(budget, int) or not isinstance(replications, int) or objectives is None:
             return None
         return Search(
-            objective=raw["objective"],
+            objective=objectives[0] if objectives else raw["objective"],
             budget=budget,
             variables=variables,
             replications=replications,
             indifference_zone=zone,
+            objectives=objectives,
         )
+
+    def search_objectives(
+        self, experiment_id: str, raw: Mapping[str, Any], at: tuple[Segment, ...]
+    ) -> tuple[str, ...] | None:
+        """A Pareto search's ``objectives`` (format 0.10, #350), ``()`` without the key, or
+        ``None`` with E522: given with ``objective`` or an ``indifference_zone``, fewer than
+        two, or one named twice (at the repeat)."""
+        if "objectives" not in raw:
+            return ()
+        listed: list[str] = raw["objectives"]
+        name = f"The search of experiment '{experiment_id}'"
+        problems: list[tuple[tuple[Segment, ...], str, str]] = []
+        if "objective" in raw:
+            problems.append(
+                (
+                    (*at, "objectives"),
+                    f"{name} gives both 'objective' and 'objectives'.",
+                    "Keep 'objective' for one objective, or 'objectives' for two or more.",
+                )
+            )
+        elif len(listed) < 2:
+            problems.append(
+                (
+                    (*at, "objectives"),
+                    f"{name} lists fewer than two 'objectives'.",
+                    "List two or more objectives, or name one in 'objective'.",
+                )
+            )
+        if "indifference_zone" in raw:
+            problems.append(
+                (
+                    (*at, "indifference_zone"),
+                    f"{name} has 'objectives' and an 'indifference_zone'; ranking and selection "
+                    "compares settings on one objective.",
+                    "Remove 'indifference_zone', or search one 'objective'.",
+                )
+            )
+        problems += [
+            (
+                (*at, "objectives", number),
+                f"{name} lists the objective '{item}' a second time.",
+                "List each objective once.",
+            )
+            for number, item in enumerate(listed)
+            if listed.index(item) < number
+        ]
+        for where, message, hint in problems:
+            self.issue("E522", where, message, hint)
+        return None if problems else tuple(listed)
 
     # --- objectives and constraints of a process model ---
 

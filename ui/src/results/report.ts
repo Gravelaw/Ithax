@@ -18,6 +18,7 @@ export const RULE_NAMES: Readonly<Record<string, string>> = {
   pool_use: "Pool use",
   not_enough_runs: "Not enough runs",
   optimization_result: "Optimization result",
+  sketch_preview: "Sketch preview",
 };
 
 /** A finding's rule in plain words; an unknown rule as the service named it. */

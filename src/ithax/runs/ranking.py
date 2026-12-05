@@ -55,6 +55,7 @@ Reason = Literal[
     "too_few_settings",
     "stopped_early",
     "replication_cap",
+    "sketch_preview",
 ]
 
 #: Runs ``count`` replications of the compared setting ``key`` from replication ``first`` and
@@ -191,6 +192,7 @@ _REASON_TEXT: Mapping[Reason, str] = {
     "too_few_settings": "fewer than two settings had a defined objective.",
     "stopped_early": "the selection procedure stopped early.",
     "replication_cap": "the selection procedure stopped at its replication limit.",
+    "sketch_preview": "this is a sketch preview; run at Standard fidelity for one.",
 }
 
 

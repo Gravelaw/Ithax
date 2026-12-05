@@ -1,0 +1,89 @@
+{
+  "format_version": "0.10",
+  "meta": {
+    "name": "Pareto tills",
+    "description": "Spec 2 benchmark 'Pareto search' (#350): the coffee shop (examples/coffee_shop.json) with tills from 1 to 5, objectives minimize till.wait.mean and maximize till.utilization, no constraint, search budget 10 (the exhaustive path) and the file's seed. Each extra till lowers both the wait and the utilization, so all five settings are Pareto-optimal (Erlang C; docs/research/m20-pareto-search.md)."
+  },
+  "domain": "process",
+  "parameters": {
+    "tills": {
+      "value": 1,
+      "type": "integer",
+      "min": 1,
+      "max": 5
+    }
+  },
+  "components": [
+    {
+      "id": "arrivals",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "exponential",
+          "mean": "2 min"
+        }
+      }
+    },
+    {
+      "id": "till",
+      "type": "server",
+      "params": {
+        "capacity": {
+          "$param": "tills"
+        },
+        "service": {
+          "dist": "exponential",
+          "mean": "1.5 min"
+        }
+      }
+    },
+    {
+      "id": "exit",
+      "type": "sink",
+      "params": {}
+    }
+  ],
+  "connections": [
+    {
+      "from": "arrivals.out",
+      "to": "till.in"
+    },
+    {
+      "from": "till.out",
+      "to": "exit.in"
+    }
+  ],
+  "objectives": [
+    {
+      "id": "wait",
+      "metric": "till.wait.mean",
+      "sense": "minimize"
+    },
+    {
+      "id": "busy",
+      "metric": "till.utilization",
+      "sense": "maximize"
+    }
+  ],
+  "experiments": [
+    {
+      "id": "base",
+      "length": "200 h",
+      "warmup": "10 h",
+      "replications": 30,
+      "seed": 12345,
+      "search": {
+        "objectives": [
+          "wait",
+          "busy"
+        ],
+        "budget": 10,
+        "objective": "wait"
+      }
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}

@@ -19,7 +19,9 @@ experiment manager (``run_experiment``). A row ``search.best.<variable>`` is the
 candidate's value, one value judged by ``sig_figs_4``; a row
 ``search.candidates[<variable>=<value>].<metric>`` is the replication values of that
 candidate's confirmation (read with the adapter's ``collect`` from its ``confirm-<n>``
-folder), judged like any simulated metric, so it exists only for a confirmed candidate.
+folder), judged like any simulated metric, so it exists only for a confirmed candidate. A
+Pareto search (#350) also gives ``search.front[<variable>=<value>].<metric>``, the same values
+for a candidate on its front only.
 
 At M2 the experiment manager does not exist yet, so the estimate and its standard error are
 computed here from the adapter's ``replications`` table (the issue's Agent notes).
@@ -55,6 +57,10 @@ BENCHMARKS = ROOT / "benchmarks"
 CASES = sorted(path.parent.name for path in BENCHMARKS.glob("*/model.json"))
 
 METHODS = frozenset({"three_se", "exact", "sig_figs_4"})
+#: Where a search reports a confirmed candidate: every one in ``candidates``, and those of a
+#: Pareto search's front (#350) in ``front`` too, so a front row is "not reported" for a
+#: setting off the front.
+PARTS = ("candidates", "front")
 ROW_KEYS = frozenset({"metric", "value", "method", "source", "milestone"})
 SE_LIMIT = 3.0
 COVERAGE_SEEDS = 20
@@ -106,6 +112,7 @@ STATED_SETTINGS = {
     # Spec 2 "Benchmark definitions": "Arrival rate" (#352), one day, and to noon.
     "arrival_rate": (100, 24, 0),
     "arrival_rate_noon": (100, 12, 0),
+    "pareto_tills": (30, 200, 10),
     # "Assembly, deterministic" (#354).
     "assemble_deterministic": (2, 100, 0),
     # "Partial availability" (#356): 50 cycles of 120 min.
@@ -226,9 +233,11 @@ def search_values(
             continue
         table = adapter.collect(workdir / f"confirm-{index:03d}").tables["replications"]
         label = candidate_label(candidate["set"])
+        on_front = candidate["set"] in [point["set"] for point in found.get("front", [])]
         for row in table.to_pylist():
-            key = f"search.candidates[{label}].{row['metric']}"
-            values.setdefault(key, []).append(row["value"])
+            for part in PARTS if on_front else PARTS[:1]:
+                key = f"search.{part}[{label}].{row['metric']}"
+                values.setdefault(key, []).append(row["value"])
     return values
 
 
@@ -362,7 +371,12 @@ def emitted_metrics(model: Model) -> set[str]:
     return (
         metrics
         | {f"search.best.{name}" for name in search.variables}
-        | {f"search.candidates[{label}].{metric}" for label in labels for metric in metrics}
+        | {
+            f"search.{part}[{label}].{metric}"
+            for part in PARTS
+            for label in labels
+            for metric in metrics
+        }
     )
 
 
@@ -420,9 +434,11 @@ def test_every_case_with_stated_settings_exists() -> None:
     assert set(STATED_SETTINGS) <= set(CASES)
 
 
-def test_the_m5_search_case_exists() -> None:
-    """Spec 2 "Benchmark definitions": machine count (simulation-based)."""
-    assert {case for case in CASES if is_search(read_case(case)[0])} == M5_SEARCH_CASES
+def test_the_search_cases_exist() -> None:
+    """Spec 2 "Benchmark definitions": machine count (simulation-based, M5) and the Pareto
+    front over tills (#350, M20)."""
+    found = {case for case in CASES if is_search(read_case(case)[0])}
+    assert found == M5_SEARCH_CASES | {"pareto_tills"}
 
 
 def test_a_candidate_label_names_each_variable_and_value() -> None:
