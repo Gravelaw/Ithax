@@ -279,13 +279,20 @@ def _admits_less(component: Component) -> bool:
     )
 
 
+def _bounded(settings: Mapping[str, SettingValue]) -> bool:
+    """Whether a server's queue cannot grow without limit: a ``queue_capacity`` caps it, or
+    a ``patience`` empties it (a loss point, judge decision on #359)."""
+    return "queue_capacity" in settings or "patience" in settings
+
+
 def _outputs(
     model: Model, graph: _Graph, component: Component, inflow: _Flow | None, case: _Case
 ) -> dict[str, _Flow | None]:
     """The flow out of each output port of ``component``, given the flow into it.
 
     Spec 1 "Validation": a probability branch multiplies by weight/total, a batch divides
-    by ``size``, an unbatch multiplies by it; a shortest-queue branch, a store, a batch
+    by ``size``, an unbatch multiplies by it; a shortest-queue branch, a store, a block with
+    ``patience``, a batch
     with a ``timeout``, and a loss point (a discarding ``queue``, a source feeding a block
     that can refuse an item) give a flow that cannot be propagated (``None``). A server
     passes its flow on, with a schedule or failure too (#73), as it does when overloaded.
@@ -302,6 +309,7 @@ def _outputs(
         return {port: inflow for port in ports}  # nothing known, or nothing arrives
     stops = (
         component.type == "store"
+        or "patience" in settings  # a loss point (#353)
         or (component.type == "queue" and settings.get("on_full") == "discard")
         or (component.type == "batch" and "timeout" in settings)
         or (component.type == "branch" and settings.get("rule") != "probability")
@@ -624,7 +632,7 @@ def _load_issue(
 ) -> Issue | None:
     settings = component.settings
     rate = _total(inflow)
-    if "queue_capacity" in settings or rate is None or rate == 0:
+    if _bounded(settings) or rate is None or rate == 0:
         # No item arrives: no queue, even where a schedule leaves no unit (review of #159).
         return None
     capacity = _mean_capacity(model, graph, component, case)
@@ -662,7 +670,11 @@ def _pool_load_issue(
         for _, component in graph.nodes
         if component.type == "server" and component.settings.get("pool") == pool.id
     ]
-    if not servers or all("queue_capacity" in server.settings for server in servers):
+    if not servers or all(_bounded(server.settings) for server in servers):
+        return None
+    if any("patience" in server.settings for server in servers):
+        # Items that renege leave before they ask for a pool unit: the demand that reaches
+        # the pool is unknown (review of PR #386).
         return None
     load = arrivals = Fraction(0)
     for server in servers:

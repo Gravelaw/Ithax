@@ -92,6 +92,7 @@ def test_the_queue_type_is_registered_with_its_metrics() -> None:
         "queue_length.max",
         "wait.mean",
         "discarded",
+        "reneged",
     )
 
 

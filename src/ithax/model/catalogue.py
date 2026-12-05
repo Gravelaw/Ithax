@@ -227,6 +227,9 @@ def _reference(name: str, refers_to: tuple[str, ...], *, required: bool = True) 
 
 _DISCIPLINE = ("fifo", "lifo")
 
+# How long an item waits before it leaves (spec 2 "Reneging"; #353, D11).
+_PATIENCE = SettingSpec("patience", SettingKind.DISTRIBUTION, False, dimension=Dimension.TIME)
+
 # Spec 2 "Statistic definitions", by component type.
 _SERVER_METRICS = (
     "wait.mean",
@@ -235,6 +238,7 @@ _SERVER_METRICS = (
     "scheduled_fraction",
     "queue_length.mean",
     "queue_length.max",
+    "reneged",
 )
 
 PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
@@ -272,6 +276,7 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                     _number("queue_capacity", required=False),
                     _word("discipline", _DISCIPLINE, "fifo"),
                     _reference("pool", ("resource_pool",), required=False),
+                    _PATIENCE,
                 ),
                 metrics=_SERVER_METRICS,
                 description=(
@@ -322,8 +327,15 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                     _number("capacity", minimum=1),
                     _word("discipline", _DISCIPLINE, "fifo"),
                     _word("on_full", ("block", "discard"), "block"),
+                    _PATIENCE,
                 ),
-                metrics=("queue_length.mean", "queue_length.max", "wait.mean", "discarded"),
+                metrics=(
+                    "queue_length.mean",
+                    "queue_length.max",
+                    "wait.mean",
+                    "discarded",
+                    "reneged",
+                ),
                 description=("A standalone buffer, for use ahead of a batch or branch."),
             ),
             BlockType(
@@ -456,6 +468,7 @@ MEASURE_KINDS: Mapping[str, MeasureKind] = MappingProxyType(
         "throughput": MeasureKind.RATE,
         "orders": MeasureKind.RATE,
         "discarded": MeasureKind.RATE,
+        "reneged": MeasureKind.RATE,
         "utilization": MeasureKind.NUMBER,
         "availability": MeasureKind.NUMBER,
         "scheduled_fraction": MeasureKind.NUMBER,

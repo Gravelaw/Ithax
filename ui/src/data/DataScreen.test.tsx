@@ -301,6 +301,7 @@ describe("Use for", () => {
     expect(targetsOf(model, componentTypes).map((item) => [item.key, item.work])).toEqual([
       ["arrivals/interarrival", false],
       ["till/service", true],
+      ["till/patience", false],
       ["fix/time_to_failure", false],
       ["fix/time_to_repair", false],
     ]);

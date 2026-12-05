@@ -120,6 +120,12 @@
         "kind": "identifier",
         "required": false,
         "refers_to": ["resource_pool"]
+      },
+      {
+        "name": "patience",
+        "kind": "distribution",
+        "required": false,
+        "dimension": "time"
       }
     ],
     "metrics": [
@@ -128,7 +134,8 @@
       "availability",
       "scheduled_fraction",
       "queue_length.mean",
-      "queue_length.max"
+      "queue_length.max",
+      "reneged"
     ]
   },
   "delay": {
@@ -216,9 +223,15 @@
         "required": false,
         "choices": ["block", "discard"],
         "default": "block"
+      },
+      {
+        "name": "patience",
+        "kind": "distribution",
+        "required": false,
+        "dimension": "time"
       }
     ],
-    "metrics": ["queue_length.mean", "queue_length.max", "wait.mean", "discarded"]
+    "metrics": ["queue_length.mean", "queue_length.max", "wait.mean", "discarded", "reneged"]
   },
   "batch": {
     "type": "batch",
