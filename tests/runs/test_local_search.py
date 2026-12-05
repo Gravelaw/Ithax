@@ -120,7 +120,7 @@ def test_an_error_in_the_search_itself_is_e190(
     def broken(*arguments: Any) -> None:
         raise RuntimeError("search detail 77")
 
-    monkeypatch.setattr(targets, "run_search", broken)
+    monkeypatch.setattr(targets, "run_experiment_search", broken)
     run = created(tmp_path, SearchAdapter(), small())
     assert run.execute() == "failed"
     assert read_manifest(run.folder)["error"]["code"] == "E190"
