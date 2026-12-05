@@ -433,8 +433,8 @@ class _HoldTime:
     hold's time and work lose range or precision"). The work and the time its rate began
     are kept, exact once a speed below 1 has touched them; the end is derived from them and
     rounded once through ``model.exact.reported``, which gives infinity beyond the floats.
-    Work is read back from the end only on the path before #356 (full speed, float work, a
-    finite end), where it is that subtraction, so seeded results do not change."""
+    Work left is never read back from the end: it is the stored work less the elapsed time
+    at the rate, whatever the speed (review of PR #390, a tiny work lost to a rounded end)."""
 
     @staticmethod
     def end(now: float, work: float | Fraction, speed: float) -> float:
@@ -448,11 +448,14 @@ class _HoldTime:
 
     @staticmethod
     def left(hold: _Hold, now: float) -> float | Fraction:
-        """The full-speed work ``hold`` has left at ``now``, finite and at least 0."""
-        if hold.speed == 1.0 and isinstance(hold.work, float) and math.isfinite(hold.ends):
-            return hold.ends - now  # as before #356
+        """The full-speed work ``hold`` has left at ``now``, exact, finite and at least 0:
+        always the stored work less the elapsed time at the rate, never read back from
+        ``ends``, which may have rounded a tiny work away (review of PR #390). Returned as a
+        float when that float is exact, so a resumed full-speed hold keeps the float path."""
         done = (Fraction(now) - Fraction(hold.since)) * Fraction(hold.speed)
-        return max(Fraction(0), Fraction(hold.work) - done)
+        exact = max(Fraction(0), Fraction(hold.work) - done)
+        rounded = reported(exact)  # finite: at most the stored work
+        return rounded if rounded is not None and Fraction(rounded) == exact else exact
 
 
 @dataclass(eq=False)

@@ -15,6 +15,7 @@ import pytest
 from conftest import ContextMaker, ModelMaker, constant, metrics_of_model, recorder
 
 from ithax.engines.process.blocks import Item, Server
+from ithax.model.exact import reported
 from ithax.model.migration import FORMAT_VERSION
 from ithax.model.streams import generator_for
 
@@ -276,6 +277,43 @@ def test_a_hold_s_work_stays_finite_at_the_ends_of_the_floats(
     till.fail()
     till.repair()
     left()
+
+
+@pytest.mark.parametrize("start", [1.0, 1e10, 1e300])
+@pytest.mark.parametrize("work", ["5e-324", "1e-300", "share"])
+@pytest.mark.parametrize("speed", [5e-324, 0.5])
+@pytest.mark.parametrize("instant", ["start", "mid"])
+def test_a_slowed_hold_keeps_its_exact_work_left(
+    make_context: ContextMaker, start: float, work: str, speed: float, instant: str
+) -> None:
+    """Review of PR #390, the class "a hold's time and work lose range or precision": a
+    service of ``work`` begun at ``start`` (a work too small to move the end, or a share of
+    the start that can), slowed at its start or half-way through. The work left is the
+    stored work less the elapsed time, exactly, not read back from a rounded end; and the
+    end is that work at the new speed, rounded once (5e-324 s from 1 at 5e-324 ends at 2)."""
+    served = start * 2.0**-20 if work == "share" else float(work)
+    context = make_context(0.0, math.inf)
+    context.env.run(until=start)
+    till = Server(
+        "till",
+        {"capacity": 1, "service": {"dist": "constant", "value": served}},
+        context,
+        generator_for(7, 0, "till"),
+    )
+    till.has_failure = True
+    till.connect("out", recorder(context))
+    till.receive(Item(start, start))
+    at = float(Fraction(start) + Fraction(served) / 2) if instant == "mid" else start
+    if at > start:
+        context.env.run(until=at)
+    [hold] = till._serving.values()
+    till.degrade(speed)
+    left = Fraction(served) - (Fraction(at) - Fraction(start))
+    assert till._work_left(hold) == left
+    ends = reported(Fraction(at) + left / Fraction(speed))
+    assert hold.ends == (math.inf if ends is None else ends)
+    if (start, served, speed) == (1.0, 5e-324, 5e-324):
+        assert hold.ends == 2.0
 
 
 def test_a_slowed_unit_holding_a_blocked_item_is_down(make_context: ContextMaker) -> None:
