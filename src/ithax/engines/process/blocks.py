@@ -462,6 +462,10 @@ class _Slow:
 
     speed: float
     hold: _Hold | None = None
+    #: Also stopped by another failure, which took this unit while it was free or held a
+    #: finished item (review of PR #390); a slowed unit whose suspended hold is broken is
+    #: stopped through that hold.
+    stopped: bool = False
 
 
 class Units(Block):
@@ -663,6 +667,10 @@ class Server(Units):
         # Holds on a failed unit, oldest failure first; free slowed units (#356).
         self._broken: deque[_Hold] = deque()
         self._slow_free: deque[_Slow] = deque()
+        # Finished holds by start order, and slowed units a failure has also stopped while
+        # free or holding a finished item, oldest first (review of PR #390).
+        self._done: dict[int, _Hold] = {}
+        self._stopped: deque[_Slow] = deque()
         self._setup_units(int(settings["capacity"]), self._capacity_rose)
         self.queue_length = TimeWeighted(self.context.window)
         self.waits = Tally()
@@ -778,12 +786,15 @@ class Server(Units):
         del self._serving[hold.started]
         hold.state = "finished"
         self._finished += 1
+        self._done[hold.started] = hold
         self.send(hold.item, self.target("out"), lambda: self._release(hold))
 
     def _release(self, hold: _Hold) -> None:
-        if hold.slow is not None:  # the slowed unit is free again
+        del self._done[hold.started]
+        if hold.slow is not None:  # the slowed unit is free again, unless also stopped
             hold.slow.hold = None
-            self._slow_free.append(hold.slow)
+            if not hold.slow.stopped:
+                self._slow_free.append(hold.slow)
         self._finished -= 1
         self.busy -= 1
         self.busy_units.set(self.now, self.busy)
@@ -810,7 +821,10 @@ class Server(Units):
         """One unit fails now (spec 2 "Failure")."""
         before = self.available
         self.failed += 1
-        if self.held >= before:  # no available unit is free
+        if self.held < before:  # a free unit fails: a slowed one only if none is at full speed
+            if before - self.held <= len(self._slow_free):
+                self._stop(self._slow_free.popleft())
+        else:  # no available unit is free
             if self._serving:
                 hold = self._serving.pop(max(self._serving))
                 hold.timer += 1  # cancels its end
@@ -824,8 +838,16 @@ class Server(Units):
                 hold = self._reserving.pop(max(self._reserving))
                 hold.broken = True
                 self._broken.append(hold)
-            # Otherwise the unit holds a finished item, which still moves on.
+            elif self._done:  # the unit holds a finished item, which still moves on
+                slow = self._done[max(self._done)].slow
+                if slow is not None and not slow.stopped:
+                    self._stop(slow)
         self.track()
+
+    def _stop(self, slow: _Slow) -> None:
+        """A failure stops a slowed unit that is free or holds a finished item."""
+        slow.stopped = True
+        self._stopped.append(slow)
 
     def repair(self) -> None:
         """The failed unit that failed first is repaired now; the item it held goes on."""
@@ -846,17 +868,20 @@ class Server(Units):
                 self._begin(hold)
             else:
                 self._reserving[hold.seized] = hold
+        elif self._stopped:  # a slowed unit stopped while free or finished: slowed again
+            slow = self._stopped.popleft()
+            slow.stopped = False
+            if slow.hold is None:
+                self._slow_free.append(slow)
         self.track()
         if self.available > before:
             self.context.transfers.run(self._capacity_rose)
 
     def _slowed_and_failed(self) -> int:
-        """Units a failure with ``speed`` slowed that another failure has also stopped:
-        a suspended hold on a slowed unit, or a slowed free unit beyond the free units
-        still available (review of PR #390)."""
-        suspended = sum(1 for hold in self._broken if hold.slow is not None)
-        free = max(0, self.available - self.held)
-        return suspended + max(0, len(self._slow_free) - free)
+        """Units a failure with ``speed`` slowed that another failure has also stopped,
+        from each unit's own state, not from free capacity (reviews of PR #390): a broken
+        hold on a slowed unit, or a slowed unit marked stopped."""
+        return sum(1 for hold in self._broken if hold.slow is not None) + len(self._stopped)
 
     def degrade(self, speed: float) -> _Slow:
         """A unit slows to ``speed`` now (#356; judge decision on #359): a free full-speed
@@ -885,7 +910,14 @@ class Server(Units):
     def restore(self, slow: _Slow) -> None:
         """The slowed unit works at full speed again."""
         self.degraded -= 1
-        if slow.hold is None:
+        if slow.stopped:  # still failed, now at full speed
+            slow.stopped = False
+            self._stopped.remove(slow)
+            if slow.hold is not None:
+                slow.hold.slow = None
+                slow.hold.speed = 1.0
+                slow.hold = None
+        elif slow.hold is None:
             self._slow_free.remove(slow)
         else:
             hold, slow.hold = slow.hold, None

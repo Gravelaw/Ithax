@@ -276,3 +276,87 @@ def test_a_hold_s_work_stays_finite_at_the_ends_of_the_floats(
     till.fail()
     till.repair()
     left()
+
+
+def test_a_slowed_unit_holding_a_blocked_item_is_down(make_context: ContextMaker) -> None:
+    """Review of PR #390: a capacity-1 server whose item has finished but is blocked
+    downstream; its unit slows, and no failure stops it. The only unit is slowed, so
+    ``availability`` reads 0: it is not inferred from the free capacity, which is 0 here."""
+    context = make_context(0.0, 100.0)
+    till = Server(
+        "till",
+        {"capacity": 1, "service": {"dist": "constant", "value": 1.0}},
+        context,
+        generator_for(7, 0, "till"),
+    )
+    till.has_failure = True
+    till.connect("out", recorder(context, open=False))
+    till.receive(Item(0.0, 0.0))
+    context.env.run(until=2.0)
+    till.degrade(0.5)
+    assert (till.failed, till.degraded, till.up.value) == (0, 1, 0.0)
+
+
+def _check_units(till: Server) -> None:
+    """Each unit's own state, tallied apart from the availability the server tracks: every
+    slowed unit is free, on a hold, or stopped, once; a slowed unit also stopped is one on a
+    broken hold or one marked stopped; availability is 1 exactly while some unit is neither
+    stopped nor slowed."""
+    slows = [*till._slow_free, *till._stopped]
+    held = [hold.slow for hold in (*till._serving.values(), *till._broken, *till._done.values())]
+    held += [hold.slow for hold in till._reserving.values()]
+    attached = [slow for slow in held if slow is not None and slow not in till._stopped]
+    assert len(set(map(id, slows + attached))) == len(slows) + len(attached) == till.degraded
+    both = sum(1 for hold in till._broken if hold.slow is not None) + sum(
+        1 for slow in till._stopped if slow.stopped
+    )
+    assert 0 <= both <= min(till.failed, till.degraded)
+    down = till.failed + till.degraded - both
+    assert till.up.value == (1.0 if down < till.capacity else 0.0)
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_availability_matches_a_per_unit_tally_through_random_steps(
+    make_context: ContextMaker, seed: int
+) -> None:
+    """The check for the next availability finding (reviews of PR #390): a capacity-3
+    server driven through a random interleaving of arrivals, shifts, a blocked or open
+    downstream, slowdowns, restorations, stops and repairs; after every step the
+    availability it tracks matches the per-unit tally."""
+    import random
+
+    rng = random.Random(seed)  # a test's own choices, not the product's draws
+    context = make_context(0.0, 1e6)
+    till = Server(
+        "till",
+        {"capacity": 3, "service": {"dist": "constant", "value": 3.0}},
+        context,
+        generator_for(7, 0, "till"),
+    )
+    till.has_failure = till.has_schedule = True
+    out = recorder(context)
+    till.connect("out", out)
+    slows: list[Any] = []
+    stops = 0
+    for _ in range(60):
+        step = rng.choice(["arrive", "shift", "block", "slow", "restore", "stop", "repair", "wait"])
+        if step == "arrive":
+            till.receive(Item(till.now, till.now))
+        elif step == "shift":
+            till.set_scheduled(rng.randint(0, 3))
+        elif step == "block":
+            out.open = not out.open
+            if out.open:
+                context.transfers.run(out.space_freed)
+        elif step == "slow":
+            slows.append(till.degrade(rng.choice([0.25, 0.5])))
+        elif step == "restore" and slows:
+            till.restore(slows.pop(rng.randrange(len(slows))))
+        elif step == "stop":
+            till.fail()
+            stops += 1
+        elif step == "repair" and stops:
+            till.repair()
+            stops -= 1
+        context.env.run(until=till.now + rng.choice([0.5, 1.0, 2.5]))
+        _check_units(till)
