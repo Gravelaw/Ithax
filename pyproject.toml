@@ -27,6 +27,10 @@ dependencies = [
     # Imported directly by ithax.service (request bodies); it was only a transitive
     # dependency of fastapi (#99, P9). The version installed on 2026-11-13.
     "pydantic>=2.14.3",
+    # NSGA-II for several objectives (#401; owner default of 2026-11-18, #233). Installed
+    # without matplotlib, which it declares but NSGA-II does not use (the override below;
+    # docs/research/spec-5-transitive-licences.md).
+    "pymoo==0.6.2",
     "pyomo>=6.10.1",
     # SCIP for nonlinear and mixed-integer nonlinear models (#348). Run only in a separate
     # process, never imported by ithax (the contract below;
@@ -219,3 +223,8 @@ source_paths = ["src/"]
 only_mutate = ["src/ithax/model/*", "src/ithax/strict_json.py"]
 pytest_add_cli_args_test_selection = ["tests/model/", "tests/properties/", "tests/compat/", "tests/test_strict_json.py"]
 also_copy = ["benchmarks/", "examples/", "templates/"]
+
+[tool.uv]
+# pymoo declares matplotlib for its plots; Ithax never draws with it, so it is never
+# installed (a marker no platform has). See docs/decisions/2026-12-05-pymoo-dependency.md.
+override-dependencies = ["matplotlib; sys_platform == 'never'"]
