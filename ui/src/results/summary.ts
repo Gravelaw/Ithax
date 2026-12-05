@@ -47,9 +47,10 @@ export function metricsOf(value: unknown): [string, Estimate][] {
   return found;
 }
 
-/** A search run holds `search`; a process run `scenarios`; an optimization neither. */
+/** A search run holds `search`, or `searches` within scenarios (issue 254); a process run
+ * `scenarios`; an optimization neither. */
 export function kindOf(summary: Summary): RunKind {
-  if (isRecord(summary.search)) return "search";
+  if (isRecord(summary.search) || isRecord(summary.searches)) return "search";
   if (isRecord(summary.scenarios)) return "process";
   return "optimization";
 }
@@ -118,6 +119,9 @@ export interface Search {
   before: number | null;
   after: number | null;
   separated: boolean;
+  /** What the selection may claim, `search.selection.statement` (spec 2 "Selection"), or `null`
+   * from an older run. */
+  selection: string | null;
   variables: string[];
   trials: Trial[];
 }
@@ -139,7 +143,22 @@ function sameSet(first: Record<string, number>, second: Record<string, number>):
 
 /** A search run's `search` object, with every trial in the order evaluated. */
 export function searchOf(summary: Summary): Search | null {
-  const search = summary.search;
+  return searchFrom(summary.search);
+}
+
+/** Each search of a run: the one search, or one per scenario (issue 254), named by scenario. */
+export function searchesOf(summary: Summary): { scenario: string | null; search: Search }[] {
+  const one = searchOf(summary);
+  if (one !== null) return [{ scenario: null, search: one }];
+  const searches = summary.searches;
+  if (!isRecord(searches)) return [];
+  return Object.entries(searches).flatMap(([scenario, raw]) => {
+    const search = searchFrom(raw);
+    return search === null ? [] : [{ scenario, search }];
+  });
+}
+
+function searchFrom(search: unknown): Search | null {
   if (!isRecord(search) || !isRecord(search.objective)) return null;
   const metric = search.objective.metric;
   if (typeof metric !== "string") return null;
@@ -169,6 +188,10 @@ export function searchOf(summary: Summary): Search | null {
     before: numberOrNull(search.objective.before) ?? null,
     after: numberOrNull(search.objective.after) ?? null,
     separated: search.separated === true,
+    selection:
+      isRecord(search.selection) && typeof search.selection.statement === "string"
+        ? search.selection.statement
+        : null,
     variables,
     trials,
   };

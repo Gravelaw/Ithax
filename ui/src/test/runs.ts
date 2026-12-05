@@ -122,6 +122,12 @@ export function searchSummary(): Summary {
       best: { set: { tills: 2 } },
       objective: { metric: "till.wait.mean", before: 270, after: 14.7 },
       separated: true,
+      selection: {
+        procedure: "top_three",
+        guarantee: false,
+        reason: "no_indifference_zone",
+        statement: "No correct-selection guarantee: the search gives no indifference zone.",
+      },
       candidates: [
         { set: { tills: 1 }, metrics: metrics(270, 0.75, 30), feasible: true, confirmed: true },
         { set: { tills: 2 }, metrics: metrics(14.7, 0.375, 30), feasible: true, confirmed: true },

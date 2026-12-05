@@ -53,6 +53,9 @@ describe("the report", () => {
     const lines = texts(reportBlocks(searchSummary(), SEARCH_FINDINGS, []));
     expect(lines).toContain("All trials");
     expect(lines).toContain(
+      "Selection: No correct-selection guarantee: the search gives no indifference zone.",
+    );
+    expect(lines).toContain(
       "1 (best): tills 2; till: average wait 14.7 s ± 1.47 s; meets every limit; checked with all repeat runs",
     );
     expect(lines).toContain(
