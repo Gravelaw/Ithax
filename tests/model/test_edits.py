@@ -1009,3 +1009,85 @@ def test_set_parameter_on_a_parameter_that_is_not_an_object_is_e180() -> None:
     model["parameters"]["spare"] = 5
     issue = rejected(model, {"edit": "set_parameter", "id": "spare", "value": 1})
     assert "'spare'" in issue["message"]
+
+
+# --- an edit that brings in a newer setting raises the file's minor (review of PR #387) ----
+
+
+def test_an_edit_that_adds_a_newer_setting_raises_the_file_to_its_minor() -> None:
+    """A 0.1 file given a server ``patience`` (format 0.11) is raised to 0.11, not refused
+    with E180 for a key its version does not know; spec 1 "Versioning"."""
+    model = shop()
+    assert model["format_version"] == "0.1"
+    result = applied(
+        model,
+        {
+            "edit": "set_setting",
+            "id": "till",
+            "path": "/patience",
+            "value": {"dist": "constant", "value": "5 min"},
+        },
+    )
+    assert result["format_version"] == "0.11"
+
+
+def test_an_edit_without_a_newer_setting_keeps_the_file_version() -> None:
+    result = applied(shop(), {"edit": "set_label", "id": "till", "label": "Counter"})
+    assert result["format_version"] == "0.1"
+
+
+def test_a_file_already_out_of_step_is_left_to_the_schema_pass() -> None:
+    """A file that already held a newer setting below its minor is not raised: the edit is
+    refused, as before, and the file's own problem is named."""
+    model = shop()
+    component(model, "till")["params"]["patience"] = {"dist": "constant", "value": "5 min"}
+    outcome = apply(model, {"edit": "set_label", "id": "till", "label": "Counter"})
+    assert outcome.model is None
+    assert outcome.issues[0].code == "E180"
+
+
+def test_adding_an_assembly_raises_the_file_to_0_12() -> None:
+    """Review of PR #387: the palette's ``add_component`` of an ``assemble`` in a 0.1 file."""
+    result = applied(
+        shop(),
+        {"edit": "add_component", "id": "kit", "type": "assemble", "params": {"parts": {"a": 1}}},
+    )
+    assert result["format_version"] == "0.12"
+
+
+@pytest.mark.parametrize(
+    ("path", "value", "minor"),
+    [
+        ("/sets", {"lines": ["a", "b"]}, "0.2"),
+    ],
+)
+def test_an_edit_that_adds_a_later_top_level_key_raises_the_file(
+    path: str, value: Any, minor: str
+) -> None:
+    """Review of PR #387: every key a version gate knows raises the file, not only M19's
+    component settings: the gates are the one source."""
+    model = plan()
+    model["format_version"] = "0.1"
+    result = applied(model, {"edit": "set_path", "path": path, "value": value})
+    assert result["format_version"] == minor
+
+
+CORPUS = sorted((Path(__file__).resolve().parents[1] / "compat" / "models").glob("*/*.json"))
+
+
+@pytest.mark.parametrize("path", CORPUS, ids=lambda path: f"{path.parent.name}/{path.name}")
+def test_every_gated_key_of_the_corpus_has_its_minor(path: Path) -> None:
+    """Each corpus file, set back to 0.0, is raised by ``newer_minor`` to a minor no higher
+    than its own at which the schema pass has nothing to say: every E100 of a later minor
+    is covered."""
+    from ithax.model.migration import minor_below
+    from ithax.model.schema import newer_minor, schema_pass
+
+    document = json.loads(path.read_text(encoding="utf-8"))
+    own = document["format_version"]
+    document["format_version"] = "0.0"
+    needed = newer_minor(document)
+    raised = "0.0" if needed is None else f"0.{needed}"
+    assert not minor_below(own, "0", raised.split(".")[1])
+    document["format_version"] = raised
+    assert schema_pass(document) == []

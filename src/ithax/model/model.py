@@ -111,8 +111,13 @@ class Component:
 
     @property
     def input_ports(self) -> tuple[str, ...]:
-        """The input ports of this component's type."""
-        return PROCESS_TYPES[self.type].inputs
+        """The input ports: fixed by the type, or one per key of an assemble's ``parts``
+        (#354)."""
+        block = PROCESS_TYPES[self.type]
+        if block.inputs_from is None:
+            return block.inputs
+        parts = self.settings.get(block.inputs_from)
+        return tuple(parts) if isinstance(parts, Mapping) else ()
 
     @property
     def output_ports(self) -> tuple[str, ...]:

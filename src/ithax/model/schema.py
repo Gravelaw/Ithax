@@ -245,11 +245,43 @@ NEWER_SETTINGS: Mapping[tuple[str, str], str] = MappingProxyType(
         ("queue", "patience"): "11",
     }
 )
+#: Component types added after format 0.3, with the minor that added each (#354).
+NEWER_TYPES: Mapping[str, str] = MappingProxyType({"assemble": "12"})
+
+
+def _version_gates(document: Mapping[str, Any]) -> list[Issue]:
+    """Every E100 for something a later minor added that the file's minor does not have:
+    the one list of what each minor added (spec 1 "Versioning")."""
+    return [
+        *_newer_keys(document),
+        *_per_member_keys(document),
+        *_newer_rates(document),
+        *_newer_search_keys(document),
+        *_newer_settings(document),
+    ]
+
+
+def newer_minor(document: Mapping[str, Any]) -> str | None:
+    """The lowest minor, up to the reader's, whose additions cover everything ``document``
+    uses, when its own minor does not; ``None`` when it does (or when no minor up to the
+    reader's would). The version an edit raises a file to when it brings in a key of a
+    later minor (spec 1 "Versioning"; review of PR #387): found from the version gates
+    themselves, so every key they know is covered."""
+    if not _version_gates(document):
+        return None
+    reader = int(FORMAT_VERSION.split(".")[1])
+    for minor in range(1, reader + 1):
+        if not minor_below(document.get("format_version"), "0", str(minor)):
+            continue
+        if not _version_gates({**document, "format_version": f"0.{minor}"}):
+            return str(minor)
+    return None
 
 
 def _newer_settings(document: Mapping[str, Any]) -> list[Issue]:
-    """E100 for each component setting of ``NEWER_SETTINGS`` in a file whose minor is
-    older than the one that added it: a reader of that minor would not know it."""
+    """E100 for each component type of ``NEWER_TYPES`` and each component setting of
+    ``NEWER_SETTINGS`` in a file whose minor is older than the one that added it: a reader
+    of that minor would not know it."""
     components = document.get("components")
     if document.get("domain") != "process" or not isinstance(components, list):
         return []
@@ -258,6 +290,19 @@ def _newer_settings(document: Mapping[str, Any]) -> list[Issue]:
         given = component.get("params") if isinstance(component, dict) else None
         kind = component.get("type") if isinstance(component, dict) else None
         if not isinstance(given, dict) or not isinstance(kind, str):
+            continue
+        added = NEWER_TYPES.get(kind)
+        if added is not None and _older_than(document, added):
+            issues.append(
+                _issue(
+                    ["components", index, "type"],
+                    document,
+                    f"The component type '{kind}' of '{component.get('id')}' arrived in "
+                    f"format version 0.{added}, but this file is format version "
+                    f"{document['format_version']}, which has no '{kind}'.",
+                    f"Set 'format_version' to \"0.{added}\", or use another type.",
+                )
+            )
             continue
         for key in given:
             minor = NEWER_SETTINGS.get((kind, key))

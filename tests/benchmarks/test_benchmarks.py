@@ -89,10 +89,14 @@ M5_SEARCH_CASES = {"machine_count"}
 M2_BLOCKS = {"source", "server", "delay", "branch", "sink"}
 # Spec 2 acceptance row "Every block has a unit test and appears in a benchmark": M2 for
 # the five prototype blocks, M4 for the rest.
-BLOCK_MILESTONES = {block: "M2" for block in M2_BLOCKS} | {
-    block: "M4"
-    for block in ("queue", "batch", "unbatch", "store", "resource_pool", "schedule", "failure")
-}
+BLOCK_MILESTONES = (
+    {block: "M2" for block in M2_BLOCKS}
+    | {
+        block: "M4"
+        for block in ("queue", "batch", "unbatch", "store", "resource_pool", "schedule", "failure")
+    }
+    | {"assemble": "M19"}
+)
 
 # Spec 2 "Benchmark definitions": "Stochastic cases use 100 replications of 200 hours with
 # 10 hours of warm-up unless stated"; the cases that state their own, as (replications,
@@ -109,6 +113,8 @@ STATED_SETTINGS = {
     "arrival_rate": (100, 24, 0),
     "arrival_rate_noon": (100, 12, 0),
     "pareto_tills": (30, 200, 10),
+    # "Assembly, deterministic" (#354).
+    "assemble_deterministic": (2, 100, 0),
 }
 
 MILESTONE = re.compile(r"^M(\d+)$")

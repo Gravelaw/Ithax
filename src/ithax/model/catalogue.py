@@ -132,6 +132,8 @@ class BlockType:
     # One sentence on what the type does, from spec 2 "Block reference" (its Behaviour
     # column), served by GET /v1/schema/components/{type} (spec 3; AKS-110).
     description: str = ""
+    # The setting whose keys name the input ports (`parts` for an assemble, #354), or None.
+    inputs_from: str | None = None
 
     def setting(self, name: str) -> SettingSpec | None:
         """The setting called ``name``, or ``None`` when the type has no such setting."""
@@ -358,6 +360,26 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                 settings=(),
                 metrics=(),
                 description=("Splits a batch back into its items."),
+            ),
+            BlockType(
+                "assemble",
+                inputs=(),
+                outputs=("out",),
+                outputs_from=None,
+                settings=(
+                    SettingSpec(
+                        "parts",
+                        SettingKind.OBJECT,
+                        True,
+                        values=_number("quantity", minimum=1),
+                    ),
+                ),
+                metrics=(),
+                description=(
+                    "Takes a number of parts from each input and makes one item of them, "
+                    "a batch of the parts."
+                ),
+                inputs_from="parts",
             ),
             BlockType(
                 "store",

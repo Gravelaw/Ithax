@@ -109,8 +109,8 @@ def build_blocks(
         )
     for connection in connections:
         origin, port = connection["from"].split(".", 1)
-        destination = connection["to"].split(".", 1)[0]
-        blocks[origin].connect(port, blocks[destination])
+        destination, inlet = connection["to"].split(".", 1)
+        blocks[origin].connect(port, blocks[destination].inlet(inlet))
     for block in blocks.values():
         block.bind(blocks)
     return list(blocks.values())

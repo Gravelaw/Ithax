@@ -7,6 +7,7 @@
     "inputs": [],
     "outputs": ["out"],
     "outputs_from": null,
+    "inputs_from": null,
     "settings": [
       {
         "name": "interarrival",
@@ -87,6 +88,7 @@
     "inputs": ["in"],
     "outputs": ["out"],
     "outputs_from": null,
+    "inputs_from": null,
     "settings": [
       {
         "name": "capacity",
@@ -146,6 +148,7 @@
     "inputs": ["in"],
     "outputs": ["out"],
     "outputs_from": null,
+    "inputs_from": null,
     "settings": [
       {
         "name": "time",
@@ -164,6 +167,7 @@
     "inputs": ["in"],
     "outputs": [],
     "outputs_from": "routes",
+    "inputs_from": null,
     "settings": [
       {
         "name": "routes",
@@ -202,6 +206,7 @@
     "inputs": ["in"],
     "outputs": ["out"],
     "outputs_from": null,
+    "inputs_from": null,
     "settings": [
       {
         "name": "capacity",
@@ -241,6 +246,7 @@
     "inputs": ["in"],
     "outputs": ["out"],
     "outputs_from": null,
+    "inputs_from": null,
     "settings": [
       {
         "name": "size",
@@ -268,7 +274,33 @@
     "inputs": ["in"],
     "outputs": ["out"],
     "outputs_from": null,
+    "inputs_from": null,
     "settings": [],
+    "metrics": []
+  },
+  "assemble": {
+    "type": "assemble",
+    "domain": "process",
+    "engine": "simpy",
+    "description": "Takes a number of parts from each input and makes one item of them, a batch of the parts.",
+    "inputs": [],
+    "outputs": ["out"],
+    "outputs_from": null,
+    "inputs_from": "parts",
+    "settings": [
+      {
+        "name": "parts",
+        "kind": "object",
+        "required": true,
+        "values": {
+          "name": "quantity",
+          "kind": "number",
+          "required": true,
+          "integer": true,
+          "minimum": 1
+        }
+      }
+    ],
     "metrics": []
   },
   "store": {
@@ -279,6 +311,7 @@
     "inputs": ["in"],
     "outputs": ["out"],
     "outputs_from": null,
+    "inputs_from": null,
     "settings": [
       {
         "name": "initial",
@@ -318,6 +351,7 @@
     "inputs": [],
     "outputs": [],
     "outputs_from": null,
+    "inputs_from": null,
     "settings": [
       {
         "name": "capacity",
@@ -337,6 +371,7 @@
     "inputs": [],
     "outputs": [],
     "outputs_from": null,
+    "inputs_from": null,
     "settings": [
       {
         "name": "target",
@@ -393,6 +428,7 @@
     "inputs": [],
     "outputs": [],
     "outputs_from": null,
+    "inputs_from": null,
     "settings": [
       {
         "name": "target",
@@ -423,6 +459,7 @@
     "inputs": ["in"],
     "outputs": [],
     "outputs_from": null,
+    "inputs_from": null,
     "settings": [],
     "metrics": ["throughput", "cycle_time.mean", "count"]
   }

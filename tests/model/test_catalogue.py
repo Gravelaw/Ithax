@@ -26,8 +26,8 @@ from ithax.model.units import Dimension, Quantity
 
 TIME = Dimension.TIME
 
-# Spec 2 "Block reference": the twelve types, in table order.
-TWELVE = [
+# Spec 2 "Block reference": the types, in table order; `assemble` since #354.
+TYPES = [
     "source",
     "server",
     "delay",
@@ -35,6 +35,7 @@ TWELVE = [
     "queue",
     "batch",
     "unbatch",
+    "assemble",
     "store",
     "resource_pool",
     "schedule",
@@ -54,8 +55,8 @@ def test_domains_are_the_phase_1_values() -> None:
     assert DOMAINS == ("process", "optimization")
 
 
-def test_the_catalogue_holds_the_twelve_block_types_in_spec_order() -> None:
-    assert list(PROCESS_TYPES) == TWELVE
+def test_the_catalogue_holds_the_block_types_in_spec_order() -> None:
+    assert list(PROCESS_TYPES) == TYPES
     for name, block in PROCESS_TYPES.items():
         assert isinstance(block, BlockType)
         assert block.name == name
@@ -124,6 +125,7 @@ SETTINGS = [
     ("queue", "patience", SettingKind.DISTRIBUTION, False),
     ("batch", "size", SettingKind.NUMBER, True),
     ("batch", "timeout", SettingKind.QUANTITY, False),
+    ("assemble", "parts", SettingKind.OBJECT, True),
     ("store", "initial", SettingKind.NUMBER, True),
     ("store", "reorder_point", SettingKind.NUMBER, True),
     ("store", "order_quantity", SettingKind.NUMBER, True),

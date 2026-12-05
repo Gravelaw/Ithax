@@ -25,3 +25,6 @@ On 2026-12-04 (M18, #108) it gained `0.6/`: `search-indifference-zone.json` is t
 
 On 2026-12-04 (M19, #353) it gained `0.11/`: `benchmarks-mm1_reneging.json` is the M/M/1+M
 benchmark at 0.11, whose addition is a server's `patience`.
+
+On 2026-12-04 (M19, #354) it gained `0.12/`: `benchmarks-assemble_deterministic.json` is the
+deterministic assembly benchmark at 0.12, whose addition is the `assemble` type.

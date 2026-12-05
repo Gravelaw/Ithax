@@ -7,6 +7,7 @@
  * Accept and Reject on hover or focus; a removed block is drawn as a ghost (`GhostNode`).
  */
 import {
+  ArrowsMergeIcon,
   ArrowsSplitIcon,
   BoxArrowDownIcon,
   BoxArrowUpIcon,
@@ -39,6 +40,7 @@ export const ICONS: Record<string, Icon> = {
   queue: RowsIcon,
   batch: BoxArrowDownIcon,
   unbatch: BoxArrowUpIcon,
+  assemble: ArrowsMergeIcon,
   store: WarehouseIcon,
   resource_pool: UsersThreeIcon,
   schedule: CalendarDotsIcon,
