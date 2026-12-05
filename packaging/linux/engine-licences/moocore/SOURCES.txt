@@ -1,0 +1,21 @@
+moocore 0.3.2 (https://github.com/multi-objective/moocore), installed in the package from
+the PyPI wheel moocore-0.3.2-cp310-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
+(SHA-256 8557a411c1b3f9fee90263701ad3fe58dbbcdc8e2b695696358fda5f968accfb).
+
+Its licences, from COPYRIGHTS in moocore-0.3.2.dist-info/licenses/:
+- AVL-tree library (avl.c, avl.h, avl_tiny.h): LGPL-2.1-or-later. Because of it the
+  combined library, moocore/_libmoocore.abi3.so, is LGPL-2.1-or-later.
+- libmoocore, most other .c and .h files: MPL-2.0.
+- NumPy random code (rng.c, ziggurat_constants.h): BSD-3-Clause.
+- Julia ziggurat code: MIT.
+- mt19937 (the Mersenne Twister): BSD-3-Clause.
+
+The source:
+- The C source of the compiled library is installed beside it:
+  python/lib/python3.13/site-packages/moocore/libmoocore/.
+- The source distribution: https://pypi.org/project/moocore/0.3.2/#files (moocore-0.3.2.tar.gz).
+- The repository: https://github.com/multi-objective/moocore, tag v0.3.2.
+
+The licence texts in this folder are Debian's /usr/share/common-licenses/LGPL-2.1 and
+MPL-2.0; the other notices are in COPYRIGHTS. The library is a Python extension module
+loaded by cffi, so it can be replaced by a modified build of the same source.
