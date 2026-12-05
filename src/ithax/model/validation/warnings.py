@@ -672,6 +672,10 @@ def _pool_load_issue(
     ]
     if not servers or all(_bounded(server.settings) for server in servers):
         return None
+    if any("patience" in server.settings for server in servers):
+        # Items that renege leave before they ask for a pool unit: the demand that reaches
+        # the pool is unknown (review of PR #386).
+        return None
     load = arrivals = Fraction(0)
     for server in servers:
         rate = _total(inflow[server.id])
