@@ -280,3 +280,18 @@ def test_a_plan_with_a_gap_beyond_a_float_keeps_its_plan(
     assert solution["status"] == "feasible"
     assert solution["gap"] is None
     assert solution["objective"] == best_by_dynamic_programming()
+
+
+@pytest.mark.parametrize("incumbent", [float("inf"), float("-inf"), float("nan")])
+def test_a_gap_is_none_for_an_incumbent_that_is_not_finite(incumbent: float) -> None:
+    """#395: the bound was checked for finiteness but the incumbent was not, so
+    ``Fraction(inf)`` raised. HiGHS through Pyomo is not known to report such an incumbent
+    with a finite bound; the guard is a defence, as the bound's is."""
+    from ithax.engines.optimize import solver
+
+    class Results:
+        incumbent_objective = incumbent
+        objective_bound = 10.0
+
+    assert solver.exact_gap(Results(), continuous=False) is None
+    assert solver._gap(Results(), continuous=False) is None
