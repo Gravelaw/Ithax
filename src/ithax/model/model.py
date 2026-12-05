@@ -180,6 +180,12 @@ class Search:
     #: The indifference zone δ of ranking and selection (format 0.6; #108), in the
     #: objective metric's kind: a plain number, or a time or rate quantity in SI units.
     indifference_zone: int | float | Quantity | None = None
+    #: The number of a confirmation's first replication when it is not ``replications``:
+    #: a ``sketch`` run keeps the standard numbering (#253); never in the file.
+    confirmation_first: int | None = None
+    #: A Pareto search's objectives (format 0.10; #350), two or more ids in file order, the
+    #: first also in ``objective``; empty for a search of one objective.
+    objectives: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -208,6 +214,9 @@ class Experiment:
     record_interval: Quantity
     search: Search | None
     first_replication: int = 0
+    #: The ``replications`` the file asked for, when a ``sketch`` run runs fewer (#253);
+    #: never in the file.
+    replications_requested: int | None = None
 
 
 Sense: TypeAlias = Literal["minimize", "maximize"]

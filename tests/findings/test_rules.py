@@ -56,7 +56,7 @@ def test_each_rule_is_silent_on_its_silent_fixture(rule: str) -> None:
     assert rule not in rules_of(find(summary, model))
 
 
-def test_the_rules_are_the_six_of_spec_4() -> None:
+def test_the_rules_are_the_seven_of_spec_4() -> None:
     assert RULES == (
         "bottleneck",
         "unstable",
@@ -64,6 +64,7 @@ def test_the_rules_are_the_six_of_spec_4() -> None:
         "pool_use",
         "not_enough_runs",
         "optimization_result",
+        "sketch_preview",
     )
 
 

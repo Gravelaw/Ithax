@@ -60,6 +60,7 @@ class DummyAdapter:
             parallel_modes=("replications",),
             licence="MIT",
             invocation="in-process",
+            fidelities=("standard", "sketch"),  # as the process adapter (#253)
         )
 
     def validate(self, model: Model) -> list[Issue]:
@@ -251,6 +252,11 @@ def search_metrics(recipe: str, values: dict[str, float], replication: int) -> d
     - ``stale``: as ``nan`` from replication 10 on (after a search stage of 10), so tills 2
       has a defined search-stage mean and an undefined objective in KN's runs (#108).
     - ``mixed``: wait (rate - 1)² + (delay / 60 - 2)² + (tills - 2)², utilization 1.
+    - ``pareto``: wait 10 / tills + (staff - 2)², utilization 1 / tills (#350): with
+      objectives "minimize wait" and "maximize utilization" every tills is on the front, and
+      only at staff 2. With ``late`` in the name, tills 3 waits 100 at utilization 0 from
+      replication 10 on, so it is on the front at a search stage of 10 replications and
+      dominated once confirmed.
     """
     tills = values.get("tills", 1.0)
     r = replication
@@ -277,6 +283,11 @@ def search_metrics(recipe: str, values: dict[str, float], replication: int) -> d
         return {"till.wait.mean": math.nan if undefined else tills, "till.utilization": 1.0}
     if recipe == "nan":
         return {"till.wait.mean": math.nan if tills == 2 else tills, "till.utilization": 1.0}
+    if recipe.startswith("pareto"):
+        if "late" in recipe and tills == 3 and r >= 10:
+            return {"till.wait.mean": 100.0, "till.utilization": 0.0}
+        wait = 10 / tills + (values.get("staff", 2.0) - 2) ** 2
+        return {"till.wait.mean": wait, "till.utilization": 1 / tills}
     if recipe == "mixed":
         wait = (values["rate"] - 1) ** 2 + (values["delay"] / 60 - 2) ** 2 + (tills - 2) ** 2
         return {"till.wait.mean": wait, "till.utilization": 1.0}
