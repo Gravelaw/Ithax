@@ -83,12 +83,8 @@ from ithax.runs.manifest import (
     utc_text,
     write_manifest,
 )
-from ithax.runs.search import (
-    optimizer_record,
-    run_search,
-    search_method,
-    search_summary,
-)
+from ithax.runs.scenario_search import run_experiment_search
+from ithax.runs.search import optimizer_record, search_method
 from ithax.runs.snapshots import ColumnSnapshot, read_columns, with_columns, write_snapshots
 from ithax.runs.states import FINAL_STATES, JobState, check_move
 from ithax.runs.tables import write_summary, write_tables
@@ -574,24 +570,24 @@ class LocalRun:
             self._record_progress(report.fraction, report.message)
 
         try:
-            result = run_search(
+            found = run_experiment_search(
                 self._model,
                 self._experiment_id,
                 self.engine_folder,
                 evaluate,
                 progress,
+                self._warnings,
                 self._cancel.is_set,
             )
-            if result is None:
+            if found is None:
                 return self._end_cancelled()
-            summary = search_summary(self._model, self._experiment_id, result, self._warnings)
         except _EvaluationFailed as failed:
             return self._fail(failed.issue, failed.details)
         except Exception:
             return self._fail(
                 _engine_error(engine), "the search raised:\n" + traceback.format_exc()
             )
-        return self._finish(result.best_results, summary)
+        return self._finish(found.results, found.summary)
 
     def _record_progress(self, fraction: float, message: str) -> None:
         """Writes a progress fraction to the manifest (at most once a second) and tells

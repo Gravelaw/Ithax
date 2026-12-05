@@ -46,8 +46,8 @@ def experiment_issues(model: Model) -> list[Issue]:
       that is not the id of an objective in ``objectives``; a
       search variable that is a parameter without both ``min`` and ``max``; a search with
       no variables (none listed, or no parameter with both ``min`` and ``max``); a search
-      variable named a second time (at the repeat); a search in an experiment that lists
-      scenarios, at ``scenarios`` (AKS-109, owner to confirm).
+      variable named a second time (at the repeat). A search in an experiment that lists
+      scenarios is no longer E171: it runs within each scenario (#254).
     - E150: a search variable that is not a parameter (a reference to an unknown
       parameter).
     """
@@ -93,16 +93,6 @@ def experiment_issues(model: Model) -> list[Issue]:
                     "'variables' is empty, or, when it lists none, no parameter has both a "
                     "'min' and a 'max'.",
                     "Give a parameter a 'min' and a 'max', and list it in 'variables'.",
-                )
-            )
-        if not experiment.default_scenario_added:
-            issues.append(
-                _issue(
-                    "E171",
-                    ("experiments", index, "scenarios"),
-                    f"Experiment {name} has a search and also lists scenarios; a search runs "
-                    "its own candidates from the parameters' values, not scenarios.",
-                    "Move the scenarios to an experiment without a search, or remove 'scenarios'.",
                 )
             )
         for number, variable in enumerate(search.variables):

@@ -47,7 +47,7 @@ import {
   type Search,
   type Solution,
   scenariosOf,
-  searchOf,
+  searchesOf,
   solutionOf,
   type TradeOff,
   tradeOffOf,
@@ -248,7 +248,7 @@ function Shown({
   const kind = kindOf(summary);
   const scenarios = scenariosOf(summary);
   const differences = differencesOf(summary);
-  const search = searchOf(summary);
+  const searches = searchesOf(summary);
   const tradeOff = tradeOffOf(summary);
   const footer = footerOf(summary, run);
   const exports = usePendingRequest();
@@ -372,7 +372,9 @@ function Shown({
 
       {kind === "optimization" ? <Plan solution={solutionOf(summary)} /> : null}
       {tradeOff !== null ? <Front tradeOff={tradeOff} /> : null}
-      {search !== null ? <Trials search={search} /> : null}
+      {searches.map(({ scenario, search }) => (
+        <Trials key={scenario ?? ""} search={search} scenario={scenario} />
+      ))}
       {scenarios.length > 0 ? <KeyNumbers scenarios={scenarios} /> : null}
       {differences.length > 0 ? (
         <>
@@ -619,12 +621,14 @@ function OverTimeChart({ rows }: { rows: readonly TableRow[] }) {
   );
 }
 
-function Trials({ search }: { search: Search }) {
+function Trials({ search, scenario }: { search: Search; scenario: string | null }) {
   const colours = useSeriesColours();
   const points = useMemo(() => trialPoints(search), [search]);
   return (
     <>
-      <h2 className="heading">The search</h2>
+      <h2 className="heading">
+        {scenario === null ? "The search" : `The search in scenario ${scenario}`}
+      </h2>
       <figure className="result-chart">
         <figcaption className="subheading">Every trial, and the best found</figcaption>
         <Chart
@@ -699,6 +703,7 @@ function Trials({ search }: { search: Search }) {
             ? "The best is clearly better than the next best trial."
             : "The best cannot yet be told apart from the next best trial."}
       </p>
+      {search.selection !== null ? <p className="chart-caption">{search.selection}</p> : null}
       {search.method === "optuna" && search.tried !== null ? (
         <p className="chart-caption">
           Best of {search.tried} tried, not proven: the search samples settings, so a better one may

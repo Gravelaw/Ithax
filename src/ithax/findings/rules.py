@@ -462,9 +462,22 @@ def _search_sense(summary: Mapping[str, Any], model: Model) -> str:
     return next(item.sense for item in model.objectives if item.id == objective_id)
 
 
-def _search_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
-    search = summary["search"]
-    scenario = next(iter(summary["scenarios"]), None)
+def _search_results(summary: Mapping[str, Any], model: Model) -> list[Finding]:
+    """The search result: of the one search, or of each scenario's search (#254)."""
+    if "search" in summary:
+        return _search_result(
+            summary["search"], next(iter(summary["scenarios"]), None), summary, model
+        )
+    return [
+        finding
+        for scenario, search in summary.get("searches", {}).items()
+        for finding in _search_result(search, scenario, summary, model)
+    ]
+
+
+def _search_result(
+    search: Mapping[str, Any], scenario: str | None, summary: Mapping[str, Any], model: Model
+) -> list[Finding]:
     metric = search["objective"]["metric"]
     before, after = search["objective"]["before"], search["objective"]["after"]
     candidates = search["candidates"]
@@ -664,8 +677,7 @@ def find(
     found: list[Finding] = []
     if model.program is not None:
         return _program_result(summary, model)
-    if "search" in summary:
-        found += _search_result(summary, model)
+    found += _search_results(summary, model)
     found += _unstable(summary["warnings"])
     scenarios: Mapping[str, Mapping[str, Any]] = summary["scenarios"]
     for scenario, results in scenarios.items():

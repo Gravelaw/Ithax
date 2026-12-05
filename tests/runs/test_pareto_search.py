@@ -213,3 +213,22 @@ def test_a_cancel_during_the_front_confirmation_ends_the_search(tmp_path: Path) 
         return adapter.collect(folder)
 
     assert run_search(result.model, "base", tmp_path, evaluate) is None
+
+
+def test_a_pareto_search_within_scenarios_gives_each_its_front(tmp_path: Path) -> None:
+    """With #254 a search runs within each listed scenario; each keeps its own front."""
+    found = document(high=3)
+    found["parameters"]["staff"] = {"value": 2, "type": "integer"}
+    found["experiments"][0]["search"]["variables"] = ["tills"]
+    found["experiments"][0]["scenarios"] = [
+        {"id": "two", "set": {"staff": 2}},
+        {"id": "three", "set": {"staff": 3}},
+    ]
+    result = load_document(found)
+    assert result.model is not None, [issue.as_dict() for issue in result.issues]
+    outcome = run_experiment(SearchAdapter(), result.model, "base", tmp_path)
+    assert outcome.state == "done" and outcome.summary is not None
+    searches = outcome.summary["searches"]
+    for scenario in ("two", "three"):
+        assert front_sets(searches[scenario]) == [{"tills": t} for t in (1, 2, 3)]
+        assert searches[scenario]["front_basis"] == pareto.front_basis(30)

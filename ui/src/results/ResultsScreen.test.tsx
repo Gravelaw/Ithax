@@ -265,6 +265,34 @@ describe("a run's results", () => {
     ).toBeTruthy();
   });
 
+  it("shows each scenario's search under its own heading (#254)", async () => {
+    const one = searchSummary();
+    const { search, ...rest } = one;
+    show(service({ ...rest, searches: { calm: search, busy: search } }, SEARCH_FINDINGS));
+    expect(
+      await screen.findByRole("heading", { name: "The search in scenario calm" }),
+    ).toBeVisible();
+    expect(screen.getByRole("heading", { name: "The search in scenario busy" })).toBeVisible();
+    expect(screen.getAllByRole("table", { name: "All trials, in the order tried" })).toHaveLength(
+      2,
+    );
+    expect(screen.queryByRole("heading", { name: "The search" })).toBeNull();
+  });
+
+  it("shows the selection statement, the replication cap's included (review of #380)", async () => {
+    const capped = searchSummary();
+    const statement =
+      "No correct-selection guarantee: the selection procedure stopped at its limit of 1000 " +
+      "replications per setting with 2 settings still in contention (candidates 1, 2, numbered " +
+      "from 0, the starting values), so the best shown is from the usual confirmation of the " +
+      "best search averages, not a KN selection. A larger indifference zone lets it finish.";
+    Object.assign(capped.search as Record<string, unknown>, {
+      selection: { procedure: "top_three", guarantee: false, reason: "replication_cap", statement },
+    });
+    show(service(capped, SEARCH_FINDINGS));
+    expect(await screen.findByText(statement)).toBeVisible();
+  });
+
   it("labels an Optuna search's best as the best of those tried, not proven (#85)", async () => {
     const sampled = searchSummary();
     Object.assign(sampled.search as Record<string, unknown>, { method: "optuna", tried: 12 });
