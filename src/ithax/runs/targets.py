@@ -71,6 +71,7 @@ from ithax.model.loading import SeedSource, load_text
 from ithax.model.model import Model
 from ithax.model.units import in_unit
 from ithax.runs.cancel import RunCancel
+from ithax.runs.fidelity import sketched
 from ithax.runs.groups import adopt_group, end_group
 from ithax.runs.ids import new_run_id
 from ithax.runs.limits import Limits, descendant_ids, limit_exceeded, process_tree_memory
@@ -332,8 +333,9 @@ class LocalRun:
         columns: tuple[ColumnSnapshot, ...] = (),
     ) -> None:
         self._target = target
-        # The model with its `data` columns read (AKS-113): what the adapter is given.
-        self._model = with_columns(model, columns)
+        # The model with its `data` columns read (AKS-113), cut to a sketch's replications
+        # when it runs at `sketch` (#253): what the adapter is given.
+        self._model = sketched(with_columns(model, columns), experiment_id)
         self._experiment_id = experiment_id
         self._adapter = adapter
         self._warnings = warnings
@@ -386,6 +388,7 @@ class LocalRun:
                 target="local",
                 seed=None if experiment is None else experiment.seed,
                 data_files=[column.record() for column in columns],
+                fidelity=model.run.fidelity if isinstance(model.run.fidelity, str) else "",
                 optimizer=None
                 if experiment is None or experiment.search is None
                 else optimizer_record(search_method(model, experiment.search)),
@@ -577,6 +580,7 @@ class LocalRun:
                 evaluate,
                 progress,
                 self._warnings,
+                self._cancel.is_set,
             )
             if found is None:
                 return self._end_cancelled()

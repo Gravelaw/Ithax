@@ -38,7 +38,7 @@ from typing import Any
 from jsonschema import Draft202012Validator, ValidationError
 
 from ithax.model.issues import Issue, pointer
-from ithax.model.migration import FORMAT_VERSION, parse_version, version_issue
+from ithax.model.migration import FORMAT_VERSION, minor_below, version_issue
 from ithax.model.units import Dimension, QuantityError, parse_quantity, quantity_dimension
 from ithax.strict_json import is_whole, read_json
 
@@ -161,6 +161,7 @@ def schema_pass(document: object) -> list[Issue]:
             *_newer_rates(document),
             *_newer_search_keys(document),
             *_newer_settings(document),
+            *_search_objective(document),
         ]:
             at = issue.path.split("/")[1:]
             if issue.path in taken or any(
@@ -188,6 +189,8 @@ _SOLVER_MINOR = "7"
 # The minor version that added several objectives, ``trade_off`` (#349; the merge queue's
 # number, 0.6 to 0.8 being other milestones').
 _TRADE_OFF_MINOR = "9"
+# The minor version that added a search's ``objectives`` (#350).
+_OBJECTIVES_MINOR = "10"
 
 
 def _holders(document: Mapping[str, Any]) -> list[tuple[list[Segment], Mapping[str, Any]]]:
@@ -230,13 +233,7 @@ def _linear_or_terms(document: Mapping[str, Any]) -> list[Issue]:
 
 def _older_than(document: Mapping[str, Any], minor: str) -> bool:
     """Whether the file's ``format_version`` is of major 0 with a minor below ``minor``."""
-    version = document.get("format_version")
-    parsed = parse_version(version) if isinstance(version, str) else None
-    return (
-        parsed is not None
-        and parsed[0] == "0"
-        and (len(parsed[1]), parsed[1]) < (len(minor), minor)
-    )
+    return minor_below(document.get("format_version"), "0", minor)
 
 
 #: Component settings added after format 0.3, with the minor that added each (spec 1
@@ -420,6 +417,41 @@ def _expression_places(document: Mapping[str, Any]) -> list[tuple[list[Segment],
     ]
 
 
+def _searches(document: Mapping[str, Any]) -> list[tuple[list[Segment], Mapping[str, Any]]]:
+    """Each experiment's ``search`` that is an object, with its path."""
+    experiments = document.get("experiments")
+    return [
+        (["experiments", index, "search"], item["search"])
+        for index, item in enumerate(experiments if isinstance(experiments, list) else [])
+        if isinstance(item, dict) and isinstance(item.get("search"), dict)
+    ]
+
+
+def _objectives_places(document: Mapping[str, Any]) -> list[tuple[list[Segment], str]]:
+    """Where a file uses a search's ``objectives``, which format 0.10 added (#350)."""
+    return [
+        ([*at, "objectives"], "A search's 'objectives'")
+        for at, search in _searches(document)
+        if "objectives" in search
+    ]
+
+
+def _search_objective(document: Mapping[str, Any]) -> list[Issue]:
+    """E100 for a search with neither ``objective`` nor ``objectives`` (#350): ``objective``
+    is reported missing, as before 0.10."""
+    return [
+        _issue(
+            [*at, "objective"],
+            document,
+            f"{_describe(at, document, capital=True)} is missing the required key 'objective'.",
+            "Name the objective the search optimizes, or, in format 0.10, list two or more in "
+            "'objectives'.",
+        )
+        for at, search in _searches(document)
+        if "objective" not in search and "objectives" not in search
+    ]
+
+
 #: Each later minor and where a file uses what it added (spec 1 "Versioning").
 _LATER_MINORS = (
     (_PER_MEMBER_MINOR, _per_member_places),
@@ -432,6 +464,7 @@ _LATER_MINORS = (
         _TRADE_OFF_MINOR,
         lambda document: [(["trade_off"], "A 'trade_off'")] if "trade_off" in document else [],
     ),
+    (_OBJECTIVES_MINOR, _objectives_places),
 )
 
 

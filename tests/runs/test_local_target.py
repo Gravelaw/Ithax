@@ -117,7 +117,8 @@ def test_a_run_writes_the_full_run_folder(tmp_path: Path) -> None:
 
     manifest = read_manifest(run.folder)
     assert manifest == run.manifest
-    assert list(manifest) == list(MANIFEST_KEYS)  # no error key on a done run
+    assert list(manifest) == [*MANIFEST_KEYS, "fidelity"]  # no error key on a done run
+    assert manifest["fidelity"] == "standard"
     info = generator_info()
     assert manifest["run_id"] == run.run_id
     assert manifest["project_id"] == "p-1"
