@@ -549,15 +549,16 @@ OLDER_MINOR_FILES = sorted(
 )
 
 
-def test_the_reader_is_0_14_and_its_minor_changes_need_no_migration() -> None:
+def test_the_reader_is_0_15_and_its_minor_changes_need_no_migration() -> None:
     """Spec 1 "Versioning": a minor increase is additive, so format 0.2 (the indexed
     optimization keys), 0.3 (rate units, #77), 0.4 (aliases and bounds per member, #258),
     0.5 (nonlinear expressions, #348), 0.6 (a search's indifference zone, #108), 0.7
     (solver settings, #347), 0.8 (arrival rates, #352), 0.9 (a trade-off, #349) and 0.10 (a
     search's objectives, #350) register no migration. 0.11 (patience,
     #353) likewise. 0.12 (assemble, #354) likewise. 0.13 (failure per unit,
-    # #357) likewise. 0.14 (speed, #356) likewise."""
-    assert FORMAT_VERSION == "0.14"
+    # #357) likewise. 0.14 (speed, #356) likewise. 0.15 (a store's policy, #355)
+    likewise."""
+    assert FORMAT_VERSION == "0.15"
     assert MIGRATIONS.pairs() == ()
 
 
@@ -586,6 +587,8 @@ def test_the_older_examples_and_benchmarks_still_open_under_the_reader(path: Pat
         assert document["format_version"] == "0.13"  # #357
     elif path.parent.name == "failure_speed":
         assert document["format_version"] == "0.14"  # #356
+    elif path.parent.name in ("store_periodic", "store_multiples"):
+        assert document["format_version"] == "0.15"  # #355
     else:
         assert document["format_version"] == "0.1"
     result = load_document(document)
@@ -624,9 +627,10 @@ def test_a_minor_compares_as_a_number(version: Any, minor: str, below: bool) -> 
         ("0.12", True),
         ("0.13", True),
         ("0.14", True),
-        ("0.15", False),
+        ("0.15", True),
+        ("0.16", False),
     ],
 )
-def test_the_reader_opens_up_to_0_14_by_number(version: str, opens: bool) -> None:
+def test_the_reader_opens_up_to_0_15_by_number(version: str, opens: bool) -> None:
     assert can_open(version) is opens
     assert (version_issue(version) is None) is opens

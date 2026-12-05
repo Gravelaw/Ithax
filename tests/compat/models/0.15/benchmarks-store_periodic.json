@@ -1,0 +1,61 @@
+{
+  "format_version": "0.15",
+  "meta": {
+    "name": "Periodic review, order-up-to, benchmark",
+    "description": "Spec 2 benchmark (R, S) (#355, D11): Poisson demand of 5 a day, reviewed every day, each review ordering up to 20, delivered 2 days later; backorders. Fill rate 0.958096 and mean stock on hand 7.5594 (CWI note on inventory models, eq. 3.10)."
+  },
+  "domain": "process",
+  "components": [
+    {
+      "id": "arrivals",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "exponential",
+          "mean": "4.8 h"
+        }
+      }
+    },
+    {
+      "id": "store",
+      "type": "store",
+      "params": {
+        "initial": 20,
+        "order_up_to": 20,
+        "review_period": "24 h",
+        "lead_time": {
+          "dist": "constant",
+          "value": "48 h"
+        }
+      }
+    },
+    {
+      "id": "exit",
+      "type": "sink",
+      "params": {}
+    }
+  ],
+  "connections": [
+    {
+      "from": "arrivals.out",
+      "to": "store.in"
+    },
+    {
+      "from": "store.out",
+      "to": "exit.in"
+    }
+  ],
+  "experiments": [
+    {
+      "id": "benchmark",
+      "length": "48000 h",
+      "warmup": "240 h",
+      "replications": 30,
+      "seed": 1041
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}

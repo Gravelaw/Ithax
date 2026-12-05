@@ -307,7 +307,7 @@
     "type": "store",
     "domain": "process",
     "engine": "simpy",
-    "description": "Each arriving item takes one unit of stock and leaves at once, or waits for a delivery when stock is zero; an order of order_quantity is placed when stock on hand plus on order falls to reorder_point.",
+    "description": "Each arriving item takes one unit of stock and leaves at once, or waits for a delivery when stock is zero; an order of order_quantity is placed when stock on hand plus on order falls to reorder_point, or, with order_up_to, an order that lifts it to that level; review_period reviews only at its multiples.",
     "inputs": ["in"],
     "outputs": ["out"],
     "outputs_from": null,
@@ -323,22 +323,44 @@
       {
         "name": "reorder_point",
         "kind": "number",
-        "required": true,
+        "required": false,
         "integer": true,
-        "minimum": 0
+        "minimum": 0,
+        "required_unless": "order_up_to"
       },
       {
         "name": "order_quantity",
         "kind": "number",
-        "required": true,
+        "required": false,
         "integer": true,
-        "minimum": 1
+        "minimum": 1,
+        "required_unless": "order_up_to"
       },
       {
         "name": "lead_time",
         "kind": "distribution",
         "required": true,
         "dimension": "time"
+      },
+      {
+        "name": "review_period",
+        "kind": "quantity",
+        "required": false,
+        "dimension": "time",
+        "minimum": 0,
+        "exclusive_minimum": true
+      },
+      {
+        "name": "order_up_to",
+        "kind": "number",
+        "required": false,
+        "integer": true,
+        "minimum": 1
+      },
+      {
+        "name": "multiples",
+        "kind": "boolean",
+        "required": false
       }
     ],
     "metrics": ["stock.mean", "stockouts", "orders", "queue_length.mean", "queue_length.max"]
