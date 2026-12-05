@@ -183,6 +183,9 @@ class Search:
     #: The number of a confirmation's first replication when it is not ``replications``:
     #: a ``sketch`` run keeps the standard numbering (#253); never in the file.
     confirmation_first: int | None = None
+    #: A Pareto search's objectives (format 0.10; #350), two or more ids in file order, the
+    #: first also in ``objective``; empty for a search of one objective.
+    objectives: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

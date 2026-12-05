@@ -224,7 +224,9 @@ def _run_search(
             return None
         return adapter.collect(folder)
 
-    found = run_experiment_search(model, experiment_id, workdir, evaluate, on_progress, issues)
+    found = run_experiment_search(
+        model, experiment_id, workdir, evaluate, on_progress, issues, token.is_set
+    )
     if found is None:
         return RunOutcome("cancelled", issues, None, None)
     return RunOutcome("done", issues, found.results, found.summary)
