@@ -8,7 +8,7 @@ import type { Finding, Issue, Summary } from "../api/types";
 import { own } from "../canvas/own";
 import { figures, metricPhrase, metricWords, rangeText, UNDEFINED, valueText } from "./display";
 import type { Block } from "./pdf";
-import { differencesOf, kindOf, scenariosOf, searchOf, solutionOf, tradeOffOf } from "./summary";
+import { differencesOf, kindOf, scenariosOf, searchesOf, solutionOf, tradeOffOf } from "./summary";
 
 /** The rules' names in plain words (spec 4 "Findings in plain language"). */
 export const RULE_NAMES: Readonly<Record<string, string>> = {
@@ -136,9 +136,9 @@ export function reportBlocks(
     return blocks;
   }
 
-  const search = searchOf(summary);
-  if (search !== null) {
-    heading("All trials");
+  for (const { scenario, search } of searchesOf(summary)) {
+    heading(scenario === null ? "All trials" : `All trials in scenario ${scenario}`);
+    if (search.selection !== null) line(`Selection: ${search.selection}`);
     for (const trial of search.trials) {
       const values = search.variables
         .map((name) => {

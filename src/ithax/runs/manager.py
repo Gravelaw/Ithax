@@ -20,7 +20,8 @@ records the state. An exception from the adapter propagates; the run target repo
 An experiment with a ``search`` (spec 2 "Simulation-based optimization"; AKS-109) runs the
 search of ``ithax.runs.search`` instead of steps 2 to 4: each candidate evaluation calls
 ``translate``, ``run`` and ``collect`` in its own subfolder of ``workdir``, and the summary is
-``search_summary``'s (the best candidate's confirmation with the ``search`` object); the
+``run_experiment_search``'s (the best confirmation with the ``search`` object, or each
+scenario's with ``searches``, #254); the
 outcome's ``results`` are the best candidate's confirmation results.
 
 An ``optimization`` model has no experiments (spec 3: ``POST .../runs`` takes no
@@ -45,7 +46,7 @@ from ithax.engines.adapter import CancelToken, EngineAdapter, Progress, Results
 from ithax.model.issues import Issue, pointer
 from ithax.model.model import Model
 from ithax.runs.fidelity import sketched
-from ithax.runs.search import run_search, search_summary
+from ithax.runs.scenario_search import run_experiment_search
 from ithax.runs.summary import build_summary
 from ithax.strict_json import json_text
 
@@ -223,8 +224,7 @@ def _run_search(
             return None
         return adapter.collect(folder)
 
-    result = run_search(model, experiment_id, workdir, evaluate, on_progress)
-    if result is None:
+    found = run_experiment_search(model, experiment_id, workdir, evaluate, on_progress, issues)
+    if found is None:
         return RunOutcome("cancelled", issues, None, None)
-    summary = search_summary(model, experiment_id, result, issues)
-    return RunOutcome("done", issues, result.best_results, summary)
+    return RunOutcome("done", issues, found.results, found.summary)
