@@ -358,6 +358,8 @@ class DataReference:
     setting: tuple[Segment, ...]
     where: str
     distribution: Distribution
+    # The setting's dimension, from the catalogue: a time, or plain numbers (#358).
+    dimension: Dimension
 
 
 def data_references(model: Model) -> list[DataReference]:
@@ -371,6 +373,8 @@ def data_references(model: Model) -> list[DataReference]:
             if use.distribution.data is not None:
                 setting = use.at[3:]  # below ("components", index, "params")
                 found.append(
-                    DataReference(index, component.id, setting, use.where, use.distribution)
+                    DataReference(
+                        index, component.id, setting, use.where, use.distribution, use.dimension
+                    )
                 )
     return found

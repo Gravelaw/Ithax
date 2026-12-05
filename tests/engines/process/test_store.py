@@ -438,9 +438,9 @@ def test_lead_times_come_from_the_store_s_own_stream(
     deliveries: list[float] = []
     deliver = block._deliver
 
-    def recording() -> None:
+    def recording(amount: int) -> None:
         deliveries.append(block.now)
-        deliver()
+        deliver(amount)
 
     monkeypatch.setattr(block, "_deliver", recording)
     context.env.run(until=1000.0)

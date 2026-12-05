@@ -22,7 +22,8 @@ labour"), done by the ``evaluate`` function the caller gives (in-process for
   (``ithax.model.streams.optimizer_generator``); ``TPESampler(seed=...)`` with every other
   argument at its default; an in-memory study in the objective's direction; the baseline
   enqueued as trial 0; ask and tell one trial at a time; ``suggest_int`` for an ``integer``
-  variable, ``suggest_float`` for a ``number`` and for a ``quantity`` (in seconds), in
+  variable, on its offset from ``min`` (``_Codec``; review of PR #405), ``suggest_float``
+  for a ``number`` and for a ``quantity`` (in seconds), in
   ``variables`` order; one ``Trial.set_constraint`` per constraint, ``value - mean`` for
   ``>=`` and ``mean - value`` for ``<=`` (feasible at 0 or less), ``math.inf`` when the mean
   is undefined; the objective's mean told, or ``TrialState.FAIL`` when it is undefined. A
@@ -47,8 +48,14 @@ labour"), done by the ``evaluate`` function the caller gives (in-process for
   replication numbers, at the experiment's ``confidence``) excludes zero; ``False`` with no
   runner-up.
 
-Optuna's sequences repeat on the same Optuna and numpy versions only (research note), so
-``optimizer_record`` names the method and the Optuna version for the manifest.
+- **Several objectives** (#350, #401): the exhaustive path as above; otherwise pymoo's
+  NSGA-II (``pareto.NsgaII``, ``method`` ``pymoo``) in place of TPE, asked a population at a
+  time, with the same seed, the baseline first, stopping as TPE does; the front is then
+  confirmed and found by ``ithax.runs.pareto``.
+
+Optuna's and pymoo's sequences repeat on the same Optuna or pymoo and numpy versions only
+(research note), so ``optimizer_record`` names the method and its library's version for the
+manifest.
 """
 
 from __future__ import annotations
@@ -57,13 +64,16 @@ import itertools
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, Literal
 
 import optuna
+import pymoo
 from optuna.trial import Trial, TrialState
 
 from ithax.engines.adapter import Progress, Results, Table
+from ithax.model.exact import to_float
 from ithax.model.issues import Issue
 from ithax.model.model import (
     Experiment,
@@ -98,6 +108,7 @@ __all__ = [
     "search_method",
     "search_of",
     "search_summary",
+    "setting_codecs",
     "tpe_seed",
 ]
 
@@ -109,7 +120,7 @@ CONFIRM_GROUP = 3
 SCENARIO = "default"
 
 #: How a search proposes its candidates.
-Method = Literal["exhaustive", "optuna"]
+Method = Literal["exhaustive", "optuna", "pymoo"]
 #: The two stages of a candidate's evaluation (spec 2 "Simulation-based optimization").
 Stage = Literal["search", "selection", "confirmation"]
 
@@ -242,24 +253,120 @@ def combination_count(model: Model, search: Search) -> int | None:
 
 
 def search_method(model: Model, search: Search) -> Method:
-    """``exhaustive`` when the integer combinations fit the budget, else ``optuna``. The
-    combinations are counted, never listed, here (a range may hold 10⁹ values)."""
+    """``exhaustive`` when the integer combinations fit the budget, else ``optuna`` for one
+    objective and ``pymoo`` (NSGA-II) for several (#401). The combinations are counted,
+    never listed, here (a range may hold 10⁹ values)."""
     count = combination_count(model, search)
-    return "exhaustive" if count is not None and count <= search.budget else "optuna"
+    if count is not None and count <= search.budget:
+        return "exhaustive"
+    return "pymoo" if len(search.objectives) > 1 else "optuna"
 
 
 def optimizer_record(method: Method) -> dict[str, str | None]:
-    """The manifest's ``optimizer``: ``{name, version}``, the Optuna version for an Optuna
-    search and ``None`` for an exhaustive one."""
+    """The manifest's ``optimizer``: ``{name, version}``, the Optuna or pymoo version for a
+    sampled search and ``None`` for an exhaustive one."""
     if method == "optuna":
         return {"name": "optuna", "version": optuna.__version__}
+    if method == "pymoo":
+        return {"name": "pymoo", "version": pymoo.__version__}
     return {"name": "exhaustive", "version": None}
 
 
 def tpe_seed(seed: int) -> int:
-    """The TPE sampler's seed: the first draw in [0, 2³²) of the stream
+    """The TPE sampler's seed, and NSGA-II's (#401): the first draw in [0, 2³²) of the stream
     ``<seed>:0:optimizer`` (``numpy.random.RandomState`` accepts no larger seed)."""
     return int(optimizer_generator(seed).integers(0, 2**32))
+
+
+#: The widest integer span whose every offset a float holds exactly (2⁵³).
+EXACT_SPAN = 2**53
+
+
+class _Codec:
+    """A variable's values to and from a sampler's numbers, for TPE and NSGA-II alike
+    (reviews of PR #405). An ``integer`` variable whose span ``max - min`` is at most 2⁵³ is
+    sampled as its offset from ``min`` (a Python ``int`` for TPE, an exact float for
+    NSGA-II) and decoded as ``min`` plus the rounded offset; a wider one (``wide``), whose
+    offsets no float holds, is sampled like a real, as its fraction of its span, and decoded
+    exactly as ``min + round(fraction * span)``. Either is kept within ``[min, max]``, so a
+    value no float holds is never rounded and no span overflows. A ``number`` or
+    ``quantity`` variable is sampled as its value (in seconds) by TPE and as its fraction of
+    its range by NSGA-II. The first candidate is always the baseline itself."""
+
+    def __init__(self, parameter: Parameter) -> None:
+        self.parameter = parameter
+        self.low, self.high = _bounds(parameter)
+        span = int(self.high) - int(self.low) if parameter.type == "integer" else 0
+        #: An integer whose offsets a float holds; a wide one is sampled as a fraction.
+        self.integer = parameter.type == "integer" and span <= EXACT_SPAN
+        self.wide = parameter.type == "integer" and span > EXACT_SPAN
+        self.span = span
+
+    def upper(self) -> int | float:
+        """TPE's upper bound; its lower bound is ``lower()``."""
+        if self.wide:
+            return 1.0
+        return self.span if self.integer else float(self.high)
+
+    def lower(self) -> int | float:
+        if self.wide:
+            return 0.0
+        return 0 if self.integer else float(self.low)
+
+    def encode(self, value: ParameterValue) -> int | float:
+        if self.wide:
+            return self.to_unit(value)
+        number = _number(value)
+        return int(number) - int(self.low) if self.integer else float(number)
+
+    def decode(self, raw: int | float) -> ParameterValue:
+        if self.wide:
+            return self.from_unit(float(raw))
+        if self.integer:
+            return _value(self.parameter, min(int(self.high), int(self.low) + max(0, round(raw))))
+        return _value(self.parameter, min(float(self.high), max(float(self.low), float(raw))))
+
+    # NSGA-II's space: an integer as its offset, a real or a wide integer as its fraction
+    # of its range, so pymoo's operators work at one scale whatever the variable's.
+
+    def unit_upper(self) -> float:
+        """NSGA-II's upper bound; its lower bound is 0."""
+        return _exact_float(self.span) if self.integer else 1.0
+
+    def to_unit(self, value: ParameterValue) -> float:
+        if self.integer:
+            return _exact_float(int(_number(value)) - int(self.low))
+        if self.wide:
+            offset = int(_number(value)) - int(self.low)
+            return _exact_float(Fraction(offset, self.span))
+        # Halves, so neither the difference nor the span overflows near the float limit.
+        low, number = float(self.low) / 2, float(_number(value)) / 2
+        span = float(self.high) / 2 - low
+        return min(1.0, max(0.0, (number - low) / span)) if span > 0 else 0.0
+
+    def from_unit(self, raw: float) -> ParameterValue:
+        fraction = min(1.0, max(0.0, raw))
+        if self.wide:
+            offset = round(Fraction(fraction) * self.span)
+            return _value(self.parameter, int(self.low) + offset)
+        if self.integer:
+            return self.decode(raw)
+        found = float(self.low) * (1 - fraction) + float(self.high) * fraction
+        return self.decode(found)
+
+
+def _exact_float(number: int | Fraction) -> float:
+    """An integer offset of at most 2⁵³, or a fraction of at most 1, as a float: the one
+    conversion of a search variable's integers (``ithax.model.exact.to_float``), bounded by
+    the codec's branches so it never leaves the floats."""
+    found = to_float(number)
+    assert found is not None  # an offset within 2⁵³ or a fraction within [0, 1]
+    return found
+
+
+def setting_codecs(parameters: Sequence[Parameter]) -> list[_Codec]:
+    """The codecs of a search's variables, in ``variables`` order."""
+    return [_Codec(parameter) for parameter in parameters]
 
 
 def _value(parameter: Parameter, raw: int | float) -> ParameterValue:
@@ -342,7 +449,7 @@ class _Judge:
             else across_replications(table, [SCENARIO], self.confidence)[SCENARIO]
         )
         feasible = self.point(metrics) is not None and all(
-            margin <= 0 for margin in self.margins(metrics)
+            pareto.satisfied(margin) for margin in self.margins(metrics)
         )
         values = {} if table is None else _values_by_replication(table, self.objective.metric)
         return Evaluation(results, metrics, feasible, values)
@@ -409,6 +516,7 @@ class _Searcher:
         self.workdir = workdir
         self.evaluate = evaluate
         self.parameters = [model.parameters[name] for name in self.search.variables]
+        self.codecs = setting_codecs(self.parameters)
         self.judge = _Judge(model, self.search, self.experiment.confidence)
         self.method = search_method(model, self.search)
         count = combination_count(model, self.search)
@@ -497,22 +605,70 @@ class _Searcher:
         return True
 
     def _study(self) -> optuna.Study:
-        """TPE on one objective; NSGA-II on several (#350), in their senses."""
+        """TPE on the objective, in its sense."""
         optuna.logging.set_verbosity(optuna.logging.WARNING)
-        seed = tpe_seed(self.experiment.seed)
-        if not self.pareto:
-            sampler = optuna.samplers.TPESampler(seed=seed)
-            return optuna.create_study(direction=self.judge.objective.sense, sampler=sampler)
-        size = pareto.population_size(self.search.budget)
-        found = optuna.samplers.NSGAIISampler(seed=seed, population_size=size)
-        senses = [goal.sense for goal in self.judge.goals]
-        return optuna.create_study(directions=senses, sampler=found)
+        sampler = optuna.samplers.TPESampler(seed=tpe_seed(self.experiment.seed))
+        return optuna.create_study(direction=self.judge.objective.sense, sampler=sampler)
+
+    def _driver(self) -> pareto.NsgaII:
+        """pymoo's NSGA-II on the variables, the baseline first (#401)."""
+        space = pareto.Space(
+            lows=(0.0,) * len(self.codecs),
+            highs=tuple(codec.unit_upper() for codec in self.codecs),
+            integer=tuple(codec.integer for codec in self.codecs),
+        )
+        first = [
+            codec.to_unit(value) for codec, value in zip(self.codecs, self.baseline(), strict=True)
+        ]
+        return pareto.NsgaII(
+            space,
+            objectives=len(self.judge.goals),
+            constraints=len(self.judge.constraints),
+            population=pareto.population_size(self.search.budget),
+            seed=tpe_seed(self.experiment.seed),
+            first=first,
+            same=lambda raw: self.unscaled(raw, first=list(raw) == first),
+        )
+
+    def nsga_ii(self) -> tuple[bool, int]:
+        """Asks NSGA-II a population at a time and tells it each candidate's means; stops as
+        ``optuna`` does: at ``budget`` distinct candidates or after ``ASK_LIMIT_FACTOR`` x
+        ``budget`` asks, even within a population (that population is not told), and when
+        NSGA-II can propose no new point (review of PR #405)."""
+        driver = self._driver()
+        seen: dict[tuple[ParameterValue, ...], Candidate] = {}
+        asks = 0
+        limit = ASK_LIMIT_FACTOR * self.search.budget
+        while len(self.candidates) < self.search.budget and asks < limit:
+            points: list[list[float] | None] = []
+            margins: list[list[float]] = []
+            asked = driver.ask()
+            if not asked:
+                break
+            for raw in asked:
+                if len(self.candidates) >= self.search.budget or asks >= limit:
+                    return True, asks
+                asks += 1
+                values = self.unscaled(raw, first=asks == 1)
+                candidate = seen.get(values) or self.add(values)
+                if candidate is None:
+                    return False, asks
+                seen[values] = candidate
+                points.append(self.judge.point(candidate.search.metrics))
+                margins.append(self.judge.margins(candidate.search.metrics))
+            driver.tell(points, margins)
+        return True, asks
 
     def optuna(self) -> tuple[bool, int]:
         study = self._study()
         names = self.search.variables
         baseline = zip(names, self.baseline(), strict=True)
-        study.enqueue_trial({name: _number(value) for name, value in baseline})
+        study.enqueue_trial(
+            {
+                name: codec.encode(value)
+                for (name, value), codec in zip(baseline, self.codecs, strict=True)
+            }
+        )
         seen: dict[tuple[ParameterValue, ...], Candidate] = {}
         asks = 0
         while len(self.candidates) < self.search.budget:
@@ -520,9 +676,12 @@ class _Searcher:
                 break
             trial = study.ask()
             asks += 1
-            values = tuple(
-                self._suggest(trial, name, parameter)
-                for name, parameter in zip(names, self.parameters, strict=True)
+            values = self.decoded(
+                [
+                    self._suggest(trial, n, codec)
+                    for n, codec in zip(names, self.codecs, strict=True)
+                ],
+                first=asks == 1,
             )
             candidate = seen.get(values)
             if candidate is None:
@@ -535,19 +694,33 @@ class _Searcher:
                 self.judge.constraints, self.judge.margins(metrics), strict=True
             ):
                 trial.set_constraint(constraint.id, margin)
-            found = [self.judge.mean(metrics, goal.metric) for goal in self.judge.goals]
-            means = [mean for mean in found if mean is not None]
-            if len(means) < len(found):
+            mean = self.judge.objective_mean(metrics)
+            if mean is None:
                 study.tell(trial, state=TrialState.FAIL)
             else:
-                study.tell(trial, means if self.pareto else means[0])
+                study.tell(trial, mean)
         return True, asks
 
-    def _suggest(self, trial: Trial, name: str, parameter: Parameter) -> ParameterValue:
-        low, high = _bounds(parameter)
-        if parameter.type == "integer":
-            return _value(parameter, trial.suggest_int(name, int(low), int(high)))
-        return _value(parameter, trial.suggest_float(name, float(low), float(high)))
+    def decoded(self, raw: Sequence[int | float], *, first: bool) -> tuple[ParameterValue, ...]:
+        """A sampler's numbers as the variables' values; the first candidate is the
+        baseline, exactly, whatever the sampler holds for it."""
+        if first:
+            return self.baseline()
+        return tuple(codec.decode(number) for codec, number in zip(self.codecs, raw, strict=True))
+
+    def unscaled(self, raw: Sequence[float], *, first: bool) -> tuple[ParameterValue, ...]:
+        """A point of NSGA-II's space as the variables' values: the setting the search
+        counts once, and the one pymoo's duplicate check compares; the first candidate is
+        the baseline, exactly."""
+        if first:
+            return self.baseline()
+        return tuple(codec.from_unit(value) for codec, value in zip(self.codecs, raw, strict=True))
+
+    def _suggest(self, trial: Trial, name: str, codec: _Codec) -> int | float:
+        if codec.integer:
+            return trial.suggest_int(name, int(codec.lower()), int(codec.upper()))
+        # A real in its units, or a wide integer as its fraction of its span.
+        return trial.suggest_float(name, float(codec.lower()), float(codec.upper()))
 
     def confirm(self, candidate: Candidate) -> bool:
         label = f"Confirmation, candidate {candidate.index + 1}"
@@ -807,6 +980,8 @@ def run_search(
     asks = 0
     if searcher.method == "exhaustive":
         finished = searcher.exhaustive()
+    elif searcher.method == "pymoo":
+        finished, asks = searcher.nsga_ii()
     else:
         finished, asks = searcher.optuna()
     if not finished:

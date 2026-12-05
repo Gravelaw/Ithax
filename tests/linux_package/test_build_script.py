@@ -157,8 +157,12 @@ def test_a_process_engine_still_refuses_a_term_on_neither_list() -> None:
 
 
 def test_every_process_engine_ships_its_licence_texts_and_sources() -> None:
-    for name, entry in record()["distributions"].items():
-        if entry.get("invocation") != "process":
+    """A process engine, and an in-process library whose wheel lacks a licence text it
+    needs (moocore, #401), ship a folder of texts and a ``SOURCES.txt``."""
+    distributions = record()["distributions"]
+    assert distributions["moocore"]["notices"] == "engine-licences/moocore"
+    for name, entry in distributions.items():
+        if entry.get("invocation") != "process" and not entry.get("notices"):
             continue
         folder = PACKAGING / "engine-licences" / name
         assert entry["notices"] == f"engine-licences/{name}"
@@ -398,9 +402,20 @@ def test_the_notices_name_every_component_and_where_its_licence_is() -> None:
     assert "      bundles Ipopt 3.14.19: EPL-2.0" in text
     assert "      runs only in its own process; licence texts and sources: " in text
     assert "python/share/ithax/engine-licences/pyscipopt/" in text
+    assert "python/share/ithax/engine-licences/moocore/" in text
     assert "python/share/ithax/ui/THIRD-PARTY-NOTICES.txt" in text
     assert "  - tauri 2.12.5: Apache-2.0 OR MIT" in text
     assert text.endswith("not bundled.\n")
+
+
+def test_only_a_process_engine_is_said_to_run_in_its_own_process() -> None:
+    """moocore is loaded in the service process (#401): its texts are named, and the
+    sentence about a separate process is not."""
+    text = build.third_party_text(record(), [])
+    moocore = text.split("  - moocore ", 1)[1].split("\n  - ", 1)[0]
+    assert "licence texts and sources: " in moocore
+    assert "own process" not in moocore
+    assert "engine-licences/moocore/" in moocore
 
 
 # The commands and install scripts that go into the package.

@@ -13,7 +13,14 @@ import { SettingsProvider } from "../settings/SettingsContext";
 import componentTypeFixture from "../test/component-types.json";
 import { coffeeShop, ModelService, PID } from "../test/fakeModel";
 import { errorBody, FakeService, issue, SETTINGS } from "../test/fakes";
-import { DataScreen, targetsOf, usedValue, WAITING_QUESTION, WAITING_WARNING } from "./DataScreen";
+import {
+  columnFits,
+  DataScreen,
+  targetsOf,
+  usedValue,
+  WAITING_QUESTION,
+  WAITING_WARNING,
+} from "./DataScreen";
 
 const componentTypes = componentTypeFixture as unknown as Record<string, ComponentType>;
 
@@ -310,6 +317,24 @@ describe("Use for", () => {
       data: { file: "times.csv", column: "minutes" },
     });
     expect(usedValue("fitted", FIT, null)).toBeNull();
+  });
+
+  it("offers a column without a unit to a source's attribute and a minutes column to a time (PR 402)", () => {
+    const model = coffeeShop();
+    model.components?.push({
+      id: "tagged",
+      type: "source",
+      params: {
+        interarrival: { dist: "exponential", mean: "1 min" },
+        attributes: { kind: { dist: "constant", value: 1 } },
+      },
+    });
+    const targets = targetsOf(model, componentTypes);
+    const fitting = (unit: string | null) =>
+      targets.filter((item) => columnFits(item, unit)).map((item) => item.key);
+    expect(fitting(null)).toEqual(["tagged/attributes/kind"]);
+    expect(fitting("min")).toContain("till/service");
+    expect(fitting("min")).not.toContain("tagged/attributes/kind");
   });
 
   it("lists a distribution inside an object setting the block holds", () => {

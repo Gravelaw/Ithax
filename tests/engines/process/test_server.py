@@ -136,5 +136,5 @@ def test_the_server_reports_its_type_s_metrics(make_context: ContextMaker) -> No
 
 
 def test_an_unknown_discipline_is_refused(make_context: ContextMaker) -> None:
-    with pytest.raises(ValueError, match="'till' has discipline 'priority'"):
-        server(make_context(0.0, 1.0), discipline="priority")
+    with pytest.raises(ValueError, match="'till' has discipline 'random'"):
+        server(make_context(0.0, 1.0), discipline="random")

@@ -180,6 +180,18 @@ def _time(
     )
 
 
+def _stock(name: str, *, minimum: int) -> SettingSpec:
+    """A store's whole-number level that ``order_up_to`` can take the place of (#355)."""
+    return SettingSpec(
+        name,
+        SettingKind.NUMBER,
+        False,
+        integer=True,
+        minimum=minimum,
+        required_unless="order_up_to",
+    )
+
+
 def _distribution(name: str, *, required_unless: str | None = None) -> SettingSpec:
     return SettingSpec(
         name,
@@ -232,7 +244,23 @@ def _reference(name: str, refers_to: tuple[str, ...], *, required: bool = True) 
     return SettingSpec(name, SettingKind.IDENTIFIER, required, refers_to=refers_to)
 
 
-_DISCIPLINE = ("fifo", "lifo")
+_DISCIPLINE = ("fifo", "lifo", "priority")
+# The attribute a `priority` discipline serves by, smallest first (#358).
+_PRIORITY = SettingSpec(
+    "priority_attribute",
+    SettingKind.IDENTIFIER,
+    False,
+    required_when=("discipline", "priority"),
+)
+# Each item's attributes, by name: a distribution of plain numbers each (#358).
+_ATTRIBUTES = SettingSpec(
+    "attributes",
+    SettingKind.OBJECT,
+    False,
+    values=SettingSpec(
+        "attribute", SettingKind.DISTRIBUTION, True, dimension=Dimension.DIMENSIONLESS
+    ),
+)
 
 # How long an item waits before it leaves (spec 2 "Reneging"; #353, D11).
 _PATIENCE = SettingSpec("patience", SettingKind.DISTRIBUTION, False, dimension=Dimension.TIME)
@@ -262,6 +290,7 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                     _time("first_arrival", required=False),
                     _number("max_items", required=False, minimum=1),
                     _ARRIVAL_RATE,
+                    _ATTRIBUTES,
                 ),
                 metrics=("created", "discarded"),
                 description=(
@@ -284,6 +313,7 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                     _word("discipline", _DISCIPLINE, "fifo"),
                     _reference("pool", ("resource_pool",), required=False),
                     _PATIENCE,
+                    _PRIORITY,
                 ),
                 metrics=_SERVER_METRICS,
                 description=(
@@ -309,7 +339,7 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                 outputs_from="routes",
                 settings=(
                     SettingSpec("routes", SettingKind.IDENTIFIER, True, many=True, min_items=1),
-                    _word("rule", ("probability", "shortest_queue"), None),
+                    _word("rule", ("probability", "shortest_queue", "attribute"), None),
                     SettingSpec(
                         "weights",
                         SettingKind.OBJECT,
@@ -318,11 +348,27 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                         values=_number("weight", integer=False),
                         required_when=("rule", "probability"),
                     ),
+                    # `attribute` (#358): an item takes the first route whose value in
+                    # `matches` equals its attribute, else the last route.
+                    SettingSpec(
+                        "attribute",
+                        SettingKind.IDENTIFIER,
+                        False,
+                        required_when=("rule", "attribute"),
+                    ),
+                    SettingSpec(
+                        "matches",
+                        SettingKind.OBJECT,
+                        False,
+                        keyed_by="routes",
+                        values=SettingSpec("match", SettingKind.NUMBER, True),
+                        required_when=("rule", "attribute"),
+                    ),
                 ),
                 metrics=(),
                 description=(
-                    "Sends each item down one of its routes, by probability or to the shortest "
-                    "queue."
+                    "Sends each item down one of its routes, by probability, to the shortest "
+                    "queue, or by an attribute of the item."
                 ),
             ),
             BlockType(
@@ -335,6 +381,7 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                     _word("discipline", _DISCIPLINE, "fifo"),
                     _word("on_full", ("block", "discard"), "block"),
                     _PATIENCE,
+                    _PRIORITY,
                 ),
                 metrics=(
                     "queue_length.mean",
@@ -393,9 +440,14 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                 outputs_from=None,
                 settings=(
                     _number("initial"),
-                    _number("reorder_point"),
-                    _number("order_quantity", minimum=1),
+                    _stock("reorder_point", minimum=0),
+                    _stock("order_quantity", minimum=1),
                     _distribution("lead_time"),
+                    # The policy (#355): periodic review, an order-up-to level in place of
+                    # the quantity (and, optionally, of the reorder point), and multiples.
+                    _time("review_period", required=False, above_zero=True),
+                    _number("order_up_to", required=False, minimum=1),
+                    SettingSpec("multiples", SettingKind.BOOLEAN, False, default=None),
                 ),
                 metrics=(
                     "stock.mean",
@@ -407,7 +459,8 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                 description=(
                     "Each arriving item takes one unit of stock and leaves at once, or waits for a"
                     " delivery when stock is zero; an order of order_quantity is placed when stock"
-                    " on hand plus on order falls to reorder_point."
+                    " on hand plus on order falls to reorder_point, or, with order_up_to, an order"
+                    " that lifts it to that level; review_period reviews only at its multiples."
                 ),
             ),
             BlockType(

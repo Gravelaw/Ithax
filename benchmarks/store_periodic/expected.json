@@ -1,0 +1,30 @@
+[
+  {
+    "metric": "store.stock.mean",
+    "value": 7.5594,
+    "method": "three_se",
+    "source": "Periodic review (R, S) with Poisson demand and backorders, CWI lecture note on inventory models (Adan, Resing et al.), eq. 3.10: a cycle runs from one delivery to the next, the stock on hand at t into it being (S - D(L + t))+ with D Poisson of rate lambda; its mean over the cycle is (1/R) * integral from 0 to R of E[(S - D(L + t))+] dt. With lambda 5 a day, R 1 day, L 2 days and S 20: 7.559393 (computed with scipy, quad and the Poisson pmf). The time average equals it since the observed period, 10 to 2,000 days, is 1,990 whole cycles of a stationary process.",
+    "milestone": "M19"
+  },
+  {
+    "metric": "store.stockouts",
+    "value": 416.948,
+    "method": "three_se",
+    "source": "Periodic review (R, S) with Poisson demand and backorders, CWI lecture note on inventory models (Adan, Resing et al.), eq. 3.10: the fill rate is (1/R) * integral from 0 to R of P(D(L + t) <= S - 1) dt = 0.958096, the share of demands that find stock (PASTA: Poisson demands see time averages). Stock-outs are the other 0.041904 of the demand, 5 a day over the 1,990 observed days: 0.041904 * 5 * 1,990 = 416.948.",
+    "milestone": "M19"
+  },
+  {
+    "metric": "store.orders",
+    "value": 1.1496088576399473e-05,
+    "method": "three_se",
+    "source": "Each daily review orders S minus the position, which is above 0 unless no demand came since the last review: probability 1 - exp(-5) = 0.993262 a day, (1 - exp(-5))/86,400 per second.",
+    "milestone": "M19"
+  },
+  {
+    "metric": "store.queue_length.mean",
+    "value": 0.059393,
+    "method": "three_se",
+    "source": "Periodic review (R, S) with Poisson demand and backorders, CWI lecture note on inventory models (Adan, Resing et al.), eq. 3.10: the items waiting for stock are the backorders, (D(L + t) - S)+ at t into the cycle; their mean, (1/R) * integral of E[(D(L + t) - S)+] dt, is 0.059393. Check: on hand minus backorders is S - lambda (L + R/2) = 20 - 12.5 = 7.5 = 7.559393 - 0.059393.",
+    "milestone": "M19"
+  }
+]

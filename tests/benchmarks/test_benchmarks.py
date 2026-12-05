@@ -117,6 +117,10 @@ STATED_SETTINGS = {
     "assemble_deterministic": (2, 100, 0),
     # "Partial availability" (#356): 50 cycles of 120 min.
     "failure_speed": (2, 100, 0),
+    # "Periodic review" (#355): 2,000 days of daily reviews; "Orders in multiples": 1,000 h
+    # after the first 2 h, 500 cycles of 2 h.
+    "store_periodic": (30, 48000, 240),
+    "store_multiples": (2, 1002, 2),
 }
 
 MILESTONE = re.compile(r"^M(\d+)$")

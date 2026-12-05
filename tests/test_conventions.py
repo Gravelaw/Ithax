@@ -856,3 +856,155 @@ def test_fractions_of_numbers_finds_each_conversion_outside_the_helper() -> None
     )
     assert fractions_of_numbers(source, "exact") == [4, 8]
     assert fractions_of_numbers(source) == [2, 4, 8]
+
+
+# A model number becomes a float only through ``ithax.model.exact.to_float``, which gives
+# ``None`` beyond the floats (E123; reviews of PR #402, the class "a model whole number
+# reaches a float conversion": a match, an attribute's field, a normal's mean in the
+# clipping warning). This check finds a bare ``float(...)`` in validation and the engine's
+# translate layer outside the functions below, each converting a number that is not a
+# model's own or is bounded already.
+#: A codec function's reason: it converts only a real; integers go through _exact_float.
+REAL_FLOAT = (
+    "a real (number or quantity) bound or value, a float already; an integer takes its own "
+    "branch, and a wide one goes through _exact_float (review of PR #405)"
+)
+FLOAT_ALLOWED = {
+    ("_common.py", "_figures"): "an exact number shown in a message; OverflowError is caught",
+    ("_common.py", "_duration"): "a mean of finite floats, as its docstring says",
+    ("warnings.py", "_failed_before"): "a ratio of at most 700, by the branch it is in",
+    # The search's variables pass to and from its samplers through _Codec, whose integers go
+    # through _exact_float (``to_float``); a real is a float already (review of PR #405).
+    (
+        "search.py",
+        "upper",
+    ): REAL_FLOAT,
+    (
+        "search.py",
+        "lower",
+    ): REAL_FLOAT,
+    (
+        "search.py",
+        "encode",
+    ): REAL_FLOAT,
+    (
+        "search.py",
+        "decode",
+    ): REAL_FLOAT,
+    (
+        "search.py",
+        "to_unit",
+    ): REAL_FLOAT,
+    (
+        "search.py",
+        "from_unit",
+    ): REAL_FLOAT,
+    (
+        "search.py",
+        "_value",
+    ): REAL_FLOAT,
+    (
+        "search.py",
+        "_suggest",
+    ): REAL_FLOAT,
+    ("search.py", "__init__"): "the planned replication count, a sum of small counts",
+    ("search.py", "_run_range"): "a replication count",
+    ("search.py", "select"): "an indifference zone, a real quantity",
+    ("pareto.py", "tell"): "a violation rank, at most the population's size",
+    ("pareto.py", "_key"): "a numpy float pymoo holds",
+    ("pareto.py", "ask"): "a numpy float pymoo holds",
+    ("pareto.py", "front"): "a numpy float pymoo holds",
+}
+FLOAT_SCOPE = (
+    *sorted((SRC / "model" / "validation").glob("*.py")),
+    SRC / "engines" / "process" / "translate.py",
+    SRC / "runs" / "search.py",
+    SRC / "runs" / "pareto.py",
+)
+
+
+def bare_floats(source: str) -> list[tuple[str, int]]:
+    """The enclosing function and line of each ``float(...)`` call in ``source``."""
+    found: list[tuple[str, int]] = []
+
+    def visit(node: ast.AST, function: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            name = (
+                child.name
+                if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef)
+                else function
+            )
+            if (
+                isinstance(child, ast.Call)
+                and isinstance(child.func, ast.Name)
+                and child.func.id == "float"
+            ):
+                found.append((function, child.lineno))
+            visit(child, name)
+
+    visit(ast.parse(source), "")
+    return found
+
+
+def test_model_numbers_become_floats_through_one_helper() -> None:
+    unguarded = [
+        f"{path.relative_to(SRC.parent)}:{line} ({function})"
+        for path in FLOAT_SCOPE
+        for function, line in bare_floats(path.read_text(encoding="utf-8"))
+        if (path.name, function) not in FLOAT_ALLOWED
+    ]
+    assert unguarded == []
+
+
+def test_bare_floats_finds_each_call_with_its_function() -> None:
+    source = "def a(x):\n    return float(x)\ndef b(x):\n    return to_float(x)\nfloat(1)\n"
+    assert bare_floats(source) == [("a", 2), ("", 5)]
+
+
+# Whether a search's constraint holds is decided once, by ``pareto.satisfied`` (review of PR
+# #405: the NSGA-II adapter re-derived it from a float margin and told a satisfied -inf as a
+# violation). This check finds a comparison of a margin with 0 in ``ithax.runs`` outside it.
+def _names_margin(node: ast.expr) -> bool:
+    name = (
+        node.id
+        if isinstance(node, ast.Name)
+        else node.attr
+        if isinstance(node, ast.Attribute)
+        else ""
+    )
+    return "margin" in name.lower()
+
+
+def margin_decisions(source: str) -> list[int]:
+    """The lines of ``source`` that compare a margin with 0 outside ``satisfied``."""
+    found: list[int] = []
+    for function in ast.walk(ast.parse(source)):
+        if not isinstance(function, ast.FunctionDef) or function.name == "satisfied":
+            continue
+        for node in ast.walk(function):
+            if not isinstance(node, ast.Compare):
+                continue
+            sides = [node.left, *node.comparators]
+            zero = any(isinstance(side, ast.Constant) and side.value == 0 for side in sides)
+            if zero and any(_names_margin(side) for side in sides):
+                found.append(node.lineno)
+    return sorted(set(found))
+
+
+def test_a_constraint_is_decided_through_one_helper() -> None:
+    unguarded = [
+        f"{path.relative_to(SRC.parent)}:{line}"
+        for path in sorted((SRC / "runs").rglob("*.py"))
+        for line in margin_decisions(path.read_text(encoding="utf-8"))
+    ]
+    assert unguarded == []
+
+
+def test_margin_decisions_finds_a_comparison_outside_the_helper_only() -> None:
+    source = (
+        "def feasible(margins):\n    return all(margin <= 0 for margin in margins)\n"
+        "def told(self):\n    return 0 < self.margin\n"
+        "def satisfied(margin):\n    return margin <= 0\n"
+        "def other(margin, x):\n    return margin < LARGE or x <= 0\n"
+    )
+    assert margin_decisions(source) == [2, 4]

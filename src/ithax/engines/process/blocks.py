@@ -49,6 +49,7 @@ as objects of resolved numbers.
 
 from __future__ import annotations
 
+import heapq
 import math
 from collections import deque
 from collections.abc import Callable, Generator, Mapping
@@ -87,6 +88,7 @@ __all__ = [
     "Transfers",
     "Unbatch",
     "Units",
+    "attribute_of",
     "sampler_from_json",
 ]
 
@@ -95,16 +97,91 @@ __all__ = [
 class Item:
     """One unit moving through the model: when it was created, when it arrived at the block
     now holding it, and, for a batch, the units it holds in the order the batch collected
-    them (empty for a single item). A batch's ``created`` is its first unit's."""
+    them (empty for a single item). A batch's ``created`` is its first unit's, and so are
+    its ``attributes`` (#358), the numbers a source drew for the item, by name."""
 
     created: float
     arrived: float
     contents: tuple[Item, ...] = ()
+    attributes: Mapping[str, float] = field(default_factory=dict)
 
     def count(self) -> int:
         """The number of items the unit is: 1 for a single item, the items of every unit
         it holds for a batch."""
         return sum(part.count() for part in self.contents) if self.contents else 1
+
+
+def attribute_of(item: Item, name: str) -> float:
+    """An item's attribute ``name``; 0 for an item that has none of that name (#358)."""
+    return item.attributes.get(name, 0.0)
+
+
+class _Line:
+    """The items waiting at a server or queue, taken in its discipline's order (spec 2
+    "Discipline"): the first (``fifo``), the last (``lifo``), or the smallest
+    ``priority_attribute``, the first of them on a tie (#358). A priority line is a heap
+    keyed by (value, arrival order), so taking one is O(log n) however long the line is
+    (review of PR #402: picking by position in a deque made draining a backlog cubic); an
+    item that leaves early (reneging) is marked and skipped when it reaches the top."""
+
+    def __init__(self, block_id: str, settings: Mapping[str, Any]) -> None:
+        discipline = settings.get("discipline", "fifo")
+        if discipline not in (*DISCIPLINES, "priority"):
+            raise ValueError(f"'{block_id}' has discipline {discipline!r}")
+        self._attribute = str(settings["priority_attribute"]) if discipline == "priority" else None
+        self._last = discipline == "lifo"
+        self._items: deque[Item] = deque()
+        self._heap: list[tuple[float, int, Item]] = []
+        self._gone: set[int] = set()  # ids of heap items that left early
+        self._count = 0
+        self._arrivals = 0
+
+    def __len__(self) -> int:
+        return self._count
+
+    def append(self, item: Item) -> None:
+        self._count += 1
+        if self._attribute is None:
+            self._items.append(item)
+            return
+        self._arrivals += 1
+        heapq.heappush(self._heap, (attribute_of(item, self._attribute), self._arrivals, item))
+
+    def take(self) -> Item:
+        """Removes and returns the next item; the line is not empty."""
+        self._count -= 1
+        if self._attribute is None:
+            return self._items.pop() if self._last else self._items.popleft()
+        while True:  # bound: each item is pushed once, so at most every marked one is popped
+            item = heapq.heappop(self._heap)[2]
+            if id(item) in self._gone:
+                self._gone.discard(id(item))
+                continue
+            return item
+
+    def _compact(self) -> None:
+        """Drops the marked items once they outnumber the waiting ones, so the heap stays
+        within twice the line however many leave before a take (review of PR #402): at
+        most one rebuild per as many removals as it keeps, amortised O(log n) each."""
+        if self._count == 0:
+            self._heap.clear()
+            self._gone.clear()
+        elif len(self._gone) > self._count:
+            self._heap = [entry for entry in self._heap if id(entry[2]) not in self._gone]
+            heapq.heapify(self._heap)
+            self._gone.clear()
+
+    def remove(self, item: Item) -> None:
+        """Removes ``item`` itself, which is in the line: items equal in value differ."""
+        self._count -= 1
+        if self._attribute is not None:
+            self._gone.add(id(item))
+            self._compact()
+            return
+        for index, held in enumerate(self._items):
+            if held is item:
+                del self._items[index]
+                return
 
 
 #: How many transfer steps run between two calls of a ``Transfers``' ``should_stop``.
@@ -233,6 +310,7 @@ class Block:
     ) -> None:
         self.id = component_id
         self.context = context
+        self._env = context.env  # ``now`` is read several times per item
         self.rng = rng
         self.targets: dict[str, Block] = {}
         # Moves of items this block refused, waiting for space, oldest first.
@@ -318,7 +396,7 @@ class Block:
     @property
     def now(self) -> float:
         """The current simulation time."""
-        return float(self.context.env.now)
+        return float(self._env.now)
 
 
 class Source(Block):
@@ -340,6 +418,11 @@ class Source(Block):
         self.first_arrival = float(settings.get("first_arrival", 0.0))
         max_items = settings.get("max_items")
         self.max_items: int | None = None if max_items is None else int(max_items)
+        # Each attribute's sampler, drawn in this order for every item made (#358).
+        self.attributes = {
+            str(name): sampler_from_json(distribution)
+            for name, distribution in (settings.get("attributes") or {}).items()
+        }
         self.created = 0
         self.discarded = 0
 
@@ -386,9 +469,10 @@ class Source(Block):
         if observed:
             self.created += 1
         out = self.target("out")
+        drawn = {name: draw(self.rng) for name, draw in self.attributes.items()}
         if out.accepts():
             self.context.wip.add(now, 1)
-            out.receive(Item(created=now, arrived=now))
+            out.receive(Item(created=now, arrived=now, attributes=drawn))
         elif observed:
             self.discarded += 1
 
@@ -609,6 +693,8 @@ class _Patience:
             self.start(item)
 
     def stop(self, item: Item) -> None:
+        if self.sampler is None:  # no patience: nothing runs (a cost on every item)
+            return
         self._running.pop(id(item), None)
         self._held.pop(id(item), None)
 
@@ -625,14 +711,6 @@ class _Patience:
 
     def rate(self) -> float:
         return self.reneged / self.block.context.window.period
-
-
-def _remove(line: deque[Item], item: Item) -> None:
-    """Removes ``item`` itself from ``line``: items equal in value are different items."""
-    for index, held in enumerate(line):
-        if held is item:
-            del line[index]
-            return
 
 
 class Server(Units):
@@ -657,16 +735,10 @@ class Server(Units):
         self.service = sampler_from_json(settings["service"])
         queue_capacity = settings.get("queue_capacity")
         self.queue_capacity: int | None = None if queue_capacity is None else int(queue_capacity)
-        discipline = settings.get("discipline", "fifo")
-        if discipline not in DISCIPLINES:
-            raise ValueError(f"'{self.id}' has discipline {discipline!r}")
-        self._next: Callable[[], Item] = (
-            self._waiting_first if discipline == "fifo" else self._waiting_last
-        )
         pool = settings.get("pool")
         self.pool_id: str | None = None if pool is None else str(pool)
         self.pool: ResourcePool | None = None
-        self.waiting: deque[Item] = deque()
+        self.waiting = _Line(self.id, settings)
         # Units holding an item, and items holding a unit whose service has not begun; the
         # busy units (``utilization``) are those in service or holding a finished item.
         self.held = 0
@@ -695,12 +767,6 @@ class Server(Units):
             assert isinstance(pool, ResourcePool)  # validation checks the type (E124)
             self.pool = pool
 
-    def _waiting_first(self) -> Item:
-        return self.waiting.popleft()
-
-    def _waiting_last(self) -> Item:
-        return self.waiting.pop()
-
     def accepts(self) -> bool:
         return (
             self.queue_capacity is None
@@ -728,7 +794,7 @@ class Server(Units):
 
     def renege(self, item: Item) -> None:
         """A waiting item whose patience ran out leaves the model."""
-        _remove(self.waiting, item)
+        self.waiting.remove(item)
         self._note_queue()
         self.space_freed()
 
@@ -828,7 +894,7 @@ class Server(Units):
     def _fill(self) -> None:
         """Waiting items take units while units are available."""
         while self.waiting and self.held < self.available:
-            item = self._next()
+            item = self.waiting.take()
             self.patience.stop(item)
             self._seize(item)
             self._note_queue()
@@ -1007,7 +1073,7 @@ ON_FULL = ("block", "discard")
 
 
 #: The branch rules of spec 2 "Branch rules".
-BRANCH_RULES = ("probability", "shortest_queue")
+BRANCH_RULES = ("probability", "shortest_queue", "attribute")
 
 
 class Branch(Block):
@@ -1025,6 +1091,12 @@ class Branch(Block):
         # weights are divided by the largest first, which keeps every ratio, so that the
         # sum of valid finite weights (two of 1e308) cannot overflow to infinity.
         largest = max(weights)
+        # ``attribute`` (#358): the attribute read, and each route's value, in route order.
+        self.attribute = str(settings.get("attribute", ""))
+        matches = settings.get("matches") or {}
+        self._matches = [
+            (route, float(matches[route])) for route in self.routes if route in matches
+        ]
         self._sums: list[float] = []
         total = 0.0
         for weight in weights:
@@ -1035,7 +1107,10 @@ class Branch(Block):
         return self.routes
 
     def receive(self, item: Item) -> None:
-        route = self._by_weight() if self.rule == "probability" else self._shortest()
+        if self.rule == "attribute":
+            route = self._by_attribute(item)
+        else:
+            route = self._by_weight() if self.rule == "probability" else self._shortest()
         self.send(item, self.target(route), _nothing)
 
     def _by_weight(self) -> str:
@@ -1047,6 +1122,11 @@ class Branch(Block):
             if point < running:
                 return route
         return self.routes[-1]
+
+    def _by_attribute(self, item: Item) -> str:
+        """The first route whose value equals the item's attribute; else the last route."""
+        value = attribute_of(item, self.attribute)
+        return next((route for route, match in self._matches if match == value), self.routes[-1])
 
     def _shortest(self) -> str:
         """The route whose next block has the fewest waiting items; the earliest on a tie."""
@@ -1075,15 +1155,11 @@ class Queue(Block):
 
     def configure(self, settings: Mapping[str, Any]) -> None:
         self.capacity = int(settings["capacity"])
-        discipline = settings.get("discipline", "fifo")
-        if discipline not in DISCIPLINES:
-            raise ValueError(f"'{self.id}' has discipline {discipline!r}")
-        self.lifo = discipline == "lifo"
         on_full = settings.get("on_full", "block")
         if on_full not in ON_FULL:
             raise ValueError(f"'{self.id}' has on_full {on_full!r}")
         self.discards = on_full == "discard"
-        self.waiting: deque[Item] = deque()
+        self.waiting = _Line(self.id, settings)
         # Items that reached a discarding queue while it was full with its offer still due,
         # oldest first, waiting for that offer before the queue decides about them.
         self._arrivals: deque[Item] = deque()
@@ -1103,7 +1179,7 @@ class Queue(Block):
 
     def renege(self, item: Item) -> None:
         """A held item whose patience ran out leaves the model; the queue has room again."""
-        _remove(self.waiting, item)
+        self.waiting.remove(item)
         self.queue_length.set(self.now, len(self.waiting))
         self.space_freed()
 
@@ -1194,7 +1270,7 @@ class Queue(Block):
     def _take(self) -> None:
         """Moves the unit the discipline picks to the next block, which accepts it now."""
         now = self.now
-        item = self.waiting.pop() if self.lifo else self.waiting.popleft()
+        item = self.waiting.take()
         self.patience.stop(item)
         self.queue_length.set(now, min(self.queue_length.value, len(self.waiting)))
         if self.context.window.observes(now):
@@ -1261,7 +1337,10 @@ class Assemble(Block):
             line = self.held[port]
             parts += [line.popleft() for _ in range(self.parts[port])]
         made = Item(
-            created=min(part.created for part in parts), arrived=self.now, contents=tuple(parts)
+            created=min(part.created for part in parts),
+            arrived=self.now,
+            contents=tuple(parts),
+            attributes=parts[0].attributes,
         )
         self.send(made, self.target("out"), _nothing)
 
@@ -1303,7 +1382,12 @@ class Batch(Block):
         arrivals = [part.arrived for part in parts]
         self.collecting = []
         self._formed += 1
-        unit = Item(created=parts[0].created, arrived=self.now, contents=parts)
+        unit = Item(
+            created=parts[0].created,
+            arrived=self.now,
+            contents=parts,
+            attributes=parts[0].attributes,
+        )
 
         def moved() -> None:
             now = self.now
@@ -1352,8 +1436,18 @@ class Store(Block):
     outputs = ("out",)
 
     def configure(self, settings: Mapping[str, Any]) -> None:
-        self.reorder_point = int(settings["reorder_point"])
-        self.order_quantity = int(settings["order_quantity"])
+        # The policy (#355): with ``order_up_to`` S an order lifts the position to S, and the
+        # reorder point is S - 1 unless given; otherwise an order is ``order_quantity``, or
+        # with ``multiples`` the least multiple of it that lifts the position above the
+        # point. With ``review_period`` the store reviews at its multiples, not at demands.
+        level = settings.get("order_up_to")
+        self.order_up_to = None if level is None else int(level)
+        point = settings.get("reorder_point")
+        self.reorder_point = int(point) if point is not None else int(settings["order_up_to"]) - 1
+        self.order_quantity = int(settings.get("order_quantity", 0))
+        self.multiples = bool(settings.get("multiples", False))
+        period = settings.get("review_period")
+        self.review_period = None if period is None else float(period)
         self.lead_time = sampler_from_json(settings["lead_time"])
         self.on_hand = int(settings["initial"])
         self.on_order = 0
@@ -1366,7 +1460,20 @@ class Store(Block):
         self.orders = 0
 
     def start(self) -> None:
-        self._review()
+        if self.review_period is None:
+            self._review()
+        else:
+            self.context.env.process(self._reviews(self.review_period))
+
+    def _reviews(self, period: float) -> Generator[simpy.Event, Any, None]:
+        """Reviews at 0 and at each multiple of ``period``, timed from 0 so no error adds
+        up (``clock.delay_until``)."""
+        env = self.context.env
+        count = 0
+        while True:  # bound: none; SimPy stops it at the run's end
+            self._review()
+            count += 1
+            yield env.timeout(delay_until(env.now, count * period))
 
     def waiting_items(self) -> int:
         return len(self.waiting)
@@ -1375,13 +1482,18 @@ class Store(Block):
         item.arrived = self.now
         if self.on_hand > 0:
             self._take_unit()
-            self._review()
+            self._demanded()
             self.send(item, self.target("out"), _nothing)
         else:
             if self.context.window.observes(self.now):
                 self.stockouts += 1
             self.waiting.append(item)
             self.queue_length.set(self.now, len(self.waiting))
+            self._demanded()
+
+    def _demanded(self) -> None:
+        """A demand reviews the position under continuous review only."""
+        if self.review_period is None:
             self._review()
 
     def _take_unit(self) -> None:
@@ -1394,17 +1506,31 @@ class Store(Block):
         return self.on_hand + self.on_order - len(self.waiting)
 
     def _review(self) -> None:
-        if self.position() > self.reorder_point:
+        position = self.position()
+        if position > self.reorder_point:
             return
-        self.on_order += self.order_quantity
+        amount = self._amount(position)
+        self.on_order += amount
         if self.context.window.observes(self.now):
             self.orders += 1
         delivery = self.context.env.timeout(self.lead_time(self.rng))
-        delivery.callbacks.append(lambda _event: self.context.transfers.run(self._deliver))
+        delivery.callbacks.append(
+            lambda _event: self.context.transfers.run(lambda: self._deliver(amount))
+        )
 
-    def _deliver(self) -> None:
-        self.on_order -= self.order_quantity
-        self.on_hand += self.order_quantity
+    def _amount(self, position: int) -> int:
+        """The units one order brings, at a position at or below the reorder point."""
+        if self.order_up_to is not None:
+            return self.order_up_to - position
+        if self.multiples:
+            return (
+                (self.reorder_point - position) // self.order_quantity + 1
+            ) * self.order_quantity
+        return self.order_quantity
+
+    def _deliver(self, amount: int) -> None:
+        self.on_order -= amount
+        self.on_hand += amount
         self.stock.set(self.now, self.on_hand)
         while self.waiting and self.on_hand > 0:
             item = self.waiting.popleft()

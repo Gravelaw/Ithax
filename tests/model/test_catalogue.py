@@ -127,9 +127,19 @@ SETTINGS = [
     ("batch", "timeout", SettingKind.QUANTITY, False),
     ("assemble", "parts", SettingKind.OBJECT, True),
     ("store", "initial", SettingKind.NUMBER, True),
-    ("store", "reorder_point", SettingKind.NUMBER, True),
-    ("store", "order_quantity", SettingKind.NUMBER, True),
+    # Required unless `order_up_to` takes their place (#355).
+    ("store", "reorder_point", SettingKind.NUMBER, False),
+    ("store", "order_quantity", SettingKind.NUMBER, False),
     ("store", "lead_time", SettingKind.DISTRIBUTION, True),
+    ("store", "review_period", SettingKind.QUANTITY, False),
+    ("store", "order_up_to", SettingKind.NUMBER, False),
+    ("store", "multiples", SettingKind.BOOLEAN, False),
+    # Item attributes (#358).
+    ("source", "attributes", SettingKind.OBJECT, False),
+    ("server", "priority_attribute", SettingKind.IDENTIFIER, False),
+    ("queue", "priority_attribute", SettingKind.IDENTIFIER, False),
+    ("branch", "attribute", SettingKind.IDENTIFIER, False),
+    ("branch", "matches", SettingKind.OBJECT, False),
     ("resource_pool", "capacity", SettingKind.NUMBER, True),
     ("schedule", "target", SettingKind.IDENTIFIER, True),
     ("schedule", "shifts", SettingKind.OBJECT, True),
@@ -186,6 +196,7 @@ def test_quantities_and_distributions_are_times() -> None:
         ("store", "initial"),
         ("store", "reorder_point"),
         ("store", "order_quantity"),
+        ("store", "order_up_to"),
         ("resource_pool", "capacity"),
     ],
 )
@@ -209,6 +220,8 @@ MINIMUMS = [
     ("store", "initial", 0, False),
     ("store", "reorder_point", 0, False),
     ("store", "order_quantity", 1, False),
+    ("store", "review_period", 0, True),
+    ("store", "order_up_to", 1, False),
     ("resource_pool", "capacity", 1, False),
     ("schedule", "period", 0, True),
 ]
@@ -249,14 +262,14 @@ def test_a_branch_has_at_least_one_route() -> None:
 
 def test_word_settings_list_their_choices_and_defaults() -> None:
     # Spec 2 "Discipline": `fifo` (default) or `lifo`; `on_full` `block` (default) or
-    # `discard`; branch `rule` `probability` or `shortest_queue`.
+    # `discard`; branch `rule` `probability`, `shortest_queue` or `attribute` (#358).
     for type_name in ("server", "queue"):
         discipline = spec(type_name, "discipline")
-        assert discipline.choices == ("fifo", "lifo")
+        assert discipline.choices == ("fifo", "lifo", "priority")
         assert discipline.default == "fifo"
     assert spec("queue", "on_full").choices == ("block", "discard")
     assert spec("queue", "on_full").default == "block"
-    assert spec("branch", "rule").choices == ("probability", "shortest_queue")
+    assert spec("branch", "rule").choices == ("probability", "shortest_queue", "attribute")
     assert spec("branch", "rule").default is None
 
 

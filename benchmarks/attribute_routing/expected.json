@@ -1,0 +1,16 @@
+[
+  {
+    "metric": "exit_one.throughput",
+    "value": 0.004166666666666667,
+    "method": "three_se",
+    "source": "Each item's kind is drawn with equal probability from 1, 2, 2, 2, so a quarter of the arrivals, one a minute, have kind 1 and the branch sends them to exit_one: 1/4 a minute, 1/240 per second (thinning a Poisson stream).",
+    "milestone": "M19"
+  },
+  {
+    "metric": "exit_two.throughput",
+    "value": 0.0125,
+    "method": "three_se",
+    "source": "Three quarters of the arrivals have kind 2 and go to exit_two: 3/4 a minute, 1/80 per second.",
+    "milestone": "M19"
+  }
+]

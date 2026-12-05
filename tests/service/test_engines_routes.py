@@ -105,11 +105,17 @@ def test_a_server_is_described_in_full(client: TestClient) -> None:
             "name": "discipline",
             "kind": "identifier",
             "required": False,
-            "choices": ["fifo", "lifo"],
+            "choices": ["fifo", "lifo", "priority"],
             "default": "fifo",
         },
         {"name": "pool", "kind": "identifier", "required": False, "refers_to": ["resource_pool"]},
         {"name": "patience", "kind": "distribution", "required": False, "dimension": "time"},
+        {
+            "name": "priority_attribute",
+            "kind": "identifier",
+            "required": False,
+            "required_when": ["discipline", "priority"],
+        },
     ]
     assert server["inputs"] == ["in"]
     assert server["outputs"] == ["out"]

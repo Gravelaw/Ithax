@@ -93,9 +93,19 @@
     ]
   },
   "distributions": {
+    "about-time": {
+      "version": "4.2.1",
+      "licence": "MIT",
+      "note": "LICENSE in .dist-info (#401)"
+    },
     "alembic": {
       "version": "1.20.1",
       "licence": "MIT"
+    },
+    "alive-progress": {
+      "version": "3.3.0",
+      "licence": "MIT",
+      "note": "LICENSE in .dist-info (#401)"
     },
     "annotated-doc": {
       "version": "0.0.5",
@@ -113,6 +123,11 @@
       "version": "26.1.0",
       "licence": "MIT"
     },
+    "autograd": {
+      "version": "1.9.1",
+      "licence": "MIT",
+      "note": "License-Expression; license.txt in .dist-info (#401)"
+    },
     "cffi": {
       "version": "2.1.1",
       "licence": "MIT-0"
@@ -120,6 +135,11 @@
     "click": {
       "version": "8.5.1",
       "licence": "BSD-3-Clause"
+    },
+    "cma": {
+      "version": "4.6.0",
+      "licence": "BSD-3-Clause",
+      "note": "License-Expression; LICENSE in .dist-info (#401)"
     },
     "colorlog": {
       "version": "6.12.0",
@@ -134,6 +154,11 @@
       "version": "0.7.1",
       "licence": "PSF-2.0",
       "note": "PyPI metadata License: 'PSFL' and the PSF classifier"
+    },
+    "deprecated": {
+      "version": "3.0.1",
+      "licence": "MIT",
+      "note": "License-Expression; LICENSE.md in .dist-info (#401)"
     },
     "et_xmlfile": {
       "version": "2.0.0",
@@ -152,6 +177,11 @@
     "flexparser": {
       "version": "0.4",
       "licence": "BSD-3-Clause"
+    },
+    "graphemeu": {
+      "version": "0.7.2",
+      "licence": "MIT",
+      "note": "LICENSE in .dist-info, the MIT text (its License field holds the text, not an identifier; #401)"
     },
     "h11": {
       "version": "0.16.0",
@@ -197,6 +227,19 @@
     "mcp-types": {
       "version": "2.3.0",
       "licence": "MIT"
+    },
+    "moocore": {
+      "version": "0.3.2",
+      "licence": "LGPL-2.1-or-later",
+      "notices": "engine-licences/moocore",
+      "note": "License-Expression and COPYRIGHTS in .dist-info: most C files MPL-2.0, the combined work LGPL-2.1-or-later through its AVL-tree library; loaded in the service process by pymoo's NSGA-II (docs/decisions/2026-12-05-pymoo-dependency.md)",
+      "bundled": [
+        "AVL-tree library: LGPL-2.1-or-later",
+        "libmoocore: MPL-2.0",
+        "NumPy random code: BSD-3-Clause",
+        "Julia ziggurat code: MIT",
+        "mt19937: BSD-3-Clause"
+      ]
     },
     "numpy": {
       "version": "2.5.4",
@@ -266,6 +309,11 @@
     "PyJWT": {
       "version": "2.15.1",
       "licence": "MIT"
+    },
+    "pymoo": {
+      "version": "0.6.2",
+      "licence": "Apache-2.0",
+      "note": "License-Expression; LICENSE in .dist-info; installed without matplotlib (#401)"
     },
     "pyomo": {
       "version": "6.10.1",
@@ -358,6 +406,11 @@
     "websockets": {
       "version": "17.4",
       "licence": "BSD-3-Clause"
+    },
+    "wrapt": {
+      "version": "2.5.2",
+      "licence": "BSD-2-Clause",
+      "note": "License-Expression; LICENSE in .dist-info (#401)"
     }
   }
 }

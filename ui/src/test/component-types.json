@@ -76,6 +76,17 @@
           }
         ],
         "excludes": ["interarrival", "first_arrival"]
+      },
+      {
+        "name": "attributes",
+        "kind": "object",
+        "required": false,
+        "values": {
+          "name": "attribute",
+          "kind": "distribution",
+          "required": true,
+          "dimension": "dimensionless"
+        }
       }
     ],
     "metrics": ["created", "discarded"]
@@ -114,7 +125,7 @@
         "name": "discipline",
         "kind": "identifier",
         "required": false,
-        "choices": ["fifo", "lifo"],
+        "choices": ["fifo", "lifo", "priority"],
         "default": "fifo"
       },
       {
@@ -128,6 +139,12 @@
         "kind": "distribution",
         "required": false,
         "dimension": "time"
+      },
+      {
+        "name": "priority_attribute",
+        "kind": "identifier",
+        "required": false,
+        "required_when": ["discipline", "priority"]
       }
     ],
     "metrics": [
@@ -163,7 +180,7 @@
     "type": "branch",
     "domain": "process",
     "engine": "simpy",
-    "description": "Sends each item down one of its routes, by probability or to the shortest queue.",
+    "description": "Sends each item down one of its routes, by probability, to the shortest queue, or by an attribute of the item.",
     "inputs": ["in"],
     "outputs": [],
     "outputs_from": "routes",
@@ -180,7 +197,7 @@
         "name": "rule",
         "kind": "identifier",
         "required": true,
-        "choices": ["probability", "shortest_queue"]
+        "choices": ["probability", "shortest_queue", "attribute"]
       },
       {
         "name": "weights",
@@ -194,6 +211,24 @@
           "minimum": 0
         },
         "required_when": ["rule", "probability"]
+      },
+      {
+        "name": "attribute",
+        "kind": "identifier",
+        "required": false,
+        "required_when": ["rule", "attribute"]
+      },
+      {
+        "name": "matches",
+        "kind": "object",
+        "required": false,
+        "keyed_by": "routes",
+        "values": {
+          "name": "match",
+          "kind": "number",
+          "required": true
+        },
+        "required_when": ["rule", "attribute"]
       }
     ],
     "metrics": []
@@ -219,7 +254,7 @@
         "name": "discipline",
         "kind": "identifier",
         "required": false,
-        "choices": ["fifo", "lifo"],
+        "choices": ["fifo", "lifo", "priority"],
         "default": "fifo"
       },
       {
@@ -234,6 +269,12 @@
         "kind": "distribution",
         "required": false,
         "dimension": "time"
+      },
+      {
+        "name": "priority_attribute",
+        "kind": "identifier",
+        "required": false,
+        "required_when": ["discipline", "priority"]
       }
     ],
     "metrics": ["queue_length.mean", "queue_length.max", "wait.mean", "discarded", "reneged"]
@@ -307,7 +348,7 @@
     "type": "store",
     "domain": "process",
     "engine": "simpy",
-    "description": "Each arriving item takes one unit of stock and leaves at once, or waits for a delivery when stock is zero; an order of order_quantity is placed when stock on hand plus on order falls to reorder_point.",
+    "description": "Each arriving item takes one unit of stock and leaves at once, or waits for a delivery when stock is zero; an order of order_quantity is placed when stock on hand plus on order falls to reorder_point, or, with order_up_to, an order that lifts it to that level; review_period reviews only at its multiples.",
     "inputs": ["in"],
     "outputs": ["out"],
     "outputs_from": null,
@@ -323,22 +364,44 @@
       {
         "name": "reorder_point",
         "kind": "number",
-        "required": true,
+        "required": false,
         "integer": true,
-        "minimum": 0
+        "minimum": 0,
+        "required_unless": "order_up_to"
       },
       {
         "name": "order_quantity",
         "kind": "number",
-        "required": true,
+        "required": false,
         "integer": true,
-        "minimum": 1
+        "minimum": 1,
+        "required_unless": "order_up_to"
       },
       {
         "name": "lead_time",
         "kind": "distribution",
         "required": true,
         "dimension": "time"
+      },
+      {
+        "name": "review_period",
+        "kind": "quantity",
+        "required": false,
+        "dimension": "time",
+        "minimum": 0,
+        "exclusive_minimum": true
+      },
+      {
+        "name": "order_up_to",
+        "kind": "number",
+        "required": false,
+        "integer": true,
+        "minimum": 1
+      },
+      {
+        "name": "multiples",
+        "kind": "boolean",
+        "required": false
       }
     ],
     "metrics": ["stock.mean", "stockouts", "orders", "queue_length.mean", "queue_length.max"]

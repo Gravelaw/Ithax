@@ -27,6 +27,7 @@ import type { ApiClient, ApiResult } from "../api/client";
 import type { ComponentType, DataFile, FitBody, Issue, Model, Project } from "../api/types";
 import type { Route } from "../app/router";
 import { lock, useBusy } from "../canvas/busy";
+import { distributionSlots } from "../canvas/distributionSlots";
 import { ModelScreen, type ModelWrites, useDraft, useSchema } from "../canvas/ModelFrame";
 import {
   components,
@@ -66,33 +67,33 @@ export interface Target {
   path: string[];
   /** A service or process time: the waiting question is asked. */
   work: boolean;
+  /** The setting's dimension, from the service's catalogue: "time", or "dimensionless"
+   * for plain numbers (issue 358). */
+  dimension: string;
 }
 
-/** Every distribution setting of the model's blocks, in model order: a block's own, and
- * one inside an object setting the block holds (a failure's `preventive` `duration`). */
+/** Whether a column fits a target: one with a time unit fits a time, one of plain numbers
+ * a dimensionless setting, as the service's check of a data reference (E162) says. */
+export function columnFits(target: Target, unit: string | null): boolean {
+  return (unit === null) === (target.dimension === "dimensionless");
+}
+
+/** Every distribution slot of the model's blocks, in model order: a block's own, one
+ * inside an object setting the block holds (a failure's `preventive` `duration`) and each
+ * of a source's `attributes` (issue 358), through the one walk `distributionSlots`. */
 export function targetsOf(model: Model, types: Record<string, ComponentType>): Target[] {
   const found: Target[] = [];
   for (const component of components(model)) {
-    for (const setting of own<ComponentType>(types, component.type)?.settings ?? []) {
-      const nested =
-        setting.kind === "object" && setting.many !== true && component.params?.[setting.name];
-      const paths: string[][] =
-        setting.kind === "distribution"
-          ? [[setting.name]]
-          : nested !== undefined && nested !== null && nested !== false
-            ? (setting.fields ?? [])
-                .filter((field) => field.kind === "distribution")
-                .map((field) => [setting.name, field.name])
-            : [];
-      for (const path of paths) {
-        found.push({
-          key: `${component.id}/${path.join("/")}`,
-          id: component.id,
-          setting: path.join(" "),
-          path,
-          work: WORK_TIMES.some(([type, name]) => type === component.type && name === path[0]),
-        });
-      }
+    const settings = own<ComponentType>(types, component.type)?.settings ?? [];
+    for (const { path, setting } of distributionSlots(settings, component.params ?? {})) {
+      found.push({
+        key: `${component.id}/${path.join("/")}`,
+        id: component.id,
+        setting: path.join(" "),
+        path,
+        work: WORK_TIMES.some(([type, name]) => type === component.type && name === path[0]),
+        dimension: setting.dimension ?? "time",
+      });
     }
   }
   return found;
@@ -740,7 +741,7 @@ function UseFor({
   types: Record<string, ComponentType>;
 }) {
   const busy = useBusy();
-  const targets = targetsOf(model, types);
+  const targets = targetsOf(model, types).filter((item) => columnFits(item, fit.unit));
   // Drafts of this action: they go whenever the model shown changes (rule 3).
   const [targetKey, setTargetKey] = useDraft<string>("");
   const [choice, setChoice] = useDraft<"fitted" | "data">("fitted");

@@ -7,6 +7,7 @@ from __future__ import annotations
 import itertools
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 
 from ithax.model.catalogue import (
     DISTRIBUTIONS,
@@ -16,7 +17,7 @@ from ithax.model.catalogue import (
     SettingSpec,
 )
 from ithax.model.data import EMPTY_DATA_INDEX, DataColumn, DataIndex, fits_in_seconds
-from ithax.model.exact import arrival_mass, reported
+from ithax.model.exact import arrival_mass, reported, to_float
 from ithax.model.issues import Issue
 from ithax.model.model import (
     Component,
@@ -41,6 +42,7 @@ from ithax.model.validation._common import (
     _sentence,
     _setting_values,
     _shown,
+    _Slot,
     _time_text,
     _Use,
     _value_text,
@@ -309,24 +311,7 @@ def range_issues(model: Model) -> list[Issue]:
     issues: list[Issue] = []
     for index, component in enumerate(model.components):
         slots, _, values = _setting_values(index, component)
-        for slot in slots:
-            spec = slot.spec
-            bounded = spec is not None and (spec.minimum is not None or spec.maximum is not None)
-            if spec is None or not bounded or not _fits(model, slot.value, slot.expects):
-                continue
-            rule = _range_rule(spec, slot.expects)
-            failure = _first_failure(model, [slot.value], _within(spec))
-            if failure is not None:
-                shown = _shown(failure[0][0], slot.expects)
-                issues.append(
-                    _issue(
-                        "E123",
-                        slot.at,
-                        f"{_sentence(slot.where)} is {shown}{failure[1]}; it must be {rule}.",
-                        f"Use a value {rule}.",
-                        slot.component,
-                    )
-                )
+        issues += _slot_issues(model, slots)
         for spec, value, at, where in values:
             if spec.many and isinstance(value, tuple) and len(value) < spec.min_items:
                 issues.append(
@@ -339,13 +324,175 @@ def range_issues(model: Model) -> list[Issue]:
                         component.id,
                     )
                 )
-            if spec.keyed_by is not None and isinstance(value, Mapping) and value:
+            # Only weights choose in proportion: an attribute's `matches` may all be 0 (#358).
+            if spec.name == "weights" and isinstance(value, Mapping) and value:
                 issues += _all_zero(model, component.id, spec, value, at, where)
         if component.type == "schedule":
             issues += _shift_issues(model, index, component, _flagged(issues, index, "shifts"))
         if component.type == "source":
             flagged = _flagged(issues, index, "arrival_rate/pieces")
             issues += _piece_issues(model, index, component, flagged)
+        if component.type == "store":
+            issues += _store_issues(model, index, component, issues)
+    return issues
+
+
+def _slot_issues(model: Model, slots: Sequence[_Slot]) -> list[Issue]:
+    """E123 for each number or time beyond the largest float (``_beyond_floats``) or outside
+    its setting's range."""
+    issues: list[Issue] = []
+    for slot in slots:
+        spec = slot.spec
+        if not _fits(model, slot.value, slot.expects):
+            continue
+        beyond = _beyond_floats(model, slot)
+        if beyond is not None:
+            issues.append(beyond)
+            continue
+        bounded = spec is not None and (spec.minimum is not None or spec.maximum is not None)
+        if spec is None or not bounded:
+            continue
+        rule = _range_rule(spec, slot.expects)
+        failure = _first_failure(model, [slot.value], _within(spec))
+        if failure is not None:
+            shown = _shown(failure[0][0], slot.expects)
+            issues.append(
+                _issue(
+                    "E123",
+                    slot.at,
+                    f"{_sentence(slot.where)} is {shown}{failure[1]}; it must be {rule}.",
+                    f"Use a value {rule}.",
+                    slot.component,
+                )
+            )
+    return issues
+
+
+def _beyond_floats(model: Model, slot: _Slot) -> Issue | None:
+    """E123 for a plain number beyond the largest float, for any value of its parameters:
+    the engine computes with floats, and converting such a whole number raises (reviews of
+    PR #402: a branch's ``matches``, an attribute's distribution, a ``weights`` entry, a
+    ``capacity``). A quantity is bounded when it is read (E141)."""
+    failure = _first_failure(
+        model,
+        [slot.value],
+        lambda numbers: to_float(numbers[0]) is not None,
+    )
+    if failure is None:
+        return None
+    return _issue(
+        "E123",
+        slot.at,
+        f"{_sentence(slot.where)} is {_shown(failure[0][0], slot.expects)}{failure[1]}, beyond "
+        "the largest number a float holds (about 1.8e308).",
+        "Use a number below 1.8e308.",
+        slot.component,
+    )
+
+
+def _store_issues(
+    model: Model, index: int, component: Component, found: Sequence[Issue]
+) -> list[Issue]:
+    """A store's policy levels (#355): E500 and E501, then E502."""
+    issues = []
+    if "order_up_to" in component.settings:
+        issues += _order_up_to_issues(model, index, component, found)
+    return issues + _stock_range_issues(model, index, component, [*found, *issues])
+
+
+def store_stock_bound(initial: int | float, top: int | float) -> int | float:
+    """The largest stock on hand a store can reach (#355; review of PR #398): ``top`` is
+    s + Q for an order of ``order_quantity`` (in multiples too, which lift the position to at
+    most s + Q) or S for ``order_up_to``. The position rises only at an order, to at most
+    ``top``, and the stock on hand is at most the position whenever it is above 0 (items wait
+    only at zero stock), so no stock exceeds the larger of ``initial`` and ``top``."""
+    return max(initial, top)
+
+
+def _stock_range_issues(
+    model: Model, index: int, component: Component, found: Sequence[Issue]
+) -> list[Issue]:
+    """E502 for a store whose largest reachable stock (``store_stock_bound``) is beyond the
+    largest float, for any value of its parameters, at the setting that sets it. Settings
+    with an issue of their own, missing ones and references that do not fit are skipped."""
+    up_to = "order_up_to" in component.settings
+    names = ("initial", "order_up_to") if up_to else ("initial", "reorder_point", "order_quantity")
+    paths = {f"/components/{index}/params/{name}" for name in names}
+    scalars = [component.settings.get(name) for name in names]
+    if any(issue.path in paths for issue in found) or not all(
+        isinstance(scalar, Scalar) and _fits(model, scalar, "integer") for scalar in scalars
+    ):
+        return []
+    checked = [scalar for scalar in scalars if isinstance(scalar, Scalar)]
+
+    def fits(numbers: list[int | float]) -> bool:
+        top = numbers[1] if up_to else numbers[1] + numbers[2]
+        return reported(Fraction(store_stock_bound(numbers[0], top))) is not None
+
+    failure = _first_failure(model, checked, fits)
+    if failure is None:
+        return []
+    numbers, case = failure
+    top = numbers[1] if up_to else numbers[1] + numbers[2]
+    name = "initial" if numbers[0] >= top else names[1] if up_to else "order_quantity"
+    return [_stock_issue(index, component.id, name, store_stock_bound(numbers[0], top), case)]
+
+
+def _stock_issue(index: int, store: str, name: str, stock: int | float, case: str) -> Issue:
+    return _issue(
+        "E502",
+        ("components", index, "params", name),
+        f"Store {_quote(store)} can reach a stock of {_value_text(stock)}{case} through its "
+        f"'{name}', beyond the largest number a float holds (about 1.8e308), so its stock "
+        "cannot be recorded.",
+        "Lower 'initial', the reorder point and the order quantity, or 'order_up_to', so that "
+        "the stock stays below 1.8e308.",
+        store,
+    )
+
+
+def _order_up_to_issues(
+    model: Model, index: int, component: Component, found: Sequence[Issue]
+) -> list[Issue]:
+    """A store's ``order_up_to`` (#355; spec 2 "Store"): E500 for ``order_quantity`` or
+    ``multiples`` beside it, which order fixed amounts where it orders the difference; E501
+    for a ``reorder_point`` it does not exceed, for any value of their parameters, so an
+    order always lifts the position above the point. Settings with an E123, and references with
+    E150 or E152, are skipped."""
+    at = ("components", index, "params")
+    issues = [
+        _issue(
+            "E500",
+            (*at, name),
+            f"Store {_quote(component.id)} has both 'order_up_to' and '{name}'; an order lifts "
+            "the position to 'order_up_to', so it has no fixed quantity.",
+            f"Remove '{name}', or remove 'order_up_to' to order fixed quantities.",
+            component.id,
+        )
+        for name in ("order_quantity", "multiples")
+        if component.settings.get(name, False) not in (False, None)
+    ]
+    point, level = component.settings.get("reorder_point"), component.settings["order_up_to"]
+    paths = {f"/components/{index}/params/{name}" for name in ("reorder_point", "order_up_to")}
+    if point is None or any(issue.path in paths for issue in found):
+        return issues
+    assert isinstance(point, Scalar) and isinstance(level, Scalar)
+    if not (_fits(model, point, "integer") and _fits(model, level, "integer")):
+        return issues  # a reference with E150 or E152 is left to that issue
+    failure = _first_failure(model, [point, level], lambda pair: pair[0] < pair[1])
+    if failure is not None:
+        (low, high), case = failure
+        issues.append(
+            _issue(
+                "E501",
+                (*at, "order_up_to"),
+                f"Store {_quote(component.id)} has 'order_up_to' {_value_text(high)} at or "
+                f"below its 'reorder_point' {_value_text(low)}{case}; an order must lift the "
+                "position above the reorder point.",
+                "Raise 'order_up_to' above 'reorder_point', or lower 'reorder_point'.",
+                component.id,
+            )
+        )
     return issues
 
 
@@ -821,15 +968,21 @@ def _column_issues(
     use: _Use, at: tuple[Segment, ...], name: str, column: DataColumn
 ) -> list[Issue]:
     """E162 for a column that does not hold numbers, that declares no unit for the time the
-    setting takes, or whose largest value is not a finite number of seconds in its unit
+    setting takes or a unit where it takes plain numbers (#358), or whose largest value is
+    not a finite number of seconds in its unit
     (spec 1 "Distributions"; AKS-113, Codex on PR #37)."""
     problem, hint = None, ""
     if column.type != "number":
         problem = "holds text" if column.type == "text" else "holds no values"
         problem += ", but an empirical distribution samples numbers"
         hint = "Name a column of numbers, or import the file again with its numbers."
+    elif use.dimension is Dimension.DIMENSIONLESS:
+        # An attribute's distribution takes plain numbers (#358; review of PR #402).
+        if column.unit is not None:
+            problem = f"declares the unit {column.unit!r}, but the setting takes plain numbers"
+            hint = "Name a column of plain numbers, or import the file again without a unit."
     elif column.unit is None:
-        # Every distribution setting in Phase 1 is a time (spec 1 "Distributions").
+        # The setting takes a time (its dimension in the catalogue).
         problem = "holds plain numbers, but the setting takes a time"
         hint = (
             "Import the file again, declaring the column's time unit (s, min, h or d), or "

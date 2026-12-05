@@ -16,6 +16,7 @@ from ithax.model.catalogue import (
     PROCESS_TYPES,
     FieldKind,
 )
+from ithax.model.exact import to_float
 from ithax.model.issues import Issue
 from ithax.model.model import (
     Component,
@@ -147,14 +148,22 @@ def _field_expects(distribution: Distribution, name: str, dimension: Dimension) 
 def _fields(
     model: Model, distribution: Distribution, dimension: Dimension, case: _Case
 ) -> dict[str, Fraction] | None:
-    """The named fields of ``distribution`` in the case; ``None`` if one cannot be read."""
+    """The named fields of ``distribution`` in the case; ``None`` if one cannot be read or
+    is beyond the floats, so every field it gives converts with ``_admitted``."""
     fields: dict[str, Fraction] = {}
     for name, value in distribution.fields.items():
         number = _exact(model, value, _field_expects(distribution, name, dimension), case)
-        if number is None:
-            return None
+        if number is None or to_float(number) is None:
+            return None  # beyond the floats: E123 already (review of PR #402)
         fields[name] = number
     return fields
+
+
+def _admitted(field: Fraction) -> float:
+    """A field ``_fields`` gave, as a float: within the floats by its check."""
+    converted = to_float(field)
+    assert converted is not None
+    return converted
 
 
 def _normal_below_zero(mean: float, sd: float) -> float:
@@ -208,13 +217,13 @@ def _theoretical_mean(
         mean = (low + mode + high) / 3 if low <= mode <= high else None
     elif name == "normal":
         if fields["sd"] > 0:
-            mean = _clipped_normal_mean(float(fields["mean"]), float(fields["sd"]))
+            mean = _clipped_normal_mean(_admitted(fields["mean"]), _admitted(fields["sd"]))
     elif name == "lognormal":
         mean = fields["mean"] if fields["mean"] > 0 and fields["sd"] > 0 else None
     elif name == "weibull":
         shape, scale = fields["shape"], fields["scale"]
         if shape > 0 and scale > 0:
-            mean = float(scale) * math.gamma(1 + 1 / float(shape))
+            mean = _admitted(scale) * math.gamma(1 + 1 / _admitted(shape))
     elif values:  # empirical with `values`; with `data` the column is not read here
         mean = sum(values, Fraction(0)) / len(values)
     if isinstance(mean, float):
@@ -849,9 +858,9 @@ def clipping_issues(model: Model) -> list[Issue]:
                 if fields is None:
                     break
                 mean, sd = fields["mean"], fields["sd"]
-                if sd <= 0 or _normal_below_zero(float(mean), float(sd)) <= CLIPPED_SHARE:
+                if sd <= 0 or _normal_below_zero(_admitted(mean), _admitted(sd)) <= CLIPPED_SHARE:
                     continue
-                issues.append(_clipping_issue(use, float(mean), float(sd), case))
+                issues.append(_clipping_issue(use, _admitted(mean), _admitted(sd), case))
                 break
     return issues
 
@@ -933,3 +942,40 @@ def empty_model_issues(model: Model) -> list[Issue]:
             "are the smallest model that runs.",
         )
     ]
+
+
+# The setting that names the attribute an item is read by, per type and its word (#358).
+_ATTRIBUTE_READERS = {
+    "server": ("discipline", "priority", "priority_attribute"),
+    "queue": ("discipline", "priority", "priority_attribute"),
+    "branch": ("rule", "attribute", "attribute"),
+}
+
+
+def unknown_attribute_issues(model: Model) -> list[Issue]:
+    """W501 (#358) for a ``priority_attribute`` or a branch's ``attribute`` that no source
+    gives: every item reads it as 0, so a priority serves first in first out and a branch
+    sends every item down the route that matches 0, else its last route."""
+    given = {
+        str(name)
+        for component in model.components
+        if component.type == "source" and isinstance(component.settings.get("attributes"), Mapping)
+        for name in component.settings["attributes"]  # type: ignore[union-attr]
+    }
+    issues: list[Issue] = []
+    for index, component in enumerate(model.components):
+        setting, word, name_setting = _ATTRIBUTE_READERS.get(component.type, ("", "", ""))
+        name = component.settings.get(name_setting) if setting else None
+        if component.settings.get(setting) != word or not isinstance(name, str) or name in given:
+            continue
+        issues.append(
+            _issue(
+                "W501",
+                ("components", index, "params", name_setting),
+                f"No source gives the attribute {_quote(name)} that the '{name_setting}' of "
+                f"{_quote(component.id)} names, so every item reads it as 0.",
+                f"Add {_quote(name)} to a source's 'attributes', or correct its spelling.",
+                component.id,
+            )
+        )
+    return issues

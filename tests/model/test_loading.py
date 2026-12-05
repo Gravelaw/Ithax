@@ -731,7 +731,7 @@ def test_weights_are_required_for_the_probability_rule_only() -> None:
                 "params": {
                     "capacity": 1,
                     "service": {"dist": "constant", "value": "1 s"},
-                    "discipline": "priority",
+                    "discipline": "random",
                 },
             },
             "discipline",
@@ -1208,7 +1208,7 @@ def test_a_wrong_word_is_quoted_plainly(value: object, shown: str) -> None:
     issue = only_issue(document)
     assert issue.code == "E123"
     assert f", {shown} is not allowed" in issue.message
-    assert "'fifo' or 'lifo'" in issue.message
+    assert "'fifo', 'lifo' or 'priority'" in issue.message
 
 
 def test_loading_does_not_change_the_document() -> None:
@@ -1255,3 +1255,18 @@ def test_a_file_nested_past_64_levels_is_e100_naming_the_limit(levels: int) -> N
 
 def test_seed_limit_fits_a_signed_64_bit_integer() -> None:
     assert SEED_LIMIT == 2**63
+
+
+@pytest.mark.parametrize("length", ["2e-323 s", "5e-324 s", "1e-321 s"])
+def test_a_default_record_interval_never_rounds_to_0(length: str) -> None:
+    """#394: ``length`` / 200 underflows to 0 s for a length below 200 times the smallest
+    float, and E170 then refused an interval the file never set. The default is at least
+    the smallest positive float (spec 1 "Experiments"), so the run still samples."""
+    document = coffee()
+    document["experiments"][0].update(length=length, warmup="0 s")
+    document["experiments"][0].pop("record_interval", None)
+    result = load_document(document)
+    assert [issue.code for issue in result.issues] == []
+    assert result.model is not None
+    interval = result.model.experiments[0].record_interval.magnitude
+    assert interval == max(float(length.split()[0]) / 200, 5e-324) > 0

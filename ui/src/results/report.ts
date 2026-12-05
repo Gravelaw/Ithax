@@ -137,6 +137,22 @@ export function reportBlocks(
   }
 
   for (const { scenario, search } of searchesOf(summary)) {
+    const front = search.front;
+    if (front !== null) {
+      heading(scenario === null ? "Trade-off" : `Trade-off in scenario ${scenario}`);
+      if (front.basis !== null) line(front.basis);
+      for (const point of front.points) {
+        const setting = point.variables
+          .map(([name, value]) => `${name} ${figures(value, 4)}`)
+          .join(", ");
+        const values = point.values.map((value, column) => {
+          const half = point.halfWidths[column];
+          const range = half === null || half === undefined ? "" : ` ± ${figures(half, 3)}`;
+          return `${front.objectives[column]} ${figures(value, 4)}${range}`;
+        });
+        line(`${setting}: ${values.join(", ")}`);
+      }
+    }
     heading(scenario === null ? "All trials" : `All trials in scenario ${scenario}`);
     if (search.selection !== null) line(`Selection: ${search.selection}`);
     for (const trial of search.trials) {
