@@ -34,6 +34,7 @@ left half done). This test finds a call of a reader in ``ithax.service`` outside
 """
 
 import ast
+import re
 from pathlib import Path
 
 import ithax
@@ -676,3 +677,79 @@ def test_the_float_range_check_finds_what_it_should() -> None:
         "def c(x):\n    return math.isfinite(x)\n"
     )
     assert float_range_arithmetic(source) == [2, 4]
+
+
+# Whether a test's process has ended is read from /proc in one place, tests/processes.py
+# (#389: a copy without #185's ProcessLookupError handling failed CI three times). This
+# finds another read of /proc/<pid>/stat in tests, and an os.kill in a ``finally`` that is
+# not inside ``contextlib.suppress`` (a clean-up whose process may already have gone).
+PROCESSES_HELPER = TESTS / "processes.py"
+PROC_STAT = re.compile(r'f"/proc/\{\w+\}/stat"')
+
+
+def _suppressed(node: ast.With) -> bool:
+    return any(
+        isinstance(item.context_expr, ast.Call) and _called(item.context_expr) == "suppress"
+        for item in node.items
+    )
+
+
+def _is_os_kill(node: ast.AST) -> bool:
+    """``os.kill`` or ``os.killpg``: ``Popen.kill`` does nothing for a process already
+    reaped."""
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr in ("kill", "killpg")
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == "os"
+    )
+
+
+def unguarded_cleanup_kills(source: str) -> list[int]:
+    """The lines of an ``os.kill`` in a ``finally`` outside ``contextlib.suppress``."""
+    found: list[int] = []
+
+    def walk(node: ast.AST, in_finally: bool) -> None:
+        if isinstance(node, ast.With) and _suppressed(node):
+            return
+        if in_finally and isinstance(node, ast.Call) and _is_os_kill(node):
+            found.append(node.lineno)
+        if isinstance(node, ast.Try):
+            for child in [*node.body, *node.handlers, *node.orelse]:
+                walk(child, in_finally)
+            for child in node.finalbody:
+                walk(child, True)
+            return
+        for child in ast.iter_child_nodes(node):
+            walk(child, in_finally)
+
+    walk(ast.parse(source), False)
+    return found
+
+
+def test_processes_are_read_and_cleaned_up_through_one_helper() -> None:
+    reads = [
+        str(path.relative_to(TESTS))
+        for path in sorted(TESTS.rglob("*.py"))
+        if path != PROCESSES_HELPER and PROC_STAT.search(path.read_text(encoding="utf-8"))
+    ]
+    assert reads == []
+    kills = [
+        f"{path.relative_to(TESTS)}:{line}"
+        for path in sorted(TESTS.rglob("*.py"))
+        for line in unguarded_cleanup_kills(path.read_text(encoding="utf-8"))
+    ]
+    assert kills == []
+
+
+def test_unguarded_cleanup_kills_finds_a_bare_kill_in_finally_only() -> None:
+    source = (
+        "try:\n    run()\nfinally:\n    os.kill(pid, 9)\n"
+        "try:\n    run()\nfinally:\n    with contextlib.suppress(ProcessLookupError):\n"
+        "        os.kill(pid, 9)\n"
+        "os.kill(pid, 15)\n"
+        "try:\n    run()\nfinally:\n    child.kill()\n"
+        "try:\n    run()\nfinally:\n    os.killpg(group, 9)\n"
+    )
+    assert unguarded_cleanup_kills(source) == [4, 18]

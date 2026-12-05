@@ -14,6 +14,7 @@ one-line ``exec`` wrapper, and no JavaScript launch that no Python driver superv
 finding)."""
 
 import ast
+import contextlib
 import importlib.util
 import os
 import re
@@ -26,6 +27,8 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+
+from processes import kill_quietly, process_alive
 
 ROOT = Path(__file__).resolve().parent.parent
 RESEARCH = ROOT / "docs" / "research"
@@ -53,15 +56,6 @@ def wait_until(condition: Callable[[], object], timeout_s: float = TIMEOUT_S) ->
     while not condition():
         assert time.monotonic() < end, "timed out"
         time.sleep(0.02)
-
-
-def alive(pid: int) -> bool:
-    """True while ``pid`` runs; a zombie waiting for its new parent to reap it has ended."""
-    try:
-        stat = Path(f"/proc/{pid}/stat").read_text()
-    except FileNotFoundError:
-        return False
-    return stat.rsplit(")", 1)[1].split()[0] != "Z"
 
 
 SCRIPTS = {".sh", ".bash", ".zsh", ".ksh", ".fish", ".ps1", ".bat", ".cmd", ".ipynb", ".mk"}
@@ -355,10 +349,11 @@ def check_none_left(driver: subprocess.Popen[bytes], pid_files: list[Path], stat
     try:
         assert driver.wait(timeout=TIMEOUT_S) == status
         children = [int(p.read_text()) for p in pid_files if written(p)]
-        wait_until(lambda: not any(alive(pid) for pid in children), timeout_s=5.0)
+        wait_until(lambda: not any(process_alive(pid) for pid in children), timeout_s=5.0)
     finally:
         if driver.poll() is None:
-            os.killpg(driver.pid, signal.SIGKILL)
+            with contextlib.suppress(ProcessLookupError):  # it may end after the poll (#389)
+                os.killpg(driver.pid, signal.SIGKILL)
             driver.wait()
 
 
@@ -433,7 +428,7 @@ def test_a_terminated_driver_leaves_no_child(tmp_path: Path) -> None:
     pids = [tmp_path / f"pid.{n}" for n in (1, 2)]
     driver = start_driver(tmp_path, [SLEEPER.format(pid=p) for p in pids])
     wait_until(lambda: all(written(p) for p in pids))
-    assert all(alive(int(p.read_text())) for p in pids)
+    assert all(process_alive(int(p.read_text())) for p in pids)
     driver.send_signal(signal.SIGTERM)
     check_none_left(driver, pids, -signal.SIGTERM)
 
@@ -612,10 +607,10 @@ def test_a_descendant_that_ignores_sigterm_is_killed(tmp_path: Path) -> None:
     descendant = int(pid_file.read_text())
     try:
         assert outcomes[0].stopped
-        wait_until(lambda: not alive(descendant), timeout_s=5.0)
+        wait_until(lambda: not process_alive(descendant), timeout_s=5.0)
     finally:
-        if alive(descendant):
-            os.kill(descendant, signal.SIGKILL)
+        if process_alive(descendant):
+            kill_quietly(descendant, signal.SIGKILL)
 
 
 def test_an_error_in_cleanup_still_sends_sigkill(
@@ -634,7 +629,7 @@ def test_an_error_in_cleanup_still_sends_sigkill(
     child = tc.Child(["sh", "-c", STAYER.format(pid=pid, note=note)])
     with pytest.raises(PermissionError):
         tc.supervise([child], deadline_s=1.0)
-    wait_until(lambda: not alive(int(pid.read_text())), timeout_s=5.0)
+    wait_until(lambda: not process_alive(int(pid.read_text())), timeout_s=5.0)
 
 
 def test_a_child_that_cannot_be_reaped_is_reported_not_waited_on(
