@@ -703,6 +703,7 @@ function Trials({ search, scenario }: { search: Search; scenario: string | null 
             ? "The best is clearly better than the next best trial."
             : "The best cannot yet be told apart from the next best trial."}
       </p>
+      {search.selection !== null ? <p className="chart-caption">{search.selection}</p> : null}
       {search.method === "optuna" && search.tried !== null ? (
         <p className="chart-caption">
           Best of {search.tried} tried, not proven: the search samples settings, so a better one may

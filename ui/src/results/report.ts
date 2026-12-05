@@ -137,6 +137,7 @@ export function reportBlocks(
 
   for (const { scenario, search } of searchesOf(summary)) {
     heading(scenario === null ? "All trials" : `All trials in scenario ${scenario}`);
+    if (search.selection !== null) line(`Selection: ${search.selection}`);
     for (const trial of search.trials) {
       const values = search.variables
         .map((name) => {

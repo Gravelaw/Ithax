@@ -119,6 +119,9 @@ export interface Search {
   before: number | null;
   after: number | null;
   separated: boolean;
+  /** What the selection may claim, `search.selection.statement` (spec 2 "Selection"), or `null`
+   * from an older run. */
+  selection: string | null;
   variables: string[];
   trials: Trial[];
 }
@@ -185,6 +188,10 @@ function searchFrom(search: unknown): Search | null {
     before: numberOrNull(search.objective.before) ?? null,
     after: numberOrNull(search.objective.after) ?? null,
     separated: search.separated === true,
+    selection:
+      isRecord(search.selection) && typeof search.selection.statement === "string"
+        ? search.selection.statement
+        : null,
     variables,
     trials,
   };
