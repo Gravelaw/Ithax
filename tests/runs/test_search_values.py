@@ -69,3 +69,20 @@ def test_a_space_smaller_than_the_population_is_tried_whole(
     assert search["method"] == "pymoo"
     tills = [c["set"]["tills"] for c in search["candidates"]]
     assert tills[0] == 1 and sorted(tills) == list(range(1, high + 1))
+
+
+@pytest.mark.parametrize(("low", "high"), [(0.0, 1e-20), (-1e300, 1e300)], ids=["1e-20", "1e300"])
+def test_a_real_variable_of_any_scale_is_searched_beyond_its_baseline(
+    tmp_path: Path, low: float, high: float
+) -> None:
+    """Review of PR #405: pymoo's default dropped points within 1e-16 as duplicates, so a
+    range of 1e-20 ended at the baseline. Reals go to pymoo as fractions of their range,
+    and a duplicate is a decoded setting already tried."""
+    found = document(budget=8)
+    found["parameters"]["rate"] = {"value": low, "type": "number", "min": low, "max": high}
+    found["experiments"][0]["search"]["variables"] = ["rate"]
+    search = run(found, tmp_path)
+    assert search["method"] == "pymoo"
+    rates = [c["set"]["rate"] for c in search["candidates"]]
+    assert rates[0] == low and len(set(rates)) == len(rates) == 8
+    assert all(low <= rate <= high for rate in rates)

@@ -47,6 +47,15 @@ M20 close (#399) found the search still on Optuna. pymoo joined the dependencies
   For NSGA-II the offset is a float, exact while `max − min` is at most 2⁵³; beyond that the
   search moves on a coarser grid, still within the bounds. The first candidate is always the
   baseline itself.
+- In NSGA-II's space a real variable is its fraction of its range, 0 to 1, decoded as
+  `min·(1 − u) + max·u` within its bounds (which cannot overflow), so pymoo's operators work
+  at one scale whether the range is 10⁻²⁰ or 10³⁰⁰ wide (review of PR #405). TPE keeps a
+  real in its own units.
+- What counts as the same candidate is decided once, by the decoded setting the search
+  counts `budget` by: pymoo's duplicate check is `pareto.SameSetting` with that identity,
+  compared exactly, in place of pymoo's default, which dropped points within 10⁻¹⁶ of each
+  other and so ended a search over 0 to 10⁻²⁰ at its baseline. A property test checks that
+  pymoo keeps a point exactly when its setting is new.
 - NSGA-II's first population draws each integer variable uniformly over its integers, as
   pymoo's `IntegerRandomSampling` does: a rounded uniform float would give each end half
   the weight. When an integer variable has no more values than the population, its values

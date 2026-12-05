@@ -106,6 +106,7 @@ __all__ = [
     "search_method",
     "search_of",
     "search_summary",
+    "setting_codecs",
     "tpe_seed",
 ]
 
@@ -305,6 +306,33 @@ class _Codec:
             return _value(self.parameter, min(int(self.high), int(self.low) + max(0, round(raw))))
         return _value(self.parameter, min(float(self.high), max(float(self.low), float(raw))))
 
+    # NSGA-II's space: an integer as its offset, a real as its fraction of its range, so
+    # pymoo's operators work at one scale whatever the variable's (review of PR #405).
+
+    def unit_upper(self) -> float:
+        """NSGA-II's upper bound; its lower bound is 0."""
+        return float(self.upper()) if self.integer else 1.0
+
+    def to_unit(self, value: ParameterValue) -> float:
+        if self.integer:
+            return float(self.encode(value))
+        # Halves, so neither the difference nor the span overflows near the float limit.
+        low, number = float(self.low) / 2, float(_number(value)) / 2
+        span = float(self.high) / 2 - low
+        return min(1.0, max(0.0, (number - low) / span)) if span > 0 else 0.0
+
+    def from_unit(self, raw: float) -> ParameterValue:
+        if self.integer:
+            return self.decode(raw)
+        fraction = min(1.0, max(0.0, raw))
+        found = float(self.low) * (1 - fraction) + float(self.high) * fraction
+        return self.decode(found)
+
+
+def setting_codecs(parameters: Sequence[Parameter]) -> list[_Codec]:
+    """The codecs of a search's variables, in ``variables`` order."""
+    return [_Codec(parameter) for parameter in parameters]
+
 
 def _value(parameter: Parameter, raw: int | float) -> ParameterValue:
     """A suggested or enumerated value as the parameter's type holds it."""
@@ -453,7 +481,7 @@ class _Searcher:
         self.workdir = workdir
         self.evaluate = evaluate
         self.parameters = [model.parameters[name] for name in self.search.variables]
-        self.codecs = [_Codec(parameter) for parameter in self.parameters]
+        self.codecs = setting_codecs(self.parameters)
         self.judge = _Judge(model, self.search, self.experiment.confidence)
         self.method = search_method(model, self.search)
         count = combination_count(model, self.search)
@@ -550,20 +578,21 @@ class _Searcher:
     def _driver(self) -> pareto.NsgaII:
         """pymoo's NSGA-II on the variables, the baseline first (#401)."""
         space = pareto.Space(
-            lows=tuple(float(codec.lower()) for codec in self.codecs),
-            highs=tuple(float(codec.upper()) for codec in self.codecs),
+            lows=(0.0,) * len(self.codecs),
+            highs=tuple(codec.unit_upper() for codec in self.codecs),
             integer=tuple(codec.integer for codec in self.codecs),
         )
+        first = [
+            codec.to_unit(value) for codec, value in zip(self.codecs, self.baseline(), strict=True)
+        ]
         return pareto.NsgaII(
             space,
             objectives=len(self.judge.goals),
             constraints=len(self.judge.constraints),
             population=pareto.population_size(self.search.budget),
             seed=tpe_seed(self.experiment.seed),
-            first=[
-                float(codec.encode(value))
-                for codec, value in zip(self.codecs, self.baseline(), strict=True)
-            ],
+            first=first,
+            same=lambda raw: self.unscaled(raw, first=list(raw) == first),
         )
 
     def nsga_ii(self) -> tuple[bool, int]:
@@ -585,7 +614,7 @@ class _Searcher:
                 if len(self.candidates) >= self.search.budget or asks >= limit:
                     return True, asks
                 asks += 1
-                values = self.decoded(raw, first=asks == 1)
+                values = self.unscaled(raw, first=asks == 1)
                 candidate = seen.get(values) or self.add(values)
                 if candidate is None:
                     return False, asks
@@ -643,6 +672,14 @@ class _Searcher:
         if first:
             return self.baseline()
         return tuple(codec.decode(number) for codec, number in zip(self.codecs, raw, strict=True))
+
+    def unscaled(self, raw: Sequence[float], *, first: bool) -> tuple[ParameterValue, ...]:
+        """A point of NSGA-II's space as the variables' values: the setting the search
+        counts once, and the one pymoo's duplicate check compares; the first candidate is
+        the baseline, exactly."""
+        if first:
+            return self.baseline()
+        return tuple(codec.from_unit(value) for codec, value in zip(self.codecs, raw, strict=True))
 
     def _suggest(self, trial: Trial, name: str, codec: _Codec) -> int | float:
         if codec.integer:

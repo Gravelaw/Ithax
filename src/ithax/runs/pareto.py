@@ -34,7 +34,7 @@ mean is negated), so "better" is "smaller" in every place. Nothing here runs a m
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 from typing import Any
@@ -42,7 +42,9 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 from pymoo.algorithms.moo.nsga2 import NSGA2
+from pymoo.core.duplicate import DuplicateElimination
 from pymoo.core.evaluator import Evaluator
+from pymoo.core.population import Population
 from pymoo.core.problem import Problem
 from pymoo.core.repair import Repair
 from pymoo.core.sampling import Sampling
@@ -55,6 +57,7 @@ __all__ = [
     "FRONT_BASIS",
     "LARGE_MARGIN",
     "NsgaII",
+    "SameSetting",
     "Space",
     "Stopped",
     "crowding",
@@ -193,6 +196,8 @@ def to_confirm(
 
 #: Points as pymoo holds them: one row per point, one column per variable.
 Points = npt.NDArray[np.float64]
+#: One flag per point, as pymoo's duplicate check marks them.
+Flags = npt.NDArray[np.bool_]
 
 
 @dataclass(frozen=True)
@@ -275,6 +280,30 @@ class _FirstThenUniform(Sampling):  # type: ignore[misc]  # pymoo is untyped
         points[len(points) - rows :, column] = random_state.permutation(dealt)
 
 
+class SameSetting(DuplicateElimination):  # type: ignore[misc]  # pymoo is untyped
+    """pymoo's duplicate check by the caller's identity of a point (review of PR #405): a
+    point is a duplicate when ``same`` gives it the key of a point kept before it, or of one
+    in the population it is checked against; keys are compared exactly. pymoo's default
+    dropped any point within 1e-16 of another, whatever the variable's scale."""
+
+    def __init__(self, same: Callable[[tuple[float, ...]], Hashable]) -> None:
+        super().__init__()
+        self.same = same
+
+    def _key(self, point: Sequence[float]) -> Hashable:
+        return self.same(tuple(float(value) for value in point))
+
+    def _do(self, pop: Population, other: Population | None, is_duplicate: Flags) -> Flags:
+        seen = set() if other is None else {self._key(point) for point in other.get("X")}
+        for index, point in enumerate(pop.get("X")):
+            key = self._key(point)
+            if key in seen:
+                is_duplicate[index] = True
+            else:
+                seen.add(key)
+        return is_duplicate
+
+
 class NsgaII:
     """pymoo's NSGA-II on ``space``, asked for a population of points at a time and told
     their objectives and constraint margins."""
@@ -288,6 +317,7 @@ class NsgaII:
         population: int,
         seed: int,
         first: Sequence[float] | None = None,
+        same: Callable[[tuple[float, ...]], Hashable] = tuple,
     ) -> None:
         self.problem = Problem(
             n_var=len(space.lows),
@@ -297,7 +327,12 @@ class NsgaII:
             xu=np.asarray(space.highs, dtype=float),
         )
         sampling = _FirstThenUniform(first, space.integer, space)
-        self.algorithm = NSGA2(pop_size=population, sampling=sampling, repair=_Round(space.integer))
+        self.algorithm = NSGA2(
+            pop_size=population,
+            sampling=sampling,
+            repair=_Round(space.integer),
+            eliminate_duplicates=SameSetting(same),
+        )
         self.algorithm.setup(self.problem, termination=NoTermination(), seed=seed, verbose=False)
         self.asked: Any = None
 
