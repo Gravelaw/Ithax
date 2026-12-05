@@ -37,7 +37,6 @@ from typing import Any
 
 from ithax.model.catalogue import BlockType
 from ithax.model.issues import Issue, pointer
-from ithax.model.migration import minor_below
 from ithax.model.schema import newer_minor, schema_pass
 
 __all__ = [
@@ -835,17 +834,13 @@ def _rejection(index: int, message: str, hint: str) -> EditOutcome:
 
 
 def _raise_version(model: Mapping[str, Any], result: Model) -> None:
-    """Raises ``result``'s format version to the minor that added a component type or
-    setting the edits brought in, when the file is older (spec 1 "Versioning"; review of
-    PR #387); otherwise the file keeps its version. A newer feature the file already held
-    below its minor is left to the schema pass, as before."""
+    """Raises ``result``'s format version to the lowest minor that has every key the edits
+    brought in, when the file's minor does not (spec 1 "Versioning"; review of PR #387);
+    otherwise the file keeps its version. A file already out of step before the edits is
+    left to the schema pass, so its own problem is named."""
     needed = newer_minor(result)
-    if needed is None or not minor_below(result.get("format_version"), "0", needed):
-        return
-    held = newer_minor(model)
-    if held is not None and minor_below(model.get("format_version"), "0", held):
-        return  # the file was already out of step before these edits
-    result["format_version"] = f"0.{needed}"
+    if needed is not None and newer_minor(model) is None:
+        result["format_version"] = f"0.{needed}"
 
 
 def apply_edits(

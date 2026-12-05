@@ -3,6 +3,7 @@ D13, #239; judge decision on #359): an older file holding either is E100; ``per_
 true or false; ``preventive`` has an ``age`` above 0 s and a ``duration``; W203 is silent
 for a failure with ``per_unit``."""
 
+import copy
 import json
 from pathlib import Path
 from typing import Any
@@ -222,3 +223,13 @@ def test_w201_keeps_a_tiny_survival_that_a_long_replacement_brings_back() -> Non
         "duration": {"dist": "constant", "value": "1e308 s"},
     }
     assert [code for code, _ in codes(document)] == ["W201"]
+
+
+def test_two_failures_on_one_server_are_e125_so_w201_never_counts_them() -> None:
+    """Review of PR #388: a second ``per_unit`` failure on the same server is E125, so
+    W201's capacity never sees more failure processes than units."""
+    document = loaded("failure_per_unit", {"dist": "constant", "value": "1.5 min"})
+    second = copy.deepcopy(document["components"][2])
+    second["id"] = "wear_2"
+    document["components"].append(second)
+    assert codes(document) == [("E125", "/components/4/params/target")]
