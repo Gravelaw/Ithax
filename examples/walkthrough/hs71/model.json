@@ -1,0 +1,136 @@
+{
+  "format_version": "0.5",
+  "meta": {
+    "name": "HS71",
+    "description": "Hock and Schittkowski (1981), problem 71: a nonlinear program with a nonconvex constraint (spec 2 Benchmark definitions, M20)."
+  },
+  "domain": "optimization",
+  "run": {
+    "target": "local",
+    "fidelity": "standard",
+    "engine": "scip"
+  },
+  "variables": [
+    {
+      "id": "x1",
+      "type": "continuous",
+      "lower": 1,
+      "upper": 5
+    },
+    {
+      "id": "x2",
+      "type": "continuous",
+      "lower": 1,
+      "upper": 5
+    },
+    {
+      "id": "x3",
+      "type": "continuous",
+      "lower": 1,
+      "upper": 5
+    },
+    {
+      "id": "x4",
+      "type": "continuous",
+      "lower": 1,
+      "upper": 5
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": {
+      "sum": [
+        {
+          "product": [
+            {
+              "variable": "x1"
+            },
+            {
+              "variable": "x4"
+            },
+            {
+              "sum": [
+                {
+                  "variable": "x1"
+                },
+                {
+                  "variable": "x2"
+                },
+                {
+                  "variable": "x3"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "variable": "x3"
+        }
+      ]
+    }
+  },
+  "constraints": [
+    {
+      "id": "product",
+      "expression": {
+        "product": [
+          {
+            "variable": "x1"
+          },
+          {
+            "variable": "x2"
+          },
+          {
+            "variable": "x3"
+          },
+          {
+            "variable": "x4"
+          }
+        ]
+      },
+      "op": ">=",
+      "rhs": 25
+    },
+    {
+      "id": "squares",
+      "expression": {
+        "sum": [
+          {
+            "power": [
+              {
+                "variable": "x1"
+              },
+              2
+            ]
+          },
+          {
+            "power": [
+              {
+                "variable": "x2"
+              },
+              2
+            ]
+          },
+          {
+            "power": [
+              {
+                "variable": "x3"
+              },
+              2
+            ]
+          },
+          {
+            "power": [
+              {
+                "variable": "x4"
+              },
+              2
+            ]
+          }
+        ]
+      },
+      "op": "==",
+      "rhs": 40
+    }
+  ]
+}

@@ -1,0 +1,266 @@
+{
+  "format_version": "0.7",
+  "meta": {
+    "name": "Forty-item knapsack"
+  },
+  "domain": "optimization",
+  "variables": [
+    {
+      "id": "item0",
+      "type": "binary"
+    },
+    {
+      "id": "item1",
+      "type": "binary"
+    },
+    {
+      "id": "item2",
+      "type": "binary"
+    },
+    {
+      "id": "item3",
+      "type": "binary"
+    },
+    {
+      "id": "item4",
+      "type": "binary"
+    },
+    {
+      "id": "item5",
+      "type": "binary"
+    },
+    {
+      "id": "item6",
+      "type": "binary"
+    },
+    {
+      "id": "item7",
+      "type": "binary"
+    },
+    {
+      "id": "item8",
+      "type": "binary"
+    },
+    {
+      "id": "item9",
+      "type": "binary"
+    },
+    {
+      "id": "item10",
+      "type": "binary"
+    },
+    {
+      "id": "item11",
+      "type": "binary"
+    },
+    {
+      "id": "item12",
+      "type": "binary"
+    },
+    {
+      "id": "item13",
+      "type": "binary"
+    },
+    {
+      "id": "item14",
+      "type": "binary"
+    },
+    {
+      "id": "item15",
+      "type": "binary"
+    },
+    {
+      "id": "item16",
+      "type": "binary"
+    },
+    {
+      "id": "item17",
+      "type": "binary"
+    },
+    {
+      "id": "item18",
+      "type": "binary"
+    },
+    {
+      "id": "item19",
+      "type": "binary"
+    },
+    {
+      "id": "item20",
+      "type": "binary"
+    },
+    {
+      "id": "item21",
+      "type": "binary"
+    },
+    {
+      "id": "item22",
+      "type": "binary"
+    },
+    {
+      "id": "item23",
+      "type": "binary"
+    },
+    {
+      "id": "item24",
+      "type": "binary"
+    },
+    {
+      "id": "item25",
+      "type": "binary"
+    },
+    {
+      "id": "item26",
+      "type": "binary"
+    },
+    {
+      "id": "item27",
+      "type": "binary"
+    },
+    {
+      "id": "item28",
+      "type": "binary"
+    },
+    {
+      "id": "item29",
+      "type": "binary"
+    },
+    {
+      "id": "item30",
+      "type": "binary"
+    },
+    {
+      "id": "item31",
+      "type": "binary"
+    },
+    {
+      "id": "item32",
+      "type": "binary"
+    },
+    {
+      "id": "item33",
+      "type": "binary"
+    },
+    {
+      "id": "item34",
+      "type": "binary"
+    },
+    {
+      "id": "item35",
+      "type": "binary"
+    },
+    {
+      "id": "item36",
+      "type": "binary"
+    },
+    {
+      "id": "item37",
+      "type": "binary"
+    },
+    {
+      "id": "item38",
+      "type": "binary"
+    },
+    {
+      "id": "item39",
+      "type": "binary"
+    }
+  ],
+  "objective": {
+    "sense": "maximize",
+    "linear": {
+      "item0": 70,
+      "item1": 46,
+      "item2": 22,
+      "item3": 87,
+      "item4": 63,
+      "item5": 39,
+      "item6": 15,
+      "item7": 80,
+      "item8": 56,
+      "item9": 32,
+      "item10": 8,
+      "item11": 73,
+      "item12": 49,
+      "item13": 25,
+      "item14": 90,
+      "item15": 66,
+      "item16": 42,
+      "item17": 18,
+      "item18": 83,
+      "item19": 59,
+      "item20": 35,
+      "item21": 11,
+      "item22": 76,
+      "item23": 52,
+      "item24": 28,
+      "item25": 93,
+      "item26": 69,
+      "item27": 45,
+      "item28": 21,
+      "item29": 86,
+      "item30": 62,
+      "item31": 38,
+      "item32": 14,
+      "item33": 79,
+      "item34": 55,
+      "item35": 31,
+      "item36": 7,
+      "item37": 72,
+      "item38": 48,
+      "item39": 24
+    }
+  },
+  "constraints": [
+    {
+      "id": "weight",
+      "linear": {
+        "item0": 65,
+        "item1": 30,
+        "item2": 92,
+        "item3": 57,
+        "item4": 22,
+        "item5": 84,
+        "item6": 49,
+        "item7": 14,
+        "item8": 76,
+        "item9": 41,
+        "item10": 6,
+        "item11": 68,
+        "item12": 33,
+        "item13": 95,
+        "item14": 60,
+        "item15": 25,
+        "item16": 87,
+        "item17": 52,
+        "item18": 17,
+        "item19": 79,
+        "item20": 44,
+        "item21": 9,
+        "item22": 71,
+        "item23": 36,
+        "item24": 98,
+        "item25": 63,
+        "item26": 28,
+        "item27": 90,
+        "item28": 55,
+        "item29": 20,
+        "item30": 82,
+        "item31": 47,
+        "item32": 12,
+        "item33": 74,
+        "item34": 39,
+        "item35": 4,
+        "item36": 66,
+        "item37": 31,
+        "item38": 93,
+        "item39": 58
+      },
+      "op": "<=",
+      "rhs": 1036
+    }
+  ],
+  "solver": {
+    "mip_gap": 0.05
+  }
+}
