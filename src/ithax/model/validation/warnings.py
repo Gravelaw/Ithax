@@ -559,7 +559,7 @@ def _schedule_segments(
 
 
 def _age_cycle(
-    distribution: Distribution, fields: Mapping[str, Fraction], age: Fraction
+    distribution: Distribution, fields: Mapping[str, Fraction], age: Fraction, replacing: Fraction
 ) -> tuple[Fraction, Fraction, Fraction] | None:
     """For a life X of ``distribution`` replaced at ``age``: E[min(X, age)], the mean time
     up in a cycle, P(X < age), the chance the cycle ends in a failure, and P(X >= age), each
@@ -581,7 +581,7 @@ def _age_cycle(
         failed = (age - low) / width
         return low + (width**2 - (high - age) ** 2) / (2 * width), failed, 1 - failed
     if distribution.dist == "exponential" and fields["mean"] > 0:
-        failed, survived = _failed_before(age / fields["mean"])
+        failed, survived = _failed_before(age / fields["mean"], replacing / fields["mean"])
         return fields["mean"] * failed, failed, survived
     return None
 
@@ -591,25 +591,37 @@ def _age_cycle(
 _SERIES_BELOW = Fraction(1, 100_000)
 
 
-#: Above this ratio the chance of reaching the replacement age is taken as 0.
-_SURVIVAL_ABOVE = Fraction(2000)
+#: A survival whose part of the down share, survival times the replacement over the mean
+#: life, is below 2^-1200 is taken as 0: far below any float, so it cannot move a
+#: comparison of means built from floats (review of PR #388).
+_NEGLIGIBLE_LOG = 1200 * math.log(2)
 
 
-def _failed_before(ratio: Fraction) -> tuple[Fraction, Fraction]:
+def _ln(value: Fraction) -> float:
+    """The natural log of a positive fraction, from its whole numerator and denominator, so
+    it neither overflows nor underflows."""
+    return math.log(value.numerator) - math.log(value.denominator)
+
+
+def _failed_before(ratio: Fraction, weight: Fraction) -> tuple[Fraction, Fraction]:
     """P(X < age) = 1 - exp(-ratio) and P(X >= age) = exp(-ratio) for an exponential life,
     ratio = age / mean, each kept apart so neither is lost by rounding the other (reviews
     of PR #388): a small ratio by its series, exactly; otherwise the survival as a power of
     a float ``exp`` of a part of the ratio no larger than 700, which a float holds to full
-    precision; beyond a ratio of 2,000 the survival is below 1e-868, which cannot move a
-    mean of finite floats, and is taken as 0."""
+    precision. ``weight`` is the replacement over the mean life, by which the survival enters
+    the down share: the survival is taken as 0 only where that product is below 2^-1200,
+    a bound from the cycle's own inputs."""
     if ratio < _SERIES_BELOW:
         failed = ratio - ratio**2 / 2 + ratio**3 / 6
         return failed, 1 - failed
-    if ratio > _SURVIVAL_ABOVE:
-        return Fraction(1), Fraction(0)
     if ratio <= 700:  # each from its own float function, both to full precision
         shown = float(ratio)
         return Fraction(-math.expm1(-shown)), Fraction(math.exp(-shown))
+    # Beyond 700 the survival is below 1e-304 of a cycle's uptime; it still counts where
+    # the replacement is long enough to bring it into the down share.
+    limit = Fraction(max(700.0, _ln(weight) + _NEGLIGIBLE_LOG)) if weight > 0 else Fraction(700)
+    if ratio > limit:
+        return Fraction(1), Fraction(0)
     parts = math.ceil(ratio / 700)
     survived = Fraction(math.exp(-float(ratio / parts))) ** parts
     return 1 - survived, survived
@@ -635,7 +647,7 @@ def _down_share(model: Model, failure: Component, case: _Case) -> Fraction | Non
         replacing = _mean(model, duration, Dimension.TIME, case)
         cycle = None
         if age is not None and age > 0 and fields is not None:  # E123 otherwise
-            cycle = _age_cycle(up, fields, age)
+            cycle = _age_cycle(up, fields, age, replacing if replacing is not None else Fraction(0))
         if cycle is None or replacing is None:
             return None
         up_mean, failed, survived = cycle
