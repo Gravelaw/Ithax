@@ -150,6 +150,10 @@ that reads input, and say whether the shared helper was bypassed:
   time that bounds a run or a statistic must lie on it; when it defines references between
   parts, name every graph they form, its cycle rule and its issue code (spec 5 v0.3, PR #241,
   four findings in two rounds).
+- in spec 1 "Versioning", a reader-version phrase ("This reader is version", "so it opens 0.0
+  to", "a new project ... gets the reader's version") that does not name
+  `migration.FORMAT_VERSION`, or a second copy of the paragraph left by a merge of main across a
+  format bump (`tests/test_docs.py`; review of #380).
 - in a spec, a word with a fixed meaning that can also be a user's identifier: a reference
   field that takes either an id or a literal (`parent: "world"`), a stream key or metric prefix
   shaped like an id, or a user id written verbatim into an engine's input, where the engine's

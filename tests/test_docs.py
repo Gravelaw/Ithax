@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from ithax.model.migration import FORMAT_VERSION
+
 ROOT = Path(__file__).resolve().parent.parent
 CLAUDE_MD = ROOT / "CLAUDE.md"
 BUILD_GUIDE = ROOT / "docs" / "specs" / "build-guide.md"
@@ -216,3 +218,37 @@ def test_the_pr_template_has_a_not_verified_line() -> None:
     """Every PR body says what was not run or not checked (P25)."""
     lines = PR_TEMPLATE.read_text(encoding="utf-8").splitlines()
     assert any(line.startswith("Not verified: ") for line in lines)
+
+
+# Spec 1 "Versioning" names the reader's format version in a few fixed phrases; a merge of
+# main across a format bump left a second, stale copy of the paragraph (review of #380). Every
+# such phrase names migration.FORMAT_VERSION, and the paragraph appears once.
+READER_PHRASES = (
+    re.compile(r"[Tt]his reader is version (\d+\.\d+)"),
+    re.compile(r"so it opens 0\.0 to (\d+\.\d+)"),
+    re.compile(r"new project\) gets the reader's version, (\d+\.\d+)"),
+)
+
+
+def reader_versions(text: str) -> list[tuple[str, str]]:
+    """Each (phrase, version) a reader-version phrase in ``text`` names."""
+    return [
+        (match.group(0), match.group(1))
+        for phrase in READER_PHRASES
+        for match in phrase.finditer(text)
+    ]
+
+
+def test_spec_1_names_the_reader_version_once_and_as_built() -> None:
+    found = reader_versions(SPEC_1.read_text(encoding="utf-8"))
+    assert len(found) == len(READER_PHRASES), found
+    assert [phrase for phrase, version in found if version != FORMAT_VERSION] == []
+
+
+def test_the_reader_version_check_finds_a_stale_copy() -> None:
+    text = (
+        "This reader is version 0.9, so it opens 0.0 to 0.9 (a). "
+        "This reader is version 0.6, so it opens 0.0 to 0.6 (b). "
+        "A file written by the service (a new project) gets the reader's version, 0.6;"
+    )
+    assert [version for _, version in reader_versions(text)] == ["0.9", "0.6", "0.9", "0.6", "0.6"]
