@@ -78,6 +78,10 @@ describe("summary.json", () => {
     const infeasible = searchSummary();
     (infeasible.search as Record<string, unknown>).status = "infeasible";
     expect(searchOf(infeasible)?.trials.some((trial) => trial.best)).toBe(false);
+    expect(searchOf(searchSummary())?.selection).toBe(
+      "No correct-selection guarantee: the search gives no indifference zone.",
+    );
+    expect(searchOf({ search: { objective: { metric: "m" } } })?.selection).toBeNull();
     expect(searchOf({ search: { objective: { metric: 3 } } })).toBeNull();
     expect(
       searchOf({
@@ -91,6 +95,7 @@ describe("summary.json", () => {
       before: null,
       after: null,
       separated: false,
+      selection: null,
       variables: ["constructor"],
       trials: [
         {

@@ -16,7 +16,6 @@ from ithax.model.catalogue import (
     PROCESS_TYPES,
     FieldKind,
 )
-from ithax.model.exact import reported
 from ithax.model.issues import Issue
 from ithax.model.model import (
     Component,
@@ -561,27 +560,29 @@ def _schedule_segments(
 
 def _age_cycle(
     distribution: Distribution, fields: Mapping[str, Fraction], age: Fraction
-) -> tuple[Fraction, Fraction] | None:
+) -> tuple[Fraction, Fraction, Fraction] | None:
     """For a life X of ``distribution`` replaced at ``age``: E[min(X, age)], the mean time
-    up in a cycle, and P(X < age), the chance the cycle ends in a failure (age replacement
-    as a renewal-reward process: Barlow and Proschan, chapter 4). ``None`` for a
+    up in a cycle, P(X < age), the chance the cycle ends in a failure, and P(X >= age), each
+    kept apart (age replacement as a renewal-reward process: Barlow and Proschan, chapter
+    4). ``None`` for a
     distribution other than constant, uniform or exponential."""
     if distribution.dist == "constant":
         value = fields["value"]
-        return (value, Fraction(1)) if value < age else (age, Fraction(0))
+        return (value, Fraction(1), Fraction(0)) if value < age else (age, Fraction(0), Fraction(1))
     if distribution.dist == "uniform":
         low, high = fields["min"], fields["max"]
         if high <= low:  # E160 when below; equal is the constant ``low``
-            return (low, Fraction(1)) if low < age else (age, Fraction(0))
+            return (low, Fraction(1), Fraction(0)) if low < age else (age, Fraction(0), Fraction(1))
         if age <= low:
-            return age, Fraction(0)
+            return age, Fraction(0), Fraction(1)
         if age >= high:
-            return (low + high) / 2, Fraction(1)
+            return (low + high) / 2, Fraction(1), Fraction(0)
         width = high - low
-        return low + (width**2 - (high - age) ** 2) / (2 * width), (age - low) / width
+        failed = (age - low) / width
+        return low + (width**2 - (high - age) ** 2) / (2 * width), failed, 1 - failed
     if distribution.dist == "exponential" and fields["mean"] > 0:
-        failed = _failed_before(age / fields["mean"])
-        return fields["mean"] * failed, failed
+        failed, survived = _failed_before(age / fields["mean"])
+        return fields["mean"] * failed, failed, survived
     return None
 
 
@@ -590,15 +591,28 @@ def _age_cycle(
 _SERIES_BELOW = Fraction(1, 100_000)
 
 
-def _failed_before(ratio: Fraction) -> Fraction:
-    """P(X < age) = 1 - exp(-ratio) for an exponential life, ratio = age / mean, without a
-    float underflow or overflow (review of PR #388): a small ratio by its series, exactly,
-    a large one through ``model.exact`` (beyond a float, a failure comes first for
-    certain)."""
+#: Above this ratio the chance of reaching the replacement age is taken as 0.
+_SURVIVAL_ABOVE = Fraction(2000)
+
+
+def _failed_before(ratio: Fraction) -> tuple[Fraction, Fraction]:
+    """P(X < age) = 1 - exp(-ratio) and P(X >= age) = exp(-ratio) for an exponential life,
+    ratio = age / mean, each kept apart so neither is lost by rounding the other (reviews
+    of PR #388): a small ratio by its series, exactly; otherwise the survival as a power of
+    a float ``exp`` of a part of the ratio no larger than 700, which a float holds to full
+    precision; beyond a ratio of 2,000 the survival is below 1e-868, which cannot move a
+    mean of finite floats, and is taken as 0."""
     if ratio < _SERIES_BELOW:
-        return ratio - ratio**2 / 2 + ratio**3 / 6
-    shown = reported(ratio)
-    return Fraction(1) if shown is None else Fraction(-math.expm1(-shown))
+        failed = ratio - ratio**2 / 2 + ratio**3 / 6
+        return failed, 1 - failed
+    if ratio > _SURVIVAL_ABOVE:
+        return Fraction(1), Fraction(0)
+    if ratio <= 700:  # each from its own float function, both to full precision
+        shown = float(ratio)
+        return Fraction(-math.expm1(-shown)), Fraction(math.exp(-shown))
+    parts = math.ceil(ratio / 700)
+    survived = Fraction(math.exp(-float(ratio / parts))) ** parts
+    return 1 - survived, survived
 
 
 def _down_share(model: Model, failure: Component, case: _Case) -> Fraction | None:
@@ -624,8 +638,8 @@ def _down_share(model: Model, failure: Component, case: _Case) -> Fraction | Non
             cycle = _age_cycle(up, fields, age)
         if cycle is None or replacing is None:
             return None
-        up_mean, failed = cycle
-        down_mean = failed * down_mean + (1 - failed) * replacing
+        up_mean, failed, survived = cycle
+        down_mean = failed * down_mean + survived * replacing
     if up_mean + down_mean <= 0:
         return None
     return down_mean / (up_mean + down_mean)
