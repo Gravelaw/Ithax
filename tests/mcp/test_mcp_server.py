@@ -187,7 +187,7 @@ def test_python_dash_m_ithax_mcp_starts_the_service_on_demand(tmp_path: Path) ->
         anyio.run(session)
         assert seen["before"] is None
         assert seen["error"] is False
-        assert {engine["name"] for engine in seen["engines"]} == {"highs", "simpy"}
+        assert {engine["name"] for engine in seen["engines"]} == {"highs", "scip", "simpy"}
         assert seen["during"] is not None
         # The service outlives the MCP server that started it (spec 3 "Lifetime").
         info = read_service_file(config_dir)

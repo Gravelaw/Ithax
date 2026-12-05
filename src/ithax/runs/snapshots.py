@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -27,12 +27,12 @@ import numpy
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from ithax.model.catalogue import PROCESS_TYPES, SettingKind
 from ithax.model.data import DataIndex, fits_in_seconds
 from ithax.model.data_files import UnreadableData, read_table
 from ithax.model.issues import Issue, pointer
-from ithax.model.model import Component, Distribution, Model
+from ithax.model.model import Model
 from ithax.model.units import Dimension, parse_quantity
+from ithax.model.validation import data_references
 
 __all__ = [
     "DATA_FOLDER",
@@ -89,20 +89,6 @@ class ColumnSnapshot:
         }
 
 
-def _references(model: Model) -> Iterator[tuple[int, Component, str, Distribution]]:
-    """Every ``data`` distribution of the model: its component's index, the component, the
-    setting and the distribution, in component order and the type's setting order."""
-    for index, component in enumerate(model.components):
-        for spec in PROCESS_TYPES[component.type].settings:
-            value = component.settings.get(spec.name)
-            if (
-                spec.kind is SettingKind.DISTRIBUTION
-                and isinstance(value, Distribution)
-                and value.data is not None
-            ):
-                yield index, component, spec.name, value
-
-
 def read_columns(
     model: Model, data: DataIndex
 ) -> tuple[tuple[ColumnSnapshot, ...], tuple[Issue, ...]]:
@@ -112,11 +98,12 @@ def read_columns(
     columns: list[ColumnSnapshot] = []
     issues: list[Issue] = []
     files: dict[str, tuple[bytes, str] | None] = {}
-    for index, component, setting, distribution in _references(model):
-        reference = distribution.data
+    for found in data_references(model):
+        reference = found.distribution.data
         assert reference is not None
-        at = ("components", index, "params", setting, "data")
-        where = f"the '{setting}' setting of '{component.id}'"
+        at = ("components", found.index, "params", *found.setting, "data")
+        where, component_id = found.where, found.component
+        setting = ".".join(str(part) for part in found.setting)
         entry = data.file(reference.file)
         if reference.file not in files:
             files[reference.file] = _read_file(data, reference.file)
@@ -129,7 +116,7 @@ def read_columns(
             )
             issues.append(
                 _issue(
-                    component.id,
+                    component_id,
                     (*at, "file"),
                     f"In {where}, the data file '{reference.file}' {problem}, so the run "
                     "cannot copy its column.",
@@ -143,7 +130,7 @@ def read_columns(
         if values is None:  # the bytes hashed as imported, so they read as imported
             issues.append(
                 _issue(
-                    component.id,
+                    component_id,
                     (*at, "column"),
                     f"In {where}, the column '{reference.column}' of '{reference.file}' "
                     "cannot be read as numbers.",
@@ -156,7 +143,7 @@ def read_columns(
             # Checked on the values copied, whatever the index says (Codex on PR #37).
             issues.append(
                 _issue(
-                    component.id,
+                    component_id,
                     (*at, "column"),
                     f"In {where}, the column '{reference.column}' of '{reference.file}' holds "
                     f"a value too large to be a time in seconds ({largest!r} {column.unit}).",
@@ -166,7 +153,7 @@ def read_columns(
             continue
         columns.append(
             ColumnSnapshot(
-                component.id,
+                component_id,
                 setting,
                 reference.file,
                 reference.column,
@@ -211,16 +198,34 @@ def with_columns(model: Model, columns: Sequence[ColumnSnapshot]) -> Model:
     by_place: Mapping[tuple[str, str], ColumnSnapshot] = {
         (column.component, column.setting): column for column in columns
     }
-    components = []
-    for component in model.components:
-        settings = dict(component.settings)
-        for setting, value in component.settings.items():
-            column = by_place.get((component.id, setting))
-            if column is not None and isinstance(value, Distribution):
-                values = tuple(float(number) for number in column.seconds())
-                settings[setting] = dataclasses.replace(value, values=values)
-        components.append(dataclasses.replace(component, settings=settings))
+    components = list(model.components)
+    for found in data_references(model):
+        column = by_place.get((found.component, ".".join(str(part) for part in found.setting)))
+        if column is None:
+            continue
+        values = tuple(float(number) for number in column.seconds())
+        component = components[found.index]
+        settings = _replaced(
+            component.settings,
+            found.setting,
+            dataclasses.replace(found.distribution, values=values),
+        )
+        assert isinstance(settings, Mapping)
+        components[found.index] = dataclasses.replace(component, settings=settings)
     return dataclasses.replace(model, components=tuple(components))
+
+
+def _replaced(holder: object, path: Sequence[str | int], value: object) -> object:
+    """``holder`` (a mapping or a tuple of settings) with the item at ``path`` replaced,
+    nested ones included (a failure's ``preventive`` ``duration``; review of PR #388)."""
+    head, rest = path[0], path[1:]
+    if isinstance(holder, tuple):
+        assert isinstance(head, int)
+        item = value if not rest else _replaced(holder[head], rest, value)
+        return (*holder[:head], item, *holder[head + 1 :])
+    assert isinstance(holder, Mapping) and isinstance(head, str)
+    item = value if not rest else _replaced(holder[head], rest, value)
+    return {**holder, head: item}
 
 
 def write_snapshots(folder: Path, columns: Sequence[ColumnSnapshot]) -> None:

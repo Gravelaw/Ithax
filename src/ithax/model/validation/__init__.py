@@ -69,6 +69,8 @@ from ithax.model.validation._common import (
     IDENTIFIER_PATTERN,
     RESERVED_COMPONENT_IDS,
     RESERVED_SCENARIO_ID,
+    DataReference,
+    data_references,
 )
 from ithax.model.validation.engines import (
     InstalledEngine,
@@ -109,11 +111,13 @@ __all__ = [
     "IDENTIFIER_PATTERN",
     "RESERVED_COMPONENT_IDS",
     "RESERVED_SCENARIO_ID",
+    "DataReference",
     "InstalledEngine",
     "bound_issues",
     "clipping_issues",
     "connection_issues",
     "data_issues",
+    "data_references",
     "decision_issues",
     "distribution_issues",
     "distribution_mean",

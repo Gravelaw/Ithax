@@ -154,7 +154,12 @@ def test_every_phase_1_domain_has_an_installed_adapter() -> None:
     # adapters (pip install -e writes both entry points).
     from ithax.engines.registry import installed_engines
 
-    assert installed_engines() == PHASE_1_ENGINES
+    # From M20 the SCIP adapter also takes optimization models (#348).
+    assert installed_engines() == (
+        PHASE_1_ENGINES[0],
+        InstalledEngine("scip", ("optimization",)),
+        PHASE_1_ENGINES[1],
+    )
     assert set(DOMAINS) == {"process", "optimization"}
 
 
@@ -173,7 +178,7 @@ def test_run_engine_is_checked_for_optimization_from_m5() -> None:
     [issue] = result.issues
     assert (issue.code, issue.path, issue.component) == ("E102", "/run/engine", None)
     assert "'gurobi'" in issue.message and "'optimization'" in issue.message
-    assert issue.hint == "Name one of: 'highs'."
+    assert issue.hint == "Name one of: 'highs' or 'scip'."
     document["run"]["engine"] = "simpy"  # installed, but for another domain
     [issue] = load_document(document).issues
     assert (issue.code, issue.path) == ("E102", "/run/engine")

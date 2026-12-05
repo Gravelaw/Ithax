@@ -1,0 +1,79 @@
+[
+  {
+    "metric": "objective",
+    "value": 0.0,
+    "method": "sig_figs_4",
+    "source": "Derived by hand: the least x alone is 0, at (0, 2), where x + y >= 2 holds with y at its upper bound 2 and x + 3y >= 3 has room; the summary's own objective is the first objective's optimum (spec 2 'Several objectives')",
+    "milestone": "M20"
+  },
+  {
+    "metric": "trade_off.front[0].objective",
+    "value": 3.0,
+    "method": "sig_figs_4",
+    "source": "Derived by hand: below y = 0.5 the limit x + 3y >= 3 binds and above it x + y >= 2 does, so the least x for y at most e is max(2 - e, 3 - 3e), reached at y = e; the e-constraint method spans e over y's range on the front, from its least value 0 (at x = 3) to its value 2 where x is least (x = 0), in 5 steps of 0.5: (3, 0), (1.5, 0.5), (1, 1), (0.5, 1.5), (0, 2), none dominated by another (Haimes, Lasdon and Wismer 1971 for the method; docs/research/spec-2-multi-objective.md)",
+    "milestone": "M20"
+  },
+  {
+    "metric": "trade_off.front[0].y_goal",
+    "value": 0.0,
+    "method": "sig_figs_4",
+    "source": "Derived by hand: below y = 0.5 the limit x + 3y >= 3 binds and above it x + y >= 2 does, so the least x for y at most e is max(2 - e, 3 - 3e), reached at y = e; the e-constraint method spans e over y's range on the front, from its least value 0 (at x = 3) to its value 2 where x is least (x = 0), in 5 steps of 0.5: (3, 0), (1.5, 0.5), (1, 1), (0.5, 1.5), (0, 2), none dominated by another (Haimes, Lasdon and Wismer 1971 for the method; docs/research/spec-2-multi-objective.md)",
+    "milestone": "M20"
+  },
+  {
+    "metric": "trade_off.front[1].objective",
+    "value": 1.5,
+    "method": "sig_figs_4",
+    "source": "Derived by hand: below y = 0.5 the limit x + 3y >= 3 binds and above it x + y >= 2 does, so the least x for y at most e is max(2 - e, 3 - 3e), reached at y = e; the e-constraint method spans e over y's range on the front, from its least value 0 (at x = 3) to its value 2 where x is least (x = 0), in 5 steps of 0.5: (3, 0), (1.5, 0.5), (1, 1), (0.5, 1.5), (0, 2), none dominated by another (Haimes, Lasdon and Wismer 1971 for the method; docs/research/spec-2-multi-objective.md)",
+    "milestone": "M20"
+  },
+  {
+    "metric": "trade_off.front[1].y_goal",
+    "value": 0.5,
+    "method": "sig_figs_4",
+    "source": "Derived by hand: below y = 0.5 the limit x + 3y >= 3 binds and above it x + y >= 2 does, so the least x for y at most e is max(2 - e, 3 - 3e), reached at y = e; the e-constraint method spans e over y's range on the front, from its least value 0 (at x = 3) to its value 2 where x is least (x = 0), in 5 steps of 0.5: (3, 0), (1.5, 0.5), (1, 1), (0.5, 1.5), (0, 2), none dominated by another (Haimes, Lasdon and Wismer 1971 for the method; docs/research/spec-2-multi-objective.md)",
+    "milestone": "M20"
+  },
+  {
+    "metric": "trade_off.front[2].objective",
+    "value": 1.0,
+    "method": "sig_figs_4",
+    "source": "Derived by hand: below y = 0.5 the limit x + 3y >= 3 binds and above it x + y >= 2 does, so the least x for y at most e is max(2 - e, 3 - 3e), reached at y = e; the e-constraint method spans e over y's range on the front, from its least value 0 (at x = 3) to its value 2 where x is least (x = 0), in 5 steps of 0.5: (3, 0), (1.5, 0.5), (1, 1), (0.5, 1.5), (0, 2), none dominated by another (Haimes, Lasdon and Wismer 1971 for the method; docs/research/spec-2-multi-objective.md)",
+    "milestone": "M20"
+  },
+  {
+    "metric": "trade_off.front[2].y_goal",
+    "value": 1.0,
+    "method": "sig_figs_4",
+    "source": "Derived by hand: below y = 0.5 the limit x + 3y >= 3 binds and above it x + y >= 2 does, so the least x for y at most e is max(2 - e, 3 - 3e), reached at y = e; the e-constraint method spans e over y's range on the front, from its least value 0 (at x = 3) to its value 2 where x is least (x = 0), in 5 steps of 0.5: (3, 0), (1.5, 0.5), (1, 1), (0.5, 1.5), (0, 2), none dominated by another (Haimes, Lasdon and Wismer 1971 for the method; docs/research/spec-2-multi-objective.md)",
+    "milestone": "M20"
+  },
+  {
+    "metric": "trade_off.front[3].objective",
+    "value": 0.5,
+    "method": "sig_figs_4",
+    "source": "Derived by hand: below y = 0.5 the limit x + 3y >= 3 binds and above it x + y >= 2 does, so the least x for y at most e is max(2 - e, 3 - 3e), reached at y = e; the e-constraint method spans e over y's range on the front, from its least value 0 (at x = 3) to its value 2 where x is least (x = 0), in 5 steps of 0.5: (3, 0), (1.5, 0.5), (1, 1), (0.5, 1.5), (0, 2), none dominated by another (Haimes, Lasdon and Wismer 1971 for the method; docs/research/spec-2-multi-objective.md)",
+    "milestone": "M20"
+  },
+  {
+    "metric": "trade_off.front[3].y_goal",
+    "value": 1.5,
+    "method": "sig_figs_4",
+    "source": "Derived by hand: below y = 0.5 the limit x + 3y >= 3 binds and above it x + y >= 2 does, so the least x for y at most e is max(2 - e, 3 - 3e), reached at y = e; the e-constraint method spans e over y's range on the front, from its least value 0 (at x = 3) to its value 2 where x is least (x = 0), in 5 steps of 0.5: (3, 0), (1.5, 0.5), (1, 1), (0.5, 1.5), (0, 2), none dominated by another (Haimes, Lasdon and Wismer 1971 for the method; docs/research/spec-2-multi-objective.md)",
+    "milestone": "M20"
+  },
+  {
+    "metric": "trade_off.front[4].objective",
+    "value": 0.0,
+    "method": "sig_figs_4",
+    "source": "Derived by hand: below y = 0.5 the limit x + 3y >= 3 binds and above it x + y >= 2 does, so the least x for y at most e is max(2 - e, 3 - 3e), reached at y = e; the e-constraint method spans e over y's range on the front, from its least value 0 (at x = 3) to its value 2 where x is least (x = 0), in 5 steps of 0.5: (3, 0), (1.5, 0.5), (1, 1), (0.5, 1.5), (0, 2), none dominated by another (Haimes, Lasdon and Wismer 1971 for the method; docs/research/spec-2-multi-objective.md)",
+    "milestone": "M20"
+  },
+  {
+    "metric": "trade_off.front[4].y_goal",
+    "value": 2.0,
+    "method": "sig_figs_4",
+    "source": "Derived by hand: below y = 0.5 the limit x + 3y >= 3 binds and above it x + y >= 2 does, so the least x for y at most e is max(2 - e, 3 - 3e), reached at y = e; the e-constraint method spans e over y's range on the front, from its least value 0 (at x = 3) to its value 2 where x is least (x = 0), in 5 steps of 0.5: (3, 0), (1.5, 0.5), (1, 1), (0.5, 1.5), (0, 2), none dominated by another (Haimes, Lasdon and Wismer 1971 for the method; docs/research/spec-2-multi-objective.md)",
+    "milestone": "M20"
+  }
+]

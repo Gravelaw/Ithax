@@ -70,7 +70,14 @@ M5_OPTIMIZATION_CASES = {"product_mix", "knapsack", "assignment", "diet"}
 # The M10 linear program with the indexed layout (AKS-123).
 M10_OPTIMIZATION_CASES = {"transport"}
 #: Spec 2 "Benchmarks": the shortest path over a set and its alias, with a bound per member (#258).
-M20_OPTIMIZATION_CASES = {"shortest_path"}
+M20_OPTIMIZATION_CASES = {
+    "shortest_path",
+    "trade_off",
+    "hs71",
+    "camel",
+    "server_count",
+    "two_sites",
+}
 # The M5 simulation-based search (AKS-109).
 M5_SEARCH_CASES = {"machine_count"}
 M2_BLOCKS = {"source", "server", "delay", "branch", "sink"}
@@ -233,6 +240,9 @@ def solution_values(solution: Mapping[str, Any]) -> dict[str, list[float]]:
         return {}
     values = {"objective": [float(solution["objective"])]}
     values.update({f"variables.{name}": [float(v)] for name, v in solution["variables"].items()})
+    for index, point in enumerate(solution.get("trade_off", {}).get("front", [])):
+        for name in solution["trade_off"]["objectives"]:
+            values[f"trade_off.front[{index}].{name}"] = [float(point[name])]
     values.update(
         {
             f"constraints.{name}.dual": [float(item["dual"])]
@@ -326,6 +336,14 @@ def emitted_metrics(model: Model) -> set[str]:
         duals = {f"constraints.{c.id}.dual" for c in program.constraints}
         continuous = all(v.type == "continuous" for v in program.variables)
         variables = {f"variables.{v.id}" for v in program.variables}
+        if program.trade_off is not None:
+            # A front's points are as many as the case states (#349).
+            ids = ["objective", *(goal.id for goal in program.trade_off.goals)]
+            variables |= {
+                f"trade_off.front[{i}].{name}"
+                for i in range(program.trade_off.points)
+                for name in ids
+            }
         return {"objective"} | variables | (duals if continuous else set())
     metrics = {
         f"{component.id}.{measure}"

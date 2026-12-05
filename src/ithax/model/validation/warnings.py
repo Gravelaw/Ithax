@@ -16,6 +16,7 @@ from ithax.model.catalogue import (
     PROCESS_TYPES,
     FieldKind,
 )
+from ithax.model.exact import reported
 from ithax.model.issues import Issue
 from ithax.model.model import (
     Component,
@@ -579,7 +580,10 @@ def _age_cycle(
         width = high - low
         return low + (width**2 - (high - age) ** 2) / (2 * width), (age - low) / width
     if distribution.dist == "exponential" and fields["mean"] > 0:
-        failed = Fraction(-math.expm1(-float(age / fields["mean"])))
+        # Exactly, through ``model.exact``: the ratio may be beyond a float (review of PR
+        # #388), and then a failure comes first for certain.
+        ratio = reported(age / fields["mean"])
+        failed = Fraction(1) if ratio is None else Fraction(-math.expm1(-ratio))
         return fields["mean"] * failed, failed
     return None
 
@@ -616,16 +620,16 @@ def _down_share(model: Model, failure: Component, case: _Case) -> Fraction | Non
 
 def _down_shares(
     model: Model, failures: Sequence[Component], nominal: Fraction, case: _Case
-) -> list[Fraction] | None:
-    """One down share per failure process on a block: one for each failure, or one for each
-    unit of ``nominal`` capacity for a failure with ``per_unit`` (#357; review of PR #388).
-    ``None`` when a share cannot be known."""
-    shares: list[Fraction] = []
+) -> list[tuple[Fraction, Fraction]] | None:
+    """The down share of each failure's processes and how many it runs: one, or one per unit
+    of ``nominal`` capacity with ``per_unit`` (#357), counted, not listed, since a capacity
+    has no upper bound (review of PR #388). ``None`` when a share cannot be known."""
+    shares: list[tuple[Fraction, Fraction]] = []
     for failure in failures:
         share = _down_share(model, failure, case)
         if share is None:
             return None
-        shares += [share] * (int(nominal) if failure.settings.get("per_unit") is True else 1)
+        shares.append((share, nominal if failure.settings.get("per_unit") is True else Fraction(1)))
     return shares
 
 
@@ -666,14 +670,15 @@ def _mean_capacity(
     if shares is None or (per_unit and schedules):  # which units a schedule takes is unknown
         return None
     speed = _slowed_speed(model, failures, case)
-    if speed is None:
+    if speed is None or (speed > 0 and schedules):
         return None
-    if speed > 0:  # a slowed unit still gives ``speed`` of a unit (#356)
-        if schedules:
-            return None
-        return nominal - (1 - speed) * sum(shares, Fraction(0)), True
+    processes = sum((count for _, count in shares), Fraction(0))
+    if not schedules and processes <= nominal:  # never more failed units than units
+        # A slowed unit still gives ``speed`` of a unit (#356).
+        lost = sum((share * count for share, count in shares), Fraction(0)) * (1 - speed)
+        return nominal - lost, bool(failures)
     failed = {0: Fraction(1)}  # the distribution of the number of failed units
-    for share in shares:
+    for share, _ in shares:  # one process each: ``per_unit`` under a schedule returned above
         step: dict[int, Fraction] = {}
         for count, chance in failed.items():
             step[count] = step.get(count, Fraction(0)) + chance * (1 - share)
@@ -747,6 +752,10 @@ def _pool_load_issue(
         if component.type == "server" and component.settings.get("pool") == pool.id
     ]
     if not servers or all(_bounded(server.settings) for server in servers):
+        return None
+    if any("patience" in server.settings for server in servers):
+        # Items that renege leave before they ask for a pool unit: the demand that reaches
+        # the pool is unknown (review of PR #386).
         return None
     load = arrivals = Fraction(0)
     for server in servers:

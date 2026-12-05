@@ -344,3 +344,33 @@ def _issue(
     component: str | None = None,
 ) -> Issue:
     return Issue(code, component, pointer(*at), message, hint)
+
+
+@dataclass(frozen=True)
+class DataReference:
+    """A distribution with a ``data`` reference, wherever a component's settings hold it,
+    nested ones included (a failure's ``preventive`` ``duration``; review of PR #388):
+    its component's index and id, the setting path below ``params`` and the description
+    a message uses."""
+
+    index: int
+    component: str
+    setting: tuple[Segment, ...]
+    where: str
+    distribution: Distribution
+
+
+def data_references(model: Model) -> list[DataReference]:
+    """Every ``data`` distribution of ``model``, in component order and each type's setting
+    order, found by the same walk as validation's, so a run snapshots every reference the
+    model's checks accepted."""
+    found: list[DataReference] = []
+    for index, component in enumerate(model.components):
+        _, uses, _ = _setting_values(index, component)
+        for use in uses:
+            if use.distribution.data is not None:
+                setting = use.at[3:]  # below ("components", index, "params")
+                found.append(
+                    DataReference(index, component.id, setting, use.where, use.distribution)
+                )
+    return found

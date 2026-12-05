@@ -4,6 +4,7 @@ converted (``ithax.model.units``), and each one that cannot be is an issue at it
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import replace
 from types import MappingProxyType
@@ -53,6 +54,7 @@ from ithax.model.model import (
     Endpoint,
     Experiment,
     Expression,
+    Goal,
     IndexedConstraint,
     IndexedObjective,
     IndexedProgram,
@@ -74,6 +76,7 @@ from ithax.model.model import (
     Table,
     TableRef,
     Term,
+    TradeOff,
 )
 from ithax.model.units import (
     Dimension,
@@ -93,6 +96,23 @@ _ARITY: dict[str, Callable[[int], bool]] = {
     "divide": lambda count: count == 2,
     "power": lambda count: count == 2,
 }
+#: Ids a goal may not take: the first objective's, and the plan's key in each point of the
+#: front (review of PR #377).
+RESERVED_GOAL_IDS = ("objective", "variables")
+#: The methods of a ``trade_off`` (#349), and the most solves one may take.
+_METHODS = ("weighted_sum", "epsilon_constraint")
+MAX_SOLVES = 1000
+
+
+def solve_count(method: str, objectives: int, points: int) -> int:
+    """How many solves a trade-off takes: two per objective for the payoff table (review of
+    PR #377), then for ε-constraint one per combination of the other objectives' points,
+    and for weighted sum one per weight vector of a grid of ``points - 1`` steps over the
+    simplex."""
+    payoff = 2 * objectives
+    if method == "epsilon_constraint":
+        return payoff + int(points ** (objectives - 1))
+    return payoff + math.comb(points - 1 + objectives - 1, objectives - 1)
 
 
 def _show(value: object) -> str:
@@ -1031,6 +1051,7 @@ class _Builder:
                         expression=expression,
                     )
                 )
+        trade_off = self.trade_off(document["trade_off"]) if "trade_off" in document else None
         settings = self.solver_settings(document.get("solver", {}))
         if (
             len(self.issues) != before
@@ -1040,6 +1061,7 @@ class _Builder:
         ):
             return None
         declared = IndexedProgram(
+            trade_off=trade_off,
             aliases=MappingProxyType(aliases),
             sets=MappingProxyType(sets),
             tables=MappingProxyType(tables),
@@ -1170,6 +1192,71 @@ class _Builder:
         args = [self.expression(item, owner, (*at, place)) for place, item in enumerate(value)]
         found = [item for item in args if item is not None]
         return Expression(kind, tuple(found)) if len(found) == len(args) else None
+
+    def trade_off(self, raw: Mapping[str, Any]) -> TradeOff | None:
+        """The ``trade_off`` (format 0.4; #349): its method, its goals beside ``objective``
+        and its points per goal (5 when left out). E123 for a word or count out of its list
+        or range; E521 for no goal, a goal id used twice or named ``objective``, or more
+        than ``MAX_SOLVES`` solves."""
+        at: Segments = ("trade_off",)
+        method = self.word(raw["method"], _METHODS, "the 'method' of 'trade_off'", (*at, "method"))
+        points: int | float | None = 5
+        if "points" in raw:
+            where = "the 'points' of 'trade_off'"
+            points = self.number(raw["points"], where, (*at, "points"), integer=True)
+            if points is not None and not 2 <= points <= 101:
+                self.issue(
+                    "E123",
+                    (*at, "points"),
+                    f"In {where}, {points} is outside 2 to 101.",
+                    "Take from 2 to 101 points along each goal.",
+                )
+                points = None
+        goals = self.goals(raw["objectives"])
+        if method is None or points is None or goals is None:
+            return None
+        if solve_count(method, len(goals) + 1, int(points)) > MAX_SOLVES:
+            self.issue(
+                "E521",
+                (*at, "points"),
+                f"The 'trade_off' needs more than {MAX_SOLVES} solves with {len(goals) + 1} "
+                f"objectives and {points} points along each.",
+                "Take fewer points, or fewer objectives.",
+            )
+            return None
+        return TradeOff(method, goals, int(points))  # type: ignore[arg-type]  # one of _METHODS
+
+    def goals(self, raw: Sequence[Mapping[str, Any]]) -> tuple[Goal, ...] | None:
+        """The objectives of a ``trade_off`` beside ``objective``: at least one, each with
+        its own id other than ``objective``."""
+        at: Segments = ("trade_off", "objectives")
+        if not raw:
+            self.issue(
+                "E521",
+                at,
+                "The 'objectives' of 'trade_off' is empty.",
+                "Add the objective to weigh against 'objective'.",
+            )
+            return None
+        goals: list[Goal] = []
+        seen = set(RESERVED_GOAL_IDS)
+        before = len(self.issues)
+        for position, item in enumerate(raw):
+            here = (*at, position)
+            if item["id"] in seen:
+                self.issue(
+                    "E521",
+                    (*here, "id"),
+                    f"The goal id '{item['id']}' is already used in 'trade_off'.",
+                    "Give each goal its own id other than 'objective' and 'variables'.",
+                )
+            seen.add(item["id"])
+            owner = f"goal '{item['id']}'"
+            sense = self.word(item["sense"], _SENSES, f"the 'sense' of {owner}", (*here, "sense"))
+            linear = self.linear(item["linear"], owner, here)
+            if sense is not None and linear is not None:
+                goals.append(Goal(item["id"], sense, linear))  # type: ignore[arg-type]
+        return tuple(goals) if len(self.issues) == before else None
 
     def set_members(
         self, raw: Mapping[str, Any]
