@@ -62,11 +62,16 @@ class TimeWeighted:
         return self._value
 
     def set(self, time: float, value: float) -> None:
-        """The value becomes ``value`` at ``time``."""
-        self._advance(time)
+        """The value becomes ``value`` at ``time``. Several changes at one instant, as in a
+        loop of zero-time blocks, add no area, so the clock is advanced only when it moved
+        (the per-step cost of E196's bound, review of PR #398)."""
+        if time != self._time:
+            self._advance(time)
         self._value = value
-        if self._window.observes(time):
-            self._max = value if self._max is None else max(self._max, value)
+        if time >= self._window.warmup:  # ``Window.observes``, inline on this hot path
+            highest = self._max
+            if highest is None or value > highest:
+                self._max = value
 
     def add(self, time: float, change: float) -> None:
         """The value changes by ``change`` at ``time``."""
