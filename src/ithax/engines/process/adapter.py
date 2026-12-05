@@ -61,6 +61,7 @@ class ProcessAdapter:
             licence="MIT",
             invocation="in-process",
             distribution="simpy",
+            fidelities=("standard", "sketch"),
         )
 
     def validate(self, model: Model) -> list[Issue]:

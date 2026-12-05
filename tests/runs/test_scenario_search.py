@@ -144,3 +144,23 @@ def test_a_scenario_value_with_a_search_bound_is_checked_together() -> None:
     # Without the scenario the same search is fine.
     experiment["scenarios"] = []
     assert not [issue for issue in load_document(document).issues if issue.code == "E160"]
+
+
+def test_a_sketch_search_within_each_scenario_is_a_preview_in_each(tmp_path: Path) -> None:
+    """#253 with #254: a sketch runs each scenario's search at sketch replications, each
+    search states the sketch reason, and the findings say once that it is a preview."""
+    document = staffed_scenarios(calm={"staff": 2}, busy={"staff": 5})
+    document["run"]["fidelity"] = "sketch"
+    outcome = run(document, tmp_path)
+    assert outcome.state == "done" and outcome.summary is not None
+    summary = outcome.summary
+    assert summary["replications"] == 5
+    assert summary["replications_requested"] == 30
+    for name in ("calm", "busy"):
+        search = summary["searches"][name]
+        assert search["selection"]["reason"] == "sketch_preview"
+        assert summary["scenarios"][name]["metrics"]["till.wait.mean"]["n"] == 5
+    rules = [item.rule for item in find(summary, load(document))]
+    assert rules.count("sketch_preview") == 1
+    assert rules[0] == "sketch_preview"
+    assert rules.count("optimization_result") == 2

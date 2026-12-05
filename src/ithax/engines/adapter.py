@@ -110,6 +110,8 @@ class Capabilities:
     licence: str
     invocation: Invocation
     distribution: str = ""
+    #: The ``run.fidelity`` values it runs (spec 2 "Fidelity for process models", #253).
+    fidelities: tuple[str, ...] = ("standard",)
 
     def __post_init__(self) -> None:
         unknown = [mode for mode in self.parallel_modes if mode not in PARALLEL_MODES]
