@@ -312,6 +312,55 @@ describe("Use for", () => {
     expect(usedValue("fitted", FIT, null)).toBeNull();
   });
 
+  it("lists a distribution inside an object setting the block holds", () => {
+    const model = coffeeShop();
+    model.components?.push({
+      id: "wear",
+      type: "failure",
+      params: { target: "till", preventive: { age: "6 h" } },
+    });
+    model.components?.push({ id: "fix", type: "failure", params: { target: "till" } });
+    const keys = targetsOf(model, componentTypes).map((item) => item.key);
+    expect(keys).toContain("wear/preventive/duration");
+    // Not offered while the block holds no `preventive`: its `age` would be missing.
+    expect(keys).not.toContain("fix/preventive/duration");
+  });
+
+  it("sets a failure's preventive duration, a nested setting, to the candidate", async () => {
+    const model = coffeeShop();
+    model.components?.push({
+      id: "wear",
+      type: "failure",
+      params: { target: "till", preventive: { age: "6 h" } },
+      ui: { x: 0, y: 200 },
+    });
+    const rendered = renderScreen({ files: [entry("times.csv", "min")], model });
+    await screen.findByRole("heading", { name: "times.csv" });
+    await settled(rendered.toolbar);
+    await rendered.user.click(screen.getByRole("button", { name: "Fit a distribution" }));
+    await screen.findByRole("rowheader", { name: "exponential" });
+    await rendered.user.selectOptions(
+      screen.getByRole("combobox", { name: "Block setting" }),
+      "wear/preventive/duration",
+    );
+    await rendered.user.click(screen.getByRole("button", { name: "Use it" }));
+    await settled(rendered.toolbar);
+    expect(rendered.fake.requested("POST", EDITS).at(-1)?.body).toMatchObject({
+      edits: [
+        {
+          edit: "set_setting",
+          id: "wear",
+          path: "/preventive/duration",
+          value: { dist: "exponential", mean: "2.0 min" },
+        },
+      ],
+    });
+    expect(rendered.service.component("wear")?.params.preventive).toEqual({
+      age: "6 h",
+      duration: { dist: "exponential", mean: "2.0 min" },
+    });
+  });
+
   it("sets an interarrival time to the candidate, with no question", async () => {
     const { fake, service, toolbar, user } = await fitted();
     const use = screen.getByRole("button", { name: "Use it" });

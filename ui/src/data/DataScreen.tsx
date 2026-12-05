@@ -61,22 +61,38 @@ export interface Target {
   key: string;
   id: string;
   setting: string;
+  /** The setting's path in the block's `params`: one name, or a nested one such as a
+   * failure's `preventive` `duration` (review of PR 388). */
+  path: string[];
   /** A service or process time: the waiting question is asked. */
   work: boolean;
 }
 
-/** Every distribution setting of the model's blocks, in model order. */
+/** Every distribution setting of the model's blocks, in model order: a block's own, and
+ * one inside an object setting the block holds (a failure's `preventive` `duration`). */
 export function targetsOf(model: Model, types: Record<string, ComponentType>): Target[] {
   const found: Target[] = [];
   for (const component of components(model)) {
     for (const setting of own<ComponentType>(types, component.type)?.settings ?? []) {
-      if (setting.kind !== "distribution") continue;
-      found.push({
-        key: `${component.id}/${setting.name}`,
-        id: component.id,
-        setting: setting.name,
-        work: WORK_TIMES.some(([type, name]) => type === component.type && name === setting.name),
-      });
+      const nested =
+        setting.kind === "object" && setting.many !== true && component.params?.[setting.name];
+      const paths: string[][] =
+        setting.kind === "distribution"
+          ? [[setting.name]]
+          : nested !== undefined && nested !== null && nested !== false
+            ? (setting.fields ?? [])
+                .filter((field) => field.kind === "distribution")
+                .map((field) => [setting.name, field.name])
+            : [];
+      for (const path of paths) {
+        found.push({
+          key: `${component.id}/${path.join("/")}`,
+          id: component.id,
+          setting: path.join(" "),
+          path,
+          work: WORK_TIMES.some(([type, name]) => type === component.type && name === path[0]),
+        });
+      }
     }
   }
   return found;
@@ -729,7 +745,7 @@ function UseFor({
   const [targetKey, setTargetKey] = useDraft<string>("");
   const [choice, setChoice] = useDraft<"fitted" | "data">("fitted");
   const [answer, setAnswer] = useDraft<Answer>(null);
-  const [applied, setApplied] = useState<{ id: string; setting: string } | null>(null);
+  const [applied, setApplied] = useState<{ id: string; path: string[] } | null>(null);
   const target = targets.find((item) => item.key === targetKey) ?? null;
   const ids = useId();
   const value = usedValue(choice, fit, distribution);
@@ -746,15 +762,15 @@ function UseFor({
 
   const apply = () => {
     if (reason !== null || target === null || value === null) return;
-    const { id, setting } = target;
+    const { id, setting, path } = target;
     void writes
       .edit(`use ${fit.column} for ${id} ${setting}`, (current) => {
         const component = components(current).find((item) => item.id === id);
-        return component === undefined ? null : [settingEdit(component, [setting], value)];
+        return component === undefined ? null : [settingEdit(component, path, value)];
       })
       .then((result) => {
         if (result?.kind !== "ok") return;
-        setApplied({ id, setting });
+        setApplied({ id, path });
         writes.say(
           choice === "data"
             ? `${id} ${words(setting).toLowerCase()} now uses the data of ${fit.column} as it is.`
@@ -769,7 +785,7 @@ function UseFor({
       : issues.filter(
           (issue) =>
             issueComponent(issue, model) === applied.id &&
-            (issueSetting(issue) ?? "").startsWith(`/${applied.setting}`),
+            (issueSetting(issue) ?? "").startsWith(`/${applied.path.join("/")}`),
         );
 
   return (
