@@ -8,7 +8,8 @@
  * 90%) and `not_enough_runs` (15.7 min plus or minus 2.09 min) before any chart. A fresh
  * load of the page while a run goes on finds the run and shows its progress until done
  * (spec 3's acceptance row "Reopening the interface mid-run shows its progress"). The
- * product mix's run shows 24 chairs, 14 tables and 2,200.
+ * product mix's run shows 24 chairs, 14 tables and 2,200. The Pareto tills benchmark's run shows
+ * its front, every till from 1 to 5 (issue 400).
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -250,5 +251,41 @@ test("an optimization model's run shows the best plan", async ({ page, service }
   await expect(page.locator(".results-footer")).toContainText(
     "Replications and confidence: not replicated",
   );
+  expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+});
+
+test("a Pareto search's run shows its front, every till on it (issue 400)", async ({
+  page,
+  service,
+}) => {
+  await openProject(
+    page,
+    service,
+    "Pareto tills",
+    example("benchmarks", "pareto_tills", "model.json"),
+  );
+  await run(page);
+  await done(page);
+  await page.getByRole("button", { name: "See the results" }).click();
+  await expect(page.getByRole("heading", { name: "The trade-off" })).toBeVisible();
+  await expect(
+    page.getByText(
+      "5 settings that no other setting tried beats in every goal, found by trying every setting.",
+    ),
+  ).toBeVisible();
+  await expect(
+    page.getByText(/^Non-dominated on confirmed means of 30 replications/),
+  ).toBeVisible();
+  const table = page.getByRole("table", { name: /settings of the front/ });
+  await expect(table.getByRole("rowheader")).toHaveText([
+    "tills 1",
+    "tills 2",
+    "tills 3",
+    "tills 4",
+    "tills 5",
+  ]);
+  await expect(
+    page.getByRole("img", { name: /The settings of the front by till.wait.mean/ }),
+  ).toBeVisible();
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
 });

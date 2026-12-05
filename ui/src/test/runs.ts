@@ -137,6 +137,36 @@ export function searchSummary(): Summary {
   };
 }
 
+/**
+ * A Pareto search (spec 2 "Several objectives: a Pareto search"; issue 350): the coffee shop
+ * by wait and utilization, its front tills 1 to 3, worst wait first.
+ */
+export function paretoSummary(): Summary {
+  const summary = searchSummary();
+  const point = (tills: number, wait: number, busy: number) => ({
+    set: { tills },
+    metrics: {
+      "till.wait.mean": { mean: wait, half_width: wait / 10, unit: "s", n: 30 },
+      "till.utilization": { mean: busy, half_width: 0.01, unit: "1", n: 30 },
+    },
+  });
+  Object.assign(summary.search as Record<string, unknown>, {
+    method: "exhaustive",
+    tried: 3,
+    separated: false,
+    selection: undefined,
+    objectives: [
+      { id: "wait", metric: "till.wait.mean", sense: "minimize" },
+      { id: "busy", metric: "till.utilization", sense: "maximize" },
+    ],
+    front: [point(1, 270, 0.75), point(2, 14.7, 0.375), point(3, 1.5, 0.25)],
+    front_truncated: false,
+    front_basis:
+      "Non-dominated on confirmed means of 30 replications each; means are estimates, so a point near another may swap places in a rerun with another seed.",
+  });
+  return summary;
+}
+
 export const SEARCH_FINDINGS: Finding[] = [
   {
     rule: "optimization_result",
