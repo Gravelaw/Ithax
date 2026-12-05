@@ -1044,3 +1044,12 @@ def test_a_file_already_out_of_step_is_left_to_the_schema_pass() -> None:
     outcome = apply(model, {"edit": "set_label", "id": "till", "label": "Counter"})
     assert outcome.model is None
     assert outcome.issues[0].code == "E180"
+
+
+def test_adding_an_assembly_raises_the_file_to_0_12() -> None:
+    """Review of PR #387: the palette's ``add_component`` of an ``assemble`` in a 0.1 file."""
+    result = applied(
+        shop(),
+        {"edit": "add_component", "id": "kit", "type": "assemble", "params": {"parts": {"a": 1}}},
+    )
+    assert result["format_version"] == "0.12"
