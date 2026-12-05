@@ -74,10 +74,12 @@ test("Settings reads and writes every key and shows the service's issues", async
   await page.getByRole("checkbox", { name: "Ask before deleting" }).uncheck();
   await enter(page, "Undo steps", "300");
   await expect(page.locator("html")).toHaveAttribute("data-charts", "colour-blind");
-  const written = (await service.api("GET", "/v1/settings")).body as {
-    settings: Record<string, unknown>;
-  };
-  expect(written.settings).toEqual({
+  // Each field saves on its own PUT, so the last may still be on its way: read the
+  // service until every value has landed, rather than once (#384: `undo_steps` was null).
+  const saved = async () =>
+    ((await service.api("GET", "/v1/settings")).body as { settings: Record<string, unknown> })
+      .settings;
+  await expect.poll(saved).toEqual({
     tier: "high",
     max_concurrent_runs: 2,
     run_time_limit_s: 1200,
