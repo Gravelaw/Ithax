@@ -87,6 +87,8 @@ Run the app from a checkout with `python -m ithax.launcher` once `ui/` is built.
 - How the build proceeds, milestone by milestone: [`docs/specs/build-guide.md`](docs/specs/build-guide.md); where it stands: [`docs/STATUS.md`](docs/STATUS.md); the map for coding sessions: [`CLAUDE.md`](CLAUDE.md)
 - Decision log: [`docs/DECISIONS.md`](docs/DECISIONS.md); research notes in
   `docs/research/`, session summaries in `docs/sessions/`
+- Owner checks and walkthroughs: [`docs/release/v0.1.0-owner-checks.md`](docs/release/v0.1.0-owner-checks.md)
+  and, for M18 to M20 in the AppImage, [`docs/release/phase-2-walkthrough.md`](docs/release/phase-2-walkthrough.md)
 
 ## Licence
 

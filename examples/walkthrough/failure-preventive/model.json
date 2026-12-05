@@ -1,0 +1,82 @@
+{
+  "format_version": "0.13",
+  "domain": "process",
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  },
+  "connections": [
+    {
+      "from": "arrivals.out",
+      "to": "till.in"
+    },
+    {
+      "from": "till.out",
+      "to": "exit.in"
+    }
+  ],
+  "meta": {
+    "name": "Preventive replacement benchmark",
+    "description": "Spec 2 benchmark preventive replacement (#357, #239): a server of one unit, lightly loaded, whose life is uniform from 0 to 10 h; a failure is repaired in 2 h, and a unit that reaches age 6 h without failing is replaced in 1 h. Renewal-reward availability: E[min(X, 6 h)] / (E[min(X, 6 h)] + 2 h P(X < 6 h) + 1 h P(X >= 6 h)) = 4.2 / 5.8."
+  },
+  "components": [
+    {
+      "id": "arrivals",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "exponential",
+          "mean": "1 h"
+        }
+      }
+    },
+    {
+      "id": "till",
+      "type": "server",
+      "params": {
+        "capacity": 1,
+        "service": {
+          "dist": "constant",
+          "value": "1 min"
+        }
+      }
+    },
+    {
+      "id": "wear",
+      "type": "failure",
+      "params": {
+        "target": "till",
+        "time_to_failure": {
+          "dist": "uniform",
+          "min": "0 h",
+          "max": "10 h"
+        },
+        "time_to_repair": {
+          "dist": "constant",
+          "value": "2 h"
+        },
+        "preventive": {
+          "age": "6 h",
+          "duration": {
+            "dist": "constant",
+            "value": "1 h"
+          }
+        }
+      }
+    },
+    {
+      "id": "exit",
+      "type": "sink",
+      "params": {}
+    }
+  ],
+  "experiments": [
+    {
+      "id": "benchmark",
+      "length": "200 h",
+      "warmup": "10 h",
+      "replications": 100,
+      "seed": 1022
+    }
+  ]
+}
