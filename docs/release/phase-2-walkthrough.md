@@ -32,10 +32,18 @@ The features come from the "Built" tables of `docs/sessions/2026-12-05-M18.md`, 
 
 ### A fresh start
 
-5. Close Ithax if it runs. Remove `~/.config/ithax` and `~/.local/share/ithax`, and the old `~/.config/lcsim` and `~/.local/share/lcsim` if they exist (they are read when the `ithax` ones are absent). This removes the list of projects and the settings, not your project folders.
-6. Double-click the AppImage.
-   - The desktop shell opens. It needs WebKitGTK 4.1 (`libwebkit2gtk-4.1-0`); without it, the interface opens in the browser.
-   - Without FUSE, start it as `APPIMAGE_EXTRACT_AND_RUN=1 ./ithax-0.2.0.dev0-x86_64.AppImage`.
+5. Close Ithax if it runs. Do not remove `~/.config/ithax` or `~/.local/share/ithax`: the data folder holds `projects/`, every project made with New empty project or from a lesson, and so may the old `~/.config/lcsim` and `~/.local/share/lcsim`. Instead, give this walkthrough folders of its own: in a terminal in the AppImage's folder, `export WT=$(mktemp -d)`. Note the folder `echo $WT` shows; in a later sitting, set it again with `export WT=<that folder>`.
+6. Start the AppImage from that terminal with the two variables:
+
+   ```sh
+   XDG_CONFIG_HOME="$WT/config" XDG_DATA_HOME="$WT/data" ./ithax-0.2.0.dev0-x86_64.AppImage
+   ```
+
+   The desktop shell and the service it starts read these variables, so the settings and the list of projects go to `$WT/config/ithax`, and a project made with New empty project to `$WT/data/ithax/projects/`. Your own folders are not read or changed. A double-click does not set the variables, so it starts your own Ithax, not the walkthrough's.
+   - The desktop shell needs WebKitGTK 4.1 (`libwebkit2gtk-4.1-0`); without it, the interface opens in the browser.
+   - Without FUSE, put `APPIMAGE_EXTRACT_AND_RUN=1` before `./ithax-…` as well.
+
+**When the walkthrough is done:** close Ithax, wait until no `ithax` process runs (the service stops after the idle time in Settings, 30 minutes by default), and remove `$WT`. That removes only the walkthrough's settings and projects. The runs of the `examples/walkthrough/` folders you opened are inside those folders.
 
 **What the first start shows.** A dialog headed **Welcome**, with three parts: "What it does" ("Build a model of a process, run it many times, and see where the waits and bottlenecks are. No code needed."), "Results are estimates" and "Licence" ("This is free software under the GNU AGPL version 3. Read the licence any time in Settings, About."), and a **Continue** button.
 
@@ -319,7 +327,7 @@ and the same for `pool_b`. The known answer for both pools is 75% busy (`benchma
 
 M20 #346: each constraint of an optimization summary carries its `dual`, `null` for an integer program. Results does not show it yet (#415); the MCP server's `get_results` returns it.
 
-1. Connect an MCP-capable assistant to `ithax-mcp` (`README.md`; from the AppImage, `./ithax-0.2.0.dev0-x86_64.AppImage mcp`).
+1. Connect an MCP-capable assistant to `ithax-mcp` (`README.md`; from the AppImage, `XDG_CONFIG_HOME="$WT/config" XDG_DATA_HOME="$WT/data" ./ithax-0.2.0.dev0-x86_64.AppImage mcp`, so its project goes to the walkthrough's folders).
 2. Ask it: "Create a project from the Product mix template, run it, and give me each limit's dual from the results."
 
 **Expected.** It calls `create_model` (template `product_mix`), `run_model`, `get_run_status` and `get_results`. The summary's constraints are `wood` (tight, dual 1.0) and `labour` (tight, dual 4.0), with chairs 24, tables 14 and objective 2,200 (`templates/product_mix/expected.json`, which names the duals 1 and 4). These were checked by a scripted MCP client (the MCP SDK over stdio, as `tests/mcp/test_coffee_shop_scripted.py` does) against this AppImage's `mcp` command.
@@ -418,7 +426,7 @@ Copy this table into a comment on #412, or into a new issue titled "Phase 2 walk
 | Step | Expected | Seen | OK? | Notes |
 | --- | --- | --- | --- | --- |
 | Start 1–3 | `sha256sum -c` prints OK | | | |
-| Start 5–7 | Welcome, then Home with ten templates | | | |
+| Start 5–7 | Started with `$WT`; Welcome, then Home with ten templates | | | |
 | 18.1 | KN sentence; best 2 to 5 tills | | | |
 | 18.2 | "No correct-selection guarantee: this search has constraints."; best 2 tills | | | |
 | 18.3 | Two searches, "three" from tills 3 | | | |
