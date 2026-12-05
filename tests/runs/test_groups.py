@@ -9,6 +9,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from typing import Literal
 
 import pytest
 from dummy_adapters import (
@@ -20,8 +21,8 @@ from dummy_adapters import (
 from test_local_target import coffee_shop, file_bytes, log_text, target
 
 from ithax.engines.adapter import EngineAdapter
-from ithax.runs import groups
-from ithax.runs.limits import Limits
+from ithax.runs import groups, targets
+from ithax.runs.limits import Limits, limit_exceeded
 from processes import process_alive
 
 pytestmark = pytest.mark.skipif(not hasattr(os, "killpg"), reason="POSIX process groups")
@@ -48,13 +49,8 @@ def ended(pids: list[int], within_s: float = 10.0) -> bool:
     [
         (GroupLeavingAdapter(), "done", {}),
         (GroupLeavingCancelledAdapter(), "cancelled", {}),
-        (
-            GroupLeavingLimitAdapter(),
-            "failed",
-            {"limits": Limits(time_s=5.0, memory_bytes=None), "limit_grace_s": 0.3},
-        ),
     ],
-    ids=["normal end", "cancel", "time limit"],
+    ids=["normal end", "cancel"],
 )
 def test_no_engine_process_outlives_the_run(
     tmp_path: Path, adapter: EngineAdapter, state: str, options: dict[str, object]
@@ -76,8 +72,36 @@ def test_no_engine_process_outlives_the_run(
     assert run.execute() == state
     pids = engine_pids(run.folder)
     assert ended(pids, within_s=1.0), f"left running: {[p for p in pids if process_alive(p)]}"
-    if state != "failed":  # at a limit, the worker's descendants are stopped with it
-        assert "process(es) the worker's engine left running" in log_text(run)
+    assert "process(es) the worker's engine left running" in log_text(run)
+
+
+def test_no_engine_process_outlives_a_run_stopped_at_its_time_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The time limit is reported exceeded once the engine's group is recorded, so the
+    test does not race the start-up of three interpreters against a fixed limit (#404: a
+    5 s limit expired first on a loaded runner). The run's own limit, 600 s, is a backstop;
+    what follows the limit, stopping the worker and its descendants, is the real path."""
+    run = target(
+        tmp_path,
+        GroupLeavingLimitAdapter(),
+        kill_grace_s=2.0,
+        limits=Limits(time_s=600.0, memory_bytes=None),
+        limit_grace_s=0.3,
+    ).create(file_bytes(coffee_shop()), "base")
+
+    def once_the_engine_runs(
+        limits: Limits, *, elapsed_s: float, memory_bytes: int | None
+    ) -> Literal["time", "memory"] | None:
+        if list(run.folder.glob(f"**/{GROUP_RECORD}")):
+            return "time"
+        return limit_exceeded(limits, elapsed_s=elapsed_s, memory_bytes=memory_bytes)
+
+    monkeypatch.setattr(targets, "limit_exceeded", once_the_engine_runs)
+    assert run.execute() == "failed"
+    pids = engine_pids(run.folder)
+    assert ended(pids, within_s=1.0), f"left running: {[p for p in pids if process_alive(p)]}"
+    assert "time limit exceeded; stopping the worker" in log_text(run)
 
 
 def test_end_group_never_signals_the_callers_own_group() -> None:
