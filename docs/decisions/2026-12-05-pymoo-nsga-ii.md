@@ -32,8 +32,17 @@ M20 close (#399) found the search still on Optuna. pymoo joined the dependencies
   overflow (reviews of PR #405; an earlier clamp at ±10³⁰⁰ told [10³⁰¹, 0] and [2·10³⁰¹, 0]
   as equal, and pymoo's mean of several violations could overflow):
   - Objectives: each mean is told as it is, NaN as +∞. pymoo only compares them, except
-    for crowding, which `_ExactCrowding` computes exactly with `pareto.crowding`. The
-    distances are at most the number of objectives, and infinite at the ends.
+    for crowding.
+  - Crowding: `_ExactRankAndCrowding` replaces pymoo's `RankAndCrowding` survival.
+    - It is the same procedure: pymoo's non-dominated sorting, whole fronts until one does
+      not fit, and that front's least crowded removed, ties broken by pymoo's own
+      `randomized_argsort`. Only the crowding differs: it is exact (`pareto.crowding`).
+    - Each point's stored crowding is the dense rank of its exact distance across every
+      front (`pareto.distance_ranks`), with infinite ends highest. pymoo's default
+      tournament (`comp_by_dom_and_crowding`) compares crowding whenever neither point
+      dominates, across fronts too, so per-front ranks would not do.
+    - A float of an exact distance tied distances that differ below the floats' resolution
+      (Codex's front [x, −x] with x in 0, 1e-300, 3e-300, 6e-300, 1e308).
   - Constraints: pymoo gets one `G`, the dense rank of the candidate's exact total
     violation (`pareto.total_violation`, a `Fraction` sum of its broken margins; `None`,
     beyond every finite total, when a margin is not finite or the means are undefined). The
@@ -42,6 +51,18 @@ M20 close (#399) found the search still on Optuna. pymoo joined the dependencies
     again at every tell. A rank keeps the totals' strict order and is a small integer.
   - Rejected: a compressing map such as asinh, or a scale such as 0.25. Both join values
     that are near each other or subnormal.
+  - The audit: every place an exact value or an integer becomes a number pymoo sees.
+
+    | What pymoo sees | Made from | Why it keeps its order |
+    | --- | --- | --- |
+    | `F` | the means, floats already | unchanged; NaN is +∞ |
+    | `G` and `CV` | exact total violations (`Fraction`) | dense integer ranks |
+    | `crowding` | exact distances (`Fraction`) | dense integer ranks over all fronts |
+    | `X` of an integer with span up to 2⁵³ | an integer offset | an exact float (`_exact_float`) |
+    | `X` of a wider integer | `Fraction(offset, span)` | monotone, not strict: offsets closer than the float spacing near their fraction share a float and decode to one setting (the coarser grid spec 2 states) |
+    | `X` of a real | its fraction of its range, by halves | monotone; two reals sharing a fraction decode to one setting, counted once by `SameSetting` |
+    | the bounds `xl`, `xu` | 0, an offset span of at most 2⁵³, or 1 | exact |
+
   - ZDT1 is unchanged: IGD 0.0055885 with seed 1, as before.
 - An integer variable whose span exceeds 2⁵³ goes to both TPE and NSGA-II as its fraction
   of its span (TPE's `suggest_int` and pymoo's float offset both overflowed at a span of

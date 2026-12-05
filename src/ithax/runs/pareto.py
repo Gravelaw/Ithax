@@ -24,11 +24,11 @@ mean is negated), so "better" is "smaller" in every place. Nothing here runs a m
   as its minimization vector and its constraint margins (pymoo's ``G``, feasible at 0 or
   less). Whether a constraint holds is decided once, by ``satisfied``. pymoo is told values
   that keep their exact order and that its arithmetic cannot overflow (reviews of PR #405):
-  each objective's mean as it is (NaN as +inf), with crowding computed exactly
-  (``_ExactCrowding``, from ``crowding``), and one ``G``, the dense rank of the point's
-  exact total violation among the population and the new points (``total_violation``,
-  ``violation_ranks``), re-ranked at every ``tell``; an undefined point's total is beyond
-  every finite one.
+  each objective's mean as it is (NaN as +inf), with crowding computed exactly and told
+  as ranks (``_ExactRankAndCrowding``, ``distance_ranks``), and one ``G``, the dense rank
+  of the point's exact total violation among the population and the new points
+  (``total_violation``, ``violation_ranks``), re-ranked at every ``tell``; an undefined
+  point's total is beyond every finite one.
 - **Stopping.** The filtering is quadratic in the candidates, so each function asks
   ``stop`` once per point and raises ``Stopped`` when it is true (review of PR #385: a
   cancel must not wait for it).
@@ -51,11 +51,12 @@ from pymoo.core.population import Population
 from pymoo.core.problem import Problem
 from pymoo.core.repair import Repair
 from pymoo.core.sampling import Sampling
+from pymoo.core.survival import Survival
 from pymoo.core.termination import NoTermination
 from pymoo.operators.sampling.rnd import FloatRandomSampling
-from pymoo.operators.survival.rank_and_crowding import RankAndCrowding
-from pymoo.operators.survival.rank_and_crowding.metrics import CrowdingDiversity
 from pymoo.problems.static import StaticProblem
+from pymoo.util.nds.non_dominated_sorting import NonDominatedSorting
+from pymoo.util.randomized_argsort import randomized_argsort
 
 __all__ = [
     "CONFIRM_LIMIT",
@@ -65,6 +66,7 @@ __all__ = [
     "Space",
     "Stopped",
     "crowding",
+    "distance_ranks",
     "dominates",
     "front_basis",
     "non_dominated",
@@ -326,15 +328,59 @@ class SameSetting(DuplicateElimination):  # type: ignore[misc]  # pymoo is untyp
         return is_duplicate
 
 
-class _ExactCrowding(CrowdingDiversity):  # type: ignore[misc]  # pymoo is untyped
-    """pymoo's crowding distance, from ``crowding``: exact, so a front spanning the floats'
-    whole range neither overflows nor loses its gaps; the ends, and a point with an
-    infinite value, are infinite (review of PR #405)."""
+def distance_ranks(distances: Sequence[Fraction | None]) -> list[int]:
+    """Each exact crowding distance's dense rank, from 0 for the smallest; an infinite one
+    (``None``) above every finite one. pymoo compares crowding values, across fronts too
+    (its default tournament, when neither point dominates), so the ranks are taken over
+    every front at once and keep the exact order (review of PR #405: floats of distances
+    that differ below the floats' resolution tied)."""
+    finite = sorted({distance for distance in distances if distance is not None})
+    rank = {distance: index for index, distance in enumerate(finite)}
+    return [len(finite) if distance is None else rank[distance] for distance in distances]
 
-    def _do(self, F: Points, n_remove: int | None = None) -> Points:
-        found = crowding({index: list(row) for index, row in enumerate(F)})
-        distances = [math.inf if value is None else float(value) for value in found.values()]
-        return np.asarray(distances, dtype=np.float64)
+
+class _ExactRankAndCrowding(Survival):  # type: ignore[misc]  # pymoo is untyped
+    """pymoo's rank-and-crowding survival (``RankAndCrowding``, 0.6.2) with the crowding
+    distance exact (``crowding``): the fronts by pymoo's non-dominated sorting; a front that
+    does not fit loses the points of least exact distance, ties broken by pymoo's own
+    ``randomized_argsort``; and each point's ``crowding`` the rank of its exact distance
+    among every front (``distance_ranks``), so pymoo's tournament compares them exactly."""
+
+    def __init__(self) -> None:
+        super().__init__(filter_infeasible=True)
+        self.nds = NonDominatedSorting()
+
+    def _do(
+        self,
+        problem: Problem,
+        pop: Population,
+        *args: object,
+        random_state: np.random.Generator | None = None,
+        n_survive: int | None = None,
+        **kwargs: object,
+    ) -> Population:
+        objectives = pop.get("F").astype(float, copy=False)
+        fronts = self.nds.do(objectives, n_stop_if_ranked=n_survive)
+        survivors: list[int] = []
+        exact: dict[int, Fraction | None] = {}
+        for rank, front in enumerate(fronts):
+            found = crowding({int(i): list(objectives[i]) for i in front})
+            exact.update(found)
+            kept = np.arange(len(front))
+            if n_survive is not None and len(survivors) + len(front) > n_survive:
+                removed = len(survivors) + len(front) - n_survive
+                local = np.asarray(distance_ranks([found[int(i)] for i in front]))
+                order = randomized_argsort(
+                    local, order="descending", method="numpy", random_state=random_state
+                )
+                kept = order[:-removed]
+            for index in front:
+                pop[index].set("rank", rank)
+            survivors.extend(int(index) for index in front[kept])
+        keys = list(exact)
+        for key, value in zip(keys, distance_ranks([exact[k] for k in keys]), strict=True):
+            pop[key].set("crowding", value)
+        return pop[survivors]
 
 
 class NsgaII:
@@ -365,7 +411,7 @@ class NsgaII:
             sampling=sampling,
             repair=_Round(space.integer),
             eliminate_duplicates=SameSetting(same),
-            survival=RankAndCrowding(crowding_func=_ExactCrowding()),
+            survival=_ExactRankAndCrowding(),
         )
         self.algorithm.setup(self.problem, termination=NoTermination(), seed=seed, verbose=False)
         self.asked: Any = None
