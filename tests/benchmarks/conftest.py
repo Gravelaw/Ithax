@@ -11,6 +11,9 @@ milestone no longer describes the build
 import pytest
 
 LAST_CLOSED = "M18"
+# M20 closed on 2026-12-05 but stays here while M19 is open: LAST_CLOSED cannot pass M19
+# without running M19's cases early, and leaving M20 out would skip its seven cases. The
+# M19 close moves LAST_CLOSED to "M20" and empties ACTIVE.
 ACTIVE = frozenset({"M19", "M20"})
 
 
