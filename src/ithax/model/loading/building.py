@@ -827,7 +827,7 @@ class _Builder:
                 (*at, "record_interval"),
             )
         elif length is not None:
-            record_interval = Quantity(length.magnitude / _RECORD_INTERVALS, Dimension.TIME)
+            record_interval = _default_interval(length)
         scenarios = self.scenarios(experiment_id, raw.get("scenarios") or [], at)
         search = self.search(experiment_id, raw["search"], at) if "search" in raw else None
         if len(self.issues) != before:
@@ -1753,3 +1753,12 @@ def _condition_text(spec: SettingSpec) -> str:
         return ""
     setting, word = spec.required_when
     return f", which is needed when '{setting}' is '{word}'"
+
+
+def _default_interval(length: Quantity) -> Quantity:
+    """``length`` / 200, at least the smallest positive float: the quotient underflows to
+    0 s for a length below 200 times it, and the file set no interval to refuse (#394)."""
+    interval = length.magnitude / _RECORD_INTERVALS
+    if interval == 0 and length.magnitude > 0:
+        interval = math.nextafter(0.0, 1.0)
+    return Quantity(interval, Dimension.TIME)
