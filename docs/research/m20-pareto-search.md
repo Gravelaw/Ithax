@@ -1,5 +1,11 @@
 # Pareto search on simulations (#350, M20)
 
+> **2026-12-05 (#401):** the sampler below is replaced by pymoo's NSGA-II through one
+> ask-and-tell driver, `ithax.runs.pareto.NsgaII`, by owner decision #233. On ZDT1 at
+> population 100 and 20,000 evaluations, spec 5's trial measured IGD 0.0056 for pymoo
+> against 0.057 for Optuna, and the driver reached 0.00559 with seed 1. See
+> `docs/decisions/2026-12-05-pymoo-nsga-ii.md`. The rest of this note stands as written.
+
 Written 2026-12-04, before the code. Issue #350: a simulation search with two or more
 objectives returns a front of non-dominated candidates, not one best. The design was approved
 by the orchestrating session on 2026-12-04:

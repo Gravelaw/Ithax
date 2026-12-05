@@ -294,16 +294,19 @@ describe("a run's results", () => {
     expect(await screen.findByText(statement)).toBeVisible();
   });
 
-  it("labels an Optuna search's best as the best of those tried, not proven (#85)", async () => {
-    const sampled = searchSummary();
-    Object.assign(sampled.search as Record<string, unknown>, { method: "optuna", tried: 12 });
-    show(service(sampled, SEARCH_FINDINGS));
-    expect(
-      await screen.findByText(
-        "Best of 12 tried, not proven: the search samples settings, so a better one may be untried.",
-      ),
-    ).toBeVisible();
-  });
+  it.each(["optuna", "pymoo"])(
+    "labels a %s search's best as the best of those tried, not proven (#85, #401)",
+    async (method) => {
+      const sampled = searchSummary();
+      Object.assign(sampled.search as Record<string, unknown>, { method, tried: 12 });
+      show(service(sampled, SEARCH_FINDINGS));
+      expect(
+        await screen.findByText(
+          "Best of 12 tried, not proven: the search samples settings, so a better one may be untried.",
+        ),
+      ).toBeVisible();
+    },
+  );
 
   it("gives an exhaustive search no such label, since every setting was run", async () => {
     const every = searchSummary();

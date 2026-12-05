@@ -601,10 +601,10 @@ def _confirms_worse(
 
 
 def _sampled_text(search: Mapping[str, Any], *, infeasible: bool) -> str:
-    """For an Optuna search, which samples settings, that its result is of those tried,
-    not proven (#85, M5-23); nothing for an exhaustive one, or a summary without
-    ``method`` (written before #85)."""
-    if search.get("method") != "optuna":
+    """For a search that samples settings (``optuna``, or ``pymoo`` for several objectives,
+    #401), that its result is of those tried, not proven (#85, M5-23); nothing for an
+    exhaustive one, or a summary without ``method`` (written before #85)."""
+    if search.get("method") not in ("optuna", "pymoo"):
         return ""
     tried = int(search["tried"])
     settings = "setting" if tried == 1 else "settings"

@@ -59,6 +59,8 @@ export const FEEDBACK_URL = "https://github.com/Gravelaw/Ithax/issues/new";
 
 /** Said when an export is pressed while another awaits its answer: it is not made. */
 export const EXPORT_WAIT = "Not exported: an export was under way. Press it again.";
+/** The search methods that sample settings, so a better one may be untried (#85; issue 401). */
+const SAMPLED_METHODS = ["optuna", "pymoo"];
 
 interface Props {
   client: ApiClient;
@@ -707,7 +709,7 @@ function Trials({ search, scenario }: { search: Search; scenario: string | null 
             : "The best cannot yet be told apart from the next best trial."}
       </p>
       {search.selection !== null ? <p className="chart-caption">{search.selection}</p> : null}
-      {search.method === "optuna" && search.tried !== null ? (
+      {SAMPLED_METHODS.includes(search.method) && search.tried !== null ? (
         <p className="chart-caption">
           Best of {search.tried} tried, not proven: the search samples settings, so a better one may
           be untried.

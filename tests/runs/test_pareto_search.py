@@ -13,6 +13,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
+import pymoo
 import pytest
 from dummy_adapters import SearchAdapter
 
@@ -20,7 +21,7 @@ from ithax.findings.rules import find
 from ithax.model.loading import load_document
 from ithax.runs import pareto
 from ithax.runs.manager import RunOutcome, run_experiment
-from ithax.runs.search import run_search
+from ithax.runs.search import optimizer_record, run_search, search_method
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
 
@@ -117,13 +118,22 @@ def test_nsga_ii_searches_a_space_beyond_the_budget_and_repeats(tmp_path: Path) 
     found = document(high=10, staff=10, budget=40)
     first = run(found, tmp_path / "a")
     again = run(found, tmp_path / "b")
-    assert first["method"] == "optuna" and first["tried"] == 40
+    assert first["method"] == "pymoo" and first["tried"] == 40
     assert first["front"] and first == again
     points = {
         index: [p["metrics"]["till.wait.mean"]["mean"], -p["metrics"]["till.utilization"]["mean"]]
         for index, p in enumerate(first["front"])
     }
     assert pareto.non_dominated(points) == sorted(points)
+
+
+def test_a_sampled_pareto_search_is_pymoo_and_records_its_version() -> None:
+    result = load_document(document(high=10, staff=10, budget=40))
+    assert result.model is not None
+    search = result.model.experiments[0].search
+    assert search is not None
+    assert search_method(result.model, search) == "pymoo"
+    assert optimizer_record("pymoo") == {"name": "pymoo", "version": pymoo.__version__}
 
 
 @pytest.mark.parametrize(("budget", "size"), [(1, 2), (10, 2), (40, 8), (250, 50), (999, 50)])
