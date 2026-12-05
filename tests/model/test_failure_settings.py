@@ -143,3 +143,44 @@ def test_w201_counts_per_unit_processes_without_listing_them() -> None:
     document = loaded("failure_per_unit", {"dist": "constant", "value": "1 min"})
     document["components"][1]["params"]["capacity"] = 10**20
     assert issues(document) == []
+
+
+def test_w201_keeps_the_uptime_of_a_ratio_below_a_float() -> None:
+    """Review of PR #388: mean life 1e300 s, replaced at 1e-300 s for 1e-300 s: the ratio
+    underflows a float, but the unit is up about half the time, so a load of 0.25 is not
+    W201."""
+    document = loaded("failure_preventive", {"dist": "constant", "value": "0.25 min"})
+    params = document["components"][2]["params"]
+    params["time_to_failure"] = {"dist": "exponential", "mean": "1e300 s"}
+    params["preventive"] = {
+        "age": "1e-300 s",
+        "duration": {"dist": "constant", "value": "1e-300 s"},
+    }
+    assert codes(document) == []
+    document = loaded("failure_preventive", {"dist": "constant", "value": "0.51 min"})
+    params = document["components"][2]["params"]
+    params["time_to_failure"] = {"dist": "exponential", "mean": "1e300 s"}
+    params["preventive"] = {
+        "age": "1e-300 s",
+        "duration": {"dist": "constant", "value": "1e-300 s"},
+    }
+    [issue] = issues(document)
+    assert "capacity of 0.5" in issue.message
+
+
+@pytest.mark.parametrize("exponent", range(-320, 320, 7))
+def test_the_chance_of_failing_first_is_exact_across_the_float_range(exponent: int) -> None:
+    """1 - exp(-r) for r from 1e-320 to 1e313, exactly as Fractions: positive, at most 1,
+    and within a float's precision of r for a small r and of the float form elsewhere."""
+    import math
+    from fractions import Fraction
+
+    from ithax.model.validation.warnings import _failed_before
+
+    ratio = Fraction(10) ** exponent
+    failed = _failed_before(ratio)
+    assert 0 < failed <= 1
+    if ratio < Fraction(1, 10**6):
+        assert abs(failed / ratio - 1) < Fraction(1, 10**11)
+    elif ratio < 700:
+        assert math.isclose(float(failed), -math.expm1(-float(ratio)), rel_tol=1e-15)

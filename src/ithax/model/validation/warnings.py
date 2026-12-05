@@ -580,12 +580,25 @@ def _age_cycle(
         width = high - low
         return low + (width**2 - (high - age) ** 2) / (2 * width), (age - low) / width
     if distribution.dist == "exponential" and fields["mean"] > 0:
-        # Exactly, through ``model.exact``: the ratio may be beyond a float (review of PR
-        # #388), and then a failure comes first for certain.
-        ratio = reported(age / fields["mean"])
-        failed = Fraction(1) if ratio is None else Fraction(-math.expm1(-ratio))
+        failed = _failed_before(age / fields["mean"])
         return fields["mean"] * failed, failed
     return None
+
+
+#: Below this ratio of age to mean life, 1 - exp(-r) is summed exactly as r - r^2/2 + r^3/6:
+#: the next term is below r^4/24, under a float's precision relative to r.
+_SERIES_BELOW = Fraction(1, 100_000)
+
+
+def _failed_before(ratio: Fraction) -> Fraction:
+    """P(X < age) = 1 - exp(-ratio) for an exponential life, ratio = age / mean, without a
+    float underflow or overflow (review of PR #388): a small ratio by its series, exactly,
+    a large one through ``model.exact`` (beyond a float, a failure comes first for
+    certain)."""
+    if ratio < _SERIES_BELOW:
+        return ratio - ratio**2 / 2 + ratio**3 / 6
+    shown = reported(ratio)
+    return Fraction(1) if shown is None else Fraction(-math.expm1(-shown))
 
 
 def _down_share(model: Model, failure: Component, case: _Case) -> Fraction | None:
