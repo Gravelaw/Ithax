@@ -40,10 +40,12 @@ that reads input, and say whether the shared helper was bypassed:
 - a value handed to a sampler or a library that works in floats (Optuna, pymoo): an integer
   search variable goes to and from it as its offset from `min` through
   `ithax.runs.search._Codec`, so a whole number no float holds is never rounded, and whether
-  a constraint holds is decided once, by `ithax.runs.pareto.satisfied`, with pymoo's `G`
-  derived from that decision by `pareto.violation` (`tests/test_conventions.py` flags a
-  margin compared with 0 elsewhere in `ithax.runs`; `tests/properties/test_constraint_margins.py`;
-  PR #405);
+  a constraint holds is decided once, by `ithax.runs.pareto.satisfied`; every value told
+  to pymoo keeps its exact order and cannot overflow pymoo's arithmetic (objectives as they
+  are with exact crowding, violations as dense ranks of exact totals); an integer span
+  above 2⁵³ is a fraction decoded exactly (`tests/test_conventions.py` flags a margin
+  compared with 0 elsewhere in `ithax.runs`, and a bare `float()` in `runs/search.py` and
+  `runs/pareto.py`; `tests/properties/test_constraint_margins.py`; PR #405);
 - a quantity scaled by a unit's size by hand (`value * 3600`, `seconds / 60`), which
   overflows near 1e308 or turns a finite rate into "inf per hour" (helpers:
   `ithax.model.units.in_unit` and `UNIT_SIZES`; `inUnit` in `ui/src/results/display.ts`;

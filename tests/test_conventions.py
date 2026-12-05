@@ -864,14 +864,63 @@ def test_fractions_of_numbers_finds_each_conversion_outside_the_helper() -> None
 # clipping warning). This check finds a bare ``float(...)`` in validation and the engine's
 # translate layer outside the functions below, each converting a number that is not a
 # model's own or is bounded already.
+#: A codec function's reason: it converts only a real; integers go through _exact_float.
+REAL_FLOAT = (
+    "a real (number or quantity) bound or value, a float already; an integer takes its own "
+    "branch, and a wide one goes through _exact_float (review of PR #405)"
+)
 FLOAT_ALLOWED = {
     ("_common.py", "_figures"): "an exact number shown in a message; OverflowError is caught",
     ("_common.py", "_duration"): "a mean of finite floats, as its docstring says",
     ("warnings.py", "_failed_before"): "a ratio of at most 700, by the branch it is in",
+    # The search's variables pass to and from its samplers through _Codec, whose integers go
+    # through _exact_float (``to_float``); a real is a float already (review of PR #405).
+    (
+        "search.py",
+        "upper",
+    ): REAL_FLOAT,
+    (
+        "search.py",
+        "lower",
+    ): REAL_FLOAT,
+    (
+        "search.py",
+        "encode",
+    ): REAL_FLOAT,
+    (
+        "search.py",
+        "decode",
+    ): REAL_FLOAT,
+    (
+        "search.py",
+        "to_unit",
+    ): REAL_FLOAT,
+    (
+        "search.py",
+        "from_unit",
+    ): REAL_FLOAT,
+    (
+        "search.py",
+        "_value",
+    ): REAL_FLOAT,
+    (
+        "search.py",
+        "_suggest",
+    ): REAL_FLOAT,
+    ("search.py", "__init__"): "the planned replication count, a sum of small counts",
+    ("search.py", "_run_range"): "a replication count",
+    ("search.py", "select"): "an indifference zone, a real quantity",
+    ("pareto.py", "_do"): "an exact crowding distance, at most the number of objectives",
+    ("pareto.py", "tell"): "a violation rank, at most the population's size",
+    ("pareto.py", "_key"): "a numpy float pymoo holds",
+    ("pareto.py", "ask"): "a numpy float pymoo holds",
+    ("pareto.py", "front"): "a numpy float pymoo holds",
 }
 FLOAT_SCOPE = (
     *sorted((SRC / "model" / "validation").glob("*.py")),
     SRC / "engines" / "process" / "translate.py",
+    SRC / "runs" / "search.py",
+    SRC / "runs" / "pareto.py",
 )
 
 

@@ -86,7 +86,7 @@ def test_no_new_point_is_an_empty_ask_and_nothing_to_tell() -> None:
 
 def test_a_satisfied_margin_that_overflowed_keeps_its_point_feasible() -> None:
     """Review of PR #405: -inf is satisfied and +inf broken, as the search judges them; a
-    mean that is not finite is still a defined point, ranked at the float limit."""
+    mean that is not finite is still a defined point, ranked as it is."""
     found = driver(constraints=1)
     batch = found.ask()
     points: list[list[float] | None] = [[0.0, 0.0]] * len(batch)
@@ -95,7 +95,17 @@ def test_a_satisfied_margin_that_overflowed_keeps_its_point_feasible() -> None:
     margins[0] = [-math.inf]
     margins[1] = [-1.0]
     found.tell(points, margins)
-    assert sorted(found.front()) == [[0.0, 0.0], [pareto.LARGE_MARGIN, -pareto.LARGE_MARGIN]]
+    assert sorted(found.front()) == [[0.0, 0.0], [math.inf, -math.inf]]
+
+
+def test_a_value_beyond_1e300_keeps_its_place_in_the_order() -> None:
+    """Review of PR #405: [1e301, 0] and [2e301, 0] were both told as [1e300, 0]."""
+    found = driver()
+    batch = found.ask()
+    points: list[list[float] | None] = [[1e301, 0.0], [2e301, 0.0]]
+    points += [[3e301, 0.0]] * (len(batch) - 2)
+    found.tell(points, [[] for _ in batch])
+    assert found.front() == [[1e301, 0.0]]
 
 
 def test_every_integer_appears_in_the_first_population_when_the_range_fits() -> None:

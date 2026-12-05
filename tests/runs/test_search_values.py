@@ -86,3 +86,20 @@ def test_a_real_variable_of_any_scale_is_searched_beyond_its_baseline(
     rates = [c["set"]["rate"] for c in search["candidates"]]
     assert rates[0] == low and len(set(rates)) == len(rates) == 8
     assert all(low <= rate <= high for rate in rates)
+
+
+@pytest.mark.parametrize("pareto", [True, False], ids=["nsga-ii", "tpe"])
+def test_an_integer_span_beyond_the_floats_is_searched_exactly(
+    tmp_path: Path, pareto: bool
+) -> None:
+    """Review of PR #405: a span of 2 x 10^308 overflowed before any candidate. A span above
+    2^53 is sampled as a fraction of itself and decoded with integer arithmetic."""
+    found = tills_search(pareto=pareto, low=1, high=5, value=1)
+    big = 10**308
+    found["parameters"]["n"] = {"value": 7, "type": "integer", "min": -big, "max": big}
+    found["experiments"][0]["search"]["variables"] = ["tills", "n"]
+    search = run(found, tmp_path)
+    settings = [candidate["set"] for candidate in search["candidates"]]
+    assert settings[0] == {"tills": 1, "n": 7}
+    assert len(settings) > 1
+    assert all(type(s["n"]) is int and -big <= s["n"] <= big for s in settings), settings

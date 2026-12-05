@@ -26,14 +26,30 @@ M20 close (#399) found the search still on Optuna. pymoo joined the dependencies
   - a repair that clips to the bounds and rounds each `integer` variable.
 - The seed is TPE's: the first draw of `<seed>:0:optimizer`. pymoo makes its own numpy
   generator from it, and nothing seeds numpy's global generator.
-- Constraints are pymoo's `G`, derived from the search's own decision (review of PR #405):
-  `pareto.satisfied` (a margin of 0 or less, −∞ included) decides whether a constraint
-  holds, for feasibility and for pymoo alike, and `pareto.violation` gives 0 when it holds and
-  the margin, at most 10³⁰⁰, when it does not. One more column marks a candidate whose
-  objectives' means are undefined; it is told objectives of 0 and is infeasible, which
-  pymoo's constrained dominance ranks behind every feasible point. A mean that is not finite
-  is ranked at ±10³⁰⁰ (NaN as the worst), and the candidate stays feasible, as the search
-  judges it.
+- Whether a constraint holds is decided once, by `pareto.satisfied` (a margin of 0 or less,
+  −∞ included), for feasibility and for pymoo alike (review of PR #405).
+- Every value told to pymoo keeps its exact order, and pymoo's arithmetic on it cannot
+  overflow (reviews of PR #405; an earlier clamp at ±10³⁰⁰ told [10³⁰¹, 0] and [2·10³⁰¹, 0]
+  as equal, and pymoo's mean of several violations could overflow):
+  - Objectives: each mean is told as it is, NaN as +∞. pymoo only compares them, except
+    for crowding, which `_ExactCrowding` computes exactly with `pareto.crowding`. The
+    distances are at most the number of objectives, and infinite at the ends.
+  - Constraints: pymoo gets one `G`, the dense rank of the candidate's exact total
+    violation (`pareto.total_violation`, a `Fraction` sum of its broken margins; `None`,
+    beyond every finite total, when a margin is not finite or the means are undefined). The
+    rank is 0 when nothing is broken and is computed over the surviving population and the
+    new candidates (`pareto.violation_ranks`), and the survivors' `G` and `CV` are set
+    again at every tell. A rank keeps the totals' strict order and is a small integer.
+  - Rejected: a compressing map such as asinh, or a scale such as 0.25. Both join values
+    that are near each other or subnormal.
+  - ZDT1 is unchanged: IGD 0.0055885 with seed 1, as before.
+- An integer variable whose span exceeds 2⁵³ goes to both TPE and NSGA-II as its fraction
+  of its span (TPE's `suggest_int` and pymoo's float offset both overflowed at a span of
+  2·10³⁰⁸). It is decoded exactly as `min + round(Fraction(u) · span)`, and pymoo does not
+  round it as an integer. Spans up to 2⁵³ keep exact offsets. Integers become floats in the
+  codec only through `_exact_float` (`ithax.model.exact.to_float`). The conventions test's
+  bare-`float` check now covers `runs/search.py` and `runs/pareto.py`, with each remaining
+  conversion named and its reason given.
 - Asking stops as for TPE: at `budget` distinct candidates, or after 10 × `budget` asks. It
   may stop inside a population, which is then not told. A repeated candidate is not run
   again.

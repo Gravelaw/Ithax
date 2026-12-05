@@ -22,10 +22,13 @@ mean is negated), so "better" is "smaller" in every place. Nothing here runs a m
   member, and a repair that clips to the bounds and rounds each integer variable. The seed
   is given (pymoo draws from its own ``numpy`` generator made from it). Each point is told
   as its minimization vector and its constraint margins (pymoo's ``G``, feasible at 0 or
-  less). Whether a constraint holds is decided once, by ``satisfied``, and ``violation``
-  derives pymoo's ``G`` from it (review of PR #405); a point whose objectives are undefined
-  is told as violating one more constraint, and a mean that is not finite is ranked at
-  ±``LARGE_MARGIN``.
+  less). Whether a constraint holds is decided once, by ``satisfied``. pymoo is told values
+  that keep their exact order and that its arithmetic cannot overflow (reviews of PR #405):
+  each objective's mean as it is (NaN as +inf), with crowding computed exactly
+  (``_ExactCrowding``, from ``crowding``), and one ``G``, the dense rank of the point's
+  exact total violation among the population and the new points (``total_violation``,
+  ``violation_ranks``), re-ranked at every ``tell``; an undefined point's total is beyond
+  every finite one.
 - **Stopping.** The filtering is quadratic in the candidates, so each function asks
   ``stop`` once per point and raises ``Stopped`` when it is true (review of PR #385: a
   cancel must not wait for it).
@@ -50,12 +53,13 @@ from pymoo.core.repair import Repair
 from pymoo.core.sampling import Sampling
 from pymoo.core.termination import NoTermination
 from pymoo.operators.sampling.rnd import FloatRandomSampling
+from pymoo.operators.survival.rank_and_crowding import RankAndCrowding
+from pymoo.operators.survival.rank_and_crowding.metrics import CrowdingDiversity
 from pymoo.problems.static import StaticProblem
 
 __all__ = [
     "CONFIRM_LIMIT",
     "FRONT_BASIS",
-    "LARGE_MARGIN",
     "NsgaII",
     "SameSetting",
     "Space",
@@ -67,7 +71,9 @@ __all__ = [
     "population_size",
     "satisfied",
     "to_confirm",
-    "violation",
+    "told_objectives",
+    "total_violation",
+    "violation_ranks",
 ]
 
 #: The most front candidates confirmed besides the baseline (the research note, decision 2).
@@ -78,10 +84,6 @@ FRONT_BASIS = (
     "point near another may swap places in a rerun with another seed."
 )
 
-#: How a margin that is not finite is told to NSGA-II: worse than any finite one a mean
-#: gives, while sums of a few of them stay finite.
-LARGE_MARGIN = 1e300
-
 
 def satisfied(margin: float) -> bool:
     """Whether a constraint holds, from its margin (``value - mean`` for ``>=``, ``mean -
@@ -91,19 +93,39 @@ def satisfied(margin: float) -> bool:
     return margin <= 0
 
 
-def violation(margin: float) -> float:
-    """pymoo's ``G`` for a margin, from ``satisfied``: 0 when it holds, otherwise the margin,
-    at most ``LARGE_MARGIN`` (an infinite or NaN violation is ``LARGE_MARGIN``)."""
-    if satisfied(margin):
-        return 0.0
-    return margin if margin < LARGE_MARGIN else LARGE_MARGIN
+def total_violation(margins: Sequence[float]) -> Fraction | None:
+    """How far a point breaks its constraints: the exact sum of the margins that do not
+    hold (``satisfied``), 0 when all hold, ``None`` when one is infinite or NaN (beyond
+    every finite total). Exact, so no sum overflows and near totals stay apart (review of
+    PR #405)."""
+    total = Fraction(0)
+    for margin in margins:
+        if satisfied(margin):
+            continue
+        if not math.isfinite(margin):
+            return None
+        total += Fraction(margin)
+    return total
 
 
-def _ranked(value: float) -> float:
-    """A mean as pymoo ranks it: within ±``LARGE_MARGIN``, NaN as the worst."""
-    if math.isnan(value):
-        return LARGE_MARGIN
-    return min(LARGE_MARGIN, max(-LARGE_MARGIN, value))
+def violation_ranks(totals: Sequence[Fraction | None]) -> list[int]:
+    """Each total's dense rank, as pymoo's one ``G``: 0 for a point that breaks nothing, 1
+    for the smallest positive total, and so on, ``None`` after every finite total. A rank
+    keeps the totals' strict order, and pymoo's arithmetic on it cannot overflow."""
+    finite = sorted({total for total in totals if total is not None and total > 0})
+    rank = {total: index + 1 for index, total in enumerate(finite)}
+    return [
+        len(finite) + 1 if total is None else 0 if total == 0 else rank[total] for total in totals
+    ]
+
+
+def told_objectives(point: Sequence[float] | None, objectives: int) -> list[float]:
+    """A point's minimization vector as pymoo is told it: every finite value and infinity
+    as it is, NaN as +inf (the worst); an undefined point as 0s, behind every defined one
+    by its violation (``None`` total)."""
+    if point is None:
+        return [0.0] * objectives
+    return [math.inf if math.isnan(value) else value for value in point]
 
 
 class Stopped(Exception):
@@ -304,6 +326,17 @@ class SameSetting(DuplicateElimination):  # type: ignore[misc]  # pymoo is untyp
         return is_duplicate
 
 
+class _ExactCrowding(CrowdingDiversity):  # type: ignore[misc]  # pymoo is untyped
+    """pymoo's crowding distance, from ``crowding``: exact, so a front spanning the floats'
+    whole range neither overflows nor loses its gaps; the ends, and a point with an
+    infinite value, are infinite (review of PR #405)."""
+
+    def _do(self, F: Points, n_remove: int | None = None) -> Points:
+        found = crowding({index: list(row) for index, row in enumerate(F)})
+        distances = [math.inf if value is None else float(value) for value in found.values()]
+        return np.asarray(distances, dtype=np.float64)
+
+
 class NsgaII:
     """pymoo's NSGA-II on ``space``, asked for a population of points at a time and told
     their objectives and constraint margins."""
@@ -322,7 +355,7 @@ class NsgaII:
         self.problem = Problem(
             n_var=len(space.lows),
             n_obj=objectives,
-            n_ieq_constr=constraints + 1,  # the last: the objectives are defined
+            n_ieq_constr=1,  # the rank of the point's total violation (violation_ranks)
             xl=np.asarray(space.lows, dtype=float),
             xu=np.asarray(space.highs, dtype=float),
         )
@@ -332,6 +365,7 @@ class NsgaII:
             sampling=sampling,
             repair=_Round(space.integer),
             eliminate_duplicates=SameSetting(same),
+            survival=RankAndCrowding(crowding_func=_ExactCrowding()),
         )
         self.algorithm.setup(self.problem, termination=NoTermination(), seed=seed, verbose=False)
         self.asked: Any = None
@@ -356,11 +390,17 @@ class NsgaII:
         count = 0 if self.asked is None else len(self.asked)
         if len(points) != count or len(margins) != count:
             raise ValueError(f"told {len(points)} points for {count} points")
+        for individual, point, margin in zip(self.asked, points, margins, strict=True):
+            individual.set("total", None if point is None else total_violation(margin))
+        survivors = [] if self.algorithm.pop is None else list(self.algorithm.pop)
+        everyone = [*survivors, *self.asked]
+        ranks = violation_ranks([individual.get("total") for individual in everyone])
+        for individual, rank in zip(survivors, ranks, strict=False):
+            individual.set("G", np.asarray([float(rank)]))
+            individual.CV = np.asarray([float(rank)])
         objectives = self.problem.n_obj
-        f_rows, g_rows = [], []
-        for point, margin in zip(points, margins, strict=True):
-            f_rows.append([0.0] * objectives if point is None else [_ranked(v) for v in point])
-            g_rows.append([*(violation(value) for value in margin), 1.0 if point is None else 0.0])
+        f_rows = [told_objectives(point, objectives) for point in points]
+        g_rows = [[float(rank)] for rank in ranks[len(survivors) :]]
         told_problem = StaticProblem(self.problem, F=np.asarray(f_rows), G=np.asarray(g_rows))
         Evaluator().eval(told_problem, self.asked)
         self.algorithm.tell(infills=self.asked)

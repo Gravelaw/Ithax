@@ -64,6 +64,7 @@ import itertools
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, Literal
 
@@ -72,6 +73,7 @@ import pymoo
 from optuna.trial import Trial, TrialState
 
 from ithax.engines.adapter import Progress, Results, Table
+from ithax.model.exact import to_float
 from ithax.model.issues import Issue
 from ithax.model.model import (
     Experiment,
@@ -276,57 +278,90 @@ def tpe_seed(seed: int) -> int:
     return int(optimizer_generator(seed).integers(0, 2**32))
 
 
+#: The widest integer span whose every offset a float holds exactly (2⁵³).
+EXACT_SPAN = 2**53
+
+
 class _Codec:
     """A variable's values to and from a sampler's numbers, for TPE and NSGA-II alike
-    (review of PR #405). An ``integer`` variable is sampled as its offset from ``min``, 0 to
-    ``max - min`` (a Python ``int`` for TPE, a float for NSGA-II: exact while the span is
-    at most 2⁵³, a coarser grid beyond it), and decoded as ``min`` plus the rounded offset,
-    kept within ``[min, max]``; so a value no float holds is never rounded. A ``number`` or
-    ``quantity`` variable is sampled as its value (in seconds) and kept within its bounds.
-    The first candidate is always the baseline itself, never a decoded one."""
+    (reviews of PR #405). An ``integer`` variable whose span ``max - min`` is at most 2⁵³ is
+    sampled as its offset from ``min`` (a Python ``int`` for TPE, an exact float for
+    NSGA-II) and decoded as ``min`` plus the rounded offset; a wider one (``wide``), whose
+    offsets no float holds, is sampled like a real, as its fraction of its span, and decoded
+    exactly as ``min + round(fraction * span)``. Either is kept within ``[min, max]``, so a
+    value no float holds is never rounded and no span overflows. A ``number`` or
+    ``quantity`` variable is sampled as its value (in seconds) by TPE and as its fraction of
+    its range by NSGA-II. The first candidate is always the baseline itself."""
 
     def __init__(self, parameter: Parameter) -> None:
         self.parameter = parameter
-        self.integer = parameter.type == "integer"
         self.low, self.high = _bounds(parameter)
+        span = int(self.high) - int(self.low) if parameter.type == "integer" else 0
+        #: An integer whose offsets a float holds; a wide one is sampled as a fraction.
+        self.integer = parameter.type == "integer" and span <= EXACT_SPAN
+        self.wide = parameter.type == "integer" and span > EXACT_SPAN
+        self.span = span
 
     def upper(self) -> int | float:
-        """The sampler's upper bound; its lower bound is ``lower()``."""
-        return int(self.high) - int(self.low) if self.integer else float(self.high)
+        """TPE's upper bound; its lower bound is ``lower()``."""
+        if self.wide:
+            return 1.0
+        return self.span if self.integer else float(self.high)
 
     def lower(self) -> int | float:
+        if self.wide:
+            return 0.0
         return 0 if self.integer else float(self.low)
 
     def encode(self, value: ParameterValue) -> int | float:
+        if self.wide:
+            return self.to_unit(value)
         number = _number(value)
         return int(number) - int(self.low) if self.integer else float(number)
 
     def decode(self, raw: int | float) -> ParameterValue:
+        if self.wide:
+            return self.from_unit(float(raw))
         if self.integer:
             return _value(self.parameter, min(int(self.high), int(self.low) + max(0, round(raw))))
         return _value(self.parameter, min(float(self.high), max(float(self.low), float(raw))))
 
-    # NSGA-II's space: an integer as its offset, a real as its fraction of its range, so
-    # pymoo's operators work at one scale whatever the variable's (review of PR #405).
+    # NSGA-II's space: an integer as its offset, a real or a wide integer as its fraction
+    # of its range, so pymoo's operators work at one scale whatever the variable's.
 
     def unit_upper(self) -> float:
         """NSGA-II's upper bound; its lower bound is 0."""
-        return float(self.upper()) if self.integer else 1.0
+        return _exact_float(self.span) if self.integer else 1.0
 
     def to_unit(self, value: ParameterValue) -> float:
         if self.integer:
-            return float(self.encode(value))
+            return _exact_float(int(_number(value)) - int(self.low))
+        if self.wide:
+            offset = int(_number(value)) - int(self.low)
+            return _exact_float(Fraction(offset, self.span))
         # Halves, so neither the difference nor the span overflows near the float limit.
         low, number = float(self.low) / 2, float(_number(value)) / 2
         span = float(self.high) / 2 - low
         return min(1.0, max(0.0, (number - low) / span)) if span > 0 else 0.0
 
     def from_unit(self, raw: float) -> ParameterValue:
+        fraction = min(1.0, max(0.0, raw))
+        if self.wide:
+            offset = round(Fraction(fraction) * self.span)
+            return _value(self.parameter, int(self.low) + offset)
         if self.integer:
             return self.decode(raw)
-        fraction = min(1.0, max(0.0, raw))
         found = float(self.low) * (1 - fraction) + float(self.high) * fraction
         return self.decode(found)
+
+
+def _exact_float(number: int | Fraction) -> float:
+    """An integer offset of at most 2⁵³, or a fraction of at most 1, as a float: the one
+    conversion of a search variable's integers (``ithax.model.exact.to_float``), bounded by
+    the codec's branches so it never leaves the floats."""
+    found = to_float(number)
+    assert found is not None  # an offset within 2⁵³ or a fraction within [0, 1]
+    return found
 
 
 def setting_codecs(parameters: Sequence[Parameter]) -> list[_Codec]:
@@ -684,6 +719,7 @@ class _Searcher:
     def _suggest(self, trial: Trial, name: str, codec: _Codec) -> int | float:
         if codec.integer:
             return trial.suggest_int(name, int(codec.lower()), int(codec.upper()))
+        # A real in its units, or a wide integer as its fraction of its span.
         return trial.suggest_float(name, float(codec.lower()), float(codec.upper()))
 
     def confirm(self, candidate: Candidate) -> bool:
