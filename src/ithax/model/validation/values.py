@@ -17,7 +17,7 @@ from ithax.model.catalogue import (
     SettingSpec,
 )
 from ithax.model.data import EMPTY_DATA_INDEX, DataColumn, DataIndex, fits_in_seconds
-from ithax.model.exact import arrival_mass, reported
+from ithax.model.exact import arrival_mass, reported, to_float
 from ithax.model.issues import Issue
 from ithax.model.model import (
     Component,
@@ -376,7 +376,7 @@ def _beyond_floats(model: Model, slot: _Slot) -> Issue | None:
     failure = _first_failure(
         model,
         [slot.value],
-        lambda numbers: isinstance(numbers[0], float) or reported(Fraction(numbers[0])) is not None,
+        lambda numbers: to_float(numbers[0]) is not None,
     )
     if failure is None:
         return None

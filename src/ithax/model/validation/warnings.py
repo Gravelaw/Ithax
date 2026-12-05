@@ -16,6 +16,7 @@ from ithax.model.catalogue import (
     PROCESS_TYPES,
     FieldKind,
 )
+from ithax.model.exact import to_float
 from ithax.model.issues import Issue
 from ithax.model.model import (
     Component,
@@ -147,14 +148,22 @@ def _field_expects(distribution: Distribution, name: str, dimension: Dimension) 
 def _fields(
     model: Model, distribution: Distribution, dimension: Dimension, case: _Case
 ) -> dict[str, Fraction] | None:
-    """The named fields of ``distribution`` in the case; ``None`` if one cannot be read."""
+    """The named fields of ``distribution`` in the case; ``None`` if one cannot be read or
+    is beyond the floats, so every field it gives converts with ``_admitted``."""
     fields: dict[str, Fraction] = {}
     for name, value in distribution.fields.items():
         number = _exact(model, value, _field_expects(distribution, name, dimension), case)
-        if number is None:
-            return None
+        if number is None or to_float(number) is None:
+            return None  # beyond the floats: E123 already (review of PR #402)
         fields[name] = number
     return fields
+
+
+def _admitted(field: Fraction) -> float:
+    """A field ``_fields`` gave, as a float: within the floats by its check."""
+    converted = to_float(field)
+    assert converted is not None
+    return converted
 
 
 def _normal_below_zero(mean: float, sd: float) -> float:
@@ -208,13 +217,13 @@ def _theoretical_mean(
         mean = (low + mode + high) / 3 if low <= mode <= high else None
     elif name == "normal":
         if fields["sd"] > 0:
-            mean = _clipped_normal_mean(float(fields["mean"]), float(fields["sd"]))
+            mean = _clipped_normal_mean(_admitted(fields["mean"]), _admitted(fields["sd"]))
     elif name == "lognormal":
         mean = fields["mean"] if fields["mean"] > 0 and fields["sd"] > 0 else None
     elif name == "weibull":
         shape, scale = fields["shape"], fields["scale"]
         if shape > 0 and scale > 0:
-            mean = float(scale) * math.gamma(1 + 1 / float(shape))
+            mean = _admitted(scale) * math.gamma(1 + 1 / _admitted(shape))
     elif values:  # empirical with `values`; with `data` the column is not read here
         mean = sum(values, Fraction(0)) / len(values)
     if isinstance(mean, float):
@@ -849,9 +858,9 @@ def clipping_issues(model: Model) -> list[Issue]:
                 if fields is None:
                     break
                 mean, sd = fields["mean"], fields["sd"]
-                if sd <= 0 or _normal_below_zero(float(mean), float(sd)) <= CLIPPED_SHARE:
+                if sd <= 0 or _normal_below_zero(_admitted(mean), _admitted(sd)) <= CLIPPED_SHARE:
                     continue
-                issues.append(_clipping_issue(use, float(mean), float(sd), case))
+                issues.append(_clipping_issue(use, _admitted(mean), _admitted(sd), case))
                 break
     return issues
 
