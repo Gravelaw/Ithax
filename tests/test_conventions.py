@@ -799,3 +799,60 @@ def test_delays_from_now_finds_each_subtraction_of_now() -> None:
         "def e(env, due):\n    yield env.timeout(delay_until(env.now, due))\n"
     )
     assert delays_from_now(source) == [2, 4, 7]
+
+
+# A number enters exact arithmetic in the process engine only through
+# ``ithax.engines.process.clock.exact``, which keeps infinity out (review of PR #390, the
+# fifth finding of the class "a hold's time and work lose range or precision": a service
+# drew infinity, and ``Fraction(inf)`` raised). This check finds a ``Fraction(...)`` of
+# anything but an integer literal elsewhere in the process engine.
+EXACT_ENTRY = ("clock.py", "exact")
+
+
+def fractions_of_numbers(source: str, allowed: str | None = None) -> list[int]:
+    """The lines of ``source`` that make a ``Fraction`` of a value, outside the function
+    ``allowed``; ``Fraction(0)`` and other integer literals are constants."""
+    tree = ast.parse(source)
+    skipped = {
+        id(node)
+        for function in ast.walk(tree)
+        if isinstance(function, ast.FunctionDef) and function.name == allowed
+        for node in ast.walk(function)
+    }
+    return sorted(
+        {
+            node.lineno
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "Fraction"
+            and id(node) not in skipped
+            and not all(
+                isinstance(arg, ast.Constant) and type(arg.value) is int for arg in node.args
+            )
+        }
+    )
+
+
+def test_numbers_enter_exact_arithmetic_through_one_helper() -> None:
+    engine = SRC / "engines" / "process"
+    file, function = EXACT_ENTRY
+    unguarded = [
+        f"{path.relative_to(SRC.parent)}:{line}"
+        for path in sorted(engine.rglob("*.py"))
+        for line in fractions_of_numbers(
+            path.read_text(encoding="utf-8"), function if path.name == file else None
+        )
+    ]
+    assert unguarded == []
+
+
+def test_fractions_of_numbers_finds_each_conversion_outside_the_helper() -> None:
+    source = (
+        "def exact(value):\n    return Fraction(value)\n"
+        "def end(now, work):\n    return Fraction(now) + Fraction(work)\n"
+        "def zero():\n    return Fraction(0) + Fraction(1, 2)\n"
+        "def half(x):\n    return Fraction(x / 2)\n"
+    )
+    assert fractions_of_numbers(source, "exact") == [4, 8]
+    assert fractions_of_numbers(source) == [2, 4, 8]

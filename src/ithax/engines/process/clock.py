@@ -1,4 +1,5 @@
-"""``delay_until``: the delay of a SimPy timeout that must fire at an absolute time.
+"""The process engine's time arithmetic: ``delay_until``, the delay of a SimPy timeout that
+must fire at an absolute time, and ``exact``, the one way a number enters exact arithmetic.
 
 SimPy schedules a timeout at ``now + delay``. A delay of ``end - now`` is itself rounded, and
 added back it can land one float after ``end`` (review of PR #390: a slowed service's exact
@@ -13,6 +14,23 @@ that subtracts ``now``.
 
 import math
 import struct
+from fractions import Fraction
+
+
+def exact(value: float | Fraction) -> Fraction:
+    """The exact value of a finite time, work, speed or rate: the one place the process
+    engine makes a ``Fraction`` of a number (``tests/test_conventions.py``). An infinite value
+    has none, and each caller keeps it apart first: an infinite work never ends
+    (``blocks._HoldTime``; review of PR #390, an exponential service of mean 1e308 drew
+    infinity). NaN does not come here: every sample passes ``model.distributions._clip``,
+    where ``max(0.0, nan)`` is 0.0, and the model's numbers are finite after load
+    (``strict_json.real_in``). Raises ``ValueError`` for a value that is not finite, a fault
+    of the caller, not of the model."""
+    if isinstance(value, Fraction):
+        return value
+    if not math.isfinite(value):
+        raise ValueError(f"{value!r} has no exact value")
+    return Fraction(value)
 
 
 def delay_until(now: float, end: float) -> float:

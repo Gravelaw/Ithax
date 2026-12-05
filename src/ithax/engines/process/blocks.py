@@ -61,7 +61,7 @@ import numpy
 import simpy
 
 from ithax.engines.process.arrivals import RateSchedule
-from ithax.engines.process.clock import delay_until
+from ithax.engines.process.clock import delay_until, exact
 from ithax.engines.process.statistics import Tally, TimeWeighted, Window
 from ithax.model.distributions import Sampler, sampler_from_numbers
 from ithax.model.exact import reported
@@ -444,19 +444,28 @@ class _HoldTime:
             ends = now + work
             if math.isfinite(ends):
                 return ends  # as before #356
-        exact = reported(Fraction(now) + Fraction(work) / Fraction(speed))
-        return math.inf if exact is None else max(now, exact)
+        if _HoldTime.endless(work):
+            return math.inf  # an infinite work never ends (review of PR #390)
+        rounded = reported(exact(now) + exact(work) / exact(speed))
+        return math.inf if rounded is None else max(now, rounded)
 
     @staticmethod
     def left(hold: _Hold, now: float) -> float | Fraction:
-        """The full-speed work ``hold`` has left at ``now``, exact, finite and at least 0:
+        """The full-speed work ``hold`` has left at ``now``, exact and at least 0, or infinite:
         always the stored work less the elapsed time at the rate, never read back from
         ``ends``, which may have rounded a tiny work away (review of PR #390). Returned as a
         float when that float is exact, so a resumed full-speed hold keeps the float path."""
-        done = (Fraction(now) - Fraction(hold.since)) * Fraction(hold.speed)
-        exact = max(Fraction(0), Fraction(hold.work) - done)
-        rounded = reported(exact)  # finite: at most the stored work
-        return rounded if rounded is not None and Fraction(rounded) == exact else exact
+        if _HoldTime.endless(hold.work):
+            return math.inf  # through every slowing, stop and repair
+        done = (exact(now) - exact(hold.since)) * exact(hold.speed)
+        left = max(Fraction(0), exact(hold.work) - done)
+        rounded = reported(left)  # finite: at most the stored work
+        return rounded if rounded is not None and exact(rounded) == left else left
+
+    @staticmethod
+    def endless(work: float | Fraction) -> bool:
+        """Whether a work is infinite: a sample can be, and has no exact value."""
+        return isinstance(work, float) and math.isinf(work)
 
 
 @dataclass(eq=False)

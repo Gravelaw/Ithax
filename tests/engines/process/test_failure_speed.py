@@ -234,7 +234,7 @@ def test_a_unit_slowed_then_stopped_counts_once_for_availability(
 
 
 EXTREME_STARTS = [0.0, 5e-324, 1.0, 8e307, 1.7e308]
-EXTREME_WORKS = [5e-324, 1e-300, 1.0, 1e308]
+EXTREME_WORKS = [5e-324, 1e-300, 1.0, 1e308, math.inf]
 EXTREME_SPEEDS = [5e-324, 1e-300, 0.5]
 
 
@@ -248,7 +248,7 @@ def test_a_hold_s_work_stays_finite_at_the_ends_of_the_floats(
     """The class of review findings on PR #390 ("a hold's time and work lose range or
     precision"): a service of ``work`` begun at ``start``, its unit slowed to ``speed``
     before or after it begins, restored, stopped and repaired at that instant. Nothing
-    raises, and the work left is finite and at least 0 at each step."""
+    raises, and the work left is at least 0 at each step, and finite for a finite work."""
     context = make_context(0.0, math.inf)
     if start > 0.0:
         context.env.run(until=start)
@@ -268,7 +268,7 @@ def test_a_hold_s_work_stays_finite_at_the_ends_of_the_floats(
 
     def left() -> float | Fraction:
         remaining = till._work_left(hold)
-        assert math.isfinite(remaining) and remaining >= 0
+        assert remaining >= 0 and (math.isfinite(remaining) or work == math.inf)
         return remaining
 
     assert left() <= work
@@ -341,6 +341,60 @@ def test_a_slowed_service_ends_at_its_exact_end_and_counts_before_the_run_end(
     assert Fraction(0.02) + Fraction(0.01) / Fraction(0.3) < Fraction(end)
     context.env.run(until=end)
     assert out.times == [math.nextafter(end, 0.0)]
+
+
+@pytest.mark.parametrize("slowed", ["never", "before", "after"])
+@pytest.mark.parametrize("stopped", [False, True])
+def test_an_infinite_work_never_ends_through_slowing_stops_and_repairs(
+    make_context: ContextMaker, slowed: str, stopped: bool
+) -> None:
+    """Review of PR #390: a sample can be infinite and has no exact value. The hold of an
+    infinite work never ends: its unit slowed before or after it begins, stopped by a
+    failure and repaired, and restored; nothing raises, the work left stays infinite, and
+    the item never leaves."""
+    context = make_context(0.0, math.inf)
+    till = Server(
+        "till",
+        {"capacity": 1, "service": {"dist": "constant", "value": math.inf}},
+        context,
+        generator_for(7, 0, "till"),
+    )
+    till.has_failure = True
+    out = recorder(context)
+    till.connect("out", out)
+    slow = till.degrade(0.5) if slowed == "before" else None
+    till.receive(Item(0.0, 0.0))
+    [hold] = till._serving.values()
+    context.env.run(until=1.0)
+    if slowed == "after":
+        slow = till.degrade(0.5)
+    assert till._work_left(hold) == math.inf
+    if stopped:
+        till.fail()
+        context.env.run(until=2.0)
+        till.repair()
+    if slow is not None:
+        till.restore(slow)
+    context.env.run(until=1e300)
+    assert till._work_left(hold) == math.inf
+    assert out.items == []
+
+
+def test_a_service_that_draws_infinity_runs_to_the_end(make_model: ModelMaker) -> None:
+    """Review of PR #390: an exponential service of mean 1e308 s draws infinity (seed 14's
+    first draw), with no failure at all. The replication runs to its end, as before #356;
+    the item in service never leaves."""
+    assert generator_for(14, 0, "till").exponential(1e308) == math.inf
+    params = {"capacity": 1, "service": {"dist": "exponential", "mean": "1e308 s"}}
+    till = {"id": "till", "type": "server", "params": params}
+    model = make_model(
+        [source("1 s", 5), till, SINK],
+        LINE,
+        length="100 s",
+        seed=14,
+        format_version=FORMAT_VERSION,
+    )
+    assert metrics_of_model(model)["exit.count"] == 0
 
 
 def test_a_slowed_unit_holding_a_blocked_item_is_down(make_context: ContextMaker) -> None:

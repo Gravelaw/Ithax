@@ -17,6 +17,7 @@ from collections.abc import Mapping
 from fractions import Fraction
 from typing import Any
 
+from ithax.engines.process.clock import exact
 from ithax.model.exact import piece_mass, reported
 
 __all__ = ["DEFAULT_PERIOD_S", "RateSchedule"]
@@ -59,7 +60,7 @@ class RateSchedule:
         for start, end, rate in pieces:
             if rate > 0.0:
                 self._pieces.append((start, rate, _floated(mass)))
-                self._exact.append((Fraction(start), Fraction(rate), mass))
+                self._exact.append((exact(start), exact(rate), mass))
                 mass += piece_mass(start, end, rate)
         self._mass = mass
         #: Whether the source creates nothing: every rate is 0.
@@ -82,7 +83,7 @@ class RateSchedule:
                 time = self._float_time(cumulative, ratio)
                 if time is not None and math.isfinite(time):
                     return time
-        return self._exact_time(Fraction(cumulative))
+        return self._exact_time(exact(cumulative))
 
     def _float_time(self, cumulative: float, ratio: float) -> float | None:
         """The time in floats, or ``None`` when the remainder within a period is within
@@ -108,7 +109,7 @@ class RateSchedule:
         # end keeps that piece, not the next after a gap (review of PR #373).
         start, rate, before = next(piece for piece in reversed(self._exact) if piece[2] < rest)
         # Beyond the floats is infinity: never reached in a run.
-        return _floated(cycles * Fraction(self.period) + start + (rest - before) / rate)
+        return _floated(cycles * exact(self.period) + start + (rest - before) / rate)
 
 
 def _floated(exact: Fraction) -> float:
