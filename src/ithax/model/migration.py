@@ -49,9 +49,9 @@ __all__ = [
 # a constraint's value, 0.4 since #258, which added set aliases, a term's index and bounds
 # per member, 0.5 since #348, which added nonlinear expressions, 0.6 since #108, which
 # added a search's indifference_zone, 0.7 since #347, which added the solver settings,
-# 0.8 since #352, which added a source's ``arrival_rate``, and 0.11 since #353, which
-# added ``patience``): it opens any file with the same major version and a minor version no
-# higher than this one.
+# 0.8 since #352, which added a source's ``arrival_rate``, 0.9 since #349, which added
+# trade_off, and 0.11 since #353, which added ``patience``): it opens any file with the same
+# major version and a minor version no higher than this one.
 FORMAT_VERSION = "0.11"
 
 # A migration takes a parsed model file of its "from" major (a dict it may change) and
