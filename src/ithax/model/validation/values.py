@@ -357,7 +357,8 @@ def _order_up_to_issues(
     """A store's ``order_up_to`` (#355; spec 2 "Store"): E500 for ``order_quantity`` or
     ``multiples`` beside it, which order fixed amounts where it orders the difference; E501
     for a ``reorder_point`` it does not exceed, for any value of their parameters, so an
-    order always lifts the position above the point. Settings with an E123 are skipped."""
+    order always lifts the position above the point. Settings with an E123, and references with
+    E150 or E152, are skipped."""
     at = ("components", index, "params")
     issues = [
         _issue(
@@ -376,6 +377,8 @@ def _order_up_to_issues(
     if point is None or any(issue.path in paths for issue in found):
         return issues
     assert isinstance(point, Scalar) and isinstance(level, Scalar)
+    if not (_fits(model, point, "integer") and _fits(model, level, "integer")):
+        return issues  # a reference with E150 or E152 is left to that issue
     failure = _first_failure(model, [point, level], lambda pair: pair[0] < pair[1])
     if failure is not None:
         (low, high), case = failure

@@ -98,3 +98,29 @@ def test_out_of_range_values_are_e123(setting: str, value: Any) -> None:
     params(document)[setting] = value
     found = [issue.code for issue in issues(document) if issue.path == f"{PARAMS}/{setting}"]
     assert found == ["E123"]
+
+
+@pytest.mark.parametrize("setting", ["reorder_point", "order_up_to"])
+@pytest.mark.parametrize("parameter", ["nope", "wait"])
+def test_a_reference_that_does_not_fit_is_left_to_its_own_issue(
+    setting: str, parameter: str
+) -> None:
+    """Pre-push review (spec 1 "Issues": no input makes a loader raise): a level naming an
+    unknown parameter (E150) or a parameter of another type (E152) gets that issue alone,
+    and E501 does not compare it."""
+    document = case("store_periodic")
+    document["parameters"] = {"wait": {"value": "1 h", "type": "quantity"}}
+    params(document)["reorder_point"] = 12
+    params(document)[setting] = {"$param": parameter}
+    found = [(issue.code, issue.path) for issue in issues(document)]
+    assert found == [("E150" if parameter == "nope" else "E152", f"{PARAMS}/{setting}")]
+
+
+def test_e501_holds_for_every_value_of_a_parameter() -> None:
+    """E501 is checked for each value the model gives a parameter: a reorder point of 15 to
+    25 meets an order-up-to level of 20 at 20."""
+    document = case("store_periodic")
+    document["parameters"] = {"low": {"value": 15, "type": "integer", "min": 15, "max": 25}}
+    params(document)["reorder_point"] = {"$param": "low"}
+    [issue] = issues(document)
+    assert (issue.code, issue.path) == ("E501", f"{PARAMS}/order_up_to")
