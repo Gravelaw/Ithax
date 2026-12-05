@@ -124,3 +124,36 @@ def test_e501_holds_for_every_value_of_a_parameter() -> None:
     params(document)["reorder_point"] = {"$param": "low"}
     [issue] = issues(document)
     assert (issue.code, issue.path) == ("E501", f"{PARAMS}/order_up_to")
+
+
+BIG = int(1e308)  # exactly a float; twice it is not
+
+
+@pytest.mark.parametrize(
+    ("settings", "at"),
+    [
+        # Codex's case on PR #398: the review at 0 orders 2Q with multiples.
+        ({"reorder_point": BIG, "order_quantity": BIG, "multiples": True}, "order_quantity"),
+        # Without multiples too: each demand at or below s orders Q, up to s + Q on hand.
+        ({"reorder_point": BIG, "order_quantity": BIG}, "order_quantity"),
+        ({"order_up_to": 10**309}, "order_up_to"),
+        ({"initial": 10**309, "order_up_to": 20}, "initial"),
+    ],
+)
+def test_a_stock_beyond_the_floats_is_e502(settings: dict[str, Any], at: str) -> None:
+    """Review of PR #398: a store's largest stock on hand, the larger of ``initial`` and
+    s + Q (or S), must be a float, or its time average cannot be kept."""
+    document = case("store_periodic")
+    store = params(document)
+    for name in ("order_up_to", "reorder_point", "order_quantity", "multiples"):
+        store.pop(name, None)
+    store.update(settings)
+    store.setdefault("initial", 0)
+    [issue] = issues(document)
+    assert (issue.code, issue.path) == ("E502", f"{PARAMS}/{at}")
+
+
+def test_the_largest_float_stock_is_allowed() -> None:
+    document = case("store_periodic")
+    params(document)["order_up_to"] = BIG
+    assert issues(document) == []
