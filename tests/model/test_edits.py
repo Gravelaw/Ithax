@@ -1091,3 +1091,82 @@ def test_every_gated_key_of_the_corpus_has_its_minor(path: Path) -> None:
     assert not minor_below(own, "0", raised.split(".")[1])
     document["format_version"] = raised
     assert schema_pass(document) == []
+
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _uses(minor: str) -> dict[str, Any]:
+    """A model file that uses what ``minor`` of ``schema._LATER_MINORS`` added."""
+    found = {
+        "4": "benchmarks/shortest_path/model.json",
+        "5": "benchmarks/two_sites/model.json",
+        "7": "benchmarks/transport/model.json",
+        "9": "benchmarks/trade_off/model.json",
+        "10": "benchmarks/pareto_tills/model.json",
+    }[minor]
+    document: dict[str, Any] = json.loads((ROOT / found).read_text(encoding="utf-8"))
+    if minor == "7":
+        document["solver"] = {"time_limit": "10 s"}
+    return document
+
+
+def test_every_later_minor_entry_is_covered() -> None:
+    from ithax.model.schema import _LATER_MINORS
+
+    assert [minor for minor, _ in _LATER_MINORS] == ["4", "5", "7", "9", "10"]
+
+
+def _container(at: list[Any]) -> list[Any]:
+    """Where an edit sets what a place holds: a search for a key in one, else the top key."""
+    return at[:3] if at[0] == "experiments" else at[:1]
+
+
+def _remove(document: Any, at: list[Any]) -> None:
+    holder = document
+    for step in at[:-1]:
+        holder = holder[step]
+    if isinstance(holder, list):
+        holder.pop(at[-1])
+    else:
+        holder.pop(at[-1], None)
+
+
+@pytest.mark.parametrize("minor", ["4", "5", "7", "9", "10"])
+def test_each_later_minor_raises_an_edited_file_to_at_least_its_minor(minor: str) -> None:
+    """The orchestrator's check on PR #387: for each entry of ``_LATER_MINORS`` (the source
+    E100 uses), a file without what it added, at the lowest minor it needs, gets it back by
+    an edit (or, where no edit sets that key, by the raise ``newer_minor`` names) and is
+    raised to at least that minor, with no schema issue."""
+    from ithax.model.migration import minor_below
+    from ithax.model.schema import _LATER_MINORS, newer_minor, schema_pass
+
+    document = _uses(minor)
+    places = dict(_LATER_MINORS)[minor](document)
+    assert places
+    before = copy.deepcopy(document)
+    for at, _ in sorted(places, key=lambda place: [str(step) for step in place[0]], reverse=True):
+        _remove(before, list(at))
+        if at[-1] == "objectives":  # a search names one objective before 0.10
+            search = before["experiments"][at[1]]["search"]
+            search["objective"] = document["experiments"][at[1]]["search"]["objectives"][0]
+    before["format_version"] = "0.0"
+    lowest = newer_minor(before)
+    before["format_version"] = "0.0" if lowest is None else f"0.{lowest}"
+    assert minor_below(before["format_version"], "0", minor)
+    assert schema_pass(before) == []
+    edits = []
+    for container in dict.fromkeys(tuple(_container(list(at))) for at, _ in places):
+        value: Any = document
+        for step in container:
+            value = value[step]
+        path = "/" + "/".join(str(step) for step in container)
+        edits.append({"edit": "set_path", "path": path, "value": value})
+    outcome = apply_edits(before, edits, PROCESS_TYPES)
+    if outcome.model is None:  # no edit sets this key: the raise is what newer_minor names
+        after = {**copy.deepcopy(document), "format_version": before["format_version"]}
+        raised = newer_minor(after)
+        assert raised is not None and not minor_below(f"0.{raised}", "0", minor)
+        return
+    assert not minor_below(outcome.model["format_version"], "0", minor)
+    assert schema_pass(outcome.model) == []
