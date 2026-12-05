@@ -516,9 +516,10 @@ OLDER_MINOR_FILES = sorted(
 def test_the_reader_is_0_13_and_its_minor_changes_need_no_migration() -> None:
     """Spec 1 "Versioning": a minor increase is additive, so format 0.2 (the indexed
     optimization keys), 0.3 (rate units, #77), 0.4 (aliases and bounds per member, #258),
-    0.5 (nonlinear expressions, #348), 0.6 (a search's indifference zone, #108) and 0.7
-    (solver settings, #347) 0.8 (arrival rates, #352) 0.11 (patience, #353), 0.12 (assemble,
-    #354) and 0.13 (failure per unit, #357) register no migration."""
+    0.5 (nonlinear expressions, #348), 0.6 (a search's indifference zone, #108), 0.7
+    (solver settings, #347), 0.8 (arrival rates, #352), 0.9 (a trade-off, #349) and 0.11
+    (patience, #353) register no migration; 0.12 (assemble, #354) and 0.13 (failure per unit,
+    #357) neither."""
     assert FORMAT_VERSION == "0.13"
     assert MIGRATIONS.pairs() == ()
 
@@ -534,6 +535,10 @@ def test_the_older_examples_and_benchmarks_still_open_under_the_reader(path: Pat
         assert document["format_version"] == "0.4"
     elif path.parent.name.startswith("arrival_rate"):
         assert document["format_version"] == "0.8"
+    elif path.parent.name == "trade_off":
+        assert document["format_version"] == "0.9"
+    elif path.parent.name in ("hs71", "camel", "server_count", "two_sites"):
+        assert document["format_version"] == "0.5"
     elif path.parent.name == "mm1_reneging":
         assert document["format_version"] == "0.11"  # #353
     elif path.parent.name == "assemble_deterministic":

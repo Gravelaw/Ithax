@@ -32,11 +32,13 @@ from pathlib import Path
 from typing import Any
 
 from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results
+from ithax.engines.features import unsupported
+from ithax.engines.optimize.front import front
 from ithax.engines.optimize.solver import is_tight, options_for, solve, solver_version
 from ithax.engines.optimize.translate import INPUT_FILE, read_input, write_input
 from ithax.files import atomic_write
 from ithax.model.issues import Issue
-from ithax.model.model import Model
+from ithax.model.model import LinearProgram, Model
 from ithax.strict_json import encode_json, read_json_object_file
 
 __all__ = ["ALTERNATE_OPTIMA", "INPUT_FILE", "SOLUTION_FILE", "SOLUTION_KEYS", "HighsAdapter"]
@@ -78,30 +80,9 @@ class HighsAdapter:
         )
 
     def validate(self, model: Model) -> list[Issue]:
-        """Checks beyond the common ones (codes E300 to E399): E300 for each nonlinear
-        ``expression`` (#348), which HiGHS cannot solve; SCIP can."""
-        declared = model.declared
-        if declared is None:
-            return []
-        places: list[tuple[tuple[str | int, ...], str]] = []
-        if declared.objective.expression is not None:
-            places.append((("objective",), "the objective"))
-        places += [
-            (("constraints", index), f"constraint '{item.id}'")
-            for index, item in enumerate(declared.constraints)
-            if item.expression is not None
-        ]
-        return [
-            Issue(
-                code="E300",
-                component=None,
-                path="/" + "/".join(str(part) for part in (*at, "expression")),
-                message=f"The 'expression' of {owner} is nonlinear, and HiGHS solves linear "
-                "and integer programs only.",
-                hint="Set 'engine' in 'run' to 'scip', which solves nonlinear models.",
-            )
-            for at, owner in places
-        ]
+        """Checks beyond the common ones: E523 for each feature HiGHS does not solve, a
+        nonlinear ``expression`` (#348), which SCIP solves (``ithax.engines.features``)."""
+        return unsupported(model, "highs")
 
     def translate(self, model: Model, experiment_id: str | None, workdir: Path) -> None:
         """Writes ``model``'s program to ``workdir/input.json``. An optimization model has
@@ -152,9 +133,27 @@ class HighsAdapter:
             "duals": outcome.duals,
             "alternate": outcome.alternate,
         }
+        if program.trade_off is not None and outcome.status == "optimal":
+            document["trade_off"] = self._trade_off(program, cancel)
+            if cancel.is_set():
+                return
         output.parent.mkdir(parents=True, exist_ok=True)
         atomic_write(output, encode_json(document))
         on_progress(Progress(1.0, f"Solved: {outcome.status}"))
+
+    def _trade_off(self, program: LinearProgram, cancel: CancelToken) -> dict[str, Any]:
+        """The front of ``program``'s trade-off (#349), for ``summary.json``."""
+        assert program.trade_off is not None
+        points = front(program, options_for(program.settings), stop=cancel.is_set)
+        ids = ["objective", *(goal.id for goal in program.trade_off.goals)]
+        return {
+            "method": program.trade_off.method,
+            "objectives": ids,
+            "front": [
+                {**{name: point.values[name] for name in ids}, "variables": dict(point.variables)}
+                for point in points
+            ],
+        }
 
     def collect(self, workdir: Path) -> Results:
         """The solution ``run`` wrote, in the spec 2 layout, as ``Results.solution``;
@@ -164,4 +163,6 @@ class HighsAdapter:
         # and "settings".
         warnings = [ALTERNATE_OPTIMA] if document.get("alternate") is True else []
         solution = {key: document[key] for key in SOLUTION_KEYS if key in document}
+        if "trade_off" in document:  # a model with a trade-off (#349)
+            solution["trade_off"] = document["trade_off"]
         return Results(tables={}, warnings=warnings, solution=solution)

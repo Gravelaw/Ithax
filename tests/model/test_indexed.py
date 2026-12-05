@@ -71,8 +71,8 @@ def codes_at(document: dict[str, Any]) -> list[tuple[str, str]]:
 def test_the_reader_is_format_0_13() -> None:
     """0.2 added the indexed keys (AKS-123); 0.3 added rate units (#77); 0.4 aliases and
     bounds per member (#258); 0.5 nonlinear expressions (#348); 0.7 solver settings (#347);
-    0.8 arrival rates (#352); 0.11 patience (#353);
-    0.12 assemble (#354); 0.13 failure per unit (#357)."""
+    0.8 arrival rates (#352); 0.9 a trade-off (#349); 0.11 patience (#353); 0.12 assemble (#354);
+    0.13 failure per unit (#357)."""
     assert FORMAT_VERSION == "0.13"
 
 

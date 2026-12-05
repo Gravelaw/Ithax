@@ -1,0 +1,16 @@
+[
+  {
+    "metric": "objective",
+    "value": 76.6666667,
+    "method": "sig_figs_4",
+    "source": "Enumerated: at its least, w = 4/(s - 4), so the cost is 5s + 160/(s - 4); over s = 5 to 30 it is least at s = 10 (50 + 26.667 = 76.667; s = 9 gives 77, s = 11 gives 77.857); docs/research/spec-2-nonlinear-engine-trial.md",
+    "milestone": "M20"
+  },
+  {
+    "metric": "variables.s",
+    "value": 10.0,
+    "method": "sig_figs_4",
+    "source": "Enumerated: at its least, w = 4/(s - 4), so the cost is 5s + 160/(s - 4); over s = 5 to 30 it is least at s = 10 (50 + 26.667 = 76.667; s = 9 gives 77, s = 11 gives 77.857); docs/research/spec-2-nonlinear-engine-trial.md",
+    "milestone": "M20"
+  }
+]

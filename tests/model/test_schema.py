@@ -54,11 +54,12 @@ TOP_LEVEL_KEYS = [
     "objective",
     "sets",
     "tables",
+    "trade_off",
     "solver",
     "run",
 ]
 PROCESS_ONLY = ["components", "connections", "experiments", "objectives"]
-OPTIMIZATION_ONLY = ["variables", "objective", "sets", "tables", "solver"]
+OPTIMIZATION_ONLY = ["variables", "objective", "sets", "tables", "trade_off", "solver"]
 
 
 #: A minor above the reader's, which it does not open.
@@ -127,8 +128,11 @@ def test_model_schema_returns_a_fresh_copy() -> None:
 
 
 def test_the_reader_is_0_13_and_opens_the_spec_1_example_of_0_1() -> None:
-    """Spec 1 "Versioning": the reader is 0.13 since #357 (each minor since 0.1 is additive,
-    and spec 1 lists what each added), so the 0.1 example still opens."""
+    """Spec 1 "Versioning": the reader is 0.13 since #357 (0.12 since #354, 0.11 since #353,
+    0.9 since #349,
+    0.8 since #352,
+    0.7 since #347, 0.6 since #108, 0.5 since #348, 0.4 since #258, 0.3 since #77, 0.2 since
+    AKS-123; each a minor, additive change), so the 0.1 example still opens."""
     assert FORMAT_VERSION == "0.13"
     assert COFFEE_SHOP["format_version"] == "0.1"
     assert schema_pass(COFFEE_SHOP) == []
@@ -562,7 +566,8 @@ def test_unknown_top_level_key_hint_lists_the_keys_of_the_model_domain() -> None
     issue = only(schema_pass(document))
     assert issue.hint == (
         "Remove 'notes' or correct its spelling. The keys allowed here are: format_version, "
-        "meta, domain, parameters, constraints, variables, objective, sets, tables, solver, run."
+        "meta, domain, parameters, constraints, variables, objective, sets, tables, trade_off, "
+        "solver, run."
     )
 
 

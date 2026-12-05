@@ -137,11 +137,7 @@ def test_a_nonlinear_model_without_run_engine_goes_to_highs_which_refuses_it() -
     result = load_document(document)
     assert result.issues == () and result.model is not None
     refused: list[Issue] = HighsAdapter().validate(result.model)
-    assert [(issue.code, issue.path) for issue in refused] == [
-        ("E300", "/objective/expression"),
-        ("E300", "/constraints/0/expression"),
-        ("E300", "/constraints/1/expression"),
-    ]
+    assert [(issue.code, issue.path) for issue in refused] == [("E523", "/objective/expression")]
     assert "'scip'" in refused[0].hint
 
 

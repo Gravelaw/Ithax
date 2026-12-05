@@ -1,0 +1,55 @@
+{
+  "format_version": "0.5",
+  "meta": {
+    "name": "Server count",
+    "description": "Minimize 5s + 40w with w(s - 4) >= 4 and s a whole number from 5 to 30: the cost of s servers and the waiting term 4/(s - 4), a mixed-integer nonlinear program (spec 2 Benchmark definitions, M20)."
+  },
+  "domain": "optimization",
+  "run": {
+    "target": "local",
+    "fidelity": "standard",
+    "engine": "scip"
+  },
+  "variables": [
+    {
+      "id": "s",
+      "type": "integer",
+      "lower": 5,
+      "upper": 30
+    },
+    {
+      "id": "w",
+      "type": "continuous",
+      "lower": 0
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "linear": {
+      "s": 5,
+      "w": 40
+    }
+  },
+  "constraints": [
+    {
+      "id": "wait",
+      "expression": {
+        "product": [
+          {
+            "variable": "w"
+          },
+          {
+            "sum": [
+              {
+                "variable": "s"
+              },
+              -4
+            ]
+          }
+        ]
+      },
+      "op": ">=",
+      "rhs": 4
+    }
+  ]
+}
