@@ -27,13 +27,15 @@ The rules, in spec 4's order (``RULES``):
   one finding listing every key metric whose paired difference is not separated and has a
   half-width above that share of the smaller of the two means (both means passing the same
   floor).
+- ``sketch_preview``: a run at ``sketch`` fidelity, always: it ran fewer replications than
+  asked, so its numbers are a preview (#253; judge decision on #364).
 - ``optimization_result``: a search run's ``search`` block (spec 2 "Simulation-based
   optimization") or a mathematical optimization's solution.
 
-Findings come in a fixed order: ``optimization_result``, then ``unstable``, then for each
-scenario in the summary's order ``bottleneck``, ``idle_capacity`` (servers in model order),
-``pool_use`` (pools in model order) and ``not_enough_runs``, then the scenario pairs in
-the summary's ``differences`` order.
+Findings come in a fixed order: ``sketch_preview``, then ``optimization_result``, then
+``unstable``, then for each scenario in the summary's order ``bottleneck``,
+``idle_capacity`` (servers in model order), ``pool_use`` (pools in model order) and
+``not_enough_runs``, then the scenario pairs in the summary's ``differences`` order.
 
 The readings of spec 4 these rules make are proposed defaults, owner to confirm
 (``docs/DECISIONS.md``, AKS-117; research note ``docs/research/spec-4-findings-wording.md``).
@@ -64,7 +66,13 @@ __all__ = [
 ]
 
 Rule = Literal[
-    "bottleneck", "unstable", "idle_capacity", "pool_use", "not_enough_runs", "optimization_result"
+    "bottleneck",
+    "unstable",
+    "idle_capacity",
+    "pool_use",
+    "not_enough_runs",
+    "optimization_result",
+    "sketch_preview",
 ]
 Severity = Literal["info", "warning"]
 
@@ -76,6 +84,7 @@ RULES: tuple[Rule, ...] = (
     "pool_use",
     "not_enough_runs",
     "optimization_result",
+    "sketch_preview",
 )
 
 Metrics = Mapping[str, Mapping[str, Any]]
@@ -669,6 +678,20 @@ def _program_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
     return [Finding("optimization_result", "info", None, None, text, evidence)]
 
 
+def _sketch_preview(summary: Mapping[str, Any]) -> list[Finding]:
+    """A sketch run's preview finding (#253), whatever its numbers."""
+    if summary.get("fidelity") != "sketch":
+        return []
+    ran = summary["replications"]
+    asked = summary.get("replications_requested", ran)
+    text = (
+        f"A sketch preview: {ran} replications of the {asked} asked for, so these numbers "
+        "are rough. Run at Standard fidelity for the answer."
+    )
+    evidence: dict[str, JsonValue] = {"replications": ran, "replications_requested": asked}
+    return [Finding("sketch_preview", "info", None, None, text, evidence)]
+
+
 def find(
     summary: Mapping[str, Any], model: Model, thresholds: Thresholds = DEFAULT_THRESHOLDS
 ) -> list[Finding]:
@@ -677,6 +700,7 @@ def find(
     found: list[Finding] = []
     if model.program is not None:
         return _program_result(summary, model)
+    found += _sketch_preview(summary)
     found += _search_results(summary, model)
     found += _unstable(summary["warnings"])
     scenarios: Mapping[str, Mapping[str, Any]] = summary["scenarios"]

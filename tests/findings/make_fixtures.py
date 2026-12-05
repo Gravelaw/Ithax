@@ -88,6 +88,13 @@ def _close_scenarios(document: Document) -> Document:
     return changed
 
 
+def _sketch(document: Document) -> Document:
+    """The coffee shop run at ``sketch`` fidelity (#253)."""
+    document = copy.deepcopy(document)
+    document["run"]["fidelity"] = "sketch"
+    return document
+
+
 def _busy_nurses(document: Document) -> Document:
     """The clinic with patients every 4.5 min in place of 5 min: the nurses, an M/M/2 queue,
     are busy 8 / 4.5 / 2 = 0.889 of the time, at least 0.85, and the clinic stays stable."""
@@ -139,6 +146,7 @@ CASES = (
             "unstable_silent",
             "idle_capacity_silent",
             "optimization_result_silent",
+            "sketch_preview_silent",
         ),
     ),
     Case(
@@ -195,6 +203,13 @@ CASES = (
         "5 min, so the nurses are busy 8 / 4.5 / 2 = 0.889 of the time in theory, at least "
         "0.85; otherwise unchanged (seed 12345).",
         ("pool_use_fires",),
+    ),
+    Case(
+        COFFEE,
+        _sketch,
+        "examples/coffee_shop.json with run.fidelity sketch: 5 of its 30 replications, "
+        "replications 0 to 4 of the standard run (#253); otherwise unchanged (seed 12345).",
+        ("sketch_preview_fires",),
     ),
 )
 

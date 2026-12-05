@@ -45,6 +45,7 @@ from typing import Any, Literal
 from ithax.engines.adapter import CancelToken, EngineAdapter, Progress, Results
 from ithax.model.issues import Issue, pointer
 from ithax.model.model import Model
+from ithax.runs.fidelity import sketched
 from ithax.runs.scenario_search import run_experiment_search
 from ithax.runs.summary import build_summary
 from ithax.strict_json import json_text
@@ -94,19 +95,21 @@ class ExperimentChoiceError(ValueError):
         self.reason = reason
 
 
-def fidelity_issues(model: Model) -> list[Issue]:
-    """E173 when ``run.fidelity`` is not one the Phase 1 engines offer."""
+def fidelity_issues(model: Model, adapter: EngineAdapter | None = None) -> list[Issue]:
+    """E173 when ``run.fidelity`` is not one the adapter offers (its capabilities'
+    ``fidelities``; ``standard`` alone without an adapter)."""
     fidelity = model.run.fidelity
-    if fidelity in OFFERED_FIDELITIES:
+    offered_list = OFFERED_FIDELITIES if adapter is None else adapter.capabilities().fidelities
+    if fidelity in offered_list:
         return []
-    offered = " or ".join(json_text(item, ascii_only=True) for item in OFFERED_FIDELITIES)
+    offered = " or ".join(json_text(item, ascii_only=True) for item in offered_list)
     return [
         Issue(
             code="E173",
             component=None,
             path=pointer("run", "fidelity"),
             message=f"The fidelity {json_text(fidelity, ascii_only=True)} is not offered by "
-            f"this engine; Phase 1 engines offer {offered} only.",
+            f"this engine, which offers {offered} only.",
             hint=f"Set 'fidelity' in 'run' to {offered}.",
         )
     ]
@@ -138,6 +141,7 @@ def run_experiment(
         return RunOutcome("refused", issues, None, None)
     token: CancelToken = threading.Event() if cancel is None else cancel
     workdir.mkdir(parents=True, exist_ok=True)
+    model = sketched(model, experiment_id)  # a sketch runs fewer replications (#253)
     if experiment_id is not None and _has_search(model, experiment_id):
         return _run_search(
             adapter, model, experiment_id, workdir, on_progress, token, workers, issues
@@ -166,7 +170,8 @@ def check_experiment(
                 "unwanted",
                 f"an optimization model has no experiments, but {experiment_id!r} was given",
             )
-        return (*adapter.validate(model), *fidelity_issues(model))
+        fidelity = fidelity_issues(model, adapter)  # reads the capabilities before validate
+        return (*adapter.validate(model), *fidelity)
     if experiment_id is None:
         raise ExperimentChoiceError(
             "missing", "a process model runs one of its experiments; none was given"
@@ -174,7 +179,8 @@ def check_experiment(
     experiment = next((item for item in model.experiments if item.id == experiment_id), None)
     if experiment is None:
         raise ExperimentChoiceError("unknown", f"the model has no experiment {experiment_id!r}")
-    return (*adapter.validate(model), *fidelity_issues(model))
+    fidelity = fidelity_issues(model, adapter)  # reads the capabilities before validate
+    return (*adapter.validate(model), *fidelity)
 
 
 def collect_summary(

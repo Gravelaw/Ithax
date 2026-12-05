@@ -79,7 +79,7 @@ MANIFEST_KEYS = (
     "fraction",
     "data_files",
 )
-_OPTIONAL_KEYS = ("optimizer", "error")
+_OPTIONAL_KEYS = ("optimizer", "error", "fidelity")
 
 #: The shortest time between two progress writes (spec 1: at most once a second).
 PROGRESS_INTERVAL_S = 1.0
@@ -106,13 +106,14 @@ def new_manifest(
     optimizer: dict[str, str | None] | None = None,
     target: str = "local",
     data_files: Sequence[dict[str, str]] = (),
+    fidelity: str = "standard",
 ) -> dict[str, Any]:
     """The manifest of a run just created: ``queued``, on the ``local`` target, with no
     progress; ``data_files`` lists its ``data`` references (AKS-113). An optimization
     run has no experiment and draws nothing, so its ``experiment_id`` and ``seed`` are
     ``None`` and its ``scenario_ids`` empty (AKS-108). A search run adds ``optimizer``
     (AKS-109). ``target`` is the run target the run was started on (AKS-112: the
-    request's, when it gave one)."""
+    request's, when it gave one). ``fidelity`` is the run's ``run.fidelity`` (#253)."""
     info = generator_info()
     manifest: dict[str, Any] = {
         "run_id": run_id,
@@ -133,6 +134,7 @@ def new_manifest(
         "seed": seed,
         "fraction": 0.0,
         "data_files": [dict(entry) for entry in data_files],
+        "fidelity": fidelity,
     }
     if optimizer is not None:
         manifest["optimizer"] = dict(optimizer)
