@@ -67,6 +67,10 @@ that reads input, and say whether the shared helper was bypassed:
 - a `while True` whose `# bound:` comment does not match what ends it: a deadline that is
   reset inside the loop, a count never advanced, "none" on a loop that should end (P22;
   `tests/test_conventions.py` only checks that the comment is there; #247);
+- in a test, a read of `/proc/<pid>/stat` or a clean-up `os.kill`/`os.killpg` that does not
+  allow for the process having just gone (`ProcessLookupError`): use `tests/processes.py`
+  (`process_ended`, `process_alive`, `kill_quietly`), checked by `tests/test_conventions.py`
+  (#185, #389);
 - a stop that signals or reaps only a process's leader: a descendant that ignores SIGTERM, or
   whose parent has already exited, survives. Each child runs in its own process group, and
   every group gets SIGKILL after the grace period whether or not its leader has ended (helper

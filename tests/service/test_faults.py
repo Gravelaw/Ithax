@@ -30,6 +30,7 @@ from ithax.runs.lock import LOCK_FILE
 from ithax.runs.manifest import read_run_manifest
 from ithax.service.discovery import SERVICE_FILE, ServiceInfo, read_service_file
 from ithax.service.projects_store import read_project
+from processes import process_ended
 from service.run_adapters import RUN_RECORD, WAITING
 from signals import default_sighup
 
@@ -138,15 +139,6 @@ def held_run(running: Service, engine: str = "gated") -> HeldRun:
     folder = project / "runs" / rid
     worker = json.loads((folder / "engine" / RUN_RECORD).read_text(encoding="utf-8"))["pid"]
     return HeldRun(project, folder, rid, worker)
-
-
-def process_ended(pid: int) -> bool:
-    """Gone, or a zombie no one has reaped yet."""
-    try:
-        stat = Path(f"/proc/{pid}/stat").read_text(encoding="ascii")
-    except (FileNotFoundError, ProcessLookupError):
-        return True
-    return stat[stat.rindex(")") + 2] == "Z"
 
 
 def left_loadable(run: HeldRun) -> dict[str, Any]:

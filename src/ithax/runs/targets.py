@@ -580,6 +580,7 @@ class LocalRun:
                 evaluate,
                 progress,
                 self._warnings,
+                self._cancel.is_set,
             )
             if found is None:
                 return self._end_cancelled()

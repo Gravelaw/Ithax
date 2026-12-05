@@ -534,8 +534,27 @@ def _search_result(
             text = (
                 f"Best found: {settings}. {metric} {verb} from {shown(before)} to {shown(after)}."
             )
-    text += _runner_up_text(search, best, summary, model) + _sampled_text(search, infeasible=False)
+    if "front" in search:
+        text += _front_text(search, model)
+        evidence["front"] = [dict(point["set"]) for point in search["front"]]
+    else:
+        text += _runner_up_text(search, best, summary, model)
+    text += _sampled_text(search, infeasible=False)
     return [Finding("optimization_result", "info", None, scenario, text, evidence)]
+
+
+def _front_text(search: Mapping[str, Any], model: Model) -> str:
+    """A Pareto search's front (#350): how many settings it holds, which, at most
+    ``NAMED``, and the fixed sentence of how it was decided."""
+    sets = [_settings_text(point["set"], model) for point in search["front"]]
+    count = len(sets)
+    named = sets if count <= NAMED else [*sets[: NAMED - 1], f"{count - NAMED + 1} others"]
+    held = "1 setting" if count == 1 else f"{count} settings"
+    return (
+        f" The trade-off front holds {held} that no other setting tried beats in every "
+        f"objective: {_listed(named)}; this one is its best in "
+        f"{search['objective']['metric']}. {search['front_basis']}"
+    )
 
 
 def _runner_up_text(
