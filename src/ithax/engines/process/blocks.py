@@ -721,7 +721,8 @@ class Server(Units):
 
     def _seize(self, item: Item) -> None:
         """The item takes a unit, then a pool unit when the server has a pool."""
-        free = self.available - self.held
+        # ``available`` is read only when a unit is slowed: it is a cost on every item
+        free = self.available - self.held if self._slow_free else 0
         self.held += 1
         self._seized += 1
         hold = _Hold(item, self._seized)
@@ -765,12 +766,16 @@ class Server(Units):
         with float work, as before #356; otherwise the end is computed exactly and rounded
         once, so a subnormal work is not lost (review of PR #390), and at a speed so slow
         that the end is beyond the floats, no end is scheduled until the speed changes."""
-        hold.work, hold.since = work, self.now
-        hold.ends = _HoldTime.end(self.now, work, hold.speed)
-        duration = hold.ends - self.now
-        if not math.isfinite(hold.ends):
-            hold.timer += 1  # cancels any end already scheduled
-            return
+        now = self.now
+        hold.work, hold.since = work, now
+        if hold.speed == 1.0 and isinstance(work, float) and now + work < math.inf:
+            hold.ends, duration = now + work, work  # as before #356, at its cost per item
+        else:
+            hold.ends = _HoldTime.end(now, work, hold.speed)
+            if not math.isfinite(hold.ends):
+                hold.timer += 1  # cancels any end already scheduled
+                return
+            duration = hold.ends - now
         hold.timer += 1
         timer = hold.timer
 
@@ -786,11 +791,13 @@ class Server(Units):
         del self._serving[hold.started]
         hold.state = "finished"
         self._finished += 1
-        self._done[hold.started] = hold
+        if self.has_failure:  # only ``fail`` reads it; kept off the path of every item
+            self._done[hold.started] = hold
         self.send(hold.item, self.target("out"), lambda: self._release(hold))
 
     def _release(self, hold: _Hold) -> None:
-        del self._done[hold.started]
+        if self.has_failure:
+            del self._done[hold.started]
         if hold.slow is not None:  # the slowed unit is free again, unless also stopped
             hold.slow.hold = None
             if not hold.slow.stopped:
