@@ -53,6 +53,7 @@ import math
 from collections import deque
 from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass, field
+from fractions import Fraction
 from types import MappingProxyType
 from typing import Any, ClassVar
 
@@ -62,6 +63,7 @@ import simpy
 from ithax.engines.process.arrivals import RateSchedule
 from ithax.engines.process.statistics import Tally, TimeWeighted, Window
 from ithax.model.distributions import Sampler, sampler_from_numbers
+from ithax.model.exact import reported
 
 __all__ = [
     "BLOCK_TYPES",
@@ -408,7 +410,7 @@ class _Hold:
     state: str = "reserved"
     started: int = 0
     ends: float = 0.0
-    remaining: float = 0.0
+    remaining: float | Fraction = 0.0
     #: Bumped to cancel the end of service already scheduled.
     timer: int = 0
     #: On the failed unit.
@@ -420,8 +422,9 @@ class _Hold:
     speed: float = 1.0
     slow: _Slow | None = None
     #: The full-speed work left when the current rate began, and when it began: kept apart
-    #: from ``ends``, which a tiny speed can put beyond the floats (review of PR #390).
-    work: float = 0.0
+    #: from ``ends``, which a tiny speed can put beyond the floats, and exact once a speed
+    #: below 1 has touched it, so no rounding loses it (reviews of PR #390).
+    work: float | Fraction = 0.0
     since: float = 0.0
 
 
@@ -716,13 +719,19 @@ class Server(Units):
         self.track()
         self._serve(hold, self.service(self.rng))
 
-    def _serve(self, hold: _Hold, work: float) -> None:
-        """Serves ``work`` seconds of full-speed service on the hold's unit; at a speed so
-        slow that the end is beyond the floats, no end is scheduled until the speed
-        changes (review of PR #390)."""
-        duration = work if hold.speed == 1.0 else work / hold.speed
+    def _serve(self, hold: _Hold, work: float | Fraction) -> None:
+        """Serves ``work`` seconds of full-speed service on the hold's unit. At full speed
+        with float work, as before #356; otherwise the end is computed exactly and rounded
+        once, so a subnormal work is not lost (review of PR #390), and at a speed so slow
+        that the end is beyond the floats, no end is scheduled until the speed changes."""
         hold.work, hold.since = work, self.now
-        hold.ends = self.now + duration
+        if hold.speed == 1.0 and isinstance(work, float):
+            duration = work
+            hold.ends = self.now + duration
+        else:
+            end = reported(Fraction(self.now) + Fraction(work) / Fraction(hold.speed))
+            hold.ends = math.inf if end is None else max(self.now, end)
+            duration = hold.ends - self.now
         if not math.isfinite(hold.ends):
             hold.timer += 1  # cancels any end already scheduled
             return
@@ -858,12 +867,14 @@ class Server(Units):
         else:
             hold.speed = speed
 
-    def _work_left(self, hold: _Hold) -> float:
+    def _work_left(self, hold: _Hold) -> float | Fraction:
         """The full-speed work a hold in service has left now: its time to its end at full
-        speed, as before #356; otherwise its work less what its rate has done since."""
-        if hold.speed == 1.0:
+        speed with float work, as before #356; otherwise, exactly, its work less what its
+        rate has done since (review of PR #390)."""
+        if hold.speed == 1.0 and isinstance(hold.work, float):
             return hold.ends - self.now
-        return max(0.0, hold.work - (self.now - hold.since) * hold.speed)
+        done = (Fraction(self.now) - Fraction(hold.since)) * Fraction(hold.speed)
+        return max(Fraction(0), Fraction(hold.work) - done)
 
     def metrics(self) -> dict[str, float]:
         return {

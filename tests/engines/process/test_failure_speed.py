@@ -180,3 +180,23 @@ def test_the_unit_of_an_item_waiting_for_a_pool_slows(make_model: ModelMaker) ->
     ]
     model = make_model(components, connections, length="100 s", format_version=FORMAT_VERSION)
     assert metrics_of_model(model)["exit.cycle_time.mean"] == (10.0 + 19.0) / 2
+
+
+def test_a_subnormal_work_survives_a_rescale(make_model: ModelMaker) -> None:
+    """Review of PR #390: served 1e-323 s from 0 s, slowed to 0.5 over [5e-324, 1e-323) s:
+    half of the 5e-324 s left is done slowly, an amount below the floats that rounding
+    would lose; kept exactly, the item leaves at 1e-323 s, as the exact end rounds."""
+    components = [
+        source("1000 s", 1),
+        server("1e-323 s"),
+        slowing("5e-324 s", "5e-324 s", 0.5),
+        SINK,
+    ]
+    model = make_model(
+        components,
+        LINE,
+        length="2e-323 s",
+        record_interval="1e-323 s",
+        format_version=FORMAT_VERSION,
+    )
+    assert metrics_of_model(model)["exit.cycle_time.mean"] == 1e-323
