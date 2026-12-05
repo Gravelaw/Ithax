@@ -22,18 +22,9 @@ from test_local_target import coffee_shop, file_bytes, log_text, target
 from ithax.engines.adapter import EngineAdapter
 from ithax.runs import groups
 from ithax.runs.limits import Limits
+from processes import process_alive
 
 pytestmark = pytest.mark.skipif(not hasattr(os, "killpg"), reason="POSIX process groups")
-
-
-def alive(pid: int) -> bool:
-    """Whether ``pid`` runs: present and not a zombie (an init that never reaps keeps
-    zombies)."""
-    try:
-        stat = Path(f"/proc/{pid}/stat").read_text(encoding="ascii")
-    except OSError:
-        return False
-    return stat[stat.rindex(")") + 2] != "Z"
 
 
 def engine_pids(run_folder: Path) -> list[int]:
@@ -45,7 +36,7 @@ def engine_pids(run_folder: Path) -> list[int]:
 
 def ended(pids: list[int], within_s: float = 10.0) -> bool:
     deadline = time.monotonic() + within_s
-    while any(alive(pid) for pid in pids):  # a poll with a deadline
+    while any(process_alive(pid) for pid in pids):  # a poll with a deadline
         if time.monotonic() > deadline:
             return False
         time.sleep(0.05)
@@ -84,7 +75,7 @@ def test_no_engine_process_outlives_the_run(
         threading.Thread(target=cancel_once_started, daemon=True).start()
     assert run.execute() == state
     pids = engine_pids(run.folder)
-    assert ended(pids, within_s=1.0), f"left running: {[p for p in pids if alive(p)]}"
+    assert ended(pids, within_s=1.0), f"left running: {[p for p in pids if process_alive(p)]}"
     if state != "failed":  # at a limit, the worker's descendants are stopped with it
         assert "process(es) the worker's engine left running" in log_text(run)
 
