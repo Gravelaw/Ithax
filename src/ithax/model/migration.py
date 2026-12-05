@@ -40,6 +40,7 @@ __all__ = [
     "MigrationResult",
     "can_open",
     "migrate",
+    "minor_below",
     "parse_version",
     "version_issue",
 ]
@@ -50,9 +51,9 @@ __all__ = [
 # per member, 0.5 since #348, which added nonlinear expressions, 0.6 since #108, which
 # added a search's indifference_zone, 0.7 since #347, which added the solver settings,
 # 0.8 since #352, which added a source's ``arrival_rate``, 0.9 since #349, which added
-# trade_off, 0.11 since #353, which added ``patience``, and 0.12 since #354,
-# which added the ``assemble`` block): it opens any file with the same
-# major version and a minor version no higher than this one.
+# trade_off, 0.10 since #350, which added a search's objectives, and 0.11 since #353,
+# which added ``patience``): it opens any file
+# with the same major version and a minor version no higher than this one.
 FORMAT_VERSION = "0.13"
 
 # A migration takes a parsed model file of its "from" major (a dict it may change) and
@@ -79,6 +80,14 @@ def parse_version(version: str) -> tuple[str, str] | None:
 def _number_key(digits: str) -> tuple[int, str]:
     """Sort key for a digit string without leading zeros: numeric order, no ``int()``."""
     return len(digits), digits
+
+
+def minor_below(version: object, major: str, minor: str) -> bool:
+    """Whether ``version`` is ``MAJOR.MINOR`` of ``major`` with a minor below ``minor``,
+    compared as numbers, so 0.9 is below 0.10 (#350). Every comparison of a version goes
+    through here or ``_readable``."""
+    parts = parse_version(version) if isinstance(version, str) else None
+    return parts is not None and parts[0] == major and _number_key(parts[1]) < _number_key(minor)
 
 
 def _major(value: int | str) -> str:

@@ -75,6 +75,8 @@ from ithax.model.model import (
 )
 from ithax.model.streams import optimizer_generator
 from ithax.model.units import Dimension, Quantity
+from ithax.runs import pareto
+from ithax.runs.fidelity import is_sketch
 from ithax.runs.ranking import Selection, run_kn, selection_entry, selection_reason
 from ithax.runs.statistics import MetricEstimate, across_replications, estimate
 from ithax.runs.summary import build_summary
@@ -167,7 +169,12 @@ class SearchResult:
     status: Literal["feasible", "infeasible"]
     separated: bool
     asks: int
-    selection: Selection
+    #: How the best was chosen; ``None`` for a Pareto search, which has a front instead.
+    selection: Selection | None
+    #: A Pareto search's front (#350), ordered by the first objective from worst to best.
+    front: tuple[Candidate, ...] = ()
+    #: Whether candidates on the search stage's front were left unconfirmed by the cap.
+    front_truncated: bool = False
 
     @property
     def best_results(self) -> Results:
@@ -176,6 +183,12 @@ class SearchResult:
         assert self.best.confirmation is not None
         assert self.best.confirmation.results is not None
         return self.best.confirmation.results
+
+
+def confirmation_first(search: Search) -> int:
+    """The number of a confirmation's first replication: ``search.replications`` (#79), or
+    the requested count a ``sketch`` keeps (#253)."""
+    return search.replications if search.confirmation_first is None else search.confirmation_first
 
 
 def search_of(model: Model, experiment_id: str) -> tuple[int, Experiment, Search]:
@@ -289,6 +302,8 @@ class _Judge:
     def __init__(self, model: Model, search: Search, confidence: float) -> None:
         objectives = {objective.id: objective for objective in model.objectives}
         self.objective = objectives[search.objective]
+        #: Every objective, the first being ``objective`` (#350).
+        self.goals = [objectives[name] for name in search.objectives or (search.objective,)]
         self.constraints = model.constraints
         self.confidence = confidence
 
@@ -326,11 +341,23 @@ class _Judge:
             if table is None
             else across_replications(table, [SCENARIO], self.confidence)[SCENARIO]
         )
-        feasible = self.objective_mean(metrics) is not None and all(
+        feasible = self.point(metrics) is not None and all(
             margin <= 0 for margin in self.margins(metrics)
         )
         values = {} if table is None else _values_by_replication(table, self.objective.metric)
         return Evaluation(results, metrics, feasible, values)
+
+    def point(self, metrics: Mapping[str, MetricEstimate]) -> list[float] | None:
+        """Each objective's mean as a minimization (a maximized one negated), or ``None``
+        when one is undefined."""
+        means = [self.mean(metrics, goal.metric) for goal in self.goals]
+        if any(mean is None for mean in means):
+            return None
+        return [
+            mean if goal.sense == "minimize" else -mean
+            for mean, goal in zip(means, self.goals, strict=True)
+            if mean is not None
+        ]
 
     def rank(self, candidate: Candidate) -> tuple[float, int]:
         """A sort key for a feasible candidate (its mean objective is defined): the better
@@ -394,6 +421,10 @@ class _Searcher:
         self.candidates: list[Candidate] = []
         #: The candidate KN selected, once it has (#108).
         self.selected: int | None = None
+        #: Whether the search has several objectives and returns a front (#350).
+        self.pareto = len(self.search.objectives) > 1
+        #: Asked while the front is found, which runs in this process (review of PR #385).
+        self.stop: Callable[[], bool] = lambda: False
 
     def _run(
         self, values: Sequence[ParameterValue], stage: Stage, folder: str, label: str
@@ -404,7 +435,7 @@ class _Searcher:
         replications, first = (
             (self.search.replications, 0)
             if stage == "search"
-            else (self.experiment.replications, self.search.replications)
+            else (self.experiment.replications, confirmation_first(self.search))
         )
         return self._run_range(values, stage, folder, label, replications, first)
 
@@ -465,10 +496,20 @@ class _Searcher:
                 return False
         return True
 
-    def optuna(self) -> tuple[bool, int]:
+    def _study(self) -> optuna.Study:
+        """TPE on one objective; NSGA-II on several (#350), in their senses."""
         optuna.logging.set_verbosity(optuna.logging.WARNING)
-        sampler = optuna.samplers.TPESampler(seed=tpe_seed(self.experiment.seed))
-        study = optuna.create_study(direction=self.judge.objective.sense, sampler=sampler)
+        seed = tpe_seed(self.experiment.seed)
+        if not self.pareto:
+            sampler = optuna.samplers.TPESampler(seed=seed)
+            return optuna.create_study(direction=self.judge.objective.sense, sampler=sampler)
+        size = pareto.population_size(self.search.budget)
+        found = optuna.samplers.NSGAIISampler(seed=seed, population_size=size)
+        senses = [goal.sense for goal in self.judge.goals]
+        return optuna.create_study(directions=senses, sampler=found)
+
+    def optuna(self) -> tuple[bool, int]:
+        study = self._study()
         names = self.search.variables
         baseline = zip(names, self.baseline(), strict=True)
         study.enqueue_trial({name: _number(value) for name, value in baseline})
@@ -494,11 +535,12 @@ class _Searcher:
                 self.judge.constraints, self.judge.margins(metrics), strict=True
             ):
                 trial.set_constraint(constraint.id, margin)
-            mean = self.judge.objective_mean(metrics)
-            if mean is None:
+            found = [self.judge.mean(metrics, goal.metric) for goal in self.judge.goals]
+            means = [mean for mean in found if mean is not None]
+            if len(means) < len(found):
                 study.tell(trial, state=TrialState.FAIL)
             else:
-                study.tell(trial, mean)
+                study.tell(trial, means if self.pareto else means[0])
         return True, asks
 
     def _suggest(self, trial: Trial, name: str, parameter: Parameter) -> ParameterValue:
@@ -530,6 +572,8 @@ class _Searcher:
     def _keep_needed_tables(self) -> None:
         """Drops the tables of every confirmation but the baseline's, the best so far and
         the setting KN selected."""
+        if self.pareto:  # the front is known only once every confirmation is in
+            return
         feasible = self._confirmed_feasible()
         keep = {0} if not feasible else {0, feasible[0].index}
         if self.selected is not None:
@@ -584,7 +628,13 @@ class _Searcher:
         zone = self.search.indifference_zone
         delta = None if zone is None else float(_number(zone))
         confidence = self.experiment.confidence
-        reason = selection_reason(delta, bool(self.judge.constraints), len(compared))
+        # A sketch's reason comes first, whatever else applies: KN never runs in a sketch,
+        # and its statement says Standard fidelity is needed (#253; review of #382).
+        reason = (
+            "sketch_preview"
+            if is_sketch(self.model)
+            else selection_reason(delta, bool(self.judge.constraints), len(compared))
+        )
         if reason is None and delta is not None:
             maximize = self.judge.objective.sense == "maximize"
             first = self.search.replications
@@ -617,6 +667,54 @@ class _Searcher:
         if not self.confirmation():
             return None
         return Selection("top_three", False, delta, confidence, len(compared), reason)
+
+    def _points(self, confirmed: bool) -> dict[int, list[float]]:
+        """The feasible candidates' points, on their confirmations or search stages."""
+        points: dict[int, list[float]] = {}
+        for item in self.candidates:
+            evaluation = item.confirmation if confirmed else item.search
+            point = None if evaluation is None else self.judge.point(evaluation.metrics)
+            if evaluation is not None and evaluation.feasible and point is not None:
+                points[item.index] = point
+        return points
+
+    def confirm_front(self) -> bool | None:
+        """Confirms the baseline and the search stage's front, at most
+        ``pareto.CONFIRM_LIMIT`` of it by crowding distance; whether any was left out, or
+        ``None`` when cancelled."""
+        try:
+            chosen, truncated = pareto.to_confirm(self._points(confirmed=False), self.stop)
+        except pareto.Stopped:
+            return None
+        for index in [0, *(key for key in chosen if key != 0)]:
+            if not self.confirm(self.candidates[index]):
+                return None
+        return truncated
+
+    def front_result(self, asks: int, truncated: bool) -> SearchResult:
+        """The front on the confirmed means (exact dominance), ordered by the first
+        objective from worst to best; the best is its last point, or the baseline with
+        ``infeasible`` when no confirmed candidate is feasible."""
+        points = self._points(confirmed=True)
+        keys = sorted(pareto.non_dominated(points), key=lambda key: (-points[key][0], key))
+        front = tuple(self.candidates[key] for key in keys)
+        best = front[-1] if front else self.candidates[0]
+        for item in self.candidates:
+            if item.index not in (0, best.index) and item.confirmation is not None:
+                item.confirmation = self._drop_tables(item.confirmation)
+        status: Literal["feasible", "infeasible"] = "feasible" if front else "infeasible"
+        return SearchResult(
+            self.method,
+            self.search.variables,
+            tuple(self.candidates),
+            best,
+            status,
+            False,
+            asks,
+            None,
+            front,
+            truncated,
+        )
 
     def result(self, asks: int, selection: Selection) -> SearchResult:
         feasible = self._confirmed_feasible()
@@ -695,14 +793,17 @@ def run_search(
     evaluate: Evaluate,
     on_progress: Callable[[Progress], None] | None = None,
     prefix: str = "",
+    stop: Callable[[], bool] = lambda: False,
 ) -> SearchResult | None:
     """Runs the search of experiment ``experiment_id``; each evaluation goes to a subfolder
     of ``workdir``: ``search-<n>`` for candidate n's search stage and ``confirm-<n>`` for its
     confirmation (n from 000, the baseline), each name after ``prefix`` (a search within a
-    scenario, #254). Returns ``None`` when an evaluation was cancelled."""
+    scenario, #254). Returns ``None`` when an evaluation was cancelled, or when ``stop``
+    became true while a Pareto front was being found (#350)."""
     searcher = _Searcher(
         model, experiment_id, workdir, evaluate, on_progress or (lambda progress: None), prefix
     )
+    searcher.stop = stop
     asks = 0
     if searcher.method == "exhaustive":
         finished = searcher.exhaustive()
@@ -710,6 +811,9 @@ def run_search(
         finished, asks = searcher.optuna()
     if not finished:
         return None
+    if searcher.pareto:
+        truncated = searcher.confirm_front()
+        return None if truncated is None else searcher.front_result(asks, truncated)
     selection = searcher.select()
     if selection is None:
         return None
@@ -738,7 +842,7 @@ def search_summary(
     best = result.best
     assert best.confirmation is not None
     best_model = candidate_model(
-        model, experiment_id, best.values, experiment.replications, search.replications
+        model, experiment_id, best.values, experiment.replications, confirmation_first(search)
     )
     summary = build_summary(best_model, experiment_id, result.best_results, warnings)
     objectives = {objective.id: objective for objective in model.objectives}
@@ -763,10 +867,37 @@ def search_summary(
             "after": mean(best.confirmation),
         },
         "separated": result.separated,
-        "selection": selection_entry(result.selection, _unit(best, metric)),
-        "candidates": [_candidate_entry(result, candidate) for candidate in result.candidates],
     }
+    if result.selection is not None:
+        found = selection_entry(result.selection, _unit(best, metric))
+        summary["search"]["selection"] = found
+    if search.objectives:
+        summary["search"].update(_front_entries(model, search, experiment.replications, result))
+    summary["search"]["candidates"] = [
+        _candidate_entry(result, candidate) for candidate in result.candidates
+    ]
     return summary
+
+
+def _front_entries(
+    model: Model, search: Search, replications: int, result: SearchResult
+) -> dict[str, Any]:
+    """A Pareto search's ``objectives`` (each ``{id, metric, sense}``), ``front`` (each
+    point's ``set`` and its objectives' confirmed estimates), ``front_truncated`` and
+    ``front_basis`` (#350)."""
+    goals = [next(o for o in model.objectives if o.id == name) for name in search.objectives]
+    front = []
+    for candidate in result.front:
+        assert candidate.confirmation is not None
+        metrics = candidate.confirmation.metrics
+        estimates = {g.metric: metrics[g.metric].as_dict() for g in goals}
+        front.append({"set": _si_set(result.variables, candidate.values), "metrics": estimates})
+    return {
+        "objectives": [{"id": g.id, "metric": g.metric, "sense": g.sense} for g in goals],
+        "front": front,
+        "front_truncated": result.front_truncated,
+        "front_basis": pareto.front_basis(replications),
+    }
 
 
 def _unit(candidate: Candidate, metric: str) -> str:

@@ -44,7 +44,8 @@ def test_utc_text_is_iso_8601_to_the_millisecond_with_z() -> None:
 
 def test_a_new_manifest_has_every_spec_1_field_in_order() -> None:
     data = manifest()
-    assert list(data) == list(MANIFEST_KEYS)
+    # `fidelity` is optional (#253): a manifest written before it has none.
+    assert list(data) == [*MANIFEST_KEYS, "fidelity"]
     assert MANIFEST_KEYS == (
         "run_id",
         "project_id",
@@ -85,6 +86,7 @@ def test_a_new_manifest_has_every_spec_1_field_in_order() -> None:
         "seed": 12345,
         "fraction": 0.0,
         "data_files": [],
+        "fidelity": "standard",
     }
 
 

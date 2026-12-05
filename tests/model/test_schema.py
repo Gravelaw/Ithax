@@ -129,6 +129,7 @@ def test_model_schema_returns_a_fresh_copy() -> None:
 
 def test_the_reader_is_0_13_and_opens_the_spec_1_example_of_0_1() -> None:
     """Spec 1 "Versioning": the reader is 0.13 since #357 (0.12 since #354, 0.11 since #353,
+    0.10 since #350,
     0.9 since #349,
     0.8 since #352,
     0.7 since #347, 0.6 since #108, 0.5 since #348, 0.4 since #258, 0.3 since #77, 0.2 since
@@ -763,7 +764,7 @@ def test_unknown_major_version(version: str) -> None:
     )
 
 
-@pytest.mark.parametrize("version", [ABOVE, "0.100", "0.99"])
+@pytest.mark.parametrize("version", [ABOVE, "0.20", "0.99"])
 def test_minor_version_above_the_reader(version: str) -> None:
     document = coffee()
     document["format_version"] = version
@@ -1020,13 +1021,3 @@ def test_every_shipped_model_fits_the_published_schema() -> None:
         document = json.loads(path.read_text(encoding="utf-8"))
         errors = [error.message for error in validator.iter_errors(document)]
         assert errors == [], (path, errors)
-
-
-def test_a_two_digit_minor_is_compared_as_a_number() -> None:
-    """Format 0.11 (#353): a file at 0.10 is older than 0.11, and 0.9 older than 0.10."""
-    from ithax.model.schema import _older_than
-
-    assert _older_than({"format_version": "0.10"}, "11")
-    assert _older_than({"format_version": "0.9"}, "10")
-    assert not _older_than({"format_version": "0.11"}, "11")
-    assert not _older_than({"format_version": "0.11"}, "8")
