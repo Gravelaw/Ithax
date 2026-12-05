@@ -623,7 +623,8 @@ def test_a_minor_compares_as_a_number(version: Any, minor: str, below: bool) -> 
         ("0.11", True),
         ("0.12", True),
         ("0.13", True),
-        ("0.14", False),
+        ("0.14", True),
+        ("0.15", False),
     ],
 )
 def test_the_reader_opens_up_to_0_14_by_number(version: str, opens: bool) -> None:
