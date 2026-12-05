@@ -10,8 +10,9 @@ milestone no longer describes the build
 
 import pytest
 
-LAST_CLOSED = "M19"
-ACTIVE = frozenset({"M20"})
+LAST_CLOSED = "M20"
+# M19 and M20 closed on 2026-12-05, so every case through M20 runs and none is active.
+ACTIVE: frozenset[str] = frozenset()
 
 
 @pytest.fixture
