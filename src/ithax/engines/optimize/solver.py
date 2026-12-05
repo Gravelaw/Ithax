@@ -285,13 +285,17 @@ def _status(results: _PyomoResults, integer: bool = False) -> Status | None:
 
 def exact_gap(results: _PyomoResults, continuous: bool) -> Fraction | None:
     """HiGHS's relative gap, |incumbent - bound| / |incumbent|, computed exactly from the
-    two floats (0 for a linear program); ``None`` without a finite bound, or for an
-    incumbent of 0 with a bound that is not. Exact, so the comparison with ``PROVEN_GAP``
-    cannot be turned by rounding (review of PR #375)."""
+    two floats (0 for a linear program); ``None`` without a finite bound or a finite
+    incumbent (#395), or for an incumbent of 0 with a bound that is not. Exact, so the
+    comparison with ``PROVEN_GAP`` cannot be turned by rounding (review of PR #375)."""
     if continuous:
         return Fraction(0)
     incumbent, bound = results.incumbent_objective, results.objective_bound
-    if incumbent is None or bound is None or not math.isfinite(bound):
+    if (
+        incumbent is None
+        or bound is None
+        or not (math.isfinite(bound) and math.isfinite(incumbent))
+    ):
         return None
     if incumbent == 0:
         return Fraction(0) if bound == 0 else None
