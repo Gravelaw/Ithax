@@ -297,6 +297,7 @@ class Block:
     ) -> None:
         self.id = component_id
         self.context = context
+        self._env = context.env  # ``now`` is read several times per item
         self.rng = rng
         self.targets: dict[str, Block] = {}
         # Moves of items this block refused, waiting for space, oldest first.
@@ -382,7 +383,7 @@ class Block:
     @property
     def now(self) -> float:
         """The current simulation time."""
-        return float(self.context.env.now)
+        return float(self._env.now)
 
 
 class Source(Block):
@@ -679,6 +680,8 @@ class _Patience:
             self.start(item)
 
     def stop(self, item: Item) -> None:
+        if self.sampler is None:  # no patience: nothing runs (a cost on every item)
+            return
         self._running.pop(id(item), None)
         self._held.pop(id(item), None)
 

@@ -360,8 +360,11 @@ def third_party_text(record: Mapping[str, Any], crates: Sequence[Mapping[str, st
         lines.append(f"  - {name} {entry['version']}: {entry['licence']}")
         lines += [f"      bundles {bundled}" for bundled in entry.get("bundled", [])]
         if entry.get("notices"):
+            process = entry.get("invocation") == "process"
             lines += [
-                "      runs only in its own process; licence texts and sources: ",
+                "      "
+                + ("runs only in its own process; " if process else "")
+                + "licence texts and sources: ",
                 f"      python/share/ithax/{entry['notices']}/",
             ]
     lines += [
