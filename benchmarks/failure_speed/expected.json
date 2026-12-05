@@ -1,0 +1,16 @@
+[
+  {
+    "metric": "exit.count",
+    "value": 5249.0,
+    "method": "exact",
+    "source": "Renewal-reward identity (docs/research/spec-2-missing-constructs.md item 4, derived there; judge decision on #359, section 5): a saturated server with states of mean durations m_i and speed factors f_i serves mu * sum(m_i f_i) / sum(m_i), here (90 * 1 + 30 * 0.5) / 120 = 0.875 items per min of the nominal 1 per min. Deterministically each 120 min cycle completes items at 1, 2, ..., 90 min and 92, 94, ..., 120 min: 105 items. In the run of 6,000 min (50 cycles) the last completion falls at 6,000 min, the end of the run, which is not counted: 50 * 105 - 1 = 5,249.",
+    "milestone": "M19"
+  },
+  {
+    "metric": "till.availability",
+    "value": 0.75,
+    "method": "exact",
+    "source": "A slowed unit counts as failed for availability (judge decision on #359, section 5): up 90 min of each 120 min cycle, 0.75.",
+    "milestone": "M19"
+  }
+]

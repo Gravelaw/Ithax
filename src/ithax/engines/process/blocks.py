@@ -53,6 +53,7 @@ import math
 from collections import deque
 from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass, field
+from fractions import Fraction
 from types import MappingProxyType
 from typing import Any, ClassVar
 
@@ -60,8 +61,10 @@ import numpy
 import simpy
 
 from ithax.engines.process.arrivals import RateSchedule
+from ithax.engines.process.clock import delay_until, exact
 from ithax.engines.process.statistics import Tally, TimeWeighted, Window
 from ithax.model.distributions import Sampler, sampler_from_numbers
+from ithax.model.exact import reported
 
 __all__ = [
     "BLOCK_TYPES",
@@ -358,7 +361,7 @@ class Source(Block):
             due = rate.time_of(cumulative)
             if due == math.inf:
                 return
-            yield env.timeout(max(0.0, due - env.now))
+            yield env.timeout(delay_until(env.now, due))
             self._make_one()
             made += 1
             if self.max_items is not None and made >= self.max_items:
@@ -408,13 +411,74 @@ class _Hold:
     state: str = "reserved"
     started: int = 0
     ends: float = 0.0
-    remaining: float = 0.0
+    remaining: float | Fraction = 0.0
     #: Bumped to cancel the end of service already scheduled.
     timer: int = 0
     #: On the failed unit.
     broken: bool = False
     #: Holds a pool unit.
     granted: bool = False
+    #: The speed of its unit: below 1 while the unit is slowed by a failure with ``speed``
+    #: (#356), which ``slow`` names.
+    speed: float = 1.0
+    slow: _Slow | None = None
+    #: The full-speed work left when the current rate began, and when it began: kept apart
+    #: from ``ends``, which a tiny speed can put beyond the floats, and exact once a speed
+    #: below 1 has touched it, so no rounding loses it (reviews of PR #390).
+    work: float | Fraction = 0.0
+    since: float = 0.0
+
+
+class _HoldTime:
+    """All of a hold's work and end arithmetic (#356; reviews of PR #390, the class "a
+    hold's time and work lose range or precision"). The work and the time its rate began
+    are kept, exact once a speed below 1 has touched them; the end is derived from them and
+    rounded once through ``model.exact.reported``, which gives infinity beyond the floats.
+    Work left is never read back from the end: it is the stored work less the elapsed time
+    at the rate, whatever the speed (review of PR #390, a tiny work lost to a rounded end)."""
+
+    @staticmethod
+    def end(now: float, work: float | Fraction, speed: float) -> float:
+        """When ``work`` seconds of full-speed work done at ``speed`` from ``now`` end."""
+        if speed == 1.0 and isinstance(work, float):
+            ends = now + work
+            if math.isfinite(ends):
+                return ends  # as before #356
+        if _HoldTime.endless(work):
+            return math.inf  # an infinite work never ends (review of PR #390)
+        rounded = reported(exact(now) + exact(work) / exact(speed))
+        return math.inf if rounded is None else max(now, rounded)
+
+    @staticmethod
+    def left(hold: _Hold, now: float) -> float | Fraction:
+        """The full-speed work ``hold`` has left at ``now``, exact and at least 0, or infinite:
+        always the stored work less the elapsed time at the rate, never read back from
+        ``ends``, which may have rounded a tiny work away (review of PR #390). Returned as a
+        float when that float is exact, so a resumed full-speed hold keeps the float path."""
+        if _HoldTime.endless(hold.work):
+            return math.inf  # through every slowing, stop and repair
+        done = (exact(now) - exact(hold.since)) * exact(hold.speed)
+        left = max(Fraction(0), exact(hold.work) - done)
+        rounded = reported(left)  # finite: at most the stored work
+        return rounded if rounded is not None and exact(rounded) == left else left
+
+    @staticmethod
+    def endless(work: float | Fraction) -> bool:
+        """Whether a work is infinite: a sample can be, and has no exact value."""
+        return isinstance(work, float) and math.isinf(work)
+
+
+@dataclass(eq=False)
+class _Slow:
+    """A unit of a server slowed to ``speed`` by a failure with ``speed`` (#356; judge
+    decision on #359): the hold on it, or ``None`` while the unit is free."""
+
+    speed: float
+    hold: _Hold | None = None
+    #: Also stopped by another failure, which took this unit while it was free or held a
+    #: finished item (review of PR #390); a slowed unit whose suspended hold is broken is
+    #: stopped through that hold.
+    stopped: bool = False
 
 
 class Units(Block):
@@ -438,6 +502,7 @@ class Units(Block):
         self._on_rise = on_rise
         self.scheduled = capacity
         self.failed = 0
+        self.degraded = 0
         self.has_schedule = False
         self.has_failure = False
         window = self.context.window
@@ -465,8 +530,15 @@ class Units(Block):
         available = self.available
         self.available_units.set(now, available)
         self.scheduled_units.set(now, min(self.scheduled, self.capacity))
-        self.up.set(now, 1.0 if self.failed < self.capacity else 0.0)
+        # A slowed unit counts as failed for ``availability`` (judge decision on #359).
+        down = self.failed + self.degraded - self._slowed_and_failed()
+        self.up.set(now, 1.0 if down < self.capacity else 0.0)
         self.counted_busy.set(now, min(self.busy, available))
+
+    def _slowed_and_failed(self) -> int:
+        """Units both slowed and failed, counted once for ``availability`` (#356); none
+        on a block without slowing."""
+        return 0
 
     def set_scheduled(self, capacity: int) -> None:
         """The scheduled capacity becomes ``capacity`` now (spec 2 "Schedule")."""
@@ -605,8 +677,13 @@ class Server(Units):
         # Holds in service by start order, and holds waiting for the pool by seizing order.
         self._serving: dict[int, _Hold] = {}
         self._reserving: dict[int, _Hold] = {}
-        # Holds on a failed unit, oldest failure first.
+        # Holds on a failed unit, oldest failure first; free slowed units (#356).
         self._broken: deque[_Hold] = deque()
+        self._slow_free: deque[_Slow] = deque()
+        # Finished holds by start order, and slowed units a failure has also stopped while
+        # free or holding a finished item, oldest first (review of PR #390).
+        self._done: dict[int, _Hold] = {}
+        self._stopped: deque[_Slow] = deque()
         self._setup_units(int(settings["capacity"]), self._capacity_rose)
         self.queue_length = TimeWeighted(self.context.window)
         self.waits = Tally()
@@ -657,9 +734,15 @@ class Server(Units):
 
     def _seize(self, item: Item) -> None:
         """The item takes a unit, then a pool unit when the server has a pool."""
+        # ``available`` is read only when a unit is slowed: it is a cost on every item
+        free = self.available - self.held if self._slow_free else 0
         self.held += 1
         self._seized += 1
         hold = _Hold(item, self._seized)
+        if self._slow_free and free <= len(self._slow_free):  # no free full-speed unit
+            hold.slow = self._slow_free.popleft()
+            hold.slow.hold = hold
+            hold.speed = hold.slow.speed
         if self.pool is None or self.pool.take(self, hold):
             hold.granted = self.pool is not None
             self._begin(hold)
@@ -691,8 +774,21 @@ class Server(Units):
         self.track()
         self._serve(hold, self.service(self.rng))
 
-    def _serve(self, hold: _Hold, duration: float) -> None:
-        hold.ends = self.now + duration
+    def _serve(self, hold: _Hold, work: float | Fraction) -> None:
+        """Serves ``work`` seconds of full-speed service on the hold's unit. At full speed
+        with float work, as before #356; otherwise the end is computed exactly and rounded
+        once, so a subnormal work is not lost (review of PR #390), and at a speed so slow
+        that the end is beyond the floats, no end is scheduled until the speed changes."""
+        now = self.now
+        hold.work, hold.since = work, now
+        if hold.speed == 1.0 and isinstance(work, float) and now + work < math.inf:
+            hold.ends, duration = now + work, work  # as before #356, at its cost per item
+        else:
+            hold.ends = _HoldTime.end(now, work, hold.speed)
+            if not math.isfinite(hold.ends):
+                hold.timer += 1  # cancels any end already scheduled
+                return
+            duration = delay_until(now, hold.ends)  # fires at the exact end
         hold.timer += 1
         timer = hold.timer
 
@@ -708,9 +804,17 @@ class Server(Units):
         del self._serving[hold.started]
         hold.state = "finished"
         self._finished += 1
-        self.send(hold.item, self.target("out"), self._release)
+        if self.has_failure:  # only ``fail`` reads it; kept off the path of every item
+            self._done[hold.started] = hold
+        self.send(hold.item, self.target("out"), lambda: self._release(hold))
 
-    def _release(self) -> None:
+    def _release(self, hold: _Hold) -> None:
+        if self.has_failure:
+            del self._done[hold.started]
+        if hold.slow is not None:  # the slowed unit is free again, unless also stopped
+            hold.slow.hold = None
+            if not hold.slow.stopped:
+                self._slow_free.append(hold.slow)
         self._finished -= 1
         self.busy -= 1
         self.busy_units.set(self.now, self.busy)
@@ -737,11 +841,14 @@ class Server(Units):
         """One unit fails now (spec 2 "Failure")."""
         before = self.available
         self.failed += 1
-        if self.held >= before:  # no available unit is free
+        if self.held < before:  # a free unit fails: a slowed one only if none is at full speed
+            if before - self.held <= len(self._slow_free):
+                self._stop(self._slow_free.popleft())
+        else:  # no available unit is free
             if self._serving:
                 hold = self._serving.pop(max(self._serving))
                 hold.timer += 1  # cancels its end
-                hold.remaining = hold.ends - self.now
+                hold.remaining = self._work_left(hold)
                 hold.state = "suspended"
                 hold.broken = True
                 self.busy -= 1
@@ -751,8 +858,16 @@ class Server(Units):
                 hold = self._reserving.pop(max(self._reserving))
                 hold.broken = True
                 self._broken.append(hold)
-            # Otherwise the unit holds a finished item, which still moves on.
+            elif self._done:  # the unit holds a finished item, which still moves on
+                slow = self._done[max(self._done)].slow
+                if slow is not None and not slow.stopped:
+                    self._stop(slow)
         self.track()
+
+    def _stop(self, slow: _Slow) -> None:
+        """A failure stops a slowed unit that is free or holds a finished item."""
+        slow.stopped = True
+        self._stopped.append(slow)
 
     def repair(self) -> None:
         """The failed unit that failed first is repaired now; the item it held goes on."""
@@ -773,9 +888,78 @@ class Server(Units):
                 self._begin(hold)
             else:
                 self._reserving[hold.seized] = hold
+        elif self._stopped:  # a slowed unit stopped while free or finished: slowed again
+            slow = self._stopped.popleft()
+            slow.stopped = False
+            if slow.hold is None:
+                self._slow_free.append(slow)
         self.track()
         if self.available > before:
             self.context.transfers.run(self._capacity_rose)
+
+    def _slowed_and_failed(self) -> int:
+        """Units a failure with ``speed`` slowed that another failure has also stopped,
+        from each unit's own state, not from free capacity (reviews of PR #390): a broken
+        hold on a slowed unit, or a slowed unit marked stopped."""
+        return sum(1 for hold in self._broken if hold.slow is not None) + len(self._stopped)
+
+    def degrade(self, speed: float) -> _Slow:
+        """A unit slows to ``speed`` now (#356; judge decision on #359): a free full-speed
+        unit if there is one, otherwise the full-speed unit of the item in service that
+        started last, whose remaining work goes on at the new speed, otherwise that of the
+        item waiting for a pool that seized last; nothing is suspended."""
+        slow = _Slow(speed)
+        self.degraded += 1
+        fast = [hold for hold in self._serving.values() if hold.slow is None]
+        # Then the unit of the item waiting for a pool that seized last, whose service
+        # begins slowed (review of PR #390).
+        waiting = [hold for hold in self._reserving.values() if hold.slow is None]
+        if self.available - self.held > len(self._slow_free) or not (fast or waiting):
+            self._slow_free.append(slow)
+        else:
+            hold = (
+                max(fast, key=lambda each: each.started)
+                if fast
+                else max(waiting, key=lambda each: each.seized)
+            )
+            hold.slow, slow.hold = slow, hold
+            self._rescale(hold, speed)
+        self.track()
+        return slow
+
+    def restore(self, slow: _Slow) -> None:
+        """The slowed unit works at full speed again."""
+        self.degraded -= 1
+        if slow.stopped:  # still failed, now at full speed
+            slow.stopped = False
+            self._stopped.remove(slow)
+            if slow.hold is not None:
+                slow.hold.slow = None
+                slow.hold.speed = 1.0
+                slow.hold = None
+        elif slow.hold is None:
+            self._slow_free.remove(slow)
+        else:
+            hold, slow.hold = slow.hold, None
+            hold.slow = None
+            self._rescale(hold, 1.0)
+        self.track()
+
+    def _rescale(self, hold: _Hold, speed: float) -> None:
+        """The hold's unit works at ``speed`` from now; its service in progress keeps its
+        remaining work."""
+        if hold.state == "serving":
+            work = self._work_left(hold)
+            hold.speed = speed
+            self._serve(hold, work)
+        else:
+            hold.speed = speed
+
+    def _work_left(self, hold: _Hold) -> float | Fraction:
+        """The full-speed work a hold in service has left now: its time to its end at full
+        speed with float work, as before #356; otherwise, exactly, its work less what its
+        rate has done since (review of PR #390)."""
+        return _HoldTime.left(hold, self.now)
 
     def metrics(self) -> dict[str, float]:
         return {
@@ -1340,7 +1524,7 @@ class Schedule(Block):
                 index = 0
                 cycle += self.period
             offset, capacity = self.segments[index]
-            yield env.timeout(cycle + offset - env.now)
+            yield env.timeout(delay_until(env.now, cycle + offset))
             self.subject.set_scheduled(capacity)
 
 
@@ -1350,7 +1534,8 @@ class Failure(Block):
     on calendar time, then a ``time_to_repair`` drawn at the failure. With ``per_unit`` one
     such process runs for each unit of the target's nominal capacity; with ``preventive``
     a process whose drawn life reaches ``age`` takes its unit down at ``age`` for a drawn
-    ``duration`` instead (#357, D13, #239)."""
+    ``duration`` instead (#357, D13, #239). With ``speed`` above 0 a failure slows a unit to
+    that fraction of its rate until the repair instead of stopping it (#356)."""
 
     def configure(self, settings: Mapping[str, Any]) -> None:
         self.target_id = str(settings["target"])
@@ -1360,6 +1545,7 @@ class Failure(Block):
         preventive = settings.get("preventive")
         self.age: float | None = None if preventive is None else float(preventive["age"])
         self.duration = None if preventive is None else sampler_from_json(preventive["duration"])
+        self.speed = float(settings.get("speed", 0.0))
         self.subject: Server | None = None
 
     def bind(self, blocks: Mapping[str, Block]) -> None:
@@ -1385,6 +1571,12 @@ class Failure(Block):
                 yield env.timeout(self.age)
                 self.subject.fail()
                 yield env.timeout(self.duration(self.rng))
+            elif self.speed > 0.0:  # the unit slows instead of stopping (#356)
+                yield env.timeout(life)
+                slow = self.subject.degrade(self.speed)
+                yield env.timeout(self.time_to_repair(self.rng))
+                self.subject.restore(slow)
+                continue
             else:
                 yield env.timeout(life)
                 self.subject.fail()

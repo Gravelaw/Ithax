@@ -32,3 +32,6 @@ deterministic assembly benchmark at 0.12, whose addition is the `assemble` type.
 On 2026-12-04 (M19, #357) it gained `0.13/`: `benchmarks-failure_per_unit.json` and
 `benchmarks-failure_preventive.json` are the failure benchmarks at 0.13, whose additions are a
 failure's `per_unit` and `preventive`.
+
+On 2026-12-04 (M19, #356) it gained `0.14/`: `benchmarks-failure_speed.json` is the partial
+availability benchmark at 0.14, whose addition is a failure's `speed`.

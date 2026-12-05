@@ -454,6 +454,14 @@
         "required": false
       },
       {
+        "name": "speed",
+        "kind": "number",
+        "required": false,
+        "minimum": 0,
+        "maximum": 1,
+        "exclusive_maximum": true
+      },
+      {
         "name": "preventive",
         "kind": "object",
         "required": false,

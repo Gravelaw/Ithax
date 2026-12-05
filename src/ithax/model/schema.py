@@ -245,6 +245,7 @@ NEWER_SETTINGS: Mapping[tuple[str, str], str] = MappingProxyType(
         ("queue", "patience"): "11",
         ("failure", "per_unit"): "13",
         ("failure", "preventive"): "13",
+        ("failure", "speed"): "14",
     }
 )
 #: Component types added after format 0.3, with the minor that added each (#354).

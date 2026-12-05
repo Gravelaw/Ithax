@@ -252,6 +252,8 @@ export interface SettingDescription {
   required_when?: [string, string];
   minimum?: number;
   exclusive_minimum?: boolean;
+  maximum?: number;
+  exclusive_maximum?: boolean;
   min_items?: number;
   default?: unknown;
   required_unless?: string;

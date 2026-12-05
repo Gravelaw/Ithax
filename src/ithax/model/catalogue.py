@@ -101,6 +101,10 @@ class SettingSpec:
     # None; with `exclusive_minimum`, the value must be above it.
     minimum: int | float | None = None
     exclusive_minimum: bool = False
+    # NUMBER: the largest value allowed, or None; with `exclusive_maximum`, the value must
+    # be below it (a failure's `speed`, below 1; #356).
+    maximum: int | float | None = None
+    exclusive_maximum: bool = False
     # `many`: the fewest entries allowed.
     min_items: int = 0
     # The default the spec states for an optional setting, if any; the loader leaves an
@@ -450,6 +454,14 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                     _distribution("time_to_repair"),
                     # One process per unit, and preventive replacement (#357, D13, #239).
                     SettingSpec("per_unit", SettingKind.BOOLEAN, False, default=None),
+                    SettingSpec(
+                        "speed",
+                        SettingKind.NUMBER,
+                        False,
+                        minimum=0,
+                        maximum=1,
+                        exclusive_maximum=True,
+                    ),
                     SettingSpec(
                         "preventive",
                         SettingKind.OBJECT,

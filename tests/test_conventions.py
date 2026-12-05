@@ -753,3 +753,106 @@ def test_unguarded_cleanup_kills_finds_a_bare_kill_in_finally_only() -> None:
         "try:\n    run()\nfinally:\n    os.killpg(group, 9)\n"
     )
     assert unguarded_cleanup_kills(source) == [4, 18]
+
+
+# A SimPy timeout fires at ``now + delay``, so a delay of ``end - now`` can land one float
+# after ``end`` (review of PR #390, the fourth finding of the class "a hold's time and work
+# lose range or precision"). Every timeout to an absolute time takes its delay from
+# ``ithax.engines.process.clock.delay_until``; this check finds a subtraction of ``now``
+# (``now``, ``env.now``, ``self.now``) anywhere else in the process engine, a delay kept in a
+# variable included.
+CLOCK = "clock.py"
+
+
+def _is_now(node: ast.expr) -> bool:
+    return (isinstance(node, ast.Name) and node.id == "now") or (
+        isinstance(node, ast.Attribute) and node.attr == "now"
+    )
+
+
+def delays_from_now(source: str) -> list[int]:
+    """The lines of ``source`` that subtract ``now`` from a time."""
+    return sorted(
+        node.lineno
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Sub) and _is_now(node.right)
+    )
+
+
+def test_timeouts_to_a_time_go_through_delay_until() -> None:
+    engine = SRC / "engines" / "process"
+    unguarded = [
+        f"{path.relative_to(SRC.parent)}:{line}"
+        for path in sorted(engine.rglob("*.py"))
+        if path.name != CLOCK
+        for line in delays_from_now(path.read_text(encoding="utf-8"))
+    ]
+    assert unguarded == []
+
+
+def test_delays_from_now_finds_each_subtraction_of_now() -> None:
+    source = (
+        "def a(env, due):\n    yield env.timeout(due - env.now)\n"
+        "def b(self, hold):\n    d = hold.ends - self.now\n    return d\n"
+        "def c(now, end):\n    return end - now\n"
+        "def d(now, item):\n    return now - item.arrived\n"
+        "def e(env, due):\n    yield env.timeout(delay_until(env.now, due))\n"
+    )
+    assert delays_from_now(source) == [2, 4, 7]
+
+
+# A number enters exact arithmetic in the process engine only through
+# ``ithax.engines.process.clock.exact``, which keeps infinity out (review of PR #390, the
+# fifth finding of the class "a hold's time and work lose range or precision": a service
+# drew infinity, and ``Fraction(inf)`` raised). This check finds a ``Fraction(...)`` of
+# anything but an integer literal elsewhere in the process engine.
+EXACT_ENTRY = ("clock.py", "exact")
+
+
+def fractions_of_numbers(source: str, allowed: str | None = None) -> list[int]:
+    """The lines of ``source`` that make a ``Fraction`` of a value, outside the function
+    ``allowed``; ``Fraction(0)`` and other integer literals are constants."""
+    tree = ast.parse(source)
+    skipped = {
+        id(node)
+        for function in ast.walk(tree)
+        if isinstance(function, ast.FunctionDef) and function.name == allowed
+        for node in ast.walk(function)
+    }
+    return sorted(
+        {
+            node.lineno
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "Fraction"
+            and id(node) not in skipped
+            and not all(
+                isinstance(arg, ast.Constant) and type(arg.value) is int for arg in node.args
+            )
+        }
+    )
+
+
+def test_numbers_enter_exact_arithmetic_through_one_helper() -> None:
+    engine = SRC / "engines" / "process"
+    file, function = EXACT_ENTRY
+    unguarded = [
+        f"{path.relative_to(SRC.parent)}:{line}"
+        for path in sorted(engine.rglob("*.py"))
+        for line in fractions_of_numbers(
+            path.read_text(encoding="utf-8"), function if path.name == file else None
+        )
+    ]
+    assert unguarded == []
+
+
+def test_fractions_of_numbers_finds_each_conversion_outside_the_helper() -> None:
+    source = (
+        "def exact(value):\n    return Fraction(value)\n"
+        "def end(now, work):\n    return Fraction(now) + Fraction(work)\n"
+        "def zero():\n    return Fraction(0) + Fraction(1, 2)\n"
+        "def half(x):\n    return Fraction(x / 2)\n"
+    )
+    assert fractions_of_numbers(source, "exact") == [4, 8]
+    assert fractions_of_numbers(source) == [2, 4, 8]

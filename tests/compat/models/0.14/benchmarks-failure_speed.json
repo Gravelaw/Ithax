@@ -1,0 +1,76 @@
+{
+  "format_version": "0.14",
+  "meta": {
+    "name": "Partial availability, deterministic benchmark",
+    "description": "Spec 2 benchmark partial availability (#356, D11): a saturated server (items every 0.5 min, one place in its queue, service 1 min) with a failure that keeps the unit up 90 min, then slows it to speed 0.5 for 30 min, and repeats. Each 120 min cycle serves 90 items at full speed and 15 at half speed: 105 items, 0.875 of the nominal rate."
+  },
+  "domain": "process",
+  "components": [
+    {
+      "id": "arrivals",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "constant",
+          "value": "0.5 min"
+        }
+      }
+    },
+    {
+      "id": "till",
+      "type": "server",
+      "params": {
+        "capacity": 1,
+        "queue_capacity": 1,
+        "service": {
+          "dist": "constant",
+          "value": "1 min"
+        }
+      }
+    },
+    {
+      "id": "wear",
+      "type": "failure",
+      "params": {
+        "target": "till",
+        "time_to_failure": {
+          "dist": "constant",
+          "value": "90 min"
+        },
+        "time_to_repair": {
+          "dist": "constant",
+          "value": "30 min"
+        },
+        "speed": 0.5
+      }
+    },
+    {
+      "id": "exit",
+      "type": "sink",
+      "params": {}
+    }
+  ],
+  "connections": [
+    {
+      "from": "arrivals.out",
+      "to": "till.in"
+    },
+    {
+      "from": "till.out",
+      "to": "exit.in"
+    }
+  ],
+  "experiments": [
+    {
+      "id": "benchmark",
+      "length": "100 h",
+      "warmup": "0 h",
+      "replications": 2,
+      "seed": 1040
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}
