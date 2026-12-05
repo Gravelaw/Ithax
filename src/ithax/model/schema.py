@@ -249,26 +249,33 @@ NEWER_SETTINGS: Mapping[tuple[str, str], str] = MappingProxyType(
 NEWER_TYPES: Mapping[str, str] = MappingProxyType({"assemble": "12"})
 
 
+def _version_gates(document: Mapping[str, Any]) -> list[Issue]:
+    """Every E100 for something a later minor added that the file's minor does not have:
+    the one list of what each minor added (spec 1 "Versioning")."""
+    return [
+        *_newer_keys(document),
+        *_per_member_keys(document),
+        *_newer_rates(document),
+        *_newer_search_keys(document),
+        *_newer_settings(document),
+    ]
+
+
 def newer_minor(document: Mapping[str, Any]) -> str | None:
-    """The highest minor among the component types and settings of ``NEWER_TYPES`` and
-    ``NEWER_SETTINGS`` that ``document`` uses, or ``None``: the version an edit raises a
-    file to when it adds one (spec 1 "Versioning"; review of PR #387)."""
-    components = document.get("components")
-    if document.get("domain") != "process" or not isinstance(components, list):
+    """The lowest minor, up to the reader's, whose additions cover everything ``document``
+    uses, when its own minor does not; ``None`` when it does (or when no minor up to the
+    reader's would). The version an edit raises a file to when it brings in a key of a
+    later minor (spec 1 "Versioning"; review of PR #387): found from the version gates
+    themselves, so every key they know is covered."""
+    if not _version_gates(document):
         return None
-    minors: list[str] = []
-    for component in components:
-        kind = component.get("type") if isinstance(component, dict) else None
-        given = component.get("params") if isinstance(component, dict) else None
-        if not isinstance(kind, str):
+    reader = int(FORMAT_VERSION.split(".")[1])
+    for minor in range(1, reader + 1):
+        if not minor_below(document.get("format_version"), "0", str(minor)):
             continue
-        if kind in NEWER_TYPES:
-            minors.append(NEWER_TYPES[kind])
-        if isinstance(given, dict):
-            minors += [
-                NEWER_SETTINGS[(kind, key)] for key in given if (kind, key) in NEWER_SETTINGS
-            ]
-    return max(minors, key=int) if minors else None
+        if not _version_gates({**document, "format_version": f"0.{minor}"}):
+            return str(minor)
+    return None
 
 
 def _newer_settings(document: Mapping[str, Any]) -> list[Issue]:

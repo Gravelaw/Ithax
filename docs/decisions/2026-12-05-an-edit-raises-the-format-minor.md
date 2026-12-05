@@ -1,4 +1,4 @@
-# An edit that adds a newer setting raises the file's format minor
+# An edit that brings in a later key raises the file's format minor
 
 ## Status
 
@@ -15,9 +15,11 @@ action that raises a file's version.
 
 ## Decision
 
-When an edit brings in a component type or setting of `NEWER_TYPES` or `NEWER_SETTINGS`
-that the file's minor does not have, `apply_edits` raises `format_version` to the minor
-that added it (the highest such minor), never above the reader's. Otherwise the file keeps
+When an edit brings in anything a later minor added that the file's minor does not have (a
+top-level or nested key, a kind of value, a component type or setting), `apply_edits` raises
+`format_version` to the lowest minor, never above the reader's, at which the schema's
+version gates report nothing. The gates are the one source of what each minor added
+(`schema.newer_minor` probes them), so a key added later is covered when its gate is. Otherwise the file keeps
 its version, as before. A file that already held such a feature below its minor before the
 edits is left to the schema pass, so its own problem is named.
 
