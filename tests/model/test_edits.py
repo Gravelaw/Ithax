@@ -1009,3 +1009,47 @@ def test_set_parameter_on_a_parameter_that_is_not_an_object_is_e180() -> None:
     model["parameters"]["spare"] = 5
     issue = rejected(model, {"edit": "set_parameter", "id": "spare", "value": 1})
     assert "'spare'" in issue["message"]
+
+
+# --- an edit that brings in a newer setting raises the file's minor (review of PR #387) ----
+
+
+def test_an_edit_that_adds_a_newer_setting_raises_the_file_to_its_minor() -> None:
+    """A 0.1 file given a server ``patience`` (format 0.11) is raised to 0.11, not refused
+    with E180 for a key its version does not know; spec 1 "Versioning"."""
+    model = shop()
+    assert model["format_version"] == "0.1"
+    result = applied(
+        model,
+        {
+            "edit": "set_setting",
+            "id": "till",
+            "path": "/patience",
+            "value": {"dist": "constant", "value": "5 min"},
+        },
+    )
+    assert result["format_version"] == "0.11"
+
+
+def test_an_edit_without_a_newer_setting_keeps_the_file_version() -> None:
+    result = applied(shop(), {"edit": "set_label", "id": "till", "label": "Counter"})
+    assert result["format_version"] == "0.1"
+
+
+def test_a_file_already_out_of_step_is_left_to_the_schema_pass() -> None:
+    """A file that already held a newer setting below its minor is not raised: the edit is
+    refused, as before, and the file's own problem is named."""
+    model = shop()
+    component(model, "till")["params"]["patience"] = {"dist": "constant", "value": "5 min"}
+    outcome = apply(model, {"edit": "set_label", "id": "till", "label": "Counter"})
+    assert outcome.model is None
+    assert outcome.issues[0].code == "E180"
+
+
+def test_adding_an_assembly_raises_the_file_to_0_12() -> None:
+    """Review of PR #387: the palette's ``add_component`` of an ``assemble`` in a 0.1 file."""
+    result = applied(
+        shop(),
+        {"edit": "add_component", "id": "kit", "type": "assemble", "params": {"parts": {"a": 1}}},
+    )
+    assert result["format_version"] == "0.12"

@@ -251,6 +251,28 @@ NEWER_SETTINGS: Mapping[tuple[str, str], str] = MappingProxyType(
 NEWER_TYPES: Mapping[str, str] = MappingProxyType({"assemble": "12"})
 
 
+def newer_minor(document: Mapping[str, Any]) -> str | None:
+    """The highest minor among the component types and settings of ``NEWER_TYPES`` and
+    ``NEWER_SETTINGS`` that ``document`` uses, or ``None``: the version an edit raises a
+    file to when it adds one (spec 1 "Versioning"; review of PR #387)."""
+    components = document.get("components")
+    if document.get("domain") != "process" or not isinstance(components, list):
+        return None
+    minors: list[str] = []
+    for component in components:
+        kind = component.get("type") if isinstance(component, dict) else None
+        given = component.get("params") if isinstance(component, dict) else None
+        if not isinstance(kind, str):
+            continue
+        if kind in NEWER_TYPES:
+            minors.append(NEWER_TYPES[kind])
+        if isinstance(given, dict):
+            minors += [
+                NEWER_SETTINGS[(kind, key)] for key in given if (kind, key) in NEWER_SETTINGS
+            ]
+    return max(minors, key=int) if minors else None
+
+
 def _newer_settings(document: Mapping[str, Any]) -> list[Issue]:
     """E100 for each component type of ``NEWER_TYPES`` and each component setting of
     ``NEWER_SETTINGS`` in a file whose minor is older than the one that added it: a reader
