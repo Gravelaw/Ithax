@@ -7,6 +7,7 @@ from __future__ import annotations
 import itertools
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 
 from ithax.model.catalogue import (
     DISTRIBUTIONS,
@@ -346,9 +347,70 @@ def range_issues(model: Model) -> list[Issue]:
         if component.type == "source":
             flagged = _flagged(issues, index, "arrival_rate/pieces")
             issues += _piece_issues(model, index, component, flagged)
-        if component.type == "store" and "order_up_to" in component.settings:
-            issues += _order_up_to_issues(model, index, component, issues)
+        if component.type == "store":
+            issues += _store_issues(model, index, component, issues)
     return issues
+
+
+def _store_issues(
+    model: Model, index: int, component: Component, found: Sequence[Issue]
+) -> list[Issue]:
+    """A store's policy levels (#355): E500 and E501, then E502."""
+    issues = []
+    if "order_up_to" in component.settings:
+        issues += _order_up_to_issues(model, index, component, found)
+    return issues + _stock_range_issues(model, index, component, [*found, *issues])
+
+
+def store_stock_bound(initial: int | float, top: int | float) -> int | float:
+    """The largest stock on hand a store can reach (#355; review of PR #398): ``top`` is
+    s + Q for an order of ``order_quantity`` (in multiples too, which lift the position to at
+    most s + Q) or S for ``order_up_to``. The position rises only at an order, to at most
+    ``top``, and the stock on hand is at most the position whenever it is above 0 (items wait
+    only at zero stock), so no stock exceeds the larger of ``initial`` and ``top``."""
+    return max(initial, top)
+
+
+def _stock_range_issues(
+    model: Model, index: int, component: Component, found: Sequence[Issue]
+) -> list[Issue]:
+    """E502 for a store whose largest reachable stock (``store_stock_bound``) is beyond the
+    largest float, for any value of its parameters, at the setting that sets it. Settings
+    with an issue of their own, missing ones and references that do not fit are skipped."""
+    up_to = "order_up_to" in component.settings
+    names = ("initial", "order_up_to") if up_to else ("initial", "reorder_point", "order_quantity")
+    paths = {f"/components/{index}/params/{name}" for name in names}
+    scalars = [component.settings.get(name) for name in names]
+    if any(issue.path in paths for issue in found) or not all(
+        isinstance(scalar, Scalar) and _fits(model, scalar, "integer") for scalar in scalars
+    ):
+        return []
+    checked = [scalar for scalar in scalars if isinstance(scalar, Scalar)]
+
+    def fits(numbers: list[int | float]) -> bool:
+        top = numbers[1] if up_to else numbers[1] + numbers[2]
+        return reported(Fraction(store_stock_bound(numbers[0], top))) is not None
+
+    failure = _first_failure(model, checked, fits)
+    if failure is None:
+        return []
+    numbers, case = failure
+    top = numbers[1] if up_to else numbers[1] + numbers[2]
+    name = "initial" if numbers[0] >= top else names[1] if up_to else "order_quantity"
+    return [_stock_issue(index, component.id, name, store_stock_bound(numbers[0], top), case)]
+
+
+def _stock_issue(index: int, store: str, name: str, stock: int | float, case: str) -> Issue:
+    return _issue(
+        "E502",
+        ("components", index, "params", name),
+        f"Store {_quote(store)} can reach a stock of {_value_text(stock)}{case} through its "
+        f"'{name}', beyond the largest number a float holds (about 1.8e308), so its stock "
+        "cannot be recorded.",
+        "Lower 'initial', the reorder point and the order quantity, or 'order_up_to', so that "
+        "the stock stays below 1.8e308.",
+        store,
+    )
 
 
 def _order_up_to_issues(
