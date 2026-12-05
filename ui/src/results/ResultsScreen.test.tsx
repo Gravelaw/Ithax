@@ -15,6 +15,7 @@ import {
   LINE_FINDINGS,
   lineSummary,
   optionsSummary,
+  paretoSummary,
   planSummary,
   RID,
   SEARCH_FINDINGS,
@@ -367,6 +368,50 @@ describe("a run's results", () => {
     expect(
       screen.getByRole("img", { name: /The plans of the front by objective and y_goal/ }),
     ).toBeVisible();
+  });
+
+  it("shows a search's front with its settings, half-widths and basis (issue 400)", async () => {
+    show(service(paretoSummary(), SEARCH_FINDINGS));
+    expect(await screen.findByRole("heading", { name: "The trade-off" })).toBeVisible();
+    expect(
+      screen.getByText(
+        "3 settings that no other setting tried beats in every goal, found by trying every setting.",
+      ),
+    ).toBeVisible();
+    expect(screen.getByText(/^Non-dominated on confirmed means of 30 replications/)).toBeVisible();
+    const table = screen.getByRole("table", { name: /settings of the front/ });
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((cell) => cell.textContent),
+    ).toEqual(["Setting", "till.wait.mean", "till.utilization"]);
+    expect(
+      within(table).getByRole("rowheader", { name: "tills 2" }).closest("tr"),
+    ).toHaveTextContent("14.7 ± 1.47");
+    expect(
+      screen.getByRole("img", {
+        name: /The settings of the front by till.wait.mean and till.utilization/,
+      }),
+    ).toBeVisible();
+    expect(screen.queryByText(/were not confirmed/)).toBeNull();
+  });
+
+  it("shows one front per scenario, and says when the front was cut", async () => {
+    const one = paretoSummary();
+    const search = { ...(one.search as Record<string, unknown>), method: "pymoo" };
+    const { search: _, ...rest } = one;
+    show(
+      service(
+        { ...rest, searches: { two: search, three: { ...search, front_truncated: true } } },
+        [],
+      ),
+    );
+    expect(
+      await screen.findByRole("heading", { name: "The trade-off in scenario two" }),
+    ).toBeVisible();
+    expect(screen.getByRole("heading", { name: "The trade-off in scenario three" })).toBeVisible();
+    expect(screen.getAllByText(/found by NSGA-II\.$/)).toHaveLength(2);
+    expect(screen.getAllByText(/were not confirmed/)).toHaveLength(1);
   });
 
   it("shows no trade-off for a plan without one", async () => {
