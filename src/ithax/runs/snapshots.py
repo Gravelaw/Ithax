@@ -71,12 +71,15 @@ class ColumnSnapshot:
     sha256: str
     unit: str | None
     values: Values = field(compare=False)
+    # The setting's dimension from the catalogue (#358): validation lets a unit through only
+    # for a time, so a column of plain numbers is kept as it is.
+    dimension: Dimension = Dimension.TIME
 
     def seconds(self) -> Values:
         """The values in SI units: times in seconds, plain numbers as they are."""
-        if self.unit is None:
+        if self.unit is None or self.dimension is Dimension.DIMENSIONLESS:
             return self.values
-        return self.values * parse_quantity(f"1 {self.unit}", Dimension.TIME).magnitude
+        return self.values * parse_quantity(f"1 {self.unit}", self.dimension).magnitude
 
     def record(self) -> dict[str, str]:
         """The manifest's ``data_files`` entry of this reference."""
@@ -160,6 +163,7 @@ def read_columns(
                 read[1],
                 column.unit,
                 values,
+                found.dimension,
             )
         )
     return tuple(columns), tuple(issues)

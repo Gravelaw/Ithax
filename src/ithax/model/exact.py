@@ -23,6 +23,17 @@ def reported(exact: Fraction | None) -> float | None:
         return None
 
 
+def to_float(value: int | float | Fraction) -> float | None:
+    """A model number as a float, or ``None`` beyond the largest float: the one checked
+    conversion of a number a model gives (reviews of PR #402, the class "a model whole
+    number reaches a float conversion"). Validation reports ``None`` as E123, and every
+    later pass skips that value; ``tests/test_conventions.py`` finds a bare ``float()``
+    elsewhere in validation and the engine's translate layer."""
+    if isinstance(value, float):
+        return value
+    return reported(Fraction(value))
+
+
 def piece_mass(start: float, end: float, rate: float) -> Fraction:
     """The expected arrivals of one piece of an arrival rate, ``rate * (end - start)``,
     exactly: rounding ``end - start`` first can overflow where the product fits (review of

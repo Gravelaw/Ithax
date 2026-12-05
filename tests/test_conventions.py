@@ -858,6 +858,54 @@ def test_fractions_of_numbers_finds_each_conversion_outside_the_helper() -> None
     assert fractions_of_numbers(source) == [2, 4, 8]
 
 
+# A model number becomes a float only through ``ithax.model.exact.to_float``, which gives
+# ``None`` beyond the floats (E123; reviews of PR #402, the class "a model whole number
+# reaches a float conversion": a match, an attribute's field, a normal's mean in the
+# clipping warning). This check finds a bare ``float(...)`` in validation and the engine's
+# translate layer outside the functions below, each converting a number that is not a
+# model's own or is bounded already.
+FLOAT_ALLOWED = {
+    ("_common.py", "_figures"): "an exact number shown in a message; OverflowError is caught",
+    ("_common.py", "_duration"): "a mean of finite floats, as its docstring says",
+    ("warnings.py", "_failed_before"): "a ratio of at most 700, by the branch it is in",
+}
+FLOAT_SCOPE = (
+    *sorted((SRC / "model" / "validation").glob("*.py")),
+    SRC / "engines" / "process" / "translate.py",
+)
+
+
+def bare_floats(source: str) -> list[tuple[str, int]]:
+    """The enclosing function and line of each ``float(...)`` call in ``source``."""
+    found: list[tuple[str, int]] = []
+
+    def visit(node: ast.AST, function: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            name = (
+                child.name
+                if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef)
+                else function
+            )
+            if (
+                isinstance(child, ast.Call)
+                and isinstance(child.func, ast.Name)
+                and child.func.id == "float"
+            ):
+                found.append((function, child.lineno))
+            visit(child, name)
+
+    visit(ast.parse(source), "")
+    return found
+
+
+def test_model_numbers_become_floats_through_one_helper() -> None:
+    unguarded = [
+        f"{path.relative_to(SRC.parent)}:{line} ({function})"
+        for path in FLOAT_SCOPE
+        for function, line in bare_floats(path.read_text(encoding="utf-8"))
+        if (path.name, function) not in FLOAT_ALLOWED
+
+
 # Whether a search's constraint holds is decided once, by ``pareto.satisfied`` (review of PR
 # #405: the NSGA-II adapter re-derived it from a float margin and told a satisfied -inf as a
 # violation). This check finds a comparison of a margin with 0 in ``ithax.runs`` outside it.
@@ -895,6 +943,11 @@ def test_a_constraint_is_decided_through_one_helper() -> None:
         for line in margin_decisions(path.read_text(encoding="utf-8"))
     ]
     assert unguarded == []
+
+
+def test_bare_floats_finds_each_call_with_its_function() -> None:
+    source = "def a(x):\n    return float(x)\ndef b(x):\n    return to_float(x)\nfloat(1)\n"
+    assert bare_floats(source) == [("a", 2), ("", 5)]
 
 
 def test_margin_decisions_finds_a_comparison_outside_the_helper_only() -> None:

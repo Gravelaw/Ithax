@@ -731,7 +731,7 @@ def test_weights_are_required_for_the_probability_rule_only() -> None:
                 "params": {
                     "capacity": 1,
                     "service": {"dist": "constant", "value": "1 s"},
-                    "discipline": "priority",
+                    "discipline": "random",
                 },
             },
             "discipline",
@@ -1208,7 +1208,7 @@ def test_a_wrong_word_is_quoted_plainly(value: object, shown: str) -> None:
     issue = only_issue(document)
     assert issue.code == "E123"
     assert f", {shown} is not allowed" in issue.message
-    assert "'fifo' or 'lifo'" in issue.message
+    assert "'fifo', 'lifo' or 'priority'" in issue.message
 
 
 def test_loading_does_not_change_the_document() -> None:

@@ -109,7 +109,8 @@ def test_a_server_accepts_while_a_unit_is_free_or_its_queue_has_room(
     block = block_server(make_context(0.0, 1.0), **settings)
     # Units holding an item (``held``), each of them busy here (no pool, no failure).
     block.busy = block.held = busy
-    block.waiting.extend(Item(0.0, 0.0) for _ in range(waiting))
+    for _ in range(waiting):
+        block.waiting.append(Item(0.0, 0.0))
     assert block.accepts() is accepts
     assert block.waiting_items() == waiting
 

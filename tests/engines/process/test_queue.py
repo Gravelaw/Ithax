@@ -525,7 +525,7 @@ def test_a_long_line_of_full_queues_frees_without_recursing(make_context: Contex
     assert all(block.waiting_items() == 0 for block in blocks)
 
 
-@pytest.mark.parametrize(("setting", "value"), [("discipline", "priority"), ("on_full", "drop")])
+@pytest.mark.parametrize(("setting", "value"), [("discipline", "random"), ("on_full", "drop")])
 def test_unknown_words_are_refused(make_context: ContextMaker, setting: str, value: str) -> None:
     with pytest.raises(ValueError, match=f"'line' has {setting} {value!r}"):
         block_queue(make_context(0.0, 10.0), **{setting: value})

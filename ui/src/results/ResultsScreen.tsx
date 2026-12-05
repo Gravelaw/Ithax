@@ -14,7 +14,7 @@
  * a PDF made here with the footer on every page, and the project zip.
  */
 import { DownloadSimpleIcon } from "@phosphor-icons/react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useMemo, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
 import type { Project, Run, SummaryBody, TableRow } from "../api/types";
 import type { Route } from "../app/router";
@@ -375,7 +375,10 @@ function Shown({
       {kind === "optimization" ? <Plan solution={solutionOf(summary)} /> : null}
       {tradeOff !== null ? <Front tradeOff={tradeOff} /> : null}
       {searches.map(({ scenario, search }) => (
-        <Trials key={scenario ?? ""} search={search} scenario={scenario} />
+        <Fragment key={scenario ?? ""}>
+          {search.front !== null ? <Front tradeOff={search.front} scenario={scenario} /> : null}
+          <Trials search={search} scenario={scenario} />
+        </Fragment>
       ))}
       {scenarios.length > 0 ? <KeyNumbers scenarios={scenarios} /> : null}
       {differences.length > 0 ? (
@@ -716,30 +719,53 @@ function Trials({ search, scenario }: { search: Search; scenario: string | null 
   );
 }
 
-function Front({ tradeOff }: { tradeOff: TradeOff }) {
+/** How a front was found: an optimization's method (issue 351), or a search's (issue 400). */
+const FRONT_METHODS: Record<string, string> = {
+  weighted_sum: "weighted sums",
+  epsilon_constraint: "the ε-constraint method",
+  exhaustive: "trying every setting",
+};
+
+/**
+ * A trade-off front: an optimization's plans (issue 351), or a search's settings with their
+ * confirmed means, half-widths and how the front was decided (issue 400).
+ */
+function Front({ tradeOff, scenario = null }: { tradeOff: TradeOff; scenario?: string | null }) {
   const colours = useSeriesColours();
-  const method = tradeOff.method === "weighted_sum" ? "weighted sums" : "the ε-constraint method";
+  const search = tradeOff.basis !== null;
+  const method = FRONT_METHODS[tradeOff.method] ?? (search ? "NSGA-II" : "the ε-constraint method");
+  const noun = search ? "settings" : "plans";
+  const sentence = search
+    ? `${tradeOff.points.length} settings that no other setting tried beats in every goal, found by ${method}.`
+    : `${tradeOff.points.length} plans that no other plan beats in every goal, found by ${method}.`;
   return (
     <>
-      <h2 className="heading">The trade-off</h2>
-      <p>
-        {tradeOff.points.length} plans that no other plan beats in every goal, found by {method}.
-      </p>
+      <h2 className="heading">
+        {scenario === null ? "The trade-off" : `The trade-off in scenario ${scenario}`}
+      </h2>
+      <p>{sentence}</p>
+      {tradeOff.basis !== null ? <p className="chart-caption">{tradeOff.basis}</p> : null}
+      {tradeOff.truncated ? (
+        <p className="chart-caption">
+          More settings were on the search's front than were confirmed; those most spread out along
+          it were kept, and the others were not confirmed.
+        </p>
+      ) : null}
       {tradeOff.objectives.length >= 2 && tradeOff.points.length > 0 ? (
         <figure className="result-chart">
           <figcaption className="subheading">The trade-off front</figcaption>
           <Chart
             option={frontOption(tradeOff, colours)}
-            label={`The plans of the front by ${tradeOff.objectives[0]} and ${tradeOff.objectives[1]}. The table below gives every goal's value.`}
+            label={`The ${noun} of the front by ${tradeOff.objectives[0]} and ${tradeOff.objectives[1]}. The table below gives every goal's value.`}
           />
         </figure>
       ) : null}
       <div className="table-wrap">
         <table className="data-table">
-          <caption>The plans of the front, from the worst first goal to the best</caption>
+          <caption>The {noun} of the front, from the worst first goal to the best</caption>
           <thead>
             <tr>
-              <th scope="col">Plan</th>
+              <th scope="col">{search ? "Setting" : "Plan"}</th>
               {tradeOff.objectives.map((name) => (
                 <th scope="col" key={name} className="mono">
                   {name}
@@ -750,9 +776,11 @@ function Front({ tradeOff }: { tradeOff: TradeOff }) {
           <tbody>
             {tradeOff.points.map((point, index) => (
               <tr key={point.values.join(",")}>
-                <th scope="row">{index + 1}</th>
+                <th scope="row">{search ? settingText(point.variables) : index + 1}</th>
                 {point.values.map((value, column) => (
-                  <td key={tradeOff.objectives[column]}>{figures(value, 4)}</td>
+                  <td key={tradeOff.objectives[column]}>
+                    {frontValue(value, point.halfWidths[column] ?? null)}
+                  </td>
                 ))}
               </tr>
             ))}
@@ -761,6 +789,16 @@ function Front({ tradeOff }: { tradeOff: TradeOff }) {
       </div>
     </>
   );
+}
+
+/** A setting as its variables and values: "tills 2, staff 3". */
+function settingText(variables: [string, number][]): string {
+  return variables.map(([name, value]) => `${name} ${figures(value, 4)}`).join(", ");
+}
+
+/** A front's value, with its half-width when it is an estimate. */
+function frontValue(value: number, halfWidth: number | null): string {
+  return halfWidth === null ? figures(value, 4) : `${figures(value, 4)} ± ${figures(halfWidth, 3)}`;
 }
 
 function Plan({ solution }: { solution: Solution }) {

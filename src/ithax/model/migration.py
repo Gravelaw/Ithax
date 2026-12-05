@@ -52,9 +52,10 @@ __all__ = [
 # added a search's indifference_zone, 0.7 since #347, which added the solver settings,
 # 0.8 since #352, which added a source's ``arrival_rate``, 0.9 since #349, which added
 # trade_off, 0.10 since #350, which added a search's objectives, and 0.11 since #353,
-# which added ``patience``, to 0.15 since #355, which added a store's policy): it opens any file
+# which added ``patience``, 0.15 since #355, which added a store's policy,
+# and 0.16 since #358, which added item attributes): it opens any file
 # with the same major version and a minor version no higher than this one.
-FORMAT_VERSION = "0.15"
+FORMAT_VERSION = "0.16"
 
 # A migration takes a parsed model file of its "from" major (a dict it may change) and
 # returns the file rewritten in its "to" major, with ``format_version`` set to a version of

@@ -33,6 +33,7 @@ from ithax.model.distributions import sampler_for
 from ithax.model.loading import load_text
 from ithax.model.model import Distribution
 from ithax.model.streams import generator_for
+from ithax.model.units import Dimension
 from ithax.runs import snapshots
 from ithax.runs.manifest import read_manifest
 from ithax.runs.snapshots import DATA_FOLDER, read_snapshot, snapshot_name
@@ -371,3 +372,15 @@ def test_a_nested_preventive_duration_from_data_is_snapshotted(tmp_path: Path) -
         "dist": "empirical",
         "values": [1200.0, 2100.0, 600.0, 1500.0, 1800.0],
     }
+
+
+def test_a_plain_column_is_kept_as_it_is_and_a_time_is_scaled() -> None:
+    """Reviews of PR #402: a snapshot converts by its setting's dimension from the
+    catalogue: minutes to seconds for a time, plain numbers as they are."""
+    values = numpy.array([1.0, 2.0])
+
+    def snap(unit: str | None, dimension: Dimension) -> snapshots.ColumnSnapshot:
+        return snapshots.ColumnSnapshot("c", "s", "n.csv", "n", "0" * 64, unit, values, dimension)
+
+    assert list(snap("min", Dimension.TIME).seconds()) == [60.0, 120.0]
+    assert list(snap(None, Dimension.DIMENSIONLESS).seconds()) == [1.0, 2.0]

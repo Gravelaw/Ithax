@@ -5,6 +5,7 @@ import {
   frontSummary,
   lineSummary,
   optionsSummary,
+  paretoSummary,
   planSummary,
   RID,
   searchSummary,
@@ -107,6 +108,7 @@ describe("summary.json", () => {
           best: false,
         },
       ],
+      front: null,
     });
   });
 
@@ -159,6 +161,7 @@ describe("tradeOffOf", () => {
       points: [
         {
           values: [3, 0],
+          halfWidths: [null, null],
           variables: [
             ["x", 3],
             ["y", 0],
@@ -166,6 +169,7 @@ describe("tradeOffOf", () => {
         },
         {
           values: [1.5, 0.5],
+          halfWidths: [null, null],
           variables: [
             ["x", 1.5],
             ["y", 0.5],
@@ -173,12 +177,15 @@ describe("tradeOffOf", () => {
         },
         {
           values: [0, 2],
+          halfWidths: [null, null],
           variables: [
             ["x", 0],
             ["y", 2],
           ],
         },
       ],
+      basis: null,
+      truncated: false,
     });
   });
 
@@ -187,5 +194,33 @@ describe("tradeOffOf", () => {
     const summary = frontSummary();
     (summary.trade_off as { front: unknown[] }).front.push({ objective: 1 });
     expect(tradeOffOf(summary)?.points).toHaveLength(3);
+  });
+});
+
+describe("a search's front (issue 400)", () => {
+  it("reads the objectives by metric, each point's means, half-widths and setting", () => {
+    const front = searchOf(paretoSummary())?.front;
+    expect(front?.method).toBe("exhaustive");
+    expect(front?.objectives).toEqual(["till.wait.mean", "till.utilization"]);
+    expect(front?.points.map((point) => point.variables)).toEqual([
+      [["tills", 1]],
+      [["tills", 2]],
+      [["tills", 3]],
+    ]);
+    expect(front?.points[1]?.values).toEqual([14.7, 0.375]);
+    expect(front?.points[1]?.halfWidths).toEqual([1.47, 0.01]);
+    expect(front?.basis).toMatch(/^Non-dominated on confirmed means of 30 replications/);
+    expect(front?.truncated).toBe(false);
+  });
+
+  it("is null for a search with one objective, and skips a point missing a mean", () => {
+    expect(searchOf(searchSummary())?.front).toBeNull();
+    const summary = paretoSummary();
+    const search = summary.search as { front: unknown[]; front_truncated: boolean };
+    search.front.push({ set: { tills: 4 }, metrics: {} });
+    search.front_truncated = true;
+    const front = searchOf(summary)?.front;
+    expect(front?.points).toHaveLength(3);
+    expect(front?.truncated).toBe(true);
   });
 });

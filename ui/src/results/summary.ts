@@ -124,6 +124,8 @@ export interface Search {
   selection: string | null;
   variables: string[];
   trials: Trial[];
+  /** A search with several objectives: its front (issue 350), or `null`. */
+  front: TradeOff | null;
 }
 
 function numbersOf(value: unknown): Record<string, number> {
@@ -194,6 +196,41 @@ function searchFrom(search: unknown): Search | null {
         : null,
     variables,
     trials,
+    front: searchFrontOf(search),
+  };
+}
+
+/**
+ * A search's front (issue 350; spec 2 "Several objectives: a Pareto search"): its objectives
+ * by metric, each point's confirmed means with their half-widths and its setting, from the
+ * worst first objective to the best, with `front_basis` and `front_truncated`. `null` for a
+ * search with one objective; a point missing a mean is left out.
+ */
+function searchFrontOf(search: Record<string, unknown>): TradeOff | null {
+  if (!Array.isArray(search.objectives) || !Array.isArray(search.front)) return null;
+  const objectives = search.objectives.flatMap((item): string[] =>
+    isRecord(item) && typeof item.metric === "string" ? [item.metric] : [],
+  );
+  const points = search.front.flatMap((point): FrontPoint[] => {
+    if (!isRecord(point)) return [];
+    const metrics = isRecord(point.metrics) ? point.metrics : {};
+    const estimates = objectives.map((metric) => estimateOf(own(metrics, metric)));
+    const values = estimates.map((found) => found?.mean ?? null);
+    if (values.some((value) => value === null)) return [];
+    return [
+      {
+        values: values as number[],
+        halfWidths: estimates.map((found) => found?.half_width ?? null),
+        variables: Object.entries(numbersOf(point.set)),
+      },
+    ];
+  });
+  return {
+    method: typeof search.method === "string" ? search.method : "",
+    objectives,
+    points,
+    basis: typeof search.front_basis === "string" ? search.front_basis : null,
+    truncated: search.front_truncated === true,
   };
 }
 
@@ -222,14 +259,21 @@ export function solutionOf(summary: Summary): Solution {
 export interface FrontPoint {
   /** Each objective's value, in the order of `TradeOff.objectives`. */
   values: number[];
+  /** Each value's half-width: a search's confirmed estimate; `null` for a plan's value. */
+  halfWidths: (number | null)[];
   variables: [string, number][];
 }
 
 export interface TradeOff {
   method: string;
-  /** `objective` first, then the goals' ids (spec 2 "Several objectives"; issue 349). */
+  /** `objective` first, then the goals' ids (spec 2 "Several objectives"; issue 349); a
+   * search's objectives by metric (issue 350). */
   objectives: string[];
   points: FrontPoint[];
+  /** A search's `front_basis`: how the front was decided, from estimates; `null` for a plan. */
+  basis: string | null;
+  /** Whether a search left out candidates of its front from confirmation. */
+  truncated: boolean;
 }
 
 /**
@@ -244,9 +288,21 @@ export function tradeOffOf(summary: Summary): TradeOff | null {
     if (!isRecord(point)) return [];
     const values = objectives.map((name) => numberOrNull(point[name]) ?? null);
     if (values.some((value) => value === null)) return [];
-    return [{ values: values as number[], variables: Object.entries(numbersOf(point.variables)) }];
+    return [
+      {
+        values: values as number[],
+        halfWidths: values.map(() => null),
+        variables: Object.entries(numbersOf(point.variables)),
+      },
+    ];
   });
-  return { method: typeof raw.method === "string" ? raw.method : "", objectives, points };
+  return {
+    method: typeof raw.method === "string" ? raw.method : "",
+    objectives,
+    points,
+    basis: null,
+    truncated: false,
+  };
 }
 
 /**

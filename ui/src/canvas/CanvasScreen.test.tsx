@@ -708,6 +708,39 @@ describe("the properties panel", () => {
     ]);
   });
 
+  it("edits an attribute's distribution as plain numbers (issue 358)", async () => {
+    const model = coffeeShop();
+    model.components?.push({
+      id: "tagged",
+      type: "source",
+      params: {
+        interarrival: { dist: "exponential", mean: "1 min" },
+        attributes: { kind: { dist: "constant" } },
+      },
+      ui: { x: 0, y: 200 },
+    });
+    const { fake, toolbar, user } = renderCanvas({ model });
+    await select(user, "tagged");
+    const kind = screen.getByRole("group", { name: /^Kind/ });
+    expect(within(kind).queryByRole("combobox", { name: "Unit of Value" })).toBeNull();
+    await user.type(within(kind).getByRole("textbox", { name: "Value" }), "2{Enter}");
+    await settled(toolbar);
+    expect(sentEdits(fake).at(-1)).toEqual([
+      { edit: "set_setting", id: "tagged", path: "/attributes/kind/value", value: 2 },
+    ]);
+    // A new attribute starts as a constant plain 1, not a count or a time.
+    await user.type(screen.getByRole("textbox", { name: "Add to attributes" }), "size{Enter}");
+    await settled(toolbar);
+    expect(sentEdits(fake).at(-1)).toEqual([
+      {
+        edit: "set_setting",
+        id: "tagged",
+        path: "/attributes/size",
+        value: { dist: "constant", value: 1 },
+      },
+    ]);
+  });
+
   it("sends numbers as numbers and other text as typed, and binds a parameter", async () => {
     const model = coffeeShop();
     model.components?.push({ id: "server_1", type: "server", params: {}, ui: { x: 0, y: 200 } });
@@ -770,16 +803,20 @@ describe("the properties panel", () => {
     );
     const { fake, service, toolbar, user } = renderCanvas({ model });
     await select(user, "split");
-    expect(screen.getByText("One entry for each of Routes; none yet.")).toBeVisible();
+    // Weights and matches (#358) are both keyed by the routes.
+    for (const hint of screen.getAllByText("One entry for each of Routes; none yet.")) {
+      expect(hint).toBeVisible();
+    }
     await user.type(screen.getByRole("textbox", { name: "Routes" }), "left, right{Enter}");
     await settled(toolbar);
     expect(service.component("split")?.params.routes).toEqual(["left", "right"]);
-    await user.type(screen.getByRole("textbox", { name: "left" }), "3{Enter}");
+    const weights = () => within(screen.getByRole("group", { name: /^Weights/ }));
+    await user.type(weights().getByRole("textbox", { name: "left" }), "3{Enter}");
     await settled(toolbar);
     expect(sentEdits(fake).at(-1)).toEqual([
       { edit: "set_setting", id: "split", path: "/weights", value: { left: 3 } },
     ]);
-    await user.type(screen.getByRole("textbox", { name: "right" }), "1{Enter}");
+    await user.type(weights().getByRole("textbox", { name: "right" }), "1{Enter}");
     await settled(toolbar);
     expect(sentEdits(fake).at(-1)).toEqual([
       { edit: "set_setting", id: "split", path: "/weights/right", value: 1 },

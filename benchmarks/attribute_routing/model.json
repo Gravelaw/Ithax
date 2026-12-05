@@ -1,0 +1,84 @@
+{
+  "format_version": "0.16",
+  "meta": {
+    "name": "Attribute routing, benchmark",
+    "description": "Spec 2 benchmark attribute routing (#358, C5): Poisson arrivals, one a minute, each with a kind drawn from 1, 2, 2, 2 with equal probability; a branch on the kind sends kind 1 to one sink and kind 2 to another, a quarter and three quarters of the items."
+  },
+  "domain": "process",
+  "components": [
+    {
+      "id": "arrivals",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "exponential",
+          "mean": "1 min"
+        },
+        "attributes": {
+          "kind": {
+            "dist": "empirical",
+            "values": [
+              1,
+              2,
+              2,
+              2
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "split",
+      "type": "branch",
+      "params": {
+        "routes": [
+          "one",
+          "two"
+        ],
+        "rule": "attribute",
+        "attribute": "kind",
+        "matches": {
+          "one": 1,
+          "two": 2
+        }
+      }
+    },
+    {
+      "id": "exit_one",
+      "type": "sink",
+      "params": {}
+    },
+    {
+      "id": "exit_two",
+      "type": "sink",
+      "params": {}
+    }
+  ],
+  "connections": [
+    {
+      "from": "arrivals.out",
+      "to": "split.in"
+    },
+    {
+      "from": "split.one",
+      "to": "exit_one.in"
+    },
+    {
+      "from": "split.two",
+      "to": "exit_two.in"
+    }
+  ],
+  "experiments": [
+    {
+      "id": "benchmark",
+      "length": "200 h",
+      "warmup": "10 h",
+      "replications": 100,
+      "seed": 1044
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}

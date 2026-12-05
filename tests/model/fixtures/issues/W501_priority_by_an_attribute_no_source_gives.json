@@ -1,0 +1,115 @@
+{
+  "format_version": "0.16",
+  "meta": {
+    "name": "Two-class priority"
+  },
+  "domain": "process",
+  "components": [
+    {
+      "id": "high",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "exponential",
+          "mean": "200 s"
+        },
+        "attributes": {
+          "class": {
+            "dist": "constant",
+            "value": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "low",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "exponential",
+          "mean": "150 s"
+        },
+        "attributes": {
+          "class": {
+            "dist": "constant",
+            "value": 2
+          }
+        }
+      }
+    },
+    {
+      "id": "till",
+      "type": "server",
+      "params": {
+        "capacity": 1,
+        "service": {
+          "dist": "exponential",
+          "mean": "1 min"
+        },
+        "discipline": "priority",
+        "priority_attribute": "klass"
+      }
+    },
+    {
+      "id": "split",
+      "type": "branch",
+      "params": {
+        "routes": [
+          "urgent",
+          "routine"
+        ],
+        "rule": "attribute",
+        "attribute": "class",
+        "matches": {
+          "urgent": 1,
+          "routine": 2
+        }
+      }
+    },
+    {
+      "id": "exit_high",
+      "type": "sink",
+      "params": {}
+    },
+    {
+      "id": "exit_low",
+      "type": "sink",
+      "params": {}
+    }
+  ],
+  "connections": [
+    {
+      "from": "high.out",
+      "to": "till.in"
+    },
+    {
+      "from": "low.out",
+      "to": "till.in"
+    },
+    {
+      "from": "till.out",
+      "to": "split.in"
+    },
+    {
+      "from": "split.urgent",
+      "to": "exit_high.in"
+    },
+    {
+      "from": "split.routine",
+      "to": "exit_low.in"
+    }
+  ],
+  "experiments": [
+    {
+      "id": "benchmark",
+      "length": "200 h",
+      "warmup": "10 h",
+      "replications": 100,
+      "seed": 1043
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}
