@@ -1,0 +1,64 @@
+{
+  "format_version": "0.15",
+  "meta": {
+    "name": "Orders in multiples, deterministic benchmark",
+    "description": "Spec 2 benchmark (R, s, nQ) (#355, M4-15): demand every 6 min from 3 min, reviewed every hour; a review at or below 20 orders the least multiple of 4 that lifts the position above 20, delivered 30 min later. The orders alternate 8 and 12 units, one an hour; the stock averages 13.0 and never runs out."
+  },
+  "domain": "process",
+  "components": [
+    {
+      "id": "arrivals",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "constant",
+          "value": "6 min"
+        },
+        "first_arrival": "3 min"
+      }
+    },
+    {
+      "id": "store",
+      "type": "store",
+      "params": {
+        "initial": 30,
+        "reorder_point": 20,
+        "order_quantity": 4,
+        "multiples": true,
+        "review_period": "1 h",
+        "lead_time": {
+          "dist": "constant",
+          "value": "30 min"
+        }
+      }
+    },
+    {
+      "id": "exit",
+      "type": "sink",
+      "params": {}
+    }
+  ],
+  "connections": [
+    {
+      "from": "arrivals.out",
+      "to": "store.in"
+    },
+    {
+      "from": "store.out",
+      "to": "exit.in"
+    }
+  ],
+  "experiments": [
+    {
+      "id": "benchmark",
+      "length": "1002 h",
+      "warmup": "2 h",
+      "replications": 2,
+      "seed": 1042
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}
