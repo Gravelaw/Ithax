@@ -25,6 +25,7 @@ from typing import Any
 
 from ithax.model.catalogue import PROCESS_TYPES
 from ithax.model.distributions import DataNotReadError
+from ithax.model.exact import to_float
 from ithax.model.model import (
     Component,
     Distribution,
@@ -162,5 +163,9 @@ def _distribution(
 
 
 def _float(value: JsonValue) -> float:
+    """A distribution field the loader admitted, as a float: a model whose number is beyond
+    the floats has E123 and is never translated (``exact.to_float``, review of PR #402)."""
     assert isinstance(value, int | float)  # a distribution field is a number
-    return float(value)
+    converted = to_float(value)
+    assert converted is not None
+    return converted

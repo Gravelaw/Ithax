@@ -136,8 +136,6 @@ BIG = int(1e308)  # exactly a float; twice it is not
         ({"reorder_point": BIG, "order_quantity": BIG, "multiples": True}, "order_quantity"),
         # Without multiples too: each demand at or below s orders Q, up to s + Q on hand.
         ({"reorder_point": BIG, "order_quantity": BIG}, "order_quantity"),
-        ({"order_up_to": 10**309}, "order_up_to"),
-        ({"initial": 10**309, "order_up_to": 20}, "initial"),
     ],
 )
 def test_a_stock_beyond_the_floats_is_e502(settings: dict[str, Any], at: str) -> None:
@@ -157,3 +155,15 @@ def test_the_largest_float_stock_is_allowed() -> None:
     document = case("store_periodic")
     params(document)["order_up_to"] = BIG
     assert issues(document) == []
+
+
+@pytest.mark.parametrize(
+    ("settings", "at"),
+    [({"order_up_to": 10**309}, "order_up_to"), ({"initial": 10**309}, "initial")],
+)
+def test_a_level_beyond_the_floats_is_e123(settings: dict[str, Any], at: str) -> None:
+    """A single level beyond the floats is E123, as every plain number is (review of PR
+    #402), and E502 then leaves it alone."""
+    document = case("store_periodic")
+    params(document).update(settings)
+    assert [(issue.code, issue.path) for issue in issues(document)] == [("E123", f"{PARAMS}/{at}")]

@@ -549,6 +549,15 @@ function TryChange({
 const TIME: SettingDescription = { name: "", kind: "quantity", required: true, dimension: "time" };
 const PLAIN: SettingDescription = { name: "", kind: "number", required: true };
 
+/**
+ * Whether a distribution's field takes a time: a field of time (not a shape or a
+ * probability) in a setting whose dimension, from the service's catalogue, is a time. An
+ * attribute's distribution is dimensionless, so its fields take plain numbers (issue 358).
+ */
+export function fieldIsTime(setting: SettingDescription, timeField: boolean): boolean {
+  return timeField && setting.dimension === "time";
+}
+
 /** A distribution: its type, then the fields that type needs (spec 1 "Distributions"). */
 function DistributionField({
   ctx,
@@ -616,7 +625,7 @@ function DistributionField({
         <ValueField
           key={field.name}
           ctx={ctx}
-          setting={field.time ? TIME : PLAIN}
+          setting={fieldIsTime(setting, field.time) ? TIME : PLAIN}
           segments={[...segments, field.name]}
           required
           label={words(field.name)}
@@ -776,6 +785,13 @@ function KeyedField({
   );
 }
 
+/** What a new entry of a named object starts as: 1 for a count such as a part's, and a
+ * constant 1, a time or a plain number by its dimension, for a distribution (issue 358). */
+function firstValue(values: SettingDescription): unknown {
+  if (values.kind !== "distribution") return 1;
+  return { dist: "constant", value: fieldIsTime(values, true) ? "1 s" : 1 };
+}
+
 /** An object whose keys the user names, such as an assemble's `parts` (issue 354). */
 function NamedField({
   ctx,
@@ -801,13 +817,23 @@ function NamedField({
       <FieldIssues issues={ctx.issues.get(pointer(segments))} />
       {keys.map((key) => (
         <div key={key} className="row-group">
-          <ValueField
-            ctx={ctx}
-            setting={values}
-            segments={[...segments, key]}
-            required
-            label={key}
-          />
+          {values.kind === "distribution" ? (
+            // A source's attributes (issue 358): one distribution per name.
+            <DistributionField
+              ctx={ctx}
+              setting={{ ...values, name: key }}
+              segments={[...segments, key]}
+              required
+            />
+          ) : (
+            <ValueField
+              ctx={ctx}
+              setting={values}
+              segments={[...segments, key]}
+              required
+              label={key}
+            />
+          )}
           <button
             type="button"
             className="secondary small-button"
@@ -826,7 +852,8 @@ function NamedField({
           readOnly={ctx.readOnly}
           onCommit={(text) => {
             const key = text.trim();
-            if (key !== "" && !keys.includes(key)) write(ctx, [...segments, key], 1);
+            if (key !== "" && !keys.includes(key))
+              write(ctx, [...segments, key], firstValue(values));
           }}
         />
       </Field>

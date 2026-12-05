@@ -181,8 +181,8 @@ def test_a_refused_item_waits_at_the_branch(make_context: ContextMaker) -> None:
 
 
 def test_an_unknown_rule_is_refused(make_context: ContextMaker) -> None:
-    with pytest.raises(ValueError, match="'check' has rule 'attribute'"):
-        branch(make_context(0.0, 1.0), ["a"], "attribute")
+    with pytest.raises(ValueError, match="'check' has rule 'by_colour'"):
+        branch(make_context(0.0, 1.0), ["a"], "by_colour")
 
 
 def test_huge_weights_split_by_weight_over_sum(make_context: ContextMaker) -> None:

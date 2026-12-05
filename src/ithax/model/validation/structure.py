@@ -70,6 +70,7 @@ def identifier_issues(model: Model) -> list[Issue]:
     for index, component in enumerate(model.components):
         issues += _route_issues(index, component)
         issues += _part_issues(index, component)
+        issues += _attribute_name_issues(index, component)
     parameters = [
         _Entry(name, ("parameters", name), None, "The id of a parameter", f"parameter {name}")
         for name in model.parameters
@@ -247,6 +248,18 @@ def _part_issues(index: int, component: Component) -> list[Issue]:
         if name in block.outputs
     ]
     return issues
+
+
+def _attribute_name_issues(index: int, component: Component) -> list[Issue]:
+    """E111 for a source's attribute name that is not an identifier (#358)."""
+    attributes = component.settings.get("attributes") if component.type == "source" else None
+    if not isinstance(attributes, Mapping):
+        return []
+    at = ("components", index, "params", "attributes")
+    label = f"An attribute of {_quote(component.id)}"
+    return _identifier_list(
+        [_Entry(name, (*at, name), component.id, label, "") for name in attributes], ""
+    )
 
 
 def _identifier_list(

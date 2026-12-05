@@ -1331,9 +1331,14 @@ def two_weights(a: Any, b: Any) -> dict[str, Any]:
 
 
 def test_weights_too_large_for_a_float_do_not_raise() -> None:
+    """A weight beyond the largest float loads with E123, not a raise: the engine converts
+    each weight to a float, which raised for this model before (review of PR #402)."""
     document = two_weights(10**309, 1.0)
-    assert load_document(document).issues == ()
-    assert range_issues(built(two_weights(10**309, 0))) == []
+    issues = load_document(document).issues
+    assert [(issue.code, issue.path) for issue in issues] == [
+        ("E123", "/components/2/params/weights/a")
+    ]
+    assert [issue.code for issue in range_issues(built(two_weights(10**309, 0)))] == ["E123"]
 
 
 def test_parameters_that_a_search_varies_together_are_checked_together() -> None:
