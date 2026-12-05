@@ -1142,7 +1142,9 @@ def test_each_later_minor_raises_an_edited_file_to_at_least_its_minor(minor: str
     from ithax.model.schema import _LATER_MINORS, newer_minor, schema_pass
 
     document = _uses(minor)
-    places: list[tuple[list[Any], str]] = list(dict(_LATER_MINORS)[minor](document))
+    found = dict(_LATER_MINORS)[minor](document)
+    assert isinstance(found, list)
+    places: list[tuple[list[Any], str]] = found
     assert places
     before = copy.deepcopy(document)
     for at, _ in sorted(places, key=lambda place: [str(step) for step in place[0]], reverse=True):
