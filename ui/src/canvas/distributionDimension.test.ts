@@ -9,31 +9,24 @@ import { describe, expect, it } from "vitest";
 import type { SettingDescription } from "../api/types";
 import { columnFits, type Target } from "../data/DataScreen";
 import componentTypes from "../test/component-types.json";
+import { distributionSlots } from "./distributionSlots";
 import { fieldIsTime } from "./SettingFields";
 
-function* distributions(
-  settings: readonly SettingDescription[],
-  path: string,
-): Generator<[string, SettingDescription]> {
-  for (const setting of settings) {
-    const here = `${path}/${setting.name}`;
-    if (setting.kind === "distribution") yield [here, setting];
-    yield* distributions(setting.fields ?? [], here);
-    if (setting.values) yield* distributions([setting.values], here);
-  }
-}
-
 const types = componentTypes as unknown as Record<string, { settings: SettingDescription[] }>;
-const found = Object.entries(types).flatMap(([name, type]) => [
-  ...distributions(type.settings, name),
-]);
+const found: [string, SettingDescription][] = Object.entries(types).flatMap(([name, type]) =>
+  distributionSlots(type.settings).map(({ path, setting }): [string, SettingDescription] => [
+    `${name}/${path.join("/")}`,
+    setting,
+  ]),
+);
 
 describe("a distribution setting's dimension", () => {
   it("is a time or plain numbers, and the walk finds both", () => {
     expect(new Set(found.map(([, setting]) => setting.dimension))).toEqual(
       new Set(["time", "dimensionless"]),
     );
-    expect(found.map(([path]) => path)).toContain("source/attributes/attribute");
+    expect(found.map(([path]) => path)).toContain("source/attributes/<attribute>");
+    expect(found.map(([path]) => path)).toContain("failure/preventive/duration");
   });
 
   it.each(found)("%s edits a time field as a time only when it takes a time", (_, setting) => {

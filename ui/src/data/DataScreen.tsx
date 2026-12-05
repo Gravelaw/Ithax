@@ -27,6 +27,7 @@ import type { ApiClient, ApiResult } from "../api/client";
 import type { ComponentType, DataFile, FitBody, Issue, Model, Project } from "../api/types";
 import type { Route } from "../app/router";
 import { lock, useBusy } from "../canvas/busy";
+import { distributionSlots } from "../canvas/distributionSlots";
 import { ModelScreen, type ModelWrites, useDraft, useSchema } from "../canvas/ModelFrame";
 import {
   components,
@@ -77,32 +78,22 @@ export function columnFits(target: Target, unit: string | null): boolean {
   return (unit === null) === (target.dimension === "dimensionless");
 }
 
-/** Every distribution setting of the model's blocks, in model order: a block's own, and
- * one inside an object setting the block holds (a failure's `preventive` `duration`). */
+/** Every distribution slot of the model's blocks, in model order: a block's own, one
+ * inside an object setting the block holds (a failure's `preventive` `duration`) and each
+ * of a source's `attributes` (issue 358), through the one walk `distributionSlots`. */
 export function targetsOf(model: Model, types: Record<string, ComponentType>): Target[] {
   const found: Target[] = [];
   for (const component of components(model)) {
-    for (const setting of own<ComponentType>(types, component.type)?.settings ?? []) {
-      const nested =
-        setting.kind === "object" && setting.many !== true && component.params?.[setting.name];
-      const paths: [string[], string | undefined][] =
-        setting.kind === "distribution"
-          ? [[[setting.name], setting.dimension]]
-          : nested !== undefined && nested !== null && nested !== false
-            ? (setting.fields ?? [])
-                .filter((field) => field.kind === "distribution")
-                .map((field) => [[setting.name, field.name], field.dimension])
-            : [];
-      for (const [path, dimension] of paths) {
-        found.push({
-          key: `${component.id}/${path.join("/")}`,
-          id: component.id,
-          setting: path.join(" "),
-          path,
-          work: WORK_TIMES.some(([type, name]) => type === component.type && name === path[0]),
-          dimension: dimension ?? "time",
-        });
-      }
+    const settings = own<ComponentType>(types, component.type)?.settings ?? [];
+    for (const { path, setting } of distributionSlots(settings, component.params ?? {})) {
+      found.push({
+        key: `${component.id}/${path.join("/")}`,
+        id: component.id,
+        setting: path.join(" "),
+        path,
+        work: WORK_TIMES.some(([type, name]) => type === component.type && name === path[0]),
+        dimension: setting.dimension ?? "time",
+      });
     }
   }
   return found;

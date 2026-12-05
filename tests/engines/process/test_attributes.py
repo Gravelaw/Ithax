@@ -140,3 +140,23 @@ def test_an_assembled_item_carries_its_first_part_s_attributes(
     context.env.run(until=1.0)
     [made] = out.items
     assert made.attributes == {"kind": 1.0}
+
+
+def test_an_item_that_reneges_leaves_a_priority_line(make_context: ContextMaker) -> None:
+    """Review of PR #402: a priority line is a heap; an item whose patience runs out is
+    marked and never served, and the line's length counts it out at once."""
+    context = make_context(0.0, 100.0)
+    patience = {"dist": "constant", "value": 5.0}
+    till = server(context, discipline="priority", priority_attribute="rank", patience=patience)
+    out = recorder(context)
+    till.connect("out", out)
+    till.receive(item(rank=9.0))  # served 0 to 10 s
+    till.receive(item(rank=1.0))  # waits; its patience ends at 5 s
+    context.env.run(until=1.0)
+    till.receive(item(rank=2.0))  # waits; its patience ends at 6 s
+    context.env.run(until=5.5)
+    assert len(till.waiting) == 1
+    assert till.patience.reneged == 1
+    context.env.run(until=100.0)
+    assert (len(till.waiting), till.patience.reneged) == (0, 2)
+    assert [done.attributes["rank"] for done in out.items] == [9.0]

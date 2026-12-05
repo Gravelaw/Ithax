@@ -49,6 +49,7 @@ as objects of resolved numbers.
 
 from __future__ import annotations
 
+import heapq
 import math
 from collections import deque
 from collections.abc import Callable, Generator, Mapping
@@ -115,26 +116,59 @@ def attribute_of(item: Item, name: str) -> float:
     return item.attributes.get(name, 0.0)
 
 
-def _take_least(line: deque[Item], name: str) -> Item:
-    """Removes and returns the item of ``line`` with the smallest attribute ``name``, the
-    first of them on a tie (the ``priority`` discipline, #358)."""
-    index = min(range(len(line)), key=lambda at: attribute_of(line[at], name))
-    item = line[index]
-    del line[index]
-    return item
+class _Line:
+    """The items waiting at a server or queue, taken in its discipline's order (spec 2
+    "Discipline"): the first (``fifo``), the last (``lifo``), or the smallest
+    ``priority_attribute``, the first of them on a tie (#358). A priority line is a heap
+    keyed by (value, arrival order), so taking one is O(log n) however long the line is
+    (review of PR #402: picking by position in a deque made draining a backlog cubic); an
+    item that leaves early (reneging) is marked and skipped when it reaches the top."""
 
+    def __init__(self, block_id: str, settings: Mapping[str, Any]) -> None:
+        discipline = settings.get("discipline", "fifo")
+        if discipline not in (*DISCIPLINES, "priority"):
+            raise ValueError(f"'{block_id}' has discipline {discipline!r}")
+        self._attribute = str(settings["priority_attribute"]) if discipline == "priority" else None
+        self._last = discipline == "lifo"
+        self._items: deque[Item] = deque()
+        self._heap: list[tuple[float, int, Item]] = []
+        self._gone: set[int] = set()  # ids of heap items that left early
+        self._count = 0
+        self._arrivals = 0
 
-def _discipline(block_id: str, settings: Mapping[str, Any]) -> Callable[[deque[Item]], Item]:
-    """What takes the next waiting item from a server's or queue's line (spec 2
-    "Discipline"): the first (``fifo``), the last (``lifo``) or, with ``priority``, the one
-    of smallest ``priority_attribute``."""
-    discipline = settings.get("discipline", "fifo")
-    if discipline == "priority":
-        name = str(settings["priority_attribute"])
-        return lambda line: _take_least(line, name)
-    if discipline not in DISCIPLINES:
-        raise ValueError(f"'{block_id}' has discipline {discipline!r}")
-    return deque.popleft if discipline == "fifo" else deque.pop
+    def __len__(self) -> int:
+        return self._count
+
+    def append(self, item: Item) -> None:
+        self._count += 1
+        if self._attribute is None:
+            self._items.append(item)
+            return
+        self._arrivals += 1
+        heapq.heappush(self._heap, (attribute_of(item, self._attribute), self._arrivals, item))
+
+    def take(self) -> Item:
+        """Removes and returns the next item; the line is not empty."""
+        self._count -= 1
+        if self._attribute is None:
+            return self._items.pop() if self._last else self._items.popleft()
+        while True:  # bound: each item is pushed once, so at most every marked one is popped
+            item = heapq.heappop(self._heap)[2]
+            if id(item) in self._gone:
+                self._gone.discard(id(item))
+                continue
+            return item
+
+    def remove(self, item: Item) -> None:
+        """Removes ``item`` itself, which is in the line: items equal in value differ."""
+        self._count -= 1
+        if self._attribute is not None:
+            self._gone.add(id(item))
+            return
+        for index, held in enumerate(self._items):
+            if held is item:
+                del self._items[index]
+                return
 
 
 #: How many transfer steps run between two calls of a ``Transfers``' ``should_stop``.
@@ -663,14 +697,6 @@ class _Patience:
         return self.reneged / self.block.context.window.period
 
 
-def _remove(line: deque[Item], item: Item) -> None:
-    """Removes ``item`` itself from ``line``: items equal in value are different items."""
-    for index, held in enumerate(line):
-        if held is item:
-            del line[index]
-            return
-
-
 class Server(Units):
     """Items wait in the server's own queue, then hold one unit of capacity for one service
     time; ``discipline`` ``fifo`` (default) or ``lifo`` picks the next waiting item. With
@@ -693,11 +719,10 @@ class Server(Units):
         self.service = sampler_from_json(settings["service"])
         queue_capacity = settings.get("queue_capacity")
         self.queue_capacity: int | None = None if queue_capacity is None else int(queue_capacity)
-        self._pick = _discipline(self.id, settings)
         pool = settings.get("pool")
         self.pool_id: str | None = None if pool is None else str(pool)
         self.pool: ResourcePool | None = None
-        self.waiting: deque[Item] = deque()
+        self.waiting = _Line(self.id, settings)
         # Units holding an item, and items holding a unit whose service has not begun; the
         # busy units (``utilization``) are those in service or holding a finished item.
         self.held = 0
@@ -753,7 +778,7 @@ class Server(Units):
 
     def renege(self, item: Item) -> None:
         """A waiting item whose patience ran out leaves the model."""
-        _remove(self.waiting, item)
+        self.waiting.remove(item)
         self._note_queue()
         self.space_freed()
 
@@ -853,7 +878,7 @@ class Server(Units):
     def _fill(self) -> None:
         """Waiting items take units while units are available."""
         while self.waiting and self.held < self.available:
-            item = self._pick(self.waiting)
+            item = self.waiting.take()
             self.patience.stop(item)
             self._seize(item)
             self._note_queue()
@@ -1114,12 +1139,11 @@ class Queue(Block):
 
     def configure(self, settings: Mapping[str, Any]) -> None:
         self.capacity = int(settings["capacity"])
-        self._pick = _discipline(self.id, settings)
         on_full = settings.get("on_full", "block")
         if on_full not in ON_FULL:
             raise ValueError(f"'{self.id}' has on_full {on_full!r}")
         self.discards = on_full == "discard"
-        self.waiting: deque[Item] = deque()
+        self.waiting = _Line(self.id, settings)
         # Items that reached a discarding queue while it was full with its offer still due,
         # oldest first, waiting for that offer before the queue decides about them.
         self._arrivals: deque[Item] = deque()
@@ -1139,7 +1163,7 @@ class Queue(Block):
 
     def renege(self, item: Item) -> None:
         """A held item whose patience ran out leaves the model; the queue has room again."""
-        _remove(self.waiting, item)
+        self.waiting.remove(item)
         self.queue_length.set(self.now, len(self.waiting))
         self.space_freed()
 
@@ -1230,7 +1254,7 @@ class Queue(Block):
     def _take(self) -> None:
         """Moves the unit the discipline picks to the next block, which accepts it now."""
         now = self.now
-        item = self._pick(self.waiting)
+        item = self.waiting.take()
         self.patience.stop(item)
         self.queue_length.set(now, min(self.queue_length.value, len(self.waiting)))
         if self.context.window.observes(now):

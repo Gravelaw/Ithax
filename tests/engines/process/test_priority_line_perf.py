@@ -1,0 +1,43 @@
+"""Draining a long priority line (review of PR #402): picking the smallest value by
+position in a deque cost O(n) a pick, each pick O(n) indexing, so draining a backlog of n
+was cubic; the line is a heap now, O(log n) a pick. 40,000 items wait at a priority server
+and are served at 0 s each; draining them must take well under the cubic time (minutes).
+
+Run with ``taskset -c 0-3 pytest -m perf``. Measured 2026-12-05 on the M19 session's
+machine: about 0.5 s."""
+
+import time
+
+import pytest
+from conftest import ContextMaker, recorder
+
+from ithax.engines.process.blocks import Item, Server
+from ithax.model.streams import generator_for
+
+pytestmark = pytest.mark.perf
+
+ITEMS = 40_000
+#: Seconds the drain may take.
+BUDGET_S = 5.0
+
+
+def test_a_long_priority_line_drains_quickly(make_context: ContextMaker) -> None:
+    context = make_context(0.0, 10.0)
+    params = {
+        "capacity": 1,
+        "service": {"dist": "constant", "value": 0.0},
+        "discipline": "priority",
+        "priority_attribute": "rank",
+    }
+    till = Server("till", params, context, generator_for(1, 0, "till"))
+    out = recorder(context)
+    till.connect("out", out)
+    started = time.perf_counter()
+    for number in range(ITEMS):
+        till.receive(Item(0.0, 0.0, attributes={"rank": float(ITEMS - number)}))
+    context.env.run(until=1.0)
+    elapsed = time.perf_counter() - started
+    assert len(out.items) == ITEMS
+    assert out.items[1].attributes["rank"] == 1.0  # after the first, served at once
+    print(f"drained {ITEMS} items in {elapsed:.2f} s")
+    assert elapsed < BUDGET_S
