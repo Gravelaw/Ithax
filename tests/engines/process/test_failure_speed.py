@@ -7,8 +7,11 @@ remaining work at the new rate, a free full-speed unit is taken before a slowed 
 the slowed time counts as failed for ``availability``.
 """
 
+import math
+from fractions import Fraction
 from typing import Any
 
+import pytest
 from conftest import ContextMaker, ModelMaker, constant, metrics_of_model, recorder
 
 from ithax.engines.process.blocks import Item, Server
@@ -227,3 +230,49 @@ def test_a_unit_slowed_then_stopped_counts_once_for_availability(
     till.fail()
     assert (till.failed, till.degraded) == (1, 1)
     assert till.up.value == 1.0
+
+
+EXTREME_STARTS = [0.0, 5e-324, 1.0, 8e307, 1.7e308]
+EXTREME_WORKS = [5e-324, 1e-300, 1.0, 1e308]
+EXTREME_SPEEDS = [5e-324, 1e-300, 0.5]
+
+
+@pytest.mark.parametrize("start", EXTREME_STARTS)
+@pytest.mark.parametrize("work", EXTREME_WORKS)
+@pytest.mark.parametrize("speed", EXTREME_SPEEDS)
+@pytest.mark.parametrize("slowed", ["before", "after"])
+def test_a_hold_s_work_stays_finite_at_the_ends_of_the_floats(
+    make_context: ContextMaker, start: float, work: float, speed: float, slowed: str
+) -> None:
+    """The class of review findings on PR #390 ("a hold's time and work lose range or
+    precision"): a service of ``work`` begun at ``start``, its unit slowed to ``speed``
+    before or after it begins, restored, stopped and repaired at that instant. Nothing
+    raises, and the work left is finite and at least 0 at each step."""
+    context = make_context(0.0, math.inf)
+    if start > 0.0:
+        context.env.run(until=start)
+    till = Server(
+        "till",
+        {"capacity": 1, "service": {"dist": "constant", "value": work}},
+        context,
+        generator_for(7, 0, "till"),
+    )
+    till.has_failure = True
+    till.connect("out", recorder(context))
+    slow = till.degrade(speed) if slowed == "before" else None
+    till.receive(Item(start, start))
+    if slow is None:
+        slow = till.degrade(speed)
+    [hold] = till._serving.values()
+
+    def left() -> float | Fraction:
+        remaining = till._work_left(hold)
+        assert math.isfinite(remaining) and remaining >= 0
+        return remaining
+
+    assert left() <= work
+    till.restore(slow)
+    left()
+    till.fail()
+    till.repair()
+    left()

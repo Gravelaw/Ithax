@@ -428,6 +428,33 @@ class _Hold:
     since: float = 0.0
 
 
+class _HoldTime:
+    """All of a hold's work and end arithmetic (#356; reviews of PR #390, the class "a
+    hold's time and work lose range or precision"). The work and the time its rate began
+    are kept, exact once a speed below 1 has touched them; the end is derived from them and
+    rounded once through ``model.exact.reported``, which gives infinity beyond the floats.
+    Work is read back from the end only on the path before #356 (full speed, float work, a
+    finite end), where it is that subtraction, so seeded results do not change."""
+
+    @staticmethod
+    def end(now: float, work: float | Fraction, speed: float) -> float:
+        """When ``work`` seconds of full-speed work done at ``speed`` from ``now`` end."""
+        if speed == 1.0 and isinstance(work, float):
+            ends = now + work
+            if math.isfinite(ends):
+                return ends  # as before #356
+        exact = reported(Fraction(now) + Fraction(work) / Fraction(speed))
+        return math.inf if exact is None else max(now, exact)
+
+    @staticmethod
+    def left(hold: _Hold, now: float) -> float | Fraction:
+        """The full-speed work ``hold`` has left at ``now``, finite and at least 0."""
+        if hold.speed == 1.0 and isinstance(hold.work, float) and math.isfinite(hold.ends):
+            return hold.ends - now  # as before #356
+        done = (Fraction(now) - Fraction(hold.since)) * Fraction(hold.speed)
+        return max(Fraction(0), Fraction(hold.work) - done)
+
+
 @dataclass(eq=False)
 class _Slow:
     """A unit of a server slowed to ``speed`` by a failure with ``speed`` (#356; judge
@@ -731,13 +758,8 @@ class Server(Units):
         once, so a subnormal work is not lost (review of PR #390), and at a speed so slow
         that the end is beyond the floats, no end is scheduled until the speed changes."""
         hold.work, hold.since = work, self.now
-        if hold.speed == 1.0 and isinstance(work, float):
-            duration = work
-            hold.ends = self.now + duration
-        else:
-            end = reported(Fraction(self.now) + Fraction(work) / Fraction(hold.speed))
-            hold.ends = math.inf if end is None else max(self.now, end)
-            duration = hold.ends - self.now
+        hold.ends = _HoldTime.end(self.now, work, hold.speed)
+        duration = hold.ends - self.now
         if not math.isfinite(hold.ends):
             hold.timer += 1  # cancels any end already scheduled
             return
@@ -885,10 +907,7 @@ class Server(Units):
         """The full-speed work a hold in service has left now: its time to its end at full
         speed with float work, as before #356; otherwise, exactly, its work less what its
         rate has done since (review of PR #390)."""
-        if hold.speed == 1.0 and isinstance(hold.work, float):
-            return hold.ends - self.now
-        done = (Fraction(self.now) - Fraction(hold.since)) * Fraction(hold.speed)
-        return max(Fraction(0), Fraction(hold.work) - done)
+        return _HoldTime.left(hold, self.now)
 
     def metrics(self) -> dict[str, float]:
         return {
