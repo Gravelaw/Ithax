@@ -520,8 +520,9 @@ def _edit_model(client: ServiceClient, arguments: Mapping[str, Any]) -> Answer:
 
 def _run_model(client: ServiceClient, arguments: Mapping[str, Any]) -> Answer:
     body: dict[str, Any] = {}
-    if "experiment_id" in arguments:
-        body["experiment_id"] = arguments["experiment_id"]
+    for name in ("experiment_id", "target"):
+        if name in arguments:
+            body[name] = arguments[name]
     return client.started_runs.start(client, arguments["project_id"], body)
 
 
@@ -797,7 +798,10 @@ RUN_MODEL = ToolSpec(
         "by default); a run beyond them fails with E192. At most two runs of a project "
         "started through this server may be unfinished (queued or running) at once; a "
         "third is refused with E194, which lists their run_ids. For results that repeat "
-        "exactly, set the experiment's seed with edit_model first."
+        "exactly, set the experiment's seed with edit_model first. The run goes to the "
+        "model's run.target unless target names another: 'local' (this machine) or 'remote' "
+        "(the remote host set in the service's settings, reached over SSH); an unavailable "
+        "or unconfigured target is refused with E172 and status 422."
     ),
     inputs=(
         _PROJECT_ID,
@@ -806,6 +810,12 @@ RUN_MODEL = ToolSpec(
             "text",
             "The id of the experiment to run: required for a process model, left out for an "
             "optimization model.",
+        ),
+        Input(
+            "target",
+            "text",
+            "Where to run, replacing the model's run.target for this run: 'local' or "
+            "'remote'. Leave it out to use run.target.",
         ),
     ),
     example_arguments={"project_id": _EXAMPLE_PID, "experiment_id": "base"},
