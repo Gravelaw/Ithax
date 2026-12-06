@@ -922,6 +922,7 @@ function Search({
               search?.indifference_zone === undefined ? null : shown(search.indifference_zone),
               listOf<MetricConstraint>(model, "constraints").length > 0,
               shown(experiment.replications ?? 30),
+              own(model.run, "fidelity") === "sketch",
             )}
           </p>
         </>

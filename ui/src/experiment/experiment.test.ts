@@ -226,6 +226,14 @@ describe("the search note (issue 417)", () => {
     );
   });
 
+  it("says a sketch preview confirms without KN, whatever the zone (review of pull request 470)", () => {
+    expect(selectionNote("30 s", false, "30", true)).toBe(
+      "The best candidates are run again with at most 5 repeat runs, as this is a sketch " +
+        "preview, before the result is reported. A sketch preview gives no correct-selection " +
+        "guarantee; run at Standard fidelity for one.",
+    );
+  });
+
   it("says the best candidates are confirmed, and why there is no guarantee", () => {
     expect(selectionNote(null, false, "30")).toBe(
       "The best candidates are run again with the experiment's 30 repeat runs before the " +

@@ -308,9 +308,18 @@ export function renameObjectivePlan(index: number, name: string): ModelPlan {
  * (spec 2 "Selection"; `ithax.runs.ranking`; issue 417). With an indifference zone and no
  * constraints, Kim and Nelson's procedure selects the best of the settings compared (it
  * needs 2 to 500 of them); otherwise the best candidates are confirmed, with no guarantee.
- * `zone` is the zone as written, `null` without one.
+ * `zone` is the zone as written, `null` without one. A sketch preview never runs KN (spec 2
+ * "Fidelity for process models"; review of pull request 470): it confirms with at most 5.
  */
-export function selectionNote(zone: string | null, constrained: boolean, repeats: string): string {
+export function selectionNote(
+  zone: string | null,
+  constrained: boolean,
+  repeats: string,
+  sketch = false,
+): string {
+  if (sketch) {
+    return "The best candidates are run again with at most 5 repeat runs, as this is a sketch preview, before the result is reported. A sketch preview gives no correct-selection guarantee; run at Standard fidelity for one.";
+  }
   const confirmed = `The best candidates are run again with the experiment's ${repeats} repeat runs before the result is reported.`;
   if (zone === null) {
     return `${confirmed} With no indifference zone, the choice carries no guarantee of being the best.`;
