@@ -157,6 +157,7 @@ def schema_pass(document: object) -> list[Issue]:
         for issue in [
             *_linear_or_terms(document),
             *_newer_domains(document),
+            *_newer_parameter_units(document),
             *_newer_keys(document),
             *_per_member_keys(document),
             *_newer_rates(document),
@@ -199,6 +200,24 @@ _SPEC_5_MINOR = "17"
 NEWER_DOMAINS: Mapping[str, str] = MappingProxyType(
     {"system_dynamics": _SPEC_5_MINOR, "agent": _SPEC_5_MINOR}
 )
+
+
+def _newer_parameter_units(document: Mapping[str, Any]) -> list[Issue]:
+    """E100 for a parameter's ``unit`` in a file whose minor is older than 0.17 (#437)."""
+    parameters = document.get("parameters")
+    if not isinstance(parameters, dict) or not _older_than(document, _SPEC_5_MINOR):
+        return []
+    return [
+        _issue(
+            ["parameters", name, "unit"],
+            document,
+            f"The key 'unit' arrived in format version 0.{_SPEC_5_MINOR}, but this file is "
+            f"format version {document['format_version']}, which has no parameter 'unit'.",
+            f"Set 'format_version' to \"0.{_SPEC_5_MINOR}\", or remove 'unit'.",
+        )
+        for name, raw in parameters.items()
+        if isinstance(raw, dict) and "unit" in raw
+    ]
 
 
 def _newer_domains(document: Mapping[str, Any]) -> list[Issue]:
@@ -294,6 +313,7 @@ def _version_gates(document: Mapping[str, Any]) -> list[Issue]:
     the one list of what each minor added (spec 1 "Versioning")."""
     return [
         *_newer_domains(document),
+        *_newer_parameter_units(document),
         *_newer_keys(document),
         *_per_member_keys(document),
         *_newer_rates(document),

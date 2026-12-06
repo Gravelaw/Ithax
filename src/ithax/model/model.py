@@ -166,6 +166,9 @@ class Parameter:
     min: ParameterValue | None
     max: ParameterValue | None
     description: str | None
+    #: A ``quantity`` parameter's unit (format 0.17; spec 5, #437): its values are of that
+    #: unit's dimension, a rate for ``1/d``. ``None``: a time, as in spec 1.
+    unit: str | None = None
 
 
 @dataclass(frozen=True)
