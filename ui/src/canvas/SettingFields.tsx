@@ -55,11 +55,12 @@ export interface TryChangeActions {
   say(text: string): void;
 }
 
-/** What a field does to the model: one batch of edits, or a whole model (clearing). */
+/**
+ * What a field does to the model: one batch of edits. Clearing is an edit too
+ * (`remove_setting`, `remove_parameter_field`; issue 262): no field writes a whole model.
+ */
 export interface FieldActions {
   edit(label: string, edits: EditPlan): void;
-  /** A whole model built from the model shown; `null` sends nothing. */
-  replace(label: string, build: (model: Model) => Model | null): void;
   /** "Try a change" beside a number or time; absent where it is not offered. */
   tryChange?: TryChangeActions;
 }

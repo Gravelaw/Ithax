@@ -214,6 +214,13 @@ function apply(model: Model, edit: Edit): string | null {
       }
       return null;
     }
+    case "remove_parameter_field": {
+      const parameter = own<Record<string, unknown>>(model.parameters, edit.id);
+      if (parameter === undefined) return `There is no parameter '${edit.id}'.`;
+      if (!hasOwn(parameter, edit.field)) return `The parameter has no '${edit.field}'.`;
+      delete parameter[edit.field];
+      return null;
+    }
     case "remove_experiment_field": {
       const found = model.experiments?.find((item) => item.id === edit.id) as
         | Record<string, unknown>

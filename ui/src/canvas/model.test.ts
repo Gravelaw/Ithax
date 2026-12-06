@@ -27,7 +27,6 @@ import {
   typeName,
   unitLabel,
   valueAt,
-  withoutParameterField,
   words,
 } from "./model";
 
@@ -177,15 +176,6 @@ describe("building setting edits", () => {
       id: "till",
       path: "/shifts",
       value: [{ start: "0 h" }],
-    });
-  });
-
-  it("clears a parameter field by copying the model without it", () => {
-    const model = coffeeShop();
-    expect(withoutParameterField(model, "tills", "max").parameters?.tills).toEqual({
-      value: 1,
-      type: "integer",
-      min: 1,
     });
   });
 

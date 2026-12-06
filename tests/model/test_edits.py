@@ -69,7 +69,7 @@ def test_the_fixtures_load_with_no_issues() -> None:
         assert result.issues == ()
 
 
-def test_there_are_eighteen_edit_kinds_in_spec_order() -> None:
+def test_there_are_nineteen_edit_kinds_in_spec_order() -> None:
     assert EDIT_KINDS == (
         "add_component",
         "remove_component",
@@ -79,6 +79,7 @@ def test_there_are_eighteen_edit_kinds_in_spec_order() -> None:
         "connect",
         "disconnect",
         "set_parameter",
+        "remove_parameter_field",
         "remove_parameter",
         "set_experiment",
         "remove_experiment_field",
@@ -904,6 +905,7 @@ EVERY_KIND: list[dict[str, Any]] = [
     {"edit": "connect", "from": "till.out", "to": "exit.in"},
     {"edit": "disconnect", "from": "till.out"},
     {"edit": "set_parameter", "id": "tills", "value": 2},
+    {"edit": "remove_parameter_field", "id": "tills", "field": "max"},
     {"edit": "remove_parameter", "id": "spare"},
     {"edit": "set_experiment", "id": "base", "replications": 5},
     {"edit": "remove_experiment_field", "id": "base", "field": "replications"},
@@ -1272,3 +1274,24 @@ def test_remove_experiment_field_of_what_is_not_there_is_e180(
 def test_removing_a_required_experiment_field_fails_the_schema() -> None:
     outcome = apply(shop(), {"edit": "remove_experiment_field", "id": "base", "field": "length"})
     assert outcome.model is None and [issue.code for issue in outcome.issues] == ["E180"]
+
+
+def test_remove_parameter_field_removes_a_bound() -> None:
+    model = applied(shop(), {"edit": "remove_parameter_field", "id": "tills", "field": "max"})
+    assert model["parameters"]["tills"] == {"value": 1, "type": "integer", "min": 1}
+    assert load_document(model).issues == ()
+
+
+@pytest.mark.parametrize(
+    ("edit", "words"),
+    [
+        ({"edit": "remove_parameter_field", "id": "spare", "field": "max"}, "has no 'max'"),
+        ({"edit": "remove_parameter_field", "id": "tills", "field": "value"}, "not a field"),
+        ({"edit": "remove_parameter_field", "id": "tills", "field": "type"}, "not a field"),
+        ({"edit": "remove_parameter_field", "id": "none", "field": "min"}, "no parameter"),
+    ],
+)
+def test_remove_parameter_field_of_what_is_not_there_is_e180(
+    edit: dict[str, Any], words: str
+) -> None:
+    assert words in rejected(shop(), edit)["message"]

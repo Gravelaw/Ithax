@@ -1011,7 +1011,11 @@ describe("the Parameters section", () => {
     await user.keyboard("{Enter}");
     await settled(toolbar);
     expect(service.model.parameters?.rate).toEqual({ value: "3 min", type: "number" });
-    expect(fake.requested("PUT", MODEL)).toHaveLength(1);
+    // Cleared with an edit (issue 262), not by writing the whole model.
+    expect(sentEdits(fake)[3]).toEqual([
+      { edit: "remove_parameter_field", id: "rate", field: "max" },
+    ]);
+    expect(fake.requested("PUT", MODEL)).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: "Remove rate" }));
     await settled(toolbar);
     expect(service.model.parameters).toEqual({});

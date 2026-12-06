@@ -249,14 +249,6 @@ export function settingEdit(
   };
 }
 
-/** A copy of `model` without a parameter field, such as `min` (no edit removes one). */
-export function withoutParameterField(model: Model, id: string, field: string): Model {
-  const copy = structuredClone(model);
-  const parameter = own<Record<string, unknown>>(copy.parameters, id);
-  if (parameter) delete parameter[field];
-  return copy;
-}
-
 const NUMBER = /^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$/;
 
 /**

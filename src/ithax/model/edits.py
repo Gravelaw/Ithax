@@ -91,6 +91,7 @@ _FIELDS: dict[str, tuple[dict[str, str], dict[str, str]]] = {
         {"id": _TEXT},
         {"value": _ANY, "type": _ANY, "min": _ANY, "max": _ANY},
     ),
+    "remove_parameter_field": ({"id": _TEXT, "field": _TEXT}, {}),
     "remove_parameter": ({"id": _TEXT}, {}),
     "set_experiment": ({"id": _TEXT}, dict.fromkeys(_EXPERIMENT_FIELDS, _ANY)),
     "remove_experiment_field": ({"id": _TEXT, "field": _TEXT}, {}),
@@ -663,6 +664,33 @@ def _set_parameter(model: Model, edit: Mapping[str, Any], _types: object) -> Non
     entry.update(copy.deepcopy(fields))
 
 
+# The fields of a parameter that may be removed: its bounds (#262). `value` and `type` are
+# what a parameter is.
+_PARAMETER_BOUNDS = ("min", "max")
+
+
+def _remove_parameter_field(model: Model, edit: Mapping[str, Any], _types: object) -> None:
+    """Removes a parameter's ``min`` or ``max`` (#262)."""
+    ident, field = edit["id"], edit["field"]
+    if field not in _PARAMETER_BOUNDS:
+        raise _Rejected(
+            f"'{field}' is not a field of a parameter that can be removed.",
+            "Name min or max; a parameter keeps its value and type.",
+        )
+    entry = _parameters(model).get(ident)
+    if entry is None:
+        raise _Rejected(
+            f"The model has no parameter '{ident}'.",
+            "Name a parameter by its id; GET the model to see them.",
+        )
+    if not isinstance(entry, dict) or field not in entry:
+        raise _Rejected(
+            f"The parameter '{ident}' has no '{field}', so there is nothing to remove.",
+            "GET the model to see what it holds.",
+        )
+    del entry[field]
+
+
 def _remove_parameter(
     model: Model, edit: Mapping[str, Any], types: Mapping[str, BlockType]
 ) -> None:
@@ -798,6 +826,7 @@ _APPLY: dict[str, _Apply] = {
     "connect": _connect,
     "disconnect": _disconnect,
     "set_parameter": _set_parameter,
+    "remove_parameter_field": _remove_parameter_field,
     "remove_parameter": _remove_parameter,
     "set_experiment": _set_experiment,
     "remove_experiment_field": _remove_experiment_field,

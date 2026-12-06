@@ -228,6 +228,8 @@ export type Edit =
       min?: unknown;
       max?: unknown;
     }
+  /** Removes a parameter's `min` or `max` (issue 262). */
+  | { edit: "remove_parameter_field"; id: string; field: "min" | "max" }
   | { edit: "remove_parameter"; id: string }
   | { edit: "set_ui"; id: string; ui: Record<string, unknown> }
   | { edit: "set_label"; id: string; label: string | null }

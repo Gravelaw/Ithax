@@ -22,14 +22,6 @@ export function editsWrite(label: string, edits: EditPlan): Plan {
   };
 }
 
-/** The session's plan for one action that writes a whole model; `null` sends nothing. */
-export function modelWrite(label: string, build: (model: Model) => Model | null): Plan {
-  return (model) => {
-    const built = build(model);
-    return built === null ? null : { kind: "model", label, model: built };
-  };
-}
-
 /**
  * Sets the value at `segments` of a component's `params`; the `set_setting` path depends
  * on what exists. A function value is given the value there now; `undefined` sends nothing.

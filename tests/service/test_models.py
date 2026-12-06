@@ -384,6 +384,10 @@ def _setting(model: Json) -> None:
     assert component(model, "till")["params"]["service"]["mean"] == "2 min"
 
 
+def _parameter_bound_removed(model: Json) -> None:
+    assert "max" not in model["parameters"]["tills"]
+
+
 def _setting_removed(model: Json) -> None:
     assert "pool" not in component(model, "till")["params"]
 
@@ -473,6 +477,11 @@ APPLIED: list[tuple[str, list[Json], Check]] = [
         "set_parameter",
         [{"edit": "set_parameter", "id": "speed", "value": "1 min", "type": "quantity"}],
         _parameter,
+    ),
+    (
+        "remove_parameter_field",
+        [{"edit": "remove_parameter_field", "id": "tills", "field": "max"}],
+        _parameter_bound_removed,
     ),
     (
         "remove_parameter",
@@ -606,6 +615,10 @@ REJECTED: list[tuple[str, list[Json]]] = [
     (
         "set_parameter: new without value and type",
         [{"edit": "set_parameter", "id": "speed", "value": 1}],
+    ),
+    (
+        "remove_parameter_field: missing",
+        [{"edit": "remove_parameter_field", "id": "spare", "field": "max"}],
     ),
     ("remove_parameter: unknown", [{"edit": "remove_parameter", "id": "speed"}]),
     ("remove_parameter: referenced", [{"edit": "remove_parameter", "id": "tills"}]),
