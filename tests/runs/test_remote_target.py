@@ -272,6 +272,9 @@ def test_ci_runs_the_remote_tests_against_an_sshd() -> None:
     text = workflow.read_text(encoding="utf-8")
     assert "openssh-server" in text and "python -m pytest -m remote tests/runs" in text
     assert "decisions, remote]" in text
+    assert 'ITHAX_REQUIRE_REMOTE: "1"' in text  # there a missing sshd fails, not skips
+    script = (workflow.parents[2] / "scripts" / "check.sh").read_text(encoding="utf-8")
+    assert "pytest -m remote tests/runs" in script and "remote target: SKIPPED" in script
 
 
 def test_the_run_connection_sends_a_line_every_heartbeat(monkeypatch: pytest.MonkeyPatch) -> None:

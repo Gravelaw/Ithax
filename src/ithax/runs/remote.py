@@ -71,6 +71,8 @@ STDERR_KEPT = 64 * 1024
 #: How often the run connection's input gets a line while the run runs: well inside the
 #: host's lease (``ithax.runs.remote_host.LEASE_S``, 60 s).
 HEARTBEAT_S = 5.0
+#: How long past the time limit the host stops a run by itself, should this side not.
+DEADLINE_MARGIN_S = 60.0
 #: How often the run connection is looked at.
 POLL_S = 0.1
 
@@ -302,6 +304,9 @@ class RemoteRun(LocalRun):
         archive = pack({"manifest.json": self.folder / "manifest.json", "engine": workdir})
         arguments = ["run", folder, "--workers", str(self._workers)]
         arguments += ["--grace", str(self._target.cancel_grace_s)]
+        # The host's own bound (review of #453): what is left of the time limit plus a margin.
+        left = self._target.limits.time_s - (time.monotonic() - self._started_at)
+        arguments += ["--deadline", f"{max(left, 0.0) + DEADLINE_MARGIN_S:.3f}"]
         try:
             connection = _Connection(
                 self._remote.ssh.command(self._remote.host, arguments), archive

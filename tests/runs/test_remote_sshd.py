@@ -52,7 +52,11 @@ def keygen(path: Path) -> None:
 def ssh_config(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
     """A running private sshd; the client configuration that reaches it as ``testhost``."""
     if not Path(SSHD).exists():
-        pytest.fail("sshd is not installed (openssh-server); the remote tests need it")
+        # CI's job `remote` sets ITHAX_REQUIRE_REMOTE=1: there a missing sshd fails.
+        message = f"sshd is not installed ({SSHD}); the remote tests need openssh-server"
+        if os.environ.get("ITHAX_REQUIRE_REMOTE") == "1":
+            pytest.fail(message)
+        pytest.skip(message)
     folder = tmp_path_factory.mktemp("sshd")
     keygen(folder / "host_key")
     keygen(folder / "client_key")

@@ -216,6 +216,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends openssh-server
       - run: python -m pytest -m remote tests/runs
+        env:
+          ITHAX_REQUIRE_REMOTE: "1"
 
   # docs/DECISIONS.md is append-only (the Phase 1 log, frozen from Phase 2 by P15): lines were
   # lost from it in two merges, #189 and #213. A pull request is compared with its merge base
