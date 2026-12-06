@@ -75,6 +75,8 @@ export function UnitField(props: {
   never?: boolean;
   hint?: string;
   busy: boolean;
+  /** Whether the settings are still being read: the field takes no typing (issue 422). */
+  loading?: boolean;
   onCommit: (value: unknown) => void;
 }) {
   const id = useId();
@@ -99,6 +101,7 @@ export function UnitField(props: {
         <input
           id={id}
           value={text}
+          readOnly={props.loading === true}
           inputMode="decimal"
           disabled={isNever}
           aria-describedby={props.hint ? `${id}-hint` : undefined}

@@ -9,7 +9,7 @@ Two ways in, both platform-neutral (spec 3 "Architecture": no fork-only process 
   ``("progress", fraction, message)`` for each report, then ``("finished",)`` or
   ``("error", traceback)``.
 - ``python -m ithax.runs.worker <workdir> [--workers N]``: the entry point the remote and
-  cluster targets will invoke (M11). ``<workdir>`` is ``runs/<run_id>/engine/`` with the
+  cluster targets invoke. ``<workdir>`` is ``runs/<run_id>/engine/`` with the
   engine's input already translated. It reads the adapter's name from ``engine.name`` in
   ``<workdir>/../manifest.json``, creates that installed adapter, and calls
   ``run(workdir, on_progress, cancel, N)``, ``N`` defaulting to 1; ``cancel`` is set once
@@ -17,7 +17,10 @@ Two ways in, both platform-neutral (spec 3 "Architecture": no fork-only process 
   looked at no more than every 0.05 s. It prints one JSON line per progress report,
   ``{"type": "progress", "fraction": ..., "message": ...}`` (spec 3 "Progress events"),
   and exits with ``EXIT_DONE`` (0), ``EXIT_ERROR`` (1, the traceback on standard error),
-  ``EXIT_USAGE`` (2: arguments, manifest or adapter unusable) or ``EXIT_CANCELLED`` (3).
+  ``EXIT_USAGE`` (2: arguments, manifest or adapter unusable), ``EXIT_CANCELLED`` (3) or
+  ``EXIT_ISSUE`` (4): the model stopped the run with a ``RunIssue`` (#74), printed as the
+  line ``{"type": "issue", "issue": {...}}`` (the spec 1 issue object), the traceback on
+  standard error, so the issue crosses SSH (M22, #432).
   It writes nothing itself; limits are enforced by the side that started it.
 """
 
@@ -43,6 +46,7 @@ __all__ = [
     "EXIT_CANCELLED",
     "EXIT_DONE",
     "EXIT_ERROR",
+    "EXIT_ISSUE",
     "EXIT_USAGE",
     "FileCancelToken",
     "WatchedToken",
@@ -58,6 +62,7 @@ EXIT_DONE = 0
 EXIT_ERROR = 1
 EXIT_USAGE = 2
 EXIT_CANCELLED = 3
+EXIT_ISSUE = 4
 
 #: The shortest time between two looks at the ``CANCEL`` file.
 CANCEL_LOOK_INTERVAL_S = 0.05
@@ -185,6 +190,11 @@ def main(
     token = FileCancelToken(workdir / CANCEL_FILE)
     try:
         adapter.run(workdir, report, token, workers)
+    except RunIssue as stopped:  # the model stopped the run: its own issue (#74, #432)
+        line = {"type": "issue", "issue": stopped.issue.as_dict()}
+        print(json_text(line, ascii_only=True), file=out, flush=True)
+        traceback.print_exc(file=err)
+        return EXIT_ISSUE
     except Exception:
         traceback.print_exc(file=err)
         return EXIT_ERROR

@@ -8,7 +8,8 @@
  *   its mean's unit;
  * - a rate (`1/s`) per hour, or per second when its hourly figure is not a finite number;
  * - a share metric (`utilization`, `availability`, `scheduled_fraction`) as a percentage;
- * - three significant figures, never an exponent, a comma between thousands.
+ * - three significant figures, never an exponent, a comma between thousands; a whole count
+ *   with a likely range of ± 0, such as a deterministic model's, in full (issue 418).
  */
 
 import { readNumber } from "../canvas/model";
@@ -40,6 +41,9 @@ const FRACTIONS = [".utilization", ".availability", ".scheduled_fraction"];
 
 /** Shown for a mean or half-width that `summary.json` gives as `null` (undefined). */
 export const UNDEFINED = "not defined";
+
+/** Shown for a limit's `dual` that the solve does not give: an integer or nonlinear plan. */
+export const NO_DUAL = "not given";
 
 /** `value` to `digits` significant figures, without an exponent: 2200 is "2,200". */
 export function figures(value: number, digits = 3): string {
@@ -97,6 +101,24 @@ export function valueText(
   if (value === null) return UNDEFINED;
   if (isShare(metric, unit)) return `${figures(value * 100)}%`;
   return quantity(value, unit, like);
+}
+
+/**
+ * A key number's average: a plain whole number whose likely range is ± 0 in full, as a
+ * deterministic model's exact count 5,249 is not 5,250 (issue 418); anything else as `valueText`,
+ * a time in the unit `like` reaches.
+ */
+export function meanText(
+  metric: string,
+  mean: number | null,
+  unit: string,
+  halfWidth: number | null,
+  like?: number,
+): string {
+  if (mean !== null && halfWidth === 0 && unit === "1" && !isShare(metric, unit)) {
+    if (Number.isSafeInteger(mean)) return mean.toLocaleString("en-US", { useGrouping: true });
+  }
+  return valueText(metric, mean, unit, like);
 }
 
 /** A half-width as the likely range shows it, in its mean's unit: "± 2.09 min". */
