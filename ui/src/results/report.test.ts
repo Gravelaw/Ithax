@@ -1,5 +1,6 @@
 /** The PDF report's content (AKS-138). */
 import { describe, expect, it } from "vitest";
+import type { Summary } from "../api/types";
 import {
   frontSummary,
   LINE_FINDINGS,
@@ -131,6 +132,50 @@ describe('the comparison headline (#94; canvas-interactions.md "Results say why"
     );
   });
 
+  it("says when the options' searches picked the same setting (issue 420)", () => {
+    const one = searchSummary();
+    const { search, ...rest } = one;
+    const summary: Summary = {
+      ...rest,
+      scenarios: {
+        one: (rest.scenarios as Record<string, unknown>).default,
+        three: (rest.scenarios as Record<string, unknown>).default,
+      },
+      searches: { one: structuredClone(search), three: structuredClone(search) },
+      differences: [
+        {
+          scenario: "three",
+          against: "one",
+          metrics: {
+            "till.wait.mean": { mean: 0, half_width: 0, unit: "s", n: 30, separated: false },
+          },
+        },
+      ],
+    };
+    expect(headline([], summary)).toBe(
+      "The searches in option three and option one picked the same setting, tills 2, so the " +
+        "two cannot be told apart on any measure.",
+    );
+    // Review of pull request 471: the same best setting in scenarios that differ in other
+    // parameters (a demand scenario's arrival rate) is not the same scenario.
+    const demand = structuredClone(summary);
+    const sets = demand.scenarios as Record<string, { set: Record<string, unknown> }>;
+    sets.one = { ...structuredClone(sets.one), set: { tills: 2, arrival_rate: "20 1/h" } };
+    sets.three = { ...structuredClone(sets.three), set: { tills: 2, arrival_rate: "30 1/h" } };
+    expect(headline([], demand)).toBe(
+      "Option three and option one cannot be told apart yet on any measure; more repeat runs " +
+        "would tell.",
+    );
+    // Different settings, nothing told apart: more repeat runs may tell.
+    const other = structuredClone(summary);
+    const searches = other.searches as Record<string, { best: { set: unknown } }>;
+    if (searches.one) searches.one.best = { set: { tills: 3 } };
+    expect(headline([], other)).toBe(
+      "Option three and option one cannot be told apart yet on any measure; more repeat runs " +
+        "would tell.",
+    );
+  });
+
   it("reads exact counts in full, as their key numbers do (review of pull request 450)", () => {
     const summary = optionsSummary();
     const scenarios = summary.scenarios as Record<string, { metrics: Record<string, unknown> }>;
@@ -145,6 +190,11 @@ describe('the comparison headline (#94; canvas-interactions.md "Results say why"
       },
     ];
     expect(headline([], summary)).toMatch(/from 5,249 to 5,248\.$/);
+    // The whole report, for the class: no exact count is rounded anywhere.
+    const text = texts(reportBlocks(summary, [], [])).join("\n");
+    expect(text).toContain("5,249");
+    expect(text).toContain("5,248");
+    expect(text).not.toContain("5,250");
   });
 
   it("keeps the first finding for a run of one option", () => {
@@ -185,7 +235,7 @@ describe("the trade-off in the report (issue 351)", () => {
   it("lists each plan of the front with every goal", () => {
     const text = texts(reportBlocks(frontSummary(), [], []));
     expect(text).toContain("Trade-off");
-    expect(text).toContain("Plan 2: objective 1.5, y_goal 0.5");
+    expect(text).toContain("Plan 2: main goal 1.5, y_goal 0.5");
   });
 });
 
@@ -194,7 +244,9 @@ describe("a search's front in the report (issue 400)", () => {
     const text = texts(reportBlocks(paretoSummary(), SEARCH_FINDINGS, []));
     expect(text).toContain("Trade-off");
     const joined = text.join(" ");
-    expect(joined).toContain("tills 2: till.wait.mean 14.7 ± 1.47, till.utilization 0.375 ± 0.01");
+    expect(joined).toContain(
+      "tills 2: till: average wait 0.245 min ± 0.0245 min, till: busy share 37.5% ± 1%",
+    );
     expect(joined).toContain("Non-dominated on confirmed means of 30 replications each");
     expect(texts(reportBlocks(searchSummary(), SEARCH_FINDINGS, []))).not.toContain("Trade-off");
   });

@@ -557,6 +557,41 @@ describe("validation and Run", () => {
     expect(within(toolbar).getByRole("combobox", { name: "Experiment" })).toHaveValue("base");
   });
 
+  it("chooses the run's fidelity beside Run (issue 416)", async () => {
+    const { fake, service, toolbar, user } = renderCanvas();
+    await settled(toolbar);
+    const fidelity = within(toolbar).getByRole("combobox", { name: "Fidelity" });
+    expect(fidelity).toHaveValue("standard");
+    expect(
+      within(fidelity)
+        .getAllByRole("option")
+        .map((item) => item.textContent),
+    ).toEqual(["Standard", "Sketch (preview)"]);
+    await user.selectOptions(fidelity, "sketch");
+    await settled(toolbar);
+    expect(sentEdits(fake).at(-1)).toEqual([
+      { edit: "set_path", path: "/run/fidelity", value: "sketch" },
+    ]);
+    expect(service.model.run).toEqual({ target: "local", fidelity: "sketch" });
+    await user.selectOptions(fidelity, "standard");
+    await settled(toolbar);
+    expect(service.model.run).toEqual({ target: "local", fidelity: "standard" });
+  });
+
+  it("writes the run object whole when the model has none (issue 416)", async () => {
+    const model = coffeeShop();
+    delete model.run;
+    const { fake, toolbar, user } = renderCanvas({ model });
+    await settled(toolbar);
+    const fidelity = within(toolbar).getByRole("combobox", { name: "Fidelity" });
+    expect(fidelity).toHaveValue("standard");
+    await user.selectOptions(fidelity, "sketch");
+    await settled(toolbar);
+    expect(sentEdits(fake).at(-1)).toEqual([
+      { edit: "set_path", path: "/run", value: { target: "local", fidelity: "sketch" } },
+    ]);
+  });
+
   it("takes nothing else while the start awaits its answer, and shows a refusal", async () => {
     const { fake, go, toolbar, user } = renderCanvas();
     fake.answer(
@@ -839,19 +874,19 @@ describe("the properties panel", () => {
     await waitFor(() => expect(screen.getByText("staffs")).toBeInTheDocument());
 
     await select(user, "shifts");
-    await user.click(screen.getByRole("button", { name: "Add to shifts" }));
+    await user.click(screen.getByRole("button", { name: "Add a shift" }));
     await settled(toolbar);
     expect(service.component("shifts")?.params.shifts).toEqual([{}]);
-    await user.click(screen.getByRole("button", { name: "Add to shifts" }));
+    await user.click(screen.getByRole("button", { name: "Add a shift" }));
     await settled(toolbar);
     expect(sentEdits(fake).at(-1)).toEqual([
       { edit: "set_setting", id: "shifts", path: "/shifts/-", value: {} },
     ]);
-    const first = screen.getByRole("group", { name: "Shifts 1" });
+    const first = screen.getByRole("group", { name: "Shift 1" });
     await user.type(within(first).getByRole("textbox", { name: "Capacity" }), "2{Enter}");
     await settled(toolbar);
     expect(service.component("shifts")?.params.shifts).toEqual([{ capacity: 2 }, {}]);
-    await user.click(screen.getByRole("button", { name: "Remove shifts 2" }));
+    await user.click(screen.getByRole("button", { name: "Remove shift 2" }));
     await settled(toolbar);
     expect(service.component("shifts")?.params.shifts).toEqual([{ capacity: 2 }]);
   });
@@ -901,13 +936,24 @@ describe("the properties panel", () => {
     const { fake, service, toolbar, user } = renderCanvas({ model });
     await select(user, "rush");
     const group = screen.getByRole("group", { name: "Arrival rate (optional)" });
-    await user.click(within(group).getByRole("button", { name: "Add to pieces" }));
+    // Issue 424: one piece is "Piece 1"; the period's default, with no period set, in the
+    // largest unit it reaches.
+    expect(within(group).getByText("Default: 1 d")).toBeVisible();
+    await user.click(within(group).getByRole("button", { name: "Add a piece" }));
     await settled(toolbar);
     expect(sentEdits(fake).at(-1)).toEqual([
       { edit: "set_setting", id: "rush", path: "/arrival_rate", value: { pieces: [{}] } },
     ]);
-    const piece = within(group).getByRole("group", { name: "Pieces 1" });
-    await user.type(within(piece).getByRole("textbox", { name: "Rate" }), "75 1/h{Enter}");
+    const piece = within(group).getByRole("group", { name: "Piece 1" });
+    // A rate has a unit menu, per hour first, as a time has.
+    const unit = within(piece).getByRole("combobox", { name: "Unit of Rate" });
+    expect(unit).toHaveValue("1/h");
+    expect(
+      within(unit)
+        .getAllByRole("option")
+        .map((item) => item.textContent),
+    ).toEqual(["per hour", "per minute", "per second", "per day"]);
+    await user.type(within(piece).getByRole("textbox", { name: "Rate" }), "75{Enter}");
     await settled(toolbar);
     expect(service.component("rush")?.params.arrival_rate).toEqual({
       pieces: [{ rate: "75 1/h" }],
@@ -917,6 +963,7 @@ describe("the properties panel", () => {
       .getAllByRole("checkbox", { name: /^Use parameter for/ })
       .map((item) => item.getAttribute("aria-label"));
     expect(ticks).toHaveLength(2); // start and end only
+    expect(within(piece).getByRole("button", { name: "Remove piece 1" })).toBeVisible();
     expect(ticks.some((label) => /rate/i.test(label ?? ""))).toBe(false);
     // The whole table can be removed, so the source can take an interarrival time again.
     await user.click(within(group).getByRole("button", { name: "Remove arrival rate" }));
@@ -1211,9 +1258,9 @@ describe("while a write awaits its answer (review of PR #45)", () => {
     });
     await select(user, "shifts");
     const open = fake.holdWrites();
-    await user.click(screen.getByRole("button", { name: "Remove shifts 1" }));
+    await user.click(screen.getByRole("button", { name: "Remove shift 1" }));
     await busyStatus(toolbar);
-    await user.click(screen.getByRole("button", { name: "Remove shifts 1" }));
+    await user.click(screen.getByRole("button", { name: "Remove shift 1" }));
     expect(await screen.findByText(WAIT)).toBeVisible();
     open();
     await settled(toolbar);
@@ -1278,9 +1325,9 @@ describe("while a write awaits its answer (review of PR #45)", () => {
     });
     await select(user, "shifts");
     const open = fake.holdWrites();
-    await user.click(screen.getByRole("button", { name: "Remove shifts 1" }));
+    await user.click(screen.getByRole("button", { name: "Remove shift 1" }));
     await busyStatus(toolbar);
-    const second = within(screen.getByRole("group", { name: "Shifts 2" })).getByRole("textbox", {
+    const second = within(screen.getByRole("group", { name: "Shift 2" })).getByRole("textbox", {
       name: "Capacity",
     });
     await user.clear(second);
@@ -1291,7 +1338,7 @@ describe("while a write awaits its answer (review of PR #45)", () => {
     expect(sentEdits(fake)).toHaveLength(1);
     expect(service.component("shifts")?.params.shifts).toEqual([{ capacity: 2 }, { capacity: 3 }]);
     const shown = [1, 2].map((row) =>
-      within(screen.getByRole("group", { name: `Shifts ${row}` })).getByRole("textbox", {
+      within(screen.getByRole("group", { name: `Shift ${row}` })).getByRole("textbox", {
         name: "Capacity",
       }),
     );

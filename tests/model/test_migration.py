@@ -549,7 +549,7 @@ OLDER_MINOR_FILES = sorted(
 )
 
 
-def test_the_reader_is_0_16_and_its_minor_changes_need_no_migration() -> None:
+def test_the_reader_is_0_17_and_its_minor_changes_need_no_migration() -> None:
     """Spec 1 "Versioning": a minor increase is additive, so format 0.2 (the indexed
     optimization keys), 0.3 (rate units, #77), 0.4 (aliases and bounds per member, #258),
     0.5 (nonlinear expressions, #348), 0.6 (a search's indifference zone, #108), 0.7
@@ -557,8 +557,9 @@ def test_the_reader_is_0_16_and_its_minor_changes_need_no_migration() -> None:
     search's objectives, #350) register no migration. 0.11 (patience,
     #353) likewise. 0.12 (assemble, #354) likewise. 0.13 (failure per unit,
     # #357) likewise. 0.14 (speed, #356) likewise. 0.15 (a store's policy, #355)
-    likewise. 0.16 (item attributes, #358) likewise."""
-    assert FORMAT_VERSION == "0.16"
+    likewise. 0.16 (item attributes, #358) likewise. 0.17 (the system_dynamics and agent
+    domains, #437) likewise."""
+    assert FORMAT_VERSION == "0.17"
     assert MIGRATIONS.pairs() == ()
 
 
@@ -631,9 +632,10 @@ def test_a_minor_compares_as_a_number(version: Any, minor: str, below: bool) -> 
         ("0.14", True),
         ("0.15", True),
         ("0.16", True),
-        ("0.17", False),
+        ("0.17", True),
+        ("0.18", False),
     ],
 )
-def test_the_reader_opens_up_to_0_16_by_number(version: str, opens: bool) -> None:
+def test_the_reader_opens_up_to_0_17_by_number(version: str, opens: bool) -> None:
     assert can_open(version) is opens
     assert (version_issue(version) is None) is opens

@@ -35,6 +35,7 @@ left half done). This test finds a call of a reader in ``ithax.service`` outside
 
 import ast
 import re
+import subprocess
 from pathlib import Path
 
 import ithax
@@ -439,6 +440,8 @@ GROUP_ESCAPE_ALLOWED = {
     # The run worker's own group: the worker leads it and the service adopts it.
     ("runs/groups.py", "lead_group"): "the worker becomes its group's leader",
     ("runs/groups.py", "adopt_group"): "the service makes the worker a group leader",
+    # The remote host's worker leads its own group too, which run_worker ends (M22, #433).
+    ("runs/remote_host.py", "_start_worker"): "the remote worker becomes its group's leader",
     # These detach the service itself from the launcher or the MCP server, so that it
     # outlives them; the service is not a run's child.
     ("launcher/launch.py", "detach_options"): "starts the service, not a run",
@@ -1008,3 +1011,30 @@ def test_margin_decisions_finds_a_comparison_outside_the_helper_only() -> None:
         "def other(margin, x):\n    return margin < LARGE or x <= 0\n"
     )
     assert margin_decisions(source) == [2, 4]
+
+
+# --- no virtual environment is tracked (review of PR #449; M22's #451) ---------------------
+
+REPOSITORY = Path(__file__).resolve().parent.parent
+
+
+def tracked_venvs(paths: list[str]) -> list[str]:
+    """The tracked paths named ``.venv`` or under one, at any depth."""
+    return [path for path in paths if ".venv" in path.split("/")]
+
+
+def test_no_virtual_environment_is_tracked() -> None:
+    """A ``.venv`` symlink was committed twice: ``.gitignore``'s ``.venv/`` matches only a
+    directory. ``.gitignore`` now says ``.venv``; this catches the next one in CI."""
+    listed = subprocess.run(
+        ["git", "ls-files", "-z"], cwd=REPOSITORY, capture_output=True, check=True, timeout=60
+    ).stdout.decode("utf-8")
+    assert tracked_venvs([path for path in listed.split("\0") if path]) == []
+    assert ".venv" in (REPOSITORY / ".gitignore").read_text("utf-8").splitlines()
+
+
+def test_tracked_venvs_finds_a_link_or_a_folder_at_any_depth() -> None:
+    assert tracked_venvs([".venv", "ui/.venv/bin/python", "src/a.py", "docs/venv.md"]) == [
+        ".venv",
+        "ui/.venv/bin/python",
+    ]

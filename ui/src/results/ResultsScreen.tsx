@@ -35,7 +35,8 @@ import {
   trialPoints,
   trialsOption,
 } from "./charts";
-import { figures, meanText, metricWords, NO_DUAL, rangeText, UNDEFINED } from "./display";
+import { figures, meanText, metricWords, NO_DUAL, rangeText, roomText, UNDEFINED } from "./display";
+import { frontCell, frontName } from "./front";
 import { makePdf } from "./pdf";
 import { headline, reportBlocks, ruleName } from "./report";
 import { saveFile } from "./save";
@@ -632,7 +633,7 @@ function Trials({ search, scenario }: { search: Search; scenario: string | null 
   return (
     <>
       <h2 className="heading">
-        {scenario === null ? "The search" : `The search in scenario ${scenario}`}
+        {scenario === null ? "The search" : `The search in option ${scenario}`}
       </h2>
       <figure className="result-chart">
         <figcaption className="subheading">Every trial, and the best found</figcaption>
@@ -746,7 +747,7 @@ function Front({ tradeOff, scenario = null }: { tradeOff: TradeOff; scenario?: s
   return (
     <>
       <h2 className="heading">
-        {scenario === null ? "The trade-off" : `The trade-off in scenario ${scenario}`}
+        {scenario === null ? "The trade-off" : `The trade-off in option ${scenario}`}
       </h2>
       <p>{sentence}</p>
       {tradeOff.basis !== null ? <p className="chart-caption">{tradeOff.basis}</p> : null}
@@ -761,7 +762,7 @@ function Front({ tradeOff, scenario = null }: { tradeOff: TradeOff; scenario?: s
           <figcaption className="subheading">The trade-off front</figcaption>
           <Chart
             option={frontOption(tradeOff, colours)}
-            label={`The ${noun} of the front by ${tradeOff.objectives[0]} and ${tradeOff.objectives[1]}. The table below gives every goal's value.`}
+            label={`The ${noun} of the front by ${frontName(tradeOff, 0)} and ${frontName(tradeOff, 1)}. The table below gives every goal's value.`}
           />
         </figure>
       ) : null}
@@ -771,9 +772,9 @@ function Front({ tradeOff, scenario = null }: { tradeOff: TradeOff; scenario?: s
           <thead>
             <tr>
               <th scope="col">{search ? "Setting" : "Plan"}</th>
-              {tradeOff.objectives.map((name) => (
-                <th scope="col" key={name} className="mono">
-                  {name}
+              {tradeOff.objectives.map((name, column) => (
+                <th scope="col" key={name} title={name}>
+                  {frontName(tradeOff, column)}
                 </th>
               ))}
             </tr>
@@ -782,10 +783,8 @@ function Front({ tradeOff, scenario = null }: { tradeOff: TradeOff; scenario?: s
             {tradeOff.points.map((point, index) => (
               <tr key={point.values.join(",")}>
                 <th scope="row">{search ? settingText(point.variables) : index + 1}</th>
-                {point.values.map((value, column) => (
-                  <td key={tradeOff.objectives[column]}>
-                    {frontValue(value, point.halfWidths[column] ?? null)}
-                  </td>
+                {tradeOff.objectives.map((name, column) => (
+                  <td key={name}>{frontCell(tradeOff, point, column)}</td>
                 ))}
               </tr>
             ))}
@@ -799,11 +798,6 @@ function Front({ tradeOff, scenario = null }: { tradeOff: TradeOff; scenario?: s
 /** A setting as its variables and values: "tills 2, staff 3". */
 function settingText(variables: [string, number][]): string {
   return variables.map(([name, value]) => `${name} ${figures(value, 4)}`).join(", ");
-}
-
-/** A front's value, with its half-width when it is an estimate. */
-function frontValue(value: number, halfWidth: number | null): string {
-  return halfWidth === null ? figures(value, 4) : `${figures(value, 4)} ± ${figures(halfWidth, 3)}`;
 }
 
 function Plan({ solution }: { solution: Solution }) {
@@ -864,7 +858,7 @@ function Plan({ solution }: { solution: Solution }) {
                     {limit.name}
                   </th>
                   <td>{limit.tight ? "Yes" : "No"}</td>
-                  <td>{limit.slack === null ? UNDEFINED : figures(limit.slack, 4)}</td>
+                  <td>{roomText(limit)}</td>
                   <td>{limit.dual === null ? NO_DUAL : figures(limit.dual, 4)}</td>
                 </tr>
               ))}

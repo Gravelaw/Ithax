@@ -270,10 +270,8 @@ describe("a run's results", () => {
     const one = searchSummary();
     const { search, ...rest } = one;
     show(service({ ...rest, searches: { calm: search, busy: search } }, SEARCH_FINDINGS));
-    expect(
-      await screen.findByRole("heading", { name: "The search in scenario calm" }),
-    ).toBeVisible();
-    expect(screen.getByRole("heading", { name: "The search in scenario busy" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "The search in option calm" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "The search in option busy" })).toBeVisible();
     expect(screen.getAllByRole("table", { name: "All trials, in the order tried" })).toHaveLength(
       2,
     );
@@ -368,12 +366,12 @@ describe("a run's results", () => {
       within(table)
         .getAllByRole("columnheader")
         .map((cell) => cell.textContent),
-    ).toEqual(["Plan", "objective", "y_goal"]);
+    ).toEqual(["Plan", "main goal", "y_goal"]);
     expect(within(table).getByRole("rowheader", { name: "2" }).closest("tr")).toHaveTextContent(
       "21.50.5",
     );
     expect(
-      screen.getByRole("img", { name: /The plans of the front by objective and y_goal/ }),
+      screen.getByRole("img", { name: /The plans of the front by main goal and y_goal/ }),
     ).toBeVisible();
   });
 
@@ -391,13 +389,14 @@ describe("a run's results", () => {
       within(table)
         .getAllByRole("columnheader")
         .map((cell) => cell.textContent),
-    ).toEqual(["Setting", "till.wait.mean", "till.utilization"]);
+    ).toEqual(["Setting", "till: average wait", "till: busy share"]);
+    // Issue 419: the names and units Key numbers use, one unit per column.
     expect(
       within(table).getByRole("rowheader", { name: "tills 2" }).closest("tr"),
-    ).toHaveTextContent("14.7 ± 1.47");
+    ).toHaveTextContent("0.245 min ± 0.0245 min37.5% ± 1%");
     expect(
       screen.getByRole("img", {
-        name: /The settings of the front by till.wait.mean and till.utilization/,
+        name: /The settings of the front by till: average wait and till: busy share/,
       }),
     ).toBeVisible();
     expect(screen.queryByText(/were not confirmed/)).toBeNull();
@@ -414,9 +413,9 @@ describe("a run's results", () => {
       ),
     );
     expect(
-      await screen.findByRole("heading", { name: "The trade-off in scenario two" }),
+      await screen.findByRole("heading", { name: "The trade-off in option two" }),
     ).toBeVisible();
-    expect(screen.getByRole("heading", { name: "The trade-off in scenario three" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "The trade-off in option three" })).toBeVisible();
     expect(screen.getAllByText(/found by NSGA-II\.$/)).toHaveLength(2);
     expect(screen.getAllByText(/were not confirmed/)).toHaveLength(1);
   });

@@ -33,6 +33,7 @@ import { useMounted } from "../components/useMounted";
 import { useLessonFor } from "../learn/LearnContext";
 import { StepCard } from "../learn/StepCard";
 import { BusyContext, lock, RevisionContext, useBusy } from "./busy";
+import { hasExpression } from "./expression";
 import { pointer, shown } from "./model";
 import { own } from "./own";
 import { ProblemsList } from "./ProblemsList";
@@ -84,6 +85,8 @@ interface PlanContext {
   model: Model;
   /** Whether the model uses sets and tables (spec 1 format 0.2; AKS-123). */
   indexed: boolean;
+  /** Whether a limit is read out in words: an indexed plan's, or one with an `expression`. */
+  readsAs: boolean;
   issues: Issue[];
   readOnly: boolean;
   marks: readonly Change[];
@@ -475,7 +478,7 @@ function Limits({ ctx }: { ctx: PlanContext }) {
   const decisions = variablesOf(ctx.model)
     .filter(({ item }) => setsOf(item, "over").length === 0)
     .map(({ item }) => text(item.id));
-  const reads = ctx.indexed ? 1 : 0;
+  const reads = ctx.readsAs ? 1 : 0;
   return (
     <section className="plan-section" aria-labelledby="limits-heading">
       <h3 className="heading plan-heading" id="limits-heading">
@@ -493,7 +496,7 @@ function Limits({ ctx }: { ctx: PlanContext }) {
                 {name}
               </th>
             ))}
-            {ctx.indexed ? <th scope="col">Reads as</th> : null}
+            {ctx.readsAs ? <th scope="col">Reads as</th> : null}
             <th scope="col">Must be</th>
             <th scope="col">Limit</th>
             <th scope="col">
@@ -623,7 +626,7 @@ function LimitRow({
             />
           </td>
         ))}
-        {ctx.indexed ? <td className="small">{limitText(item, ctx.model)}</td> : null}
+        {ctx.readsAs ? <td className="small">{limitText(item, ctx.model)}</td> : null}
         <td>
           <Choice
             label={`How ${id} must hold`}
@@ -668,7 +671,7 @@ function LimitRow({
       </tr>
       {besides(ctx.issues, base, fields).length > 0 ? (
         <tr>
-          <td colSpan={decisions.length + (ctx.indexed ? 6 : 5)}>
+          <td colSpan={decisions.length + (ctx.readsAs ? 6 : 5)}>
             <FieldIssues issues={besides(ctx.issues, base, fields)} />
           </td>
         </tr>
@@ -1045,9 +1048,11 @@ export function PlanScreen({
   );
 
   const indexed = isIndexed(model);
+  const nonlinear = hasExpression(model);
   const ctx: PlanContext = {
     model,
     indexed,
+    readsAs: indexed || nonlinear,
     issues: state.issues,
     readOnly,
     marks,
@@ -1143,6 +1148,12 @@ export function PlanScreen({
                     </button>
                   </fieldset>
                 </div>
+                {nonlinear ? (
+                  <p className="notice" data-testid="nonlinear-notice">
+                    This plan is nonlinear: its goal or some limits are expressions, read out beside
+                    them. Change an expression in the model file or with an assistant.
+                  </p>
+                ) : null}
                 {indexed ? (
                   <p className="notice" data-testid="indexed-notice">
                     This plan is indexed: some decisions and limits repeat over sets, with numbers
