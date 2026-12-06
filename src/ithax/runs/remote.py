@@ -36,7 +36,7 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import IO, TYPE_CHECKING, Any
 
 import ithax
 from ithax.engines.adapter import EngineAdapter
@@ -76,6 +76,8 @@ STDERR_KEPT = 64 * 1024
 HEARTBEAT_S = 5.0
 #: How long past the time limit the host stops a run by itself, should this side not.
 DEADLINE_MARGIN_S = 60.0
+#: How long a killed ssh may take to be reaped.
+KILL_WAIT_S = 5.0
 #: The name of a run connection's writer thread.
 SENDER = "ithax-remote-send"
 #: The most the run connection's writer writes at once.
@@ -219,6 +221,11 @@ class _Connection:
             stdin.close()
         except BaseException:
             self.process.kill()  # nothing may outlive a connection that failed to start
+            with contextlib.suppress(subprocess.TimeoutExpired):  # left to the system
+                self.process.wait(KILL_WAIT_S)
+            pipes = (self.process.stdin, self.process.stdout, self.process.stderr)
+            for stream in filter(None, pipes):
+                stream.close()  # closing one already closed does nothing
             raise
         self.lines: queue.Queue[bytes | None] = queue.Queue()
         self.stderr = bytearray()
@@ -270,18 +277,23 @@ class _Connection:
                 os.close(self._input)
 
     def _read_lines(self) -> None:
+        """Reads the lines to the connection's end, then closes standard output: only this
+        thread closes it, so no read is ever cut under it (the review of #481)."""
         stdout = self.process.stdout
         assert stdout is not None
-        for line in stdout:  # bound: the connection's end
-            self.lines.put(line)
+        with stdout, contextlib.suppress(OSError, ValueError):
+            for line in stdout:  # bound: the connection's end
+                self.lines.put(line)
         self.lines.put(None)
 
     def _read_stderr(self) -> None:
+        """Keeps the end of standard error, then closes it, as ``_read_lines`` does."""
         stderr = self.process.stderr
         assert stderr is not None
-        for chunk in iter(lambda: stderr.read(4096), b""):  # bound: the connection's end
-            self.stderr.extend(chunk)
-            del self.stderr[:-STDERR_KEPT]
+        with stderr, contextlib.suppress(OSError, ValueError):
+            for chunk in iter(lambda: stderr.read(4096), b""):  # bound: the connection's end
+                self.stderr.extend(chunk)
+                del self.stderr[:-STDERR_KEPT]
 
     def stop(self) -> None:
         """Closes standard input, so the host cancels the worker; never waits for a write
@@ -301,12 +313,17 @@ class _Connection:
         for thread in self._threads:
             thread.join(wait_s)
         self._close_input()  # the writer has ended with ssh, if it was mid-write
-        for stream in filter(None, (self.process.stdout, self.process.stderr)):
-            stream.close()
-        return self.process.returncode
+        return self.process.returncode  # the readers close their own streams
 
     def error_text(self) -> str:
         return self.stderr.decode("utf-8", errors="replace")
+
+
+def _read_all(stream: IO[bytes] | None, into: dict[str, bytes], key: str) -> None:
+    """Reads ``stream`` to its end into ``into[key]``, then closes it."""
+    assert stream is not None
+    with stream:
+        into[key] = stream.read()  # ends with the stream: the process's end or its kill
 
 
 def _thread(
@@ -487,17 +504,18 @@ class RemoteRun(LocalRun):
         command = self._remote.ssh.command(self._remote.host, ["send", folder])
         sent = False
         try:
-            done = subprocess.run(
-                command, capture_output=True, timeout=TRANSFER_TIMEOUT_S, check=False
-            )
-            if done.returncode != 0:
-                raise OSError(
-                    f"status {done.returncode}: " + done.stderr.decode("utf-8", errors="replace")
-                )
+            done = self._download(command)
+            if done == "time":
+                return (limit_issue("time", self._target.limits), "time limit exceeded"), False
+            if isinstance(done, str):  # a cancel: the run ends cancelled
+                return None, False
+            status, output, errors = done
+            if status != 0:
+                raise OSError(f"status {status}: " + errors.decode("utf-8", errors="replace"))
             sent = True
             received = self.folder / "received"
             try:
-                unpack(done.stdout, received)
+                unpack(output, received)
                 shutil.copytree(received / "engine", workdir, dirs_exist_ok=True)
             finally:  # nothing of a failed transfer stays in the run folder
                 shutil.rmtree(received, ignore_errors=True)
@@ -506,6 +524,44 @@ class RemoteRun(LocalRun):
             return (failed, f"bringing the results back failed: {problem!r}"), sent
         self.log("remote results received")
         return None, True
+
+    def _download(self, command: list[str]) -> tuple[int, bytes, bytes] | str:
+        """Runs ``send`` supervised like the run itself (the review of #481): its status,
+        output and standard error, or ``"cancel"`` or ``"time"`` when a cancel or the time
+        limit stopped it, ssh then killed and reaped within the kill grace. A download
+        longer than ``TRANSFER_TIMEOUT_S`` raises ``TimeoutError``."""
+        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        chunks: dict[str, bytes] = {}
+        readers = [
+            _thread(_read_all, process.stdout, chunks, "out"),
+            _thread(_read_all, process.stderr, chunks, "err"),
+        ]
+        ends = time.monotonic() + TRANSFER_TIMEOUT_S
+        stopped: str | None = None
+        try:
+            while process.poll() is None:  # bound: the download's end; a stop kills it
+                elapsed = time.monotonic() - self._started_at
+                if limit_exceeded(self._target.limits, elapsed_s=elapsed, memory_bytes=None):
+                    stopped = "time"
+                elif self._cancel.is_set():
+                    stopped = "cancel"
+                elif time.monotonic() > ends:
+                    raise TimeoutError(f"the download took more than {TRANSFER_TIMEOUT_S:g} s")
+                if stopped:
+                    break
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    process.wait(POLL_S)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                with contextlib.suppress(subprocess.TimeoutExpired):  # left to the system
+                    process.wait(self._target.kill_grace_s)
+            for reader in readers:
+                reader.join(self._target.kill_grace_s)
+        if stopped is not None:
+            self.log(f"the download was stopped: {stopped}")
+            return stopped
+        return process.returncode, chunks.get("out", b""), chunks.get("err", b"")
 
     @property
     def kill_grace_s(self) -> float:
