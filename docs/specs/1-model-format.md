@@ -1,6 +1,6 @@
 # Spec 1: Model Format and Engine Contract
 
-> Version 1.34 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.35 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 A model is one JSON file that passes a published schema. Every engine is a plugin that implements the same five functions. The interface, the engines and any AI assistant all work through these two contracts.
 
@@ -646,4 +646,4 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-12-06, the command-line worker reports a run-time issue (#432; M22): "Run targets" says `python -m ithax.runs.worker` prints a `RunIssue` as an `issue` line and exits with status 4. Version 1.30.
 - 2026-12-06, the remote target's research (#431; M22): "Research before building" says the Phase 2 remote submission item is done, with the research note and the decision record that chose the system's OpenSSH client over an SSH library. Version 1.31.
 - 2026-12-06, the remote host's side (#433; M22): "Run targets" describes `python -m ithax.runs.remote_host` and its commands `check`, `run`, `send` and `remove`. Version 1.32.
-- 2026-12-06, a SIGINT to a worker (#459; M22): "How the `local` target runs a run" says the worker starts with SIGINT held and takes it with the default action, so it ends by the signal. Version 1.34.
+- 2026-12-06, a SIGINT to a worker (#459; M22): "How the `local` target runs a run" says the worker starts with SIGINT held and takes it with the default action, so it ends by the signal. Version 1.35.

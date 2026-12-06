@@ -110,7 +110,11 @@ def received(connection: Any) -> list[tuple[Any, ...]]:
     return messages
 
 
-def test_child_main_runs_the_adapter_and_reports(tmp_path: Path) -> None:
+def test_child_main_runs_the_adapter_and_reports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # In this process, not a worker's: the runner's own SIGINT must stay as it is (#482).
+    monkeypatch.setattr(worker, "release_interrupts", lambda: None)
     (tmp_path / "dummy_input.json").write_text('{"experiment": "base"}', encoding="utf-8")
     receive, send = multiprocessing.Pipe(duplex=False)
     child_main(DummyAdapter, str(tmp_path), threading.Event(), 3, send)
@@ -122,7 +126,11 @@ def test_child_main_runs_the_adapter_and_reports(tmp_path: Path) -> None:
     assert json.loads((tmp_path / "run.json").read_text(encoding="utf-8"))["workers"] == 3
 
 
-def test_child_main_reports_the_traceback_of_an_error(tmp_path: Path) -> None:
+def test_child_main_reports_the_traceback_of_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # In this process, not a worker's: the runner's own SIGINT must stay as it is (#482).
+    monkeypatch.setattr(worker, "release_interrupts", lambda: None)
     (tmp_path / "dummy_input.json").write_text("{}", encoding="utf-8")
     receive, send = multiprocessing.Pipe(duplex=False)
     child_main(FailingAdapter, str(tmp_path), threading.Event(), 1, send)
