@@ -376,64 +376,67 @@ def render(
     decides, except the left operand of a chain of ``+`` and ``-`` or of ``*`` and ``/``,
     which reads the same either way: ``a + b - c`` stays flat, so a long sum is not
     nested once per term. The tree is walked with a stack, not by recursion, since a flat
-    sum of many terms is a deep tree (review of PR #458)."""
-    texts: dict[int, tuple[str, str]] = {}  # node id -> (text, its group, "" for none)
-    stack: list[tuple[Expr | Comparison, bool]] = [(expression, False)]
-    while stack:  # bound: each node is pushed twice, once before and once after its children
-        node, ready = stack.pop()
-        if not ready:
-            stack.append((node, True))
-            stack += [(child, False) for child in _children(node)]
-            continue
-        parts = [texts[id(child)] for child in _children(node)]
-        texts[id(node)] = _node_text(node, parts, name, parameter)
-    return texts[id(expression)][0]
+    sum of many terms is a deep tree, and its text is written into one buffer, so memory
+    grows with the text, not with each subtree's (reviews of PR #458)."""
+    out: list[str] = []
+    stack: list[str | Expr | Comparison] = [expression]
+    while stack:  # bound: each node is expanded once, and each piece written once
+        item = stack.pop()
+        if isinstance(item, str):
+            out.append(item)
+        else:
+            stack += reversed(_pieces(item, name, parameter))
+    return "".join(out)
 
 
-_GROUPS = {"+": "add", "-": "add", "*": "mul", "/": "mul", "^": "pow"}
+_GROUPS = {"+": "add", "-": "add", "*": "mul", "/": "mul"}
 
 
-def _children(node: Expr | Comparison) -> tuple[Expr | Comparison, ...]:
-    if isinstance(node, Negate):
-        return (node.operand,)
-    if isinstance(node, Binary | Comparison):
-        return (node.left, node.right)
-    if isinstance(node, Call):
-        return node.arguments
-    return ()
+def _operand(node: Expr | Comparison) -> list[str | Expr | Comparison]:
+    """An operand, in parentheses when it is an operation."""
+    return ["(", node, ")"] if isinstance(node, Binary | Comparison) else [node]
 
 
-def _wrapped(part: tuple[str, str]) -> str:
-    return f"({part[0]})" if part[1] else part[0]
-
-
-def _node_text(
+def _pieces(
     node: Expr | Comparison,
-    parts: Sequence[tuple[str, str]],
     name: Callable[[str], str],
     parameter: Callable[[str], float],
-) -> tuple[str, str]:
-    """One node's XMILE text from its children's, and its group: the operation a parent
-    must parenthesise it for ("" for a term that needs no parentheses)."""
+) -> list[str | Expr | Comparison]:
+    """One node as text and the children still to write, in order."""
     if isinstance(node, Number):
-        return repr(node.value), ""
+        return [repr(node.value)]
     if isinstance(node, Name):
-        return name(node.id), ""
+        return [name(node.id)]
     if isinstance(node, Param):
-        return f"({parameter(node.id)!r})", ""
+        return [f"({parameter(node.id)!r})"]
     if isinstance(node, Time):
-        return "TIME", ""
+        return ["TIME"]
     if isinstance(node, Negate):
-        return f"(-{_wrapped(parts[0])})", ""
+        return ["(-", *_operand(node.operand), ")"]
     if isinstance(node, Binary):
-        group = _GROUPS[node.op]
-        left = parts[0][0] if parts[0][1] == group != "pow" else _wrapped(parts[0])
-        return f"{left} {node.op} {_wrapped(parts[1])}", group
+        left = node.left
+        chained = (
+            isinstance(left, Binary)
+            and left.op in _GROUPS
+            and _GROUPS[left.op] == _GROUPS.get(node.op)
+        )
+        return [*([left] if chained else _operand(left)), f" {node.op} ", *_operand(node.right)]
     if isinstance(node, Comparison):
         op = _XMILE_COMPARISONS[node.op]
-        return f"{_wrapped(parts[0])} {op} {_wrapped(parts[1])}", "cmp"
-    assert isinstance(node, Call)
+        return [*_operand(node.left), f" {op} ", *_operand(node.right)]
     if node.function == "if_then_else":
-        condition, then, otherwise = (_wrapped(part) for part in parts)
-        return f"(IF {condition} THEN {then} ELSE {otherwise})", ""
-    return f"{node.function.upper()}({', '.join(part[0] for part in parts)})", ""
+        condition, then, otherwise = node.arguments
+        return [
+            "(IF ",
+            *_operand(condition),
+            " THEN ",
+            *_operand(then),
+            " ELSE ",
+            *_operand(otherwise),
+            ")",
+        ]
+    pieces: list[str | Expr | Comparison] = [f"{node.function.upper()}("]
+    for index, argument in enumerate(node.arguments):
+        pieces += [", "] if index else []
+        pieces.append(argument)
+    return [*pieces, ")"]

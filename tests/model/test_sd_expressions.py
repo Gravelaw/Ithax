@@ -1,5 +1,7 @@
 """System dynamics expressions (spec 5 "System dynamics", Expressions; #438)."""
 
+import tracemalloc
+
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
@@ -152,6 +154,20 @@ def test_render_keeps_the_tree_s_grouping(text: str, xmile: str) -> None:
     expression = tree(text)
     assert isinstance(expression, Binary | Negate | Call)
     assert render(expression, str, float) == xmile
+
+
+def test_render_uses_memory_in_proportion_to_its_text() -> None:
+    """Review of PR #458: keeping each subtree's text made a 10,000-term sum take about
+    190 MiB for 40 KB of output."""
+    expression = tree(" + ".join(["a"] * 10_000))
+    assert isinstance(expression, Binary)
+    tracemalloc.start()
+    try:
+        render(expression, str, float)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 8 * 1024 * 1024
 
 
 def test_render_writes_a_long_sum_flat_without_recursion() -> None:
