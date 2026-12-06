@@ -54,7 +54,7 @@ from ithax.engines.adapter import EngineAdapter
 from ithax.engines.registry import installed_adapters
 from ithax.runs.groups import end_group
 from ithax.runs.worker import CANCEL_FILE, EXIT_USAGE
-from ithax.strict_json import json_text
+from ithax.strict_json import json_text, real_in
 
 __all__ = [
     "ARCHIVE_LIMIT",
@@ -81,6 +81,8 @@ KILL_WAIT_S = 2.0
 #: How long ``run``'s input may stay silent before the run is stopped: the service writes a
 #: line at least every few seconds while it runs (the review of #448).
 LEASE_S = 60.0
+#: The longest ``--grace`` or ``--lease``: a day (finite, so every wait ends).
+MAX_WAIT_S = 24 * 3600.0  # unit factor: a constant
 #: How often ``run`` looks at the worker and at its input.
 POLL_S = 0.05
 #: The exit status of ``run`` when its worker outlived SIGKILL (128 + 9, as a shell says).
@@ -262,8 +264,14 @@ def _status(code: int | None) -> int:
 
 def _run(arguments: argparse.Namespace, stdin: BinaryIO, err: TextIO) -> int:
     folder = _host_folder(arguments.folder)
-    if arguments.workers < 1 or arguments.grace < 0 or not arguments.lease > 0:
-        print("--workers must be 1 or more, --grace 0 or more and --lease above 0", file=err)
+    grace = real_in(arguments.grace, 0.0, MAX_WAIT_S)
+    lease = real_in(arguments.lease, 0.0, MAX_WAIT_S, above_minimum=True)
+    if arguments.workers < 1 or grace is None or lease is None:
+        print(
+            f"--workers must be 1 or more, --grace from 0 and --lease above 0, both at most "
+            f"{MAX_WAIT_S:g} s",
+            file=err,
+        )
         return EXIT_USAGE
     try:
         data = read_archive(stdin)
@@ -275,7 +283,7 @@ def _run(arguments: argparse.Namespace, stdin: BinaryIO, err: TextIO) -> int:
 
     log = functools.partial(print, file=err, flush=True)
     engine = folder / "engine"
-    return run_worker(engine, arguments.workers, arguments.grace, stdin, log, arguments.lease)
+    return run_worker(engine, arguments.workers, grace, stdin, log, lease)
 
 
 def _send(arguments: argparse.Namespace, stdout: BinaryIO, err: TextIO) -> int:
