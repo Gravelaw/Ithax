@@ -11,6 +11,10 @@ import { confidenceText } from "./display";
 /** Exactly the sentence spec 3 "Screens" 6 asks for. */
 export const NO_WARRANTY = "Simulation results are estimates and carry no warranty.";
 
+/** The footer's sentence for an optimization run, which is not an estimate (issue 426). */
+export const PLAN_NO_WARRANTY =
+  "Results are the solver's answer to the model as written and carry no warranty.";
+
 export type RunKind = "process" | "search" | "optimization";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -348,6 +352,6 @@ export function footerOf(summary: Summary, run: Run): string[] {
     `Fidelity: ${fidelity}`,
     replicated,
     `Engine: ${engine}`,
-    NO_WARRANTY,
+    kindOf(summary) === "optimization" ? PLAN_NO_WARRANTY : NO_WARRANTY,
   ];
 }
