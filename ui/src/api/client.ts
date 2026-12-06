@@ -31,6 +31,7 @@ import type {
   ModelWriteBody,
   Project,
   ProjectEvent,
+  ReadAs,
   Run,
   RunEvent,
   SchemaBody,
@@ -324,19 +325,23 @@ export class ApiClient {
 
   /**
    * `POST .../data`: imports a CSV or Excel file under `name`, with the time unit of any
-   * number column in `units` (`null` for plain numbers).
+   * number column in `units` (`null` for plain numbers), and a CSV read with `readAs`'s
+   * encoding and delimiter where given (issue 260; the service finds one left out).
    */
   importData(
     pid: string,
     file: Blob,
     name: string,
     units?: Readonly<Record<string, string | null>>,
+    readAs: ReadAs = {},
   ): Promise<ApiResult<ImportedFile>> {
     const form = new FormData();
     form.append("file", file, name);
     if (units !== undefined && Object.keys(units).length > 0) {
       form.append("units", JSON.stringify(units));
     }
+    if (readAs.encoding !== undefined) form.append("encoding", readAs.encoding);
+    if (readAs.delimiter !== undefined) form.append("delimiter", readAs.delimiter);
     return this.request("POST", `/v1/projects/${encodeURIComponent(pid)}/data`, form);
   }
 
