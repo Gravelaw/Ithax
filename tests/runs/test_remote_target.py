@@ -194,6 +194,9 @@ def test_a_lost_connection_or_a_failed_transfer_is_e190(tmp_path: Path) -> None:
     run = remote_target(tmp_path / "b", DummyAdapter(), "nosend").create(remote_document(), "base")
     assert run.execute() == "failed" and manifest(run)["error"]["code"] == "E190"
     assert "bringing the results back failed" in log_text(run)
+    run = remote_target(tmp_path / "c", DummyAdapter(), "badsend").create(remote_document(), "base")
+    assert run.execute() == "failed" and "bringing the results back failed" in log_text(run)
+    assert not (run.folder / "received").exists()
 
 
 def test_cancel_stops_the_host_worker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

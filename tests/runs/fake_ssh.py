@@ -6,12 +6,15 @@ that the "host" knows the test adapters (``remote_site/sitecustomize.py``).
 Some destinations stand for a host that fails: ``unreachable`` (every command, status 255
 as ``ssh`` gives), ``dropping`` (``run`` only), ``nosend`` (``send`` fails), ``garbled``
 (``check`` answers with text that is not JSON), ``silent`` (``check`` never answers) and
-``stuck`` (``run`` fails as ``dropping``, and ``remove`` never answers).
+``stuck`` (``run`` fails as ``dropping``, and ``remove`` never answers) and ``badsend``
+(``send`` writes an archive without ``engine/``).
 """
 
+import io
 import os
 import subprocess
 import sys
+import tarfile
 import time
 from pathlib import Path
 
@@ -29,6 +32,13 @@ def main(arguments: list[str]) -> int:
     if destination == "unreachable" or (destination in ("dropping", "stuck") and action == "run"):
         print(f"ssh: connect to host {destination} port 22: Connection refused", file=sys.stderr)
         return 255
+    if destination == "badsend" and action == "send":
+        archive = io.BytesIO()  # an archive, but without engine/
+        with tarfile.open(fileobj=archive, mode="w:") as writing:
+            member = tarfile.TarInfo("other.txt")
+            writing.addfile(member, io.BytesIO(b""))
+        sys.stdout.buffer.write(archive.getvalue())
+        return 0
     if destination == "nosend" and action == "send":
         print("send failed", file=sys.stderr)
         return 1

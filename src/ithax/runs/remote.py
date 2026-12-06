@@ -394,9 +394,11 @@ class RemoteRun(LocalRun):
                     f"status {done.returncode}: " + done.stderr.decode("utf-8", errors="replace")
                 )
             received = self.folder / "received"
-            unpack(done.stdout, received)
-            shutil.copytree(received / "engine", workdir, dirs_exist_ok=True)
-            shutil.rmtree(received)
+            try:
+                unpack(done.stdout, received)
+                shutil.copytree(received / "engine", workdir, dirs_exist_ok=True)
+            finally:  # nothing of a failed transfer stays in the run folder
+                shutil.rmtree(received, ignore_errors=True)
         except Exception as problem:
             return engine_error(
                 self._adapter.name
