@@ -1,6 +1,6 @@
 # Spec 4: Content, Learning and AI Access
 
-> Version 1.8 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.9 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 This spec covers what makes the tool usable by non-experts: ready-made templates, lessons, findings in plain language, and an MCP server so any assistant can build and run models.
 
@@ -359,4 +359,4 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-12-05, pymoo's NSGA-II (#401, owner decision #233; M20): `optimization_result` gives a search whose `method` is `pymoo` the same "best of those tried" sentence as an Optuna search. Version 1.6.
 - 2026-12-06, `run_model` takes a `target` (#435; M22, M7-13): "MCP tools" adds the optional input, and "Requests made" says it is sent as given. Version 1.7.
 - 2026-12-06, `pool_use` wording (#425, M21): a busy pool used by one server says "{server} waits for its units". Version 1.8.
-- 2026-12-06, a search's metric in words (#419, M21): `optimization_result` names a search's objective metric as Results does, "the average wait at till", not by its id; `ithax.findings.display` keeps the interface's statistic words, a test keeping the two equal. Version 1.8.
+- 2026-12-06, a search's metric in words (#419, M21): `optimization_result` names a search's objective metric as Results does, "the average wait at till", not by its id; `ithax.findings.display` keeps the interface's statistic words, a test keeping the two equal. Version 1.9.
