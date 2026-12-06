@@ -7,6 +7,7 @@ import {
   countsText,
   freePlace,
   isRequired,
+  isShown,
   issueComponent,
   issueSetting,
   moveEdit,
@@ -249,5 +250,22 @@ describe("building setting edits", () => {
     const weights = types.branch?.settings.find((item) => item.name === "weights");
     expect(weights && isRequired(weights, { rule: "probability" })).toBe(true);
     expect(weights && isRequired(weights, { rule: "shortest_queue" })).toBe(false);
+  });
+
+  it("shows a rule's settings only under that rule, unless they hold a value (issue 427)", () => {
+    const setting = (name: string) => {
+      const found = types.branch?.settings.find((item) => item.name === name);
+      if (!found) throw new Error(`the branch has ${name}`);
+      return found;
+    };
+    expect(isShown(setting("weights"), { rule: "attribute" })).toBe(false);
+    expect(isShown(setting("matches"), { rule: "attribute" })).toBe(true);
+    expect(isShown(setting("weights"), { rule: "probability" })).toBe(true);
+    expect(isShown(setting("matches"), { rule: "probability" })).toBe(false);
+    // A value left from another rule stays in view, so it can be seen and cleared.
+    expect(isShown(setting("weights"), { rule: "attribute", weights: { a: 1 } })).toBe(true);
+    // With no rule chosen yet, every setting is shown.
+    expect(isShown(setting("weights"), {})).toBe(true);
+    expect(isShown(setting("routes"), { rule: "attribute" })).toBe(true);
   });
 });
