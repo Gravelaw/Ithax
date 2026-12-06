@@ -25,7 +25,7 @@ from pathlib import Path
 
 import pyarrow as pa
 
-from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results
+from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results, RunIssue
 from ithax.engines.optimize.adapter import HighsAdapter
 from ithax.engines.optimize.solver import solve
 from ithax.engines.optimize.translate import read_input
@@ -140,6 +140,24 @@ class FailingAdapter(DummyAdapter):
         self, workdir: Path, on_progress: Callable[[Progress], None], cancel: CancelToken
     ) -> None:
         raise RuntimeError("secret engine detail 4711")
+
+
+class IssueAdapter(DummyAdapter):
+    """``run`` stops with the model's own issue, E196, as a ``RunIssue`` (#74)."""
+
+    def work(
+        self, workdir: Path, on_progress: Callable[[Progress], None], cancel: CancelToken
+    ) -> None:
+        on_progress(Progress(0.5, "Half way"))
+        raise RunIssue(
+            Issue(
+                code="E196",
+                component="loop",
+                path="/components/1",
+                message="Items circle blocks that take no time.",
+                hint="Give a block on the loop a time.",
+            )
+        )
 
 
 class CrashingAdapter(DummyAdapter):
