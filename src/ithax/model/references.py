@@ -24,10 +24,11 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from ithax.model.catalogue import BlockType, SettingKind
+from ithax.model.catalogue import ALL_TYPES, BlockType, SettingKind
+from ithax.model.model import Distribution, Model, ParamRef
 from ithax.model.sd_expressions import SyntaxProblem, names, parameters, parse
 
-__all__ = ["Reference", "references"]
+__all__ = ["Reference", "model_references", "references"]
 
 Kind = Literal["component", "parameter"]
 
@@ -80,6 +81,15 @@ def references(document: Mapping[str, Any], types: Mapping[str, BlockType]) -> I
         yield from _experiment_references(index, experiment)
 
 
+def model_references(model: Model) -> Iterator[Reference]:
+    """The references of a built ``model``'s components, the same walk over its typed
+    settings (``ParamRef``, tuples, distributions), for validation (#485). Paths are the
+    file's, as the loader keeps every component at its index."""
+    for index, component in enumerate(model.components):
+        block = ALL_TYPES.get(component.type)
+        yield from _setting_references(index, component.id, component.settings, block)
+
+
 def _component_references(
     index: int, item: Mapping[str, Any], types: Mapping[str, BlockType]
 ) -> Iterator[Reference]:
@@ -88,10 +98,17 @@ def _component_references(
         return
     kind = item.get("type")
     block = types.get(kind) if isinstance(kind, str) else None
+    yield from _setting_references(index, item.get("id"), params, block)
+
+
+def _setting_references(
+    index: int, ident: object, params: Mapping[str, Any], block: BlockType | None
+) -> Iterator[Reference]:
+    """One component's references, from its settings as written or as built."""
     specs = {spec.name: spec for spec in block.settings} if block else {}
     for name, value in params.items():
         at = ("components", index, "params", name)
-        where = f"'{item.get('id')}' (its '{name}' setting)"
+        where = f"'{ident}' (its '{name}' setting)"
         spec = specs.get(name)
         if spec is not None and spec.kind is SettingKind.EXPRESSION and isinstance(value, str):
             tree = parse(value)
@@ -104,7 +121,7 @@ def _component_references(
         if spec is not None and spec.refers_to:
             if isinstance(value, str):
                 yield Reference("component", value, at, "text", where)
-            elif isinstance(value, list):
+            elif isinstance(value, list | tuple):
                 for n, entry in enumerate(value):
                     if isinstance(entry, str):
                         yield Reference("component", entry, (*at, n), "item", where)
@@ -112,17 +129,23 @@ def _component_references(
 
 
 def _param_objects(value: object, at: tuple[str | int, ...], where: str) -> Iterator[Reference]:
-    """Each ``{"$param": id}`` in ``value``, walked with a stack (a value's depth is the
-    file's)."""
+    """Each ``{"$param": id}`` in ``value`` (a ``ParamRef`` once built), walked with a stack
+    (a value's depth is the file's); a built distribution's fields and values are at the
+    file's keys."""
     stack: list[tuple[object, tuple[str | int, ...]]] = [(value, at)]
     while stack:  # bound: the values of a finite JSON document
         current, path = stack.pop()
-        if isinstance(current, dict):
+        if isinstance(current, ParamRef):
+            yield Reference("parameter", current.parameter, path, "param", where)
+        elif isinstance(current, Distribution):
+            stack += [(item, (*path, key)) for key, item in current.fields.items()]
+            stack += [(item, (*path, "values", n)) for n, item in enumerate(current.values or ())]
+        elif isinstance(current, Mapping):
             if list(current) == ["$param"] and isinstance(current["$param"], str):
                 yield Reference("parameter", current["$param"], path, "param", where)
                 continue
             stack += [(item, (*path, key)) for key, item in current.items()]
-        elif isinstance(current, list):
+        elif isinstance(current, list | tuple):
             stack += [(item, (*path, n)) for n, item in enumerate(current)]
 
 

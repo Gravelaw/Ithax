@@ -21,7 +21,8 @@ from collections.abc import Mapping, Sequence
 
 from ithax.model.issues import Issue
 from ithax.model.model import Component, Model
-from ithax.model.sd_expressions import Expr, SyntaxProblem, find_loop, names, parameters, parse
+from ithax.model.references import Reference, model_references
+from ithax.model.sd_expressions import Expr, SyntaxProblem, find_loop, parse
 from ithax.model.validation._common import _issue, _quote
 
 __all__ = ["EXPRESSION_SETTINGS", "expressions_of", "system_dynamics_issues"]
@@ -52,22 +53,31 @@ def system_dynamics_issues(model: Model) -> list[Issue]:
         return []
     trees = expressions_of(model)
     places = {component.id: (index, component) for index, component in enumerate(model.components)}
+    # What each expression names, read by the one reference walker (#485).
+    named: dict[str, list[Reference]] = {}
+    for ref in model_references(model):
+        if ref.how == "expression":
+            named.setdefault(model.components[int(ref.path[1])].id, []).append(ref)
     issues: list[Issue] = []
-    for component_id, tree in trees.items():
+    for component_id in trees:
         index, component = places[component_id]
-        issues += _name_issues(model, index, component, tree)
+        issues += _name_issues(model, index, component, named.get(component_id, []))
     if issues:
         return issues  # a loop through an unknown name is not worth reporting
     kinds = {component.id: component.type for component in model.components}
+    needs = {
+        node: [ref.target for ref in named.get(node, []) if ref.kind == "component"]
+        for node in trees
+    }
     in_step = {
-        node: [need for need in names(tree) if kinds.get(need) != "stock"]
-        for node, tree in trees.items()
+        node: [need for need in needs[node] if kinds.get(need) != "stock"]
+        for node in trees
         if kinds[node] != "stock"
     }
     loop = find_loop(in_step)
     if loop is not None:
         issues.append(_loop_issue(places, loop, "in each step"))
-    before = {node: list(names(tree)) for node, tree in trees.items()}
+    before = needs
     reach = _reachable(before, [node for node in trees if kinds[node] == "stock"])
     loop = find_loop({node: before[node] for node in before if node in reach})
     if loop is not None:
@@ -75,7 +85,9 @@ def system_dynamics_issues(model: Model) -> list[Issue]:
     return issues
 
 
-def _name_issues(model: Model, index: int, component: Component, tree: Expr) -> list[Issue]:
+def _name_issues(
+    model: Model, index: int, component: Component, refs: Sequence[Reference]
+) -> list[Issue]:
     setting = EXPRESSION_SETTINGS[component.type]
     at = ("components", index, "params", setting)
     where = f"The '{setting}' of {_quote(component.id)}"
@@ -89,10 +101,10 @@ def _name_issues(model: Model, index: int, component: Component, tree: Expr) -> 
             f"{_quote(name)} to the model.",
             component.id,
         )
-        for name in names(tree)
+        for name in (ref.target for ref in refs if ref.kind == "component")
         if name not in known
     ]
-    for name in parameters(tree):
+    for name in (ref.target for ref in refs if ref.kind == "parameter"):
         parameter = model.parameters.get(name)
         if parameter is None:
             issues.append(
