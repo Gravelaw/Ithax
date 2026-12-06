@@ -151,9 +151,21 @@ def test_run_refuses_what_it_cannot_use(tmp_path: Path) -> None:
     err = io.StringIO()
     code = main(["run", str(tmp_path / "a"), "--grace", "-1"], stdin=io.BytesIO(), stderr=err)
     assert code == EXIT_USAGE and "--grace" in err.getvalue()
-    err = io.StringIO()
-    code = main(["run", str(tmp_path / "a"), "--lease", "0"], stdin=io.BytesIO(), stderr=err)
-    assert code == EXIT_USAGE and "--lease" in err.getvalue()
+    # The review of #453: a wait must end, so neither may be NaN, infinite or beyond a day.
+    for option, value in (
+        ("--lease", "0"),
+        ("--lease", "inf"),
+        ("--lease", "nan"),
+        ("--lease", "86401"),
+        ("--grace", "inf"),
+        ("--grace", "nan"),
+        ("--grace", "-inf"),
+    ):
+        err = io.StringIO()
+        given = ["run", str(tmp_path / "a"), f"{option}={value}"]
+        code = main(given, stdin=io.BytesIO(), stderr=err)
+        assert code == EXIT_USAGE and "--lease above 0" in err.getvalue(), (option, value)
+    assert not (tmp_path / "a").exists()
     err = io.StringIO()
     assert main(["run", str(tmp_path / "a")], stdin=io.BytesIO(b"x\n"), stderr=err) == 2
     assert "cannot receive the run" in err.getvalue()
