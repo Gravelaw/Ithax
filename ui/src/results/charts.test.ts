@@ -2,7 +2,13 @@
 import { init } from "echarts/core";
 import { describe, expect, it } from "vitest";
 import "../charts/Chart";
-import { frontSummary, optionsSummary, planSummary, searchSummary } from "../test/runs";
+import {
+  frontSummary,
+  optionsSummary,
+  paretoSummary,
+  planSummary,
+  searchSummary,
+} from "../test/runs";
 import {
   type BarGroup,
   barGroups,
@@ -231,6 +237,19 @@ describe("an optimization's decisions", () => {
 });
 
 describe("frontOption", () => {
+  it("draws a search's front in display units, named as Key numbers name them (issue 419)", () => {
+    const tradeOff = searchOf(paretoSummary())?.front;
+    if (!tradeOff) throw new Error("the fixture has a front");
+    const option = frontOption(tradeOff, colours) as {
+      xAxis: { name: string };
+      yAxis: { name: string };
+      series: { data: number[][] }[];
+    };
+    expect(option.xAxis.name).toBe("till: average wait (min)");
+    expect(option.yAxis.name).toBe("till: busy share (%)");
+    expect(option.series[0]?.data[0]?.[0]).toBeCloseTo(4.5);
+    expect(option.series[0]?.data[0]?.[1]).toBeCloseTo(75);
+  });
   it("draws the first two objectives, one point each, joined in the front's order (issue 351)", () => {
     const tradeOff = tradeOffOf(frontSummary());
     if (tradeOff === null) throw new Error("the fixture has a trade-off");
@@ -239,7 +258,7 @@ describe("frontOption", () => {
       yAxis: { name: string };
       series: { type: string; data: number[][] }[];
     };
-    expect(option.xAxis.name).toBe("objective");
+    expect(option.xAxis.name).toBe("main goal");
     expect(option.yAxis.name).toBe("y_goal");
     expect(option.series[0]?.type).toBe("line");
     expect(option.series[0]?.data).toEqual([

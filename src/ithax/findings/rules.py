@@ -357,7 +357,8 @@ def _pool_use(
             ]
             time = "of the time it was available" if pool in scheduled else "of the time"
             text = f"{pool} is busy {percent(utilization)} {time}"
-            text += f": {_listed(users)} wait for its units." if users else "."
+            verb = "waits" if len(users) == 1 else "wait"  # one server waits (#425)
+            text += f": {_listed(users)} {verb} for its units." if users else "."
         elif utilization < thresholds.idle_utilization and pool not in scheduled:
             text = f"{pool} is idle {percent(1 - utilization)} of the time."
         else:
