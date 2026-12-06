@@ -62,6 +62,17 @@ imports regex). The note left adding them as a decision for when PySD is bundled
   | tzdata | 2026.6 | Apache-2.0 | `License`; `LICENSE` |
   | xarray | 2026.12.0 | Apache-2.0 | `License-Expression`; `LICENSE` |
 
+  Why the two tools among them ship. black is required by PySD itself: the module that
+  writes the translated model, `pysd/builders/python/python_model_builder.py`, imports
+  black at module level and formats the generated Python with
+  `black.format_file_contents` on every translation, so a model cannot be translated
+  without it. mypy_extensions, pathspec and pytokens are black's own requirements.
+  `uv.lock` also records pythran, with beniget, gast, ply and setuptools, which pythran
+  requires. These come from Mesa's requirement `pythran; sys_platform == 'darwin'` and are
+  installed only on macOS: not in the development environment, CI or the Linux package.
+  Nothing needs overriding for them while Ithax builds for Linux (owner decision B4). A
+  macOS package, if one is made, decides whether to keep them.
+
   The other requirements (numpy, scipy, openpyxl, click, packaging, platformdirs) are
   already in the package. Mesa's own addition, and pandas's and tzdata's place in both
   trees, are in `2026-12-06-mesa-dependency.md`.
