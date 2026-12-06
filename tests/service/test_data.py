@@ -32,6 +32,9 @@ Json = dict[str, Any]
 ROOT = Path(__file__).resolve().parents[2]
 TIMEOUT_S = 120.0
 
+#: What the import's answer has beyond the file as listed (#260: a workbook's sheets).
+RESPONSE_ONLY = ("preview", "sheets")
+
 GAPS = "time,gap_min\n08:00:12,1.8\n08:02:40,2.5\n08:03:05,0.4\n08:06:51,3.8\n08:07:30,0.7\n"
 
 
@@ -130,7 +133,7 @@ def test_an_uploaded_csv_gives_columns_types_units_and_a_preview(client: TestCli
     # Imported unchanged, plus the column index.
     assert (folder / "data" / "arrivals.csv").read_bytes() == raw
     index = json.loads((folder / "data" / INDEX_FILE).read_text(encoding="utf-8"))
-    entry = {key: value for key, value in body.items() if key != "preview"}
+    entry = {key: value for key, value in body.items() if key not in RESPONSE_ONLY}
     assert index == {"index_version": 1, "files": [entry]}
     assert data_listing(folder) == ["arrivals.csv", INDEX_FILE]
 
@@ -445,7 +448,7 @@ def test_the_list_holds_the_files_in_the_order_first_imported(client: TestClient
     second = upload(client, pid, "a.csv", b"y\n2\n").json()
     listed = client.get(f"/v1/projects/{pid}/data").json()
     assert listed == [
-        {key: value for key, value in entry.items() if key != "preview"}
+        {key: value for key, value in entry.items() if key not in RESPONSE_ONLY}
         for entry in (first, second)
     ]
 
@@ -469,7 +472,7 @@ def test_delete_removes_the_file_and_its_entry(client: TestClient) -> None:
     kept = upload(client, pid, "b.csv", b"y\n2\n").json()
     response = client.delete(f"/v1/projects/{pid}/data/a.csv")
     assert response.status_code == 200, response.text
-    expected = [{key: value for key, value in kept.items() if key != "preview"}]
+    expected = [{key: value for key, value in kept.items() if key not in RESPONSE_ONLY}]
     assert response.json() == expected
     assert client.get(f"/v1/projects/{pid}/data").json() == expected
     assert data_listing(folder_of(client, pid)) == ["b.csv", INDEX_FILE]
@@ -677,6 +680,7 @@ def test_a_run_with_two_data_distributions_on_one_component(client: TestClient) 
             "sha256": digest,
             "encoding": "utf-8",
             "delimiter": ",",
+            "sheet": None,
         }
         for name, column in (("time_to_failure", "up_h"), ("time_to_repair", "down_min"))
     ]
@@ -1108,3 +1112,103 @@ def test_a_fit_whose_column_is_gone_after_an_index_edit_is_e189(
     index.write_text(json.dumps(document), encoding="utf-8")
     response = client.post(f"/v1/projects/{pid}/data/a.csv/fit", json={"column": "x"})
     refusal(response, 400, "E189", path)
+
+
+# --- a worksheet chosen by name (#260) ------------------------------------------------------
+
+
+def two_sheets() -> bytes:
+    """``Arrivals`` with ``gap`` first, then ``Repairs`` with ``minutes``."""
+    workbook = openpyxl.Workbook()
+    first = workbook.active
+    assert first is not None
+    first.title = "Arrivals"
+    for row in (("gap",), (1.5,), (2.0,)):
+        first.append(list(row))
+    second = workbook.create_sheet("Repairs")
+    for row in (("minutes",), (10,), (20,), (30,), (40,), (50,)):
+        second.append(list(row))
+    out = io.BytesIO()
+    workbook.save(out)
+    return out.getvalue()
+
+
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def test_a_workbook_is_read_from_the_sheet_chosen_and_lists_its_sheets(
+    client: TestClient,
+) -> None:
+    pid = project(client)
+    first = upload(client, pid, "log.xlsx", two_sheets(), content_type=XLSX).json()
+    assert (first["sheet"], first["sheets"]) == ("Arrivals", ["Arrivals", "Repairs"])
+    chosen = upload(
+        client,
+        pid,
+        "log.xlsx",
+        two_sheets(),
+        {"minutes": "min"},
+        content_type=XLSX,
+        parts={"sheet": "Repairs"},
+    )
+    assert chosen.status_code == 200, chosen.text
+    body = chosen.json()
+    assert body["sheet"] == "Repairs"
+    assert [column["name"] for column in body["columns"]] == ["minutes"]
+    [listed] = client.get(f"/v1/projects/{pid}/data").json()
+    assert listed["sheet"] == "Repairs" and "sheets" not in listed
+    # The fit reads the sheet the index records, not the first.
+    fitted = client.post(f"/v1/projects/{pid}/data/log.xlsx/fit", json={"column": "minutes"})
+    assert fitted.status_code == 200, fitted.text
+    assert fitted.json()["values"] == 5
+
+
+def test_a_csv_lists_no_sheets(client: TestClient) -> None:
+    pid = project(client)
+    assert upload(client, pid, "a.csv", b"x\n1\n").json()["sheets"] is None
+
+
+@pytest.mark.parametrize(
+    ("name", "raw", "sheet"),
+    [("log.xlsx", None, "Nope"), ("log.xlsx", None, "repairs"), ("a.csv", b"x\n1\n", "Repairs")],
+)
+def test_a_sheet_the_workbook_lacks_or_a_sheet_for_a_csv_is_e184(
+    client: TestClient, name: str, raw: bytes | None, sheet: str
+) -> None:
+    pid = project(client)
+    response = upload(
+        client,
+        pid,
+        name,
+        two_sheets() if raw is None else raw,
+        content_type=XLSX,
+        parts={"sheet": sheet},
+    )
+    refusal(response, 400, "E184", "/sheet")
+    assert data_listing(folder_of(client, pid)) == []
+
+
+def test_a_run_reads_the_sheet_chosen_and_records_it(client: TestClient) -> None:
+    pid = project(client)
+    upload(
+        client,
+        pid,
+        "log.xlsx",
+        two_sheets(),
+        {"minutes": "min"},
+        content_type=XLSX,
+        parts={"sheet": "Repairs"},
+    )
+    model = json.loads((ROOT / "examples" / "coffee_shop.json").read_text())
+    model["experiments"][0].update(length="1 h", warmup="0 s", replications=2)
+    model["components"][1]["params"]["service"] = {
+        "dist": "empirical",
+        "data": {"file": "log.xlsx", "column": "minutes"},
+    }
+    client.put(f"/v1/projects/{pid}/model", content=json.dumps(model))
+    started = client.post(f"/v1/projects/{pid}/runs", json={"experiment_id": "base"})
+    assert started.status_code in (200, 202), started.text
+    rid = started.json()["run_id"]
+    folder = folder_of(client, pid) / "runs" / rid
+    [record] = read_manifest(folder)["data_files"]
+    assert (record["sheet"], record["encoding"], record["delimiter"]) == ("Repairs", None, None)

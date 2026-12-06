@@ -77,6 +77,8 @@ class ColumnSnapshot:
     # Excel file; the manifest records them, so one SHA-256 stands for one reading.
     encoding: str | None = None
     delimiter: str | None = None
+    # The worksheet of a workbook, ``None`` for a CSV (#260).
+    sheet: str | None = None
 
     def seconds(self) -> Values:
         """The values in SI units: times in seconds, plain numbers as they are."""
@@ -94,6 +96,7 @@ class ColumnSnapshot:
             "sha256": self.sha256,
             "encoding": self.encoding,
             "delimiter": self.delimiter,
+            "sheet": self.sheet,
         }
 
 
@@ -173,6 +176,7 @@ def read_columns(
                 values,
                 found.dimension,
                 *entry.read_with(),
+                entry.sheet if entry.format == "xlsx" else None,
             )
         )
     return tuple(columns), tuple(issues)
