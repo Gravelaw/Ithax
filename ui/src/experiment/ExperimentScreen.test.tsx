@@ -312,6 +312,35 @@ describe("objectives, constraints and the search", () => {
     expect(service.model.objectives).toEqual([]);
   });
 
+  it("says which selection the search will use (issue 417)", async () => {
+    const model = coffeeShop();
+    model.objectives = [{ id: "wait", metric: "till.wait.mean", sense: "minimize" }];
+    const experiment = model.experiments?.[0];
+    if (!experiment) throw new Error("the model has an experiment");
+    experiment.search = { objective: "wait", indifference_zone: "30 s" };
+    const { toolbar } = renderScreen(model);
+    await screen.findByRole("heading", { name: "base" });
+    await settled(toolbar);
+    expect(
+      screen.getByText(/^With an indifference zone of 30 s and no constraints, Kim and Nelson/),
+    ).toBeVisible();
+    expect(screen.queryByText(/^The best candidates are run again/)).toBeNull();
+  });
+
+  it("says a sketch preview's search confirms without KN (review of pull request 470)", async () => {
+    const model = coffeeShop();
+    model.objectives = [{ id: "wait", metric: "till.wait.mean", sense: "minimize" }];
+    model.run = { target: "local", fidelity: "sketch" };
+    const experiment = model.experiments?.[0];
+    if (!experiment) throw new Error("the model has an experiment");
+    experiment.search = { objective: "wait", indifference_zone: "30 s" };
+    const { toolbar } = renderScreen(model);
+    await screen.findByRole("heading", { name: "base" });
+    await settled(toolbar);
+    expect(screen.getByText(/as this is a sketch preview/)).toBeVisible();
+    expect(screen.queryByText(/Kim and Nelson/)).toBeNull();
+  });
+
   it("sets and clears the search's indifference zone (issue 416)", async () => {
     const model = coffeeShop();
     model.objectives = [{ id: "wait", metric: "till.wait.mean", sense: "minimize" }];

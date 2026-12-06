@@ -466,6 +466,57 @@ describe("an indexed plan (AKS-123)", () => {
   });
 });
 
+function hs71(): Model {
+  const v = (name: string) => ({ variable: name });
+  return {
+    ...plan(),
+    format_version: "0.5",
+    variables: ["x1", "x2", "x3", "x4"].map((id) => ({
+      id,
+      type: "continuous",
+      lower: 1,
+      upper: 5,
+    })),
+    objective: {
+      sense: "minimize",
+      expression: {
+        sum: [{ product: [v("x1"), v("x4"), { sum: [v("x1"), v("x2"), v("x3")] }] }, v("x3")],
+      },
+    },
+    constraints: [
+      {
+        id: "product",
+        expression: { product: [v("x1"), v("x2"), v("x3"), v("x4")] },
+        op: ">=",
+        rhs: 25,
+      },
+    ],
+    run: { target: "local", fidelity: "standard", engine: "scip" },
+  } as Model;
+}
+
+describe("a nonlinear plan (issue 414)", () => {
+  it("reads its goal and limits out and says they are expressions", async () => {
+    const { toolbar } = renderPlan(hs71());
+    expect(await screen.findByTestId("nonlinear-notice")).toHaveTextContent(
+      "This plan is nonlinear",
+    );
+    expect(screen.queryByText(/no decision has a coefficient yet/)).toBeNull();
+    expect(screen.getByText("Minimize x1 × x4 × (x1 + x2 + x3) + x3")).toBeVisible();
+    expect(screen.getByRole("columnheader", { name: "Reads as" })).toBeVisible();
+    expect(screen.getByText("x1 × x2 × x3 × x4 ≥ 25")).toBeVisible();
+    expect(screen.getByRole("combobox", { name: "How product must hold" })).toHaveValue(">=");
+    expect(box("Limit of product")).toHaveValue("25");
+    await settled(toolbar);
+  });
+
+  it("opens a linear plan without the notice", async () => {
+    const { toolbar } = renderPlan(mix());
+    await settled(toolbar);
+    expect(screen.queryByTestId("nonlinear-notice")).toBeNull();
+  });
+});
+
 describe("an outside change to a plan", () => {
   it("names the client and marks the rows, with Accept and Reject", async () => {
     const { fake, service, toolbar, user } = renderPlan(mix());
