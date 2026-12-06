@@ -804,7 +804,7 @@ describe("the properties panel", () => {
     expect(service.component("server_1")?.params.capacity).toBe(1);
   });
 
-  it("clears an optional setting by writing the whole model without it", async () => {
+  it("clears an optional setting with remove_setting, and Undo puts it back (issue 262)", async () => {
     const model = coffeeShop();
     model.components?.push({
       id: "server_1",
@@ -817,12 +817,18 @@ describe("the properties panel", () => {
     await user.clear(screen.getByRole("textbox", { name: "Queue capacity (optional)" }));
     await user.keyboard("{Enter}");
     await settled(toolbar);
-    expect(fake.requested("PUT", MODEL)).toHaveLength(1);
+    expect(fake.requested("PUT", MODEL)).toHaveLength(0);
+    expect(fake.requested("POST", EDITS).at(-1)?.body).toMatchObject({
+      edits: [{ edit: "remove_setting", id: "server_1", path: "/queue_capacity" }],
+    });
     expect(service.component("server_1")?.params).toEqual({ discipline: "lifo" });
     await user.selectOptions(screen.getByRole("combobox", { name: "Discipline (optional)" }), "");
     await settled(toolbar);
     expect(service.component("server_1")?.params).toEqual({});
-    expect(within(toolbar).getByRole("button", { name: /^Undo: clear server_1/ })).toBeEnabled();
+    const undo = within(toolbar).getByRole("button", { name: /^Undo: clear server_1/ });
+    await user.click(undo);
+    await settled(toolbar);
+    expect(service.component("server_1")?.params).toEqual({ discipline: "lifo" });
   });
 
   // Many user events through three property panels: near the default 5 s on a loaded

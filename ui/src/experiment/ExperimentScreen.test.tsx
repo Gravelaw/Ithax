@@ -97,7 +97,7 @@ describe("the run settings of an experiment", () => {
     expect(box("Seed")).toHaveAccessibleDescription(/Empty: chosen at random/);
   });
 
-  it("writes numbers as numbers and other text as typed; clearing writes the whole model", async () => {
+  it("writes numbers as numbers and other text as typed; clearing removes the field", async () => {
     const { fake, service, toolbar, user } = renderScreen();
     await screen.findByRole("heading", { name: "base" });
     await settled(toolbar);
@@ -116,12 +116,13 @@ describe("the run settings of an experiment", () => {
     expect(lastEdits(fake)).toEqual([
       { edit: "set_experiment", id: "base", record_interval: "5 min" },
     ]);
-    // No edit removes a field: clearing one writes the whole model without it.
+    // Clearing an optional field removes it with an edit (issue 262).
     await user.clear(box("Sure of the likely range"));
     await user.tab();
     await settled(toolbar);
-    const put = fake.requested("PUT", MODEL).at(-1);
-    expect(put?.search).toBe("?base_revision=4");
+    expect(lastEdits(fake)).toEqual([
+      { edit: "remove_experiment_field", id: "base", field: "confidence" },
+    ]);
     expect(service.model.experiments?.[0]).not.toHaveProperty("confidence");
     expect(
       within(toolbar).getByRole("button", { name: "Undo: clear confidence of experiment base" }),

@@ -192,6 +192,37 @@ function apply(model: Model, edit: Edit): string | null {
       Object.assign(found, structuredClone(fields));
       return null;
     }
+    case "remove_setting": {
+      const component = find(edit.id);
+      if (!component) return `There is no component '${edit.id}'.`;
+      const parts = tokens(edit.path);
+      let here: unknown = component.params;
+      for (const part of parts.slice(0, -1)) {
+        here = Array.isArray(here)
+          ? here[Number(part)]
+          : own(here as Record<string, unknown>, part);
+        if (typeof here !== "object" || here === null) return `No '${part}' in '${edit.path}'.`;
+      }
+      const last = parts.at(-1) ?? "";
+      if (Array.isArray(here)) {
+        if (Number(last) >= here.length) return `Nothing at '${edit.path}'.`;
+        here.splice(Number(last), 1);
+      } else {
+        const holder = here as Record<string, unknown>;
+        if (!hasOwn(holder, last)) return `Nothing at '${edit.path}'.`;
+        delete holder[last];
+      }
+      return null;
+    }
+    case "remove_experiment_field": {
+      const found = model.experiments?.find((item) => item.id === edit.id) as
+        | Record<string, unknown>
+        | undefined;
+      if (found === undefined) return `There is no experiment '${edit.id}'.`;
+      if (!hasOwn(found, edit.field)) return `The experiment has no '${edit.field}'.`;
+      delete found[edit.field];
+      return null;
+    }
     case "remove_experiment": {
       const found = model.experiments?.find((item) => item.id === edit.id);
       if (found === undefined) return `There is no experiment '${edit.id}'.`;

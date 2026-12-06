@@ -216,6 +216,8 @@ export type Edit =
   | { edit: "remove_component"; id: string }
   | { edit: "rename_component"; id: string; new_id: string }
   | { edit: "set_setting"; id: string; path: string; value: unknown }
+  /** Removes a setting or a value inside one (issue 262). */
+  | { edit: "remove_setting"; id: string; path: string }
   | { edit: "connect"; from: string; to: string }
   | { edit: "disconnect"; from: string }
   | {
@@ -230,6 +232,8 @@ export type Edit =
   | { edit: "set_ui"; id: string; ui: Record<string, unknown> }
   | { edit: "set_label"; id: string; label: string | null }
   | { edit: "set_experiment"; id: string; [field: string]: unknown }
+  /** Removes one of an experiment's fields that `set_experiment` sets (issue 262). */
+  | { edit: "remove_experiment_field"; id: string; field: string }
   | { edit: "remove_experiment"; id: string }
   | { edit: "set_scenario"; experiment_id: string; id: string; set: Record<string, unknown> }
   | { edit: "remove_scenario"; experiment_id: string; id: string }

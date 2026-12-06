@@ -245,7 +245,7 @@ function write(
 /** Clears the value at `segments`, if the model holds one. */
 function clear(ctx: FieldContext, segments: Segments): void {
   const id = ctx.component.id;
-  ctx.actions.replace(`clear ${id}${pointer(segments)}`, clearPlan(id, segments));
+  ctx.actions.edit(`clear ${id}${pointer(segments)}`, clearPlan(id, segments));
 }
 
 /** "Use parameter": a tick box and a picker of the model's parameters. */

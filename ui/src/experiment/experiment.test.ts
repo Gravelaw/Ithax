@@ -68,11 +68,11 @@ describe("experiment fields", () => {
     expect(setFieldPlan("gone", "seed", 1)(model)).toBeNull();
   });
 
-  it("clears a field by writing the whole model without it", () => {
+  it("clears a field with remove_experiment_field (issue 262)", () => {
     const model = withScenarios();
-    const cleared = clearFieldPlan("base", "replications")(model);
-    expect(cleared?.experiments?.[0]).toEqual({ id: "base", length: "8 h" });
-    expect(model.experiments?.[0]?.replications).toBe(30);
+    expect(clearFieldPlan("base", "replications")(model)).toEqual([
+      { edit: "remove_experiment_field", id: "base", field: "replications" },
+    ]);
     expect(clearFieldPlan("base", "seed")(model)).toBeNull();
     expect(clearFieldPlan("gone", "seed")(model)).toBeNull();
   });

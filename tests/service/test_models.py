@@ -1028,3 +1028,50 @@ def test_a_model_the_store_accepts_it_can_read_back(
         assert_error(response.json(), "E100" if way == "put" else "E180")
         assert "nested too deeply" in response.json()["issues"][0]["message"]
         assert saved.json()["revision"] == 1
+
+
+# --- edits that remove (#262) --------------------------------------------------------------
+
+
+def test_a_setting_and_an_experiment_field_are_removed_by_edits_and_validated(
+    client: TestClient,
+) -> None:
+    """Through the API: the edits save, the response's issues are validation's, and the
+    earlier model written back (Undo) restores both."""
+    pid = new_project(client)
+    assert client.put(f"/v1/projects/{pid}/model", content=json.dumps(shop())).status_code == 200
+    before = client.get(f"/v1/projects/{pid}/model").json()
+    edits = {
+        "edits": [
+            {"edit": "set_experiment", "id": "base", "seed": 7},
+            {"edit": "remove_experiment_field", "id": "base", "field": "seed"},
+            {"edit": "remove_setting", "id": "till", "path": "/service"},
+        ]
+    }
+    response = client.post(f"/v1/projects/{pid}/model/edits", json=edits)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    [till] = [item for item in body["model"]["components"] if item["id"] == "till"]
+    assert "service" not in till["params"]
+    assert "seed" not in body["model"]["experiments"][0]
+    # A required setting removed: saved, and validation says what is missing.
+    assert any(issue["component"] == "till" for issue in body["issues"])
+    assert on_disk(client, pid)[0] == body["model"]
+    undone = client.put(
+        f"/v1/projects/{pid}/model",
+        content=json.dumps(before["model"]),
+        params={"base_revision": body["revision"]},
+    )
+    assert undone.status_code == 200
+    assert on_disk(client, pid)[0] == before["model"]
+
+
+def test_removing_what_is_not_there_is_e180_and_saves_nothing(client: TestClient) -> None:
+    pid = new_project(client)
+    assert client.put(f"/v1/projects/{pid}/model", content=json.dumps(shop())).status_code == 200
+    model, revision = on_disk(client, pid)
+    edits = {"edits": [{"edit": "remove_setting", "id": "till", "path": "/nothing"}]}
+    response = client.post(f"/v1/projects/{pid}/model/edits", json=edits)
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "E180"
+    assert on_disk(client, pid) == (model, revision)

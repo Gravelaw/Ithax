@@ -69,17 +69,19 @@ def test_the_fixtures_load_with_no_issues() -> None:
         assert result.issues == ()
 
 
-def test_there_are_sixteen_edit_kinds_in_spec_order() -> None:
+def test_there_are_eighteen_edit_kinds_in_spec_order() -> None:
     assert EDIT_KINDS == (
         "add_component",
         "remove_component",
         "rename_component",
         "set_setting",
+        "remove_setting",
         "connect",
         "disconnect",
         "set_parameter",
         "remove_parameter",
         "set_experiment",
+        "remove_experiment_field",
         "remove_experiment",
         "set_scenario",
         "remove_scenario",
@@ -898,11 +900,13 @@ EVERY_KIND: list[dict[str, Any]] = [
     {"edit": "remove_component", "id": "till"},
     {"edit": "rename_component", "id": "till", "new_id": "counter"},
     {"edit": "set_setting", "id": "till", "path": "/capacity", "value": 2},
+    {"edit": "remove_setting", "id": "till", "path": "/capacity"},
     {"edit": "connect", "from": "till.out", "to": "exit.in"},
     {"edit": "disconnect", "from": "till.out"},
     {"edit": "set_parameter", "id": "tills", "value": 2},
     {"edit": "remove_parameter", "id": "spare"},
     {"edit": "set_experiment", "id": "base", "replications": 5},
+    {"edit": "remove_experiment_field", "id": "base", "field": "replications"},
     {"edit": "remove_experiment", "id": "base"},
     {"edit": "set_scenario", "experiment_id": "base", "id": "more", "set": {"spare": 1}},
     {"edit": "remove_scenario", "experiment_id": "base", "id": "more"},
@@ -1189,3 +1193,82 @@ def test_each_later_minor_raises_an_edited_file_to_at_least_its_minor(minor: str
         return
     assert not minor_below(outcome.model["format_version"], "0", minor)
     assert schema_pass(outcome.model) == []
+
+
+# --- removing a setting or an experiment's field (#262) ------------------------------------
+
+
+def test_remove_setting_removes_a_setting_of_params() -> None:
+    model = applied(shop(), {"edit": "remove_setting", "id": "till", "path": "/pool"})
+    assert "pool" not in component(model, "till")["params"]
+    assert load_document(model).issues == ()
+
+
+def test_remove_setting_removes_a_nested_value_and_an_array_item() -> None:
+    model = applied(
+        shop(),
+        {
+            "edit": "set_setting",
+            "id": "shifts",
+            "path": "/shifts/-",
+            "value": {"start": "16 h", "end": "20 h", "capacity": 1},
+        },
+        {"edit": "remove_setting", "id": "shifts", "path": "/shifts/0"},
+    )
+    shifts = component(model, "shifts")["params"]["shifts"]
+    assert [item["start"] for item in shifts] == ["16 h"]
+
+
+@pytest.mark.parametrize(
+    ("edit", "words"),
+    [
+        ({"edit": "remove_setting", "id": "till", "path": "/nothing"}, "does not exist"),
+        ({"edit": "remove_setting", "id": "nobody", "path": "/service"}, "nobody"),
+    ],
+)
+def test_remove_setting_of_what_is_not_there_is_e180(edit: dict[str, Any], words: str) -> None:
+    issue = rejected(shop(), edit)
+    assert issue["path"] == "/edits/0" and words in issue["message"]
+
+
+def test_removing_a_required_setting_is_applied_and_validation_reports_it() -> None:
+    """The edit is a change like a set to a wrong value: the batch passes the schema, and
+    validation afterwards says what is missing."""
+    model = applied(shop(), {"edit": "remove_setting", "id": "till", "path": "/service"})
+    assert "service" not in component(model, "till")["params"]
+    issues = load_document(model).issues
+    assert issues and all(issue.component == "till" for issue in issues if issue.component)
+
+
+def test_remove_experiment_field_removes_an_optional_field() -> None:
+    model = applied(
+        shop(),
+        {"edit": "set_experiment", "id": "base", "seed": 7},
+        {"edit": "remove_experiment_field", "id": "base", "field": "seed"},
+    )
+    [base] = [item for item in model["experiments"] if item["id"] == "base"]
+    assert "seed" not in base
+
+
+@pytest.mark.parametrize(
+    ("edit", "words"),
+    [
+        ({"edit": "remove_experiment_field", "id": "base", "field": "seed"}, "has no 'seed'"),
+        ({"edit": "remove_experiment_field", "id": "base", "field": "id"}, "not a field"),
+        ({"edit": "remove_experiment_field", "id": "base", "field": "colour"}, "not a field"),
+        ({"edit": "remove_experiment_field", "id": "none", "field": "seed"}, "none"),
+    ],
+)
+def test_remove_experiment_field_of_what_is_not_there_is_e180(
+    edit: dict[str, Any], words: str
+) -> None:
+    model = shop()
+    for experiment in model["experiments"]:
+        experiment.pop("seed", None)
+    issue = rejected(model, edit)
+    assert words in issue["message"]
+
+
+def test_removing_a_required_experiment_field_fails_the_schema() -> None:
+    outcome = apply(shop(), {"edit": "remove_experiment_field", "id": "base", "field": "length"})
+    assert outcome.model is None and [issue.code for issue in outcome.issues] == ["E180"]
