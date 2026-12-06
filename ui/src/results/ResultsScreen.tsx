@@ -35,7 +35,7 @@ import {
   trialPoints,
   trialsOption,
 } from "./charts";
-import { figures, metricWords, rangeText, UNDEFINED, valueText } from "./display";
+import { figures, metricWords, rangeText, roomText, UNDEFINED, valueText } from "./display";
 import { makePdf } from "./pdf";
 import { headline, reportBlocks, ruleName } from "./report";
 import { saveFile } from "./save";
@@ -858,7 +858,7 @@ function Plan({ solution }: { solution: Solution }) {
                     {limit.name}
                   </th>
                   <td>{limit.tight ? "Yes" : "No"}</td>
-                  <td>{limit.slack === null ? UNDEFINED : figures(limit.slack, 4)}</td>
+                  <td>{roomText(limit)}</td>
                 </tr>
               ))}
             </tbody>

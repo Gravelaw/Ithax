@@ -41,6 +41,16 @@ const FRACTIONS = [".utilization", ".availability", ".scheduled_fraction"];
 /** Shown for a mean or half-width that `summary.json` gives as `null` (undefined). */
 export const UNDEFINED = "not defined";
 
+/**
+ * A limit's room left: 0 for a fully used one, whose slack is within the solver's tolerance
+ * (spec 2 "Slack and tight": |slack| ≤ 10⁻⁶), so SCIP's -0.000000795 is not shown (issue
+ * 423); else the slack to four figures.
+ */
+export function roomText(limit: { tight: boolean; slack: number | null }): string {
+  if (limit.slack === null) return UNDEFINED;
+  return limit.tight ? "0" : figures(limit.slack, 4);
+}
+
 /** `value` to `digits` significant figures, without an exponent: 2200 is "2,200". */
 export function figures(value: number, digits = 3): string {
   if (!Number.isFinite(value)) return String(value);
