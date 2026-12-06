@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from dummy_adapters import DummyAdapter, FailingAdapter
+from dummy_adapters import DummyAdapter, FailingAdapter, IssueAdapter
 
 from ithax.engines.process.adapter import REPLICATIONS_FILE, TIMESERIES_FILE, ProcessAdapter
 from ithax.model.loading import load_text
@@ -23,6 +23,7 @@ from ithax.runs.worker import (
     EXIT_CANCELLED,
     EXIT_DONE,
     EXIT_ERROR,
+    EXIT_ISSUE,
     EXIT_USAGE,
     FileCancelToken,
     WatchedToken,
@@ -154,19 +155,50 @@ def test_main_returns_cancelled_when_cancel_exists(tmp_path: Path) -> None:
     assert not (engine / REPLICATIONS_FILE).exists()
 
 
-def test_main_reports_an_adapter_error_on_stderr(tmp_path: Path) -> None:
-    engine = prepared_engine_folder(tmp_path, coffee_shop())
+def as_dummy(engine: Path) -> None:
+    """Names the dummy adapter in the run's manifest and gives it its input."""
     (engine / "dummy_input.json").write_text("{}", encoding="utf-8")
     manifest = engine.parent / "manifest.json"
     data = json.loads(manifest.read_text(encoding="utf-8"))
     data["engine"]["name"] = "dummy"
     manifest.write_text(json.dumps(data), encoding="utf-8")
+
+
+def test_main_reports_an_adapter_error_on_stderr(tmp_path: Path) -> None:
+    engine = prepared_engine_folder(tmp_path, coffee_shop())
+    as_dummy(engine)
     err = io.StringIO()
     code = main(
         [str(engine)], stdout=io.StringIO(), stderr=err, adapters={"dummy": FailingAdapter()}
     )
     assert code == EXIT_ERROR
     assert "Traceback" in err.getvalue() and "secret engine detail 4711" in err.getvalue()
+
+
+def test_main_prints_a_run_issue_as_a_line_and_exits_with_its_status(tmp_path: Path) -> None:
+    """M22 (#432): the model's own issue (#74) crosses a pipe or SSH as a JSON line, not as
+    exit status 1, so a remote run fails with it rather than E190."""
+    engine = prepared_engine_folder(tmp_path, coffee_shop())
+    as_dummy(engine)
+    out, err = io.StringIO(), io.StringIO()
+    code = main([str(engine)], stdout=out, stderr=err, adapters={"dummy": IssueAdapter()})
+    assert code == EXIT_ISSUE == 4
+    lines = [json.loads(line) for line in out.getvalue().splitlines()]
+    assert lines == [
+        {"type": "progress", "fraction": 0.5, "message": "Half way"},
+        {
+            "type": "issue",
+            "issue": {
+                "code": "E196",
+                "severity": "error",
+                "component": "loop",
+                "path": "/components/1",
+                "message": "Items circle blocks that take no time.",
+                "hint": "Give a block on the loop a time.",
+            },
+        },
+    ]
+    assert "RunIssue" in err.getvalue()
 
 
 def test_main_refuses_what_it_cannot_use(tmp_path: Path) -> None:
