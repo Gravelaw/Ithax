@@ -1249,19 +1249,32 @@ TABLE_READERS = {
 }
 
 
+def _calls_data_reader(call: ast.Call) -> bool:
+    """Whether ``call`` is the data reader: ``read_table(...)``, or ``<module>.read_table``
+    on any receiver but ``pq`` (Parquet's reader)."""
+    target = call.func
+    if isinstance(target, ast.Name):
+        return target.id == "read_table"
+    return (
+        isinstance(target, ast.Attribute)
+        and target.attr == "read_table"
+        and not (isinstance(target.value, ast.Name) and target.value.id == "pq")
+    )
+
+
 def table_reads(tree: ast.Module) -> list[str]:
-    """The functions of ``tree`` that call ``read_table`` (the data reader, not
-    ``pq.read_table``), by name; ``<module>`` outside one."""
+    """The functions of ``tree``, ``async`` ones included, that call the data reader
+    (``_calls_data_reader``), by name; ``<module>`` outside one."""
     found: list[str] = []
 
     def visit(node: ast.AST, function: str) -> None:
         for child in ast.iter_child_nodes(node):
-            inner = child.name if isinstance(child, ast.FunctionDef) else function
-            if (
-                isinstance(child, ast.Call)
-                and isinstance(child.func, ast.Name)
-                and child.func.id == "read_table"
-            ):
+            inner = (
+                child.name
+                if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef)
+                else function
+            )
+            if isinstance(child, ast.Call) and _calls_data_reader(child):
                 found.append(function)
             visit(child, inner)
 
@@ -1285,3 +1298,9 @@ def test_an_imported_file_is_read_only_through_read_column() -> None:
 def test_table_reads_finds_a_call_but_not_parquet() -> None:
     tree = ast.parse("def fit():\n    table = read_table(raw, 'csv')\n    pq.read_table(p)\n")
     assert table_reads(tree) == ["fit"]
+    attribute = ast.parse("def fit():\n    data_files.read_table(raw, 'csv')\n")
+    assert table_reads(attribute) == ["fit"]
+    awaited = ast.parse("async def route():\n    return read_table(raw, 'csv')\n")
+    assert table_reads(awaited) == ["route"]
+    nested = ast.parse("async def route():\n    ithax.model.data_files.read_table(raw)\n")
+    assert table_reads(nested) == ["route"]
