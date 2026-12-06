@@ -275,6 +275,31 @@ describe("the Table view of a plan", () => {
   });
 });
 
+describe("the solver's limits (issue 416)", () => {
+  it("sets the time limit and the gap limit, and clears one", { timeout: 15_000 }, async () => {
+    const { fake, toolbar, user } = renderPlan(mix());
+    await settled(toolbar);
+    expect(screen.getByRole("heading", { name: /Solver limits/ })).toBeVisible();
+    await user.type(box("Time limit (optional)"), "10 min{Enter}");
+    await waitFor(() =>
+      expect(lastEdits(fake)).toEqual([
+        { edit: "set_path", path: "/solver", value: { time_limit: "10 min" } },
+      ]),
+    );
+    await settled(toolbar);
+    await user.type(box("Gap limit (optional)"), "0.01{Enter}");
+    await waitFor(() =>
+      expect(lastEdits(fake)).toEqual([{ edit: "set_path", path: "/solver/mip_gap", value: 0.01 }]),
+    );
+    await settled(toolbar);
+    await user.clear(box("Time limit (optional)"));
+    await user.type(box("Time limit (optional)"), "{Enter}");
+    await waitFor(() =>
+      expect(lastEdits(fake)).toEqual([{ edit: "remove_path", path: "/solver/time_limit" }]),
+    );
+  });
+});
+
 describe("the Diagram view", () => {
   it("draws decision cards linked to the goal and limits by their coefficients", async () => {
     const { toolbar, user } = renderPlan(mix());

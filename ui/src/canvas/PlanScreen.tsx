@@ -55,6 +55,7 @@ import {
   renameDecision,
   repeatsText,
   setsOf,
+  solverEdits,
   tableOf,
   textEdits,
   variablesOf,
@@ -525,6 +526,49 @@ function Limits({ ctx }: { ctx: PlanContext }) {
         readOnly={ctx.readOnly}
         onAdd={() => ctx.edit("add a limit", addLimit)}
       />
+    </section>
+  );
+}
+
+/** The solver's limits (spec 1 `solver`, format 0.7; spec 2 "Status"; issue 416). */
+function SolverLimits({ ctx }: { ctx: PlanContext }) {
+  const solver = own(ctx.model, "solver");
+  const field = (key: string, label: string, hint: string) => (
+    <div className="panel-field">
+      <span className="field-label">{label}</span>
+      <Cell
+        ctx={ctx}
+        path={`/solver/${key}`}
+        label={label}
+        value={own(solver, key)}
+        mono={false}
+        onCommit={(typed) =>
+          ctx.edit(`set the solver's ${key.replace("_", " ")}`, (model) =>
+            solverEdits(model, key, typed),
+          )
+        }
+      />
+      <p className="hint">{hint}</p>
+    </div>
+  );
+  return (
+    <section className="plan-section" aria-labelledby="solver-heading">
+      <h3 className="heading plan-heading" id="solver-heading">
+        Solver limits <span className="muted small">when to stop early</span>
+      </h3>
+      <FieldIssues issues={at(ctx.issues, "/solver")} />
+      <div className="plan-goal">
+        {field("time_limit", "Time limit (optional)", "A time, as in 10 min. Empty: no limit.")}
+        {field(
+          "mip_gap",
+          "Gap limit (optional)",
+          "Stop once the plan is within this share of the best possible, as in 0.01 for 1%. Empty: the solver's own.",
+        )}
+      </div>
+      <p className="hint">
+        A solve stopped at a limit with a plan reports it as feasible, with how far it may be from
+        the best possible.
+      </p>
     </section>
   );
 }
@@ -1023,6 +1067,7 @@ export function PlanScreen({
         <Decisions ctx={ctx} />
         <Goal ctx={ctx} />
         <Limits ctx={ctx} />
+        <SolverLimits ctx={ctx} />
       </div>
     ) : (
       <Diagram model={model} issues={state.issues} onOpen={open} />
