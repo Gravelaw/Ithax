@@ -173,7 +173,7 @@ export const SEARCH_FINDINGS: Finding[] = [
     severity: "info",
     component: null,
     scenario: null,
-    text: "Best found: tills 2. till.wait.mean improved from 4.5 min to 14.7 s. It is clearly better than the next best setting tried.",
+    text: "Best found: tills 2. The average wait at till improved from 4.5 min to 14.7 s. It is clearly better than the next best setting tried.",
     evidence: {},
   },
 ];
