@@ -872,6 +872,31 @@ function Search({
             </div>
             {number("budget", "Budget", "Candidates tried. Empty: 50")}
             {number("replications", "Repeat runs each", "Replications per candidate. Empty: 10")}
+            {Array.isArray(search?.objectives) ? null : (
+              <div className="panel-field">
+                <label htmlFor="search-zone" className="field-label" title="indifference_zone">
+                  Indifference zone (optional)
+                </label>
+                <CommitInput
+                  id="search-zone"
+                  value={shown(search?.indifference_zone)}
+                  readOnly={readOnly}
+                  describedBy="search-zone-hint"
+                  onCommit={(text) =>
+                    set(
+                      "set the search's indifference zone",
+                      ["indifference_zone"],
+                      text.trim() === "" ? undefined : typedValue("number", text),
+                    )
+                  }
+                />
+                <p className="hint" id="search-zone-hint">
+                  The smallest difference in the objective worth telling apart, in its units, as in
+                  30 s. Empty: no correct-selection guarantee.
+                </p>
+                <FieldIssues issues={issuesAt(issues, `${at}/search/indifference_zone`)} />
+              </div>
+            )}
           </div>
           <fieldset className="group">
             <legend className="field-label">Parameters searched</legend>
