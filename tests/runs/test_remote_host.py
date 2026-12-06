@@ -2,6 +2,7 @@
 ``python -m ithax.runs.remote_host`` with its commands ``check``, ``run``, ``send`` and
 ``remove``, in this process and as a subprocess."""
 
+import argparse
 import io
 import json
 import os
@@ -144,28 +145,46 @@ def test_a_worker_that_ignores_cancel_is_killed_after_the_grace(tmp_path: Path) 
     assert remote_host._status(3) == 3
 
 
-def test_run_refuses_what_it_cannot_use(tmp_path: Path) -> None:
-    err = io.StringIO()
-    code = main(["run", str(tmp_path / "a"), "--workers", "0"], stdin=io.BytesIO(), stderr=err)
-    assert code == EXIT_USAGE and "--workers" in err.getvalue()
-    err = io.StringIO()
-    code = main(["run", str(tmp_path / "a"), "--grace", "-1"], stdin=io.BytesIO(), stderr=err)
-    assert code == EXIT_USAGE and "--grace" in err.getvalue()
-    # The review of #453: a wait must end, so neither may be NaN, infinite or beyond a day.
-    for option, value in (
-        ("--lease", "0"),
-        ("--lease", "inf"),
-        ("--lease", "nan"),
-        ("--lease", "86401"),
-        ("--grace", "inf"),
-        ("--grace", "nan"),
-        ("--grace", "-inf"),
-    ):
+def numeric_options() -> list[str]:
+    """The numeric options of ``run``, read from the helper's own parser: every option that
+    takes a value, other than the folder."""
+    commands = next(
+        action
+        for action in remote_host._parser()._actions
+        if isinstance(action, argparse._SubParsersAction)
+    )
+    run_parser = commands.choices["run"]
+    found = []
+    for action in run_parser._actions:
+        assert action.type not in (int, float), f"{action.dest}: argparse takes nan and inf"
+        if action.option_strings and action.nargs is None:
+            found.append(action.option_strings[0])
+    return found
+
+
+HOSTILE = ["nan", "inf", "-inf", "-1", "0", "1e309", "", "1e400", "2.5e9"]
+
+
+@pytest.mark.parametrize("value", HOSTILE)
+def test_every_numeric_option_refuses_what_is_not_a_finite_number_in_range(
+    tmp_path: Path, value: str
+) -> None:
+    """The review of #453: each numeric option, read from the parser so a new one is
+    covered too, refuses NaN, infinities, out-of-range values and text with status 2,
+    before anything is received or created."""
+    options = numeric_options()
+    assert set(options) == {f"--{name}" for name in remote_host.NUMBER_OPTIONS}
+    for option in options:
+        if value == "0" and option == "--grace":
+            continue  # a grace of 0 s is allowed: kill at once
         err = io.StringIO()
         given = ["run", str(tmp_path / "a"), f"{option}={value}"]
-        code = main(given, stdin=io.BytesIO(), stderr=err)
-        assert code == EXIT_USAGE and "--lease above 0" in err.getvalue(), (option, value)
+        assert main(given, stdin=io.BytesIO(), stderr=err) == EXIT_USAGE, (option, value)
+        assert option in err.getvalue()
     assert not (tmp_path / "a").exists()
+
+
+def test_run_refuses_what_it_cannot_use(tmp_path: Path) -> None:
     err = io.StringIO()
     assert main(["run", str(tmp_path / "a")], stdin=io.BytesIO(b"x\n"), stderr=err) == 2
     assert "cannot receive the run" in err.getvalue()
@@ -272,19 +291,22 @@ def run_folder_processes(folder: Path) -> list[int]:
     return found
 
 
-STOPS = ["end of input", "silent input", "SIGTERM", "SIGINT", "SIGHUP"]
+STOPS = ["end of input", "silent input", "deadline", "SIGTERM", "SIGINT", "SIGHUP"]
 
 
 @pytest.mark.parametrize("stop", STOPS)
 def test_every_stop_ends_the_worker_and_leaves_no_process(tmp_path: Path, stop: str) -> None:
     """``run`` stops its worker, and nothing of the run is left, however it is stopped:
     the input ends, the input goes silent past the lease (a dropped connection, the review
-    of #448), or the helper gets TERM, INT or HUP (the review of #453)."""
+    of #448), its deadline passes while input keeps coming, or the helper gets TERM, INT or
+    HUP (the review of #453)."""
     engine = prepared_engine_folder(tmp_path, coffee_shop(length="2000 h", replications=30))
     folder = tmp_path / "host"
     lease = "1" if stop == "silent input" else "600"
+    deadline = "2" if stop == "deadline" else "600"
+    command = [sys.executable, "-m", "ithax.runs.remote_host", "run", str(folder)]
     helper = subprocess.Popen(
-        [sys.executable, "-m", "ithax.runs.remote_host", "run", str(folder), "--lease", lease],
+        [*command, "--lease", lease, "--deadline", deadline],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -293,7 +315,7 @@ def test_every_stop_ends_the_worker_and_leaves_no_process(tmp_path: Path, stop: 
     try:
         helper.stdin.write(framed(run_archive(engine)))
         helper.stdin.flush()
-        if stop != "silent input":  # with a 1 s lease it may stop before reporting
+        if stop not in ("silent input", "deadline"):  # these may stop before a report
             first = json.loads(helper.stdout.readline())  # the worker is running
             assert first["type"] == "progress" and first["fraction"] < 1
         if stop == "end of input":
@@ -362,3 +384,16 @@ def test_signals_are_set_only_from_the_main_thread_and_restored() -> None:
     thread.start()
     thread.join(5)
     assert signal.getsignal(signal.SIGTERM) == before
+
+
+def test_the_deadline_stops_a_run_whose_input_keeps_coming() -> None:
+    now = [0.0]
+    stop = remote_host._Stop(10.0, 25.0, clock=lambda: now[0])
+    for second in range(5, 26, 5):  # a line every 5 s keeps the lease
+        now[0] = float(second)
+        stop._heard = now[0]
+        assert not stop.due()
+    now[0] = 25.5
+    stop._heard = now[0]
+    assert stop.due() and stop.reason == "the deadline of 25 s passed"
+    assert remote_host._Stop(10.0)._deadline_s == remote_host.MAX_DEADLINE_S

@@ -9,17 +9,20 @@ starts in (the home folder).
 - ``check``: prints ``{"product_version", "engines", "cores"}`` as one JSON line: this
   host's Ithax version, its installed engine adapters with their versions, and its
   processor count. The service compares the versions with its own before it creates a run.
-- ``run <folder> [--workers N] [--grace S] [--lease L]``: reads one archive from standard input, the
-  length in bytes as decimal digits and a newline, then a tar archive of that length
-  holding ``manifest.json`` and ``engine/``, and extracts it into ``<folder>``, which must
-  not exist yet. It then runs ``python -m ithax.runs.worker <folder>/engine --workers N``,
-  whose progress and issue lines and exit status pass through unchanged, in a process group
-  of its own. It stops the worker when standard input ends (the service cancelled the run,
-  or the connection or the service went), when standard input stays silent for longer than
-  ``L`` seconds (default 60; the service writes a line every few seconds, so a connection
-  that dropped without closing is noticed), or when this process gets SIGTERM, SIGINT or
-  SIGHUP: it creates ``CANCEL`` in ``engine/``, gives the worker ``S`` seconds (default 5,
-  the cancel grace) and then kills it. The worker's group is ended whenever the worker
+- ``run <folder> [--workers N] [--grace S] [--lease L] [--deadline D]``: reads one archive
+  from standard input, the length in bytes as decimal digits and a newline, then a tar
+  archive of that length holding ``manifest.json`` and ``engine/``, and extracts it into
+  ``<folder>``, which must not exist yet. It then runs ``python -m ithax.runs.worker
+  <folder>/engine --workers N``, whose progress and issue lines and exit status pass through
+  unchanged, in a process group of its own. It stops the worker when standard input ends
+  (the service cancelled the run, or the connection or the service went), when standard
+  input stays silent for longer than ``L`` seconds (default 60; the service writes a line
+  every few seconds, so a connection that dropped without closing is noticed), when ``D``
+  seconds have passed since it started (the service's time limit plus a margin; default 8
+  days), or when this process gets SIGTERM, SIGINT or SIGHUP: it creates ``CANCEL`` in
+  ``engine/``, gives the worker ``S`` seconds (default 5, the cancel grace) and then kills
+  it. Every numeric option is checked (``NUMBER_OPTIONS``) before anything is received. The
+  worker's group is ended whenever the worker
   ends, so nothing an engine started outlives the run.
 - ``send <folder>``: writes ``<folder>/engine/`` to standard output as a tar archive whose
   members are under ``engine/``, then removes ``<folder>``.
@@ -46,6 +49,7 @@ import tarfile
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO, TextIO
 
@@ -54,7 +58,7 @@ from ithax.engines.adapter import EngineAdapter
 from ithax.engines.registry import installed_adapters
 from ithax.runs.groups import end_group
 from ithax.runs.worker import CANCEL_FILE, EXIT_USAGE
-from ithax.strict_json import json_text, real_in
+from ithax.strict_json import json_text, real_in, whole_in
 
 __all__ = [
     "ARCHIVE_LIMIT",
@@ -62,6 +66,8 @@ __all__ = [
     "EXIT_KILLED",
     "KILL_WAIT_S",
     "LEASE_S",
+    "MAX_DEADLINE_S",
+    "NUMBER_OPTIONS",
     "STOP_SIGNALS",
     "check_line",
     "main",
@@ -83,6 +89,53 @@ KILL_WAIT_S = 2.0
 LEASE_S = 60.0
 #: The longest ``--grace`` or ``--lease``: a day (finite, so every wait ends).
 MAX_WAIT_S = 24 * 3600.0  # unit factor: a constant
+#: The longest ``--deadline``: 8 days, beyond the service's longest time limit (7 days).
+MAX_DEADLINE_S = 8 * 24 * 3600.0  # unit factor: a constant
+#: The most ``--workers``.
+MAX_WORKERS = 1024
+
+
+@dataclass(frozen=True)
+class _NumberRule:
+    """A numeric option of ``run``: whole or not, its bounds, its default and its words."""
+
+    whole: bool
+    minimum: float
+    maximum: float
+    above_minimum: bool
+    default: str
+    words: str
+
+
+#: Every numeric option of ``run``, each checked by ``strict_json`` before anything starts.
+NUMBER_OPTIONS: Mapping[str, _NumberRule] = {
+    "workers": _NumberRule(
+        True, 1, MAX_WORKERS, False, "1", f"a whole number from 1 to {MAX_WORKERS}"
+    ),
+    "grace": _NumberRule(False, 0.0, MAX_WAIT_S, False, "5", "seconds from 0 to a day"),
+    "lease": _NumberRule(False, 0.0, MAX_WAIT_S, True, "60", "seconds above 0, at most a day"),
+    "deadline": _NumberRule(
+        False, 0.0, MAX_DEADLINE_S, True, str(MAX_DEADLINE_S), "seconds above 0, at most 8 days"
+    ),
+}
+
+
+def _number(name: str, text: str) -> float | None:
+    """The value of numeric option ``name`` given as ``text``, or ``None`` when it is not a
+    finite number within the option's bounds (``strict_json.whole_in`` and ``real_in``)."""
+    rule = NUMBER_OPTIONS[name]
+    if rule.whole:
+        found = (
+            whole_in(int(text), int(rule.minimum), int(rule.maximum)) if text.isdigit() else None
+        )
+        return None if found is None else float(found)
+    try:
+        value = float(text)
+    except ValueError:
+        return None
+    return real_in(value, rule.minimum, rule.maximum, above_minimum=rule.above_minimum)
+
+
 #: How often ``run`` looks at the worker and at its input.
 POLL_S = 0.05
 #: The exit status of ``run`` when its worker outlived SIGKILL (128 + 9, as a shell says).
@@ -149,15 +202,24 @@ class _Stop:
     """Every way a remote run is told to stop, in one place (the review of #453): the end
     of its input (a cancel, a closed connection or a stopped service), its input silent for
     longer than ``lease_s`` (a connection dropped without being closed, which sshd may never
-    notice), and SIGTERM, SIGINT or SIGHUP to this process. Each sets ``event`` with a
-    ``reason``; ``run_worker`` then cancels the worker and ends its group."""
+    notice), the run's own deadline (``deadline_s`` from the start: the service's time limit
+    plus a margin, so a service that is wedged but still writing cannot keep a run going),
+    and SIGTERM, SIGINT or SIGHUP to this process. Each sets ``event`` with a ``reason``;
+    ``run_worker`` then cancels the worker and ends its group."""
 
-    def __init__(self, lease_s: float, clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(
+        self,
+        lease_s: float,
+        deadline_s: float = 0.0,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         self.event = threading.Event()
         self.reason = ""
         self._lease_s = lease_s
         self._clock = clock
         self._heard = clock()
+        self._deadline_s = deadline_s or MAX_DEADLINE_S
+        self._ends = self._heard + self._deadline_s
 
     def set(self, reason: str) -> None:
         if not self.event.is_set():
@@ -165,8 +227,12 @@ class _Stop:
             self.event.set()
 
     def due(self) -> bool:
-        """Whether the run must stop: told to, or its input silent past the lease."""
-        if not self.event.is_set() and self._clock() - self._heard > self._lease_s:
+        """Whether the run must stop: told to, its input silent past the lease, or past its
+        deadline."""
+        now = self._clock()
+        if now > self._ends:
+            self.set(f"the deadline of {self._deadline_s:g} s passed")
+        elif now - self._heard > self._lease_s:
             self.set(f"no input for {self._lease_s:g} s")
         return self.event.is_set()
 
@@ -225,11 +291,13 @@ def run_worker(
     stream: BinaryIO,
     log: Callable[[str], None],
     lease_s: float = LEASE_S,
+    deadline_s: float = 0.0,
 ) -> int:
     """Runs the worker in ``engine`` until it ends; a stop (``_Stop``: the end of
-    ``stream``, ``stream`` silent for ``lease_s``, or a stop signal) cancels it. Returns its
-    exit status, 128 plus the signal's number for a worker a signal ended."""
-    stop = _Stop(lease_s)
+    ``stream``, ``stream`` silent for ``lease_s``, ``deadline_s`` from the start (0: the
+    longest, ``MAX_DEADLINE_S``), or a stop signal) cancels it. Returns its exit status, 128
+    plus the signal's number for a worker a signal ended."""
+    stop = _Stop(lease_s, deadline_s)
     with stop.on_signals():
         worker = _start_worker(engine, workers)
         stop.watch(stream)
@@ -264,15 +332,15 @@ def _status(code: int | None) -> int:
 
 def _run(arguments: argparse.Namespace, stdin: BinaryIO, err: TextIO) -> int:
     folder = _host_folder(arguments.folder)
-    grace = real_in(arguments.grace, 0.0, MAX_WAIT_S)
-    lease = real_in(arguments.lease, 0.0, MAX_WAIT_S, above_minimum=True)
-    if arguments.workers < 1 or grace is None or lease is None:
-        print(
-            f"--workers must be 1 or more, --grace from 0 and --lease above 0, both at most "
-            f"{MAX_WAIT_S:g} s",
-            file=err,
-        )
+    numbers = {name: _number(name, getattr(arguments, name)) for name in NUMBER_OPTIONS}
+    refused = [name for name, value in numbers.items() if value is None]
+    if refused:
+        for name in refused:
+            print(f"--{name} must be {NUMBER_OPTIONS[name].words}", file=err)
         return EXIT_USAGE
+    workers, grace, lease, deadline = (numbers[name] for name in NUMBER_OPTIONS)
+    assert workers is not None and grace is not None and lease is not None
+    assert deadline is not None
     try:
         data = read_archive(stdin)
         folder.mkdir(parents=True)
@@ -283,7 +351,7 @@ def _run(arguments: argparse.Namespace, stdin: BinaryIO, err: TextIO) -> int:
 
     log = functools.partial(print, file=err, flush=True)
     engine = folder / "engine"
-    return run_worker(engine, arguments.workers, grace, stdin, log, lease)
+    return run_worker(engine, int(workers), grace, stdin, log, lease, deadline)
 
 
 def _send(arguments: argparse.Namespace, stdout: BinaryIO, err: TextIO) -> int:
@@ -311,9 +379,9 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser("check", help="print this host's Ithax version, engines and cores")
     run = commands.add_parser("run", help="receive a run on standard input and run it")
     run.add_argument("folder")
-    run.add_argument("--workers", type=int, default=1)
-    run.add_argument("--grace", type=float, default=CANCEL_GRACE_S)
-    run.add_argument("--lease", type=float, default=LEASE_S)
+    for name, rule in NUMBER_OPTIONS.items():
+        # Text, checked by _number: argparse's float() takes nan and inf (review of #453).
+        run.add_argument(f"--{name}", default=rule.default, help=rule.words)
     commands.add_parser("send", help="write engine/ to standard output").add_argument("folder")
     commands.add_parser("remove", help="remove a run's folder").add_argument("folder")
     return parser

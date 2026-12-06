@@ -42,6 +42,9 @@ const FRACTIONS = [".utilization", ".availability", ".scheduled_fraction"];
 /** Shown for a mean or half-width that `summary.json` gives as `null` (undefined). */
 export const UNDEFINED = "not defined";
 
+/** Shown for a limit's `dual` that the solve does not give: an integer or nonlinear plan. */
+export const NO_DUAL = "not given";
+
 /** `value` to `digits` significant figures, without an exponent: 2200 is "2,200". */
 export function figures(value: number, digits = 3): string {
   if (!Number.isFinite(value)) return String(value);
