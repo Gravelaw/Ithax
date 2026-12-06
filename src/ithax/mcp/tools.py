@@ -38,7 +38,7 @@ from ithax.mcp.limits import RunLimitReached, segment
 from ithax.model.edits import edit_schemas
 from ithax.model.issues import Issue, pointer
 from ithax.model.migration import FORMAT_VERSION
-from ithax.strict_json import is_whole, json_text
+from ithax.strict_json import is_unicode, is_whole, json_text
 
 __all__ = [
     "KINDS",
@@ -62,11 +62,7 @@ def _valid_unicode(text: str) -> bool:
     """Whether ``text`` can be written as UTF-8: no lone surrogate (``"\\ud800"``), which a
     JSON escape can carry but no request, path or result can hold (spec 3 treats such text
     in a request as E184)."""
-    try:
-        text.encode("utf-8")
-    except UnicodeEncodeError:
-        return False
-    return True
+    return is_unicode(text)
 
 
 #: How deep the value of an ``edits`` input may nest: far more than any model needs (a shift

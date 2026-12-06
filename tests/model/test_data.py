@@ -92,6 +92,17 @@ def test_an_index_finds_its_files_by_name(tmp_path: Path) -> None:
     assert index.file("other.csv") is None
 
 
+def test_an_index_finds_a_file_by_its_name_decomposed(tmp_path: Path) -> None:
+    """#260: a model's ``data.file`` written with a decomposed letter (as macOS writes it)
+    names the file stored composed."""
+    composed = entry("zeit\u00e4.csv")
+    (tmp_path / "zeit\u00e4.csv").write_bytes(b"x\n")
+    index = DataIndex(tmp_path, {"zeit\u00e4.csv": composed})
+    assert index.file("zeita\u0308.csv") == composed
+    assert index.current_sha256("zeita\u0308.csv") == index.current_sha256("zeit\u00e4.csv")
+    assert index.current_sha256("zeita\u0308.csv") is not None
+
+
 def test_an_index_with_files_needs_its_folder() -> None:
     with pytest.raises(ValueError, match="needs the data/ folder"):
         DataIndex(None, {"times.csv": entry()})

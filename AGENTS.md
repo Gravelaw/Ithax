@@ -83,6 +83,18 @@ that reads input, and say whether the shared helper was bypassed:
   `fsum` and an `isfinite` of arithmetic in `model/validation`);
 - lone surrogate strings, JSON `null` where an object is expected, duplicate keys, and keys
   such as `constructor` in the interface (helper: `ithax.strict_json.read_json`);
+- text from a multipart form (a file name, a part's value): it skips the JSON reader's
+  Unicode checks, and a charset such as UTF-7 decodes to a lone surrogate; every such value
+  goes through `ithax.service.form_text.form_text` first, and any text is checked with
+  `ithax.strict_json.is_unicode`, never by catching `UnicodeEncodeError` by hand
+  (`tests/test_conventions.py`, `tests/properties/test_form_text_never_raises.py`; PR #480);
+- a rule applied in two places: a data file's name rule lives only in
+  `ithax.model.data_files.file_name_problem` (judged after NFC; the route caps only the form,
+  and data paths are joined from the stored name), and a temporary file's name only in
+  `ithax.files` (`temporary_path`, `is_temporary`, which also takes the files named after a
+  temporary, such as SQLite's journals; tested against real SQLite writes in
+  `tests/sqlite_leftovers.py`); `tests/test_conventions.py` refuses a
+  second copy of either (PR #480);
 - Windows paths without a drive, symlink or junction aliases, `..` after a link
   (helper: `ithax.service.paths.canonical`);
 - loops that never check for cancellation; waits with no time limit: every `join`, `wait`,

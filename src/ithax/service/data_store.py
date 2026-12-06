@@ -42,7 +42,14 @@ from ithax.model.data import (
     read_data_index,
     time_units,
 )
-from ithax.model.data_files import Table, UnreadableData, file_format, file_name_problem, read_table
+from ithax.model.data_files import (
+    Table,
+    UnreadableData,
+    file_format,
+    file_name_problem,
+    normal_file_name,
+    read_table,
+)
 from ithax.model.fit import SCORE, fit_column, histogram
 from ithax.model.issues import Issue, pointer
 from ithax.service.commit import CommitFailed, Planned, replace_in_order
@@ -139,7 +146,9 @@ class DataStore:
     def upload(
         self, pid: str, name: str, raw: bytes, units: Mapping[str, str | None]
     ) -> dict[str, Any]:
-        """Imports the file ``name`` with bytes ``raw``; the entry and its ``preview``."""
+        """Imports the file ``name`` with bytes ``raw``; the entry and its ``preview``. The
+        name is stored composed (``normal_file_name``; #260)."""
+        name = normal_file_name(name)
         problem = file_name_problem(name)
         if problem is not None:
             raise _bad(
@@ -173,9 +182,10 @@ class DataStore:
                 )
             files = dict(current.files)
             files[name] = entry  # in place when it was imported before
+            stored = entry.name  # composed; the name the file is written under
             self._save(
                 folder,
-                [Planned(folder / name, raw)],
+                [Planned(folder / stored, raw)],
                 files.values(),
                 "imported",
             )
@@ -216,14 +226,15 @@ class DataStore:
         """Removes the file ``name`` and its entry; the files that remain."""
         with self.models.settled(pid) as (root, _record):
             folder = self._folder(root)
-            current, _entry = self._entry(folder, name)
-            remaining = [entry for entry in current.entries() if entry.name != name]
+            current, removed = self._entry(folder, name)
+            stored = removed.name  # as stored, whatever the spelling (review of PR #480)
+            remaining = [entry for entry in current.entries() if entry.name != stored]
             self._save(folder, [], remaining, "removed")
             try:
-                (folder / name).unlink(missing_ok=True)
+                (folder / stored).unlink(missing_ok=True)
             except OSError:
                 # The index no longer lists it, so it is not part of the project.
-                _log.warning("The file %s could not be removed.", folder / name, exc_info=True)
+                _log.warning("The file %s could not be removed.", folder / stored, exc_info=True)
             return [entry.as_dict() for entry in remaining]
 
     # --- fitting -----------------------------------------------------------------------
@@ -232,9 +243,10 @@ class DataStore:
         """The candidates fitted to column ``column`` of file ``name``."""
         with self.models.settled(pid) as (root, _record):
             folder = self._folder(root)
-            _current, entry = self._entry(folder, name)
+            current, entry = self._entry(folder, name)
+            path = current.path(name)  # the stored name (review of PR #480)
             try:
-                raw = (folder / name).read_bytes()
+                raw = None if path is None else path.read_bytes()
             except OSError:
                 raw = None
         declared = entry.column(column)
