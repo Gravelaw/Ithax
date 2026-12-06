@@ -49,13 +49,16 @@ def temporary_path(path: Path) -> Path:
     return path.with_name(f".{tag}.{os.getpid()}.{threading.get_ident()}.tmp")
 
 
-# The name ``temporary_path`` gives: ``.<hash>.<process id>.<thread id>.tmp``.
-_TEMPORARY = re.compile(rf"\.[0-9a-f]{{{_TAG_LENGTH}}}\.[0-9]+\.[0-9]+\.tmp")
+# The name ``temporary_path`` gives, ``.<hash>.<process id>.<thread id>.tmp``, or a file
+# named after one: a name it begins, followed by ``-`` (SQLite's ``-journal``, ``-wal`` and
+# ``-shm`` beside a temporary database; review of PR #480).
+_TEMPORARY = re.compile(rf"\.[0-9a-f]{{{_TAG_LENGTH}}}\.[0-9]+\.[0-9]+\.tmp(?:-.*)?", re.DOTALL)
 
 
 def is_temporary(name: str) -> bool:
-    """Whether ``name`` is one ``temporary_path`` gives, so a file of that name is a write
-    in progress or left behind by one that stopped, never part of the folder's content
+    """Whether ``name`` is one ``temporary_path`` gives, or a file named after one (what a
+    library writes beside it, such as SQLite's journal), so a file of that name is part of
+    a write in progress or left behind by one that stopped, never of the folder's content
     (an export leaves it out; review of PR #480)."""
     return _TEMPORARY.fullmatch(name) is not None
 

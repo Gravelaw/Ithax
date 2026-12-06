@@ -7,7 +7,9 @@ names joined by ``/``, except:
 - the run index (``index.sqlite``) and the files kept beside it (its SQLite journal, a
   rebuild in progress): a cache, rebuilt from ``runs/`` when the project is opened;
 - anywhere in the folder, a temporary file of a write in progress or left behind by one
-  that stopped (``ithax.files.is_temporary``: ``.<hash>.<pid>.<thread>.tmp``);
+  that stopped, and the files named after it, such as SQLite's journal of a temporary
+  database (``ithax.files.is_temporary``: ``.<hash>.<pid>.<thread>.tmp`` and
+  ``.<hash>.<pid>.<thread>.tmp-<anything>``);
 - under ``runs/``, everything but the folders of runs that have ended: a run's folder is
   included when the project's run index lists it and the run endpoints show it ``done``,
   ``failed`` or ``cancelled``, so no file a run is still writing is read;

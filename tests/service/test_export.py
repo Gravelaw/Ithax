@@ -36,6 +36,7 @@ from service.test_runs import (
     wait_state,
     waiting,
 )
+from sqlite_leftovers import writes_in_progress
 
 __all__ = ["client", "run_config"]  # fixtures used by name
 
@@ -64,6 +65,22 @@ def test_a_new_project_exports_its_files_byte_for_byte(client: TestClient) -> No
         assert sorted(names) == ["model.json", "project.json"]
         for name in names:
             assert zipped.read(name) == (folder / name).read_bytes()
+
+
+def test_writes_in_progress_are_left_out_whatever_sqlite_writes_beside_them(
+    client: TestClient,
+) -> None:
+    """Review of PR 480: every file a write in progress has on disk, SQLite's journals of
+    a temporary database included, made by SQLite itself in each journal mode at the top
+    of the folder and in ``data/``, is left out; the committed files are all in."""
+    pid = project(client, shop())
+    folder = folder_of(client, pid)
+    (folder / "data").mkdir(exist_ok=True)
+    committed = set(files_under(folder))
+    with writes_in_progress(folder), writes_in_progress(folder / "data"):
+        assert set(files_under(folder)) - committed, "the writes left files"
+        with exported(client, pid) as zipped:
+            assert set(zipped.namelist()) == committed
 
 
 def test_the_export_holds_data_and_ended_runs_but_no_index_and_no_unfinished_run(

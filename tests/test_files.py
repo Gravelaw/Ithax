@@ -16,6 +16,7 @@ from ithax.files import (
     temporary_path,
     write_synced,
 )
+from sqlite_leftovers import writes_in_progress
 
 
 @pytest.fixture
@@ -157,7 +158,27 @@ def test_is_temporary_knows_every_name_temporary_path_gives(tmp_path: Path, targ
 
 @pytest.mark.parametrize(
     "name",
-    ["a.json", ".tmp", ".index.sqlite.1.2.tmp", ".0123456789abcdef.1.2.tmp.csv", "x.1.2.tmp"],
+    [
+        "a.json",
+        ".tmp",
+        ".index.sqlite.1.2.tmp",
+        ".0123456789abcdef.1.2.tmp.csv",
+        "x.1.2.tmp",
+        "x.sqlite-journal",
+        ".0123456789abcdef.1.2.tmpx",
+    ],
 )
 def test_is_temporary_refuses_other_names(name: str) -> None:
     assert not is_temporary(name)
+
+
+def test_is_temporary_knows_what_sqlite_writes_beside_a_temporary_database(
+    tmp_path: Path,
+) -> None:
+    """Review of PR 480: a rebuild of the run index writes a SQLite database at a temporary
+    name, and SQLite writes its journal (or its WAL and shared memory) beside it. Every file
+    in the folder during such writes, in each journal mode, is a temporary."""
+    with writes_in_progress(tmp_path) as databases:
+        names = sorted(path.name for path in tmp_path.iterdir())
+        assert len(names) > len(databases), "SQLite wrote files beside its databases"
+        assert [name for name in names if not is_temporary(name)] == []

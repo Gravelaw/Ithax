@@ -74,7 +74,9 @@ that reads input, and say whether the shared helper was bypassed:
 - a rule applied in two places: a data file's name rule lives only in
   `ithax.model.data_files.file_name_problem` (judged after NFC; the route caps only the form,
   and data paths are joined from the stored name), and a temporary file's name only in
-  `ithax.files` (`temporary_path`, `is_temporary`); `tests/test_conventions.py` refuses a
+  `ithax.files` (`temporary_path`, `is_temporary`, which also takes the files named after a
+  temporary, such as SQLite's journals; tested against real SQLite writes in
+  `tests/sqlite_leftovers.py`); `tests/test_conventions.py` refuses a
   second copy of either (PR #480);
 - Windows paths without a drive, symlink or junction aliases, `..` after a link
   (helper: `ithax.service.paths.canonical`);
