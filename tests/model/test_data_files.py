@@ -71,6 +71,11 @@ def refused(raw: bytes, form: str = "csv") -> UnreadableData:
         "\u00c9t\u00e9 2026.xlsx",
         "\u65e5\u672c.csv",
         "\u0645\u0644\u0641.csv",
+        # Combining marks, which NFC does not compose (review of PR #479): Devanagari
+        # (vowel sign U+0947), Thai and Arabic with harakat.
+        "\u0921\u0947\u091f\u093e.csv",
+        "\u0e02\u0e49\u0e2d\u0e21\u0e39\u0e25.csv",
+        "\u0645\u064e\u0644\u064e\u0641.csv",
     ],
 )
 def test_a_good_file_name_is_accepted(name: str) -> None:

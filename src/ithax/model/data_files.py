@@ -91,8 +91,10 @@ PREVIEW_RECORDS = 10
 
 # Spec 1's number grammar (the JSON number), as in a quantity.
 _NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
-# Besides letters and digits of any script, the characters a file name may hold (#260).
+# Besides letters, marks and numbers of any script, the characters a file name may hold (#260).
 _NAME_MARKS = frozenset(" ._-")
+# The Unicode categories a name's own characters come from: letters, marks, numbers.
+_NAME_CATEGORIES = ("L", "M", "N")
 _EXTENSIONS = (".csv", ".xlsx")
 _DEVICE = re.compile(r"(?:con|prn|aux|nul|com[0-9]|lpt[0-9])", re.IGNORECASE)
 _FLOAT_MAX = sys.float_info.max
@@ -138,22 +140,30 @@ def normal_file_name(name: str) -> str:
     return unicodedata.normalize("NFC", name)
 
 
+def _name_character(char: str) -> bool:
+    """Whether ``char`` is a letter, a mark or a number of any script."""
+    return unicodedata.category(char)[0] in _NAME_CATEGORIES
+
+
 def file_name_problem(name: str) -> str | None:
     """Why ``name`` cannot be the name of an imported file in ``data/``, or ``None``.
 
     The name is taken as it is, never as a path, and judged composed (``normal_file_name``):
-    1 to ``MAX_NAME_LENGTH`` characters of letters and digits of any script (``str.isalnum``),
-    space, ``.``, ``_`` and ``-``, a letter or digit first, ending in ``.csv`` or ``.xlsx``
-    in any case, and not a Windows device name before its first ``.`` (``con.csv`` names the
-    console there). No control, format or other space character can be part of one.
+    1 to ``MAX_NAME_LENGTH`` characters of letters, marks and numbers of any script (Unicode
+    categories L*, M*, N*: combining marks, which NFC does not compose, are part of Hindi,
+    Thai or Arabic words), space, ``.``, ``_`` and ``-``, a letter or number first, ending in
+    ``.csv`` or ``.xlsx`` in any case, and not a Windows device name before its first ``.``
+    (``con.csv`` names the console there). No control, format or other space character can
+    be part of one.
     """
     if not name:
         return "The file has no name."
     name = normal_file_name(name)
     if len(name) > MAX_NAME_LENGTH:
         return f"The file name is {len(name)} characters long; at most {MAX_NAME_LENGTH} are taken."
-    allowed = all(char.isalnum() or char in _NAME_MARKS for char in name)
-    if not (allowed and name[0].isalnum() and name.casefold().endswith(_EXTENSIONS)):
+    allowed = all(_name_character(char) or char in _NAME_MARKS for char in name)
+    first = unicodedata.category(name[0])[0] in ("L", "N")
+    if not (allowed and first and name.casefold().endswith(_EXTENSIONS)):
         return (
             f"The file name '{name}' cannot be used: a name is letters, digits, spaces, "
             "'.', '_' and '-', starts with a letter or a digit and ends in .csv or .xlsx."
