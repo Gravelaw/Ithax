@@ -384,6 +384,14 @@ def _setting(model: Json) -> None:
     assert component(model, "till")["params"]["service"]["mean"] == "2 min"
 
 
+def _setting_removed(model: Json) -> None:
+    assert "pool" not in component(model, "till")["params"]
+
+
+def _experiment_field_removed(model: Json) -> None:
+    assert "seed" not in model["experiments"][0]
+
+
 def _connected(model: Json) -> None:
     assert model["connections"][1] == {"from": "till.out", "to": "bin.in"}
     assert len(model["connections"]) == 2
@@ -454,6 +462,11 @@ APPLIED: list[tuple[str, list[Json], Check]] = [
         [{"edit": "set_setting", "id": "till", "path": "/service/mean", "value": "2 min"}],
         _setting,
     ),
+    (
+        "remove_setting",
+        [{"edit": "remove_setting", "id": "till", "path": "/pool"}],
+        _setting_removed,
+    ),
     ("connect", [BIN, {"edit": "connect", "from": "till.out", "to": "bin.in"}], _connected),
     ("disconnect", [{"edit": "disconnect", "from": "till.out"}], _disconnected),
     (
@@ -470,6 +483,14 @@ APPLIED: list[tuple[str, list[Json], Check]] = [
         _parameter_removed,
     ),
     ("set_experiment", [{"edit": "set_experiment", "id": "long", "length": "40 h"}], _experiment),
+    (
+        "remove_experiment_field",
+        [
+            {"edit": "set_experiment", "id": "base", "seed": 7},
+            {"edit": "remove_experiment_field", "id": "base", "field": "seed"},
+        ],
+        _experiment_field_removed,
+    ),
     (
         "remove_experiment",
         [{"edit": "set_experiment", "id": "long"}, {"edit": "remove_experiment", "id": "base"}],
@@ -576,6 +597,11 @@ REJECTED: list[tuple[str, list[Json]]] = [
     (
         "set_setting: no parent",
         [{"edit": "set_setting", "id": "till", "path": "/arrival/mean", "value": 1}],
+    ),
+    ("remove_setting: missing", [{"edit": "remove_setting", "id": "till", "path": "/nothing"}]),
+    (
+        "remove_experiment_field: missing",
+        [{"edit": "remove_experiment_field", "id": "base", "field": "seed"}],
     ),
     (
         "set_parameter: new without value and type",
