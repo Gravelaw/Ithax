@@ -313,6 +313,20 @@ def nothing_left(text: str) -> bool:
     return True
 
 
+def no_threads_left() -> bool:
+    """Whether no writer is alive now, and every reader of an ssh child ends within
+    ``HOST_ENDS_WITHIN_S``: a reader ends at the end of its pipe, which the stand-in host's
+    own processes may hold briefly after ssh is reaped."""
+    if any(thread.name == remote.SENDER for thread in threading.enumerate()):
+        return False
+    deadline = time.monotonic() + HOST_ENDS_WITHIN_S
+    while any(thread.name == remote.READER for thread in threading.enumerate()):
+        if time.monotonic() >= deadline:  # bound: HOST_ENDS_WITHIN_S
+            return False
+        time.sleep(0.05)  # sleep: polling for the readers' end, with a deadline
+    return True
+
+
 def processes_naming(text: str, *also: str) -> list[int]:
     """The live processes whose command line holds ``text`` and each of ``also``."""
     found = []
@@ -460,7 +474,7 @@ def test_a_step_that_raises_leaves_no_ssh_no_writer_and_no_host_folder(
     assert not (host_run / "1").exists(), log_text(run)
     assert processes_naming(str(host_run), "fake_ssh.py") == []  # ssh: reaped at once
     assert nothing_left(str(host_run))  # the host side: ends on the end of its input
-    assert not [thread for thread in threading.enumerate() if thread.name == remote.SENDER]
+    assert no_threads_left()
     assert not (run.folder / "worker.lock").exists()
 
 
@@ -474,7 +488,7 @@ def test_a_removal_that_raises_hides_nothing_of_the_run(
     assert run.execute() == "failed"
     assert manifest(run)["error"]["code"] == "E190"
     assert nothing_left(str(tmp_path / "host" / run.run_id))
-    assert not [thread for thread in threading.enumerate() if thread.name == remote.SENDER]
+    assert no_threads_left()
     assert not (run.folder / "worker.lock").exists()
 
 
@@ -551,6 +565,7 @@ def test_a_stall_in_any_phase_cannot_hold_up_a_stop(
     if stop == "time limit":
         assert found["error"]["code"] == "E192"
     assert nothing_left(str(tmp_path / "host" / run.run_id))
+    assert no_threads_left()
     assert not (run.folder / "worker.lock").exists()
 
 

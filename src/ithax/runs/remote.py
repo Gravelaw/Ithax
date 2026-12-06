@@ -83,6 +83,8 @@ DEADLINE_MARGIN_S = 60.0
 KILL_WAIT_S = 5.0
 #: The name of a run connection's writer thread.
 SENDER = "ithax-remote-send"
+#: The name of every thread that reads an ssh child's output or standard error.
+READER = "ithax-remote-read"
 #: The most the run connection's writer writes at once.
 WRITE_CHUNK = 64 * 1024
 #: How often the run connection is looked at.
@@ -252,8 +254,8 @@ def _collect(process: subprocess.Popen[bytes]) -> tuple[dict[str, bytes], list[t
     """Threads that read the child's output and standard error to their ends."""
     chunks: dict[str, bytes] = {}
     readers = [
-        _thread(_read_all, process.stdout, chunks, "out"),
-        _thread(_read_all, process.stderr, chunks, "err"),
+        _thread(_read_all, process.stdout, chunks, "out", name=READER),
+        _thread(_read_all, process.stderr, chunks, "err", name=READER),
     ]
     return chunks, readers
 
@@ -290,8 +292,8 @@ class _Connection:
         framed = str(len(archive)).encode("ascii") + b"\n" + archive
         self._threads = [
             _thread(self._send, framed, name=SENDER),
-            _thread(self._read_lines),
-            _thread(self._read_stderr),
+            _thread(self._read_lines, name=READER),
+            _thread(self._read_stderr, name=READER),
         ]
 
     def _send(self, framed: bytes) -> None:
