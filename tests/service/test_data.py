@@ -959,3 +959,19 @@ def test_a_fit_refuses_an_encoding_or_delimiter_outside_the_lists_with_e189(
     response = client.post(f"/v1/projects/{pid}/data/a.csv/fit", json={"column": "x"})
     body = refusal(response, 400, "E189", "/column")
     assert repr(value) in body["issues"][0]["message"]
+
+
+@pytest.mark.parametrize("value", [b"\xff", b"\xed\xa0\x80", b"utf-8\x00", b"x" * 60_000])
+@pytest.mark.parametrize("part", ["encoding", "delimiter"])
+def test_hostile_bytes_in_an_encoding_or_delimiter_part_are_e184(
+    client: TestClient, part: str, value: bytes
+) -> None:
+    """Bytes that are not UTF-8, a lone surrogate's encoding or a long value are refused
+    at the part, and the answer is JSON."""
+    pid = project(client)
+    response = client.post(
+        f"/v1/projects/{pid}/data",
+        files=[("file", ("a.csv", b"x\n1\n", "text/csv")), (part, (None, value))],
+    )
+    body = refusal(response, 400, "E184", f"/{part}")
+    assert len(body["issues"][0]["message"]) < 500

@@ -125,17 +125,17 @@ class ReadOptions:
 
 def parse_options(encoding: str | None, delimiter: str | None) -> ReadOptions:
     """The upload's parts ``encoding`` and ``delimiter`` checked against the lists; E184
-    at the part for another value."""
+    at the part for another value, which the message does not repeat (it may be long)."""
     if encoding is not None and encoding not in ENCODINGS:
         raise _bad(
             "/encoding",
-            f"The encoding '{encoding}' is not one a CSV file is read with.",
+            "The part 'encoding' does not name an encoding a CSV file is read with.",
             "Choose one of: " + ", ".join(ENCODINGS) + ".",
         )
     if delimiter is not None and delimiter not in DELIMITERS:
         raise _bad(
             "/delimiter",
-            f"The delimiter {delimiter!r} is not one a CSV file is split at.",
+            "The part 'delimiter' is not a delimiter a CSV file is split at.",
             "Choose a comma, a semicolon, a tab or a vertical bar.",
         )
     return ReadOptions(encoding, delimiter)
