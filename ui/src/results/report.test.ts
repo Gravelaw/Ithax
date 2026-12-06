@@ -78,12 +78,16 @@ describe("the report", () => {
         "Status: optimal",
         "Goal: 2,200",
         "chairs: 24",
-        "wood: fully used, slack 0",
+        "wood: fully used, slack 0, goal change per unit more 1",
+        "labour: fully used, slack 0, goal change per unit more 4",
       ]),
     );
     const bare = texts(reportBlocks({ constraints: { a: { tight: false, slack: null } } }, [], []));
     expect(bare).toEqual(
-      expect.arrayContaining(["Goal: not defined", "a: not fully used, slack not defined"]),
+      expect.arrayContaining([
+        "Goal: not defined",
+        "a: not fully used, slack not defined, goal change per unit more not given",
+      ]),
     );
   });
 
