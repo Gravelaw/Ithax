@@ -55,6 +55,7 @@ def _document(domain: str, times: dict[str, Any]) -> dict[str, Any]:
 # The two inputs of the review of PR #456.
 @example("system_dynamics", {"length": "200 d", "time_step": "1e-99999999999999999999 s"})
 @example("agent", {"length": "1e312 s", "time_step": "1 s"})
+@example("agent", {"length": "1 s", "time_step": "0.3 s", "warmup": "1e-400 s"})
 @given(
     st.sampled_from(["system_dynamics", "agent"]),
     st.fixed_dictionaries(
@@ -67,6 +68,10 @@ def test_any_times_give_a_model_or_an_issue(domain: str, times: dict[str, Any]) 
         times["warmup"] = None  # not allowed there: E100, which stops before the times
     result = load_document(_document(domain, times), engines=ENGINES)
     assert result.model is not None or result.issues
+    # A stepped model that loads has its exact grid, so its step checks ran (review of
+    # PR #456: an unreadable warm-up once skipped them).
+    if result.model is not None:
+        assert all(experiment.grid is not None for experiment in result.model.experiments)
 
 
 @given(TIMES.filter(lambda text: text is not None))
