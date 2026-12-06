@@ -36,7 +36,10 @@ def main(arguments: list[str]) -> int:
         print(f"ssh: connect to host {destination} port 22: Connection refused", file=sys.stderr)
         return 255
     if destination == "badsend" and action == "send":
-        archive = io.BytesIO()  # an archive, but without engine/
+        # The real send runs (and removes the host's folder, as a host does); what reaches
+        # this side is replaced by an archive without engine/.
+        subprocess.run(["sh", "-c", command], env=_environment(), capture_output=True, check=False)
+        archive = io.BytesIO()
         with tarfile.open(fileobj=archive, mode="w:") as writing:
             member = tarfile.TarInfo("other.txt")
             writing.addfile(member, io.BytesIO(b""))
@@ -51,10 +54,15 @@ def main(arguments: list[str]) -> int:
     if destination == "silent" and action == "check":
         time.sleep(30)  # sleep: a host that never answers, until the caller's timeout
         return 0
+    return subprocess.call(["sh", "-c", command], env=_environment())
+
+
+def _environment() -> dict[str, str]:
+    """This process's environment, with the test adapters' folders first on PYTHONPATH."""
     environment = dict(os.environ)
     paths = [str(HERE / "remote_site"), str(HERE), environment.get("PYTHONPATH", "")]
     environment["PYTHONPATH"] = os.pathsep.join(path for path in paths if path)
-    return subprocess.call(["sh", "-c", command], env=environment)
+    return environment
 
 
 if __name__ == "__main__":

@@ -256,7 +256,7 @@ def test_ssh_gone_after_the_check_or_a_stuck_host_fails_the_run(
     target.remote.ssh = Ssh(program=(str(tmp_path / "no-ssh"),))
     assert run.execute() == "failed" and manifest(run)["error"]["code"] == "E190"
     assert "ssh could not be started" in log_text(run)
-    monkeypatch.setattr(remote, "TRANSFER_TIMEOUT_S", 0.5)
+    monkeypatch.setattr(remote, "REMOVE_TIMEOUT_S", 0.5)
     run = remote_target(tmp_path / "b", DummyAdapter(), "stuck").create(remote_document(), "base")
     assert run.execute() == "failed"
     assert "was not removed" in log_text(run)
@@ -379,3 +379,45 @@ def test_nothing_is_written_once_stopped() -> None:
     connection.stop()
     assert connection._write(b"late") is False
     assert connection.end(5) == 0
+
+
+def _raising(run: Any, *_: object) -> None:
+    raise RuntimeError("a progress hook failed")
+
+
+def _cancelling(run: Any, *_: object) -> None:
+    run.cancel()
+
+
+#: Every way a remote run ends: the host adapter, the destination, the target's options,
+#: the final state and the error code (None when done or cancelled). A new way out is one
+#: more row (the reviews of #481: the host's folder was left behind on two of them).
+ENDINGS: dict[str, tuple[str, str, dict[str, Any], str, str | None]] = {
+    "finished": ("DummyAdapter", "testhost", {}, "done", None),
+    "send fails": ("DummyAdapter", "nosend", {}, "failed", "E190"),
+    "results unusable": ("DummyAdapter", "badsend", {}, "failed", "E190"),
+    "connection lost": ("DummyAdapter", "dropping", {}, "failed", "E190"),
+    "engine error": ("FailingAdapter", "testhost", {}, "failed", "E190"),
+    "run-time issue": ("IssueAdapter", "testhost", {}, "failed", "E196"),
+    "hook raises": ("SlowAdapter", "testhost", {"on_progress": _raising}, "failed", "E190"),
+    "cancel": ("SlowAdapter", "testhost", {"on_progress": _cancelling}, "cancelled", None),
+    "time limit": ("SlowAdapter", "testhost", {"limits": Limits(time_s=1.0)}, "failed", "E192"),
+}
+
+
+@pytest.mark.parametrize("ending", list(ENDINGS))
+def test_every_ending_removes_the_host_folder_and_releases_the_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ending: str
+) -> None:
+    host_adapter, destination, options, state, code = ENDINGS[ending]
+    monkeypatch.setenv("ITHAX_TEST_ADAPTER", host_adapter)
+    adapter = IssueAdapter() if host_adapter == "IssueAdapter" else DummyAdapter()
+    run = remote_target(tmp_path, adapter, destination, **options).create(remote_document(), "base")
+    assert run.execute() == state
+    found = manifest(run)
+    assert found["state"] == state
+    assert (found.get("error") or {}).get("code") == code
+    host_run = tmp_path / "host" / run.run_id
+    assert not (host_run / "1").exists(), log_text(run)
+    assert processes_naming(str(host_run)) == []
+    assert not (run.folder / "worker.lock").exists()

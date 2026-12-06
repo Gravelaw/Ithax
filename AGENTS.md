@@ -46,6 +46,19 @@ that reads input, and say whether the shared helper was bypassed:
   above 2⁵³ is a fraction decoded exactly (`tests/test_conventions.py` flags a margin
   compared with 0 elsewhere in `ithax.runs`, and a bare `float()` in `runs/search.py` and
   `runs/pareto.py`; `tests/properties/test_constraint_margins.py`; PR #405);
+- a written number read exactly (a `Decimal` or a `Fraction` from model text) without the
+  guard a quantity's own reading applies: a decimal exponent beyond `Decimal`'s range
+  raises, and an exact value larger than a float reaches a float conversion; read a time
+  exactly only through `ithax.model.units.exact_magnitude`, and only once the same text has
+  read as a quantity; a time that reads as a quantity but not exactly is refused with an
+  issue, never left out of the checks that need it; and a stepped experiment's times are
+  compared only through `ithax.model.validation.experiments.compared_times`, never as
+  floats (`tests/properties/test_stepped_times_never_raise.py`,
+  `tests/model/test_exact_time_comparisons.py`; PR #456, four findings);
+- a group of validation checks that a model of one domain runs and another silently
+  skips: every group of the meaning pass is a row of `ithax.model.validation.passes.PASSES`,
+  applied to stepped models or exempt with its reason and spec line, and a new group is a
+  new row (`tests/model/test_validation_passes.py`; PR #456, four findings);
 - a walk over a tree whose depth the input sets, such as a system dynamics expression of
   many terms, which the parser accepts flat but which is one level deep per term: walk it
   with a stack, never by recursion (nor by a dataclass's own `==` or `hash`), and write

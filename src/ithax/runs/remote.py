@@ -65,6 +65,8 @@ __all__ = [
 CHECK_TIMEOUT_S = 30.0
 #: How long bringing the results back, or removing the host's folder, may take.
 TRANSFER_TIMEOUT_S = 600.0
+#: How long removing the host's folder may take.
+REMOVE_TIMEOUT_S = 30.0
 #: ``ssh``'s exit status when SSH itself failed (``ssh(1)``, "EXIT STATUS").
 SSH_FAILED = 255
 #: How much of ``ssh``'s standard error is kept for ``log.txt``.
@@ -348,24 +350,37 @@ class RemoteRun(LocalRun):
         except OSError:
             return engine_error(self._adapter.name), "ssh could not be started"
         self.log(f"remote worker started in {folder}")
+        sent = False
+        try:
+            failure, sent = self._through(connection, folder, workdir)
+        finally:
+            # The host's folder has this one owner (reviews of #481): it is removed on every
+            # way out that has not already removed it by sending the results back.
+            if not sent:
+                self._remove(folder)
+        return failure
+
+    def _through(
+        self, connection: _Connection, folder: str, workdir: Path
+    ) -> tuple[tuple[Issue, str] | None, bool]:
+        """Follows the connection to its end and brings the results back when the worker
+        finished: the failure, if any, and whether the host sent the results (which also
+        removed its folder)."""
         try:
             issue, exceeded = self._follow(connection)
         except BaseException:
-            # Whatever failed here (a hook, the manifest), nothing of the run may outlive it:
-            # ssh is ended, so is the host's worker, and the host's folder is removed.
+            # Whatever failed here (a hook, the manifest), ssh and the host's worker end.
             self._cancel.set()
             connection.stop()
             connection.process.kill()
             connection.end(self._target.kill_grace_s)
-            self._remove(folder)
             raise
         status = connection.end(self._target.kill_grace_s)
         self.log(f"remote worker ended, exit status {status}")
         failure = self._outcome(status, issue, exceeded, connection.error_text())
         if failure is None and status == EXIT_DONE and not self._cancel.is_set():
             return self._fetch(folder, workdir)
-        self._remove(folder)
-        return failure
+        return failure, False
 
     def _follow(self, connection: _Connection) -> tuple[dict[str, Any] | None, str | None]:
         """Reads the connection's lines until it ends; the issue line's issue, if any, and
@@ -431,9 +446,11 @@ class RemoteRun(LocalRun):
             return engine_error(engine), "the SSH connection failed:\n" + errors
         return engine_error(engine), f"the remote worker ended with status {status}:\n{errors}"
 
-    def _fetch(self, folder: str, workdir: Path) -> tuple[Issue, str] | None:
-        """Brings ``engine/`` back into ``workdir``; E190 when it cannot."""
+    def _fetch(self, folder: str, workdir: Path) -> tuple[tuple[Issue, str] | None, bool]:
+        """Brings ``engine/`` back into ``workdir``: E190 when it cannot, and whether the
+        host sent it (``send`` removes the host's folder once it has)."""
         command = self._remote.ssh.command(self._remote.host, ["send", folder])
+        sent = False
         try:
             done = subprocess.run(
                 command, capture_output=True, timeout=TRANSFER_TIMEOUT_S, check=False
@@ -442,6 +459,7 @@ class RemoteRun(LocalRun):
                 raise OSError(
                     f"status {done.returncode}: " + done.stderr.decode("utf-8", errors="replace")
                 )
+            sent = True
             received = self.folder / "received"
             try:
                 unpack(done.stdout, received)
@@ -449,18 +467,19 @@ class RemoteRun(LocalRun):
             finally:  # nothing of a failed transfer stays in the run folder
                 shutil.rmtree(received, ignore_errors=True)
         except Exception as problem:
-            return engine_error(
-                self._adapter.name
-            ), f"bringing the results back failed: {problem!r}"
+            failed = engine_error(self._adapter.name)
+            return (failed, f"bringing the results back failed: {problem!r}"), sent
         self.log("remote results received")
-        return None
+        return None, True
 
     def _remove(self, folder: str) -> None:
-        """Removes the host's folder, as far as the host can be reached."""
+        """Removes the host's folder, as far as the host can be reached within
+        ``REMOVE_TIMEOUT_S``; a failure is logged, never raised, so it hides no error of the
+        run's own."""
         command = self._remote.ssh.command(self._remote.host, ["remove", folder])
         try:
-            subprocess.run(command, capture_output=True, timeout=TRANSFER_TIMEOUT_S, check=False)
-        except (OSError, subprocess.TimeoutExpired) as problem:
+            subprocess.run(command, capture_output=True, timeout=REMOVE_TIMEOUT_S, check=False)
+        except Exception as problem:  # broad: the run's own outcome or error must stand
             self.log(f"the remote folder {folder} was not removed: {problem!r}")
 
 
