@@ -1176,3 +1176,65 @@ def test_temporary_names_are_made_and_recognised_only_in_files() -> None:
         if path != TEMPORARY_NAMES and re.search(r"[\"'][^\"'\n]*\.tmp\b", path.read_text("utf-8"))
     ]
     assert found == []
+
+
+#: The methods that make a class in tests an engine adapter stub.
+ADAPTER_METHODS = {"translate", "run", "collect"}
+#: Writes that a reader polling for the file can catch half done (#464).
+PARTIAL_WRITES = {"write_text", "write_bytes"}
+
+
+def partial_writes_in_adapter_stubs(source: str) -> list[tuple[str, int]]:
+    """Each (class, line) where an adapter stub in ``source`` (a class with ``translate``,
+    ``run`` and ``collect``) writes a file with ``write_text`` or ``write_bytes``."""
+    found: list[tuple[str, int]] = []
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.ClassDef):
+            continue
+        methods = {item.name for item in node.body if isinstance(item, ast.FunctionDef)}
+        bases = {base.id for base in node.bases if isinstance(base, ast.Name)}
+        if not (ADAPTER_METHODS <= methods or bases & ADAPTER_STUB_NAMES or methods & {"work"}):
+            continue
+        for inner in ast.walk(node):
+            if isinstance(inner, ast.Attribute) and inner.attr in PARTIAL_WRITES:
+                found.append((node.name, inner.lineno))
+    return found
+
+
+#: Base classes of the stubs whose own classes override only some of the methods.
+ADAPTER_STUB_NAMES = {
+    "DummyAdapter",
+    "SearchAdapter",
+    "GatedAdapter",
+    "HighsAdapter",
+    "ProcessAdapter",
+    "GroupLeavingAdapter",
+}
+
+
+def test_adapter_stubs_write_their_records_atomically() -> None:
+    """#464: a test polls for a stub's record and then reads it, so a stub writes every
+    record through ``ithax.files.atomic_write``; a ``write_text`` could be read half done."""
+    found = [
+        f"{path.relative_to(TESTS)}:{line} in {name}"
+        for path in sorted(TESTS.rglob("*.py"))
+        for name, line in partial_writes_in_adapter_stubs(path.read_text(encoding="utf-8"))
+    ]
+    assert found == []
+
+
+def test_the_stub_check_finds_a_partial_write() -> None:
+    stub = (
+        "class Stub:\n"
+        "    def translate(self): pass\n"
+        "    def run(self, workdir):\n"
+        "        (workdir / 'x').write_text('1')\n"
+        "    def collect(self): pass\n"
+        "class Child(DummyAdapter):\n"
+        "    def work(self, workdir):\n"
+        "        (workdir / 'y').write_bytes(b'')\n"
+        "class NotAStub:\n"
+        "    def save(self, path):\n"
+        "        path.write_text('fine')\n"
+    )
+    assert partial_writes_in_adapter_stubs(stub) == [("Stub", 4), ("Child", 8)]
