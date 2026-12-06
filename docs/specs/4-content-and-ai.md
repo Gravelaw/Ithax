@@ -1,6 +1,6 @@
 # Spec 4: Content, Learning and AI Access
 
-> Version 1.6 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.7 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 This spec covers what makes the tool usable by non-experts: ready-made templates, lessons, findings in plain language, and an MCP server so any assistant can build and run models.
 
@@ -173,7 +173,7 @@ Thresholds are defaults, checked on the ten templates at M10 and kept (AKS-125, 
 | `bottleneck` | A server has the highest utilization in the model (ties: the longest mean wait) and it is at least 0.85; utilization is relative to available capacity (spec 2), so a failing or part-time server is judged on the time it could work | "{server} is the bottleneck: busy {utilization} of the time, with an average wait of {wait}." |
 | `unstable` | Validation raised W201; the finding restates it in plain language for the affected server (one computation, not two) | "{server} cannot keep up. Work arrives faster than it can be done, so the queue will keep growing." |
 | `idle_capacity` | A server's utilization (relative to available capacity) is below 0.30 and the server has no `schedule` | "{server} is idle {idle} of the time." |
-| `pool_use` | A resource pool's utilization (relative to its available capacity, spec 2) is at least 0.85, the `bottleneck` threshold; or it is below 0.30, the `idle_capacity` threshold, and the pool has no `schedule`. Each pool is judged on its own, in each scenario (M8-5, M10-67; M19, #257) | "{pool} is busy {utilization} of the time: {servers} wait for its units." or "{pool} is idle {idle} of the time." |
+| `pool_use` | A resource pool's utilization (relative to its available capacity, spec 2) is at least 0.85, the `bottleneck` threshold; or it is below 0.30, the `idle_capacity` threshold, and the pool has no `schedule`. Each pool is judged on its own, in each scenario (M8-5, M10-67; M19, #257) | "{pool} is busy {utilization} of the time: {servers} wait for its units." ("{server} waits" when one server uses the pool; #425) or "{pool} is idle {idle} of the time." |
 | `not_enough_runs` | For each key metric (every metric named in an objective or constraint, every `<sink>.throughput` and `<sink>.cycle_time.mean`, and `<server>.wait.mean` for the server with the highest utilization): the half-width exceeds 10% of the mean and the mean is at least 60 s (time metrics) or 1 per hour (throughput). One finding per run and scenario, listing the metrics. When two scenarios are compared, it also fires for a key metric whose paired-difference interval includes zero and has a half-width above 10% of the smaller mean | "The estimates for {metrics} are still uncertain: {metric} is {mean} plus or minus {half_width}. About {n_required} replications would be needed for a 10% interval." or "{scenario_a} and {scenario_b} cannot be told apart on {metric} yet." |
 | `sketch_preview` | The run is at `sketch` fidelity (spec 2 "Fidelity for process models"; #253), always, whatever its numbers; it comes first | "A sketch preview: {n} replications of the {requested} asked for, so these numbers are rough. Run at Standard fidelity for the answer." |
 | `optimization_result` | An optimization finishes | "Best found: {settings}. {metric} improved from {before} to {after}." where {before} is the baseline candidate's confirmed objective |
@@ -357,3 +357,4 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-12-04, M18 (#253; judge decision on #364): "Finding rules" adds `sketch_preview`, given first for every `sketch` run, with its fixtures. Version 1.4.
 - 2026-12-04, a Pareto search (#350, B1; M20): `optimization_result` for a search with several objectives names its front, at most 10 settings, and repeats the result's `front_basis`; the evidence adds `front`. Version 1.5.
 - 2026-12-05, pymoo's NSGA-II (#401, owner decision #233; M20): `optimization_result` gives a search whose `method` is `pymoo` the same "best of those tried" sentence as an Optuna search. Version 1.6.
+- 2026-12-06, `pool_use` wording (#425, M21): a busy pool used by one server says "{server} waits for its units". Version 1.7.

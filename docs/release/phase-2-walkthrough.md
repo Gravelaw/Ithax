@@ -308,7 +308,7 @@ M19 #257: the finding rule `pool_use` judges a resource pool's utilization, at t
 
 **Expected.** Findings now include "Bottleneck" (server_b, 75%) and two "Pool use" findings:
 
-> pool_a is busy 75% of the time: server_a wait for its units.
+> pool_a is busy 75% of the time: server_a waits for its units.
 
 and the same for `pool_b`. The known answer for both pools is 75% busy (`benchmarks/resource_pool/expected.json`); seen in the check run: "pool_a: busy share 75% ± 0.32%", "pool_b: busy share 75% ± 0.198%".
 

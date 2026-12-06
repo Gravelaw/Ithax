@@ -985,6 +985,20 @@ def test_a_busy_pool_names_the_servers_that_wait_for_it() -> None:
     assert finding.evidence == {"nurses.utilization": pytest.approx(0.889, abs=0.001)}
 
 
+def test_a_busy_pool_used_by_one_server_says_it_waits() -> None:
+    """#425: one server "waits", not "wait"."""
+
+    def one_user(document: dict[str, Any]) -> None:
+        for component in document["components"]:
+            if component["id"] == "treatment_rooms":
+                del component["params"]["pool"]
+
+    summary, model = read_run("pool_use_fires", one_user)
+    assert texts(find(summary, model), "pool_use") == [
+        "nurses is busy 89% of the time: exam_rooms waits for its units."
+    ]
+
+
 def test_a_pool_at_0_80_is_silent_and_the_threshold_moves_it() -> None:
     summary, model = read_run("pool_use_silent")
     assert "pool_use" not in rules_of(find(summary, model, Thresholds()))
