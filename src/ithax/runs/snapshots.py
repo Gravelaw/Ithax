@@ -27,8 +27,8 @@ import numpy
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from ithax.model.data import DataIndex, fits_in_seconds
-from ithax.model.data_files import UnreadableData, read_table
+from ithax.model.data import DataFile, DataIndex, fits_in_seconds
+from ithax.model.data_files import UnreadableData
 from ithax.model.issues import Issue, pointer
 from ithax.model.model import Model
 from ithax.model.units import Dimension, parse_quantity
@@ -74,6 +74,10 @@ class ColumnSnapshot:
     # The setting's dimension from the catalogue (#358): validation lets a unit through only
     # for a time, so a column of plain numbers is kept as it is.
     dimension: Dimension = Dimension.TIME
+    # What the file was read with (#260): a CSV's encoding and delimiter, ``None`` for an
+    # Excel file; the manifest records them, so one SHA-256 stands for one reading.
+    encoding: str | None = None
+    delimiter: str | None = None
 
     def seconds(self) -> Values:
         """The values in SI units: times in seconds, plain numbers as they are."""
@@ -81,7 +85,7 @@ class ColumnSnapshot:
             return self.values
         return self.values * parse_quantity(f"1 {self.unit}", self.dimension).magnitude
 
-    def record(self) -> dict[str, str]:
+    def record(self) -> dict[str, str | None]:
         """The manifest's ``data_files`` entry of this reference."""
         return {
             "component": self.component,
@@ -89,6 +93,8 @@ class ColumnSnapshot:
             "file": self.file,
             "column": self.column,
             "sha256": self.sha256,
+            "encoding": self.encoding,
+            "delimiter": self.delimiter,
         }
 
 
@@ -129,7 +135,19 @@ def read_columns(
             continue
         column = entry.column(reference.column)
         assert column is not None and column.type == "number"  # validated against `data`
-        values = _column_values(read[0], entry.format, reference.column)
+        unlisted = entry.unlisted()
+        if unlisted is not None:  # an encoding or delimiter the index misnames (#260)
+            issues.append(
+                Issue(
+                    code=unlisted.code,
+                    component=component_id,
+                    path=pointer(*at, "column"),
+                    message=f"In {where}, {unlisted.message}",
+                    hint=unlisted.hint,
+                )
+            )
+            continue
+        values = _column_values(read[0], entry, reference.column)
         if values is None:  # the bytes hashed as imported, so they read as imported
             issues.append(
                 _issue(
@@ -164,6 +182,7 @@ def read_columns(
                 column.unit,
                 values,
                 found.dimension,
+                *entry.read_with(),
             )
         )
     return tuple(columns), tuple(issues)
@@ -179,9 +198,11 @@ def _read_file(data: DataIndex, name: str) -> tuple[bytes, str] | None:
     return raw, hashlib.sha256(raw).hexdigest()
 
 
-def _column_values(raw: bytes, form: str, name: str) -> Values | None:
+def _column_values(raw: bytes, entry: DataFile, name: str) -> Values | None:
+    """The values of the column ``name`` of ``raw`` read as ``entry`` records it (its
+    encoding and delimiter), or ``None`` when it is not a column of numbers."""
     try:
-        table = read_table(raw, form)
+        table = entry.read(raw)
     except UnreadableData:
         return None
     column = next((item for item in table.columns if item.name == name), None)

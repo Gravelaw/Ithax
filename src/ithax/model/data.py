@@ -33,11 +33,15 @@ import numpy
 
 from ithax.model.data_files import (
     COLUMN_TYPES,
+    DELIMITERS,
+    ENCODINGS,
     FORMATS,
     ColumnType,
     ColumnValues,
     Table,
+    UnreadableData,
     file_name_problem,
+    read_table,
 )
 from ithax.model.units import PHASE_1_UNITS, Dimension, QuantityError, parse_quantity
 from ithax.strict_json import MAX_WHOLE, encode_json, read_json_file, real_in, whole_in
@@ -95,7 +99,10 @@ class DataFile:
     """One imported file of ``data/``: its name in the folder, its columns, and the
     SHA-256 of its bytes when it was imported (lower-case hexadecimal); with its format,
     the worksheet read (``None`` for a CSV), its size in bytes, its number of records and
-    when it was imported (spec 3 ``GET .../data``)."""
+    when it was imported (spec 3 ``GET .../data``). A CSV's ``encoding`` and ``delimiter``
+    are the ones it was read with (``None`` for an Excel file); an entry written before
+    they were recorded has ``None``, read as UTF-8 and a comma. A value outside
+    ``ENCODINGS`` or ``DELIMITERS`` is kept as written, and ``read`` refuses it (E189)."""
 
     name: str
     columns: tuple[DataColumn, ...]
@@ -105,6 +112,8 @@ class DataFile:
     size: int = 0
     rows: int = 0
     imported: str = ""
+    encoding: str | None = None
+    delimiter: str | None = None
 
     def __post_init__(self) -> None:
         _check_name(self.name)
@@ -115,12 +124,49 @@ class DataFile:
         """The column called ``name``, or ``None``."""
         return next((column for column in self.columns if column.name == name), None)
 
+    def unlisted(self) -> UnreadableData | None:
+        """E189 when the index records an encoding or delimiter for this CSV that is not
+        one of ``ENCODINGS`` and ``DELIMITERS``: the file is not read with another one."""
+        if self.format != "csv":
+            return None
+        for kind, value, listed in (
+            ("encoding", self.encoding, ENCODINGS),
+            ("delimiter", self.delimiter, DELIMITERS),
+        ):
+            if value is not None and value not in listed:
+                return UnreadableData(
+                    f"the column index records the {kind} {value!r} for '{self.name}', "
+                    "which is not one a CSV file is read with.",
+                    "Import the file again, choosing its encoding and delimiter.",
+                )
+        return None
+
+    def read(self, raw: bytes) -> Table:
+        """The bytes ``raw`` of this file read as it was imported: a CSV in its recorded
+        encoding and at its recorded delimiter (UTF-8 and a comma when none is recorded).
+        ``UnreadableData`` (E189) for content that cannot be used, and for an encoding or
+        delimiter that ``unlisted`` refuses."""
+        problem = self.unlisted()
+        if problem is not None:
+            raise problem
+        encoding, delimiter = self.read_with()
+        return read_table(raw, self.format, encoding=encoding, delimiter=delimiter)
+
+    def read_with(self) -> tuple[str | None, str | None]:
+        """The encoding and delimiter this file is read with: the recorded ones, UTF-8 and
+        a comma for a CSV that records none, ``None`` and ``None`` for an Excel file."""
+        if self.format != "csv":
+            return None, None
+        return self.encoding or "utf-8", self.delimiter or ","
+
     def as_dict(self) -> dict[str, Any]:
         """The file as the index and ``GET .../data`` write it."""
         return {
             "name": self.name,
             "format": self.format,
             "sheet": self.sheet,
+            "encoding": self.encoding,
+            "delimiter": self.delimiter,
             "size": self.size,
             "sha256": self.sha256,
             "imported": self.imported,
@@ -209,6 +255,8 @@ def new_entry(
         size=len(raw),
         rows=table.records,
         imported=imported,
+        encoding=table.encoding,
+        delimiter=table.delimiter,
     )
 
 
@@ -254,6 +302,8 @@ def read_data_index(folder: Path) -> DataIndex:
 
 
 _ENTRY_KEYS = {"name", "format", "sheet", "size", "sha256", "imported", "rows", "columns"}
+# Written since the encodings were recorded (M21, #260); an older entry lacks them.
+_CSV_KEYS = {"encoding", "delimiter"}
 _COLUMN_KEYS = {"name", "type", "unit", "largest"}
 
 
@@ -274,9 +324,14 @@ def _files(document: object) -> list[DataFile]:
 
 
 def _entry(entry: object) -> DataFile:
-    if not isinstance(entry, dict) or set(entry) != _ENTRY_KEYS:
+    if not isinstance(entry, dict) or not _ENTRY_KEYS <= set(entry) <= _ENTRY_KEYS | _CSV_KEYS:
         raise ValueError("not a file entry")
     name, form, sheet = entry["name"], entry["format"], entry["sheet"]
+    encoding, delimiter = entry.get("encoding"), entry.get("delimiter")
+    if not all(
+        item is None or (form == "csv" and isinstance(item, str)) for item in (encoding, delimiter)
+    ):
+        raise ValueError("not an encoding or delimiter")
     if not isinstance(name, str) or file_name_problem(name) is not None:
         raise ValueError("not a file name")
     if form not in FORMATS:
@@ -295,7 +350,7 @@ def _entry(entry: object) -> DataFile:
     read = tuple(_column(column) for column in columns)
     if len({column.name for column in read}) != len(read):
         raise ValueError("a column named twice")
-    return DataFile(name, read, sha256, form, sheet, size, rows, imported)
+    return DataFile(name, read, sha256, form, sheet, size, rows, imported, encoding, delimiter)
 
 
 def _column(column: object) -> DataColumn:

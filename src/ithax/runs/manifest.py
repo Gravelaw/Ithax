@@ -10,7 +10,8 @@ only.
 
 Times are ISO 8601 UTC to the millisecond, ending in ``Z``. ``fraction`` is the run's
 progress: 0 when queued, then each progress fraction, 1 at ``done``. ``data_files`` has one
-``{component, setting, file, column, sha256}`` per ``empirical`` ``data`` reference
+``{component, setting, file, column, sha256, encoding, delimiter}`` per ``empirical``
+``data`` reference
 (AKS-113), and is empty for a model without one.
 
 The file is written with ``ithax.files.atomic_write``, so a reader sees the old manifest
@@ -105,7 +106,7 @@ def new_manifest(
     seed: int | None,
     optimizer: dict[str, str | None] | None = None,
     target: str = "local",
-    data_files: Sequence[dict[str, str]] = (),
+    data_files: Sequence[dict[str, str | None]] = (),
     fidelity: str = "standard",
 ) -> dict[str, Any]:
     """The manifest of a run just created: ``queued``, on the ``local`` target, with no

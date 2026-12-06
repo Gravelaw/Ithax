@@ -20,6 +20,7 @@ import numpy
 import pyarrow.parquet as pq
 import pytest
 
+from ithax.model import data as data_module
 from ithax.model.data import (
     EMPTY_DATA_INDEX,
     INDEX_FILE,
@@ -121,10 +122,60 @@ def test_a_run_copies_the_column_and_records_the_reference(tmp_path: Path) -> No
             "file": "times.csv",
             "column": "minutes",
             "sha256": hashlib.sha256(raw).hexdigest(),
+            "encoding": "utf-8",
+            "delimiter": ",",
         }
     ]
     values, unit = read_snapshot(snapshot)
     assert unit == "min" and list(values) == list(source.columns[0].values)
+
+
+def windows_semicolons(folder: Path) -> tuple[DataIndex, bytes]:
+    """``data/times.csv`` in Windows-1252, split at semicolons, imported as chosen."""
+    data = folder / "data"
+    data.mkdir(parents=True, exist_ok=True)
+    raw = ("minutes;note\n" + "".join(f"{1 + n % 7}.5;café\n" for n in range(60))).encode(
+        "windows-1252"
+    )
+    (data / "times.csv").write_bytes(raw)
+    table = read_table(raw, "csv", encoding="windows-1252", delimiter=";")
+    entry = new_entry("times.csv", raw, table, {"minutes": "min"}, "2026-12-06T10:00:00.000Z")
+    (data / INDEX_FILE).write_bytes(index_bytes([entry]))
+    return read_data_index(data), raw
+
+
+def test_a_run_reads_a_csv_with_its_recorded_encoding_and_delimiter(tmp_path: Path) -> None:
+    """The manifest records what the read used (#260), so one SHA-256 stands for one
+    reading of the bytes."""
+    data, raw = windows_semicolons(tmp_path)
+    run = target(tmp_path, data).create(file_bytes(shop(data_ref("times.csv", "minutes"))), "base")
+    values, unit = read_snapshot(run.folder / DATA_FOLDER / "till.service.parquet")
+    assert unit == "min" and list(values) == [1 + n % 7 + 0.5 for n in range(60)]
+    [record] = read_manifest(run.folder)["data_files"]
+    assert record["sha256"] == hashlib.sha256(raw).hexdigest()
+    assert (record["encoding"], record["delimiter"]) == ("windows-1252", ";")
+
+
+@pytest.mark.parametrize(("key", "value"), [("encoding", "latin-9"), ("delimiter", ":")])
+def test_a_run_refuses_an_encoding_or_delimiter_outside_the_lists_with_e189(
+    tmp_path: Path, key: str, value: str
+) -> None:
+    """An index edited to name another encoding is E189 at the column: the file is never
+    read as UTF-8 or at a comma in its place."""
+    data, _raw = windows_semicolons(tmp_path)
+    entry = data.files["times.csv"]
+    entry = (
+        dataclasses.replace(entry, encoding=value)
+        if key == "encoding"
+        else dataclasses.replace(entry, delimiter=value)
+    )
+    (tmp_path / "data" / INDEX_FILE).write_bytes(index_bytes([entry]))
+    edited = read_data_index(tmp_path / "data")
+    problem = refused(target(tmp_path, edited), shop(data_ref("times.csv", "minutes")))
+    assert [(issue.code, issue.path) for issue in problem.issues] == [
+        ("E189", "/components/1/params/service/data/column")
+    ]
+    assert repr(value) in problem.issues[0].message
 
 
 def test_a_run_without_data_has_no_data_folder_and_no_data_files(tmp_path: Path) -> None:
@@ -311,12 +362,12 @@ def test_a_column_that_no_longer_reads_as_numbers_is_e162(
     is refused rather than copying something else."""
     data = imported(tmp_path, "times.csv", minutes_column(), {"minutes": "min"})
 
-    def read_table_now(raw: bytes, form: str) -> Any:
+    def read_table_now(raw: bytes, form: str, **options: str | None) -> Any:
         if reading == "unreadable":
             raise UnreadableData("unreadable", "hint")
-        return read_table(b"minutes\nx\n", form)
+        return read_table(b"minutes\nx\n", form, **options)
 
-    monkeypatch.setattr(snapshots, "read_table", read_table_now)
+    monkeypatch.setattr(data_module, "read_table", read_table_now)
     problem = refused(target(tmp_path, data), shop(data_ref("times.csv", "minutes")))
     assert [(issue.code, issue.path) for issue in problem.issues] == [
         ("E162", "/components/1/params/service/data/column")

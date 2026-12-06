@@ -7,6 +7,7 @@ plus a column index. The meaning pass's use of the index is tested in
 ``test_validation_b.py``.
 """
 
+import dataclasses
 import hashlib
 import json
 import logging
@@ -27,6 +28,7 @@ from ithax.model.data import (
     new_entry,
     read_data_index,
 )
+from ithax.model.data_files import UnreadableData, read_table
 
 CONTENT = b"minutes\n1.5\n2.0\n"
 DIGEST = hashlib.sha256(CONTENT).hexdigest()
@@ -151,6 +153,8 @@ def imported(name: str = "times.csv", sha256: str = DIGEST) -> DataFile:
         size=len(CONTENT),
         rows=2,
         imported="2026-11-07T10:00:00.000Z",
+        encoding="utf-8",
+        delimiter=",",
     )
 
 
@@ -159,6 +163,8 @@ def test_a_file_entry_as_the_api_lists_it() -> None:
         "name": "times.csv",
         "format": "csv",
         "sheet": None,
+        "encoding": "utf-8",
+        "delimiter": ",",
         "size": len(CONTENT),
         "sha256": DIGEST,
         "imported": "2026-11-07T10:00:00.000Z",
@@ -352,3 +358,75 @@ def test_a_value_fits_in_seconds_by_the_check_inline_quantities_use(
     except QuantityError:
         inline = False
     assert fits_in_seconds(value, unit) is fits is inline
+
+
+# --- the encoding and delimiter a CSV is read with (#260) ----------------------------------
+
+SEMICOLONS = "minutes;note\n1,5;café\n2;thé\n".encode("windows-1252")
+
+
+def written(folder: Path, files: list[dict[str, Any]]) -> None:
+    document = {"index_version": 1, "files": files}
+    (folder / INDEX_FILE).write_text(json.dumps(document), encoding="utf-8")
+
+
+def test_an_entry_records_the_encoding_and_delimiter_it_was_read_with() -> None:
+    table = read_table(SEMICOLONS, "csv", encoding="windows-1252")
+    made = new_entry("cafe.csv", SEMICOLONS, table, {}, "2026-12-06T10:00:00.000Z")
+    assert (made.encoding, made.delimiter) == ("windows-1252", ";")
+    assert made.read(SEMICOLONS) == table
+    assert [column.name for column in made.read(SEMICOLONS).columns] == ["minutes", "note"]
+
+
+def test_an_excel_entry_records_neither() -> None:
+    made = dataclasses.replace(imported("a.xlsx"), format="xlsx", sheet="Log", encoding=None)
+    assert made.read_with() == (None, None)
+    assert made.unlisted() is None
+
+
+def test_an_entry_written_before_the_encodings_reads_as_utf8_and_a_comma(tmp_path: Path) -> None:
+    """The old reading stays only for keys that are absent: UTF-8 and a comma, never a
+    sniffed delimiter, so an index written before #260 reads its files as it did."""
+    old = imported().as_dict()
+    del old["encoding"], old["delimiter"]
+    written(tmp_path, [old])
+    entry_read = read_data_index(tmp_path).file("times.csv")
+    assert entry_read is not None
+    assert (entry_read.encoding, entry_read.delimiter) == (None, None)
+    assert entry_read.read_with() == ("utf-8", ",")
+    table = entry_read.read(b"a;b\n1;2\n")
+    assert [column.name for column in table.columns] == ["a;b"]
+
+
+@pytest.mark.parametrize(
+    ("key", "value"), [("encoding", "latin-9"), ("encoding", "utf-16"), ("delimiter", ":")]
+)
+def test_an_encoding_or_delimiter_outside_the_lists_is_e189_never_a_fallback(
+    tmp_path: Path, key: str, value: str
+) -> None:
+    edited = {**imported().as_dict(), key: value}
+    written(tmp_path, [edited])
+    entry_read = read_data_index(tmp_path).file("times.csv")
+    assert entry_read is not None, "the entry is kept, so the problem is shown where it is read"
+    problem = entry_read.unlisted()
+    assert problem is not None and problem.code == "E189"
+    assert repr(value) in problem.message and key in problem.message
+    with pytest.raises(UnreadableData):
+        entry_read.read(CONTENT)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"encoding": 8},
+        {"delimiter": [","]},
+        {"format": "xlsx", "sheet": "Log"},
+        {"surplus": None},
+    ],
+)
+def test_an_entry_with_another_layout_of_the_options_is_not_read(
+    tmp_path: Path, change: dict[str, Any]
+) -> None:
+    """A number or list is not an encoding, and an Excel entry takes neither option."""
+    written(tmp_path, [{**imported().as_dict(), **change}])
+    assert read_data_index(tmp_path).files == {}

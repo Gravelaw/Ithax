@@ -2,7 +2,8 @@
 
 - ``POST /v1/projects/{pid}/data``: ``multipart/form-data`` with the part ``file`` (the
   file; its file name is its name in ``data/``) and optionally ``units`` (a JSON object of
-  column names and Phase 1 time units or ``null``); the file as listed, with ``preview``;
+  column names and Phase 1 time units or ``null``), ``encoding`` and ``delimiter`` (how a
+  CSV is read; #260); the file as listed, with ``preview``;
 - ``GET /v1/projects/{pid}/data``: the imported files and their columns;
 - ``DELETE /v1/projects/{pid}/data/{file}``: removes the file and its index entry; the
   files that remain;
@@ -11,7 +12,7 @@
 The work is ``ithax.service.data_store``'s; this module is the HTTP side, including the
 upload's limits: the request may be at most ``MAX_REQUEST_BYTES``, refused from its
 ``Content-Length`` or as soon as more is read (E189), before Starlette's multipart parser
-(``python-multipart``) spools it, and the form may hold only the two parts (E184).
+(``python-multipart``) spools it, and the form may hold only those parts (E184).
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ from starlette.formparsers import MultiPartException, MultiPartParser
 
 from ithax.model import data_files
 from ithax.model.issues import Issue, pointer
-from ithax.service.data_store import UNUSABLE, parse_units
+from ithax.service.data_store import UNUSABLE, parse_options, parse_units
 from ithax.service.errors import MALFORMED, ServiceError, malformed
 from ithax.service.state import ServiceState, service_state
 
@@ -42,7 +43,8 @@ MAX_FORM_BYTES = 64 * 2**10
 #: The largest upload request (spec 3: 64 MiB plus 64 KiB for the form).
 MAX_REQUEST_BYTES = data_files.MAX_FILE_BYTES + MAX_FORM_BYTES
 
-_PARTS = ("file", "units")
+_PARTS = ("file", "units", "encoding", "delimiter")
+_TEXT_PARTS = _PARTS[1:]
 
 
 def _bad(path: str, message: str, hint: str) -> ServiceError:
@@ -85,7 +87,11 @@ async def import_data(pid: str, request: Request, state: State) -> dict[str, Any
     if length.isdigit() and int(length) > MAX_REQUEST_BYTES:
         raise _too_large()
     parser = MultiPartParser(
-        request.headers, _capped(request), max_files=1, max_fields=1, max_part_size=MAX_FORM_BYTES
+        request.headers,
+        _capped(request),
+        max_files=1,
+        max_fields=len(_TEXT_PARTS),
+        max_part_size=MAX_FORM_BYTES,
     )
     try:
         form = await parser.parse()
@@ -93,23 +99,29 @@ async def import_data(pid: str, request: Request, state: State) -> dict[str, Any
         raise _not_a_form() from None
     try:
         upload: UploadFile | None = None
-        units: str | None = None
+        texts: dict[str, str] = {}
         for key, value in form.multi_items():
             if key == "file" and isinstance(value, UploadFile):
                 upload = value
-            elif key == "units" and isinstance(value, str):
-                units = value
+            elif key in _TEXT_PARTS and isinstance(value, str):
+                if key in texts:  # one each: a second is not taken in place of the first
+                    raise _bad(
+                        pointer(key),
+                        f"The form has the part '{key}' twice.",
+                        f"Send the part '{key}' once.",
+                    )
+                texts[key] = value
             elif key in _PARTS:
                 raise _bad(
                     pointer(key),
                     f"The part '{key}' is not " + ("a file." if key == "file" else "text."),
-                    "Send the file in the part 'file' and the units as text in 'units'.",
+                    "Send the file in the part 'file' and the other parts as text.",
                 )
             else:
                 raise _bad(
                     pointer(key),
                     f"The form part '{key}' is not one this request takes.",
-                    "Send only the parts 'file' and 'units'.",
+                    "Send only the parts 'file', 'units', 'encoding' and 'delimiter'.",
                 )
         if upload is None:
             raise _bad(
@@ -118,9 +130,10 @@ async def import_data(pid: str, request: Request, state: State) -> dict[str, Any
                 "Send the file in the part 'file'.",
             )
         raw = await upload.read()
-        declared = parse_units(units)
+        declared = parse_units(texts.get("units"))
+        options = parse_options(texts.get("encoding"), texts.get("delimiter"))
         name = upload.filename or ""
-        return await run_in_threadpool(state.data.upload, pid, name, raw, declared)
+        return await run_in_threadpool(state.data.upload, pid, name, raw, declared, options)
     finally:
         await form.close()
 
