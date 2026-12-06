@@ -46,6 +46,12 @@ that reads input, and say whether the shared helper was bypassed:
   above 2⁵³ is a fraction decoded exactly (`tests/test_conventions.py` flags a margin
   compared with 0 elsewhere in `ithax.runs`, and a bare `float()` in `runs/search.py` and
   `runs/pareto.py`; `tests/properties/test_constraint_margins.py`; PR #405);
+- a written number read exactly (a `Decimal` or a `Fraction` from model text) without the
+  guard a quantity's own reading applies: a decimal exponent beyond `Decimal`'s range
+  raises, and an exact value larger than a float reaches a float conversion; read a time
+  exactly only through `ithax.model.units.exact_magnitude`, and only once the same text has
+  read as a quantity (`tests/properties/test_stepped_times_never_raise.py`; PR #456, two
+  findings);
 - a quantity scaled by a unit's size by hand (`value * 3600`, `seconds / 60`), which
   overflows near 1e308 or turns a finite rate into "inf per hour" (helpers:
   `ithax.model.units.in_unit` and `UNIT_SIZES`; `inUnit` in `ui/src/results/display.ts`;

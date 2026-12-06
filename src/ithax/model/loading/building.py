@@ -1757,7 +1757,7 @@ class _Builder:
             record_interval = _default_interval(length)
         if self.document["domain"] not in STEPPED_DOMAINS:
             return record_interval, None, None
-        time_step, grid = self.stepped(raw, at, where)
+        time_step, grid = self.stepped(raw, at, where, length)
         if grid is not None and "record_interval" not in raw:
             record_interval = Quantity(float(grid.record_interval), Dimension.TIME)
         return record_interval, time_step, grid
@@ -1771,7 +1771,11 @@ class _Builder:
         return self.word(self.document["time_unit"], TIME_UNITS, "'time_unit'", ("time_unit",))
 
     def stepped(
-        self, raw: Mapping[str, Any], at: Sequence[Segment], where: Callable[[str], str]
+        self,
+        raw: Mapping[str, Any],
+        at: Sequence[Segment],
+        where: Callable[[str], str],
+        length_read: Quantity | None,
     ) -> tuple[Quantity | None, StepGrid | None]:
         """A stepped experiment's ``time_step``, and its times exactly as written when each
         can be read so (``exact_magnitude``); the default ``record_interval`` is the
@@ -1785,7 +1789,15 @@ class _Builder:
             for key in ("length", "time_step", "record_interval", "warmup")
         }
         length, time_step = exact["length"], exact["time_step"]
-        if step is None or length is None or time_step is None or time_step <= 0:
+        # Only times that read as quantities: one that did not has its issue already, and
+        # an exact value read from it could reach a float conversion (review of PR #456).
+        if (
+            step is None
+            or length_read is None
+            or length is None
+            or time_step is None
+            or time_step <= 0
+        ):
             return step, None
         interval = exact["record_interval"]
         if "record_interval" not in raw:

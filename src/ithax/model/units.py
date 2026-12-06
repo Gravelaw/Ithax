@@ -252,12 +252,21 @@ def exact_magnitude(text: str) -> Fraction | None:
     unit's size (``"0.015625 d"`` is 1350 s). For the step checks of spec 5's stepped
     experiments, which compare written decimals, never floats (#437). ``None`` when
     ``text`` does not follow the grammar with a Phase 1 unit; call it on a string
-    ``parse_quantity`` has read, and also when its exponent puts it beyond a float's range
-    (``"1e-400 s"``), where an exact fraction would hold hundreds of digits for nothing."""
+    ``parse_quantity`` has read, when its SI value is no finite float (``"1e400 s"``,
+    ``"1e-99999999999999999999 s"``), and when its exponent puts it beyond a float's range
+    (``"1e-400 s"``), where an exact fraction would hold hundreds of digits for nothing.
+    So every time it returns converts to a finite float."""
     match = _QUANTITY.fullmatch(text)
     if match is None or match.group("unit") not in UNIT_SIZES:
         return None
-    number = Decimal(match.group("number"))
+    # The guard ``parse_quantity`` applies: a number whose SI value is no finite float
+    # (E141), including one beyond decimal's own range, is not read (review of PR #456).
+    if not math.isfinite(_si_magnitude(match.group("number"), match.group("unit"))):
+        return None
+    try:
+        number = Decimal(match.group("number"))
+    except decimal.InvalidOperation:  # an exponent beyond decimal's range: 0 s as a float
+        return None
     if number and abs(number.adjusted()) > _EXACT_EXPONENT:
         return None
     return Fraction(number) * UNIT_SIZES[match.group("unit")]
