@@ -74,7 +74,11 @@ that reads input, and say whether the shared helper was bypassed:
   finite float: compute it exactly, with fractions, where floats cannot (the exact path of
   `ithax.engines.process.arrivals.RateSchedule`), and test it against the exact value across
   the whole float range (`tests/properties/test_arrival_inversion.py`; PR #373, five
-  findings). A check of whether such a result fits a float, in validation or an engine,
+  findings); a sum whose terms cancel is the same class, and a guard that picks a float
+  path for "safe" inputs misses it: compute such a statistic exactly every time and round
+  once (`ithax.engines.stepped.time_average`; `tests/properties/test_time_average.py`
+  requires the correctly rounded value; PR #460, two findings). A check of whether such a
+  result fits a float, in validation or an engine,
   goes through `ithax.model.exact` so the two agree (`tests/test_conventions.py` flags
   `fsum` and an `isfinite` of arithmetic in `model/validation`);
 - lone surrogate strings, JSON `null` where an object is expected, duplicate keys, and keys
