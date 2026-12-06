@@ -41,6 +41,7 @@ import contextlib
 import functools
 import io
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -70,7 +71,9 @@ __all__ = [
     "NUMBER_OPTIONS",
     "STOP_SIGNALS",
     "check_line",
+    "layout_problem",
     "main",
+    "member_problem",
     "pack",
     "read_archive",
     "run_worker",
@@ -120,20 +123,26 @@ NUMBER_OPTIONS: Mapping[str, _NumberRule] = {
 }
 
 
+#: The only spellings a numeric option takes (the review of #453): ASCII digits, an optional
+#: fraction and exponent, no sign, space or other script's digits, at most 32 characters.
+_WHOLE_TEXT = re.compile(r"[0-9]{1,18}")
+_REAL_TEXT = re.compile(r"(?=.{1,32}\Z)[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]{1,3})?")
+
+
 def _number(name: str, text: str) -> float | None:
-    """The value of numeric option ``name`` given as ``text``, or ``None`` when it is not a
-    finite number within the option's bounds (``strict_json.whole_in`` and ``real_in``)."""
+    """The value of numeric option ``name`` given as ``text``, or ``None`` when it is not
+    spelled as ``_WHOLE_TEXT`` or ``_REAL_TEXT`` or is not within the option's bounds
+    (``strict_json.whole_in`` and ``real_in``). Only these spellings reach a conversion, so
+    no text makes it raise."""
     rule = NUMBER_OPTIONS[name]
     if rule.whole:
-        found = (
-            whole_in(int(text), int(rule.minimum), int(rule.maximum)) if text.isdigit() else None
-        )
+        if not _WHOLE_TEXT.fullmatch(text):
+            return None
+        found = whole_in(int(text), int(rule.minimum), int(rule.maximum))
         return None if found is None else float(found)
-    try:
-        value = float(text)
-    except ValueError:
+    if not _REAL_TEXT.fullmatch(text):
         return None
-    return real_in(value, rule.minimum, rule.maximum, above_minimum=rule.above_minimum)
+    return real_in(float(text), rule.minimum, rule.maximum, above_minimum=rule.above_minimum)
 
 
 #: How often ``run`` looks at the worker and at its input.
@@ -171,11 +180,36 @@ def read_archive(stream: BinaryIO) -> bytes:
     return data
 
 
+def member_problem(member: tarfile.TarInfo) -> str | None:
+    """Why a member of a run's archive is refused, or ``None``: only files and folders,
+    under a relative name of printable text that names no ``..`` and decodes from UTF-8
+    (the review of #453). Stricter than ``tarfile``'s ``data`` filter, which would rewrite
+    an absolute name into the folder and take links, so nothing is ever rewritten."""
+    name = member.name
+    if not (member.isfile() or member.isdir()):
+        return f"{name!r} is neither a file nor a folder"
+    if not name or name.startswith("/") or ".." in name.split("/"):
+        return f"{name!r} is not a plain relative name"
+    if not name.isprintable() or any("\udc80" <= char <= "\udcff" for char in name):
+        return f"{name!r} is not printable UTF-8 text"
+    return None
+
+
+def _strict(member: tarfile.TarInfo, path: str) -> tarfile.TarInfo:
+    """The extraction filter: ``member_problem``, then ``tarfile``'s ``data`` filter."""
+    problem = member_problem(member)
+    if problem is not None:
+        raise tarfile.FilterError(problem)
+    return tarfile.data_filter(member, path)
+
+
 def unpack(data: bytes, folder: Path) -> None:
-    """Extracts the tar archive ``data`` into ``folder`` (``tarfile``'s ``data`` filter);
-    ``tarfile.TarError`` or ``OSError`` when it cannot."""
+    """Extracts the tar archive ``data`` into ``folder``, every member through
+    ``member_problem`` and ``tarfile``'s ``data`` filter. Raises when it cannot: a hostile
+    archive can make ``tarfile`` raise many kinds of exception (``_receive`` takes them
+    all)."""
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as archive:
-        archive.extractall(folder, filter="data")
+        archive.extractall(folder, filter=_strict)
 
 
 def pack(members: Mapping[str, Path]) -> bytes:
@@ -315,7 +349,9 @@ def run_worker(
 def _cancel(worker: subprocess.Popen[bytes], engine: Path, grace_s: float) -> None:
     """The input ended: ``CANCEL``, then ``grace_s`` for the worker to stop, then SIGKILL
     and a bounded wait."""
-    (engine / CANCEL_FILE).touch()
+    # A workdir that went away cannot stop the stop: the worker is killed after the grace.
+    with contextlib.suppress(OSError):
+        (engine / CANCEL_FILE).touch()
     try:
         worker.wait(grace_s)
     except subprocess.TimeoutExpired:
@@ -330,6 +366,40 @@ def _status(code: int | None) -> int:
     return 128 - code if code < 0 else code
 
 
+def layout_problem(folder: Path) -> str | None:
+    """What makes a received run unusable, or ``None``: ``engine/`` must be a folder and
+    ``manifest.json`` a file, neither a link (the review of #453)."""
+    engine, manifest = folder / "engine", folder / "manifest.json"
+    if engine.is_symlink() or not engine.is_dir():
+        return "it holds no engine/ folder"
+    if manifest.is_symlink() or not manifest.is_file():
+        return "it holds no manifest.json file"
+    return None
+
+
+def _receive(stdin: BinaryIO, folder: Path) -> str | None:
+    """Reads the run's archive from ``stdin`` into ``folder``, which must not exist, and
+    checks its layout; what went wrong, or ``None``. A folder made here is removed again
+    when anything is wrong, so nothing of an unusable run is left and nothing starts."""
+    made = False
+    problem: str | None = "it was not received"
+    try:
+        data = read_archive(stdin)
+        folder.mkdir(parents=True)
+        made = True
+        unpack(data, folder)
+        problem = layout_problem(folder)
+    # Broad on purpose (the review of #453): the archive is hostile input, and tarfile
+    # raises ValueError, KeyError, OSError, EOFError, UnicodeError and its own errors for
+    # one; whatever it raises is the refusal. KeyboardInterrupt and SystemExit pass.
+    except Exception as refused:
+        problem = f"{type(refused).__name__}: {refused}"
+    finally:
+        if made and problem is not None:
+            shutil.rmtree(folder, ignore_errors=True)
+    return problem
+
+
 def _run(arguments: argparse.Namespace, stdin: BinaryIO, err: TextIO) -> int:
     folder = _host_folder(arguments.folder)
     numbers = {name: _number(name, getattr(arguments, name)) for name in NUMBER_OPTIONS}
@@ -341,14 +411,10 @@ def _run(arguments: argparse.Namespace, stdin: BinaryIO, err: TextIO) -> int:
     workers, grace, lease, deadline = (numbers[name] for name in NUMBER_OPTIONS)
     assert workers is not None and grace is not None and lease is not None
     assert deadline is not None
-    try:
-        data = read_archive(stdin)
-        folder.mkdir(parents=True)
-        unpack(data, folder)
-    except (ValueError, OSError, tarfile.TarError) as problem:
+    problem = _receive(stdin, folder)
+    if problem is not None:
         print(f"cannot receive the run into {folder}: {problem}", file=err)
         return EXIT_USAGE
-
     log = functools.partial(print, file=err, flush=True)
     engine = folder / "engine"
     return run_worker(engine, int(workers), grace, stdin, log, lease, deadline)

@@ -296,10 +296,25 @@ export function readNumber(text: string): unknown {
 export const TIME_UNITS = ["s", "min", "h", "d"] as const;
 
 /** `"2 min"` as number text and unit; `null` for anything else. */
-export function splitQuantity(value: unknown): { number: string; unit: string } | null {
+export function splitQuantity(
+  value: unknown,
+  units: readonly string[] = TIME_UNITS,
+): { number: string; unit: string } | null {
   if (typeof value !== "string") return null;
-  const found = /^(\S+) (s|min|h|d)$/.exec(value);
-  return found ? { number: found[1] as string, unit: found[2] as string } : null;
+  const space = value.indexOf(" ");
+  if (space <= 0 || value.indexOf(" ", space + 1) >= 0) return null;
+  const unit = value.slice(space + 1);
+  return units.includes(unit) ? { number: value.slice(0, space), unit } : null;
+}
+
+/** The units a rate is typed in, per hour first, with their words (issue 424). */
+export const RATE_UNITS = ["1/h", "1/min", "1/s", "1/d"] as const;
+
+/** A unit as its menu shows it: `1/h` as "per hour", a time unit as it is. */
+export function unitLabel(unit: string): string {
+  const per: Record<string, string> = { s: "second", min: "minute", h: "hour", d: "day" };
+  const of = unit.startsWith("1/") ? per[unit.slice(2)] : undefined;
+  return of === undefined ? unit : `per ${of}`;
 }
 
 /** `{"$param": id}`'s id, or null. */
@@ -387,6 +402,18 @@ export const DISTRIBUTIONS: Record<string, readonly { name: string; time: boolea
 export function words(name: string): string {
   const text = name.replace(/_/g, " ");
   return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/**
+ * Whether the panel shows a setting: not one that belongs to another choice of the setting
+ * its `required_when` names (a branch's `weights` under the `attribute` rule; issue 427),
+ * unless it holds a value, which stays in view to be seen and cleared.
+ */
+export function isShown(setting: SettingDescription, params: Record<string, unknown>): boolean {
+  const when = setting.required_when;
+  if (when === undefined || params[setting.name] !== undefined) return true;
+  const chosen = params[when[0]];
+  return chosen === undefined || chosen === when[1];
 }
 
 /** Whether a setting is required now (`required`, or `required_when` its condition holds). */
