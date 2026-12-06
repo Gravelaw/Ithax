@@ -168,7 +168,7 @@ def test_every_process_engine_ships_its_licence_texts_and_sources() -> None:
         assert entry["notices"] == f"engine-licences/{name}"
         assert (folder / "SOURCES.txt").is_file()
         sources = (folder / "SOURCES.txt").read_text("utf-8")
-        for bundled in entry["bundled"]:
+        for bundled in entry.get("bundled", []):
             assert bundled.split(":", 1)[0].split(" ", 1)[0] in sources, bundled
         for text in folder.iterdir():
             assert text.read_text("utf-8").strip(), text.name

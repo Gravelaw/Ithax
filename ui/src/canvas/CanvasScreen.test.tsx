@@ -838,10 +838,13 @@ describe("the properties panel", () => {
     );
     const { fake, service, toolbar, user } = renderCanvas({ model });
     await select(user, "split");
-    // Weights and matches (#358) are both keyed by the routes.
+    // Weights are keyed by the routes; matches (#358) belong to the attribute rule and are
+    // not shown under the probability rule (issue 427).
     for (const hint of screen.getAllByText("One entry for each of Routes; none yet.")) {
       expect(hint).toBeVisible();
     }
+    expect(screen.queryByRole("group", { name: /^Matches/ })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: /^Attribute/ })).toBeNull();
     await user.type(screen.getByRole("textbox", { name: "Routes" }), "left, right{Enter}");
     await settled(toolbar);
     expect(service.component("split")?.params.routes).toEqual(["left", "right"]);
