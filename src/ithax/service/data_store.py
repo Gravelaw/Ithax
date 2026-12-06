@@ -52,6 +52,7 @@ from ithax.model.data_files import (
     DELIMITERS,
     ENCODINGS,
     Table,
+    UnknownSheet,
     UnreadableData,
     file_format,
     file_name_problem,
@@ -118,17 +119,22 @@ def parse_units(text: str | None) -> dict[str, str | None]:
 
 @dataclass(frozen=True)
 class ReadOptions:
-    """How an upload's CSV is read (#260): an encoding of ``ENCODINGS`` and a delimiter of
+    """How an upload is read (#260): a CSV's encoding of ``ENCODINGS`` and delimiter of
     ``DELIMITERS``, each ``None`` when the request does not choose one (found from the
-    bytes: a byte order mark or UTF-8, and ``csv.Sniffer``)."""
+    bytes: a byte order mark or UTF-8, and ``csv.Sniffer``); a workbook's worksheet by
+    name, ``None`` for its first."""
 
     encoding: str | None = None
     delimiter: str | None = None
+    sheet: str | None = None
 
 
-def parse_options(encoding: str | None, delimiter: str | None) -> ReadOptions:
+def parse_options(
+    encoding: str | None, delimiter: str | None, sheet: str | None = None
+) -> ReadOptions:
     """The upload's parts ``encoding`` and ``delimiter`` checked against the lists; E184
-    at the part for another value, which the message does not repeat (it may be long)."""
+    at the part for another value, which the message does not repeat (it may be long).
+    ``sheet`` is any worksheet name, checked against the workbook when it is read."""
     if encoding is not None and encoding not in ENCODINGS:
         raise _bad(
             "/encoding",
@@ -141,7 +147,32 @@ def parse_options(encoding: str | None, delimiter: str | None) -> ReadOptions:
             "The part 'delimiter' is not a delimiter a CSV file is split at.",
             "Choose a comma, a semicolon, a tab or a vertical bar.",
         )
-    return ReadOptions(encoding, delimiter)
+    return ReadOptions(encoding, delimiter, sheet)
+
+
+def _read_upload(name: str, raw: bytes, options: ReadOptions) -> Table:
+    """The upload ``raw`` of the file ``name`` read with ``options``: E189 at ``/file`` for
+    content that cannot be used, E184 at ``/sheet`` for a worksheet the workbook lacks or
+    a ``sheet`` sent with a CSV."""
+    form = file_format(name)
+    if options.sheet is not None and form != "xlsx":
+        raise _bad(
+            "/sheet",
+            "The part 'sheet' names a worksheet, which only an Excel workbook has.",
+            "Send 'sheet' only with an .xlsx file.",
+        )
+    try:
+        return read_table(
+            raw,
+            form,
+            encoding=options.encoding,
+            delimiter=options.delimiter,
+            sheet=options.sheet,
+        )
+    except UnknownSheet as unknown:
+        raise _bad("/sheet", unknown.message, unknown.hint) from None
+    except UnreadableData as unreadable:
+        raise _unusable("/file", unreadable.message, unreadable.hint) from None
 
 
 def _sentence(text: str) -> str:
@@ -204,12 +235,7 @@ class DataStore:
                 problem,
                 "Rename the file, for example to 'arrivals.csv', and import it again.",
             )
-        try:
-            table = read_table(
-                raw, file_format(name), encoding=options.encoding, delimiter=options.delimiter
-            )
-        except UnreadableData as unreadable:
-            raise _unusable("/file", unreadable.message, unreadable.hint) from None
+        table = _read_upload(name, raw, options)
         _check_units(table, units)
         entry = new_entry(name, raw, table, units, _now())
         with self.models.settled(pid) as (root, _record):
@@ -239,7 +265,10 @@ class DataStore:
                 files.values(),
                 "imported",
             )
-        return {**entry.as_dict(), "preview": [list(row) for row in table.preview]}
+        # A workbook's worksheets, so another can be chosen; ``None`` for a CSV (#260).
+        sheets = list(table.sheets) if table.format == "xlsx" else None
+        preview = [list(row) for row in table.preview]
+        return {**entry.as_dict(), "sheets": sheets, "preview": preview}
 
     def _save(
         self, folder: Path, planned: list[Planned], files: Iterable[DataFile], what: str

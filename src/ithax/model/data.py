@@ -293,16 +293,18 @@ Values = numpy.ndarray[Any, numpy.dtype[numpy.float64]]
 
 def read_column(entry: DataFile, raw: bytes, name: str) -> Values | ColumnProblem:
     """The numbers of the column ``name`` of ``raw``, the bytes of the file ``entry``
-    lists, read as the entry records (its encoding and delimiter; UTF-8 and a comma when
-    none are recorded); or the ``ColumnProblem`` that stops it. The one way a file already
-    imported is read (#260; review of PR #484: the same bytes read at another delimiter
-    can lack the column the index lists): never an exception for any bytes or entry."""
+    lists, read as the entry records (a CSV's encoding and delimiter, UTF-8 and a comma when
+    none are recorded; a workbook's worksheet); or the ``ColumnProblem`` that stops it.
+    The one way a file already imported is read (#260; review of PR #484: the same bytes
+    read at another delimiter can lack the column the index lists): never an exception for
+    any bytes or entry."""
     unlisted = entry.unlisted()
     if unlisted is not None:
         return ColumnProblem("options", unlisted.message, unlisted.hint)
     encoding, delimiter = entry.read_with()
+    sheet = entry.sheet if entry.format == "xlsx" else None  # the worksheet imported (#260)
     try:
-        table = read_table(raw, entry.format, encoding=encoding, delimiter=delimiter)
+        table = read_table(raw, entry.format, encoding=encoding, delimiter=delimiter, sheet=sheet)
     except UnreadableData as unreadable:
         return ColumnProblem("unreadable", _end(unreadable.message), unreadable.hint)
     found = next((column for column in table.columns if column.name == name), None)

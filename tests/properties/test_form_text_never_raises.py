@@ -69,8 +69,8 @@ def test_any_upload_text_gives_an_answer_not_a_500() -> None:
 
 #: The upload's text parts, each any text or a value its list takes (#260).
 TEXT_PARTS = st.dictionaries(
-    st.sampled_from(["units", "encoding", "delimiter"]),
-    st.one_of(TEXT, st.sampled_from([*ENCODINGS, *DELIMITERS, '{"x": "s"}'])),
+    st.sampled_from(["units", "encoding", "delimiter", "sheet"]),
+    st.one_of(TEXT, st.sampled_from([*ENCODINGS, *DELIMITERS, '{"x": "s"}', "Sheet1"])),
 )
 
 

@@ -62,6 +62,7 @@ __all__ = [
     "ColumnType",
     "ColumnValues",
     "Table",
+    "UnknownSheet",
     "UnreadableData",
     "decode_text",
     "file_format",
@@ -120,6 +121,11 @@ class UnreadableData(Exception):
         self.hint = hint
 
 
+class UnknownSheet(UnreadableData):
+    """A worksheet asked for by name that the workbook does not have: the request's fault,
+    so the service gives it as E184 at ``/sheet`` (#260)."""
+
+
 @dataclass(frozen=True)
 class ColumnValues:
     """One column of a file read: its name, its type and its numbers in row order (empty
@@ -134,7 +140,8 @@ class ColumnValues:
 class Table:
     """A file read: its format, the worksheet read (``None`` for a CSV), its columns, the
     number of records and the first records as a preview; for a CSV, the encoding and the
-    delimiter it was read with (``None`` for a workbook; #260)."""
+    delimiter it was read with (``None`` for a workbook; #260); for a workbook, the names of
+    all its worksheets in order, so another can be chosen (empty for a CSV)."""
 
     format: str
     sheet: str | None
@@ -143,6 +150,7 @@ class Table:
     preview: tuple[tuple[Cell, ...], ...]
     encoding: str | None = None
     delimiter: str | None = None
+    sheets: tuple[str, ...] = ()
 
 
 def normal_file_name(name: str) -> str:
@@ -198,15 +206,24 @@ def file_format(name: str) -> str:
 
 
 def read_table(
-    raw: bytes, format: str, *, encoding: str | None = None, delimiter: str | None = None
+    raw: bytes,
+    format: str,
+    *,
+    encoding: str | None = None,
+    delimiter: str | None = None,
+    sheet: str | None = None,
 ) -> Table:
     """The bytes ``raw`` of a ``csv`` or ``xlsx`` file, read. ``UnreadableData`` when
-    their content cannot be used; ``ValueError`` for another format, or an ``encoding`` or
-    ``delimiter`` outside ``ENCODINGS`` and ``DELIMITERS`` (a programming error: the
-    service checks a request's choice first). A CSV's text is decoded as ``decode_text``
-    says and split at ``delimiter``, or at the one ``csv.Sniffer`` finds among the four."""
+    their content cannot be used; ``ValueError`` for another format, an ``encoding`` or
+    ``delimiter`` outside ``ENCODINGS`` and ``DELIMITERS``, or a ``sheet`` for a CSV (a
+    programming error: the service checks a request's choice first). A CSV's text is
+    decoded as ``decode_text`` says and split at ``delimiter``, or at the one
+    ``csv.Sniffer`` finds among the four. A workbook is read from the worksheet named
+    ``sheet``, or its first; ``UnknownSheet`` when it has no worksheet of that name."""
     if format not in FORMATS:
         raise ValueError(f"no reader for the format {format!r}")
+    if sheet is not None and format != "xlsx":
+        raise ValueError("only a workbook has worksheets")
     if encoding is not None and encoding not in ENCODINGS:
         raise ValueError(f"no reader for the encoding {encoding!r}")
     if delimiter is not None and delimiter not in DELIMITERS:
@@ -218,7 +235,7 @@ def read_table(
         )
     if format == "csv":
         return _read_csv(raw, encoding, delimiter)
-    return _read_xlsx(raw)
+    return _read_xlsx(raw, sheet)
 
 
 # --- building the table ------------------------------------------------------------------
@@ -424,11 +441,20 @@ def _csv_rows(reader: Iterable[list[str]]) -> Iterator[list[str]]:
 # --- Excel -------------------------------------------------------------------------------
 
 
+class _Worksheet(Protocol):
+    """What is used of an openpyxl worksheet."""
+
+    @property
+    def title(self) -> str: ...
+
+    def iter_rows(self, *, values_only: bool) -> Iterable[Sequence[object]]: ...
+
+
 class _Workbook(Protocol):
     """What is used of an openpyxl workbook (openpyxl ships no type information)."""
 
     @property
-    def worksheets(self) -> Sequence[Any]: ...
+    def worksheets(self) -> Sequence[_Worksheet]: ...
 
     def close(self) -> None: ...
 
@@ -477,7 +503,33 @@ def _excel_cell(value: object) -> Cell:
     return str(value)
 
 
-def _read_xlsx(raw: bytes) -> Table:
+#: How many worksheet names a refusal lists.
+_SHOWN_SHEETS = 20
+
+
+def _worksheet(workbook: _Workbook, name: str | None) -> _Worksheet:
+    """The worksheet of ``workbook`` named ``name`` (exactly, as Excel shows it), or its
+    first when ``name`` is ``None``; ``UnknownSheet`` when it has none of that name."""
+    if not workbook.worksheets:
+        raise UnreadableData(
+            "The workbook has no worksheet.",
+            "Put the data in the first worksheet of the workbook.",
+        )
+    if name is None:
+        return workbook.worksheets[0]
+    found = next((sheet for sheet in workbook.worksheets if str(sheet.title) == name), None)
+    if found is None:
+        titles = [str(sheet.title) for sheet in workbook.worksheets]
+        listed = ", ".join(f"'{title}'" for title in titles[:_SHOWN_SHEETS])
+        more = "" if len(titles) <= _SHOWN_SHEETS else f" and {len(titles) - _SHOWN_SHEETS} more"
+        raise UnknownSheet(
+            f"The workbook has no worksheet of that name; it has {listed}{more}.",
+            "Choose one of the workbook's worksheets.",
+        )
+    return found
+
+
+def _read_xlsx(raw: bytes, name: str | None = None) -> Table:
     if _unpacked_size(raw) > MAX_UNPACKED_BYTES:
         raise UnreadableData(
             "The workbook is more than 512 MiB unpacked.",
@@ -489,12 +541,7 @@ def _read_xlsx(raw: bytes) -> Table:
         _log.info("An Excel file could not be opened.", exc_info=True)
         raise _unopenable() from None
     try:
-        if not workbook.worksheets:
-            raise UnreadableData(
-                "The workbook has no worksheet.",
-                "Put the data in the first worksheet of the workbook.",
-            )
-        sheet = workbook.worksheets[0]
+        sheet = _worksheet(workbook, name)
         rows = iter(sheet.iter_rows(values_only=True))
         header = next((row for row in rows if any(cell is not None for cell in row)), None)
         if header is None:
@@ -505,7 +552,9 @@ def _read_xlsx(raw: bytes) -> Table:
         builder = _Builder(_header(cells))
         for line, row in enumerate(rows, start=2):
             builder.add([_excel_cell(cell) for cell in row], line)
-        return builder.table("xlsx", str(sheet.title))
+        table = builder.table("xlsx", str(sheet.title))
+        titles = tuple(str(each.title) for each in workbook.worksheets)
+        return dataclasses.replace(table, sheets=titles)
     except UnreadableData:
         raise
     except Exception:  # an exception while the rows are read (research note)

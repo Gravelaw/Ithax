@@ -3,7 +3,8 @@
 - ``POST /v1/projects/{pid}/data``: ``multipart/form-data`` with the part ``file`` (the
   file; its file name is its name in ``data/``) and optionally ``units`` (a JSON object of
   column names and Phase 1 time units or ``null``), ``encoding`` and ``delimiter`` (how a
-  CSV is read; #260); the file as listed, with ``preview``;
+  CSV is read; #260) and ``sheet`` (a workbook's worksheet by name); the file as listed,
+  with ``sheets`` (a workbook's worksheets, ``null`` for a CSV) and ``preview``;
 - ``GET /v1/projects/{pid}/data``: the imported files and their columns;
 - ``DELETE /v1/projects/{pid}/data/{file}``: removes the file and its index entry; the
   files that remain;
@@ -46,10 +47,10 @@ MAX_FORM_BYTES = 64 * 2**10
 #: The largest upload request (spec 3: 64 MiB plus 64 KiB for the form).
 MAX_REQUEST_BYTES = data_files.MAX_FILE_BYTES + MAX_FORM_BYTES
 
-_PARTS = ("file", "units", "encoding", "delimiter")
+_PARTS = ("file", "units", "encoding", "delimiter", "sheet")
 _TEXT_PARTS = _PARTS[1:]
 #: The control characters each text part may hold: `units` is JSON, and a tab delimits.
-_CONTROLS = {"units": "\t\n\r", "encoding": "", "delimiter": "\t"}
+_CONTROLS = {"units": "\t\n\r", "encoding": "", "delimiter": "\t", "sheet": ""}
 #: The longest part name a refusal repeats.
 _SHOWN_PART = 200
 
@@ -112,7 +113,7 @@ def _parts(form: FormData) -> tuple[UploadFile | None, dict[str, str]]:
                 f"The form part '{key}' is not one this request takes."
                 if shown
                 else "The form has a part this request does not take.",
-                "Send only the parts 'file', 'units', 'encoding' and 'delimiter'.",
+                "Send only the parts 'file', 'units', 'encoding', 'delimiter' and 'sheet'.",
             )
     return upload, texts
 
@@ -154,7 +155,9 @@ async def import_data(pid: str, request: Request, state: State) -> dict[str, Any
             for key, value in texts.items()
         }
         declared = parse_units(checked.get("units"))
-        options = parse_options(checked.get("encoding"), checked.get("delimiter"))
+        options = parse_options(
+            checked.get("encoding"), checked.get("delimiter"), checked.get("sheet")
+        )
         name = form_text("file", upload.filename or "", max_length=MAX_FORM_BYTES)
         return await run_in_threadpool(state.data.upload, pid, name, raw, declared, options)
     finally:

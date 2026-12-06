@@ -1,5 +1,5 @@
 """Compatibility of what a data read records (#260): a column index and a run manifest
-written before the encoding and delimiter were recorded keep reading.
+written before the encoding, delimiter and worksheet were recorded keep reading.
 
 An index entry without ``encoding`` and ``delimiter`` reads its CSV as UTF-8 at a comma,
 as every file was read before, and a run made from it records both. A manifest whose
@@ -63,7 +63,7 @@ def test_a_manifest_written_before_the_encodings_is_still_a_run(tmp_path: Path) 
     run = old_run(tmp_path)
     manifest = read_manifest(run)
     for record in manifest["data_files"]:
-        del record["encoding"], record["delimiter"]
+        del record["encoding"], record["delimiter"], record["sheet"]
     older = tmp_path / "older" / run.name
     shutil.copytree(run, older)
     write_manifest(older, manifest)

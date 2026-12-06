@@ -19,6 +19,7 @@ from ithax.model import data_files
 from ithax.model.data_files import (
     MAX_NAME_BYTES,
     PREVIEW_RECORDS,
+    UnknownSheet,
     UnreadableData,
     file_format,
     file_name_problem,
@@ -488,3 +489,56 @@ def test_a_delimiter_outside_the_four_is_a_programming_error() -> None:
 def test_a_workbook_has_no_encoding_or_delimiter() -> None:
     table = read_table(xlsx(("a",), (1,)), "xlsx")
     assert (table.encoding, table.delimiter) == (None, None)
+
+
+# --- a worksheet chosen by name (#260) ------------------------------------------------------
+
+
+def two_sheets() -> bytes:
+    """A workbook whose first sheet ``Arrivals`` has ``gap`` and second ``Repairs`` has
+    ``minutes``."""
+    workbook = openpyxl.Workbook()
+    first = workbook.active
+    assert first is not None
+    first.title = "Arrivals"
+    for row in (("gap",), (1.5,), (2.0,)):
+        first.append(list(row))
+    second = workbook.create_sheet("Repairs")
+    for row in (("minutes",), (10,), (20,), (30,)):
+        second.append(list(row))
+    out = io.BytesIO()
+    workbook.save(out)
+    return out.getvalue()
+
+
+def test_a_workbook_is_read_from_its_first_sheet_unless_another_is_named() -> None:
+    first = read_table(two_sheets(), "xlsx")
+    assert (first.sheet, [column.name for column in first.columns]) == ("Arrivals", ["gap"])
+    assert first.sheets == ("Arrivals", "Repairs")
+    chosen = read_table(two_sheets(), "xlsx", sheet="Repairs")
+    assert (chosen.sheet, [column.name for column in chosen.columns]) == ("Repairs", ["minutes"])
+    assert list(chosen.columns[0].values) == [10.0, 20.0, 30.0]
+    assert chosen.records == 3 and chosen.sheets == ("Arrivals", "Repairs")
+
+
+@pytest.mark.parametrize("name", ["Nope", "repairs", " Repairs", ""])
+def test_a_sheet_the_workbook_lacks_is_unknown_and_its_sheets_are_named(name: str) -> None:
+    """A name is taken as Excel shows it, exactly: another case or a space is another name."""
+    with pytest.raises(UnknownSheet) as caught:
+        read_table(two_sheets(), "xlsx", sheet=name)
+    assert isinstance(caught.value, UnreadableData)
+    assert "'Arrivals', 'Repairs'" in caught.value.message
+    assert name == "" or name not in caught.value.message.split("it has")[0]
+
+
+def test_a_refusal_lists_at_most_twenty_sheets() -> None:
+    raw = xlsx(("x",), (1,), sheets=tuple(f"S{index}" for index in range(30)))
+    with pytest.raises(UnknownSheet) as caught:
+        read_table(raw, "xlsx", sheet="Nope")
+    assert caught.value.message.endswith("and 11 more.")
+
+
+def test_a_csv_has_no_sheet() -> None:
+    with pytest.raises(ValueError, match="worksheets"):
+        read_table(b"x\n1\n", "csv", sheet="Sheet1")
+    assert read_table(b"x\n1\n", "csv").sheets == ()
