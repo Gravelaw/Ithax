@@ -24,7 +24,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, field_validator
 from starlette.concurrency import run_in_threadpool
-from starlette.datastructures import UploadFile
+from starlette.datastructures import FormData, UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
 from ithax.model import data_files
@@ -83,6 +83,40 @@ async def _capped(request: Request) -> AsyncGenerator[bytes, None]:
         yield chunk
 
 
+def _parts(form: FormData) -> tuple[UploadFile | None, dict[str, str]]:
+    """The upload's file part and its text parts by name; E184 for a part sent twice, of
+    the wrong kind, or not one the request takes."""
+    upload: UploadFile | None = None
+    texts: dict[str, str] = {}
+    for key, value in form.multi_items():
+        if key == "file" and isinstance(value, UploadFile):
+            upload = value
+        elif key in _TEXT_PARTS and isinstance(value, str):
+            if key in texts:  # one each: a second is not taken in place of the first
+                raise _bad(
+                    pointer(key),
+                    f"The form has the part '{key}' twice.",
+                    f"Send the part '{key}' once.",
+                )
+            texts[key] = value
+        elif key in _PARTS:
+            raise _bad(
+                pointer(key),
+                f"The part '{key}' is not " + ("a file." if key == "file" else "text."),
+                "Send the file in the part 'file' and the other parts as text.",
+            )
+        else:  # the name is the client's: shown only when it is short, valid text
+            shown = is_unicode(key) and len(key) <= _SHOWN_PART
+            raise _bad(
+                pointer(key) if shown else "",
+                f"The form part '{key}' is not one this request takes."
+                if shown
+                else "The form has a part this request does not take.",
+                "Send only the parts 'file', 'units', 'encoding' and 'delimiter'.",
+            )
+    return upload, texts
+
+
 @router.post("/{pid}/data")
 async def import_data(pid: str, request: Request, state: State) -> dict[str, Any]:
     """Import an uploaded CSV or Excel file."""
@@ -105,34 +139,7 @@ async def import_data(pid: str, request: Request, state: State) -> dict[str, Any
     except MultiPartException:
         raise _not_a_form() from None
     try:
-        upload: UploadFile | None = None
-        texts: dict[str, str] = {}
-        for key, value in form.multi_items():
-            if key == "file" and isinstance(value, UploadFile):
-                upload = value
-            elif key in _TEXT_PARTS and isinstance(value, str):
-                if key in texts:  # one each: a second is not taken in place of the first
-                    raise _bad(
-                        pointer(key),
-                        f"The form has the part '{key}' twice.",
-                        f"Send the part '{key}' once.",
-                    )
-                texts[key] = value
-            elif key in _PARTS:
-                raise _bad(
-                    pointer(key),
-                    f"The part '{key}' is not " + ("a file." if key == "file" else "text."),
-                    "Send the file in the part 'file' and the other parts as text.",
-                )
-            else:  # the name is the client's: shown only when it is short, valid text
-                shown = is_unicode(key) and len(key) <= _SHOWN_PART
-                raise _bad(
-                    pointer(key) if shown else "",
-                    f"The form part '{key}' is not one this request takes."
-                    if shown
-                    else "The form has a part this request does not take.",
-                    "Send only the parts 'file', 'units', 'encoding' and 'delimiter'.",
-                )
+        upload, texts = _parts(form)
         if upload is None:
             raise _bad(
                 "/file",
