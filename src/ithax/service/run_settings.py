@@ -6,7 +6,9 @@ The service reads them from the configuration folder when it starts:
 - ``max_concurrent_runs``: a whole number from 1, default 1;
 - ``run_time_limit_s``: a number above 0, default 600 (10 minutes);
 - ``run_memory_limit_bytes``: a whole number above 0, default half the physical memory
-  (not enforced where it cannot be read, spec 1 E192).
+  (not enforced where it cannot be read, spec 1 E192);
+- ``remote``: the remote host of ``remote`` runs, default none
+  (``ithax.service.remote_settings``; M22).
 
 A key that is absent takes its default; one holding another value takes its default too,
 and that is logged. A file the strict reader refuses (``ithax.strict_json``: not JSON, or
@@ -23,7 +25,9 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from ithax.runs.limits import DEFAULT_TIME_LIMIT_S, Limits
+from ithax.runs.remote import RemoteHost
 from ithax.service.hardware import SETTINGS_FILE
+from ithax.service.remote_settings import REMOTE, read_remote
 from ithax.strict_json import MAX_WHOLE, read_json_file, real_in, whole_in
 
 __all__ = ["MAX_CONCURRENT_RUNS", "MAX_TIME_LIMIT_S", "RunSettings", "read_run_settings"]
@@ -44,6 +48,8 @@ class RunSettings:
 
     max_concurrent_runs: int = 1
     limits: Limits = field(default_factory=Limits)
+    #: The remote host of ``remote`` runs, or ``None`` (``ithax.service.remote_settings``).
+    remote: RemoteHost | None = None
 
 
 def _setting(settings: dict[str, Any], key: str, parsed: _N | None, default: str) -> _N | None:
@@ -88,4 +94,5 @@ def read_run_settings(config_dir: Path) -> RunSettings:
             time_s=DEFAULT_TIME_LIMIT_S if time_s is None else time_s,
             memory_bytes=defaults.limits.memory_bytes if memory is None else memory,
         ),
+        remote=read_remote(settings.get(REMOTE)),
     )

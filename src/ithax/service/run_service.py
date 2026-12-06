@@ -70,6 +70,7 @@ from ithax.runs.index import RUNS_FOLDER, RunIndex
 from ithax.runs.manager import ExperimentChoiceError
 from ithax.runs.manifest import read_run_manifest
 from ithax.runs.queue import RunQueue
+from ithax.runs.remote import RemoteTarget
 from ithax.runs.snapshots import DATA_FOLDER
 from ithax.runs.states import FINAL_STATES, JobState
 from ithax.runs.tables import SUMMARY_FILE, TABLE_NAMES, TABLES_FOLDER
@@ -330,6 +331,7 @@ class RunService:
             on_state=self._on_state,
             on_progress=self._on_progress,
             data=read_data_index(folder / DATA_FOLDER),
+            remote=None if self.settings.remote is None else RemoteTarget(self.settings.remote),
         )
         with self._submitting:
             try:

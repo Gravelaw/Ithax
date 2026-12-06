@@ -142,6 +142,7 @@ def test_every_value_in_range_is_taken(client: TestClient) -> None:
             "motion": "off",
             "colour_blind_charts": True,
         },
+        "remote": {"destination": "me@build-1", "python": "~/py/bin/python3", "folder": "~/r"},
     }
     assert put(client, body)["settings"] == body
 
@@ -190,6 +191,13 @@ def test_every_value_in_range_is_taken(client: TestClient) -> None:
         ({"interface": {"motion": "fast"}}, ["/interface/motion"]),
         ({"interface": {"colour_blind_charts": None}}, ["/interface/colour_blind_charts"]),
         ({"interface": {"zoom": 2}}, ["/interface/zoom"]),
+        ({"remote": "me@host"}, ["/remote"]),
+        ({"remote": {}}, ["/remote"]),
+        ({"remote": {"destination": "-oProxyCommand=x"}}, ["/remote/destination"]),
+        ({"remote": {"destination": "h", "python": "python3; rm -rf ~"}}, ["/remote/python"]),
+        ({"remote": {"destination": "h", "folder": ""}}, ["/remote/folder"]),
+        ({"remote": {"destination": "h", "user": "me"}}, ["/remote/user"]),
+        ({"remote": {"python": 3}}, ["/remote/python", "/remote"]),
         ({"other": 1}, ["/other"]),
         ({"a/b~c": 1}, ["/a~1b~0c"]),
         (
@@ -255,6 +263,7 @@ def test_stored_values_that_cannot_be_used_read_as_their_defaults(
         "max_concurrent_runs": "many",
         "finding_thresholds": {"bottleneck_utilization": 7},
         "interface": {"theme": "neon", "text_size": 150, "unknown": 1},
+        "remote": {"destination": "host; reboot"},
     }
     (config.config_dir / SETTINGS_FILE).write_text(json.dumps(stored), encoding="utf-8")
     got = client.get("/v1/settings").json()
@@ -263,6 +272,7 @@ def test_stored_values_that_cannot_be_used_read_as_their_defaults(
     assert settings["max_concurrent_runs"] == 1
     assert settings["finding_thresholds"] == DEFAULT_FINDINGS
     assert settings["interface"] == {**INTERFACE_DEFAULTS, "text_size": 150}
+    assert settings["remote"] is None
     assert [issue["path"] for issue in got["issues"]] == [
         "/finding_thresholds/bottleneck_utilization"
     ]
@@ -352,3 +362,22 @@ def test_a_stored_idle_timeout_that_cannot_be_used_is_w220_and_30(
         ("W220", "/finding_thresholds/min_time_s"),
         ("W220", "/idle_timeout_minutes"),
     ]
+
+
+def test_the_remote_host_is_stored_with_its_defaults_and_removed_by_null(
+    client: TestClient, config: ServiceConfig
+) -> None:
+    """M22 (#434): ``remote`` names the host of ``remote`` runs, never a credential; the
+    Python command and the folder take their defaults; the next start uses it."""
+    assert client.get("/v1/settings").json()["settings"]["remote"] is None
+    body = put(client, {"remote": {"destination": "me@build-1"}})
+    assert body["settings"]["remote"] == {
+        "destination": "me@build-1",
+        "python": "python3",
+        "folder": "ithax-runs",
+    }
+    assert settings_file(config)["remote"] == {"destination": "me@build-1"}
+    remote = read_run_settings(config.config_dir).remote
+    assert remote is not None and remote.destination == "me@build-1"
+    assert put(client, {"remote": None})["settings"]["remote"] is None
+    assert "remote" not in settings_file(config)
