@@ -186,6 +186,11 @@ that reads input, and say whether the shared helper was bypassed:
   and without a service started; PR #211, three findings). Such a wrapper also closes no
   descriptor it inherits: the AppImage runtime's keepalive pipe is one
   (`test_apprun_keeps_every_descriptor_it_inherits`).
+  The remote host's `python -m ithax.runs.remote_host run` is such a wrapper: every stop
+  (its input ending, its input silent past the lease, TERM, INT or HUP) goes through its one
+  `_Stop`, which cancels the worker and ends its group (check: the table
+  `test_every_stop_ends_the_worker_and_leaves_no_process` in `tests/runs/test_remote_host.py`;
+  reviews of #448 and #453).
 - a scheduled workflow whose time limit, or a cancel, stops its long work uncleanly or skips
   its report: a step's `timeout-minutes` signals the shell, not the tool, and a job's cancels
   every step that runs only on `failure()`. Run each long tool (`pytest`, `mutmut run`) under
