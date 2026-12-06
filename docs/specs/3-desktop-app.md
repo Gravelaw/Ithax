@@ -1,6 +1,6 @@
 # Spec 3: Desktop Application
 
-> Version 1.17 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.16 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 The app is two programs: an engine service that does all the work, and an interface that talks to it only through an API. That split is what lets a Windows interface drive Linux engines.
 
