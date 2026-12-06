@@ -30,8 +30,9 @@ sizes, never on floats". It leaves open:
 3. **Exact times come from the written string**: its decimal number times the unit's exact
    size (`ithax.model.units.exact_magnitude`), so `"0.015625 d"` is 1350 s exactly. A time
    whose decimal exponent is beyond 330 is not read exactly (it would be hundreds of
-   digits). Such a time is 0 s or infinite as a float, and E170 or E141 reports it, so
-   the step checks are skipped for it.
+   digits). Such a time is infinite as a float, which is E141, or 0 s as a float while the
+   written time is not (`"1e-400 s"`), which is E170 at that key: the step checks compare
+   written times, so a time they cannot read is refused, never skipped (review of PR #456).
 4. **The default `record_interval`** is k × `time_step` for the smallest divisor k of n =
    `length` / `time_step` with k × `time_step` ≥ `length` / 200, as spec 5 says. It is
    found as n / d for the largest divisor d of n up to 200, so at most 200 candidates are

@@ -50,8 +50,9 @@ that reads input, and say whether the shared helper was bypassed:
   guard a quantity's own reading applies: a decimal exponent beyond `Decimal`'s range
   raises, and an exact value larger than a float reaches a float conversion; read a time
   exactly only through `ithax.model.units.exact_magnitude`, and only once the same text has
-  read as a quantity (`tests/properties/test_stepped_times_never_raise.py`; PR #456, two
-  findings);
+  read as a quantity; a time that reads as a quantity but not exactly is refused with an
+  issue, never left out of the checks that need it
+  (`tests/properties/test_stepped_times_never_raise.py`; PR #456, three findings);
 - a quantity scaled by a unit's size by hand (`value * 3600`, `seconds / 60`), which
   overflows near 1e308 or turns a finite rate into "inf per hour" (helpers:
   `ithax.model.units.in_unit` and `UNIT_SIZES`; `inUnit` in `ui/src/results/display.ts`;

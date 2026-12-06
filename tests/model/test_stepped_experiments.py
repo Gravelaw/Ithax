@@ -168,8 +168,19 @@ def test_e170_a_time_step_not_above_zero_waits_for_nothing_else() -> None:
     assert codes(system_dynamics(time_step="-1 d")) == [("E170", "/experiments/0/time_step")]
 
 
-def test_a_time_step_beyond_exact_reading_is_left_to_its_own_code() -> None:
+def test_a_time_step_beyond_exact_reading_is_refused() -> None:
     assert codes(system_dynamics(time_step="1e-400 s")) == [("E170", "/experiments/0/time_step")]
+
+
+@pytest.mark.parametrize("warmup", ["1e-400 s", "1e-99999999999999999999 s"])
+def test_a_time_too_small_to_read_exactly_is_e170_not_a_skipped_check(warmup: str) -> None:
+    """Review of PR #456: a warm-up that is 0 s as a float but not as written once made the
+    grid unreadable, so E407 and E401 were skipped and the experiment loaded."""
+    document = agent(length="1 s", record_interval="0.3 s", warmup=warmup)
+    document["experiments"][0]["time_step"] = "0.3 s"
+    found = issues(document)
+    assert [(issue.code, issue.path) for issue in found] == [("E170", "/experiments/0/warmup")]
+    assert "too far beyond a float's range" in found[0].message
 
 
 def test_time_unit_takes_four_words() -> None:

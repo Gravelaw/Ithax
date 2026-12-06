@@ -1788,6 +1788,8 @@ class _Builder:
             key: exact_magnitude(raw[key]) if isinstance(raw.get(key), str) else None
             for key in ("length", "time_step", "record_interval", "warmup")
         }
+        if self.inexact_times(raw, exact, at, where):
+            return step, None
         length, time_step = exact["length"], exact["time_step"]
         # Only times that read as quantities: one that did not has its issue already, and
         # an exact value read from it could reach a float conversion (review of PR #456).
@@ -1806,6 +1808,33 @@ class _Builder:
         if interval is None or warmup is None:
             return step, None
         return step, StepGrid(length, time_step, interval, warmup)
+
+    def inexact_times(
+        self,
+        raw: Mapping[str, Any],
+        exact: Mapping[str, Fraction | None],
+        at: Sequence[Segment],
+        where: Callable[[str], str],
+    ) -> bool:
+        """E170 for each time that reads as a quantity but not exactly: a decimal exponent
+        so far below a float's range (``"1e-400 s"``) that the float is 0 s while the
+        written time is not. The step checks compare written times, so such a time is
+        refused rather than skipped (review of PR #456). Whether there was any."""
+        found = False
+        for key, value in exact.items():
+            text = raw.get(key)
+            if value is not None or not isinstance(text, str) or not _reads_as_time(text):
+                continue
+            found = True
+            self.issue(
+                "E170",
+                (*at, key),
+                f"In {where(key)}, '{text}' is written with an exponent too far beyond a "
+                "float's range to be compared exactly with the time step.",
+                "Write the time with an exponent between -300 and 300, in a larger or "
+                "smaller unit if needed.",
+            )
+        return found
 
     # --- run ---
 
@@ -1829,6 +1858,15 @@ def _condition_text(spec: SettingSpec) -> str:
         return ""
     setting, word = spec.required_when
     return f", which is needed when '{setting}' is '{word}'"
+
+
+def _reads_as_time(text: str) -> bool:
+    """Whether ``text`` reads as a time quantity, with no issue reported."""
+    try:
+        read_quantity(text, Dimension.TIME)
+    except QuantityError:
+        return False
+    return True
 
 
 def _default_steps(length: Fraction, time_step: Fraction) -> int:
