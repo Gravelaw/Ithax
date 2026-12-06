@@ -268,3 +268,18 @@ def test_an_unknown_experiment_key_lists_only_what_the_domain_allows() -> None:
         "The keys allowed here are: id, length, seed, scenarios, confidence, record_interval, "
         "time_step."
     )
+
+
+@pytest.mark.parametrize("metric", ["missing.mean", "model.wip.mean", "nodot"])
+def test_e174_an_objective_or_constraint_of_a_stepped_model_names_a_metric(metric: str) -> None:
+    """Review of PR #456: objectives and constraints are allowed "as process", so their
+    metrics are checked; ``model.`` is spec 2's, a process model's only."""
+    document = system_dynamics()
+    document["objectives"] = [{"id": "goal", "metric": metric, "sense": "minimize"}]
+    document["constraints"] = [{"id": "cap", "metric": metric, "op": "<=", "value": 1}]
+    found = issues(document)
+    assert sorted((issue.code, issue.path) for issue in found) == [
+        ("E174", "/constraints/0/metric"),
+        ("E174", "/objectives/0/metric"),
+    ]
+    assert "spec 5 'Statistic definitions'" in found[0].hint
