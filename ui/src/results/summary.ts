@@ -11,6 +11,10 @@ import { confidenceText } from "./display";
 /** Exactly the sentence spec 3 "Screens" 6 asks for. */
 export const NO_WARRANTY = "Simulation results are estimates and carry no warranty.";
 
+/** The footer's sentence for an optimization run, which is not an estimate (issue 426). */
+export const PLAN_NO_WARRANTY =
+  "Results are the solver's answer to the model as written and carry no warranty.";
+
 export type RunKind = "process" | "search" | "optimization";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -135,7 +139,7 @@ function numbersOf(value: unknown): Record<string, number> {
   );
 }
 
-function sameSet(first: Record<string, number>, second: Record<string, number>): boolean {
+export function sameSet(first: Record<string, number>, second: Record<string, number>): boolean {
   const keys = Object.keys(first);
   return (
     keys.length === Object.keys(second).length &&
@@ -348,6 +352,42 @@ export function footerOf(summary: Summary, run: Run): string[] {
     `Fidelity: ${fidelity}`,
     replicated,
     `Engine: ${engine}`,
-    NO_WARRANTY,
+    kindOf(summary) === "optimization" ? PLAN_NO_WARRANTY : NO_WARRANTY,
   ];
+}
+
+/**
+ * The setting a scenario's search found best, from `searches.<scenario>.best.set`, or
+ * `null` when that scenario has no feasible search (issue 420).
+ */
+export function bestSettingOf(summary: Summary, scenario: string): Record<string, number> | null {
+  const searches = summary.searches;
+  const search = isRecord(searches) ? own(searches, scenario) : undefined;
+  if (!isRecord(search) || search.status !== "feasible" || !isRecord(search.best)) return null;
+  return numbersOf(search.best.set);
+}
+
+/** A value as canonical JSON: an object's keys sorted, so equal values give equal text. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (isRecord(value)) {
+    const keys = Object.keys(value).sort();
+    return `{${keys.map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+/**
+ * Whether two scenarios ran the same model: each one's complete `set` in `summary.json`,
+ * its search's best and every parameter the scenario sets besides (review of pull request
+ * 471: two demand scenarios can pick the same tills and still differ in their arrival rate).
+ * `false` when either has no `set`.
+ */
+export function sameScenarioSet(summary: Summary, first: string, second: string): boolean {
+  const scenarios = summary.scenarios;
+  if (!isRecord(scenarios)) return false;
+  const one = own(scenarios, first);
+  const two = own(scenarios, second);
+  if (!isRecord(one) || !isRecord(two) || !isRecord(one.set) || !isRecord(two.set)) return false;
+  return canonical(one.set) === canonical(two.set);
 }

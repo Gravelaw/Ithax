@@ -62,6 +62,7 @@ cannot be built.
 
 from __future__ import annotations
 
+from ithax.model.catalogue import STEPPED_DOMAINS
 from ithax.model.data import EMPTY_DATA_INDEX, DataIndex
 from ithax.model.issues import Issue
 from ithax.model.model import Model
@@ -80,6 +81,7 @@ from ithax.model.validation.experiments import (
     experiment_issues,
     metric_issues,
 )
+from ithax.model.validation.passes import APPLIED, PASSES, Pass
 from ithax.model.validation.program import (
     bound_issues,
     decision_issues,
@@ -109,11 +111,14 @@ from ithax.model.validation.warnings import (
 )
 
 __all__ = [
+    "APPLIED",
     "IDENTIFIER_PATTERN",
+    "PASSES",
     "RESERVED_COMPONENT_IDS",
     "RESERVED_SCENARIO_ID",
     "DataReference",
     "InstalledEngine",
+    "Pass",
     "bound_issues",
     "clipping_issues",
     "connection_issues",
@@ -165,26 +170,15 @@ def meaning_pass(model: Model, data: DataIndex = EMPTY_DATA_INDEX) -> list[Issue
     (default: nothing imported).
 
     E102 is not here: the loader checks it before building (``engine_issues``).
+
+    The groups and their order are ``PASSES`` (``ithax.model.validation.passes``): a
+    model of a stepped domain (spec 5; #437) runs the rows marked ``APPLIED``, and each
+    other row says why it does not apply.
     """
+    stepped = model.domain in STEPPED_DOMAINS
     return [
-        *identifier_issues(model),
-        *setting_issues(model),
-        *connection_issues(model),
-        *parameter_issues(model),
-        *reference_issues(model),
-        *range_issues(model),
-        *distribution_issues(model),
-        *data_issues(model, data),
-        *experiment_issues(model),
-        *metric_issues(model),
-        *program_issues(model),
-        *bound_issues(model),
-        *decision_issues(model),
-        *unreachable_issues(model),
-        *load_issues(model),
-        *clipping_issues(model),
-        *failure_capacity_issues(model),
-        *empty_model_issues(model),
-        *silent_source_issues(model),
-        *unknown_attribute_issues(model),
+        issue
+        for row in PASSES
+        if not stepped or row.stepped == APPLIED
+        for issue in row.check(model, data)
     ]

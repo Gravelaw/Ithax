@@ -31,7 +31,7 @@ from ithax.model.model import Model
 from ithax.model.schema import model_schema
 
 BENCHMARKS = Path(__file__).resolve().parents[2] / "benchmarks"
-PROCESS_ONLY = {"components", "connections", "experiments", "objectives"}
+PROCESS_ONLY = {"components", "connections", "experiments", "objectives", "time_unit"}
 OPTIMIZATION_DEFS = ("variable", "linear_objective", "linear_constraint", "term", "table")
 
 

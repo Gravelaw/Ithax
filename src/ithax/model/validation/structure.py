@@ -67,7 +67,7 @@ def identifier_issues(model: Model) -> list[Issue]:
     ]
     issues += _identifier_list(components, "each component needs its own id")
     issues += _reserved(components, RESERVED_COMPONENT_IDS)
-    for index, component in enumerate(model.components):
+    for index, component in enumerate(model.components if model.domain == "process" else ()):
         issues += _route_issues(index, component)
         issues += _part_issues(index, component)
         issues += _attribute_name_issues(index, component)
