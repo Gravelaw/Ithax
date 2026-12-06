@@ -302,3 +302,25 @@ export function renameObjectivePlan(index: number, name: string): ModelPlan {
     return edits;
   };
 }
+
+/**
+ * The search note: which selection the search will use after its search stage, and why
+ * (spec 2 "Selection"; `ithax.runs.ranking`; issue 417). With an indifference zone and no
+ * constraints, Kim and Nelson's procedure selects the best of the settings compared (it
+ * needs 2 to 500 of them); otherwise the best candidates are confirmed, with no guarantee.
+ * `zone` is the zone as written, `null` without one.
+ */
+export function selectionNote(zone: string | null, constrained: boolean, repeats: string): string {
+  const confirmed = `The best candidates are run again with the experiment's ${repeats} repeat runs before the result is reported.`;
+  if (zone === null) {
+    return `${confirmed} With no indifference zone, the choice carries no guarantee of being the best.`;
+  }
+  if (constrained) {
+    return `${confirmed} The model has constraints, so the indifference zone of ${zone} is not used and the choice carries no guarantee of being the best.`;
+  }
+  return (
+    `With an indifference zone of ${zone} and no constraints, Kim and Nelson's procedure picks ` +
+    `the best of the settings compared (when there are 2 to 500 of them); it and the starting ` +
+    `values are then run again with the experiment's ${repeats} repeat runs before the result is reported.`
+  );
+}

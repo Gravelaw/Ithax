@@ -19,6 +19,7 @@ import {
   scenarioValuePlan,
   searchable,
   searchPlan,
+  selectionNote,
   setFieldPlan,
   typedValue,
 } from "./experiment";
@@ -212,5 +213,29 @@ describe("objectives, constraints and the search", () => {
     expect(renameObjectivePlan(0, "cost")(model)).toEqual([
       { edit: "set_path", path: "/objectives/0/id", value: "cost" },
     ]);
+  });
+});
+
+describe("the search note (issue 417)", () => {
+  it("names Kim and Nelson's procedure with a zone and no constraints", () => {
+    expect(selectionNote("30 s", false, "30")).toBe(
+      "With an indifference zone of 30 s and no constraints, Kim and Nelson's procedure picks " +
+        "the best of the settings compared (when there are 2 to 500 of them); it and the " +
+        "starting values are then run again with the experiment's 30 repeat runs before the " +
+        "result is reported.",
+    );
+  });
+
+  it("says the best candidates are confirmed, and why there is no guarantee", () => {
+    expect(selectionNote(null, false, "30")).toBe(
+      "The best candidates are run again with the experiment's 30 repeat runs before the " +
+        "result is reported. With no indifference zone, the choice carries no guarantee of " +
+        "being the best.",
+    );
+    expect(selectionNote("30 s", true, "10")).toBe(
+      "The best candidates are run again with the experiment's 10 repeat runs before the " +
+        "result is reported. The model has constraints, so the indifference zone of 30 s is " +
+        "not used and the choice carries no guarantee of being the best.",
+    );
   });
 });
