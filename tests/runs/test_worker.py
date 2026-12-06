@@ -4,6 +4,7 @@
 import io
 import json
 import multiprocessing
+import signal
 import subprocess
 import sys
 import threading
@@ -109,7 +110,11 @@ def received(connection: Any) -> list[tuple[Any, ...]]:
     return messages
 
 
-def test_child_main_runs_the_adapter_and_reports(tmp_path: Path) -> None:
+def test_child_main_runs_the_adapter_and_reports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # In this process, not a worker's: the runner's own SIGINT must stay as it is (#482).
+    monkeypatch.setattr(worker, "release_interrupts", lambda: None)
     (tmp_path / "dummy_input.json").write_text('{"experiment": "base"}', encoding="utf-8")
     receive, send = multiprocessing.Pipe(duplex=False)
     child_main(DummyAdapter, str(tmp_path), threading.Event(), 3, send)
@@ -121,7 +126,11 @@ def test_child_main_runs_the_adapter_and_reports(tmp_path: Path) -> None:
     assert json.loads((tmp_path / "run.json").read_text(encoding="utf-8"))["workers"] == 3
 
 
-def test_child_main_reports_the_traceback_of_an_error(tmp_path: Path) -> None:
+def test_child_main_reports_the_traceback_of_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # In this process, not a worker's: the runner's own SIGINT must stay as it is (#482).
+    monkeypatch.setattr(worker, "release_interrupts", lambda: None)
     (tmp_path / "dummy_input.json").write_text("{}", encoding="utf-8")
     receive, send = multiprocessing.Pipe(duplex=False)
     child_main(FailingAdapter, str(tmp_path), threading.Event(), 1, send)
@@ -275,3 +284,21 @@ def test_the_subprocess_stops_soon_after_cancel_appears(tmp_path: Path) -> None:
 def test_the_module_guards_its_entry_point() -> None:
     source = Path(worker.__file__).read_text(encoding="utf-8")
     assert 'if __name__ == "__main__":\n    raise SystemExit(main())\n' in source
+
+
+def test_sigint_is_held_while_a_worker_starts_and_released_in_it() -> None:
+    """#459: the starting thread blocks SIGINT around the worker's start, and the worker
+    gives SIGINT its default action and unblocks it, so a SIGINT ends it as SIGTERM does."""
+    from ithax.runs.worker import interrupts_held, release_interrupts
+
+    before = signal.pthread_sigmask(signal.SIG_BLOCK, [])
+    previous = signal.getsignal(signal.SIGINT)
+    try:
+        with interrupts_held():
+            assert signal.SIGINT in signal.pthread_sigmask(signal.SIG_BLOCK, [])
+            release_interrupts()
+            assert signal.SIGINT not in signal.pthread_sigmask(signal.SIG_BLOCK, [])
+            assert signal.getsignal(signal.SIGINT) == signal.SIG_DFL
+    finally:
+        signal.signal(signal.SIGINT, previous)
+    assert signal.pthread_sigmask(signal.SIG_BLOCK, []) == before
