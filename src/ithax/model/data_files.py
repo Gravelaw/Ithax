@@ -32,6 +32,7 @@ import io
 import logging
 import re
 import sys
+import unicodedata
 import zipfile
 from array import array
 from collections.abc import Iterable, Iterator, Sequence
@@ -41,7 +42,7 @@ from typing import Any, ClassVar, Literal, Protocol, TypeAlias
 
 import numpy
 
-from ithax.strict_json import is_number, real_in
+from ithax.strict_json import is_number, is_unicode, real_in
 
 __all__ = [
     "COLUMN_TYPES",
@@ -49,6 +50,7 @@ __all__ = [
     "MAX_CELLS",
     "MAX_COLUMN_NAME",
     "MAX_FILE_BYTES",
+    "MAX_NAME_BYTES",
     "MAX_NAME_LENGTH",
     "MAX_RECORDS",
     "MAX_UNPACKED_BYTES",
@@ -60,6 +62,7 @@ __all__ = [
     "UnreadableData",
     "file_format",
     "file_name_problem",
+    "normal_file_name",
     "read_table",
 ]
 
@@ -83,14 +86,20 @@ MAX_RECORDS = 1_048_576
 MAX_CELLS = 10_000_000
 #: The longest file name and column name.
 MAX_NAME_LENGTH = 100
+#: The most UTF-8 bytes a file name may take: a file system takes 255, and a name leaves
+#: room for what is appended to it (review of PR #480).
+MAX_NAME_BYTES = 200
 MAX_COLUMN_NAME = 200
 #: How many records the preview holds.
 PREVIEW_RECORDS = 10
 
 # Spec 1's number grammar (the JSON number), as in a quantity.
 _NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
-# ASCII letters, digits, space, `.`, `_`, `-`; a letter or digit first; `.csv` or `.xlsx`.
-_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]*\.(?:csv|xlsx)", re.IGNORECASE)
+# Besides letters, marks and numbers of any script, the characters a file name may hold (#260).
+_NAME_MARKS = frozenset(" ._-")
+# The Unicode categories a name's own characters come from: letters, marks, numbers.
+_NAME_CATEGORIES = ("L", "M", "N")
+_EXTENSIONS = (".csv", ".xlsx")
 _DEVICE = re.compile(r"(?:con|prn|aux|nul|com[0-9]|lpt[0-9])", re.IGNORECASE)
 _FLOAT_MAX = sys.float_info.max
 
@@ -129,21 +138,46 @@ class Table:
     preview: tuple[tuple[Cell, ...], ...]
 
 
+def normal_file_name(name: str) -> str:
+    """``name`` composed (Unicode NFC), the form a name is stored and compared in: macOS
+    hands over ``e`` + U+0301 where Windows and Linux keep ``é`` (#260, M6-54)."""
+    return unicodedata.normalize("NFC", name)
+
+
+def _name_character(char: str) -> bool:
+    """Whether ``char`` is a letter, a mark or a number of any script."""
+    return unicodedata.category(char)[0] in _NAME_CATEGORIES
+
+
 def file_name_problem(name: str) -> str | None:
     """Why ``name`` cannot be the name of an imported file in ``data/``, or ``None``.
 
-    The name is taken as it is, never as a path: 1 to ``MAX_NAME_LENGTH`` characters of
-    ASCII letters, digits, space, ``.``, ``_`` and ``-``, a letter or digit first, ending in
+    The name is taken as it is, never as a path, and judged composed (``normal_file_name``):
+    1 to ``MAX_NAME_LENGTH`` characters of letters, marks and numbers of any script (Unicode
+    categories L*, M*, N*: combining marks, which NFC does not compose, are part of Hindi,
+    Thai or Arabic words), space, ``.``, ``_`` and ``-``, a letter or number first, ending in
     ``.csv`` or ``.xlsx`` in any case, and not a Windows device name before its first ``.``
-    (``con.csv`` names the console there).
+    (``con.csv`` names the console there). No control, format or other space character can
+    be part of one.
     """
     if not name:
         return "The file has no name."
+    if not is_unicode(name):  # first: every later check may encode it (#480)
+        return "The file name is not valid Unicode text, so it cannot be used."
+    name = normal_file_name(name)
     if len(name) > MAX_NAME_LENGTH:
         return f"The file name is {len(name)} characters long; at most {MAX_NAME_LENGTH} are taken."
-    if _NAME.fullmatch(name) is None:
+    size = len(name.encode("utf-8"))
+    if size > MAX_NAME_BYTES:
         return (
-            f"The file name '{name}' cannot be used: a name is ASCII letters, digits, spaces, "
+            f"The file name is {size} bytes in UTF-8; at most {MAX_NAME_BYTES} bytes are "
+            "taken, so a name in a script of three-byte letters is shorter."
+        )
+    allowed = all(_name_character(char) or char in _NAME_MARKS for char in name)
+    first = unicodedata.category(name[0])[0] in ("L", "N")
+    if not (allowed and first and name.casefold().endswith(_EXTENSIONS)):
+        return (
+            f"The file name '{name}' cannot be used: a name is letters, digits, spaces, "
             "'.', '_' and '-', starts with a letter or a digit and ends in .csv or .xlsx."
         )
     if _DEVICE.fullmatch(name.split(".", 1)[0]) is not None:

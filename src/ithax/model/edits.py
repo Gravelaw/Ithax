@@ -38,6 +38,7 @@ from typing import Any
 from ithax.model.catalogue import BlockType
 from ithax.model.issues import Issue, pointer
 from ithax.model.schema import newer_minor, schema_pass
+from ithax.strict_json import is_unicode
 
 __all__ = [
     "EDIT_KINDS",
@@ -138,7 +139,7 @@ _NEW_EXPERIMENT = {"length": "8 h", "warmup": "0 s", "replications": 30}
 # The top-level keys `set_path` and `remove_path` reach, and those they reach only in an
 # `optimization` model; `/experiments/<n>/search` is reached too.
 _REACHED = ("meta", "run", "objectives", "constraints")
-_REACHED_OPTIMIZATION = ("variables", "objective", "sets", "tables")
+_REACHED_OPTIMIZATION = ("variables", "objective", "sets", "tables", "solver")
 
 _INDEX = re.compile(r"0|[1-9][0-9]*")
 _ESCAPE = re.compile(r"~(?![01])")
@@ -181,14 +182,6 @@ def parse_pointer(text: str) -> list[str] | None:
     return [part.replace("~1", "/").replace("~0", "~") for part in text[1:].split("/")]
 
 
-def _encodable(text: str) -> bool:
-    try:
-        text.encode("utf-8")
-    except UnicodeEncodeError:
-        return False
-    return True
-
-
 def first_unstorable(value: object) -> str | None:
     """The JSON Pointer of the first value in ``value`` that cannot be written as JSON in
     UTF-8, or ``None`` when there is none: a number JSON cannot hold (an infinity or NaN,
@@ -198,10 +191,10 @@ def first_unstorable(value: object) -> str | None:
     if isinstance(value, float):
         return None if math.isfinite(value) else ""
     if isinstance(value, str):
-        return None if _encodable(value) else ""
+        return None if is_unicode(value) else ""
     entries: Iterator[tuple[str | int, object]]
     if isinstance(value, dict):
-        if not all(_encodable(key) for key in value):
+        if not all(is_unicode(key) for key in value):
             return ""
         entries = iter(value.items())
     elif isinstance(value, list):
@@ -249,7 +242,7 @@ def _unstorable_issues(index: int, edit: dict[str, Any]) -> list[Issue]:
         "Write numbers a 64-bit float can hold (below about 1.8e308) and text that is "
         "valid Unicode."
     )
-    if not all(_encodable(name) for name in edit):
+    if not all(is_unicode(name) for name in edit):
         return [
             _shape_issue(
                 pointer("edits", index),
@@ -526,9 +519,9 @@ def _reach(model: Model, path: str) -> list[str]:
     assert segments is not None  # check_edits checked the pointer
     if not _reached(model, segments):
         extra = (
-            ", and in an optimization model /variables, /objective, /sets and /tables"
+            ", and in an optimization model /variables, /objective, /sets, /tables and /solver"
             if model.get("domain") != "optimization"
-            else ", /variables, /objective, /sets and /tables"
+            else ", /variables, /objective, /sets, /tables and /solver"
         )
         raise _Rejected(
             f"The path '{path}' is not one set_path and remove_path may change.",

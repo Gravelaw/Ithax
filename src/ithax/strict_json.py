@@ -103,6 +103,26 @@ class UnreadableJSON(ValueError):
     """A JSON file the product cannot read, or could not write back."""
 
 
+def is_unicode(text: str) -> bool:
+    """Whether ``text`` is valid Unicode: it encodes as strict UTF-8, so it holds no lone
+    surrogate (a JSON escape such as ``"\\ud800"``, or a multipart charset such as UTF-7,
+    can carry one). Every text a request brings in is checked with this before any other
+    check that encodes it (#480)."""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def unicode_text(value: str | None) -> str | None:
+    """``value`` when it is ``None`` or valid Unicode (``is_unicode``); ``ValueError``
+    otherwise, for a request model's field validator (E184)."""
+    if value is not None and not is_unicode(value):
+        raise ValueError("not valid Unicode")
+    return value
+
+
 def encode_json(value: object) -> bytes:
     """The exact bytes the service writes for ``value``: JSON indented by two spaces and
     ending in a newline, encoded as strict UTF-8. ``ValueError`` when that is impossible:

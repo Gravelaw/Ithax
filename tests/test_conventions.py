@@ -1040,6 +1040,206 @@ def test_tracked_venvs_finds_a_link_or_a_folder_at_any_depth() -> None:
     ]
 
 
+# --- a data file is opened at its stored name (review of PR #480) --------------------------
+
+DATA_FILE_MODULES = ("model/data.py", "service/data_store.py", "runs/snapshots.py")
+# A join onto a data folder in code: ``folder / x`` or ``....folder / x`` (spaced, as ruff
+# formats it; a docstring's ``folder/data/...`` is a description, not a join).
+DATA_JOIN = re.compile(r"\bfolder / ([A-Za-z_][\w.]*)")
+# What such a join may name: the stored name from the index, or the index file.
+DATA_JOIN_ALLOWED = {"stored", "INDEX_FILE", "DATA_FOLDER"}
+
+
+def unresolved_data_joins(text: str) -> list[str]:
+    """The operands joined onto a ``folder`` that are not a resolved, stored name."""
+    return [name for name in DATA_JOIN.findall(text) if name not in DATA_JOIN_ALLOWED]
+
+
+def test_data_files_are_opened_at_their_stored_names() -> None:
+    """A model's ``data.file`` may be spelled decomposed or in another case; a path joined
+    from it as written misses the stored file on Linux. Every data path is joined from the
+    stored name that ``DataIndex.file``/``path`` or the import resolve."""
+    found = {
+        module: unresolved_data_joins((SRC / module).read_text("utf-8"))
+        for module in DATA_FILE_MODULES
+    }
+    assert {module: names for module, names in found.items() if names} == {}
+
+
+def test_unresolved_data_joins_finds_a_name_as_written() -> None:
+    assert unresolved_data_joins("raw = (folder / name).read_bytes()\n") == ["name"]
+    assert unresolved_data_joins("p = data.folder / reference.file\n") == ["reference.file"]
+    assert unresolved_data_joins("return self.folder / stored\n") == []
+    assert unresolved_data_joins("index = folder / INDEX_FILE\n") == []
+
+
+#: The one module that may catch ``UnicodeEncodeError``: ``strict_json.is_unicode`` (#480).
+UNICODE_CHECK = SRC / "strict_json.py"
+HAND_ROLLED_UNICODE = re.compile(r"\bexcept\b[^:\n]*\bUnicode(Encode)?Error\b")
+
+
+def hand_rolled_unicode_checks(text: str) -> int:
+    """The ``except UnicodeEncodeError`` clauses of ``text``: each is a Unicode check
+    written by hand, where ``ithax.strict_json.is_unicode`` belongs."""
+    return len(HAND_ROLLED_UNICODE.findall(text))
+
+
+def test_text_is_checked_for_unicode_only_through_is_unicode() -> None:
+    """Codex on PR 480: a name from a multipart form was encoded before any Unicode check.
+    One helper checks text (``is_unicode``; ``ithax.service.form_text`` for a form's
+    parts), so a new check is not written by hand somewhere it can be missed."""
+    found = {
+        str(path.relative_to(SRC)): count
+        for path in sorted(SRC.rglob("*.py"))
+        if path != UNICODE_CHECK and (count := hand_rolled_unicode_checks(path.read_text("utf-8")))
+    }
+    assert found == {}
+
+
+def test_hand_rolled_unicode_checks_finds_a_catch() -> None:
+    assert hand_rolled_unicode_checks("    except UnicodeEncodeError:\n") == 1
+    assert hand_rolled_unicode_checks("    except (ValueError, UnicodeError):\n") == 1
+    assert hand_rolled_unicode_checks("    if not is_unicode(name):\n") == 0
+
+
+#: The limits of a data file's name, which only ``file_name_problem`` applies (#480).
+NAME_LIMITS = frozenset({"MAX_NAME_LENGTH", "MAX_NAME_BYTES"})
+NAME_RULE = ("model/data_files.py", "file_name_problem")
+
+
+def name_limit_uses(tree: ast.Module) -> list[str]:
+    """Where ``tree`` reads a name limit, as ``<function>`` (``<module>`` outside one),
+    and where it calls ``form_text`` for the part ``file`` with a cap other than the
+    form's own (``MAX_FORM_BYTES``): a second copy of the name rule."""
+    found: list[str] = []
+
+    def visit(node: ast.AST, function: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            inner = child.name if isinstance(child, ast.FunctionDef) else function
+            if isinstance(child, ast.Name) and child.id in NAME_LIMITS:
+                found.append(function)
+            if (
+                isinstance(child, ast.Call)
+                and isinstance(child.func, ast.Name)
+                and child.func.id == "form_text"
+                and child.args
+                and isinstance(child.args[0], ast.Constant)
+                and child.args[0].value == "file"
+            ):
+                cap = next((k.value for k in child.keywords if k.arg == "max_length"), None)
+                if not (isinstance(cap, ast.Name) and cap.id == "MAX_FORM_BYTES"):
+                    found.append(f"{function}: form_text('file') with its own cap")
+            visit(child, inner)
+
+    visit(tree, "<module>")
+    return found
+
+
+def test_a_data_file_name_s_limits_live_only_in_file_name_problem() -> None:
+    """Review of PR 480: the route capped the name at 200 characters as sent, before NFC,
+    and refused a decomposed name that the rule accepts. The limits are applied in one
+    place, after NFC; the definitions themselves are module-level assignments."""
+    found = {
+        str(path.relative_to(SRC)): uses
+        for path in sorted(SRC.rglob("*.py"))
+        if (
+            uses := [
+                use
+                for use in name_limit_uses(ast.parse(path.read_text("utf-8")))
+                if (str(path.relative_to(SRC)), use) != NAME_RULE
+                and not (path.relative_to(SRC).as_posix() == NAME_RULE[0] and use == "<module>")
+            ]
+        )
+    }
+    assert found == {}
+
+
+def test_name_limit_uses_finds_a_second_copy() -> None:
+    copy = "def route():\n    if len(name) > MAX_NAME_LENGTH:\n        pass\n"
+    assert name_limit_uses(ast.parse(copy)) == ["route"]
+    capped = "def route():\n    form_text('file', name, max_length=200)\n"
+    assert name_limit_uses(ast.parse(capped)) == ["route: form_text('file') with its own cap"]
+    fine = "def route():\n    form_text('file', name, max_length=MAX_FORM_BYTES)\n"
+    assert name_limit_uses(ast.parse(fine)) == []
+
+
+#: The one module that names temporary files: ``temporary_path`` and ``is_temporary``.
+TEMPORARY_NAMES = SRC / "files.py"
+
+
+def test_temporary_names_are_made_and_recognised_only_in_files() -> None:
+    """Review of PR 480: the temporary names changed and the export kept matching the old
+    ones. A reader asks ``ithax.files.is_temporary`` rather than spell the pattern."""
+    found = [
+        str(path.relative_to(SRC))
+        for path in sorted(SRC.rglob("*.py"))
+        if path != TEMPORARY_NAMES and re.search(r"[\"'][^\"'\n]*\.tmp\b", path.read_text("utf-8"))
+    ]
+    assert found == []
+
+
+#: The methods that make a class in tests an engine adapter stub.
+ADAPTER_METHODS = {"translate", "run", "collect"}
+#: Writes that a reader polling for the file can catch half done (#464).
+PARTIAL_WRITES = {"write_text", "write_bytes"}
+
+
+def partial_writes_in_adapter_stubs(source: str) -> list[tuple[str, int]]:
+    """Each (class, line) where an adapter stub in ``source`` (a class with ``translate``,
+    ``run`` and ``collect``) writes a file with ``write_text`` or ``write_bytes``."""
+    found: list[tuple[str, int]] = []
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.ClassDef):
+            continue
+        methods = {item.name for item in node.body if isinstance(item, ast.FunctionDef)}
+        bases = {base.id for base in node.bases if isinstance(base, ast.Name)}
+        if not (ADAPTER_METHODS <= methods or bases & ADAPTER_STUB_NAMES or methods & {"work"}):
+            continue
+        for inner in ast.walk(node):
+            if isinstance(inner, ast.Attribute) and inner.attr in PARTIAL_WRITES:
+                found.append((node.name, inner.lineno))
+    return found
+
+
+#: Base classes of the stubs whose own classes override only some of the methods.
+ADAPTER_STUB_NAMES = {
+    "DummyAdapter",
+    "SearchAdapter",
+    "GatedAdapter",
+    "HighsAdapter",
+    "ProcessAdapter",
+    "GroupLeavingAdapter",
+}
+
+
+def test_adapter_stubs_write_their_records_atomically() -> None:
+    """#464: a test polls for a stub's record and then reads it, so a stub writes every
+    record through ``ithax.files.atomic_write``; a ``write_text`` could be read half done."""
+    found = [
+        f"{path.relative_to(TESTS)}:{line} in {name}"
+        for path in sorted(TESTS.rglob("*.py"))
+        for name, line in partial_writes_in_adapter_stubs(path.read_text(encoding="utf-8"))
+    ]
+    assert found == []
+
+
+def test_the_stub_check_finds_a_partial_write() -> None:
+    stub = (
+        "class Stub:\n"
+        "    def translate(self): pass\n"
+        "    def run(self, workdir):\n"
+        "        (workdir / 'x').write_text('1')\n"
+        "    def collect(self): pass\n"
+        "class Child(DummyAdapter):\n"
+        "    def work(self, workdir):\n"
+        "        (workdir / 'y').write_bytes(b'')\n"
+        "class NotAStub:\n"
+        "    def save(self, path):\n"
+        "        path.write_text('fine')\n"
+    )
+    assert partial_writes_in_adapter_stubs(stub) == [("Stub", 4), ("Child", 8)]
+
+
 def ownership_escapes(source: str) -> list[int]:
     """Lines in ``source`` where a remote run's connection is created outside its owner
     (the reviews of #481): ``_HostRun(...)`` anywhere but as the context expression of a

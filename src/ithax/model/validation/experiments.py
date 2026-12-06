@@ -31,8 +31,8 @@ from ithax.model.validation._common import (
     _issue,
     _listed,
     _number_text,
+    _quantity_text,
     _quote,
-    _rate_text,
     _time_text,
     _words,
 )
@@ -454,9 +454,8 @@ def _value_fits(value: int | float | Quantity, kind: MeasureKind) -> bool:
 def _constraint_value_text(value: int | float | Quantity) -> str:
     if not isinstance(value, Quantity):
         return f"the plain number {_number_text(value)}"
-    if value.dimension is Dimension.RATE:
-        return f"a rate, {_rate_text(value.magnitude)}"
-    return f"a time, {_time_text(value.magnitude)}"
+    kind = "a rate" if value.dimension is Dimension.RATE else "a time"
+    return f"{kind}, {_quantity_text(value.magnitude, value.dimension)}"
 
 
 def _measure_kind(measure: str, domain: str) -> MeasureKind:

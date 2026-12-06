@@ -171,9 +171,11 @@ def read_columns(
 
 def _read_file(data: DataIndex, name: str) -> tuple[bytes, str] | None:
     """The bytes of ``data/<name>`` and their SHA-256, or ``None`` when it cannot be read."""
-    assert data.folder is not None  # an index that lists a file has its folder
+    path = data.path(name)  # the stored name, whatever the spelling (review of PR #480)
+    if path is None:
+        return None
     try:
-        raw = (data.folder / name).read_bytes()
+        raw = path.read_bytes()
     except OSError:
         return None
     return raw, hashlib.sha256(raw).hexdigest()

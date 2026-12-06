@@ -22,6 +22,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from ithax.engines.adapter import Results
+from ithax.model.catalogue import DETERMINISTIC_DOMAINS
 from ithax.model.issues import Issue
 from ithax.model.model import Experiment, Model, ParameterValue
 from ithax.model.units import Quantity, in_unit
@@ -49,13 +50,26 @@ def format_length(seconds: float) -> str:
     return f"{_number(seconds)} s"
 
 
-def fidelity_label(fidelity: str, replications: int, length: float, confidence: float) -> str:
+def fidelity_label(
+    fidelity: str,
+    replications: int,
+    length: float,
+    confidence: float,
+    *,
+    method: str | None = None,
+    deterministic: bool = False,
+) -> str:
     """The text the interface shows (spec 1 "Run folder and results"), such as "Standard:
     30 replications of 200 h, 95% confidence", or "Sketch (preview): 5 replications of
-    200 h, 95% confidence" with the count a sketch ran (#253); ``length`` is in seconds."""
-    percent = f"{confidence * 100:g}"
+    200 h, 95% confidence" with the count a sketch ran (#253); ``length`` is in seconds.
+    An engine's ``method`` follows the fidelity, and a deterministic run states only its
+    length: "Standard: Euler, step 1/64 d, 200 d" (spec 5 "The method in the label")."""
     name = "Sketch (preview)" if fidelity == "sketch" else fidelity.capitalize()
-    return f"{name}: {replications} replications of {format_length(length)}, {percent}% confidence"
+    lead = f"{name}: {method}, " if method else f"{name}: "
+    if deterministic:
+        return f"{lead}{format_length(length)}"
+    percent = f"{confidence * 100:g}"
+    return f"{lead}{replications} replications of {format_length(length)}, {percent}% confidence"
 
 
 def _fidelity(model: Model) -> str:
@@ -113,7 +127,9 @@ def build_summary(
     )
     issues = [*warnings, *results.warnings]
     timeseries = results.tables.get("timeseries")
-    if timeseries is not None and experiment.search is None:
+    # The warm-up check is for process runs: an agent population is meant to change, and a
+    # system dynamics run has no warm-up (spec 5 "Experiments").
+    if timeseries is not None and experiment.search is None and model.domain == "process":
         drifts = warmup_check(timeseries, experiment.warmup.magnitude, scenario_ids)
         warning = warmup_warning(drifts, index)
         if warning is not None:
@@ -123,7 +139,12 @@ def build_summary(
         "experiment": experiment.id,
         "fidelity": fidelity,
         "fidelity_label": fidelity_label(
-            fidelity, experiment.replications, experiment.length.magnitude, confidence
+            fidelity,
+            experiment.replications,
+            experiment.length.magnitude,
+            confidence,
+            method=results.method,
+            deterministic=model.domain in DETERMINISTIC_DOMAINS,
         ),
         "replications": experiment.replications,
         # A sketch's requested count beside the count it ran (#253).

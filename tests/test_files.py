@@ -2,13 +2,21 @@
 
 import os
 import stat
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 from ithax import files
-from ithax.files import atomic_write, atomic_write_with, temporary_path, write_synced
+from ithax.files import (
+    atomic_write,
+    atomic_write_with,
+    is_temporary,
+    temporary_path,
+    write_synced,
+)
+from sqlite_leftovers import writes_in_progress
 
 
 @pytest.fixture
@@ -39,8 +47,19 @@ def test_the_temporary_is_beside_the_target_and_named_for_process_and_thread(
 ) -> None:
     temporary = temporary_path(tmp_path / "a.json")
     assert temporary.parent == tmp_path
-    assert temporary.name.startswith(f".a.json.{os.getpid()}.")
+    assert f".{os.getpid()}." in temporary.name and temporary.name.startswith(".")
     assert temporary.name.endswith(".tmp")
+
+
+def test_the_temporary_name_is_short_whatever_the_target_name(tmp_path: Path) -> None:
+    """Review of PR #480: a long target name (200 bytes) must not make a temporary name past
+    a file system's 255 bytes; two targets in one folder still have two temporaries."""
+    long = tmp_path / ("\u65e5" * 65 + "a.csv")
+    temporary = temporary_path(long)
+    assert len(temporary.name.encode("utf-8")) <= 64
+    assert temporary_path(tmp_path / "b.json") != temporary_path(tmp_path / "c.json")
+    atomic_write(long, b"x")
+    assert long.read_bytes() == b"x"
 
 
 def test_a_leftover_temporary_is_replaced(tmp_path: Path) -> None:
@@ -118,3 +137,48 @@ def test_write_synced_writes_and_flushes(tmp_path: Path, monkeypatch: pytest.Mon
     write_synced(target, b"x")
     assert target.read_bytes() == b"x"
     assert synced == [target]
+
+
+@pytest.mark.parametrize(
+    "target", ["index.sqlite", "model.json", "a.csv", "日" * 66 + ".csv", ".hidden"]
+)
+def test_is_temporary_knows_every_name_temporary_path_gives(tmp_path: Path, target: str) -> None:
+    """The predicate is checked against the generator itself, so a change to the
+    temporary names cannot leave a reader (the export) matching the old ones (review of
+    PR #480)."""
+    here = temporary_path(tmp_path / target).name
+    elsewhere: list[str] = []
+    thread = threading.Thread(
+        target=lambda: elsewhere.append(temporary_path(tmp_path / target).name)
+    )
+    thread.start()
+    thread.join(timeout=10)
+    assert is_temporary(here) and is_temporary(elsewhere[0])
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "a.json",
+        ".tmp",
+        ".index.sqlite.1.2.tmp",
+        ".0123456789abcdef.1.2.tmp.csv",
+        "x.1.2.tmp",
+        "x.sqlite-journal",
+        ".0123456789abcdef.1.2.tmpx",
+    ],
+)
+def test_is_temporary_refuses_other_names(name: str) -> None:
+    assert not is_temporary(name)
+
+
+def test_is_temporary_knows_what_sqlite_writes_beside_a_temporary_database(
+    tmp_path: Path,
+) -> None:
+    """Review of PR 480: a rebuild of the run index writes a SQLite database at a temporary
+    name, and SQLite writes its journal (or its WAL and shared memory) beside it. Every file
+    in the folder during such writes, in each journal mode, is a temporary."""
+    with writes_in_progress(tmp_path) as databases:
+        names = sorted(path.name for path in tmp_path.iterdir())
+        assert len(names) > len(databases), "SQLite wrote files beside its databases"
+        assert [name for name in names if not is_temporary(name)] == []

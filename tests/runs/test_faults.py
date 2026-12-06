@@ -131,11 +131,9 @@ STOPPING = [signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGKILL]
 
 
 def exit_status(number: int) -> str:
-    """How the log gives a worker's end by signal ``number``: SIGINT raises
-    ``KeyboardInterrupt`` in the worker, which ends with status 1 without reporting; the
-    others end it by the signal."""
-    if number == signal.SIGINT:
-        return "the worker ended without reporting, exit status 1"
+    """How the log gives a worker's end by signal ``number``: by the signal, SIGINT too,
+    which the worker takes with the system's default action, not as ``KeyboardInterrupt``
+    (#459)."""
     return f"the worker ended without reporting, exit status {-number}"
 
 
@@ -147,6 +145,27 @@ def test_a_worker_stopped_by_a_signal_fails_the_run_with_e190(tmp_path: Path, nu
     manifest = ended(run, thread)
     e190(run, manifest, exit_status(number))
     assert "summary.json" not in os.listdir(run.folder)
+
+
+@pytest.mark.parametrize("number", STOPPING, ids=lambda number: signal.Signals(number).name)
+def test_a_signal_while_the_worker_starts_ends_it_by_the_signal(
+    tmp_path: Path, number: int
+) -> None:
+    """#459: a signal that reaches the worker while it is still starting (importing its
+    adapter, before ``child_main``) ends it by the signal. A SIGINT used to arrive there as
+    ``KeyboardInterrupt``, which ended the worker with status 1, or, where Python swallows
+    it (a weakref callback during an import), let the worker go on and fail later with an
+    unrelated error."""
+    from slow_import_adapter import SlowImportAdapter
+
+    run = created(tmp_path, SlowImportAdapter())
+    thread = in_thread(run)
+    wait_for(lambda: started(run) is not None)
+    pid = started(run)
+    assert pid is not None
+    os.kill(pid, number)  # within the 1 s import of the adapter's module
+    manifest = ended(run, thread)
+    e190(run, manifest, exit_status(number))
 
 
 def test_a_worker_sent_sigterm_twice_fails_the_run_once(tmp_path: Path) -> None:
@@ -164,11 +183,11 @@ def test_a_worker_sent_sigterm_twice_fails_the_run_once(tmp_path: Path) -> None:
 def test_a_candidate_stopped_by_a_signal_fails_the_search(tmp_path: Path, number: int) -> None:
     run = created(tmp_path, SearchSlowAdapter(), search=True)
     thread = in_thread(run)
-    # The candidate may not have reached its adapter yet, so SIGINT can end it before
-    # Python's handler is installed (-2) or after (1): either way it did not report.
+    # Whether the candidate has reached its adapter or is still starting, every signal ends
+    # it by the signal: SIGINT is held from its start (#459).
     os.kill(running_worker(run, after="evaluation search-001"), number)
     manifest = ended(run, thread)
-    e190(run, manifest, "the worker ended without reporting")
+    e190(run, manifest, exit_status(number))
     assert not (run.engine_folder / "confirm-000").exists()
 
 

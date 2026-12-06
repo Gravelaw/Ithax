@@ -295,8 +295,26 @@ def test_the_run_connection_sends_a_line_every_heartbeat(monkeypatch: pytest.Mon
 # --- the run's teardown, on every way out (the review of #481) ----------------------------
 
 
-def processes_naming(text: str) -> list[int]:
-    """The live processes whose command line holds ``text``."""
+#: How long the stand-in host's own processes may take to end after the run has: they see
+#: the end of their input and stop, as a real host's helper does, but each is a Python start
+#: that a loaded machine can slow.
+HOST_ENDS_WITHIN_S = 15.0
+
+
+def nothing_left(text: str) -> bool:
+    """Whether every process whose command line holds ``text`` ends within
+    ``HOST_ENDS_WITHIN_S``. The ssh stand-in itself is reaped by the run; what may linger
+    briefly is the host side it started, which ends on the end of its input."""
+    deadline = time.monotonic() + HOST_ENDS_WITHIN_S
+    while processes_naming(text):  # bound: HOST_ENDS_WITHIN_S
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.05)  # sleep: polling for the processes' end, with a deadline
+    return True
+
+
+def processes_naming(text: str, *also: str) -> list[int]:
+    """The live processes whose command line holds ``text`` and each of ``also``."""
     found = []
     for entry in Path("/proc").iterdir():
         if not entry.name.isdigit():
@@ -306,7 +324,7 @@ def processes_naming(text: str) -> list[int]:
             state = (entry / "stat").read_text().rsplit(")", 1)[1].split()[0]
         except OSError:
             continue
-        if text.encode() in command and state != "Z":
+        if all(part.encode() in command for part in (text, *also)) and state != "Z":
             found.append(int(entry.name))
     return found
 
@@ -326,7 +344,7 @@ def test_a_hook_that_raises_ends_the_connection_and_removes_the_host_folder(
     assert manifest(run)["error"]["code"] == "E190"
     host_run = tmp_path / "host" / run.run_id
     assert not (host_run / "1").exists()
-    assert processes_naming(str(host_run)) == []
+    assert nothing_left(str(host_run))
     assert not (run.folder / "worker.lock").exists()
 
 
@@ -394,7 +412,7 @@ def test_every_ending_removes_the_host_folder_and_releases_the_lock(
     assert (found.get("error") or {}).get("code") == code
     host_run = tmp_path / "host" / run.run_id
     assert not (host_run / "1").exists(), log_text(run)
-    assert processes_naming(str(host_run)) == []
+    assert nothing_left(str(host_run))
     assert not (run.folder / "worker.lock").exists()
 
 
@@ -440,7 +458,8 @@ def test_a_step_that_raises_leaves_no_ssh_no_writer_and_no_host_folder(
     assert manifest(run)["error"]["code"] == "E190"
     host_run = tmp_path / "host" / run.run_id
     assert not (host_run / "1").exists(), log_text(run)
-    assert processes_naming(str(host_run)) == []
+    assert processes_naming(str(host_run), "fake_ssh.py") == []  # ssh: reaped at once
+    assert nothing_left(str(host_run))  # the host side: ends on the end of its input
     assert not [thread for thread in threading.enumerate() if thread.name == remote.SENDER]
     assert not (run.folder / "worker.lock").exists()
 
@@ -454,7 +473,7 @@ def test_a_removal_that_raises_hides_nothing_of_the_run(
     run = remote_target(tmp_path, DummyAdapter(), "dropping").create(remote_document(), "base")
     assert run.execute() == "failed"
     assert manifest(run)["error"]["code"] == "E190"
-    assert processes_naming(str(tmp_path / "host" / run.run_id)) == []
+    assert nothing_left(str(tmp_path / "host" / run.run_id))
     assert not [thread for thread in threading.enumerate() if thread.name == remote.SENDER]
     assert not (run.folder / "worker.lock").exists()
 
@@ -531,7 +550,7 @@ def test_a_stall_in_any_phase_cannot_hold_up_a_stop(
     assert found["state"] == ("cancelled" if stop == "cancel" else "failed")
     if stop == "time limit":
         assert found["error"]["code"] == "E192"
-    assert processes_naming(str(tmp_path / "host" / run.run_id)) == []
+    assert nothing_left(str(tmp_path / "host" / run.run_id))
     assert not (run.folder / "worker.lock").exists()
 
 

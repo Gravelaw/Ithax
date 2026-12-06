@@ -48,6 +48,7 @@ __all__ = [
     "MODEL_METRICS",
     "PROCESS_TYPES",
     "STEPPED_DOMAINS",
+    "STEPPED_STATISTICS",
     "TIME_UNITS",
     "BlockType",
     "DistributionSpec",
@@ -557,6 +558,9 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
         )
     }
 )
+
+#: Spec 5 "Statistic definitions": the statistics of a stepped domain's measure, in order.
+STEPPED_STATISTICS: tuple[str, ...] = ("final", "max", "min", "time_of_max", "mean")
 
 #: The component types of each domain that has components (spec 5 "New engine adapters":
 #: catalogues per domain, #437). The spec 5 domains gain their types with their own

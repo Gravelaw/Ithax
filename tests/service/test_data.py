@@ -188,9 +188,49 @@ def test_a_name_that_differs_only_in_case_is_refused(client: TestClient) -> None
     assert data_listing(folder_of(client, pid)) == ["a.csv", INDEX_FILE]
 
 
+def test_a_non_ascii_name_is_imported_and_kept_composed(client: TestClient) -> None:
+    """#260 (M6-54): letters of any script; a decomposed name is stored composed, and the
+    two forms are one file."""
+    pid = project(client)
+    upload(client, pid, "zeita\u0308.csv", b"x\n1\n")
+    assert data_listing(folder_of(client, pid)) == sorted(["zeit\u00e4.csv", INDEX_FILE])
+    upload(client, pid, "zeit\u00e4.csv", b"x\n2\n")
+    assert data_listing(folder_of(client, pid)) == sorted(["zeit\u00e4.csv", INDEX_FILE])
+    refusal(upload(client, pid, "ZEIT\u00c4.CSV", b"x\n3\n"), 400, "E184", "/file")
+
+
+@pytest.mark.parametrize("spelling", ["zeita\u0308.csv", "ZEIT\u00c4.CSV"])
+def test_each_data_route_takes_any_spelling_of_a_stored_name(
+    client: TestClient, spelling: str
+) -> None:
+    """Review of PR #480: fit and delete find the stored ``zeitä.csv`` by any spelling."""
+    pid = project(client)
+    upload(client, pid, "zeit\u00e4.csv", exponential_column(), {"gap": "min"})
+    fitted = client.post(f"/v1/projects/{pid}/data/{spelling}/fit", json={"column": "gap"})
+    assert fitted.status_code == 200, fitted.text
+    removed = client.delete(f"/v1/projects/{pid}/data/{spelling}")
+    assert removed.status_code == 200, removed.text
+    assert data_listing(folder_of(client, pid)) == [INDEX_FILE]
+
+
+def test_a_name_past_two_hundred_bytes_is_e184_and_one_at_the_limit_imports(
+    client: TestClient,
+) -> None:
+    """Review of PR #480: 80 three-byte letters and .csv is 84 characters but 244 bytes;
+    its staging file went past ext4's 255 bytes (E186). It is now E184 naming the byte
+    limit, and a name of 200 bytes, whose staging name no longer carries it, imports."""
+    pid = project(client)
+    response = upload(client, pid, "\u65e5" * 80 + ".csv", b"x\n1\n")
+    refusal(response, 400, "E184", "/file")
+    assert "200 bytes" in response.text
+    name = "\u65e5" * 65 + "a.csv"
+    assert upload(client, pid, name, b"x\n1\n").status_code == 200
+    assert data_listing(folder_of(client, pid)) == sorted([name, INDEX_FILE])
+
+
 @pytest.mark.parametrize(
     "name",
-    ["../escape.csv", "sub/a.csv", "sub\\a.csv", "con.csv", "a.txt", "", ".a.csv", "\u00e4.csv"],
+    ["../escape.csv", "sub/a.csv", "sub\\a.csv", "con.csv", "a.txt", "", ".a.csv", "a\u200b.csv"],
 )
 def test_a_file_name_the_naming_rule_refuses_is_e184_and_saves_nothing(
     client: TestClient, name: str
@@ -433,7 +473,9 @@ def test_delete_removes_the_file_and_its_entry(client: TestClient) -> None:
     assert data_listing(folder_of(client, pid)) == ["b.csv", INDEX_FILE]
 
 
-@pytest.mark.parametrize("name", ["missing.csv", "A.csv", "index.json", "..", "%2E%2E"])
+# "A.csv" names the stored "a.csv": names are compared case-folded, as the import compares
+# them (review of PR #480); test_each_data_route_takes_any_spelling_of_a_stored_name.
+@pytest.mark.parametrize("name", ["missing.csv", "index.json", "..", "%2E%2E"])
 def test_delete_of_a_name_not_in_the_index_is_404(client: TestClient, name: str) -> None:
     pid = project(client)
     upload(client, pid, "a.csv", b"x\n1\n")
@@ -844,3 +886,75 @@ def test_validation_never_reads_data_an_import_left_unfinished_after_it_settled(
     assert client.get(f"/v1/projects/{pid}/data").status_code == 200
     assert (folder_of(client, pid) / "data" / "log.csv").read_bytes() == log + b"1,5\n"
     assert client.post(f"/v1/projects/{pid}/validate").json()["issues"] == []
+
+
+def raw_form(client: TestClient, pid: str, body: bytes, charset: str) -> Any:
+    """A multipart request written by hand, so its charset and header bytes are exactly
+    the ones a client may send."""
+    return client.post(
+        f"/v1/projects/{pid}/data",
+        content=body,
+        headers={"Content-Type": f"multipart/form-data; charset={charset}; boundary=XyZ"},
+    )
+
+
+def test_a_file_name_that_decodes_to_a_lone_surrogate_is_e184(client: TestClient) -> None:
+    """Codex on PR 480: under UTF-7, ``a+2AA-.csv`` decodes to ``a\\ud800.csv``, which
+    strict UTF-8 cannot encode; it is E184 at ``/file``, never an exception."""
+    pid = project(client)
+    body = (
+        b"--XyZ\r\n"
+        b'Content-Disposition: form-data; name="file"; filename="a+2AA-.csv"\r\n'
+        b"Content-Type: text/csv\r\n\r\n"
+        b"x\n1\n\r\n"
+        b"--XyZ--\r\n"
+    )
+    response = raw_form(client, pid, body, "utf-7")
+    body_json = refusal(response, 400, "E184", "/file")
+    assert "Unicode" in body_json["issues"][0]["message"]
+    assert data_listing(folder_of(client, pid)) == []
+
+
+@pytest.mark.parametrize(
+    ("units", "charset", "message"),
+    [
+        (b'{"x": "+2AA-"}', "utf-7", "not valid Unicode text"),
+        (b'{"x": "s"}\x00', "utf-8", "holds a control character"),
+    ],
+)
+def test_a_units_part_that_is_not_text_is_e184_at_units(
+    client: TestClient, units: bytes, charset: str, message: str
+) -> None:
+    pid = project(client)
+    body = (
+        b"--XyZ\r\n"
+        b'Content-Disposition: form-data; name="file"; filename="a.csv"\r\n'
+        b"Content-Type: text/csv\r\n\r\n"
+        b"x\n1\n\r\n"
+        b"--XyZ\r\n"
+        b'Content-Disposition: form-data; name="units"\r\n\r\n' + units + b"\r\n"
+        b"--XyZ--\r\n"
+    )
+    found = refusal(raw_form(client, pid, body, charset), 400, "E184", "/units")
+    assert message in found["issues"][0]["message"]
+    assert data_listing(folder_of(client, pid)) == []
+
+
+def test_a_decomposed_name_longer_than_200_characters_as_sent_is_judged_composed(
+    client: TestClient,
+) -> None:
+    """Review of PR 480: ``Ǻ`` decomposes to three characters (A, a ring, an acute), so
+    70 of them sent decomposed are 214 characters, but 74 characters and 144 UTF-8 bytes
+    once composed, which the name rule takes. Both spellings get the same answer."""
+    import unicodedata
+
+    composed = "Ǻ" * 70 + ".csv"
+    decomposed = unicodedata.normalize("NFD", composed)
+    assert len(decomposed) > 200 and len(composed) == 74
+    pid = project(client)
+    first = upload(client, pid, decomposed, b"x\n1\n")
+    assert first.status_code == 200, first.text
+    assert first.json()["name"] == composed
+    again = upload(client, pid, composed, b"x\n2\n")
+    assert again.status_code == 200, again.text
+    assert [entry["name"] for entry in client.get(f"/v1/projects/{pid}/data").json()] == [composed]

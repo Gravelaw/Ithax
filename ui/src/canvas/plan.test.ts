@@ -19,6 +19,7 @@ import {
   removeLimit,
   renameDecision,
   repeatsText,
+  solverEdits,
   variablesOf,
 } from "./plan";
 
@@ -447,5 +448,23 @@ describe("an indexed plan (AKS-123)", () => {
       { edit: "set_path", path: "/objective/linear", value: { temp: 150, shipping: 1 } },
       { edit: "set_path", path: "/objective/terms/1/variable", value: "temp" },
     ]);
+  });
+});
+
+describe("the solver's limits (issue 416)", () => {
+  it("writes solver whole when the model has none, then one key at a time", () => {
+    const model = { domain: "optimization" };
+    expect(solverEdits(model, "time_limit", "10 min")).toEqual([
+      { edit: "set_path", path: "/solver", value: { time_limit: "10 min" } },
+    ]);
+    expect(solverEdits(model, "mip_gap", "")).toBeNull();
+    const withSolver = { ...model, solver: { time_limit: "10 min" } };
+    expect(solverEdits(withSolver, "mip_gap", "0.01")).toEqual([
+      { edit: "set_path", path: "/solver/mip_gap", value: 0.01 },
+    ]);
+    expect(solverEdits(withSolver, "time_limit", "")).toEqual([
+      { edit: "remove_path", path: "/solver/time_limit" },
+    ]);
+    expect(solverEdits(withSolver, "time_limit", "10 min")).toBeNull();
   });
 });
