@@ -13,6 +13,7 @@ import {
   metricWords,
   NO_DUAL,
   rangeText,
+  roomText,
   UNDEFINED,
 } from "./display";
 import { frontCell, frontName } from "./front";
@@ -130,7 +131,7 @@ export function reportBlocks(
     for (const [name, value] of solution.variables) line(`${name}: ${figures(value, 4)}`);
     heading("Limits");
     for (const limit of solution.limits) {
-      const slack = limit.slack === null ? UNDEFINED : figures(limit.slack, 4);
+      const slack = roomText(limit);
       const dual = limit.dual === null ? NO_DUAL : figures(limit.dual, 4);
       line(
         `${limit.name}: ${limit.tight ? "fully used" : "not fully used"}, slack ${slack}, ` +
