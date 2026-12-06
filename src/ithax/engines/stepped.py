@@ -93,46 +93,26 @@ def statistics(
     }
 
 
-#: Values and step widths inside this range give a mean as accurate in floats as exactly;
-#: outside it, a weight or a half-sum can lose digits among the subnormals, so the mean is
-#: computed exactly (review of PR #460).
-_SAFE_LOW, _SAFE_HIGH = 1e-150, 1e150
-
-
 def time_average(times: np.ndarray, values: np.ndarray) -> float:
     """The trapezoid-rule time average of ``values`` at ``times``: the sum over each
     interval of its width times the mean of its two ends, over the whole span.
 
-    Written as weights (each width over the span, at most 1) times half-sums, so no sum
-    or product exceeds the largest value, and a finite answer never overflows. When a value
-    or a width is outside 1e-150 to 1e150, where floats would lose digits, it is computed
-    exactly with fractions (review of PR #460: a finite mean once came out infinite or 0).
-    A single sample, or a span of 0 s, is its first value."""
-    span = float(times[-1] - times[0])
-    if span <= 0:
-        return float(values[0])
-    widths = np.diff(times)
-    magnitudes = np.abs(np.concatenate((values, widths)))
-    nonzero = magnitudes[magnitudes > 0]
-    if np.all(np.isfinite(values)) and (
-        nonzero.size == 0 or (nonzero.min() >= _SAFE_LOW and nonzero.max() <= _SAFE_HIGH)
-    ):
-        halves = values[:-1] / 2 + values[1:] / 2
-        return float(np.sum(widths / span * halves))
-    return _exact_average(times, values)
-
-
-def _exact_average(times: np.ndarray, values: np.ndarray) -> float:
-    """``time_average`` in fractions; a value that is not finite gives NaN, and an average
-    beyond the floats its signed infinity (it cannot be one: it lies within the values)."""
+    Computed exactly, in fractions of the float inputs (each finite float is a fraction),
+    and rounded once at the end, so the result is the correctly rounded mean for any
+    finite inputs: no overflow, underflow or cancellation (reviews of PR #460: a finite
+    mean came out infinite, 0, and 0 for an exact 0.5). A value that is not finite gives
+    NaN. A single sample, or a span of 0 s, is its first value."""
     if not np.all(np.isfinite(values)):
         return math.nan
     points = [Fraction(float(time)) for time in times]
+    span = points[-1] - points[0]
+    if span <= 0:
+        return float(values[0])
     levels = [Fraction(float(value)) for value in values]
     total = sum(
         (points[i + 1] - points[i]) * (levels[i] + levels[i + 1]) for i in range(len(points) - 1)
     )
-    average = reported(total / (2 * (points[-1] - points[0])))
+    average = reported(total / (2 * span))
     assert average is not None  # an average lies within the values, all finite floats
     return average
 

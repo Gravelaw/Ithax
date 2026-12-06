@@ -70,3 +70,9 @@ def test_a_finite_mean_stays_finite_and_exact_across_the_floats() -> None:
     assert statistics([0.0, 1e200], [1e200, 1e200], 0.0)["mean"] == 1e200
     assert statistics([0.0, 1e-200], [1e-200, 1e-200], 0.0)["mean"] == 1e-200
     assert statistics([0.0, 1.0, 2.0], [1.7e308, -1.7e308, 1.7e308], 0.0)["mean"] == 0.0
+
+
+def test_a_mean_whose_half_sums_cancel_is_exact() -> None:
+    """Review of PR #460, the second finding: within the old float-safe range, 1e100 and
+    -1e100 cancelled the 1.0 between them; the mean is (1e100 + 1 + 1 - 1e100) / 4."""
+    assert statistics([0.0, 1.0, 2.0], [1e100, 1.0, -1e100], 0.0)["mean"] == 0.5
