@@ -1,0 +1,395 @@
+"""System dynamics expressions (spec 5 "System dynamics", Expressions).
+
+A ``stock``'s ``initial``, a ``flow``'s ``rate`` and an ``auxiliary``'s ``equation`` are
+strings that Ithax parses itself, never with ``eval``:
+
+- operands: numbers in spec 1's JSON number grammar (without a sign, which is the unary
+  minus), the ids of stocks, flows and auxiliaries, parameters written ``$id``, and
+  ``time``;
+- operators, loosest first: ``+`` and ``-``; ``*`` and ``/``; unary ``-``; ``^``, which
+  binds to the right; parentheses group;
+- functions ``min(a, b)``, ``max(a, b)``, ``exp(a)``, ``ln(a)``, ``abs(a)`` and
+  ``if_then_else(c, a, b)``, whose condition ``c`` is one comparison (``<``, ``<=``,
+  ``>``, ``>=``, ``==``, ``!=``) between two expressions; comparisons appear nowhere else.
+
+``parse`` returns the tree or a ``SyntaxProblem`` (E404, with the position); it never
+raises, whatever the text. Nesting deeper than ``MAX_DEPTH`` is a syntax problem, so the
+recursive descent is bounded. ``names`` and ``parameters`` list what a tree refers to, for
+E403 and E150. ``find_loop`` finds a loop in a dependency graph, for E405. ``render`` writes
+a tree as an XMILE 1.0 equation.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
+
+__all__ = [
+    "COMPARISONS",
+    "FUNCTIONS",
+    "MAX_DEPTH",
+    "RESERVED",
+    "Binary",
+    "Call",
+    "Comparison",
+    "Expr",
+    "Name",
+    "Negate",
+    "Number",
+    "Param",
+    "SyntaxProblem",
+    "Time",
+    "find_loop",
+    "names",
+    "parameters",
+    "parse",
+    "render",
+]
+
+#: Each function and its number of arguments; ``if_then_else`` takes a comparison first.
+FUNCTIONS: Mapping[str, int] = {
+    "min": 2,
+    "max": 2,
+    "exp": 1,
+    "ln": 1,
+    "abs": 1,
+    "if_then_else": 3,
+}
+#: Words that may not be a component id in this domain (E112): ``time`` and the functions.
+RESERVED: tuple[str, ...] = ("time", *FUNCTIONS)
+COMPARISONS: tuple[str, ...] = ("<=", ">=", "==", "!=", "<", ">")
+#: The deepest nesting of parentheses, calls, unary minus and powers a text may have.
+MAX_DEPTH = 64
+
+
+@dataclass(frozen=True)
+class Number:
+    value: float
+
+
+@dataclass(frozen=True)
+class Name:
+    """The id of a stock, flow or auxiliary."""
+
+    id: str
+
+
+@dataclass(frozen=True)
+class Param:
+    """A parameter, written ``$id``."""
+
+    id: str
+
+
+@dataclass(frozen=True)
+class Time:
+    """The model's time, in ``time_unit`` from 0."""
+
+
+@dataclass(frozen=True)
+class Negate:
+    operand: Expr
+
+
+@dataclass(frozen=True)
+class Binary:
+    op: str  # one of + - * / ^
+    left: Expr
+    right: Expr
+
+
+@dataclass(frozen=True)
+class Comparison:
+    op: str  # one of COMPARISONS
+    left: Expr
+    right: Expr
+
+
+@dataclass(frozen=True)
+class Call:
+    """A function call; for ``if_then_else`` the first argument is a ``Comparison``."""
+
+    function: str
+    arguments: tuple[Expr | Comparison, ...]
+
+
+Expr = Number | Name | Param | Time | Negate | Binary | Call
+
+
+@dataclass(frozen=True)
+class SyntaxProblem:
+    """Why a text is not an expression (E404): ``message`` names what was found at
+    ``position``, a 0-based index into the text."""
+
+    message: str
+    position: int
+
+
+# A token: a number, an identifier, a parameter, or an operator or punctuation mark.
+_TOKEN = re.compile(
+    r"\s*(?:"
+    r"(?P<number>(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)"
+    r"|(?P<param>\$[a-z][a-z0-9_]*)"
+    r"|(?P<name>[a-z][a-z0-9_]*)"
+    r"|(?P<op><=|>=|==|!=|[-+*/^(),<>])"
+    r")"
+)
+
+
+class _Fail(Exception):
+    """Raised inside the parser only; ``parse`` turns it into a ``SyntaxProblem``."""
+
+    def __init__(self, message: str, position: int) -> None:
+        super().__init__(message)
+        self.problem = SyntaxProblem(message, position)
+
+
+@dataclass(frozen=True)
+class _Token:
+    kind: str  # number, param, name, op, end
+    text: str
+    position: int
+
+
+def _tokens(text: str) -> list[_Token]:
+    found: list[_Token] = []
+    position = 0
+    while True:  # bound: each pass consumes at least one character, or stops
+        while position < len(text) and text[position].isspace():
+            position += 1
+        if position == len(text):
+            found.append(_Token("end", "", position))
+            return found
+        match = _TOKEN.match(text, position)
+        if match is None or match.lastgroup is None:
+            raise _Fail(f"{_show(text[position])} cannot start a term here", position)
+        kind = match.lastgroup
+        found.append(_Token(kind, match.group(kind), match.start(kind)))
+        position = match.end()
+
+
+def _show(text: str) -> str:
+    return "the end of the text" if not text else f"'{text}'"
+
+
+class _Parser:
+    def __init__(self, tokens: list[_Token]) -> None:
+        self.tokens = tokens
+        self.index = 0
+        self.depth = 0
+
+    @property
+    def token(self) -> _Token:
+        return self.tokens[self.index]
+
+    def take(self, text: str) -> bool:
+        if self.token.kind == "op" and self.token.text == text:
+            self.index += 1
+            return True
+        return False
+
+    def expect(self, text: str) -> None:
+        if not self.take(text):
+            raise _Fail(
+                f"expected '{text}' but found {_show(self.token.text)}", self.token.position
+            )
+
+    def deeper(self) -> None:
+        self.depth += 1
+        if self.depth > MAX_DEPTH:
+            raise _Fail(f"the expression nests deeper than {MAX_DEPTH} levels", self.token.position)
+
+    def whole(self) -> Expr:
+        expression = self.sum()
+        if self.token.kind != "end":
+            raise _Fail(
+                f"{_show(self.token.text)} does not continue the expression", self.token.position
+            )
+        return expression
+
+    def sum(self) -> Expr:
+        left = self.product()
+        while self.token.kind == "op" and self.token.text in ("+", "-"):  # bound: tokens
+            op = self.token.text
+            self.index += 1
+            left = Binary(op, left, self.product())
+        return left
+
+    def product(self) -> Expr:
+        left = self.unary()
+        while self.token.kind == "op" and self.token.text in ("*", "/"):  # bound: tokens
+            op = self.token.text
+            self.index += 1
+            left = Binary(op, left, self.unary())
+        return left
+
+    def unary(self) -> Expr:
+        if self.take("-"):
+            self.deeper()
+            operand = self.unary()
+            self.depth -= 1
+            return Negate(operand)
+        return self.power()
+
+    def power(self) -> Expr:
+        base = self.atom()
+        if self.take("^"):
+            self.deeper()
+            exponent = self.unary()  # right-binding, and a^-b is allowed
+            self.depth -= 1
+            return Binary("^", base, exponent)
+        return base
+
+    def atom(self) -> Expr:
+        token = self.token
+        if token.kind == "number":
+            self.index += 1
+            value = float(token.text)
+            if not math.isfinite(value):
+                raise _Fail(f"the number {token.text} is too large", token.position)
+            return Number(value)
+        if token.kind == "param":
+            self.index += 1
+            return Param(token.text[1:])
+        if token.kind == "name":
+            self.index += 1
+            if self.token.kind == "op" and self.token.text == "(":
+                return self.call(token)
+            return Time() if token.text == "time" else Name(token.text)
+        if self.take("("):
+            self.deeper()
+            inner = self.sum()
+            self.expect(")")
+            self.depth -= 1
+            return inner
+        raise _Fail(
+            f"expected a number, a name or '(' but found {_show(token.text)}", token.position
+        )
+
+    def call(self, name: _Token) -> Call:
+        if name.text not in FUNCTIONS:
+            raise _Fail(
+                f"'{name.text}' is not a function; the functions are " + ", ".join(FUNCTIONS),
+                name.position,
+            )
+        self.expect("(")
+        self.deeper()
+        arguments: list[Expr | Comparison] = []
+        if name.text == "if_then_else":
+            arguments.append(self.comparison())
+            self.expect(",")
+        arguments.append(self.sum())
+        while self.take(","):  # bound: tokens
+            arguments.append(self.sum())
+        self.expect(")")
+        self.depth -= 1
+        if len(arguments) != FUNCTIONS[name.text]:
+            raise _Fail(
+                f"'{name.text}' takes {FUNCTIONS[name.text]} arguments, not {len(arguments)}",
+                name.position,
+            )
+        return Call(name.text, tuple(arguments))
+
+    def comparison(self) -> Comparison:
+        left = self.sum()
+        token = self.token
+        if token.kind != "op" or token.text not in COMPARISONS:
+            raise _Fail(
+                f"expected a comparison (<, <=, >, >=, ==, !=) but found {_show(token.text)}",
+                token.position,
+            )
+        self.index += 1
+        return Comparison(token.text, left, self.sum())
+
+
+def parse(text: str) -> Expr | SyntaxProblem:
+    """The expression ``text`` holds, or why it holds none (E404). Never raises."""
+    try:
+        return _Parser(_tokens(text)).whole()
+    except _Fail as failure:
+        return failure.problem
+
+
+def _walk(expression: Expr | Comparison) -> Iterator[Expr | Comparison]:
+    stack: list[Expr | Comparison] = [expression]
+    while stack:  # bound: the nodes of a finite tree
+        node = stack.pop()
+        yield node
+        if isinstance(node, Negate):
+            stack.append(node.operand)
+        elif isinstance(node, Binary | Comparison):
+            stack += [node.right, node.left]
+        elif isinstance(node, Call):
+            stack += reversed(node.arguments)
+
+
+def names(expression: Expr) -> tuple[str, ...]:
+    """The ids of stocks, flows and auxiliaries ``expression`` names, first use first."""
+    return tuple(dict.fromkeys(node.id for node in _walk(expression) if isinstance(node, Name)))
+
+
+def parameters(expression: Expr) -> tuple[str, ...]:
+    """The parameter ids ``expression`` names (``$id``), first use first."""
+    return tuple(dict.fromkeys(node.id for node in _walk(expression) if isinstance(node, Param)))
+
+
+def find_loop(graph: Mapping[str, Sequence[str]]) -> tuple[str, ...] | None:
+    """A loop in ``graph`` (each node to the nodes it needs), as the nodes along it with
+    the first repeated at the end, or ``None``. Nodes are visited in the mapping's order
+    and each node's needs in their order, so the loop found is the same for the same
+    graph. A need that is not a node of ``graph`` is ignored."""
+    state: dict[str, int] = {}  # 1 on the current path, 2 finished
+    for start in graph:
+        if state.get(start):
+            continue
+        path: list[str] = [start]
+        pending: list[Iterator[str]] = [iter(graph[start])]
+        state[start] = 1
+        while pending:  # bound: each node enters the path once
+            need = next(pending[-1], None)
+            if need is None:
+                state[path.pop()] = 2
+                pending.pop()
+            elif need in graph and state.get(need) == 1:
+                return (*path[path.index(need) :], need)
+            elif need in graph and not state.get(need):
+                state[need] = 1
+                path.append(need)
+                pending.append(iter(graph[need]))
+    return None
+
+
+_XMILE_COMPARISONS = {"<": "<", "<=": "<=", ">": ">", ">=": ">=", "==": "=", "!=": "<>"}
+
+
+def render(
+    expression: Expr,
+    name: Callable[[str], str],
+    parameter: Callable[[str], float],
+) -> str:
+    """``expression`` as an XMILE 1.0 equation: each id through ``name`` (the adapter's
+    ``c_<id>``), each parameter as the number ``parameter`` gives, ``time`` as ``TIME``.
+    Every operation is parenthesised, so XMILE's own precedence never decides."""
+
+    def text(node: Expr | Comparison) -> str:
+        if isinstance(node, Number):
+            return repr(node.value)
+        if isinstance(node, Name):
+            return name(node.id)
+        if isinstance(node, Param):
+            return f"({parameter(node.id)!r})"
+        if isinstance(node, Time):
+            return "TIME"
+        if isinstance(node, Negate):
+            return f"(-{text(node.operand)})"
+        if isinstance(node, Binary | Comparison):
+            op = _XMILE_COMPARISONS.get(node.op, node.op)
+            return f"({text(node.left)} {op} {text(node.right)})"
+        if node.function == "if_then_else":
+            condition, then, otherwise = (text(argument) for argument in node.arguments)
+            return f"(IF {condition} THEN {then} ELSE {otherwise})"
+        return f"{node.function.upper()}({', '.join(text(a) for a in node.arguments)})"
+
+    return text(expression)
