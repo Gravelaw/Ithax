@@ -37,7 +37,9 @@ from typing import Any
 
 from ithax.model.catalogue import BlockType
 from ithax.model.issues import Issue, pointer
+from ithax.model.references import references
 from ithax.model.schema import newer_minor, schema_pass
+from ithax.model.sd_expressions import renamed
 from ithax.strict_json import is_unicode
 
 __all__ = [
@@ -569,13 +571,6 @@ def _remove_component(model: Model, edit: Mapping[str, Any], _types: object) -> 
     ]
 
 
-def _renamed_end(end: object, old: str, new: str) -> object:
-    if _component_of(end) == old:
-        assert isinstance(end, str)
-        return new + end[len(old) :]
-    return end
-
-
 def _rename_component(
     model: Model, edit: Mapping[str, Any], types: Mapping[str, BlockType]
 ) -> None:
@@ -588,30 +583,22 @@ def _rename_component(
             f"The model already has a component '{new}', so '{old}' cannot take that id.",
             "Choose an id no other component has.",
         )
+    uses = [
+        ref for ref in references(model, types) if ref.kind == "component" and ref.target == old
+    ]
     found["id"] = new
-    for connection in _objects(model.get("connections")):
-        for end in ("from", "to"):
-            if end in connection:
-                connection[end] = _renamed_end(connection[end], old, new)
-    for item in _objects(model["components"]):
-        kind = item.get("type")
-        block = types.get(kind) if isinstance(kind, str) else None
-        params = item.get("params")
-        if block is None or not isinstance(params, dict):
-            continue
-        for spec in block.settings:
-            if not spec.refers_to or spec.name not in params:
-                continue
-            value = params[spec.name]
-            if value == old:
-                params[spec.name] = new
-            elif isinstance(value, list):
-                params[spec.name] = [new if entry == old else entry for entry in value]
-    for key in ("objectives", "constraints"):
-        for entry in _objects(model.get(key)):
-            metric = entry.get("metric")
-            if isinstance(metric, str) and metric.startswith(old + "."):
-                entry["metric"] = new + metric[len(old) :]
+    for ref in uses:
+        *above, last = ref.path
+        holder: Any = model
+        for step in above:
+            holder = holder[step]
+        value = holder[last]
+        if ref.how == "expression":
+            holder[last] = renamed(value, old, new)
+        elif ref.how in ("end", "metric"):
+            holder[last] = new + value[len(old) :]
+        else:  # "text" or "item": the whole value is the id
+            holder[last] = new
 
 
 def _set_setting(model: Model, edit: Mapping[str, Any], _types: object) -> None:
@@ -664,37 +651,9 @@ def _set_parameter(model: Model, edit: Mapping[str, Any], _types: object) -> Non
     entry.update(copy.deepcopy(fields))
 
 
-def _references(value: object, ident: str) -> bool:
-    """Whether ``value`` holds ``{"$param": ident}`` anywhere."""
-    if isinstance(value, dict):
-        if list(value) == ["$param"]:
-            return bool(value["$param"] == ident)
-        return any(_references(item, ident) for item in value.values())
-    if isinstance(value, list):
-        return any(_references(item, ident) for item in value)
-    return False
-
-
-def _parameter_uses(model: Model, ident: str) -> Iterator[str]:
-    """Where the parameter ``ident`` is used, in plain language; what cannot be read is
-    skipped (the schema pass checks the batch's result)."""
-    for item in _objects(model.get("components")):
-        params = item.get("params")
-        for name, value in params.items() if isinstance(params, dict) else ():
-            if _references(value, ident):
-                yield f"'{item.get('id')}' (its '{name}' setting)"
-    for experiment in _objects(model.get("experiments")):
-        for scenario in _objects(experiment.get("scenarios")):
-            values = scenario.get("set")
-            if isinstance(values, dict) and ident in values:
-                yield f"the scenario '{scenario.get('id')}' of '{experiment.get('id')}'"
-        search = experiment.get("search")
-        variables = search.get("variables") if isinstance(search, dict) else None
-        if isinstance(variables, list) and ident in variables:
-            yield f"the search of '{experiment.get('id')}'"
-
-
-def _remove_parameter(model: Model, edit: Mapping[str, Any], _types: object) -> None:
+def _remove_parameter(
+    model: Model, edit: Mapping[str, Any], types: Mapping[str, BlockType]
+) -> None:
     ident = edit["id"]
     parameters = _parameters(model)
     if ident not in parameters:
@@ -702,10 +661,17 @@ def _remove_parameter(model: Model, edit: Mapping[str, Any], _types: object) -> 
             f"The model has no parameter '{ident}'.",
             "Name a parameter by its id; GET the model to see them.",
         )
-    use = next(_parameter_uses(model, ident), None)
+    use = next(
+        (
+            ref
+            for ref in references(model, types)
+            if ref.kind == "parameter" and ref.target == ident
+        ),
+        None,
+    )
     if use is not None:
         raise _Rejected(
-            f"The parameter '{ident}' is used by {use}, so it cannot be removed.",
+            f"The parameter '{ident}' is used by {use.where}, so it cannot be removed.",
             "Replace each use with a value first, then remove the parameter.",
         )
     del parameters[ident]

@@ -12,8 +12,8 @@ from fractions import Fraction
 from typing import Literal
 
 from ithax.model.catalogue import (
+    ALL_TYPES,
     DISTRIBUTIONS,
-    PROCESS_TYPES,
     FieldKind,
     SettingKind,
     SettingSpec,
@@ -175,7 +175,7 @@ def _setting_values(
                             False,
                         )
 
-    block = PROCESS_TYPES[component.type]
+    block = ALL_TYPES[component.type]
     for spec in block.settings:
         if spec.name in component.settings:
             walk(

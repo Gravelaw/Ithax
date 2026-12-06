@@ -69,6 +69,12 @@ that reads input, and say whether the shared helper was bypassed:
   ("1 s below 2 s"): every message shows a quantity through
   `ithax.model.validation._common._quantity_text`, which picks the text by `Dimension`
   (`tests/model/test_parameter_units.py`; PR #461);
+- an edit that finds the references to a component or parameter by its own walk, and
+  misses a form, such as a name inside a system dynamics expression: rename and remove
+  go through `ithax.model.references.references`, and a rename inside an expression
+  through `ithax.model.sd_expressions.renamed`, never by replacing text
+  (`tests/test_conventions.py`, `tests/properties/test_edits_keep_references.py`; PR #483,
+  two findings);
 - a quantity scaled by a unit's size by hand (`value * 3600`, `seconds / 60`), which
   overflows near 1e308 or turns a finite rate into "inf per hour" (helpers:
   `ithax.model.units.in_unit` and `UNIT_SIZES`; `inUnit` in `ui/src/results/display.ts`;

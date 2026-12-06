@@ -1304,3 +1304,33 @@ def test_table_reads_finds_a_call_but_not_parquet() -> None:
     assert table_reads(awaited) == ["route"]
     nested = ast.parse("async def route():\n    ithax.model.data_files.read_table(raw)\n")
     assert table_reads(nested) == ["route"]
+
+
+# The edits find references to components and parameters only through
+# ``ithax.model.references`` (review of PR #483: a rename and a removal missed the names
+# written inside expressions). A reference walker of their own would miss the next form.
+REFERENCE_FORMS = {
+    '"$param"': re.compile(r'"\$param"'),
+    "refers_to": re.compile(r"\brefers_to\b"),
+    "parse(": re.compile(r"(?<![\w.])parse\("),
+    "names(": re.compile(r"(?<![\w.])names\("),
+    "parameters(": re.compile(r"(?<![\w.])parameters\("),
+}
+
+
+def own_reference_walks(source: str) -> list[str]:
+    """The reference forms ``source`` handles itself."""
+    return [form for form, pattern in REFERENCE_FORMS.items() if pattern.search(source)]
+
+
+def test_the_edits_walk_references_only_through_the_walker() -> None:
+    found = own_reference_walks((SRC / "model" / "edits.py").read_text(encoding="utf-8"))
+    assert not found, f"edits.py walks references itself: {found}"
+
+
+def test_the_reference_walk_check_finds_each_form() -> None:
+    assert own_reference_walks('if list(value) == ["$param"]:') == ['"$param"']
+    assert own_reference_walks("if spec.refers_to:") == ["refers_to"]
+    assert own_reference_walks("for name in names(tree):") == ["names("]
+    assert own_reference_walks("uses = references(model, types)") == []
+    assert own_reference_walks("parameters = _parameters(model)") == []

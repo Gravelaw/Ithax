@@ -8,6 +8,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from ithax.model.catalogue import (
+    ALL_TYPES,
     PROCESS_TYPES,
 )
 from ithax.model.issues import Issue
@@ -17,6 +18,7 @@ from ithax.model.model import (
     IndexedProgram,
     Model,
 )
+from ithax.model.sd_expressions import RESERVED as SD_RESERVED
 from ithax.model.validation._common import (
     _DEFAULT_REASON,
     _ONE_PER_TARGET,
@@ -46,6 +48,16 @@ class _Entry:
     short: str
 
 
+#: Words a domain gives a meaning, which may not be a component id there (E112): a system
+#: dynamics expression's ``time`` and function names (spec 5; #438).
+_DOMAIN_RESERVED: dict[str, dict[str, str]] = {
+    "system_dynamics": {
+        word: f"'{word}' is {'the time' if word == 'time' else 'a function'} in expressions"
+        for word in SD_RESERVED
+    }
+}
+
+
 def identifier_issues(model: Model) -> list[Issue]:
     """E111 for an id that does not match ``IDENTIFIER_PATTERN``, E112 for a reserved id,
     and E110 for each later use of an id within one list.
@@ -66,7 +78,9 @@ def identifier_issues(model: Model) -> list[Issue]:
         for index, item in enumerate(model.components)
     ]
     issues += _identifier_list(components, "each component needs its own id")
-    issues += _reserved(components, RESERVED_COMPONENT_IDS)
+    issues += _reserved(
+        components, {**RESERVED_COMPONENT_IDS, **_DOMAIN_RESERVED.get(model.domain, {})}
+    )
     for index, component in enumerate(model.components if model.domain == "process" else ()):
         issues += _route_issues(index, component)
         issues += _part_issues(index, component)
@@ -328,7 +342,7 @@ def setting_issues(model: Model) -> list[Issue]:
     # (type of the naming block, target id) -> the first component naming it.
     targeted: dict[tuple[str, str], Component] = {}
     for index, component in enumerate(model.components):
-        block = PROCESS_TYPES[component.type]
+        block = ALL_TYPES[component.type]
         for spec in block.settings:
             name = component.settings.get(spec.name)
             if spec.refers_to and isinstance(name, str):
@@ -353,7 +367,7 @@ def setting_issues(model: Model) -> list[Issue]:
                             "E124",
                             at,
                             f"The '{spec.name}' setting of {_quote(component.id)} names "
-                            f"{_quote(name)}, which is a {target.type}; it must name {kinds}.",
+                            f"{_quote(name)}, which is {_a(target.type)}; it must name {kinds}.",
                             f"Name {kinds} instead of {_quote(name)}.",
                             component.id,
                         )
@@ -550,3 +564,8 @@ def _end_issue(
         )
     )
     return False
+
+
+def _a(noun: str) -> str:
+    """``noun`` with its indefinite article: "a stock", "an auxiliary"."""
+    return f"{'an' if noun[:1] in 'aeiou' else 'a'} {noun}"
