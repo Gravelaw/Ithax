@@ -6,8 +6,8 @@ that the "host" knows the test adapters (``remote_site/sitecustomize.py``).
 Some destinations stand for a host that fails: ``unreachable`` (every command, status 255
 as ``ssh`` gives), ``dropping`` (``run`` only), ``nosend`` (``send`` fails), ``garbled``
 (``check`` answers with text that is not JSON), ``silent`` (``check`` never answers) and
-``stuck`` (``run`` fails as ``dropping``, and ``remove`` never answers) and ``badsend``
-(``send`` writes an archive without ``engine/``).
+``stuck`` (``run`` fails as ``dropping``, and ``remove`` never answers) ``badsend``
+(``send`` writes an archive without ``engine/``) and ``deaf`` (``run`` never reads its input).
 """
 
 import io
@@ -26,6 +26,9 @@ def main(arguments: list[str]) -> int:
     destination, command = arguments[cut + 1], arguments[cut + 2]
     words = command.split()
     action = words[3] if len(words) > 3 else ""
+    if destination == "deaf" and action == "run":
+        time.sleep(60)  # sleep: a host that never reads its input, until it is killed
+        return 0
     if destination == "stuck" and action == "remove":
         time.sleep(30)  # sleep: a host that never answers, until the caller's timeout
         return 0

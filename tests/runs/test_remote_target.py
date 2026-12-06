@@ -6,6 +6,8 @@ against a real sshd is ``test_remote_sshd.py`` (marker ``remote``)."""
 
 import json
 import sys
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +17,7 @@ from test_local_target import coffee_shop, file_bytes, log_text
 
 import ithax
 from ithax.engines.adapter import EngineAdapter
+from ithax.files import atomic_write
 from ithax.runs import remote
 from ithax.runs.limits import Limits
 from ithax.runs.remote import RemoteHost, RemoteRun, RemoteTarget, Ssh, host_problem
@@ -285,4 +288,94 @@ def test_the_run_connection_sends_a_line_every_heartbeat(monkeypatch: pytest.Mon
     connection = remote._Connection(echo, b"abc")
     received = b"".join(iter(lambda: connection.lines.get(timeout=10), None))
     assert received == b"3\nabc\n\n\n"
+    assert connection.end(5) == 0
+
+
+# --- the run's teardown, on every way out (the review of #481) ----------------------------
+
+
+def processes_naming(text: str) -> list[int]:
+    """The live processes whose command line holds ``text``."""
+    found = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            command = (entry / "cmdline").read_bytes()
+            state = (entry / "stat").read_text().rsplit(")", 1)[1].split()[0]
+        except OSError:
+            continue
+        if text.encode() in command and state != "Z":
+            found.append(int(entry.name))
+    return found
+
+
+def test_a_hook_that_raises_ends_the_connection_and_removes_the_host_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ITHAX_TEST_ADAPTER", "SlowAdapter")
+
+    def raising(run: Any, *_: object) -> None:
+        raise RuntimeError("a progress hook failed")
+
+    run = remote_target(tmp_path, SlowAdapter(), on_progress=raising).create(
+        remote_document(), "base"
+    )
+    assert run.execute() == "failed"
+    assert manifest(run)["error"]["code"] == "E190"
+    host_run = tmp_path / "host" / run.run_id
+    assert not (host_run / "1").exists()
+    assert processes_naming(str(host_run)) == []
+    assert not (run.folder / "worker.lock").exists()
+
+
+class BigInput(DummyAdapter):
+    """The dummy adapter with 1 MiB more input, more than a pipe holds."""
+
+    def translate(self, model: Any, experiment_id: str | None, workdir: Path) -> None:
+        super().translate(model, experiment_id, workdir)
+        atomic_write(workdir / "big.bin", bytes(1 << 20))
+
+
+@pytest.mark.parametrize("stop", ["cancel", "time limit"])
+def test_a_host_that_never_reads_cannot_hold_up_a_stop(tmp_path: Path, stop: str) -> None:
+    """The review of #481: the archive's write blocks on a host that does not read, and a
+    stop must not wait for it: the run ends within the graces and a margin."""
+    limits = Limits(time_s=1.0) if stop == "time limit" else Limits()
+    target = remote_target(
+        tmp_path, BigInput(), "deaf", cancel_grace_s=0.5, kill_grace_s=0.5, limits=limits
+    )
+    run = target.create(remote_document(), "base")
+    ending = threading.Thread(target=run.execute)
+    ending.start()
+    deadline = time.monotonic() + 30
+    while "remote worker started" not in log_text(run):  # bound: the 30 s deadline
+        assert time.monotonic() < deadline
+        time.sleep(0.02)  # sleep: polling the log, with a deadline
+    asked = time.monotonic()
+    if stop == "cancel":
+        assert run.cancel()
+    ending.join(15)
+    assert not ending.is_alive()
+    took = time.monotonic() - asked
+    assert took < (3.0 if stop == "time limit" else 1.0) + 2.0, took
+    assert manifest(run)["state"] == ("cancelled" if stop == "cancel" else "failed")
+    assert not (run.folder / "worker.lock").exists()
+
+
+def test_stop_never_waits_for_a_blocked_write() -> None:
+    deaf = [sys.executable, "-c", "import time; time.sleep(60)"]
+    connection = remote._Connection(deaf, bytes(1 << 20))
+    time.sleep(0.2)  # sleep: lets the writer block on the full pipe, not a wait
+    started = time.monotonic()
+    connection.stop()
+    assert time.monotonic() - started < 0.5
+    assert connection.end(0.5) == -9
+
+
+def test_nothing_is_written_once_stopped() -> None:
+    reader = [sys.executable, "-c", "import sys; sys.stdin.buffer.read()"]
+    connection = remote._Connection(reader, b"")
+    connection.stop()
+    assert connection._write(b"late") is False
     assert connection.end(5) == 0

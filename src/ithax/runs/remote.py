@@ -25,6 +25,7 @@ Ithax version or the run engine's version differ from this machine's.
 from __future__ import annotations
 
 import contextlib
+import os
 import queue
 import re
 import shlex
@@ -73,6 +74,8 @@ STDERR_KEPT = 64 * 1024
 HEARTBEAT_S = 5.0
 #: How long past the time limit the host stops a run by itself, should this side not.
 DEADLINE_MARGIN_S = 60.0
+#: The most the run connection's writer writes at once.
+WRITE_CHUNK = 64 * 1024
 #: How often the run connection is looked at.
 POLL_S = 0.1
 
@@ -193,15 +196,27 @@ def _compare(
 
 class _Connection:
     """One ``remote_host run`` connection: its lines in ``lines``, its standard error kept,
-    and its standard input open until ``stop``."""
+    and its standard input open until ``stop``.
+
+    The input is written through a descriptor of its own, in chunks, with no lock held
+    while a chunk is written: a host that does not read blocks only the writer, never
+    ``stop`` (the review of #481). ``stop`` closes the input at once when the writer is
+    between writes, and otherwise when its write ends; killing ``ssh`` (the grace kill, or
+    ``end``) ends a write that would never end."""
 
     def __init__(self, command: list[str], archive: bytes) -> None:
         self.process = subprocess.Popen(
             command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
         )
+        stdin = self.process.stdin
+        assert stdin is not None
+        self._input = os.dup(stdin.fileno())  # this connection's own; the file is closed
+        stdin.close()
         self.lines: queue.Queue[bytes | None] = queue.Queue()
         self.stderr = bytearray()
-        self._stdin_lock = threading.Lock()
+        self._state = threading.Lock()  # held only to read or change the three below
+        self._writing = False
+        self._input_open = True
         self._stopped = threading.Event()
         framed = str(len(archive)).encode("ascii") + b"\n" + archive
         self._threads = [
@@ -214,17 +229,37 @@ class _Connection:
         """Writes the archive, then a line every ``HEARTBEAT_S`` until ``stop``: the
         host's lease (``remote_host``'s ``--lease``) stops a run whose input goes silent."""
         payload = framed
-        while True:  # bound: stop() sets _stopped, or the connection's end fails the write
-            with contextlib.suppress(OSError, ValueError), self._stdin_lock:
-                if self._stopped.is_set():
-                    return
-                stdin = self.process.stdin
-                assert stdin is not None
-                stdin.write(payload)
-                stdin.flush()
+        while self._write(payload):  # bound: stop(), or the connection's end fails a write
             if self._stopped.wait(HEARTBEAT_S):  # wait: stop() or the next heartbeat
-                return
+                break
             payload = b"\n"
+        self._close_input()
+
+    def _write(self, data: bytes) -> bool:
+        """Writes ``data`` in chunks; ``False`` once stopped or when a write fails."""
+        view = memoryview(data)
+        while view:  # bound: the data's length; a failed write ends it
+            with self._state:
+                if self._stopped.is_set() or not self._input_open:
+                    return False
+                self._writing = True
+            try:
+                written = os.write(self._input, view[:WRITE_CHUNK])
+            except OSError:  # the connection ended: the host or ssh has gone
+                written = 0
+            finally:
+                with self._state:
+                    self._writing = False
+            if not written:
+                return False
+            view = view[written:]
+        return True
+
+    def _close_input(self) -> None:
+        with self._state:
+            if self._input_open and not self._writing:
+                self._input_open = False
+                os.close(self._input)
 
     def _read_lines(self) -> None:
         stdout = self.process.stdout
@@ -241,12 +276,10 @@ class _Connection:
             del self.stderr[:-STDERR_KEPT]
 
     def stop(self) -> None:
-        """Closes standard input: the host cancels the worker."""
+        """Closes standard input, so the host cancels the worker; never waits for a write
+        in progress, whose end (or ``ssh``'s) closes it instead."""
         self._stopped.set()
-        with contextlib.suppress(OSError, ValueError), self._stdin_lock:
-            stdin = self.process.stdin
-            assert stdin is not None
-            stdin.close()
+        self._close_input()
 
     def end(self, wait_s: float) -> int | None:
         """Waits ``wait_s`` for the connection's end, then kills ``ssh``; its status."""
@@ -259,6 +292,7 @@ class _Connection:
         self.stop()
         for thread in self._threads:
             thread.join(wait_s)
+        self._close_input()  # the writer has ended with ssh, if it was mid-write
         for stream in filter(None, (self.process.stdout, self.process.stderr)):
             stream.close()
         return self.process.returncode
@@ -314,7 +348,17 @@ class RemoteRun(LocalRun):
         except OSError:
             return engine_error(self._adapter.name), "ssh could not be started"
         self.log(f"remote worker started in {folder}")
-        issue, exceeded = self._follow(connection)
+        try:
+            issue, exceeded = self._follow(connection)
+        except BaseException:
+            # Whatever failed here (a hook, the manifest), nothing of the run may outlive it:
+            # ssh is ended, so is the host's worker, and the host's folder is removed.
+            self._cancel.set()
+            connection.stop()
+            connection.process.kill()
+            connection.end(self._target.kill_grace_s)
+            self._remove(folder)
+            raise
         status = connection.end(self._target.kill_grace_s)
         self.log(f"remote worker ended, exit status {status}")
         failure = self._outcome(status, issue, exceeded, connection.error_text())

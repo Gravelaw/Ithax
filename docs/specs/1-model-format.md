@@ -1,6 +1,6 @@
 # Spec 1: Model Format and Engine Contract
 
-> Version 1.33 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.34 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 A model is one JSON file that passes a published schema. Every engine is a plugin that implements the same five functions. The interface, the engines and any AI assistant all work through these two contracts.
 
@@ -475,7 +475,7 @@ How the `remote` target runs a run (M22, #433; `docs/decisions/2026-12-06-remote
 - **Where the methods run.** `validate`, `translate` and `collect` run here as for `local`; each call of `run` (one per run, one per candidate evaluation of a search) sends the run's `manifest.json` and the workdir with `remote_host run <folder>/<run_id>/<n>` (`n` from 1), reads its progress and issue lines, and when the worker finished brings `engine/` back with `remote_host send` into the workdir; otherwise the host's folder is removed with `remote_host remove`. `workers` is the host's processor count, from the check.
 - **Manifest values.** `target` is `remote` and `host` is the SSH destination.
 - **Cancel and limits.** A cancel, or the time limit (counted here from `started`, E192), closes the run connection's standard input, which the host reads as a cancel (`CANCEL`, the cancel grace, then the worker killed); `ssh` itself is ended when the connection has not closed a cancel grace later. While the run runs, this side writes a line to that input every 5 s (the host's lease, `--lease`) and gives the host `--deadline`, the time limit left plus 60 s, so the host stops the worker by itself if this side goes silent or is wedged. The memory limit is not enforced on a remote run, and `log.txt` says so.
-- **Failures.** The worker's issue line with status 4 fails the run with that issue; status 1 (the adapter raised), an SSH failure (status 255), any other status, or results that cannot be brought back fail it with E190, `ssh`'s standard error and the reason in `log.txt`.
+- **Failures.** The worker's issue line with status 4 fails the run with that issue; status 1 (the adapter raised), an SSH failure (status 255), any other status, or results that cannot be brought back fail it with E190, `ssh`'s standard error and the reason in `log.txt`. Whatever fails on this side while a remote run is followed (a hook, the manifest), `ssh` is ended and the host's folder removed before the run fails, and a stop never waits for a write to a host that does not read: the input is written in chunks with no lock held, and the grace kill of `ssh` ends a blocked write (review of #481).
 
 #### Tables for the `process` domain
 
@@ -655,4 +655,4 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-12-06, the command-line worker reports a run-time issue (#432; M22): "Run targets" says `python -m ithax.runs.worker` prints a `RunIssue` as an `issue` line and exits with status 4. Version 1.30.
 - 2026-12-06, the remote target's research (#431; M22): "Research before building" says the Phase 2 remote submission item is done, with the research note and the decision record that chose the system's OpenSSH client over an SSH library. Version 1.31.
 - 2026-12-06, the remote host's side (#433; M22): "Run targets" describes `python -m ithax.runs.remote_host` and its commands `check`, `run`, `send` and `remove`. Version 1.32.
-- 2026-12-06, the remote target (#433; M22): "Run targets" says `remote` is built and `cluster` still refused; "Run folder and results" adds "How the `remote` target runs a run" (the check before a run and its E172 cases, the `ssh` options, the transfers, the manifest's `target` and `host`, cancel, limits and failures); the acceptance row for the remote target names `tests/runs/test_remote_sshd.py`. Version 1.33.
+- 2026-12-06, the remote target (#433; M22): "Run targets" says `remote` is built and `cluster` still refused; "Run folder and results" adds "How the `remote` target runs a run" (the check before a run and its E172 cases, the `ssh` options, the transfers, the manifest's `target` and `host`, cancel, limits and failures); the acceptance row for the remote target names `tests/runs/test_remote_sshd.py`. Version 1.34.
