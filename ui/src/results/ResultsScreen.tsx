@@ -35,7 +35,7 @@ import {
   trialPoints,
   trialsOption,
 } from "./charts";
-import { figures, metricWords, rangeText, UNDEFINED, valueText } from "./display";
+import { figures, meanText, metricWords, rangeText, UNDEFINED, valueText } from "./display";
 import { makePdf } from "./pdf";
 import { headline, reportBlocks, ruleName } from "./report";
 import { saveFile } from "./save";
@@ -405,7 +405,7 @@ function Shown({
                       <th scope="row" title={name}>
                         {metricWords(name)}
                       </th>
-                      <td>{valueText(name, estimate.mean, estimate.unit)}</td>
+                      <td>{meanText(name, estimate.mean, estimate.unit, estimate.half_width)}</td>
                       <td>{rangeText(name, estimate.half_width, estimate.unit, estimate.mean)}</td>
                       <td>{separated ? "Yes" : "Not yet"}</td>
                     </tr>
@@ -500,7 +500,7 @@ function KeyNumbers({ scenarios }: { scenarios: readonly Scenario[] }) {
                   <th scope="row" title={name}>
                     {metricWords(name)}
                   </th>
-                  <td>{valueText(name, estimate.mean, estimate.unit)}</td>
+                  <td>{meanText(name, estimate.mean, estimate.unit, estimate.half_width)}</td>
                   <td>{rangeText(name, estimate.half_width, estimate.unit, estimate.mean)}</td>
                   <td>{estimate.n}</td>
                 </tr>

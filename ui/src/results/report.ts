@@ -6,7 +6,15 @@
  */
 import type { Finding, Issue, Summary } from "../api/types";
 import { own } from "../canvas/own";
-import { figures, metricPhrase, metricWords, rangeText, UNDEFINED, valueText } from "./display";
+import {
+  figures,
+  meanText,
+  metricPhrase,
+  metricWords,
+  rangeText,
+  UNDEFINED,
+  valueText,
+} from "./display";
 import type { Block } from "./pdf";
 import { differencesOf, kindOf, scenariosOf, searchesOf, solutionOf, tradeOffOf } from "./summary";
 
@@ -179,7 +187,7 @@ export function reportBlocks(
     heading(`Key numbers: ${scenario.id}`);
     for (const [name, estimate] of scenario.metrics) {
       line(
-        `${metricWords(name)}: ${valueText(name, estimate.mean, estimate.unit)}, likely range ` +
+        `${metricWords(name)}: ${meanText(name, estimate.mean, estimate.unit, estimate.half_width)}, likely range ` +
           `${rangeText(name, estimate.half_width, estimate.unit, estimate.mean)}, ` +
           `${estimate.n} repeat runs`,
       );
@@ -189,7 +197,7 @@ export function reportBlocks(
     heading(`${difference.scenario} against ${difference.against}`);
     for (const { name, estimate, separated } of difference.metrics) {
       line(
-        `${metricWords(name)}: ${valueText(name, estimate.mean, estimate.unit)} ` +
+        `${metricWords(name)}: ${meanText(name, estimate.mean, estimate.unit, estimate.half_width)} ` +
           `${rangeText(name, estimate.half_width, estimate.unit, estimate.mean)}, ` +
           `${separated ? "told apart" : "cannot be told apart yet"}`,
       );
