@@ -1,6 +1,6 @@
 # Spec 1: Model Format and Engine Contract
 
-> Version 1.35 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.36 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 A model is one JSON file that passes a published schema. Every engine is a plugin that implements the same five functions. The interface, the engines and any AI assistant all work through these two contracts.
 
@@ -207,10 +207,10 @@ What is checked, and with which code: a term naming no variable is E175 at `/…
 
 ### Parameters
 
-Each entry has `value` and `type` (both required; `type` is `integer`, `number` or `quantity`), and optional `min`, `max`, `description`. `value`, `min`, `max` and a scenario's value for the parameter are written as its `type` says: an `integer` is a whole number (`2.0` reads as 2), a `number` a plain number, a `quantity` a time quantity, since time is the only dimension with Phase 1 units. A `{"$param": "id"}` object may appear anywhere a component setting takes a number or quantity, including a distribution's fields and the values inside an object setting; it is exactly that one key with a text id, and any other object is not a reference.
+Each entry has `value` and `type` (both required; `type` is `integer`, `number` or `quantity`), and optional `min`, `max`, `unit`, `description`. `value`, `min`, `max` and a scenario's value for the parameter are written as its `type` says: an `integer` is a whole number (`2.0` reads as 2), a `number` a plain number, a `quantity` a time quantity, or, when the parameter names a `unit` (format 0.17; spec 5, #437), a quantity of that unit's dimension: `"unit": "1/d"` makes it a rate. `unit` is one of the units of "Quantities" (E123 for another word, and for a `unit` on a parameter that is not a `quantity`). A `{"$param": "id"}` object may appear anywhere a component setting takes a number or quantity, including a distribution's fields and the values inside an object setting; it is exactly that one key with a text id, and any other object is not a reference.
 
 - A reference to an id that is not in `parameters` is E150.
-- The parameter's `type` must fit the place that refers to it: `integer` where a whole number is taken, `integer` or `number` where a plain number is taken, and `quantity` where a time is taken. Otherwise E152.
+- The parameter's `type` must fit the place that refers to it: `integer` where a whole number is taken, `integer` or `number` where a plain number is taken, and `quantity` where a time is taken, or, with a `unit`, where a quantity of that unit's dimension is taken (a rate parameter where a time is taken, or the reverse, is E152; #437). Otherwise E152.
 - A `value`, or a scenario's value, below `min` or above `max` is E151, at that value; a `min` above `max` is E151 at `min`.
 - A setting or distribution field that refers to a parameter is checked, by the error rules for that setting or field, against every value the model gives the parameter: its `value`, its `min` and `max` (the range a search explores), and each scenario's value. Where several parameters feed one check (two weights, a `min` and a `max`), every combination of their bounds is also checked, since a search varies them together. An issue names the first case that fails. Warnings W201 and W202 are checked only at the `value` and each scenario's value (see "Validation").
 
@@ -315,7 +315,7 @@ Every issue is one object:
 | E141 | meaning | Quantity cannot be parsed |
 | E150 | meaning | Reference to an unknown parameter (a `$param`, a scenario's `set` or a search variable) |
 | E151 | meaning | Parameter value outside its `min` and `max` (its `value` or a scenario's value), or a `min` above the `max` |
-| E152 | meaning | Parameter type does not fit the setting that references it |
+| E152 | meaning | Parameter type does not fit the setting that references it, including a `quantity` parameter whose `unit` is of another dimension (format 0.17) |
 | E160 | meaning | Distribution fields inconsistent: `min` above `max` (or a triangular `mode` outside `min` to `max`); `sd`, `shape`, `scale` or the `mean` of a positive distribution not greater than zero; a `constant` `value` or a `uniform` or `triangular` `min` below zero (#69); empty `values`. Also a distribution that cannot be read: not an object, no `dist` or an unknown one, a missing or unknown field, both or neither of `values` and `data`, `values` not an array, or `data` not `{file, column}` with text values |
 | E161 | meaning | Connection names a branch route that is not in `routes` |
 | E162 | meaning | Data reference names a file or column not in the project's `data/` folder, the file is missing or its hash has changed, or the column does not hold numbers, has no unit where a time is taken, or has a unit where plain numbers are taken (an attribute's distribution; the setting's dimension in the catalogue decides, #358) |
@@ -651,3 +651,4 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-12-06, the stepped domains (#437; spec 5, owner decision #234 items 1 and 4; M23): format 0.17 (the orchestrating session's number). "Top-level keys" adds the domains `system_dynamics` and `agent` and `time_unit`; "Experiments" adds `time_step`, spec 5's exact step checks (E401, E407) and default `record_interval`, and says which keys a domain does not allow; "Versioning" makes this reader 0.17. "Validation issues" widens E100 (a key inside an experiment its domain does not allow, and the new domains in an older minor) and E170 (a `time_step` not above 0 s), and points to spec 5 for E400 to E449. Version 1.33.
 - 2026-12-06, a SIGINT to a worker (#459; M22): "How the `local` target runs a run" says the worker starts with SIGINT held and takes it with the default action, so it ends by the signal. Version 1.34.
 - 2026-12-06, the method in the label (#440; spec 5 "New engine adapters", owner decision #234 item 5; M23): "Run folder and results" says how a stepped run's `fidelity_label` reads, with the adapter's optional `Results.method`, and that W210 runs on `process` runs only. Version 1.35.
+- 2026-12-06, a parameter's unit (#437; spec 5 "Parameters", owner decision #234 item 2; M23): format 0.17. "Parameters" adds a `quantity` parameter's optional `unit`, any unit of "Quantities", so a rate can be a parameter; E152 covers a unit of the wrong dimension, E123 a word that is not a unit or a `unit` on another type; a `unit` in a file of an older minor is E100. Spec 5's physical units come with the domains that take them (M25; `docs/decisions/2026-12-06-parameter-units.md`). Version 1.36.

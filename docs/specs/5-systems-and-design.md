@@ -1,6 +1,6 @@
 # Spec 5: Systems and Design Optimization
 
-> Version 0.5 · detailed from the spec 5 research session and its council (#104); the ten owner decisions' defaults applied on 2026-11-18 · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
+> Version 0.6 · detailed from the spec 5 research session and its council (#104); the ten owner decisions' defaults applied on 2026-11-18 · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
 
 Phase 2 adds four more ways of modelling and one layer above all engines: design optimization. That layer is what later lets a user optimize a machine across several kinds of physics.
 
@@ -296,6 +296,10 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 | Agent walkthroughs in the student and business-analyst roles (C1) build and run one model of each new domain | M29 | agent |
 
 ## Changes in this version
+
+2026-12-06, version 0.6, M23 (#437):
+
+- Parameter units (#437): a `quantity` parameter may name a `unit` from spec 1's "Quantities" (times and rates), and E152 covers one of the wrong dimension. The physical units listed under "Physical units" join with the domains that take them, M25's `physical` and `multibody` (`docs/decisions/2026-12-06-parameter-units.md`).
 
 2026-12-06, version 0.5, M23 (#440):
 
