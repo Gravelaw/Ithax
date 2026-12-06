@@ -16,6 +16,7 @@
  * or removing a decision carries its terms with it.
  */
 import type { Edit, LinearConstraint, Model, Variable } from "../api/types";
+import { expressionText } from "./expression";
 import { pointer, readNumber, shown } from "./model";
 import { hasOwn, own } from "./own";
 import { sameValue } from "./review";
@@ -145,11 +146,12 @@ function termText(model: Model, term: PlanTerm, bound: readonly string[]): strin
   return `${sum}${factor}${indexed(name, sets)}`;
 }
 
-/** The left-hand side: the coefficients, then the terms. */
+/** The left-hand side: the coefficients, then the terms, then the `expression` (format 0.5). */
 function sideText(model: Model, holder: unknown, bound: readonly string[]): string {
   const linear = linearOf(holder);
   const parts = termsOf(holder).map((term) => termText(model, term, bound));
   if (Object.keys(linear).length > 0) parts.unshift(terms(linear));
+  if (hasOwn(holder, "expression")) parts.push(expressionText(own(holder, "expression")));
   return parts.join(" + ");
 }
 
