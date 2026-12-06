@@ -886,3 +886,55 @@ def test_validation_never_reads_data_an_import_left_unfinished_after_it_settled(
     assert client.get(f"/v1/projects/{pid}/data").status_code == 200
     assert (folder_of(client, pid) / "data" / "log.csv").read_bytes() == log + b"1,5\n"
     assert client.post(f"/v1/projects/{pid}/validate").json()["issues"] == []
+
+
+def raw_form(client: TestClient, pid: str, body: bytes, charset: str) -> Any:
+    """A multipart request written by hand, so its charset and header bytes are exactly
+    the ones a client may send."""
+    return client.post(
+        f"/v1/projects/{pid}/data",
+        content=body,
+        headers={"Content-Type": f"multipart/form-data; charset={charset}; boundary=XyZ"},
+    )
+
+
+def test_a_file_name_that_decodes_to_a_lone_surrogate_is_e184(client: TestClient) -> None:
+    """Codex on PR 480: under UTF-7, ``a+2AA-.csv`` decodes to ``a\\ud800.csv``, which
+    strict UTF-8 cannot encode; it is E184 at ``/file``, never an exception."""
+    pid = project(client)
+    body = (
+        b"--XyZ\r\n"
+        b'Content-Disposition: form-data; name="file"; filename="a+2AA-.csv"\r\n'
+        b"Content-Type: text/csv\r\n\r\n"
+        b"x\n1\n\r\n"
+        b"--XyZ--\r\n"
+    )
+    response = raw_form(client, pid, body, "utf-7")
+    body_json = refusal(response, 400, "E184", "/file")
+    assert "Unicode" in body_json["issues"][0]["message"]
+    assert data_listing(folder_of(client, pid)) == []
+
+
+@pytest.mark.parametrize(
+    ("units", "charset", "message"),
+    [
+        (b'{"x": "+2AA-"}', "utf-7", "not valid Unicode text"),
+        (b'{"x": "s"}\x00', "utf-8", "holds a control character"),
+    ],
+)
+def test_a_units_part_that_is_not_text_is_e184_at_units(
+    client: TestClient, units: bytes, charset: str, message: str
+) -> None:
+    pid = project(client)
+    body = (
+        b"--XyZ\r\n"
+        b'Content-Disposition: form-data; name="file"; filename="a.csv"\r\n'
+        b"Content-Type: text/csv\r\n\r\n"
+        b"x\n1\n\r\n"
+        b"--XyZ\r\n"
+        b'Content-Disposition: form-data; name="units"\r\n\r\n' + units + b"\r\n"
+        b"--XyZ--\r\n"
+    )
+    found = refusal(raw_form(client, pid, body, charset), 400, "E184", "/units")
+    assert message in found["issues"][0]["message"]
+    assert data_listing(folder_of(client, pid)) == []

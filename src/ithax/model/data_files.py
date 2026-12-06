@@ -42,7 +42,7 @@ from typing import Any, ClassVar, Literal, Protocol, TypeAlias
 
 import numpy
 
-from ithax.strict_json import is_number, real_in
+from ithax.strict_json import is_number, is_unicode, real_in
 
 __all__ = [
     "COLUMN_TYPES",
@@ -162,6 +162,8 @@ def file_name_problem(name: str) -> str | None:
     """
     if not name:
         return "The file has no name."
+    if not is_unicode(name):  # first: every later check may encode it (#480)
+        return "The file name is not valid Unicode text, so it cannot be used."
     name = normal_file_name(name)
     if len(name) > MAX_NAME_LENGTH:
         return f"The file name is {len(name)} characters long; at most {MAX_NAME_LENGTH} are taken."

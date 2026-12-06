@@ -1069,3 +1069,32 @@ def test_unresolved_data_joins_finds_a_name_as_written() -> None:
     assert unresolved_data_joins("p = data.folder / reference.file\n") == ["reference.file"]
     assert unresolved_data_joins("return self.folder / stored\n") == []
     assert unresolved_data_joins("index = folder / INDEX_FILE\n") == []
+
+
+#: The one module that may catch ``UnicodeEncodeError``: ``strict_json.is_unicode`` (#480).
+UNICODE_CHECK = SRC / "strict_json.py"
+HAND_ROLLED_UNICODE = re.compile(r"\bexcept\b[^:\n]*\bUnicode(Encode)?Error\b")
+
+
+def hand_rolled_unicode_checks(text: str) -> int:
+    """The ``except UnicodeEncodeError`` clauses of ``text``: each is a Unicode check
+    written by hand, where ``ithax.strict_json.is_unicode`` belongs."""
+    return len(HAND_ROLLED_UNICODE.findall(text))
+
+
+def test_text_is_checked_for_unicode_only_through_is_unicode() -> None:
+    """Codex on PR 480: a name from a multipart form was encoded before any Unicode check.
+    One helper checks text (``is_unicode``; ``ithax.service.form_text`` for a form's
+    parts), so a new check is not written by hand somewhere it can be missed."""
+    found = {
+        str(path.relative_to(SRC)): count
+        for path in sorted(SRC.rglob("*.py"))
+        if path != UNICODE_CHECK and (count := hand_rolled_unicode_checks(path.read_text("utf-8")))
+    }
+    assert found == {}
+
+
+def test_hand_rolled_unicode_checks_finds_a_catch() -> None:
+    assert hand_rolled_unicode_checks("    except UnicodeEncodeError:\n") == 1
+    assert hand_rolled_unicode_checks("    except (ValueError, UnicodeError):\n") == 1
+    assert hand_rolled_unicode_checks("    if not is_unicode(name):\n") == 0

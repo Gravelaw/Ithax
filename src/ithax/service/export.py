@@ -38,6 +38,7 @@ from ithax.runs.index import INDEX_FILE, RUNS_FOLDER
 from ithax.runs.states import FINAL_STATES
 from ithax.service.paths import canonical
 from ithax.service.state import ServiceState, service_state
+from ithax.strict_json import is_unicode
 
 __all__ = ["CHUNK", "archive_project", "parts", "router"]
 
@@ -61,11 +62,7 @@ def _named(relative: Path) -> str | None:
     """The zip name of ``relative``: its parts joined by ``/``, or ``None`` when a part is
     not valid Unicode (a name read from the disk as ``surrogateescape``)."""
     name = "/".join(relative.parts)
-    try:
-        name.encode("utf-8")
-    except UnicodeEncodeError:
-        return None
-    return name
+    return name if is_unicode(name) else None
 
 
 def _index_file(name: str) -> bool:

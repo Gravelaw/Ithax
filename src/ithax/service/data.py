@@ -11,7 +11,8 @@
 The work is ``ithax.service.data_store``'s; this module is the HTTP side, including the
 upload's limits: the request may be at most ``MAX_REQUEST_BYTES``, refused from its
 ``Content-Length`` or as soon as more is read (E189), before Starlette's multipart parser
-(``python-multipart``) spools it, and the form may hold only the two parts (E184).
+(``python-multipart``) spools it, and the form may hold only the two parts (E184); the file
+name and the ``units`` text pass ``ithax.service.form_text`` first (#480).
 """
 
 from __future__ import annotations
@@ -29,7 +30,9 @@ from ithax.model import data_files
 from ithax.model.issues import Issue, pointer
 from ithax.service.data_store import UNUSABLE, parse_units
 from ithax.service.errors import MALFORMED, ServiceError, malformed
+from ithax.service.form_text import form_text
 from ithax.service.state import ServiceState, service_state
+from ithax.strict_json import is_unicode, unicode_text
 
 __all__ = ["MAX_FORM_BYTES", "MAX_REQUEST_BYTES", "FitRequest", "router"]
 
@@ -43,6 +46,8 @@ MAX_FORM_BYTES = 64 * 2**10
 MAX_REQUEST_BYTES = data_files.MAX_FILE_BYTES + MAX_FORM_BYTES
 
 _PARTS = ("file", "units")
+#: The longest part or file name a refusal repeats; a file name is at most 100 characters.
+_SHOWN_NAME = 200
 
 
 def _bad(path: str, message: str, hint: str) -> ServiceError:
@@ -105,10 +110,13 @@ async def import_data(pid: str, request: Request, state: State) -> dict[str, Any
                     f"The part '{key}' is not " + ("a file." if key == "file" else "text."),
                     "Send the file in the part 'file' and the units as text in 'units'.",
                 )
-            else:
+            else:  # the name is the client's: shown only when it is short, valid text
+                shown = is_unicode(key) and len(key) <= _SHOWN_NAME
                 raise _bad(
-                    pointer(key),
-                    f"The form part '{key}' is not one this request takes.",
+                    pointer(key) if shown else "",
+                    f"The form part '{key}' is not one this request takes."
+                    if shown
+                    else "The form has a part this request does not take.",
                     "Send only the parts 'file' and 'units'.",
                 )
         if upload is None:
@@ -118,8 +126,12 @@ async def import_data(pid: str, request: Request, state: State) -> dict[str, Any
                 "Send the file in the part 'file'.",
             )
         raw = await upload.read()
-        declared = parse_units(units)
-        name = upload.filename or ""
+        declared = parse_units(
+            None
+            if units is None
+            else form_text("units", units, max_length=MAX_FORM_BYTES, controls="\t\n\r")
+        )
+        name = form_text("file", upload.filename or "", max_length=_SHOWN_NAME)
         return await run_in_threadpool(state.data.upload, pid, name, raw, declared)
     finally:
         await form.close()
@@ -137,15 +149,6 @@ def delete_data(pid: str, file: str, state: State) -> list[dict[str, Any]]:
     return state.data.delete(pid, file)
 
 
-def _unicode(value: str) -> str:
-    """``value`` when it is valid Unicode; a lone surrogate is refused (E184)."""
-    try:
-        value.encode("utf-8")
-    except UnicodeEncodeError:
-        raise ValueError("not valid Unicode") from None
-    return value
-
-
 class FitRequest(BaseModel):
     """The body of ``POST .../data/{file}/fit``."""
 
@@ -153,7 +156,7 @@ class FitRequest(BaseModel):
 
     column: str
 
-    _writable = field_validator("column")(lambda value: _unicode(value))
+    _writable = field_validator("column")(lambda value: unicode_text(value))
 
 
 @router.post("/{pid}/data/{file}/fit")
