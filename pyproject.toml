@@ -13,8 +13,14 @@ dynamic = ["version"]
 dependencies = [
     "defusedxml>=0.7.1",
     "fastapi>=0.162.1",
+    # PySD's encoding detector: 7.x is 0BSD, the releases before it LGPL-2.1
+    # (docs/research/spec-5-transitive-licences.md).
+    "chardet>=7.7.0",
     "highspy>=1.16.0",
     "jsonschema>=4.26.0",
+    # Agent-based models, well mixed (spec 5; #436). Below 4.0 until 4.0 is released and
+    # tried (docs/research/spec-5-mesa.md; docs/decisions/2026-12-06-mesa-dependency.md).
+    "mesa>=3.5.4,<4",
     "mcp>=2.3.0",
     "numpy>=2.4.6",
     "openpyxl>=3.1.5",
@@ -32,6 +38,9 @@ dependencies = [
     # docs/research/spec-5-transitive-licences.md).
     "pymoo==0.6.2",
     "pyomo>=6.10.1",
+    # System dynamics through XMILE (spec 5; #436). Pinned: the adapter filters exactly the
+    # two warnings this version raises (docs/decisions/2026-12-06-pysd-dependency.md).
+    "pysd==3.14.3",
     # SCIP for nonlinear and mixed-integer nonlinear models (#348). Run only in a separate
     # process, never imported by ithax (the contract below;
     # docs/decisions/2026-12-04-pyscipopt-dependency.md).
@@ -233,4 +242,8 @@ also_copy = ["benchmarks/", "examples/", "templates/"]
 [tool.uv]
 # pymoo declares matplotlib for its plots; Ithax never draws with it, so it is never
 # installed (a marker no platform has). See docs/decisions/2026-12-05-pymoo-dependency.md.
-override-dependencies = ["matplotlib; sys_platform == 'never'"]
+#
+# PySD declares pandas[excel] for Vensim's Excel data functions, which XMILE models
+# without lookups never call (spec 5 "System dynamics"); pandas is taken without the
+# extra, so its five Excel readers are not installed (docs/decisions/2026-12-06-pysd-dependency.md).
+override-dependencies = ["matplotlib; sys_platform == 'never'", "pandas>=3.1.2"]
