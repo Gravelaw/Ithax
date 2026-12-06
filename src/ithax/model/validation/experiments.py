@@ -5,12 +5,16 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
+from fractions import Fraction
 from types import MappingProxyType
 
 from ithax.model.catalogue import (
+    COMPONENT_TYPES,
+    DETERMINISTIC_DOMAINS,
     MEASURE_KINDS,
     MODEL_METRICS,
-    PROCESS_TYPES,
+    STEPPED_DOMAINS,
     MeasureKind,
 )
 from ithax.model.issues import Issue
@@ -54,7 +58,8 @@ def experiment_issues(model: Model) -> list[Issue]:
     issues: list[Issue] = []
     objectives = [objective.id for objective in model.objectives]
     for index, experiment in enumerate(model.experiments):
-        issues += _experiment_values(index, experiment)
+        issues += _experiment_values(index, experiment, model.domain)
+        issues += _step_issues(index, experiment, model.domain)
         search = experiment.search
         if search is None:
             continue
@@ -168,8 +173,125 @@ def _zone_issues(model: Model, search: Search, at: tuple[Segment, ...], name: st
     ]
 
 
-def _experiment_values(index: int, experiment: Experiment) -> list[Issue]:
-    """E170 for the values of one experiment and of its search."""
+@dataclass(frozen=True)
+class CompareTimes:
+    """An experiment's times as its checks compare them (``compared_times``)."""
+
+    length: Fraction | float
+    warmup: Fraction | float
+    record_interval: Fraction | float
+    time_step: Fraction | float | None
+
+
+def compared_times(experiment: Experiment) -> CompareTimes:
+    """The times every check of an experiment compares (review of PR #456): a stepped
+    experiment's are its grid's, exactly as written (spec 5 "Experiments": "every check
+    below is exact, on the written decimals"); any other experiment's, or a stepped one
+    whose times did not all read exactly (an issue says so), are the floats in seconds."""
+    grid = experiment.grid
+    if grid is not None:
+        return CompareTimes(grid.length, grid.warmup, grid.record_interval, grid.time_step)
+    step = experiment.time_step
+    return CompareTimes(
+        experiment.length.magnitude,
+        experiment.warmup.magnitude,
+        experiment.record_interval.magnitude,
+        None if step is None else step.magnitude,
+    )
+
+
+def _step_issues(index: int, experiment: Experiment, domain: str) -> list[Issue]:
+    """A stepped experiment's grid (spec 5 "Experiments"; #437), compared exactly as
+    written (``Experiment.grid``):
+
+    - E170: ``time_step`` not above 0 s;
+    - E407: ``length`` not a whole multiple of ``time_step``;
+    - E401: ``record_interval`` not a whole multiple of ``time_step``, or not dividing
+      ``length``; in ``agent``, a ``warmup`` not a whole multiple of ``record_interval``.
+
+    Each later check waits for the one before it, since it would only repeat it.
+    """
+    step = experiment.time_step
+    exact = compared_times(experiment).time_step
+    if domain not in STEPPED_DOMAINS or step is None or exact is None:
+        return []
+    at = ("experiments", index)
+    name = _quote(experiment.id)
+    if exact <= 0:
+        return [
+            _issue(
+                "E170",
+                (*at, "time_step"),
+                f"The 'time_step' of experiment {name} is {_time_text(step.magnitude)}; it "
+                "must be above 0 s.",
+                "Use a time step above 0 s.",
+            )
+        ]
+    return _grid_issues(at, experiment, domain)
+
+
+def _grid_issues(at: tuple[Segment, ...], experiment: Experiment, domain: str) -> list[Issue]:
+    """E407 and E401 for a stepped experiment whose ``time_step`` is above 0 s."""
+    grid, step = experiment.grid, experiment.time_step
+    if grid is None or step is None or grid.length <= 0:
+        return []
+    name = _quote(experiment.id)
+    step_text = f"its 'time_step', {_time_text(step.magnitude)}"
+    if (grid.length / grid.time_step).denominator != 1:
+        return [
+            _issue(
+                "E407",
+                (*at, "length"),
+                f"The 'length' of experiment {name}, "
+                f"{_time_text(experiment.length.magnitude)}, is not a whole number of steps "
+                f"of {step_text}.",
+                "Use a 'length' that is a whole multiple of 'time_step', or a 'time_step' "
+                "that divides it.",
+            )
+        ]
+    interval = f"its 'record_interval', {_time_text(experiment.record_interval.magnitude)}"
+    if (grid.record_interval / grid.time_step).denominator != 1 or grid.record_interval <= 0:
+        problem = f"{interval}, is not a whole number of steps of {step_text}"
+    elif (grid.length / grid.record_interval).denominator != 1:
+        problem = (
+            f"{interval}, does not divide its 'length', {_time_text(experiment.length.magnitude)}"
+        )
+    else:
+        return _warmup_issues(at, experiment, domain)
+    return [
+        _issue(
+            "E401",
+            (*at, "record_interval"),
+            f"In experiment {name}, {problem}, so the last sample would not fall at the end "
+            "of the run.",
+            "Use a 'record_interval' that is a whole number of time steps and divides "
+            "'length', or leave it out for the default.",
+        )
+    ]
+
+
+def _warmup_issues(at: tuple[Segment, ...], experiment: Experiment, domain: str) -> list[Issue]:
+    """E401 for an agent ``warmup`` that is not a whole number of recording intervals."""
+    grid = experiment.grid
+    if domain != "agent" or grid is None or (grid.warmup / grid.record_interval).denominator == 1:
+        return []
+    name = _quote(experiment.id)
+    return [
+        _issue(
+            "E401",
+            (*at, "warmup"),
+            f"The 'warmup' of experiment {name}, {_time_text(experiment.warmup.magnitude)}, "
+            "is not a whole number of its 'record_interval', "
+            f"{_time_text(experiment.record_interval.magnitude)}, so the statistics would "
+            "start between two samples.",
+            "Use a 'warmup' that is a whole multiple of 'record_interval'.",
+        )
+    ]
+
+
+def _experiment_values(index: int, experiment: Experiment, domain: str) -> list[Issue]:
+    """E170 for the values of one experiment and of its search. A deterministic domain's
+    run has one replication (spec 5), so its ``replications`` is not checked."""
     issues: list[Issue] = []
     at = ("experiments", index)
     name = _quote(experiment.id)
@@ -179,34 +301,35 @@ def _experiment_values(index: int, experiment: Experiment) -> list[Issue]:
         owner = f"the search of experiment {name}" if search else f"experiment {name}"
         issues.append(_issue("E170", path, f"The '{key}' of {owner} {text}.", hint))
 
-    length = experiment.length.magnitude
-    warmup = experiment.warmup.magnitude
+    times = compared_times(experiment)
+    length, warmup = times.length, times.warmup
     if length <= 0:
         e170(
             "length",
-            f"is {_time_text(length)}; it must be above 0 s",
+            f"is {_time_text(experiment.length.magnitude)}; it must be above 0 s",
             "Use a length above 0 s.",
         )
     elif warmup < 0:
         e170(
             "warmup",
-            f"is {_time_text(warmup)}; it must be at least 0 s",
+            f"is {_time_text(experiment.warmup.magnitude)}; it must be at least 0 s",
             "Use a warm-up of 0 s or more.",
         )
     elif warmup >= length:
         e170(
             "warmup",
-            f"is {_time_text(warmup)}, which is not less than its 'length', "
-            f"{_time_text(length)}; no time would be observed after the warm-up",
+            f"is {_time_text(experiment.warmup.magnitude)}, which is not less than its "
+            f"'length', {_time_text(experiment.length.magnitude)}; no time would be "
+            "observed after the warm-up",
             "Shorten 'warmup', or lengthen 'length'.",
         )
-    if length > 0 and experiment.record_interval.magnitude <= 0:
+    if length > 0 and times.record_interval <= 0:
         e170(
             "record_interval",
             f"is {_time_text(experiment.record_interval.magnitude)}; it must be above 0 s",
             "Use a recording interval above 0 s, or leave it out (default: 'length' / 200).",
         )
-    if experiment.replications < 2:
+    if experiment.replications < 2 and domain not in DETERMINISTIC_DOMAINS:
         e170(
             "replications",
             f"is {_number_text(experiment.replications)}; it must be at least 2, so that "
@@ -253,23 +376,33 @@ def metric_issues(model: Model) -> list[Issue]:
     issues: list[Issue] = []
     by_id = _first_by_id(model.components)
     for index, objective in enumerate(model.objectives):
-        problem = _metric_problem(objective.metric, by_id)
+        problem = _metric_problem(objective.metric, by_id, model.domain)
         if problem is not None:
             issues.append(
                 _metric_issue(
-                    ("objectives", index), "objective", objective.id, objective.metric, problem
+                    ("objectives", index),
+                    "objective",
+                    objective.id,
+                    objective.metric,
+                    problem,
+                    model.domain,
                 )
             )
     for index, constraint in enumerate(model.constraints):
-        problem = _metric_problem(constraint.metric, by_id)
+        problem = _metric_problem(constraint.metric, by_id, model.domain)
         if problem is not None:
             issues.append(
                 _metric_issue(
-                    ("constraints", index), "constraint", constraint.id, constraint.metric, problem
+                    ("constraints", index),
+                    "constraint",
+                    constraint.id,
+                    constraint.metric,
+                    problem,
+                    model.domain,
                 )
             )
             continue
-        kind = MEASURE_KINDS[constraint.metric.partition(".")[2]]
+        kind = _measure_kind(constraint.metric.partition(".")[2], model.domain)
         if _value_fits(constraint.value, kind):
             continue
         issues.append(
@@ -326,22 +459,32 @@ def _constraint_value_text(value: int | float | Quantity) -> str:
     return f"a time, {_time_text(value.magnitude)}"
 
 
-def _metric_problem(metric: str, by_id: Mapping[str, Component]) -> str | None:
-    """Why ``metric`` is not a metric name, or ``None`` when it is one."""
+def _measure_kind(measure: str, domain: str) -> MeasureKind:
+    """What a measure is measured in: spec 2's table for ``process``; in a stepped domain
+    (spec 5 "Statistic definitions") a ``time_of_max`` is a time and every other statistic
+    a plain number, a flow's per ``time_unit`` (#437)."""
+    if domain in STEPPED_DOMAINS:
+        return MeasureKind.TIME if measure.endswith(".time_of_max") else MeasureKind.NUMBER
+    return MEASURE_KINDS[measure]
+
+
+def _metric_problem(metric: str, by_id: Mapping[str, Component], domain: str) -> str | None:
+    """Why ``metric`` is not a metric name of a model of ``domain``, or ``None`` when it is
+    one. ``model.<measure>`` is spec 2's, so ``process`` only (review of PR #456)."""
     prefix, dot, measure = metric.partition(".")
     if not dot or not prefix or not measure:
         return (
             "which is not a metric name: a metric is written as a component id, a dot and a "
             "measure, as in 'till.wait.mean'"
         )
-    if prefix == "model":
+    if prefix == "model" and domain == "process":
         if measure in MODEL_METRICS:
             return None
         return f"but the whole model reports only {_words(['model.' + m for m in MODEL_METRICS])}"
     component = by_id.get(prefix)
     if component is None:
         return f"but no component has the id {_quote(prefix)}"
-    metrics = PROCESS_TYPES[component.type].metrics
+    metrics = COMPONENT_TYPES[domain][component.type].metrics
     if measure in metrics:
         return None
     if not metrics:
@@ -353,12 +496,15 @@ def _metric_problem(metric: str, by_id: Mapping[str, Component]) -> str | None:
 
 
 def _metric_issue(
-    at: tuple[Segment, ...], noun: str, identifier: str, metric: str, problem: str
+    at: tuple[Segment, ...], noun: str, identifier: str, metric: str, problem: str, domain: str
 ) -> Issue:
     return _issue(
         "E174",
         (*at, "metric"),
         f"The 'metric' of {noun} {_quote(identifier)} is {_quote(metric)}, {problem}.",
-        "Name a metric that spec 2 'Statistic definitions' defines for that component's "
+        "Name a metric that spec 5 'Statistic definitions' defines for that component's "
+        "type, such as '<stock>.value.final' or '<population>.<state>.mean'."
+        if domain in STEPPED_DOMAINS
+        else "Name a metric that spec 2 'Statistic definitions' defines for that component's "
         "type, such as '<server>.wait.mean' or '<sink>.throughput'.",
     )
