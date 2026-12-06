@@ -195,6 +195,97 @@ describe("files", () => {
     expect(screen.getByText("No files imported yet.")).toBeVisible();
   });
 
+  it("reads a CSV again in a chosen encoding, keeping its delimiter, without its units", async () => {
+    const { fake, user } = renderScreen();
+    await screen.findByText("No files imported yet.");
+    await importFile(user);
+    const encoding = screen.getByRole("combobox", { name: "Encoding" });
+    expect(encoding).toHaveValue("utf-8");
+    expect(screen.getByRole("combobox", { name: "Delimiter" })).toHaveValue(",");
+    await user.selectOptions(encoding, "windows-1252");
+    await waitFor(() => expect(fake.requested("POST", DATA)).toHaveLength(2));
+    const form = fake.requested("POST", DATA)[1]?.body as FormData;
+    expect(form.get("encoding")).toBe("windows-1252");
+    expect(form.get("delimiter")).toBe(",");
+    expect(form.has("units")).toBe(false);
+  });
+
+  it("keeps the file's encoding and delimiter when a unit is changed", async () => {
+    const { fake, user } = renderScreen();
+    await screen.findByText("No files imported yet.");
+    await importFile(user);
+    await user.selectOptions(screen.getByRole("combobox", { name: "Unit of minutes" }), "min");
+    await waitFor(() => expect(fake.requested("POST", DATA)).toHaveLength(2));
+    const form = fake.requested("POST", DATA)[1]?.body as FormData;
+    expect([form.get("encoding"), form.get("delimiter"), form.get("units")]).toEqual([
+      "utf-8",
+      ",",
+      '{"minutes":"min"}',
+    ]);
+  });
+
+  it("offers to read a refused CSV again with an encoding chosen", async () => {
+    const { fake, user } = renderScreen();
+    await screen.findByText("No files imported yet.");
+    const message =
+      "The file is not UTF-8 text, so it cannot be read without choosing its encoding.";
+    fake.answer(`POST ${DATA}`, errorBody("E189", message, [issue("E189", message, "/file")]), 400);
+    await user.upload(screen.getByLabelText("Import CSV or Excel"), csv());
+    const choice = await screen.findByRole("group", { name: "Read times.csv as" });
+    expect(within(choice).getByRole("combobox", { name: "Encoding" })).toHaveValue("");
+    fake.on(`POST ${DATA}`, () => ({
+      status: 200,
+      body: { ...entry("times.csv"), encoding: "windows-1252", preview: [["Mon", 1]] },
+    }));
+    await user.selectOptions(
+      within(choice).getByRole("combobox", { name: "Encoding" }),
+      "windows-1252",
+    );
+    await screen.findByRole("heading", { name: "times.csv" });
+    const form = fake.requested("POST", DATA)[1]?.body as FormData;
+    expect(form.get("encoding")).toBe("windows-1252");
+    expect(form.has("delimiter")).toBe(false);
+    expect(screen.queryByRole("group", { name: "Read times.csv as" })).toBeNull();
+    expect(screen.getByRole("group", { name: "Read as" })).toBeVisible();
+  });
+
+  it("drops the offer to read a refused CSV again when another file is refused", async () => {
+    const { fake, user } = renderScreen();
+    await screen.findByText("No files imported yet.");
+    fake.answer(`POST ${DATA}`, errorBody("E189", "No.", [issue("E189", "No.", "/file")]), 400);
+    await user.upload(screen.getByLabelText("Import CSV or Excel"), csv());
+    await screen.findByRole("group", { name: "Read times.csv as" });
+    fake.answer(`POST ${DATA}`, errorBody("E189", "No.", [issue("E189", "No.", "/file")]), 400);
+    const workbook = new File(["PK"], "log.xlsx", {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    });
+    await user.upload(screen.getByLabelText("Import CSV or Excel"), workbook);
+    await waitFor(() => expect(fake.requested("POST", DATA)).toHaveLength(2));
+    await waitFor(() =>
+      expect(screen.queryByRole("group", { name: "Read times.csv as" })).toBeNull(),
+    );
+  });
+
+  it("asks for the file again to read a file imported elsewhere another way", async () => {
+    const { fake, user } = renderScreen({ files: [entry("times.csv")] });
+    await screen.findByRole("heading", { name: "times.csv" });
+    await user.selectOptions(screen.getByRole("combobox", { name: "Delimiter" }), ";");
+    expect(
+      screen.getByText("To read times.csv another way, import it again in this window first."),
+    ).toBeVisible();
+    expect(fake.requested("POST", DATA)).toHaveLength(0);
+  });
+
+  it("offers no encoding for an Excel file", async () => {
+    renderScreen({
+      files: [
+        { ...entry("log.xlsx"), format: "xlsx", sheet: "Log", encoding: null, delimiter: null },
+      ],
+    });
+    await screen.findByRole("heading", { name: "log.xlsx" });
+    expect(screen.queryByRole("group", { name: "Read as" })).toBeNull();
+  });
+
   it("shows why the files cannot be listed", async () => {
     const fake = new FakeService();
     new ModelService(fake, { model: coffeeShop(), revision: 1 });

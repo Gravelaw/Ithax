@@ -311,6 +311,12 @@ export interface DataFile {
   columns: DataColumn[];
 }
 
+/** How `POST .../data` reads a CSV (issue 260); a field left out is found by the service. */
+export interface ReadAs {
+  encoding?: string;
+  delimiter?: string;
+}
+
 /** `POST .../data`: the file as listed, with its first 10 records. */
 export interface ImportedFile extends DataFile {
   preview: (number | string | null)[][];
