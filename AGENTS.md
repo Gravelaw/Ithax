@@ -53,6 +53,10 @@ that reads input, and say whether the shared helper was bypassed:
   read as a quantity; a time that reads as a quantity but not exactly is refused with an
   issue, never left out of the checks that need it
   (`tests/properties/test_stepped_times_never_raise.py`; PR #456, three findings);
+- a group of validation checks that a model of one domain runs and another silently
+  skips: every group of the meaning pass is a row of `ithax.model.validation.passes.PASSES`,
+  applied to stepped models or exempt with its reason and spec line, and a new group is a
+  new row (`tests/model/test_validation_passes.py`; PR #456, four findings);
 - a quantity scaled by a unit's size by hand (`value * 3600`, `seconds / 60`), which
   overflows near 1e308 or turns a finite rate into "inf per hour" (helpers:
   `ithax.model.units.in_unit` and `UNIT_SIZES`; `inUnit` in `ui/src/results/display.ts`;

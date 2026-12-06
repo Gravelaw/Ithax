@@ -40,9 +40,11 @@ sizes, never on floats". It leaves open:
 5. **Component types per domain.** The model layer's catalogue is keyed by domain
    (`COMPONENT_TYPES`, #234 item 3). Until #438 and #439 add the types of
    `system_dynamics` and `agent`, any component there is E120, whose hint says that the
-   domain has no component types in this version. A stepped model's meaning pass checks
-   identifiers, parameters and their references, and experiments; each domain's own
-   checks join it with its types.
+   domain has no component types in this version. A stepped model's meaning pass runs the
+   rows of `ithax.model.validation.passes.PASSES` marked applied: identifiers, parameters
+   and their references, experiments and the metrics of objectives and constraints. Every
+   other row is exempt with its reason and spec line (process blocks, distributions, an
+   optimization program); each domain's own checks join the table with its types.
 
 ## Consequences
 
