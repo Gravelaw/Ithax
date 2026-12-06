@@ -1098,3 +1098,79 @@ def test_hand_rolled_unicode_checks_finds_a_catch() -> None:
     assert hand_rolled_unicode_checks("    except UnicodeEncodeError:\n") == 1
     assert hand_rolled_unicode_checks("    except (ValueError, UnicodeError):\n") == 1
     assert hand_rolled_unicode_checks("    if not is_unicode(name):\n") == 0
+
+
+#: The limits of a data file's name, which only ``file_name_problem`` applies (#480).
+NAME_LIMITS = frozenset({"MAX_NAME_LENGTH", "MAX_NAME_BYTES"})
+NAME_RULE = ("model/data_files.py", "file_name_problem")
+
+
+def name_limit_uses(tree: ast.Module) -> list[str]:
+    """Where ``tree`` reads a name limit, as ``<function>`` (``<module>`` outside one),
+    and where it calls ``form_text`` for the part ``file`` with a cap other than the
+    form's own (``MAX_FORM_BYTES``): a second copy of the name rule."""
+    found: list[str] = []
+
+    def visit(node: ast.AST, function: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            inner = child.name if isinstance(child, ast.FunctionDef) else function
+            if isinstance(child, ast.Name) and child.id in NAME_LIMITS:
+                found.append(function)
+            if (
+                isinstance(child, ast.Call)
+                and isinstance(child.func, ast.Name)
+                and child.func.id == "form_text"
+                and child.args
+                and isinstance(child.args[0], ast.Constant)
+                and child.args[0].value == "file"
+            ):
+                cap = next((k.value for k in child.keywords if k.arg == "max_length"), None)
+                if not (isinstance(cap, ast.Name) and cap.id == "MAX_FORM_BYTES"):
+                    found.append(f"{function}: form_text('file') with its own cap")
+            visit(child, inner)
+
+    visit(tree, "<module>")
+    return found
+
+
+def test_a_data_file_name_s_limits_live_only_in_file_name_problem() -> None:
+    """Review of PR 480: the route capped the name at 200 characters as sent, before NFC,
+    and refused a decomposed name that the rule accepts. The limits are applied in one
+    place, after NFC; the definitions themselves are module-level assignments."""
+    found = {
+        str(path.relative_to(SRC)): uses
+        for path in sorted(SRC.rglob("*.py"))
+        if (
+            uses := [
+                use
+                for use in name_limit_uses(ast.parse(path.read_text("utf-8")))
+                if (str(path.relative_to(SRC)), use) != NAME_RULE
+                and not (path.relative_to(SRC).as_posix() == NAME_RULE[0] and use == "<module>")
+            ]
+        )
+    }
+    assert found == {}
+
+
+def test_name_limit_uses_finds_a_second_copy() -> None:
+    copy = "def route():\n    if len(name) > MAX_NAME_LENGTH:\n        pass\n"
+    assert name_limit_uses(ast.parse(copy)) == ["route"]
+    capped = "def route():\n    form_text('file', name, max_length=200)\n"
+    assert name_limit_uses(ast.parse(capped)) == ["route: form_text('file') with its own cap"]
+    fine = "def route():\n    form_text('file', name, max_length=MAX_FORM_BYTES)\n"
+    assert name_limit_uses(ast.parse(fine)) == []
+
+
+#: The one module that names temporary files: ``temporary_path`` and ``is_temporary``.
+TEMPORARY_NAMES = SRC / "files.py"
+
+
+def test_temporary_names_are_made_and_recognised_only_in_files() -> None:
+    """Review of PR 480: the temporary names changed and the export kept matching the old
+    ones. A reader asks ``ithax.files.is_temporary`` rather than spell the pattern."""
+    found = [
+        str(path.relative_to(SRC))
+        for path in sorted(SRC.rglob("*.py"))
+        if path != TEMPORARY_NAMES and re.search(r"[\"'][^\"'\n]*\.tmp\b", path.read_text("utf-8"))
+    ]
+    assert found == []

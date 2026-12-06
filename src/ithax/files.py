@@ -20,11 +20,19 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import os
+import re
 import threading
 from collections.abc import Callable
 from pathlib import Path
 
-__all__ = ["atomic_write", "atomic_write_with", "sync_folder", "temporary_path", "write_synced"]
+__all__ = [
+    "atomic_write",
+    "atomic_write_with",
+    "is_temporary",
+    "sync_folder",
+    "temporary_path",
+    "write_synced",
+]
 
 #: The mode a new file is created with when none is asked for, before the umask.
 _OPEN_MODE = 0o666
@@ -39,6 +47,17 @@ def temporary_path(path: Path) -> Path:
     one folder apart (review of PR #480)."""
     tag = hashlib.sha256(path.name.encode("utf-8")).hexdigest()[:_TAG_LENGTH]
     return path.with_name(f".{tag}.{os.getpid()}.{threading.get_ident()}.tmp")
+
+
+# The name ``temporary_path`` gives: ``.<hash>.<process id>.<thread id>.tmp``.
+_TEMPORARY = re.compile(rf"\.[0-9a-f]{{{_TAG_LENGTH}}}\.[0-9]+\.[0-9]+\.tmp")
+
+
+def is_temporary(name: str) -> bool:
+    """Whether ``name`` is one ``temporary_path`` gives, so a file of that name is a write
+    in progress or left behind by one that stopped, never part of the folder's content
+    (an export leaves it out; review of PR #480)."""
+    return _TEMPORARY.fullmatch(name) is not None
 
 
 def _sync(path: Path) -> None:

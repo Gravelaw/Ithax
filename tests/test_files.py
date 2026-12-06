@@ -2,13 +2,20 @@
 
 import os
 import stat
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 from ithax import files
-from ithax.files import atomic_write, atomic_write_with, temporary_path, write_synced
+from ithax.files import (
+    atomic_write,
+    atomic_write_with,
+    is_temporary,
+    temporary_path,
+    write_synced,
+)
 
 
 @pytest.fixture
@@ -129,3 +136,28 @@ def test_write_synced_writes_and_flushes(tmp_path: Path, monkeypatch: pytest.Mon
     write_synced(target, b"x")
     assert target.read_bytes() == b"x"
     assert synced == [target]
+
+
+@pytest.mark.parametrize(
+    "target", ["index.sqlite", "model.json", "a.csv", "日" * 66 + ".csv", ".hidden"]
+)
+def test_is_temporary_knows_every_name_temporary_path_gives(tmp_path: Path, target: str) -> None:
+    """The predicate is checked against the generator itself, so a change to the
+    temporary names cannot leave a reader (the export) matching the old ones (review of
+    PR #480)."""
+    here = temporary_path(tmp_path / target).name
+    elsewhere: list[str] = []
+    thread = threading.Thread(
+        target=lambda: elsewhere.append(temporary_path(tmp_path / target).name)
+    )
+    thread.start()
+    thread.join(timeout=10)
+    assert is_temporary(here) and is_temporary(elsewhere[0])
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["a.json", ".tmp", ".index.sqlite.1.2.tmp", ".0123456789abcdef.1.2.tmp.csv", "x.1.2.tmp"],
+)
+def test_is_temporary_refuses_other_names(name: str) -> None:
+    assert not is_temporary(name)

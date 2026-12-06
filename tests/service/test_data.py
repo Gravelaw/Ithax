@@ -938,3 +938,23 @@ def test_a_units_part_that_is_not_text_is_e184_at_units(
     found = refusal(raw_form(client, pid, body, charset), 400, "E184", "/units")
     assert message in found["issues"][0]["message"]
     assert data_listing(folder_of(client, pid)) == []
+
+
+def test_a_decomposed_name_longer_than_200_characters_as_sent_is_judged_composed(
+    client: TestClient,
+) -> None:
+    """Review of PR 480: ``Ǻ`` decomposes to three characters (A, a ring, an acute), so
+    70 of them sent decomposed are 214 characters, but 74 characters and 144 UTF-8 bytes
+    once composed, which the name rule takes. Both spellings get the same answer."""
+    import unicodedata
+
+    composed = "Ǻ" * 70 + ".csv"
+    decomposed = unicodedata.normalize("NFD", composed)
+    assert len(decomposed) > 200 and len(composed) == 74
+    pid = project(client)
+    first = upload(client, pid, decomposed, b"x\n1\n")
+    assert first.status_code == 200, first.text
+    assert first.json()["name"] == composed
+    again = upload(client, pid, composed, b"x\n2\n")
+    assert again.status_code == 200, again.text
+    assert [entry["name"] for entry in client.get(f"/v1/projects/{pid}/data").json()] == [composed]

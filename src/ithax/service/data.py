@@ -46,8 +46,8 @@ MAX_FORM_BYTES = 64 * 2**10
 MAX_REQUEST_BYTES = data_files.MAX_FILE_BYTES + MAX_FORM_BYTES
 
 _PARTS = ("file", "units")
-#: The longest part or file name a refusal repeats; a file name is at most 100 characters.
-_SHOWN_NAME = 200
+#: The longest part name a refusal repeats.
+_SHOWN_PART = 200
 
 
 def _bad(path: str, message: str, hint: str) -> ServiceError:
@@ -111,7 +111,7 @@ async def import_data(pid: str, request: Request, state: State) -> dict[str, Any
                     "Send the file in the part 'file' and the units as text in 'units'.",
                 )
             else:  # the name is the client's: shown only when it is short, valid text
-                shown = is_unicode(key) and len(key) <= _SHOWN_NAME
+                shown = is_unicode(key) and len(key) <= _SHOWN_PART
                 raise _bad(
                     pointer(key) if shown else "",
                     f"The form part '{key}' is not one this request takes."
@@ -131,7 +131,9 @@ async def import_data(pid: str, request: Request, state: State) -> dict[str, Any
             if units is None
             else form_text("units", units, max_length=MAX_FORM_BYTES, controls="\t\n\r")
         )
-        name = form_text("file", upload.filename or "", max_length=_SHOWN_NAME)
+        # Only the form's own cap here: the name's limits are ``file_name_problem``'s,
+        # judged after NFC (a decomposed name is longer as sent; review of PR #480).
+        name = form_text("file", upload.filename or "", max_length=MAX_FORM_BYTES)
         return await run_in_threadpool(state.data.upload, pid, name, raw, declared)
     finally:
         await form.close()

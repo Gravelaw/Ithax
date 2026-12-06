@@ -5,8 +5,9 @@ The zip holds every regular file of the project folder at its path relative to t
 names joined by ``/``, except:
 
 - the run index (``index.sqlite``) and the files kept beside it (its SQLite journal, a
-  rebuild in progress, ``.<hash>.<pid>.<thread>.tmp``): a cache, rebuilt from ``runs/``
-  when the project is opened;
+  rebuild in progress): a cache, rebuilt from ``runs/`` when the project is opened;
+- anywhere in the folder, a temporary file of a write in progress or left behind by one
+  that stopped (``ithax.files.is_temporary``: ``.<hash>.<pid>.<thread>.tmp``);
 - under ``runs/``, everything but the folders of runs that have ended: a run's folder is
   included when the project's run index lists it and the run endpoints show it ``done``,
   ``failed`` or ``cancelled``, so no file a run is still writing is read;
@@ -34,6 +35,7 @@ from typing import IO, Annotated
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 
+from ithax.files import is_temporary
 from ithax.runs.index import INDEX_FILE, RUNS_FOLDER
 from ithax.runs.states import FINAL_STATES
 from ithax.service.paths import canonical
@@ -89,8 +91,8 @@ def _files(folder: Path, root: Path, ended: set[str]) -> Iterator[tuple[Path, st
                     continue
             yield from _files(entry, root, ended)
         elif entry.is_file():
-            if top and _index_file(entry.name):
-                continue
+            if is_temporary(entry.name) or (top and _index_file(entry.name)):
+                continue  # a write in progress or left behind, or the run index's
             if relative.parts[0] == RUNS_FOLDER and len(relative.parts) == 2:
                 continue  # a file directly in runs/ is not a run
             yield entry, name
