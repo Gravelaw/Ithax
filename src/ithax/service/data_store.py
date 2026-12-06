@@ -4,7 +4,9 @@ and notes, and "Project folder"; AKS-113).
 ``DataStore`` is what the data routes call:
 
 - **Importing.** ``upload`` checks the name (``ithax.model.data_files.file_name_problem``),
-  reads the bytes (``read_table``: E189 for content that cannot be used), checks the
+  reads the bytes (``read_table``: E189 for content that cannot be used; a CSV in the
+  ``encoding`` and at the ``delimiter`` the request chooses, ``parse_options``, each found
+  from the bytes when not chosen, and recorded in the entry; #260), checks the
   declared units against the columns read (E184), and saves the file unchanged and its
   entry in ``data/index.json`` together (``ithax.service.commit``: the file, then the index,
   as one change: a failure before its commit record changes nothing, and one after it is
@@ -17,7 +19,8 @@ and notes, and "Project folder"; AKS-113).
 - **Removing** a file: its entry is removed from the index (the commit), then the file. A
   file the model names may be removed; validation then reports E162.
 - **Fitting** a column (``ithax.model.fit``) from the file's bytes as they are now, which
-  must still have the hash recorded at import (E189 otherwise), with the column's histogram
+  must still have the hash recorded at import (E189 otherwise), read with the recorded
+  encoding and delimiter (E189 for one the lists lack), with the column's histogram
   for the Data screen's chart (AKS-120).
 
 Errors are spec 3 bodies: 404 with E185 (no such project or file), 400 with E184, E186 or
@@ -29,20 +32,25 @@ from __future__ import annotations
 import hashlib
 import logging
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from ithax.model.data import (
     INDEX_FILE,
+    ColumnProblem,
     DataFile,
     DataIndex,
     index_bytes,
     new_entry,
+    read_column,
     read_data_index,
     time_units,
 )
 from ithax.model.data_files import (
+    DELIMITERS,
+    ENCODINGS,
     Table,
     UnreadableData,
     file_format,
@@ -108,6 +116,39 @@ def parse_units(text: str | None) -> dict[str, str | None]:
     return units
 
 
+@dataclass(frozen=True)
+class ReadOptions:
+    """How an upload's CSV is read (#260): an encoding of ``ENCODINGS`` and a delimiter of
+    ``DELIMITERS``, each ``None`` when the request does not choose one (found from the
+    bytes: a byte order mark or UTF-8, and ``csv.Sniffer``)."""
+
+    encoding: str | None = None
+    delimiter: str | None = None
+
+
+def parse_options(encoding: str | None, delimiter: str | None) -> ReadOptions:
+    """The upload's parts ``encoding`` and ``delimiter`` checked against the lists; E184
+    at the part for another value, which the message does not repeat (it may be long)."""
+    if encoding is not None and encoding not in ENCODINGS:
+        raise _bad(
+            "/encoding",
+            "The part 'encoding' does not name an encoding a CSV file is read with.",
+            "Choose one of: " + ", ".join(ENCODINGS) + ".",
+        )
+    if delimiter is not None and delimiter not in DELIMITERS:
+        raise _bad(
+            "/delimiter",
+            "The part 'delimiter' is not a delimiter a CSV file is split at.",
+            "Choose a comma, a semicolon, a tab or a vertical bar.",
+        )
+    return ReadOptions(encoding, delimiter)
+
+
+def _sentence(text: str) -> str:
+    """``text`` with its first letter in upper case, to stand as a sentence."""
+    return text[:1].upper() + text[1:]
+
+
 class DataStore:
     """The data files of the registered projects, through the model store's projects and
     write locks."""
@@ -144,10 +185,17 @@ class DataStore:
     # --- importing ---------------------------------------------------------------------
 
     def upload(
-        self, pid: str, name: str, raw: bytes, units: Mapping[str, str | None]
+        self,
+        pid: str,
+        name: str,
+        raw: bytes,
+        units: Mapping[str, str | None],
+        options: ReadOptions = ReadOptions(),
     ) -> dict[str, Any]:
-        """Imports the file ``name`` with bytes ``raw``; the entry and its ``preview``. The
-        name is stored composed (``normal_file_name``; #260)."""
+        """Imports the file ``name`` with bytes ``raw``, a CSV read with ``options`` (an
+        encoding and a delimiter, each found when not chosen); the entry and its
+        ``preview``. The name is stored
+        composed (``normal_file_name``; #260)."""
         name = normal_file_name(name)
         problem = file_name_problem(name)
         if problem is not None:
@@ -157,7 +205,9 @@ class DataStore:
                 "Rename the file, for example to 'arrivals.csv', and import it again.",
             )
         try:
-            table = read_table(raw, file_format(name))
+            table = read_table(
+                raw, file_format(name), encoding=options.encoding, delimiter=options.delimiter
+            )
         except UnreadableData as unreadable:
             raise _unusable("/file", unreadable.message, unreadable.hint) from None
         _check_units(table, units)
@@ -271,11 +321,11 @@ class DataStore:
         )
         if raw is None or hashlib.sha256(raw).hexdigest() != entry.sha256:
             raise changed
-        try:
-            table = read_table(raw, entry.format)
-        except UnreadableData:  # the bytes read as imported, since their hash is the same
-            raise changed from None
-        values = next(item.values for item in table.columns if item.name == column)
+        values = read_column(entry, raw, column)
+        if isinstance(values, ColumnProblem):  # one reader for every caller (#484)
+            if values.kind == "unreadable":  # the bytes read as imported: a changed reader
+                raise changed
+            raise _unusable("/column", _sentence(values.message), values.hint)
         candidates = fit_column(values, declared.unit)
         return {
             "file": name,

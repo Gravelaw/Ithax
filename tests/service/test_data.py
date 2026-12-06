@@ -68,10 +68,12 @@ def upload(
     units: object = None,
     *,
     content_type: str = "text/csv",
+    parts: dict[str, str] | None = None,
 ) -> Any:
     form = (
         {} if units is None else {"units": units if isinstance(units, str) else json.dumps(units)}
     )
+    form.update(parts or {})
     return client.post(
         f"/v1/projects/{pid}/data", files={"file": (name, raw, content_type)}, data=form
     )
@@ -249,7 +251,7 @@ def test_a_file_name_the_naming_rule_refuses_is_e184_and_saves_nothing(
 
 @pytest.mark.parametrize(
     "raw",
-    [b"", "gap\n1\n".encode("utf-16"), b"a,a\n1,2\n", b"a,b\n1,2,3\n", b"1,2\n3,4\n"],
+    [b"", "café\n1\n".encode("windows-1252"), b"a,a\n1,2\n", b"a,b\n1,2,3\n", b"1,2\n3,4\n"],
 )
 def test_a_file_that_cannot_be_imported_is_e189_and_keeps_the_previous_files(
     client: TestClient, raw: bytes
@@ -673,6 +675,8 @@ def test_a_run_with_two_data_distributions_on_one_component(client: TestClient) 
             "file": "log.csv",
             "column": column,
             "sha256": digest,
+            "encoding": "utf-8",
+            "delimiter": ",",
         }
         for name, column in (("time_to_failure", "up_h"), ("time_to_repair", "down_min"))
     ]
@@ -769,16 +773,16 @@ def test_a_fit_whose_file_no_longer_reads_is_e189(
 ) -> None:
     """The bytes hashed as imported read as imported; were the reader to change, the fit
     is refused rather than fitting something else."""
+    from ithax.model import data as data_module
     from ithax.model.data_files import UnreadableData
-    from ithax.service import data_store
 
     pid = project(client)
     upload(client, pid, "a.csv", b"x\n1\n2\n", {"x": "s"})
 
-    def unreadable(raw: bytes, form: str) -> Any:
+    def unreadable(raw: bytes, form: str, **options: str | None) -> Any:
         raise UnreadableData("unreadable", "hint")
 
-    monkeypatch.setattr(data_store, "read_table", unreadable)
+    monkeypatch.setattr(data_module, "read_table", unreadable)
     response = client.post(f"/v1/projects/{pid}/data/a.csv/fit", json={"column": "x"})
     refusal(response, 400, "E189", "/file")
 
@@ -888,6 +892,133 @@ def test_validation_never_reads_data_an_import_left_unfinished_after_it_settled(
     assert client.post(f"/v1/projects/{pid}/validate").json()["issues"] == []
 
 
+# --- encodings and delimiters (#260) -------------------------------------------------------
+
+CAFE = "minutes;note\n1,5;café\n2;thé\n3;crème\n".encode("windows-1252")
+
+
+def test_a_csv_is_read_in_the_chosen_encoding_and_at_the_chosen_delimiter(
+    client: TestClient,
+) -> None:
+    pid = project(client)
+    response = upload(
+        client, pid, "cafe.csv", CAFE, parts={"encoding": "windows-1252", "delimiter": ";"}
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["encoding"], body["delimiter"]) == ("windows-1252", ";")
+    assert [column["name"] for column in body["columns"]] == ["minutes", "note"]
+    assert body["preview"][0] == ["1,5", "café"]
+    [listed] = client.get(f"/v1/projects/{pid}/data").json()
+    assert (listed["encoding"], listed["delimiter"]) == ("windows-1252", ";")
+    assert (folder_of(client, pid) / "data" / "cafe.csv").read_bytes() == CAFE
+
+
+def test_the_response_says_which_encoding_and_delimiter_were_found(client: TestClient) -> None:
+    """Without a choice: a byte order mark or UTF-8 decides the encoding, and the sniffer
+    the delimiter; the response says which, so the interface can offer the others."""
+    pid = project(client)
+    text = "a\tb\n1\t2\n3\t4\n"
+    found = upload(client, pid, "tabs.csv", text.encode("utf-16"))
+    assert found.status_code == 200, found.text
+    assert found.json()["encoding"] in ("utf-16-le", "utf-16-be")
+    assert found.json()["delimiter"] == "\t"
+    plain = upload(client, pid, "plain.csv", b"x,y\n1,2\n").json()
+    assert (plain["encoding"], plain["delimiter"]) == ("utf-8", ",")
+
+
+def test_a_file_that_is_not_utf8_without_a_choice_is_e189_asking_for_one(
+    client: TestClient,
+) -> None:
+    pid = project(client)
+    body = refusal(upload(client, pid, "cafe.csv", CAFE), 400, "E189", "/file")
+    assert "encoding" in body["issues"][0]["message"]
+    assert data_listing(folder_of(client, pid)) == []
+
+
+def test_an_excel_file_records_no_encoding_or_delimiter(client: TestClient) -> None:
+    pid = project(client)
+    body = upload(client, pid, "log.xlsx", xlsx(("x",), (1,)), content_type="application/x").json()
+    assert (body["encoding"], body["delimiter"]) == (None, None)
+
+
+@pytest.mark.parametrize(
+    ("parts", "path"),
+    [
+        ({"encoding": "utf-16"}, "/encoding"),
+        ({"encoding": "UTF-8"}, "/encoding"),
+        ({"encoding": ""}, "/encoding"),
+        ({"delimiter": ":"}, "/delimiter"),
+        ({"delimiter": ",;"}, "/delimiter"),
+    ],
+)
+def test_an_encoding_or_delimiter_outside_the_lists_is_e184(
+    client: TestClient, parts: dict[str, str], path: str
+) -> None:
+    pid = project(client)
+    refusal(upload(client, pid, "a.csv", b"x\n1\n", parts=parts), 400, "E184", path)
+    assert data_listing(folder_of(client, pid)) == []
+
+
+def test_a_text_part_sent_twice_is_e184(client: TestClient) -> None:
+    """One of each: a second ``encoding`` is not taken in place of the first."""
+    pid = project(client)
+    response = client.post(
+        f"/v1/projects/{pid}/data",
+        files=[
+            ("file", ("a.csv", b"x\n1\n", "text/csv")),
+            ("encoding", (None, b"utf-8")),
+            ("encoding", (None, b"windows-1252")),
+        ],
+    )
+    refusal(response, 400, "E184", "/encoding")
+
+
+def test_a_fit_reads_the_file_with_its_recorded_encoding_and_delimiter(
+    client: TestClient,
+) -> None:
+    pid = project(client)
+    raw = "x;note\n1;é\n2;é\n3;é\n4;é\n5;é\n".encode("windows-1252")
+    parts = {"encoding": "windows-1252", "delimiter": ";"}
+    assert upload(client, pid, "a.csv", raw, {"x": "s"}, parts=parts).status_code == 200
+    fitted = client.post(f"/v1/projects/{pid}/data/a.csv/fit", json={"column": "x"})
+    assert fitted.status_code == 200, fitted.text
+    assert fitted.json()["values"] == 5
+
+
+@pytest.mark.parametrize(("key", "value"), [("encoding", "latin-9"), ("delimiter", ":")])
+def test_a_fit_refuses_an_encoding_or_delimiter_outside_the_lists_with_e189(
+    client: TestClient, key: str, value: str
+) -> None:
+    """An index edited to name another encoding is E189 at the column, never read as UTF-8
+    or at a comma in its place."""
+    pid = project(client)
+    upload(client, pid, "a.csv", b"x\n1\n2\n", {"x": "s"})
+    index = folder_of(client, pid) / "data" / INDEX_FILE
+    document = json.loads(index.read_text(encoding="utf-8"))
+    document["files"][0][key] = value
+    index.write_text(json.dumps(document), encoding="utf-8")
+    response = client.post(f"/v1/projects/{pid}/data/a.csv/fit", json={"column": "x"})
+    body = refusal(response, 400, "E189", "/column")
+    assert repr(value) in body["issues"][0]["message"]
+
+
+@pytest.mark.parametrize("value", [b"\xff", b"\xed\xa0\x80", b"utf-8\x00", b"x" * 60_000])
+@pytest.mark.parametrize("part", ["encoding", "delimiter"])
+def test_hostile_bytes_in_an_encoding_or_delimiter_part_are_e184(
+    client: TestClient, part: str, value: bytes
+) -> None:
+    """Bytes that are not UTF-8, a lone surrogate's encoding or a long value are refused
+    at the part, and the answer is JSON."""
+    pid = project(client)
+    response = client.post(
+        f"/v1/projects/{pid}/data",
+        files=[("file", ("a.csv", b"x\n1\n", "text/csv")), (part, (None, value))],
+    )
+    body = refusal(response, 400, "E184", f"/{part}")
+    assert len(body["issues"][0]["message"]) < 500
+
+
 def raw_form(client: TestClient, pid: str, body: bytes, charset: str) -> Any:
     """A multipart request written by hand, so its charset and header bytes are exactly
     the ones a client may send."""
@@ -958,3 +1089,22 @@ def test_a_decomposed_name_longer_than_200_characters_as_sent_is_judged_composed
     again = upload(client, pid, composed, b"x\n2\n")
     assert again.status_code == 200, again.text
     assert [entry["name"] for entry in client.get(f"/v1/projects/{pid}/data").json()] == [composed]
+
+
+@pytest.mark.parametrize(
+    ("change", "path"), [({"delimiter": ";"}, "/column"), ({"encoding": "utf-16-le"}, None)]
+)
+def test_a_fit_whose_column_is_gone_after_an_index_edit_is_e189(
+    client: TestClient, change: dict[str, str], path: str | None
+) -> None:
+    """Codex on PR 484: ``x,y`` re-read at ``;`` is one column ``x,y``; the bytes still
+    hash as imported, so the fit reads them, and the column the index lists is not there.
+    It is E189 at ``/column``, never an exception."""
+    pid = project(client)
+    upload(client, pid, "a.csv", b"x,y\n1,2\n3,4\n", {"x": "s"})
+    index = folder_of(client, pid) / "data" / INDEX_FILE
+    document = json.loads(index.read_text(encoding="utf-8"))
+    document["files"][0].update(change)
+    index.write_text(json.dumps(document), encoding="utf-8")
+    response = client.post(f"/v1/projects/{pid}/data/a.csv/fit", json={"column": "x"})
+    refusal(response, 400, "E189", path)

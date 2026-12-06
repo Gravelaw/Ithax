@@ -7,6 +7,7 @@ plus a column index. The meaning pass's use of the index is tested in
 ``test_validation_b.py``.
 """
 
+import dataclasses
 import hashlib
 import json
 import logging
@@ -18,6 +19,7 @@ import pytest
 from ithax.model.data import (
     EMPTY_DATA_INDEX,
     INDEX_FILE,
+    ColumnProblem,
     DataColumn,
     DataFile,
     DataIndex,
@@ -25,8 +27,10 @@ from ithax.model.data import (
     fits_in_seconds,
     index_bytes,
     new_entry,
+    read_column,
     read_data_index,
 )
+from ithax.model.data_files import read_table
 
 CONTENT = b"minutes\n1.5\n2.0\n"
 DIGEST = hashlib.sha256(CONTENT).hexdigest()
@@ -162,6 +166,8 @@ def imported(name: str = "times.csv", sha256: str = DIGEST) -> DataFile:
         size=len(CONTENT),
         rows=2,
         imported="2026-11-07T10:00:00.000Z",
+        encoding="utf-8",
+        delimiter=",",
     )
 
 
@@ -170,6 +176,8 @@ def test_a_file_entry_as_the_api_lists_it() -> None:
         "name": "times.csv",
         "format": "csv",
         "sheet": None,
+        "encoding": "utf-8",
+        "delimiter": ",",
         "size": len(CONTENT),
         "sha256": DIGEST,
         "imported": "2026-11-07T10:00:00.000Z",
@@ -363,3 +371,104 @@ def test_a_value_fits_in_seconds_by_the_check_inline_quantities_use(
     except QuantityError:
         inline = False
     assert fits_in_seconds(value, unit) is fits is inline
+
+
+# --- the encoding and delimiter a CSV is read with (#260) ----------------------------------
+
+SEMICOLONS = "minutes;note\n1,5;café\n2;thé\n".encode("windows-1252")
+
+
+def written(folder: Path, files: list[dict[str, Any]]) -> None:
+    document = {"index_version": 1, "files": files}
+    (folder / INDEX_FILE).write_text(json.dumps(document), encoding="utf-8")
+
+
+def test_an_entry_records_the_encoding_and_delimiter_it_was_read_with() -> None:
+    table = read_table(SEMICOLONS, "csv", encoding="windows-1252")
+    made = new_entry("cafe.csv", SEMICOLONS, table, {}, "2026-12-06T10:00:00.000Z")
+    assert (made.encoding, made.delimiter) == ("windows-1252", ";")
+    assert [column.name for column in table.columns] == ["minutes", "note"]
+    assert read_column(made, SEMICOLONS, "note") == ColumnProblem(
+        "not_numbers",
+        "the column 'note' of 'cafe.csv' does not hold numbers.",
+        "Import the file again, then use the column.",
+    )
+
+
+def test_an_excel_entry_records_neither() -> None:
+    made = dataclasses.replace(imported("a.xlsx"), format="xlsx", sheet="Log", encoding=None)
+    assert made.read_with() == (None, None)
+    assert made.unlisted() is None
+
+
+def test_an_entry_written_before_the_encodings_reads_as_utf8_and_a_comma(tmp_path: Path) -> None:
+    """The old reading stays only for keys that are absent: UTF-8 and a comma, never a
+    sniffed delimiter, so an index written before #260 reads its files as it did."""
+    old = imported().as_dict()
+    del old["encoding"], old["delimiter"]
+    written(tmp_path, [old])
+    entry_read = read_data_index(tmp_path).file("times.csv")
+    assert entry_read is not None
+    assert (entry_read.encoding, entry_read.delimiter) == (None, None)
+    assert entry_read.read_with() == ("utf-8", ",")
+    problem = read_column(entry_read, b"a;b\n1;2\n", "a")
+    assert isinstance(problem, ColumnProblem) and problem.kind == "absent"
+    assert list(read_column(entry_read, b"a,b\n1,2\n", "a")) == [1.0]  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("key", "value"), [("encoding", "latin-9"), ("encoding", "utf-16"), ("delimiter", ":")]
+)
+def test_an_encoding_or_delimiter_outside_the_lists_is_e189_never_a_fallback(
+    tmp_path: Path, key: str, value: str
+) -> None:
+    edited = {**imported().as_dict(), key: value}
+    written(tmp_path, [edited])
+    entry_read = read_data_index(tmp_path).file("times.csv")
+    assert entry_read is not None, "the entry is kept, so the problem is shown where it is read"
+    problem = entry_read.unlisted()
+    assert problem is not None and problem.code == "E189"
+    assert repr(value) in problem.message and key in problem.message
+    refused = read_column(entry_read, CONTENT, "minutes")
+    assert isinstance(refused, ColumnProblem) and refused.kind == "options"
+    assert refused.message == problem.message
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"encoding": 8},
+        {"delimiter": [","]},
+        {"format": "xlsx", "sheet": "Log"},
+        {"surplus": None},
+    ],
+)
+def test_an_entry_with_another_layout_of_the_options_is_not_read(
+    tmp_path: Path, change: dict[str, Any]
+) -> None:
+    """A number or list is not an encoding, and an Excel entry takes neither option."""
+    written(tmp_path, [{**imported().as_dict(), **change}])
+    assert read_data_index(tmp_path).files == {}
+
+
+@pytest.mark.parametrize(
+    ("raw", "name", "kind"),
+    [
+        (b"x,y\n1,2\n", "x", None),
+        (b"x,y\n1,2\n", "z", "absent"),
+        (b"x,y\n1,a\n", "y", "not_numbers"),
+        (b"\xff\xfe\x00", "x", "unreadable"),
+    ],
+)
+def test_read_column_gives_the_numbers_or_the_problem(
+    raw: bytes, name: str, kind: str | None
+) -> None:
+    """The one reader of an imported file's column (review of PR #484): numbers, or a
+    problem of one of four kinds, never an exception."""
+    entry = DataFile("a.csv", (DataColumn("x"),), DIGEST, encoding="utf-8", delimiter=",")
+    found = read_column(entry, raw, name)
+    if kind is None:
+        assert not isinstance(found, ColumnProblem) and list(found) == [1.0]
+    else:
+        assert isinstance(found, ColumnProblem) and found.kind == kind
+        assert found.message and found.hint

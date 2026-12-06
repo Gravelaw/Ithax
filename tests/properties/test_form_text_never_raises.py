@@ -1,4 +1,4 @@
-"""Property: no text in a multipart upload makes the service raise (#480; P6).
+"""Property: no text in a multipart upload makes the service raise (#480, #260; P6).
 
 Multipart text does not pass through the JSON reader's Unicode checks, so any ``str`` can
 reach the service: a lone surrogate (a part sent with a charset such as UTF-7), a control
@@ -16,7 +16,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from starlette.testclient import TestClient
 
-from ithax.model.data_files import file_name_problem
+from ithax.model.data_files import DELIMITERS, ENCODINGS, file_name_problem
 from ithax.service.app import create_app
 from ithax.service.config import ServiceConfig
 from ithax.service.errors import ServiceError
@@ -67,20 +67,28 @@ def test_any_upload_text_gives_an_answer_not_a_500() -> None:
             _any_upload(client, pid)
 
 
+#: The upload's text parts, each any text or a value its list takes (#260).
+TEXT_PARTS = st.dictionaries(
+    st.sampled_from(["units", "encoding", "delimiter"]),
+    st.one_of(TEXT, st.sampled_from([*ENCODINGS, *DELIMITERS, '{"x": "s"}'])),
+)
+
+
 def _any_upload(client: TestClient, pid: str) -> None:
     @settings(max_examples=examples(50, at_most=200), deadline=None)
-    @given(NAMES, st.one_of(st.none(), TEXT), st.lists(CHARACTERS, max_size=8).map("".join))
-    def upload(name: str, units: str | None, extra: str) -> None:
+    @given(NAMES, TEXT_PARTS, st.lists(CHARACTERS, max_size=8).map("".join))
+    def upload(name: str, texts: dict[str, str], extra: str) -> None:
         parts = [
             b'Content-Disposition: form-data; name="file"; filename="'
             + _utf7(name.replace('"', "").replace("\\", ""))
             + b'"\r\nContent-Type: text/csv\r\n\r\nx\n1\n'
         ]
-        if units is not None:
-            parts.append(b'Content-Disposition: form-data; name="units"\r\n\r\n' + _utf7(units))
+        for part_name, text in texts.items():
+            head = f'Content-Disposition: form-data; name="{part_name}"\r\n\r\n'.encode()
+            parts.append(head + _utf7(text))
         if extra:
-            key = _utf7(extra.replace('"', ""))
-            parts.append(b'Content-Disposition: form-data; name="' + key + b'"\r\n\r\nv')
+            name_bytes = _utf7(extra.replace('"', ""))
+            parts.append(b'Content-Disposition: form-data; name="' + name_bytes + b'"\r\n\r\nv')
         body = b"".join(b"--XyZ\r\n" + part + b"\r\n" for part in parts) + b"--XyZ--\r\n"
         response = client.post(
             f"/v1/projects/{pid}/data",

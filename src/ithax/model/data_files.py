@@ -28,6 +28,7 @@ The rules, in brief (spec 3 has them in full):
 from __future__ import annotations
 
 import csv
+import dataclasses
 import io
 import logging
 import re
@@ -46,6 +47,8 @@ from ithax.strict_json import is_number, is_unicode, real_in
 
 __all__ = [
     "COLUMN_TYPES",
+    "DELIMITERS",
+    "ENCODINGS",
     "FORMATS",
     "MAX_CELLS",
     "MAX_COLUMN_NAME",
@@ -60,6 +63,7 @@ __all__ = [
     "ColumnValues",
     "Table",
     "UnreadableData",
+    "decode_text",
     "file_format",
     "file_name_problem",
     "normal_file_name",
@@ -129,13 +133,16 @@ class ColumnValues:
 @dataclass(frozen=True)
 class Table:
     """A file read: its format, the worksheet read (``None`` for a CSV), its columns, the
-    number of records and the first records as a preview."""
+    number of records and the first records as a preview; for a CSV, the encoding and the
+    delimiter it was read with (``None`` for a workbook; #260)."""
 
     format: str
     sheet: str | None
     columns: tuple[ColumnValues, ...]
     records: int
     preview: tuple[tuple[Cell, ...], ...]
+    encoding: str | None = None
+    delimiter: str | None = None
 
 
 def normal_file_name(name: str) -> str:
@@ -190,19 +197,27 @@ def file_format(name: str) -> str:
     return name.rsplit(".", 1)[1].lower()
 
 
-def read_table(raw: bytes, format: str) -> Table:
+def read_table(
+    raw: bytes, format: str, *, encoding: str | None = None, delimiter: str | None = None
+) -> Table:
     """The bytes ``raw`` of a ``csv`` or ``xlsx`` file, read. ``UnreadableData`` when
-    their content cannot be used; ``ValueError`` for another format (a programming
-    error)."""
+    their content cannot be used; ``ValueError`` for another format, or an ``encoding`` or
+    ``delimiter`` outside ``ENCODINGS`` and ``DELIMITERS`` (a programming error: the
+    service checks a request's choice first). A CSV's text is decoded as ``decode_text``
+    says and split at ``delimiter``, or at the one ``csv.Sniffer`` finds among the four."""
     if format not in FORMATS:
         raise ValueError(f"no reader for the format {format!r}")
+    if encoding is not None and encoding not in ENCODINGS:
+        raise ValueError(f"no reader for the encoding {encoding!r}")
+    if delimiter is not None and delimiter not in DELIMITERS:
+        raise ValueError(f"no reader for the delimiter {delimiter!r}")
     if len(raw) > MAX_FILE_BYTES:
         raise UnreadableData(
             f"The file is {len(raw)} bytes; at most 64 MiB ({MAX_FILE_BYTES} bytes) is taken.",
             "Import a smaller file, such as only the rows and columns the model needs.",
         )
     if format == "csv":
-        return _read_csv(raw)
+        return _read_csv(raw, encoding, delimiter)
     return _read_xlsx(raw)
 
 
@@ -316,15 +331,69 @@ def _text_cell(text: str) -> Cell:
 # --- CSV ---------------------------------------------------------------------------------
 
 
-def _read_csv(raw: bytes) -> Table:
+#: The encodings a CSV may be read in, as Python's codecs name them, each read exactly
+#: (docs/research/m21-data-import.md 1). UTF-16 is offered by byte order: Python's
+#: ``utf-16`` without a byte order mark takes the machine's.
+ENCODINGS = (
+    "utf-8",
+    "utf-16-le",
+    "utf-16-be",
+    "windows-1252",
+    "iso-8859-1",
+    "iso-8859-15",
+    "shift_jis",
+    "gb18030",
+)
+#: The delimiters a CSV may use: comma, semicolon, tab and bar.
+DELIMITERS = (",", ";", "\t", "|")
+# Byte order marks, which decide the encoding over any choice.
+_MARKS = (
+    (b"\xef\xbb\xbf", "utf-8"),
+    (b"\xff\xfe", "utf-16-le"),
+    (b"\xfe\xff", "utf-16-be"),
+)
+# How much of the text the delimiter is sniffed from.
+_SNIFF_CHARACTERS = 65_536
+
+
+def decode_text(raw: bytes, encoding: str | None) -> tuple[str, str]:
+    """The text of ``raw`` and the encoding it was read in: a byte order mark decides;
+    otherwise ``encoding``, or strict UTF-8 when none is chosen. ``UnreadableData`` when
+    the bytes are not text in that encoding."""
+    chosen = encoding or "utf-8"
+    for mark, marked in _MARKS:
+        if raw.startswith(mark):
+            chosen, raw = marked, raw[len(mark) :]
+            break
     try:
-        text = raw.decode("utf-8-sig")
+        return raw.decode(chosen), chosen
     except UnicodeDecodeError:
+        if encoding is None:
+            raise UnreadableData(
+                "The file is not UTF-8 text, so it cannot be read without choosing its encoding.",
+                "Choose the file's encoding and import it again; a CSV saved by Excel on "
+                "Windows is usually Windows-1252.",
+            ) from None
         raise UnreadableData(
-            "The file is not UTF-8 text, so it cannot be read as a CSV file.",
-            "Save it as 'CSV UTF-8 (comma delimited)', or import the Excel workbook itself.",
+            f"The file is not text in the encoding {chosen}.",
+            "Choose another encoding, or save the file as 'CSV UTF-8' and import it again.",
         ) from None
-    reader = csv.reader(io.StringIO(text, newline=""), strict=True)
+
+
+def _sniffed(text: str) -> str:
+    """The delimiter ``csv.Sniffer`` finds in the start of ``text`` among the four, or a
+    comma when it finds none (a file of one column)."""
+    try:
+        found = csv.Sniffer().sniff(text[:_SNIFF_CHARACTERS], delimiters="".join(DELIMITERS))
+    except csv.Error:
+        return ","
+    return found.delimiter if found.delimiter in DELIMITERS else ","
+
+
+def _read_csv(raw: bytes, encoding: str | None, delimiter: str | None) -> Table:
+    text, used = decode_text(raw, encoding)
+    split = delimiter if delimiter is not None else _sniffed(text)
+    reader = csv.reader(io.StringIO(text, newline=""), delimiter=split, strict=True)
     try:
         rows = _csv_rows(reader)
         header = next(rows, None)
@@ -336,10 +405,10 @@ def _read_csv(raw: bytes) -> Table:
     except csv.Error:
         raise UnreadableData(
             f"The CSV file cannot be read near line {reader.line_num}: a quote is not "
-            "closed, a field is too long, or the text is not comma-separated values.",
+            "closed, a field is too long, or the text is not delimited values.",
             "Check the file in a spreadsheet program and save it again as CSV.",
         ) from None
-    return builder.table("csv", None)
+    return dataclasses.replace(builder.table("csv", None), encoding=used, delimiter=split)
 
 
 def _csv_rows(reader: Iterable[list[str]]) -> Iterator[list[str]]:
