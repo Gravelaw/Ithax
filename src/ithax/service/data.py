@@ -5,6 +5,8 @@
   column names and Phase 1 time units or ``null``), ``encoding`` and ``delimiter`` (how a
   CSV is read; #260); the file as listed, with ``preview``;
 - ``GET /v1/projects/{pid}/data``: the imported files and their columns;
+- ``PATCH /v1/projects/{pid}/data/{file}``: ``{units}``, the declared units of named columns
+  changed without importing again (#261); the file as listed;
 - ``DELETE /v1/projects/{pid}/data/{file}``: removes the file and its index entry; the
   files that remain;
 - ``POST /v1/projects/{pid}/data/{file}/fit``: ``{column}``; the candidate distributions.
@@ -29,13 +31,13 @@ from starlette.formparsers import MultiPartException, MultiPartParser
 
 from ithax.model import data_files
 from ithax.model.issues import Issue, pointer
-from ithax.service.data_store import UNUSABLE, parse_options, parse_units
+from ithax.service.data_store import UNUSABLE, checked_units, parse_options, parse_units
 from ithax.service.errors import MALFORMED, ServiceError, malformed
 from ithax.service.form_text import form_text
 from ithax.service.state import ServiceState, service_state
 from ithax.strict_json import is_unicode, unicode_text
 
-__all__ = ["MAX_FORM_BYTES", "MAX_REQUEST_BYTES", "FitRequest", "router"]
+__all__ = ["MAX_FORM_BYTES", "MAX_REQUEST_BYTES", "FitRequest", "UnitsChange", "router"]
 
 router = APIRouter(prefix="/v1/projects")
 
@@ -181,6 +183,31 @@ class FitRequest(BaseModel):
     column: str
 
     _writable = field_validator("column")(lambda value: unicode_text(value))
+
+
+def _unicode_units(units: dict[str, str | None]) -> dict[str, str | None]:
+    """``units`` when every column name and unit is valid Unicode (E184 otherwise)."""
+    for column, unit in units.items():
+        unicode_text(column)
+        unicode_text(unit)
+    return units
+
+
+class UnitsChange(BaseModel):
+    """The body of ``PATCH .../data/{file}`` (#261): the columns whose unit changes, each
+    to a Phase 1 time unit or ``null``."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    units: dict[str, str | None]
+
+    _writable = field_validator("units")(lambda value: _unicode_units(value))
+
+
+@router.patch("/{pid}/data/{file}")
+def change_units(pid: str, file: str, body: UnitsChange, state: State) -> dict[str, Any]:
+    """Change the declared units of a file's columns without importing it again."""
+    return state.data.change_units(pid, file, checked_units(body.units))
 
 
 @router.post("/{pid}/data/{file}/fit")
