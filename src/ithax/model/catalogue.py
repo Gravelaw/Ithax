@@ -39,6 +39,7 @@ from types import MappingProxyType
 from ithax.model.units import Dimension, Quantity
 
 __all__ = [
+    "ALL_TYPES",
     "COMPONENT_TYPES",
     "DATA_FIELDS",
     "DETERMINISTIC_DOMAINS",
@@ -49,6 +50,7 @@ __all__ = [
     "PROCESS_TYPES",
     "STEPPED_DOMAINS",
     "STEPPED_STATISTICS",
+    "SYSTEM_DYNAMICS_TYPES",
     "TIME_UNITS",
     "BlockType",
     "DistributionSpec",
@@ -79,6 +81,7 @@ class SettingKind(Enum):
     IDENTIFIER = "identifier"  # a name: a component, a route, or a word from `choices`
     OBJECT = "object"  # an object with fixed `fields`, or keyed by another setting
     BOOLEAN = "boolean"  # true or false (a failure's `per_unit`, #357)
+    EXPRESSION = "expression"  # a system dynamics expression, written as text (spec 5; #438)
 
 
 @dataclass(frozen=True)
@@ -130,6 +133,10 @@ class SettingSpec:
     # NUMBER and QUANTITY: whether a {"$param": id} reference is allowed (not for an
     # `arrival_rate` piece's `rate` in M19, judge decision on #359).
     takes_parameter: bool = True
+    # IDENTIFIER: whether JSON null is allowed, meaning "nothing named" (a flow's `from`
+    # and `to`, outside the model; spec 5, #438). A null setting is left out of the
+    # loaded component.
+    nullable: bool = False
 
 
 @dataclass(frozen=True)
@@ -559,19 +566,79 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
     }
 )
 
+
+def _expression(name: str) -> SettingSpec:
+    return SettingSpec(name, SettingKind.EXPRESSION, True)
+
+
 #: Spec 5 "Statistic definitions": the statistics of a stepped domain's measure, in order.
 STEPPED_STATISTICS: tuple[str, ...] = ("final", "max", "min", "time_of_max", "mean")
+_VALUE_METRICS = tuple(f"value.{statistic}" for statistic in STEPPED_STATISTICS)
+
+
+def _stock_end(name: str) -> SettingSpec:
+    """A flow's ``from`` or ``to``: a stock, or null for outside the model."""
+    return SettingSpec(name, SettingKind.IDENTIFIER, True, refers_to=("stock",), nullable=True)
+
+
+# Spec 5 "System dynamics" (#438): the stock-and-flow types. A measure is `value`, in
+# `1`, per `time_unit` for a flow.
+SYSTEM_DYNAMICS_TYPES: Mapping[str, BlockType] = MappingProxyType(
+    {
+        block.name: block
+        for block in (
+            BlockType(
+                name="stock",
+                inputs=(),
+                outputs=(),
+                outputs_from=None,
+                settings=(_expression("initial"),),
+                metrics=_VALUE_METRICS,
+                description="A level, integrated from its flows; 'initial' is evaluated "
+                "once, before the first step.",
+            ),
+            BlockType(
+                name="flow",
+                inputs=(),
+                outputs=(),
+                outputs_from=None,
+                settings=(
+                    _stock_end("from"),
+                    _stock_end("to"),
+                    _expression("rate"),
+                ),
+                metrics=_VALUE_METRICS,
+                description="Drains 'from' and fills 'to' at 'rate' per time unit; null "
+                "is outside the model.",
+            ),
+            BlockType(
+                name="auxiliary",
+                inputs=(),
+                outputs=(),
+                outputs_from=None,
+                settings=(_expression("equation"),),
+                metrics=_VALUE_METRICS,
+                description="A named value computed each step from its 'equation'.",
+            ),
+        )
+    }
+)
 
 #: The component types of each domain that has components (spec 5 "New engine adapters":
-#: catalogues per domain, #437). The spec 5 domains gain their types with their own
-#: changes (#438, #439).
+#: catalogues per domain, #437). `agent` gains its types with #439.
 COMPONENT_TYPES: Mapping[str, Mapping[str, BlockType]] = MappingProxyType(
     {
         "process": PROCESS_TYPES,
-        "system_dynamics": MappingProxyType({}),
+        "system_dynamics": SYSTEM_DYNAMICS_TYPES,
         "agent": MappingProxyType({}),
     }
 )
+#: Every component type by name: no two domains share a type name (checked here), so a
+#: component's type alone finds its description.
+ALL_TYPES: Mapping[str, BlockType] = MappingProxyType(
+    {name: block for types in COMPONENT_TYPES.values() for name, block in types.items()}
+)
+assert len(ALL_TYPES) == sum(map(len, COMPONENT_TYPES.values())), "a type name is shared"
 
 # Spec 2 "Statistic definitions": metrics of the whole model, named `model.<metric>`.
 MODEL_METRICS: tuple[str, ...] = ("wip.mean",)

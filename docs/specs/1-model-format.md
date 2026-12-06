@@ -1,6 +1,6 @@
 # Spec 1: Model Format and Engine Contract
 
-> Version 1.36 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.37 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 A model is one JSON file that passes a published schema. Every engine is a plugin that implements the same five functions. The interface, the engines and any AI assistant all work through these two contracts.
 
@@ -301,7 +301,7 @@ Every issue is one object:
 | E102 | meaning | No single engine for this `domain` |
 | E110 | meaning | Duplicate identifier |
 | E111 | meaning | Identifier does not match the pattern |
-| E112 | meaning | Reserved identifier used (`model` or `optimizer` as a component id, `default` as a scenario id) |
+| E112 | meaning | Reserved identifier used (`model` or `optimizer` as a component id, `default` as a scenario id; in `system_dynamics` also `time` and the expression functions `min`, `max`, `exp`, `ln`, `abs` and `if_then_else`, spec 5) |
 | E120 | meaning | Unknown component type |
 | E121 | meaning | Unknown setting for this component type (an unknown key inside `params`, or inside an object setting such as a shift); also a key of a branch's `weights` that is not one of its `routes` |
 | E122 | meaning | Required setting missing (also a required key of an object setting); also a route of a branch with `weights` that has no weight |
@@ -652,3 +652,4 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-12-06, a SIGINT to a worker (#459; M22): "How the `local` target runs a run" says the worker starts with SIGINT held and takes it with the default action, so it ends by the signal. Version 1.34.
 - 2026-12-06, the method in the label (#440; spec 5 "New engine adapters", owner decision #234 item 5; M23): "Run folder and results" says how a stepped run's `fidelity_label` reads, with the adapter's optional `Results.method`, and that W210 runs on `process` runs only. Version 1.35.
 - 2026-12-06, a parameter's unit (#437; spec 5 "Parameters", owner decision #234 item 2; M23): format 0.17. "Parameters" adds a `quantity` parameter's optional `unit`, any unit of "Quantities", so a rate can be a parameter; E152 covers a unit of the wrong dimension, E123 a word that is not a unit or a `unit` on another type; a `unit` in a file of an older minor is E100. Spec 5's physical units come with the domains that take them (M25; `docs/decisions/2026-12-06-parameter-units.md`). Version 1.36.
+- 2026-12-06, system dynamics types (#438; spec 5 "System dynamics"; M23): no format change beyond 0.17, whose `domain` gate covers the new types. "Validation issues" widens E112 to `time` and the expression function names in `system_dynamics`; E124 covers a flow's `from` or `to` that names no stock, and E123 an expression that is not text; E403 to E405 are spec 5's. Version 1.37.

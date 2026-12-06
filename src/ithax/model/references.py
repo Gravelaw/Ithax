@@ -1,0 +1,142 @@
+"""Every reference a model file makes to a component or a parameter, in one walk (review
+of PR #483: the edits missed the references written inside expressions).
+
+``references`` walks a model file as parsed JSON, the form the edits change, and yields
+each place that names a component or a parameter:
+
+- a component setting the catalogue marks ``refers_to`` (a server's ``pool``, a flow's
+  ``to``), as text or a list of texts;
+- a ``{"$param": id}`` anywhere in a component's settings;
+- an expression setting (``SettingKind.EXPRESSION``, spec 5 "System dynamics"): each
+  component it names and each ``$parameter``, read by ``ithax.model.sd_expressions``, the
+  parser validation uses, never by matching text;
+- a connection's ends;
+- an objective's or constraint's metric (``<component>.<measure>``);
+- a scenario's ``set`` and a search's ``variables``, which name parameters.
+
+``ithax.model.edits`` renames and removes through it; ``tests/test_conventions.py`` fails
+when the edits look for references by any other means.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from ithax.model.catalogue import BlockType, SettingKind
+from ithax.model.sd_expressions import SyntaxProblem, names, parameters, parse
+
+__all__ = ["Reference", "references"]
+
+Kind = Literal["component", "parameter"]
+
+
+@dataclass(frozen=True)
+class Reference:
+    """One place in a model file that names ``target``, a component or a parameter.
+
+    ``path`` is the JSON path to the value that holds the name; ``how`` is how it holds
+    it: ``"text"`` (the whole value), ``"item"`` (an entry of a list value), ``"param"``
+    (a ``{"$param": id}`` object), ``"expression"`` (inside an expression), ``"end"`` (a
+    connection end, ``<id>.<port>``), ``"metric"`` (``<id>.<measure>``) or ``"key"`` (a
+    key of a scenario's ``set``); ``where`` says the place in plain language."""
+
+    kind: Kind
+    target: str
+    path: tuple[str | int, ...]
+    how: str
+    where: str
+
+
+def _objects(value: object) -> list[tuple[int, dict[str, Any]]]:
+    return (
+        [(i, item) for i, item in enumerate(value) if isinstance(item, dict)]
+        if isinstance(value, list)
+        else []
+    )
+
+
+def references(document: Mapping[str, Any], types: Mapping[str, BlockType]) -> Iterator[Reference]:
+    """Every reference in ``document``; ``types`` are its domain's component types. What
+    cannot be read (a wrong shape, an expression with a syntax error) names nothing."""
+    for index, item in _objects(document.get("components")):
+        yield from _component_references(index, item, types)
+    for index, connection in _objects(document.get("connections")):
+        for end in ("from", "to"):
+            value = connection.get(end)
+            if isinstance(value, str) and "." in value:
+                where = f"connection {index + 1}'s '{end}'"
+                at = ("connections", index, end)
+                yield Reference("component", value.split(".", 1)[0], at, "end", where)
+    for key in ("objectives", "constraints"):
+        for index, entry in _objects(document.get(key)):
+            metric = entry.get("metric")
+            if isinstance(metric, str) and "." in metric:
+                where = f"the metric of {key[:-1]} '{entry.get('id')}'"
+                at = (key, index, "metric")
+                yield Reference("component", metric.split(".", 1)[0], at, "metric", where)
+    for index, experiment in _objects(document.get("experiments")):
+        yield from _experiment_references(index, experiment)
+
+
+def _component_references(
+    index: int, item: Mapping[str, Any], types: Mapping[str, BlockType]
+) -> Iterator[Reference]:
+    params = item.get("params")
+    if not isinstance(params, dict):
+        return
+    kind = item.get("type")
+    block = types.get(kind) if isinstance(kind, str) else None
+    specs = {spec.name: spec for spec in block.settings} if block else {}
+    for name, value in params.items():
+        at = ("components", index, "params", name)
+        where = f"'{item.get('id')}' (its '{name}' setting)"
+        spec = specs.get(name)
+        if spec is not None and spec.kind is SettingKind.EXPRESSION and isinstance(value, str):
+            tree = parse(value)
+            if not isinstance(tree, SyntaxProblem):
+                for target in names(tree):
+                    yield Reference("component", target, at, "expression", where)
+                for target in parameters(tree):
+                    yield Reference("parameter", target, at, "expression", where)
+            continue
+        if spec is not None and spec.refers_to:
+            if isinstance(value, str):
+                yield Reference("component", value, at, "text", where)
+            elif isinstance(value, list):
+                for n, entry in enumerate(value):
+                    if isinstance(entry, str):
+                        yield Reference("component", entry, (*at, n), "item", where)
+        yield from _param_objects(value, at, where)
+
+
+def _param_objects(value: object, at: tuple[str | int, ...], where: str) -> Iterator[Reference]:
+    """Each ``{"$param": id}`` in ``value``, walked with a stack (a value's depth is the
+    file's)."""
+    stack: list[tuple[object, tuple[str | int, ...]]] = [(value, at)]
+    while stack:  # bound: the values of a finite JSON document
+        current, path = stack.pop()
+        if isinstance(current, dict):
+            if list(current) == ["$param"] and isinstance(current["$param"], str):
+                yield Reference("parameter", current["$param"], path, "param", where)
+                continue
+            stack += [(item, (*path, key)) for key, item in current.items()]
+        elif isinstance(current, list):
+            stack += [(item, (*path, n)) for n, item in enumerate(current)]
+
+
+def _experiment_references(index: int, experiment: Mapping[str, Any]) -> Iterator[Reference]:
+    for number, scenario in _objects(experiment.get("scenarios")):
+        values = scenario.get("set")
+        where = f"the scenario '{scenario.get('id')}' of '{experiment.get('id')}'"
+        for name in values if isinstance(values, dict) else ():
+            at: tuple[str | int, ...] = ("experiments", index, "scenarios", number, "set", name)
+            yield Reference("parameter", name, at, "key", where)
+    search = experiment.get("search")
+    variables = search.get("variables") if isinstance(search, dict) else None
+    for number, name in enumerate(variables if isinstance(variables, list) else ()):
+        if isinstance(name, str):
+            place: tuple[str | int, ...] = ("experiments", index, "search", "variables", number)
+            where = f"the search of '{experiment.get('id')}'"
+            yield Reference("parameter", name, place, "item", where)

@@ -126,26 +126,58 @@ def _unknown_metric(document: dict[str, Any]) -> None:
     document["objectives"] = [{"id": "low", "sense": "minimize", "metric": "missing.mean"}]
 
 
-FIXTURES: dict[str, tuple[str, Callable[[dict[str, Any]], None]]] = {
+def _flow_into_nowhere(document: dict[str, Any]) -> None:
+    document["components"] = [
+        {"id": "level", "type": "stock", "params": {"initial": "1"}},
+        {"id": "drain", "type": "flow", "params": {"from": "level", "to": "nowhere", "rate": "1"}},
+    ]
+
+
+def _equation_naming_nothing(document: dict[str, Any]) -> None:
+    document["components"] = [
+        {"id": "speed", "type": "auxiliary", "params": {"equation": "missing * 2"}},
+    ]
+
+
+Change = Callable[[dict[str, Any]], None]
+#: Rows every stepped domain reaches with the same change.
+EVERY_DOMAIN: dict[str, tuple[str, Change]] = {
     "identifier_issues": ("E110", _duplicate_experiment),
     "parameter_issues": ("E151", _value_above_max),
     "experiment_issues": ("E170", _confidence_out_of_range),
     "metric_issues": ("E174", _unknown_metric),
 }
-#: Applied rows that no 0.17 stepped file can reach yet, and what brings their fixture.
-PENDING = {"reference_issues": "a $param reads only component settings: #438's types"}
+FIXTURES: dict[tuple[str, str], tuple[str, Change]] = {
+    **{
+        (row, domain): fixture
+        for row, fixture in EVERY_DOMAIN.items()
+        for domain in STEPPED_DOMAINS
+    },
+    ("setting_issues", "system_dynamics"): ("E124", _flow_into_nowhere),
+    ("system_dynamics_issues", "system_dynamics"): ("E403", _equation_naming_nothing),
+}
+#: Applied rows that a file of a stepped domain cannot reach, and why.
+UNREACHABLE = {
+    ("reference_issues", "system_dynamics"): (
+        "no system_dynamics setting takes a {'$param': id}: an expression names a parameter "
+        "as $id, which system_dynamics_issues checks (E150, E152)"
+    ),
+    ("system_dynamics_issues", "agent"): "it checks system_dynamics models only",
+    ("setting_issues", "agent"): "#439 brings the agent types, whose transitions name a population",
+    ("reference_issues", "agent"): "#439 brings the agent types, whose rates take a $param",
+}
 
 
-def test_every_applied_row_has_a_fixture_or_says_what_brings_it() -> None:
+def test_every_applied_row_has_a_fixture_or_a_reason_in_each_stepped_domain() -> None:
     applied = {row.name for row in PASSES if row.stepped == APPLIED}
-    assert set(FIXTURES) | set(PENDING) == applied
-    assert not set(FIXTURES) & set(PENDING)
+    cases = {(row, domain) for row in applied for domain in STEPPED_DOMAINS}
+    assert set(FIXTURES) | set(UNREACHABLE) == cases
+    assert not set(FIXTURES) & set(UNREACHABLE)
 
 
-@pytest.mark.parametrize("domain", sorted(STEPPED_DOMAINS))
-@pytest.mark.parametrize("row", sorted(FIXTURES))
-def test_each_applied_row_reports_its_code_for_a_stepped_model(domain: str, row: str) -> None:
-    code, change = FIXTURES[row]
+@pytest.mark.parametrize(("row", "domain"), sorted(FIXTURES))
+def test_each_applied_row_reports_its_code_for_a_stepped_model(row: str, domain: str) -> None:
+    code, change = FIXTURES[(row, domain)]
     document = DOCUMENTS[domain]()
     assert issues(document) == []
     change(document)
