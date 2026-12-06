@@ -42,7 +42,14 @@ from ithax.model.data import (
     read_data_index,
     time_units,
 )
-from ithax.model.data_files import Table, UnreadableData, file_format, file_name_problem, read_table
+from ithax.model.data_files import (
+    Table,
+    UnreadableData,
+    file_format,
+    file_name_problem,
+    normal_file_name,
+    read_table,
+)
 from ithax.model.fit import SCORE, fit_column, histogram
 from ithax.model.issues import Issue, pointer
 from ithax.service.commit import CommitFailed, Planned, replace_in_order
@@ -139,7 +146,9 @@ class DataStore:
     def upload(
         self, pid: str, name: str, raw: bytes, units: Mapping[str, str | None]
     ) -> dict[str, Any]:
-        """Imports the file ``name`` with bytes ``raw``; the entry and its ``preview``."""
+        """Imports the file ``name`` with bytes ``raw``; the entry and its ``preview``. The
+        name is stored composed (``normal_file_name``; #260)."""
+        name = normal_file_name(name)
         problem = file_name_problem(name)
         if problem is not None:
             raise _bad(
@@ -216,7 +225,8 @@ class DataStore:
         """Removes the file ``name`` and its entry; the files that remain."""
         with self.models.settled(pid) as (root, _record):
             folder = self._folder(root)
-            current, _entry = self._entry(folder, name)
+            current, removed = self._entry(folder, name)
+            name = removed.name  # as stored: composed (#260)
             remaining = [entry for entry in current.entries() if entry.name != name]
             self._save(folder, [], remaining, "removed")
             try:

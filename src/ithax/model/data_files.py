@@ -32,6 +32,7 @@ import io
 import logging
 import re
 import sys
+import unicodedata
 import zipfile
 from array import array
 from collections.abc import Iterable, Iterator, Sequence
@@ -60,6 +61,7 @@ __all__ = [
     "UnreadableData",
     "file_format",
     "file_name_problem",
+    "normal_file_name",
     "read_table",
 ]
 
@@ -89,8 +91,9 @@ PREVIEW_RECORDS = 10
 
 # Spec 1's number grammar (the JSON number), as in a quantity.
 _NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
-# ASCII letters, digits, space, `.`, `_`, `-`; a letter or digit first; `.csv` or `.xlsx`.
-_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]*\.(?:csv|xlsx)", re.IGNORECASE)
+# Besides letters and digits of any script, the characters a file name may hold (#260).
+_NAME_MARKS = frozenset(" ._-")
+_EXTENSIONS = (".csv", ".xlsx")
 _DEVICE = re.compile(r"(?:con|prn|aux|nul|com[0-9]|lpt[0-9])", re.IGNORECASE)
 _FLOAT_MAX = sys.float_info.max
 
@@ -129,21 +132,30 @@ class Table:
     preview: tuple[tuple[Cell, ...], ...]
 
 
+def normal_file_name(name: str) -> str:
+    """``name`` composed (Unicode NFC), the form a name is stored and compared in: macOS
+    hands over ``e`` + U+0301 where Windows and Linux keep ``é`` (#260, M6-54)."""
+    return unicodedata.normalize("NFC", name)
+
+
 def file_name_problem(name: str) -> str | None:
     """Why ``name`` cannot be the name of an imported file in ``data/``, or ``None``.
 
-    The name is taken as it is, never as a path: 1 to ``MAX_NAME_LENGTH`` characters of
-    ASCII letters, digits, space, ``.``, ``_`` and ``-``, a letter or digit first, ending in
-    ``.csv`` or ``.xlsx`` in any case, and not a Windows device name before its first ``.``
-    (``con.csv`` names the console there).
+    The name is taken as it is, never as a path, and judged composed (``normal_file_name``):
+    1 to ``MAX_NAME_LENGTH`` characters of letters and digits of any script (``str.isalnum``),
+    space, ``.``, ``_`` and ``-``, a letter or digit first, ending in ``.csv`` or ``.xlsx``
+    in any case, and not a Windows device name before its first ``.`` (``con.csv`` names the
+    console there). No control, format or other space character can be part of one.
     """
     if not name:
         return "The file has no name."
+    name = normal_file_name(name)
     if len(name) > MAX_NAME_LENGTH:
         return f"The file name is {len(name)} characters long; at most {MAX_NAME_LENGTH} are taken."
-    if _NAME.fullmatch(name) is None:
+    allowed = all(char.isalnum() or char in _NAME_MARKS for char in name)
+    if not (allowed and name[0].isalnum() and name.casefold().endswith(_EXTENSIONS)):
         return (
-            f"The file name '{name}' cannot be used: a name is ASCII letters, digits, spaces, "
+            f"The file name '{name}' cannot be used: a name is letters, digits, spaces, "
             "'.', '_' and '-', starts with a letter or a digit and ends in .csv or .xlsx."
         )
     if _DEVICE.fullmatch(name.split(".", 1)[0]) is not None:

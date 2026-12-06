@@ -21,6 +21,7 @@ from ithax.model.data_files import (
     UnreadableData,
     file_format,
     file_name_problem,
+    normal_file_name,
     read_table,
 )
 
@@ -57,10 +58,29 @@ def refused(raw: bytes, form: str = "csv") -> UnreadableData:
 
 
 @pytest.mark.parametrize(
-    "name", ["times.csv", "Times.CSV", "March 2026 arrivals.xlsx", "a_b-c.d.csv", "9.xlsx"]
+    "name",
+    [
+        "times.csv",
+        "Times.CSV",
+        "March 2026 arrivals.xlsx",
+        "a_b-c.d.csv",
+        "9.xlsx",
+        # Letters and digits of any script (#260, M6-54), composed or not.
+        "zeit\u00e4.csv",
+        "zeita\u0308.csv",
+        "\u00c9t\u00e9 2026.xlsx",
+        "\u65e5\u672c.csv",
+        "\u0645\u0644\u0641.csv",
+    ],
 )
 def test_a_good_file_name_is_accepted(name: str) -> None:
     assert file_name_problem(name) is None
+
+
+def test_a_name_is_kept_composed() -> None:
+    """macOS hands over a decomposed name (e + U+0301); the stored name is NFC (#260)."""
+    assert normal_file_name("zeita\u0308.csv") == "zeit\u00e4.csv"
+    assert normal_file_name("times.csv") == "times.csv"
 
 
 @pytest.mark.parametrize(
@@ -83,7 +103,14 @@ def test_a_good_file_name_is_accepted(name: str) -> None:
         "C:\\data\\times.csv",
         "/etc/times.csv",
         "t\x00.csv",
-        "zeit\u00e4.csv",
+        # No control, format or other space character, nor a mark first (#260).
+        "a\u200bb.csv",
+        "a\u00a0b.csv",
+        "a\u202eb.csv",
+        "\u0308a.csv",
+        "a\tb.csv",
+        "a:b.csv",
+        "a*b.csv",
         "con.csv",
         "NUL.xlsx",
         "com1.csv",

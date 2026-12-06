@@ -38,6 +38,7 @@ from ithax.model.data_files import (
     ColumnValues,
     Table,
     file_name_problem,
+    normal_file_name,
 )
 from ithax.model.units import PHASE_1_UNITS, Dimension, QuantityError, parse_quantity
 from ithax.strict_json import MAX_WHOLE, encode_json, read_json_file, real_in, whole_in
@@ -150,8 +151,10 @@ class DataIndex:
         object.__setattr__(self, "files", MappingProxyType(dict(self.files)))
 
     def file(self, name: str) -> DataFile | None:
-        """The imported file called ``name``, or ``None`` when the index has none."""
-        return self.files.get(name)
+        """The imported file called ``name``, or ``None`` when the index has none. The name
+        is compared composed, as it is stored, so a model's ``data.file`` written with a
+        decomposed letter still names it (#260)."""
+        return self.files.get(normal_file_name(name))
 
     def entries(self) -> tuple[DataFile, ...]:
         """The imported files in the index's order (the order first imported)."""
@@ -159,7 +162,9 @@ class DataIndex:
 
     def current_sha256(self, name: str) -> str | None:
         """The SHA-256 of ``data/<name>`` as it is now, or ``None`` when the index has no
-        such file, or it is no longer a readable file in the folder."""
+        such file, or it is no longer a readable file in the folder. The name is compared
+        composed, as ``file`` compares it (#260)."""
+        name = normal_file_name(name)
         if self.folder is None or name not in self.files:
             return None
         try:

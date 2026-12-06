@@ -188,9 +188,20 @@ def test_a_name_that_differs_only_in_case_is_refused(client: TestClient) -> None
     assert data_listing(folder_of(client, pid)) == ["a.csv", INDEX_FILE]
 
 
+def test_a_non_ascii_name_is_imported_and_kept_composed(client: TestClient) -> None:
+    """#260 (M6-54): letters of any script; a decomposed name is stored composed, and the
+    two forms are one file."""
+    pid = project(client)
+    upload(client, pid, "zeita\u0308.csv", b"x\n1\n")
+    assert data_listing(folder_of(client, pid)) == sorted(["zeit\u00e4.csv", INDEX_FILE])
+    upload(client, pid, "zeit\u00e4.csv", b"x\n2\n")
+    assert data_listing(folder_of(client, pid)) == sorted(["zeit\u00e4.csv", INDEX_FILE])
+    refusal(upload(client, pid, "ZEIT\u00c4.CSV", b"x\n3\n"), 400, "E184", "/file")
+
+
 @pytest.mark.parametrize(
     "name",
-    ["../escape.csv", "sub/a.csv", "sub\\a.csv", "con.csv", "a.txt", "", ".a.csv", "\u00e4.csv"],
+    ["../escape.csv", "sub/a.csv", "sub\\a.csv", "con.csv", "a.txt", "", ".a.csv", "a\u200b.csv"],
 )
 def test_a_file_name_the_naming_rule_refuses_is_e184_and_saves_nothing(
     client: TestClient, name: str
