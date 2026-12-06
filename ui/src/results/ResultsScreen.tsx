@@ -632,7 +632,7 @@ function Trials({ search, scenario }: { search: Search; scenario: string | null 
   return (
     <>
       <h2 className="heading">
-        {scenario === null ? "The search" : `The search in scenario ${scenario}`}
+        {scenario === null ? "The search" : `The search in option ${scenario}`}
       </h2>
       <figure className="result-chart">
         <figcaption className="subheading">Every trial, and the best found</figcaption>
@@ -741,7 +741,7 @@ function Front({ tradeOff, scenario = null }: { tradeOff: TradeOff; scenario?: s
   return (
     <>
       <h2 className="heading">
-        {scenario === null ? "The trade-off" : `The trade-off in scenario ${scenario}`}
+        {scenario === null ? "The trade-off" : `The trade-off in option ${scenario}`}
       </h2>
       <p>{sentence}</p>
       {tradeOff.basis !== null ? <p className="chart-caption">{tradeOff.basis}</p> : null}

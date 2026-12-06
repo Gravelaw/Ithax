@@ -135,7 +135,7 @@ function numbersOf(value: unknown): Record<string, number> {
   );
 }
 
-function sameSet(first: Record<string, number>, second: Record<string, number>): boolean {
+export function sameSet(first: Record<string, number>, second: Record<string, number>): boolean {
   const keys = Object.keys(first);
   return (
     keys.length === Object.keys(second).length &&
@@ -333,4 +333,15 @@ export function footerOf(summary: Summary, run: Run): string[] {
     `Engine: ${engine}`,
     NO_WARRANTY,
   ];
+}
+
+/**
+ * The setting a scenario's search found best, from `searches.<scenario>.best.set`, or
+ * `null` when that scenario has no feasible search (issue 420).
+ */
+export function bestSettingOf(summary: Summary, scenario: string): Record<string, number> | null {
+  const searches = summary.searches;
+  const search = isRecord(searches) ? own(searches, scenario) : undefined;
+  if (!isRecord(search) || search.status !== "feasible" || !isRecord(search.best)) return null;
+  return numbersOf(search.best.set);
 }

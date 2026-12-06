@@ -103,7 +103,7 @@ M18 #254: an experiment that lists scenarios runs its search once per scenario, 
 3. Type `one` in **New scenario id** and press **Add scenario**; leave its tills cell empty (it uses the model's value, 1).
 4. **Canvas**, **Run**, **See the results** (about a minute).
 
-**Expected.** Two sections, "The search in scenario three" and "The search in scenario one", each with its own trials table and the KN sentence of 18.1. Scenario three starts from 3 tills ("0 (starting values)" is tills 3); scenario one from 1. Each picks a setting within 30 s of the best (2 to 5 tills, as 18.1). Seen in the check run: both picked tills = 5.
+**Expected.** Two sections, "The search in option three" and "The search in option one", each with its own trials table and the KN sentence of 18.1. Scenario three starts from 3 tills ("0 (starting values)" is tills 3); scenario one from 1. Each picks a setting within 30 s of the best (2 to 5 tills, as 18.1). Seen in the check run: both picked tills = 5.
 
 **What to look at:** the headline. In the check run it read "Option one and option three cannot be told apart yet on any measure; more repeat runs would tell.", although both chose the same setting, and the findings say "Option" where the searches say "scenario" (#420).
 

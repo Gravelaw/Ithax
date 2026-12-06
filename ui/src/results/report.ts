@@ -8,7 +8,16 @@ import type { Finding, Issue, Summary } from "../api/types";
 import { own } from "../canvas/own";
 import { figures, metricPhrase, metricWords, rangeText, UNDEFINED, valueText } from "./display";
 import type { Block } from "./pdf";
-import { differencesOf, kindOf, scenariosOf, searchesOf, solutionOf, tradeOffOf } from "./summary";
+import {
+  bestSettingOf,
+  differencesOf,
+  kindOf,
+  sameSet,
+  scenariosOf,
+  searchesOf,
+  solutionOf,
+  tradeOffOf,
+} from "./summary";
 
 /** The rules' names in plain words (spec 4 "Findings in plain language"). */
 export const RULE_NAMES: Readonly<Record<string, string>> = {
@@ -58,6 +67,16 @@ function comparison(summary: Summary, findings: readonly Finding[]): string | nu
       (item) => item !== undefined,
     ) ?? apart[0];
   if (chosen === undefined || chosen.estimate.mean === null) {
+    // Searches that picked the same setting are not told apart by more repeat runs
+    // (issue 420).
+    const best = bestSettingOf(summary, pair.scenario);
+    const other = bestSettingOf(summary, pair.against);
+    if (best !== null && other !== null && Object.keys(best).length > 0 && sameSet(best, other)) {
+      const setting = Object.entries(best)
+        .map(([name, value]) => `${name} ${figures(value, 4)}`)
+        .join(", ");
+      return `The searches in option ${pair.scenario} and option ${pair.against} picked the same setting, ${setting}, so the two cannot be told apart on any measure.`;
+    }
     return `Option ${pair.scenario} and option ${pair.against} cannot be told apart yet on any measure; more repeat runs would tell.`;
   }
   // Each option's own mean, as its key numbers show it; the paired difference only says
@@ -139,7 +158,7 @@ export function reportBlocks(
   for (const { scenario, search } of searchesOf(summary)) {
     const front = search.front;
     if (front !== null) {
-      heading(scenario === null ? "Trade-off" : `Trade-off in scenario ${scenario}`);
+      heading(scenario === null ? "Trade-off" : `Trade-off in option ${scenario}`);
       if (front.basis !== null) line(front.basis);
       for (const point of front.points) {
         const setting = point.variables
@@ -153,7 +172,7 @@ export function reportBlocks(
         line(`${setting}: ${values.join(", ")}`);
       }
     }
-    heading(scenario === null ? "All trials" : `All trials in scenario ${scenario}`);
+    heading(scenario === null ? "All trials" : `All trials in option ${scenario}`);
     if (search.selection !== null) line(`Selection: ${search.selection}`);
     for (const trial of search.trials) {
       const values = search.variables

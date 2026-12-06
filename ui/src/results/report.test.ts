@@ -1,5 +1,6 @@
 /** The PDF report's content (AKS-138). */
 import { describe, expect, it } from "vitest";
+import type { Summary } from "../api/types";
 import {
   frontSummary,
   LINE_FINDINGS,
@@ -124,6 +125,40 @@ describe('the comparison headline (#94; canvas-interactions.md "Results say why"
     expect(headline(LINE_FINDINGS, summary)).toBe(
       "Option faster and option default cannot be told apart yet on any measure; more " +
         "repeat runs would tell.",
+    );
+  });
+
+  it("says when the options' searches picked the same setting (issue 420)", () => {
+    const one = searchSummary();
+    const { search, ...rest } = one;
+    const summary: Summary = {
+      ...rest,
+      scenarios: {
+        one: (rest.scenarios as Record<string, unknown>).default,
+        three: (rest.scenarios as Record<string, unknown>).default,
+      },
+      searches: { one: structuredClone(search), three: structuredClone(search) },
+      differences: [
+        {
+          scenario: "three",
+          against: "one",
+          metrics: {
+            "till.wait.mean": { mean: 0, half_width: 0, unit: "s", n: 30, separated: false },
+          },
+        },
+      ],
+    };
+    expect(headline([], summary)).toBe(
+      "The searches in option three and option one picked the same setting, tills 2, so the " +
+        "two cannot be told apart on any measure.",
+    );
+    // Different settings, nothing told apart: more repeat runs may tell.
+    const other = structuredClone(summary);
+    const searches = other.searches as Record<string, { best: { set: unknown } }>;
+    if (searches.one) searches.one.best = { set: { tills: 3 } };
+    expect(headline([], other)).toBe(
+      "Option three and option one cannot be told apart yet on any measure; more repeat runs " +
+        "would tell.",
     );
   });
 
