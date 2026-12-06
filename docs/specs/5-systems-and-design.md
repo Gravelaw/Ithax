@@ -1,6 +1,6 @@
 # Spec 5: Systems and Design Optimization
 
-> Version 0.4 · detailed from the spec 5 research session and its council (#104); the ten owner decisions' defaults applied on 2026-11-18 · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
+> Version 0.7 · detailed from the spec 5 research session and its council (#104); the ten owner decisions' defaults applied on 2026-11-18 · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
 
 Phase 2 adds four more ways of modelling and one layer above all engines: design optimization. That layer is what later lets a user optimize a machine across several kinds of physics.
 
@@ -296,6 +296,10 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 | Agent walkthroughs in the student and business-analyst roles (C1) build and run one model of each new domain | M29 | agent |
 
 ## Changes in this version
+
+2026-12-06, version 0.7, M23 (#438):
+
+- System dynamics types (#438): `stock`, `flow` and `auxiliary` with their expressions. A syntax error is E404 at the setting, with the character where parsing stopped; a call to a name that is not one of the six functions is E404 too. E152 covers a `quantity` parameter in an expression, whose numbers are plain, rates per `time_unit`. A flow's `from` or `to` that names no stock is E124, as any setting naming a component of the wrong type; `null` is outside the model. E405 names the loop found in each graph (`docs/decisions/2026-12-06-system-dynamics-expressions.md`).
 
 2026-12-06, version 0.4, M23 (#285; the parallel record `docs/decisions/2026-12-06-parallel-m21-m22-m23.md`):
 

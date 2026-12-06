@@ -1,6 +1,6 @@
 # Spec 1: Model Format and Engine Contract
 
-> Version 1.33 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.39 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 A model is one JSON file that passes a published schema. Every engine is a plugin that implements the same five functions. The interface, the engines and any AI assistant all work through these two contracts.
 
@@ -301,7 +301,7 @@ Every issue is one object:
 | E102 | meaning | No single engine for this `domain` |
 | E110 | meaning | Duplicate identifier |
 | E111 | meaning | Identifier does not match the pattern |
-| E112 | meaning | Reserved identifier used (`model` or `optimizer` as a component id, `default` as a scenario id) |
+| E112 | meaning | Reserved identifier used (`model` or `optimizer` as a component id, `default` as a scenario id; in `system_dynamics` also `time` and the expression functions `min`, `max`, `exp`, `ln`, `abs` and `if_then_else`, spec 5) |
 | E120 | meaning | Unknown component type |
 | E121 | meaning | Unknown setting for this component type (an unknown key inside `params`, or inside an object setting such as a shift); also a key of a branch's `weights` that is not one of its `routes` |
 | E122 | meaning | Required setting missing (also a required key of an object setting); also a route of a branch with `weights` that has no weight |
@@ -649,3 +649,4 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-12-06, the remote target's research (#431; M22): "Research before building" says the Phase 2 remote submission item is done, with the research note and the decision record that chose the system's OpenSSH client over an SSH library. Version 1.31.
 - 2026-12-06, the remote host's side (#433; M22): "Run targets" describes `python -m ithax.runs.remote_host` and its commands `check`, `run`, `send` and `remove`. Version 1.32.
 - 2026-12-06, the stepped domains (#437; spec 5, owner decision #234 items 1 and 4; M23): format 0.17 (the orchestrating session's number). "Top-level keys" adds the domains `system_dynamics` and `agent` and `time_unit`; "Experiments" adds `time_step`, spec 5's exact step checks (E401, E407) and default `record_interval`, and says which keys a domain does not allow; "Versioning" makes this reader 0.17. "Validation issues" widens E100 (a key inside an experiment its domain does not allow, and the new domains in an older minor) and E170 (a `time_step` not above 0 s), and points to spec 5 for E400 to E449. Version 1.33.
+- 2026-12-06, system dynamics types (#438; spec 5 "System dynamics"; M23): no format change beyond 0.17, whose `domain` gate covers the new types. "Validation issues" widens E112 to `time` and the expression function names in `system_dynamics`; E124 covers a flow's `from` or `to` that names no stock, and E123 an expression that is not text; E403 to E405 are spec 5's. Version 1.39.
