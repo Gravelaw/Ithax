@@ -5,10 +5,12 @@
 import io
 import json
 import os
+import signal
 import subprocess
 import sys
 import tarfile
 import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -150,6 +152,9 @@ def test_run_refuses_what_it_cannot_use(tmp_path: Path) -> None:
     code = main(["run", str(tmp_path / "a"), "--grace", "-1"], stdin=io.BytesIO(), stderr=err)
     assert code == EXIT_USAGE and "--grace" in err.getvalue()
     err = io.StringIO()
+    code = main(["run", str(tmp_path / "a"), "--lease", "0"], stdin=io.BytesIO(), stderr=err)
+    assert code == EXIT_USAGE and "--lease" in err.getvalue()
+    err = io.StringIO()
     assert main(["run", str(tmp_path / "a")], stdin=io.BytesIO(b"x\n"), stderr=err) == 2
     assert "cannot receive the run" in err.getvalue()
     (tmp_path / "taken").mkdir()
@@ -208,15 +213,140 @@ def test_the_module_runs_as_a_subprocess_and_guards_its_entry_point() -> None:
     assert 'if __name__ == "__main__":\n    raise SystemExit(main())\n' in source
 
 
-def test_the_input_watch_ends_at_the_end_of_its_stream() -> None:
-    ended = threading.Event()
-    remote_host._watch_input(io.BytesIO(b"x" * 10_000), ended).join(5)
-    assert ended.is_set()
+def test_a_finished_run_exits_cleanly_while_its_input_is_open(tmp_path: Path) -> None:
+    """The run's helper ends with the worker's status, not an abort, although its input
+    is still open and being read (seen as status 134 before the watch read the
+    descriptor)."""
+    engine = prepared_engine_folder(tmp_path, coffee_shop())
+    helper = subprocess.Popen(
+        [sys.executable, "-m", "ithax.runs.remote_host", "run", str(tmp_path / "host")],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert helper.stdin is not None
+    helper.stdin.write(framed(run_archive(engine)))
+    helper.stdin.flush()
+    try:
+        # Not communicate(): it would close standard input, which cancels the run.
+        assert helper.wait(timeout=120) == EXIT_DONE
+    finally:
+        helper.kill()
+    assert helper.stdout is not None and helper.stderr is not None
+    out, err = helper.stdout.read(), helper.stderr.read()
+    helper.stdin.close()
+    helper.stdout.close()
+    helper.stderr.close()
+    assert b"Fatal Python error" not in err
+    assert [json.loads(line)["fraction"] for line in out.splitlines()] == [0.5, 1.0]
 
 
-def test_the_input_watch_ends_on_a_closed_stream() -> None:
-    stream = io.BytesIO(b"left over")
-    stream.close()
-    ended = threading.Event()
-    remote_host._watch_input(stream, ended).join(5)
-    assert ended.is_set()
+# --- every way a run is stopped (the review of #453: one stop path, checked as a table) ----
+
+
+def run_folder_processes(folder: Path) -> list[int]:
+    """The live processes whose command line names ``folder``: the run's worker."""
+    found = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            command = (entry / "cmdline").read_bytes()
+            state = (entry / "stat").read_text().rsplit(")", 1)[1].split()[0]
+        except OSError:
+            continue
+        if str(folder).encode() in command and state != "Z":
+            found.append(int(entry.name))
+    return found
+
+
+STOPS = ["end of input", "silent input", "SIGTERM", "SIGINT", "SIGHUP"]
+
+
+@pytest.mark.parametrize("stop", STOPS)
+def test_every_stop_ends_the_worker_and_leaves_no_process(tmp_path: Path, stop: str) -> None:
+    """``run`` stops its worker, and nothing of the run is left, however it is stopped:
+    the input ends, the input goes silent past the lease (a dropped connection, the review
+    of #448), or the helper gets TERM, INT or HUP (the review of #453)."""
+    engine = prepared_engine_folder(tmp_path, coffee_shop(length="2000 h", replications=30))
+    folder = tmp_path / "host"
+    lease = "1" if stop == "silent input" else "600"
+    helper = subprocess.Popen(
+        [sys.executable, "-m", "ithax.runs.remote_host", "run", str(folder), "--lease", lease],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert helper.stdin is not None and helper.stdout is not None and helper.stderr is not None
+    try:
+        helper.stdin.write(framed(run_archive(engine)))
+        helper.stdin.flush()
+        if stop != "silent input":  # with a 1 s lease it may stop before reporting
+            first = json.loads(helper.stdout.readline())  # the worker is running
+            assert first["type"] == "progress" and first["fraction"] < 1
+        if stop == "end of input":
+            helper.stdin.close()
+        elif stop.startswith("SIG"):
+            helper.send_signal(getattr(signal, stop))
+        assert helper.wait(timeout=30) == EXIT_CANCELLED
+        errors = helper.stderr.read().decode()
+    finally:
+        helper.kill()
+        helper.wait(10)
+        for stream in (helper.stdin, helper.stdout, helper.stderr):
+            stream.close()
+    assert "stopping the worker" in errors
+    assert (folder / "engine" / CANCEL_FILE).exists()
+    assert run_folder_processes(folder) == []
+
+
+def test_reads_renew_the_lease_and_silence_past_it_stops() -> None:
+    now = [0.0]
+    stop = remote_host._Stop(10.0, clock=lambda: now[0])
+    reading, writing = os.pipe()
+    with os.fdopen(writing, "wb") as sink, os.fdopen(reading, "rb") as source:
+        thread = stop.watch(source)
+        now[0] = 8.0
+        sink.write(b"\n")
+        sink.flush()
+        deadline = time.monotonic() + 5
+        while stop._heard != 8.0 and time.monotonic() < deadline:  # bound: 5 s
+            time.sleep(0.01)  # sleep: polling for the watch thread, with a deadline
+        now[0] = 17.0
+        assert not stop.due()  # 9 s since the last read
+        now[0] = 18.5
+        assert stop.due() and stop.reason == "no input for 10 s"
+        sink.close()
+        thread.join(5)
+    stop.set("the input ended")
+    assert stop.reason == "no input for 10 s"  # the first reason stays
+
+
+def test_an_in_memory_input_is_read_to_its_end() -> None:
+    stop = remote_host._Stop(60.0)
+    stop.watch(io.BytesIO(b"x" * 10_000)).join(5)
+    assert stop.event.is_set() and stop.reason == "the input ended"
+    closed = io.BytesIO(b"left over")
+    closed.close()
+    stop = remote_host._Stop(60.0)
+    stop.watch(closed).join(5)
+    assert stop.reason == "the input ended"
+
+
+def test_signals_are_set_only_from_the_main_thread_and_restored() -> None:
+    stop = remote_host._Stop(60.0)
+    before = signal.getsignal(signal.SIGTERM)
+    with stop.on_signals():
+        assert signal.getsignal(signal.SIGTERM) == stop._on_signal
+        stop._on_signal(signal.SIGHUP, None)
+    assert signal.getsignal(signal.SIGTERM) == before
+    assert stop.reason == "signal SIGHUP"
+
+    def elsewhere() -> None:
+        with remote_host._Stop(60.0).on_signals():
+            pass
+
+    thread = threading.Thread(target=elsewhere)
+    thread.start()
+    thread.join(5)
+    assert signal.getsignal(signal.SIGTERM) == before

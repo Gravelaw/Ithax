@@ -9,15 +9,18 @@ starts in (the home folder).
 - ``check``: prints ``{"product_version", "engines", "cores"}`` as one JSON line: this
   host's Ithax version, its installed engine adapters with their versions, and its
   processor count. The service compares the versions with its own before it creates a run.
-- ``run <folder> [--workers N] [--grace S]``: reads one archive from standard input, the
+- ``run <folder> [--workers N] [--grace S] [--lease L]``: reads one archive from standard input, the
   length in bytes as decimal digits and a newline, then a tar archive of that length
   holding ``manifest.json`` and ``engine/``, and extracts it into ``<folder>``, which must
   not exist yet. It then runs ``python -m ithax.runs.worker <folder>/engine --workers N``,
   whose progress and issue lines and exit status pass through unchanged, in a process group
-  of its own. When standard input ends while the worker runs (the service cancelled the run,
-  or the connection or the service went), it creates ``CANCEL`` in ``engine/``, gives the
-  worker ``S`` seconds (default 5, the cancel grace) and then ends the worker's group. The
-  group is ended whenever the worker ends, so nothing an engine started outlives the run.
+  of its own. It stops the worker when standard input ends (the service cancelled the run,
+  or the connection or the service went), when standard input stays silent for longer than
+  ``L`` seconds (default 60; the service writes a line every few seconds, so a connection
+  that dropped without closing is noticed), or when this process gets SIGTERM, SIGINT or
+  SIGHUP: it creates ``CANCEL`` in ``engine/``, gives the worker ``S`` seconds (default 5,
+  the cancel grace) and then kills it. The worker's group is ended whenever the worker
+  ends, so nothing an engine started outlives the run.
 - ``send <folder>``: writes ``<folder>/engine/`` to standard output as a tar archive whose
   members are under ``engine/``, then removes ``<folder>``.
 - ``remove <folder>``: removes ``<folder>`` and everything in it, if it exists.
@@ -36,13 +39,15 @@ import functools
 import io
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tarfile
 import threading
-from collections.abc import Callable, Mapping, Sequence
+import time
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import BinaryIO, TextIO
+from typing import Any, BinaryIO, TextIO
 
 import ithax
 from ithax.engines.adapter import EngineAdapter
@@ -56,6 +61,8 @@ __all__ = [
     "CANCEL_GRACE_S",
     "EXIT_KILLED",
     "KILL_WAIT_S",
+    "LEASE_S",
+    "STOP_SIGNALS",
     "check_line",
     "main",
     "pack",
@@ -71,6 +78,9 @@ ARCHIVE_LIMIT = 2**32
 CANCEL_GRACE_S = 5.0
 #: How long the group's members may take to end after SIGTERM, and after SIGKILL.
 KILL_WAIT_S = 2.0
+#: How long ``run``'s input may stay silent before the run is stopped: the service writes a
+#: line at least every few seconds while it runs (the review of #448).
+LEASE_S = 60.0
 #: How often ``run`` looks at the worker and at its input.
 POLL_S = 0.05
 #: The exit status of ``run`` when its worker outlived SIGKILL (128 + 9, as a shell says).
@@ -127,18 +137,75 @@ def _host_folder(text: str) -> Path:
     return Path(os.path.expanduser(text))
 
 
-def _watch_input(stream: BinaryIO, ended: threading.Event) -> threading.Thread:
-    """A thread that sets ``ended`` once ``stream`` reaches its end."""
+#: The signals that stop a run as the end of its input does.
+STOP_SIGNALS = tuple(
+    getattr(signal, name) for name in ("SIGTERM", "SIGINT", "SIGHUP") if hasattr(signal, name)
+)
 
-    def drain() -> None:
+
+class _Stop:
+    """Every way a remote run is told to stop, in one place (the review of #453): the end
+    of its input (a cancel, a closed connection or a stopped service), its input silent for
+    longer than ``lease_s`` (a connection dropped without being closed, which sshd may never
+    notice), and SIGTERM, SIGINT or SIGHUP to this process. Each sets ``event`` with a
+    ``reason``; ``run_worker`` then cancels the worker and ends its group."""
+
+    def __init__(self, lease_s: float, clock: Callable[[], float] = time.monotonic) -> None:
+        self.event = threading.Event()
+        self.reason = ""
+        self._lease_s = lease_s
+        self._clock = clock
+        self._heard = clock()
+
+    def set(self, reason: str) -> None:
+        if not self.event.is_set():
+            self.reason = reason
+            self.event.set()
+
+    def due(self) -> bool:
+        """Whether the run must stop: told to, or its input silent past the lease."""
+        if not self.event.is_set() and self._clock() - self._heard > self._lease_s:
+            self.set(f"no input for {self._lease_s:g} s")
+        return self.event.is_set()
+
+    def watch(self, stream: BinaryIO) -> threading.Thread:
+        """A thread that reads ``stream`` to its end; each read renews the lease. A stream
+        with a file descriptor is read through it, without the buffered stream's lock, which
+        a thread still reading would hold while the interpreter shuts down."""
+        thread = threading.Thread(
+            target=self._drain, args=(stream,), name="ithax-remote-input", daemon=True
+        )
+        thread.start()
+        return thread
+
+    def _drain(self, stream: BinaryIO) -> None:
         with contextlib.suppress(OSError, ValueError):  # a closed stream is an end too
-            while stream.read(4096):  # bound: the stream's end
-                pass
-        ended.set()
+            try:
+                descriptor = stream.fileno()
+            except (OSError, ValueError):  # no descriptor: an in-memory stream
+                read: Callable[[], bytes] = functools.partial(stream.read, 4096)
+            else:
+                read = functools.partial(os.read, descriptor, 4096)
+            while read():  # bound: the stream's end
+                self._heard = self._clock()
+        self.set("the input ended")
 
-    thread = threading.Thread(target=drain, name="ithax-remote-input", daemon=True)
-    thread.start()
-    return thread
+    @contextlib.contextmanager
+    def on_signals(self) -> Iterator[None]:
+        """While inside, ``STOP_SIGNALS`` set the stop instead of ending this process,
+        whose worker would outlive it; the previous handlers come back after."""
+        previous: dict[int, Any] = {}
+        try:
+            for number in STOP_SIGNALS:
+                with contextlib.suppress(ValueError):  # not the main thread: none to set
+                    previous[number] = signal.signal(number, self._on_signal)
+            yield
+        finally:
+            for number, handler in previous.items():
+                signal.signal(number, handler)
+
+    def _on_signal(self, number: int, _frame: object) -> None:
+        self.set(f"signal {signal.Signals(number).name}")
 
 
 def _start_worker(engine: Path, workers: int) -> subprocess.Popen[bytes]:
@@ -150,21 +217,29 @@ def _start_worker(engine: Path, workers: int) -> subprocess.Popen[bytes]:
 
 
 def run_worker(
-    engine: Path, workers: int, grace_s: float, stream: BinaryIO, log: Callable[[str], None]
+    engine: Path,
+    workers: int,
+    grace_s: float,
+    stream: BinaryIO,
+    log: Callable[[str], None],
+    lease_s: float = LEASE_S,
 ) -> int:
-    """Runs the worker in ``engine`` until it ends; an end of ``stream`` cancels it. Returns
-    its exit status, 128 plus the signal's number for a worker a signal ended."""
-    worker = _start_worker(engine, workers)
-    ended = threading.Event()
-    _watch_input(stream, ended)
-    try:
-        while worker.poll() is None:  # bound: the worker's end; an end of input stops it
-            if ended.wait(POLL_S):
-                _cancel(worker, engine, grace_s)
-                break
-        return _status(worker.returncode)
-    finally:
-        end_group(worker.pid, KILL_WAIT_S, KILL_WAIT_S, log)
+    """Runs the worker in ``engine`` until it ends; a stop (``_Stop``: the end of
+    ``stream``, ``stream`` silent for ``lease_s``, or a stop signal) cancels it. Returns its
+    exit status, 128 plus the signal's number for a worker a signal ended."""
+    stop = _Stop(lease_s)
+    with stop.on_signals():
+        worker = _start_worker(engine, workers)
+        stop.watch(stream)
+        try:
+            while worker.poll() is None:  # bound: the worker's end; a stop ends it
+                if stop.event.wait(POLL_S) or stop.due():
+                    log(f"stopping the worker: {stop.reason}")
+                    _cancel(worker, engine, grace_s)
+                    break
+            return _status(worker.returncode)
+        finally:
+            end_group(worker.pid, KILL_WAIT_S, KILL_WAIT_S, log)
 
 
 def _cancel(worker: subprocess.Popen[bytes], engine: Path, grace_s: float) -> None:
@@ -187,8 +262,8 @@ def _status(code: int | None) -> int:
 
 def _run(arguments: argparse.Namespace, stdin: BinaryIO, err: TextIO) -> int:
     folder = _host_folder(arguments.folder)
-    if arguments.workers < 1 or arguments.grace < 0:
-        print("--workers must be 1 or more and --grace 0 or more", file=err)
+    if arguments.workers < 1 or arguments.grace < 0 or not arguments.lease > 0:
+        print("--workers must be 1 or more, --grace 0 or more and --lease above 0", file=err)
         return EXIT_USAGE
     try:
         data = read_archive(stdin)
@@ -199,7 +274,8 @@ def _run(arguments: argparse.Namespace, stdin: BinaryIO, err: TextIO) -> int:
         return EXIT_USAGE
 
     log = functools.partial(print, file=err, flush=True)
-    return run_worker(folder / "engine", arguments.workers, arguments.grace, stdin, log)
+    engine = folder / "engine"
+    return run_worker(engine, arguments.workers, arguments.grace, stdin, log, arguments.lease)
 
 
 def _send(arguments: argparse.Namespace, stdout: BinaryIO, err: TextIO) -> int:
@@ -229,6 +305,7 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("folder")
     run.add_argument("--workers", type=int, default=1)
     run.add_argument("--grace", type=float, default=CANCEL_GRACE_S)
+    run.add_argument("--lease", type=float, default=LEASE_S)
     commands.add_parser("send", help="write engine/ to standard output").add_argument("folder")
     commands.add_parser("remove", help="remove a run's folder").add_argument("folder")
     return parser
