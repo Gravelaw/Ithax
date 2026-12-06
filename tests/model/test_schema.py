@@ -531,7 +531,7 @@ def test_scenario_needs_id_and_set() -> None:
         (("meta",), "'meta'", "name, description, author, template"),
         (("components", 1), "Component 'till'", "id, type, params, label, ui"),
         (("connections", 0), "Connection 1", "from, to"),
-        (("parameters", "tills"), "Parameter 'tills'", "value, type, min, max, description"),
+        (("parameters", "tills"), "Parameter 'tills'", "value, type, min, max, unit, description"),
         (
             ("experiments", 0),
             "Experiment 'base'",

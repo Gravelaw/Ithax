@@ -22,6 +22,7 @@ from ithax.model.issues import Issue
 from ithax.model.model import (
     Component,
     Model,
+    Parameter,
     ParameterValue,
     ParamRef,
     Scalar,
@@ -47,6 +48,7 @@ from ithax.model.validation._common import (
     _Use,
     _value_text,
     _words,
+    parameter_dimension,
 )
 
 _TAKES: dict[Expects, str] = {
@@ -274,6 +276,12 @@ def reference_issues(model: Model) -> list[Issue]:
                         slot.component,
                     )
                 )
+            elif (
+                parameter.type == "quantity"
+                and slot.expects == "quantity"
+                and parameter_dimension(parameter) is not slot.dimension
+            ):
+                issues.append(_dimension_issue(slot, name, parameter))
             elif parameter.type not in _FITS[slot.expects]:
                 types = _words(_FITS[slot.expects])
                 issues.append(
@@ -289,6 +297,25 @@ def reference_issues(model: Model) -> list[Issue]:
                     )
                 )
     return issues
+
+
+def _dimension_issue(slot: _Slot, name: str, parameter: Parameter) -> Issue:
+    """E152 for a ``quantity`` parameter whose unit's dimension does not fit the place
+    (format 0.17; spec 5, #437): a rate where a time is taken, or the reverse."""
+    has = _DIMENSION_WORDS[parameter_dimension(parameter)]
+    takes = _DIMENSION_WORDS[slot.dimension]
+    unit = f"its 'unit' is {_quote(parameter.unit)}" if parameter.unit else "it has no 'unit'"
+    return _issue(
+        "E152",
+        slot.at,
+        f"{_sentence(slot.where)} refers to the parameter {_quote(name)}, which is {has} "
+        f"({unit}); this place takes {takes}.",
+        f"Give {_quote(name)} a 'unit' of {takes}, or refer to another parameter.",
+        slot.component,
+    )
+
+
+_DIMENSION_WORDS = {Dimension.TIME: "a time", Dimension.RATE: "a rate"}
 
 
 def range_issues(model: Model) -> list[Issue]:
@@ -352,10 +379,10 @@ def _slot_issues(model: Model, slots: Sequence[_Slot]) -> list[Issue]:
         bounded = spec is not None and (spec.minimum is not None or spec.maximum is not None)
         if spec is None or not bounded:
             continue
-        rule = _range_rule(spec, slot.expects)
+        rule = _range_rule(spec, slot.expects, slot.dimension)
         failure = _first_failure(model, [slot.value], _within(spec))
         if failure is not None:
-            shown = _shown(failure[0][0], slot.expects)
+            shown = _shown(failure[0][0], slot.expects, slot.dimension)
             issues.append(
                 _issue(
                     "E123",
@@ -383,7 +410,8 @@ def _beyond_floats(model: Model, slot: _Slot) -> Issue | None:
     return _issue(
         "E123",
         slot.at,
-        f"{_sentence(slot.where)} is {_shown(failure[0][0], slot.expects)}{failure[1]}, beyond "
+        f"{_sentence(slot.where)} is {_shown(failure[0][0], slot.expects, slot.dimension)}"
+        f"{failure[1]}, beyond "
         "the largest number a float holds (about 1.8e308).",
         "Use a number below 1.8e308.",
         slot.component,
@@ -513,14 +541,14 @@ def _within(spec: SettingSpec) -> Callable[[list[int | float]], bool]:
     return lambda numbers: low(numbers) and below(numbers[0])
 
 
-def _range_rule(spec: SettingSpec, expects: Expects) -> str:
+def _range_rule(spec: SettingSpec, expects: Expects, dimension: Dimension) -> str:
     """The range a setting takes, as a message says it: ``at least 0 and below 1``."""
     parts: list[str] = []
     if spec.minimum is not None:
-        bound = _shown(spec.minimum, expects)
+        bound = _shown(spec.minimum, expects, dimension)
         parts.append(f"above {bound}" if spec.exclusive_minimum else f"at least {bound}")
     if spec.maximum is not None:
-        bound = _shown(spec.maximum, expects)
+        bound = _shown(spec.maximum, expects, dimension)
         parts.append(f"below {bound}" if spec.exclusive_maximum else f"at most {bound}")
     return " and ".join(parts)
 
