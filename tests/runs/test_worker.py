@@ -4,6 +4,7 @@
 import io
 import json
 import multiprocessing
+import signal
 import subprocess
 import sys
 import threading
@@ -275,3 +276,21 @@ def test_the_subprocess_stops_soon_after_cancel_appears(tmp_path: Path) -> None:
 def test_the_module_guards_its_entry_point() -> None:
     source = Path(worker.__file__).read_text(encoding="utf-8")
     assert 'if __name__ == "__main__":\n    raise SystemExit(main())\n' in source
+
+
+def test_sigint_is_held_while_a_worker_starts_and_released_in_it() -> None:
+    """#459: the starting thread blocks SIGINT around the worker's start, and the worker
+    gives SIGINT its default action and unblocks it, so a SIGINT ends it as SIGTERM does."""
+    from ithax.runs.worker import interrupts_held, release_interrupts
+
+    before = signal.pthread_sigmask(signal.SIG_BLOCK, [])
+    previous = signal.getsignal(signal.SIGINT)
+    try:
+        with interrupts_held():
+            assert signal.SIGINT in signal.pthread_sigmask(signal.SIG_BLOCK, [])
+            release_interrupts()
+            assert signal.SIGINT not in signal.pthread_sigmask(signal.SIG_BLOCK, [])
+            assert signal.getsignal(signal.SIGINT) == signal.SIG_DFL
+    finally:
+        signal.signal(signal.SIGINT, previous)
+    assert signal.pthread_sigmask(signal.SIG_BLOCK, []) == before

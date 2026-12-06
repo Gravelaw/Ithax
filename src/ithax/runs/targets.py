@@ -89,7 +89,7 @@ from ithax.runs.search import optimizer_record, search_method
 from ithax.runs.snapshots import ColumnSnapshot, read_columns, with_columns, write_snapshots
 from ithax.runs.states import FINAL_STATES, JobState, check_move
 from ithax.runs.tables import write_summary, write_tables
-from ithax.runs.worker import child_main
+from ithax.runs.worker import child_main, interrupts_held
 
 __all__ = [
     "CANCEL_GRACE_S",
@@ -632,7 +632,8 @@ class LocalRun:
             name=f"ithax-run-{self.run_id}",
         )
         try:
-            worker.start()
+            with interrupts_held():  # a SIGINT ends the worker, never as an exception (#459)
+                worker.start()
         except Exception:  # no process, file or memory left to start one
             send.close()
             receive.close()
