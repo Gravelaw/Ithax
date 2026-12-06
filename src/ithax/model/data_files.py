@@ -50,6 +50,7 @@ __all__ = [
     "MAX_CELLS",
     "MAX_COLUMN_NAME",
     "MAX_FILE_BYTES",
+    "MAX_NAME_BYTES",
     "MAX_NAME_LENGTH",
     "MAX_RECORDS",
     "MAX_UNPACKED_BYTES",
@@ -85,6 +86,9 @@ MAX_RECORDS = 1_048_576
 MAX_CELLS = 10_000_000
 #: The longest file name and column name.
 MAX_NAME_LENGTH = 100
+#: The most UTF-8 bytes a file name may take: a file system takes 255, and a name leaves
+#: room for what is appended to it (review of PR #480).
+MAX_NAME_BYTES = 200
 MAX_COLUMN_NAME = 200
 #: How many records the preview holds.
 PREVIEW_RECORDS = 10
@@ -161,6 +165,12 @@ def file_name_problem(name: str) -> str | None:
     name = normal_file_name(name)
     if len(name) > MAX_NAME_LENGTH:
         return f"The file name is {len(name)} characters long; at most {MAX_NAME_LENGTH} are taken."
+    size = len(name.encode("utf-8"))
+    if size > MAX_NAME_BYTES:
+        return (
+            f"The file name is {size} bytes in UTF-8; at most {MAX_NAME_BYTES} bytes are "
+            "taken, so a name in a script of three-byte letters is shorter."
+        )
     allowed = all(_name_character(char) or char in _NAME_MARKS for char in name)
     first = unicodedata.category(name[0])[0] in ("L", "N")
     if not (allowed and first and name.casefold().endswith(_EXTENSIONS)):

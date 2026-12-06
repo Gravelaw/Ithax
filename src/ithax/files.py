@@ -5,7 +5,7 @@ fails leaves the old file and no temporary behind.
 
 ``atomic_write`` takes the new bytes; ``atomic_write_with`` takes a writer for formats whose
 library writes to a path itself (Parquet, SQLite). The temporary file is
-``.<name>.<pid>.<thread>.tmp`` beside the target (``temporary_path``), so two writers never
+``.<hash of name>.<pid>.<thread>.tmp`` beside the target (``temporary_path``), so two writers never
 share one. With ``mode``, the file is created with exactly that mode, whatever the umask;
 without, it gets what ``open`` gives. Ruff's ``banned-api`` sends every other
 ``os.replace`` and ``os.rename`` here, and ``tests/test_conventions.py`` the method forms.
@@ -18,6 +18,7 @@ and roll-back are its own.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import os
 import threading
 from collections.abc import Callable
@@ -27,11 +28,17 @@ __all__ = ["atomic_write", "atomic_write_with", "sync_folder", "temporary_path",
 
 #: The mode a new file is created with when none is asked for, before the umask.
 _OPEN_MODE = 0o666
+# How many hexadecimal digits of the target name's hash a temporary name carries.
+_TAG_LENGTH = 16
 
 
 def temporary_path(path: Path) -> Path:
-    """The temporary file beside ``path`` that this process and thread write first."""
-    return path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    """The temporary file beside ``path`` that this process and thread write first. Its
+    name is short whatever ``path``'s is, so a long target name (200 UTF-8 bytes) does not
+    make it longer than a file system takes; the target name's hash keeps two targets in
+    one folder apart (review of PR #480)."""
+    tag = hashlib.sha256(path.name.encode("utf-8")).hexdigest()[:_TAG_LENGTH]
+    return path.with_name(f".{tag}.{os.getpid()}.{threading.get_ident()}.tmp")
 
 
 def _sync(path: Path) -> None:

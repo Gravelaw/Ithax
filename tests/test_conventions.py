@@ -1036,3 +1036,36 @@ def test_tracked_venvs_finds_a_link_or_a_folder_at_any_depth() -> None:
         ".venv",
         "ui/.venv/bin/python",
     ]
+
+
+# --- a data file is opened at its stored name (review of PR #480) --------------------------
+
+DATA_FILE_MODULES = ("model/data.py", "service/data_store.py", "runs/snapshots.py")
+# A join onto a data folder in code: ``folder / x`` or ``....folder / x`` (spaced, as ruff
+# formats it; a docstring's ``folder/data/...`` is a description, not a join).
+DATA_JOIN = re.compile(r"\bfolder / ([A-Za-z_][\w.]*)")
+# What such a join may name: the stored name from the index, or the index file.
+DATA_JOIN_ALLOWED = {"stored", "INDEX_FILE", "DATA_FOLDER"}
+
+
+def unresolved_data_joins(text: str) -> list[str]:
+    """The operands joined onto a ``folder`` that are not a resolved, stored name."""
+    return [name for name in DATA_JOIN.findall(text) if name not in DATA_JOIN_ALLOWED]
+
+
+def test_data_files_are_opened_at_their_stored_names() -> None:
+    """A model's ``data.file`` may be spelled decomposed or in another case; a path joined
+    from it as written misses the stored file on Linux. Every data path is joined from the
+    stored name that ``DataIndex.file``/``path`` or the import resolve."""
+    found = {
+        module: unresolved_data_joins((SRC / module).read_text("utf-8"))
+        for module in DATA_FILE_MODULES
+    }
+    assert {module: names for module, names in found.items() if names} == {}
+
+
+def test_unresolved_data_joins_finds_a_name_as_written() -> None:
+    assert unresolved_data_joins("raw = (folder / name).read_bytes()\n") == ["name"]
+    assert unresolved_data_joins("p = data.folder / reference.file\n") == ["reference.file"]
+    assert unresolved_data_joins("return self.folder / stored\n") == []
+    assert unresolved_data_joins("index = folder / INDEX_FILE\n") == []

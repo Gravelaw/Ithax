@@ -151,10 +151,24 @@ class DataIndex:
         object.__setattr__(self, "files", MappingProxyType(dict(self.files)))
 
     def file(self, name: str) -> DataFile | None:
-        """The imported file called ``name``, or ``None`` when the index has none. The name
-        is compared composed, as it is stored, so a model's ``data.file`` written with a
-        decomposed letter still names it (#260)."""
-        return self.files.get(normal_file_name(name))
+        """The imported file ``name`` names, or ``None`` when the index has none. The name
+        is compared composed and case-folded, as the import compares names (#260; review of
+        PR #480), so a model's ``data.file`` written decomposed or in another case still
+        names it. Every use of a file's bytes goes through here and ``path``."""
+        wanted = normal_file_name(name).casefold()
+        return next(
+            (entry for stored, entry in self.files.items() if stored.casefold() == wanted), None
+        )
+
+    def path(self, name: str) -> Path | None:
+        """The file ``name`` names, at its stored name in ``data/`` (``file``), or ``None``
+        when the index has none: the one place a data file's path is made (review of PR
+        #480: a path joined from a name as written misses the stored file)."""
+        entry = self.file(name)
+        if entry is None or self.folder is None:
+            return None
+        stored = entry.name
+        return self.folder / stored
 
     def entries(self) -> tuple[DataFile, ...]:
         """The imported files in the index's order (the order first imported)."""
@@ -162,13 +176,13 @@ class DataIndex:
 
     def current_sha256(self, name: str) -> str | None:
         """The SHA-256 of ``data/<name>`` as it is now, or ``None`` when the index has no
-        such file, or it is no longer a readable file in the folder. The name is compared
-        composed, as ``file`` compares it (#260)."""
-        name = normal_file_name(name)
-        if self.folder is None or name not in self.files:
+        such file, or it is no longer a readable file in the folder. The name is resolved
+        as ``file`` resolves it."""
+        path = self.path(name)
+        if path is None:
             return None
         try:
-            return file_sha256(self.folder / name)
+            return file_sha256(path)
         except OSError:
             return None
 

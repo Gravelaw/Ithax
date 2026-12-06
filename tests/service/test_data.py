@@ -199,6 +199,35 @@ def test_a_non_ascii_name_is_imported_and_kept_composed(client: TestClient) -> N
     refusal(upload(client, pid, "ZEIT\u00c4.CSV", b"x\n3\n"), 400, "E184", "/file")
 
 
+@pytest.mark.parametrize("spelling", ["zeita\u0308.csv", "ZEIT\u00c4.CSV"])
+def test_each_data_route_takes_any_spelling_of_a_stored_name(
+    client: TestClient, spelling: str
+) -> None:
+    """Review of PR #480: fit and delete find the stored ``zeitä.csv`` by any spelling."""
+    pid = project(client)
+    upload(client, pid, "zeit\u00e4.csv", exponential_column(), {"gap": "min"})
+    fitted = client.post(f"/v1/projects/{pid}/data/{spelling}/fit", json={"column": "gap"})
+    assert fitted.status_code == 200, fitted.text
+    removed = client.delete(f"/v1/projects/{pid}/data/{spelling}")
+    assert removed.status_code == 200, removed.text
+    assert data_listing(folder_of(client, pid)) == [INDEX_FILE]
+
+
+def test_a_name_past_two_hundred_bytes_is_e184_and_one_at_the_limit_imports(
+    client: TestClient,
+) -> None:
+    """Review of PR #480: 80 three-byte letters and .csv is 84 characters but 244 bytes;
+    its staging file went past ext4's 255 bytes (E186). It is now E184 naming the byte
+    limit, and a name of 200 bytes, whose staging name no longer carries it, imports."""
+    pid = project(client)
+    response = upload(client, pid, "\u65e5" * 80 + ".csv", b"x\n1\n")
+    refusal(response, 400, "E184", "/file")
+    assert "200 bytes" in response.text
+    name = "\u65e5" * 65 + "a.csv"
+    assert upload(client, pid, name, b"x\n1\n").status_code == 200
+    assert data_listing(folder_of(client, pid)) == sorted([name, INDEX_FILE])
+
+
 @pytest.mark.parametrize(
     "name",
     ["../escape.csv", "sub/a.csv", "sub\\a.csv", "con.csv", "a.txt", "", ".a.csv", "a\u200b.csv"],
@@ -444,7 +473,9 @@ def test_delete_removes_the_file_and_its_entry(client: TestClient) -> None:
     assert data_listing(folder_of(client, pid)) == ["b.csv", INDEX_FILE]
 
 
-@pytest.mark.parametrize("name", ["missing.csv", "A.csv", "index.json", "..", "%2E%2E"])
+# "A.csv" names the stored "a.csv": names are compared case-folded, as the import compares
+# them (review of PR #480); test_each_data_route_takes_any_spelling_of_a_stored_name.
+@pytest.mark.parametrize("name", ["missing.csv", "index.json", "..", "%2E%2E"])
 def test_delete_of_a_name_not_in_the_index_is_404(client: TestClient, name: str) -> None:
     pid = project(client)
     upload(client, pid, "a.csv", b"x\n1\n")

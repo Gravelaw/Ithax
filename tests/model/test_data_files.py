@@ -17,6 +17,7 @@ import pytest
 
 from ithax.model import data_files
 from ithax.model.data_files import (
+    MAX_NAME_BYTES,
     PREVIEW_RECORDS,
     UnreadableData,
     file_format,
@@ -131,6 +132,23 @@ def test_a_name_that_could_leave_data_or_clash_on_windows_is_refused(name: str) 
 
 def test_a_name_of_one_hundred_characters_is_the_longest() -> None:
     assert file_name_problem("a" * 96 + ".csv") is None
+
+
+def test_a_name_is_at_most_two_hundred_utf_8_bytes() -> None:
+    """Review of PR #480: 84 characters can be 244 bytes, past what a file system takes
+    once anything is appended; a name is also at most MAX_NAME_BYTES in UTF-8."""
+    at_limit = "\u65e5" * 65 + "a.csv"  # 195 + 5 = 200 bytes
+    assert len(at_limit.encode("utf-8")) == MAX_NAME_BYTES == 200
+    assert file_name_problem(at_limit) is None
+    over = "\u65e5" * 65 + "ab.csv"
+    assert len(over.encode("utf-8")) == 201
+    problem = file_name_problem(over)
+    assert problem is not None and "200 bytes" in problem
+    # At the character limit, made of four-byte letters (U+20000, a CJK letter).
+    four = "\U00020000" * 96 + ".csv"
+    assert len(four) == 100
+    four_problem = file_name_problem(four)
+    assert four_problem is not None and "bytes" in four_problem
 
 
 def test_the_format_follows_the_extension_in_any_case() -> None:

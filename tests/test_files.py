@@ -39,8 +39,19 @@ def test_the_temporary_is_beside_the_target_and_named_for_process_and_thread(
 ) -> None:
     temporary = temporary_path(tmp_path / "a.json")
     assert temporary.parent == tmp_path
-    assert temporary.name.startswith(f".a.json.{os.getpid()}.")
+    assert f".{os.getpid()}." in temporary.name and temporary.name.startswith(".")
     assert temporary.name.endswith(".tmp")
+
+
+def test_the_temporary_name_is_short_whatever_the_target_name(tmp_path: Path) -> None:
+    """Review of PR #480: a long target name (200 bytes) must not make a temporary name past
+    a file system's 255 bytes; two targets in one folder still have two temporaries."""
+    long = tmp_path / ("\u65e5" * 65 + "a.csv")
+    temporary = temporary_path(long)
+    assert len(temporary.name.encode("utf-8")) <= 64
+    assert temporary_path(tmp_path / "b.json") != temporary_path(tmp_path / "c.json")
+    atomic_write(long, b"x")
+    assert long.read_bytes() == b"x"
 
 
 def test_a_leftover_temporary_is_replaced(tmp_path: Path) -> None:
