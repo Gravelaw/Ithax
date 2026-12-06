@@ -194,7 +194,7 @@ def test_the_finding_names_the_front_and_how_it_was_decided(tmp_path: Path) -> N
     (finding,) = [f for f in find(outcome.summary, result.model) if f.rule == "optimization_result"]
     assert "The trade-off front holds 5 settings" in finding.text
     assert "tills = 1, tills = 2, tills = 3, tills = 4 and tills = 5" in finding.text
-    assert "this one is its best in till.wait.mean." in finding.text
+    assert "this one is its best in the average wait at till." in finding.text
     assert finding.text.endswith(pareto.front_basis(30))
     assert finding.evidence["front"] == [{"tills": t} for t in range(1, 6)]
 

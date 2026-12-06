@@ -11,6 +11,7 @@ import {
   percent,
   quantity,
   rangeText,
+  roomText,
   timeUnit,
   UNDEFINED,
   unitWords,
@@ -122,6 +123,19 @@ describe("metric names in words (#91)", () => {
     ["till.constructor", "till: constructor"],
   ])("%s reads %s", (metric, words) => {
     expect(metricWords(metric)).toBe(words);
+  });
+});
+
+describe("a limit's room left (issue 423)", () => {
+  it.each([
+    // HS71 on SCIP: fully used within the solver's tolerance
+    [{ tight: true, slack: -0.000000795 }, "0"],
+    [{ tight: true, slack: 5.7e-14 }, "0"],
+    [{ tight: false, slack: 30 }, "30"],
+    [{ tight: false, slack: 1234.567 }, "1,235"],
+    [{ tight: true, slack: null }, UNDEFINED],
+  ])("%j is %s", (limit, text) => {
+    expect(roomText(limit)).toBe(text);
   });
 });
 

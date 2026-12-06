@@ -2,10 +2,20 @@
 units; research note ``docs/research/spec-4-findings-wording.md``, decision 6; AKS-117)."""
 
 import math
+import re
+from pathlib import Path
 
 import pytest
 
-from ithax.findings.display import figures, percent, quantity, scaled, value_text
+from ithax.findings.display import (
+    STATISTICS,
+    figures,
+    metric_phrase,
+    percent,
+    quantity,
+    scaled,
+    value_text,
+)
 
 
 @pytest.mark.parametrize(
@@ -118,3 +128,37 @@ def test_a_stopped_solve_states_a_huge_gap_in_full() -> None:
     assert _stopped_text(1e307).endswith(",000% of the best possible.")
     assert "beyond any number" not in _stopped_text(1e307)
     assert "within 0.065% of" in _stopped_text(0.00065)
+
+
+# --- metrics in words (#419) ---------------------------------------------------------------
+
+UI_DISPLAY = Path(__file__).resolve().parents[2] / "ui" / "src" / "results" / "display.ts"
+
+
+def ui_statistics() -> dict[str, str]:
+    """The interface's ``STATISTICS`` table, read from ``ui/src/results/display.ts``."""
+    text = UI_DISPLAY.read_text("utf-8")
+    block = text[text.index("const STATISTICS") : text.index("};", text.index("const STATISTICS"))]
+    pairs = re.findall(r'^\s*"?([a-z_.]+)"?: "([^"]+)",', block, re.MULTILINE)
+    return dict(pairs)
+
+
+def test_the_statistics_in_words_are_the_interfaces() -> None:
+    """The findings name a metric as Results does, so the two tables stay equal."""
+    assert len(ui_statistics()) > 10
+    assert STATISTICS == ui_statistics()
+
+
+@pytest.mark.parametrize(
+    ("metric", "phrase"),
+    [
+        ("till.wait.mean", "the average wait at till"),
+        ("till.utilization", "the busy share at till"),
+        ("model.wip.mean", "the average items in the system"),
+        ("exit.count", "the items finished at exit"),
+        ("weld.odd_thing", "the odd thing at weld"),
+        ("plain", "plain"),
+    ],
+)
+def test_a_metric_in_a_sentence(metric: str, phrase: str) -> None:
+    assert metric_phrase(metric) == phrase

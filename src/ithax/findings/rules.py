@@ -49,7 +49,14 @@ from dataclasses import dataclass, field, fields
 from fractions import Fraction
 from typing import Any, Literal
 
-from ithax.findings.display import figures, percent, quantity, scaled, value_text
+from ithax.findings.display import (
+    figures,
+    metric_phrase,
+    percent,
+    quantity,
+    scaled,
+    value_text,
+)
 from ithax.model.model import JsonValue, Model, ParameterType
 from ithax.strict_json import is_finite_real, is_number
 
@@ -489,6 +496,7 @@ def _search_result(
     search: Mapping[str, Any], scenario: str | None, summary: Mapping[str, Any], model: Model
 ) -> list[Finding]:
     metric = search["objective"]["metric"]
+    phrase = metric_phrase(metric)  # as Results names it (#419)
     before, after = search["objective"]["before"], search["objective"]["after"]
     candidates = search["candidates"]
     unit = candidates[0]["metrics"][metric]["unit"]
@@ -509,13 +517,13 @@ def _search_result(
     if search["status"] == "infeasible":
         text = (
             f"No setting tried meets every constraint. With the starting values, {settings}, "
-            f"{metric} is {shown(before)}.{_sampled_text(search, infeasible=True)}"
+            f"{phrase} is {shown(before)}.{_sampled_text(search, infeasible=True)}"
         )
         return [Finding("optimization_result", "warning", None, scenario, text, evidence)]
     baseline = candidates[0]
     if best == baseline["set"]:
         text = (
-            f"Best found: the starting values, {settings}. No setting tried improved {metric}, "
+            f"Best found: the starting values, {settings}. No setting tried improved {phrase}, "
             f"which is {shown(before)}."
         )
     else:
@@ -527,13 +535,14 @@ def _search_result(
         )
         if not baseline["feasible"]:
             text = (
-                f"Best found: {settings}. The starting values break a constraint; {metric} went "
+                f"Best found: {settings}. The starting values break a constraint; {phrase} went "
                 f"from {shown(before)} to {shown(after)}."
             )
         else:
             verb = "improved" if better else "went"
             text = (
-                f"Best found: {settings}. {metric} {verb} from {shown(before)} to {shown(after)}."
+                f"Best found: {settings}. {phrase[0].upper()}{phrase[1:]} {verb} from "
+                f"{shown(before)} to {shown(after)}."
             )
     if "front" in search:
         text += _front_text(search, model)
@@ -554,7 +563,7 @@ def _front_text(search: Mapping[str, Any], model: Model) -> str:
     return (
         f" The trade-off front holds {held} that no other setting tried beats in every "
         f"objective: {_listed(named)}; this one is its best in "
-        f"{search['objective']['metric']}. {search['front_basis']}"
+        f"{metric_phrase(search['objective']['metric'])}. {search['front_basis']}"
     )
 
 
