@@ -41,6 +41,7 @@ import contextlib
 import functools
 import io
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -120,20 +121,26 @@ NUMBER_OPTIONS: Mapping[str, _NumberRule] = {
 }
 
 
+#: The only spellings a numeric option takes (the review of #453): ASCII digits, an optional
+#: fraction and exponent, no sign, space or other script's digits, at most 32 characters.
+_WHOLE_TEXT = re.compile(r"[0-9]{1,18}")
+_REAL_TEXT = re.compile(r"(?=.{1,32}\Z)[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]{1,3})?")
+
+
 def _number(name: str, text: str) -> float | None:
-    """The value of numeric option ``name`` given as ``text``, or ``None`` when it is not a
-    finite number within the option's bounds (``strict_json.whole_in`` and ``real_in``)."""
+    """The value of numeric option ``name`` given as ``text``, or ``None`` when it is not
+    spelled as ``_WHOLE_TEXT`` or ``_REAL_TEXT`` or is not within the option's bounds
+    (``strict_json.whole_in`` and ``real_in``). Only these spellings reach a conversion, so
+    no text makes it raise."""
     rule = NUMBER_OPTIONS[name]
     if rule.whole:
-        found = (
-            whole_in(int(text), int(rule.minimum), int(rule.maximum)) if text.isdigit() else None
-        )
+        if not _WHOLE_TEXT.fullmatch(text):
+            return None
+        found = whole_in(int(text), int(rule.minimum), int(rule.maximum))
         return None if found is None else float(found)
-    try:
-        value = float(text)
-    except ValueError:
+    if not _REAL_TEXT.fullmatch(text):
         return None
-    return real_in(value, rule.minimum, rule.maximum, above_minimum=rule.above_minimum)
+    return real_in(float(text), rule.minimum, rule.maximum, above_minimum=rule.above_minimum)
 
 
 #: How often ``run`` looks at the worker and at its input.

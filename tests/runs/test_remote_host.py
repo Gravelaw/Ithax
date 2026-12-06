@@ -162,7 +162,28 @@ def numeric_options() -> list[str]:
     return found
 
 
-HOSTILE = ["nan", "inf", "-inf", "-1", "0", "1e309", "", "1e400", "2.5e9"]
+HOSTILE = [
+    "nan",
+    "inf",
+    "-inf",
+    "-1",
+    "0",
+    "1e309",
+    "",
+    "1e400",
+    "2.5e9",
+    # The review of #453 at 14816de: text that str.isdigit() or float() takes, or that
+    # int() refuses with an exception.
+    "\u00b2",
+    "\u0661\u0662",
+    "9" * 5000,
+    " 4",
+    "4\n",
+    "+4",
+    "0x10",
+    "1_0",
+    "4.",
+]
 
 
 @pytest.mark.parametrize("value", HOSTILE)
@@ -397,3 +418,17 @@ def test_the_deadline_stops_a_run_whose_input_keeps_coming() -> None:
     stop._heard = now[0]
     assert stop.due() and stop.reason == "the deadline of 25 s passed"
     assert remote_host._Stop(10.0)._deadline_s == remote_host.MAX_DEADLINE_S
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "value"),
+    [
+        ("workers", "8", 8.0),
+        ("grace", "0", 0.0),
+        ("grace", "2.5", 2.5),
+        ("lease", "6e1", 60.0),
+        ("deadline", "1E3", 1000.0),
+    ],
+)
+def test_a_plain_number_is_taken(name: str, text: str, value: float) -> None:
+    assert remote_host._number(name, text) == value
