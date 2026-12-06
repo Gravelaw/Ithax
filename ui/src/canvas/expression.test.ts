@@ -58,3 +58,111 @@ describe("a plan with an expression", () => {
     expect(hasExpression({})).toBe(false);
   });
 });
+
+/**
+ * Review of pull request 454: every rendering, parsed back by the usual rules (× and /
+ * before +, ^ before both and right-associative, brackets first), has the input's structure.
+ */
+type Tree = number | string | { op: string; args: Tree[] };
+
+function parse(text: string): Tree {
+  const tokens = text.match(/\d+(\.\d+)?|[A-Za-z_][\w[\],]*|[-+×/^()]/g) ?? [];
+  let at = 0;
+  const next = () => tokens[at++];
+  const peek = () => tokens[at];
+  const atom = (): Tree => {
+    const token = next();
+    if (token === "(") {
+      const inner = sum();
+      next(); // ")"
+      return inner;
+    }
+    if (token === "-") {
+      const value = atom();
+      return typeof value === "number" ? -value : { op: "neg", args: [value] };
+    }
+    if (token !== undefined && /^\d/.test(token)) return Number(token);
+    if (token !== undefined && peek() === "(") {
+      next();
+      const inner = sum();
+      next();
+      return { op: token, args: [inner] };
+    }
+    return token ?? "";
+  };
+  const power = (): Tree => {
+    const base = atom();
+    if (peek() !== "^") return base;
+    next();
+    return { op: "power", args: [base, power()] };
+  };
+  const product = (): Tree => {
+    let left = power();
+    while (peek() === "×" || peek() === "/") {
+      const op = next() === "×" ? "product" : "divide";
+      const right = power();
+      left =
+        op === "product" && typeof left === "object" && left.op === "product"
+          ? { op, args: [...left.args, right] }
+          : { op, args: [left, right] };
+    }
+    return left;
+  };
+  const sum = (): Tree => {
+    let left = product();
+    while (peek() === "+") {
+      next();
+      const right = product();
+      left =
+        typeof left === "object" && left.op === "sum"
+          ? { op: "sum", args: [...left.args, right] }
+          : { op: "sum", args: [left, right] };
+    }
+    return left;
+  };
+  return sum();
+}
+
+/** An expression as a tree, as `parse` builds it. */
+function tree(node: unknown): Tree {
+  if (typeof node === "number") return node;
+  const plain = node as Record<string, unknown>;
+  if (typeof plain.variable === "string") return plain.variable;
+  const [op, value] = Object.entries(plain)[0] as [string, unknown];
+  return { op, args: Array.isArray(value) ? value.map(tree) : [tree(value)] };
+}
+
+describe("a read-out expression parses back to itself (review of pull request 454)", () => {
+  const x = v("x");
+  it.each([
+    { power: [{ power: [x, 2] }, 3] },
+    { power: [x, { power: [2, 3] }] },
+    { power: [-2, 2] },
+    { power: [x, -1] },
+    { power: [{ product: [x, 2] }, 2] },
+    { divide: [v("a"), { product: [v("b"), v("c")] }] },
+    { divide: [{ divide: [v("a"), v("b")] }, v("c")] },
+    { divide: [v("a"), { divide: [v("b"), v("c")] }] },
+    { product: [{ sum: [v("a"), 1] }, { sum: [v("b"), 2] }] },
+    { sum: [v("a"), { sum: [v("b"), v("c")] }] },
+    { product: [-1, { power: [x, 2] }] },
+    { exp: { power: [x, 2] } },
+    { sum: [{ product: [v("x1"), v("x4"), { sum: [v("x1"), v("x2"), v("x3")] }] }, v("x3")] },
+  ])("%j", (expression) => {
+    const expected = tree(expression);
+    const flat = (node: Tree): Tree =>
+      typeof node === "object"
+        ? {
+            op: node.op,
+            args: node.args.flatMap((arg) =>
+              (node.op === "sum" || node.op === "product") &&
+              typeof arg === "object" &&
+              arg.op === node.op
+                ? (flat(arg) as { args: Tree[] }).args
+                : [flat(arg)],
+            ),
+          }
+        : node;
+    expect(flat(parse(expressionText(expression)))).toEqual(flat(expected));
+  });
+});
