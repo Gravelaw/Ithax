@@ -51,8 +51,10 @@ that reads input, and say whether the shared helper was bypassed:
   raises, and an exact value larger than a float reaches a float conversion; read a time
   exactly only through `ithax.model.units.exact_magnitude`, and only once the same text has
   read as a quantity; a time that reads as a quantity but not exactly is refused with an
-  issue, never left out of the checks that need it
-  (`tests/properties/test_stepped_times_never_raise.py`; PR #456, three findings);
+  issue, never left out of the checks that need it; and a stepped experiment's times are
+  compared only through `ithax.model.validation.experiments.compared_times`, never as
+  floats (`tests/properties/test_stepped_times_never_raise.py`,
+  `tests/model/test_exact_time_comparisons.py`; PR #456, four findings);
 - a group of validation checks that a model of one domain runs and another silently
   skips: every group of the meaning pass is a row of `ithax.model.validation.passes.PASSES`,
   applied to stepped models or exempt with its reason and spec line, and a new group is a
