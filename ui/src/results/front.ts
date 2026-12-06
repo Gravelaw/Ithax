@@ -4,7 +4,7 @@
  * values reach, as Key numbers choose it; a plan's goals by their ids, the objective as
  * "main goal", its values to four figures.
  */
-import { figures, inUnit, isShare, metricWords, rangeText, timeUnit, valueText } from "./display";
+import { figures, inUnit, isShare, meanText, metricWords, rangeText, timeUnit } from "./display";
 import type { FrontPoint, TradeOff } from "./summary";
 
 /** The largest absolute value in a column, which picks the column's time unit. */
@@ -29,7 +29,8 @@ export function frontCell(tradeOff: TradeOff, point: FrontPoint, column: number)
   const metric = tradeOff.objectives[column] ?? "";
   const like = reach(tradeOff, column);
   const half = point.halfWidths[column] ?? null;
-  const shown = valueText(metric, value, unit, like);
+  // A whole count with a range of ± 0 in full, as Key numbers show it (issue 418).
+  const shown = meanText(metric, value, unit, half, like);
   return half === null ? shown : `${shown} ${rangeText(metric, half, unit, like)}`;
 }
 

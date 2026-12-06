@@ -141,6 +141,11 @@ describe('the comparison headline (#94; canvas-interactions.md "Results say why"
       },
     ];
     expect(headline([], summary)).toMatch(/from 5,249 to 5,248\.$/);
+    // The whole report, for the class: no exact count is rounded anywhere.
+    const text = texts(reportBlocks(summary, [], [])).join("\n");
+    expect(text).toContain("5,249");
+    expect(text).toContain("5,248");
+    expect(text).not.toContain("5,250");
   });
 
   it("keeps the first finding for a run of one option", () => {

@@ -60,3 +60,23 @@ describe("a plan's front", () => {
     expect(frontAxis(front, 1).shown(0.5)).toBe(0.5);
   });
 });
+
+describe("an exact count on a front (issue 418)", () => {
+  it("is shown in full, as Key numbers show it", () => {
+    const front = searchFront();
+    const counts = {
+      ...front,
+      objectives: ["exit.count", front.objectives[1] ?? ""],
+      units: ["1", front.units[1] ?? null],
+      points: front.points.map((point, index) => ({
+        ...point,
+        values: [5249 - index, point.values[1] ?? 0],
+        halfWidths: [0, point.halfWidths[1] ?? null],
+      })),
+    };
+    const [first, second] = counts.points;
+    if (!first || !second) throw new Error("the fixture has three points");
+    expect(frontCell(counts, first, 0)).toBe("5,249 ± 0");
+    expect(frontCell(counts, second, 0)).toBe("5,248 ± 0");
+  });
+});
