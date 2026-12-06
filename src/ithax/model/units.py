@@ -39,6 +39,7 @@ __all__ = [
     "QuantityError",
     "QuantityKindError",
     "QuantityParseError",
+    "exact_magnitude",
     "in_unit",
     "parse_quantity",
     "quantity_dimension",
@@ -126,6 +127,9 @@ _HINT: Mapping[Dimension, str] = MappingProxyType(
 _QUANTITY = re.compile(
     r"(?P<number>-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?) (?P<unit>[^\s]+)"
 )
+# The largest decimal exponent ``exact_magnitude`` reads: a float's range is about 1e-324
+# to 1e308.
+_EXACT_EXPONENT = 330
 # The JSON number grammar alone: a number written as text.
 _NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
 
@@ -241,6 +245,22 @@ def _si_magnitude(number: str, unit: str) -> float:
             # beyond a float in any unit, so E141, never a raise (review of PR #165).
             return math.copysign(math.inf, written)
         return float(exact)
+
+
+def exact_magnitude(text: str) -> Fraction | None:
+    """The SI value of a quantity string as written, exactly: its decimal number times its
+    unit's size (``"0.015625 d"`` is 1350 s). For the step checks of spec 5's stepped
+    experiments, which compare written decimals, never floats (#437). ``None`` when
+    ``text`` does not follow the grammar with a Phase 1 unit; call it on a string
+    ``parse_quantity`` has read, and also when its exponent puts it beyond a float's range
+    (``"1e-400 s"``), where an exact fraction would hold hundreds of digits for nothing."""
+    match = _QUANTITY.fullmatch(text)
+    if match is None or match.group("unit") not in UNIT_SIZES:
+        return None
+    number = Decimal(match.group("number"))
+    if number and abs(number.adjusted()) > _EXACT_EXPONENT:
+        return None
+    return Fraction(number) * UNIT_SIZES[match.group("unit")]
 
 
 def in_unit(si: float | Fraction, unit: str) -> float | None:

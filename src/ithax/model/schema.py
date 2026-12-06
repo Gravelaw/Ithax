@@ -156,6 +156,7 @@ def schema_pass(document: object) -> list[Issue]:
         taken = {issue.path for issue in issues}
         for issue in [
             *_linear_or_terms(document),
+            *_newer_domains(document),
             *_newer_keys(document),
             *_per_member_keys(document),
             *_newer_rates(document),
@@ -191,6 +192,34 @@ _SOLVER_MINOR = "7"
 _TRADE_OFF_MINOR = "9"
 # The minor version that added a search's ``objectives`` (#350).
 _OBJECTIVES_MINOR = "10"
+# The minor version that added the ``system_dynamics`` and ``agent`` domains, with their
+# ``time_unit`` and an experiment's ``time_step`` (spec 5; #437).
+_SPEC_5_MINOR = "17"
+#: Domains added after format 0.0, with the minor that added each (#437).
+NEWER_DOMAINS: Mapping[str, str] = MappingProxyType(
+    {"system_dynamics": _SPEC_5_MINOR, "agent": _SPEC_5_MINOR}
+)
+
+
+def _newer_domains(document: Mapping[str, Any]) -> list[Issue]:
+    """E100 at ``domain`` for a domain of ``NEWER_DOMAINS`` in a file whose minor is older
+    than the one that added it: a reader of that minor would not know the domain or its
+    keys."""
+    domain = document.get("domain")
+    if not isinstance(domain, str) or domain not in NEWER_DOMAINS:
+        return []
+    minor = NEWER_DOMAINS[domain]
+    if not _older_than(document, minor):
+        return []
+    return [
+        _issue(
+            ["domain"],
+            document,
+            f"The domain '{domain}' arrived in format version 0.{minor}, but this file is "
+            f"format version {document['format_version']}, which has no '{domain}' domain.",
+            f"Set 'format_version' to \"0.{minor}\".",
+        )
+    ]
 
 
 def _holders(document: Mapping[str, Any]) -> list[tuple[list[Segment], Mapping[str, Any]]]:
@@ -264,6 +293,7 @@ def _version_gates(document: Mapping[str, Any]) -> list[Issue]:
     """Every E100 for something a later minor added that the file's minor does not have:
     the one list of what each minor added (spec 1 "Versioning")."""
     return [
+        *_newer_domains(document),
         *_newer_keys(document),
         *_per_member_keys(document),
         *_newer_rates(document),
@@ -638,6 +668,17 @@ def _issues_from_error(error: ValidationError, document: object) -> list[Issue]:
                 "domain.",
             )
         ]
+    if error.validator == "not" and isinstance(document, dict):
+        key = str(at[-1])
+        domain = document["domain"]
+        return [
+            _issue(
+                at,
+                document,
+                f"{where} is not allowed in a model of the '{domain}' domain.",
+                f"Remove '{key}'. {_NOT_IN_DOMAIN.get((domain, key), '')}".rstrip(),
+            )
+        ]
     # Not reached with the shipped schema; kept so that a schema change can never show a
     # validator's own message to a user.
     return [
@@ -648,6 +689,22 @@ def _issues_from_error(error: ValidationError, document: object) -> list[Issue]:
             "Correct this value; the model format is described in spec 1.",
         )
     ]
+
+
+#: Why a key inside an entry is not allowed in a domain (spec 5 "Model file for the new
+#: domains", #437), said after "Remove '<key>'.".
+_NOT_IN_DOMAIN: Mapping[tuple[str, str], str] = MappingProxyType(
+    {
+        ("process", "time_step"): "A process model is not stepped: its engine moves from "
+        "event to event.",
+        ("system_dynamics", "replications"): "A system dynamics model is deterministic, so "
+        "a run has one replication.",
+        ("system_dynamics", "warmup"): "A system dynamics model is deterministic; its "
+        "statistics start at time 0.",
+        ("system_dynamics", "search"): "A search runs on process models only.",
+        ("agent", "search"): "A search runs on process models only.",
+    }
+)
 
 
 def _issue(path: Sequence[Segment], document: object, message: str, hint: str) -> Issue:
@@ -661,12 +718,27 @@ def _issue(path: Sequence[Segment], document: object, message: str, hint: str) -
 
 
 def _allowed_keys(at: Sequence[Segment], known: list[str], document: object) -> list[str]:
-    """The keys allowed in the object at ``at``; at top level, those of the model's domain."""
-    if not at and isinstance(document, dict):
-        domain = document.get("domain")
-        if isinstance(domain, str) and domain in _DOMAIN_KEYS:
-            return list(_DOMAIN_KEYS[domain])
+    """The keys allowed in the object at ``at``; at top level, those of the model's domain,
+    and in an experiment, those its domain does not forbid (#437)."""
+    domain = document.get("domain") if isinstance(document, dict) else None
+    if not isinstance(domain, str):
+        return known
+    if not at and domain in _DOMAIN_KEYS:
+        return list(_DOMAIN_KEYS[domain])
+    if len(at) == 2 and at[0] == "experiments":
+        return [key for key in known if key not in _experiment_keys_forbidden(domain)]
     return known
+
+
+@cache
+def _experiment_keys_forbidden(domain: str) -> frozenset[str]:
+    """The experiment keys the schema forbids in ``domain`` (spec 5; #437)."""
+    for branch in _schema()["allOf"]:
+        if branch["if"]["properties"]["domain"]["const"] == domain:
+            rules = branch["then"]["properties"].get("experiments", {})
+            properties = rules.get("items", {}).get("properties", {})
+            return frozenset(key for key, rule in properties.items() if rule == {"not": {}})
+    return frozenset()
 
 
 def _component_id(path: Sequence[Segment], document: object) -> str | None:

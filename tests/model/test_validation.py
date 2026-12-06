@@ -160,10 +160,10 @@ def test_every_phase_1_domain_has_an_installed_adapter() -> None:
         InstalledEngine("scip", ("optimization",)),
         PHASE_1_ENGINES[1],
     )
-    assert set(DOMAINS) == {"process", "optimization"}
+    assert set(DOMAINS) == {"process", "optimization", "system_dynamics", "agent"}
 
 
-@pytest.mark.parametrize("domain", DOMAINS)
+@pytest.mark.parametrize("domain", ["process", "optimization"])
 def test_one_engine_runs_each_phase_1_domain(domain: str) -> None:
     assert engine_issues(domain, None, PHASE_1_ENGINES) == []
 

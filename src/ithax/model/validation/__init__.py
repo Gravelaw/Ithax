@@ -62,6 +62,7 @@ cannot be built.
 
 from __future__ import annotations
 
+from ithax.model.catalogue import STEPPED_DOMAINS
 from ithax.model.data import EMPTY_DATA_INDEX, DataIndex
 from ithax.model.issues import Issue
 from ithax.model.model import Model
@@ -165,7 +166,17 @@ def meaning_pass(model: Model, data: DataIndex = EMPTY_DATA_INDEX) -> list[Issue
     (default: nothing imported).
 
     E102 is not here: the loader checks it before building (``engine_issues``).
+
+    A model of a stepped domain (spec 5; #437) has its own, shorter pass: identifiers,
+    parameters and their references, and experiments.
     """
+    if model.domain in STEPPED_DOMAINS:
+        return [
+            *identifier_issues(model),
+            *parameter_issues(model),
+            *reference_issues(model),
+            *experiment_issues(model),
+        ]
     return [
         *identifier_issues(model),
         *setting_issues(model),

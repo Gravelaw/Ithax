@@ -7,13 +7,17 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import replace
+from fractions import Fraction
 from types import MappingProxyType
 from typing import Any
 
 from ithax.model.catalogue import (
+    COMPONENT_TYPES,
     DATA_FIELDS,
+    DETERMINISTIC_DOMAINS,
     DISTRIBUTIONS,
-    PROCESS_TYPES,
+    STEPPED_DOMAINS,
+    TIME_UNITS,
     BlockType,
     FieldKind,
     FieldSpec,
@@ -73,6 +77,7 @@ from ithax.model.model import (
     Search,
     SettingValue,
     SolverSettings,
+    StepGrid,
     Table,
     TableRef,
     Term,
@@ -82,6 +87,7 @@ from ithax.model.units import (
     Dimension,
     Quantity,
     QuantityError,
+    exact_magnitude,
     quantity_dimension,
     read_number,
     read_quantity,
@@ -291,12 +297,13 @@ class _Builder:
         program: LinearProgram | None = None
         declared: IndexedProgram | None = None
         kept: dict[str, tuple[int, ...]] = {}
-        if domain == "process":
+        if domain != "optimization":
             components, kept["components"] = _built(
                 [self.component(index, raw) for index, raw in enumerate(document["components"])]
             )
             connections = _present(
-                self.connection(index, raw) for index, raw in enumerate(document["connections"])
+                self.connection(index, raw)
+                for index, raw in enumerate(document.get("connections", []))
             )
             experiments, kept["experiments"] = _built(
                 [self.experiment(index, raw) for index, raw in enumerate(document["experiments"])]
@@ -331,6 +338,7 @@ class _Builder:
             program=program,
             run=self.run(),
             declared=declared,
+            time_unit=self.time_unit(),
         )
         if self.issues:
             if domain == "process":
@@ -385,14 +393,17 @@ class _Builder:
         type_name: str = raw["type"]
         params: Mapping[str, Any] = raw["params"]
         at = ("components", index)
-        block = PROCESS_TYPES.get(type_name)
+        types = COMPONENT_TYPES[self.document["domain"]]
+        block = types.get(type_name)
         if block is None:
             self.issue(
                 "E120",
                 (*at, "type"),
                 f"The 'type' of component '{component_id}' is '{type_name}', which is not a "
-                "known component type.",
-                f"Use one of: {', '.join(PROCESS_TYPES)}.",
+                f"known component type of the '{self.document['domain']}' domain.",
+                f"Use one of: {', '.join(types)}."
+                if types
+                else "This domain has no component types in this version.",
                 component_id,
             )
             return None
@@ -804,7 +815,8 @@ class _Builder:
         warmup: Quantity | None = Quantity(0.0, Dimension.TIME)
         if "warmup" in raw:
             warmup = self.quantity(raw["warmup"], Dimension.TIME, where("warmup"), (*at, "warmup"))
-        replications: int | float | None = _REPLICATIONS
+        deterministic = self.document["domain"] in DETERMINISTIC_DOMAINS
+        replications: int | float | None = 1 if deterministic else _REPLICATIONS
         if "replications" in raw:
             replications = self.number(
                 raw["replications"], where("replications"), (*at, "replications"), integer=True
@@ -818,16 +830,7 @@ class _Builder:
         confidence: int | float | None = _CONFIDENCE
         if "confidence" in raw:
             confidence = self.number(raw["confidence"], where("confidence"), (*at, "confidence"))
-        record_interval: Quantity | None = None
-        if "record_interval" in raw:
-            record_interval = self.quantity(
-                raw["record_interval"],
-                Dimension.TIME,
-                where("record_interval"),
-                (*at, "record_interval"),
-            )
-        elif length is not None:
-            record_interval = _default_interval(length)
+        record_interval, time_step, grid = self.recording(raw, at, where, length)
         scenarios = self.scenarios(experiment_id, raw.get("scenarios") or [], at)
         search = self.search(experiment_id, raw["search"], at) if "search" in raw else None
         if len(self.issues) != before:
@@ -847,6 +850,8 @@ class _Builder:
             confidence=confidence,
             record_interval=record_interval,
             search=search,
+            time_step=time_step,
+            grid=grid,
         )
 
     def scenarios(
@@ -1731,6 +1736,65 @@ class _Builder:
         )
         return None
 
+    def recording(
+        self,
+        raw: Mapping[str, Any],
+        at: Sequence[Segment],
+        where: Callable[[str], str],
+        length: Quantity | None,
+    ) -> tuple[Quantity | None, Quantity | None, StepGrid | None]:
+        """An experiment's ``record_interval`` (default: ``length`` / 200, or in a stepped
+        domain a whole number of steps), and a stepped domain's ``time_step`` and grid."""
+        record_interval: Quantity | None = None
+        if "record_interval" in raw:
+            record_interval = self.quantity(
+                raw["record_interval"],
+                Dimension.TIME,
+                where("record_interval"),
+                (*at, "record_interval"),
+            )
+        elif length is not None:
+            record_interval = _default_interval(length)
+        if self.document["domain"] not in STEPPED_DOMAINS:
+            return record_interval, None, None
+        time_step, grid = self.stepped(raw, at, where)
+        if grid is not None and "record_interval" not in raw:
+            record_interval = Quantity(float(grid.record_interval), Dimension.TIME)
+        return record_interval, time_step, grid
+
+    # --- the stepped domains (spec 5; #437) ---
+
+    def time_unit(self) -> str | None:
+        """``system_dynamics``'s ``time_unit``: ``s``, ``min``, ``h`` or ``d`` (E123)."""
+        if "time_unit" not in self.document:
+            return None
+        return self.word(self.document["time_unit"], TIME_UNITS, "'time_unit'", ("time_unit",))
+
+    def stepped(
+        self, raw: Mapping[str, Any], at: Sequence[Segment], where: Callable[[str], str]
+    ) -> tuple[Quantity | None, StepGrid | None]:
+        """A stepped experiment's ``time_step``, and its times exactly as written when each
+        can be read so (``exact_magnitude``); the default ``record_interval`` is the
+        smallest whole number k of steps dividing ``length`` with k steps at least
+        ``length`` / 200 (spec 5 "Experiments")."""
+        step = self.quantity(
+            raw["time_step"], Dimension.TIME, where("time_step"), (*at, "time_step")
+        )
+        exact = {
+            key: exact_magnitude(raw[key]) if isinstance(raw.get(key), str) else None
+            for key in ("length", "time_step", "record_interval", "warmup")
+        }
+        length, time_step = exact["length"], exact["time_step"]
+        if step is None or length is None or time_step is None or time_step <= 0:
+            return step, None
+        interval = exact["record_interval"]
+        if "record_interval" not in raw:
+            interval = _default_steps(length, time_step) * time_step
+        warmup = exact["warmup"] if "warmup" in raw else Fraction(0)
+        if interval is None or warmup is None:
+            return step, None
+        return step, StepGrid(length, time_step, interval, warmup)
+
     # --- run ---
 
     def run(self) -> RunSettings:
@@ -1753,6 +1817,19 @@ def _condition_text(spec: SettingSpec) -> str:
         return ""
     setting, word = spec.required_when
     return f", which is needed when '{setting}' is '{word}'"
+
+
+def _default_steps(length: Fraction, time_step: Fraction) -> int:
+    """The default ``record_interval`` of a stepped experiment, in steps: the smallest
+    divisor k of n = ``length`` / ``time_step`` with k * ``time_step`` at least ``length``
+    / 200 (spec 5 "Experiments"). That is n / d for the largest divisor d of n up to 200,
+    so at most 200 candidates are tried. 1 when n is not a whole number, which is E407."""
+    steps = length / time_step
+    if steps.denominator != 1 or steps <= 0:
+        return 1
+    n = steps.numerator
+    largest = next(d for d in range(min(n, _RECORD_INTERVALS), 0, -1) if n % d == 0)
+    return n // largest
 
 
 def _default_interval(length: Quantity) -> Quantity:

@@ -1,6 +1,6 @@
 # Spec 5: Systems and Design Optimization
 
-> Version 0.3 · detailed from the spec 5 research session and its council (#104); the ten owner decisions' defaults applied on 2026-11-18 · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
+> Version 0.4 · detailed from the spec 5 research session and its council (#104); the ten owner decisions' defaults applied on 2026-11-18 · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
 
 Phase 2 adds four more ways of modelling and one layer above all engines: design optimization. That layer is what later lets a user optimize a machine across several kinds of physics.
 
@@ -40,7 +40,7 @@ Additions the adapters need outside the five methods (Specified, #234 items 1 to
 
 ## Model file for the new domains
 
-The next free minor format version after M19's and M20's (#234), additive: a file of an older version loads unchanged. Every rule of spec 1 holds unless this section says otherwise: identifiers, parameters and `$param`, quantities, unknown keys, `ui`, `run`.
+Format 0.17, the next free minor format version after M19's and M20's (#234; #437), additive: a file of an older version loads unchanged, and a file of an older minor that names one of these domains is E100 at `domain`. Every rule of spec 1 holds unless this section says otherwise: identifiers, parameters and `$param`, quantities, unknown keys, `ui`, `run`.
 
 | Key | `agent` | `system_dynamics` | `physical` | `multibody` |
 | --- | --- | --- | --- | --- |
@@ -53,11 +53,11 @@ The next free minor format version after M19's and M20's (#234), additive: a fil
 **Experiments.**
 
 - `length` as spec 1. Every check below is exact, on the written decimals and the units' sizes, never on floats.
-- **Stepped domains** (`agent`, `system_dynamics`, `multibody`). `time_step`, a time quantity, is required. `length` must be a whole multiple of `time_step` (E407). `record_interval` must be a whole multiple of `time_step` and divide `length` (E401), so the last recorded sample is at `length`. When `record_interval` is absent it is k × `time_step`, where k is the smallest divisor of `length` / `time_step` with k × `time_step` ≥ `length` / 200.
+- **Stepped domains** (`agent`, `system_dynamics`, `multibody`). `time_step`, a time quantity above 0 s (E170), is required; in `process` it is not allowed (E100). `length` must be a whole multiple of `time_step` (E407). `record_interval` must be a whole multiple of `time_step` and divide `length` (E401), so the last recorded sample is at `length`. When `record_interval` is absent it is k × `time_step`, where k is the smallest divisor of `length` / `time_step` with k × `time_step` ≥ `length` / 200.
 - **`physical`.** `time_step` is not allowed (E100): CVODE inside the FMU chooses its own steps. `record_interval` is the FMU's communication step, the interval at which FMPy steps the FMU and records its outputs (`output_interval`). It must divide `length` (E401). When absent it is `length` / 200.
 - Every time that bounds a run or its statistics lies on the recording grid, so no statistic needs a value between samples: `length` (E407), `record_interval` (E401) and, for agents, `warmup`, which must be a whole multiple of `record_interval` (E401).
 - `agent`: `replications`, `seed`, `confidence` and `warmup` as spec 1. The warm-up check W210 is not applied to agent runs, whose populations are meant to change; `warmup` only starts the statistics.
-- `system_dynamics`, `physical`, `multibody` are deterministic. `replications` and `warmup` are not allowed (E100); a run has one replication, numbered 0. `seed` stays allowed, and drawn when absent, because a study's sampler is seeded from it.
+- `system_dynamics`, `physical`, `multibody` are deterministic. `replications` and `warmup` are not allowed (E100, at the key, saying why); a run has one replication, numbered 0. `seed` stays allowed, and drawn when absent, because a study's sampler is seeded from it.
 - `scenarios` work as in spec 1 in every domain. Spec 2's `search` stays process-only until a search without replications (so without a confirmation stage) is designed (#234).
 
 **Parameters.** A `quantity` parameter may name a `unit` from this format version, so a rate (`1/d`) or a physical setting (`N/m`) can be a parameter that scenarios, studies and searches vary; a parameter without `unit` stays a time (spec 1). E152 covers a parameter whose unit's dimension does not fit the place that refers to it (#234).
@@ -296,6 +296,10 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 | Agent walkthroughs in the student and business-analyst roles (C1) build and run one model of each new domain | M29 | agent |
 
 ## Changes in this version
+
+2026-12-06, version 0.4, M23 (#285; the parallel record `docs/decisions/2026-12-06-parallel-m21-m22-m23.md`):
+
+- Format 0.17 (#437): the `system_dynamics` and `agent` domains, `time_unit` and `time_step`, with E401 and E407. E100 also covers a key inside an experiment that its domain does not allow (`time_step` in `process`; `replications`, `warmup` and `search` in `system_dynamics`; `search` in `agent`) and these domains in a file of an older minor; E170 also covers a `time_step` not above 0 s (`docs/decisions/2026-12-06-stepped-experiments.md`).
 
 2026-11-18, version 0.3, owner decisions' defaults applied (#231 to #240 unanswered by their date; `docs/DECISIONS.md`, 2026-11-18):
 

@@ -8,9 +8,11 @@ from collections.abc import Mapping
 from types import MappingProxyType
 
 from ithax.model.catalogue import (
+    DETERMINISTIC_DOMAINS,
     MEASURE_KINDS,
     MODEL_METRICS,
     PROCESS_TYPES,
+    STEPPED_DOMAINS,
     MeasureKind,
 )
 from ithax.model.issues import Issue
@@ -54,7 +56,8 @@ def experiment_issues(model: Model) -> list[Issue]:
     issues: list[Issue] = []
     objectives = [objective.id for objective in model.objectives]
     for index, experiment in enumerate(model.experiments):
-        issues += _experiment_values(index, experiment)
+        issues += _experiment_values(index, experiment, model.domain)
+        issues += _step_issues(index, experiment, model.domain)
         search = experiment.search
         if search is None:
             continue
@@ -168,8 +171,97 @@ def _zone_issues(model: Model, search: Search, at: tuple[Segment, ...], name: st
     ]
 
 
-def _experiment_values(index: int, experiment: Experiment) -> list[Issue]:
-    """E170 for the values of one experiment and of its search."""
+def _step_issues(index: int, experiment: Experiment, domain: str) -> list[Issue]:
+    """A stepped experiment's grid (spec 5 "Experiments"; #437), compared exactly as
+    written (``Experiment.grid``):
+
+    - E170: ``time_step`` not above 0 s;
+    - E407: ``length`` not a whole multiple of ``time_step``;
+    - E401: ``record_interval`` not a whole multiple of ``time_step``, or not dividing
+      ``length``; in ``agent``, a ``warmup`` not a whole multiple of ``record_interval``.
+
+    Each later check waits for the one before it, since it would only repeat it.
+    """
+    step = experiment.time_step
+    if domain not in STEPPED_DOMAINS or step is None:
+        return []
+    at = ("experiments", index)
+    name = _quote(experiment.id)
+    if step.magnitude <= 0:
+        return [
+            _issue(
+                "E170",
+                (*at, "time_step"),
+                f"The 'time_step' of experiment {name} is {_time_text(step.magnitude)}; it "
+                "must be above 0 s.",
+                "Use a time step above 0 s.",
+            )
+        ]
+    return _grid_issues(at, experiment, domain)
+
+
+def _grid_issues(at: tuple[Segment, ...], experiment: Experiment, domain: str) -> list[Issue]:
+    """E407 and E401 for a stepped experiment whose ``time_step`` is above 0 s."""
+    grid, step = experiment.grid, experiment.time_step
+    if grid is None or step is None or grid.length <= 0:
+        return []
+    name = _quote(experiment.id)
+    step_text = f"its 'time_step', {_time_text(step.magnitude)}"
+    if (grid.length / grid.time_step).denominator != 1:
+        return [
+            _issue(
+                "E407",
+                (*at, "length"),
+                f"The 'length' of experiment {name}, "
+                f"{_time_text(experiment.length.magnitude)}, is not a whole number of steps "
+                f"of {step_text}.",
+                "Use a 'length' that is a whole multiple of 'time_step', or a 'time_step' "
+                "that divides it.",
+            )
+        ]
+    interval = f"its 'record_interval', {_time_text(experiment.record_interval.magnitude)}"
+    if (grid.record_interval / grid.time_step).denominator != 1 or grid.record_interval <= 0:
+        problem = f"{interval}, is not a whole number of steps of {step_text}"
+    elif (grid.length / grid.record_interval).denominator != 1:
+        problem = (
+            f"{interval}, does not divide its 'length', {_time_text(experiment.length.magnitude)}"
+        )
+    else:
+        return _warmup_issues(at, experiment, domain)
+    return [
+        _issue(
+            "E401",
+            (*at, "record_interval"),
+            f"In experiment {name}, {problem}, so the last sample would not fall at the end "
+            "of the run.",
+            "Use a 'record_interval' that is a whole number of time steps and divides "
+            "'length', or leave it out for the default.",
+        )
+    ]
+
+
+def _warmup_issues(at: tuple[Segment, ...], experiment: Experiment, domain: str) -> list[Issue]:
+    """E401 for an agent ``warmup`` that is not a whole number of recording intervals."""
+    grid = experiment.grid
+    if domain != "agent" or grid is None or (grid.warmup / grid.record_interval).denominator == 1:
+        return []
+    name = _quote(experiment.id)
+    return [
+        _issue(
+            "E401",
+            (*at, "warmup"),
+            f"The 'warmup' of experiment {name}, {_time_text(experiment.warmup.magnitude)}, "
+            "is not a whole number of its 'record_interval', "
+            f"{_time_text(experiment.record_interval.magnitude)}, so the statistics would "
+            "start between two samples.",
+            "Use a 'warmup' that is a whole multiple of 'record_interval'.",
+        )
+    ]
+
+
+def _experiment_values(index: int, experiment: Experiment, domain: str) -> list[Issue]:
+    """E170 for the values of one experiment and of its search. A deterministic domain's
+    run has one replication (spec 5), so its ``replications`` is not checked."""
     issues: list[Issue] = []
     at = ("experiments", index)
     name = _quote(experiment.id)
@@ -206,7 +298,7 @@ def _experiment_values(index: int, experiment: Experiment) -> list[Issue]:
             f"is {_time_text(experiment.record_interval.magnitude)}; it must be above 0 s",
             "Use a recording interval above 0 s, or leave it out (default: 'length' / 200).",
         )
-    if experiment.replications < 2:
+    if experiment.replications < 2 and domain not in DETERMINISTIC_DOMAINS:
         e170(
             "replications",
             f"is {_number_text(experiment.replications)}; it must be at least 2, so that "

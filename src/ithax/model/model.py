@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from fractions import Fraction
 from types import MappingProxyType
 from typing import Literal, TypeAlias
 
@@ -49,6 +50,7 @@ __all__ = [
     "Scenario",
     "Search",
     "SettingValue",
+    "StepGrid",
     "Table",
     "TableRef",
     "Term",
@@ -194,6 +196,18 @@ class Search:
 
 
 @dataclass(frozen=True)
+class StepGrid:
+    """A stepped experiment's times in seconds, exactly as written (spec 5 "Model file for
+    the new domains"; #437): ``record_interval`` is the file's, or its default; ``warmup``
+    is 0 when absent. The step checks (E401, E407) compare these, never floats."""
+
+    length: Fraction
+    time_step: Fraction
+    record_interval: Fraction
+    warmup: Fraction
+
+
+@dataclass(frozen=True)
 class Experiment:
     """An experiment with every default of spec 1 "Experiments" filled in.
 
@@ -222,6 +236,11 @@ class Experiment:
     #: The ``replications`` the file asked for, when a ``sketch`` run runs fewer (#253);
     #: never in the file.
     replications_requested: int | None = None
+    #: A stepped domain's ``time_step`` (spec 5; #437), ``None`` in ``process``.
+    time_step: Quantity | None = None
+    #: A stepped domain's times, exactly as written (#437); ``None`` in ``process``, and
+    #: when a time is too small or large to be read exactly.
+    grid: StepGrid | None = None
 
 
 Sense: TypeAlias = Literal["minimize", "maximize"]
@@ -471,6 +490,8 @@ class Model:
     program: LinearProgram | None
     run: RunSettings
     declared: IndexedProgram | None = None
+    #: ``system_dynamics``: the unit of its expressions' time and rates (spec 5; #437).
+    time_unit: str | None = None
 
     def component(self, component_id: str) -> Component | None:
         """The component with id ``component_id``, or ``None``."""
