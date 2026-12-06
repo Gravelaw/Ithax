@@ -6,7 +6,15 @@
  */
 import type { Finding, Issue, Summary } from "../api/types";
 import { own } from "../canvas/own";
-import { figures, meanText, metricPhrase, metricWords, rangeText, UNDEFINED } from "./display";
+import {
+  figures,
+  meanText,
+  metricPhrase,
+  metricWords,
+  NO_DUAL,
+  rangeText,
+  UNDEFINED,
+} from "./display";
 import type { Block } from "./pdf";
 import { differencesOf, kindOf, scenariosOf, searchesOf, solutionOf, tradeOffOf } from "./summary";
 
@@ -122,7 +130,11 @@ export function reportBlocks(
     heading("Limits");
     for (const limit of solution.limits) {
       const slack = limit.slack === null ? UNDEFINED : figures(limit.slack, 4);
-      line(`${limit.name}: ${limit.tight ? "fully used" : "not fully used"}, slack ${slack}`);
+      const dual = limit.dual === null ? NO_DUAL : figures(limit.dual, 4);
+      line(
+        `${limit.name}: ${limit.tight ? "fully used" : "not fully used"}, slack ${slack}, ` +
+          `goal change per unit more ${dual}`,
+      );
     }
     const tradeOff = tradeOffOf(summary);
     if (tradeOff !== null) {
