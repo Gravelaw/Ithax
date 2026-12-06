@@ -9,8 +9,10 @@
     "BSD-3-Clause",
     "bzip2-1.0.6",
     "CC0-1.0",
+    "CNRI-Python",
     "GPL-3.0-or-later WITH GCC-exception-3.1",
     "LGPL-2.1-or-later",
+    "LGPL-3.0-or-later",
     "MIT",
     "MIT-0",
     "MPL-2.0",
@@ -128,9 +130,22 @@
       "licence": "MIT",
       "note": "License-Expression; license.txt in .dist-info (#401)"
     },
+    "black": {
+      "version": "26.12.0",
+      "licence": "MIT",
+      "note": "License-Expression; LICENSE in .dist-info; blib2to3/LICENSE is the Python licence stack; PySD formats the module it translates with it (#436)",
+      "bundled": [
+        "blib2to3: PSF-2.0"
+      ]
+    },
     "cffi": {
       "version": "2.1.1",
       "licence": "MIT-0"
+    },
+    "chardet": {
+      "version": "7.7.0",
+      "licence": "0BSD",
+      "note": "License-Expression; LICENSE in .dist-info; the 7.x releases are 0BSD, the ones before LGPL-2.1, so pyproject.toml asks for 7.7.0 or later (#436)"
     },
     "click": {
       "version": "8.5.1",
@@ -211,6 +226,20 @@
       "version": "2025.9.1",
       "licence": "MIT"
     },
+    "lxml": {
+      "version": "6.2.1",
+      "licence": "BSD-3-Clause",
+      "notices": "engine-licences/lxml",
+      "note": "License: BSD-3-Clause; LICENSES.txt in .dist-info names the libraries the binary wheel links in, and code from ElementTree and CPython under the Python licence; the wheel carries no LGPL text for libiconv, so the package adds it (#436)",
+      "bundled": [
+        "zlib: Zlib",
+        "libiconv: LGPL-2.1-or-later",
+        "libxml2: MIT",
+        "libxslt: MIT",
+        "libexslt: MIT",
+        "ElementTree and CPython xml.etree, difflib: PSF-2.0"
+      ]
+    },
     "Mako": {
       "version": "1.4.3",
       "licence": "MIT",
@@ -228,6 +257,11 @@
       "version": "2.3.0",
       "licence": "MIT"
     },
+    "mesa": {
+      "version": "3.5.4",
+      "licence": "Apache-2.0",
+      "note": "License: 'Apache 2.0' and the Apache classifier; LICENSE and NOTICE in .dist-info (#436)"
+    },
     "moocore": {
       "version": "0.3.2",
       "licence": "LGPL-2.1-or-later",
@@ -240,6 +274,11 @@
         "Julia ziggurat code: MIT",
         "mt19937: BSD-3-Clause"
       ]
+    },
+    "mypy_extensions": {
+      "version": "1.2.0",
+      "licence": "MIT",
+      "note": "License-Expression; LICENSE in .dist-info; required by black (#436)"
     },
     "numpy": {
       "version": "2.5.4",
@@ -269,6 +308,30 @@
       "version": "26.3",
       "licence": "Apache-2.0 OR BSD-2-Clause"
     },
+    "pandas": {
+      "version": "3.1.2",
+      "licence": "BSD-3-Clause",
+      "note": "License-Expression; LICENSE and LICENSES/ in .dist-info list the code it bundles (#436)",
+      "bundled": [
+        "Bottleneck: BSD-2-Clause",
+        "dateutil: Apache-2.0",
+        "haven, klib, musl, pyupgrade, sas7bdat, StatsBase.jl: MIT",
+        "NumPy, pyperclip, xsimd: BSD-3-Clause",
+        "packaging: Apache-2.0",
+        "CPython code: PSF-2.0",
+        "ultrajson: BSD-3-Clause AND TCL"
+      ]
+    },
+    "parsimonious": {
+      "version": "0.11.0",
+      "licence": "MIT",
+      "note": "License: MIT and the MIT classifier; LICENSE in .dist-info (#436)"
+    },
+    "pathspec": {
+      "version": "1.1.1",
+      "licence": "MPL-2.0",
+      "note": "The MPL 2.0 classifier; LICENSE in .dist-info; required by black (#436)"
+    },
     "Pint": {
       "version": "0.26.2",
       "licence": "BSD-3-Clause"
@@ -281,6 +344,17 @@
     "platformdirs": {
       "version": "4.14.5",
       "licence": "MIT"
+    },
+    "portion": {
+      "version": "2.6.3",
+      "licence": "LGPL-3.0-or-later",
+      "notices": "engine-licences/portion",
+      "note": "License-Expression; LICENSE.txt in .dist-info is the LGPL-3.0 text, which adds to the GPL-3.0, so the package adds the GPL-3.0 text; pure Python, its source is the installed module (docs/decisions/2026-12-06-pysd-dependency.md) (#436)"
+    },
+    "progressbar2": {
+      "version": "4.7.1",
+      "licence": "BSD-3-Clause",
+      "note": "License: BSD-3-Clause; LICENSE in .dist-info (#436)"
     },
     "pyarrow": {
       "version": "26.0.1",
@@ -338,9 +412,29 @@
         "libquadmath: LGPL-2.1-or-later"
       ]
     },
+    "pysd": {
+      "version": "3.14.3",
+      "licence": "MIT",
+      "note": "The MIT classifier; LICENSE in .dist-info (docs/research/spec-5-pysd.md) (#436)"
+    },
     "python-multipart": {
       "version": "0.0.33",
       "licence": "Apache-2.0"
+    },
+    "python_dateutil": {
+      "version": "4.0.0",
+      "licence": "BSD-3-Clause",
+      "note": "License-Expression; LICENSE in .dist-info (#436)"
+    },
+    "python_utils": {
+      "version": "4.2.2",
+      "licence": "BSD-3-Clause",
+      "note": "License-Expression; LICENSE in .dist-info (#436)"
+    },
+    "pytokens": {
+      "version": "0.4.1",
+      "licence": "MIT",
+      "note": "License: the MIT text and the MIT classifier; LICENSE in .dist-info (#436)"
     },
     "PyYAML": {
       "version": "6.0.3",
@@ -349,6 +443,11 @@
     "referencing": {
       "version": "0.37.0",
       "licence": "MIT"
+    },
+    "regex": {
+      "version": "2026.12.2",
+      "licence": "Apache-2.0 AND CNRI-Python",
+      "note": "License-Expression; LICENSE.txt in .dist-info: derived from CPython's re module, Secret Labs AB's code under CNRI's Python 1.6 licence, the same code and licence stack the bundled CPython carries; additions Apache-2.0 (docs/decisions/2026-12-06-pysd-dependency.md) (#436)"
     },
     "rpds-py": {
       "version": "2026.9.1",
@@ -369,6 +468,11 @@
       "version": "4.1.2",
       "licence": "MIT",
       "note": "PyPI metadata License: 'MIT'"
+    },
+    "sortedcontainers": {
+      "version": "2.4.0",
+      "licence": "Apache-2.0",
+      "note": "License: 'Apache 2.0' and the Apache classifier; LICENSE in .dist-info; required by portion (#436)"
     },
     "SQLAlchemy": {
       "version": "2.1.8",
@@ -399,6 +503,11 @@
       "version": "4.16.0",
       "licence": "PSF-2.0"
     },
+    "tzdata": {
+      "version": "2026.6",
+      "licence": "Apache-2.0",
+      "note": "License: Apache-2.0; LICENSE in .dist-info; the IANA time zone data it carries is public domain (#436)"
+    },
     "uvicorn": {
       "version": "0.54.0",
       "licence": "BSD-3-Clause"
@@ -411,6 +520,11 @@
       "version": "2.5.2",
       "licence": "BSD-2-Clause",
       "note": "License-Expression; LICENSE in .dist-info (#401)"
+    },
+    "xarray": {
+      "version": "2026.12.0",
+      "licence": "Apache-2.0",
+      "note": "License-Expression; LICENSE in .dist-info (#436)"
     }
   }
 }

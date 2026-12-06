@@ -228,6 +228,44 @@ function transport(): Model {
   };
 }
 
+describe("a term with an index (format 0.4; issue 413)", () => {
+  // benchmarks/shortest_path: flow over nodes × to, conserved at every node through the
+  // alias `to`; the second term reads flow[to, nodes], so the two sums do not cancel.
+  const model = {
+    domain: "optimization",
+    sets: { nodes: ["s", "t"], to: { alias: "nodes" } },
+    variables: [{ id: "flow", type: "continuous", lower: 0, over: ["nodes", "to"] }],
+    objective: { sense: "minimize", terms: [{ variable: "flow" }] },
+    constraints: [
+      {
+        id: "balance",
+        for: ["nodes"],
+        terms: [
+          { variable: "flow" },
+          { variable: "flow", coefficient: -1, index: ["to", "nodes"] },
+        ],
+        op: "==",
+        rhs: 0,
+      },
+    ],
+  };
+
+  it("reads the variable with the sets its index names", () => {
+    const [balance] = constraintsOf(model).map((row) => row.item);
+    expect(balance && limitText(balance, model)).toBe(
+      "For each nodes: Σ over to flow[nodes, to] + Σ over to -1 × flow[to, nodes] = 0",
+    );
+  });
+
+  it("falls back to the variable's sets for an index that is not a list of names", () => {
+    const odd = {
+      ...model,
+      objective: { sense: "minimize", terms: [{ variable: "flow", index: [1] }] },
+    };
+    expect(goalSentence(odd)).toBe("Minimize Σ over nodes, to flow[nodes, to]");
+  });
+});
+
 describe("an indexed plan (AKS-123)", () => {
   it("is told apart from a flat one", () => {
     expect(isIndexed(transport())).toBe(true);
