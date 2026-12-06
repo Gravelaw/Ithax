@@ -354,3 +354,28 @@ export function bestSettingOf(summary: Summary, scenario: string): Record<string
   if (!isRecord(search) || search.status !== "feasible" || !isRecord(search.best)) return null;
   return numbersOf(search.best.set);
 }
+
+/** A value as canonical JSON: an object's keys sorted, so equal values give equal text. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (isRecord(value)) {
+    const keys = Object.keys(value).sort();
+    return `{${keys.map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+/**
+ * Whether two scenarios ran the same model: each one's complete `set` in `summary.json`,
+ * its search's best and every parameter the scenario sets besides (review of pull request
+ * 471: two demand scenarios can pick the same tills and still differ in their arrival rate).
+ * `false` when either has no `set`.
+ */
+export function sameScenarioSet(summary: Summary, first: string, second: string): boolean {
+  const scenarios = summary.scenarios;
+  if (!isRecord(scenarios)) return false;
+  const one = own(scenarios, first);
+  const two = own(scenarios, second);
+  if (!isRecord(one) || !isRecord(two) || !isRecord(one.set) || !isRecord(two.set)) return false;
+  return canonical(one.set) === canonical(two.set);
+}

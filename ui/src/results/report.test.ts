@@ -156,6 +156,16 @@ describe('the comparison headline (#94; canvas-interactions.md "Results say why"
       "The searches in option three and option one picked the same setting, tills 2, so the " +
         "two cannot be told apart on any measure.",
     );
+    // Review of pull request 471: the same best setting in scenarios that differ in other
+    // parameters (a demand scenario's arrival rate) is not the same scenario.
+    const demand = structuredClone(summary);
+    const sets = demand.scenarios as Record<string, { set: Record<string, unknown> }>;
+    sets.one = { ...structuredClone(sets.one), set: { tills: 2, arrival_rate: "20 1/h" } };
+    sets.three = { ...structuredClone(sets.three), set: { tills: 2, arrival_rate: "30 1/h" } };
+    expect(headline([], demand)).toBe(
+      "Option three and option one cannot be told apart yet on any measure; more repeat runs " +
+        "would tell.",
+    );
     // Different settings, nothing told apart: more repeat runs may tell.
     const other = structuredClone(summary);
     const searches = other.searches as Record<string, { best: { set: unknown } }>;

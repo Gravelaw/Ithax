@@ -20,6 +20,7 @@ import {
   bestSettingOf,
   differencesOf,
   kindOf,
+  sameScenarioSet,
   sameSet,
   scenariosOf,
   searchesOf,
@@ -79,7 +80,13 @@ function comparison(summary: Summary, findings: readonly Finding[]): string | nu
     // (issue 420).
     const best = bestSettingOf(summary, pair.scenario);
     const other = bestSettingOf(summary, pair.against);
-    if (best !== null && other !== null && Object.keys(best).length > 0 && sameSet(best, other)) {
+    if (
+      best !== null &&
+      other !== null &&
+      Object.keys(best).length > 0 &&
+      sameSet(best, other) &&
+      sameScenarioSet(summary, pair.scenario, pair.against)
+    ) {
       const setting = Object.entries(best)
         .map(([name, value]) => `${name} ${figures(value, 4)}`)
         .join(", ");
