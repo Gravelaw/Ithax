@@ -157,6 +157,9 @@ class Results:
     tables: dict[str, Table]
     warnings: list[Issue]
     solution: dict[str, Any] | None = None
+    #: How the engine integrated, for the label after the fidelity (spec 5 "The method in
+    #: the label", #234 item 5): "Euler, step 1/64 d". ``None`` says nothing.
+    method: str | None = None
 
 
 @runtime_checkable

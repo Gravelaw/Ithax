@@ -751,6 +751,23 @@ def test_set_path_reaches_variables_and_objective_in_an_optimization_model() -> 
     assert load_document(outcome.model).issues == ()
 
 
+def test_set_path_reaches_solver_in_an_optimization_model() -> None:
+    """#416: the Plan view sets the solver's limits; the format version rises to 0.7."""
+    outcome = apply_edits(
+        plan(),
+        [
+            {"edit": "set_path", "path": "/solver", "value": {"time_limit": "10 min"}},
+            {"edit": "set_path", "path": "/solver/mip_gap", "value": 0.01},
+            {"edit": "remove_path", "path": "/solver/time_limit"},
+        ],
+        {},
+    )
+    assert outcome.model is not None
+    assert outcome.model["solver"] == {"mip_gap": 0.01}
+    assert load_document(outcome.model).issues == ()
+    assert rejected(shop(), {"edit": "set_path", "path": "/solver", "value": {}})["hint"]
+
+
 @pytest.mark.parametrize(
     "path",
     [

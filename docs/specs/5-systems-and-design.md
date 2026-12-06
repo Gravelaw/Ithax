@@ -301,6 +301,10 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 
 - Parameter units (#437): a `quantity` parameter may name a `unit` from spec 1's "Quantities" (times and rates), and E152 covers one of the wrong dimension. The physical units listed under "Physical units" join with the domains that take them, M25's `physical` and `multibody` (`docs/decisions/2026-12-06-parameter-units.md`).
 
+2026-12-06, version 0.5, M23 (#440):
+
+- The method in the label (#440): `Results.method` is built (spec 1 "Run folder and results"). A deterministic run's label states its length and no replications. The warm-up check W210 is not applied in either stepped domain: an agent population is meant to change, and a `system_dynamics` run has no warm-up. The stepped statistics and tables are shared by the two adapters (`ithax.engines.stepped`), in spec 1's table layout.
+
 2026-12-06, version 0.4, M23 (#285; the parallel record `docs/decisions/2026-12-06-parallel-m21-m22-m23.md`):
 
 - Format 0.17 (#437): the `system_dynamics` and `agent` domains, `time_unit` and `time_step`, with E401 and E407. E100 also covers a key inside an experiment that its domain does not allow (`time_step` in `process`; `replications`, `warmup` and `search` in `system_dynamics`; `search` in `agent`) and these domains in a file of an older minor; E170 also covers a `time_step` not above 0 s, and a time written so far below a float's range that it cannot be compared exactly (`"1e-400 s"`; `docs/decisions/2026-12-06-stepped-experiments.md`).
