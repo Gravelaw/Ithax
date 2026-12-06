@@ -1,6 +1,6 @@
 # Spec 1: Model Format and Engine Contract
 
-> Version 1.28 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.29 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 A model is one JSON file that passes a published schema. Every engine is a plugin that implements the same five functions. The interface, the engines and any AI assistant all work through these two contracts.
 
@@ -485,7 +485,7 @@ Complete these and record the findings, with sources, in a short note in the rep
 - **M1 · How existing tools save models.** JaamSim configuration files, CalculiX input files, OpenModelica.
 - **M1 · Schema and units.** Current JSON Schema version and tooling; unit-handling libraries and their limits.
 - **M2 · Plugin mechanisms.** How mature Python projects discover and load plugins.
-- **Phase 2 · Remote submission.** Libraries for SSH job handling from Python (moved from M11 by owner decision A1).
+- **Phase 2 · Remote submission.** Libraries for SSH job handling from Python (moved from M11 by owner decision A1). Done at M22: `docs/research/spec-1-remote-target.md`; the system's OpenSSH client, no library (`docs/decisions/2026-12-06-remote-target-through-openssh.md`).
 - **Phase 4 · Cluster submission.** Libraries for Slurm job handling from Python (moved from M11 by owner decision A1).
 
 ## Acceptance tests
@@ -641,3 +641,4 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-12-05, item attributes (#358; C5, D11): format 0.16 (the orchestrator's numbers). "Versioning" makes this reader 0.16, whose additions are a source's `attributes`, a branch's `attribute` and `matches` and `priority_attribute`; "Validation issues" adds W501, makes E123 cover a plain number beyond the floats and E162 a column whose unit does not fit the setting's dimension (reviews of PR #402) (`docs/decisions/2026-12-05-item-attributes.md`). Version 1.26.
 - 2026-12-05, a default `record_interval` that rounded to 0 s (#394; M19 stabilisation, #408): "Experiments" says the default `length` / 200 is at least the smallest positive float when `length` is above 0 s, so a very short run without `record_interval` gets no E170. No format change. Version 1.27.
 - 2026-12-05, pymoo's NSGA-II (#401, owner decision #233; M20): `manifest.json`'s `optimizer` may name `pymoo` with its version, for a sampled search with several objectives (spec 2). Version 1.28.
+- 2026-12-06, the remote target's research (#431; M22): "Research before building" says the Phase 2 remote submission item is done, with the research note and the decision record that chose the system's OpenSSH client over an SSH library. Version 1.29.
