@@ -189,3 +189,22 @@ def test_parse_never_raises(text: str) -> None:
 @given(st.text(max_size=40))
 def test_parse_never_raises_on_any_text(text: str) -> None:
     parse(text)
+
+
+@pytest.mark.parametrize("op", ["+", "-", "*", "/"])
+def test_every_walker_takes_a_long_flat_expression(op: str) -> None:
+    """The class of the reviews of PR #458: a valid expression of many terms is a deep tree,
+    and each function that walks a tree must neither recurse nor keep a copy per level."""
+    text = f" {op} ".join(f"a{index % 7} * $p{index % 3}" for index in range(10_000))
+    expression = tree(text)
+    assert isinstance(expression, Binary)
+    tracemalloc.start()
+    try:
+        assert names(expression) == tuple(f"a{index}" for index in range(7))
+        assert parameters(expression) == ("p0", "p1", "p2")
+        written = render(expression, str, lambda _: 2.0)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert len(written) < 300_000
+    assert peak < 16 * 1024 * 1024
