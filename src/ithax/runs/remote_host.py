@@ -71,6 +71,7 @@ __all__ = [
     "NUMBER_OPTIONS",
     "STOP_SIGNALS",
     "check_line",
+    "layout_problem",
     "main",
     "pack",
     "read_archive",
@@ -322,7 +323,9 @@ def run_worker(
 def _cancel(worker: subprocess.Popen[bytes], engine: Path, grace_s: float) -> None:
     """The input ended: ``CANCEL``, then ``grace_s`` for the worker to stop, then SIGKILL
     and a bounded wait."""
-    (engine / CANCEL_FILE).touch()
+    # A workdir that went away cannot stop the stop: the worker is killed after the grace.
+    with contextlib.suppress(OSError):
+        (engine / CANCEL_FILE).touch()
     try:
         worker.wait(grace_s)
     except subprocess.TimeoutExpired:
@@ -337,6 +340,36 @@ def _status(code: int | None) -> int:
     return 128 - code if code < 0 else code
 
 
+def layout_problem(folder: Path) -> str | None:
+    """What makes a received run unusable, or ``None``: ``engine/`` must be a folder and
+    ``manifest.json`` a file, neither a link (the review of #453)."""
+    engine, manifest = folder / "engine", folder / "manifest.json"
+    if engine.is_symlink() or not engine.is_dir():
+        return "it holds no engine/ folder"
+    if manifest.is_symlink() or not manifest.is_file():
+        return "it holds no manifest.json file"
+    return None
+
+
+def _receive(stdin: BinaryIO, folder: Path) -> str | None:
+    """Reads the run's archive from ``stdin`` into ``folder``, which must not exist, and
+    checks its layout; what went wrong, or ``None``. A folder made here is removed again
+    when anything is wrong, so nothing of an unusable run is left and nothing starts."""
+    try:
+        data = read_archive(stdin)
+        folder.mkdir(parents=True)
+    except (ValueError, OSError) as refused:
+        return str(refused)
+    try:
+        unpack(data, folder)
+        problem = layout_problem(folder)
+    except (OSError, tarfile.TarError) as refused:
+        problem = str(refused) or type(refused).__name__
+    if problem is not None:
+        shutil.rmtree(folder, ignore_errors=True)
+    return problem
+
+
 def _run(arguments: argparse.Namespace, stdin: BinaryIO, err: TextIO) -> int:
     folder = _host_folder(arguments.folder)
     numbers = {name: _number(name, getattr(arguments, name)) for name in NUMBER_OPTIONS}
@@ -348,14 +381,10 @@ def _run(arguments: argparse.Namespace, stdin: BinaryIO, err: TextIO) -> int:
     workers, grace, lease, deadline = (numbers[name] for name in NUMBER_OPTIONS)
     assert workers is not None and grace is not None and lease is not None
     assert deadline is not None
-    try:
-        data = read_archive(stdin)
-        folder.mkdir(parents=True)
-        unpack(data, folder)
-    except (ValueError, OSError, tarfile.TarError) as problem:
+    problem = _receive(stdin, folder)
+    if problem is not None:
         print(f"cannot receive the run into {folder}: {problem}", file=err)
         return EXIT_USAGE
-
     log = functools.partial(print, file=err, flush=True)
     engine = folder / "engine"
     return run_worker(engine, int(workers), grace, stdin, log, lease, deadline)

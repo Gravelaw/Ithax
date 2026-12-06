@@ -432,3 +432,70 @@ def test_the_deadline_stops_a_run_whose_input_keeps_coming() -> None:
 )
 def test_a_plain_number_is_taken(name: str, text: str, value: float) -> None:
     assert remote_host._number(name, text) == value
+
+
+# --- a received run that cannot be used (the review of #453 at 47fcf64) -------------------
+
+
+def tar_of(*members: tuple[str, bytes | str | None]) -> bytes:
+    """A tar archive: each member a file (bytes), a link to the text, or a folder (None)."""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:") as archive:
+        for name, content in members:
+            member = tarfile.TarInfo(name)
+            if content is None:
+                member.type = tarfile.DIRTYPE
+                archive.addfile(member)
+            elif isinstance(content, str):
+                member.type = tarfile.SYMTYPE
+                member.linkname = content
+                archive.addfile(member)
+            else:
+                member.size = len(content)
+                archive.addfile(member, io.BytesIO(content))
+    return buffer.getvalue()
+
+
+MANIFEST = ("manifest.json", b'{"engine": {"name": "simpy"}}')
+WHOLE = tar_of(MANIFEST, ("engine", None), ("engine/input.json", b"{}"))
+MALFORMED = {
+    "no engine folder": framed(tar_of(MANIFEST)),
+    "engine is a file": framed(tar_of(MANIFEST, ("engine", b"x"))),
+    "engine is a link": framed(tar_of(MANIFEST, ("real", None), ("engine", "real"))),
+    "no manifest": framed(tar_of(("engine", None))),
+    "manifest is a folder": framed(tar_of(("manifest.json", None), ("engine", None))),
+    "an empty archive": framed(tar_of()),
+    "a truncated archive": framed(WHOLE[:700]),
+    "a length longer than the bytes": b"100000\n" + WHOLE,
+}
+
+
+@pytest.mark.parametrize("case", list(MALFORMED))
+def test_a_received_run_that_cannot_be_used_is_status_2_and_starts_nothing(
+    tmp_path: Path, case: str
+) -> None:
+    """Every received layout is checked before the worker or the input watch starts: a
+    run that cannot be used is status 2 with a diagnostic, its folder is removed, and no
+    process of it is left."""
+    folder = tmp_path / "host" / "RUN" / "1"
+    err = io.StringIO()
+    code = main(["run", str(folder)], stdin=io.BytesIO(MALFORMED[case]), stderr=err)
+    assert code == EXIT_USAGE, (case, err.getvalue())
+    assert "cannot receive the run" in err.getvalue() and "Traceback" not in err.getvalue()
+    assert not folder.exists()
+    assert run_folder_processes(folder) == []
+
+
+def test_a_folder_that_was_there_already_is_left_as_it_was(tmp_path: Path) -> None:
+    (tmp_path / "taken").mkdir()
+    (tmp_path / "taken" / "theirs.txt").write_text("kept", encoding="utf-8")
+    err = io.StringIO()
+    code = main(["run", str(tmp_path / "taken")], stdin=io.BytesIO(framed(WHOLE)), stderr=err)
+    assert code == EXIT_USAGE
+    assert (tmp_path / "taken" / "theirs.txt").read_text(encoding="utf-8") == "kept"
+
+
+def test_cancel_does_not_raise_when_the_workdir_is_gone(tmp_path: Path) -> None:
+    worker = subprocess.Popen([sys.executable, "-c", "pass"])
+    worker.wait(30)
+    remote_host._cancel(worker, tmp_path / "gone" / "engine", 0.1)
