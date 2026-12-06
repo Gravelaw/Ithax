@@ -24,7 +24,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 __all__ = [
     "COMPARISONS",
@@ -45,6 +45,7 @@ __all__ = [
     "names",
     "parameters",
     "parse",
+    "renamed",
     "render",
 ]
 
@@ -71,16 +72,19 @@ class Number:
 
 @dataclass(frozen=True)
 class Name:
-    """The id of a stock, flow or auxiliary."""
+    """The id of a stock, flow or auxiliary; ``position`` is where it starts in the text
+    (not part of equality), for a rewrite that keeps the rest of the text as written."""
 
     id: str
+    position: int = field(default=-1, compare=False)
 
 
 @dataclass(frozen=True)
 class Param:
-    """A parameter, written ``$id``."""
+    """A parameter, written ``$id``; ``position`` is where its ``$`` is in the text."""
 
     id: str
+    position: int = field(default=-1, compare=False)
 
 
 @dataclass(frozen=True)
@@ -252,12 +256,12 @@ class _Parser:
             return Number(value)
         if token.kind == "param":
             self.index += 1
-            return Param(token.text[1:])
+            return Param(token.text[1:], token.position)
         if token.kind == "name":
             self.index += 1
             if self.token.kind == "op" and self.token.text == "(":
                 return self.call(token)
-            return Time() if token.text == "time" else Name(token.text)
+            return Time() if token.text == "time" else Name(token.text, token.position)
         if self.take("("):
             self.deeper()
             inner = self.sum()
@@ -333,6 +337,30 @@ def names(expression: Expr) -> tuple[str, ...]:
 def parameters(expression: Expr) -> tuple[str, ...]:
     """The parameter ids ``expression`` names (``$id``), first use first."""
     return tuple(dict.fromkeys(node.id for node in _walk(expression) if isinstance(node, Param)))
+
+
+def renamed(text: str, old: str, new: str, *, parameter: bool = False) -> str:
+    """``text`` with each use of the component ``old`` (or, with ``parameter``, of
+    ``$old``) renamed ``new``, found by parsing and spliced in at its position, so the
+    rest of the text stays as written. Text that does not parse is returned unchanged:
+    it names nothing (it is E404)."""
+    tree = parse(text)
+    if isinstance(tree, SyntaxProblem):
+        return text
+    kind = Param if parameter else Name
+    skip = 1 if parameter else 0  # a parameter's position is its '$'
+    starts = sorted(
+        node.position + skip
+        for node in _walk(tree)
+        if isinstance(node, kind) and node.id == old and node.position >= 0
+    )
+    pieces: list[str] = []
+    done = 0
+    for start in starts:
+        pieces += [text[done:start], new]
+        done = start + len(old)
+    pieces.append(text[done:])
+    return "".join(pieces)
 
 
 def find_loop(graph: Mapping[str, Sequence[str]]) -> tuple[str, ...] | None:

@@ -2,7 +2,8 @@
 
 - ``POST /v1/projects/{pid}/data``: ``multipart/form-data`` with the part ``file`` (the
   file; its file name is its name in ``data/``) and optionally ``units`` (a JSON object of
-  column names and Phase 1 time units or ``null``); the file as listed, with ``preview``;
+  column names and Phase 1 time units or ``null``), ``encoding`` and ``delimiter`` (how a
+  CSV is read; #260); the file as listed, with ``preview``;
 - ``GET /v1/projects/{pid}/data``: the imported files and their columns;
 - ``DELETE /v1/projects/{pid}/data/{file}``: removes the file and its index entry; the
   files that remain;
@@ -11,8 +12,8 @@
 The work is ``ithax.service.data_store``'s; this module is the HTTP side, including the
 upload's limits: the request may be at most ``MAX_REQUEST_BYTES``, refused from its
 ``Content-Length`` or as soon as more is read (E189), before Starlette's multipart parser
-(``python-multipart``) spools it, and the form may hold only the two parts (E184); the file
-name and the ``units`` text pass ``ithax.service.form_text`` first (#480).
+(``python-multipart``) spools it, and the form may hold only those parts (E184); the file
+name and every text part pass ``ithax.service.form_text`` first (#480).
 """
 
 from __future__ import annotations
@@ -23,12 +24,12 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, field_validator
 from starlette.concurrency import run_in_threadpool
-from starlette.datastructures import UploadFile
+from starlette.datastructures import FormData, UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
 from ithax.model import data_files
 from ithax.model.issues import Issue, pointer
-from ithax.service.data_store import UNUSABLE, parse_units
+from ithax.service.data_store import UNUSABLE, parse_options, parse_units
 from ithax.service.errors import MALFORMED, ServiceError, malformed
 from ithax.service.form_text import form_text
 from ithax.service.state import ServiceState, service_state
@@ -45,7 +46,10 @@ MAX_FORM_BYTES = 64 * 2**10
 #: The largest upload request (spec 3: 64 MiB plus 64 KiB for the form).
 MAX_REQUEST_BYTES = data_files.MAX_FILE_BYTES + MAX_FORM_BYTES
 
-_PARTS = ("file", "units")
+_PARTS = ("file", "units", "encoding", "delimiter")
+_TEXT_PARTS = _PARTS[1:]
+#: The control characters each text part may hold: `units` is JSON, and a tab delimits.
+_CONTROLS = {"units": "\t\n\r", "encoding": "", "delimiter": "\t"}
 #: The longest part name a refusal repeats.
 _SHOWN_PART = 200
 
@@ -79,6 +83,40 @@ async def _capped(request: Request) -> AsyncGenerator[bytes, None]:
         yield chunk
 
 
+def _parts(form: FormData) -> tuple[UploadFile | None, dict[str, str]]:
+    """The upload's file part and its text parts by name; E184 for a part sent twice, of
+    the wrong kind, or not one the request takes."""
+    upload: UploadFile | None = None
+    texts: dict[str, str] = {}
+    for key, value in form.multi_items():
+        if key == "file" and isinstance(value, UploadFile):
+            upload = value
+        elif key in _TEXT_PARTS and isinstance(value, str):
+            if key in texts:  # one each: a second is not taken in place of the first
+                raise _bad(
+                    pointer(key),
+                    f"The form has the part '{key}' twice.",
+                    f"Send the part '{key}' once.",
+                )
+            texts[key] = value
+        elif key in _PARTS:
+            raise _bad(
+                pointer(key),
+                f"The part '{key}' is not " + ("a file." if key == "file" else "text."),
+                "Send the file in the part 'file' and the other parts as text.",
+            )
+        else:  # the name is the client's: shown only when it is short, valid text
+            shown = is_unicode(key) and len(key) <= _SHOWN_PART
+            raise _bad(
+                pointer(key) if shown else "",
+                f"The form part '{key}' is not one this request takes."
+                if shown
+                else "The form has a part this request does not take.",
+                "Send only the parts 'file', 'units', 'encoding' and 'delimiter'.",
+            )
+    return upload, texts
+
+
 @router.post("/{pid}/data")
 async def import_data(pid: str, request: Request, state: State) -> dict[str, Any]:
     """Import an uploaded CSV or Excel file."""
@@ -90,35 +128,18 @@ async def import_data(pid: str, request: Request, state: State) -> dict[str, Any
     if length.isdigit() and int(length) > MAX_REQUEST_BYTES:
         raise _too_large()
     parser = MultiPartParser(
-        request.headers, _capped(request), max_files=1, max_fields=1, max_part_size=MAX_FORM_BYTES
+        request.headers,
+        _capped(request),
+        max_files=1,
+        max_fields=len(_TEXT_PARTS),
+        max_part_size=MAX_FORM_BYTES,
     )
     try:
         form = await parser.parse()
     except MultiPartException:
         raise _not_a_form() from None
     try:
-        upload: UploadFile | None = None
-        units: str | None = None
-        for key, value in form.multi_items():
-            if key == "file" and isinstance(value, UploadFile):
-                upload = value
-            elif key == "units" and isinstance(value, str):
-                units = value
-            elif key in _PARTS:
-                raise _bad(
-                    pointer(key),
-                    f"The part '{key}' is not " + ("a file." if key == "file" else "text."),
-                    "Send the file in the part 'file' and the units as text in 'units'.",
-                )
-            else:  # the name is the client's: shown only when it is short, valid text
-                shown = is_unicode(key) and len(key) <= _SHOWN_PART
-                raise _bad(
-                    pointer(key) if shown else "",
-                    f"The form part '{key}' is not one this request takes."
-                    if shown
-                    else "The form has a part this request does not take.",
-                    "Send only the parts 'file' and 'units'.",
-                )
+        upload, texts = _parts(form)
         if upload is None:
             raise _bad(
                 "/file",
@@ -126,15 +147,16 @@ async def import_data(pid: str, request: Request, state: State) -> dict[str, Any
                 "Send the file in the part 'file'.",
             )
         raw = await upload.read()
-        declared = parse_units(
-            None
-            if units is None
-            else form_text("units", units, max_length=MAX_FORM_BYTES, controls="\t\n\r")
-        )
-        # Only the form's own cap here: the name's limits are ``file_name_problem``'s,
-        # judged after NFC (a decomposed name is longer as sent; review of PR #480).
+        # Each text part through ``form_text`` first (#480); only the form's own cap for the
+        # name, whose limits are ``file_name_problem``'s, judged after NFC.
+        checked = {
+            key: form_text(key, value, max_length=MAX_FORM_BYTES, controls=_CONTROLS[key])
+            for key, value in texts.items()
+        }
+        declared = parse_units(checked.get("units"))
+        options = parse_options(checked.get("encoding"), checked.get("delimiter"))
         name = form_text("file", upload.filename or "", max_length=MAX_FORM_BYTES)
-        return await run_in_threadpool(state.data.upload, pid, name, raw, declared)
+        return await run_in_threadpool(state.data.upload, pid, name, raw, declared, options)
     finally:
         await form.close()
 

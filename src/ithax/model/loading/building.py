@@ -83,6 +83,8 @@ from ithax.model.model import (
     Term,
     TradeOff,
 )
+from ithax.model.sd_expressions import SyntaxProblem
+from ithax.model.sd_expressions import parse as parse_expression
 from ithax.model.units import (
     PHASE_1_UNITS,
     Dimension,
@@ -489,6 +491,8 @@ class _Builder:
                         f"Remove '{excluded}' or '{spec.name}'.",
                         component_id,
                     )
+            if spec.nullable and params[spec.name] is None:
+                continue  # null: nothing named (a flow's end outside the model)
             value = self.setting(
                 spec,
                 params[spec.name],
@@ -558,6 +562,8 @@ class _Builder:
                 self.wrong_kind(value, "true or false", where, at, component)
                 return None
             return value
+        if kind is SettingKind.EXPRESSION:
+            return self.expression_text(value, where, at, component)
         if kind is SettingKind.IDENTIFIER:
             if spec.choices:
                 return self.word(value, spec.choices, where, at, component)
@@ -1802,6 +1808,28 @@ class _Builder:
         return record_interval, time_step, grid
 
     # --- the stepped domains (spec 5; #437) ---
+
+    def expression_text(
+        self, value: object, where: str, at: Sequence[Segment], component: str
+    ) -> str | None:
+        """A system dynamics expression (spec 5; #438): text that parses (E404 otherwise,
+        naming the place); kept as written, since it is parsed again where it is used."""
+        if not isinstance(value, str):
+            self.wrong_kind(value, "an expression written as text", where, at, component)
+            return None
+        parsed = parse_expression(value)
+        if isinstance(parsed, SyntaxProblem):
+            self.issue(
+                "E404",
+                at,
+                f"In {where}, the expression {_show(value)} does not parse at character "
+                f"{parsed.position + 1}: {parsed.message}.",
+                "Write numbers, ids, $parameters and time with + - * / ^ and parentheses, "
+                "and the functions min, max, exp, ln, abs and if_then_else.",
+                component,
+            )
+            return None
+        return value
 
     def time_unit(self) -> str | None:
         """``system_dynamics``'s ``time_unit``: ``s``, ``min``, ``h`` or ``d`` (E123)."""

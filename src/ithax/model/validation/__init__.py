@@ -92,6 +92,7 @@ from ithax.model.validation.structure import (
     identifier_issues,
     setting_issues,
 )
+from ithax.model.validation.system_dynamics import system_dynamics_issues
 from ithax.model.validation.values import (
     data_issues,
     distribution_issues,
@@ -142,6 +143,7 @@ __all__ = [
     "reference_issues",
     "setting_issues",
     "silent_source_issues",
+    "system_dynamics_issues",
     "unknown_attribute_issues",
     "unreachable_issues",
 ]
