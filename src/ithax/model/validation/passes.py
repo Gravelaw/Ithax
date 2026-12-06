@@ -1,0 +1,106 @@
+"""The meaning pass as one table (#437): every group of checks, in the order it runs, and
+whether a model of a stepped domain (spec 5 ``system_dynamics``, ``agent``) runs it.
+
+A ``process`` or ``optimization`` model runs every row. A stepped model runs the rows
+marked ``APPLIED``; every other row gives the reason it does not apply, with the spec line
+that says so. A new group of checks is a new row here: ``tests/model/test_validation_passes.py``
+fails for a public ``*_issues`` function of ``ithax.model.validation`` that is in no row,
+and for an applied row that a stepped model does not run.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from ithax.model.data import DataIndex
+from ithax.model.issues import Issue
+from ithax.model.model import Model
+from ithax.model.validation.experiments import experiment_issues, metric_issues
+from ithax.model.validation.program import bound_issues, decision_issues, program_issues
+from ithax.model.validation.structure import (
+    connection_issues,
+    identifier_issues,
+    setting_issues,
+)
+from ithax.model.validation.values import (
+    data_issues,
+    distribution_issues,
+    parameter_issues,
+    range_issues,
+    reference_issues,
+)
+from ithax.model.validation.warnings import (
+    clipping_issues,
+    empty_model_issues,
+    failure_capacity_issues,
+    load_issues,
+    silent_source_issues,
+    unknown_attribute_issues,
+    unreachable_issues,
+)
+
+__all__ = ["APPLIED", "PASSES", "Pass"]
+
+#: A row's ``stepped`` when a stepped model runs it.
+APPLIED = "applied"
+
+_NO_BLOCKS = (
+    "it reads process blocks, and no stepped component type is one (spec 5 'Model file "
+    "for the new domains': each domain has its own component types)"
+)
+_NO_DISTRIBUTIONS = (
+    "it reads distributions, which only process blocks take (spec 1 'Distributions'); no "
+    "stepped component type has one"
+)
+_NO_PROGRAM = "it reads an optimization model's program (spec 2), which a stepped model has none of"
+
+
+@dataclass(frozen=True)
+class Pass:
+    """One group of checks: its function's name, how to run it, and ``APPLIED`` or the
+    reason a stepped model does not run it."""
+
+    name: str
+    check: Callable[[Model, DataIndex], list[Issue]]
+    stepped: str
+
+
+def _row(check: Callable[[Model], list[Issue]], stepped: str) -> Pass:
+    return Pass(check.__name__, lambda model, _data: check(model), stepped)
+
+
+PASSES: tuple[Pass, ...] = (
+    _row(identifier_issues, APPLIED),
+    _row(setting_issues, _NO_BLOCKS + "; spec 2 'Block reference' and 'Targets'"),
+    _row(
+        connection_issues,
+        "spec 5 'Model file for the new domains': 'connections' is not allowed in "
+        "'agent' and 'system_dynamics', E100 in the schema pass",
+    ),
+    _row(parameter_issues, APPLIED),
+    _row(reference_issues, APPLIED),
+    _row(
+        range_issues,
+        "it reads the catalogue minimums, branch routes and schedule shifts of process "
+        "blocks (spec 2); a stepped type's value rules are its domain's own checks",
+    ),
+    _row(distribution_issues, _NO_DISTRIBUTIONS),
+    Pass("data_issues", data_issues, _NO_DISTRIBUTIONS + " ('empirical' 'data')"),
+    _row(experiment_issues, APPLIED),
+    _row(metric_issues, APPLIED),
+    _row(program_issues, _NO_PROGRAM),
+    _row(bound_issues, _NO_PROGRAM),
+    _row(decision_issues, _NO_PROGRAM),
+    _row(unreachable_issues, _NO_BLOCKS + "; W200 walks connections"),
+    _row(load_issues, _NO_BLOCKS + "; W201 reads servers and pools"),
+    _row(clipping_issues, _NO_DISTRIBUTIONS + "; W202"),
+    _row(failure_capacity_issues, _NO_BLOCKS + "; W203 reads failures"),
+    _row(
+        empty_model_issues,
+        "W204 is for a process model with no blocks (spec 1's W204 row; owner decision "
+        "#188, option A)",
+    ),
+    _row(silent_source_issues, _NO_BLOCKS + "; W500 reads sources"),
+    _row(unknown_attribute_issues, _NO_BLOCKS + "; W501 reads item attributes"),
+)

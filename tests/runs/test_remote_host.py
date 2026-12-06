@@ -1,0 +1,567 @@
+"""The remote host's side of the remote target (spec 1 "Run targets"; M22, #433):
+``python -m ithax.runs.remote_host`` with its commands ``check``, ``run``, ``send`` and
+``remove``, in this process and as a subprocess."""
+
+import argparse
+import io
+import json
+import os
+import signal
+import subprocess
+import sys
+import tarfile
+import threading
+import time
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from dummy_adapters import DummyAdapter
+from test_worker import coffee_shop, prepared_engine_folder
+
+import ithax
+from ithax.engines.process.adapter import REPLICATIONS_FILE
+from ithax.runs import remote_host
+from ithax.runs.remote_host import (
+    ARCHIVE_LIMIT,
+    EXIT_KILLED,
+    check_line,
+    main,
+    pack,
+    read_archive,
+    unpack,
+)
+from ithax.runs.worker import CANCEL_FILE, EXIT_CANCELLED, EXIT_DONE, EXIT_USAGE
+
+
+def framed(data: bytes) -> bytes:
+    return str(len(data)).encode("ascii") + b"\n" + data
+
+
+def run_archive(engine: Path) -> bytes:
+    """What the service sends for a run: ``manifest.json`` and ``engine/``."""
+    return pack({"manifest.json": engine.parent / "manifest.json", "engine": engine})
+
+
+@pytest.fixture
+def pipe() -> Iterator[tuple[io.BufferedReader, io.BufferedWriter]]:
+    """A pipe whose reading end stands for ``run``'s standard input."""
+    read_fd, write_fd = os.pipe()
+    reading = os.fdopen(read_fd, "rb")
+    writing = os.fdopen(write_fd, "wb")
+    yield reading, writing
+    # The writing end first: the input thread may still be reading the other end.
+    for stream in (writing, reading):
+        if not stream.closed:
+            stream.close()
+
+
+# --- check ------------------------------------------------------------------------------
+
+
+def test_check_reports_the_version_engines_and_cores() -> None:
+    line = json.loads(check_line({"dummy": DummyAdapter()}))
+    assert line == {
+        "product_version": ithax.__version__,
+        "engines": {"dummy": DummyAdapter().version},
+        "cores": os.cpu_count() or 1,
+    }
+    out = io.BytesIO()
+    assert main(["check"], stdout=out) == 0
+    installed = json.loads(out.getvalue())
+    assert {"simpy", "highs"} <= set(installed["engines"])
+    assert out.getvalue().endswith(b"\n")
+
+
+# --- archives -----------------------------------------------------------------------------
+
+
+def test_an_archive_is_read_by_its_length() -> None:
+    assert read_archive(io.BytesIO(framed(b"abc") + b"more")) == b"abc"
+    for broken in (b"", b"12", b"x\nabc", b"-1\n", b" 3\nabc", b"9999999999999\n"):
+        with pytest.raises(ValueError, match="whole number"):
+            read_archive(io.BytesIO(broken))
+    with pytest.raises(ValueError, match="ended after 2 of 3"):
+        read_archive(io.BytesIO(b"3\nab"))
+    with pytest.raises(ValueError, match="longer than"):
+        read_archive(io.BytesIO(str(ARCHIVE_LIMIT + 1).encode("ascii") + b"\n"))
+
+
+def test_unpacking_refuses_a_member_outside_the_folder(tmp_path: Path) -> None:
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:") as archive:
+        member = tarfile.TarInfo("../escaped.txt")
+        member.size = 1
+        archive.addfile(member, io.BytesIO(b"x"))
+    with pytest.raises(tarfile.TarError):
+        unpack(buffer.getvalue(), tmp_path / "folder")
+    assert not (tmp_path / "escaped.txt").exists()
+
+
+# --- run ----------------------------------------------------------------------------------
+
+
+def test_run_receives_the_run_and_passes_the_worker_through(
+    tmp_path: Path,
+    pipe: tuple[io.BufferedReader, io.BufferedWriter],
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    engine = prepared_engine_folder(tmp_path, coffee_shop())
+    reading, writing = pipe
+    writing.write(framed(run_archive(engine)))
+    writing.flush()  # kept open: the connection stays up while the worker runs
+    folder = tmp_path / "host" / "RUN" / "1"
+    assert main(["run", str(folder), "--workers", "1"], stdin=reading) == EXIT_DONE
+    lines = [json.loads(line) for line in capfd.readouterr().out.splitlines()]
+    assert [line["fraction"] for line in lines] == [0.5, 1.0]
+    assert (folder / "engine" / REPLICATIONS_FILE).is_file()
+    assert (folder / "manifest.json").is_file()
+
+
+def test_an_end_of_input_cancels_the_worker(
+    tmp_path: Path, pipe: tuple[io.BufferedReader, io.BufferedWriter]
+) -> None:
+    engine = prepared_engine_folder(tmp_path, coffee_shop(length="2000 h", replications=30))
+    reading, writing = pipe
+    writing.write(framed(run_archive(engine)))
+    writing.close()  # the connection went: the run is cancelled
+    folder = tmp_path / "host"
+    assert main(["run", str(folder)], stdin=reading) == EXIT_CANCELLED
+    assert (folder / "engine" / CANCEL_FILE).exists()
+    assert not (folder / "engine" / REPLICATIONS_FILE).exists()
+
+
+def test_a_worker_that_ignores_cancel_is_killed_after_the_grace(tmp_path: Path) -> None:
+    worker = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        remote_host._cancel(worker, tmp_path, 0.1)
+        assert worker.returncode == -9
+        assert (tmp_path / CANCEL_FILE).exists()
+    finally:
+        worker.kill()
+        worker.wait(5)
+    assert remote_host._status(-9) == 137 == EXIT_KILLED
+    assert remote_host._status(None) == EXIT_KILLED
+    assert remote_host._status(3) == 3
+
+
+def numeric_options() -> list[str]:
+    """The numeric options of ``run``, read from the helper's own parser: every option that
+    takes a value, other than the folder."""
+    commands = next(
+        action
+        for action in remote_host._parser()._actions
+        if isinstance(action, argparse._SubParsersAction)
+    )
+    run_parser = commands.choices["run"]
+    found = []
+    for action in run_parser._actions:
+        assert action.type not in (int, float), f"{action.dest}: argparse takes nan and inf"
+        if action.option_strings and action.nargs is None:
+            found.append(action.option_strings[0])
+    return found
+
+
+HOSTILE = [
+    "nan",
+    "inf",
+    "-inf",
+    "-1",
+    "0",
+    "1e309",
+    "",
+    "1e400",
+    "2.5e9",
+    # The review of #453 at 14816de: text that str.isdigit() or float() takes, or that
+    # int() refuses with an exception.
+    "\u00b2",
+    "\u0661\u0662",
+    "9" * 5000,
+    " 4",
+    "4\n",
+    "+4",
+    "0x10",
+    "1_0",
+    "4.",
+]
+
+
+@pytest.mark.parametrize("value", HOSTILE)
+def test_every_numeric_option_refuses_what_is_not_a_finite_number_in_range(
+    tmp_path: Path, value: str
+) -> None:
+    """The review of #453: each numeric option, read from the parser so a new one is
+    covered too, refuses NaN, infinities, out-of-range values and text with status 2,
+    before anything is received or created."""
+    options = numeric_options()
+    assert set(options) == {f"--{name}" for name in remote_host.NUMBER_OPTIONS}
+    for option in options:
+        if value == "0" and option == "--grace":
+            continue  # a grace of 0 s is allowed: kill at once
+        err = io.StringIO()
+        given = ["run", str(tmp_path / "a"), f"{option}={value}"]
+        assert main(given, stdin=io.BytesIO(), stderr=err) == EXIT_USAGE, (option, value)
+        assert option in err.getvalue()
+    assert not (tmp_path / "a").exists()
+
+
+def test_run_refuses_what_it_cannot_use(tmp_path: Path) -> None:
+    err = io.StringIO()
+    assert main(["run", str(tmp_path / "a")], stdin=io.BytesIO(b"x\n"), stderr=err) == 2
+    assert "cannot receive the run" in err.getvalue()
+    (tmp_path / "taken").mkdir()
+    err = io.StringIO()
+    taken = io.BytesIO(framed(pack({})))
+    assert main(["run", str(tmp_path / "taken")], stdin=taken, stderr=err) == EXIT_USAGE
+    err = io.StringIO()
+    garbled = io.BytesIO(framed(b"not a tar archive"))
+    assert main(["run", str(tmp_path / "b")], stdin=garbled, stderr=err) == EXIT_USAGE
+
+
+def test_a_home_folder_is_the_remote_users(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert remote_host._host_folder("~/ithax-runs/X") == tmp_path / "ithax-runs" / "X"
+
+
+# --- send and remove ----------------------------------------------------------------------
+
+
+def test_send_writes_engine_and_removes_the_folder(tmp_path: Path) -> None:
+    folder = tmp_path / "RUN" / "1"
+    (folder / "engine" / "output").mkdir(parents=True)
+    (folder / "engine" / "output" / "result.txt").write_text("42", encoding="utf-8")
+    (folder / "manifest.json").write_text("{}", encoding="utf-8")
+    out = io.BytesIO()
+    assert main(["send", str(folder)], stdout=out) == 0
+    assert not folder.exists()
+    unpack(out.getvalue(), tmp_path / "back")
+    assert (tmp_path / "back" / "engine" / "output" / "result.txt").read_text() == "42"
+    assert not (tmp_path / "back" / "manifest.json").exists()
+    err = io.StringIO()
+    assert main(["send", str(folder)], stdout=io.BytesIO(), stderr=err) == EXIT_USAGE
+    assert "is not a folder" in err.getvalue()
+
+
+def test_remove_removes_a_run_folder_and_ignores_a_missing_one(tmp_path: Path) -> None:
+    (tmp_path / "RUN" / "1").mkdir(parents=True)
+    assert main(["remove", str(tmp_path / "RUN")]) == 0
+    assert not (tmp_path / "RUN").exists()
+    assert main(["remove", str(tmp_path / "RUN")]) == 0
+
+
+# --- as a subprocess ---------------------------------------------------------------------
+
+
+def test_the_module_runs_as_a_subprocess_and_guards_its_entry_point() -> None:
+    finished = subprocess.run(
+        [sys.executable, "-m", "ithax.runs.remote_host", "check"],
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+    assert finished.returncode == 0, finished.stderr
+    assert json.loads(finished.stdout)["product_version"] == ithax.__version__
+    source = Path(remote_host.__file__).read_text(encoding="utf-8")
+    assert 'if __name__ == "__main__":\n    raise SystemExit(main())\n' in source
+
+
+def test_a_finished_run_exits_cleanly_while_its_input_is_open(tmp_path: Path) -> None:
+    """The run's helper ends with the worker's status, not an abort, although its input
+    is still open and being read (seen as status 134 before the watch read the
+    descriptor)."""
+    engine = prepared_engine_folder(tmp_path, coffee_shop())
+    helper = subprocess.Popen(
+        [sys.executable, "-m", "ithax.runs.remote_host", "run", str(tmp_path / "host")],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert helper.stdin is not None
+    helper.stdin.write(framed(run_archive(engine)))
+    helper.stdin.flush()
+    try:
+        # Not communicate(): it would close standard input, which cancels the run.
+        assert helper.wait(timeout=120) == EXIT_DONE
+    finally:
+        helper.kill()
+    assert helper.stdout is not None and helper.stderr is not None
+    out, err = helper.stdout.read(), helper.stderr.read()
+    helper.stdin.close()
+    helper.stdout.close()
+    helper.stderr.close()
+    assert b"Fatal Python error" not in err
+    assert [json.loads(line)["fraction"] for line in out.splitlines()] == [0.5, 1.0]
+
+
+# --- every way a run is stopped (the review of #453: one stop path, checked as a table) ----
+
+
+def run_folder_processes(folder: Path) -> list[int]:
+    """The live processes whose command line names ``folder``: the run's worker."""
+    found = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            command = (entry / "cmdline").read_bytes()
+            state = (entry / "stat").read_text().rsplit(")", 1)[1].split()[0]
+        except OSError:
+            continue
+        if str(folder).encode() in command and state != "Z":
+            found.append(int(entry.name))
+    return found
+
+
+STOPS = ["end of input", "silent input", "deadline", "SIGTERM", "SIGINT", "SIGHUP"]
+
+
+@pytest.mark.parametrize("stop", STOPS)
+def test_every_stop_ends_the_worker_and_leaves_no_process(tmp_path: Path, stop: str) -> None:
+    """``run`` stops its worker, and nothing of the run is left, however it is stopped:
+    the input ends, the input goes silent past the lease (a dropped connection, the review
+    of #448), its deadline passes while input keeps coming, or the helper gets TERM, INT or
+    HUP (the review of #453)."""
+    engine = prepared_engine_folder(tmp_path, coffee_shop(length="2000 h", replications=30))
+    folder = tmp_path / "host"
+    lease = "1" if stop == "silent input" else "600"
+    deadline = "2" if stop == "deadline" else "600"
+    command = [sys.executable, "-m", "ithax.runs.remote_host", "run", str(folder)]
+    helper = subprocess.Popen(
+        [*command, "--lease", lease, "--deadline", deadline],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert helper.stdin is not None and helper.stdout is not None and helper.stderr is not None
+    try:
+        helper.stdin.write(framed(run_archive(engine)))
+        helper.stdin.flush()
+        if stop not in ("silent input", "deadline"):  # these may stop before a report
+            first = json.loads(helper.stdout.readline())  # the worker is running
+            assert first["type"] == "progress" and first["fraction"] < 1
+        if stop == "end of input":
+            helper.stdin.close()
+        elif stop.startswith("SIG"):
+            helper.send_signal(getattr(signal, stop))
+        assert helper.wait(timeout=30) == EXIT_CANCELLED
+        errors = helper.stderr.read().decode()
+    finally:
+        helper.kill()
+        helper.wait(10)
+        for stream in (helper.stdin, helper.stdout, helper.stderr):
+            stream.close()
+    assert "stopping the worker" in errors
+    assert (folder / "engine" / CANCEL_FILE).exists()
+    assert run_folder_processes(folder) == []
+
+
+def test_reads_renew_the_lease_and_silence_past_it_stops() -> None:
+    now = [0.0]
+    stop = remote_host._Stop(10.0, clock=lambda: now[0])
+    reading, writing = os.pipe()
+    with os.fdopen(writing, "wb") as sink, os.fdopen(reading, "rb") as source:
+        thread = stop.watch(source)
+        now[0] = 8.0
+        sink.write(b"\n")
+        sink.flush()
+        deadline = time.monotonic() + 5
+        while stop._heard != 8.0 and time.monotonic() < deadline:  # bound: 5 s
+            time.sleep(0.01)  # sleep: polling for the watch thread, with a deadline
+        now[0] = 17.0
+        assert not stop.due()  # 9 s since the last read
+        now[0] = 18.5
+        assert stop.due() and stop.reason == "no input for 10 s"
+        sink.close()
+        thread.join(5)
+    stop.set("the input ended")
+    assert stop.reason == "no input for 10 s"  # the first reason stays
+
+
+def test_an_in_memory_input_is_read_to_its_end() -> None:
+    stop = remote_host._Stop(60.0)
+    stop.watch(io.BytesIO(b"x" * 10_000)).join(5)
+    assert stop.event.is_set() and stop.reason == "the input ended"
+    closed = io.BytesIO(b"left over")
+    closed.close()
+    stop = remote_host._Stop(60.0)
+    stop.watch(closed).join(5)
+    assert stop.reason == "the input ended"
+
+
+def test_signals_are_set_only_from_the_main_thread_and_restored() -> None:
+    stop = remote_host._Stop(60.0)
+    before = signal.getsignal(signal.SIGTERM)
+    with stop.on_signals():
+        assert signal.getsignal(signal.SIGTERM) == stop._on_signal
+        stop._on_signal(signal.SIGHUP, None)
+    assert signal.getsignal(signal.SIGTERM) == before
+    assert stop.reason == "signal SIGHUP"
+
+    def elsewhere() -> None:
+        with remote_host._Stop(60.0).on_signals():
+            pass
+
+    thread = threading.Thread(target=elsewhere)
+    thread.start()
+    thread.join(5)
+    assert signal.getsignal(signal.SIGTERM) == before
+
+
+def test_the_deadline_stops_a_run_whose_input_keeps_coming() -> None:
+    now = [0.0]
+    stop = remote_host._Stop(10.0, 25.0, clock=lambda: now[0])
+    for second in range(5, 26, 5):  # a line every 5 s keeps the lease
+        now[0] = float(second)
+        stop._heard = now[0]
+        assert not stop.due()
+    now[0] = 25.5
+    stop._heard = now[0]
+    assert stop.due() and stop.reason == "the deadline of 25 s passed"
+    assert remote_host._Stop(10.0)._deadline_s == remote_host.MAX_DEADLINE_S
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "value"),
+    [
+        ("workers", "8", 8.0),
+        ("grace", "0", 0.0),
+        ("grace", "2.5", 2.5),
+        ("lease", "6e1", 60.0),
+        ("deadline", "1E3", 1000.0),
+    ],
+)
+def test_a_plain_number_is_taken(name: str, text: str, value: float) -> None:
+    assert remote_host._number(name, text) == value
+
+
+# --- a received run that cannot be used (the review of #453 at 47fcf64) -------------------
+
+
+def tar_of(*members: tuple[str, bytes | str | None]) -> bytes:
+    """A tar archive: each member a file (bytes), a link to the text, or a folder (None)."""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:") as archive:
+        for name, content in members:
+            member = tarfile.TarInfo(name)
+            if content is None:
+                member.type = tarfile.DIRTYPE
+                archive.addfile(member)
+            elif isinstance(content, str):
+                member.type = tarfile.SYMTYPE
+                member.linkname = content
+                archive.addfile(member)
+            else:
+                member.size = len(content)
+                archive.addfile(member, io.BytesIO(content))
+    return buffer.getvalue()
+
+
+MANIFEST = ("manifest.json", b'{"engine": {"name": "simpy"}}')
+WHOLE = tar_of(MANIFEST, ("engine", None), ("engine/input.json", b"{}"))
+MALFORMED = {
+    "no engine folder": framed(tar_of(MANIFEST)),
+    "engine is a file": framed(tar_of(MANIFEST, ("engine", b"x"))),
+    "engine is a link": framed(tar_of(MANIFEST, ("real", None), ("engine", "real"))),
+    "no manifest": framed(tar_of(("engine", None))),
+    "manifest is a folder": framed(tar_of(("manifest.json", None), ("engine", None))),
+    "an empty archive": framed(tar_of()),
+    "a truncated archive": framed(WHOLE[:700]),
+    "a length longer than the bytes": b"100000\n" + WHOLE,
+}
+
+
+def tar_with(member: tarfile.TarInfo, data: bytes = b"", *, cut: int = 0) -> bytes:
+    """The whole run (manifest and engine/) with one more ``member``, in PAX format; the
+    archive ``cut`` bytes short when asked."""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:", format=tarfile.PAX_FORMAT) as archive:
+        for name, content in (MANIFEST, ("engine", None)):
+            info = tarfile.TarInfo(name)
+            if content is None:
+                info.type = tarfile.DIRTYPE
+                archive.addfile(info)
+            else:
+                info.size = len(content)
+                archive.addfile(info, io.BytesIO(content))
+        archive.addfile(member, io.BytesIO(data) if member.isfile() else None)
+    whole = buffer.getvalue()
+    return whole[: len(whole) - cut] if cut else whole
+
+
+def member(name: str, kind: bytes = tarfile.REGTYPE, link: str = "", **pax: str) -> tarfile.TarInfo:
+    info = tarfile.TarInfo(name)
+    info.type = kind
+    info.linkname = link
+    info.pax_headers = dict(pax)
+    return info
+
+
+def oversized() -> bytes:
+    """A member whose header says 4,096 bytes, and only 10 of them after it."""
+    info = member("engine/big.bin")
+    info.size = 4096
+    whole = tar_with(info, b"7" * 4096)
+    data_at = whole.index(b"7" * 4096)
+    return whole[: data_at + 10]
+
+
+def non_utf8_name() -> bytes:
+    buffer = io.BytesIO()
+    with tarfile.open(
+        fileobj=buffer, mode="w:", format=tarfile.GNU_FORMAT, encoding="latin-1"
+    ) as archive:
+        for name, content in (MANIFEST, ("engine/\xff\xfe.txt", b"x")):
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            archive.addfile(info, io.BytesIO(content))
+    return buffer.getvalue()
+
+
+# The review of #453 at 72e936e: archives that make tarfile raise something other than a
+# TarError or OSError, and the rest of a hostile archive's ways.
+MALFORMED.update(
+    {
+        "a PAX path with NUL": framed(tar_with(member("engine/x", path="engine/a\x00b"))),
+        "a hard link to a missing member": framed(
+            tar_with(member("engine/h", tarfile.LNKTYPE, "engine/missing"))
+        ),
+        "an absolute path": framed(tar_with(member("/tmp/ithax-escape.txt"))),
+        "a .. path": framed(tar_with(member("engine/../../escape.txt"))),
+        "a link pointing outside": framed(tar_with(member("engine/l", tarfile.SYMTYPE, "/etc"))),
+        "a device": framed(tar_with(member("engine/dev", tarfile.CHRTYPE))),
+        "a FIFO": framed(tar_with(member("engine/fifo", tarfile.FIFOTYPE))),
+        "a size header beyond the data": framed(oversized()),
+        "a name that is not UTF-8": framed(non_utf8_name()),
+    }
+)
+
+
+@pytest.mark.parametrize("case", list(MALFORMED))
+def test_a_received_run_that_cannot_be_used_is_status_2_and_starts_nothing(
+    tmp_path: Path, case: str
+) -> None:
+    """Every received layout is checked before the worker or the input watch starts: a
+    run that cannot be used is status 2 with a diagnostic, its folder is removed, and no
+    process of it is left."""
+    folder = tmp_path / "host" / "RUN" / "1"
+    err = io.StringIO()
+    code = main(["run", str(folder)], stdin=io.BytesIO(MALFORMED[case]), stderr=err)
+    assert code == EXIT_USAGE, (case, err.getvalue())
+    assert "cannot receive the run" in err.getvalue() and "Traceback" not in err.getvalue()
+    assert not folder.exists()
+    assert run_folder_processes(folder) == []
+
+
+def test_a_folder_that_was_there_already_is_left_as_it_was(tmp_path: Path) -> None:
+    (tmp_path / "taken").mkdir()
+    (tmp_path / "taken" / "theirs.txt").write_text("kept", encoding="utf-8")
+    err = io.StringIO()
+    code = main(["run", str(tmp_path / "taken")], stdin=io.BytesIO(framed(WHOLE)), stderr=err)
+    assert code == EXIT_USAGE
+    assert (tmp_path / "taken" / "theirs.txt").read_text(encoding="utf-8") == "kept"
+
+
+def test_cancel_does_not_raise_when_the_workdir_is_gone(tmp_path: Path) -> None:
+    worker = subprocess.Popen([sys.executable, "-c", "pass"])
+    worker.wait(30)
+    remote_host._cancel(worker, tmp_path / "gone" / "engine", 0.1)

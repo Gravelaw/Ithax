@@ -11,6 +11,10 @@ import { confidenceText } from "./display";
 /** Exactly the sentence spec 3 "Screens" 6 asks for. */
 export const NO_WARRANTY = "Simulation results are estimates and carry no warranty.";
 
+/** The footer's sentence for an optimization run, which is not an estimate (issue 426). */
+export const PLAN_NO_WARRANTY =
+  "Results are the solver's answer to the model as written and carry no warranty.";
+
 export type RunKind = "process" | "search" | "optimization";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -211,10 +215,14 @@ function searchFrontOf(search: Record<string, unknown>): TradeOff | null {
   const objectives = search.objectives.flatMap((item): string[] =>
     isRecord(item) && typeof item.metric === "string" ? [item.metric] : [],
   );
+  const units: (string | null)[] = objectives.map(() => null);
   const points = search.front.flatMap((point): FrontPoint[] => {
     if (!isRecord(point)) return [];
     const metrics = isRecord(point.metrics) ? point.metrics : {};
     const estimates = objectives.map((metric) => estimateOf(own(metrics, metric)));
+    estimates.forEach((found, column) => {
+      if (found !== null && units[column] === null) units[column] = found.unit;
+    });
     const values = estimates.map((found) => found?.mean ?? null);
     if (values.some((value) => value === null)) return [];
     return [
@@ -228,6 +236,7 @@ function searchFrontOf(search: Record<string, unknown>): TradeOff | null {
   return {
     method: typeof search.method === "string" ? search.method : "",
     objectives,
+    units,
     points,
     basis: typeof search.front_basis === "string" ? search.front_basis : null,
     truncated: search.front_truncated === true,
@@ -278,6 +287,8 @@ export interface TradeOff {
   /** `objective` first, then the goals' ids (spec 2 "Several objectives"; issue 349); a
    * search's objectives by metric (issue 350). */
   objectives: string[];
+  /** Each objective's unit, a search's from its estimates; `null` for a plan's goal. */
+  units: (string | null)[];
   points: FrontPoint[];
   /** A search's `front_basis`: how the front was decided, from estimates; `null` for a plan. */
   basis: string | null;
@@ -308,6 +319,7 @@ export function tradeOffOf(summary: Summary): TradeOff | null {
   return {
     method: typeof raw.method === "string" ? raw.method : "",
     objectives,
+    units: objectives.map(() => null),
     points,
     basis: null,
     truncated: false,
@@ -340,6 +352,6 @@ export function footerOf(summary: Summary, run: Run): string[] {
     `Fidelity: ${fidelity}`,
     replicated,
     `Engine: ${engine}`,
-    NO_WARRANTY,
+    kindOf(summary) === "optimization" ? PLAN_NO_WARRANTY : NO_WARRANTY,
   ];
 }
