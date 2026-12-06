@@ -98,13 +98,10 @@ def run_task(scenario: int, replication: int) -> Outcome | None:
     return run_replication(_worker_input, scenario, replication, _worker_stop[0].is_set)
 
 
-def _message(task: Task, scenarios: int, replications: int, first: int) -> str:
-    """Progress counts the run's own replications from 1, whatever their stream numbers."""
-    scenario, replication = task
-    return (
-        f"Scenario {scenario + 1} of {scenarios}, "
-        f"replication {replication - first + 1} of {replications}"
-    )
+def _message(scenario: int, finished: int, scenarios: int, replications: int) -> str:
+    """Progress counts the scenario's finished replications from 1, whatever their stream
+    numbers and the order workers finish them in (#79, #421)."""
+    return f"Scenario {scenario + 1} of {scenarios}, replication {finished} of {replications}"
 
 
 def run_all(
@@ -125,10 +122,14 @@ def run_all(
     tasks = [(scenario, rep) for scenario in range(scenarios) for rep in numbers]
     done: dict[Task, Outcome] = {}
 
+    finished = [0] * scenarios
+
     def record(task: Task, outcome: Outcome) -> None:
         done[task] = outcome
+        finished[task[0]] += 1
         fraction = len(done) / len(tasks)
-        on_progress(Progress(fraction, _message(task, scenarios, replications, first)))
+        message = _message(task[0], finished[task[0]], scenarios, replications)
+        on_progress(Progress(fraction, message))
 
     if workers == 1:
         for task in tasks:

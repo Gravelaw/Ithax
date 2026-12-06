@@ -1,0 +1,15 @@
+portion 2.6.3 (https://github.com/AlexandreDecan/portion), installed in the package from
+the PyPI wheel portion-2.6.3-py3-none-any.whl
+(SHA-256 9f5a26de92ff1241c7ba7ab23da0b544e67308187100681512871a50d6d206f1). PySD imports
+it (#436).
+
+Its licence: LGPL-3.0-or-later (License-Expression in its metadata). The wheel's
+LICENSE.txt, copied here as LGPL-3.0.txt, is the GNU Lesser General Public License
+version 3, which is a set of additional permissions on top of the GNU General Public
+License version 3; GPL-3.0.txt is that licence's text.
+
+The source:
+- portion is pure Python: its source is the installed module,
+  python/lib/python3.13/site-packages/portion/.
+- The source distribution: https://pypi.org/project/portion/2.6.3/#files.
+- The repository: https://github.com/AlexandreDecan/portion, tag 2.6.3.
