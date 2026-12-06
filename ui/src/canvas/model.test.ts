@@ -16,6 +16,7 @@ import {
   pointer,
   portsOf,
   positionOf,
+  RATE_UNITS,
   readNumber,
   references,
   settingEdit,
@@ -24,6 +25,7 @@ import {
   splitQuantity,
   typeLine,
   typeName,
+  unitLabel,
   valueAt,
   withoutParameterField,
   withoutSetting,
@@ -213,6 +215,12 @@ describe("building setting edits", () => {
     expect(splitQuantity("2min")).toBeNull();
     expect(splitQuantity("2 m")).toBeNull();
     expect(splitQuantity(2)).toBeNull();
+    // A rate's units, when asked for (issue 424).
+    expect(splitQuantity("75 1/h", RATE_UNITS)).toEqual({ number: "75", unit: "1/h" });
+    expect(splitQuantity("75 1/h")).toBeNull();
+    expect(splitQuantity("75 1/h 2", RATE_UNITS)).toBeNull();
+    expect(unitLabel("1/min")).toBe("per minute");
+    expect(unitLabel("h")).toBe("h");
   });
 
   it("shows values and parameters as text", () => {
