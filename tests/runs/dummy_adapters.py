@@ -29,6 +29,7 @@ from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results, 
 from ithax.engines.optimize.adapter import HighsAdapter
 from ithax.engines.optimize.solver import solve
 from ithax.engines.optimize.translate import read_input
+from ithax.files import atomic_write
 from ithax.model.catalogue import PROCESS_TYPES
 from ithax.model.issues import Issue
 from ithax.model.model import Model
@@ -69,8 +70,9 @@ class DummyAdapter:
 
     def translate(self, model: Model, experiment_id: str | None, workdir: Path) -> None:
         self.calls.append(("translate", os.getpid()))
-        (workdir / INPUT_FILE).write_text(
-            json.dumps({"experiment": experiment_id, "model": model.meta.name}), encoding="utf-8"
+        atomic_write(
+            workdir / INPUT_FILE,
+            json.dumps({"experiment": experiment_id, "model": model.meta.name}).encode("utf-8"),
         )
         if self.on_translate is not None:
             self.on_translate()
@@ -84,7 +86,7 @@ class DummyAdapter:
     ) -> None:
         engine_input = json.loads((workdir / INPUT_FILE).read_text(encoding="utf-8"))
         record = {"pid": os.getpid(), "workers": workers, "input": engine_input}
-        (workdir / RUN_RECORD).write_text(json.dumps(record), encoding="utf-8")
+        atomic_write(workdir / RUN_RECORD, json.dumps(record).encode("utf-8"))
         self.work(workdir, on_progress, cancel)
 
     def work(
@@ -92,7 +94,7 @@ class DummyAdapter:
     ) -> None:
         on_progress(Progress(0.5, "Replication 1 of 2"))
         on_progress(Progress(1.0, "Replication 2 of 2"))
-        (workdir / OUTPUT_FILE).write_text("[0.5, 0.7]", encoding="utf-8")
+        atomic_write(workdir / OUTPUT_FILE, b"[0.5, 0.7]")
 
     def collect(self, workdir: Path) -> Results:
         self.calls.append(("collect", os.getpid()))
@@ -194,7 +196,7 @@ class SpawningStubbornAdapter(DummyAdapter):
         self, workdir: Path, on_progress: Callable[[Progress], None], cancel: CancelToken
     ) -> None:
         child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
-        (workdir / GRANDCHILD_RECORD).write_text(json.dumps(child.pid), encoding="utf-8")
+        atomic_write(workdir / GRANDCHILD_RECORD, json.dumps(child.pid).encode("utf-8"))
         on_progress(Progress(0.1, "Ignoring cancel"))
         time.sleep(30)  # sleep: simulated work that hangs until stopped
 
@@ -338,7 +340,7 @@ class SearchAdapter(DummyAdapter):
             "warmup": experiment.warmup.magnitude,
             "values": values,
         }
-        (workdir / SEARCH_INPUT).write_text(json.dumps(document), encoding="utf-8")
+        atomic_write(workdir / SEARCH_INPUT, json.dumps(document).encode("utf-8"))
         if self.on_translate is not None:
             self.on_translate()
 
@@ -357,7 +359,7 @@ class SearchAdapter(DummyAdapter):
             for metric, value in search_metrics(recipe, document["values"], replication).items():
                 rows.append([replication, metric, value])
             on_progress(Progress(done / count, f"Replication {done}"))
-        (workdir / SEARCH_OUTPUT).write_text(json.dumps(rows), encoding="utf-8")
+        atomic_write(workdir / SEARCH_OUTPUT, json.dumps(rows).encode("utf-8"))
 
     def collect(self, workdir: Path) -> Results:
         self.calls.append(("collect", os.getpid()))
@@ -502,7 +504,7 @@ class SearchTermIgnoringAdapter(SearchAdapter):
     ) -> None:
         if workdir.name == "search-001":
             signal.signal(signal.SIGTERM, signal.SIG_IGN)
-            (workdir / TERM_IGNORED).write_text("", encoding="utf-8")
+            atomic_write(workdir / TERM_IGNORED, b"")
             time.sleep(30)  # sleep: simulated work that hangs until stopped
             return
         super().run(workdir, on_progress, cancel, workers)
