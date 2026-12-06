@@ -25,6 +25,7 @@ import pytest
 from dummy_adapters import RUN_RECORD, DummyAdapter, IssueAdapter, SlowAdapter
 from test_local_target import coffee_shop, file_bytes, log_text
 
+import ithax
 from ithax.engines.adapter import EngineAdapter
 from ithax.runs.remote import RemoteHost, RemoteRun, RemoteTarget, Ssh
 from ithax.runs.targets import LocalTarget, RunRefused
@@ -72,7 +73,9 @@ def ssh_config(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
     )
     host_key = (folder / "host_key.pub").read_text(encoding="utf-8").strip()
     (folder / "known_hosts").write_text(f"[127.0.0.1]:{port} {host_key}\n", encoding="utf-8")
-    python_path = os.pathsep.join([str(HERE / "remote_site"), str(HERE)])
+    # The host imports the same ithax as these tests, wherever it is installed from.
+    source = str(Path(ithax.__file__).resolve().parents[1])
+    python_path = os.pathsep.join([str(HERE / "remote_site"), str(HERE), source])
     (folder / "ssh_config").write_text(
         f"Host testhost\n  HostName 127.0.0.1\n  Port {port}\n  User {getpass.getuser()}\n"
         f"  IdentityFile {folder / 'client_key'}\n  IdentitiesOnly yes\n"
