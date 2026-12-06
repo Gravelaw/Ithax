@@ -93,8 +93,17 @@ neither `rsync` (absent on Windows and on many minimal hosts) nor `scp`:
   worker's memory cannot be read through `/proc` here, so it is not enforced on a remote run,
   and `log.txt` says so, as spec 1 already says for a platform without `/proc`.
 - Keep-alive: `ServerAliveInterval=15`, `ServerAliveCountMax=4`, so a silently dropped
-  connection is noticed within a minute and the run fails with E190 instead of waiting for the
-  time limit.
+  connection is noticed on this side within a minute and the run fails with E190 instead of
+  waiting for the time limit.
+- A dropped connection on the host's side (the review of #448): sshd's `ClientAliveInterval`
+  defaults to 0 (`sshd_config(5)`), so a connection whose packets are lost without a close
+  may never give the remote command an end of input, and the worker would run on. The host
+  cannot be configured by Ithax, so the helper holds a lease instead: the service writes a
+  line to the run connection's standard input every 5 s, and the helper stops the worker as
+  for a cancel when its input has been silent for longer than 60 s. A signal to the helper
+  (TERM, INT, HUP, as sshd or the host's administrator may send) stops the worker the same
+  way, so the worker, in a process group of its own, never outlives the helper (the review of
+  #453).
 
 ### The command-line worker and a run-time issue
 

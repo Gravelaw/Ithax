@@ -31,7 +31,11 @@ service checks first.
 4. **Cancel and a lost connection.** The local side closes the run connection's standard
    input; the remote helper then creates `CANCEL` in the workdir, gives the worker the cancel
    grace (5 s) and ends the worker's process group. A lost connection or a stopped service
-   ends it the same way.
+   ends it the same way. So does a connection dropped without a close, which sshd may not
+   notice (its `ClientAliveInterval` is off by default): the service writes a line to the run
+   connection every 5 s, and the helper stops the worker when its input has been silent for
+   60 s (a lease). TERM, INT and HUP to the helper stop it the same way (reviews of #448 and
+   #453).
 5. **Limits.** The time limit is enforced here, from `started`; the memory limit is not
    enforced on a remote run (the host's memory is not this machine's), and `log.txt` says so.
 6. **The check.** Before a `remote` run is created, after every other check passes, the
