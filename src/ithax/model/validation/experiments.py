@@ -8,10 +8,10 @@ from collections.abc import Mapping
 from types import MappingProxyType
 
 from ithax.model.catalogue import (
+    COMPONENT_TYPES,
     DETERMINISTIC_DOMAINS,
     MEASURE_KINDS,
     MODEL_METRICS,
-    PROCESS_TYPES,
     STEPPED_DOMAINS,
     MeasureKind,
 )
@@ -345,23 +345,33 @@ def metric_issues(model: Model) -> list[Issue]:
     issues: list[Issue] = []
     by_id = _first_by_id(model.components)
     for index, objective in enumerate(model.objectives):
-        problem = _metric_problem(objective.metric, by_id)
+        problem = _metric_problem(objective.metric, by_id, model.domain)
         if problem is not None:
             issues.append(
                 _metric_issue(
-                    ("objectives", index), "objective", objective.id, objective.metric, problem
+                    ("objectives", index),
+                    "objective",
+                    objective.id,
+                    objective.metric,
+                    problem,
+                    model.domain,
                 )
             )
     for index, constraint in enumerate(model.constraints):
-        problem = _metric_problem(constraint.metric, by_id)
+        problem = _metric_problem(constraint.metric, by_id, model.domain)
         if problem is not None:
             issues.append(
                 _metric_issue(
-                    ("constraints", index), "constraint", constraint.id, constraint.metric, problem
+                    ("constraints", index),
+                    "constraint",
+                    constraint.id,
+                    constraint.metric,
+                    problem,
+                    model.domain,
                 )
             )
             continue
-        kind = MEASURE_KINDS[constraint.metric.partition(".")[2]]
+        kind = _measure_kind(constraint.metric.partition(".")[2], model.domain)
         if _value_fits(constraint.value, kind):
             continue
         issues.append(
@@ -418,22 +428,32 @@ def _constraint_value_text(value: int | float | Quantity) -> str:
     return f"a time, {_time_text(value.magnitude)}"
 
 
-def _metric_problem(metric: str, by_id: Mapping[str, Component]) -> str | None:
-    """Why ``metric`` is not a metric name, or ``None`` when it is one."""
+def _measure_kind(measure: str, domain: str) -> MeasureKind:
+    """What a measure is measured in: spec 2's table for ``process``; in a stepped domain
+    (spec 5 "Statistic definitions") a ``time_of_max`` is a time and every other statistic
+    a plain number, a flow's per ``time_unit`` (#437)."""
+    if domain in STEPPED_DOMAINS:
+        return MeasureKind.TIME if measure.endswith(".time_of_max") else MeasureKind.NUMBER
+    return MEASURE_KINDS[measure]
+
+
+def _metric_problem(metric: str, by_id: Mapping[str, Component], domain: str) -> str | None:
+    """Why ``metric`` is not a metric name of a model of ``domain``, or ``None`` when it is
+    one. ``model.<measure>`` is spec 2's, so ``process`` only (review of PR #456)."""
     prefix, dot, measure = metric.partition(".")
     if not dot or not prefix or not measure:
         return (
             "which is not a metric name: a metric is written as a component id, a dot and a "
             "measure, as in 'till.wait.mean'"
         )
-    if prefix == "model":
+    if prefix == "model" and domain == "process":
         if measure in MODEL_METRICS:
             return None
         return f"but the whole model reports only {_words(['model.' + m for m in MODEL_METRICS])}"
     component = by_id.get(prefix)
     if component is None:
         return f"but no component has the id {_quote(prefix)}"
-    metrics = PROCESS_TYPES[component.type].metrics
+    metrics = COMPONENT_TYPES[domain][component.type].metrics
     if measure in metrics:
         return None
     if not metrics:
@@ -445,12 +465,15 @@ def _metric_problem(metric: str, by_id: Mapping[str, Component]) -> str | None:
 
 
 def _metric_issue(
-    at: tuple[Segment, ...], noun: str, identifier: str, metric: str, problem: str
+    at: tuple[Segment, ...], noun: str, identifier: str, metric: str, problem: str, domain: str
 ) -> Issue:
     return _issue(
         "E174",
         (*at, "metric"),
         f"The 'metric' of {noun} {_quote(identifier)} is {_quote(metric)}, {problem}.",
-        "Name a metric that spec 2 'Statistic definitions' defines for that component's "
+        "Name a metric that spec 5 'Statistic definitions' defines for that component's "
+        "type, such as '<stock>.value.final' or '<population>.<state>.mean'."
+        if domain in STEPPED_DOMAINS
+        else "Name a metric that spec 2 'Statistic definitions' defines for that component's "
         "type, such as '<server>.wait.mean' or '<sink>.throughput'.",
     )

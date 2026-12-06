@@ -176,6 +176,7 @@ def meaning_pass(model: Model, data: DataIndex = EMPTY_DATA_INDEX) -> list[Issue
             *parameter_issues(model),
             *reference_issues(model),
             *experiment_issues(model),
+            *metric_issues(model),
         ]
     return [
         *identifier_issues(model),
