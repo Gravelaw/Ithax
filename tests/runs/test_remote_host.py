@@ -470,6 +470,72 @@ MALFORMED = {
 }
 
 
+def tar_with(member: tarfile.TarInfo, data: bytes = b"", *, cut: int = 0) -> bytes:
+    """The whole run (manifest and engine/) with one more ``member``, in PAX format; the
+    archive ``cut`` bytes short when asked."""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:", format=tarfile.PAX_FORMAT) as archive:
+        for name, content in (MANIFEST, ("engine", None)):
+            info = tarfile.TarInfo(name)
+            if content is None:
+                info.type = tarfile.DIRTYPE
+                archive.addfile(info)
+            else:
+                info.size = len(content)
+                archive.addfile(info, io.BytesIO(content))
+        archive.addfile(member, io.BytesIO(data) if member.isfile() else None)
+    whole = buffer.getvalue()
+    return whole[: len(whole) - cut] if cut else whole
+
+
+def member(name: str, kind: bytes = tarfile.REGTYPE, link: str = "", **pax: str) -> tarfile.TarInfo:
+    info = tarfile.TarInfo(name)
+    info.type = kind
+    info.linkname = link
+    info.pax_headers = dict(pax)
+    return info
+
+
+def oversized() -> bytes:
+    """A member whose header says 4,096 bytes, and only 10 of them after it."""
+    info = member("engine/big.bin")
+    info.size = 4096
+    whole = tar_with(info, b"7" * 4096)
+    data_at = whole.index(b"7" * 4096)
+    return whole[: data_at + 10]
+
+
+def non_utf8_name() -> bytes:
+    buffer = io.BytesIO()
+    with tarfile.open(
+        fileobj=buffer, mode="w:", format=tarfile.GNU_FORMAT, encoding="latin-1"
+    ) as archive:
+        for name, content in (MANIFEST, ("engine/\xff\xfe.txt", b"x")):
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            archive.addfile(info, io.BytesIO(content))
+    return buffer.getvalue()
+
+
+# The review of #453 at 72e936e: archives that make tarfile raise something other than a
+# TarError or OSError, and the rest of a hostile archive's ways.
+MALFORMED.update(
+    {
+        "a PAX path with NUL": framed(tar_with(member("engine/x", path="engine/a\x00b"))),
+        "a hard link to a missing member": framed(
+            tar_with(member("engine/h", tarfile.LNKTYPE, "engine/missing"))
+        ),
+        "an absolute path": framed(tar_with(member("/tmp/ithax-escape.txt"))),
+        "a .. path": framed(tar_with(member("engine/../../escape.txt"))),
+        "a link pointing outside": framed(tar_with(member("engine/l", tarfile.SYMTYPE, "/etc"))),
+        "a device": framed(tar_with(member("engine/dev", tarfile.CHRTYPE))),
+        "a FIFO": framed(tar_with(member("engine/fifo", tarfile.FIFOTYPE))),
+        "a size header beyond the data": framed(oversized()),
+        "a name that is not UTF-8": framed(non_utf8_name()),
+    }
+)
+
+
 @pytest.mark.parametrize("case", list(MALFORMED))
 def test_a_received_run_that_cannot_be_used_is_status_2_and_starts_nothing(
     tmp_path: Path, case: str

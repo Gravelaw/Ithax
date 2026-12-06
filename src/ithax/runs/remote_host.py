@@ -73,6 +73,7 @@ __all__ = [
     "check_line",
     "layout_problem",
     "main",
+    "member_problem",
     "pack",
     "read_archive",
     "run_worker",
@@ -179,11 +180,36 @@ def read_archive(stream: BinaryIO) -> bytes:
     return data
 
 
+def member_problem(member: tarfile.TarInfo) -> str | None:
+    """Why a member of a run's archive is refused, or ``None``: only files and folders,
+    under a relative name of printable text that names no ``..`` and decodes from UTF-8
+    (the review of #453). Stricter than ``tarfile``'s ``data`` filter, which would rewrite
+    an absolute name into the folder and take links, so nothing is ever rewritten."""
+    name = member.name
+    if not (member.isfile() or member.isdir()):
+        return f"{name!r} is neither a file nor a folder"
+    if not name or name.startswith("/") or ".." in name.split("/"):
+        return f"{name!r} is not a plain relative name"
+    if not name.isprintable() or any("\udc80" <= char <= "\udcff" for char in name):
+        return f"{name!r} is not printable UTF-8 text"
+    return None
+
+
+def _strict(member: tarfile.TarInfo, path: str) -> tarfile.TarInfo:
+    """The extraction filter: ``member_problem``, then ``tarfile``'s ``data`` filter."""
+    problem = member_problem(member)
+    if problem is not None:
+        raise tarfile.FilterError(problem)
+    return tarfile.data_filter(member, path)
+
+
 def unpack(data: bytes, folder: Path) -> None:
-    """Extracts the tar archive ``data`` into ``folder`` (``tarfile``'s ``data`` filter);
-    ``tarfile.TarError`` or ``OSError`` when it cannot."""
+    """Extracts the tar archive ``data`` into ``folder``, every member through
+    ``member_problem`` and ``tarfile``'s ``data`` filter. Raises when it cannot: a hostile
+    archive can make ``tarfile`` raise many kinds of exception (``_receive`` takes them
+    all)."""
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as archive:
-        archive.extractall(folder, filter="data")
+        archive.extractall(folder, filter=_strict)
 
 
 def pack(members: Mapping[str, Path]) -> bytes:
@@ -355,18 +381,22 @@ def _receive(stdin: BinaryIO, folder: Path) -> str | None:
     """Reads the run's archive from ``stdin`` into ``folder``, which must not exist, and
     checks its layout; what went wrong, or ``None``. A folder made here is removed again
     when anything is wrong, so nothing of an unusable run is left and nothing starts."""
+    made = False
+    problem: str | None = "it was not received"
     try:
         data = read_archive(stdin)
         folder.mkdir(parents=True)
-    except (ValueError, OSError) as refused:
-        return str(refused)
-    try:
+        made = True
         unpack(data, folder)
         problem = layout_problem(folder)
-    except (OSError, tarfile.TarError) as refused:
-        problem = str(refused) or type(refused).__name__
-    if problem is not None:
-        shutil.rmtree(folder, ignore_errors=True)
+    # Broad on purpose (the review of #453): the archive is hostile input, and tarfile
+    # raises ValueError, KeyError, OSError, EOFError, UnicodeError and its own errors for
+    # one; whatever it raises is the refusal. KeyboardInterrupt and SystemExit pass.
+    except Exception as refused:
+        problem = f"{type(refused).__name__}: {refused}"
+    finally:
+        if made and problem is not None:
+            shutil.rmtree(folder, ignore_errors=True)
     return problem
 
 

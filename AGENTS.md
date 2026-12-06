@@ -197,6 +197,11 @@ that reads input, and say whether the shared helper was bypassed:
   `_Stop`, which cancels the worker and ends its group (check: the table
   `test_every_stop_ends_the_worker_and_leaves_no_process` in `tests/runs/test_remote_host.py`;
   reviews of #448 and #453).
+  What it receives is hostile input too: every archive goes through its one `_receive`, which
+  turns any exception into the refusal (status 2) and removes what it made, and every member
+  through `member_problem` (check: the table
+  `test_a_received_run_that_cannot_be_used_is_status_2_and_starts_nothing` and the property
+  `tests/properties/test_remote_receive_never_raises.py`; review of #453, three findings).
 - a scheduled workflow whose time limit, or a cancel, stops its long work uncleanly or skips
   its report: a step's `timeout-minutes` signals the shell, not the tool, and a job's cancels
   every step that runs only on `failure()`. Run each long tool (`pytest`, `mutmut run`) under
