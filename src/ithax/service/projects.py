@@ -23,25 +23,13 @@ from ithax.service.paths import canonical, fully_qualified
 from ithax.service.projects_store import Domain
 from ithax.service.state import ServiceState, service_state
 from ithax.service.templates import find_template
-from ithax.strict_json import MAX_WHOLE
+from ithax.strict_json import MAX_WHOLE, unicode_text
 
 __all__ = ["ChangeProject", "CreateProject", "OpenProject", "ProjectEntry", "router"]
 
 router = APIRouter(prefix="/v1/projects")
 
 State = Annotated[ServiceState, Depends(service_state)]
-
-
-def _unicode(value: str | None) -> str | None:
-    """``value`` when it is valid Unicode, which the project files are written in; a lone
-    surrogate (a JSON escape such as ``"\\ud800"`` can carry one) is refused (E184,
-    review of PR #35)."""
-    if value is not None:
-        try:
-            value.encode("utf-8")
-        except UnicodeEncodeError:
-            raise ValueError("not valid Unicode") from None
-    return value
 
 
 class CreateProject(BaseModel):
@@ -54,7 +42,7 @@ class CreateProject(BaseModel):
     domain: Domain | None = None
     path: str | None = None
 
-    _writable = field_validator("name", "template", "path")(lambda value: _unicode(value))
+    _writable = field_validator("name", "template", "path")(lambda value: unicode_text(value))
 
 
 class OpenProject(BaseModel):
@@ -64,7 +52,7 @@ class OpenProject(BaseModel):
 
     path: str
 
-    _writable = field_validator("path")(lambda value: _unicode(value))
+    _writable = field_validator("path")(lambda value: unicode_text(value))
 
 
 class ChangeProject(BaseModel):
@@ -77,7 +65,7 @@ class ChangeProject(BaseModel):
     opened: Literal[True] | None = None
     lesson_step: int | None = Field(default=None, ge=0, le=MAX_WHOLE)
 
-    _writable = field_validator("name")(lambda value: _unicode(value))
+    _writable = field_validator("name")(lambda value: unicode_text(value))
 
 
 class ProjectEntry(BaseModel):

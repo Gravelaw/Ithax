@@ -46,6 +46,19 @@ that reads input, and say whether the shared helper was bypassed:
   above 2⁵³ is a fraction decoded exactly (`tests/test_conventions.py` flags a margin
   compared with 0 elsewhere in `ithax.runs`, and a bare `float()` in `runs/search.py` and
   `runs/pareto.py`; `tests/properties/test_constraint_margins.py`; PR #405);
+- a written number read exactly (a `Decimal` or a `Fraction` from model text) without the
+  guard a quantity's own reading applies: a decimal exponent beyond `Decimal`'s range
+  raises, and an exact value larger than a float reaches a float conversion; read a time
+  exactly only through `ithax.model.units.exact_magnitude`, and only once the same text has
+  read as a quantity; a time that reads as a quantity but not exactly is refused with an
+  issue, never left out of the checks that need it; and a stepped experiment's times are
+  compared only through `ithax.model.validation.experiments.compared_times`, never as
+  floats (`tests/properties/test_stepped_times_never_raise.py`,
+  `tests/model/test_exact_time_comparisons.py`; PR #456, four findings);
+- a group of validation checks that a model of one domain runs and another silently
+  skips: every group of the meaning pass is a row of `ithax.model.validation.passes.PASSES`,
+  applied to stepped models or exempt with its reason and spec line, and a new group is a
+  new row (`tests/model/test_validation_passes.py`; PR #456, four findings);
 - a walk over a tree whose depth the input sets, such as a system dynamics expression of
   many terms, which the parser accepts flat but which is one level deep per term: walk it
   with a stack, never by recursion (nor by a dataclass's own `==` or `hash`), and write
@@ -61,11 +74,27 @@ that reads input, and say whether the shared helper was bypassed:
   finite float: compute it exactly, with fractions, where floats cannot (the exact path of
   `ithax.engines.process.arrivals.RateSchedule`), and test it against the exact value across
   the whole float range (`tests/properties/test_arrival_inversion.py`; PR #373, five
-  findings). A check of whether such a result fits a float, in validation or an engine,
+  findings); a sum whose terms cancel is the same class, and a guard that picks a float
+  path for "safe" inputs misses it: compute such a statistic exactly every time and round
+  once (`ithax.engines.stepped.time_average`; `tests/properties/test_time_average.py`
+  requires the correctly rounded value; PR #460, two findings). A check of whether such a
+  result fits a float, in validation or an engine,
   goes through `ithax.model.exact` so the two agree (`tests/test_conventions.py` flags
   `fsum` and an `isfinite` of arithmetic in `model/validation`);
 - lone surrogate strings, JSON `null` where an object is expected, duplicate keys, and keys
   such as `constructor` in the interface (helper: `ithax.strict_json.read_json`);
+- text from a multipart form (a file name, a part's value): it skips the JSON reader's
+  Unicode checks, and a charset such as UTF-7 decodes to a lone surrogate; every such value
+  goes through `ithax.service.form_text.form_text` first, and any text is checked with
+  `ithax.strict_json.is_unicode`, never by catching `UnicodeEncodeError` by hand
+  (`tests/test_conventions.py`, `tests/properties/test_form_text_never_raises.py`; PR #480);
+- a rule applied in two places: a data file's name rule lives only in
+  `ithax.model.data_files.file_name_problem` (judged after NFC; the route caps only the form,
+  and data paths are joined from the stored name), and a temporary file's name only in
+  `ithax.files` (`temporary_path`, `is_temporary`, which also takes the files named after a
+  temporary, such as SQLite's journals; tested against real SQLite writes in
+  `tests/sqlite_leftovers.py`); `tests/test_conventions.py` refuses a
+  second copy of either (PR #480);
 - Windows paths without a drive, symlink or junction aliases, `..` after a link
   (helper: `ithax.service.paths.canonical`);
 - loops that never check for cancellation; waits with no time limit: every `join`, `wait`,

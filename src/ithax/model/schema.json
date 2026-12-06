@@ -35,6 +35,7 @@
       }
     },
     "tables": {"type": "object", "additionalProperties": {"$ref": "#/$defs/table"}},
+    "time_unit": {},
     "trade_off": {
       "type": "object",
       "required": ["method", "objectives"],
@@ -72,7 +73,9 @@
           "sets": {"not": {}},
           "tables": {"not": {}},
           "trade_off": {"not": {}},
-          "solver": {"not": {}}
+          "solver": {"not": {}},
+          "time_unit": {"not": {}},
+          "experiments": {"items": {"properties": {"time_step": {"not": {}}}}}
         }
       }
     },
@@ -85,7 +88,54 @@
           "components": {"not": {}},
           "connections": {"not": {}},
           "experiments": {"not": {}},
-          "objectives": {"not": {}}
+          "objectives": {"not": {}},
+          "time_unit": {"not": {}}
+        }
+      }
+    },
+    {
+      "if": {"required": ["domain"], "properties": {"domain": {"const": "system_dynamics"}}},
+      "then": {
+        "required": ["components", "experiments", "time_unit"],
+        "properties": {
+          "constraints": {"items": {"$ref": "#/$defs/metric_constraint"}},
+          "connections": {"not": {}},
+          "variables": {"not": {}},
+          "objective": {"not": {}},
+          "sets": {"not": {}},
+          "tables": {"not": {}},
+          "trade_off": {"not": {}},
+          "solver": {"not": {}},
+          "experiments": {
+            "items": {
+              "required": ["time_step"],
+              "properties": {
+                "replications": {"not": {}},
+                "warmup": {"not": {}},
+                "search": {"not": {}}
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {"required": ["domain"], "properties": {"domain": {"const": "agent"}}},
+      "then": {
+        "required": ["components", "experiments"],
+        "properties": {
+          "constraints": {"items": {"$ref": "#/$defs/metric_constraint"}},
+          "connections": {"not": {}},
+          "variables": {"not": {}},
+          "objective": {"not": {}},
+          "sets": {"not": {}},
+          "tables": {"not": {}},
+          "trade_off": {"not": {}},
+          "solver": {"not": {}},
+          "time_unit": {"not": {}},
+          "experiments": {
+            "items": {"required": ["time_step"], "properties": {"search": {"not": {}}}}
+          }
         }
       }
     }
@@ -148,6 +198,7 @@
         "scenarios": {"type": "array", "items": {"$ref": "#/$defs/scenario"}},
         "confidence": {},
         "record_interval": {},
+        "time_step": {},
         "search": {"$ref": "#/$defs/search"}
       }
     },

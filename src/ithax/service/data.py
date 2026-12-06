@@ -12,7 +12,8 @@
 The work is ``ithax.service.data_store``'s; this module is the HTTP side, including the
 upload's limits: the request may be at most ``MAX_REQUEST_BYTES``, refused from its
 ``Content-Length`` or as soon as more is read (E189), before Starlette's multipart parser
-(``python-multipart``) spools it, and the form may hold only those parts (E184).
+(``python-multipart``) spools it, and the form may hold only those parts (E184); the file
+name and every text part pass ``ithax.service.form_text`` first (#480).
 """
 
 from __future__ import annotations
@@ -30,7 +31,9 @@ from ithax.model import data_files
 from ithax.model.issues import Issue, pointer
 from ithax.service.data_store import UNUSABLE, parse_options, parse_units
 from ithax.service.errors import MALFORMED, ServiceError, malformed
+from ithax.service.form_text import form_text
 from ithax.service.state import ServiceState, service_state
+from ithax.strict_json import is_unicode, unicode_text
 
 __all__ = ["MAX_FORM_BYTES", "MAX_REQUEST_BYTES", "FitRequest", "router"]
 
@@ -45,6 +48,10 @@ MAX_REQUEST_BYTES = data_files.MAX_FILE_BYTES + MAX_FORM_BYTES
 
 _PARTS = ("file", "units", "encoding", "delimiter")
 _TEXT_PARTS = _PARTS[1:]
+#: The control characters each text part may hold: `units` is JSON, and a tab delimits.
+_CONTROLS = {"units": "\t\n\r", "encoding": "", "delimiter": "\t"}
+#: The longest part name a refusal repeats.
+_SHOWN_PART = 200
 
 
 def _bad(path: str, message: str, hint: str) -> ServiceError:
@@ -117,10 +124,13 @@ async def import_data(pid: str, request: Request, state: State) -> dict[str, Any
                     f"The part '{key}' is not " + ("a file." if key == "file" else "text."),
                     "Send the file in the part 'file' and the other parts as text.",
                 )
-            else:
+            else:  # the name is the client's: shown only when it is short, valid text
+                shown = is_unicode(key) and len(key) <= _SHOWN_PART
                 raise _bad(
-                    pointer(key),
-                    f"The form part '{key}' is not one this request takes.",
+                    pointer(key) if shown else "",
+                    f"The form part '{key}' is not one this request takes."
+                    if shown
+                    else "The form has a part this request does not take.",
                     "Send only the parts 'file', 'units', 'encoding' and 'delimiter'.",
                 )
         if upload is None:
@@ -130,9 +140,15 @@ async def import_data(pid: str, request: Request, state: State) -> dict[str, Any
                 "Send the file in the part 'file'.",
             )
         raw = await upload.read()
-        declared = parse_units(texts.get("units"))
-        options = parse_options(texts.get("encoding"), texts.get("delimiter"))
-        name = upload.filename or ""
+        # Each text part through ``form_text`` first (#480); only the form's own cap for the
+        # name, whose limits are ``file_name_problem``'s, judged after NFC.
+        checked = {
+            key: form_text(key, value, max_length=MAX_FORM_BYTES, controls=_CONTROLS[key])
+            for key, value in texts.items()
+        }
+        declared = parse_units(checked.get("units"))
+        options = parse_options(checked.get("encoding"), checked.get("delimiter"))
+        name = form_text("file", upload.filename or "", max_length=MAX_FORM_BYTES)
         return await run_in_threadpool(state.data.upload, pid, name, raw, declared, options)
     finally:
         await form.close()
@@ -150,15 +166,6 @@ def delete_data(pid: str, file: str, state: State) -> list[dict[str, Any]]:
     return state.data.delete(pid, file)
 
 
-def _unicode(value: str) -> str:
-    """``value`` when it is valid Unicode; a lone surrogate is refused (E184)."""
-    try:
-        value.encode("utf-8")
-    except UnicodeEncodeError:
-        raise ValueError("not valid Unicode") from None
-    return value
-
-
 class FitRequest(BaseModel):
     """The body of ``POST .../data/{file}/fit``."""
 
@@ -166,7 +173,7 @@ class FitRequest(BaseModel):
 
     column: str
 
-    _writable = field_validator("column")(lambda value: _unicode(value))
+    _writable = field_validator("column")(lambda value: unicode_text(value))
 
 
 @router.post("/{pid}/data/{file}/fit")

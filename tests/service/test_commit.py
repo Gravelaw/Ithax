@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from ithax.files import temporary_path
 from ithax.service import commit
 from ithax.service.commit import RECORD, CommitFailed, Planned, replace_in_order, replay
 
@@ -61,7 +62,7 @@ def test_a_temporary_file_that_cannot_be_written_saves_nothing(
     real = Path.write_bytes
 
     def write_bytes(self: Path, data: Any) -> int:
-        if self.name.startswith(".b."):
+        if self.name == temporary_path(self.parent / "b").name:
             raise PermissionError("denied")
         return real(self, data)
 
@@ -254,7 +255,12 @@ def test_the_record_names_each_temporary_and_its_target(tmp_path: Path) -> None:
         if (folder / RECORD).exists():
             record = json.loads((folder / RECORD).read_text(encoding="utf-8"))
             assert [target for _, target in record["renames"]] == ["a", "b"]
-            assert all(source.startswith(f".{target}.") for source, target in record["renames"])
+            # A temporary carries a hash of its target's name (review of PR #480); the child
+            # process has its own pid, so only the hash part is compared.
+            assert all(
+                source.split(".")[1] == temporary_path(folder / target).name.split(".")[1]
+                for source, target in record["renames"]
+            )
             return
     pytest.fail("no stop left a record")
 

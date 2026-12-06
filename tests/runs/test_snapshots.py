@@ -178,6 +178,15 @@ def test_a_run_refuses_an_encoding_or_delimiter_outside_the_lists_with_e189(
     assert repr(value) in problem.issues[0].message
 
 
+@pytest.mark.parametrize("spelling", ["zeita\u0308.csv", "ZEIT\u00c4.CSV", "zeit\u00e4.csv"])
+def test_a_run_reads_a_file_by_any_spelling_of_its_name(tmp_path: Path, spelling: str) -> None:
+    """Review of PR #480: a model's ``data.file`` that names the stored ``zeitä.csv``
+    decomposed or in another case is read through the index, not opened as written."""
+    data = imported(tmp_path, "zeit\u00e4.csv", minutes_column(), {"minutes": "min"})
+    run = target(tmp_path, data).create(file_bytes(shop(data_ref(spelling, "minutes"))), "base")
+    assert (run.folder / DATA_FOLDER / "till.service.parquet").exists()
+
+
 def test_a_run_without_data_has_no_data_folder_and_no_data_files(tmp_path: Path) -> None:
     document = shop({"dist": "exponential", "mean": "1.5 min"})
     run = target(tmp_path, EMPTY_DATA_INDEX).create(file_bytes(document), "base")

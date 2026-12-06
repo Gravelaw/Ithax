@@ -24,6 +24,7 @@ from pathlib import Path
 import pyarrow as pa
 
 from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results
+from ithax.files import atomic_write
 from ithax.model.catalogue import PROCESS_TYPES
 from ithax.model.issues import Issue
 from ithax.model.model import Model
@@ -53,7 +54,9 @@ class GatedAdapter:
         return []
 
     def translate(self, model: Model, experiment_id: str | None, workdir: Path) -> None:
-        (workdir / "input.json").write_text(json.dumps({"experiment": experiment_id}))
+        atomic_write(
+            workdir / "input.json", json.dumps({"experiment": experiment_id}).encode("utf-8")
+        )
 
     def run(
         self,
@@ -62,7 +65,10 @@ class GatedAdapter:
         cancel: CancelToken,
         workers: int,
     ) -> None:
-        (workdir / RUN_RECORD).write_text(json.dumps({"pid": os.getpid(), "workers": workers}))
+        atomic_write(
+            workdir / RUN_RECORD,
+            json.dumps({"pid": os.getpid(), "workers": workers}).encode("utf-8"),
+        )
         on_progress(Progress(0.5, WAITING))
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
@@ -110,6 +116,9 @@ class StubbornGatedAdapter(GatedAdapter):
         workers: int,
     ) -> None:
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
-        (workdir / RUN_RECORD).write_text(json.dumps({"pid": os.getpid(), "workers": workers}))
+        atomic_write(
+            workdir / RUN_RECORD,
+            json.dumps({"pid": os.getpid(), "workers": workers}).encode("utf-8"),
+        )
         on_progress(Progress(0.5, WAITING))
         time.sleep(60)  # sleep: simulated work that hangs until stopped

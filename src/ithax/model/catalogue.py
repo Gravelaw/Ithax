@@ -39,12 +39,17 @@ from types import MappingProxyType
 from ithax.model.units import Dimension, Quantity
 
 __all__ = [
+    "COMPONENT_TYPES",
     "DATA_FIELDS",
+    "DETERMINISTIC_DOMAINS",
     "DISTRIBUTIONS",
     "DOMAINS",
     "MEASURE_KINDS",
     "MODEL_METRICS",
     "PROCESS_TYPES",
+    "STEPPED_DOMAINS",
+    "STEPPED_STATISTICS",
+    "TIME_UNITS",
     "BlockType",
     "DistributionSpec",
     "FieldKind",
@@ -55,8 +60,14 @@ __all__ = [
     "output_ports",
 ]
 
-# Spec 1 "Top-level keys": the Phase 1 values of `domain`.
-DOMAINS: tuple[str, ...] = ("process", "optimization")
+# Spec 1 "Top-level keys": the values of `domain`; spec 5 adds the stepped domains (#437).
+DOMAINS: tuple[str, ...] = ("process", "optimization", "system_dynamics", "agent")
+#: Spec 5: domains whose experiments advance in fixed steps of `time_step`.
+STEPPED_DOMAINS: tuple[str, ...] = ("system_dynamics", "agent")
+#: Spec 5: domains whose runs are deterministic, with one replication numbered 0.
+DETERMINISTIC_DOMAINS: tuple[str, ...] = ("system_dynamics",)
+#: Spec 5: the words of `time_unit` (`system_dynamics`).
+TIME_UNITS: tuple[str, ...] = ("s", "min", "h", "d")
 
 
 class SettingKind(Enum):
@@ -545,6 +556,20 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                 description=("Removes the item and records its statistics."),
             ),
         )
+    }
+)
+
+#: Spec 5 "Statistic definitions": the statistics of a stepped domain's measure, in order.
+STEPPED_STATISTICS: tuple[str, ...] = ("final", "max", "min", "time_of_max", "mean")
+
+#: The component types of each domain that has components (spec 5 "New engine adapters":
+#: catalogues per domain, #437). The spec 5 domains gain their types with their own
+#: changes (#438, #439).
+COMPONENT_TYPES: Mapping[str, Mapping[str, BlockType]] = MappingProxyType(
+    {
+        "process": PROCESS_TYPES,
+        "system_dynamics": MappingProxyType({}),
+        "agent": MappingProxyType({}),
     }
 )
 

@@ -50,9 +50,10 @@ def spec(type_name: str, setting: str) -> SettingSpec:
     return found
 
 
-def test_domains_are_the_phase_1_values() -> None:
-    # Spec 1 "Top-level keys": `domain`, Phase 1 values `process` and `optimization`.
-    assert DOMAINS == ("process", "optimization")
+def test_domains_are_the_phase_1_values_and_spec_5_s_stepped_ones() -> None:
+    # Spec 1 "Top-level keys": `domain`, Phase 1 values `process` and `optimization`;
+    # spec 5 adds `system_dynamics` and `agent` (#437).
+    assert DOMAINS == ("process", "optimization", "system_dynamics", "agent")
 
 
 def test_the_catalogue_holds_the_block_types_in_spec_order() -> None:
