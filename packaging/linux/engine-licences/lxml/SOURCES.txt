@@ -1,0 +1,24 @@
+lxml 6.2.1 (https://lxml.de), installed in the package from the PyPI wheel
+lxml-6.2.1-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+(SHA-256 e4f933b8cd9364790f72a2492e67d3b72eb41ec551d2833ba08b3d6473b28f71). PySD reads
+XMILE files with it (#436).
+
+Its licences, from LICENSE.txt and LICENSES.txt in lxml-6.2.1.dist-info/licenses/:
+- lxml itself: BSD-3-Clause.
+- Code from ElementTree and CPython's xml.etree and difflib: the Python licence (PSF-2.0).
+- The libraries the binary wheel links into its extension modules:
+  - zlib: the zlib licence;
+  - libiconv: LGPL-2.1-or-later (GNU libiconv);
+  - libxml2 2.14.6, libxslt 1.1.43 and libexslt: MIT.
+  The libxml2 and libxslt versions are lxml.etree.LIBXML_VERSION and LIBXSLT_VERSION.
+
+The source:
+- lxml's source distribution: https://pypi.org/project/lxml/6.2.1/#files (lxml-6.2.1.tar.gz).
+  Its buildlibxml.py names and downloads the zlib, libiconv, libxml2 and libxslt
+  releases the wheel was built with.
+- GNU libiconv: https://ftp.gnu.org/pub/gnu/libiconv/.
+- The repository: https://github.com/lxml/lxml, tag lxml-6.2.1.
+
+The LGPL-2.1 text in this folder is moocore's copy (Debian's
+/usr/share/common-licenses/LGPL-2.1); the wheel carries none. The other notices are in
+LICENSES.txt.
