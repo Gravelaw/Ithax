@@ -270,10 +270,8 @@ describe("a run's results", () => {
     const one = searchSummary();
     const { search, ...rest } = one;
     show(service({ ...rest, searches: { calm: search, busy: search } }, SEARCH_FINDINGS));
-    expect(
-      await screen.findByRole("heading", { name: "The search in scenario calm" }),
-    ).toBeVisible();
-    expect(screen.getByRole("heading", { name: "The search in scenario busy" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "The search in option calm" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "The search in option busy" })).toBeVisible();
     expect(screen.getAllByRole("table", { name: "All trials, in the order tried" })).toHaveLength(
       2,
     );
@@ -415,9 +413,9 @@ describe("a run's results", () => {
       ),
     );
     expect(
-      await screen.findByRole("heading", { name: "The trade-off in scenario two" }),
+      await screen.findByRole("heading", { name: "The trade-off in option two" }),
     ).toBeVisible();
-    expect(screen.getByRole("heading", { name: "The trade-off in scenario three" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "The trade-off in option three" })).toBeVisible();
     expect(screen.getAllByText(/found by NSGA-II\.$/)).toHaveLength(2);
     expect(screen.getAllByText(/were not confirmed/)).toHaveLength(1);
   });

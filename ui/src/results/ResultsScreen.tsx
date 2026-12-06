@@ -35,7 +35,7 @@ import {
   trialPoints,
   trialsOption,
 } from "./charts";
-import { figures, meanText, metricWords, NO_DUAL, rangeText, UNDEFINED } from "./display";
+import { figures, meanText, metricWords, NO_DUAL, rangeText, roomText, UNDEFINED } from "./display";
 import { frontCell, frontName } from "./front";
 import { makePdf } from "./pdf";
 import { headline, reportBlocks, ruleName } from "./report";
@@ -633,7 +633,7 @@ function Trials({ search, scenario }: { search: Search; scenario: string | null 
   return (
     <>
       <h2 className="heading">
-        {scenario === null ? "The search" : `The search in scenario ${scenario}`}
+        {scenario === null ? "The search" : `The search in option ${scenario}`}
       </h2>
       <figure className="result-chart">
         <figcaption className="subheading">Every trial, and the best found</figcaption>
@@ -747,7 +747,7 @@ function Front({ tradeOff, scenario = null }: { tradeOff: TradeOff; scenario?: s
   return (
     <>
       <h2 className="heading">
-        {scenario === null ? "The trade-off" : `The trade-off in scenario ${scenario}`}
+        {scenario === null ? "The trade-off" : `The trade-off in option ${scenario}`}
       </h2>
       <p>{sentence}</p>
       {tradeOff.basis !== null ? <p className="chart-caption">{tradeOff.basis}</p> : null}
@@ -858,7 +858,7 @@ function Plan({ solution }: { solution: Solution }) {
                     {limit.name}
                   </th>
                   <td>{limit.tight ? "Yes" : "No"}</td>
-                  <td>{limit.slack === null ? UNDEFINED : figures(limit.slack, 4)}</td>
+                  <td>{roomText(limit)}</td>
                   <td>{limit.dual === null ? NO_DUAL : figures(limit.dual, 4)}</td>
                 </tr>
               ))}

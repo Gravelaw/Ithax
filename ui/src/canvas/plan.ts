@@ -262,6 +262,16 @@ export function fieldEdits(
   return sameValue(current, value) ? null : [{ edit: "set_path", path, value }];
 }
 
+/**
+ * A solver setting (`time_limit` or `mip_gap`, spec 1 `solver`, format 0.7; issue 416): set
+ * in `solver`, which is written whole when the model has none; emptied, it is removed.
+ */
+export function solverEdits(model: Model, key: string, text: string): Edit[] | null {
+  if (isPlain(model.solver)) return fieldEdits(model, `/solver/${key}`, text, true);
+  if (text.trim() === "") return null;
+  return [{ edit: "set_path", path: "/solver", value: { [key]: readNumber(text) } }];
+}
+
 /** A text field (a choice, a name) set as it is. */
 export function textEdits(model: Model, path: string, value: string): Edit[] | null {
   return sameValue(valueAtPath(model, path), value) ? null : [{ edit: "set_path", path, value }];
