@@ -63,7 +63,7 @@ def test_a_manifest_written_before_the_encodings_is_still_a_run(tmp_path: Path) 
     run = old_run(tmp_path)
     manifest = read_manifest(run)
     for record in manifest["data_files"]:
-        del record["encoding"], record["delimiter"]
+        del record["encoding"], record["delimiter"], record["unit"]
     older = tmp_path / "older" / run.name
     shutil.copytree(run, older)
     write_manifest(older, manifest)

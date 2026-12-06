@@ -28,9 +28,10 @@ another window, or before a restart, could not have its unit changed at all.
 ## Consequences
 
 - The Data screen changes a unit for any listed file, with no file picked.
-- A run's manifest records the SHA-256 of the bytes; two runs of the same bytes with
-  different units differ in what `data_files` records only once its `unit` field lands
-  (research note section 7, the manifest's additive fields).
+- One SHA-256 can now stand for different values (the same bytes read in `min`, then in
+  `h`), so the run manifest's `data_files` entry gains `unit`, the declared unit read with
+  (`null` for plain numbers): two runs with equal entries read the same values. An older
+  manifest without it still reads.
 
 ## Dependencies added
 

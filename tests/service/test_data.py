@@ -677,8 +677,12 @@ def test_a_run_with_two_data_distributions_on_one_component(client: TestClient) 
             "sha256": digest,
             "encoding": "utf-8",
             "delimiter": ",",
+            "unit": unit,
         }
-        for name, column in (("time_to_failure", "up_h"), ("time_to_repair", "down_min"))
+        for name, column, unit in (
+            ("time_to_failure", "up_h", "h"),
+            ("time_to_repair", "down_min", "min"),
+        )
     ]
     # Changing the file afterwards: validation reports E162, and a new run is refused.
     (folder_of(client, pid) / "data" / "log.csv").write_bytes(log + b"1,5\n")
@@ -1210,3 +1214,24 @@ def test_a_unit_change_finds_the_file_by_any_spelling(client: TestClient) -> Non
     upload(client, pid, "zeitä.csv", TIMES, {"minutes": "min"})
     body = change_units(client, pid, "ZEITÄ.CSV", {"units": {"minutes": "s"}}).json()
     assert body["name"] == "zeitä.csv" and body["columns"][0]["unit"] == "s"
+
+
+def test_a_run_after_a_unit_change_records_the_unit_it_read_with(client: TestClient) -> None:
+    """One SHA-256 can stand for the same bytes read in another unit (#261), so the run
+    says which unit it read the column in."""
+    pid = project(client)
+    upload(client, pid, "times.csv", TIMES, {"minutes": "min"})
+    change_units(client, pid, "times.csv", {"units": {"minutes": "h"}})
+    model = json.loads((ROOT / "examples" / "coffee_shop.json").read_text())
+    model["experiments"][0].update(length="1 h", warmup="0 s", replications=2)
+    model["components"][1]["params"]["service"] = {
+        "dist": "empirical",
+        "data": {"file": "times.csv", "column": "minutes"},
+    }
+    client.put(f"/v1/projects/{pid}/model", content=json.dumps(model))
+    started = client.post(f"/v1/projects/{pid}/runs", json={"experiment_id": "base"})
+    assert started.status_code in (200, 202), started.text
+    folder = folder_of(client, pid) / "runs" / started.json()["run_id"]
+    [record] = read_manifest(folder)["data_files"]
+    assert record["unit"] == "h"
+    assert record["sha256"] == hashlib.sha256(TIMES).hexdigest()
