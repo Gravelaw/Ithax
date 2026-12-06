@@ -162,6 +162,7 @@ describe("tradeOffOf", () => {
     expect(tradeOffOf(frontSummary())).toEqual({
       method: "epsilon_constraint",
       objectives: ["objective", "y_goal"],
+      units: [null, null],
       points: [
         {
           values: [3, 0],
@@ -206,6 +207,7 @@ describe("a search's front (issue 400)", () => {
     const front = searchOf(paretoSummary())?.front;
     expect(front?.method).toBe("exhaustive");
     expect(front?.objectives).toEqual(["till.wait.mean", "till.utilization"]);
+    expect(front?.units).toEqual(["s", "1"]);
     expect(front?.points.map((point) => point.variables)).toEqual([
       [["tills", 1]],
       [["tills", 2]],

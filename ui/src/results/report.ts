@@ -15,6 +15,7 @@ import {
   rangeText,
   UNDEFINED,
 } from "./display";
+import { frontCell, frontName } from "./front";
 import type { Block } from "./pdf";
 import { differencesOf, kindOf, scenariosOf, searchesOf, solutionOf, tradeOffOf } from "./summary";
 
@@ -141,7 +142,7 @@ export function reportBlocks(
       heading("Trade-off");
       tradeOff.points.forEach((point, index) => {
         const values = point.values.map(
-          (value, column) => `${tradeOff.objectives[column]} ${figures(value, 4)}`,
+          (_, column) => `${frontName(tradeOff, column)} ${frontCell(tradeOff, point, column)}`,
         );
         line(`Plan ${index + 1}: ${values.join(", ")}`);
       });
@@ -158,11 +159,9 @@ export function reportBlocks(
         const setting = point.variables
           .map(([name, value]) => `${name} ${figures(value, 4)}`)
           .join(", ");
-        const values = point.values.map((value, column) => {
-          const half = point.halfWidths[column];
-          const range = half === null || half === undefined ? "" : ` ± ${figures(half, 3)}`;
-          return `${front.objectives[column]} ${figures(value, 4)}${range}`;
-        });
+        const values = point.values.map(
+          (_, column) => `${frontName(front, column)} ${frontCell(front, point, column)}`,
+        );
         line(`${setting}: ${values.join(", ")}`);
       }
     }

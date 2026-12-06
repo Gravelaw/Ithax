@@ -285,7 +285,8 @@ test("a Pareto search's run shows its front, every till on it (issue 400)", asyn
     "tills 5",
   ]);
   await expect(
-    page.getByRole("img", { name: /The settings of the front by till.wait.mean/ }),
+    // Named as Key numbers name the metrics (issue 419).
+    page.getByRole("img", { name: /The settings of the front by till: average wait/ }),
   ).toBeVisible();
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
 });
