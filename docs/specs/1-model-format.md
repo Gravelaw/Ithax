@@ -1,6 +1,6 @@
 # Spec 1: Model Format and Engine Contract
 
-> Version 1.31 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.32 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 A model is one JSON file that passes a published schema. Every engine is a plugin that implements the same five functions. The interface, the engines and any AI assistant all work through these two contracts.
 
@@ -487,7 +487,7 @@ Complete these and record the findings, with sources, in a short note in the rep
 - **M1 · How existing tools save models.** JaamSim configuration files, CalculiX input files, OpenModelica.
 - **M1 · Schema and units.** Current JSON Schema version and tooling; unit-handling libraries and their limits.
 - **M2 · Plugin mechanisms.** How mature Python projects discover and load plugins.
-- **Phase 2 · Remote submission.** Libraries for SSH job handling from Python (moved from M11 by owner decision A1).
+- **Phase 2 · Remote submission.** Libraries for SSH job handling from Python (moved from M11 by owner decision A1). Done at M22: `docs/research/spec-1-remote-target.md`; the system's OpenSSH client, no library (`docs/decisions/2026-12-06-remote-target-through-openssh.md`).
 - **Phase 4 · Cluster submission.** Libraries for Slurm job handling from Python (moved from M11 by owner decision A1).
 
 ## Acceptance tests
@@ -645,4 +645,5 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-12-05, pymoo's NSGA-II (#401, owner decision #233; M20): `manifest.json`'s `optimizer` may name `pymoo` with its version, for a sampled search with several objectives (spec 2). Version 1.28.
 - 2026-12-06, the stepped domains (#437; spec 5, owner decision #234 items 1 and 4; M23): format 0.17 (the orchestrating session's number). "Top-level keys" adds the domains `system_dynamics` and `agent` and `time_unit`; "Experiments" adds `time_step`, spec 5's exact step checks (E401, E407) and default `record_interval`, and says which keys a domain does not allow; "Versioning" makes this reader 0.17. "Validation issues" widens E100 (a key inside an experiment its domain does not allow, and the new domains in an older minor) and E170 (a `time_step` not above 0 s), and points to spec 5 for E400 to E449. Version 1.29.
 - 2026-12-06, the command-line worker reports a run-time issue (#432; M22): "Run targets" says `python -m ithax.runs.worker` prints a `RunIssue` as an `issue` line and exits with status 4. Version 1.30.
-- 2026-12-06, the method in the label (#440; spec 5 "New engine adapters", owner decision #234 item 5; M23): "Run folder and results" says how a stepped run's `fidelity_label` reads, with the adapter's optional `Results.method`, and that W210 runs on `process` runs only. Version 1.31.
+- 2026-12-06, the remote target's research (#431; M22): "Research before building" says the Phase 2 remote submission item is done, with the research note and the decision record that chose the system's OpenSSH client over an SSH library. Version 1.31.
+- 2026-12-06, the method in the label (#440; spec 5 "New engine adapters", owner decision #234 item 5; M23): "Run folder and results" says how a stepped run's `fidelity_label` reads, with the adapter's optional `Results.method`, and that W210 runs on `process` runs only. Version 1.32.
