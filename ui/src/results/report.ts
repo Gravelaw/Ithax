@@ -6,7 +6,16 @@
  */
 import type { Finding, Issue, Summary } from "../api/types";
 import { own } from "../canvas/own";
-import { figures, meanText, metricPhrase, metricWords, rangeText, UNDEFINED } from "./display";
+import {
+  figures,
+  meanText,
+  metricPhrase,
+  metricWords,
+  NO_DUAL,
+  rangeText,
+  UNDEFINED,
+} from "./display";
+import { frontCell, frontName } from "./front";
 import type { Block } from "./pdf";
 import { differencesOf, kindOf, scenariosOf, searchesOf, solutionOf, tradeOffOf } from "./summary";
 
@@ -122,14 +131,18 @@ export function reportBlocks(
     heading("Limits");
     for (const limit of solution.limits) {
       const slack = limit.slack === null ? UNDEFINED : figures(limit.slack, 4);
-      line(`${limit.name}: ${limit.tight ? "fully used" : "not fully used"}, slack ${slack}`);
+      const dual = limit.dual === null ? NO_DUAL : figures(limit.dual, 4);
+      line(
+        `${limit.name}: ${limit.tight ? "fully used" : "not fully used"}, slack ${slack}, ` +
+          `goal change per unit more ${dual}`,
+      );
     }
     const tradeOff = tradeOffOf(summary);
     if (tradeOff !== null) {
       heading("Trade-off");
       tradeOff.points.forEach((point, index) => {
         const values = point.values.map(
-          (value, column) => `${tradeOff.objectives[column]} ${figures(value, 4)}`,
+          (_, column) => `${frontName(tradeOff, column)} ${frontCell(tradeOff, point, column)}`,
         );
         line(`Plan ${index + 1}: ${values.join(", ")}`);
       });
@@ -146,11 +159,9 @@ export function reportBlocks(
         const setting = point.variables
           .map(([name, value]) => `${name} ${figures(value, 4)}`)
           .join(", ");
-        const values = point.values.map((value, column) => {
-          const half = point.halfWidths[column];
-          const range = half === null || half === undefined ? "" : ` ± ${figures(half, 3)}`;
-          return `${front.objectives[column]} ${figures(value, 4)}${range}`;
-        });
+        const values = point.values.map(
+          (_, column) => `${frontName(front, column)} ${frontCell(front, point, column)}`,
+        );
         line(`${setting}: ${values.join(", ")}`);
       }
     }

@@ -78,12 +78,16 @@ describe("the report", () => {
         "Status: optimal",
         "Goal: 2,200",
         "chairs: 24",
-        "wood: fully used, slack 0",
+        "wood: fully used, slack 0, goal change per unit more 1",
+        "labour: fully used, slack 0, goal change per unit more 4",
       ]),
     );
     const bare = texts(reportBlocks({ constraints: { a: { tight: false, slack: null } } }, [], []));
     expect(bare).toEqual(
-      expect.arrayContaining(["Goal: not defined", "a: not fully used, slack not defined"]),
+      expect.arrayContaining([
+        "Goal: not defined",
+        "a: not fully used, slack not defined, goal change per unit more not given",
+      ]),
     );
   });
 
@@ -141,6 +145,11 @@ describe('the comparison headline (#94; canvas-interactions.md "Results say why"
       },
     ];
     expect(headline([], summary)).toMatch(/from 5,249 to 5,248\.$/);
+    // The whole report, for the class: no exact count is rounded anywhere.
+    const text = texts(reportBlocks(summary, [], [])).join("\n");
+    expect(text).toContain("5,249");
+    expect(text).toContain("5,248");
+    expect(text).not.toContain("5,250");
   });
 
   it("keeps the first finding for a run of one option", () => {
@@ -181,7 +190,7 @@ describe("the trade-off in the report (issue 351)", () => {
   it("lists each plan of the front with every goal", () => {
     const text = texts(reportBlocks(frontSummary(), [], []));
     expect(text).toContain("Trade-off");
-    expect(text).toContain("Plan 2: objective 1.5, y_goal 0.5");
+    expect(text).toContain("Plan 2: main goal 1.5, y_goal 0.5");
   });
 });
 
@@ -190,7 +199,9 @@ describe("a search's front in the report (issue 400)", () => {
     const text = texts(reportBlocks(paretoSummary(), SEARCH_FINDINGS, []));
     expect(text).toContain("Trade-off");
     const joined = text.join(" ");
-    expect(joined).toContain("tills 2: till.wait.mean 14.7 ± 1.47, till.utilization 0.375 ± 0.01");
+    expect(joined).toContain(
+      "tills 2: till: average wait 0.245 min ± 0.0245 min, till: busy share 37.5% ± 1%",
+    );
     expect(joined).toContain("Non-dominated on confirmed means of 30 replications each");
     expect(texts(reportBlocks(searchSummary(), SEARCH_FINDINGS, []))).not.toContain("Trade-off");
   });

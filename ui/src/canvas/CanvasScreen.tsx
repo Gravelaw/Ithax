@@ -121,6 +121,12 @@ type CanvasProps = {
   onGo: (route: Route) => void;
 };
 
+/** The fidelities a process run takes (spec 2 "Fidelity for process models"), in words. */
+const FIDELITIES: Readonly<Record<string, string>> = {
+  standard: "Standard",
+  sketch: "Sketch (preview)",
+};
+
 export function CanvasScreen(props: CanvasProps) {
   if (props.project === null) {
     return (
@@ -879,6 +885,19 @@ function ProcessCanvas({
   };
 
   const blocked = runBlocked(state);
+  // The run's fidelity (spec 2 "Fidelity for process models"; issue 416): `run.fidelity`, or
+  // the whole `run` with the local target when the model has none (spec 1: both required).
+  const written = own(model.run, "fidelity");
+  const fidelity = typeof written === "string" ? written : "standard";
+  const chooseFidelity = (chosen: string) => {
+    if (busy || chosen === fidelity) return;
+    const edit: Edit =
+      model.run === undefined
+        ? { edit: "set_path", path: "/run", value: { target: "local", fidelity: chosen } }
+        : { edit: "set_path", path: "/run/fidelity", value: chosen };
+    void send(`set the fidelity to ${FIDELITIES[chosen] ?? chosen}`, [edit]);
+  };
+
   // Run starts the run of the experiment chosen, and opens the Run monitor at it; a refusal
   // is the session's, shown in the notices (spec 3 "Run monitor, Results and Settings").
   const mounted = useMounted();
@@ -1067,6 +1086,24 @@ function ProcessCanvas({
           {experiments.map((item) => (
             <option key={item.id} value={item.id}>
               {item.id}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="experiment-picker">
+        <span className="muted small">Fidelity</span>
+        <select
+          value={fidelity}
+          disabled={readOnly}
+          aria-disabled={busy || undefined}
+          onChange={(event) => chooseFidelity(event.target.value)}
+        >
+          {Object.hasOwn(FIDELITIES, fidelity) ? null : (
+            <option value={fidelity}>{fidelity}</option>
+          )}
+          {Object.entries(FIDELITIES).map(([value, words]) => (
+            <option key={value} value={value}>
+              {words}
             </option>
           ))}
         </select>

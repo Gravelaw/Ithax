@@ -205,8 +205,8 @@ export function planSummary(): Summary {
     objective: 2200,
     variables: { chairs: 24, tables: 14 },
     constraints: {
-      wood: { tight: true, slack: 0 },
-      labour: { tight: true, slack: 0 },
+      wood: { tight: true, slack: 0, dual: 1 },
+      labour: { tight: true, slack: 0, dual: 4 },
     },
     fidelity_label: "Standard",
     warnings: [],

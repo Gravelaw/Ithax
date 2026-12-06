@@ -215,10 +215,14 @@ function searchFrontOf(search: Record<string, unknown>): TradeOff | null {
   const objectives = search.objectives.flatMap((item): string[] =>
     isRecord(item) && typeof item.metric === "string" ? [item.metric] : [],
   );
+  const units: (string | null)[] = objectives.map(() => null);
   const points = search.front.flatMap((point): FrontPoint[] => {
     if (!isRecord(point)) return [];
     const metrics = isRecord(point.metrics) ? point.metrics : {};
     const estimates = objectives.map((metric) => estimateOf(own(metrics, metric)));
+    estimates.forEach((found, column) => {
+      if (found !== null && units[column] === null) units[column] = found.unit;
+    });
     const values = estimates.map((found) => found?.mean ?? null);
     if (values.some((value) => value === null)) return [];
     return [
@@ -232,6 +236,7 @@ function searchFrontOf(search: Record<string, unknown>): TradeOff | null {
   return {
     method: typeof search.method === "string" ? search.method : "",
     objectives,
+    units,
     points,
     basis: typeof search.front_basis === "string" ? search.front_basis : null,
     truncated: search.front_truncated === true,
@@ -242,7 +247,9 @@ export interface Solution {
   status: string;
   objective: number | null;
   variables: [string, number][];
-  limits: { name: string; tight: boolean; slack: number | null }[];
+  /** Each limit; `dual` is the goal's change per unit more of its limit, `null` when the
+   * solve gives none (an integer or nonlinear program; spec 2 "Duals"). */
+  limits: { name: string; tight: boolean; slack: number | null; dual: number | null }[];
 }
 
 /** An optimization run's solution (spec 2: `status`, `objective`, `variables`, `constraints`). */
@@ -254,7 +261,14 @@ export function solutionOf(summary: Summary): Solution {
     variables: Object.entries(numbersOf(summary.variables)),
     limits: Object.entries(constraints).flatMap(([name, value]) =>
       isRecord(value)
-        ? [{ name, tight: value.tight === true, slack: numberOrNull(value.slack) ?? null }]
+        ? [
+            {
+              name,
+              tight: value.tight === true,
+              slack: numberOrNull(value.slack) ?? null,
+              dual: numberOrNull(value.dual) ?? null,
+            },
+          ]
         : [],
     ),
   };
@@ -273,6 +287,8 @@ export interface TradeOff {
   /** `objective` first, then the goals' ids (spec 2 "Several objectives"; issue 349); a
    * search's objectives by metric (issue 350). */
   objectives: string[];
+  /** Each objective's unit, a search's from its estimates; `null` for a plan's goal. */
+  units: (string | null)[];
   points: FrontPoint[];
   /** A search's `front_basis`: how the front was decided, from estimates; `null` for a plan. */
   basis: string | null;
@@ -303,6 +319,7 @@ export function tradeOffOf(summary: Summary): TradeOff | null {
   return {
     method: typeof raw.method === "string" ? raw.method : "",
     objectives,
+    units: objectives.map(() => null),
     points,
     basis: null,
     truncated: false,
