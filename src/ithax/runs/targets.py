@@ -61,7 +61,7 @@ from multiprocessing.connection import Connection
 from multiprocessing.process import BaseProcess
 from multiprocessing.synchronize import Event as ProcessEvent
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ithax.engines.adapter import EngineAdapter, Progress, Results
 from ithax.engines.registry import installed_engines, select_adapter
@@ -91,6 +91,9 @@ from ithax.runs.states import FINAL_STATES, JobState, check_move
 from ithax.runs.tables import write_summary, write_tables
 from ithax.runs.worker import child_main
 
+if TYPE_CHECKING:
+    from ithax.runs.remote import RemoteTarget
+
 __all__ = [
     "CANCEL_GRACE_S",
     "KILL_GRACE_S",
@@ -98,12 +101,15 @@ __all__ = [
     "LOG_FILE",
     "MODEL_FILE",
     "LocalRun",
+    "LocalRunArguments",
     "LocalTarget",
     "ProgressHook",
     "RunRefused",
     "StateHook",
     "describe_bytes",
     "describe_seconds",
+    "engine_error",
+    "limit_issue",
     "now",
     "recover_interrupted",
 ]
@@ -132,6 +138,17 @@ _KILL = getattr(signal, "SIGKILL", signal.SIGTERM)
 StateHook = Callable[["LocalRun", JobState], None]
 #: Told of every progress report of a run: its fraction and message (AKS-112).
 ProgressHook = Callable[["LocalRun", float, str], None]
+#: What a ``LocalRun`` is created from: its target, the model file's bytes, the model, the
+#: experiment, the adapter, the warnings and the ``data`` columns.
+LocalRunArguments = tuple[
+    "LocalTarget",
+    bytes,
+    Model,
+    str | None,
+    EngineAdapter,
+    tuple[Issue, ...],
+    tuple[ColumnSnapshot, ...],
+]
 
 
 def now() -> datetime:
@@ -170,26 +187,32 @@ def _target_issue(target: object, *, requested: bool = False) -> Issue | None:
     if target == "local":
         return None
     shown = f"'{target}'" if isinstance(target, str) else str(target)
+    if target == "remote":  # no remote host is configured (M22, #434)
+        return Issue(
+            code="E172",
+            component=None,
+            path="/target" if requested else pointer("run", "target"),
+            message="The run target 'remote' is not configured: no remote host is set.",
+            hint="Set the remote host in Settings, or run on 'local'.",
+        )
     if requested:
         return Issue(
             code="E172",
             component=None,
             path="/target",
-            message=f"The run target {shown} named in the request is not available on this "
-            "build: only 'local' runs before M11.",
+            message=f"The run target {shown} named in the request is not available on this build.",
             hint="Send 'target' as 'local', or leave it out.",
         )
     return Issue(
         code="E172",
         component=None,
         path=pointer("run", "target"),
-        message=f"The run target {shown} is not available on this build: only 'local' "
-        "runs before M11.",
+        message=f"The run target {shown} is not available on this build.",
         hint="Set 'target' in 'run' to 'local'.",
     )
 
 
-def _engine_error(engine: str) -> Issue:
+def engine_error(engine: str) -> Issue:
     return Issue(
         code="E190",
         component=None,
@@ -209,7 +232,7 @@ def _interrupted() -> Issue:
     )
 
 
-def _limit_issue(which: str, limits: Limits) -> Issue:
+def limit_issue(which: str, limits: Limits) -> Issue:
     if which == "time":
         limit = describe_seconds(limits.time_s)
         message = f"The run exceeded its time limit of {limit}."
@@ -261,8 +284,10 @@ class LocalTarget:
         on_state: StateHook | None = None,
         on_progress: ProgressHook | None = None,
         data: DataIndex = EMPTY_DATA_INDEX,
+        remote: RemoteTarget | None = None,
     ) -> None:
         self.runs_root = runs_root
+        self.remote = remote
         self.data = data
         self.workers = workers
         self.limits = Limits() if limits is None else limits
@@ -299,10 +324,9 @@ class LocalTarget:
         if loaded.model is None:
             raise RunRefused(loaded.issues)
         model = loaded.model
-        if target is None:
-            target_issue = _target_issue(model.run.target)
-        else:
-            target_issue = _target_issue(target, requested=True)
+        chosen = model.run.target if target is None else target
+        remote = self.remote if chosen == "remote" else None
+        target_issue = None if remote else _target_issue(chosen, requested=target is not None)
         if target_issue is not None:
             raise RunRefused((target_issue,))
         selection = select_adapter(model.domain, model.run.engine, self.adapters)
@@ -316,7 +340,13 @@ class LocalTarget:
         columns, refused = read_columns(model, self.data)
         if refused:
             raise RunRefused(refused)
-        return LocalRun(self, model_file, model, experiment_id, adapter, warnings, columns)
+        local = (self, model_file, model, experiment_id, adapter, warnings, columns)
+        if remote is None:
+            return LocalRun(*local)
+        unusable, workers = remote.check(adapter)  # last: it reaches another machine
+        if unusable is not None:
+            raise RunRefused((unusable,))
+        return remote.new_run(workers, local=local)
 
 
 class LocalRun:
@@ -380,12 +410,12 @@ class LocalRun:
                 if experiment is None
                 else [scenario.id for scenario in experiment.scenarios],
                 created=created,
-                host=socket.gethostname(),
+                host=self.manifest_host(),
                 client=target.client,
                 engine_name=adapter.name,
                 engine_version=adapter.version,
                 format_version=model.format_version,
-                target="local",
+                target=self.manifest_target(),
                 seed=None if experiment is None else experiment.seed,
                 data_files=[column.record() for column in columns],
                 fidelity=model.run.fidelity if isinstance(model.run.fidelity, str) else "",
@@ -395,6 +425,14 @@ class LocalRun:
             ),
         )
         self.log("state queued")
+
+    def manifest_target(self) -> str:
+        """The manifest's ``target``."""
+        return "local"
+
+    def manifest_host(self) -> str:
+        """The manifest's ``host``: the machine that runs ``run``."""
+        return socket.gethostname()
 
     @property
     def state(self) -> JobState:
@@ -489,7 +527,7 @@ class LocalRun:
             with self._mutex:
                 if self.state in FINAL_STATES:
                     raise
-                return self._fail(_engine_error(self._adapter.name), details)
+                return self._fail(engine_error(self._adapter.name), details)
 
     def _drive(self) -> JobState:
         """``execute`` once the run is ``running``."""
@@ -499,7 +537,7 @@ class LocalRun:
         try:
             self._adapter.translate(self._model, self._experiment_id, self.engine_folder)
         except Exception:
-            return self._fail(_engine_error(engine), "translate raised:\n" + traceback.format_exc())
+            return self._fail(engine_error(engine), "translate raised:\n" + traceback.format_exc())
         if self._cancel.is_set():
             return self._end_cancelled()
         failure = self._run_worker(self.engine_folder)
@@ -512,7 +550,7 @@ class LocalRun:
                 self._adapter, self._model, self._experiment_id, self.engine_folder, self._warnings
             )
         except Exception:
-            return self._fail(_engine_error(engine), "collect raised:\n" + traceback.format_exc())
+            return self._fail(engine_error(engine), "collect raised:\n" + traceback.format_exc())
         return self._finish(results, summary)
 
     def _finish(self, results: Results, summary: dict[str, Any]) -> JobState:
@@ -528,7 +566,7 @@ class LocalRun:
                 write_summary(summary, self.folder)
             except Exception:
                 return self._fail(
-                    _engine_error(self._adapter.name),
+                    engine_error(self._adapter.name),
                     "writing the results raised:\n" + traceback.format_exc(),
                 )
             self.move("done", fraction=1.0)
@@ -551,7 +589,7 @@ class LocalRun:
                 self._adapter.translate(model, experiment_id, folder)
             except Exception:
                 details = f"translate raised in {folder.name}:\n" + traceback.format_exc()
-                raise _EvaluationFailed(_engine_error(engine), details) from None
+                raise _EvaluationFailed(engine_error(engine), details) from None
             if self._cancel.is_set():
                 return None
             self._on_report = lambda fraction, message: report(Progress(fraction, message))
@@ -567,7 +605,7 @@ class LocalRun:
                 return self._adapter.collect(folder)
             except Exception:
                 details = f"collect raised in {folder.name}:\n" + traceback.format_exc()
-                raise _EvaluationFailed(_engine_error(engine), details) from None
+                raise _EvaluationFailed(engine_error(engine), details) from None
 
         def progress(report: Progress) -> None:
             self._record_progress(report.fraction, report.message)
@@ -587,9 +625,7 @@ class LocalRun:
         except _EvaluationFailed as failed:
             return self._fail(failed.issue, failed.details)
         except Exception:
-            return self._fail(
-                _engine_error(engine), "the search raised:\n" + traceback.format_exc()
-            )
+            return self._fail(engine_error(engine), "the search raised:\n" + traceback.format_exc())
         return self._finish(found.results, found.summary)
 
     def _record_progress(self, fraction: float, message: str) -> None:
@@ -637,7 +673,7 @@ class LocalRun:
             send.close()
             receive.close()
             return (
-                _engine_error(self._adapter.name),
+                engine_error(self._adapter.name),
                 "the worker could not be started:\n" + traceback.format_exc(),
             )
         send.close()
@@ -677,9 +713,9 @@ class LocalRun:
         """What the ended worker's last report and the exceeded limit mean: the issue and the
         details for ``log.txt``, or ``None`` when it finished or was cancelled."""
         if exceeded is not None:
-            return _limit_issue(exceeded, self._target.limits), f"{exceeded} limit exceeded"
+            return limit_issue(exceeded, self._target.limits), f"{exceeded} limit exceeded"
         if report is not None and report[0] == "error":
-            return _engine_error(self._adapter.name), "run raised:\n" + str(report[1])
+            return engine_error(self._adapter.name), "run raised:\n" + str(report[1])
         if report is not None and report[0] == "issue":
             # The model stopped the run (#74): the adapter's own issue, not E190.
             found = report[1]
@@ -693,7 +729,7 @@ class LocalRun:
             return issue, "run stopped with " + issue.code + ":\n" + str(report[2])
         if report is None and not self._cancel.is_set():
             return (
-                _engine_error(self._adapter.name),
+                engine_error(self._adapter.name),
                 f"the worker ended without reporting, exit status {exit_code}",
             )
         return None

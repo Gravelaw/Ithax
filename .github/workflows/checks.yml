@@ -194,6 +194,29 @@ jobs:
             dist/ithax-*-x86_64.AppImage.sha256
           retention-days: 14
 
+  # The remote run target against a real sshd (M22, #433; spec 1's acceptance row for
+  # `remote`): the tests marked `remote` start a private sshd on 127.0.0.1 as the runner's
+  # user (tests/runs/test_remote_sshd.py). scripts/check.sh leaves the marker out.
+  remote:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          enable-cache: true
+      - run: |
+          uv sync --locked --extra dev --python "$(command -v python)"
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - name: Install the OpenSSH server
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends openssh-server
+      - run: python -m pytest -m remote tests/runs
+
   # docs/DECISIONS.md is append-only (the Phase 1 log, frozen from Phase 2 by P15): lines were
   # lost from it in two merges, #189 and #213. A pull request is compared with its merge base
   # with the branch it goes into; a push with the commit before it.
@@ -215,7 +238,7 @@ jobs:
   # as a failure here, so a red or missing job can never be merged past.
   all-green:
     if: always()
-    needs: [checks, interface, desktop, package, decisions]
+    needs: [checks, interface, desktop, package, decisions, remote]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

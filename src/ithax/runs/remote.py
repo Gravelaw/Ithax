@@ -1,0 +1,421 @@
+"""The ``remote`` run target's side on this machine (spec 1 "Run targets"; M22, #433).
+
+A remote run is a ``LocalRun`` whose ``run`` step goes to another machine over SSH
+(``docs/decisions/2026-12-06-remote-target-readings.md``): ``validate``, ``translate`` and
+``collect`` stay here, so the target is engine-neutral. Each call of ``run`` (one per run,
+one per candidate evaluation of a search) sends the run's ``manifest.json`` and the workdir
+to ``<folder>/<run_id>/<n>/`` on the host through ``python -m ithax.runs.remote_host run``,
+reads the worker's progress and issue lines on the same connection, and on success brings
+``engine/`` back with ``send``, which removes the host's folder; otherwise the folder is
+removed with ``remove``.
+
+``ssh`` is the system's OpenSSH client (``docs/decisions/2026-12-06-remote-target-through-
+openssh.md``), run without prompts (``BatchMode``) and with strict host keys. A cancel, the
+time limit (E192, counted here) or a lost service closes the run connection's standard
+input, which the host reads as "stop": it creates ``CANCEL``, gives the worker the cancel
+grace and ends it. The memory limit is not enforced on a remote run, and ``log.txt`` says so.
+An SSH failure (``ssh``'s status 255) or a transfer that fails is E190, with ``ssh``'s
+standard error in ``log.txt``.
+
+Before a remote run is created, ``RemoteTarget.check`` runs ``remote_host check`` on the
+host: E172 when ``ssh`` cannot be started or fails, the host's answer cannot be read, or its
+Ithax version or the run engine's version differ from this machine's.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import queue
+import re
+import shlex
+import shutil
+import subprocess
+import threading
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import ithax
+from ithax.engines.adapter import EngineAdapter
+from ithax.model.issues import Issue
+from ithax.runs.limits import limit_exceeded
+from ithax.runs.remote_host import pack, unpack
+from ithax.runs.targets import LocalRun, engine_error, limit_issue
+from ithax.runs.worker import EXIT_DONE, EXIT_ISSUE
+from ithax.strict_json import is_whole, read_json
+
+if TYPE_CHECKING:
+    from ithax.runs.targets import LocalRunArguments
+
+__all__ = [
+    "CHECK_TIMEOUT_S",
+    "SSH_FAILED",
+    "TRANSFER_TIMEOUT_S",
+    "RemoteHost",
+    "RemoteRun",
+    "RemoteTarget",
+    "Ssh",
+    "host_problem",
+]
+
+#: How long the check before a run may take.
+CHECK_TIMEOUT_S = 30.0
+#: How long bringing the results back, or removing the host's folder, may take.
+TRANSFER_TIMEOUT_S = 600.0
+#: ``ssh``'s exit status when SSH itself failed (``ssh(1)``, "EXIT STATUS").
+SSH_FAILED = 255
+#: How much of ``ssh``'s standard error is kept for ``log.txt``.
+STDERR_KEPT = 64 * 1024
+#: How often the run connection's input gets a line while the run runs: well inside the
+#: host's lease (``ithax.runs.remote_host.LEASE_S``, 60 s).
+HEARTBEAT_S = 5.0
+#: How often the run connection is looked at.
+POLL_S = 0.1
+
+# An SSH destination ([user@]host, an alias of ~/.ssh/config, or an ssh:// URI) never
+# starts with "-", which ssh would read as an option; a Python command is a path or a name.
+_DESTINATION = re.compile(r"[A-Za-z0-9_.@:\[\]%/][A-Za-z0-9_.@:\[\]%/-]*")
+_PYTHON = re.compile(r"[A-Za-z0-9_./~+-]+")
+
+
+def host_problem(destination: object, python: object, folder: object) -> str | None:
+    """Why a remote host's settings cannot be used, or ``None``: the destination and the
+    Python command are spelled so that neither ``ssh`` nor the host's shell reads them as
+    anything else, and the folder is text without a line break."""
+    if not isinstance(destination, str) or not _DESTINATION.fullmatch(destination):
+        return "the destination is not an SSH destination such as user@host"
+    if not isinstance(python, str) or not _PYTHON.fullmatch(python):
+        return "the Python command is not a path or a program name"
+    if not isinstance(folder, str) or not folder or "\n" in folder or "\0" in folder:
+        return "the folder is not a path"
+    return None
+
+
+@dataclass(frozen=True)
+class RemoteHost:
+    """Where remote runs go: an SSH ``destination``, the ``python`` that runs Ithax there, and
+    the ``folder`` on the host that holds the runs while they run."""
+
+    destination: str
+    python: str = "python3"
+    folder: str = "ithax-runs"
+
+
+@dataclass(frozen=True)
+class Ssh:
+    """How ``ssh`` is run: the ``program`` (the system's ``ssh``; tests give a stand-in),
+    any extra ``options``, and the connect timeout."""
+
+    program: tuple[str, ...] = ("ssh",)
+    options: tuple[str, ...] = ()
+    connect_timeout_s: int = 10
+
+    def command(self, host: RemoteHost, arguments: Sequence[str]) -> list[str]:
+        """The command that runs ``python -m ithax.runs.remote_host <arguments>`` on
+        ``host``; the arguments are quoted for the host's shell."""
+        remote = " ".join(
+            [host.python, "-m", "ithax.runs.remote_host", *map(shlex.quote, arguments)]
+        )
+        settings = (
+            "BatchMode=yes",
+            "StrictHostKeyChecking=yes",
+            f"ConnectTimeout={self.connect_timeout_s}",
+            "ServerAliveInterval=15",
+            "ServerAliveCountMax=4",
+        )
+        options = [word for setting in settings for word in ("-o", setting)]
+        return [*self.program, *options, *self.options, "--", host.destination, remote]
+
+
+def _unreachable(host: RemoteHost, why: str) -> Issue:
+    return Issue(
+        code="E172",
+        component=None,
+        path="/run/target",
+        message=f"The remote host '{host.destination}' cannot run this model: {why}.",
+        hint="Check that 'ssh " + host.destination + "' works without a prompt, and that "
+        "the host has this version of Ithax and of the engine installed.",
+    )
+
+
+class RemoteTarget:
+    """The remote host runs go to (``host``) and how it is reached (``ssh``)."""
+
+    def __init__(self, host: RemoteHost, ssh: Ssh | None = None) -> None:
+        self.host = host
+        self.ssh = Ssh() if ssh is None else ssh
+
+    def check(self, adapter: EngineAdapter) -> tuple[Issue | None, int]:
+        """E172 when the host cannot run ``adapter``'s runs, and the host's processor count
+        (the remote run's ``workers``)."""
+        command = self.ssh.command(self.host, ["check"])
+        try:
+            done = subprocess.run(
+                command, capture_output=True, timeout=CHECK_TIMEOUT_S, check=False
+            )
+        except OSError:
+            return _unreachable(self.host, "ssh could not be started"), 1
+        except subprocess.TimeoutExpired:
+            return _unreachable(self.host, "it did not answer in time"), 1
+        if done.returncode == SSH_FAILED:
+            return _unreachable(self.host, "ssh could not connect or log in"), 1
+        return _compare(self.host, done.returncode, done.stdout, adapter)
+
+    def new_run(self, workers: int, *, local: LocalRunArguments) -> RemoteRun:
+        """A remote run of ``workers`` workers, created ``queued`` like a ``LocalRun``."""
+        return RemoteRun(self, workers, local)
+
+
+def _compare(
+    host: RemoteHost, status: int, output: bytes, adapter: EngineAdapter
+) -> tuple[Issue | None, int]:
+    """What the host's ``check`` answer means for a run of ``adapter``."""
+    try:
+        answer = read_json(output) if status == 0 else None
+    except ValueError:
+        answer = None
+    if not isinstance(answer, dict) or not isinstance(answer.get("engines"), dict):
+        return _unreachable(host, "Ithax did not answer there"), 1
+    if answer.get("product_version") != ithax.__version__:
+        why = f"it has Ithax {answer.get('product_version')!s}, not {ithax.__version__}"
+        return _unreachable(host, why), 1
+    found = answer["engines"].get(adapter.name)
+    if found != adapter.version:
+        why = f"its engine '{adapter.name}' is {found!s}, not {adapter.version}"
+        return _unreachable(host, why), 1
+    cores = answer.get("cores")
+    return None, cores if is_whole(cores) and cores >= 1 else 1
+
+
+class _Connection:
+    """One ``remote_host run`` connection: its lines in ``lines``, its standard error kept,
+    and its standard input open until ``stop``."""
+
+    def __init__(self, command: list[str], archive: bytes) -> None:
+        self.process = subprocess.Popen(
+            command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        )
+        self.lines: queue.Queue[bytes | None] = queue.Queue()
+        self.stderr = bytearray()
+        self._stdin_lock = threading.Lock()
+        self._stopped = threading.Event()
+        framed = str(len(archive)).encode("ascii") + b"\n" + archive
+        self._threads = [
+            _thread(self._send, framed),
+            _thread(self._read_lines),
+            _thread(self._read_stderr),
+        ]
+
+    def _send(self, framed: bytes) -> None:
+        """Writes the archive, then a line every ``HEARTBEAT_S`` until ``stop``: the
+        host's lease (``remote_host``'s ``--lease``) stops a run whose input goes silent."""
+        payload = framed
+        while True:  # bound: stop() sets _stopped, or the connection's end fails the write
+            with contextlib.suppress(OSError, ValueError), self._stdin_lock:
+                if self._stopped.is_set():
+                    return
+                stdin = self.process.stdin
+                assert stdin is not None
+                stdin.write(payload)
+                stdin.flush()
+            if self._stopped.wait(HEARTBEAT_S):  # wait: stop() or the next heartbeat
+                return
+            payload = b"\n"
+
+    def _read_lines(self) -> None:
+        stdout = self.process.stdout
+        assert stdout is not None
+        for line in stdout:  # bound: the connection's end
+            self.lines.put(line)
+        self.lines.put(None)
+
+    def _read_stderr(self) -> None:
+        stderr = self.process.stderr
+        assert stderr is not None
+        for chunk in iter(lambda: stderr.read(4096), b""):  # bound: the connection's end
+            self.stderr.extend(chunk)
+            del self.stderr[:-STDERR_KEPT]
+
+    def stop(self) -> None:
+        """Closes standard input: the host cancels the worker."""
+        self._stopped.set()
+        with contextlib.suppress(OSError, ValueError), self._stdin_lock:
+            stdin = self.process.stdin
+            assert stdin is not None
+            stdin.close()
+
+    def end(self, wait_s: float) -> int | None:
+        """Waits ``wait_s`` for the connection's end, then kills ``ssh``; its status."""
+        try:
+            self.process.wait(wait_s)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            with contextlib.suppress(subprocess.TimeoutExpired):  # reported as no status
+                self.process.wait(wait_s)
+        self.stop()
+        for thread in self._threads:
+            thread.join(wait_s)
+        for stream in filter(None, (self.process.stdout, self.process.stderr)):
+            stream.close()
+        return self.process.returncode
+
+    def error_text(self) -> str:
+        return self.stderr.decode("utf-8", errors="replace")
+
+
+def _thread(target: Callable[..., None], *arguments: object) -> threading.Thread:
+    thread = threading.Thread(target=target, args=arguments, daemon=True)
+    thread.start()
+    return thread
+
+
+class RemoteRun(LocalRun):
+    """A run whose ``run`` step goes to the remote host; otherwise a ``LocalRun``."""
+
+    def __init__(self, remote: RemoteTarget, workers: int, local: LocalRunArguments) -> None:
+        self._remote = remote
+        self._workers = workers
+        self._calls = 0
+        super().__init__(*local)
+        self.log(
+            f"remote host {remote.host.destination}, {workers} worker(s); the memory limit "
+            "is not enforced on a remote run"
+        )
+
+    def manifest_target(self) -> str:
+        return "remote"
+
+    def manifest_host(self) -> str:
+        return self._remote.host.destination
+
+    def _host_folder(self) -> str:
+        return f"{self._remote.host.folder.rstrip('/')}/{self.run_id}/{self._calls}"
+
+    def _run_worker(self, workdir: Path) -> tuple[Issue, str] | None:
+        """``run`` in ``workdir`` on the host: the issue and the details for ``log.txt``
+        when it failed, otherwise ``None`` (finished, with ``workdir`` holding the results,
+        or cancelled)."""
+        self._calls += 1
+        folder = self._host_folder()
+        archive = pack({"manifest.json": self.folder / "manifest.json", "engine": workdir})
+        arguments = ["run", folder, "--workers", str(self._workers)]
+        arguments += ["--grace", str(self._target.cancel_grace_s)]
+        try:
+            connection = _Connection(
+                self._remote.ssh.command(self._remote.host, arguments), archive
+            )
+        except OSError:
+            return engine_error(self._adapter.name), "ssh could not be started"
+        self.log(f"remote worker started in {folder}")
+        issue, exceeded = self._follow(connection)
+        status = connection.end(self._target.kill_grace_s)
+        self.log(f"remote worker ended, exit status {status}")
+        failure = self._outcome(status, issue, exceeded, connection.error_text())
+        if failure is None and status == EXIT_DONE and not self._cancel.is_set():
+            return self._fetch(folder, workdir)
+        self._remove(folder)
+        return failure
+
+    def _follow(self, connection: _Connection) -> tuple[dict[str, Any] | None, str | None]:
+        """Reads the connection's lines until it ends; the issue line's issue, if any, and
+        the limit exceeded. A cancel or the limit closes its input, and after the grace
+        ``ssh`` is ended."""
+        issue: dict[str, Any] | None = None
+        stopped_at: float | None = None
+        exceeded: str | None = None
+        while True:  # bound: the connection's end; a stop ends ssh after the grace
+            try:
+                line = connection.lines.get(timeout=POLL_S)
+            except queue.Empty:
+                line = b""
+            if line is None:
+                return issue, exceeded
+            issue = self._read_line(line) or issue
+            clock = time.monotonic()
+            if exceeded is None and stopped_at is None:
+                elapsed = clock - self._started_at
+                exceeded = limit_exceeded(self._target.limits, elapsed_s=elapsed, memory_bytes=None)
+            if stopped_at is None and (exceeded is not None or self._cancel.is_set()):
+                self.log(
+                    "stopping the remote worker"
+                    + (f": {exceeded} limit exceeded" if exceeded else "")
+                )
+                self._cancel.set()
+                connection.stop()
+                stopped_at = clock
+            if stopped_at is not None and clock - stopped_at > self._target.cancel_grace_s:
+                connection.process.kill()
+
+    def _read_line(self, line: bytes) -> dict[str, Any] | None:
+        """A progress line is reported; an issue line's issue is returned."""
+        try:
+            data = read_json(line) if line.strip() else None
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            return None
+        if data.get("type") == "progress":
+            fraction, message = data.get("fraction"), data.get("message")
+            if isinstance(fraction, int | float) and isinstance(message, str):
+                (self._on_report or self._record_progress)(float(fraction), message)
+            return None
+        issue = data.get("issue")
+        return issue if data.get("type") == "issue" and isinstance(issue, dict) else None
+
+    def _outcome(
+        self, status: int | None, issue: dict[str, Any] | None, exceeded: str | None, errors: str
+    ) -> tuple[Issue, str] | None:
+        """What the connection's end means: as ``LocalRun._failure`` for a local worker."""
+        engine = self._adapter.name
+        if exceeded is not None:
+            return limit_issue(exceeded, self._target.limits), f"{exceeded} limit exceeded"
+        if status == EXIT_ISSUE and issue is not None and _is_issue(issue):
+            found = Issue(
+                **{key: issue[key] for key in ("code", "component", "path", "message", "hint")}
+            )
+            return found, f"run stopped with {found.code}:\n{errors}"
+        if status == EXIT_DONE or self._cancel.is_set():
+            return None  # finished, or cancelled: whatever ended the connection
+        if status == SSH_FAILED:
+            return engine_error(engine), "the SSH connection failed:\n" + errors
+        return engine_error(engine), f"the remote worker ended with status {status}:\n{errors}"
+
+    def _fetch(self, folder: str, workdir: Path) -> tuple[Issue, str] | None:
+        """Brings ``engine/`` back into ``workdir``; E190 when it cannot."""
+        command = self._remote.ssh.command(self._remote.host, ["send", folder])
+        try:
+            done = subprocess.run(
+                command, capture_output=True, timeout=TRANSFER_TIMEOUT_S, check=False
+            )
+            if done.returncode != 0:
+                raise OSError(
+                    f"status {done.returncode}: " + done.stderr.decode("utf-8", errors="replace")
+                )
+            received = self.folder / "received"
+            unpack(done.stdout, received)
+            shutil.copytree(received / "engine", workdir, dirs_exist_ok=True)
+            shutil.rmtree(received)
+        except Exception as problem:
+            return engine_error(
+                self._adapter.name
+            ), f"bringing the results back failed: {problem!r}"
+        self.log("remote results received")
+        return None
+
+    def _remove(self, folder: str) -> None:
+        """Removes the host's folder, as far as the host can be reached."""
+        command = self._remote.ssh.command(self._remote.host, ["remove", folder])
+        try:
+            subprocess.run(command, capture_output=True, timeout=TRANSFER_TIMEOUT_S, check=False)
+        except (OSError, subprocess.TimeoutExpired) as problem:
+            self.log(f"the remote folder {folder} was not removed: {problem!r}")
+
+
+def _is_issue(found: dict[str, Any]) -> bool:
+    """Whether an issue line holds a spec 1 issue object's fields."""
+    text = ("code", "path", "message", "hint")
+    return all(isinstance(found.get(key), str) for key in text) and (
+        found.get("component") is None or isinstance(found.get("component"), str)
+    )
