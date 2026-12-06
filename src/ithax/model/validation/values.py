@@ -28,6 +28,7 @@ from ithax.model.model import (
     Scalar,
     SettingValue,
 )
+from ithax.model.references import model_references
 from ithax.model.units import Dimension, Quantity
 from ithax.model.validation._common import (
     _FITS,
@@ -258,12 +259,18 @@ def reference_issues(model: Model) -> list[Issue]:
     "Parameters": an ``integer`` is a whole number, a ``number`` a plain number, a
     ``quantity`` a time). A whole number fits where a plain number is taken."""
     issues: list[Issue] = []
+    # The parameters each place names, read by the one reference walker (#485).
+    named = {
+        ref.path: ref.target
+        for ref in model_references(model)
+        if ref.kind == "parameter" and ref.how == "param"
+    }
     for index, component in enumerate(model.components):
         slots, _, _ = _setting_values(index, component)
         for slot in slots:
-            if not isinstance(slot.value, ParamRef):
+            name = named.get(slot.at)
+            if name is None:
                 continue
-            name = slot.value.parameter
             parameter = model.parameters.get(name)
             if parameter is None:
                 issues.append(

@@ -1334,3 +1334,44 @@ def test_the_reference_walk_check_finds_each_form() -> None:
     assert own_reference_walks("for name in names(tree):") == ["names("]
     assert own_reference_walks("uses = references(model, types)") == []
     assert own_reference_walks("parameters = _parameters(model)") == []
+
+
+# One reference walker (#485): only ``ithax.model.references`` finds what a model names.
+# A ``{"$param": id}`` key in code belongs to the walker and to the format reader that
+# builds a ``ParamRef``; the expression parser's name lists belong to the walker alone.
+REFERENCE_WALKER = SRC / "model" / "references.py"
+PARAM_KEY_READERS = {REFERENCE_WALKER, SRC / "model" / "loading" / "building.py"}
+NAME_LISTS = frozenset({"names", "parameters"})
+
+
+def second_walkers(path: Path, source: str) -> list[str]:
+    """The places in ``source`` (the file ``path``) that walk references themselves."""
+    found: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Constant) and node.value == "$param":
+            if path not in PARAM_KEY_READERS:
+                found.append(f'{node.lineno}: "$param"')
+        elif isinstance(node, ast.ImportFrom) and node.module == "ithax.model.sd_expressions":
+            listed = sorted(alias.name for alias in node.names if alias.name in NAME_LISTS)
+            if listed and path != REFERENCE_WALKER:
+                found.append(f"{node.lineno}: imports {', '.join(listed)}")
+    return found
+
+
+def test_only_the_walker_finds_references() -> None:
+    found = {
+        f"{path.relative_to(SRC)}:{place}"
+        for path in sorted(SRC.rglob("*.py"))
+        for place in second_walkers(path, path.read_text(encoding="utf-8"))
+    }
+    assert not found, f"references walked outside ithax.model.references: {sorted(found)}"
+
+
+def test_the_second_walker_check_finds_each_form() -> None:
+    other = SRC / "model" / "validation" / "values.py"
+    assert second_walkers(other, 'x = v["$param"]\n') == ['1: "$param"']
+    assert second_walkers(other, "from ithax.model.sd_expressions import names, parse\n") == [
+        "1: imports names"
+    ]
+    assert second_walkers(REFERENCE_WALKER, 'x = v["$param"]\n') == []
+    assert second_walkers(other, "from ithax.model.sd_expressions import parse\n") == []
