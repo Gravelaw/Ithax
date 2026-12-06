@@ -301,7 +301,7 @@ def test_the_installed_optimization_adapter_is_discovered() -> None:
     [point] = [p for p in entry_points(group=ENTRY_POINT_GROUP) if p.name == "highs"]
     assert point.value == "ithax.engines.optimize.adapter:HighsAdapter"
     adapters = load_adapters()
-    assert list(adapters) == ["highs", "scip", "simpy"]
+    assert list(adapters) == ["highs", "pysd", "scip", "simpy"]
     assert isinstance(adapters["highs"], RealHighsAdapter)
 
 

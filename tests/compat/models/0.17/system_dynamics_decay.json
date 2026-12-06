@@ -1,0 +1,39 @@
+{
+  "format_version": "0.17",
+  "meta": {
+    "name": "Fixture"
+  },
+  "domain": "system_dynamics",
+  "time_unit": "d",
+  "parameters": {
+    "rate": {
+      "type": "number",
+      "value": 0.1
+    }
+  },
+  "components": [
+    {
+      "id": "level",
+      "type": "stock",
+      "params": {
+        "initial": "100"
+      }
+    },
+    {
+      "id": "drain",
+      "type": "flow",
+      "params": {
+        "from": "level",
+        "to": null,
+        "rate": "$rate * level"
+      }
+    }
+  ],
+  "experiments": [
+    {
+      "id": "base",
+      "length": "10 d",
+      "time_step": "0.5 d"
+    }
+  ]
+}

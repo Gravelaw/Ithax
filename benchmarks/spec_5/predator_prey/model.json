@@ -1,0 +1,31 @@
+{
+  "format_version": "0.17",
+  "meta": {
+    "name": "Predator and prey",
+    "description": "Spec 5 benchmark: Lotka-Volterra with per-day rates alpha 1/365, beta 0.1/365, gamma 1.5/365, delta 0.075/365; x0 10, y0 5; Euler at 0.0365 d for 5,475 d, recorded every step. The invariant V = delta x - gamma ln x + beta y - alpha ln y is constant in the exact solution."
+  },
+  "domain": "system_dynamics",
+  "time_unit": "d",
+  "parameters": {
+    "alpha": {"type": "number", "value": 0.0027397260273972603},
+    "beta": {"type": "number", "value": 0.00027397260273972606},
+    "gamma": {"type": "number", "value": 0.00410958904109589},
+    "delta": {"type": "number", "value": 0.0002054794520547945}
+  },
+  "components": [
+    {"id": "prey", "type": "stock", "params": {"initial": "10"}},
+    {"id": "predators", "type": "stock", "params": {"initial": "5"}},
+    {"id": "prey_births", "type": "flow", "params": {"from": null, "to": "prey", "rate": "$alpha * prey"}},
+    {"id": "prey_eaten", "type": "flow", "params": {"from": "prey", "to": null, "rate": "$beta * prey * predators"}},
+    {"id": "predator_births", "type": "flow", "params": {"from": null, "to": "predators", "rate": "$delta * prey * predators"}},
+    {"id": "predator_deaths", "type": "flow", "params": {"from": "predators", "to": null, "rate": "$gamma * predators"}},
+    {
+      "id": "invariant",
+      "type": "auxiliary",
+      "params": {"equation": "$delta * prey - $gamma * ln(prey) + $beta * predators - $alpha * ln(predators)"}
+    }
+  ],
+  "experiments": [
+    {"id": "base", "length": "5475 d", "time_step": "0.0365 d", "record_interval": "0.0365 d", "seed": 1}
+  ]
+}

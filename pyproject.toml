@@ -69,6 +69,7 @@ dev = [
 # is the adapter's name, which run.engine refers to.
 [project.entry-points."ithax.engines"]
 highs = "ithax.engines.optimize.adapter:HighsAdapter"
+pysd = "ithax.engines.system_dynamics.adapter:PysdAdapter"
 scip = "ithax.engines.nonlinear.adapter:ScipAdapter"
 simpy = "ithax.engines.process.adapter:ProcessAdapter"
 
@@ -182,6 +183,12 @@ ignore_missing_imports = true
 # imports it (docs/DECISIONS.md, AKS-108).
 [[tool.mypy.overrides]]
 module = ["pyomo", "pyomo.*"]
+ignore_missing_imports = true
+
+# PySD 3.14.3 ships no py.typed and has no stubs; only ithax.engines.system_dynamics
+# imports it (docs/decisions/2026-12-06-pysd-dependency.md).
+[[tool.mypy.overrides]]
+module = ["pysd", "pysd.*"]
 ignore_missing_imports = true
 
 # pymoo 0.6.2 ships no py.typed and has no stubs; only ithax.runs.pareto imports it, for
