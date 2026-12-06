@@ -17,6 +17,7 @@ import {
   kindOf,
   metricsOf,
   NO_WARRANTY,
+  PLAN_NO_WARRANTY,
   scenariosOf,
   searchOf,
   solutionOf,
@@ -150,6 +151,11 @@ describe("summary.json", () => {
     const plan = footerOf(planSummary(), aRun({ engine: { name: "highs", version: null } }));
     expect(plan[3]).toBe("Replications and confidence: not replicated");
     expect(plan[4]).toBe("Engine: highs");
+    // An optimization is the solver's answer, not an estimate (issue 426).
+    expect(plan[5]).toBe(PLAN_NO_WARRANTY);
+    expect(PLAN_NO_WARRANTY).toBe(
+      "Results are the solver's answer to the model as written and carry no warranty.",
+    );
     const bare = footerOf({}, aRun({ engine: null }));
     expect(bare[0]).toBe("Model: not recorded");
     expect(bare[2]).toBe("Fidelity: not recorded");
@@ -162,6 +168,7 @@ describe("tradeOffOf", () => {
     expect(tradeOffOf(frontSummary())).toEqual({
       method: "epsilon_constraint",
       objectives: ["objective", "y_goal"],
+      units: [null, null],
       points: [
         {
           values: [3, 0],
@@ -206,6 +213,7 @@ describe("a search's front (issue 400)", () => {
     const front = searchOf(paretoSummary())?.front;
     expect(front?.method).toBe("exhaustive");
     expect(front?.objectives).toEqual(["till.wait.mean", "till.utilization"]);
+    expect(front?.units).toEqual(["s", "1"]);
     expect(front?.points.map((point) => point.variables)).toEqual([
       [["tills", 1]],
       [["tills", 2]],

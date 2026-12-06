@@ -45,6 +45,7 @@ import {
   scenarioValuePlan,
   searchable,
   searchPlan,
+  selectionNote,
   setFieldPlan,
   typedValue,
 } from "./experiment";
@@ -872,6 +873,31 @@ function Search({
             </div>
             {number("budget", "Budget", "Candidates tried. Empty: 50")}
             {number("replications", "Repeat runs each", "Replications per candidate. Empty: 10")}
+            {Array.isArray(search?.objectives) ? null : (
+              <div className="panel-field">
+                <label htmlFor="search-zone" className="field-label" title="indifference_zone">
+                  Indifference zone (optional)
+                </label>
+                <CommitInput
+                  id="search-zone"
+                  value={shown(search?.indifference_zone)}
+                  readOnly={readOnly}
+                  describedBy="search-zone-hint"
+                  onCommit={(text) =>
+                    set(
+                      "set the search's indifference zone",
+                      ["indifference_zone"],
+                      text.trim() === "" ? undefined : typedValue("number", text),
+                    )
+                  }
+                />
+                <p className="hint" id="search-zone-hint">
+                  The smallest difference in the objective worth telling apart, in its units, as in
+                  30 s. Empty: no correct-selection guarantee.
+                </p>
+                <FieldIssues issues={issuesAt(issues, `${at}/search/indifference_zone`)} />
+              </div>
+            )}
           </div>
           <fieldset className="group">
             <legend className="field-label">Parameters searched</legend>
@@ -917,8 +943,12 @@ function Search({
             <p className="hint">None ticked: every parameter with both a min and a max.</p>
           </fieldset>
           <p className="hint">
-            The best candidates are run again with the experiment's{" "}
-            {shown(experiment.replications ?? 30)} repeat runs before the result is reported.
+            {selectionNote(
+              search?.indifference_zone === undefined ? null : shown(search.indifference_zone),
+              listOf<MetricConstraint>(model, "constraints").length > 0,
+              shown(experiment.replications ?? 30),
+              own(model.run, "fidelity") === "sketch",
+            )}
           </p>
         </>
       ) : null}

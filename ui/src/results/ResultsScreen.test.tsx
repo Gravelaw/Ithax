@@ -366,12 +366,12 @@ describe("a run's results", () => {
       within(table)
         .getAllByRole("columnheader")
         .map((cell) => cell.textContent),
-    ).toEqual(["Plan", "objective", "y_goal"]);
+    ).toEqual(["Plan", "main goal", "y_goal"]);
     expect(within(table).getByRole("rowheader", { name: "2" }).closest("tr")).toHaveTextContent(
       "21.50.5",
     );
     expect(
-      screen.getByRole("img", { name: /The plans of the front by objective and y_goal/ }),
+      screen.getByRole("img", { name: /The plans of the front by main goal and y_goal/ }),
     ).toBeVisible();
   });
 
@@ -389,13 +389,14 @@ describe("a run's results", () => {
       within(table)
         .getAllByRole("columnheader")
         .map((cell) => cell.textContent),
-    ).toEqual(["Setting", "till.wait.mean", "till.utilization"]);
+    ).toEqual(["Setting", "till: average wait", "till: busy share"]);
+    // Issue 419: the names and units Key numbers use, one unit per column.
     expect(
       within(table).getByRole("rowheader", { name: "tills 2" }).closest("tr"),
-    ).toHaveTextContent("14.7 ± 1.47");
+    ).toHaveTextContent("0.245 min ± 0.0245 min37.5% ± 1%");
     expect(
       screen.getByRole("img", {
-        name: /The settings of the front by till.wait.mean and till.utilization/,
+        name: /The settings of the front by till: average wait and till: busy share/,
       }),
     ).toBeVisible();
     expect(screen.queryByText(/were not confirmed/)).toBeNull();
