@@ -279,3 +279,18 @@ def test_an_optimization_summary_is_the_solution_with_label_and_warnings() -> No
         "fidelity_label",
         "warnings",
     ]
+
+
+def test_a_method_follows_the_fidelity_and_a_deterministic_run_states_its_length() -> None:
+    """Spec 5 "The method in the label" (#440)."""
+    assert (
+        fidelity_label(
+            "standard", 1, 200 * 86_400.0, 0.95, method="Euler, step 1/64 d", deterministic=True
+        )
+        == "Standard: Euler, step 1/64 d, 200 d"
+    )
+    assert (
+        fidelity_label("standard", 100, 200 * 86_400.0, 0.95, method="step 1/10 d")
+        == "Standard: step 1/10 d, 100 replications of 200 d, 95% confidence"
+    )
+    assert fidelity_label("standard", 1, 90.0, 0.95, deterministic=True) == "Standard: 90 s"
