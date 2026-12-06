@@ -46,6 +46,12 @@ that reads input, and say whether the shared helper was bypassed:
   above 2⁵³ is a fraction decoded exactly (`tests/test_conventions.py` flags a margin
   compared with 0 elsewhere in `ithax.runs`, and a bare `float()` in `runs/search.py` and
   `runs/pareto.py`; `tests/properties/test_constraint_margins.py`; PR #405);
+- a walk over a tree whose depth the input sets, such as a system dynamics expression of
+  many terms, which the parser accepts flat but which is one level deep per term: walk it
+  with a stack, never by recursion (nor by a dataclass's own `==` or `hash`), and write
+  text into one buffer rather than keeping each subtree's
+  (`tests/model/test_sd_expressions.py::test_every_walker_takes_a_long_flat_expression`;
+  PR #458, two findings);
 - a quantity scaled by a unit's size by hand (`value * 3600`, `seconds / 60`), which
   overflows near 1e308 or turns a finite rate into "inf per hour" (helpers:
   `ithax.model.units.in_unit` and `UNIT_SIZES`; `inUnit` in `ui/src/results/display.ts`;

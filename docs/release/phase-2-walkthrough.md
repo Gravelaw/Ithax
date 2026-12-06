@@ -303,12 +303,12 @@ M19 #256: two shifts of one schedule that overlap are E198.
 M19 #257: the finding rule `pool_use` judges a resource pool's utilization, at the Bottleneck threshold in Settings (85% by default).
 
 1. Open the folder `resource-pool`. **Run**, **See the results**. The pools are 75% busy, below the threshold: "No finding rule fired at the thresholds in Settings."
-2. Press **Settings** in the left rail. Wait until the screen has settled (about a second; a value typed sooner is lost, #422). Under "Findings thresholds (proposals)", type `0.7` in **Bottleneck at** and click the heading "Findings thresholds (proposals)". The hint reads "busy 70% of the time".
+2. Press **Settings** in the left rail. Wait until "Loading the settings…" has gone (until then the fields take no typing, #422). Under "Findings thresholds (proposals)", type `0.7` in **Bottleneck at** and click the heading "Findings thresholds (proposals)". The hint reads "busy 70% of the time".
 3. Press **Results** in the left rail, and wait while it shows "Reading the results…".
 
 **Expected.** Findings now include "Bottleneck" (server_b, 75%) and two "Pool use" findings:
 
-> pool_a is busy 75% of the time: server_a wait for its units.
+> pool_a is busy 75% of the time: server_a waits for its units.
 
 and the same for `pool_b`. The known answer for both pools is 75% busy (`benchmarks/resource_pool/expected.json`); seen in the check run: "pool_a: busy share 75% ± 0.32%", "pool_b: busy share 75% ± 0.198%".
 
