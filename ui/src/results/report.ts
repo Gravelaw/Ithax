@@ -6,7 +6,7 @@
  */
 import type { Finding, Issue, Summary } from "../api/types";
 import { own } from "../canvas/own";
-import { figures, metricPhrase, metricWords, rangeText, UNDEFINED, valueText } from "./display";
+import { figures, meanText, metricPhrase, metricWords, rangeText, UNDEFINED } from "./display";
 import { frontCell, frontName } from "./front";
 import type { Block } from "./pdf";
 import { differencesOf, kindOf, scenariosOf, searchesOf, solutionOf, tradeOffOf } from "./summary";
@@ -70,15 +70,16 @@ function comparison(summary: Summary, findings: readonly Finding[]): string | nu
       .find((scenario) => scenario.id === id)
       ?.metrics.find(([name]) => name === chosen.name)?.[1];
   const before = meanOf(pair.against);
-  const after = meanOf(pair.scenario)?.mean;
+  const later = meanOf(pair.scenario);
+  const after = later?.mean;
   if (before === undefined || before.mean === null || after === undefined || after === null) {
     return null;
   }
   const name = chosen.name;
   const change =
     `Option ${pair.scenario} ${chosen.estimate.mean < 0 ? "cuts" : "raises"} ` +
-    `${metricPhrase(name)} from ${valueText(name, before.mean, before.unit)} to ` +
-    `${valueText(name, after, before.unit, before.mean)}`;
+    `${metricPhrase(name)} from ${meanText(name, before.mean, before.unit, before.half_width)} to ` +
+    `${meanText(name, after, before.unit, later?.half_width ?? null, before.mean)}`;
   const cause = findings.find(
     (finding) => finding.scenario === pair.against && CAUSES.includes(finding.rule),
   );
@@ -165,7 +166,7 @@ export function reportBlocks(
       const average =
         objective === null
           ? UNDEFINED
-          : `${valueText(search.metric, objective.mean, objective.unit)} ${rangeText(search.metric, objective.half_width, objective.unit, objective.mean)}`;
+          : `${meanText(search.metric, objective.mean, objective.unit, objective.half_width)} ${rangeText(search.metric, objective.half_width, objective.unit, objective.mean)}`;
       line(
         `${trial.index}${trial.best ? " (best)" : ""}: ${values}; ${metricWords(search.metric)} ${average}; ` +
           `${trial.feasible ? "meets every limit" : "breaks a limit"}; ` +
@@ -178,7 +179,7 @@ export function reportBlocks(
     heading(`Key numbers: ${scenario.id}`);
     for (const [name, estimate] of scenario.metrics) {
       line(
-        `${metricWords(name)}: ${valueText(name, estimate.mean, estimate.unit)}, likely range ` +
+        `${metricWords(name)}: ${meanText(name, estimate.mean, estimate.unit, estimate.half_width)}, likely range ` +
           `${rangeText(name, estimate.half_width, estimate.unit, estimate.mean)}, ` +
           `${estimate.n} repeat runs`,
       );
@@ -188,7 +189,7 @@ export function reportBlocks(
     heading(`${difference.scenario} against ${difference.against}`);
     for (const { name, estimate, separated } of difference.metrics) {
       line(
-        `${metricWords(name)}: ${valueText(name, estimate.mean, estimate.unit)} ` +
+        `${metricWords(name)}: ${meanText(name, estimate.mean, estimate.unit, estimate.half_width)} ` +
           `${rangeText(name, estimate.half_width, estimate.unit, estimate.mean)}, ` +
           `${separated ? "told apart" : "cannot be told apart yet"}`,
       );
