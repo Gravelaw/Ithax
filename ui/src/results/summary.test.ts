@@ -121,10 +121,14 @@ describe("summary.json", () => {
         ["tables", 14],
       ],
       limits: [
-        { name: "wood", tight: true, slack: 0 },
-        { name: "labour", tight: true, slack: 0 },
+        { name: "wood", tight: true, slack: 0, dual: 1 },
+        { name: "labour", tight: true, slack: 0, dual: 4 },
       ],
     });
+    // An integer or nonlinear program has no duals: `null`, or none at all (issue 415).
+    expect(solutionOf({ constraints: { a: { tight: false, slack: 2, dual: null } } })).toEqual(
+      expect.objectContaining({ limits: [{ name: "a", tight: false, slack: 2, dual: null }] }),
+    );
     expect(solutionOf({ constraints: { a: 3 } })).toEqual({
       status: "",
       objective: null,

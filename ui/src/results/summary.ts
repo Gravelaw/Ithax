@@ -243,7 +243,9 @@ export interface Solution {
   status: string;
   objective: number | null;
   variables: [string, number][];
-  limits: { name: string; tight: boolean; slack: number | null }[];
+  /** Each limit; `dual` is the goal's change per unit more of its limit, `null` when the
+   * solve gives none (an integer or nonlinear program; spec 2 "Duals"). */
+  limits: { name: string; tight: boolean; slack: number | null; dual: number | null }[];
 }
 
 /** An optimization run's solution (spec 2: `status`, `objective`, `variables`, `constraints`). */
@@ -255,7 +257,14 @@ export function solutionOf(summary: Summary): Solution {
     variables: Object.entries(numbersOf(summary.variables)),
     limits: Object.entries(constraints).flatMap(([name, value]) =>
       isRecord(value)
-        ? [{ name, tight: value.tight === true, slack: numberOrNull(value.slack) ?? null }]
+        ? [
+            {
+              name,
+              tight: value.tight === true,
+              slack: numberOrNull(value.slack) ?? null,
+              dual: numberOrNull(value.dual) ?? null,
+            },
+          ]
         : [],
     ),
   };

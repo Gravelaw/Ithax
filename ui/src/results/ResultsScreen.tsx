@@ -35,7 +35,7 @@ import {
   trialPoints,
   trialsOption,
 } from "./charts";
-import { figures, meanText, metricWords, rangeText, UNDEFINED } from "./display";
+import { figures, meanText, metricWords, NO_DUAL, rangeText, UNDEFINED } from "./display";
 import { frontCell, frontName } from "./front";
 import { makePdf } from "./pdf";
 import { headline, reportBlocks, ruleName } from "./report";
@@ -848,6 +848,7 @@ function Plan({ solution }: { solution: Solution }) {
                 <th scope="col">Limit</th>
                 <th scope="col">Fully used?</th>
                 <th scope="col">Room left</th>
+                <th scope="col">Goal change per unit more</th>
               </tr>
             </thead>
             <tbody>
@@ -858,6 +859,7 @@ function Plan({ solution }: { solution: Solution }) {
                   </th>
                   <td>{limit.tight ? "Yes" : "No"}</td>
                   <td>{limit.slack === null ? UNDEFINED : figures(limit.slack, 4)}</td>
+                  <td>{limit.dual === null ? NO_DUAL : figures(limit.dual, 4)}</td>
                 </tr>
               ))}
             </tbody>

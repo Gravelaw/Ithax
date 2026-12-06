@@ -341,7 +341,11 @@ describe("a run's results", () => {
       "chairs24",
     );
     expect(screen.getByRole("rowheader", { name: "wood" }).closest("tr")).toHaveTextContent(
-      "woodYes0",
+      "woodYes01",
+    );
+    expect(screen.getByRole("columnheader", { name: "Goal change per unit more" })).toBeVisible();
+    expect(screen.getByRole("rowheader", { name: "labour" }).closest("tr")).toHaveTextContent(
+      "labourYes04",
     );
     expect(screen.queryByRole("button", { name: /CSV/ })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Repeat runs" })).toBeNull();

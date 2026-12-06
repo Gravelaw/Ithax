@@ -210,6 +210,11 @@ SENT: list[tuple[str, dict[str, Any], list[tuple[str, str, Any]]]] = [
         {"project_id": "q", "experiment_id": "base"},
         [("POST", "/v1/projects/q/runs", {"experiment_id": "base"})],
     ),
+    (  # M22 (#435): the target is passed on, so an assistant can choose 'remote'
+        "run_model",
+        {"project_id": "q", "experiment_id": "base", "target": "remote"},
+        [("POST", "/v1/projects/q/runs", {"experiment_id": "base", "target": "remote"})],
+    ),
     ("get_run_status", {"run_id": "r 1/.."}, [("GET", "/v1/runs/r%201%2F..", None)]),
     ("get_results", {"run_id": "r"}, [("GET", "/v1/runs/r/summary", None)]),
     (
@@ -343,7 +348,8 @@ INPUT_PROBLEMS: list[tuple[str, dict[str, Any], list[str]]] = [
     ("edit_model", {"project_id": "p", "edits": [], "base_revision": "3"}, ["/base_revision"]),
     ("run_model", {"experiment_id": "base"}, ["/project_id"]),
     ("run_model", {"project_id": "p", "experiment_id": 1}, ["/experiment_id"]),
-    ("run_model", {"project_id": "p", "target": "local"}, ["/target"]),
+    ("run_model", {"project_id": "p", "target": 1}, ["/target"]),
+    ("run_model", {"project_id": "p", "host": "me@h"}, ["/host"]),
     ("get_run_status", {"run_id": 7}, ["/run_id"]),
     ("get_results", {"run_id": "r", "tables": "replications"}, ["/tables"]),
     ("get_results", {"run_id": "r", "tables": [1]}, ["/tables"]),
