@@ -76,6 +76,8 @@ STDERR_KEPT = 64 * 1024
 HEARTBEAT_S = 5.0
 #: How long past the time limit the host stops a run by itself, should this side not.
 DEADLINE_MARGIN_S = 60.0
+#: The name of a run connection's writer thread.
+SENDER = "ithax-remote-send"
 #: The most the run connection's writer writes at once.
 WRITE_CHUNK = 64 * 1024
 #: How often the run connection is looked at.
@@ -210,10 +212,14 @@ class _Connection:
         self.process = subprocess.Popen(
             command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
         )
-        stdin = self.process.stdin
-        assert stdin is not None
-        self._input = os.dup(stdin.fileno())  # this connection's own; the file is closed
-        stdin.close()
+        try:
+            stdin = self.process.stdin
+            assert stdin is not None
+            self._input = os.dup(stdin.fileno())  # this connection's own; the file is closed
+            stdin.close()
+        except BaseException:
+            self.process.kill()  # nothing may outlive a connection that failed to start
+            raise
         self.lines: queue.Queue[bytes | None] = queue.Queue()
         self.stderr = bytearray()
         self._state = threading.Lock()  # held only to read or change the three below
@@ -222,7 +228,7 @@ class _Connection:
         self._stopped = threading.Event()
         framed = str(len(archive)).encode("ascii") + b"\n" + archive
         self._threads = [
-            _thread(self._send, framed),
+            _thread(self._send, framed, name=SENDER),
             _thread(self._read_lines),
             _thread(self._read_stderr),
         ]
@@ -303,10 +309,53 @@ class _Connection:
         return self.stderr.decode("utf-8", errors="replace")
 
 
-def _thread(target: Callable[..., None], *arguments: object) -> threading.Thread:
-    thread = threading.Thread(target=target, args=arguments, daemon=True)
+def _thread(
+    target: Callable[..., None], *arguments: object, name: str | None = None
+) -> threading.Thread:
+    thread = threading.Thread(target=target, args=arguments, daemon=True, name=name)
     thread.start()
     return thread
+
+
+class _NotStarted(Exception):
+    """``ssh`` could not be started, so nothing exists on the host."""
+
+
+class _HostRun:
+    """One call of ``run`` on the host: the ``ssh`` connection, which creates the host's
+    folder, and that folder (reviews of #481). Used only as the context expression of a
+    ``with`` (``tests/test_conventions.py`` checks it), so ownership starts where ``ssh``
+    does: leaving the block by any way ends the connection (stop, kill, then ``end`` within
+    the kill grace) unless ``end`` already did, and removes the host's folder unless the
+    results were sent back (``sent``), the removal's own failure only logged."""
+
+    def __init__(self, run: RemoteRun, folder: str, command: list[str], archive: bytes) -> None:
+        self._run = run
+        self.folder = folder
+        self.sent = False
+        self._ended = False
+        try:
+            self.connection = _Connection(command, archive)
+        except OSError as problem:
+            raise _NotStarted from problem
+
+    def __enter__(self) -> _HostRun:
+        return self
+
+    def __exit__(self, *raised: object) -> None:
+        try:
+            if not self._ended:
+                self.connection.stop()
+                self.connection.process.kill()
+                self.connection.end(self._run.kill_grace_s)
+        finally:
+            if not self.sent:
+                self._run.remove_host_folder(self.folder)
+
+    def end(self) -> int | None:
+        """Waits for the connection's end (``_Connection.end``); its status."""
+        self._ended = True
+        return self.connection.end(self._run.kill_grace_s)
 
 
 class RemoteRun(LocalRun):
@@ -343,44 +392,30 @@ class RemoteRun(LocalRun):
         # The host's own bound (review of #453): what is left of the time limit plus a margin.
         left = self._target.limits.time_s - (time.monotonic() - self._started_at)
         arguments += ["--deadline", f"{max(left, 0.0) + DEADLINE_MARGIN_S:.3f}"]
+        command = self._remote.ssh.command(self._remote.host, arguments)
         try:
-            connection = _Connection(
-                self._remote.ssh.command(self._remote.host, arguments), archive
-            )
-        except OSError:
+            with _HostRun(self, folder, command, archive) as host:
+                self.log(f"remote worker started in {folder}")
+                return self._through(host, workdir)
+        except _NotStarted:
             return engine_error(self._adapter.name), "ssh could not be started"
-        self.log(f"remote worker started in {folder}")
-        sent = False
-        try:
-            failure, sent = self._through(connection, folder, workdir)
-        finally:
-            # The host's folder has this one owner (reviews of #481): it is removed on every
-            # way out that has not already removed it by sending the results back.
-            if not sent:
-                self._remove(folder)
-        return failure
 
-    def _through(
-        self, connection: _Connection, folder: str, workdir: Path
-    ) -> tuple[tuple[Issue, str] | None, bool]:
+    def _through(self, host: _HostRun, workdir: Path) -> tuple[Issue, str] | None:
         """Follows the connection to its end and brings the results back when the worker
-        finished: the failure, if any, and whether the host sent the results (which also
-        removed its folder)."""
+        finished; the failure, if any. ``host`` ends the connection and removes the host's
+        folder on every way out."""
+        connection = host.connection
         try:
             issue, exceeded = self._follow(connection)
         except BaseException:
-            # Whatever failed here (a hook, the manifest), ssh and the host's worker end.
-            self._cancel.set()
-            connection.stop()
-            connection.process.kill()
-            connection.end(self._target.kill_grace_s)
+            self._cancel.set()  # the run stops; _HostRun ends ssh and the host's worker
             raise
-        status = connection.end(self._target.kill_grace_s)
+        status = host.end()
         self.log(f"remote worker ended, exit status {status}")
         failure = self._outcome(status, issue, exceeded, connection.error_text())
         if failure is None and status == EXIT_DONE and not self._cancel.is_set():
-            return self._fetch(folder, workdir)
-        return failure, False
+            failure, host.sent = self._fetch(host.folder, workdir)
+        return failure
 
     def _follow(self, connection: _Connection) -> tuple[dict[str, Any] | None, str | None]:
         """Reads the connection's lines until it ends; the issue line's issue, if any, and
@@ -471,6 +506,15 @@ class RemoteRun(LocalRun):
             return (failed, f"bringing the results back failed: {problem!r}"), sent
         self.log("remote results received")
         return None, True
+
+    @property
+    def kill_grace_s(self) -> float:
+        """How long the connection may take to end once told to."""
+        return self._target.kill_grace_s
+
+    def remove_host_folder(self, folder: str) -> None:
+        """``_remove``, for ``_HostRun``."""
+        self._remove(folder)
 
     def _remove(self, folder: str) -> None:
         """Removes the host's folder, as far as the host can be reached within

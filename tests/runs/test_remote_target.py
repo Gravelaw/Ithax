@@ -421,3 +421,64 @@ def test_every_ending_removes_the_host_folder_and_releases_the_lock(
     assert not (host_run / "1").exists(), log_text(run)
     assert processes_naming(str(host_run)) == []
     assert not (run.folder / "worker.lock").exists()
+
+
+def _fails_when(prefix: str) -> Any:
+    """A ``log`` that raises ``OSError`` for a line starting with ``prefix``."""
+    original = RemoteRun.log
+
+    def log(self: RemoteRun, text: str) -> None:
+        if text.startswith(prefix):
+            raise OSError(f"log.txt could not be written: {prefix}")
+        original(self, text)
+
+    return log
+
+
+def _raises(*_: object, **__: object) -> Any:
+    raise OSError("injected")
+
+
+#: Every step a remote run takes after ssh starts, each made to raise OSError in turn (the
+#: reviews of #481): what is patched, and its replacement. A new step is one more row.
+STEPS: dict[str, tuple[Any, str, Any]] = {
+    "startup log": (RemoteRun, "log", _fails_when("remote worker started")),
+    "progress and manifest": (RemoteRun, "_record_progress", _raises),
+    "reading a line": (RemoteRun, "_read_line", _raises),
+    "end log": (RemoteRun, "log", _fails_when("remote worker ended")),
+    "outcome": (RemoteRun, "_outcome", _raises),
+    "standard error": (remote._Connection, "error_text", _raises),
+    "send": (RemoteRun, "_fetch", _raises),
+    "unpack": (remote, "unpack", _raises),
+    "results log": (RemoteRun, "log", _fails_when("remote results received")),
+}
+
+
+@pytest.mark.parametrize("step", list(STEPS))
+def test_a_step_that_raises_leaves_no_ssh_no_writer_and_no_host_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    owner, name, replacement = STEPS[step]
+    monkeypatch.setattr(owner, name, replacement)
+    run = remote_target(tmp_path, DummyAdapter()).create(remote_document(), "base")
+    assert run.execute() == "failed"
+    assert manifest(run)["error"]["code"] == "E190"
+    host_run = tmp_path / "host" / run.run_id
+    assert not (host_run / "1").exists(), log_text(run)
+    assert processes_naming(str(host_run)) == []
+    assert not [thread for thread in threading.enumerate() if thread.name == remote.SENDER]
+    assert not (run.folder / "worker.lock").exists()
+
+
+def test_a_removal_that_raises_hides_nothing_of_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The one step whose failure leaves the host's folder: removing it. The run still ends,
+    ssh and its writer are gone, and the lock is released."""
+    monkeypatch.setattr(RemoteRun, "_remove", _raises)
+    run = remote_target(tmp_path, DummyAdapter(), "dropping").create(remote_document(), "base")
+    assert run.execute() == "failed"
+    assert manifest(run)["error"]["code"] == "E190"
+    assert processes_naming(str(tmp_path / "host" / run.run_id)) == []
+    assert not [thread for thread in threading.enumerate() if thread.name == remote.SENDER]
+    assert not (run.folder / "worker.lock").exists()

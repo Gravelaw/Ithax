@@ -1038,3 +1038,57 @@ def test_tracked_venvs_finds_a_link_or_a_folder_at_any_depth() -> None:
         ".venv",
         "ui/.venv/bin/python",
     ]
+
+
+def ownership_escapes(source: str) -> list[int]:
+    """Lines in ``source`` where a remote run's connection is created outside its owner
+    (the reviews of #481): ``_HostRun(...)`` anywhere but as the context expression of a
+    ``with``, or ``_Connection(...)`` anywhere but in ``_HostRun.__init__``."""
+    tree = ast.parse(source)
+    owned = {
+        id(item.context_expr)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.With | ast.AsyncWith)
+        for item in node.items
+    }
+    allowed: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef) and node.name == "_HostRun":
+            for item in node.body:
+                if isinstance(item, ast.FunctionDef) and item.name == "__init__":
+                    allowed |= {id(inner) for inner in ast.walk(item)}
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            if node.func.id == "_HostRun" and id(node) not in owned:
+                found.append(node.lineno)
+            if node.func.id == "_Connection" and id(node) not in allowed:
+                found.append(node.lineno)
+    return found
+
+
+def test_a_remote_runs_connection_is_owned_from_its_start() -> None:
+    """The reviews of #481: whatever runs between starting ssh and the start of its owner
+    can leave ssh, its writer and the host's folder behind, so the owner is created in the
+    ``with`` statement itself."""
+    found = [
+        f"{path.relative_to(SRC)}:{line}"
+        for path in sorted(SRC.rglob("*.py"))
+        for line in ownership_escapes(path.read_text(encoding="utf-8"))
+    ]
+    assert found == []
+
+
+def test_the_ownership_check_finds_a_connection_outside_its_owner() -> None:
+    source = (
+        "class _HostRun:\n"
+        "    def __init__(self):\n"
+        "        self.connection = _Connection()\n"
+        "def good():\n"
+        "    with _HostRun() as host:\n"
+        "        pass\n"
+        "def bad():\n"
+        "    host = _HostRun()\n"
+        "    connection = _Connection()\n"
+    )
+    assert ownership_escapes(source) == [8, 9]
