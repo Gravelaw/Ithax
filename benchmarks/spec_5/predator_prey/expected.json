@@ -1,0 +1,18 @@
+[
+  {
+    "metric": "invariant.value.max",
+    "value": -0.01044744,
+    "method": "relative",
+    "tolerance": 0.001,
+    "source": "Lotka-Volterra first integral V = delta x - gamma ln x + beta y - alpha ln y, constant: -0.010447440 with these per-day rates (docs/research/spec-5-trials/benchmarks/expected_values.py); Hirsch, Smale and Devaney (2013) section 11.2. Spec 5 pass rule: the largest relative drift over the run below 1e-3, so the largest and the smallest recorded V each lie within 1e-3 of it",
+    "milestone": "M23"
+  },
+  {
+    "metric": "invariant.value.min",
+    "value": -0.01044744,
+    "method": "relative",
+    "tolerance": 0.001,
+    "source": "As above: the smallest recorded V",
+    "milestone": "M23"
+  }
+]

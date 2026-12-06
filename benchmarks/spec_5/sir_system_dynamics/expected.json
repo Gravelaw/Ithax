@@ -1,0 +1,18 @@
+[
+  {
+    "metric": "ever_infected.value.final",
+    "value": 797.1541,
+    "method": "absolute",
+    "tolerance": 0.5,
+    "source": "SIR final size N - S(inf), S(inf) = S0 exp(-R0 (N - S(inf)) / N), R0 = 2: 797.154100 (docs/research/spec-5-trials/benchmarks/expected_values.py); Brauer (2008) section 2.4. Spec 5 pass rule: within 0.5 persons",
+    "milestone": "M23"
+  },
+  {
+    "metric": "infected.value.max",
+    "value": 153.92666,
+    "method": "absolute",
+    "tolerance": 0.25,
+    "source": "SIR peak I0 + S0 - (N / R0)(1 + ln(R0 S0 / N)): 153.926660; Brauer (2008) section 2.4. Spec 5 pass rule: within 0.25 persons",
+    "milestone": "M23"
+  }
+]

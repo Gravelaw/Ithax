@@ -1,4 +1,72 @@
 {
+  "stock": {
+    "type": "stock",
+    "domain": "system_dynamics",
+    "engine": "pysd",
+    "description": "A level, integrated from its flows; 'initial' is evaluated once, before the first step.",
+    "inputs": [],
+    "outputs": [],
+    "outputs_from": null,
+    "inputs_from": null,
+    "settings": [
+      {
+        "name": "initial",
+        "kind": "expression",
+        "required": true
+      }
+    ],
+    "metrics": ["value.final", "value.max", "value.min", "value.time_of_max", "value.mean"]
+  },
+  "flow": {
+    "type": "flow",
+    "domain": "system_dynamics",
+    "engine": "pysd",
+    "description": "Drains 'from' and fills 'to' at 'rate' per time unit; null is outside the model.",
+    "inputs": [],
+    "outputs": [],
+    "outputs_from": null,
+    "inputs_from": null,
+    "settings": [
+      {
+        "name": "from",
+        "kind": "identifier",
+        "required": true,
+        "refers_to": ["stock"],
+        "nullable": true
+      },
+      {
+        "name": "to",
+        "kind": "identifier",
+        "required": true,
+        "refers_to": ["stock"],
+        "nullable": true
+      },
+      {
+        "name": "rate",
+        "kind": "expression",
+        "required": true
+      }
+    ],
+    "metrics": ["value.final", "value.max", "value.min", "value.time_of_max", "value.mean"]
+  },
+  "auxiliary": {
+    "type": "auxiliary",
+    "domain": "system_dynamics",
+    "engine": "pysd",
+    "description": "A named value computed each step from its 'equation'.",
+    "inputs": [],
+    "outputs": [],
+    "outputs_from": null,
+    "inputs_from": null,
+    "settings": [
+      {
+        "name": "equation",
+        "kind": "expression",
+        "required": true
+      }
+    ],
+    "metrics": ["value.final", "value.max", "value.min", "value.time_of_max", "value.mean"]
+  },
   "source": {
     "type": "source",
     "domain": "process",

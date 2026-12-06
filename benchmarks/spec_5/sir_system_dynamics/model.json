@@ -1,0 +1,29 @@
+{
+  "format_version": "0.17",
+  "meta": {
+    "name": "SIR epidemic, system dynamics",
+    "description": "Spec 5 benchmark: N 1000, I0 1, beta 0.5/d, gamma 0.25/d; Euler at 1/64 d for 200 d, recorded every step."
+  },
+  "domain": "system_dynamics",
+  "time_unit": "d",
+  "parameters": {
+    "population": {"type": "number", "value": 1000},
+    "beta": {"type": "number", "value": 0.5},
+    "gamma": {"type": "number", "value": 0.25}
+  },
+  "components": [
+    {"id": "susceptible", "type": "stock", "params": {"initial": "$population - 1"}},
+    {"id": "infected", "type": "stock", "params": {"initial": "1"}},
+    {"id": "recovered", "type": "stock", "params": {"initial": "0"}},
+    {"id": "ever_infected", "type": "auxiliary", "params": {"equation": "$population - susceptible"}},
+    {
+      "id": "infection",
+      "type": "flow",
+      "params": {"from": "susceptible", "to": "infected", "rate": "$beta * susceptible * infected / $population"}
+    },
+    {"id": "recovery", "type": "flow", "params": {"from": "infected", "to": "recovered", "rate": "$gamma * infected"}}
+  ],
+  "experiments": [
+    {"id": "base", "length": "200 d", "time_step": "0.015625 d", "record_interval": "0.015625 d", "seed": 1}
+  ]
+}
