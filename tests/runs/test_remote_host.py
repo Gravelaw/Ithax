@@ -1,0 +1,222 @@
+"""The remote host's side of the remote target (spec 1 "Run targets"; M22, #433):
+``python -m ithax.runs.remote_host`` with its commands ``check``, ``run``, ``send`` and
+``remove``, in this process and as a subprocess."""
+
+import io
+import json
+import os
+import subprocess
+import sys
+import tarfile
+import threading
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from dummy_adapters import DummyAdapter
+from test_worker import coffee_shop, prepared_engine_folder
+
+import ithax
+from ithax.engines.process.adapter import REPLICATIONS_FILE
+from ithax.runs import remote_host
+from ithax.runs.remote_host import (
+    ARCHIVE_LIMIT,
+    EXIT_KILLED,
+    check_line,
+    main,
+    pack,
+    read_archive,
+    unpack,
+)
+from ithax.runs.worker import CANCEL_FILE, EXIT_CANCELLED, EXIT_DONE, EXIT_USAGE
+
+
+def framed(data: bytes) -> bytes:
+    return str(len(data)).encode("ascii") + b"\n" + data
+
+
+def run_archive(engine: Path) -> bytes:
+    """What the service sends for a run: ``manifest.json`` and ``engine/``."""
+    return pack({"manifest.json": engine.parent / "manifest.json", "engine": engine})
+
+
+@pytest.fixture
+def pipe() -> Iterator[tuple[io.BufferedReader, io.BufferedWriter]]:
+    """A pipe whose reading end stands for ``run``'s standard input."""
+    read_fd, write_fd = os.pipe()
+    reading = os.fdopen(read_fd, "rb")
+    writing = os.fdopen(write_fd, "wb")
+    yield reading, writing
+    # The writing end first: the input thread may still be reading the other end.
+    for stream in (writing, reading):
+        if not stream.closed:
+            stream.close()
+
+
+# --- check ------------------------------------------------------------------------------
+
+
+def test_check_reports_the_version_engines_and_cores() -> None:
+    line = json.loads(check_line({"dummy": DummyAdapter()}))
+    assert line == {
+        "product_version": ithax.__version__,
+        "engines": {"dummy": DummyAdapter().version},
+        "cores": os.cpu_count() or 1,
+    }
+    out = io.BytesIO()
+    assert main(["check"], stdout=out) == 0
+    installed = json.loads(out.getvalue())
+    assert {"simpy", "highs"} <= set(installed["engines"])
+    assert out.getvalue().endswith(b"\n")
+
+
+# --- archives -----------------------------------------------------------------------------
+
+
+def test_an_archive_is_read_by_its_length() -> None:
+    assert read_archive(io.BytesIO(framed(b"abc") + b"more")) == b"abc"
+    for broken in (b"", b"12", b"x\nabc", b"-1\n", b" 3\nabc", b"9999999999999\n"):
+        with pytest.raises(ValueError, match="whole number"):
+            read_archive(io.BytesIO(broken))
+    with pytest.raises(ValueError, match="ended after 2 of 3"):
+        read_archive(io.BytesIO(b"3\nab"))
+    with pytest.raises(ValueError, match="longer than"):
+        read_archive(io.BytesIO(str(ARCHIVE_LIMIT + 1).encode("ascii") + b"\n"))
+
+
+def test_unpacking_refuses_a_member_outside_the_folder(tmp_path: Path) -> None:
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:") as archive:
+        member = tarfile.TarInfo("../escaped.txt")
+        member.size = 1
+        archive.addfile(member, io.BytesIO(b"x"))
+    with pytest.raises(tarfile.TarError):
+        unpack(buffer.getvalue(), tmp_path / "folder")
+    assert not (tmp_path / "escaped.txt").exists()
+
+
+# --- run ----------------------------------------------------------------------------------
+
+
+def test_run_receives_the_run_and_passes_the_worker_through(
+    tmp_path: Path,
+    pipe: tuple[io.BufferedReader, io.BufferedWriter],
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    engine = prepared_engine_folder(tmp_path, coffee_shop())
+    reading, writing = pipe
+    writing.write(framed(run_archive(engine)))
+    writing.flush()  # kept open: the connection stays up while the worker runs
+    folder = tmp_path / "host" / "RUN" / "1"
+    assert main(["run", str(folder), "--workers", "1"], stdin=reading) == EXIT_DONE
+    lines = [json.loads(line) for line in capfd.readouterr().out.splitlines()]
+    assert [line["fraction"] for line in lines] == [0.5, 1.0]
+    assert (folder / "engine" / REPLICATIONS_FILE).is_file()
+    assert (folder / "manifest.json").is_file()
+
+
+def test_an_end_of_input_cancels_the_worker(
+    tmp_path: Path, pipe: tuple[io.BufferedReader, io.BufferedWriter]
+) -> None:
+    engine = prepared_engine_folder(tmp_path, coffee_shop(length="2000 h", replications=30))
+    reading, writing = pipe
+    writing.write(framed(run_archive(engine)))
+    writing.close()  # the connection went: the run is cancelled
+    folder = tmp_path / "host"
+    assert main(["run", str(folder)], stdin=reading) == EXIT_CANCELLED
+    assert (folder / "engine" / CANCEL_FILE).exists()
+    assert not (folder / "engine" / REPLICATIONS_FILE).exists()
+
+
+def test_a_worker_that_ignores_cancel_is_killed_after_the_grace(tmp_path: Path) -> None:
+    worker = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        remote_host._cancel(worker, tmp_path, 0.1)
+        assert worker.returncode == -9
+        assert (tmp_path / CANCEL_FILE).exists()
+    finally:
+        worker.kill()
+        worker.wait(5)
+    assert remote_host._status(-9) == 137 == EXIT_KILLED
+    assert remote_host._status(None) == EXIT_KILLED
+    assert remote_host._status(3) == 3
+
+
+def test_run_refuses_what_it_cannot_use(tmp_path: Path) -> None:
+    err = io.StringIO()
+    code = main(["run", str(tmp_path / "a"), "--workers", "0"], stdin=io.BytesIO(), stderr=err)
+    assert code == EXIT_USAGE and "--workers" in err.getvalue()
+    err = io.StringIO()
+    code = main(["run", str(tmp_path / "a"), "--grace", "-1"], stdin=io.BytesIO(), stderr=err)
+    assert code == EXIT_USAGE and "--grace" in err.getvalue()
+    err = io.StringIO()
+    assert main(["run", str(tmp_path / "a")], stdin=io.BytesIO(b"x\n"), stderr=err) == 2
+    assert "cannot receive the run" in err.getvalue()
+    (tmp_path / "taken").mkdir()
+    err = io.StringIO()
+    taken = io.BytesIO(framed(pack({})))
+    assert main(["run", str(tmp_path / "taken")], stdin=taken, stderr=err) == EXIT_USAGE
+    err = io.StringIO()
+    garbled = io.BytesIO(framed(b"not a tar archive"))
+    assert main(["run", str(tmp_path / "b")], stdin=garbled, stderr=err) == EXIT_USAGE
+
+
+def test_a_home_folder_is_the_remote_users(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert remote_host._host_folder("~/ithax-runs/X") == tmp_path / "ithax-runs" / "X"
+
+
+# --- send and remove ----------------------------------------------------------------------
+
+
+def test_send_writes_engine_and_removes_the_folder(tmp_path: Path) -> None:
+    folder = tmp_path / "RUN" / "1"
+    (folder / "engine" / "output").mkdir(parents=True)
+    (folder / "engine" / "output" / "result.txt").write_text("42", encoding="utf-8")
+    (folder / "manifest.json").write_text("{}", encoding="utf-8")
+    out = io.BytesIO()
+    assert main(["send", str(folder)], stdout=out) == 0
+    assert not folder.exists()
+    unpack(out.getvalue(), tmp_path / "back")
+    assert (tmp_path / "back" / "engine" / "output" / "result.txt").read_text() == "42"
+    assert not (tmp_path / "back" / "manifest.json").exists()
+    err = io.StringIO()
+    assert main(["send", str(folder)], stdout=io.BytesIO(), stderr=err) == EXIT_USAGE
+    assert "is not a folder" in err.getvalue()
+
+
+def test_remove_removes_a_run_folder_and_ignores_a_missing_one(tmp_path: Path) -> None:
+    (tmp_path / "RUN" / "1").mkdir(parents=True)
+    assert main(["remove", str(tmp_path / "RUN")]) == 0
+    assert not (tmp_path / "RUN").exists()
+    assert main(["remove", str(tmp_path / "RUN")]) == 0
+
+
+# --- as a subprocess ---------------------------------------------------------------------
+
+
+def test_the_module_runs_as_a_subprocess_and_guards_its_entry_point() -> None:
+    finished = subprocess.run(
+        [sys.executable, "-m", "ithax.runs.remote_host", "check"],
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+    assert finished.returncode == 0, finished.stderr
+    assert json.loads(finished.stdout)["product_version"] == ithax.__version__
+    source = Path(remote_host.__file__).read_text(encoding="utf-8")
+    assert 'if __name__ == "__main__":\n    raise SystemExit(main())\n' in source
+
+
+def test_the_input_watch_ends_at_the_end_of_its_stream() -> None:
+    ended = threading.Event()
+    remote_host._watch_input(io.BytesIO(b"x" * 10_000), ended).join(5)
+    assert ended.is_set()
+
+
+def test_the_input_watch_ends_on_a_closed_stream() -> None:
+    stream = io.BytesIO(b"left over")
+    stream.close()
+    ended = threading.Event()
+    remote_host._watch_input(stream, ended).join(5)
+    assert ended.is_set()

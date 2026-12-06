@@ -439,6 +439,8 @@ GROUP_ESCAPE_ALLOWED = {
     # The run worker's own group: the worker leads it and the service adopts it.
     ("runs/groups.py", "lead_group"): "the worker becomes its group's leader",
     ("runs/groups.py", "adopt_group"): "the service makes the worker a group leader",
+    # The remote host's worker leads its own group too, which run_worker ends (M22, #433).
+    ("runs/remote_host.py", "_start_worker"): "the remote worker becomes its group's leader",
     # These detach the service itself from the launcher or the MCP server, so that it
     # outlives them; the service is not a run's child.
     ("launcher/launch.py", "detach_options"): "starts the service, not a run",
