@@ -79,12 +79,16 @@ describe("the report", () => {
         "Status: optimal",
         "Goal: 2,200",
         "chairs: 24",
-        "wood: fully used, slack 0",
+        "wood: fully used, slack 0, goal change per unit more 1",
+        "labour: fully used, slack 0, goal change per unit more 4",
       ]),
     );
     const bare = texts(reportBlocks({ constraints: { a: { tight: false, slack: null } } }, [], []));
     expect(bare).toEqual(
-      expect.arrayContaining(["Goal: not defined", "a: not fully used, slack not defined"]),
+      expect.arrayContaining([
+        "Goal: not defined",
+        "a: not fully used, slack not defined, goal change per unit more not given",
+      ]),
     );
   });
 
@@ -160,6 +164,22 @@ describe('the comparison headline (#94; canvas-interactions.md "Results say why"
       "Option three and option one cannot be told apart yet on any measure; more repeat runs " +
         "would tell.",
     );
+  });
+
+  it("reads exact counts in full, as their key numbers do (review of pull request 450)", () => {
+    const summary = optionsSummary();
+    const scenarios = summary.scenarios as Record<string, { metrics: Record<string, unknown> }>;
+    const count = (mean: number) => ({ mean, half_width: 0, unit: "1", n: 30 });
+    scenarios.default = { ...scenarios.default, metrics: { "exit.count": count(5249) } };
+    scenarios.faster = { ...scenarios.faster, metrics: { "exit.count": count(5248) } };
+    summary.differences = [
+      {
+        scenario: "faster",
+        against: "default",
+        metrics: { "exit.count": { mean: -1, half_width: 0, unit: "1", n: 30, separated: true } },
+      },
+    ];
+    expect(headline([], summary)).toMatch(/from 5,249 to 5,248\.$/);
   });
 
   it("keeps the first finding for a run of one option", () => {
