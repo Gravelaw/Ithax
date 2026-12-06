@@ -147,6 +147,8 @@ export function SettingsScreen({ client }: { client: ApiClient }) {
     write({ interface: { ...settings.interface, [key]: value } } as SettingsChange);
 
   const busy = pending.busy;
+  // Until the first answer, a typed value would be replaced by the saved one (issue 422).
+  const loading = answers === 0;
   const detected = system?.kind === "ok" ? system.data : null;
   const undoDefault = RECOMMENDED_UNDO_STEPS[settings.tier];
 
@@ -156,6 +158,7 @@ export function SettingsScreen({ client }: { client: ApiClient }) {
         Settings
       </h1>
       <div className="screen-notices" aria-live="polite">
+        {loading ? <p className="muted">Loading the settings…</p> : null}
         {notice !== null ? <p className="notice">{notice}</p> : null}
       </div>
       <ServiceProblem result={answer} />
@@ -195,6 +198,7 @@ export function SettingsScreen({ client }: { client: ApiClient }) {
             saved={settings.max_concurrent_runs}
             plain={(value) => `${figures(value)} at the same time (1 to 64)`}
             busy={busy}
+            loading={loading}
             onCommit={(value) => write({ max_concurrent_runs: value } as SettingsChange)}
           />
           <UnitField
@@ -204,6 +208,7 @@ export function SettingsScreen({ client }: { client: ApiClient }) {
             saved={settings.run_time_limit_s}
             units={LIMIT_SECONDS}
             busy={busy}
+            loading={loading}
             onCommit={(value) => write({ run_time_limit_s: value } as SettingsChange)}
           />
           <UnitField
@@ -213,6 +218,7 @@ export function SettingsScreen({ client }: { client: ApiClient }) {
             saved={settings.run_memory_limit_bytes}
             units={BYTES}
             busy={busy}
+            loading={loading}
             onCommit={(value) => write({ run_memory_limit_bytes: value } as SettingsChange)}
           />
         </div>
@@ -287,6 +293,7 @@ export function SettingsScreen({ client }: { client: ApiClient }) {
             saved={settings.finding_thresholds.bottleneck_utilization}
             plain={(value) => `busy ${figures(value * 100)}% of the time (0 to 1)`}
             busy={busy}
+            loading={loading}
             onCommit={(value) => thresholds("bottleneck_utilization", value)}
           />
           <NumberField
@@ -296,6 +303,7 @@ export function SettingsScreen({ client }: { client: ApiClient }) {
             saved={settings.finding_thresholds.idle_utilization}
             plain={(value) => `busy ${figures(value * 100)}% of the time (0 to 1)`}
             busy={busy}
+            loading={loading}
             onCommit={(value) => thresholds("idle_utilization", value)}
           />
           <NumberField
@@ -305,6 +313,7 @@ export function SettingsScreen({ client }: { client: ApiClient }) {
             saved={settings.finding_thresholds.relative_half_width}
             plain={(value) => `${figures(value * 100)}% of the average (above 0, at most 1)`}
             busy={busy}
+            loading={loading}
             onCommit={(value) => thresholds("relative_half_width", value)}
           />
           <NumberField
@@ -314,6 +323,7 @@ export function SettingsScreen({ client }: { client: ApiClient }) {
             saved={settings.finding_thresholds.min_time_s}
             plain={(value) => `= ${quantity(value, "s")}`}
             busy={busy}
+            loading={loading}
             onCommit={(value) => thresholds("min_time_s", value)}
           />
           <NumberField
@@ -323,6 +333,7 @@ export function SettingsScreen({ client }: { client: ApiClient }) {
             saved={settings.finding_thresholds.min_rate_per_s}
             plain={(value) => `= ${quantity(value, "1/s")}`}
             busy={busy}
+            loading={loading}
             onCommit={(value) => thresholds("min_rate_per_s", value)}
           />
         </div>
@@ -389,6 +400,7 @@ export function SettingsScreen({ client }: { client: ApiClient }) {
           empty={`Empty: the tier's recommendation, ${undoDefault} (100 to 10,000)`}
           plain={(value) => `${figures(value)} steps (100 to 10,000)`}
           busy={busy}
+          loading={loading}
           onCommit={(value) => preference("undo_steps", value)}
         />
         <div>
@@ -417,6 +429,7 @@ export function SettingsScreen({ client }: { client: ApiClient }) {
             never
             hint={IDLE_HINT}
             busy={busy}
+            loading={loading}
             onCommit={(value) => write({ idle_timeout_minutes: value } as SettingsChange)}
           />
         </div>
@@ -467,6 +480,7 @@ function NumberField({
   plain,
   empty,
   busy,
+  loading,
   onCommit,
 }: {
   label: string;
@@ -475,6 +489,8 @@ function NumberField({
   plain: (value: number) => string;
   empty?: string;
   busy: boolean;
+  /** Whether the settings are still being read: the field takes no typing (issue 422). */
+  loading: boolean;
   onCommit: (value: unknown) => void;
 }) {
   const id = useId();
@@ -490,6 +506,7 @@ function NumberField({
       <input
         id={id}
         defaultValue={shown}
+        readOnly={loading}
         inputMode="decimal"
         aria-describedby={`${id}-plain`}
         aria-disabled={busy || undefined}

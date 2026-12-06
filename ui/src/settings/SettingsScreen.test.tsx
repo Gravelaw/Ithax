@@ -374,6 +374,42 @@ describe("Settings writes", () => {
   });
 });
 
+describe("Settings while it loads (issue 422)", () => {
+  it("takes no typing until the settings are read, so none is lost", async () => {
+    const { fake } = settingsService();
+    const release = fake.hold("GET /v1/settings");
+    const client = fake.client();
+    render(
+      <SettingsProvider client={client} initial={SETTINGS} root={document.documentElement}>
+        <SettingsScreen client={client} />
+      </SettingsProvider>,
+    );
+    const box = await screen.findByRole("textbox", { name: "Bottleneck at" });
+    expect(box).toHaveAttribute("readonly");
+    expect(screen.getByRole("textbox", { name: IDLE_LABEL })).toHaveAttribute("readonly");
+    expect(screen.getByText("Loading the settings…")).toBeVisible();
+    await waitFor(() => expect(fake.heldOn("GET /v1/settings")).toBe(1));
+    release();
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Bottleneck at" })).not.toHaveAttribute(
+        "readonly",
+      ),
+    );
+    expect(screen.queryByText("Loading the settings…")).toBeNull();
+    const user = userEvent.setup();
+    const ready = screen.getByRole("textbox", { name: "Bottleneck at" });
+    await user.clear(ready);
+    await user.type(ready, "0.7{Enter}");
+    await waitFor(() =>
+      expect(lastPut(fake)).toEqual(
+        expect.objectContaining({
+          finding_thresholds: expect.objectContaining({ bottleneck_utilization: 0.7 }),
+        }),
+      ),
+    );
+  });
+});
+
 describe("the helpers", () => {
   it("writes typed text as the service checks it", () => {
     expect(typed(" ")).toBeNull();

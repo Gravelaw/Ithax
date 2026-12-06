@@ -389,6 +389,18 @@ export function words(name: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/**
+ * Whether the panel shows a setting: not one that belongs to another choice of the setting
+ * its `required_when` names (a branch's `weights` under the `attribute` rule; issue 427),
+ * unless it holds a value, which stays in view to be seen and cleared.
+ */
+export function isShown(setting: SettingDescription, params: Record<string, unknown>): boolean {
+  const when = setting.required_when;
+  if (when === undefined || params[setting.name] !== undefined) return true;
+  const chosen = params[when[0]];
+  return chosen === undefined || chosen === when[1];
+}
+
 /** Whether a setting is required now (`required`, or `required_when` its condition holds). */
 export function isRequired(setting: SettingDescription, params: Record<string, unknown>): boolean {
   if (setting.required) return true;
