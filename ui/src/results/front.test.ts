@@ -1,0 +1,62 @@
+/** A trade-off front in the names and units Key numbers use (issue 419). */
+import { describe, expect, it } from "vitest";
+import { frontSummary, paretoSummary } from "../test/runs";
+import { frontAxis, frontCell, frontName } from "./front";
+import { searchOf, tradeOffOf } from "./summary";
+
+function searchFront() {
+  const front = searchOf(paretoSummary())?.front;
+  if (!front) throw new Error("the fixture has a front");
+  return front;
+}
+
+function planFront() {
+  const front = tradeOffOf(frontSummary());
+  if (!front) throw new Error("the fixture has a front");
+  return front;
+}
+
+describe("a search's front", () => {
+  it("names each objective as Key numbers do", () => {
+    const front = searchFront();
+    expect(frontName(front, 0)).toBe("till: average wait");
+    expect(frontName(front, 1)).toBe("till: busy share");
+  });
+
+  it("gives each value and its range in its column's display unit", () => {
+    const front = searchFront();
+    // Waits of 270 s, 14.7 s and 1.5 s: the column is in minutes, as 270 s reaches.
+    const [one, two] = front.points;
+    if (!one || !two) throw new Error("the fixture has three points");
+    expect(frontCell(front, one, 0)).toBe("4.5 min ± 0.45 min");
+    expect(frontCell(front, two, 0)).toBe("0.245 min ± 0.0245 min");
+    expect(frontCell(front, two, 1)).toBe("37.5% ± 1%");
+  });
+
+  it("draws its axes in those units", () => {
+    const front = searchFront();
+    const wait = frontAxis(front, 0);
+    expect(wait.name).toBe("till: average wait (min)");
+    expect(wait.shown(270)).toBeCloseTo(4.5);
+    const busy = frontAxis(front, 1);
+    expect(busy.name).toBe("till: busy share (%)");
+    expect(busy.shown(0.375)).toBeCloseTo(37.5);
+  });
+});
+
+describe("a plan's front", () => {
+  it("calls the objective the main goal and keeps each goal's id", () => {
+    const front = planFront();
+    expect(frontName(front, 0)).toBe("main goal");
+    expect(frontName(front, 1)).toBe("y_goal");
+  });
+
+  it("gives values to four figures, and draws them as they are", () => {
+    const front = planFront();
+    const point = front.points[1];
+    if (!point) throw new Error("the fixture has three points");
+    expect(frontCell(front, point, 0)).toBe("1.5");
+    expect(frontAxis(front, 1)).toEqual(expect.objectContaining({ name: "y_goal" }));
+    expect(frontAxis(front, 1).shown(0.5)).toBe(0.5);
+  });
+});
