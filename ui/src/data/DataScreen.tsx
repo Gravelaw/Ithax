@@ -18,6 +18,9 @@
  *   column include time spent waiting?" (flows B7b): No sets it; Yes or Not sure shows the
  *   warning, and only "Use it anyway" sets it.
  *
+ * - **Other windows.** A `data` event on the project's events (an import or a removal
+ *   anywhere; issue 266) reads the listing again, so it shows without a reload.
+ *
  * Problems are the service's issue objects (E184, E185, E189), shown as it wrote them.
  * One data request at a time: its controls are unavailable until it is answered.
  */
@@ -133,6 +136,7 @@ export function DataScreen({
             pid={project.id}
             model={model}
             issues={state.issues}
+            dataChanges={state.dataChanges}
             readOnly={state.failing}
             session={session}
             writes={writes}
@@ -161,6 +165,7 @@ function DataParts({
   pid,
   model,
   issues,
+  dataChanges,
   readOnly,
   session,
   writes,
@@ -171,6 +176,7 @@ function DataParts({
   pid: string;
   model: Model;
   issues: Issue[];
+  dataChanges: number;
   readOnly: boolean;
   session: CanvasSession;
   writes: ModelWrites;
@@ -191,6 +197,9 @@ function DataParts({
   const [previews, setPreviews] = useState(new Map<string, (number | string | null)[][]>());
   const inputId = useId();
 
+  // The listing, read again on every `data` event (issue 266): an import or removal in
+  // another window shows here without a reload. `dataChanges` is the cue, not a value read.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: dataChanges triggers a fresh listing
   useEffect(() => {
     let live = true;
     void client.listData(pid).then((result) => {
@@ -201,7 +210,7 @@ function DataParts({
     return () => {
       live = false;
     };
-  }, [client, pid]);
+  }, [client, pid, dataChanges]);
 
   const file = files?.find((item) => item.name === selected) ?? files?.[0] ?? null;
 

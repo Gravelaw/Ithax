@@ -195,6 +195,16 @@ describe("files", () => {
     expect(screen.getByText("No files imported yet.")).toBeVisible();
   });
 
+  it("lists a file imported in another window when the data event comes (issue 266)", async () => {
+    const { fake } = renderScreen();
+    await screen.findByText("No files imported yet.");
+    fake.on(`GET ${DATA}`, () => ({ status: 200, body: [entry("times.csv")] }));
+    const socket = fake.sockets.find((item) => item.url.endsWith("/events"));
+    socket?.emit({ type: "data", file: "times.csv", change: "imported", client: "ui" });
+    expect(await screen.findByRole("heading", { name: "times.csv" })).toBeVisible();
+    expect(fake.requested("GET", DATA)).toHaveLength(2);
+  });
+
   it("shows why the files cannot be listed", async () => {
     const fake = new FakeService();
     new ModelService(fake, { model: coffeeShop(), revision: 1 });

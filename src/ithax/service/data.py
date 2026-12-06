@@ -29,6 +29,7 @@ from starlette.formparsers import MultiPartException, MultiPartParser
 
 from ithax.model import data_files
 from ithax.model.issues import Issue, pointer
+from ithax.service.auth import request_client
 from ithax.service.data_store import UNUSABLE, parse_options, parse_units
 from ithax.service.errors import MALFORMED, ServiceError, malformed
 from ithax.service.form_text import form_text
@@ -156,7 +157,8 @@ async def import_data(pid: str, request: Request, state: State) -> dict[str, Any
         declared = parse_units(checked.get("units"))
         options = parse_options(checked.get("encoding"), checked.get("delimiter"))
         name = form_text("file", upload.filename or "", max_length=MAX_FORM_BYTES)
-        return await run_in_threadpool(state.data.upload, pid, name, raw, declared, options)
+        who = request_client(request)
+        return await run_in_threadpool(state.data.upload, pid, name, raw, declared, options, who)
     finally:
         await form.close()
 
@@ -168,9 +170,9 @@ def list_data(pid: str, state: State) -> list[dict[str, Any]]:
 
 
 @router.delete("/{pid}/data/{file}")
-def delete_data(pid: str, file: str, state: State) -> list[dict[str, Any]]:
+def delete_data(pid: str, file: str, request: Request, state: State) -> list[dict[str, Any]]:
     """Remove an imported file and its index entry."""
-    return state.data.delete(pid, file)
+    return state.data.delete(pid, file, request_client(request))
 
 
 class FitRequest(BaseModel):

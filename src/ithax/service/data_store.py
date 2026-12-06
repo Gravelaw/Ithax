@@ -191,6 +191,7 @@ class DataStore:
         raw: bytes,
         units: Mapping[str, str | None],
         options: ReadOptions = ReadOptions(),
+        client: str = "script",
     ) -> dict[str, Any]:
         """Imports the file ``name`` with bytes ``raw``, a CSV read with ``options`` (an
         encoding and a delimiter, each found when not chosen); the entry and its
@@ -239,6 +240,7 @@ class DataStore:
                 files.values(),
                 "imported",
             )
+        self.models.events.data_changed(pid, entry.name, "imported", client)
         return {**entry.as_dict(), "preview": [list(row) for row in table.preview]}
 
     def _save(
@@ -272,14 +274,16 @@ class DataStore:
             raise ServiceError(404, NOT_FOUND, f"The project has no imported file '{name}'.")
         return current, entry
 
-    def delete(self, pid: str, name: str) -> list[dict[str, Any]]:
-        """Removes the file ``name`` and its entry; the files that remain."""
+    def delete(self, pid: str, name: str, client: str = "script") -> list[dict[str, Any]]:
+        """Removes the file ``name`` and its entry; the files that remain. A ``data`` event
+        names the file as stored once the index is written (#266)."""
         with self.models.settled(pid) as (root, _record):
             folder = self._folder(root)
             current, removed = self._entry(folder, name)
             stored = removed.name  # as stored, whatever the spelling (review of PR #480)
             remaining = [entry for entry in current.entries() if entry.name != stored]
             self._save(folder, [], remaining, "removed")
+            self.models.events.data_changed(pid, stored, "removed", client)
             try:
                 (folder / stored).unlink(missing_ok=True)
             except OSError:

@@ -284,7 +284,9 @@ export interface SchemaBody {
 /** The first and every later event of `GET /v1/projects/{pid}/events`. */
 export type ProjectEvent =
   | { type: "model"; revision: number; client: string | null }
-  | { type: "run"; run_id: string; state: string };
+  | { type: "run"; run_id: string; state: string }
+  /** A data file imported or removed (issue 266): every screen reads the data again. */
+  | { type: "data"; file: string; change: string; client: string };
 
 /** A column of an imported file (spec 3 `GET .../data`). */
 export interface DataColumn {
