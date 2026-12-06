@@ -5,7 +5,7 @@ This tab tells a coding session how to turn the specs into software: where thing
 ## Session rules
 
 1. **Read first.** Before any work, read this guide and the spec for the current milestone.
-2. **Two or three milestones per session, in order.** Do not start the next until the current one's acceptance checks pass (owner decision F8, 2026-11-13). Exception: M18, M19 and M20 run at the same time in three sessions, each keeping this gate for its own milestone (owner instruction, 2026-12-04, `docs/decisions/2026-12-04-parallel-phase-2-milestones.md`).
+2. **Two or three milestones per session, in order.** Do not start the next until the current one's acceptance checks pass (owner decision F8, 2026-11-13). Exception: M18, M19 and M20 run at the same time in three sessions, each keeping this gate for its own milestone (owner instruction, 2026-12-04, `docs/decisions/2026-12-04-parallel-phase-2-milestones.md`). Likewise M21, M22 and M23 (owner instruction, 2026-12-06, `docs/decisions/2026-12-06-parallel-m21-m22-m23.md`).
 3. **Research before code.** Complete the research items tagged with the current milestone and save one note per item in `docs/research/`.
 4. **Tests before implementation.** Write the acceptance checks as failing tests, then make them pass.
 5. **Never guess silently; sort before you ask.** If a spec is unclear or seems wrong, sort the question (owner decisions F2, F8 and D18, 2026-11-13, and of 2026-11-14; retrospective P14).
@@ -194,6 +194,7 @@ If the real adapter and the prototype's reference values disagree on a result, t
 
 ## Changes in this version
 
+- 2026-12-06, M21 (#429), owner instruction: rule 2 names a second exception, M21, M22 and M23 run in parallel in three sessions (`docs/decisions/2026-12-06-parallel-m21-m22-m23.md`).
 - 2026-12-05, #412: "Repository layout" lists `examples/walkthrough/`, the project folders `docs/release/phase-2-walkthrough.md` opens from Home; `tests/model/test_walkthrough_examples.py` loads them and ties each to its known answer.
 - 2026-12-04, M18 (#343), owner instruction: rule 2 names its exception, M18, M19 and M20 run in parallel in three sessions (`docs/decisions/2026-12-04-parallel-phase-2-milestones.md`).
 - 2026-12-04, owner decisions #310 and #315, decided by the owner's delegated judge (#121): rule 7 rewritten for implicit formulas, field transfer and weak-form engines (#310); Phase 3's placeholder milestones, the annex order rule and the start after M29 (#315); `docs/decisions/2026-12-04-rule-7-physics.md`, `docs/decisions/2026-12-04-phase-3-milestones.md`.
