@@ -16,6 +16,7 @@
  * or removing a decision carries its terms with it.
  */
 import type { Edit, LinearConstraint, Model, Variable } from "../api/types";
+import { expressionText } from "./expression";
 import { pointer, readNumber, shown } from "./model";
 import { hasOwn, own } from "./own";
 import { sameValue } from "./review";
@@ -81,6 +82,8 @@ export interface PlanTerm {
   index: number;
   variable: unknown;
   coefficient?: unknown;
+  /** The term's own `index` (format 0.4): the set read at each place of the variable. */
+  places?: unknown;
 }
 
 /** The terms of the goal or a limit that are objects. */
@@ -89,7 +92,14 @@ export function termsOf(holder: unknown): PlanTerm[] {
   if (!Array.isArray(list)) return [];
   return list.flatMap((item, index) =>
     isPlain(item)
-      ? [{ index, variable: own(item, "variable"), coefficient: own(item, "coefficient") }]
+      ? [
+          {
+            index,
+            variable: own(item, "variable"),
+            coefficient: own(item, "coefficient"),
+            places: own(item, "index"),
+          },
+        ]
       : [],
   );
 }
@@ -138,18 +148,28 @@ function amountText(model: Model, value: unknown): string {
 function termText(model: Model, term: PlanTerm, bound: readonly string[]): string {
   const name = typeof term.variable === "string" ? term.variable : shown(term.variable);
   const variable = variablesOf(model).find(({ item }) => item.id === term.variable)?.item;
-  const sets = setsOf(variable, "over");
+  const over = setsOf(variable, "over");
+  // A term's `index` names the set read at each place of the variable (format 0.4); the
+  // loader checks it, so one that is not a name per place falls back to the variable's own.
+  const places = term.places;
+  const sets =
+    Array.isArray(places) &&
+    places.length === over.length &&
+    places.every((set) => typeof set === "string")
+      ? (places as string[])
+      : over;
   const summed = sets.filter((set) => !bound.includes(set));
   const factor = term.coefficient === undefined ? "" : `${amountText(model, term.coefficient)} × `;
   const sum = summed.length === 0 ? "" : `Σ over ${summed.join(", ")} `;
   return `${sum}${factor}${indexed(name, sets)}`;
 }
 
-/** The left-hand side: the coefficients, then the terms. */
+/** The left-hand side: the coefficients, then the terms, then the `expression` (format 0.5). */
 function sideText(model: Model, holder: unknown, bound: readonly string[]): string {
   const linear = linearOf(holder);
   const parts = termsOf(holder).map((term) => termText(model, term, bound));
   if (Object.keys(linear).length > 0) parts.unshift(terms(linear));
+  if (hasOwn(holder, "expression")) parts.push(expressionText(own(holder, "expression")));
   return parts.join(" + ");
 }
 

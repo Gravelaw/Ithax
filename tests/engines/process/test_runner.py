@@ -2,7 +2,8 @@
 "Division of labour" and "Engine adapter interface"; AKS-98).
 
 Results do not depend on ``workers``; ``cancel`` stops a long run quickly, also while
-workers run; progress reports a fraction and "Scenario 1 of 2, replication 12 of 30".
+workers run; progress reports a fraction and "Scenario 1 of 2, replication 12 of 30", counting the
+scenario's finished replications (#421).
 """
 
 import copy
@@ -83,6 +84,35 @@ def test_progress_counts_each_finished_replication(
     if workers == 1:
         assert reports[0].message == "Scenario 1 of 2, replication 1 of 3"
         assert reports[-1].message == "Scenario 2 of 2, replication 3 of 3"
+
+
+def test_progress_counts_replications_finished_out_of_order(
+    make_model: ModelMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#421: workers finish pairs out of order, so the last report of a scenario named the
+    last pair to finish ("replication 98 of 100" at Done); it counts the finished ones."""
+    engine = two_scenarios(make_model, tmp_path, length="30 min")
+    outcome = run_all(tmp_path, engine, lambda progress: None, threading.Event(), 1)
+    assert outcome is not None
+
+    def backwards(
+        workdir: Path, tasks: Any, record: Any, cancel: Any, workers: int, done: Any
+    ) -> Any:
+        for task in reversed(tasks):
+            record(task, outcome[task])
+        return done
+
+    monkeypatch.setattr(runner, "_run_in_workers", backwards)
+    reports: list[Progress] = []
+    assert run_all(tmp_path, engine, reports.append, threading.Event(), 2) is not None
+    assert [report.message for report in reports] == [
+        "Scenario 2 of 2, replication 1 of 3",
+        "Scenario 2 of 2, replication 2 of 3",
+        "Scenario 2 of 2, replication 3 of 3",
+        "Scenario 1 of 2, replication 1 of 3",
+        "Scenario 1 of 2, replication 2 of 3",
+        "Scenario 1 of 2, replication 3 of 3",
+    ]
 
 
 @pytest.mark.parametrize("workers", [1, 2])
