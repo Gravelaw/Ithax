@@ -19,6 +19,7 @@ import pytest
 from ithax.model.data import (
     EMPTY_DATA_INDEX,
     INDEX_FILE,
+    ColumnProblem,
     DataColumn,
     DataFile,
     DataIndex,
@@ -26,9 +27,10 @@ from ithax.model.data import (
     fits_in_seconds,
     index_bytes,
     new_entry,
+    read_column,
     read_data_index,
 )
-from ithax.model.data_files import UnreadableData, read_table
+from ithax.model.data_files import read_table
 
 CONTENT = b"minutes\n1.5\n2.0\n"
 DIGEST = hashlib.sha256(CONTENT).hexdigest()
@@ -385,8 +387,12 @@ def test_an_entry_records_the_encoding_and_delimiter_it_was_read_with() -> None:
     table = read_table(SEMICOLONS, "csv", encoding="windows-1252")
     made = new_entry("cafe.csv", SEMICOLONS, table, {}, "2026-12-06T10:00:00.000Z")
     assert (made.encoding, made.delimiter) == ("windows-1252", ";")
-    assert made.read(SEMICOLONS) == table
-    assert [column.name for column in made.read(SEMICOLONS).columns] == ["minutes", "note"]
+    assert [column.name for column in table.columns] == ["minutes", "note"]
+    assert read_column(made, SEMICOLONS, "note") == ColumnProblem(
+        "not_numbers",
+        "the column 'note' of 'cafe.csv' does not hold numbers.",
+        "Import the file again, then use the column.",
+    )
 
 
 def test_an_excel_entry_records_neither() -> None:
@@ -405,8 +411,9 @@ def test_an_entry_written_before_the_encodings_reads_as_utf8_and_a_comma(tmp_pat
     assert entry_read is not None
     assert (entry_read.encoding, entry_read.delimiter) == (None, None)
     assert entry_read.read_with() == ("utf-8", ",")
-    table = entry_read.read(b"a;b\n1;2\n")
-    assert [column.name for column in table.columns] == ["a;b"]
+    problem = read_column(entry_read, b"a;b\n1;2\n", "a")
+    assert isinstance(problem, ColumnProblem) and problem.kind == "absent"
+    assert list(read_column(entry_read, b"a,b\n1,2\n", "a")) == [1.0]  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize(
@@ -422,8 +429,9 @@ def test_an_encoding_or_delimiter_outside_the_lists_is_e189_never_a_fallback(
     problem = entry_read.unlisted()
     assert problem is not None and problem.code == "E189"
     assert repr(value) in problem.message and key in problem.message
-    with pytest.raises(UnreadableData):
-        entry_read.read(CONTENT)
+    refused = read_column(entry_read, CONTENT, "minutes")
+    assert isinstance(refused, ColumnProblem) and refused.kind == "options"
+    assert refused.message == problem.message
 
 
 @pytest.mark.parametrize(
@@ -441,3 +449,26 @@ def test_an_entry_with_another_layout_of_the_options_is_not_read(
     """A number or list is not an encoding, and an Excel entry takes neither option."""
     written(tmp_path, [{**imported().as_dict(), **change}])
     assert read_data_index(tmp_path).files == {}
+
+
+@pytest.mark.parametrize(
+    ("raw", "name", "kind"),
+    [
+        (b"x,y\n1,2\n", "x", None),
+        (b"x,y\n1,2\n", "z", "absent"),
+        (b"x,y\n1,a\n", "y", "not_numbers"),
+        (b"\xff\xfe\x00", "x", "unreadable"),
+    ],
+)
+def test_read_column_gives_the_numbers_or_the_problem(
+    raw: bytes, name: str, kind: str | None
+) -> None:
+    """The one reader of an imported file's column (review of PR #484): numbers, or a
+    problem of one of four kinds, never an exception."""
+    entry = DataFile("a.csv", (DataColumn("x"),), DIGEST, encoding="utf-8", delimiter=",")
+    found = read_column(entry, raw, name)
+    if kind is None:
+        assert not isinstance(found, ColumnProblem) and list(found) == [1.0]
+    else:
+        assert isinstance(found, ColumnProblem) and found.kind == kind
+        assert found.message and found.hint

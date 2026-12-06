@@ -39,10 +39,12 @@ from typing import Any
 
 from ithax.model.data import (
     INDEX_FILE,
+    ColumnProblem,
     DataFile,
     DataIndex,
     index_bytes,
     new_entry,
+    read_column,
     read_data_index,
     time_units,
 )
@@ -319,14 +321,11 @@ class DataStore:
         )
         if raw is None or hashlib.sha256(raw).hexdigest() != entry.sha256:
             raise changed
-        unlisted = entry.unlisted()
-        if unlisted is not None:  # never read with another encoding or delimiter (#260)
-            raise _unusable("/column", _sentence(unlisted.message), unlisted.hint)
-        try:
-            table = entry.read(raw)
-        except UnreadableData:  # the bytes read as imported, since their hash is the same
-            raise changed from None
-        values = next(item.values for item in table.columns if item.name == column)
+        values = read_column(entry, raw, column)
+        if isinstance(values, ColumnProblem):  # one reader for every caller (#484)
+            if values.kind == "unreadable":  # the bytes read as imported: a changed reader
+                raise changed
+            raise _unusable("/column", _sentence(values.message), values.hint)
         candidates = fit_column(values, declared.unit)
         return {
             "file": name,

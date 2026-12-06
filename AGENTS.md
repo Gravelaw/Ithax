@@ -94,7 +94,10 @@ that reads input, and say whether the shared helper was bypassed:
   `ithax.files` (`temporary_path`, `is_temporary`, which also takes the files named after a
   temporary, such as SQLite's journals; tested against real SQLite writes in
   `tests/sqlite_leftovers.py`); `tests/test_conventions.py` refuses a
-  second copy of either (PR #480);
+  second copy of either (PR #480); an imported file's column is read only through
+  `ithax.model.data.read_column`, which applies the recorded encoding and delimiter, finds
+  the column and checks it holds numbers, giving a `ColumnProblem` for each failure
+  (`tests/test_conventions.py`, `tests/properties/test_column_reads_never_raise.py`; PR #484);
 - Windows paths without a drive, symlink or junction aliases, `..` after a link
   (helper: `ithax.service.paths.canonical`);
 - loops that never check for cancellation; waits with no time limit: every `join`, `wait`,

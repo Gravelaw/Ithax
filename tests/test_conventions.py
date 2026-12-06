@@ -1238,3 +1238,50 @@ def test_the_stub_check_finds_a_partial_write() -> None:
         "        path.write_text('fine')\n"
     )
     assert partial_writes_in_adapter_stubs(stub) == [("Stub", 4), ("Child", 8)]
+
+
+#: Where a data file's bytes may be read into a table (#484): the one reader of an
+#: imported file's column, and the import, which reads a new file with the request's
+#: options. Everything else asks ``ithax.model.data.read_column``.
+TABLE_READERS = {
+    ("model/data.py", "read_column"),
+    ("service/data_store.py", "upload"),
+}
+
+
+def table_reads(tree: ast.Module) -> list[str]:
+    """The functions of ``tree`` that call ``read_table`` (the data reader, not
+    ``pq.read_table``), by name; ``<module>`` outside one."""
+    found: list[str] = []
+
+    def visit(node: ast.AST, function: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            inner = child.name if isinstance(child, ast.FunctionDef) else function
+            if (
+                isinstance(child, ast.Call)
+                and isinstance(child.func, ast.Name)
+                and child.func.id == "read_table"
+            ):
+                found.append(function)
+            visit(child, inner)
+
+    visit(tree, "<module>")
+    return found
+
+
+def test_an_imported_file_is_read_only_through_read_column() -> None:
+    """Review of PR 484: the fit indexed into a table it read itself and raised when an
+    edited index named a delimiter that split the file differently; the run's reader
+    checked. One reader finds the column and checks it; no caller reads a table."""
+    found = {
+        (str(path.relative_to(SRC)), function)
+        for path in sorted(SRC.rglob("*.py"))
+        if path.relative_to(SRC).as_posix() != "model/data_files.py"
+        for function in table_reads(ast.parse(path.read_text("utf-8")))
+    }
+    assert found - TABLE_READERS == set()
+
+
+def test_table_reads_finds_a_call_but_not_parquet() -> None:
+    tree = ast.parse("def fit():\n    table = read_table(raw, 'csv')\n    pq.read_table(p)\n")
+    assert table_reads(tree) == ["fit"]

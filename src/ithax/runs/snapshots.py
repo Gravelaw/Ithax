@@ -27,8 +27,7 @@ import numpy
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from ithax.model.data import DataFile, DataIndex, fits_in_seconds
-from ithax.model.data_files import UnreadableData
+from ithax.model.data import ColumnProblem, DataIndex, fits_in_seconds, read_column
 from ithax.model.issues import Issue, pointer
 from ithax.model.model import Model
 from ithax.model.units import Dimension, parse_quantity
@@ -135,27 +134,18 @@ def read_columns(
             continue
         column = entry.column(reference.column)
         assert column is not None and column.type == "number"  # validated against `data`
-        unlisted = entry.unlisted()
-        if unlisted is not None:  # an encoding or delimiter the index misnames (#260)
+        values = read_column(entry, read[0], reference.column)
+        if isinstance(values, ColumnProblem):
+            # An encoding or delimiter the index misnames is E189 (#260); any other is
+            # E162: the bytes hashed as imported, so only an edited index or a changed
+            # reader gets here (review of PR #484).
             issues.append(
                 Issue(
-                    code=unlisted.code,
+                    code="E189" if values.kind == "options" else "E162",
                     component=component_id,
                     path=pointer(*at, "column"),
-                    message=f"In {where}, {unlisted.message}",
-                    hint=unlisted.hint,
-                )
-            )
-            continue
-        values = _column_values(read[0], entry, reference.column)
-        if values is None:  # the bytes hashed as imported, so they read as imported
-            issues.append(
-                _issue(
-                    component_id,
-                    (*at, "column"),
-                    f"In {where}, the column '{reference.column}' of '{reference.file}' "
-                    "cannot be read as numbers.",
-                    "Import the file again, then start the run again.",
+                    message=f"In {where}, {values.message}",
+                    hint=values.hint,
                 )
             )
             continue
@@ -198,19 +188,6 @@ def _read_file(data: DataIndex, name: str) -> tuple[bytes, str] | None:
     except OSError:
         return None
     return raw, hashlib.sha256(raw).hexdigest()
-
-
-def _column_values(raw: bytes, entry: DataFile, name: str) -> Values | None:
-    """The values of the column ``name`` of ``raw`` read as ``entry`` records it (its
-    encoding and delimiter), or ``None`` when it is not a column of numbers."""
-    try:
-        table = entry.read(raw)
-    except UnreadableData:
-        return None
-    column = next((item for item in table.columns if item.name == name), None)
-    if column is None or column.type != "number":
-        return None
-    return column.values
 
 
 def _issue(component: str, at: Sequence[str | int], message: str, hint: str) -> Issue:

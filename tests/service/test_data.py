@@ -1089,3 +1089,22 @@ def test_a_decomposed_name_longer_than_200_characters_as_sent_is_judged_composed
     again = upload(client, pid, composed, b"x\n2\n")
     assert again.status_code == 200, again.text
     assert [entry["name"] for entry in client.get(f"/v1/projects/{pid}/data").json()] == [composed]
+
+
+@pytest.mark.parametrize(
+    ("change", "path"), [({"delimiter": ";"}, "/column"), ({"encoding": "utf-16-le"}, None)]
+)
+def test_a_fit_whose_column_is_gone_after_an_index_edit_is_e189(
+    client: TestClient, change: dict[str, str], path: str | None
+) -> None:
+    """Codex on PR 484: ``x,y`` re-read at ``;`` is one column ``x,y``; the bytes still
+    hash as imported, so the fit reads them, and the column the index lists is not there.
+    It is E189 at ``/column``, never an exception."""
+    pid = project(client)
+    upload(client, pid, "a.csv", b"x,y\n1,2\n3,4\n", {"x": "s"})
+    index = folder_of(client, pid) / "data" / INDEX_FILE
+    document = json.loads(index.read_text(encoding="utf-8"))
+    document["files"][0].update(change)
+    index.write_text(json.dumps(document), encoding="utf-8")
+    response = client.post(f"/v1/projects/{pid}/data/a.csv/fit", json={"column": "x"})
+    refusal(response, 400, "E189", path)
