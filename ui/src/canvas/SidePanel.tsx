@@ -16,6 +16,7 @@ import { lock, useBusy } from "./busy";
 import {
   components,
   connections,
+  isShown,
   issueComponent,
   issueSetting,
   portsOf,
@@ -210,14 +211,16 @@ function BlockPanel({
         type.data.settings.length === 0 ? (
           <p className="muted">This block has no settings.</p>
         ) : (
-          type.data.settings.map((setting) => (
-            <SettingField
-              key={setting.name}
-              ctx={ctx}
-              setting={setting}
-              segments={[setting.name]}
-            />
-          ))
+          type.data.settings
+            .filter((setting) => isShown(setting, component.params))
+            .map((setting) => (
+              <SettingField
+                key={setting.name}
+                ctx={ctx}
+                setting={setting}
+                segments={[setting.name]}
+              />
+            ))
         )
       ) : null}
       {ports.outputs.length > 0 ? (
