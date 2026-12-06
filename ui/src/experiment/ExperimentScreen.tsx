@@ -45,6 +45,7 @@ import {
   scenarioValuePlan,
   searchable,
   searchPlan,
+  selectionNote,
   setFieldPlan,
   typedValue,
 } from "./experiment";
@@ -917,8 +918,12 @@ function Search({
             <p className="hint">None ticked: every parameter with both a min and a max.</p>
           </fieldset>
           <p className="hint">
-            The best candidates are run again with the experiment's{" "}
-            {shown(experiment.replications ?? 30)} repeat runs before the result is reported.
+            {selectionNote(
+              search?.indifference_zone === undefined ? null : shown(search.indifference_zone),
+              listOf<MetricConstraint>(model, "constraints").length > 0,
+              shown(experiment.replications ?? 30),
+              own(model.run, "fidelity") === "sketch",
+            )}
           </p>
         </>
       ) : null}
