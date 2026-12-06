@@ -54,7 +54,7 @@ function readOperator(node: Record<string, unknown>, depth: number): Read {
   const power = hasOwn(node, "power") ? list(node, "power", depth) : null;
   if (power?.length === 2) {
     const [base, exponent] = power as [Read, Read];
-    // A power's base and exponent are atoms: (x^2)^3, (-2)^2, x^(-1) (review of PR #454).
+    // A power's base and exponent are atoms: (x^2)^3, (-2)^2, x^(-1) (review of pull request 454).
     return { text: `${at(base, 3)}^${at(exponent, 3)}`, strength: 2 };
   }
   const name = FUNCTIONS.find((key) => hasOwn(node, key));

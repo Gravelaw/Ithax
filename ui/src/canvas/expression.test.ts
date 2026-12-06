@@ -20,7 +20,7 @@ describe("an expression read out", () => {
     [{ sum: [{ power: [v("x1"), 2] }, { power: [v("x2"), 2] }] }, "x1^2 + x2^2"],
     [{ power: [{ sum: [v("a"), 1] }, 0.5] }, "(a + 1)^0.5"],
     [{ divide: [v("a"), { sum: [v("b"), 1] }] }, "a / (b + 1)"],
-    // Review of PR #454: a power or a negative number as a power's base keeps its brackets.
+    // Review of pull request 454: a power or a negative number as a power's base keeps its brackets.
     [{ power: [{ power: [v("x"), 2] }, 3] }, "(x^2)^3"],
     [{ power: [-2, 2] }, "(-2)^2"],
     [{ power: [v("x"), -1] }, "x^(-1)"],
