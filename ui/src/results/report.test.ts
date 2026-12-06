@@ -127,6 +127,22 @@ describe('the comparison headline (#94; canvas-interactions.md "Results say why"
     );
   });
 
+  it("reads exact counts in full, as their key numbers do (review of pull request 450)", () => {
+    const summary = optionsSummary();
+    const scenarios = summary.scenarios as Record<string, { metrics: Record<string, unknown> }>;
+    const count = (mean: number) => ({ mean, half_width: 0, unit: "1", n: 30 });
+    scenarios.default = { ...scenarios.default, metrics: { "exit.count": count(5249) } };
+    scenarios.faster = { ...scenarios.faster, metrics: { "exit.count": count(5248) } };
+    summary.differences = [
+      {
+        scenario: "faster",
+        against: "default",
+        metrics: { "exit.count": { mean: -1, half_width: 0, unit: "1", n: 30, separated: true } },
+      },
+    ];
+    expect(headline([], summary)).toMatch(/from 5,249 to 5,248\.$/);
+  });
+
   it("keeps the first finding for a run of one option", () => {
     expect(headline(LINE_FINDINGS, lineSummary())).toBe(LINE_FINDINGS[0]?.text);
   });
