@@ -204,7 +204,10 @@ function DataParts({
     let live = true;
     void client.listData(pid).then((result) => {
       if (!live) return;
-      if (result.kind === "ok") setFiles(result.data);
+      // A listing equal to the one shown is kept as it is: a fit belongs to its listing, and
+      // a data event for this window's own import must not drop it (the e2e fit, issue 266).
+      if (result.kind === "ok")
+        setFiles((before) => (sameListing(before, result.data) ? before : result.data));
       else setListProblem(result);
     });
     return () => {
@@ -461,6 +464,11 @@ function DataParts({
       ) : null}
     </div>
   );
+}
+
+/** Whether two listings of the project's files are the same, entry by entry. */
+export function sameListing(before: DataFile[] | null, after: DataFile[]): boolean {
+  return before !== null && JSON.stringify(before) === JSON.stringify(after);
 }
 
 function RemoveDialog({

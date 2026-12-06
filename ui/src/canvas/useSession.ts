@@ -2,8 +2,21 @@
  * The React side of `CanvasSession`: one session per open project, its state read with
  * `useSyncExternalStore`, and its undo depth from Settings (`undo_steps`; `null` takes the
  * tier's recommendation: 200 on low, 500 on mid, 1,000 on high; spec 3 `GET /v1/settings`).
+ *
+ * The app shell holds the open project's session (`ProjectSession`; issue 266, M9-66), so
+ * the Canvas, Data and Experiment screens share one: one load of the model, one events
+ * socket, and an undo history that goes with the user from screen to screen. A screen
+ * outside such a shell (a test that renders it alone) opens a session of its own.
  */
-import { useEffect, useState, useSyncExternalStore } from "react";
+import {
+  createContext,
+  createElement,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { ApiClient } from "../api/client";
 import type { Settings } from "../api/types";
 import { CanvasSession, INITIAL_STATE, type SessionState } from "./session";
@@ -19,16 +32,30 @@ const NONE: SessionState = INITIAL_STATE;
 const nothing = () => () => undefined;
 const none = () => NONE;
 
-export function useSession(
+/** The open project's session, as the shell holds it. */
+interface Shared {
+  client: ApiClient;
+  pid: string;
+  session: CanvasSession | null;
+}
+
+const SharedSession = createContext<Shared | null>(null);
+
+/** A session of `pid`, opened when `open`, stopped when it changes or on leaving. */
+function useOwnSession(
   client: ApiClient,
-  pid: string,
+  pid: string | null,
   undoLimit: number,
-): [SessionState, CanvasSession | null] {
+): CanvasSession | null {
   const [session, setSession] = useState<CanvasSession | null>(null);
   // The limit when the session starts; later changes go through setUndoLimit.
   const [startLimit] = useState(undoLimit);
 
   useEffect(() => {
+    if (pid === null) {
+      setSession(null);
+      return;
+    }
     const opened = new CanvasSession(client, pid, { undoLimit: startLimit });
     setSession(opened);
     opened.start();
@@ -38,7 +65,39 @@ export function useSession(
   useEffect(() => {
     session?.setUndoLimit(undoLimit);
   }, [session, undoLimit]);
+  return session;
+}
 
+/**
+ * Holds one session of the open project `pid` (`null` for none) for every screen below it
+ * that asks `useSession` for the same project; a new project starts a new session.
+ */
+export function ProjectSession({
+  client,
+  pid,
+  undoLimit,
+  children,
+}: {
+  client: ApiClient;
+  pid: string | null;
+  undoLimit: number;
+  children: ReactNode;
+}) {
+  const session = useOwnSession(client, pid, undoLimit);
+  const value = pid === null ? null : { client, pid, session };
+  return createElement(SharedSession.Provider, { value }, children);
+}
+
+export function useSession(
+  client: ApiClient,
+  pid: string,
+  undoLimit: number,
+): [SessionState, CanvasSession | null] {
+  const shared = useContext(SharedSession);
+  const sharing = shared !== null && shared.client === client && shared.pid === pid;
+  // A session of its own only where the shell holds none for this project.
+  const own = useOwnSession(client, sharing ? null : pid, undoLimit);
+  const session = sharing ? shared.session : own;
   const state = useSyncExternalStore(
     session?.subscribe ?? nothing,
     session?.getState ?? none,

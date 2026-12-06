@@ -287,6 +287,17 @@ describe("the fit", () => {
     expect(await screen.findByRole("rowheader", { name: "exponential" })).toBeVisible();
   });
 
+  it("keeps a fit when a data event brings the same listing (this window's own import)", async () => {
+    const { fake, user } = renderScreen({ files: [entry("times.csv", "min")] });
+    await screen.findByRole("heading", { name: "times.csv" });
+    await user.click(screen.getByRole("button", { name: "Fit a distribution" }));
+    expect(await screen.findByRole("rowheader", { name: "exponential" })).toBeVisible();
+    const socket = fake.sockets.find((item) => item.url.endsWith("/events"));
+    socket?.emit({ type: "data", file: "times.csv", change: "imported", client: "ui" });
+    await waitFor(() => expect(fake.requested("GET", DATA)).toHaveLength(2));
+    expect(screen.getByRole("rowheader", { name: "exponential" })).toBeVisible();
+  });
+
   it("shows the service's refusal of a fit, such as a column of text", async () => {
     const { fake, user } = renderScreen({ files: [entry("times.csv")] });
     await screen.findByRole("heading", { name: "times.csv" });
