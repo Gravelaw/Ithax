@@ -6,6 +6,7 @@ import {
   figures,
   inUnit,
   isShare,
+  meanText,
   metricWords,
   percent,
   quantity,
@@ -121,5 +122,27 @@ describe("metric names in words (#91)", () => {
     ["till.constructor", "till: constructor"],
   ])("%s reads %s", (metric, words) => {
     expect(metricWords(metric)).toBe(words);
+  });
+});
+
+describe("a whole count with no range is shown in full (#418)", () => {
+  it.each([
+    // failure_speed's exit.count, exact: 5,249, not 5,250
+    ["exit.count", 5249, "1", 0, "5,249"],
+    ["exit.count", 1234567, "1", 0, "1,234,567"],
+    // a mean with a range keeps three figures
+    ["store.level.mean", 9943.97, "1", 30.2, "9,940"],
+    ["exit.count", 5249, "1", 12, "5,250"],
+    ["exit.count", 5249, "1", null, "5,250"],
+    // not whole, or not a count
+    ["exit.count", 5249.5, "1", 0, "5,250"],
+    ["till.wait.mean", 5249, "s", 0, "1.46 h"],
+    ["till.utilization", 1, "1", 0, "100%"],
+  ])("%s %s (%s) ± %s is %s", (metric, mean, unit, halfWidth, text) => {
+    expect(meanText(metric, mean, unit, halfWidth)).toBe(text);
+  });
+
+  it("says an undefined mean is not defined", () => {
+    expect(meanText("exit.count", null, "1", 0)).toBe(UNDEFINED);
   });
 });
