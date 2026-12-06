@@ -27,7 +27,7 @@ function sources(folder: string): string[] {
 }
 
 /** The files of `files` (paths under `src`) that write a whole model. */
-export function wholeModelWriters(files: readonly [string, string][]): string[] {
+function wholeModelWriters(files: readonly [string, string][]): string[] {
   return files.filter(([, text]) => WHOLE_MODEL.test(text)).map(([path]) => path);
 }
 
