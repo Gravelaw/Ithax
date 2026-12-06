@@ -102,18 +102,20 @@ export function valueText(
 
 /**
  * A key number's average: a plain whole number whose likely range is ± 0 in full, as a
- * deterministic model's exact count 5,249 is not 5,250 (issue 418); anything else as `valueText`.
+ * deterministic model's exact count 5,249 is not 5,250 (issue 418); anything else as `valueText`,
+ * a time in the unit `like` reaches.
  */
 export function meanText(
   metric: string,
   mean: number | null,
   unit: string,
   halfWidth: number | null,
+  like?: number,
 ): string {
   if (mean !== null && halfWidth === 0 && unit === "1" && !isShare(metric, unit)) {
     if (Number.isSafeInteger(mean)) return mean.toLocaleString("en-US", { useGrouping: true });
   }
-  return valueText(metric, mean, unit);
+  return valueText(metric, mean, unit, like);
 }
 
 /** A half-width as the likely range shows it, in its mean's unit: "± 2.09 min". */

@@ -440,4 +440,4 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-12-04, assembly (#354, M19): `GET /v1/schema/components/{type}` adds `inputs_from`, the setting whose keys are the input ports. Version 1.4.
 - 2026-12-04, partial availability (#356, M19): a setting's description may carry `maximum` and `exclusive_maximum` (a failure's `speed`, below 1). Version 1.5.
 - 2026-12-05, a search's front (#400, B1; M20): "Screens" 6 (Results) shows a Pareto search's front in "The trade-off", per scenario, with its settings, confirmed means and half-widths, `front_basis` and a note when the front was cut; the reports list it. Version 1.6.
-- 2026-12-06, whole counts (#418, M21): "Screens" 6 (Results) shows a whole count whose likely range is ± 0 in full in the key numbers, the differences and the reports, so a deterministic model's exact 5,249 is not 5,250. Version 1.7.
+- 2026-12-06, whole counts (#418, M21): "Screens" 6 (Results) shows a whole count whose likely range is ± 0 in full in the key numbers, the differences, the headline, the trials, the repeat runs and the reports, so a deterministic model's exact 5,249 is not 5,250. Version 1.7.

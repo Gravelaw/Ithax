@@ -35,7 +35,7 @@ import {
   trialPoints,
   trialsOption,
 } from "./charts";
-import { figures, meanText, metricWords, rangeText, UNDEFINED, valueText } from "./display";
+import { figures, meanText, metricWords, rangeText, UNDEFINED } from "./display";
 import { makePdf } from "./pdf";
 import { headline, reportBlocks, ruleName } from "./report";
 import { saveFile } from "./save";
@@ -681,7 +681,12 @@ function Trials({ search, scenario }: { search: Search; scenario: string | null 
                   <td>
                     {objective === null
                       ? UNDEFINED
-                      : valueText(search.metric, objective.mean, objective.unit)}
+                      : meanText(
+                          search.metric,
+                          objective.mean,
+                          objective.unit,
+                          objective.half_width,
+                        )}
                   </td>
                   <td>
                     {objective === null
@@ -877,7 +882,8 @@ function cellText(row: TableRow, column: string): string {
   const value = row[column];
   if (value === null || value === undefined) return "";
   if (column === "value" && typeof value === "number" && typeof row.unit === "string") {
-    return valueText(String(row.metric), value, row.unit);
+    // One repeat run's value is exact: a whole count in full (issue 418).
+    return meanText(String(row.metric), value, row.unit, 0);
   }
   if (column === "metric" && typeof value === "string") return metricWords(value);
   if (typeof value === "number" && !Number.isInteger(value)) return figures(value);
