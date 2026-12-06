@@ -1,6 +1,6 @@
 # Spec 3: Desktop Application
 
-> Version 1.9 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.8 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 The app is two programs: an engine service that does all the work, and an interface that talks to it only through an API. That split is what lets a Windows interface drive Linux engines.
 
@@ -441,4 +441,4 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-12-04, partial availability (#356, M19): a setting's description may carry `maximum` and `exclusive_maximum` (a failure's `speed`, below 1). Version 1.5.
 - 2026-12-05, a search's front (#400, B1; M20): "Screens" 6 (Results) shows a Pareto search's front in "The trade-off", per scenario, with its settings, confirmed means and half-widths, `front_basis` and a note when the front was cut; the reports list it. Version 1.6.
 - 2026-12-06, whole counts (#418, M21): "Screens" 6 (Results) shows a whole count whose likely range is ± 0 in full in the key numbers, the differences, the headline, the trials, the repeat runs and the reports, so a deterministic model's exact 5,249 is not 5,250. Version 1.7.
-- 2026-12-06, duals on Results (#415, M21): "Screens" 6 (Results) shows each limit's `dual` as "Goal change per unit more", "not given" where it is `null`, in the Limits table and the reports. Version 1.9.
+- 2026-12-06, duals on Results (#415, M21): "Screens" 6 (Results) shows each limit's `dual` as "Goal change per unit more", "not given" where it is `null`, in the Limits table and the reports. Version 1.8.
