@@ -7,8 +7,9 @@ Some destinations stand for a host that fails: ``unreachable`` (every command, s
 as ``ssh`` gives), ``dropping`` (``run`` only), ``nosend`` (``send`` fails), ``garbled``
 (``check`` answers with text that is not JSON), ``silent`` (``check`` never answers),
 ``stuck`` (``run`` fails as ``dropping``, and ``remove`` never answers), ``badsend``
-(``send`` writes an archive without ``engine/``), ``deaf`` (``run`` never reads its input)
-and ``slowsend`` (``send`` stalls).
+(``send`` writes an archive without ``engine/``), ``deaf`` (``run`` never reads its input),
+``slowsend`` (``send`` stalls) and ``deafstuck`` (``run`` as ``deaf``, ``remove`` as
+``stuck``).
 """
 
 import io
@@ -30,10 +31,10 @@ def main(arguments: list[str]) -> int:
     if destination == "slowsend" and action == "send":
         time.sleep(60)  # sleep: a download that stalls, until it is killed
         return 0
-    if destination == "deaf" and action == "run":
+    if destination in ("deaf", "deafstuck") and action == "run":
         time.sleep(60)  # sleep: a host that never reads its input, until it is killed
         return 0
-    if destination == "stuck" and action == "remove":
+    if destination in ("stuck", "deafstuck") and action == "remove":
         time.sleep(30)  # sleep: a host that never answers, until the caller's timeout
         return 0
     if destination == "unreachable" or (destination in ("dropping", "stuck") and action == "run"):

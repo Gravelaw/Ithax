@@ -67,6 +67,9 @@ CHECK_TIMEOUT_S = 30.0
 TRANSFER_TIMEOUT_S = 600.0
 #: How long removing the host's folder may take.
 REMOVE_TIMEOUT_S = 30.0
+#: How long it may take when the run is being stopped: a stop ends within the cancel grace,
+#: three kill graces (``_Connection.end``) and this (``stop_bound_s``; spec 1).
+REMOVE_WHEN_STOPPED_S = 5.0
 #: ``ssh``'s exit status when SSH itself failed (``ssh(1)``, "EXIT STATUS").
 SSH_FAILED = 255
 #: How much of ``ssh``'s standard error is kept for ``log.txt``.
@@ -163,16 +166,17 @@ class RemoteTarget:
         (the remote run's ``workers``)."""
         command = self.ssh.command(self.host, ["check"])
         try:
-            done = subprocess.run(
-                command, capture_output=True, timeout=CHECK_TIMEOUT_S, check=False
-            )
+            process = _start(command)
         except OSError:
             return _unreachable(self.host, "ssh could not be started"), 1
-        except subprocess.TimeoutExpired:
+        chunks, readers = _collect(process)
+        status, reason = _supervise(process, limit_s=CHECK_TIMEOUT_S)
+        _join_all(readers, KILL_WAIT_S)
+        if reason is not None:
             return _unreachable(self.host, "it did not answer in time"), 1
-        if done.returncode == SSH_FAILED:
+        if status == SSH_FAILED:
             return _unreachable(self.host, "ssh could not connect or log in"), 1
-        return _compare(self.host, done.returncode, done.stdout, adapter)
+        return _compare(self.host, status or 0, chunks.get("out", b""), adapter)
 
     def new_run(self, workers: int, *, local: LocalRunArguments) -> RemoteRun:
         """A remote run of ``workers`` workers, created ``queued`` like a ``LocalRun``."""
@@ -200,6 +204,60 @@ def _compare(
     return None, cores if is_whole(cores) and cores >= 1 else 1
 
 
+def _start(command: list[str], *, stdin: bool = False) -> subprocess.Popen[bytes]:
+    """The one place an ``ssh`` child starts (``tests/test_conventions.py`` checks it); its
+    output and standard error are pipes, its input one too when ``stdin``."""
+    return subprocess.Popen(
+        command,
+        stdin=subprocess.PIPE if stdin else subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+
+
+def _supervise(
+    process: subprocess.Popen[bytes],
+    *,
+    limit_s: float,
+    stop: Callable[[], str | None] = lambda: None,
+    kill_wait_s: float = KILL_WAIT_S,
+) -> tuple[int | None, str | None]:
+    """The one place an ``ssh`` child is waited for (the review of #481): it is looked at
+    every ``POLL_S`` until it ends, ``stop`` names a reason (a cancel, the time limit) or
+    ``limit_s`` passes (``"timeout"``); then it is killed and reaped within
+    ``kill_wait_s``. Its status (``None`` if it outlived even that) and the reason it was
+    stopped, if any."""
+    ends = time.monotonic() + limit_s
+    reason: str | None = None
+    while process.poll() is None:  # bound: limit_s; a stop or the limit kills the child
+        reason = stop() or ("timeout" if time.monotonic() >= ends else None)
+        if reason is not None:
+            process.kill()
+            with contextlib.suppress(subprocess.TimeoutExpired):  # reported as no status
+                process.wait(kill_wait_s)
+            break
+        with contextlib.suppress(subprocess.TimeoutExpired):  # the next look
+            process.wait(min(POLL_S, max(ends - time.monotonic(), 0.0)))
+    return process.returncode, reason
+
+
+def _join_all(threads: Sequence[threading.Thread], within_s: float) -> None:
+    """Joins ``threads``, all within ``within_s`` together."""
+    ends = time.monotonic() + within_s
+    for thread in threads:
+        thread.join(max(ends - time.monotonic(), 0.0))
+
+
+def _collect(process: subprocess.Popen[bytes]) -> tuple[dict[str, bytes], list[threading.Thread]]:
+    """Threads that read the child's output and standard error to their ends."""
+    chunks: dict[str, bytes] = {}
+    readers = [
+        _thread(_read_all, process.stdout, chunks, "out"),
+        _thread(_read_all, process.stderr, chunks, "err"),
+    ]
+    return chunks, readers
+
+
 class _Connection:
     """One ``remote_host run`` connection: its lines in ``lines``, its standard error kept,
     and its standard input open until ``stop``.
@@ -211,18 +269,14 @@ class _Connection:
     ``end``) ends a write that would never end."""
 
     def __init__(self, command: list[str], archive: bytes) -> None:
-        self.process = subprocess.Popen(
-            command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
-        )
+        self.process = _start(command, stdin=True)
         try:
             stdin = self.process.stdin
             assert stdin is not None
             self._input = os.dup(stdin.fileno())  # this connection's own; the file is closed
             stdin.close()
         except BaseException:
-            self.process.kill()  # nothing may outlive a connection that failed to start
-            with contextlib.suppress(subprocess.TimeoutExpired):  # left to the system
-                self.process.wait(KILL_WAIT_S)
+            _supervise(self.process, limit_s=0.0)  # nothing may outlive a failed start
             pipes = (self.process.stdin, self.process.stdout, self.process.stderr)
             for stream in filter(None, pipes):
                 stream.close()  # closing one already closed does nothing
@@ -302,18 +356,14 @@ class _Connection:
         self._close_input()
 
     def end(self, wait_s: float) -> int | None:
-        """Waits ``wait_s`` for the connection's end, then kills ``ssh``; its status."""
-        try:
-            self.process.wait(wait_s)
-        except subprocess.TimeoutExpired:
-            self.process.kill()
-            with contextlib.suppress(subprocess.TimeoutExpired):  # reported as no status
-                self.process.wait(wait_s)
+        """Waits ``wait_s`` for the connection's end, then kills ``ssh`` and reaps it within
+        ``wait_s``, then joins its threads within ``wait_s``: at most three times ``wait_s``
+        in all. Its status."""
+        status, _ = _supervise(self.process, limit_s=wait_s, kill_wait_s=wait_s)
         self.stop()
-        for thread in self._threads:
-            thread.join(wait_s)
+        _join_all(self._threads, wait_s)
         self._close_input()  # the writer has ended with ssh, if it was mid-write
-        return self.process.returncode  # the readers close their own streams
+        return status  # the readers close their own streams
 
     def error_text(self) -> str:
         return self.stderr.decode("utf-8", errors="replace")
@@ -530,38 +580,36 @@ class RemoteRun(LocalRun):
         output and standard error, or ``"cancel"`` or ``"time"`` when a cancel or the time
         limit stopped it, ssh then killed and reaped within the kill grace. A download
         longer than ``TRANSFER_TIMEOUT_S`` raises ``TimeoutError``."""
-        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        chunks: dict[str, bytes] = {}
-        readers = [
-            _thread(_read_all, process.stdout, chunks, "out"),
-            _thread(_read_all, process.stderr, chunks, "err"),
-        ]
-        ends = time.monotonic() + TRANSFER_TIMEOUT_S
-        stopped: str | None = None
+        process = _start(command)
+        chunks, readers = _collect(process)
         try:
-            while process.poll() is None:  # bound: the download's end; a stop kills it
-                elapsed = time.monotonic() - self._started_at
-                if limit_exceeded(self._target.limits, elapsed_s=elapsed, memory_bytes=None):
-                    stopped = "time"
-                elif self._cancel.is_set():
-                    stopped = "cancel"
-                elif time.monotonic() > ends:
-                    raise TimeoutError(f"the download took more than {TRANSFER_TIMEOUT_S:g} s")
-                if stopped:
-                    break
-                with contextlib.suppress(subprocess.TimeoutExpired):
-                    process.wait(POLL_S)
+            status, reason = _supervise(
+                process,
+                limit_s=TRANSFER_TIMEOUT_S,
+                stop=self._stop_reason,
+                kill_wait_s=self._target.kill_grace_s,
+            )
         finally:
-            if process.poll() is None:
-                process.kill()
-                with contextlib.suppress(subprocess.TimeoutExpired):  # left to the system
-                    process.wait(self._target.kill_grace_s)
-            for reader in readers:
-                reader.join(self._target.kill_grace_s)
-        if stopped is not None:
-            self.log(f"the download was stopped: {stopped}")
-            return stopped
-        return process.returncode, chunks.get("out", b""), chunks.get("err", b"")
+            _join_all(readers, self._target.kill_grace_s)
+        if reason == "timeout":
+            raise TimeoutError(f"the download took more than {TRANSFER_TIMEOUT_S:g} s")
+        if reason is not None:
+            self.log(f"the download was stopped: {reason}")
+            self._cancel.set()  # the run is stopping: what follows is bounded as a stop
+            return reason
+        return status or 0, chunks.get("out", b""), chunks.get("err", b"")
+
+    def _stop_reason(self) -> str | None:
+        """Why the run must stop now, if it must: ``"time"`` or ``"cancel"``."""
+        elapsed = time.monotonic() - self._started_at
+        if limit_exceeded(self._target.limits, elapsed_s=elapsed, memory_bytes=None):
+            return "time"
+        return "cancel" if self._cancel.is_set() else None
+
+    def stop_bound_s(self) -> float:
+        """How long a remote run may take to end once stopped (a cancel or the time limit):
+        the cancel grace, three kill graces and ``REMOVE_WHEN_STOPPED_S``."""
+        return self._target.cancel_grace_s + 3 * self._target.kill_grace_s + REMOVE_WHEN_STOPPED_S
 
     @property
     def kill_grace_s(self) -> float:
@@ -574,11 +622,19 @@ class RemoteRun(LocalRun):
 
     def _remove(self, folder: str) -> None:
         """Removes the host's folder, as far as the host can be reached within
-        ``REMOVE_TIMEOUT_S``; a failure is logged, never raised, so it hides no error of the
-        run's own."""
+        ``REMOVE_TIMEOUT_S``, or ``REMOVE_WHEN_STOPPED_S`` when the run is being stopped (a
+        cancel, the time limit, a failure here), so a stop's time stays bounded; a failure is
+        logged, never raised, so it hides no error of the run's own."""
         command = self._remote.ssh.command(self._remote.host, ["remove", folder])
+        stopping = self._cancel.is_set()
+        limit = REMOVE_WHEN_STOPPED_S if stopping else REMOVE_TIMEOUT_S
         try:
-            subprocess.run(command, capture_output=True, timeout=REMOVE_TIMEOUT_S, check=False)
+            process = _start(command)
+            _chunks, readers = _collect(process)
+            _status, reason = _supervise(process, limit_s=limit)
+            _join_all(readers, KILL_WAIT_S)
+            if reason is not None:
+                self.log(f"the remote folder {folder} was not removed within {limit:g} s")
         except Exception as problem:  # broad: the run's own outcome or error must stand
             self.log(f"the remote folder {folder} was not removed: {problem!r}")
 

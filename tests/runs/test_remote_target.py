@@ -338,34 +338,6 @@ class BigInput(DummyAdapter):
         atomic_write(workdir / "big.bin", bytes(1 << 20))
 
 
-@pytest.mark.parametrize("stop", ["cancel", "time limit"])
-def test_a_host_that_never_reads_cannot_hold_up_a_stop(tmp_path: Path, stop: str) -> None:
-    """The review of #481: the archive's write blocks on a host that does not read, and a
-    stop must not wait for it: the run ends within the graces and a margin."""
-    limits = Limits(time_s=1.0) if stop == "time limit" else Limits()
-    target = remote_target(
-        tmp_path, BigInput(), "deaf", cancel_grace_s=0.5, kill_grace_s=0.5, limits=limits
-    )
-    run = target.create(remote_document(), "base")
-    ending = threading.Thread(target=run.execute)
-    ending.start()
-    deadline = time.monotonic() + 30
-    while "remote worker started" not in log_text(run):  # bound: the 30 s deadline
-        assert time.monotonic() < deadline
-        time.sleep(0.02)  # sleep: polling the log, with a deadline
-    asked = time.monotonic()
-    if stop == "cancel":
-        assert run.cancel()
-    ending.join(15)
-    assert not ending.is_alive()
-    took = time.monotonic() - asked
-    # The graces (0.5 s each), up to three bounded joins of 0.5 s and one `remove` round
-    # trip through the Python stand-in, with room for a loaded machine.
-    assert took < (3.0 if stop == "time limit" else 1.0) + 5.0, took
-    assert manifest(run)["state"] == ("cancelled" if stop == "cancel" else "failed")
-    assert not (run.folder / "worker.lock").exists()
-
-
 def test_stop_never_waits_for_a_blocked_write() -> None:
     deaf = [sys.executable, "-c", "import time; time.sleep(60)"]
     connection = remote._Connection(deaf, bytes(1 << 20))
@@ -487,36 +459,6 @@ def test_a_removal_that_raises_hides_nothing_of_the_run(
     assert not (run.folder / "worker.lock").exists()
 
 
-@pytest.mark.parametrize("stop", ["cancel", "time limit"])
-def test_a_stalled_download_cannot_hold_up_a_stop(tmp_path: Path, stop: str) -> None:
-    """The review of #481: bringing the results back is supervised like the run itself,
-    so a cancel or the time limit ends a stalled download within the kill grace."""
-    target = remote_target(tmp_path, DummyAdapter(), "slowsend", kill_grace_s=0.5)
-    run = target.create(remote_document(), "base")
-    ending = threading.Thread(target=run.execute)
-    ending.start()
-    deadline = time.monotonic() + 30
-    while "remote worker ended" not in log_text(run):  # bound: the 30 s deadline
-        assert time.monotonic() < deadline
-        time.sleep(0.02)  # sleep: polling the log, with a deadline
-    asked = time.monotonic()
-    if stop == "cancel":
-        assert run.cancel()
-    else:  # the limit passes during the download, not before it
-        target.limits = Limits(time_s=0.001)
-    ending.join(20)
-    assert not ending.is_alive()
-    assert time.monotonic() - asked < 3.0
-    found = manifest(run)
-    assert found["state"] == ("cancelled" if stop == "cancel" else "failed")
-    if stop == "time limit":
-        assert found["error"]["code"] == "E192"
-    host_run = tmp_path / "host" / run.run_id
-    assert not (host_run / "1").exists()
-    assert processes_naming(str(host_run)) == []
-    assert not (run.folder / "worker.lock").exists()
-
-
 def test_a_connection_that_fails_to_set_up_kills_its_ssh(monkeypatch: pytest.MonkeyPatch) -> None:
     def no_descriptor(_: int) -> int:
         raise OSError("no descriptor left")
@@ -543,3 +485,56 @@ def test_a_download_past_its_timeout_fails_the_run(
     assert "the download took more than 0.5 s" in log_text(run)
     assert not (tmp_path / "host" / run.run_id / "1").exists()
     assert not (run.folder / "worker.lock").exists()
+
+
+#: Every phase of a remote run in which the host can stall (the review of #481): the
+#: stand-in host, the host's adapter, and the log line after which the stall has begun.
+PHASES: dict[str, tuple[str, str, str]] = {
+    "upload": ("deaf", "BigInput", "remote worker started"),
+    "follow": ("deaf", "DummyAdapter", "remote worker started"),
+    "download": ("slowsend", "DummyAdapter", "remote worker ended"),
+    "remove": ("deafstuck", "DummyAdapter", "remote worker started"),
+}
+
+
+@pytest.mark.parametrize("stop", ["cancel", "time limit"])
+@pytest.mark.parametrize("phase", list(PHASES))
+def test_a_stall_in_any_phase_cannot_hold_up_a_stop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase: str, stop: str
+) -> None:
+    """The host stalls in ``phase``; a cancel, or the time limit, ends the run within its
+    stop bound (``RemoteRun.stop_bound_s``: the cancel grace, three kill graces and
+    ``REMOVE_WHEN_STOPPED_S``) plus a margin for a loaded machine, with ssh reaped and the
+    lock released."""
+    destination, host_adapter, stalled = PHASES[phase]
+    monkeypatch.setenv("ITHAX_TEST_ADAPTER", "DummyAdapter")
+    adapter = BigInput() if host_adapter == "BigInput" else DummyAdapter()
+    target = remote_target(tmp_path, adapter, destination, cancel_grace_s=0.5, kill_grace_s=0.5)
+    run = target.create(remote_document(), "base")
+    assert isinstance(run, RemoteRun)
+    ending = threading.Thread(target=run.execute)
+    ending.start()
+    deadline = time.monotonic() + 30
+    while stalled not in log_text(run):  # bound: the 30 s deadline
+        assert time.monotonic() < deadline
+        time.sleep(0.02)  # sleep: polling the log, with a deadline
+    asked = time.monotonic()
+    if stop == "cancel":
+        assert run.cancel()
+    else:  # the limit passes now, in the stalled phase
+        target.limits = Limits(time_s=0.001)
+    ending.join(30)
+    assert not ending.is_alive()
+    took = time.monotonic() - asked
+    assert took < run.stop_bound_s() + STOP_MARGIN_S, (took, log_text(run))
+    found = manifest(run)
+    assert found["state"] == ("cancelled" if stop == "cancel" else "failed")
+    if stop == "time limit":
+        assert found["error"]["code"] == "E192"
+    assert processes_naming(str(tmp_path / "host" / run.run_id)) == []
+    assert not (run.folder / "worker.lock").exists()
+
+
+#: Room for a loaded machine above a stop's bound: the stand-in ssh is a Python process
+#: (one start-up, about 0.3 s alone and several times that under ``-n auto``).
+STOP_MARGIN_S = 3.0

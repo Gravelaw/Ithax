@@ -1092,3 +1092,64 @@ def test_the_ownership_check_finds_a_connection_outside_its_owner() -> None:
         "    connection = _Connection()\n"
     )
     assert ownership_escapes(source) == [8, 9]
+
+
+#: Where ``ithax.runs.remote`` may start and wait for an ssh child (the review of #481).
+CHILD_STARTS = {"_start"}
+CHILD_WAITS = {"_supervise"}
+
+
+def unsupervised_children(source: str) -> list[tuple[str, int, str]]:
+    """Each (function, line, what) in ``source`` that starts or waits for a child process
+    outside ``_start`` and ``_supervise``: ``Popen``, ``subprocess.run``, ``communicate``,
+    ``check_output``, ``call``, or ``.wait`` on a process."""
+    found: list[tuple[str, int, str]] = []
+
+    def visit(node: ast.AST, function: str) -> None:
+        if isinstance(node, ast.FunctionDef):
+            function = node.name
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            name = node.func.attr
+            receiver = ast.unparse(node.func.value)
+            if name == "Popen" and function not in CHILD_STARTS:
+                found.append((function, node.lineno, "Popen"))
+            if name in {"run", "call", "check_output", "check_call"} and receiver == "subprocess":
+                found.append((function, node.lineno, f"subprocess.{name}"))
+            if name == "communicate":
+                found.append((function, node.lineno, "communicate"))
+            if name == "wait" and "process" in receiver and function not in CHILD_WAITS:
+                found.append((function, node.lineno, f"{receiver}.wait"))
+        for child in ast.iter_child_nodes(node):
+            visit(child, function)
+
+    visit(ast.parse(source), "")
+    return found
+
+
+def test_every_ssh_child_of_a_remote_run_is_supervised() -> None:
+    """The review of #481: a wait on an ssh child that no cancel or limit reaches held a
+    cancelled run for 600 s. Every child starts in ``_start`` and is waited for only in
+    ``_supervise``, which a cancel, the time limit and its own limit end."""
+    source = (SRC / "runs" / "remote.py").read_text(encoding="utf-8")
+    assert unsupervised_children(source) == []
+
+
+def test_the_supervision_check_finds_each_way_around_it() -> None:
+    source = (
+        "def _start():\n"
+        "    return subprocess.Popen(c)\n"
+        "def _supervise(process):\n"
+        "    process.wait(1)\n"
+        "def elsewhere(self, event):\n"
+        "    subprocess.run(c)\n"
+        "    p = subprocess.Popen(c)\n"
+        "    p.communicate()\n"
+        "    self.process.wait()\n"
+        "    event.wait(1)\n"
+    )
+    assert [what for _, _, what in unsupervised_children(source)] == [
+        "subprocess.run",
+        "Popen",
+        "communicate",
+        "self.process.wait",
+    ]
