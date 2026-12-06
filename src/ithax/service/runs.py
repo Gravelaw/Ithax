@@ -38,6 +38,7 @@ from ithax.service.errors import ServiceError
 from ithax.service.events import Listener, until_closed
 from ithax.service.run_feed import Snapshot, progress_event, state_event
 from ithax.service.state import ServiceState, service_state
+from ithax.strict_json import unicode_text
 
 __all__ = ["NORMAL_CLOSURE", "StartRun", "router"]
 
@@ -50,17 +51,6 @@ ClientName = Annotated[Client, Depends(request_client)]
 NORMAL_CLOSURE = 1000
 
 
-def _unicode(value: str | None) -> str | None:
-    """``value`` when it is valid Unicode, which the run's files are written in; a lone
-    surrogate is refused (E184)."""
-    if value is not None:
-        try:
-            value.encode("utf-8")
-        except UnicodeEncodeError:
-            raise ValueError("not valid Unicode") from None
-    return value
-
-
 class StartRun(BaseModel):
     """The body of ``POST /v1/projects/{pid}/runs``."""
 
@@ -69,7 +59,7 @@ class StartRun(BaseModel):
     experiment_id: str | None = None
     target: str | None = None
 
-    _writable = field_validator("experiment_id", "target")(lambda value: _unicode(value))
+    _writable = field_validator("experiment_id", "target")(lambda value: unicode_text(value))
 
 
 @router.post("/projects/{pid}/runs", status_code=202)

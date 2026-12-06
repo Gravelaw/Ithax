@@ -623,6 +623,8 @@ SYSTEM_DYNAMICS_TYPES: Mapping[str, BlockType] = MappingProxyType(
         )
     }
 )
+#: Spec 5 "Statistic definitions": the statistics of a stepped domain's measure, in order.
+STEPPED_STATISTICS: tuple[str, ...] = ("final", "max", "min", "time_of_max", "mean")
 
 #: The component types of each domain that has components (spec 5 "New engine adapters":
 #: catalogues per domain, #437). `agent` gains its types with #439.

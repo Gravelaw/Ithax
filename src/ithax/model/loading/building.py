@@ -9,7 +9,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import replace
 from fractions import Fraction
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Literal
 
 from ithax.model.catalogue import (
     COMPONENT_TYPES,
@@ -86,6 +86,7 @@ from ithax.model.model import (
 from ithax.model.sd_expressions import SyntaxProblem
 from ithax.model.sd_expressions import parse as parse_expression
 from ithax.model.units import (
+    PHASE_1_UNITS,
     Dimension,
     Quantity,
     QuantityError,
@@ -361,11 +362,18 @@ class _Builder:
             )
             if kind is None:
                 continue
+            unit = self.parameter_unit(parameter_id, kind, raw)
+            if unit is False:
+                continue
             values: dict[str, ParameterValue | None] = {}
             for key in ("value", "min", "max"):
                 if key in raw:
                     values[key] = self.parameter_value(
-                        kind, raw[key], f"the '{key}' of parameter '{parameter_id}'", (*at, key)
+                        kind,
+                        raw[key],
+                        f"the '{key}' of parameter '{parameter_id}'",
+                        (*at, key),
+                        unit,
                     )
             value = values["value"]
             if value is None or any(item is None for item in values.values()):
@@ -377,15 +385,45 @@ class _Builder:
                 min=values.get("min"),
                 max=values.get("max"),
                 description=raw.get("description"),
+                unit=unit,
             )
 
+    def parameter_unit(
+        self, parameter_id: str, kind: str, raw: Mapping[str, Any]
+    ) -> str | Literal[False] | None:
+        """A parameter's ``unit`` (format 0.17; spec 5, #437): ``None`` when it has none,
+        ``False`` after an E123 (a unit on a parameter that is not a ``quantity``, or a
+        word that is not a unit of spec 1 "Quantities")."""
+        if "unit" not in raw:
+            return None
+        at = ("parameters", parameter_id, "unit")
+        if kind != "quantity":
+            self.issue(
+                "E123",
+                at,
+                f"Parameter '{parameter_id}' has a 'unit', but its 'type' is '{kind}'; only a "
+                "'quantity' parameter takes a unit.",
+                "Remove 'unit', or make the parameter a 'quantity'.",
+            )
+            return False
+        unit = self.word(
+            raw["unit"], tuple(PHASE_1_UNITS), f"the 'unit' of parameter '{parameter_id}'", at
+        )
+        return False if unit is None else unit
+
     def parameter_value(
-        self, kind: str, value: object, where: str, at: Sequence[Segment]
+        self,
+        kind: str,
+        value: object,
+        where: str,
+        at: Sequence[Segment],
+        unit: str | None = None,
     ) -> ParameterValue | None:
-        """A value of a parameter of type ``kind``. A ``quantity`` parameter is a time: time
-        is the only dimension with Phase 1 units (spec 1 "Quantities")."""
+        """A value of a parameter of type ``kind``. A ``quantity`` parameter is a time, or
+        of its ``unit``'s dimension when it names one (#437)."""
         if kind == "quantity":
-            return self.quantity(value, Dimension.TIME, where, at)
+            dimension = Dimension.TIME if unit is None else PHASE_1_UNITS[unit]
+            return self.quantity(value, dimension, where, at)
         return self.number(value, where, at, integer=kind == "integer")
 
     # --- components ---
@@ -892,6 +930,7 @@ class _Builder:
                     f"the value of '{parameter_id}' in scenario '{scenario_id}' of experiment "
                     f"'{experiment_id}'",
                     value_at,
+                    parameter.unit,
                 )
                 if converted is not None:
                     values[parameter_id] = converted

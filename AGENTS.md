@@ -65,6 +65,10 @@ that reads input, and say whether the shared helper was bypassed:
   text into one buffer rather than keeping each subtree's
   (`tests/model/test_sd_expressions.py::test_every_walker_takes_a_long_flat_expression`;
   PR #458, two findings);
+- a quantity's number shown in a message without its dimension, so a rate reads as a time
+  ("1 s below 2 s"): every message shows a quantity through
+  `ithax.model.validation._common._quantity_text`, which picks the text by `Dimension`
+  (`tests/model/test_parameter_units.py`; PR #461);
 - a quantity scaled by a unit's size by hand (`value * 3600`, `seconds / 60`), which
   overflows near 1e308 or turns a finite rate into "inf per hour" (helpers:
   `ithax.model.units.in_unit` and `UNIT_SIZES`; `inUnit` in `ui/src/results/display.ts`;
@@ -74,11 +78,27 @@ that reads input, and say whether the shared helper was bypassed:
   finite float: compute it exactly, with fractions, where floats cannot (the exact path of
   `ithax.engines.process.arrivals.RateSchedule`), and test it against the exact value across
   the whole float range (`tests/properties/test_arrival_inversion.py`; PR #373, five
-  findings). A check of whether such a result fits a float, in validation or an engine,
+  findings); a sum whose terms cancel is the same class, and a guard that picks a float
+  path for "safe" inputs misses it: compute such a statistic exactly every time and round
+  once (`ithax.engines.stepped.time_average`; `tests/properties/test_time_average.py`
+  requires the correctly rounded value; PR #460, two findings). A check of whether such a
+  result fits a float, in validation or an engine,
   goes through `ithax.model.exact` so the two agree (`tests/test_conventions.py` flags
   `fsum` and an `isfinite` of arithmetic in `model/validation`);
 - lone surrogate strings, JSON `null` where an object is expected, duplicate keys, and keys
   such as `constructor` in the interface (helper: `ithax.strict_json.read_json`);
+- text from a multipart form (a file name, a part's value): it skips the JSON reader's
+  Unicode checks, and a charset such as UTF-7 decodes to a lone surrogate; every such value
+  goes through `ithax.service.form_text.form_text` first, and any text is checked with
+  `ithax.strict_json.is_unicode`, never by catching `UnicodeEncodeError` by hand
+  (`tests/test_conventions.py`, `tests/properties/test_form_text_never_raises.py`; PR #480);
+- a rule applied in two places: a data file's name rule lives only in
+  `ithax.model.data_files.file_name_problem` (judged after NFC; the route caps only the form,
+  and data paths are joined from the stored name), and a temporary file's name only in
+  `ithax.files` (`temporary_path`, `is_temporary`, which also takes the files named after a
+  temporary, such as SQLite's journals; tested against real SQLite writes in
+  `tests/sqlite_leftovers.py`); `tests/test_conventions.py` refuses a
+  second copy of either (PR #480);
 - Windows paths without a drive, symlink or junction aliases, `..` after a link
   (helper: `ithax.service.paths.canonical`);
 - loops that never check for cancellation; waits with no time limit: every `join`, `wait`,

@@ -17,10 +17,12 @@ import pytest
 
 from ithax.model import data_files
 from ithax.model.data_files import (
+    MAX_NAME_BYTES,
     PREVIEW_RECORDS,
     UnreadableData,
     file_format,
     file_name_problem,
+    normal_file_name,
     read_table,
 )
 
@@ -57,10 +59,34 @@ def refused(raw: bytes, form: str = "csv") -> UnreadableData:
 
 
 @pytest.mark.parametrize(
-    "name", ["times.csv", "Times.CSV", "March 2026 arrivals.xlsx", "a_b-c.d.csv", "9.xlsx"]
+    "name",
+    [
+        "times.csv",
+        "Times.CSV",
+        "March 2026 arrivals.xlsx",
+        "a_b-c.d.csv",
+        "9.xlsx",
+        # Letters and digits of any script (#260, M6-54), composed or not.
+        "zeit\u00e4.csv",
+        "zeita\u0308.csv",
+        "\u00c9t\u00e9 2026.xlsx",
+        "\u65e5\u672c.csv",
+        "\u0645\u0644\u0641.csv",
+        # Combining marks, which NFC does not compose (review of PR #479): Devanagari
+        # (vowel sign U+0947), Thai and Arabic with harakat.
+        "\u0921\u0947\u091f\u093e.csv",
+        "\u0e02\u0e49\u0e2d\u0e21\u0e39\u0e25.csv",
+        "\u0645\u064e\u0644\u064e\u0641.csv",
+    ],
 )
 def test_a_good_file_name_is_accepted(name: str) -> None:
     assert file_name_problem(name) is None
+
+
+def test_a_name_is_kept_composed() -> None:
+    """macOS hands over a decomposed name (e + U+0301); the stored name is NFC (#260)."""
+    assert normal_file_name("zeita\u0308.csv") == "zeit\u00e4.csv"
+    assert normal_file_name("times.csv") == "times.csv"
 
 
 @pytest.mark.parametrize(
@@ -83,7 +109,14 @@ def test_a_good_file_name_is_accepted(name: str) -> None:
         "C:\\data\\times.csv",
         "/etc/times.csv",
         "t\x00.csv",
-        "zeit\u00e4.csv",
+        # No control, format or other space character, nor a mark first (#260).
+        "a\u200bb.csv",
+        "a\u00a0b.csv",
+        "a\u202eb.csv",
+        "\u0308a.csv",
+        "a\tb.csv",
+        "a:b.csv",
+        "a*b.csv",
         "con.csv",
         "NUL.xlsx",
         "com1.csv",
@@ -99,6 +132,23 @@ def test_a_name_that_could_leave_data_or_clash_on_windows_is_refused(name: str) 
 
 def test_a_name_of_one_hundred_characters_is_the_longest() -> None:
     assert file_name_problem("a" * 96 + ".csv") is None
+
+
+def test_a_name_is_at_most_two_hundred_utf_8_bytes() -> None:
+    """Review of PR #480: 84 characters can be 244 bytes, past what a file system takes
+    once anything is appended; a name is also at most MAX_NAME_BYTES in UTF-8."""
+    at_limit = "\u65e5" * 65 + "a.csv"  # 195 + 5 = 200 bytes
+    assert len(at_limit.encode("utf-8")) == MAX_NAME_BYTES == 200
+    assert file_name_problem(at_limit) is None
+    over = "\u65e5" * 65 + "ab.csv"
+    assert len(over.encode("utf-8")) == 201
+    problem = file_name_problem(over)
+    assert problem is not None and "200 bytes" in problem
+    # At the character limit, made of four-byte letters (U+20000, a CJK letter).
+    four = "\U00020000" * 96 + ".csv"
+    assert len(four) == 100
+    four_problem = file_name_problem(four)
+    assert four_problem is not None and "bytes" in four_problem
 
 
 def test_the_format_follows_the_extension_in_any_case() -> None:

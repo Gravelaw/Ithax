@@ -27,11 +27,13 @@ Two ways in, both platform-neutral (spec 3 "Architecture": no fork-only process 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import multiprocessing
+import signal
 import sys
 import time
 import traceback
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from multiprocessing.connection import Connection
 from pathlib import Path
 from typing import TextIO
@@ -51,8 +53,10 @@ __all__ = [
     "FileCancelToken",
     "WatchedToken",
     "child_main",
+    "interrupts_held",
     "main",
     "parent_alive",
+    "release_interrupts",
 ]
 
 #: The file whose presence in ``workdir`` cancels a remote or cluster run.
@@ -111,6 +115,32 @@ class WatchedToken:
         return self._token.is_set() or not self._alive()
 
 
+@contextlib.contextmanager
+def interrupts_held() -> Iterator[None]:
+    """Around starting a worker: SIGINT is blocked in this thread, so the worker starts with
+    it blocked, and one sent to it before ``release_interrupts`` waits, pending (#459).
+    Python turns SIGINT into ``KeyboardInterrupt``, which code can swallow (a weakref
+    callback while the spawned worker imports its adapter does), so the worker would go on
+    and fail later with an unrelated error. Without ``pthread_sigmask`` (Windows) nothing
+    is held."""
+    if not hasattr(signal, "pthread_sigmask"):  # pragma: no cover - Windows
+        yield
+        return
+    previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})
+    try:
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+
+
+def release_interrupts() -> None:
+    """In the worker, first: SIGINT takes the system's default action, ending the worker as
+    SIGTERM and SIGHUP do, and is unblocked, so one held since the start ends it now."""
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    if hasattr(signal, "pthread_sigmask"):  # Windows has neither the mask nor the hold
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT})
+
+
 def child_main(
     adapter_class: Callable[[], EngineAdapter],
     workdir: str,
@@ -120,8 +150,10 @@ def child_main(
 ) -> None:
     """The spawned worker's body: runs the adapter in ``workdir`` and reports through
     ``connection``, which it closes. It leads a process group of its own, which the
-    service stops with it (``ithax.runs.groups``, #316)."""
+    service stops with it (``ithax.runs.groups``, #316). A SIGINT ends it as SIGTERM does,
+    never as an exception that code might swallow (``release_interrupts``, #459)."""
     lead_group()
+    release_interrupts()
     try:
 
         def report(progress: Progress) -> None:

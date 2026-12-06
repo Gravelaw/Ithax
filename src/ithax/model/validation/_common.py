@@ -24,12 +24,13 @@ from ithax.model.model import (
     Distribution,
     Endpoint,
     Model,
+    Parameter,
     ParameterValue,
     ParamRef,
     Scalar,
     SettingValue,
 )
-from ithax.model.units import UNIT_SIZES, Dimension, Quantity, in_unit
+from ithax.model.units import PHASE_1_UNITS, UNIT_SIZES, Dimension, Quantity, in_unit
 
 Segment = str | int
 
@@ -102,6 +103,8 @@ class _Slot:
     value: Scalar
     expects: Expects
     spec: SettingSpec | None  # the setting, for its minimum; None for a distribution field
+    #: What a ``quantity`` place takes: a time, or a rate (an agent transition's ``rate``).
+    dimension: Dimension = Dimension.TIME
 
 
 @dataclass(frozen=True)
@@ -144,7 +147,8 @@ def _setting_values(
                 if spec.integer
                 else "number"
             )
-            slots.append(_Slot(at, where, component.id, value, expects, spec))
+            dimension = spec.dimension or Dimension.TIME
+            slots.append(_Slot(at, where, component.id, value, expects, spec, dimension))
         elif spec.kind is SettingKind.DISTRIBUTION:
             assert isinstance(value, Distribution) and spec.dimension is not None
             uses.append(_Use(at, where, component.id, value, spec.dimension))
@@ -202,6 +206,7 @@ def _field_slots(
             value,
             "number" if plain else "quantity",
             None,
+            dimension,
         )
     for number, value in enumerate(distribution.values or ()):
         yield _Slot(
@@ -211,15 +216,29 @@ def _field_slots(
             value,
             "number" if dimension is Dimension.DIMENSIONLESS else "quantity",
             None,
+            dimension,
         )
 
 
-def _fits(model: Model, value: Scalar, expects: Expects) -> bool:
-    """False for a reference to an unknown parameter or one of a type that does not fit."""
+def _fits(
+    model: Model, value: Scalar, expects: Expects, dimension: Dimension = Dimension.TIME
+) -> bool:
+    """False for a reference to an unknown parameter or one of a type that does not fit,
+    or a ``quantity`` parameter whose dimension is not ``dimension`` (#437)."""
     if not isinstance(value, ParamRef):
         return True
     parameter = model.parameters.get(value.parameter)
-    return parameter is not None and parameter.type in _FITS[expects]
+    return (
+        parameter is not None
+        and parameter.type in _FITS[expects]
+        and (expects != "quantity" or parameter_dimension(parameter) is dimension)
+    )
+
+
+def parameter_dimension(parameter: Parameter) -> Dimension:
+    """What a ``quantity`` parameter's values are: a time, or its ``unit``'s dimension
+    (format 0.17; #437)."""
+    return Dimension.TIME if parameter.unit is None else PHASE_1_UNITS[parameter.unit]
 
 
 def _first_by_id(components: Sequence[Component]) -> dict[str, Component]:
@@ -318,13 +337,20 @@ def _duration(seconds: Fraction | float, digits: int = 4) -> str:
     return f"{value:.{digits}g} s"
 
 
-def _shown(value: int | float, expects: Expects) -> str:
-    return _time_text(value) if expects == "quantity" else _number_text(value)
+def _quantity_text(magnitude: int | float, dimension: Dimension) -> str:
+    """A quantity in SI units as a message shows it, by its dimension: a rate per hour,
+    a time in the largest unit that holds it (review of PR #461: a rate was shown as a
+    time). Every message that shows a quantity's number goes through here."""
+    return _rate_text(magnitude) if dimension is Dimension.RATE else _time_text(magnitude)
+
+
+def _shown(value: int | float, expects: Expects, dimension: Dimension = Dimension.TIME) -> str:
+    return _quantity_text(value, dimension) if expects == "quantity" else _number_text(value)
 
 
 def _value_text(value: ParameterValue) -> str:
     if isinstance(value, Quantity):
-        return _time_text(value.magnitude)
+        return _quantity_text(value.magnitude, value.dimension)
     return _number_text(value)
 
 
