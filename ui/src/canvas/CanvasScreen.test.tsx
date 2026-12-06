@@ -557,6 +557,41 @@ describe("validation and Run", () => {
     expect(within(toolbar).getByRole("combobox", { name: "Experiment" })).toHaveValue("base");
   });
 
+  it("chooses the run's fidelity beside Run (issue 416)", async () => {
+    const { fake, service, toolbar, user } = renderCanvas();
+    await settled(toolbar);
+    const fidelity = within(toolbar).getByRole("combobox", { name: "Fidelity" });
+    expect(fidelity).toHaveValue("standard");
+    expect(
+      within(fidelity)
+        .getAllByRole("option")
+        .map((item) => item.textContent),
+    ).toEqual(["Standard", "Sketch (preview)"]);
+    await user.selectOptions(fidelity, "sketch");
+    await settled(toolbar);
+    expect(sentEdits(fake).at(-1)).toEqual([
+      { edit: "set_path", path: "/run/fidelity", value: "sketch" },
+    ]);
+    expect(service.model.run).toEqual({ target: "local", fidelity: "sketch" });
+    await user.selectOptions(fidelity, "standard");
+    await settled(toolbar);
+    expect(service.model.run).toEqual({ target: "local", fidelity: "standard" });
+  });
+
+  it("writes the run object whole when the model has none (issue 416)", async () => {
+    const model = coffeeShop();
+    delete model.run;
+    const { fake, toolbar, user } = renderCanvas({ model });
+    await settled(toolbar);
+    const fidelity = within(toolbar).getByRole("combobox", { name: "Fidelity" });
+    expect(fidelity).toHaveValue("standard");
+    await user.selectOptions(fidelity, "sketch");
+    await settled(toolbar);
+    expect(sentEdits(fake).at(-1)).toEqual([
+      { edit: "set_path", path: "/run", value: { target: "local", fidelity: "sketch" } },
+    ]);
+  });
+
   it("takes nothing else while the start awaits its answer, and shows a refusal", async () => {
     const { fake, go, toolbar, user } = renderCanvas();
     fake.answer(
