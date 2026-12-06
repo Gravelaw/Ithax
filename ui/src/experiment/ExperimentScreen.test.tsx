@@ -341,6 +341,29 @@ describe("objectives, constraints and the search", () => {
     expect(screen.queryByText(/Kim and Nelson/)).toBeNull();
   });
 
+  it("sets and clears the search's indifference zone (issue 416)", async () => {
+    const model = coffeeShop();
+    model.objectives = [{ id: "wait", metric: "till.wait.mean", sense: "minimize" }];
+    const experiment = model.experiments?.[0];
+    if (!experiment) throw new Error("the model has an experiment");
+    experiment.search = { objective: "wait" };
+    const { fake, service, toolbar, user } = renderScreen(model);
+    await screen.findByRole("heading", { name: "base" });
+    await settled(toolbar);
+    await user.type(box("Indifference zone (optional)"), "30 s{Enter}");
+    await settled(toolbar);
+    expect(service.model.experiments?.[0]?.search).toEqual({
+      objective: "wait",
+      indifference_zone: "30 s",
+    });
+    await user.clear(box("Indifference zone (optional)"));
+    await user.type(box("Indifference zone (optional)"), "{Enter}");
+    await settled(toolbar);
+    expect(lastEdits(fake)).toEqual([
+      { edit: "remove_path", path: "/experiments/0/search/indifference_zone" },
+    ]);
+  });
+
   it("turns the search on and sets its objective, budget, repeat runs and parameters", {
     timeout: 20_000,
   }, async () => {
