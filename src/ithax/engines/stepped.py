@@ -17,13 +17,16 @@ replications and its summary apply unchanged.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 
 import numpy as np
 import pyarrow as pa
 
 from ithax.model.catalogue import STEPPED_STATISTICS
+from ithax.model.exact import reported
 
 __all__ = [
     "REPLICATIONS_SCHEMA",
@@ -31,6 +34,7 @@ __all__ = [
     "Series",
     "replications_table",
     "statistics",
+    "time_average",
     "timeseries_table",
 ]
 
@@ -80,15 +84,57 @@ def statistics(
     kept = times >= warmup_s
     times, series = times[kept], series[kept]
     top = int(np.argmax(series))  # the first index of the largest value
-    span = float(times[-1] - times[0])
-    mean = float(np.trapezoid(series, times)) / span if span > 0 else float(series[0])
     return {
         "final": float(series[-1]),
         "max": float(series[top]),
         "min": float(np.min(series)),
         "time_of_max": float(times[top]),
-        "mean": mean,
+        "mean": time_average(times, series),
     }
+
+
+#: Values and step widths inside this range give a mean as accurate in floats as exactly;
+#: outside it, a weight or a half-sum can lose digits among the subnormals, so the mean is
+#: computed exactly (review of PR #460).
+_SAFE_LOW, _SAFE_HIGH = 1e-150, 1e150
+
+
+def time_average(times: np.ndarray, values: np.ndarray) -> float:
+    """The trapezoid-rule time average of ``values`` at ``times``: the sum over each
+    interval of its width times the mean of its two ends, over the whole span.
+
+    Written as weights (each width over the span, at most 1) times half-sums, so no sum
+    or product exceeds the largest value, and a finite answer never overflows. When a value
+    or a width is outside 1e-150 to 1e150, where floats would lose digits, it is computed
+    exactly with fractions (review of PR #460: a finite mean once came out infinite or 0).
+    A single sample, or a span of 0 s, is its first value."""
+    span = float(times[-1] - times[0])
+    if span <= 0:
+        return float(values[0])
+    widths = np.diff(times)
+    magnitudes = np.abs(np.concatenate((values, widths)))
+    nonzero = magnitudes[magnitudes > 0]
+    if np.all(np.isfinite(values)) and (
+        nonzero.size == 0 or (nonzero.min() >= _SAFE_LOW and nonzero.max() <= _SAFE_HIGH)
+    ):
+        halves = values[:-1] / 2 + values[1:] / 2
+        return float(np.sum(widths / span * halves))
+    return _exact_average(times, values)
+
+
+def _exact_average(times: np.ndarray, values: np.ndarray) -> float:
+    """``time_average`` in fractions; a value that is not finite gives NaN, and an average
+    beyond the floats its signed infinity (it cannot be one: it lies within the values)."""
+    if not np.all(np.isfinite(values)):
+        return math.nan
+    points = [Fraction(float(time)) for time in times]
+    levels = [Fraction(float(value)) for value in values]
+    total = sum(
+        (points[i + 1] - points[i]) * (levels[i] + levels[i + 1]) for i in range(len(points) - 1)
+    )
+    average = reported(total / (2 * (points[-1] - points[0])))
+    assert average is not None  # an average lies within the values, all finite floats
+    return average
 
 
 def _statistic_unit(statistic: str, unit: str) -> str:

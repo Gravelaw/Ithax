@@ -62,3 +62,11 @@ def test_the_tables_follow_spec_1s_layout() -> None:
         "value": 4.0,
         "unit": "1",
     }
+
+
+def test_a_finite_mean_stays_finite_and_exact_across_the_floats() -> None:
+    """Review of PR #460: the trapezoid integral overflowed (1e200 s at 1e200) or
+    underflowed (1e-200 s at 1e-200) where the mean is a plain finite float."""
+    assert statistics([0.0, 1e200], [1e200, 1e200], 0.0)["mean"] == 1e200
+    assert statistics([0.0, 1e-200], [1e-200, 1e-200], 0.0)["mean"] == 1e-200
+    assert statistics([0.0, 1.0, 2.0], [1.7e308, -1.7e308, 1.7e308], 0.0)["mean"] == 0.0
