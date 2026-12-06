@@ -7,6 +7,7 @@ time refuses a rate parameter, and the reverse (E152).
 
 import copy
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -101,3 +102,49 @@ def test_a_unit_in_an_older_minor_is_e100_and_an_edit_raises_the_file() -> None:
     assert [(issue.code, issue.path) for issue in found] == [("E100", "/parameters/contact/unit")]
     assert "arrived in format version 0.17" in found[0].message
     assert newer_minor(document) == "17"
+
+
+@pytest.mark.parametrize(
+    ("change", "path", "shown"),
+    [
+        # Review of PR #461: a rate's bounds were shown as times ("1 s below 2 s").
+        (
+            lambda d: d["parameters"]["contact"].update(value="1 1/s", min="2 1/s"),
+            "/parameters/contact/value",
+            ["3600 per hour", "7200 per hour"],
+        ),
+        (
+            lambda d: d["parameters"]["contact"].update(min="2 1/d", max="1 1/d"),
+            "/parameters/contact/min",
+            ["0.08333 per hour", "0.04167 per hour"],
+        ),
+        (
+            lambda d: (
+                d["parameters"]["contact"].update(max="1 1/d"),
+                d["experiments"][0].update(scenarios=[{"id": "busy", "set": {"contact": "2 1/d"}}]),
+            ),
+            "/experiments/0/scenarios/0/set/contact",
+            ["0.08333 per hour", "0.04167 per hour"],
+        ),
+    ],
+)
+def test_e151_shows_a_rate_parameter_as_a_rate(change: Any, path: str, shown: list[str]) -> None:
+    document = coffee(unit="1/d")
+    change(document)
+    [issue] = [issue for issue in issues(document) if issue.code == "E151"]
+    assert issue.path == path
+    for text in shown:
+        assert text in issue.message, issue.message
+    assert re.search(r"\d (s|min|h|d)\b", issue.message) is None, issue.message
+
+
+def test_every_quantity_text_follows_its_dimension() -> None:
+    """The one formatter for a quantity's number (``_quantity_text``) covers every
+    dimension a quantity can have, so the next message cannot show one as another."""
+    from ithax.model.validation._common import _quantity_text, _shown, _value_text
+
+    for dimension in Dimension:
+        text = _value_text(Quantity(2.0, dimension))
+        assert text == _quantity_text(2.0, dimension) == _shown(2.0, "quantity", dimension)
+    assert _quantity_text(2.0, Dimension.RATE) == "7200 per hour"
+    assert _quantity_text(120.0, Dimension.TIME) == "2 min"

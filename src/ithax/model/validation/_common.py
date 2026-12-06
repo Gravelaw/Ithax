@@ -337,13 +337,20 @@ def _duration(seconds: Fraction | float, digits: int = 4) -> str:
     return f"{value:.{digits}g} s"
 
 
-def _shown(value: int | float, expects: Expects) -> str:
-    return _time_text(value) if expects == "quantity" else _number_text(value)
+def _quantity_text(magnitude: int | float, dimension: Dimension) -> str:
+    """A quantity in SI units as a message shows it, by its dimension: a rate per hour,
+    a time in the largest unit that holds it (review of PR #461: a rate was shown as a
+    time). Every message that shows a quantity's number goes through here."""
+    return _rate_text(magnitude) if dimension is Dimension.RATE else _time_text(magnitude)
+
+
+def _shown(value: int | float, expects: Expects, dimension: Dimension = Dimension.TIME) -> str:
+    return _quantity_text(value, dimension) if expects == "quantity" else _number_text(value)
 
 
 def _value_text(value: ParameterValue) -> str:
     if isinstance(value, Quantity):
-        return _time_text(value.magnitude)
+        return _quantity_text(value.magnitude, value.dimension)
     return _number_text(value)
 
 

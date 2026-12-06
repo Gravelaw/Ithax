@@ -65,6 +65,10 @@ that reads input, and say whether the shared helper was bypassed:
   text into one buffer rather than keeping each subtree's
   (`tests/model/test_sd_expressions.py::test_every_walker_takes_a_long_flat_expression`;
   PR #458, two findings);
+- a quantity's number shown in a message without its dimension, so a rate reads as a time
+  ("1 s below 2 s"): every message shows a quantity through
+  `ithax.model.validation._common._quantity_text`, which picks the text by `Dimension`
+  (`tests/model/test_parameter_units.py`; PR #461);
 - a quantity scaled by a unit's size by hand (`value * 3600`, `seconds / 60`), which
   overflows near 1e308 or turns a finite rate into "inf per hour" (helpers:
   `ithax.model.units.in_unit` and `UNIT_SIZES`; `inUnit` in `ui/src/results/display.ts`;

@@ -379,10 +379,10 @@ def _slot_issues(model: Model, slots: Sequence[_Slot]) -> list[Issue]:
         bounded = spec is not None and (spec.minimum is not None or spec.maximum is not None)
         if spec is None or not bounded:
             continue
-        rule = _range_rule(spec, slot.expects)
+        rule = _range_rule(spec, slot.expects, slot.dimension)
         failure = _first_failure(model, [slot.value], _within(spec))
         if failure is not None:
-            shown = _shown(failure[0][0], slot.expects)
+            shown = _shown(failure[0][0], slot.expects, slot.dimension)
             issues.append(
                 _issue(
                     "E123",
@@ -410,7 +410,8 @@ def _beyond_floats(model: Model, slot: _Slot) -> Issue | None:
     return _issue(
         "E123",
         slot.at,
-        f"{_sentence(slot.where)} is {_shown(failure[0][0], slot.expects)}{failure[1]}, beyond "
+        f"{_sentence(slot.where)} is {_shown(failure[0][0], slot.expects, slot.dimension)}"
+        f"{failure[1]}, beyond "
         "the largest number a float holds (about 1.8e308).",
         "Use a number below 1.8e308.",
         slot.component,
@@ -540,14 +541,14 @@ def _within(spec: SettingSpec) -> Callable[[list[int | float]], bool]:
     return lambda numbers: low(numbers) and below(numbers[0])
 
 
-def _range_rule(spec: SettingSpec, expects: Expects) -> str:
+def _range_rule(spec: SettingSpec, expects: Expects, dimension: Dimension) -> str:
     """The range a setting takes, as a message says it: ``at least 0 and below 1``."""
     parts: list[str] = []
     if spec.minimum is not None:
-        bound = _shown(spec.minimum, expects)
+        bound = _shown(spec.minimum, expects, dimension)
         parts.append(f"above {bound}" if spec.exclusive_minimum else f"at least {bound}")
     if spec.maximum is not None:
-        bound = _shown(spec.maximum, expects)
+        bound = _shown(spec.maximum, expects, dimension)
         parts.append(f"below {bound}" if spec.exclusive_maximum else f"at most {bound}")
     return " and ".join(parts)
 
