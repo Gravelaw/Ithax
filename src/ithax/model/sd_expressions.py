@@ -371,25 +371,69 @@ def render(
 ) -> str:
     """``expression`` as an XMILE 1.0 equation: each id through ``name`` (the adapter's
     ``c_<id>``), each parameter as the number ``parameter`` gives, ``time`` as ``TIME``.
-    Every operation is parenthesised, so XMILE's own precedence never decides."""
 
-    def text(node: Expr | Comparison) -> str:
-        if isinstance(node, Number):
-            return repr(node.value)
-        if isinstance(node, Name):
-            return name(node.id)
-        if isinstance(node, Param):
-            return f"({parameter(node.id)!r})"
-        if isinstance(node, Time):
-            return "TIME"
-        if isinstance(node, Negate):
-            return f"(-{text(node.operand)})"
-        if isinstance(node, Binary | Comparison):
-            op = _XMILE_COMPARISONS.get(node.op, node.op)
-            return f"({text(node.left)} {op} {text(node.right)})"
-        if node.function == "if_then_else":
-            condition, then, otherwise = (text(argument) for argument in node.arguments)
-            return f"(IF {condition} THEN {then} ELSE {otherwise})"
-        return f"{node.function.upper()}({', '.join(text(a) for a in node.arguments)})"
+    Every operand that is an operation is parenthesised, so XMILE's own precedence never
+    decides, except the left operand of a chain of ``+`` and ``-`` or of ``*`` and ``/``,
+    which reads the same either way: ``a + b - c`` stays flat, so a long sum is not
+    nested once per term. The tree is walked with a stack, not by recursion, since a flat
+    sum of many terms is a deep tree (review of PR #458)."""
+    texts: dict[int, tuple[str, str]] = {}  # node id -> (text, its group, "" for none)
+    stack: list[tuple[Expr | Comparison, bool]] = [(expression, False)]
+    while stack:  # bound: each node is pushed twice, once before and once after its children
+        node, ready = stack.pop()
+        if not ready:
+            stack.append((node, True))
+            stack += [(child, False) for child in _children(node)]
+            continue
+        parts = [texts[id(child)] for child in _children(node)]
+        texts[id(node)] = _node_text(node, parts, name, parameter)
+    return texts[id(expression)][0]
 
-    return text(expression)
+
+_GROUPS = {"+": "add", "-": "add", "*": "mul", "/": "mul", "^": "pow"}
+
+
+def _children(node: Expr | Comparison) -> tuple[Expr | Comparison, ...]:
+    if isinstance(node, Negate):
+        return (node.operand,)
+    if isinstance(node, Binary | Comparison):
+        return (node.left, node.right)
+    if isinstance(node, Call):
+        return node.arguments
+    return ()
+
+
+def _wrapped(part: tuple[str, str]) -> str:
+    return f"({part[0]})" if part[1] else part[0]
+
+
+def _node_text(
+    node: Expr | Comparison,
+    parts: Sequence[tuple[str, str]],
+    name: Callable[[str], str],
+    parameter: Callable[[str], float],
+) -> tuple[str, str]:
+    """One node's XMILE text from its children's, and its group: the operation a parent
+    must parenthesise it for ("" for a term that needs no parentheses)."""
+    if isinstance(node, Number):
+        return repr(node.value), ""
+    if isinstance(node, Name):
+        return name(node.id), ""
+    if isinstance(node, Param):
+        return f"({parameter(node.id)!r})", ""
+    if isinstance(node, Time):
+        return "TIME", ""
+    if isinstance(node, Negate):
+        return f"(-{_wrapped(parts[0])})", ""
+    if isinstance(node, Binary):
+        group = _GROUPS[node.op]
+        left = parts[0][0] if parts[0][1] == group != "pow" else _wrapped(parts[0])
+        return f"{left} {node.op} {_wrapped(parts[1])}", group
+    if isinstance(node, Comparison):
+        op = _XMILE_COMPARISONS[node.op]
+        return f"{_wrapped(parts[0])} {op} {_wrapped(parts[1])}", "cmp"
+    assert isinstance(node, Call)
+    if node.function == "if_then_else":
+        condition, then, otherwise = (_wrapped(part) for part in parts)
+        return f"(IF {condition} THEN {then} ELSE {otherwise})", ""
+    return f"{node.function.upper()}({', '.join(part[0] for part in parts)})", ""

@@ -127,8 +127,39 @@ def test_render_writes_xmile() -> None:
     assert isinstance(expression, Binary)
     text = render(expression, lambda id_: f"c_{id_}", {"k": 4.0}.__getitem__)
     assert text == (
-        "(((-(c_a ^ 2.0)) / (4.0)) + (IF (TIME <> 3.0) THEN MIN(c_a, c_b) ELSE LN(ABS(c_b))))"
+        "((-(c_a ^ 2.0)) / (4.0)) + (IF (TIME <> 3.0) THEN MIN(c_a, c_b) ELSE LN(ABS(c_b)))"
     )
+
+
+@pytest.mark.parametrize(
+    ("text", "xmile"),
+    [
+        ("a - b - c", "a - b - c"),
+        ("a - (b - c)", "a - (b - c)"),
+        ("a / b * c", "a / b * c"),
+        ("a / (b * c)", "a / (b * c)"),
+        ("a * b + c", "(a * b) + c"),
+        ("a + b * c", "a + (b * c)"),
+        ("a ^ b ^ c", "a ^ (b ^ c)"),
+        ("(a ^ b) ^ c", "(a ^ b) ^ c"),
+        ("-(a + b)", "(-(a + b))"),
+        ("if_then_else(a + 1 > b, a + b, -a)", "(IF ((a + 1.0) > b) THEN (a + b) ELSE (-a))"),
+    ],
+)
+def test_render_keeps_the_tree_s_grouping(text: str, xmile: str) -> None:
+    """Only a chain's left operand goes unparenthesised; every other operation is grouped,
+    so XMILE's precedence never decides."""
+    expression = tree(text)
+    assert isinstance(expression, Binary | Negate | Call)
+    assert render(expression, str, float) == xmile
+
+
+def test_render_writes_a_long_sum_flat_without_recursion() -> None:
+    """Review of PR #458: a valid 10,000-term sum is a deep tree, which a recursive render
+    could not walk."""
+    expression = tree(" + ".join(["a"] * 10_000))
+    assert isinstance(expression, Binary)
+    assert render(expression, str, float) == " + ".join(["a"] * 10_000)
 
 
 @given(st.text(alphabet="ab$_()+-*/^,<>=! 0123456789.eE\tmintfhlsxp", max_size=60))
