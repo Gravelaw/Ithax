@@ -20,7 +20,7 @@ from fractions import Fraction
 
 from ithax.model.units import UNIT_SIZES, in_unit
 
-__all__ = ["figures", "percent", "quantity", "value_text"]
+__all__ = ["STATISTICS", "figures", "metric_phrase", "percent", "quantity", "value_text"]
 
 # Phase 1 time units above the second, largest first (their sizes: ``UNIT_SIZES``).
 _LARGER_TIME_UNITS = ("d", "h", "min")
@@ -108,3 +108,39 @@ def value_text(metric: str, value: float, unit: str, *, like: float | None = Non
     if unit == "1" and metric.endswith(_FRACTIONS):
         return f"{scaled(value, 100)}%"
     return quantity(value, unit, like=like)
+
+
+#: A statistic in words, as the interface's Results name it (``ui/src/results/display.ts``
+#: ``STATISTICS``; ``tests/findings/test_display.py`` keeps the two equal; #91, #419).
+STATISTICS: dict[str, str] = {
+    "wait.mean": "average wait",
+    "utilization": "busy share",
+    "throughput": "throughput",
+    "cycle_time.mean": "average time in the system",
+    "availability": "availability",
+    "scheduled_fraction": "scheduled share",
+    "queue_length.mean": "average queue length",
+    "queue_length.max": "longest queue",
+    "stock.mean": "average stock",
+    "stockouts": "stockouts",
+    "orders": "orders placed",
+    "reneged": "left the queue",
+    "created": "items created",
+    "count": "items finished",
+    "discarded": "items discarded",
+    "wip.mean": "average items in the system",
+    "queue_length": "queue length",
+    "stock": "stock",
+    "wip": "items in the system",
+}
+
+
+def metric_phrase(metric: str) -> str:
+    """A metric in a sentence, as the interface's ``metricPhrase`` writes it: its statistic,
+    then "at" its component ("the average wait at till"); a whole-model metric has no place
+    ("the average items in the system"); a name with no statistic as it is (#419)."""
+    component, dot, statistic = metric.partition(".")
+    if not dot:
+        return metric
+    words = STATISTICS.get(statistic, statistic.replace(".", " ").replace("_", " "))
+    return f"the {words}" if component == "model" else f"the {words} at {component}"

@@ -42,6 +42,16 @@ const FRACTIONS = [".utilization", ".availability", ".scheduled_fraction"];
 /** Shown for a mean or half-width that `summary.json` gives as `null` (undefined). */
 export const UNDEFINED = "not defined";
 
+/**
+ * A limit's room left: 0 for a fully used one, whose slack is within the solver's tolerance
+ * (spec 2 "Slack and tight": |slack| ≤ 10⁻⁶), so SCIP's -0.000000795 is not shown (issue
+ * 423); else the slack to four figures.
+ */
+export function roomText(limit: { tight: boolean; slack: number | null }): string {
+  if (limit.slack === null) return UNDEFINED;
+  return limit.tight ? "0" : figures(limit.slack, 4);
+}
+
 /** Shown for a limit's `dual` that the solve does not give: an integer or nonlinear plan. */
 export const NO_DUAL = "not given";
 

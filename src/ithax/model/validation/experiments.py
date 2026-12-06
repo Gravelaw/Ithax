@@ -5,6 +5,8 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
+from fractions import Fraction
 from types import MappingProxyType
 
 from ithax.model.catalogue import (
@@ -171,6 +173,33 @@ def _zone_issues(model: Model, search: Search, at: tuple[Segment, ...], name: st
     ]
 
 
+@dataclass(frozen=True)
+class CompareTimes:
+    """An experiment's times as its checks compare them (``compared_times``)."""
+
+    length: Fraction | float
+    warmup: Fraction | float
+    record_interval: Fraction | float
+    time_step: Fraction | float | None
+
+
+def compared_times(experiment: Experiment) -> CompareTimes:
+    """The times every check of an experiment compares (review of PR #456): a stepped
+    experiment's are its grid's, exactly as written (spec 5 "Experiments": "every check
+    below is exact, on the written decimals"); any other experiment's, or a stepped one
+    whose times did not all read exactly (an issue says so), are the floats in seconds."""
+    grid = experiment.grid
+    if grid is not None:
+        return CompareTimes(grid.length, grid.warmup, grid.record_interval, grid.time_step)
+    step = experiment.time_step
+    return CompareTimes(
+        experiment.length.magnitude,
+        experiment.warmup.magnitude,
+        experiment.record_interval.magnitude,
+        None if step is None else step.magnitude,
+    )
+
+
 def _step_issues(index: int, experiment: Experiment, domain: str) -> list[Issue]:
     """A stepped experiment's grid (spec 5 "Experiments"; #437), compared exactly as
     written (``Experiment.grid``):
@@ -183,11 +212,12 @@ def _step_issues(index: int, experiment: Experiment, domain: str) -> list[Issue]
     Each later check waits for the one before it, since it would only repeat it.
     """
     step = experiment.time_step
-    if domain not in STEPPED_DOMAINS or step is None:
+    exact = compared_times(experiment).time_step
+    if domain not in STEPPED_DOMAINS or step is None or exact is None:
         return []
     at = ("experiments", index)
     name = _quote(experiment.id)
-    if step.magnitude <= 0:
+    if exact <= 0:
         return [
             _issue(
                 "E170",
@@ -271,28 +301,29 @@ def _experiment_values(index: int, experiment: Experiment, domain: str) -> list[
         owner = f"the search of experiment {name}" if search else f"experiment {name}"
         issues.append(_issue("E170", path, f"The '{key}' of {owner} {text}.", hint))
 
-    length = experiment.length.magnitude
-    warmup = experiment.warmup.magnitude
+    times = compared_times(experiment)
+    length, warmup = times.length, times.warmup
     if length <= 0:
         e170(
             "length",
-            f"is {_time_text(length)}; it must be above 0 s",
+            f"is {_time_text(experiment.length.magnitude)}; it must be above 0 s",
             "Use a length above 0 s.",
         )
     elif warmup < 0:
         e170(
             "warmup",
-            f"is {_time_text(warmup)}; it must be at least 0 s",
+            f"is {_time_text(experiment.warmup.magnitude)}; it must be at least 0 s",
             "Use a warm-up of 0 s or more.",
         )
     elif warmup >= length:
         e170(
             "warmup",
-            f"is {_time_text(warmup)}, which is not less than its 'length', "
-            f"{_time_text(length)}; no time would be observed after the warm-up",
+            f"is {_time_text(experiment.warmup.magnitude)}, which is not less than its "
+            f"'length', {_time_text(experiment.length.magnitude)}; no time would be "
+            "observed after the warm-up",
             "Shorten 'warmup', or lengthen 'length'.",
         )
-    if length > 0 and experiment.record_interval.magnitude <= 0:
+    if length > 0 and times.record_interval <= 0:
         e170(
             "record_interval",
             f"is {_time_text(experiment.record_interval.magnitude)}; it must be above 0 s",

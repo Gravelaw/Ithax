@@ -23,6 +23,7 @@ import {
 } from "react";
 import type { ApiResult } from "../api/client";
 import type { Component, Issue, Model, SettingDescription } from "../api/types";
+import { figures, inUnit, quantity } from "../results/display";
 import { lock, useBusy, useDraft, useRevision } from "./busy";
 import {
   components,
@@ -30,11 +31,13 @@ import {
   isRequired,
   paramOf,
   pointer,
+  RATE_UNITS,
   readNumber,
   settingEdit,
   shown,
   splitQuantity,
   TIME_UNITS,
+  unitLabel,
   valueAt,
   words,
 } from "./model";
@@ -209,8 +212,19 @@ function labelOf(setting: SettingDescription, required: boolean): string {
   return required ? words(setting.name) : `${words(setting.name)} (optional)`;
 }
 
-function hintOf(setting: SettingDescription): string | undefined {
-  return setting.default === undefined ? undefined : `Default: ${shown(setting.default)}`;
+/**
+ * A setting's default: a time in the unit its field is set in, else in the largest unit it
+ * reaches, so 86400 s beside a period of 24 h is "24 h", and alone "1 d" (issue 424).
+ */
+function hintOf(setting: SettingDescription, unit?: string): string | undefined {
+  if (setting.default === undefined) return undefined;
+  const seconds = splitQuantity(setting.default, ["s"]);
+  const value = seconds === null ? Number.NaN : Number(seconds.number);
+  if (!Number.isFinite(value)) return `Default: ${shown(setting.default)}`;
+  const inChosen = unit === undefined ? null : inUnit(value, unit);
+  return inChosen === null
+    ? `Default: ${quantity(value, "s")}`
+    : `Default: ${figures(inChosen)} ${unit}`;
 }
 
 /**
@@ -327,20 +341,29 @@ function ValueField({
   const value = valueAt(ctx.component.params, segments);
   const bound = paramOf(value);
   const time = setting.kind === "quantity" && setting.dimension === "time";
-  const split = splitQuantity(value);
-  const [unit, setUnit] = useState(split?.unit ?? "s");
+  // A time or a rate is typed as a number with a unit menu (issue 424 for a rate).
+  const units: readonly string[] | null =
+    setting.kind !== "quantity"
+      ? null
+      : setting.dimension === "time"
+        ? TIME_UNITS
+        : setting.dimension === "rate"
+          ? RATE_UNITS
+          : null;
+  const split = units === null ? null : splitQuantity(value, units);
+  const [unit, setUnit] = useState(split?.unit ?? units?.[0] ?? "s");
   const savedUnit = split?.unit;
   useEffect(() => {
     if (savedUnit !== undefined) setUnit(savedUnit);
   }, [savedUnit]);
   const issues = ctx.issues.get(pointer(segments));
-  const hint = hintOf(setting);
+  const hint = hintOf(setting, units === TIME_UNITS && split !== null ? unit : undefined);
   const commitText = (text: string) => {
     if (text.trim() === "") {
       if (!required) clear(ctx, segments);
       return;
     }
-    if (time && (split !== null || value === undefined))
+    if (units !== null && (split !== null || value === undefined))
       write(ctx, segments, `${text.trim()} ${unit}`);
     else if (setting.kind === "number") write(ctx, segments, readNumber(text));
     else write(ctx, segments, text);
@@ -368,7 +391,7 @@ function ValueField({
       <div className="value-row">
         {bound !== null ? (
           <span className="bound mono">= {bound}</span>
-        ) : time && (split !== null || value === undefined) ? (
+        ) : units !== null && (split !== null || value === undefined) ? (
           <span className="quantity">
             <CommitInput
               id={id}
@@ -389,14 +412,14 @@ function ValueField({
                 if (!busy) setUnit(chosen);
                 // A unit for an unset value is used when its number is committed.
                 write(ctx, segments, (current: unknown) => {
-                  const saved = splitQuantity(current);
+                  const saved = splitQuantity(current, units);
                   return saved ? `${saved.number} ${chosen}` : undefined;
                 });
               }}
             >
-              {TIME_UNITS.map((name) => (
+              {units.map((name) => (
                 <option key={name} value={name}>
-                  {name}
+                  {unitLabel(name)}
                 </option>
               ))}
             </select>
@@ -877,6 +900,8 @@ function RowsField({
   const value = valueAt(ctx.component.params, segments);
   const rows = Array.isArray(value) ? value : [];
   const name = words(setting.name);
+  // One row in the singular: "Piece 1", "Add a piece" (issue 424).
+  const one = singular(name);
   const add = () => {
     const id = ctx.component.id;
     ctx.actions.edit(`add to ${id}${pointer(segments)}`, (model) => {
@@ -895,7 +920,7 @@ function RowsField({
         // biome-ignore lint/suspicious/noArrayIndexKey: rows are addressed by index in the model
         <fieldset key={index} className="row-group">
           <legend className="small">
-            {name} {index + 1}
+            {one} {index + 1}
           </legend>
           {(setting.fields ?? []).map((field) => (
             <SettingField
@@ -915,7 +940,7 @@ function RowsField({
               )
             }
           >
-            Remove {name.toLowerCase()} {index + 1}
+            Remove {one.toLowerCase()} {index + 1}
           </button>
         </fieldset>
       ))}
@@ -925,10 +950,15 @@ function RowsField({
         {...lock(ctx.readOnly, busy)}
         onClick={add}
       >
-        Add to {name.toLowerCase()}
+        Add {/^[aeiou]/i.test(one) ? "an" : "a"} {one.toLowerCase()}
       </button>
     </fieldset>
   );
+}
+
+/** A list's name for one of its rows: "Pieces" → "Piece", "Shifts" → "Shift". */
+function singular(name: string): string {
+  return name.endsWith("s") && name.length > 1 ? name.slice(0, -1) : name;
 }
 
 /** An object with fixed fields (a source's `arrival_rate`, issue 352): one field per key. */
