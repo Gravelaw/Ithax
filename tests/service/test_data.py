@@ -677,8 +677,12 @@ def test_a_run_with_two_data_distributions_on_one_component(client: TestClient) 
             "sha256": digest,
             "encoding": "utf-8",
             "delimiter": ",",
+            "unit": unit,
         }
-        for name, column in (("time_to_failure", "up_h"), ("time_to_repair", "down_min"))
+        for name, column, unit in (
+            ("time_to_failure", "up_h", "h"),
+            ("time_to_repair", "down_min", "min"),
+        )
     ]
     # Changing the file afterwards: validation reports E162, and a new run is refused.
     (folder_of(client, pid) / "data" / "log.csv").write_bytes(log + b"1,5\n")
@@ -1108,3 +1112,126 @@ def test_a_fit_whose_column_is_gone_after_an_index_edit_is_e189(
     index.write_text(json.dumps(document), encoding="utf-8")
     response = client.post(f"/v1/projects/{pid}/data/a.csv/fit", json={"column": "x"})
     refusal(response, 400, "E189", path)
+
+
+# --- a column's unit changed without importing again (#261) --------------------------------
+
+TIMES = b"minutes,note\n1.5,a\n2,b\n0.5,c\n"
+
+
+def change_units(client: TestClient, pid: str, name: str, body: object) -> Any:
+    return client.patch(f"/v1/projects/{pid}/data/{name}", json=body)
+
+
+def test_a_unit_is_changed_without_importing_again(client: TestClient) -> None:
+    pid = project(client)
+    before = upload(client, pid, "times.csv", TIMES, {"minutes": "min"}).json()
+    changed = change_units(client, pid, "times.csv", {"units": {"minutes": "h"}})
+    assert changed.status_code == 200, changed.text
+    body = changed.json()
+    assert body["columns"][0] == {"name": "minutes", "type": "number", "unit": "h", "largest": 2.0}
+    # The file, its hash and everything but the unit are as imported.
+    assert {key: value for key, value in body.items() if key != "columns"} == {
+        key: value for key, value in before.items() if key not in ("columns", "preview")
+    }
+    assert (folder_of(client, pid) / "data" / "times.csv").read_bytes() == TIMES
+    [listed] = client.get(f"/v1/projects/{pid}/data").json()
+    assert listed == body
+    # Undo is the previous units sent back.
+    undone = change_units(client, pid, "times.csv", {"units": {"minutes": "min"}}).json()
+    assert undone["columns"] == before["columns"]
+
+
+def test_a_unit_can_be_taken_away_and_a_column_left_out_keeps_its_unit(
+    client: TestClient,
+) -> None:
+    pid = project(client)
+    upload(client, pid, "two.csv", b"a,b\n1,2\n", {"a": "s", "b": "d"})
+    body = change_units(client, pid, "two.csv", {"units": {"a": None}}).json()
+    assert [(column["name"], column["unit"]) for column in body["columns"]] == [
+        ("a", None),
+        ("b", "d"),
+    ]
+
+
+def test_the_values_a_run_reads_after_a_change_match_a_fresh_import(client: TestClient) -> None:
+    """The column is converted at load with the new unit: a run reads the same seconds as
+    from the file imported with that unit at first."""
+    from ithax.model.data import read_data_index
+    from ithax.model.loading import load_text
+    from ithax.runs.snapshots import read_columns
+
+    def seconds(pid: str) -> list[float]:
+        model = json.loads((ROOT / "examples" / "coffee_shop.json").read_text())
+        model["components"][1]["params"]["service"] = {
+            "dist": "empirical",
+            "data": {"file": "times.csv", "column": "minutes"},
+        }
+        index = read_data_index(folder_of(client, pid) / "data")
+        loaded = load_text(json.dumps(model).encode(), data=index)
+        assert loaded.model is not None, [issue.message for issue in loaded.issues]
+        [column], issues = read_columns(loaded.model, index)
+        assert issues == ()
+        return [float(value) for value in column.seconds()]
+
+    changed = project(client)
+    upload(client, changed, "times.csv", TIMES, {"minutes": "min"})
+    change_units(client, changed, "times.csv", {"units": {"minutes": "h"}})
+    fresh = project(client)
+    upload(client, fresh, "times.csv", TIMES, {"minutes": "h"})
+    assert seconds(changed) == seconds(fresh) == [5400.0, 7200.0, 1800.0]
+
+
+@pytest.mark.parametrize(
+    ("body", "path"),
+    [
+        ({"units": {"absent": "s"}}, "/units/absent"),
+        ({"units": {"note": "s"}}, "/units/note"),
+        ({"units": {"minutes": "fortnight"}}, "/units/minutes"),
+        ({"units": {"minutes": 5}}, None),
+        ({"units": []}, None),
+        ({}, None),
+        ({"units": {}, "more": 1}, None),
+    ],
+)
+def test_a_unit_change_the_file_cannot_take_is_e184_and_changes_nothing(
+    client: TestClient, body: object, path: str | None
+) -> None:
+    pid = project(client)
+    upload(client, pid, "times.csv", TIMES, {"minutes": "min"})
+    index = (folder_of(client, pid) / "data" / INDEX_FILE).read_bytes()
+    refusal(change_units(client, pid, "times.csv", body), 400, "E184", path)
+    assert (folder_of(client, pid) / "data" / INDEX_FILE).read_bytes() == index
+
+
+def test_a_unit_change_of_a_file_not_imported_is_e185(client: TestClient) -> None:
+    pid = project(client)
+    refusal(change_units(client, pid, "none.csv", {"units": {}}), 404, "E185")
+
+
+def test_a_unit_change_finds_the_file_by_any_spelling(client: TestClient) -> None:
+    pid = project(client)
+    upload(client, pid, "zeitä.csv", TIMES, {"minutes": "min"})
+    body = change_units(client, pid, "ZEITÄ.CSV", {"units": {"minutes": "s"}}).json()
+    assert body["name"] == "zeitä.csv" and body["columns"][0]["unit"] == "s"
+
+
+def test_a_run_after_a_unit_change_records_the_unit_it_read_with(client: TestClient) -> None:
+    """One SHA-256 can stand for the same bytes read in another unit (#261), so the run
+    says which unit it read the column in."""
+    pid = project(client)
+    upload(client, pid, "times.csv", TIMES, {"minutes": "min"})
+    change_units(client, pid, "times.csv", {"units": {"minutes": "h"}})
+    model = json.loads((ROOT / "examples" / "coffee_shop.json").read_text())
+    model["experiments"][0].update(length="1 h", warmup="0 s", replications=2)
+    model["components"][1]["params"]["service"] = {
+        "dist": "empirical",
+        "data": {"file": "times.csv", "column": "minutes"},
+    }
+    client.put(f"/v1/projects/{pid}/model", content=json.dumps(model))
+    started = client.post(f"/v1/projects/{pid}/runs", json={"experiment_id": "base"})
+    assert started.status_code in (200, 202), started.text
+    folder = folder_of(client, pid) / "runs" / started.json()["run_id"]
+    [record] = read_manifest(folder)["data_files"]
+    assert record["unit"] == "h"
+    assert record["sha256"] == hashlib.sha256(TIMES).hexdigest()

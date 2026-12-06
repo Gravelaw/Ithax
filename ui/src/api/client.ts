@@ -340,6 +340,22 @@ export class ApiClient {
     return this.request("POST", `/v1/projects/${encodeURIComponent(pid)}/data`, form);
   }
 
+  /**
+   * `PATCH .../data/{file}` (issue 261): the units of the columns `units` names changed,
+   * the file not imported again; the file as listed.
+   */
+  changeUnits(
+    pid: string,
+    name: string,
+    units: Readonly<Record<string, string | null>>,
+  ): Promise<ApiResult<DataFile>> {
+    return this.request(
+      "PATCH",
+      `/v1/projects/${encodeURIComponent(pid)}/data/${encodeURIComponent(name)}`,
+      { units },
+    );
+  }
+
   /** `DELETE .../data/{file}`: the files that remain. */
   deleteData(pid: string, name: string): Promise<ApiResult<DataFile[]>> {
     return this.request(

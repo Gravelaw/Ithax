@@ -76,7 +76,7 @@ test("a CSV column is imported, fitted and used for a setting", async ({ page, s
   await expect(page.getByRole("heading", { name: "service_times.csv" })).toBeVisible();
   await expect(page.getByRole("rowheader", { name: "service_min" })).toBeVisible();
   await expect(page.locator(".data-main tbody tr")).toHaveCount(2 + 10);
-  // The unit: the file is imported again with it.
+  // The unit: changed in the column index, the file not imported again.
   await page.getByRole("combobox", { name: "Unit of service_min" }).selectOption("min");
   await expect(page.getByRole("combobox", { name: "Unit of service_min" })).toHaveValue("min");
   const listed = (await service.api("GET", `/v1/projects/${pid}/data`)).body as {
@@ -139,12 +139,17 @@ test("a CSV column is imported, fitted and used for a setting", async ({ page, s
   const checked = await service.api("POST", `/v1/projects/${pid}/validate`);
   expect((checked.body as { issues: unknown[] }).issues).toEqual([]);
 
-  // Only the documented routes: the data routes, model edits and validation.
+  // Only the documented routes: the data routes, model edits and validation. The unit was
+  // changed in the column index, the file imported once (issue 261).
   const data = `/v1/projects/${pid}/data`;
+  const routes = sent.slice(before).map((request) => `${request.method} ${request.path}`);
+  expect(routes.filter((request) => request === `POST ${data}`)).toHaveLength(1);
+  expect(routes).toContain(`PATCH ${data}/service_times.csv`);
   for (const request of sent.slice(before)) {
     expect([
       `GET ${data}`,
       `POST ${data}`,
+      `PATCH ${data}/service_times.csv`,
       `POST ${data}/service_times.csv/fit`,
       `POST /v1/projects/${pid}/model/edits`,
       `POST /v1/projects/${pid}/validate`,

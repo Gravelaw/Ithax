@@ -44,6 +44,7 @@ AKS_112_ROUTES = {
 AKS_113_ROUTES = {
     ("POST", "/v1/projects/{pid}/data"),
     ("GET", "/v1/projects/{pid}/data"),
+    ("PATCH", "/v1/projects/{pid}/data/{file}"),
     ("DELETE", "/v1/projects/{pid}/data/{file}"),
     ("POST", "/v1/projects/{pid}/data/{file}/fit"),
 }
