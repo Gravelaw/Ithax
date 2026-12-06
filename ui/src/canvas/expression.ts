@@ -12,15 +12,18 @@ const FUNCTIONS = ["exp", "log", "sqrt", "abs", "sin", "cos"] as const;
 /** How deep an expression is read; a deeper one ends in "…" (no file is this deep). */
 const DEPTH = 200;
 
-/** How tightly a node binds: a sum loosest, then a product or division, then the rest. */
-type Strength = 0 | 1 | 2;
+/**
+ * How tightly a node binds: a sum loosest, then a product or division, then a power or a
+ * negative number, then an atom (a variable, a number from 0 up, a function's call).
+ */
+type Strength = 0 | 1 | 2 | 3;
 
 interface Read {
   text: string;
   strength: Strength;
 }
 
-const UNKNOWN: Read = { text: "?", strength: 2 };
+const UNKNOWN: Read = { text: "?", strength: 3 };
 
 function isPlain(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -51,20 +54,21 @@ function readOperator(node: Record<string, unknown>, depth: number): Read {
   const power = hasOwn(node, "power") ? list(node, "power", depth) : null;
   if (power?.length === 2) {
     const [base, exponent] = power as [Read, Read];
-    return { text: `${at(base, 2)}^${at(exponent, 2)}`, strength: 2 };
+    // A power's base and exponent are atoms: (x^2)^3, (-2)^2, x^(-1) (review of PR #454).
+    return { text: `${at(base, 3)}^${at(exponent, 3)}`, strength: 2 };
   }
   const name = FUNCTIONS.find((key) => hasOwn(node, key));
-  if (name) return { text: `${name}(${readNode(own(node, name), depth + 1).text})`, strength: 2 };
+  if (name) return { text: `${name}(${readNode(own(node, name), depth + 1).text})`, strength: 3 };
   return UNKNOWN;
 }
 
 function readNode(node: unknown, depth: number): Read {
-  if (depth > DEPTH) return { text: "…", strength: 2 };
-  if (typeof node === "number") return { text: shown(node), strength: 2 };
+  if (depth > DEPTH) return { text: "…", strength: 3 };
+  if (typeof node === "number") return { text: shown(node), strength: node < 0 ? 2 : 3 };
   if (!isPlain(node)) return UNKNOWN;
   if (hasOwn(node, "variable")) {
     const name = own(node, "variable");
-    return typeof name === "string" ? { text: name, strength: 2 } : UNKNOWN;
+    return typeof name === "string" ? { text: name, strength: 3 } : UNKNOWN;
   }
   return readOperator(node, depth);
 }
