@@ -37,14 +37,14 @@ A head that merges `main` is reviewed for what the merge changed beyond its two 
 ### Treat as P1
 
 - A process, worker or lock left behind after a stop, cancel or failure.
-  - Engines run in the worker's process group, which `ithax.runs.groups.end_group` stops.
+  - Engines run in the worker's process group, which `ithax.runs.groups.end_group` stops whenever the worker ends, for any reason.
   - A child that starts a new session needs its own stop (#316).
 - Any file, request body or setting whose content makes a code path raise instead of returning an issue object (spec 1 "Issues").
 - A write outside the project folder or the run folder.
 
 ### Classes that recurred
 
-Each class was found at least twice. Check every change that reads input against them. Entries give the class, then the helper → the check (the PRs that found it).
+Each class was found in review, most more than once. Check every change that reads input against them. Entries give the class, then the helper → the check (the PRs that found it).
 
 **Numbers**
 - Integers beyond float range, values near 1e308 and their sums, NaN and infinity → `ithax.strict_json.real_in`, `whole_in`.
@@ -67,47 +67,47 @@ Each class was found at least twice. Check every change that reads input against
   - A time is read exactly only through `ithax.model.units.exact_magnitude`, after the same text read as a quantity.
   - A time that reads as a quantity but not exactly is refused with an issue, never left out of the checks that need it.
   - Stepped times are compared only by `ithax.model.validation.experiments.compared_times`, never as floats → `tests/properties/test_stepped_times_never_raise.py`, `tests/model/test_exact_time_comparisons.py` (#456).
-- A unit scaled by hand (`* 3600`, `/ 60`) → `ithax.model.units.in_unit` and `UNIT_SIZES`; `inUnit` in the interface. The conventions test flags a literal 60, 3600 or 86400 outside `units.py` (#165).
-- A quantity shown without its dimension → `ithax.model.validation._common._quantity_text` → `tests/model/test_parameter_units.py` (#461).
+- A unit scaled by hand (`* 3600`, `/ 60`) → `ithax.model.units.in_unit` and `UNIT_SIZES`; `inUnit` in the interface. The conventions test flags a literal 60, 3600 or 86400 outside `units.py`; `ui/src/results/units.test.ts` fails on other interface code that scales by a unit's size (#165).
+- A quantity shown without its dimension, or in another's (a rate read as a time, "1 s below 2 s"); every message shows a quantity → `ithax.model.validation._common._quantity_text` → `tests/model/test_parameter_units.py` (#461).
 - A typed value sent as something it does not mean: a value past a finite number becomes `null`, a non-zero value becomes 0, or a sentinel is reachable by typing → `typedInBase`, `inSize` → `ui/src/results/units.test.ts` (#196).
 
 **Text, JSON and input**
 - Lone surrogates, `null` where an object belongs, duplicate keys, keys such as `constructor` → `ithax.strict_json.read_json`.
-- Multipart text (a file name, a part's value; UTF-7 decodes to a surrogate) → `ithax.service.form_text.form_text`, then `ithax.strict_json.is_unicode`. Never catch `UnicodeEncodeError` by hand → conventions test (`test_text_is_checked_for_unicode_only_through_is_unicode`), `tests/properties/test_form_text_never_raises.py` (#480).
+- Multipart text (a file name, a part's value; UTF-7 decodes to a surrogate) → `ithax.service.form_text.form_text`. Any text is checked for Unicode only by `ithax.strict_json.is_unicode`; never catch `UnicodeEncodeError` by hand → conventions test (`test_text_is_checked_for_unicode_only_through_is_unicode`), `tests/properties/test_form_text_never_raises.py` (#480).
 - One rule, one place. The conventions test refuses a second copy of any of these:
   - a data file's name → `ithax.model.data_files.file_name_problem`, judged after NFC; the route caps only the form, and data paths are joined from the stored name;
-  - a temporary file's name → `ithax.files` (`temporary_path`, `is_temporary`, SQLite sidecars included);
+  - a temporary file's name → `ithax.files` (`temporary_path`, `is_temporary`, SQLite sidecars included → `tests/sqlite_leftovers.py`);
   - an imported column → `ithax.model.data.read_column`, which applies the recorded encoding and delimiter and returns a `ColumnProblem` → `tests/properties/test_column_reads_never_raise.py` (#480, #484).
 - A model limit (JSON depth, a value JSON cannot hold) checked on the request or on one reader, rather than on the saved model and on every envelope → `model_store.admit`, `MAX_DEPTH`, `strict_json.MAX_JSON_DEPTH` → `test_a_model_the_store_accepts_it_can_read_back` (#302).
-- A tree whose depth the input sets (a system dynamics expression), walked by recursion or by a dataclass's `==` or `hash` → walk it with a stack and write into one buffer → `test_every_walker_takes_a_long_flat_expression` (#458).
-- A name Ithax makes beside user ids → `ithax.engines.optimize.solver.generated_name`, and the solver refuses a constraint name used twice; reserved ids are refused (`RESERVED_GOAL_IDS`, E521) (#377).
-- In a spec, a literal that could also be a user id (`parent: "world"`) → reserve it under E112 or put it outside the id pattern. Adapters write engine names as `c_<id>` (#241).
+- A tree whose depth the input sets (a system dynamics expression, where a flat sum of many terms is one level per term), walked by recursion or by a dataclass's `==` or `hash`, or keeping a copy of each subtree's text → walk it with a stack and write into one buffer → `test_every_walker_takes_a_long_flat_expression` (#458).
+- A name Ithax makes beside user ids → `ithax.engines.optimize.solver.generated_name`, and the solver refuses a constraint name used twice; a key written beside user ids in a result is a reserved id the loader refuses (`RESERVED_GOAL_IDS`, E521) (#377).
+- In a spec, a literal or key that could also be a user id (a reference field's literal `parent: "world"`, a stream key, a metric prefix) → reserve it under E112 or put it outside the id pattern (`@agents`). An adapter never writes a user id verbatim into an engine's input, where its keywords live (Modelica, XMILE, MJCF): it writes `c_<id>` (#241).
 
 **Model**
 - A validation group that one domain runs and another silently skips → a row of `ithax.model.validation.passes.PASSES`, applied to stepped models or exempt with its reason and spec line; a new group is a new row → `tests/model/test_validation_passes.py` (#456).
-- An edit that finds references by its own walk → `ithax.model.references.references`; inside an expression, `ithax.model.sd_expressions.renamed` → conventions test, `tests/properties/test_edits_keep_references.py` (#483).
+- An edit (rename, remove) that finds references by its own walk, or renames by replacing text → `ithax.model.references.references`; inside an expression, `ithax.model.sd_expressions.renamed` → conventions test, `tests/properties/test_edits_keep_references.py` (#483).
 
 **Files and paths**
 - Windows paths without a drive, symlink or junction aliases, `..` after a link → `ithax.service.paths.canonical`.
 - Saving or recovering several files → `ithax.service.commit` (redo only; `FILE_ERRORS` mapped to `CommitFailed`); read a project folder only through `ModelStore.settled` → `tests/service/test_commit.py`, conventions test (#182). The defects:
   - a save that restores old files after its commit point;
   - a recovery that admits an unfinished change;
-  - a filesystem error that escapes;
+  - a filesystem error that escapes as anything but `CommitFailed`, including a NUL's `ValueError` and a symlink loop's `RuntimeError`: one guard over each whole call;
   - a read made inside a lock hold that did not settle the folder.
   - One lock per folder covers a whole commit or replay, so a replay never removes a later commit's record.
 
 **Processes, waits and tests**
 - A loop that never checks for cancellation.
 - A wait with no time limit. Every `join`, `wait`, `communicate` or queue `get` in `src` takes a timeout or carries a comment naming what ends it (P22).
-- A `while True` whose `# bound:` comment does not match what ends it (#247).
+- A `while True` whose `# bound:` comment does not match what ends it: a deadline reset inside the loop, a count never advanced, "none" on a loop that should end. The conventions test checks only that the comment is there (#247).
 - A `with lock:` around work that waits on no I/O and no other lock needs neither a timeout nor a comment.
-- A stop that signals or reaps only a process's leader → one process group per child, and SIGKILL to every group after the grace period. A blocking `subprocess.run`, or a shell, `make` or JavaScript driver, passes no stop on to its child, so every trial's entry point is a Python driver that reads its arguments through the helper, which makes paths absolute → `docs/research/trial_children.py`, `tests/test_research_trials.py` (#303).
-- A wrapper that, when stopped, leaves its child or a service it outlives running, lets go of files still in use, or closes descriptors it inherited → one stop handler covering every phase (#211, #448, #453). Instances:
-  - AppImage `AppRun` → `tests/linux_package/test_appimage_build.py`;
+- A stop that signals or reaps only a process's leader, so a descendant that ignores SIGTERM, or whose parent has exited, survives → one process group per child, and SIGKILL to every group after the grace period, whether or not its leader has ended. A blocking `subprocess.run`, or a shell, `make` or JavaScript driver, passes no stop on to its child, so every trial's entry point is a Python driver that reads its arguments through the helper, which makes paths absolute → `docs/research/trial_children.py` (`run_supervised` is the blocking form), `tests/test_research_trials.py` (#303).
+- A wrapper or entry point that runs a command as its child (not by `exec`), or stays after it, and that, when stopped by TERM, INT or HUP, leaves its child or a service it outlives running, or lets go of files still in use → one stop handler, set in every phase, which remembers a stop (#211, #448, #453). Such a wrapper also closes no descriptor it inherits, at any time: the AppImage runtime's keepalive pipe is one → `test_apprun_keeps_every_descriptor_it_inherits`. Instances:
+  - AppImage `AppRun` → `test_a_signal_in_any_phase_stops_everything_from_the_appimage_before_apprun_ends` in `tests/linux_package/test_appimage_build.py`, every phase with and without a service;
   - `remote_host`: every stop (input ending, input silent past the lease, TERM, INT, HUP) goes through its one `_Stop`; every archive goes through `_receive`, which turns any exception into status 2 and removes what it made, and every member through `member_problem` → `tests/runs/test_remote_host.py`, `tests/properties/test_remote_receive_never_raises.py`.
 - In tests:
   - a fixed `time.sleep` used to wait → a deadline loop, an Event or `tests/overlap.py`; a sleep outside every loop carries a `# sleep:` reason;
-  - a `/proc` read or an `os.kill` that does not allow for the process having gone → `tests/processes.py` (#185, #389);
+  - a `/proc/<pid>/stat` read, or a clean-up `os.kill` or `os.killpg`, that does not allow for the process having gone → `tests/processes.py` → conventions test (#185, #389);
 - A scheduled workflow (#331, #334):
   - run each long tool under `timeout --signal=INT --kill-after` below the step's and the job's limits;
   - run reports on `failure() || cancelled()` or `always()` → `tests/test_workflows.py`.
@@ -116,17 +116,18 @@ Each class was found at least twice. Check every change that reads input against
 - State written from a stale draft, or after its screen has closed.
 - Focus moved into a closed side-panel overlay → `useSheet`'s `reveal` → `SideSheet.test.ts` (#192).
 - A project read or changed outside App's queue → `run` and `ProjectApi` in `ui/src/app/projectActions.ts` → `projectActions.test.ts`. While an action is pending, Home disables the conflicting actions and says so (#201).
-- An answer acted on against the state when its request was sent → one queue (`oneAtATime`; the settings provider sends every settings read and write through one); do not reconcile answers by their order; read state when the action runs (`useCurrent`). A test per site lets a slower request finish after a newer action (#200).
+- An answer acted on against the state when its request was sent: a read that puts back the value a later write replaced, writes answered out of order, a completion that ends what a newer action started → one queue (`oneAtATime`; the settings provider sends every settings read and write through one); do not reconcile answers by their order; read state when the action runs (`useCurrent`). A test per site lets a slower request finish after a newer action (#200).
 
 **Specs and records**
-- `docs/DECISIONS.md` gains a line, or a record in `docs/decisions/` changes anywhere but its end; a correction is a new record that names the one it supersedes → CI job `decisions` (`scripts/decisions_append_only.py`), `tests/test_decisions.py` (#189, #213, #244).
+- `docs/DECISIONS.md` gains a line, or a record in `docs/decisions/` is removed or changes anywhere but its end; a correction is a new record that names the one it supersedes → CI job `decisions` (`scripts/decisions_append_only.py`), `tests/test_decisions.py` (#189, #213, #244).
 - A checklist, plan or spec edit that drops part of an accepted decision, or leaves open a marker the decision answered → `tests/test_phase_1_review.py`, `tests/test_phase_2_milestones.py` (#208, #214).
-  - Map every owner-decision item, later-phase reading and open spec marker to a row.
+  - Map every owner-decision item, later-phase reading and open spec marker (a spec line saying "owner question", "deferred" or "Phase 1 review") to a row of `docs/research/phase-1-review.md` "Coverage"; a plan's items to rows of `docs/research/phase-2-milestones.md`.
   - Name each item in a row, never through a catch-all ("and the rest").
   - Never let a milestone close by listing an accepted item.
 - A spec's time grid or reference graph with a gap (#241):
   - every time that bounds a run or a statistic lies on the grid;
-  - name every graph the references form, with its cycle rule and its issue code.
+  - name every graph the references form, with its cycle rule and its issue code;
+  - each cycle rule covers every case: flows as well as auxiliaries, initial values as well as rates, joints as well as chains.
 - A replaced paragraph left beside its replacement, often by a merge of `main`. Signs: two items of one section that open alike, a bold lead-in repeated, an older sentence the new one narrows left unqualified. Reader-version phrases name `migration.FORMAT_VERSION` → `tests/test_docs.py` (#380).
 
 ## Coding sessions
@@ -135,9 +136,9 @@ Read this with `CLAUDE.md`. It is drawn from M21 to M23, which ran in parallel o
 
 ### Keep doing
 
-- **Fix the class, not the site.** At a first finding, look for other sites of its class. At the second finding of a class in one PR, as guide "Review findings" says:
+- **Fix the class, not the site.** At the second finding of a class in one PR, as guide "Review findings" says:
   - find every site of the class in the repository and fix them through one shared helper;
-  - add a check that would have caught the next one: a lint rule, a conventions test or a property test (a conventions test carries a self-test showing it flags the old code);
+  - add a check that would have caught the next one: a lint rule, a conventions test or a property test;
   - say so in the reply to the second finding, and add the class to "Code Review Rules" (#480, #483, #484).
 - **Root cause with numbers.** Repeat a flaky test 20 times under `-n auto` and report the worst case against its bound (#481).
 - **Departures as proposals.** Report what differs from the issue or spec, with its reason and size.
