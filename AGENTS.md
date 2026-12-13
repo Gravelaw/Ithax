@@ -21,10 +21,9 @@ A `@codex review` comment or an orchestrator message names a section of this fil
 - P1 covers anything under "Treat as P1", a wrong answer a user sees, and a model file or a `/v1` field that stops loading.
 - P2 covers any other correctness defect, whether against a spec rule, a class below, or neither.
 - Skip nits, naming and refactoring suggestions.
-- Each spec the PR changes:
-  - its version is main's plus 1;
-  - its change-log line sits under "Changes in this version" in that list's existing order;
-  - that line ends with the new version.
+- Each changed spec that carries a version line (`docs/decisions/2026-12-06-parallel-m21-m22-m23.md`):
+  - its version is the next free one after main's;
+  - its dated line under "Changes in this version" follows that spec's existing format and order.
 
 ### Merge heads
 
@@ -50,21 +49,24 @@ Each class was found at least twice. Check every change that reads input against
 **Numbers**
 - Integers beyond float range, values near 1e308 and their sums, NaN and infinity → `ithax.strict_json.real_in`, `whole_in`.
 - Arithmetic on finite inputs that overflows, underflows, loses digits in a subnormal, or cancels, while the true answer is a finite float. This covers a calculator's intermediate sums, squares and quotients, and statistics.
-  - Compute it exactly with `Fraction` and round once. Never pick a float path for "safe" inputs.
-  - Test against a separate transcription of the published formula.
-  - Helpers: `RateSchedule`'s exact path; `ithax.engines.stepped.time_average`.
+  - Where a decision depends on such a value, compute it exactly with `Fraction` and round once.
+  - A float path is kept only behind a guard that a property test checks against the exact path across the whole float range (`RateSchedule`'s `_fast`).
+  - A sum whose terms cancel defeats such a guard: compute that statistic exactly every time (`ithax.engines.stepped.time_average`, #460).
+  - Test a calculator against a separate transcription of the published formula (KN).
+  - Helpers: `ithax.engines.process.arrivals.RateSchedule`'s exact path; `ithax.engines.stepped.time_average`.
   - Whether a result fits a float is judged only by `ithax.model.exact`.
   - Checks: `tests/properties/test_kn_range.py`, `tests/properties/test_arrival_inversion.py`, `tests/properties/test_time_average.py`; the conventions test flags `fsum` and `isfinite` in `model/validation` (#362, #367, #373, #460).
 - An engine's exact number becomes a float only through `ithax.engines.optimize.solver.reported`, which gives `null` past the largest float. Findings text scales a number only through `ithax.findings.display.scaled` or `percent` → conventions test (#375).
 - Values handed to float libraries (Optuna, pymoo):
   - an integer variable travels as its offset from `min` through `ithax.runs.search._Codec`;
   - whether a constraint holds is decided once, by `ithax.runs.pareto.satisfied`;
-  - pymoo gets exact order (dense ranks of exact totals).
-  - Checks: `tests/properties/test_constraint_margins.py`; the conventions test flags a bare `float()` in `runs/search.py` and `runs/pareto.py` (#405).
-- A written number read exactly (`Decimal` or `Fraction` from model text):
-  - a time is read only through `ithax.model.units.exact_magnitude`, after the same text read as a quantity;
-  - a time that reads as a quantity but not exactly is refused with an issue;
-  - stepped times are compared only by `ithax.model.validation.experiments.compared_times` → `tests/properties/test_stepped_times_never_raise.py` (#456).
+  - every value told to pymoo keeps its exact order and cannot overflow pymoo's arithmetic: objectives go as they are, with exact crowding; violations go as dense ranks of exact totals;
+  - an integer span above 2⁵³ is a fraction decoded exactly.
+  - Checks: `tests/properties/test_constraint_margins.py`; the conventions test flags a margin compared with 0 elsewhere in `ithax.runs`, and a bare `float()` in `runs/search.py` and `runs/pareto.py` (#405).
+- A written number read exactly (`Decimal` or `Fraction` from model text) without the guard a quantity's own reading applies: a decimal exponent beyond `Decimal`'s range raises, and an exact value larger than a float reaches a float conversion.
+  - A time is read exactly only through `ithax.model.units.exact_magnitude`, after the same text read as a quantity.
+  - A time that reads as a quantity but not exactly is refused with an issue, never left out of the checks that need it.
+  - Stepped times are compared only by `ithax.model.validation.experiments.compared_times`, never as floats → `tests/properties/test_stepped_times_never_raise.py`, `tests/model/test_exact_time_comparisons.py` (#456).
 - A unit scaled by hand (`* 3600`, `/ 60`) → `ithax.model.units.in_unit` and `UNIT_SIZES`; `inUnit` in the interface. The conventions test flags a literal 60, 3600 or 86400 outside `units.py` (#165).
 - A quantity shown without its dimension → `ithax.model.validation._common._quantity_text` → `tests/model/test_parameter_units.py` (#461).
 - A typed value sent as something it does not mean: a value past a finite number becomes `null`, a non-zero value becomes 0, or a sentinel is reachable by typing → `typedInBase`, `inSize` → `ui/src/results/units.test.ts` (#196).
@@ -73,16 +75,16 @@ Each class was found at least twice. Check every change that reads input against
 - Lone surrogates, `null` where an object belongs, duplicate keys, keys such as `constructor` → `ithax.strict_json.read_json`.
 - Multipart text (a file name, a part's value; UTF-7 decodes to a surrogate) → `ithax.service.form_text.form_text`, then `ithax.strict_json.is_unicode`. Never catch `UnicodeEncodeError` by hand → `tests/properties/test_form_text_never_raises.py` (#480).
 - One rule, one place. The conventions test refuses a second copy of any of these:
-  - a data file's name → `ithax.model.data_files.file_name_problem`, judged after NFC;
+  - a data file's name → `ithax.model.data_files.file_name_problem`, judged after NFC; the route caps only the form, and data paths are joined from the stored name;
   - a temporary file's name → `ithax.files` (`temporary_path`, `is_temporary`, SQLite sidecars included);
   - an imported column → `ithax.model.data.read_column`, which applies the recorded encoding and delimiter and returns a `ColumnProblem` → `tests/properties/test_column_reads_never_raise.py` (#480, #484).
 - A model limit (JSON depth, a value JSON cannot hold) checked on the request or on one reader, rather than on the saved model and on every envelope → `model_store.admit`, `MAX_DEPTH`, `strict_json.MAX_JSON_DEPTH` → `test_a_model_the_store_accepts_it_can_read_back` (#302).
 - A tree whose depth the input sets (a system dynamics expression), walked by recursion or by a dataclass's `==` or `hash` → walk it with a stack and write into one buffer → `test_every_walker_takes_a_long_flat_expression` (#458).
-- A name Ithax makes beside user ids → `ithax.engines.optimize.solver.generated_name`; reserved ids are refused (`RESERVED_GOAL_IDS`, E521) (#377).
+- A name Ithax makes beside user ids → `ithax.engines.optimize.solver.generated_name`, and the solver refuses a constraint name used twice; reserved ids are refused (`RESERVED_GOAL_IDS`, E521) (#377).
 - In a spec, a literal that could also be a user id (`parent: "world"`) → reserve it under E112 or put it outside the id pattern. Adapters write engine names as `c_<id>` (#241).
 
 **Model**
-- A validation group that one domain runs and another silently skips → a row of `ithax.model.validation.passes.PASSES` → `tests/model/test_validation_passes.py` (#456).
+- A validation group that one domain runs and another silently skips → a row of `ithax.model.validation.passes.PASSES`, applied to stepped models or exempt with its reason and spec line; a new group is a new row → `tests/model/test_validation_passes.py` (#456).
 - An edit that finds references by its own walk → `ithax.model.references.references`; inside an expression, `ithax.model.sd_expressions.renamed` → conventions test, `tests/properties/test_edits_keep_references.py` (#483).
 
 **Files and paths**
@@ -92,16 +94,17 @@ Each class was found at least twice. Check every change that reads input against
   - a recovery that admits an unfinished change;
   - a filesystem error that escapes;
   - a read made inside a lock hold that did not settle the folder.
+  - One lock per folder covers a whole commit or replay, so a replay never removes a later commit's record.
 
 **Processes, waits and tests**
 - A loop that never checks for cancellation.
 - A wait with no time limit. Every `join`, `wait`, `communicate` or queue `get` in `src` takes a timeout or carries a comment naming what ends it (P22).
 - A `while True` whose `# bound:` comment does not match what ends it (#247).
 - A `with lock:` around work that waits on no I/O and no other lock needs neither a timeout nor a comment.
-- A stop that signals or reaps only a process's leader → one process group per child, and SIGKILL to every group after the grace period. A blocking `subprocess.run`, or a shell or JavaScript driver, passes no stop on to its child → `docs/research/trial_children.py`, `tests/test_research_trials.py` (#303).
-- A wrapper that runs a child and does not stop it when stopped itself, or that closes descriptors it inherited → one stop handler covering every phase (#211, #448, #453). Instances:
+- A stop that signals or reaps only a process's leader → one process group per child, and SIGKILL to every group after the grace period. A blocking `subprocess.run`, or a shell, `make` or JavaScript driver, passes no stop on to its child, so every trial's entry point is a Python driver that reads its arguments through the helper, which makes paths absolute → `docs/research/trial_children.py`, `tests/test_research_trials.py` (#303).
+- A wrapper that, when stopped, leaves its child or a service it outlives running, lets go of files still in use, or closes descriptors it inherited → one stop handler covering every phase (#211, #448, #453). Instances:
   - AppImage `AppRun` → `tests/linux_package/test_appimage_build.py`;
-  - `remote_host`'s `_Stop`, with `_receive` and `member_problem` for hostile archives → `tests/runs/test_remote_host.py`, `tests/properties/test_remote_receive_never_raises.py`.
+  - `remote_host`: every stop (input ending, input silent past the lease, TERM, INT, HUP) goes through its one `_Stop`; every archive goes through `_receive`, which turns any exception into status 2 and removes what it made, and every member through `member_problem` → `tests/runs/test_remote_host.py`, `tests/properties/test_remote_receive_never_raises.py`.
 - In tests:
   - a fixed `time.sleep` used to wait → a deadline loop, an Event or `tests/overlap.py`; any other sleep carries a `# sleep:` reason;
   - a `/proc` read or an `os.kill` that does not allow for the process having gone → `tests/processes.py` (#185, #389);
@@ -113,16 +116,19 @@ Each class was found at least twice. Check every change that reads input against
 **Interface**
 - State written from a stale draft, or after its screen has closed.
 - Focus moved into a closed side-panel overlay → `useSheet`'s `reveal` → `SideSheet.test.ts` (#192).
-- A project read or changed outside App's queue → `run` and `ProjectApi` in `ui/src/app/projectActions.ts` → `projectActions.test.ts` (#201).
-- An answer acted on against the state when its request was sent → one queue (`oneAtATime`); read state when the action runs (`useCurrent`) (#200).
+- A project read or changed outside App's queue → `run` and `ProjectApi` in `ui/src/app/projectActions.ts` → `projectActions.test.ts`. While an action is pending, Home disables the conflicting actions and says so (#201).
+- An answer acted on against the state when its request was sent → one queue (`oneAtATime`; the settings provider sends every settings read and write through one); do not reconcile answers by their order; read state when the action runs (`useCurrent`). A test per site lets a slower request finish after a newer action (#200).
 
 **Specs and records**
-- `docs/DECISIONS.md` gains a line, or a record in `docs/decisions/` changes anywhere but its end → CI job `decisions` (`scripts/decisions_append_only.py`), `tests/test_decisions.py` (#189, #213, #244).
+- `docs/DECISIONS.md` gains a line, or a record in `docs/decisions/` changes anywhere but its end; a correction is a new record that names the one it supersedes → CI job `decisions` (`scripts/decisions_append_only.py`), `tests/test_decisions.py` (#189, #213, #244).
 - A checklist, plan or spec edit that drops part of an accepted decision, or leaves open a marker the decision answered → `tests/test_phase_1_review.py`, `tests/test_phase_2_milestones.py` (#208, #214).
+  - Map every owner-decision item, later-phase reading and open spec marker to a row.
+  - Name each item in a row, never through a catch-all ("and the rest").
+  - Never let a milestone close by listing an accepted item.
 - A spec's time grid or reference graph with a gap (#241):
   - every time that bounds a run or a statistic lies on the grid;
-  - every reference graph names its cycle rule and its issue code.
-- A paragraph left beside its replacement after a merge. Reader-version phrases name `migration.FORMAT_VERSION` → `tests/test_docs.py` (#380).
+  - name every graph the references form, with its cycle rule and its issue code.
+- A replaced paragraph left beside its replacement, often by a merge of `main`. Signs: two items of one section that open alike, a bold lead-in repeated, an older sentence the new one narrows left unqualified. Reader-version phrases name `migration.FORMAT_VERSION` → `tests/test_docs.py` (#380).
 
 ## Coding sessions
 
@@ -148,7 +154,7 @@ Read this with `CLAUDE.md`. It is drawn from M21 to M23, which ran in parallel o
 - **Rewriting history.** No amend, rebase or force-push of a pushed branch. A correction is a new commit, and `main` comes in by merge.
 - **Overlapping PRs.** Each merge makes every PR that overlaps it merge `main` and be reviewed again (#488 to #490).
   - Keep at most two PRs open per session.
-  - Ask the orchestrator before opening a PR that shares files with another open PR.
+  - Ask the orchestrator before opening a PR that shares files with another open PR (`docs/decisions/2026-12-13-coding-session-practice.md`).
 - **Fixing only the named site.** A second finding of the same class costs a review round (guide "Review findings").
 - **Boilerplate in PR bodies.** Cite a record once by its path; do not restate it.
 
@@ -156,10 +162,10 @@ Read this with `CLAUDE.md`. It is drawn from M21 to M23, which ran in parallel o
 
 When the orchestrator says "merge main", make one push:
 1. `git fetch origin main && git merge origin/main`.
-2. For each spec the PR changes, set the version to main's plus 1. Move its change-log line to its place in the list and renumber that line's version.
+2. For each spec the PR changes that carries a version line, take the next free version after main's. Move its change-log line to its place in the list and renumber that line's version.
 3. Keep both sides of shared tests and inventories. For files the PR does not own, take main's version.
 4. Run `bash scripts/check.sh; echo EXIT=$?`, plus `cd ui && npm run check` when `ui/` changed.
-5. Report as below. Codex reviews the new head by itself.
+5. Report as below. Codex reviews the new head by itself, or, while it is limited, the orchestrator's Claude review does ("Review requests").
 
 ### Reporting to the orchestrator
 
@@ -174,5 +180,5 @@ A question for the orchestrator goes on its own line, starting `Decision:`.
 - Codex reviews each push on its own and reads this file.
 - A manual request is just `@codex review`. For a merge head, write `@codex review: merge head, AGENTS.md "Merge heads"`.
 - Only the orchestrator posts a manual request.
-- While Codex reports its usage limit, post no request.
+- While Codex reports its usage limit or cannot complete a review of the head, post no request.
 - In that case the orchestrator has a fresh Claude agent review the PR by "Code Review Rules". That agent ends with a PR comment `Claude review: <head SHA>, no open findings` (`docs/decisions/2026-12-13-claude-review-when-codex-is-limited.md`).

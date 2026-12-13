@@ -1,10 +1,12 @@
-# A Claude review stands in for Codex while Codex is at its usage limit
+# A Claude review stands in for Codex while Codex is limited
 
 ## Status
 
-Accepted, 2026-12-13. Owner decision. This widens the substitute review of
-`2026-12-04-merge-readiness-without-codex.md` (Rule B.2) to every PR. Rule A of that record
-is unchanged.
+Accepted, 2026-12-13. Owner decision ("If the limit for codex is it, ensure that we switch to
+claude for review"). A standing rule for every Codex usage limit from this date. It partly
+supersedes `2026-12-04-merge-readiness-without-codex.md`: that record's Rule B, which lapsed
+on 2026-12-04, is not revived; B.4 and B.5 are replaced as stated below. Rule A and its
+amendment are unchanged.
 
 ## Context
 
@@ -12,14 +14,14 @@ At 11:35Z on 2026-12-06, Codex reported "You have reached your Codex usage limit
 reviews" on #481.
 
 Six PRs (#481, #486, #487, #488, #489, #490) then waited with CI all-green, clean merges and
-no open threads. Under Rule B.1, a PR that changes product code waits for Codex, so none of
-them could merge.
+no open threads. With Rule B lapsed, the guide's "Merge readiness" asked for Codex's review of
+each head, so none of them could merge.
 
 ## Decision
 
-When Codex reports its usage limit, or its review of a head fails, a Claude review takes its
-place for any PR, product code included. "Merge readiness" (guide) otherwise applies
-unchanged.
+While Codex reports its usage limit or cannot complete a review of the head, a Claude review
+takes its place for any PR, product code included. "Merge readiness" (guide) otherwise
+applies unchanged.
 
 1. **Who reviews.** The orchestrating session starts the reviewer: a fresh Claude agent that
    did not write the code. It is given only:
@@ -32,7 +34,14 @@ unchanged.
 3. **Review state.** The reviewer re-reviews the final head. Its report is posted as a PR
    comment that starts `Claude review: <head SHA>, no open findings`. That comment stands in
    for Codex's review-state comment.
-4. **Return to Codex.** Codex reviews again from the first head pushed after its limit
+4. **Merge heads.** Rule A and its amendment also accept a Claude review of the earlier commit
+   C under the same conditions. A head that Rule A does not cover needs a new Claude review.
+5. **No catch-up list.** The owner's instruction is a full switch, so the catch-up list of the
+   earlier record's B.4 is not kept: a PR merged on a Claude review gets no later Codex review.
+6. **No excluded changes.** B.5 excluded changes to a user-visible answer, the model format,
+   `/v1` or a guide rule; this record does not. Such changes still need the owner decision the
+   guide asks for, whoever reviews them.
+7. **Return to Codex.** Codex reviews again from the first head pushed after its limit
    resets. Codex findings that were open before the limit are still fixed before merge.
 
 ## Consequences
@@ -44,7 +53,8 @@ unchanged.
   - the class checks in `tests/test_conventions.py` run in CI regardless of reviewer.
 - The orchestrator's gate accepts either Codex's review state or the `Claude review:` comment
   for the head SHA.
-- The guide's "Merge readiness" names this record.
+- The guide's "Merge readiness" and `AGENTS.md` "Review requests" name this record and use
+  the same trigger.
 
 ## Dependencies added
 
