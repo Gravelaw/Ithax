@@ -73,7 +73,7 @@ Each class was found at least twice. Check every change that reads input against
 
 **Text, JSON and input**
 - Lone surrogates, `null` where an object belongs, duplicate keys, keys such as `constructor` → `ithax.strict_json.read_json`.
-- Multipart text (a file name, a part's value; UTF-7 decodes to a surrogate) → `ithax.service.form_text.form_text`, then `ithax.strict_json.is_unicode`. Never catch `UnicodeEncodeError` by hand → `tests/properties/test_form_text_never_raises.py` (#480).
+- Multipart text (a file name, a part's value; UTF-7 decodes to a surrogate) → `ithax.service.form_text.form_text`, then `ithax.strict_json.is_unicode`. Never catch `UnicodeEncodeError` by hand → conventions test (`test_text_is_checked_for_unicode_only_through_is_unicode`), `tests/properties/test_form_text_never_raises.py` (#480).
 - One rule, one place. The conventions test refuses a second copy of any of these:
   - a data file's name → `ithax.model.data_files.file_name_problem`, judged after NFC; the route caps only the form, and data paths are joined from the stored name;
   - a temporary file's name → `ithax.files` (`temporary_path`, `is_temporary`, SQLite sidecars included);
@@ -135,14 +135,16 @@ Read this with `CLAUDE.md`. It is drawn from M21 to M23, which ran in parallel o
 
 ### Keep doing
 
-- **Fix the class, not the site.** At a first finding, look for other sites of its class. At the second finding of a class in one PR (guide "Review findings"):
-  - put the rule in one helper;
-  - add a conventions or AST test that flags the old code, with a self-test showing it does;
-  - add a property test over the input;
-  - add the reviewer's case as a test (#480, #483, #484).
+- **Fix the class, not the site.** At a first finding, look for other sites of its class. At the second finding of a class in one PR, as guide "Review findings" says:
+  - find every site of the class in the repository and fix them through one shared helper;
+  - add a check that would have caught the next one: a lint rule, a conventions test or a property test (a conventions test carries a self-test showing it flags the old code);
+  - say so in the reply to the second finding, and add the class to "Code Review Rules" (#480, #483, #484).
 - **Root cause with numbers.** Repeat a flaky test 20 times under `-n auto` and report the worst case against its bound (#481).
-- **Departures as proposals.** Report what differs from the issue or spec, with its reason and size. File the follow-up as an issue and link it under "Left" (#483 → #485).
-- **Full check before the first push.** `check.sh` catches route and request inventories; `fast.sh` does not.
+- **Departures as proposals.** Report what differs from the issue or spec, with its reason and size.
+  - A departure from a spec changes the spec in the same PR, with a dated line (guide rule 6).
+  - A blocking question is an "Owner decision" issue before the work; a reversible reading is a decision record listed under "Readings" (guide rule 5).
+  - Scope left out of the PR is a follow-up issue, linked under "Left" (#483 → #485).
+- **Full check before every commit** (`CLAUDE.md` "Commands"). `check.sh` catches route and request inventories; `fast.sh` does not.
 - **Say what is shared.** The PR body names the shared code touched and the other open PRs it overlaps.
 - **Hold when told.** A paused session pushes nothing and spends no review.
 

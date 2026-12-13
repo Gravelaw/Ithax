@@ -24,7 +24,7 @@ other two through another merge and review.
    bound.
 3. A bound is never widened to get green: find what took the time, and build the bound from
    named constants.
-4. A PR body names the other open PRs it overlaps.
+4. A PR body names the shared code it touches and the other open PRs it overlaps.
 5. A PR body cites a record once by its path and does not restate it.
 6. A paused session pushes nothing and spends no review.
 7. No amend of a pushed commit; a correction is a new commit.
@@ -37,9 +37,12 @@ other two through another merge and review.
 The rest restates earlier rules:
 - merging `main`, never rebasing or force-pushing (`2026-12-06-parallel-m21-m22-m23.md`, the
   `pre-push` skill);
-- fixing a class rather than a site (guide "Review findings");
+- fixing a class rather than a site, at the second finding of a class (guide "Review
+  findings");
 - SHAs and numbers copied from command output (guide "Numbers in the record");
-- departures reported and follow-ups listed under "Left" (guide rule 5, `CLAUDE.md` rule 10);
+- departures: the spec changed in the same PR, blocking questions as "Owner decision" issues,
+  readings as records (guide rules 5 and 6), and left-out scope under "Left" (`CLAUDE.md`
+  rule 10);
 - `check.sh` before every commit (`CLAUDE.md` "Commands").
 
 ## Consequences
