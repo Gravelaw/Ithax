@@ -111,7 +111,7 @@ Each class was found at least twice. Check every change that reads input against
   - a time bound written as a literal → build it from the named constants it tests (#481).
 - A scheduled workflow (#331, #334):
   - run each long tool under `timeout --signal=INT --kill-after` below the step's and the job's limits;
-  - run reports on `failure() || cancelled()` → `tests/test_workflows.py`.
+  - run reports on `failure() || cancelled()` or `always()` → `tests/test_workflows.py`.
 
 **Interface**
 - State written from a stale draft, or after its screen has closed.
@@ -152,7 +152,7 @@ Read this with `CLAUDE.md`. It is drawn from M21 to M23, which ran in parallel o
 - **SHAs from memory.** Copy every SHA from `git rev-parse HEAD` (two wrong SHAs: #460, #483).
 - **Widening a bound to get green.** Find what took the time; build the bound from named constants (#481).
 - **Rewriting history.** No amend, rebase or force-push of a pushed branch. A correction is a new commit, and `main` comes in by merge.
-- **Overlapping PRs.** Each merge makes every PR that overlaps it merge `main` and be reviewed again (#488 to #490).
+- **Overlapping PRs.** Each merge makes every open PR that shares files with it merge `main` and be reviewed again; #488, #489 and #490 share `docs/specs/3-desktop-app.md` and more, so merging any one does this to the other two.
   - Keep at most two PRs open per session.
   - Ask the orchestrator before opening a PR that shares files with another open PR (`docs/decisions/2026-12-13-coding-session-practice.md`).
 - **Fixing only the named site.** A second finding of the same class costs a review round (guide "Review findings").
@@ -163,7 +163,7 @@ Read this with `CLAUDE.md`. It is drawn from M21 to M23, which ran in parallel o
 When the orchestrator says "merge main", make one push:
 1. `git fetch origin main && git merge origin/main`.
 2. For each spec the PR changes that carries a version line, take the next free version after main's. Move its change-log line to its place in the list and renumber that line's version.
-3. Keep both sides of shared tests and inventories. For files the PR does not own, take main's version.
+3. Resolve each conflict keeping both sides, shared tests and inventories included. If the PR changed a file outside its scope, raise it with the orchestrator rather than dropping the change in the merge.
 4. Run `bash scripts/check.sh; echo EXIT=$?`, plus `cd ui && npm run check` when `ui/` changed.
 5. Report as below. Codex reviews the new head by itself, or, while it is limited, the orchestrator's Claude review does ("Review requests").
 
@@ -180,5 +180,5 @@ A question for the orchestrator goes on its own line, starting `Decision:`.
 - Codex reviews each push on its own and reads this file.
 - A manual request is just `@codex review`. For a merge head, write `@codex review: merge head, AGENTS.md "Merge heads"`.
 - Only the orchestrator posts a manual request.
-- While Codex reports its usage limit or cannot complete a review of the head, post no request.
+- While Codex reports its usage limit, post no request.
 - In that case the orchestrator has a fresh Claude agent review the PR by "Code Review Rules". That agent ends with a PR comment `Claude review: <head SHA>, no open findings` (`docs/decisions/2026-12-13-claude-review-when-codex-is-limited.md`).

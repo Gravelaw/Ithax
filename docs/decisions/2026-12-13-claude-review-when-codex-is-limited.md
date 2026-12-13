@@ -3,7 +3,8 @@
 ## Status
 
 Accepted, 2026-12-13. Owner decision ("If the limit for codex is it, ensure that we switch to
-claude for review"). A standing rule for every Codex usage limit from this date. It partly
+claude for review"); items 4 to 6 of the Decision are the orchestrating session's readings of
+it (see Consequences). A standing rule for every Codex usage limit from this date. It partly
 supersedes `2026-12-04-merge-readiness-without-codex.md`: that record's Rule B, which lapsed
 on 2026-12-04, is not revived; B.4 and B.5 are replaced as stated below. Rule A and its
 amendment are unchanged.
@@ -19,9 +20,8 @@ each head, so none of them could merge.
 
 ## Decision
 
-While Codex reports its usage limit or cannot complete a review of the head, a Claude review
-takes its place for any PR, product code included. "Merge readiness" (guide) otherwise
-applies unchanged.
+While Codex reports its usage limit, a Claude review takes its place for any PR, product code
+included. "Merge readiness" (guide) otherwise applies unchanged.
 
 1. **Who reviews.** The orchestrating session starts the reviewer: a fresh Claude agent that
    did not write the code. It is given only:
@@ -54,7 +54,16 @@ applies unchanged.
 - The orchestrator's gate accepts either Codex's review state or the `Claude review:` comment
   for the head SHA.
 - The guide's "Merge readiness" and `AGENTS.md` "Review requests" name this record and use
-  the same trigger.
+  the same trigger: Codex's usage limit only. A Codex review that fails for another reason is
+  requested again, not replaced.
+
+Readings of this decision (guide rule 5), outside the owner's words:
+
+- Item 4: Rule A carries over to a Claude-reviewed commit, since the Claude review stands where
+  Codex's did.
+- Item 5: "switch to claude for review" is read as a full switch, so no Codex catch-up list.
+- Item 6: the switch covers every PR, so B.5's exclusion is not kept; the owner decisions such
+  changes need are unaffected.
 
 ## Dependencies added
 
