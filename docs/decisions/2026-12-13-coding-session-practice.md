@@ -30,8 +30,9 @@ other two through another merge and review.
 6. No amend of a pushed commit; a correction is a new commit.
 7. Only the orchestrator posts a manual review request, and none while Codex reports its usage
    limit.
-8. A merge of `main` resolves each conflict so both sides' changes survive, and reports in the
-   one-line format of "Reporting to the orchestrator".
+8. A merge of `main` resolves each conflict so both sides' changes survive (decision records
+   excepted, as the `pre-push` skill says), and reports in the one-line format of "Reporting
+   to the orchestrator".
 
 The rest restates earlier rules: merging `main` and never rebasing or force-pushing
 (`2026-12-06-parallel-m21-m22-m23.md`, the `pre-push` skill), fixing a class rather than a

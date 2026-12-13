@@ -3,8 +3,8 @@
 ## Status
 
 Accepted, 2026-12-13. Owner decision ("If the limit for codex is it, ensure that we switch to
-claude for review"); items 4 to 6 of the Decision are the orchestrating session's readings of
-it (see Consequences). A standing rule for every Codex usage limit from this date. It partly
+claude for review"); items 5 and 6 of the Decision are the orchestrating session's readings
+of it (see Consequences). A standing rule for every Codex usage limit from this date. It partly
 supersedes `2026-12-04-merge-readiness-without-codex.md`: that record's Rule B, which lapsed
 on 2026-12-04, is not revived; B.4 and B.5 are replaced as stated below. Rule A and its
 amendment are unchanged.
@@ -35,8 +35,9 @@ unchanged.
 3. **Review state.** The reviewer re-reviews the final head. Its report is posted as a PR
    comment that starts `Claude review: <head SHA>, no open findings`. That comment stands in
    for Codex's review-state comment.
-4. **Merge heads.** Rule A and its amendment also accept a Claude review of the earlier commit
-   C under the same conditions. A head that Rule A does not cover needs a new Claude review.
+4. **Merge heads.** Every head pushed during the limit gets its own Claude review, merge heads
+   included. Rule A and its amendment carry over only a Codex review, as the guide says; letting
+   them carry a Claude review over would change a guide rule and is left to the owner.
 5. **No catch-up list.** The owner's instruction is a full switch, so the catch-up list of the
    earlier record's B.4 is not kept: a PR merged on a Claude review gets no later Codex review.
 6. **No excluded changes.** B.5 excluded changes to a user-visible answer, the model format,
@@ -61,8 +62,6 @@ unchanged.
 
 Readings of this decision (guide rule 5), outside the owner's words:
 
-- Item 4: Rule A carries over to a Claude-reviewed commit, since the Claude review stands where
-  Codex's did.
 - Item 5: "switch to claude for review" is read as a full switch, so no Codex catch-up list.
 - Item 6: the switch covers every PR, so B.5's exclusion is not kept; the owner decisions such
   changes need are unaffected.
