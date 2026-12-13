@@ -55,7 +55,7 @@ Each class was found at least twice. Check every change that reads input against
   - Test a calculator against a separate transcription of the published formula (KN).
   - Helpers: `ithax.engines.process.arrivals.RateSchedule`'s exact path; `ithax.engines.stepped.time_average`.
   - Whether a result fits a float is judged only by `ithax.model.exact`.
-  - Checks: `tests/properties/test_kn_range.py`, `tests/properties/test_arrival_inversion.py`, `tests/properties/test_time_average.py`; the conventions test flags `fsum` and `isfinite` in `model/validation` (#362, #367, #373, #460).
+  - Checks: `tests/properties/test_kn_range.py`, `tests/properties/test_arrival_inversion.py`, `tests/properties/test_time_average.py`; the conventions test flags `fsum`, and an `isfinite` of arithmetic, in `model/validation` (#362, #367, #373, #460).
 - An engine's exact number becomes a float only through `ithax.engines.optimize.solver.reported`, which gives `null` past the largest float. Findings text scales a number only through `ithax.findings.display.scaled` or `percent` → conventions test (#375).
 - Values handed to float libraries (Optuna, pymoo):
   - an integer variable travels as its offset from `min` through `ithax.runs.search._Codec`;
@@ -106,7 +106,7 @@ Each class was found at least twice. Check every change that reads input against
   - AppImage `AppRun` → `tests/linux_package/test_appimage_build.py`;
   - `remote_host`: every stop (input ending, input silent past the lease, TERM, INT, HUP) goes through its one `_Stop`; every archive goes through `_receive`, which turns any exception into status 2 and removes what it made, and every member through `member_problem` → `tests/runs/test_remote_host.py`, `tests/properties/test_remote_receive_never_raises.py`.
 - In tests:
-  - a fixed `time.sleep` used to wait → a deadline loop, an Event or `tests/overlap.py`; any other sleep carries a `# sleep:` reason;
+  - a fixed `time.sleep` used to wait → a deadline loop, an Event or `tests/overlap.py`; a sleep outside every loop carries a `# sleep:` reason;
   - a `/proc` read or an `os.kill` that does not allow for the process having gone → `tests/processes.py` (#185, #389);
 - A scheduled workflow (#331, #334):
   - run each long tool under `timeout --signal=INT --kill-after` below the step's and the job's limits;
@@ -152,8 +152,7 @@ Read this with `CLAUDE.md`. It is drawn from M21 to M23, which ran in parallel o
 - **Widening a bound to get green.** Find what took the time; build the bound from named constants (#481).
 - **Rewriting history.** No amend, rebase or force-push of a pushed branch. A correction is a new commit, and `main` comes in by merge.
 - **Overlapping PRs.** Each merge makes every open PR that shares files with it merge `main` and be reviewed again; #488, #489 and #490 share `docs/specs/3-desktop-app.md` and more, so merging any one does this to the other two.
-  - Keep at most two PRs open per session.
-  - Ask the orchestrator before opening a PR that shares files with another open PR (`docs/decisions/2026-12-13-coding-session-practice.md`).
+  - Keep at most two PRs open per session (`docs/decisions/2026-12-13-coding-session-practice.md`).
 - **Fixing only the named site.** A second finding of the same class costs a review round (guide "Review findings").
 - **Boilerplate in PR bodies.** Cite a record once by its path; do not restate it.
 

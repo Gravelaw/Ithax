@@ -2,11 +2,9 @@
 
 ## Status
 
-Accepted, 2026-12-13. Owner decision for the practice in `AGENTS.md` "Coding sessions": the
-orchestrating session's summary of it listed items 1 and 3 to 8 below (item 8 as "the
-five-step procedure" for merging `main`), and the owner answered "Ok go ahead". Item 2, asking
-before an overlapping PR, was not in that summary; it is the
-orchestrating session's reading of `2026-12-06-parallel-m21-m22-m23.md` (see Consequences).
+Accepted, 2026-12-13. Owner decision: the orchestrating session's summary of `AGENTS.md`
+"Coding sessions" listed each new item below (item 9 as "the five-step procedure" for merging
+`main`), and the owner answered "Ok go ahead".
 
 ## Context
 
@@ -22,35 +20,35 @@ other two through another merge and review.
 `AGENTS.md` "Coding sessions" holds the practice. New in it, beyond earlier rules:
 
 1. A coding session keeps at most two PRs open at a time.
-2. A session asks the orchestrator before opening a PR that shares files with another open PR.
-3. A flaky test is repeated 20 times under `-n auto` and its worst case reported against its
+2. A flaky test is repeated 20 times under `-n auto` and its worst case reported against its
    bound.
+3. A bound is never widened to get green: find what took the time, and build the bound from
+   named constants.
 4. A PR body names the other open PRs it overlaps.
-5. A paused session pushes nothing and spends no review.
-6. No amend of a pushed commit; a correction is a new commit.
-7. Only the orchestrator posts a manual review request, and none while Codex reports its usage
+5. A PR body cites a record once by its path and does not restate it.
+6. A paused session pushes nothing and spends no review.
+7. No amend of a pushed commit; a correction is a new commit.
+8. Only the orchestrator posts a manual review request, and none while Codex reports its usage
    limit.
-8. A merge of `main` resolves each conflict so both sides' changes survive (decision records
+9. A merge of `main` resolves each conflict so both sides' changes survive (decision records
    excepted, as the `pre-push` skill says), and reports in the one-line format of "Reporting
    to the orchestrator".
 
-The rest restates earlier rules: merging `main` and never rebasing or force-pushing
-(`2026-12-06-parallel-m21-m22-m23.md`, the `pre-push` skill), fixing a class rather than a
-site (guide "Review findings"), and numbers copied from command output (guide "Numbers in the
-record").
+The rest restates earlier rules:
+- merging `main`, never rebasing or force-pushing (`2026-12-06-parallel-m21-m22-m23.md`, the
+  `pre-push` skill);
+- fixing a class rather than a site (guide "Review findings");
+- SHAs and numbers copied from command output (guide "Numbers in the record");
+- departures reported and follow-ups listed under "Left" (guide rule 5, `CLAUDE.md` rule 10);
+- `check.sh` before every commit (`CLAUDE.md` "Commands").
 
 ## Consequences
 
-- Fewer overlapping PRs means fewer review rounds after each merge.
+- Fewer open PRs per session means fewer review rounds after each merge.
 - A milestone with independent parts opens them one or two at a time, so its PRs queue in the
   session rather than on GitHub.
-
-Readings of this decision (guide rule 5):
-
-- Item 2 extends the parallel record's rule that a change to shared code is raised with the
-  orchestrating session before it starts, from the listed shared code to any file another open
-  PR changes. It is reversible: the orchestrating session can drop it with a new record that
-  names this file in its Status, and the same change removes it from `AGENTS.md`.
+- Asking the orchestrator before opening a PR that shares files with another open PR is not
+  part of this decision. The parallel record's rule on shared code still applies.
 
 ## Dependencies added
 

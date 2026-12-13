@@ -26,7 +26,8 @@ unchanged.
 
 1. **Who reviews.** The orchestrating session starts the reviewer: a fresh Claude agent that
    did not write the code. It is given only:
-   - the PR's diff against `main`;
+   - the repository at the head, read-only;
+   - the PR's diff against `main`, and for a merge head the diff against each parent;
    - the spec sections the diff touches;
    - `AGENTS.md` "Code Review Rules", which sets its scope, priorities and output.
 2. **Findings.** Each finding is posted as a review thread on the PR and handled as a Codex
@@ -51,7 +52,8 @@ unchanged.
 - PRs no longer stall on Codex's quota.
 - A Claude review is weaker as an independent check than a reviewer from another model
   family. Two things reduce that:
-  - the reviewer is a fresh agent with only the diff, the specs and `AGENTS.md`;
+  - the reviewer is a fresh agent with only the repository, the diffs, the specs and
+    `AGENTS.md`;
   - the class checks in `tests/test_conventions.py` run in CI regardless of reviewer.
 - For the head SHA, the orchestrator's gate accepts Codex's review state, or the
   `Claude review:` comment when that head was pushed while Codex reported its usage limit.
