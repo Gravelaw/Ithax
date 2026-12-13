@@ -20,7 +20,7 @@ spec your issue names.
 
 ## Rules (the guide's session rules, short form)
 
-1. Read the guide sections and the spec for your milestone first.
+1. Read the guide sections, the spec for your milestone and `AGENTS.md` "Coding sessions" first.
 2. Two or three milestones per session, in order; the next starts only when the current
    one's acceptance checks pass. Research notes before code (`docs/research/`).
 3. Tests before implementation. Acceptance rows tagged with the milestone are the gates;
@@ -85,7 +85,8 @@ spec your issue names.
 - `ui/`: the interface (React, React Flow; its own `npm run check`). `desktop/`: the Tauri
   shell. `packaging/linux/`: the Linux package.
 - `benchmarks/<case>/`, `examples/`, `templates/`: data with known answers.
-- `AGENTS.md`: the rules automated review follows.
+- `AGENTS.md`: the rules automated review follows; its "Coding sessions" section holds the
+  working practice, merging main and the report format.
 - `docs/research/`, `docs/design/`, `docs/sessions/`, `docs/specs/`, `docs/retrospective/`.
 
 ## Things the code does not show
