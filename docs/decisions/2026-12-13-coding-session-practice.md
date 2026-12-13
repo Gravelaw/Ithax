@@ -29,10 +29,15 @@ other two through another merge and review.
 6. A paused session pushes nothing and spends no review.
 7. No amend of a pushed commit; a correction is a new commit.
 8. Only the orchestrator posts a manual review request, and none while Codex reports its usage
-   limit.
-9. A merge of `main` resolves each conflict so both sides' changes survive (decision records
-   excepted, as the `pre-push` skill says), and reports in the one-line format of "Reporting
-   to the orchestrator".
+   limit; the request is just `@codex review`, or
+   `@codex review: merge head, AGENTS.md "Merge heads"` for a merge head.
+9. When the orchestrator asks for a merge of `main`, it is one push following the five steps of
+   "Merging main": each conflict is resolved so both sides' changes survive (decision records
+   excepted, as the `pre-push` skill says), and `check.sh` and `decisions_append_only.py` run
+   before the push.
+10. A coding session sends the orchestrator one message per push, in the one-line format of
+    "Reporting to the orchestrator", with every number copied from command output.
+11. A PR reports what differs from its issue or spec, with the reason and the size.
 
 The rest restates earlier rules:
 - merging `main`, never rebasing or force-pushing (`2026-12-06-parallel-m21-m22-m23.md`, the

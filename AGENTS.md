@@ -174,8 +174,6 @@ Send one message per push, with every number copied from command output:
 
 `#<PR> head <git rev-parse HEAD> · check.sh EXIT=<n>, <n> passed · ui <result|n/a> · open threads <n> · specs <file version, ...> · product lines +<a>/−<b> · overlaps <PRs: files> · next <item>`
 
-A question for the orchestrator goes on its own line, starting `Decision:`.
-
 ### Review requests
 
 - Codex reviews each push on its own and reads this file.
