@@ -27,4 +27,4 @@ The build guide's "Review findings" procedure (owner decision F2; retrospective 
      ```
 5. Resolve the thread once the fix is pushed, or once the reply shows the finding is not a defect.
    - Leave a security finding open for the owner.
-6. Before reporting the PR ready, check that Codex's last review refers to the current head SHA, and that no thread is unresolved (guide "Merge readiness").
+6. Before reporting the PR ready, check that Codex's last review refers to the current head SHA (or, for a head pushed while Codex reports its usage limit, a `Claude review: <head SHA>` comment; or Rule A carries an earlier review over), and that no thread is unresolved (guide "Merge readiness", `docs/decisions/2026-12-13-claude-review-when-codex-is-limited.md`).

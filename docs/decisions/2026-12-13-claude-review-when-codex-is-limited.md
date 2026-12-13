@@ -20,8 +20,9 @@ each head, so none of them could merge.
 
 ## Decision
 
-While Codex reports its usage limit, a Claude review takes its place for any PR, product code
-included. "Merge readiness" (guide) otherwise applies unchanged.
+For a head pushed while Codex reports its usage limit, a Claude review takes the place of
+Codex's, for any PR, product code included. "Merge readiness" (guide) otherwise applies
+unchanged.
 
 1. **Who reviews.** The orchestrating session starts the reviewer: a fresh Claude agent that
    did not write the code. It is given only:
@@ -41,8 +42,8 @@ included. "Merge readiness" (guide) otherwise applies unchanged.
 6. **No excluded changes.** B.5 excluded changes to a user-visible answer, the model format,
    `/v1` or a guide rule; this record does not. Such changes still need the owner decision the
    guide asks for, whoever reviews them.
-7. **Return to Codex.** Codex reviews again from the first head pushed after its limit
-   resets. Codex findings that were open before the limit are still fixed before merge.
+7. **Return to Codex.** A head pushed after the limit resets is reviewed by Codex again; a
+   Claude review already given to an earlier head still stands for that head. Codex findings that were open before the limit are still fixed before merge.
 
 ## Consequences
 
@@ -51,10 +52,11 @@ included. "Merge readiness" (guide) otherwise applies unchanged.
   family. Two things reduce that:
   - the reviewer is a fresh agent with only the diff, the specs and `AGENTS.md`;
   - the class checks in `tests/test_conventions.py` run in CI regardless of reviewer.
-- The orchestrator's gate accepts either Codex's review state or the `Claude review:` comment
-  for the head SHA.
-- The guide's "Merge readiness" and `AGENTS.md` "Review requests" name this record and use
-  the same trigger: Codex's usage limit only. A Codex review that fails for another reason is
+- For the head SHA, the orchestrator's gate accepts Codex's review state, or the
+  `Claude review:` comment when that head was pushed while Codex reported its usage limit.
+- The guide's "Merge readiness", `AGENTS.md` "Review requests" and "Merging main", and the
+  `review-reply` skill's ready check name this record and use
+  the same trigger: a head pushed while Codex reports its usage limit. A Codex review that fails for another reason is
   requested again, not replaced.
 
 Readings of this decision (guide rule 5), outside the owner's words:

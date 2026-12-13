@@ -108,7 +108,6 @@ Each class was found at least twice. Check every change that reads input against
 - In tests:
   - a fixed `time.sleep` used to wait → a deadline loop, an Event or `tests/overlap.py`; any other sleep carries a `# sleep:` reason;
   - a `/proc` read or an `os.kill` that does not allow for the process having gone → `tests/processes.py` (#185, #389);
-  - a time bound written as a literal → build it from the named constants it tests (#481).
 - A scheduled workflow (#331, #334):
   - run each long tool under `timeout --signal=INT --kill-after` below the step's and the job's limits;
   - run reports on `failure() || cancelled()` or `always()` → `tests/test_workflows.py`.
@@ -163,9 +162,9 @@ Read this with `CLAUDE.md`. It is drawn from M21 to M23, which ran in parallel o
 When the orchestrator says "merge main", make one push:
 1. `git fetch origin main && git merge origin/main`.
 2. For each spec the PR changes that carries a version line, take the next free version after main's. Move its change-log line to its place in the list and renumber that line's version.
-3. Resolve each conflict keeping both sides, shared tests and inventories included. If the PR changed a file outside its scope, raise it with the orchestrator rather than dropping the change in the merge.
+3. Resolve each conflict so both sides' changes survive. Keep additions from both sides (shared tests, inventories, change-log lines). Where both changed the same text, write one version carrying both changes, never the old text beside its replacement. If the PR changed a file outside its scope, raise it with the orchestrator rather than dropping the change in the merge.
 4. Run `bash scripts/check.sh; echo EXIT=$?`, plus `cd ui && npm run check` when `ui/` changed.
-5. Report as below. Codex reviews the new head by itself, or, while it is limited, the orchestrator's Claude review does ("Review requests").
+5. Report as below. Codex reviews the new head by itself. While Codex reports its usage limit, the orchestrator has a new Claude review made only when Rule A does not carry an earlier review over ("Review requests").
 
 ### Reporting to the orchestrator
 
@@ -181,4 +180,4 @@ A question for the orchestrator goes on its own line, starting `Decision:`.
 - A manual request is just `@codex review`. For a merge head, write `@codex review: merge head, AGENTS.md "Merge heads"`.
 - Only the orchestrator posts a manual request.
 - While Codex reports its usage limit, post no request.
-- In that case the orchestrator has a fresh Claude agent review the PR by "Code Review Rules". That agent ends with a PR comment `Claude review: <head SHA>, no open findings` (`docs/decisions/2026-12-13-claude-review-when-codex-is-limited.md`).
+- For a head pushed in that time, the orchestrator has a fresh Claude agent review the PR by "Code Review Rules". That agent ends with a PR comment `Claude review: <head SHA>, no open findings` (`docs/decisions/2026-12-13-claude-review-when-codex-is-limited.md`).
