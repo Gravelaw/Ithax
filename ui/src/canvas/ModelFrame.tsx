@@ -34,6 +34,7 @@ import {
   ReviewContext,
   ReviewCount,
   ReviewList,
+  TakenInNotice,
 } from "./ReviewParts";
 import { type CanvasSession, clientsOf, marksOf, type SessionState } from "./session";
 import "./screens.css";
@@ -259,6 +260,7 @@ function SessionFrame({
                   onDismiss={() => setDismissed(state.outside?.seq ?? 0)}
                 />
               ) : null}
+              <TakenInNotice takenIn={state.takenIn} />
               <ServiceProblem result={state.refusal} />
               {notice !== null ? (
                 <p className="notice">

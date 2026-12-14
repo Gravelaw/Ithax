@@ -425,10 +425,84 @@ export function restore(model: Model, item: Change): Model {
   return putItem(model, item.ref, item.before, item.index);
 }
 
+/**
+ * `restore` for an item Reject while renames are marked: the item as it was, with each
+ * marked rename `from` → `to` written in its key and its value, so the Reject takes back
+ * only its own change and leaves no name of a block the model no longer has.
+ */
+export function restoreUnder(
+  model: Model,
+  item: Change,
+  renames: readonly { from: string; to: string }[],
+  types: RenameTypes | null,
+): Model {
+  if (item.parts !== undefined)
+    return item.parts.reduce((next, part) => restoreUnder(next, part, renames, types), model);
+  if (item.before === undefined || types === null) return restore(model, item);
+  let ref = item.ref;
+  let value: unknown = item.before;
+  for (const { from, to } of renames) {
+    value = renamedItem(ref, value, from, to, types);
+    ref = keyRenamed(ref, from, to);
+  }
+  return putItem(model, ref, value, item.index);
+}
+
 /** The baseline with the item of `item` as it is in the model shown (Accept). */
 export function adopt(baseline: Model, item: Change): Model {
   if (item.parts !== undefined) return item.parts.reduce(adopt, baseline);
   return putItem(baseline, item.ref, item.after);
+}
+
+/**
+ * `adopt` with the types (fifth review of pull request 505). A rename is taken in whole: its
+ * block renamed in every item of the baseline, so the marks left are read against a
+ * baseline that names only blocks it has. Any other item is taken in with each rename still
+ * marked, `from` → `to`, written back in its key and its value, so the baseline it goes into
+ * keeps naming the block as that baseline does, and the rename stays one mark.
+ */
+export function accepted(
+  baseline: Model,
+  item: Change,
+  types: RenameTypes | null,
+  renames: readonly { from: string; to: string }[] = [],
+): Model {
+  if (types === null) return adopt(baseline, item);
+  if (item.renamed !== undefined) return adopt(renamedModel(baseline, item.renamed, types), item);
+  return leaves(item).reduce((next, part) => {
+    let ref = part.ref;
+    let value = part.after;
+    for (const { from, to } of renames) {
+      if (value !== undefined) value = renamedItem(ref, value, to, from, types);
+      ref = keyRenamed(ref, to, from);
+    }
+    return putItem(next, ref, value, part.index);
+  }, baseline);
+}
+
+/** The items of a change: its parts, or itself. */
+function leaves(item: Change): Change[] {
+  return item.parts === undefined ? [item] : item.parts.flatMap(leaves);
+}
+
+/** `model` with the block `from` named `to` in every item that names it. */
+function renamedModel(
+  model: Model,
+  { from, to }: { from: string; to: string },
+  types: RenameTypes,
+): Model {
+  const copy: Model = { ...model };
+  for (const key of Object.keys(LISTS)) {
+    const list = own(model, key);
+    if (!Array.isArray(list)) continue;
+    const ref: ItemRef = { kind: "list", key, id: "" };
+    setOwn(
+      copy,
+      key,
+      list.map((value) => renamedItem(ref, value, from, to, types)),
+    );
+  }
+  return copy;
 }
 
 /** The item `ref` names in `model`, or `undefined` when it is not there. */
@@ -484,6 +558,39 @@ export function absorb(
     const marked = !sameValue(itemAt(baseline, origin), was);
     return marked && rejecting !== false ? model : putItem(model, item.ref, item.after);
   }, baseline);
+}
+
+/** A name no block can have, to tell whether renaming a block changes an item. */
+const NO_BLOCK = "\u0000";
+
+/** Whether `item`, as it was or as it is, is the block `id` or names it (`renamedItem`). */
+function namesBlock(item: Change, id: string, types: RenameTypes): boolean {
+  if (keyRenamed(item.ref, id, NO_BLOCK) !== item.ref) return true;
+  return [item.before, item.after].some(
+    (value) =>
+      value !== undefined && !sameValue(renamedItem(item.ref, value, id, NO_BLOCK, types), value),
+  );
+}
+
+/**
+ * The marked renames a write of the user's own, `before` to `after`, builds on: each whose
+ * renamed block the write changes, or an item naming it (judge's decision on pull request
+ * 505, option B limited to the rename). A user who builds on `counter` does not mean "till
+ * was never renamed", so such a rename is taken into the baseline first, and said so;
+ * every other marked item still comes in only by Accept.
+ */
+export function renamesBuiltOn(
+  baseline: Model,
+  before: Model,
+  after: Model,
+  types: RenameTypes | null,
+): Change[] {
+  if (types === null) return [];
+  const written = changesBetween(before, after);
+  return reviewChanges(baseline, before, types).filter((mark) => {
+    const to = mark.renamed?.to;
+    return to !== undefined && written.some((item) => namesBlock(item, to, types));
+  });
 }
 
 export interface FieldChange {

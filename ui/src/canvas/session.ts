@@ -34,13 +34,14 @@ import { movesIn, type Point } from "./model";
 import { record } from "./own";
 import {
   absorb,
-  adopt,
+  accepted,
   type Change,
   changeSubject,
   changesBetween,
   type Rejecting,
   type RenameTypes,
-  restore,
+  renamesBuiltOn,
+  restoreUnder,
   reviewChanges,
 } from "./review";
 
@@ -121,6 +122,11 @@ export interface SessionState {
   baseline: Model | null;
   /** The last outside change, for its notice; `null` until one happens. */
   outside: Outside | null;
+  /**
+   * The last rename the user's own write built on, taken into the baseline with it, for its
+   * notice; `seq` counts them, so a dismissed notice shows again for the next.
+   */
+  takenIn: { from: string; to: string; seq: number } | null;
   /** The client of each `model` event the notice may need, by revision. */
   writers: Readonly<Record<number, string | null>>;
   /** The events socket closed with this reason (lost contact). */
@@ -162,6 +168,7 @@ export const INITIAL_STATE: SessionState = {
   reloads: 0,
   baseline: null,
   outside: null,
+  takenIn: null,
   writers: {},
   eventsClosed: null,
   renamed: {},
@@ -404,8 +411,18 @@ export class CanvasSession {
           if (edit.edit === "rename_component") renamed[edit.id] = edit.new_id;
         }
       }
-      // The user's own change is never marked: it goes into the baseline too.
-      const baseline = this.state.baseline;
+      // The user's own change is never marked: it goes into the baseline too. A rename it
+      // builds on is taken in first, and said so (judge's decision on pull request 505).
+      const taken =
+        this.state.baseline === null || write.reject
+          ? []
+          : renamesBuiltOn(this.state.baseline, before, result.data.model, this.state.types);
+      const baseline =
+        this.state.baseline &&
+        taken.reduce(
+          (base: Model, mark) => accepted(base, mark, this.state.types),
+          this.state.baseline,
+        );
       const kept =
         baseline === null
           ? null
@@ -413,6 +430,7 @@ export class CanvasSession {
               absorb(baseline, before, result.data.model, write.reject ?? false),
               result.data.model,
             );
+      const last = taken.at(-1)?.renamed;
       // The model and the end of the wait in one change, so the screen never draws the
       // new model while still refusing changes, nor the reverse.
       this.set({
@@ -422,6 +440,9 @@ export class CanvasSession {
         model: result.data.model,
         revision: result.data.revision,
         baseline: kept,
+        ...(last === undefined
+          ? {}
+          : { takenIn: { ...last, seq: (this.state.takenIn?.seq ?? 0) + 1 } }),
         writers: this.keptWriters(result.data.revision),
       });
     } else if (result.kind === "refused" && result.error.code === "E181") {
@@ -578,9 +599,11 @@ export class CanvasSession {
   accept(key: string): boolean {
     if (!this.canWrite()) return false;
     const { baseline, model } = this.state;
-    const item = this.marks().find((mark) => mark.key === key);
+    const marks = this.marks();
+    const item = marks.find((mark) => mark.key === key);
     if (baseline === null || model === null || item === undefined) return true;
-    this.set({ baseline: settle(adopt(baseline, item), model) });
+    const renames = marks.flatMap((mark) => mark.renamed ?? []);
+    this.set({ baseline: settle(accepted(baseline, item, this.state.types, renames), model) });
     return true;
   }
 
@@ -601,10 +624,8 @@ export class CanvasSession {
     const domain = this.state.model?.domain;
     return this.write((model) => {
       const baseline = this.state.baseline;
-      const item =
-        baseline === null
-          ? undefined
-          : reviewChanges(baseline, model, this.state.types).find((mark) => mark.key === key);
+      const marks = baseline === null ? [] : reviewChanges(baseline, model, this.state.types);
+      const item = marks.find((mark) => mark.key === key);
       if (item === undefined) return null;
       if (item.renamed !== undefined) {
         const { from, to } = item.renamed;
@@ -618,7 +639,12 @@ export class CanvasSession {
       return {
         kind: "model",
         label: `reject the change to ${changeSubject(item, domain)}`,
-        model: restore(model, item),
+        model: restoreUnder(
+          model,
+          item,
+          marks.flatMap((mark) => mark.renamed ?? []),
+          this.state.types,
+        ),
         reject: true,
       };
     });

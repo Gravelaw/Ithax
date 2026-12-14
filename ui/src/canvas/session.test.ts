@@ -704,11 +704,11 @@ describe("the review of an outside change (AKS-137)", () => {
     } as const;
     const ROWS = (Object.keys(KINDS) as (keyof typeof KINDS)[]).flatMap((kind) =>
       Object.keys(PLACES).map(
-        (place) => [KINDS[kind], kind, place as keyof typeof PLACES] as const,
+        (place) => [KINDS[kind], place as keyof typeof PLACES, kind] as const,
       ),
     );
 
-    it.each(ROWS)("%s change in %s", async (_name, kind, place) => {
+    it.each(ROWS)("%s change in %s", async (_name, place, kind) => {
       const at = PLACES[place];
       const { fake, service, session } = await opened();
       session.setTypes(TYPES);
@@ -718,7 +718,14 @@ describe("the review of an outside change (AKS-137)", () => {
       });
       await vi.advanceTimersByTimeAsync(0);
       if (kind === "accepted") expect(session.accept(at.before)).toBe(true);
-      if (kind === "own") await write(session, [...at.own], "mine");
+      if (kind === "own") {
+        // The user's own write builds on the renamed block, so the rename is taken in with
+        // it, and said so (judge's decision, option B limited to the rename).
+        await write(session, [...at.own], "mine");
+        expect(session.marks()).toEqual([]);
+        expect(session.getState().takenIn).toEqual({ from: "till", to: "counter", seq: 1 });
+        return;
+      }
       expect(session.marks().map((mark) => mark.key)).toContain("rename:components:till");
       await session.reject("rename:components:till");
       const keys = session.marks().map((mark) => mark.key);
@@ -730,7 +737,8 @@ describe("the review of an outside change (AKS-137)", () => {
 
   describe("the baseline after a Reject", () => {
     /** An outside rename of till to counter, an outside connection into counter, an
-     * outside name change, an accepted outside connection, and the user's own connection. */
+     * outside name change, an accepted outside connection, and the user's own connection
+     * (to exit, so it does not build on the rename). */
     async function reviewed() {
       const parts = await opened();
       const { fake, service, session } = parts;
@@ -743,7 +751,7 @@ describe("the review of an outside change (AKS-137)", () => {
       });
       await vi.advanceTimersByTimeAsync(0);
       expect(session.accept("list:connections:a.out")).toBe(true);
-      await write(session, [{ edit: "connect", from: "q.out", to: "counter.in" }], "mine");
+      await write(session, [{ edit: "connect", from: "q.out", to: "exit.in" }], "mine");
       expect(
         session
           .marks()

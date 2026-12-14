@@ -96,7 +96,13 @@ import { PlanScreen } from "./PlanScreen";
 import { ProblemsList } from "./ProblemsList";
 import { type EditPlan, editsWrite } from "./plans";
 import { ReferenceEdge } from "./ReferenceEdge";
-import { OutsideNotice, type ReviewActions, ReviewContext, ReviewCount } from "./ReviewParts";
+import {
+  OutsideNotice,
+  type ReviewActions,
+  ReviewContext,
+  ReviewCount,
+  TakenInNotice,
+} from "./ReviewParts";
 import type { Change } from "./review";
 import { type PanelActions, type Selection, SidePanel } from "./SidePanel";
 import { ShowPanel, SideSheet, useSheet } from "./SideSheet";
@@ -1189,6 +1195,7 @@ function ProcessCanvas({
                     onDismiss={() => setDismissed(state.outside?.seq ?? 0)}
                   />
                 ) : null}
+                <TakenInNotice takenIn={state.takenIn} />
                 <ServiceProblem result={refusal} />
                 {notice !== null ? (
                   <p className="notice">

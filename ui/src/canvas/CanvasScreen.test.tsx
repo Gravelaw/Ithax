@@ -1115,6 +1115,7 @@ describe("why Run waits", () => {
     reloads: 0,
     baseline: null,
     outside: null,
+    takenIn: null,
     writers: {},
     eventsClosed: null,
     busy: false,
@@ -1510,6 +1511,32 @@ describe("reviewing an outside change (AKS-137)", () => {
     expect(after.slice(writes).filter((request) => !request.path.endsWith("/validate"))).toEqual(
       [],
     );
+  });
+
+  it("takes a rename in when the user's own change builds on it, and says so (judge's decision)", async () => {
+    const { fake, service, toolbar, user } = renderCanvas();
+    await settled(toolbar);
+    service.outsideWrite((model) => {
+      const till = model.components?.find((item) => item.id === "till");
+      if (till) till.id = "counter";
+      for (const connection of model.connections ?? []) {
+        connection.from = connection.from.replace(/^till\./, "counter.");
+        connection.to = connection.to.replace(/^till\./, "counter.");
+      }
+    });
+    act(() => fake.sockets[0]?.emit({ type: "model", revision: service.revision, client: "mcp" }));
+    await drawn("counter");
+    await select(user, "counter");
+    await user.type(screen.getByRole("textbox", { name: "Label (optional)" }), "Front{Enter}");
+    await settled(toolbar);
+    const text =
+      "Your change builds on the renamed block, so the rename till → counter was accepted. To take it back, rename the block.";
+    expect(await screen.findByText(text)).toBeVisible();
+    expect(node("counter").querySelector(".block")).not.toHaveClass("block-mark-changed");
+    expect(within(toolbar).queryByRole("button", { name: /change to review/ })).toBeNull();
+    const notice = screen.getByText(text).closest("p") as HTMLElement;
+    await user.click(within(notice).getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText(text)).toBeNull();
   });
 
   it("rejects one change with a whole-model write and base_revision, an undo step", async () => {

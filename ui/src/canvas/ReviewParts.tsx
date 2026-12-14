@@ -17,7 +17,7 @@ import {
   PlusIcon,
   XIcon,
 } from "@phosphor-icons/react";
-import { createContext, useContext } from "react";
+import { createContext, useContext, useState } from "react";
 import type { Model } from "../api/types";
 import { lock, useBusy } from "./busy";
 import { shown } from "./model";
@@ -32,7 +32,7 @@ import {
   fieldChanges,
   fieldName,
 } from "./review";
-import type { Outside } from "./session";
+import type { Outside, SessionState } from "./session";
 
 /** What the marks' buttons do; given by the screen, which knows the session. */
 export interface ReviewActions {
@@ -105,6 +105,30 @@ export function OutsideNotice({
     <p className="notice notice-outside">
       <span>{outsideText(outside, clients, reloaded)}</span>
       <button type="button" className="icon-button" aria-label="Dismiss" onClick={onDismiss}>
+        <XIcon aria-hidden="true" size={14} />
+      </button>
+    </p>
+  );
+}
+
+/** The notice for a rename taken in with the user's own write (judge's decision, pull request 505). */
+export function takenInText({ from, to }: { from: string; to: string }): string {
+  return `Your change builds on the renamed block, so the rename ${from} → ${to} was accepted. To take it back, rename the block.`;
+}
+
+/** That notice; it stays until dismissed, and shows again for the next rename taken in. */
+export function TakenInNotice({ takenIn }: { takenIn: SessionState["takenIn"] }) {
+  const [dismissed, setDismissed] = useState(0);
+  if (takenIn === null || takenIn.seq === dismissed) return null;
+  return (
+    <p className="notice notice-outside">
+      <span>{takenInText(takenIn)}</span>
+      <button
+        type="button"
+        className="icon-button"
+        aria-label="Dismiss"
+        onClick={() => setDismissed(takenIn.seq)}
+      >
         <XIcon aria-hidden="true" size={14} />
       </button>
     </p>
