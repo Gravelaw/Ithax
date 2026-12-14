@@ -3,8 +3,11 @@
 - ``POST /v1/projects/{pid}/data``: ``multipart/form-data`` with the part ``file`` (the
   file; its file name is its name in ``data/``) and optionally ``units`` (a JSON object of
   column names and Phase 1 time units or ``null``), ``encoding`` and ``delimiter`` (how a
-  CSV is read; #260); the file as listed, with ``preview``;
+  CSV is read; #260) and ``sheet`` (a workbook's worksheet by name); the file as listed,
+  with ``sheets`` (a workbook's worksheets, ``null`` for a CSV) and ``preview``;
 - ``GET /v1/projects/{pid}/data``: the imported files and their columns;
+- ``PATCH /v1/projects/{pid}/data/{file}``: ``{units}``, the declared units of named columns
+  changed without importing again (#261); the file as listed;
 - ``DELETE /v1/projects/{pid}/data/{file}``: removes the file and its index entry; the
   files that remain;
 - ``POST /v1/projects/{pid}/data/{file}/fit``: ``{column}``; the candidate distributions.
@@ -29,13 +32,13 @@ from starlette.formparsers import MultiPartException, MultiPartParser
 
 from ithax.model import data_files
 from ithax.model.issues import Issue, pointer
-from ithax.service.data_store import UNUSABLE, parse_options, parse_units
+from ithax.service.data_store import UNUSABLE, checked_units, parse_options, parse_units
 from ithax.service.errors import MALFORMED, ServiceError, malformed
 from ithax.service.form_text import form_text
 from ithax.service.state import ServiceState, service_state
 from ithax.strict_json import is_unicode, unicode_text
 
-__all__ = ["MAX_FORM_BYTES", "MAX_REQUEST_BYTES", "FitRequest", "router"]
+__all__ = ["MAX_FORM_BYTES", "MAX_REQUEST_BYTES", "FitRequest", "UnitsChange", "router"]
 
 router = APIRouter(prefix="/v1/projects")
 
@@ -46,10 +49,14 @@ MAX_FORM_BYTES = 64 * 2**10
 #: The largest upload request (spec 3: 64 MiB plus 64 KiB for the form).
 MAX_REQUEST_BYTES = data_files.MAX_FILE_BYTES + MAX_FORM_BYTES
 
-_PARTS = ("file", "units", "encoding", "delimiter")
+_PARTS = ("file", "units", "encoding", "delimiter", "sheet")
 _TEXT_PARTS = _PARTS[1:]
-#: The control characters each text part may hold: `units` is JSON, and a tab delimits.
-_CONTROLS = {"units": "\t\n\r", "encoding": "", "delimiter": "\t"}
+#: Every control character (Unicode category Cc: U+0000 to U+001F and U+007F to U+009F).
+_EVERY_CONTROL = "".join(chr(code) for code in (*range(0x20), *range(0x7F, 0xA0)))
+#: The control characters each text part may hold: `units` is JSON, a tab delimits, and a
+#: `sheet` is compared with the workbook's titles only, which can hold any of them, so it
+#: takes every one (review of PR #489; `tests/properties/test_listed_sheets_are_choosable.py`).
+_CONTROLS = {"units": "\t\n\r", "encoding": "", "delimiter": "\t", "sheet": _EVERY_CONTROL}
 #: The longest part name a refusal repeats.
 _SHOWN_PART = 200
 
@@ -112,7 +119,7 @@ def _parts(form: FormData) -> tuple[UploadFile | None, dict[str, str]]:
                 f"The form part '{key}' is not one this request takes."
                 if shown
                 else "The form has a part this request does not take.",
-                "Send only the parts 'file', 'units', 'encoding' and 'delimiter'.",
+                "Send only the parts 'file', 'units', 'encoding', 'delimiter' and 'sheet'.",
             )
     return upload, texts
 
@@ -154,7 +161,9 @@ async def import_data(pid: str, request: Request, state: State) -> dict[str, Any
             for key, value in texts.items()
         }
         declared = parse_units(checked.get("units"))
-        options = parse_options(checked.get("encoding"), checked.get("delimiter"))
+        options = parse_options(
+            checked.get("encoding"), checked.get("delimiter"), checked.get("sheet")
+        )
         name = form_text("file", upload.filename or "", max_length=MAX_FORM_BYTES)
         return await run_in_threadpool(state.data.upload, pid, name, raw, declared, options)
     finally:
@@ -181,6 +190,31 @@ class FitRequest(BaseModel):
     column: str
 
     _writable = field_validator("column")(lambda value: unicode_text(value))
+
+
+def _unicode_units(units: dict[str, str | None]) -> dict[str, str | None]:
+    """``units`` when every column name and unit is valid Unicode (E184 otherwise)."""
+    for column, unit in units.items():
+        unicode_text(column)
+        unicode_text(unit)
+    return units
+
+
+class UnitsChange(BaseModel):
+    """The body of ``PATCH .../data/{file}`` (#261): the columns whose unit changes, each
+    to a Phase 1 time unit or ``null``."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    units: dict[str, str | None]
+
+    _writable = field_validator("units")(lambda value: _unicode_units(value))
+
+
+@router.patch("/{pid}/data/{file}")
+def change_units(pid: str, file: str, body: UnitsChange, state: State) -> dict[str, Any]:
+    """Change the declared units of a file's columns without importing it again."""
+    return state.data.change_units(pid, file, checked_units(body.units))
 
 
 @router.post("/{pid}/data/{file}/fit")
