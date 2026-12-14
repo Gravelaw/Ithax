@@ -208,19 +208,26 @@ function DataParts({
   // file clears it (`fileDraft.ts`).
   const offer = useFileDraft<{ picked: File; readAs: ReadAs }>();
   const unread = offer.draft;
-  // A read from the offer removes the offer's select, which had the focus: it goes to the
-  // listed file's encoding (WCAG 2.4.3; review of pull request 488).
+  // The listed file's encoding select, where the focus goes when a read is taken.
   const readAsEncoding = useRef<HTMLSelectElement>(null);
-  const [focusReadAs, setFocusReadAs] = useState(0);
-  useEffect(() => {
-    if (focusReadAs > 0) readAsEncoding.current?.focus();
-  }, [focusReadAs]);
   // The last unit changed, so it can be undone; any other listing of its file (an import,
   // a removal) clears it, so Undo never sends a unit read from an older listing (review of
   // pull request 490; `fileDraft.ts`).
   const undoUnit = useFileDraft<UnitChange>();
   const unitChange = undoUnit.draft?.value ?? null;
   const inputId = useId();
+  // Whenever the offer goes while its select has the focus, the focus moves to a control
+  // that stays: the listed file's encoding after a read, the import control after a refusal
+  // or a failure (WCAG 2.4.3; reviews of pull request 488). The one place it is moved.
+  const offerOpen = useRef(false);
+  useEffect(() => {
+    const was = offerOpen.current;
+    offerOpen.current = unread !== null;
+    if (!was || unread !== null) return;
+    if (document.activeElement !== null && document.activeElement !== document.body) return;
+    const target = problem === null ? readAsEncoding.current : null;
+    (target ?? document.getElementById(inputId))?.focus();
+  }, [unread, problem, inputId]);
 
   useEffect(() => {
     let live = true;
@@ -298,6 +305,8 @@ function DataParts({
         setFiles((before) =>
           (before ?? []).map((item) => (item.name === entry.name ? entry : item)),
         );
+        // A new listing of the file: an offer to read it again goes (`fileDraft.ts`).
+        offer.listed(entry.name);
         undoUnit.keep(entry.name, { file: entry.name, column: name, from, to: unit });
         // A data reference to this column reads its values with the new unit (spec 1).
         session.revalidate();
@@ -312,7 +321,7 @@ function DataParts({
   // the name the service lists, its units are kept only when `picked` is the file that
   // listing was imported from in this window, and each answer is applied, the read's
   // whatever the units' step does (reviews of pull request 488).
-  const readAgain = (picked: File, readAs: ReadAs, fromOffer = false) => {
+  const readAgain = (picked: File, readAs: ReadAs) => {
     const name = listedName(picked.name);
     const before =
       held.current.get(name) === picked ? files?.find((item) => item.name === name) : undefined;
@@ -326,7 +335,6 @@ function DataParts({
       },
       ({ read, again }) => {
         imported(read, picked, readAs);
-        if (fromOffer && read.kind === "ok") setFocusReadAs((count) => count + 1);
         if (
           read.kind === "ok" &&
           readAs.encoding !== undefined &&
@@ -355,7 +363,7 @@ function DataParts({
   const chooseUnreadAs = (change: ReadAs) => {
     if (unread === null) return;
     const { picked, readAs: sent } = unread.value;
-    readAgain(picked, { ...sent, ...change }, true);
+    readAgain(picked, { ...sent, ...change });
   };
 
   const remove = (name: string) => {

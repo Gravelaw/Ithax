@@ -292,6 +292,49 @@ describe("files", () => {
     );
   });
 
+  it.each([
+    ["is refused", { status: 400, body: errorBody("E186", "The project cannot be written.", []) }],
+    ["cannot reach the service", "unreachable" as const],
+  ])(
+    "moves the focus to the import control when a read from the offer %s",
+    async (_what, answer) => {
+      // Review of pull request 488: whichever way the offer goes, its select had the focus.
+      const { fake, user } = renderScreen();
+      await screen.findByText("No files imported yet.");
+      const message = "The file is not UTF-8 text.";
+      fake.answer(
+        `POST ${DATA}`,
+        errorBody("E189", message, [issue("E189", message, "/file")]),
+        400,
+      );
+      await user.upload(screen.getByLabelText("Import CSV or Excel"), csv());
+      const choice = await screen.findByRole("group", { name: "Read times.csv as" });
+      fake.on(`POST ${DATA}`, () => answer);
+      await user.selectOptions(within(choice).getByRole("combobox", { name: "Encoding" }), "utf-8");
+      await waitFor(() =>
+        expect(screen.queryByRole("group", { name: "Read times.csv as" })).toBeNull(),
+      );
+      expect(document.activeElement).toBe(screen.getByLabelText("Import CSV or Excel"));
+    },
+  );
+
+  it("drops the offer when the listed file's unit is changed", async () => {
+    // Review of pull request 488: the unit change lists the file anew, so a read from the
+    // offer would replace the file whose unit was just set.
+    const { fake, user } = renderScreen();
+    await screen.findByText("No files imported yet.");
+    await importFile(user);
+    const message = "The file is not UTF-8 text.";
+    fake.answer(`POST ${DATA}`, errorBody("E189", message, [issue("E189", message, "/file")]), 400);
+    await user.upload(screen.getByLabelText("Import CSV or Excel"), csv());
+    await screen.findByRole("group", { name: "Read times.csv as" });
+    await user.selectOptions(screen.getByRole("combobox", { name: "Unit of minutes" }), "min");
+    await waitFor(() => expect(fake.requested("PATCH", `${DATA}/times.csv`)).toHaveLength(1));
+    await waitFor(() =>
+      expect(screen.queryByRole("group", { name: "Read times.csv as" })).toBeNull(),
+    );
+  });
+
   it("drops the offer to read a refused CSV again when another file is refused", async () => {
     const { fake, user } = renderScreen();
     await screen.findByText("No files imported yet.");
