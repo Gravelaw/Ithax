@@ -9,7 +9,7 @@ from jsonschema import Draft202012Validator
 from starlette.testclient import TestClient
 
 from ithax.engines.registry import installed_adapters
-from ithax.model.catalogue import PROCESS_TYPES, SettingKind, SettingSpec
+from ithax.model.catalogue import PROCESS_TYPES, SYSTEM_DYNAMICS_TYPES, SettingKind, SettingSpec
 from ithax.model.schema import model_schema, published_schema
 from ithax.model.units import Dimension, Quantity
 from ithax.service.engines import (
@@ -28,9 +28,11 @@ def test_engines_lists_the_installed_adapters(client: TestClient) -> None:
     response = client.get("/v1/engines")
     assert response.status_code == 200
     engines = response.json()
-    assert [engine["name"] for engine in engines] == ["highs", "scip", "simpy"]
-    simpy = engines[2]
-    assert engines[1]["invocation"] == "process" and engines[1]["licence"] == "Apache-2.0"
+    assert [engine["name"] for engine in engines] == ["highs", "pysd", "scip", "simpy"]
+    by_name = {engine["name"]: engine for engine in engines}
+    simpy = by_name["simpy"]
+    scip = by_name["scip"]
+    assert scip["invocation"] == "process" and scip["licence"] == "Apache-2.0"
     assert simpy == {
         "name": "simpy",
         "version": installed_adapters()["simpy"].version,
@@ -52,7 +54,8 @@ def test_the_schema_is_spec_1s_with_the_component_types(client: TestClient) -> N
     static = published_schema()
     types = schema.pop(COMPONENT_TYPES_KEY)
     assert schema == static
-    assert list(types) == list(PROCESS_TYPES)
+    # Each adapter's types, adapters by name: pysd's before simpy's (#440).
+    assert list(types) == [*SYSTEM_DYNAMICS_TYPES, *PROCESS_TYPES]
     assert types["server"] == client.get("/v1/schema/components/server").json()
 
 
