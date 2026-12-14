@@ -1,9 +1,12 @@
 """The well-mixed Mesa model and the ``agent`` adapter (spec 5 "Agent-based models"; #441)."""
 
+import gc
 import itertools
 import math
 import threading
 import time
+import weakref
+from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, ClassVar
@@ -16,6 +19,7 @@ from ithax.engines.agent import wellmixed
 from ithax.engines.agent.adapter import MesaAdapter
 from ithax.engines.agent.wellmixed import (
     CHECK_INTERVAL_S,
+    CLOCK_AGENTS,
     Cancelled,
     Gate,
     Population,
@@ -30,6 +34,15 @@ from ithax.model.streams import agent_generator
 from ithax.model.validation import InstalledEngine
 
 ENGINES = (InstalledEngine("mesa", ("agent",)),)
+
+
+@pytest.fixture(autouse=True)
+def _collector_restored() -> Iterator[None]:
+    """A model a test never releases leaves the collector frozen; undo it after each."""
+    yield
+    gc.unfreeze()
+
+
 PEOPLE = Population("people", 100, ("s", "i", "r"), {"s": 90, "i": 10})
 INFECTION = Transition("people", "s", "i", 0.5, "i")
 RECOVERY = Transition("people", "i", "r", 0.25, None)
@@ -184,6 +197,68 @@ def test_every_walk_over_the_agents_asks_by_the_clock(monkeypatch: pytest.Monkey
         assert any(start < place <= end for place in RecordingGate.places), walk
 
 
+def test_the_agents_are_out_of_the_collectors_reach_inside_a_walk(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review of PR #509, the third finding of the cancel-latency class: a collection of
+    the cyclic garbage collector scans every tracked object and no check can interrupt it,
+    so at 1e7 agents one took 3.3 s inside a walk. At each clock reading the gate freezes
+    what is alive (``gc.freeze``), so at every ask the clock brings about, all but the last
+    ``CLOCK_AGENTS`` agents created are out of the collector's reach; ``release`` ends it."""
+    frozen: list[tuple[int, int]] = []
+
+    class Noting(Gate):
+        def ask(self, now: float | None = None) -> None:
+            if now is not None:
+                frozen.append((self.calls, gc.get_freeze_count()))
+            super().ask(now)
+
+    monkeypatch.setattr(wellmixed, "Gate", Noting)
+    size = 50_000
+    people = Population("people", size, ("s", "i"), {"s": size})
+    model = WellMixed(
+        [people],
+        [Transition("people", "s", "i", 0.1, None)],
+        1.0,
+        agent_generator(1, 0),
+        lambda: False,
+        FakeClock(0.05),
+    )
+    model.step()
+    assert frozen
+    for calls, count in frozen:
+        assert count >= min(calls, size) - CLOCK_AGENTS, (calls, count)
+    assert model.release()
+    assert gc.get_freeze_count() == 0
+
+
+def test_release_frees_the_agents_without_a_collection() -> None:
+    """Review of PR #509: freeing a replication's model of 1e7 agents was one collection
+    of 4.5 s. ``release`` removes the agents a chunk at a time, under the gate, so each is
+    freed as soon as it is let go, with the collector off."""
+    model = WellMixed([PEOPLE], [RECOVERY], 0.1, agent_generator(1, 0))
+    first = weakref.ref(model.people[0])
+    gc.disable()
+    try:
+        assert model.release()
+        assert first() is None
+    finally:
+        gc.enable()
+    assert model.people == []
+
+
+def test_a_cancel_part_way_through_release_leaves_the_rest_to_the_collector() -> None:
+    """A cancel stops ``release`` at its next ask by the clock; the agents left are then
+    the collector's, which sees them again (``gc.unfreeze``)."""
+    stop = threading.Event()
+    people = Population("people", 5000, ("s", "i"), {"s": 5000})
+    model = WellMixed([people], [], 1.0, agent_generator(1, 0), stop.is_set, FakeClock(1.0))
+    stop.set()
+    assert not model.release()
+    assert 0 < len(model.people) < 5000
+    assert gc.get_freeze_count() == 0
+
+
 def test_a_large_population_stops_within_a_second() -> None:
     """Review of PR #509, on the real clock: a cancel during a step of 1,000,000 agents
     stops it within ``CHECK_INTERVAL_S`` plus a margin of one second for a slow runner
@@ -211,16 +286,17 @@ def test_a_large_population_stops_within_a_second() -> None:
 
 
 def test_one_step_follows_spec_5_draw_by_draw() -> None:
-    """Review of PR #509: nothing pinned spec 5's order of draws. Worked by hand for 4
-    susceptible and 2 infected agents, seed 12, replication 0, a step of 1 s: Mesa's model
-    takes one draw first (``integers(int32 max)``, the seed of its ``random``); then the 6
-    agents that can move draw two each, in creation order, from hazards counted at the step's
-    start (infection 1.0 * 2/6, recovery 0.6 and relapse 0.4 out of 'i'), and every move
-    applies at the end. Each other order gives another answer at this seed: the two draws
-    swapped, the transition picked with the leave draw (second review), the agents
-    reversed, all leave draws before all choice draws, and moves applied at once (which
-    raises a later agent's infection hazard)."""
-    people = Population("people", 6, ("s", "i", "r"), {"s": 4, "i": 2})
+    """Review of PR #509: nothing pinned spec 5's order of draws. Worked by hand for 1
+    recovered, 4 susceptible and 2 infected agents, created in that order, seed 12,
+    replication 0, a step of 1 s: Mesa's model takes one draw first (``integers(int32
+    max)``, the seed of its ``random``); then the 6 agents that can move (not the recovered
+    one, which has no transition out) draw two each, in creation order, from hazards counted
+    at the step's start (infection 1.0 * 2/7, recovery 0.6 and relapse 0.4 out of 'i'), and
+    every move applies at the end. Each other order gives another answer at this seed: the
+    two draws swapped, the transition picked with the leave draw, the agents reversed, all
+    leave draws before all choice draws, moves applied at once (which raises a later agent's
+    infection hazard), and every agent drawing, the recovered one too (third review)."""
+    people = Population("people", 7, ("r", "s", "i"), {"r": 1, "s": 4, "i": 2})
     moves = [
         Transition("people", "s", "i", 1.0, "i"),
         Transition("people", "i", "r", 0.6, None),
@@ -229,8 +305,9 @@ def test_one_step_follows_spec_5_draw_by_draw() -> None:
     model = WellMixed([people], moves, 1.0, agent_generator(12, 0))
     model.step()
     expected = _by_hand(12, "spec")
-    assert [person.state for person in model.people] == expected == ["s", "i", "i", "s", "r", "s"]
-    for other in ("swapped", "one draw", "reversed", "blocked", "at once"):
+    assert [person.state for person in model.people] == expected
+    assert expected == ["r", "s", "i", "i", "s", "r", "s"]
+    for other in ("swapped", "one draw", "reversed", "blocked", "at once", "every agent"):
         assert _by_hand(12, other) != expected, other
 
 
@@ -238,14 +315,14 @@ def _by_hand(seed: int, order: str) -> list[str]:
     """The step of ``test_one_step_follows_spec_5_draw_by_draw``, worked out directly."""
     rng = agent_generator(seed, 0)
     rng.integers(np.iinfo(np.int32).max)  # mesa.Model's own draw
-    states = ["s"] * 4 + ["i"] * 2
+    states = ["r"] + ["s"] * 4 + ["i"] * 2  # creation order: the states as listed
 
     def hazards(now: list[str]) -> dict[str, list[tuple[float, str]]]:
-        return {"s": [(1.0 * now.count("i") / 6, "i")], "i": [(0.6, "r"), (0.4, "s")]}
+        return {"s": [(1.0 * now.count("i") / 7, "i")], "i": [(0.6, "r"), (0.4, "s")]}
 
     at_start = hazards(states)
-    movers = list(range(6))
-    draws = rng.random(12)
+    movers = [agent for agent, state in enumerate(states) if state in at_start]
+    draws = rng.random(2 * (len(states) if order == "every agent" else len(movers)))
     after = list(states)
     for n, agent in enumerate(movers[::-1] if order == "reversed" else movers):
         out = hazards(after)[states[agent]] if order == "at once" else at_start[states[agent]]
@@ -256,7 +333,9 @@ def _by_hand(seed: int, order: str) -> list[str]:
         elif order == "one draw":
             which = leave
         elif order == "blocked":
-            leave, which = draws[n], draws[6 + n]
+            leave, which = draws[n], draws[len(movers) + n]
+        elif order == "every agent":
+            leave, which = draws[2 * agent], draws[2 * agent + 1]
         if leave < -math.expm1(-total):
             reached, destination = 0.0, out[-1][1]
             for rate, state in out:

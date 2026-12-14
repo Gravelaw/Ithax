@@ -99,6 +99,7 @@ Each class was found in review, most more than once. Check every change that rea
 
 **Processes, waits and tests**
 - A loop that never checks for cancellation.
+- A cancel check counted in items, not time, or a pass it cannot interrupt (a cyclic garbage collection over millions of objects, freeing a large model in one go) → `ithax.engines.agent.wellmixed.Gate`: asks by the clock, freezes what is alive at each reading, and `release` frees in gated chunks → `test_every_walk_over_the_agents_asks_by_the_clock`, `test_the_agents_are_out_of_the_collectors_reach_inside_a_walk` (#509).
 - A wait with no time limit. Every `join`, `wait`, `communicate` or queue `get` in `src` takes a timeout or carries a comment naming what ends it (P22).
 - A `while True` whose `# bound:` comment does not match what ends it: a deadline reset inside the loop, a count never advanced, "none" on a loop that should end. The conventions test checks only that the comment is there (#247).
 - A `with lock:` around work that waits on no I/O and no other lock needs neither a timeout nor a comment.

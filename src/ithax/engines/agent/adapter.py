@@ -209,7 +209,11 @@ def _replication(
         )
     except Cancelled:
         return None
-    return recorded(model, engine_input["record_every"], engine_input["steps"])
+    try:
+        found = recorded(model, engine_input["record_every"], engine_input["steps"])
+    finally:
+        released = model.release()  # the agents freed a chunk at a time, under the gate
+    return found if released else None
 
 
 def _series(
