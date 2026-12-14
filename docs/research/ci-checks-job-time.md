@@ -33,10 +33,11 @@ head is from `actions/runs/<run>`:
 | 49164902300 | 2de27bec | 6,720 | 893 s | 471 s |
 | 47645769610 | bbf51e99 | 6,718 | 919 s | 844 s |
 
-3.13 was the slower of the two in five of the eight runs. On the same tests the time doubles
-from one job to another: 6,720 tests took 471 s on 3.13 and 893 s on 3.12 in one run
-(49164902300), and on 3.12, 6,769 tests took 502 s (49329362331) while 6,835 took 994 s
-(49329555574). The 1.5 factor in #497 comes from one PR head (#496 at 446659a): 3.12's pytest
+3.13 was the slower of the two in five of the eight runs. The same job on the same tests can
+differ by more than half again. Run 49349544279 (#496 at 446659a) ran `checks (3.12)` twice.
+The first attempt (job 151866944004) took "6900 passed in 1159.32s" and the second (job
+151882633309) "6900 passed in 711.75s": the same Python, head and tests, a factor of 1.63.
+The 1.5 factor in #497 comes from one PR head (#496 at 446659a): 3.12's pytest
 took 1,159 s, and the job was then cancelled in the sshd stage, while 3.13 took 729 s. That
 lies inside the spread above, so it is runner variation, not a property of 3.12. In the two
 `main` runs after these, 49362561997 and 49362632498, 3.12 was the slower one: its
@@ -77,7 +78,8 @@ coverage, in #501's tree before it merged:
 "6985 passed in 444.14s". The longest items are:
 
 - 79 s: the setup of `test_each_example_agrees_with_its_theory_at_300_replications`, whose
-  module fixture `long_runs` runs 300 replications of each example with
+  module fixture `long_runs` runs 300 replications of the two examples with a theory (the
+  three-machine line and the warehouse; not the coffee shop) with
   `workers = min(4, cpus)` processes.
 - 10 to 16 s each: seven benchmarks (`test_benchmark[...]`, `test_spec_5_benchmark`), two
   template reproductions, the scenario-search theory check and the licence property.
@@ -105,23 +107,33 @@ builds compete with every other test for the same 4 cores.
 2. Coverage costs about +50 % of CPU-bound test time on both Pythons, and nothing measurable
    on the wait-bound tests. `COVERAGE_CORE=sysmon` cannot be used while branch coverage is
    gated, until CI runs Python 3.14.
-3. Runner variation (a factor of two for the same tests) is larger than any difference
-   between the Pythons.
+3. Runner variation (a factor of 1.63 between two attempts of the same job, head and Python)
+   is larger than any difference between the Pythons.
 4. The longest single item is the 300-replication example fixture: one build of about 33 s
    serially, but built once per worker under `-n 4`, with 4 processes each (four builds of
-   126 s here). The benchmarks and templates (10 to 15 s each) and the bounded remote waits
-   (11 to 13 s each) come next.
+   126 s here). The benchmarks, templates and the two theory checks (10 to 16 s each) and
+   the bounded remote waits (11 to 13 s each) come next.
 
 ## Options, not taken here
 
 - Keep the 30-minute limit of #501, and report a green `checks` run on `main` over
   25 minutes on #497. This needs no work.
-- Build the 300-replication fixture once per run instead of once per worker. Two ways: keep
-  its 14 items on one worker (`@pytest.mark.xdist_group` with `--dist loadgroup`), or cache
-  its result for the session. Either saves three of the four builds under `-n 4`, the largest
-  single saving found, and leaves the test's statistics as they are. Splitting it into
-  per-example module fixtures would not help, since each would still be built in every worker
-  that got one of its items.
+- Build the 300-replication fixture once per run instead of once per worker, which would
+  leave the test's statistics as they are. None of these ways is measured on the full suite
+  yet:
+  - `@pytest.mark.xdist_group` with `--dist loadgroup` does not work with the pinned pytest
+    9.2.0 and pytest-xdist 3.8.0. xdist marks a group by rewriting `item._nodeid`, but
+    pytest 9.2's `Node.nodeid` returns `str(self._id)`, so no group forms. With the mark
+    and `-n 4 --dist loadgroup`, the 14 items still had four setups (133.4 to 134.1 s) and
+    took "14 passed in 140.53s".
+  - `--dist loadscope` keeps a module's tests on one worker. The second review of #504 saw
+    it put all 14 items on one worker. It schedules the whole suite by module, and its effect
+    on the suite's total time is not measured.
+  - A session-scoped fixture is also built once per worker, so a cache would have to be
+    shared between workers. For example, the first worker builds the samples under a file
+    lock in `tmp_path_factory.getbasetemp().parent` and the others read them.
+  - Splitting it into per-example module fixtures would not help, since each would still be
+    built in every worker that got one of its items.
 - Run the benchmarks and templates without coverage in a job of their own. Coverage of
   `src` already comes from the unit tests. This would change `scripts/check.sh` and the
   gate, so it needs an owner decision.
