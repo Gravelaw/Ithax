@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from ithax.model.data import DataIndex
 from ithax.model.issues import Issue
 from ithax.model.model import Model
+from ithax.model.validation.agents import agent_issues
 from ithax.model.validation.experiments import experiment_issues, metric_issues
 from ithax.model.validation.program import bound_issues, decision_issues, program_issues
 from ithax.model.validation.structure import (
@@ -82,11 +83,8 @@ PASSES: tuple[Pass, ...] = (
     _row(parameter_issues, APPLIED),
     _row(reference_issues, APPLIED),
     _row(system_dynamics_issues, APPLIED),
-    _row(
-        range_issues,
-        "it reads the catalogue minimums, branch routes and schedule shifts of process "
-        "blocks (spec 2); a stepped type's value rules are its domain's own checks",
-    ),
+    _row(agent_issues, APPLIED),
+    _row(range_issues, APPLIED),
     _row(distribution_issues, _NO_DISTRIBUTIONS),
     Pass("data_issues", data_issues, _NO_DISTRIBUTIONS + " ('empirical' 'data')"),
     _row(experiment_issues, APPLIED),

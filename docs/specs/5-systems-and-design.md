@@ -1,6 +1,6 @@
 # Spec 5: Systems and Design Optimization
 
-> Version 0.9 · detailed from the spec 5 research session and its council (#104); the ten owner decisions' defaults applied on 2026-11-18 · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
+> Version 0.10 · detailed from the spec 5 research session and its council (#104); the ten owner decisions' defaults applied on 2026-11-18 · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
 
 Phase 2 adds four more ways of modelling and one layer above all engines: design optimization. That layer is what later lets a user optimize a machine across several kinds of physics.
 
@@ -308,6 +308,10 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 | Agent walkthroughs in the student and business-analyst roles (C1) build and run one model of each new domain | M29 | agent |
 
 ## Changes in this version
+
+2026-12-14, version 0.10, M23 (#439):
+
+- Agent types (#439): `population` and `transition`, with E402 for states that do not fit, E111 and E110 for a population's states, and E124 for a transition's `population`. `count` and `initial` are written out, never parameters; a population's measures are `<population>.<state>` with the stepped statistics; the catalogue's minimums are checked in stepped models (`docs/decisions/2026-12-14-agent-types.md`).
 
 2026-12-14, version 0.9, M23 (#440):
 

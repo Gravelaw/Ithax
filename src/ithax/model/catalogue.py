@@ -39,6 +39,7 @@ from types import MappingProxyType
 from ithax.model.units import Dimension, Quantity
 
 __all__ = [
+    "AGENT_TYPES",
     "ALL_TYPES",
     "COMPONENT_TYPES",
     "DATA_FIELDS",
@@ -59,6 +60,7 @@ __all__ = [
     "MeasureKind",
     "SettingKind",
     "SettingSpec",
+    "component_metrics",
     "output_ports",
 ]
 
@@ -157,10 +159,32 @@ class BlockType:
     description: str = ""
     # The setting whose keys name the input ports (`parts` for an assemble, #354), or None.
     inputs_from: str | None = None
+    # The setting whose entries name further measures, each with the stepped statistics
+    # (spec 5 "New engine adapters"; #439): a population's `states`. None for none.
+    metrics_from: str | None = None
 
     def setting(self, name: str) -> SettingSpec | None:
         """The setting called ``name``, or ``None`` when the type has no such setting."""
         return next((spec for spec in self.settings if spec.name == name), None)
+
+
+def component_metrics(block: BlockType, settings: Mapping[str, object]) -> tuple[str, ...]:
+    """The metric names after ``<component id>.`` of a component of ``block`` with these
+    ``settings``: its type's, then for each entry of its ``metrics_from`` setting (a
+    population's states) the entry with each stepped statistic (spec 5 "Statistic
+    definitions"; #439)."""
+    entries = settings.get(block.metrics_from) if block.metrics_from else None
+    if not isinstance(entries, tuple):
+        return block.metrics
+    return (
+        *block.metrics,
+        *(
+            f"{entry}.{statistic}"
+            for entry in entries
+            if isinstance(entry, str)
+            for statistic in STEPPED_STATISTICS
+        ),
+    )
 
 
 def output_ports(block: BlockType, routes: Sequence[str]) -> tuple[str, ...]:
@@ -624,13 +648,68 @@ SYSTEM_DYNAMICS_TYPES: Mapping[str, BlockType] = MappingProxyType(
     }
 )
 
+
+def _whole(name: str, minimum: int) -> SettingSpec:
+    """A whole number written out, never a parameter: a population's sizes must sum
+    (E402), which a parameter varied by a scenario or a search would break."""
+    return SettingSpec(
+        name, SettingKind.NUMBER, True, integer=True, minimum=minimum, takes_parameter=False
+    )
+
+
+# Spec 5 "Agent-based models" (#439): well-mixed populations and the transitions between
+# their states. A population's measures are `<population>.<state>`, one per state, in the
+# order of `states` (`metrics_from`); a transition has none.
+AGENT_TYPES: Mapping[str, BlockType] = MappingProxyType(
+    {
+        block.name: block
+        for block in (
+            BlockType(
+                name="population",
+                inputs=(),
+                outputs=(),
+                outputs_from=None,
+                settings=(
+                    _whole("count", 1),
+                    SettingSpec("states", SettingKind.IDENTIFIER, True, many=True, min_items=1),
+                    SettingSpec("initial", SettingKind.OBJECT, True, values=_whole("count", 0)),
+                ),
+                metrics=(),
+                description="Agents, each in one of its 'states', mixing uniformly; "
+                "'initial' gives the count in each state.",
+                metrics_from="states",
+            ),
+            BlockType(
+                name="transition",
+                inputs=(),
+                outputs=(),
+                outputs_from=None,
+                settings=(
+                    SettingSpec(
+                        "population", SettingKind.IDENTIFIER, True, refers_to=("population",)
+                    ),
+                    SettingSpec("from", SettingKind.IDENTIFIER, True),
+                    SettingSpec("to", SettingKind.IDENTIFIER, True),
+                    SettingSpec(
+                        "rate", SettingKind.QUANTITY, True, dimension=Dimension.RATE, minimum=0
+                    ),
+                    SettingSpec("contact", SettingKind.IDENTIFIER, False),
+                ),
+                metrics=(),
+                description="Moves agents of 'population' from one state to another at "
+                "hazard 'rate', or 'rate' times the share in 'contact' when it is given.",
+            ),
+        )
+    }
+)
+
 #: The component types of each domain that has components (spec 5 "New engine adapters":
 #: catalogues per domain, #437). `agent` gains its types with #439.
 COMPONENT_TYPES: Mapping[str, Mapping[str, BlockType]] = MappingProxyType(
     {
         "process": PROCESS_TYPES,
         "system_dynamics": SYSTEM_DYNAMICS_TYPES,
-        "agent": MappingProxyType({}),
+        "agent": AGENT_TYPES,
     }
 )
 #: Every component type by name: no two domains share a type name (checked here), so a
