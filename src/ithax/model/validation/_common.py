@@ -220,11 +220,12 @@ def _field_slots(
         )
 
 
-def _fits(
-    model: Model, value: Scalar, expects: Expects, dimension: Dimension = Dimension.TIME
-) -> bool:
+def _fits(model: Model, value: Scalar, expects: Expects, dimension: Dimension | None) -> bool:
     """False for a reference to an unknown parameter or one of a type that does not fit,
-    or a ``quantity`` parameter whose dimension is not ``dimension`` (#437)."""
+    or a ``quantity`` parameter whose dimension is not ``dimension`` (#437). ``dimension``
+    has no default: a rate setting checked as a time skipped its range checks (review of
+    PR #500), so every caller names it, ``None`` where a quantity cannot be expected."""
+    assert expects != "quantity" or dimension is not None
     if not isinstance(value, ParamRef):
         return True
     parameter = model.parameters.get(value.parameter)

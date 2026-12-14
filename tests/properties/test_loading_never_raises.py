@@ -8,10 +8,11 @@ import copy
 import json
 from pathlib import Path
 
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from ithax.model.loading import load_document, load_text
+from ithax.model.validation import InstalledEngine
 from properties.profiles import examples
 from properties.strategies import JSON_VALUES
 
@@ -147,4 +148,71 @@ def test_a_chain_with_hostile_members_and_links_gives_a_model_or_an_issue(
         for source, target in ends
     ]
     result = load_document(document)
+    assert result.model is not None or result.issues
+
+
+#: An agent model (spec 5 "Agent-based models"; #439), loaded with an agent engine so the
+#: meaning pass's agent checks run (review of PR #500: ``states: []`` raised IndexError).
+AGENT = {
+    "format_version": "0.17",
+    "meta": {"name": "SIR"},
+    "domain": "agent",
+    "parameters": {"beta": {"type": "quantity", "unit": "1/d", "value": "0.5 1/d"}},
+    "components": [
+        {
+            "id": "people",
+            "type": "population",
+            "params": {
+                "count": 100,
+                "states": ["susceptible", "infected", "recovered"],
+                "initial": {"susceptible": 95, "infected": 5},
+            },
+        },
+        {
+            "id": "infection",
+            "type": "transition",
+            "params": {
+                "population": "people",
+                "from": "susceptible",
+                "to": "infected",
+                "rate": {"$param": "beta"},
+                "contact": "infected",
+            },
+        },
+    ],
+    "experiments": [{"id": "base", "length": "10 d", "time_step": "0.1 d", "replications": 3}],
+}
+AGENT_ENGINES = (InstalledEngine("mesa", ("agent",)),)
+
+
+def _all_paths(value: object, path: tuple[object, ...] = ()) -> list[tuple[object, ...]]:
+    """Every place in ``value``, objects and arrays included, so a whole list (``states``)
+    can be replaced, as well as each leaf."""
+    inner: list[tuple[object, ...]] = []
+    if isinstance(value, dict):
+        inner = [p for k, v in value.items() for p in _all_paths(v, (*path, k))]
+    elif isinstance(value, list):
+        inner = [p for i, v in enumerate(value) for p in _all_paths(v, (*path, i))]
+    return [path, *inner] if path else inner
+
+
+AGENT_PATHS = _all_paths(AGENT)
+
+
+@settings(max_examples=examples(300), deadline=None)
+@given(st.lists(st.tuples(st.sampled_from(AGENT_PATHS), JSON_VALUES), min_size=1, max_size=2))
+@example([(("components", 0, "params", "states"), [])])
+def test_an_agent_model_with_hostile_places_gives_a_model_or_an_issue(
+    changes: list[tuple[tuple[object, ...], object]],
+) -> None:
+    document = copy.deepcopy(AGENT)
+    for path, value in changes:
+        target: object = document
+        try:
+            for key in path[:-1]:
+                target = target[key]  # type: ignore[index]
+            target[path[-1]] = value  # type: ignore[index]
+        except (KeyError, IndexError, TypeError):
+            continue  # an earlier change replaced this place's parent
+    result = load_document(document, engines=AGENT_ENGINES)
     assert result.model is not None or result.issues

@@ -238,15 +238,6 @@ def test_e100_time_unit_and_connections_outside_system_dynamics() -> None:
     assert codes(document) == [("E100", "/connections"), ("E100", "/time_unit")]
 
 
-def test_e120_a_component_before_its_domain_has_types() -> None:
-    document = agent()
-    document["components"] = [{"id": "s", "type": "server", "params": {}}]
-    found = issues(document)
-    assert [(issue.code, issue.path) for issue in found] == [("E120", "/components/0/type")]
-    assert "of the 'agent' domain" in found[0].message
-    assert found[0].hint == "This domain has no component types in this version."
-
-
 def test_e120_a_type_of_another_domain() -> None:
     document = system_dynamics()
     document["components"] = [{"id": "s", "type": "server", "params": {}}]
