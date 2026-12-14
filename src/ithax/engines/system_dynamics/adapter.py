@@ -31,10 +31,11 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pyarrow.parquet as pq
 
 import ithax
-from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results, Table
+from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results, RunIssue, Table
 from ithax.engines.stepped import (
     REPLICATIONS_SCHEMA,
     TIMESERIES_SCHEMA,
@@ -107,26 +108,22 @@ class PysdAdapter:
         if grid is None or unit is None:
             raise ValueError("a system_dynamics experiment needs its time grid and time unit")
         size = UNIT_SIZES[unit]
-        times = {
-            "start": 0.0,
-            "stop": _float(grid.length / size),
-            "dt": _float(grid.time_step / size),
-        }
+        steps = int(grid.length / grid.time_step)
+        step = _float(grid.time_step / size)
         workdir.mkdir(parents=True, exist_ok=True)
         files = []
         for index, scenario in enumerate(experiment.scenarios):
             name = f"scenario-{index}.xmile"
-            text = xmile_text(model, _values(model, scenario).__getitem__, times, ithax.__version__)
-            atomic_write(workdir / name, text)
+            value = partial(_value, model, scenario)
+            atomic_write(workdir / name, xmile_text(model, value, steps, step, ithax.__version__))
             files.append({"id": scenario.id, "file": name})
         engine_input = {
-            "dt": times["dt"],
-            "saveper": _float(grid.record_interval / size),
-            "saveper_exact": _pair(grid.record_interval / size),
             "records": int(grid.length / grid.record_interval),
             "record_s": _pair(grid.record_interval),
             "steps_per_record": int(grid.record_interval / grid.time_step),
             "method": f"Euler, step {_step_text(grid.time_step / size)} {unit}",
+            "step_exact": _pair(grid.time_step / size),
+            "unit": unit,
             "scenarios": files,
             "measures": [
                 {
@@ -197,7 +194,7 @@ def _run_scenario(
             max(1, CHUNK_STEPS // engine_input["steps_per_record"]),
         )
         columns = [measure["name"] for measure in engine_input["measures"]]
-        saveper = Fraction(*engine_input["saveper_exact"])
+        every = engine_input["steps_per_record"]
         found: dict[str, list[float]] = {name: [] for name in columns}
         done = 0
         total = len(engine_input["scenarios"])
@@ -205,17 +202,10 @@ def _run_scenario(
             if cancel.is_set():
                 return None
             upto = min(records, done + per_chunk)
-            more = {} if done == 0 else {"initial_condition": "current"}
-            frame = model.run(
-                time_step=engine_input["dt"],
-                saveper=engine_input["saveper"],
-                final_time=_float(upto * saveper),
-                return_columns=columns,
-                **more,
-            )
+            values = _chunk(model.run, columns, every, done, upto, engine_input, scenario["id"])
             skip = 0 if done == 0 else 1  # a continued chunk repeats its start
-            for name in columns:
-                found[name] += [float(value) for value in frame[name].to_numpy()[skip:]]
+            for column, name in enumerate(columns):
+                found[name] += [float(value) for value in values[skip:, column]]
             done = upto
             on_progress(
                 Progress(
@@ -224,6 +214,71 @@ def _run_scenario(
                 )
             )
         return found
+
+
+def _chunk(
+    run: Callable[..., object],
+    columns: list[str],
+    every: int,
+    done: int,
+    upto: int,
+    engine_input: Mapping[str, Any],
+    scenario: str,
+) -> np.ndarray:
+    """Records ``done`` to ``upto`` of one scenario. The model runs in steps (``dt`` 1), so
+    every time PySD keeps is a whole number of steps and its float tolerance on times
+    drops no record (review of PR #486); the row count is checked all the same. A value
+    that is not a finite number stops the run with E409."""
+    more = {} if done == 0 else {"initial_condition": "current"}
+    try:
+        with np.errstate(all="ignore"):
+            frame: Any = run(
+                time_step=1,
+                saveper=every,
+                final_time=upto * every,
+                return_columns=columns,
+                **more,
+            )
+    except (ZeroDivisionError, OverflowError) as stopped:
+        raise RunIssue(not_finite_issue(scenario, None, done * every, engine_input)) from stopped
+    if len(frame) != upto - done + 1:
+        raise RuntimeError(
+            f"PySD returned {len(frame)} records for records {done} to {upto} of "
+            f"scenario {scenario!r}; expected {upto - done + 1}"
+        )
+    values: np.ndarray = np.asarray(frame[columns].to_numpy(dtype=float))
+    bad = ~np.isfinite(values)
+    if bad.any():
+        row, column = (int(index) for index in np.argwhere(bad)[0])
+        at = (done + row) * every
+        raise RunIssue(not_finite_issue(scenario, columns[column], at, engine_input))
+    return values
+
+
+def not_finite_issue(
+    scenario: str, name: str | None, step: int, engine_input: Mapping[str, Any]
+) -> Issue:
+    """E409 (spec 5 "System dynamics"): a value of the run is not a finite number, from a
+    division by zero, the logarithm of 0 or less, or an exponential beyond the floats.
+    ``name`` is the engine name of the component, when PySD says which; ``step`` is the
+    step it was found at or after."""
+    ids = {
+        measure["name"]: measure["measure"].split(".")[0] for measure in engine_input["measures"]
+    }
+    component = ids.get(name) if name is not None else None
+    when = Fraction(*engine_input["step_exact"]) * step
+    where = f"{component!r}" if component else "a value"
+    return Issue(
+        code="E409",
+        component=component,
+        path="",
+        message=(
+            f"The run of scenario {scenario!r} was stopped: {where} is not a finite number "
+            f"at time {_float(when):g} {engine_input['unit']}, from a division by zero, the "
+            "logarithm of 0 or less, or an exponential beyond the largest number."
+        ),
+        hint="Guard the expression, for example with max(x, 1e-9) before ln or a division.",
+    )
 
 
 def _series(
@@ -244,14 +299,15 @@ def _series(
     ]
 
 
-def _values(model: Model, scenario: Scenario) -> dict[str, float]:
-    values: dict[str, float] = {}
-    for parameter_id, parameter in model.parameters.items():
-        value = scenario.set.get(parameter_id, parameter.value)
-        if isinstance(value, Quantity):
-            raise ValueError(f"parameter {parameter_id!r} is a quantity; E152 refuses it")
-        values[parameter_id] = _float(value)
-    return values
+def _value(model: Model, scenario: Scenario, parameter_id: str) -> float:
+    """A parameter's number in the scenario. Only the parameters an expression names are
+    asked for (review of PR #486: an unused quantity, or an unused whole number beyond the
+    floats, once made translate raise); for those, E152 and E123 have refused a quantity
+    and a value no float holds."""
+    value = scenario.set.get(parameter_id, model.parameters[parameter_id].value)
+    if isinstance(value, Quantity):
+        raise ValueError(f"parameter {parameter_id!r} is a quantity; E152 refuses it")
+    return _float(value)
 
 
 def _write_parquet(table: Table, target: Path) -> None:

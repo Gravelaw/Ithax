@@ -396,9 +396,11 @@ def render(
     expression: Expr,
     name: Callable[[str], str],
     parameter: Callable[[str], float],
+    time: str = "TIME",
 ) -> str:
     """``expression`` as an XMILE 1.0 equation: each id through ``name`` (the adapter's
-    ``c_<id>``), each parameter as the number ``parameter`` gives, ``time`` as ``TIME``.
+    ``c_<id>``), each parameter as the number ``parameter`` gives, ``time`` as ``time``
+    (``TIME``, or the adapter's ``(TIME * step)`` when it runs in steps).
 
     Every operand that is an operation is parenthesised, so XMILE's own precedence never
     decides, except the left operand of a chain of ``+`` and ``-`` or of ``*`` and ``/``,
@@ -413,7 +415,7 @@ def render(
         if isinstance(item, str):
             out.append(item)
         else:
-            stack += reversed(_pieces(item, name, parameter))
+            stack += reversed(_pieces(item, name, parameter, time))
     return "".join(out)
 
 
@@ -429,6 +431,7 @@ def _pieces(
     node: Expr | Comparison,
     name: Callable[[str], str],
     parameter: Callable[[str], float],
+    time: str = "TIME",
 ) -> list[str | Expr | Comparison]:
     """One node as text and the children still to write, in order."""
     if isinstance(node, Number):
@@ -438,7 +441,7 @@ def _pieces(
     if isinstance(node, Param):
         return [f"({parameter(node.id)!r})"]
     if isinstance(node, Time):
-        return ["TIME"]
+        return [time]
     if isinstance(node, Negate):
         return ["(-", *_operand(node.operand), ")"]
     if isinstance(node, Binary):

@@ -6,7 +6,15 @@ which XMILE matches without regard to case). Each expression is the tree the mod
 checked, rendered by ``ithax.model.sd_expressions.render``, with each parameter as its
 number in the scenario. A stock lists the flows that fill it as ``<inflow>`` and those that
 drain it as ``<outflow>``; a flow with no ``from`` or ``to`` crosses the model's boundary
-there. Times are in the model's ``time_unit``; the method is Euler, PySD's only one.
+there. The method is Euler, PySD's only one.
+
+The model runs in steps, not in ``time_unit`` (review of PR #486): ``dt`` is 1 and every
+time PySD keeps is a whole number, so its float tolerance on times never drops a record,
+however long or fine the grid. A flow keeps its value per ``time_unit`` (it is what the
+run reports) and is written as an ``<aux>``; the stocks are filled and drained by a hidden
+``<flow>`` named ``c__step_<id>``, the flow times ``step`` (its amount in one step), and
+``time`` is written ``(TIME * step)``. No component id starts with ``_``, so a hidden
+name never meets ``c_<id>``.
 
 The file is built with ``xml.etree.ElementTree``, which escapes ``<``, ``>`` and ``&`` in
 the equations.
@@ -15,7 +23,7 @@ the equations.
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 
 from ithax.model.model import Model
 from ithax.model.sd_expressions import SyntaxProblem, parse, render
@@ -35,11 +43,13 @@ def engine_name(component_id: str) -> str:
 def xmile_text(
     model: Model,
     parameter: Callable[[str], float],
-    times: Mapping[str, float],
+    steps: int,
+    step: float,
     product_version: str,
 ) -> bytes:
-    """The model as an XMILE document. ``parameter`` gives each parameter's number in the
-    scenario; ``times`` holds ``start``, ``stop`` and ``dt`` in ``time_unit``."""
+    """The model as an XMILE document run for ``steps`` steps of ``step`` (in
+    ``time_unit``) each. ``parameter`` gives the number in the scenario of each parameter
+    an expression names; it is asked for no other."""
     ET.register_namespace("", NAMESPACE)
     root = ET.Element(f"{{{NAMESPACE}}}xmile", {"version": "1.0"})
     header = ET.SubElement(root, _tag("header"))
@@ -48,28 +58,36 @@ def xmile_text(
     specs = ET.SubElement(
         root, _tag("sim_specs"), {"method": "Euler", "time_units": str(model.time_unit)}
     )
-    for key in ("start", "stop", "dt"):
-        ET.SubElement(specs, _tag(key)).text = repr(times[key])
+    for key, value in (("start", 0), ("stop", steps), ("dt", 1)):
+        ET.SubElement(specs, _tag(key)).text = str(value)
     variables = ET.SubElement(ET.SubElement(root, _tag("model")), _tag("variables"))
     for component in model.components:
-        element = ET.SubElement(
-            variables, _tag(_TAGS[component.type]), {"name": engine_name(component.id)}
-        )
+        tag = "aux" if component.type == "flow" else _TAGS[component.type]
+        element = ET.SubElement(variables, _tag(tag), {"name": engine_name(component.id)})
         text = component.settings[_EXPRESSION[component.type]]
         tree = parse(text) if isinstance(text, str) else None
         if tree is None or isinstance(tree, SyntaxProblem):
             raise ValueError(f"component {component.id!r} has no expression that parses")
-        ET.SubElement(element, _tag("eqn")).text = render(tree, engine_name, parameter)
+        time = f"(TIME * {step!r})"
+        ET.SubElement(element, _tag("eqn")).text = render(tree, engine_name, parameter, time)
+        if component.type == "flow":
+            hidden = ET.SubElement(variables, _tag("flow"), {"name": step_name(component.id)})
+            ET.SubElement(hidden, _tag("eqn")).text = f"{engine_name(component.id)} * {step!r}"
         if component.type == "stock":
             for flow in model.components:
                 if flow.type == "flow" and flow.settings.get("to") == component.id:
-                    ET.SubElement(element, _tag("inflow")).text = engine_name(flow.id)
+                    ET.SubElement(element, _tag("inflow")).text = step_name(flow.id)
             for flow in model.components:
                 if flow.type == "flow" and flow.settings.get("from") == component.id:
-                    ET.SubElement(element, _tag("outflow")).text = engine_name(flow.id)
+                    ET.SubElement(element, _tag("outflow")).text = step_name(flow.id)
     ET.indent(root)
     body: bytes = ET.tostring(root, encoding="utf-8", xml_declaration=True)
     return body + b"\n"
+
+
+def step_name(component_id: str) -> str:
+    """The hidden flow that moves a flow's amount in one step between its stocks."""
+    return f"c__step_{component_id}"
 
 
 def _tag(name: str) -> str:

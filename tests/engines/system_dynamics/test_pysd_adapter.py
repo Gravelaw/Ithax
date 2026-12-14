@@ -10,7 +10,7 @@ from typing import Any
 import pyarrow.parquet as pq
 import pytest
 
-from ithax.engines.adapter import Progress, Results
+from ithax.engines.adapter import Progress, Results, RunIssue
 from ithax.engines.registry import installed_adapters, select_adapter
 from ithax.engines.system_dynamics.adapter import (
     INPUT_FILE,
@@ -81,18 +81,24 @@ def test_translate_writes_xmile_with_engine_names(tmp_path: Path) -> None:
         "c_recovered",
         "c_ever_infected",
         "c_infection",
+        "c__step_infection",
         "c_recovery",
+        "c__step_recovery",
     ]
     infected = variables[1]
     ns = {"x": NAMESPACE}
-    assert [item.text for item in infected.findall("x:inflow", ns)] == ["c_infection"]
-    assert [item.text for item in infected.findall("x:outflow", ns)] == ["c_recovery"]
+    # Stocks move by the hidden step flows; the flows themselves are reported as auxes.
+    assert [item.text for item in infected.findall("x:inflow", ns)] == ["c__step_infection"]
+    assert [item.text for item in infected.findall("x:outflow", ns)] == ["c__step_recovery"]
+    assert variables[4].tag == f"{{{NAMESPACE}}}aux"
+    assert variables[5].findtext("x:eqn", namespaces=ns) == "c_infection * 0.25"
     specs = root.find("x:sim_specs", ns)
     assert specs is not None and specs.get("method") == "Euler"
+    # The model runs in steps: 20 d at 1/4 d is 80 steps of 1 (review of PR #486).
     assert [specs.findtext(f"x:{key}", namespaces=ns) for key in ("start", "stop", "dt")] == [
-        "0.0",
-        "20.0",
-        "0.25",
+        "0",
+        "80",
+        "1",
     ]
     # Parameters are written in as numbers.
     assert variables[4].findtext("x:eqn", namespaces=ns) == (
@@ -200,3 +206,64 @@ def test_a_run_through_the_manager_has_the_method_in_its_label(tmp_path: Path) -
     assert metric["n"] == 1 and metric["half_width"] is None
     assert outcome.summary["warnings"] == []
     assert pq.read_table(tmp_path / "output" / "timeseries.parquet").num_rows > 0
+
+
+# --- the review of PR #486 ---------------------------------------------------------------
+
+
+def tank(rate: str, **experiment: Any) -> dict[str, Any]:
+    """One stock filled by one flow, with ``rate``."""
+    return {
+        "format_version": "0.17",
+        "meta": {"name": "Tank"},
+        "domain": "system_dynamics",
+        "time_unit": "s",
+        "components": [
+            {"id": "level", "type": "stock", "params": {"initial": "1"}},
+            {"id": "fill", "type": "flow", "params": {"from": None, "to": "level", "rate": rate}},
+        ],
+        "experiments": [{"id": "base", "length": "3 s", "time_step": "1 s", **experiment}],
+    }
+
+
+def test_an_unused_parameter_is_never_converted(tmp_path: Path) -> None:
+    """P1 4911649881: an unused quantity, or an unused whole number no float holds, made
+    translate raise; only the parameters an expression names are converted."""
+    document = tank("1")
+    document["parameters"] = {
+        "pause": {"type": "quantity", "value": "2 min"},
+        "huge": {"type": "integer", "value": 10**400},
+    }
+    run(document, tmp_path)
+
+
+def test_a_used_value_no_float_holds_is_e123() -> None:
+    """P1 4911649889: it passed validation, then raised in translate."""
+    document = tank("$huge")
+    document["parameters"] = {"huge": {"type": "integer", "value": 1}}
+    document["experiments"][0]["scenarios"] = [{"id": "big", "set": {"huge": 10**400}}]
+    found = [(issue.code, issue.path) for issue in load_document(document).issues]
+    assert found == [("E123", "/components/1/params/rate")]
+
+
+def test_a_million_steps_keep_every_record(tmp_path: Path) -> None:
+    """P2 4911649896: at a step of 0.1 s over 1e6 steps, PySD's float tolerance on times
+    lost records (KeyError); the model now runs in whole steps."""
+    document = tank("0.000001", length="100000 s", time_step="0.1 s", record_interval="0.1 s")
+    results = run(document, tmp_path)
+    rows = results.tables["timeseries"].to_pylist()
+    assert len(rows) == 2 * 1_000_001  # every step, for two measures
+    assert rows[1_000_000]["time_s"] == 100000.0
+    assert values(results)["level.value.final"] == pytest.approx(1.1)
+
+
+@pytest.mark.parametrize("rate", ["1 / (level - 1)", "ln(level - 1)", "exp(level * 1000)"])
+def test_a_value_that_is_not_finite_stops_the_run_with_e409(rate: str, tmp_path: Path) -> None:
+    """P2 4911649903: a division by zero raised, while ln(0) and an exponential beyond the
+    floats wrote infinities; each now stops the run with E409, naming the time."""
+    adapter = PysdAdapter()
+    adapter.translate(load(tank(rate)), "base", tmp_path)
+    with pytest.raises(RunIssue) as stopped:
+        adapter.run(tmp_path, lambda _: None, threading.Event(), 1)
+    assert stopped.value.issue.code == "E409"
+    assert "at time 0 s" in stopped.value.issue.message

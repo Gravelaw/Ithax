@@ -19,9 +19,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
+from ithax.model.exact import to_float
 from ithax.model.issues import Issue
 from ithax.model.model import Component, Model
 from ithax.model.sd_expressions import Expr, SyntaxProblem, find_loop, names, parameters, parse
+from ithax.model.units import Quantity
 from ithax.model.validation._common import _issue, _quote
 
 __all__ = ["EXPRESSION_SETTINGS", "expressions_of", "system_dynamics_issues"]
@@ -118,7 +120,37 @@ def _name_issues(model: Model, index: int, component: Component, tree: Expr) -> 
                     component.id,
                 )
             )
+        else:
+            issues += _beyond_floats(model, at, where, name, component.id)
     return issues
+
+
+def _beyond_floats(
+    model: Model, at: tuple[str | int, ...], where: str, name: str, component: str
+) -> list[Issue]:
+    """E123 for a parameter an expression names whose value, or a scenario's value for it,
+    no float holds: the engine computes in floats (review of PR #486; checked through
+    ``ithax.model.exact``)."""
+    cases = [("its 'value'", model.parameters[name].value)] + [
+        (f"scenario {_quote(scenario.id)} of {_quote(experiment.id)}", scenario.set[name])
+        for experiment in model.experiments
+        for scenario in experiment.scenarios
+        if name in scenario.set
+    ]
+    for case, value in cases:
+        if not isinstance(value, Quantity) and to_float(value) is None:
+            return [
+                _issue(
+                    "E123",
+                    at,
+                    f"{where} refers to the parameter {_quote(name)}, which in {case} is "
+                    "beyond the largest number a float holds (about 1.8e308); an expression "
+                    "is computed in floats.",
+                    f"Give {_quote(name)} a value below 1.8e308.",
+                    component,
+                )
+            ]
+    return []
 
 
 def _reachable(graph: Mapping[str, Sequence[str]], starts: Sequence[str]) -> set[str]:

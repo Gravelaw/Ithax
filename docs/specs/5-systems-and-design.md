@@ -1,6 +1,6 @@
 # Spec 5: Systems and Design Optimization
 
-> Version 0.7 · detailed from the spec 5 research session and its council (#104); the ten owner decisions' defaults applied on 2026-11-18 · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
+> Version 0.8 · detailed from the spec 5 research session and its council (#104); the ten owner decisions' defaults applied on 2026-11-18 · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
 
 Phase 2 adds four more ways of modelling and one layer above all engines: design optimization. That layer is what later lets a user optimize a machine across several kinds of physics.
 
@@ -76,6 +76,7 @@ Format 0.17, the next free minor format version after M19's and M20's (#234; #43
 | E406 | meaning | A physical connection joins connectors of different kinds |
 | E407 | meaning | In a stepped domain, `length` is not a whole multiple of `time_step` |
 | E408 | meaning | Multibody joints do not form a tree from `world`: a body that is the `child` of no joint or of more than one, or a loop of joints |
+| E409 | run | A system dynamics run reaches a value that is not a finite number: a division by zero, the logarithm of 0 or less, or an exponential beyond the floats; the run stops, naming the component and the time |
 | E410 | calculator | A block diagram does not reduce by series, parallel and k-out-of-n steps |
 | E421 | meaning | Chained models form a cycle |
 | E422 | meaning | A chain's member model is itself a chain, or a link names a model, metric, statistic or parameter its chain lacks |
@@ -129,6 +130,8 @@ The `timeseries` table holds each measure at every `record_interval` from 0 to `
   - Errors: an unknown name is E403, a syntax error E404, and a loop in what must be evaluated before it is known is E405. Two graphs are checked. (1) In each step, a flow's `rate` and an auxiliary's `equation` may not need themselves, directly or through other flows and auxiliaries; a stock's value is known at the start of the step, so a stock breaks such a loop. (2) Before the first step, stocks' `initial` expressions, and the flows and auxiliaries they name, are evaluated in dependency order; there no stock is yet known, so any loop through `initial` expressions is E405, stocks included.
   - Not in Phase 2: lookup tables and delays (Open).
 - **Engine.** The adapter writes the model as XMILE 1.0 in `engine/`: on both benchmarks PySD's results from XMILE equal its results from Vensim `.mdl` exactly (#278, `spec-5-pysd.md`). PySD translates and runs it with `run(time_step=…, saveper=…)`. Never pass the step through `params`: PySD 3.14.3 ignored it there in the trial. PySD integrates by Euler only, so the answer depends on `time_step`, which the label states.
+- **Steps.** The adapter runs the model in steps, `dt` 1, so every time PySD keeps is a whole number and its float tolerance on times never drops a record, however long or fine the grid; a flow is reported per `time_unit` and moves its stocks through a hidden flow of its amount in one step (review of PR #486).
+- **Values that are not finite.** A division by zero, the logarithm of 0 or less, or an exponential beyond the floats stops the run with E409, naming the component and the time. A parameter an expression names whose value, or a scenario's value for it, no float holds is E123 at load; a parameter no expression names is never read.
 - **Warnings.** PySD 3.14.3 raises a chardet `DeprecationWarning` on import and a pandas `set_index(inplace=...)` deprecation on each run. Ithax's tests turn warnings into errors, so the adapter filters exactly these two, by message and module, and a test shows that nothing else is raised (#278).
 
 ### Physical systems (Specified)
@@ -296,6 +299,10 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 | Agent walkthroughs in the student and business-analyst roles (C1) build and run one model of each new domain | M29 | agent |
 
 ## Changes in this version
+
+2026-12-14, version 0.8, M23 (#440):
+
+- The PySD adapter (#440, review of PR #486): it runs in whole steps (`dt` 1) so no record is lost on a long or fine grid; E409 is added, a run-time code for a value that is not finite; E123 covers a parameter an expression names whose value no float holds.
 
 2026-12-06, version 0.7, M23 (#438):
 
