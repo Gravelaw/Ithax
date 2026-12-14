@@ -318,6 +318,25 @@ describe("files", () => {
     },
   );
 
+  it("moves the focus to the import control, not a listed file's encoding, after a refused read", async () => {
+    // Review of pull request 488: a listed CSV has an encoding select to go to, but a refused
+    // read leaves the user with its problem, so the focus goes to the import control.
+    const { fake, user } = renderScreen();
+    await screen.findByText("No files imported yet.");
+    await importFile(user);
+    const message = "The file is not UTF-8 text.";
+    fake.answer(`POST ${DATA}`, errorBody("E189", message, [issue("E189", message, "/file")]), 400);
+    await user.upload(screen.getByLabelText("Import CSV or Excel"), csv());
+    const choice = await screen.findByRole("group", { name: "Read times.csv as" });
+    fake.answer(`POST ${DATA}`, errorBody("E186", "The project cannot be written.", []), 400);
+    await user.selectOptions(within(choice).getByRole("combobox", { name: "Encoding" }), "utf-8");
+    await waitFor(() =>
+      expect(screen.queryByRole("group", { name: "Read times.csv as" })).toBeNull(),
+    );
+    expect(screen.getByRole("group", { name: "Read as" })).toBeVisible();
+    expect(document.activeElement).toBe(screen.getByLabelText("Import CSV or Excel"));
+  });
+
   it("drops the offer when the listed file's unit is changed", async () => {
     // Review of pull request 488: the unit change lists the file anew, so a read from the
     // offer would replace the file whose unit was just set.

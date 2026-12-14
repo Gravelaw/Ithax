@@ -1241,11 +1241,11 @@ def test_the_stub_check_finds_a_partial_write() -> None:
 
 
 #: Where a data file's bytes may be read into a table (#484): the one reader of an
-#: imported file's column, and the import, which reads a new file with the request's
-#: options. Everything else asks ``ithax.model.data.read_column``.
+#: imported file's column, and the import (``_read_upload``), which reads a new file with
+#: the request's options. Everything else asks ``ithax.model.data.read_column``.
 TABLE_READERS = {
     ("model/data.py", "read_column"),
-    ("service/data_store.py", "upload"),
+    ("service/data_store.py", "_read_upload"),
 }
 
 
