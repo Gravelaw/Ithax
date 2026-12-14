@@ -25,23 +25,27 @@ in spec 2's table, so the spec and the adapter cannot drift apart silently. The 
 check is silent on all three (spec 2; the coffee shop is the AKS-102 acceptance case).
 """
 
+import hashlib
 import json
 import math
 import os
 import statistics
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from fractions import Fraction
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, Protocol
 
 import pytest
 
 from ithax.engines.process.adapter import ProcessAdapter
+from ithax.files import atomic_write
 from ithax.model.catalogue import PROCESS_TYPES
 from ithax.model.loading import load_document
 from ithax.runs.manager import run_experiment
 from ithax.runs.statistics import estimate as across
+from ithax.strict_json import encode_json, is_number, read_json_file
 
 EXAMPLES = Path(__file__).resolve().parents[3] / "examples"
 NAMES = ["coffee_shop.json", "three_machine_line.json", "warehouse.json"]
@@ -320,10 +324,90 @@ def run_long(name: str, workdir: Path) -> dict[str, list[float]]:
     return values
 
 
-@pytest.fixture(scope="module")
-def long_runs(tmp_path_factory: pytest.TempPathFactory) -> dict[str, dict[str, list[float]]]:
-    """The line and the warehouse at 300 replications, each run once for the module."""
+#: The 300-replication samples: example, then metric, then one value per replication.
+Samples = dict[str, dict[str, list[float]]]
+
+
+class TempFolders(Protocol):
+    """What the samples need of ``tmp_path_factory``."""
+
+    def getbasetemp(self) -> Path: ...
+
+    def mktemp(self, basename: str, numbered: bool = True) -> Path: ...
+
+
+def build_long_runs(tmp_path_factory: TempFolders) -> Samples:
+    """The line and the warehouse at 300 replications."""
     return {name: run_long(name, tmp_path_factory.mktemp(name)) for name in THEORY}
+
+
+def samples_key() -> str:
+    """What the samples depend on within one session: each example file (its experiment and
+    seed included) and the replication count."""
+    digest = hashlib.sha256(str(THEORY_REPLICATIONS).encode("ascii"))
+    for name in sorted(THEORY):
+        digest.update(name.encode("utf-8") + b"\0" + (EXAMPLES / name).read_bytes())
+    return digest.hexdigest()[:16]
+
+
+def as_samples(found: object) -> Samples:
+    """The samples read back, checked to be what ``build_long_runs`` gives."""
+    assert isinstance(found, dict) and set(found) == set(THEORY), found
+    samples: Samples = {}
+    for name, metrics in found.items():
+        assert isinstance(metrics, dict)
+        samples[name] = {}
+        for metric, values in metrics.items():
+            assert isinstance(values, list) and all(is_number(value) for value in values)
+            samples[name][metric] = [float(value) for value in values]
+    return samples
+
+
+def shared_long_runs(
+    tmp_path_factory: TempFolders,
+    worker: bool,
+    build: Callable[[TempFolders], Samples] = build_long_runs,
+) -> Samples:
+    """The samples, built once per session even under pytest-xdist (#497;
+    ``docs/decisions/2026-12-14-example-samples-shared-between-workers.md``).
+
+    A module fixture is built in every worker that gets one of its tests, and each build runs
+    a pool of ``WORKERS`` processes. So under xdist the first worker to take the lock builds
+    the samples and writes them, keyed by ``samples_key``, beside the workers' own temporary
+    folders (the session's, never another session's); the others wait for the lock and read
+    them. The file is written whole (``atomic_write``) while the lock is held, so a reader
+    finds it complete or not at all. A serial run builds them itself.
+
+    ``worker`` is whether this session is an xdist worker, from its config's
+    ``workerinput`` (as ``tests/xdist_routes.py`` tells), not from ``PYTEST_XDIST_WORKER``:
+    a pytest started inside a worker inherits that variable, and its temporary root's parent
+    is shared by every session and never cleaned (review of #510)."""
+    if not worker:
+        return build(tmp_path_factory)
+    import fcntl  # POSIX (owner decision B4: Linux first)
+
+    root = tmp_path_factory.getbasetemp().parent  # this session's, shared by its workers
+    key = samples_key()
+    cache = root / f"long-runs-{key}.json"
+    with (root / f"long-runs-{key}.lock").open("a") as lock:
+        # wait: ends when the builder releases the lock, on finishing or on its process's end
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not cache.exists():
+            atomic_write(cache, encode_json(build(tmp_path_factory)))
+        return as_samples(read_json_file(cache))
+
+
+def is_xdist_worker(config: object) -> bool:
+    """Whether this session is a pytest-xdist worker: only a worker's config has
+    ``workerinput`` (as ``tests/xdist_routes.py`` tells). Not ``PYTEST_XDIST_WORKER``, which
+    a pytest started inside a worker inherits (review of #510)."""
+    return getattr(config, "workerinput", None) is not None
+
+
+@pytest.fixture(scope="module")
+def long_runs(tmp_path_factory: pytest.TempPathFactory, pytestconfig: pytest.Config) -> Samples:
+    """The line and the warehouse at 300 replications, built once for the session."""
+    return shared_long_runs(tmp_path_factory, is_xdist_worker(pytestconfig))
 
 
 def test_the_theory_is_the_one_each_file_states() -> None:
@@ -356,3 +440,76 @@ def test_each_example_agrees_with_its_theory_at_300_replications(
     mean = statistics.fmean(sample)
     deviation = (mean - float(THEORY[name][metric])) / standard_error(sample)
     assert abs(deviation) <= SE_LIMIT, (metric, mean, deviation)
+
+
+class Factory:
+    """A stand-in for ``tmp_path_factory`` with the base folder of one xdist worker."""
+
+    def __init__(self, root: Path, worker: str) -> None:
+        self.base = root / f"popen-{worker}"
+        self.base.mkdir(parents=True, exist_ok=True)
+
+    def getbasetemp(self) -> Path:
+        return self.base
+
+    def mktemp(self, basename: str, numbered: bool = True) -> Path:
+        folder = self.base / basename
+        folder.mkdir()
+        return folder
+
+
+def test_under_xdist_the_samples_are_built_once_and_read_by_the_other_workers(
+    tmp_path: Path,
+) -> None:
+    """#497: the first worker builds and writes them; the next reads them, equal."""
+    built: list[str] = []
+    one = {name: {"m": [0.1, 2.0, 1e-300]} for name in THEORY}
+
+    def build(factory: TempFolders) -> Samples:
+        built.append(str(factory.getbasetemp()))
+        return one
+
+    first = shared_long_runs(Factory(tmp_path, "gw0"), True, build)
+    second = shared_long_runs(Factory(tmp_path, "gw1"), True, build)
+    assert first == second == one
+    assert built == [str(tmp_path / "popen-gw0")]
+    assert [path.name for path in tmp_path.glob("long-runs-*.json")] == [
+        f"long-runs-{samples_key()}.json"
+    ]
+
+
+def test_a_serial_run_builds_the_samples_itself_even_with_a_worker_s_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The review of #510: a pytest started inside an xdist worker inherits
+    ``PYTEST_XDIST_WORKER`` but is not a worker; it builds its own samples and writes
+    nothing, so no later session can read them."""
+    monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
+    for value in (1.5, 2.5):
+        one: Samples = {name: {"m": [value]} for name in THEORY}
+
+        def build(_: TempFolders, samples: Samples = one) -> Samples:
+            return samples
+
+        assert shared_long_runs(Factory(tmp_path, "gw0"), False, build) == one
+    assert list(tmp_path.glob("long-runs-*")) == []
+
+
+def test_samples_read_back_must_have_the_built_shape() -> None:
+    good = {name: {"m": [1, 2.5]} for name in THEORY}
+    assert as_samples(good) == {name: {"m": [1.0, 2.5]} for name in THEORY}
+    bad_shapes: list[object] = [[], {"other.json": {}}, {name: {"m": ["x"]} for name in THEORY}]
+    for bad in bad_shapes:
+        with pytest.raises(AssertionError):
+            as_samples(bad)
+    assert len(samples_key()) == 16 and samples_key() == samples_key()
+
+
+def test_a_worker_is_told_by_its_config_not_by_an_inherited_variable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The second review of #510: with ``PYTEST_XDIST_WORKER`` set, a config without
+    ``workerinput`` is no worker, and one with it is."""
+    monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
+    assert not is_xdist_worker(SimpleNamespace())
+    assert is_xdist_worker(SimpleNamespace(workerinput={}))
