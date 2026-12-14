@@ -2,13 +2,13 @@
  * The model's parameters (spec 1 "Parameters"), shown in the side panel when nothing is
  * selected (`docs/design/canvas-interactions.md` "Selecting"). Each is created and changed
  * with `set_parameter` and removed with `remove_parameter` (spec 3 "Model edits"); clearing
- * `min` or `max` writes the whole model, since no edit removes a field. No scenario is made
+ * `min` or `max` removes it with `remove_parameter_field` (issue 262). No scenario is made
  * here: the Experiment screen does that (AKS-120).
  */
 import { useId, useState } from "react";
 import type { Issue, Model, Parameter } from "../api/types";
 import { lock, useBusy } from "./busy";
-import { readNumber, shown, withoutParameterField } from "./model";
+import { readNumber, shown } from "./model";
 import { own } from "./own";
 import { CommitInput, type FieldActions, FieldIssues } from "./SettingFields";
 
@@ -38,10 +38,10 @@ function ParameterRow({
     if (text.trim() === "") {
       // Cleared if the parameter holds it.
       if (field !== "value") {
-        actions.replace(`clear ${field} of parameter ${id}`, (model) =>
+        actions.edit(`clear ${field} of parameter ${id}`, (model) =>
           own<Record<string, unknown>>(model.parameters, id)?.[field] === undefined
             ? null
-            : withoutParameterField(model, id, field),
+            : [{ edit: "remove_parameter_field", id, field }],
         );
       }
       return;

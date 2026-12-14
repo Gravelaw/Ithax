@@ -1,7 +1,7 @@
 /**
  * Reading a `process` model's experiments, scenarios, objectives and constraints, and
  * building the edits of the Experiment screen (spec 1 "Experiments", "Metric names"; spec 3
- * "Model edits": `set_experiment`, `set_scenario`, `remove_scenario`, `set_path` and
+ * "Model edits": `set_experiment`, `remove_experiment_field`, `set_scenario`, `remove_scenario`, `set_path` and
  * `remove_path` on `/experiments/<n>/search`, `/objectives` and `/constraints`).
  *
  * Every plan is built from the model the session shows when it sends the write, so an
@@ -116,19 +116,12 @@ export function setFieldPlan(id: string, key: string, value: unknown): ModelPlan
   };
 }
 
-/**
- * The model without one field of an experiment: `set_experiment` sets fields and never
- * removes one (spec 3 "Model edits"), so clearing writes the whole model, as the Canvas's
- * Clearing rule does.
- */
-export function clearFieldPlan(id: string, key: string): (model: Model) => Model | null {
+/** `remove_experiment_field` of one field the experiment holds (issue 262). */
+export function clearFieldPlan(id: string, key: string): ModelPlan {
   return (model) => {
     const found = experimentIn(model, id);
     if (found === undefined || !hasOwn(found, key)) return null;
-    const copy = structuredClone(model);
-    const target = experimentIn(copy, id) as Record<string, unknown>;
-    delete target[key];
-    return copy;
+    return [{ edit: "remove_experiment_field", id, field: key }];
   };
 }
 

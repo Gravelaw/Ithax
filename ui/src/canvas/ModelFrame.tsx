@@ -27,7 +27,7 @@ import { BusyContext, RevisionContext } from "./busy";
 
 export { useDraft } from "./busy";
 
-import { type EditPlan, editsWrite, modelWrite } from "./plans";
+import { type EditPlan, editsWrite } from "./plans";
 import {
   OutsideNotice,
   type ReviewActions,
@@ -49,11 +49,6 @@ export interface ModelWrites {
   free(): boolean;
   /** One batch of edits built from the model shown; `null` when nothing was sent. */
   edit(label: string, edits: EditPlan): Promise<ApiResult<ModelWriteBody> | null>;
-  /** A whole model built from the model shown (clearing a field no edit removes). */
-  replace(
-    label: string,
-    build: (model: Model) => Model | null,
-  ): Promise<ApiResult<ModelWriteBody> | null>;
   /** A one-line notice that goes after 8 seconds. */
   say(text: string): void;
 }
@@ -155,10 +150,6 @@ function SessionFrame({
       edit: (label, edits) =>
         free() && session !== null
           ? session.write(editsWrite(label, edits))
-          : Promise.resolve(null),
-      replace: (label, build) =>
-        free() && session !== null
-          ? session.write(modelWrite(label, build))
           : Promise.resolve(null),
       say: setNotice,
     }),

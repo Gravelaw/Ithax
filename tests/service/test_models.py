@@ -384,6 +384,18 @@ def _setting(model: Json) -> None:
     assert component(model, "till")["params"]["service"]["mean"] == "2 min"
 
 
+def _parameter_bound_removed(model: Json) -> None:
+    assert "max" not in model["parameters"]["tills"]
+
+
+def _setting_removed(model: Json) -> None:
+    assert "pool" not in component(model, "till")["params"]
+
+
+def _experiment_field_removed(model: Json) -> None:
+    assert "seed" not in model["experiments"][0]
+
+
 def _connected(model: Json) -> None:
     assert model["connections"][1] == {"from": "till.out", "to": "bin.in"}
     assert len(model["connections"]) == 2
@@ -454,12 +466,22 @@ APPLIED: list[tuple[str, list[Json], Check]] = [
         [{"edit": "set_setting", "id": "till", "path": "/service/mean", "value": "2 min"}],
         _setting,
     ),
+    (
+        "remove_setting",
+        [{"edit": "remove_setting", "id": "till", "path": "/pool"}],
+        _setting_removed,
+    ),
     ("connect", [BIN, {"edit": "connect", "from": "till.out", "to": "bin.in"}], _connected),
     ("disconnect", [{"edit": "disconnect", "from": "till.out"}], _disconnected),
     (
         "set_parameter",
         [{"edit": "set_parameter", "id": "speed", "value": "1 min", "type": "quantity"}],
         _parameter,
+    ),
+    (
+        "remove_parameter_field",
+        [{"edit": "remove_parameter_field", "id": "tills", "field": "max"}],
+        _parameter_bound_removed,
     ),
     (
         "remove_parameter",
@@ -470,6 +492,14 @@ APPLIED: list[tuple[str, list[Json], Check]] = [
         _parameter_removed,
     ),
     ("set_experiment", [{"edit": "set_experiment", "id": "long", "length": "40 h"}], _experiment),
+    (
+        "remove_experiment_field",
+        [
+            {"edit": "set_experiment", "id": "base", "seed": 7},
+            {"edit": "remove_experiment_field", "id": "base", "field": "seed"},
+        ],
+        _experiment_field_removed,
+    ),
     (
         "remove_experiment",
         [{"edit": "set_experiment", "id": "long"}, {"edit": "remove_experiment", "id": "base"}],
@@ -577,9 +607,18 @@ REJECTED: list[tuple[str, list[Json]]] = [
         "set_setting: no parent",
         [{"edit": "set_setting", "id": "till", "path": "/arrival/mean", "value": 1}],
     ),
+    ("remove_setting: missing", [{"edit": "remove_setting", "id": "till", "path": "/nothing"}]),
+    (
+        "remove_experiment_field: missing",
+        [{"edit": "remove_experiment_field", "id": "base", "field": "seed"}],
+    ),
     (
         "set_parameter: new without value and type",
         [{"edit": "set_parameter", "id": "speed", "value": 1}],
+    ),
+    (
+        "remove_parameter_field: missing",
+        [{"edit": "remove_parameter_field", "id": "spare", "field": "max"}],
     ),
     ("remove_parameter: unknown", [{"edit": "remove_parameter", "id": "speed"}]),
     ("remove_parameter: referenced", [{"edit": "remove_parameter", "id": "tills"}]),
@@ -1060,3 +1099,50 @@ def test_validate_checks_each_member_of_a_chain_with_its_adapter(
         ("E300", "/models/1/model/components/2"),
     ]
     assert len(adapter.calls) == 2
+
+
+# --- edits that remove (#262) --------------------------------------------------------------
+
+
+def test_a_setting_and_an_experiment_field_are_removed_by_edits_and_validated(
+    client: TestClient,
+) -> None:
+    """Through the API: the edits save, the response's issues are validation's, and the
+    earlier model written back (Undo) restores both."""
+    pid = new_project(client)
+    assert client.put(f"/v1/projects/{pid}/model", content=json.dumps(shop())).status_code == 200
+    before = client.get(f"/v1/projects/{pid}/model").json()
+    edits = {
+        "edits": [
+            {"edit": "set_experiment", "id": "base", "seed": 7},
+            {"edit": "remove_experiment_field", "id": "base", "field": "seed"},
+            {"edit": "remove_setting", "id": "till", "path": "/service"},
+        ]
+    }
+    response = client.post(f"/v1/projects/{pid}/model/edits", json=edits)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    [till] = [item for item in body["model"]["components"] if item["id"] == "till"]
+    assert "service" not in till["params"]
+    assert "seed" not in body["model"]["experiments"][0]
+    # A required setting removed: saved, and validation says what is missing.
+    assert any(issue["component"] == "till" for issue in body["issues"])
+    assert on_disk(client, pid)[0] == body["model"]
+    undone = client.put(
+        f"/v1/projects/{pid}/model",
+        content=json.dumps(before["model"]),
+        params={"base_revision": body["revision"]},
+    )
+    assert undone.status_code == 200
+    assert on_disk(client, pid)[0] == before["model"]
+
+
+def test_removing_what_is_not_there_is_e180_and_saves_nothing(client: TestClient) -> None:
+    pid = new_project(client)
+    assert client.put(f"/v1/projects/{pid}/model", content=json.dumps(shop())).status_code == 200
+    model, revision = on_disk(client, pid)
+    edits = {"edits": [{"edit": "remove_setting", "id": "till", "path": "/nothing"}]}
+    response = client.post(f"/v1/projects/{pid}/model/edits", json=edits)
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "E180"
+    assert on_disk(client, pid) == (model, revision)
