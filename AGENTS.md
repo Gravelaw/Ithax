@@ -85,7 +85,7 @@ Each class was found in review, most more than once. Check every change that rea
 
 **Model**
 - A validation group that one domain runs and another silently skips → a row of `ithax.model.validation.passes.PASSES`, applied to stepped models or exempt with its reason and spec line; a new group is a new row → `tests/model/test_validation_passes.py` (#456).
-- An edit (rename, remove) that finds references by its own walk, or renames by replacing text → `ithax.model.references.references`; inside an expression, `ithax.model.sd_expressions.renamed` → conventions test, `tests/properties/test_edits_keep_references.py` (#483).
+- An edit (rename, remove) or a validation check that finds references by its own walk, or renames by replacing text → `ithax.model.references.references`, or its typed view `model_references` for a built model; inside an expression, `ithax.model.sd_expressions.renamed` → `tests/test_conventions.py` (outside the walker: a `"$param"` key, the parser's name lists or the parser module imported, and in validation and the edits a `ParamRef`'s `.parameter` or a setting's `.refers_to` read outside the named `REFERENCE_READERS`, each keyed by its qualified function and pinned to its count of reads, or `Name`/`Param` imported from the parser; a setting's allowed types come on the walker's `Reference.allowed`), `tests/properties/test_edits_keep_references.py` (#483, #485).
 
 **Files and paths**
 - Windows paths without a drive, symlink or junction aliases, `..` after a link → `ithax.service.paths.canonical`.

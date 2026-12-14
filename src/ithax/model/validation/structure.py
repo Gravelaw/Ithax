@@ -18,6 +18,7 @@ from ithax.model.model import (
     IndexedProgram,
     Model,
 )
+from ithax.model.references import model_references
 from ithax.model.sd_expressions import RESERVED as SD_RESERVED
 from ithax.model.validation._common import (
     _DEFAULT_REASON,
@@ -341,14 +342,21 @@ def setting_issues(model: Model) -> list[Issue]:
     by_id = _first_by_id(model.components)
     # (type of the naming block, target id) -> the first component naming it.
     targeted: dict[tuple[str, str], Component] = {}
+    # The components each setting names, read by the one reference walker (#485).
+    named = {
+        ref.path: ref
+        for ref in model_references(model)
+        if ref.kind == "component" and ref.how == "text"
+    }
     for index, component in enumerate(model.components):
         block = ALL_TYPES[component.type]
         for spec in block.settings:
-            name = component.settings.get(spec.name)
-            if spec.refers_to and isinstance(name, str):
-                at = ("components", index, "params", spec.name)
+            at = ("components", index, "params", spec.name)
+            ref = named.get(at)
+            if ref is not None:
+                name, allowed = ref.target, ref.allowed
                 target = by_id.get(name)
-                kinds = _words([f"a {kind}" for kind in spec.refers_to], quote=False)
+                kinds = _words([f"a {kind}" for kind in allowed], quote=False)
                 if target is None:
                     issues.append(
                         _issue(
@@ -361,7 +369,7 @@ def setting_issues(model: Model) -> list[Issue]:
                         )
                     )
                     continue
-                if target.type not in spec.refers_to:
+                if target.type not in allowed:
                     issues.append(
                         _issue(
                             "E124",
