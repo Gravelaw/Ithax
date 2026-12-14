@@ -214,9 +214,10 @@ def test_every_walker_takes_a_long_flat_expression(op: str) -> None:
 
 
 #: Frames the parser may use above its caller for the deepest text it accepts. At
-#: ``MAX_DEPTH`` 32 the deepest kind, nested calls, needs about 205; at 64 it needed about
-#: 395, which under mutmut's trampolines passed Python's limit (#494). 250 leaves 45 frames
-#: of margin, so raising ``MAX_DEPTH`` again fails here, not only in the weekly mutation run.
+#: ``MAX_DEPTH`` 32 the deepest kind, ``if_then_else`` nested in its condition, needs about
+#: 235 (nested calls about 205); at 64 it needed about 460, which under mutmut's trampolines
+#: passed Python's limit (#494). 250 leaves 15 frames of margin: ``MAX_DEPTH`` 34 still
+#: passes, and 36 or more fails here, not only in the weekly mutation run.
 STACK_BUDGET = 250
 
 
@@ -228,8 +229,9 @@ STACK_BUDGET = 250
         lambda depth: "max(1, " * depth + "a" + ")" * depth,
         lambda depth: "-" * depth + "a",
         lambda depth: "a^" * depth + "a",
+        lambda depth: "if_then_else(" * depth + "a" + " > 0, 1, 0)" * depth,
     ],
-    ids=["parentheses", "calls", "two-argument calls", "minus", "powers"],
+    ids=["parentheses", "calls", "two-argument calls", "minus", "powers", "conditions"],
 )
 def test_the_parser_stays_within_its_stack_budget(nest: Callable[[int], str]) -> None:
     """#494: the limit is set from the current depth, not as an absolute number, so pytest,
