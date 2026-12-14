@@ -431,16 +431,29 @@ export function adopt(baseline: Model, item: Change): Model {
   return putItem(baseline, item.ref, item.after);
 }
 
+/** The item `ref` names in `model`, or `undefined` when it is not there. */
+function itemAt(model: Model, ref: ItemRef): unknown {
+  const value = own(model, ref.key);
+  if (ref.kind === "top") return value;
+  if (ref.kind === "map") return isPlain(value) ? own(value, ref.id) : undefined;
+  const at = listFind(value, own<string>(LISTS, ref.key) ?? "id", ref.id);
+  return at < 0 ? undefined : (value as unknown[])[at];
+}
+
 /**
- * The baseline after one of the user's own writes, `before` to `after`: each item that
- * write changed is taken into the baseline as the write left it, so the user's changes
- * are never marked, and a marked item the user changed is the user's from then on.
+ * The baseline after a write from `before` to `after`, the one rule every write follows
+ * (reviews of pull request 505). An item the write changed that was not marked (the
+ * baseline holds it as `before` did: the user's own, or accepted) is taken in as the write
+ * left it, so it is never marked. A marked item the user's own write changed is the user's
+ * from then on, and is taken in too. A Reject (`reject`) takes in no marked item: what it
+ * puts back equals the baseline already, and another outside change it rewrites as it goes
+ * (a rename back renames every reference) stays marked, so only Accept takes it in.
  */
-export function absorb(baseline: Model, before: Model, after: Model): Model {
-  return changesBetween(before, after).reduce(
-    (model, item) => putItem(model, item.ref, item.after),
-    baseline,
-  );
+export function absorb(baseline: Model, before: Model, after: Model, reject = false): Model {
+  return changesBetween(before, after).reduce((model, item) => {
+    const marked = !sameValue(itemAt(baseline, item.ref), item.before);
+    return marked && reject ? model : putItem(model, item.ref, item.after);
+  }, baseline);
 }
 
 export interface FieldChange {

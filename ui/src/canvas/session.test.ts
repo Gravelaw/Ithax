@@ -662,6 +662,59 @@ describe("the review of an outside change (AKS-137)", () => {
     expect(session.marks().map((mark) => mark.key)).toEqual(["list:connections:exit.out"]);
   });
 
+  // What the baseline takes in after a write (reviews of PR #505): each kind of item, crossed
+  // with each kind of Reject. Own and accepted items follow the write, so they are never
+  // marked; an outside change not accepted stays marked until it is rejected or accepted.
+  describe("the baseline after a Reject", () => {
+    /** An outside rename of till to counter, an outside connection into counter, an
+     * outside name change, an accepted outside connection, and the user's own connection. */
+    async function reviewed() {
+      const parts = await opened();
+      const { fake, service, session } = parts;
+      session.setTypes(TYPES);
+      outside(fake, service, (model) => {
+        renamed("till", "counter")(model);
+        model.connections?.push({ from: "u.out", to: "counter.in" });
+        model.connections?.push({ from: "a.out", to: "counter.in" });
+        model.meta = { name: "Elsewhere" };
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(session.accept("list:connections:a.out")).toBe(true);
+      await write(session, [{ edit: "connect", from: "q.out", to: "counter.in" }], "mine");
+      expect(
+        session
+          .marks()
+          .map((mark) => mark.key)
+          .sort(),
+      ).toEqual(["list:connections:u.out", "rename:components:till", "top:meta"]);
+      return parts;
+    }
+
+    it.each([
+      ["a rename's Reject", "rename:components:till", ["list:connections:u.out", "top:meta"]],
+      ["an item's Reject", "top:meta", ["list:connections:u.out", "rename:components:till"]],
+    ])(
+      "after %s, own and accepted items are unmarked and the others stay marked",
+      async (_what, key, left) => {
+        const { session } = await reviewed();
+        await session.reject(key);
+        expect(
+          session
+            .marks()
+            .map((mark) => mark.key)
+            .sort(),
+        ).toEqual(left);
+      },
+    );
+
+    it("after Reject all, nothing is marked", async () => {
+      const { service, session } = await reviewed();
+      await session.rejectAll();
+      expect(session.marks()).toEqual([]);
+      expect(service.model.meta).toEqual(coffeeShop().meta);
+    });
+  });
+
   it("accepts a rename as one change: no marks remain and nothing is written (review of PR #505)", async () => {
     const { fake, service, session } = await opened();
     session.setTypes(TYPES);
