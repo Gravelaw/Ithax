@@ -21,8 +21,10 @@ so the limits are approximate: they move with the Python version and the stack d
 
 ## Decision
 
-1. **Nesting deeper than 32 levels** (parentheses, calls, unary minus, powers) is E404. Every
-   kind of nesting runs at 32 (`test_the_deepest_nesting_runs_and_one_more_is_e404`).
+1. **Nesting deeper than 32 levels** (parentheses, calls, unary minus, powers) is E404. Parentheses,
+   calls, unary minus and powers each run at 32 when nested bare
+   (`test_the_deepest_nesting_runs_and_one_more_is_e404`); operators at each level, such as
+   a product of sums, can reach E411 from about 20 levels (item 2).
 2. **E411** (run): a model that validation accepts but that PySD's parser, CPython's compiler
    or the checked module's rewrite cannot take stops its run before the first step with an
    issue, naming the component when it is known. The adapter turns every RecursionError and
@@ -34,8 +36,8 @@ so the limits are approximate: they move with the Python version and the stack d
 ## Consequences
 
 - A model never ends a run with an engine error for being too deep or too long; the
-  property `tests/properties/test_sd_runs_never_raise.py` draws expressions that mix kinds
-  per level up to the bound and checks that a run ends "done" or with E409 or E411.
+  property `tests/properties/test_sd_runs_never_raise.py` draws expressions with calls and
+  operators at each level up to the bound and checks that a run ends "done" or with E409 or E411.
 - The exact limits are PySD's and CPython's, so E411's message gives them as approximate.
 
 ## Dependencies added
