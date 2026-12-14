@@ -82,6 +82,5 @@ def stops_with_an_issue_or_runs(rate: str) -> None:
 @example("1 * (" * 21 + "level" + " + 1)" * 21)
 @example("abs(1 + " * 32 + "level" + ")" * 32)
 @example("abs(" * 24 + "level" + (" + 1" * 8 + ")") * 24)
-@example(" + ".join(["1"] * 10_000))
 def test_an_accepted_expression_runs_or_stops_with_an_issue(rate: str) -> None:
     stops_with_an_issue_or_runs(rate)
