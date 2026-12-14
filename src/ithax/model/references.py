@@ -41,13 +41,16 @@ class Reference:
     it: ``"text"`` (the whole value), ``"item"`` (an entry of a list value), ``"param"``
     (a ``{"$param": id}`` object), ``"expression"`` (inside an expression), ``"end"`` (a
     connection end, ``<id>.<port>``), ``"metric"`` (``<id>.<measure>``) or ``"key"`` (a
-    key of a scenario's ``set``); ``where`` says the place in plain language."""
+    key of a scenario's ``set``); ``where`` says the place in plain language. ``allowed``
+    is the component types the place may name, for a setting that names a component (a
+    server's ``pool``: a pool), and empty where any component may be named."""
 
     kind: Kind
     target: str
     path: tuple[str | int, ...]
     how: str
     where: str
+    allowed: tuple[str, ...] = ()
 
 
 def _objects(value: object) -> list[tuple[int, dict[str, Any]]]:
@@ -120,11 +123,11 @@ def _setting_references(
             continue
         if spec is not None and spec.refers_to:
             if isinstance(value, str):
-                yield Reference("component", value, at, "text", where)
+                yield Reference("component", value, at, "text", where, spec.refers_to)
             elif isinstance(value, list | tuple):
                 for n, entry in enumerate(value):
                     if isinstance(entry, str):
-                        yield Reference("component", entry, (*at, n), "item", where)
+                        yield Reference("component", entry, (*at, n), "item", where, spec.refers_to)
         yield from _param_objects(value, at, where)
 
 

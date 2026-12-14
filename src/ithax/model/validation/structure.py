@@ -10,7 +10,6 @@ from dataclasses import dataclass
 from ithax.model.catalogue import (
     ALL_TYPES,
     PROCESS_TYPES,
-    SettingSpec,
 )
 from ithax.model.issues import Issue
 from ithax.model.model import (
@@ -328,11 +327,6 @@ def _reserved(entries: Sequence[_Entry], reserved: dict[str, str]) -> list[Issue
     ]
 
 
-def _allowed_types(spec: SettingSpec) -> tuple[str, ...]:
-    """The component types a setting may name (E124), for a reference the walker found."""
-    return spec.refers_to
-
-
 def setting_issues(model: Model) -> list[Issue]:
     """Settings that name other components or other settings' entries.
 
@@ -350,7 +344,7 @@ def setting_issues(model: Model) -> list[Issue]:
     targeted: dict[tuple[str, str], Component] = {}
     # The components each setting names, read by the one reference walker (#485).
     named = {
-        ref.path: ref.target
+        ref.path: ref
         for ref in model_references(model)
         if ref.kind == "component" and ref.how == "text"
     }
@@ -358,10 +352,10 @@ def setting_issues(model: Model) -> list[Issue]:
         block = ALL_TYPES[component.type]
         for spec in block.settings:
             at = ("components", index, "params", spec.name)
-            name = named.get(at)
-            if name is not None:
+            ref = named.get(at)
+            if ref is not None:
+                name, allowed = ref.target, ref.allowed
                 target = by_id.get(name)
-                allowed = _allowed_types(spec)
                 kinds = _words([f"a {kind}" for kind in allowed], quote=False)
                 if target is None:
                     issues.append(
