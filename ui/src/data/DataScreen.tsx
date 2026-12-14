@@ -27,7 +27,15 @@
 import { TrashIcon, UploadSimpleIcon } from "@phosphor-icons/react";
 import { type ChangeEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
-import type { ComponentType, DataFile, FitBody, Issue, Model, Project } from "../api/types";
+import type {
+  ComponentType,
+  DataFile,
+  FitBody,
+  ImportedFile,
+  Issue,
+  Model,
+  Project,
+} from "../api/types";
 import type { Route } from "../app/router";
 import { lock, useBusy } from "../canvas/busy";
 import { distributionSlots } from "../canvas/distributionSlots";
@@ -202,15 +210,25 @@ function DataParts({
   const inputId = useId();
 
   // The listing, read again on every `data` event (issue 266): an import or removal in
-  // another window shows here without a reload. `dataChanges` is the cue, not a value read.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: dataChanges triggers a fresh listing
+  // another window shows here without a reload. It goes through the screen's one request at
+  // a time, so no answer is applied against a state a newer action has changed (AGENTS.md
+  // "Interface"; review of pull request 496): a read waits for the pending request, and no
+  // import, removal or unit change starts while it is out. `listedAt` is the data event
+  // count the listing shown answers; a later count asks again.
+  const [listedAt, setListedAt] = useState(-1);
   useEffect(() => {
-    let live = true;
-    void client.listData(pid).then((result) => {
-      if (!live) return;
-      // A listing equal to the one shown is kept as it is: a fit belongs to its listing, and
-      // a data event for this window's own import must not drop it (the e2e fit, issue 266).
-      if (result.kind === "ok") {
+    if (listedAt === dataChanges || pending.busy) return;
+    const asked = dataChanges;
+    void pending.run(
+      () => client.listData(pid),
+      (result) => {
+        setListedAt(asked);
+        if (result.kind !== "ok") {
+          setListProblem(result);
+          return;
+        }
+        // A listing equal to the one shown is kept as it is: a fit belongs to its listing,
+        // and a data event for this window's own import must not drop it (issue 266).
         setFiles((before) => (sameListing(before, result.data) ? before : result.data));
         // A unit's Undo stays while its file is listed as the change left it: another
         // window's import or unit change of the file takes it away (issue 266).
@@ -220,23 +238,22 @@ function DataParts({
             result.data.filter((item) => item.name === name),
           ),
         );
-      } else setListProblem(result);
-    });
-    return () => {
-      live = false;
-    };
-  }, [client, pid, dataChanges, undoUnit.relisted]);
+      },
+    );
+  }, [client, pid, dataChanges, listedAt, pending.busy, pending.run, undoUnit.relisted]);
 
   const file = files?.find((item) => item.name === selected) ?? files?.[0] ?? null;
 
   const imported = useCallback(
-    (result: ApiResult<DataFile & { preview: (number | string | null)[][] }>) => {
+    (result: ApiResult<ImportedFile>) => {
       if (result.kind !== "ok") {
         setProblem(result);
         return;
       }
       setProblem(null);
-      const { preview, ...entry } = result.data;
+      // The file as `GET .../data` lists it: the answer's `preview` and `sheets` are its
+      // own, so an equal listing read on the import's data event is kept (review of PR 496).
+      const { preview, sheets: _sheets, ...entry } = result.data;
       undoUnit.listed(entry.name);
       setPreviews((before) => new Map(before).set(entry.name, preview));
       setFiles((before) => {

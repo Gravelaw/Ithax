@@ -98,6 +98,8 @@ function renderScreen(options: { files?: DataFile[]; model?: Model } = {}) {
         status: 200,
         body: {
           ...made,
+          // The service's answer: the file as listed, with its worksheets and first rows.
+          sheets: null,
           preview: [
             ["Mon", 1],
             ["Tue", 3],
@@ -361,6 +363,21 @@ describe("the fit", () => {
     expect(fake.requested("POST", `${DATA}/times.csv/fit`)).toHaveLength(1);
     await user.click(screen.getByRole("button", { name: "Fit a distribution" }));
     expect(await screen.findByRole("rowheader", { name: "exponential" })).toBeVisible();
+  });
+
+  it("keeps a fit through the data event of an import made in this window", async () => {
+    // Review of pull request 496: the import's answer carries `sheets` and `preview`, which
+    // the listing does not; the entry kept is the listed one, so the listings are equal.
+    const { fake, user } = renderScreen();
+    await screen.findByText("No files imported yet.");
+    await importFile(user);
+    await user.click(screen.getByRole("button", { name: "Fit a distribution" }));
+    expect(await screen.findByRole("rowheader", { name: "exponential" })).toBeVisible();
+    fake.sockets
+      .find((item) => item.url.endsWith("/events"))
+      ?.emit({ type: "data", file: "times.csv", change: "imported", client: "ui" });
+    await waitFor(() => expect(fake.requested("GET", DATA)).toHaveLength(2));
+    expect(screen.getByRole("rowheader", { name: "exponential" })).toBeVisible();
   });
 
   it("keeps a fit when a data event brings the same listing (this window's own import)", async () => {
@@ -633,5 +650,77 @@ describe("Use for", () => {
     expect(await screen.findByText(/The model has no block with a time to set/)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Go to the canvas" }));
     expect(go).toHaveBeenCalledWith({ screen: "canvas", projectId: PID });
+  });
+});
+
+describe("the listing a data event reads (review of pull request 496)", () => {
+  // One request at a time: a listing read on a data event and this window's own actions never
+  // overlap, so no answer is applied against a state a newer action has changed.
+  const actions: [string, (user: ReturnType<typeof userEvent.setup>) => Promise<void>, string][] = [
+    [
+      "a unit change",
+      (user) =>
+        user.selectOptions(screen.getByRole("combobox", { name: "Unit of minutes" }), "min"),
+      `PATCH ${DATA}/times.csv`,
+    ],
+    [
+      "a removal",
+      (user) => user.click(screen.getByRole("button", { name: "Remove times.csv" })),
+      "dialog",
+    ],
+    [
+      "an import",
+      (user) => user.upload(screen.getByLabelText("Import CSV or Excel"), csv()),
+      `POST ${DATA}`,
+    ],
+  ];
+
+  it.each(actions)("holds back %s while the listing is out", async (_what, perform, sent) => {
+    const { fake, user } = renderScreen({ files: [entry("times.csv")] });
+    await screen.findByRole("heading", { name: "times.csv" });
+    const release = fake.hold(`GET ${DATA}`);
+    fake.sockets
+      .find((item) => item.url.endsWith("/events"))
+      ?.emit({ type: "data", file: "times.csv", change: "imported", client: "ui" });
+    await waitFor(() => expect(fake.heldOn(`GET ${DATA}`)).toBe(1));
+    await perform(user);
+    const started = () =>
+      sent === "dialog"
+        ? screen.queryAllByRole("dialog").length
+        : fake.requested(sent.split(" ")[0] ?? "", sent.split(" ")[1] ?? "").length;
+    expect(started()).toBe(0);
+    release();
+    await waitFor(() => expect(fake.requested("GET", DATA)).toHaveLength(2));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Remove times.csv" })).not.toHaveAttribute(
+        "aria-disabled",
+      ),
+    );
+    await perform(user);
+    await waitFor(() => expect(started()).toBe(1));
+  });
+
+  it("reads the listing a data event asks for only once this window's request is answered", async () => {
+    const { fake, user } = renderScreen({ files: [entry("times.csv")] });
+    await screen.findByRole("heading", { name: "times.csv" });
+    const release = fake.hold(`PATCH ${DATA}/times.csv`);
+    await user.selectOptions(screen.getByRole("combobox", { name: "Unit of minutes" }), "min");
+    await waitFor(() => expect(fake.heldOn(`PATCH ${DATA}/times.csv`)).toBe(1));
+    await act(async () => {
+      fake.sockets
+        .find((item) => item.url.endsWith("/events"))
+        ?.emit({ type: "data", file: "times.csv", change: "units", client: "ui" });
+    });
+    // No listing is asked for while the change is out.
+    expect(fake.requested("GET", DATA)).toHaveLength(1);
+    release();
+    await waitFor(() => expect(fake.requested("GET", DATA)).toHaveLength(2));
+    const order = fake.requests.map((request) => `${request.method} ${request.path}`);
+    expect(order.lastIndexOf(`GET ${DATA}`)).toBeGreaterThan(
+      order.indexOf(`PATCH ${DATA}/times.csv`),
+    );
+    // The listing read after the change shows it, and its Undo stays.
+    expect(screen.getByRole("combobox", { name: "Unit of minutes" })).toHaveValue("min");
+    expect(screen.getByText(/The unit of/)).toBeVisible();
   });
 });
