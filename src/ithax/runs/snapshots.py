@@ -97,6 +97,8 @@ class ColumnSnapshot:
             "encoding": self.encoding,
             "delimiter": self.delimiter,
             "sheet": self.sheet,
+            # The declared unit read with (#261): the same bytes may be read in another.
+            "unit": self.unit,
         }
 
 

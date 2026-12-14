@@ -125,6 +125,7 @@ def test_a_run_copies_the_column_and_records_the_reference(tmp_path: Path) -> No
             "encoding": "utf-8",
             "delimiter": ",",
             "sheet": None,
+            "unit": "min",
         }
     ]
     values, unit = read_snapshot(snapshot)
