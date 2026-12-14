@@ -1778,6 +1778,200 @@
           }
         ]
       }
+    },
+    {
+      "name": "the renamed block's own expression that does not parse, left as written",
+      "old": "level",
+      "new": "tank",
+      "before": {
+        "format_version": "0.17",
+        "meta": {
+          "name": "Tank"
+        },
+        "domain": "system_dynamics",
+        "time_unit": "d",
+        "parameters": {
+          "level": {
+            "type": "number",
+            "value": 10
+          }
+        },
+        "components": [
+          {
+            "id": "level",
+            "type": "stock",
+            "params": {
+              "initial": "level +"
+            }
+          },
+          {
+            "id": "out",
+            "type": "stock",
+            "params": {
+              "initial": "0"
+            }
+          },
+          {
+            "id": "drain",
+            "type": "flow",
+            "params": {
+              "from": "level",
+              "to": "out",
+              "rate": "level + 1"
+            }
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "10 d",
+            "time_step": "1 d"
+          }
+        ]
+      },
+      "after": {
+        "format_version": "0.17",
+        "meta": {
+          "name": "Tank"
+        },
+        "domain": "system_dynamics",
+        "time_unit": "d",
+        "parameters": {
+          "level": {
+            "type": "number",
+            "value": 10
+          }
+        },
+        "components": [
+          {
+            "id": "tank",
+            "type": "stock",
+            "params": {
+              "initial": "level +"
+            }
+          },
+          {
+            "id": "out",
+            "type": "stock",
+            "params": {
+              "initial": "0"
+            }
+          },
+          {
+            "id": "drain",
+            "type": "flow",
+            "params": {
+              "from": "tank",
+              "to": "out",
+              "rate": "tank + 1"
+            }
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "10 d",
+            "time_step": "1 d"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a block that names the block in a setting and in an expression that does not parse",
+      "old": "level",
+      "new": "tank",
+      "before": {
+        "format_version": "0.17",
+        "meta": {
+          "name": "Tank"
+        },
+        "domain": "system_dynamics",
+        "time_unit": "d",
+        "parameters": {
+          "level": {
+            "type": "number",
+            "value": 10
+          }
+        },
+        "components": [
+          {
+            "id": "level",
+            "type": "stock",
+            "params": {
+              "initial": "$level - 1"
+            }
+          },
+          {
+            "id": "out",
+            "type": "stock",
+            "params": {
+              "initial": "0"
+            }
+          },
+          {
+            "id": "drain",
+            "type": "flow",
+            "params": {
+              "from": "level",
+              "to": "out",
+              "rate": "level +"
+            }
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "10 d",
+            "time_step": "1 d"
+          }
+        ]
+      },
+      "after": {
+        "format_version": "0.17",
+        "meta": {
+          "name": "Tank"
+        },
+        "domain": "system_dynamics",
+        "time_unit": "d",
+        "parameters": {
+          "level": {
+            "type": "number",
+            "value": 10
+          }
+        },
+        "components": [
+          {
+            "id": "tank",
+            "type": "stock",
+            "params": {
+              "initial": "$level - 1"
+            }
+          },
+          {
+            "id": "out",
+            "type": "stock",
+            "params": {
+              "initial": "0"
+            }
+          },
+          {
+            "id": "drain",
+            "type": "flow",
+            "params": {
+              "from": "tank",
+              "to": "out",
+              "rate": "level +"
+            }
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "10 d",
+            "time_step": "1 d"
+          }
+        ]
+      }
     }
   ]
 }

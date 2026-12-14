@@ -1091,6 +1091,7 @@ describe("the blank canvas (#95; owner decision #188, option A)", () => {
 describe("why Run waits", () => {
   const base: SessionState = {
     status: "ready",
+    types: null,
     loadProblem: null,
     model: emptyModel(),
     revision: 1,
@@ -1470,6 +1471,35 @@ describe("reviewing an outside change (AKS-137)", () => {
     expect(fake.requested("POST", `${MODEL}/edits`).at(-1)?.body).toMatchObject({
       edits: [{ edit: "rename_component", id: "counter", new_id: "till" }],
     });
+  });
+
+  it("accepts a rename made elsewhere as one change, writing nothing (review of PR #505)", async () => {
+    const { fake, service, toolbar, user } = renderCanvas();
+    await settled(toolbar);
+    service.outsideWrite((model) => {
+      const till = model.components?.find((item) => item.id === "till");
+      if (till) till.id = "counter";
+      for (const connection of model.connections ?? []) {
+        connection.from = connection.from.replace(/^till\./, "counter.");
+        connection.to = connection.to.replace(/^till\./, "counter.");
+      }
+    });
+    act(() => fake.sockets[0]?.emit({ type: "model", revision: service.revision, client: "mcp" }));
+    await drawn("counter");
+    await user.click(within(toolbar).getByRole("button", { name: "1 change to review" }));
+    const list = within(panel()).getByRole("region", { name: "1 change to review" });
+    const writes = fake.requests.filter((request) => request.method !== "GET").length;
+    await user.click(
+      within(list).getByRole("button", { name: "Accept the change to block till → counter" }),
+    );
+    await waitFor(() =>
+      expect(node("counter").querySelector(".block")).not.toHaveClass("block-mark-changed"),
+    );
+    expect(within(toolbar).queryByRole("button", { name: /change to review/ })).toBeNull();
+    const after = fake.requests.filter((request) => request.method !== "GET");
+    expect(after.slice(writes).filter((request) => !request.path.endsWith("/validate"))).toEqual(
+      [],
+    );
   });
 
   it("rejects one change with a whole-model write and base_revision, an undo step", async () => {

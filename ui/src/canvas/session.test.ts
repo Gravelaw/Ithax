@@ -610,27 +610,29 @@ describe("the review of an outside change (AKS-137)", () => {
 
   it("shows renames a to b to c as one rename of a to c, and Reject all restores a", async () => {
     const { fake, service, session } = await opened();
+    session.setTypes(TYPES);
     outside(fake, service, renamed("till", "b"));
     await vi.advanceTimersByTimeAsync(0);
     outside(fake, service, renamed("b", "c"));
     await vi.advanceTimersByTimeAsync(0);
     // One mark (issue 263): the block's rename with the connections it changed.
-    const [mark] = session.marks(TYPES);
-    expect(session.marks(TYPES).map((item) => item.key)).toEqual(["rename:components:till"]);
+    const [mark] = session.marks();
+    expect(session.marks().map((item) => item.key)).toEqual(["rename:components:till"]);
     expect(mark?.renamed).toEqual({ from: "till", to: "c" });
     expect(mark?.parts).toHaveLength(5);
     await session.rejectAll();
     expect(service.model).toEqual(coffeeShop());
-    expect(session.marks(TYPES)).toEqual([]);
+    expect(session.marks()).toEqual([]);
   });
 
   it("rejects a rename with its references as one write and one undo step (issue 263)", async () => {
     const { fake, service, session } = await opened();
+    session.setTypes(TYPES);
     outside(fake, service, renamed("till", "counter"));
     await vi.advanceTimersByTimeAsync(0);
-    await session.reject("rename:components:till", TYPES);
+    await session.reject("rename:components:till");
     expect(service.model).toEqual(coffeeShop());
-    expect(session.marks(TYPES)).toEqual([]);
+    expect(session.marks()).toEqual([]);
     expect(session.getState().undoLabel).toBe("reject the rename of till to counter");
     // The service's own rename takes it back, with base_revision; no whole-model write.
     expect(fake.requested("POST", `/v1/projects/${PID}/model/edits`).at(-1)?.body).toEqual({
@@ -638,6 +640,17 @@ describe("the review of an outside change (AKS-137)", () => {
       base_revision: 4,
     });
     expect(fake.requested("PUT", `/v1/projects/${PID}/model`)).toHaveLength(0);
+  });
+
+  it("accepts a rename as one change: no marks remain and nothing is written (review of PR #505)", async () => {
+    const { fake, service, session } = await opened();
+    session.setTypes(TYPES);
+    outside(fake, service, renamed("till", "counter"));
+    await vi.advanceTimersByTimeAsync(0);
+    const writes = fake.requests.length;
+    expect(session.accept("rename:components:till")).toBe(true);
+    expect(session.marks()).toEqual([]);
+    expect(fake.requests.slice(writes).filter((request) => request.method !== "GET")).toEqual([]);
   });
 
   it("rejects a rename that an expression refers to through the service's rename (issue 498)", async () => {
@@ -648,11 +661,12 @@ describe("the review of an outside change (AKS-137)", () => {
     const fake = new FakeService();
     const service = new ModelService(fake, { model: item.before, revision: 3 });
     const session = new CanvasSession(fake.client(), PID, { undoLimit: 100 });
+    session.setTypes(CASE_TYPES);
     session.start();
     await vi.advanceTimersByTimeAsync(0);
     outside(fake, service, (model) => Object.assign(model, structuredClone(item.after)));
     await vi.advanceTimersByTimeAsync(0);
-    const marks = session.marks(CASE_TYPES);
+    const marks = session.marks();
     expect(marks.map((mark) => mark.key)).toEqual(["rename:components:level"]);
     expect(marks[0]?.parts?.map((part) => part.key)).toContain("list:components:sum");
     // The service answers the rename back with the model as it was.
@@ -664,13 +678,13 @@ describe("the review of an outside change (AKS-137)", () => {
         body: { model: structuredClone(item.before), revision: service.revision, issues: [] },
       };
     });
-    await session.reject("rename:components:level", CASE_TYPES);
+    await session.reject("rename:components:level");
     expect(fake.requested("POST", `/v1/projects/${PID}/model/edits`).at(-1)?.body).toEqual({
       edits: [{ edit: "rename_component", id: "tank", new_id: "level" }],
       base_revision: 4,
     });
     expect(session.getState().model).toEqual(item.before);
-    expect(session.marks(CASE_TYPES)).toEqual([]);
+    expect(session.marks()).toEqual([]);
     // One undo step: Undo puts the rename back.
     await session.undo();
     expect(service.model).toEqual(item.after);

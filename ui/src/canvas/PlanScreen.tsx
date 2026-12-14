@@ -848,8 +848,8 @@ export function PlanScreen({
   const [dismissed, setDismissed] = useState(0);
   const [focusPath, setFocusPath] = useState<string | null>(null);
   const marks = useMemo(
-    () => marksOf({ baseline: state.baseline, model }),
-    [state.baseline, model],
+    () => marksOf({ baseline: state.baseline, model, types: state.types }),
+    [state.baseline, model, state.types],
   );
   // A Learn lesson on this project: the step card, and the row its step highlights.
   const { learning } = useLessonFor(project.id);

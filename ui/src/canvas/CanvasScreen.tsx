@@ -160,6 +160,10 @@ function ProjectCanvas({ client, project, toolbar, onGo }: CanvasProps & { proje
   const { settings } = useSettings();
   const [state, session] = useSession(client, project.id, undoSteps(settings));
   const schema = useSchema(client);
+  // The review reads a block's rename from these types (issue 263; review of PR #505).
+  useEffect(() => {
+    if (schema?.kind === "ok") session?.setTypes(schema.data["x-component-types"] ?? null);
+  }, [session, schema]);
 
   if (state.status === "unavailable") {
     return (
@@ -499,8 +503,8 @@ function ProcessCanvas({
   const drawn = useRef(new Set<string>());
   drawn.current = new Set(nodes.map((node) => node.id));
   const marks = useMemo(
-    () => marksOf({ baseline: state.baseline, model }, types),
-    [state.baseline, model, types],
+    () => marksOf({ baseline: state.baseline, model, types: state.types }),
+    [state.baseline, model, state.types],
   );
   const marked = useMemo(() => blockMarks(marks), [marks]);
   const [dismissed, setDismissed] = useState(0);
@@ -993,7 +997,7 @@ function ProcessCanvas({
         if (free()) session.accept(key);
       },
       reject: (key) => {
-        if (free()) void session.reject(key, types);
+        if (free()) void session.reject(key);
       },
       acceptAll: () => {
         if (free()) session.acceptAll();
@@ -1003,7 +1007,7 @@ function ProcessCanvas({
       },
       readOnly,
     }),
-    [free, session, readOnly, types],
+    [free, session, readOnly],
   );
 
   /** A row of the changes list selects its block, when the change is a block's. */

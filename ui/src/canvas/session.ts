@@ -78,6 +78,13 @@ export interface Outside {
 
 export interface SessionState {
   status: "loading" | "ready" | "unavailable";
+  /**
+   * The component types the schema describes, which the review reads a block's rename from
+   * (`setTypes`); `null` until a screen gives them, when a rename is a removal and an
+   * addition. One copy, so the marks, Accept and Reject never read different ones (review
+   * of PR #505).
+   */
+  types: RenameTypes | null;
   /** Why the model could not be loaded, as the service said it. */
   loadProblem: ApiResult<unknown> | null;
   model: Model | null;
@@ -133,6 +140,7 @@ export interface SessionOptions {
 
 export const INITIAL_STATE: SessionState = {
   status: "loading",
+  types: null,
   loadProblem: null,
   model: null,
   revision: 0,
@@ -178,13 +186,10 @@ function settle(baseline: Model, model: Model): Model | null {
  * rename and the references it changed as one mark, read from the component `types` the
  * schema describes (issue 263; without them, a rename is a removal and an addition).
  */
-export function marksOf(
-  state: Pick<SessionState, "baseline" | "model">,
-  types: RenameTypes | null = null,
-): Change[] {
+export function marksOf(state: Pick<SessionState, "baseline" | "model" | "types">): Change[] {
   return state.baseline === null || state.model === null
     ? []
-    : reviewChanges(state.baseline, state.model, types);
+    : reviewChanges(state.baseline, state.model, state.types);
 }
 
 /** `merge` is a move that joins the previous move's undo step. */
@@ -551,8 +556,13 @@ export class CanvasSession {
   }
 
   /** The review marks: the baseline compared with the model shown. */
-  marks(types: RenameTypes | null = null): Change[] {
-    return marksOf(this.state, types);
+  marks(): Change[] {
+    return marksOf(this.state);
+  }
+
+  /** The component types the schema describes, for the review's renames (`SessionState`). */
+  setTypes(types: RenameTypes | null): void {
+    if (this.state.types !== types) this.set({ types });
   }
 
   /** Takes one marked item as shown into the baseline; writes nothing. */
@@ -578,14 +588,14 @@ export class CanvasSession {
    * reference it finds, so the interface never writes references it found itself; a
    * refusal (E180) writes nothing (owner-delegated decision on issue 498).
    */
-  reject(key: string, types: RenameTypes | null = null): Promise<ApiResult<ModelWriteBody> | null> {
+  reject(key: string): Promise<ApiResult<ModelWriteBody> | null> {
     const domain = this.state.model?.domain;
     return this.write((model) => {
       const baseline = this.state.baseline;
       const item =
         baseline === null
           ? undefined
-          : reviewChanges(baseline, model, types).find((mark) => mark.key === key);
+          : reviewChanges(baseline, model, this.state.types).find((mark) => mark.key === key);
       if (item === undefined) return null;
       if (item.renamed !== undefined) {
         const { from, to } = item.renamed;

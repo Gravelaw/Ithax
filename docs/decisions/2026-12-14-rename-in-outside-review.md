@@ -39,7 +39,14 @@ naming a block that no longer exists (the class of review of PR #483).
 - A new reference form in the walker fails `tests/model/test_rename_cases.py` until a case
   shows it, and the review then fails until it reads the form.
 - Deferred, as follow-up issues: option (c), an additive `renames` field on the `model`
-  event; a rename combined with another edit of the same block; parameter renames.
+  event (#506); a rename combined with another edit of the same block (#507); parameter
+  renames (#508).
+- The system dynamics types are not yet served by `GET /v1/schema` (#445), so until they
+  are, a rename in a system dynamics model shows as a removal and an addition in the
+  running interface; the fixture and the tests read the catalogue's descriptions.
+- An expression setting the rename leaves exactly as written also counts as explained,
+  since the interface does not parse and the service leaves an expression it cannot parse
+  as it is; the rename back leaves it so too (review of PR #505).
 
 ## Dependencies added
 

@@ -132,6 +132,7 @@ function SessionFrame({
   // screen counts the same marks (issue 263); none until the schema answers.
   const schema = useSchema(client);
   const types = schema?.kind === "ok" ? (schema.data["x-component-types"] ?? null) : null;
+  useEffect(() => session?.setTypes(types), [session, types]);
   const [notice, setNotice] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState(0);
   const [openReview, setOpenReview] = useState(0);
@@ -175,7 +176,7 @@ function SessionFrame({
         if (free()) session?.accept(key);
       },
       reject: (key) => {
-        if (free()) void session?.reject(key, types);
+        if (free()) void session?.reject(key);
       },
       acceptAll: () => {
         if (free()) session?.acceptAll();
@@ -185,13 +186,10 @@ function SessionFrame({
       },
       readOnly: state.failing,
     }),
-    [free, session, state.failing, types],
+    [free, session, state.failing],
   );
 
-  const marks = useMemo(
-    () => marksOf({ baseline: state.baseline, model: state.model }, types),
-    [state.baseline, state.model, types],
-  );
+  const marks = useMemo(() => marksOf(state), [state]);
 
   if (state.status === "unavailable") {
     return (

@@ -252,9 +252,48 @@ export function renamedItem(
   return value;
 }
 
+/**
+ * Whether `before`, the item `ref` holds, becomes `after` by the rename alone. An
+ * expression setting may also stay exactly as written: the service leaves an expression it
+ * cannot parse as it is (`sd_expressions.renamed`), and the interface does not parse. Taking
+ * that as explained is safe, since the service's rename back leaves it as it is too.
+ */
+function renameExplains(
+  ref: ItemRef,
+  before: unknown,
+  after: unknown,
+  from: string,
+  to: string,
+  types: RenameTypes,
+): boolean {
+  const renamed = renamedItem(ref, before, from, to, types);
+  if (sameValue(renamed, after)) return true;
+  if (ref.kind !== "list" || ref.key !== "components") return false;
+  if (!isPlain(renamed) || !isPlain(before) || !isPlain(after)) return false;
+  const type = own(before, "type");
+  const described = typeof type === "string" ? own<RenameTypes[string]>(types, type) : undefined;
+  const was = own(before, "params");
+  const now = own(after, "params");
+  const params = own(renamed, "params");
+  if (described === undefined || !isPlain(was) || !isPlain(now) || !isPlain(params)) return false;
+  const kept: Plain = { ...params };
+  for (const spec of described.settings) {
+    if (
+      spec.kind === "expression" &&
+      hasOwn(was, spec.name) &&
+      sameValue(own(was, spec.name), own(now, spec.name))
+    ) {
+      setOwn(kept, spec.name, own(was, spec.name));
+    }
+  }
+  const copy: Plain = { ...renamed };
+  setOwn(copy, "params", kept);
+  return sameValue(copy, after);
+}
+
 /** Whether `item`, as it was, becomes as it is by the rename alone. */
 function explainedBy(item: Change, from: string, to: string, types: RenameTypes): boolean {
-  return sameValue(renamedItem(item.ref, item.before, from, to, types), item.after);
+  return renameExplains(item.ref, item.before, item.after, from, to, types);
 }
 
 /** The blocks renamed from `before` to `after`: each removed block that, renamed, is one
@@ -266,15 +305,13 @@ function renames(changes: readonly Change[], types: RenameTypes): [Change, Chang
   const removed = blocks.filter((item) => item.after === undefined);
   const added = blocks.filter((item) => item.before === undefined);
   const becomes = (gone: Change, made: Change) =>
-    sameValue(
-      renamedItem(
-        gone.ref,
-        gone.before,
-        (gone.ref as { id: string }).id,
-        (made.ref as { id: string }).id,
-        types,
-      ),
+    renameExplains(
+      gone.ref,
+      gone.before,
       made.after,
+      (gone.ref as { id: string }).id,
+      (made.ref as { id: string }).id,
+      types,
     );
   const pairs: [Change, Change][] = [];
   for (const gone of removed) {
@@ -316,9 +353,13 @@ export function reviewChanges(
           twin !== item &&
           twin.ref.key === item.ref.key &&
           (other === "before" ? twin.before === undefined : twin.after === undefined) &&
-          sameValue(
-            renamedItem(item.ref, other === "before" ? item.before : twin.before, from, to, types),
+          renameExplains(
+            item.ref,
+            other === "before" ? item.before : twin.before,
             other === "before" ? twin.after : item.after,
+            from,
+            to,
+            types,
           ),
       );
     });
