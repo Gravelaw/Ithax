@@ -48,7 +48,7 @@ naming a block that no longer exists (the class of review of PR #483).
   since the interface does not parse and the service leaves an expression it cannot parse
   as it is; the rename back leaves it so too (review of PR #505).
 
-## Judge decision (owner-delegated), 2026-12-14: B, limited to the rename
+### Judge decision (owner-delegated), 2026-12-14: B, limited to the rename
 
 Fifth review of PR #505: the user's own write at an item the rename back moves (a
 connection out of `counter`, a label on `counter`) left the rename marked, and its Reject
