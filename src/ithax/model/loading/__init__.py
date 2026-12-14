@@ -50,6 +50,8 @@ from typing import Any
 from ithax.model.data import EMPTY_DATA_INDEX, DataIndex
 from ithax.model.issues import Issue
 from ithax.model.loading._common import (
+    _DEFAULT_FIDELITY,
+    _DEFAULT_TARGET,
     SEED_LIMIT,
     LoadResult,
     SeedSource,
@@ -58,6 +60,7 @@ from ithax.model.loading._common import (
 from ithax.model.loading.building import (
     _Builder,
 )
+from ithax.model.loading.chain import load_chain
 from ithax.model.loading.reading import (
     _duplicate_key_issues,
     _parse_int,
@@ -66,7 +69,7 @@ from ithax.model.loading.reading import (
     _Unreadable,
     _unreadable,
 )
-from ithax.model.model import Model
+from ithax.model.model import Model, RunSettings
 from ithax.model.schema import schema_pass
 from ithax.model.validation import InstalledEngine, meaning_pass, value_issues
 from ithax.strict_json import too_deep
@@ -189,6 +192,8 @@ def load_document(
     """
     if too_deep(document):
         return _too_deep()
+    if isinstance(document, dict) and document.get("domain") == "chain":
+        return _chain(document, seed_source, data, engines)
     built, partial = _build(document, seed_source, engines)
     if built.model is None:
         if partial is None:
@@ -200,6 +205,30 @@ def load_document(
     if any(issue.severity == "error" for issue in issues):
         return LoadResult(None, issues)
     return LoadResult(built.model, issues)
+
+
+def _chain(
+    document: dict[str, Any],
+    seed_source: SeedSource | None,
+    data: DataIndex,
+    engines: Sequence[InstalledEngine] | None,
+) -> LoadResult:
+    """A ``chain`` file (spec 5; #443): the schema pass, then each member loaded as a model
+    file of its own (``ithax.model.loading.chain``)."""
+    schema_issues = schema_pass(document)
+    if schema_issues:
+        return LoadResult(None, tuple(schema_issues))
+    raw = document.get("run")
+    run = (
+        RunSettings(target=raw["target"], fidelity=raw["fidelity"], engine=raw.get("engine"))
+        if raw is not None
+        else RunSettings(target=_DEFAULT_TARGET, fidelity=_DEFAULT_FIDELITY, engine=None)
+    )
+    return load_chain(
+        document,
+        lambda member: load_document(member, seed_source=seed_source, data=data, engines=engines),
+        run,
+    )
 
 
 def build_document(

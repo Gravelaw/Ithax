@@ -31,7 +31,17 @@ from ithax.model.model import Model
 from ithax.model.schema import model_schema
 
 BENCHMARKS = Path(__file__).resolve().parents[2] / "benchmarks"
-PROCESS_ONLY = {"components", "connections", "experiments", "objectives", "time_unit"}
+# Keys of the other domains, which an optimization model does not take (a chain's
+# ``models`` and ``links``: format 0.18, #443).
+PROCESS_ONLY = {
+    "components",
+    "connections",
+    "experiments",
+    "objectives",
+    "time_unit",
+    "models",
+    "links",
+}
 OPTIMIZATION_DEFS = ("variable", "linear_objective", "linear_constraint", "term", "table")
 
 
