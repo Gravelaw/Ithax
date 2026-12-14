@@ -5,8 +5,8 @@
  * seeded generator. After every step:
  *
  * (i) the items the user's own write just changed are not marked;
- * (ii) the model the session holds names no missing block, in a connection's end or a
- *      setting that names a block (`pool`, `target`);
+ * (ii) neither the model the session holds nor its baseline names a missing block
+ *      (`missingBlocks`, the helper the item Reject's refusal reads: judge's decision C);
  * (iii) Reject all leaves the model equal to the baseline it had, and nothing marked;
  * (iv) no write of the user's own leaves marked a rename it wrote across: one whose renamed
  *      block it changed, or an item naming it (judge's decision, option B limited to the
@@ -25,7 +25,7 @@ import type { Edit, Model } from "../api/types";
 import componentTypes from "../test/component-types.json";
 import { coffeeShop, ModelService, PID } from "../test/fakeModel";
 import { FakeService } from "../test/fakes";
-import { changesBetween, type RenameTypes } from "./review";
+import { changesBetween, missingBlocks, type RenameTypes } from "./review";
 import { CanvasSession } from "./session";
 
 const TYPES: RenameTypes = componentTypes;
@@ -70,25 +70,6 @@ function renameIn(model: Model, from: string, to: string): void {
       if (other.params[key] === from) other.params[key] = to;
     }
   }
-}
-
-/** Every name of a missing block the model holds, in an end or a naming setting. */
-function dangling(model: Model): string[] {
-  const ids = new Set((model.components ?? []).map((item) => item.id));
-  const found: string[] = [];
-  for (const link of model.connections ?? []) {
-    for (const end of [link.from, link.to]) {
-      const block = end.split(".")[0] ?? "";
-      if (!ids.has(block)) found.push(`connection end ${end}`);
-    }
-  }
-  for (const item of model.components ?? []) {
-    for (const key of ["pool", "target"]) {
-      const named = item.params[key];
-      if (typeof named === "string" && !ids.has(named)) found.push(`${item.id}.${key} ${named}`);
-    }
-  }
-  return found;
 }
 
 /** The keys of the marks, a rename's parts included. */
@@ -232,8 +213,11 @@ async function run(seed: number, blocksToo: boolean): Promise<void> {
         if (session.marks().length > 0) throw new Error("(iii) marks after Reject all");
       }
     }
-    const loose = dangling(session.getState().model as Model);
+    const { model, baseline } = session.getState();
+    const loose = missingBlocks(model as Model, TYPES);
     if (loose.length > 0) throw new Error(`(ii) names a missing block: ${loose.join(", ")}`);
+    const based = baseline === null ? [] : missingBlocks(baseline, TYPES);
+    if (based.length > 0) throw new Error(`(ii) the baseline names a missing block: ${based}`);
   }
 }
 

@@ -723,7 +723,9 @@ describe("the review of an outside change (AKS-137)", () => {
         // it, and said so (judge's decision, option B limited to the rename).
         await write(session, [...at.own], "mine");
         expect(session.marks()).toEqual([]);
-        expect(session.getState().takenIn).toEqual({ from: "till", to: "counter", seq: 1 });
+        expect(session.getState().reviewNotice?.text).toBe(
+          "Your change builds on the renamed block, so the rename till → counter was accepted. To take it back, rename the block.",
+        );
         return;
       }
       expect(session.marks().map((mark) => mark.key)).toContain("rename:components:till");
@@ -783,6 +785,43 @@ describe("the review of an outside change (AKS-137)", () => {
       await session.rejectAll();
       expect(session.marks()).toEqual([]);
       expect(service.model.meta).toEqual(coffeeShop().meta);
+    });
+  });
+
+  describe("an item Reject that would name a missing block (judge's decision C)", () => {
+    async function refused(change: (model: Model) => void, text: string) {
+      const { fake, service, session } = await opened();
+      session.setTypes(TYPES);
+      outside(fake, service, change);
+      await vi.advanceTimersByTimeAsync(0);
+      const marks = session.marks();
+      const { undoLabel, baseline } = session.getState();
+      const writes = fake.requests.filter((request) => request.method !== "GET").length;
+      expect(await session.reject("list:connections:arrivals.out")).toBeNull();
+      await vi.advanceTimersByTimeAsync(0);
+      // Refused: nothing written, no undo step, the marks as they were.
+      expect(fake.requests.filter((request) => request.method !== "GET")).toHaveLength(writes);
+      expect(session.getState().undoLabel).toBe(undoLabel);
+      expect(session.getState().baseline).toEqual(baseline);
+      expect(session.marks()).toEqual(marks);
+      expect(session.getState().reviewNotice?.text).toBe(text);
+    }
+
+    it("is refused with the rename to reject first when a marked rename explains it", async () => {
+      await refused((model) => {
+        const link = model.connections?.find((item) => item.from === "arrivals.out");
+        if (link) link.to = "arrivals.in";
+        renamed("till", "r1")(model);
+      }, "This change names till, which is now r1. Reject the rename of till → r1 first, or reject all.");
+    });
+
+    it("is refused with Reject all when no rename explains it", async () => {
+      await refused((model) => {
+        const link = model.connections?.find((item) => item.from === "arrivals.out");
+        if (link) link.to = "arrivals.in";
+        model.components = model.components?.filter((item) => item.id !== "till");
+        model.connections = model.connections?.filter((item) => item.from !== "till.out");
+      }, "This change names till, which is not in the model. Reject all to restore it.");
     });
   });
 

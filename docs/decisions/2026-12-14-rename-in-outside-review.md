@@ -74,12 +74,30 @@ limited to the rename:
   across. It fails on 68c78d3 and 8606473 (35 sequences each).
 
 The test also found that an item's Accept or Reject while a rename is marked left the old
-id behind (Reject put back `arrivals.out → till.in` after `till` became `counter`). Accept
-of a rename now renames the block across the baseline, and an item's Accept or Reject
-carries each marked rename's new name in its key and value (`accepted`, `restoreUnder`).
-The same sequences with outside additions and removals of blocks fail (ii) with no rename
-involved: an item's Accept or Reject leaves a connection naming a block added or removed
-from outside. That is #512, an `it.fails` case naming it; it is not fixed here.
+id behind (Reject put back `arrivals.out → till.in` after `till` became `r1`). Accept of a
+rename now renames the block across the baseline, and an item's Accept is taken in under
+the old name (`accepted`); the Reject is the next decision.
+
+### Judge decision (owner-delegated), 2026-12-14: C, for item Reject only
+
+C goes into #505 with B, for an item's Reject only. A refusal writes nothing, so the
+interface still never rewrites a reference it found itself (#498):
+
+- An item Reject is refused when the model it would write names a missing block that the
+  model shown does not already name, so a model already broken does not block every Reject.
+  One helper, `missingBlocks` in `ui/src/canvas/review.ts`, reads connection ends,
+  `refers_to` settings through the schema's types and objective and constraint metrics;
+  the property test's invariant (ii) reads the same helper.
+- The messages: "This change names till, which is now r1. Reject the rename of till → r1
+  first, or reject all." when a marked rename explains it, else "This change names till,
+  which is not in the model. Reject all to restore it."
+- A refusal writes nothing, adds no undo step and leaves the marks as they were. Reject all
+  is the way out, writes the baseline, and is never checked or refused.
+- The property test's 150 sequences, with outside connection changes, pass with no
+  expected failure, and also check that the baseline never names a missing block.
+- The same sequences with outside additions and removals of blocks still fail with no
+  rename involved, by an Accept of one item or the user's own write that names a block
+  added from outside. That is #512, an `it.fails` case naming it; it is not fixed here.
 
 ## Dependencies added
 

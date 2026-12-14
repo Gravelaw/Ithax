@@ -425,29 +425,6 @@ export function restore(model: Model, item: Change): Model {
   return putItem(model, item.ref, item.before, item.index);
 }
 
-/**
- * `restore` for an item Reject while renames are marked: the item as it was, with each
- * marked rename `from` → `to` written in its key and its value, so the Reject takes back
- * only its own change and leaves no name of a block the model no longer has.
- */
-export function restoreUnder(
-  model: Model,
-  item: Change,
-  renames: readonly { from: string; to: string }[],
-  types: RenameTypes | null,
-): Model {
-  if (item.parts !== undefined)
-    return item.parts.reduce((next, part) => restoreUnder(next, part, renames, types), model);
-  if (item.before === undefined || types === null) return restore(model, item);
-  let ref = item.ref;
-  let value: unknown = item.before;
-  for (const { from, to } of renames) {
-    value = renamedItem(ref, value, from, to, types);
-    ref = keyRenamed(ref, from, to);
-  }
-  return putItem(model, ref, value, item.index);
-}
-
 /** The baseline with the item of `item` as it is in the model shown (Accept). */
 export function adopt(baseline: Model, item: Change): Model {
   if (item.parts !== undefined) return item.parts.reduce(adopt, baseline);
@@ -558,6 +535,66 @@ export function absorb(
     const marked = !sameValue(itemAt(baseline, origin), was);
     return marked && rejecting !== false ? model : putItem(model, item.ref, item.after);
   }, baseline);
+}
+
+/** The block an end or a metric names, `<id>.<rest>`; text with no dot names none. */
+function blockOf(value: unknown): string[] {
+  return typeof value === "string" && value.includes(".")
+    ? [value.slice(0, value.indexOf("."))]
+    : [];
+}
+
+/**
+ * The blocks `model` names but does not have, each once: in a connection's end, an
+ * objective's or constraint's metric, and a setting its type marks `refers_to`, as text or a
+ * list item (the names `ithax.model.references` walks, but expressions). The judge's
+ * decision C on pull request 505 refuses an item Reject that would add one; the seeded
+ * sequences check the model and the baseline by it.
+ */
+export function missingBlocks(model: Model, types: RenameTypes | null): string[] {
+  const items = (key: string): Plain[] => {
+    const found = own(model, key);
+    return Array.isArray(found) ? found.filter(isPlain) : [];
+  };
+  const ids = new Set(items("components").map((item) => own(item, "id")));
+  const named = [
+    ...items("connections").flatMap((item) =>
+      ["from", "to"].flatMap((end) => blockOf(own(item, end))),
+    ),
+    ...["objectives", "constraints"].flatMap((key) =>
+      items(key).flatMap((item) => blockOf(own(item, "metric"))),
+    ),
+    ...items("components").flatMap((item) => {
+      const type = own(item, "type");
+      const described =
+        typeof type === "string" && types !== null
+          ? own<RenameTypes[string]>(types, type)
+          : undefined;
+      const params = own(item, "params");
+      if (described === undefined || !isPlain(params)) return [];
+      return described.settings
+        .filter((spec) => (spec.refers_to?.length ?? 0) > 0 && hasOwn(params, spec.name))
+        .flatMap((spec) => {
+          const value = own(params, spec.name);
+          return (Array.isArray(value) ? value : [value]).filter(
+            (entry) => typeof entry === "string",
+          );
+        });
+    }),
+  ];
+  return [...new Set(named.filter((name) => !ids.has(name)))];
+}
+
+/** The notice for a rename taken in with the user's own write (judge's decision B). */
+export function takenInText({ from, to }: { from: string; to: string }): string {
+  return `Your change builds on the renamed block, so the rename ${from} → ${to} was accepted. To take it back, rename the block.`;
+}
+
+/** Why an item Reject naming the missing block `name` was refused (judge's decision C). */
+export function refusedText(name: string, renamed?: { from: string; to: string }): string {
+  return renamed === undefined
+    ? `This change names ${name}, which is not in the model. Reject all to restore it.`
+    : `This change names ${name}, which is now ${renamed.to}. Reject the rename of ${name} → ${renamed.to} first, or reject all.`;
 }
 
 /** A name no block can have, to tell whether renaming a block changes an item. */

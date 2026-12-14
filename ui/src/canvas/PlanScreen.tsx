@@ -70,7 +70,7 @@ import {
   ReviewContext,
   ReviewCount,
   ReviewList,
-  TakenInNotice,
+  ReviewNotice,
 } from "./ReviewParts";
 import { type Change, changeKind } from "./review";
 import { CommitInput, FieldIssues } from "./SettingFields";
@@ -1103,7 +1103,7 @@ export function PlanScreen({
                     onDismiss={() => setDismissed(state.outside?.seq ?? 0)}
                   />
                 ) : null}
-                <TakenInNotice takenIn={state.takenIn} />
+                <ReviewNotice notice={state.reviewNotice} />
                 <ServiceProblem result={state.refusal} />
                 {notice !== null ? (
                   <p className="notice">

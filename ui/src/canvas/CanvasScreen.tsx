@@ -101,7 +101,7 @@ import {
   type ReviewActions,
   ReviewContext,
   ReviewCount,
-  TakenInNotice,
+  ReviewNotice,
 } from "./ReviewParts";
 import type { Change } from "./review";
 import { type PanelActions, type Selection, SidePanel } from "./SidePanel";
@@ -1195,7 +1195,7 @@ function ProcessCanvas({
                     onDismiss={() => setDismissed(state.outside?.seq ?? 0)}
                   />
                 ) : null}
-                <TakenInNotice takenIn={state.takenIn} />
+                <ReviewNotice notice={state.reviewNotice} />
                 <ServiceProblem result={refusal} />
                 {notice !== null ? (
                   <p className="notice">

@@ -38,11 +38,14 @@ import {
   type Change,
   changeSubject,
   changesBetween,
+  missingBlocks,
   type Rejecting,
   type RenameTypes,
+  refusedText,
   renamesBuiltOn,
-  restoreUnder,
+  restore,
   reviewChanges,
+  takenInText,
 } from "./review";
 
 export const RETRY_MS = 2000;
@@ -123,10 +126,11 @@ export interface SessionState {
   /** The last outside change, for its notice; `null` until one happens. */
   outside: Outside | null;
   /**
-   * The last rename the user's own write built on, taken into the baseline with it, for its
-   * notice; `seq` counts them, so a dismissed notice shows again for the next.
+   * The review's last notice: a rename the user's own write built on, taken in with it, or
+   * an item Reject refused (judge's decisions B and C on pull request 505); `seq` counts
+   * them, so a dismissed notice shows again for the next.
    */
-  takenIn: { from: string; to: string; seq: number } | null;
+  reviewNotice: { text: string; seq: number } | null;
   /** The client of each `model` event the notice may need, by revision. */
   writers: Readonly<Record<number, string | null>>;
   /** The events socket closed with this reason (lost contact). */
@@ -168,7 +172,7 @@ export const INITIAL_STATE: SessionState = {
   reloads: 0,
   baseline: null,
   outside: null,
-  takenIn: null,
+  reviewNotice: null,
   writers: {},
   eventsClosed: null,
   renamed: {},
@@ -440,9 +444,7 @@ export class CanvasSession {
         model: result.data.model,
         revision: result.data.revision,
         baseline: kept,
-        ...(last === undefined
-          ? {}
-          : { takenIn: { ...last, seq: (this.state.takenIn?.seq ?? 0) + 1 } }),
+        ...(last === undefined ? {} : this.reviewNotice(takenInText(last))),
         writers: this.keptWriters(result.data.revision),
       });
     } else if (result.kind === "refused" && result.error.code === "E181") {
@@ -620,6 +622,11 @@ export class CanvasSession {
    * reference it finds, so the interface never writes references it found itself; a
    * refusal (E180) writes nothing (owner-delegated decision on issue 498).
    */
+  /** The state that shows `text` as the review's notice, a new one if one was dismissed. */
+  private reviewNotice(text: string): Pick<SessionState, "reviewNotice"> {
+    return { reviewNotice: { text, seq: (this.state.reviewNotice?.seq ?? 0) + 1 } };
+  }
+
   reject(key: string): Promise<ApiResult<ModelWriteBody> | null> {
     const domain = this.state.model?.domain;
     return this.write((model) => {
@@ -636,15 +643,20 @@ export class CanvasSession {
           reject: { from: to, to: from },
         };
       }
+      // Judge's decision C: refused, writing nothing, when the model it would write names a
+      // block the model shown does not already name as missing.
+      const restored = restore(model, item);
+      const before = new Set(missingBlocks(model, this.state.types));
+      const missing = missingBlocks(restored, this.state.types).find((name) => !before.has(name));
+      if (missing !== undefined) {
+        const renamed = marks.find((mark) => mark.renamed?.from === missing)?.renamed;
+        this.set(this.reviewNotice(refusedText(missing, renamed)));
+        return null;
+      }
       return {
         kind: "model",
         label: `reject the change to ${changeSubject(item, domain)}`,
-        model: restoreUnder(
-          model,
-          item,
-          marks.flatMap((mark) => mark.renamed ?? []),
-          this.state.types,
-        ),
+        model: restored,
         reject: true,
       };
     });

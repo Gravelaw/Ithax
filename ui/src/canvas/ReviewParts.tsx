@@ -111,23 +111,21 @@ export function OutsideNotice({
   );
 }
 
-/** The notice for a rename taken in with the user's own write (judge's decision, pull request 505). */
-export function takenInText({ from, to }: { from: string; to: string }): string {
-  return `Your change builds on the renamed block, so the rename ${from} → ${to} was accepted. To take it back, rename the block.`;
-}
-
-/** That notice; it stays until dismissed, and shows again for the next rename taken in. */
-export function TakenInNotice({ takenIn }: { takenIn: SessionState["takenIn"] }) {
+/**
+ * The review's notice (a rename taken in, or an item Reject refused); it stays until
+ * dismissed, and shows again for the next.
+ */
+export function ReviewNotice({ notice }: { notice: SessionState["reviewNotice"] }) {
   const [dismissed, setDismissed] = useState(0);
-  if (takenIn === null || takenIn.seq === dismissed) return null;
+  if (notice === null || notice.seq === dismissed) return null;
   return (
     <p className="notice notice-outside">
-      <span>{takenInText(takenIn)}</span>
+      <span>{notice.text}</span>
       <button
         type="button"
         className="icon-button"
         aria-label="Dismiss"
-        onClick={() => setDismissed(takenIn.seq)}
+        onClick={() => setDismissed(notice.seq)}
       >
         <XIcon aria-hidden="true" size={14} />
       </button>
