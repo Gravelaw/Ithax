@@ -1,6 +1,6 @@
 # Spec 3: Desktop Application
 
-> Version 1.19 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.20 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 The app is two programs: an engine service that does all the work, and an interface that talks to it only through an API. That split is what lets a Windows interface drive Linux engines.
 
@@ -455,4 +455,4 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-12-06, a workbook's worksheet (#260, M21): "Endpoints" (the data notes) adds the upload's part `sheet`, read instead of the first worksheet, E184 at `/sheet` for a worksheet the workbook lacks or a `sheet` with a CSV, and the response's `sheets`, a workbook's worksheets in order (`null` for a CSV); a fit and a run read the worksheet the index records ("Project folder"), and the refusal of a worksheet that cannot be read names the workbook's worksheets, at most 20 in its message and all of them in the error body's `sheets`; `sheet` may hold a tab or a line break, as a title can (review of PR #489). Version 1.17.
 - 2026-12-14, the worksheets a refusal names (#260, M21; review of PR #489): "Status codes and errors" says which refusals add `sheets` (E184 at `/sheet`, and E189 at `/file` for a workbook of more than one worksheet, also one whose worksheet cannot be parsed); `sheet` takes any control character a title can hold. Version 1.17.
 - 2026-12-06, the Data screen's "Read as" (#260, M21): "Screens" (Data and Experiment screens) shows a CSV's encoding and delimiter beside the preview and reads the file again with another chosen, offers the choice after a CSV's content is refused (E189 at `/file`, a file of at most 64 MiB), moves the focus from the offer to the listed file's encoding once a read from it is taken, or to the import control when that read is refused or fails, drops the offer on a unit change of the file, sends the units again only with the file they were imported with (review of PR #488). Version 1.18.
-- 2026-12-14, the remote host setting (#434; M22): "Service rules" adds "Remote host", the `remote` key of `settings.json`; `GET /v1/settings` and `PUT /v1/settings` carry it, and the `PUT` note counts eight keys. Version 1.19.
+- 2026-12-14, the remote host setting (#434; M22): "Service rules" adds "Remote host", the `remote` key of `settings.json`; `GET /v1/settings` and `PUT /v1/settings` carry it, and the `PUT` note counts eight keys. Version 1.20.
