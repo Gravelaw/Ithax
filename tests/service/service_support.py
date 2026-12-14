@@ -7,10 +7,11 @@ WS_URL = f"ws://127.0.0.1:{PORT}"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
 
-def assert_error(body: object, code: str) -> None:
-    """``body`` is spec 3's error body with ``code``."""
+def assert_error(body: object, code: str, optional: tuple[str, ...] = ()) -> None:
+    """``body`` is spec 3's error body with ``code``, and any of the ``optional`` keys a
+    row adds beside ``error`` and ``issues`` (such as a refused workbook's ``sheets``)."""
     assert isinstance(body, dict)
-    assert set(body) == {"error", "issues"}
+    assert {"error", "issues"} <= set(body) <= {"error", "issues", *optional}
     assert set(body["error"]) == {"code", "message"}
     assert body["error"]["code"] == code
     assert body["error"]["message"]

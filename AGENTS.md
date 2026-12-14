@@ -119,6 +119,8 @@ Each class was found in review, most more than once. Check every change that rea
 - A project read or changed outside App's queue → `run` and `ProjectApi` in `ui/src/app/projectActions.ts` → `projectActions.test.ts`. While an action is pending, Home disables the conflicting actions and says so (#201).
 - An answer acted on against the state when its request was sent: a read that puts back the value a later write replaced, writes answered out of order, a completion that ends what a newer action started → one queue (`oneAtATime`; the settings provider sends every settings read and write through one); do not reconcile answers by their order; read state when the action runs (`useCurrent`). A test per site lets a slower request finish after a newer action (#200).
 
+- A value the service lists to a client (a workbook's worksheet titles) that the request part sending it back refuses, so a listed choice cannot be chosen → `sheet` takes every character a title can hold (`_CONTROLS` in `ithax.service.data`) → `tests/properties/test_listed_sheets_are_choosable.py` (#489, two findings).
+
 **Specs and records**
 - `docs/DECISIONS.md` gains a line, or a record in `docs/decisions/` is removed or changes anywhere but its end; a correction is a new record that names the one it supersedes → CI job `decisions` (`scripts/decisions_append_only.py`), `tests/test_decisions.py` (#189, #213, #244).
 - A checklist, plan or spec edit that drops part of an accepted decision, or leaves open a marker the decision answered → `tests/test_phase_1_review.py`, `tests/test_phase_2_milestones.py` (#208, #214).
