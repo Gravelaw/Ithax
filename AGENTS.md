@@ -57,6 +57,7 @@ Each class was found in review, most more than once. Check every change that rea
   - Whether a result fits a float is judged only by `ithax.model.exact`.
   - Checks: `tests/properties/test_kn_range.py`, `tests/properties/test_arrival_inversion.py`, `tests/properties/test_time_average.py`; the conventions test flags `fsum`, and an `isfinite` of arithmetic, in `model/validation` (#362, #367, #373, #460).
 - An engine's exact number becomes a float only through `ithax.engines.optimize.solver.reported`, which gives `null` past the largest float. Findings text scales a number only through `ithax.findings.display.scaled` or `percent` → conventions test (#375).
+- A system dynamics value that is not a finite real number (an infinity, NaN or complex number from an operation, a numpy function, a stock's initial value or PySD's own Euler update, hidden or not by `min`, `max`, `abs`, a comparison or a division, at a record or between records) → every operation, numpy call and component value of the module PySD writes goes through `ithax.engines.system_dynamics.checked.value`, and every component is computed at every step (`c__seen`); E409 comes only from `_chunk`'s one handler → `test_every_value_that_is_not_finite_stops_the_run_with_e409` (every reviewer case) and `test_the_checked_module_leaves_no_operation_unchecked` (#486).
 - Values handed to float libraries (Optuna, pymoo):
   - an integer variable travels as its offset from `min` through `ithax.runs.search._Codec`;
   - whether a constraint holds is decided once, by `ithax.runs.pareto.satisfied`;

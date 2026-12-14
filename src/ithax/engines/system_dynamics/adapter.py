@@ -45,7 +45,8 @@ from ithax.engines.stepped import (
     replications_table,
     timeseries_table,
 )
-from ithax.engines.system_dynamics.xmile import engine_name, xmile_text
+from ithax.engines.system_dynamics.checked import NotFinite, checked_source
+from ithax.engines.system_dynamics.xmile import engine_name, initial_name, xmile_text
 from ithax.files import atomic_write, atomic_write_with
 from ithax.model.catalogue import SYSTEM_DYNAMICS_TYPES
 from ithax.model.exact import to_float
@@ -120,7 +121,6 @@ class PysdAdapter:
             atomic_write(workdir / name, xmile_text(model, value, steps, step, ithax.__version__))
             files.append({"id": scenario.id, "file": name})
         engine_input = {
-            "stocks": [engine_name(item.id) for item in model.components if item.type == "stock"],
             "records": int(grid.length / grid.record_interval),
             "record_s": _pair(grid.record_interval),
             "steps_per_record": int(grid.record_interval / grid.time_step),
@@ -189,10 +189,7 @@ def _run_scenario(
     """Each measure's values in one scenario, by engine name, at every record from 0 to
     the end; ``None`` when ``cancel`` was set."""
     with _known_warnings():
-        import pysd
-
-        source = str(workdir / scenario["file"])
-        model = pysd.read_xmile(source)
+        model = _load(workdir, scenario["file"])
         records, per_chunk = (
             engine_input["records"],
             max(1, CHUNK_STEPS // engine_input["steps_per_record"]),
@@ -205,9 +202,7 @@ def _run_scenario(
             if cancel.is_set():
                 return None
             upto = min(records, done + per_chunk)
-            start = {name: found[name][-1] for name in engine_input["stocks"]} if done else {}
-            place = _Place(scenario["id"], done, upto, start)
-            values = _chunk(model, partial(pysd.read_xmile, source), place, columns, engine_input)
+            values = _chunk(model, _Place(scenario["id"], done, upto), columns, engine_input)
             skip = 0 if done == 0 else 1  # a continued chunk repeats its start
             for column, name in enumerate(columns):
                 found[name] += [float(value) for value in values[skip:, column]]
@@ -221,37 +216,47 @@ def _run_scenario(
         return found
 
 
-#: What PySD raises when an expression's arithmetic fails in Python floats.
-_ARITHMETIC = (ZeroDivisionError, OverflowError, ValueError)
+def _load(workdir: Path, file: str) -> object:
+    """The scenario's model, its Python checked (``checked_source``): PySD writes it beside
+    the XMILE file, and the checked copy is loaded, not initialised, so the initial values
+    are computed inside ``_chunk``'s handler."""
+    import pysd
+
+    pysd.read_xmile(str(workdir / file), initialize=False)
+    written = (workdir / file).with_suffix(".py")
+    checked = workdir / f"checked-{written.name}"
+    atomic_write(checked, checked_source(written.read_text("utf-8")).encode("utf-8"))
+    model: object = pysd.load(str(checked), initialize=False)
+    return model
+
+
+#: What a run raises when a value is not a finite real number: Python's float errors and
+#: ``NotFinite`` from the checked module. Every one is E409.
+_ARITHMETIC = (ZeroDivisionError, OverflowError, NotFinite)
 
 
 @dataclass(frozen=True)
 class _Place:
-    """A chunk of one scenario: records ``done`` to ``upto``, and the stocks' values at
-    its start (none for the first chunk, which starts from the initial values)."""
+    """A chunk of one scenario: records ``done`` to ``upto``."""
 
     scenario: str
     done: int
     upto: int
-    start: Mapping[str, float]
 
 
 def _chunk(
-    model: object,
-    fresh: Callable[[], object],
-    place: _Place,
-    columns: list[str],
-    engine_input: Mapping[str, Any],
+    model: object, place: _Place, columns: list[str], engine_input: Mapping[str, Any]
 ) -> np.ndarray:
-    """One chunk's records, checked. The model runs in steps (``dt`` 1), so every time
-    PySD keeps is a whole number of steps and its float tolerance on times drops no record
-    (review of PR #486); the row count is checked all the same. Every check of the values
-    is here: a value that is not a finite real number stops the run with E409, at the
-    step and component where it first appears (``_check``)."""
+    """One chunk's records. The model runs in steps (``dt`` 1), so every time PySD keeps
+    is a whole number of steps and its float tolerance on times drops no record (review of
+    PR #486); the row count is checked all the same. This is the one handler for values:
+    every operation is checked where it happens (``checked``) and every component is
+    computed at every step, so a value that is not a finite real number stops the run with
+    E409 at the step and component where it first appears."""
     every = engine_input["steps_per_record"]
     more = {} if place.done == 0 else {"initial_condition": "current"}
     try:
-        with np.errstate(all="ignore"):
+        with np.errstate(all="ignore"):  # every value is checked by ``value``
             frame: Any = getattr(model, "run")(  # noqa: B009  # PySD ships no types
                 time_step=1,
                 saveper=every,
@@ -261,55 +266,33 @@ def _chunk(
             )
     except _ARITHMETIC as stopped:
         step = int(getattr(model, "time")())  # noqa: B009  # the step that failed
-        name = _failing_name(stopped, columns)
+        name = _failing_name(model, stopped, columns)
         raise RunIssue(not_finite_issue(place.scenario, name, step, engine_input)) from stopped
     if len(frame) != place.upto - place.done + 1:
         raise RuntimeError(
             f"PySD returned {len(frame)} records for records {place.done} to {place.upto} "
             f"of scenario {place.scenario!r}; expected {place.upto - place.done + 1}"
         )
-    raw: np.ndarray = np.asarray(frame[columns].to_numpy())
-    if _bad(raw).any():
-        step, name = _locate(fresh, place, columns, every)
-        raise RunIssue(not_finite_issue(place.scenario, name, step, engine_input))
-    return np.asarray(raw.real, dtype=float)
+    return np.asarray(frame[columns].to_numpy(), dtype=float)
 
 
-def _bad(values: np.ndarray) -> np.ndarray:
-    """Where a value is not a finite real number: an infinity or NaN, or a complex number
-    (a negative number to a power that is not whole) with an imaginary part."""
-    bad: np.ndarray = ~np.isfinite(values)
-    if np.iscomplexobj(values):
-        bad |= values.imag != 0
-    return bad
+def _failing_name(model: object, stopped: BaseException, columns: list[str]) -> str | None:
+    """The engine name of the component whose value failed: the innermost frame of the
+    traceback that is a component's function, its Python name mapped back through the
+    model's ``namespace`` (an id like ``a__b`` is ``c_a_b`` in Python); a stock's hidden
+    initial value names its stock."""
+    namespace: Mapping[str, str] = getattr(model, "namespace")  # noqa: B009
+    names = {python: name for name, python in namespace.items()}
+    for frame in reversed(traceback.extract_tb(stopped.__traceback__)):
+        name = names.get(frame.name, "")
+        if name.startswith(_INITIAL):
+            name = engine_name(name.removeprefix(_INITIAL))
+        if name in columns:
+            return name
+    return None
 
 
-def _locate(
-    fresh: Callable[[], object], place: _Place, columns: list[str], every: int
-) -> tuple[int, str]:
-    """The first step, and the engine name of the first component, with a value that is
-    not a finite real number, in a chunk whose records showed one: the chunk is run again
-    from its start, keeping every step (only on this path, so a run keeps its speed)."""
-    model = fresh()
-    begin = place.done * every
-    more = {"initial_condition": (begin, dict(place.start))} if place.done else {}
-    with np.errstate(all="ignore"):
-        frame: Any = getattr(model, "run")(  # noqa: B009  # PySD ships no types
-            time_step=1,
-            saveper=1,
-            final_time=place.upto * every,
-            return_columns=columns,
-            **more,
-        )
-    row, column = (int(index) for index in np.argwhere(_bad(frame[columns].to_numpy()))[0])
-    return begin + row, columns[column]
-
-
-def _failing_name(stopped: BaseException, columns: list[str]) -> str | None:
-    """The engine name of the component whose expression raised: PySD's generated
-    function for it is named so, the innermost such frame of the traceback."""
-    frames = [frame.name for frame in traceback.extract_tb(stopped.__traceback__)]
-    return next((name for name in reversed(frames) if name in columns), None)
+_INITIAL = initial_name("")
 
 
 def not_finite_issue(

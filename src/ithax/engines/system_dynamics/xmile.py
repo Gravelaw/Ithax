@@ -13,8 +13,13 @@ time PySD keeps is a whole number, so its float tolerance on times never drops a
 however long or fine the grid. A flow keeps its value per ``time_unit`` (it is what the
 run reports) and is written as an ``<aux>``; the stocks are filled and drained by a hidden
 ``<flow>`` named ``c__step_<id>``, the flow times ``step`` (its amount in one step), and
-``time`` is written ``(TIME * step)``. No component id starts with ``_``, so a hidden
-name never meets ``c_<id>``.
+``time`` is the grid time correctly rounded, ``(TIME * n / d)`` from the exact step. No
+component id starts with ``_``, so a hidden name never meets ``c_<id>``.
+
+Every value is computed where a failure can be named (third review of PR #486): a stock's
+``initial`` is a hidden ``<aux>`` ``c__initial_<id>``, so a failure there names its stock,
+and the hidden stock ``c__seen``, filled by ``c__seen_each`` (each component times 0),
+has PySD compute every component at every step, not only at the records.
 
 The file is built with ``xml.etree.ElementTree``, which escapes ``<``, ``>`` and ``&`` in
 the equations.
@@ -30,7 +35,7 @@ from ithax.model.exact import reported
 from ithax.model.model import Model
 from ithax.model.sd_expressions import SyntaxProblem, parse, render
 
-__all__ = ["NAMESPACE", "engine_name", "xmile_text"]
+__all__ = ["NAMESPACE", "engine_name", "initial_name", "xmile_text"]
 
 NAMESPACE = "http://docs.oasis-open.org/xmile/ns/XMILE/v1.0"
 _TAGS = {"stock": "stock", "flow": "flow", "auxiliary": "aux"}
@@ -64,6 +69,7 @@ def xmile_text(
     for key, value in (("start", 0), ("stop", steps), ("dt", 1)):
         ET.SubElement(specs, _tag(key)).text = str(value)
     variables = ET.SubElement(ET.SubElement(root, _tag("model")), _tag("variables"))
+    initials: list[tuple[str, str]] = []
     for component in model.components:
         tag = "aux" if component.type == "flow" else _TAGS[component.type]
         element = ET.SubElement(variables, _tag(tag), {"name": engine_name(component.id)})
@@ -74,7 +80,11 @@ def xmile_text(
         # The grid time, correctly rounded: whole steps times the exact step's numerator,
         # over its denominator (review of PR #486: 6 * 0.1 is 0.6000000000000001).
         time = f"(TIME * {step.numerator} / {step.denominator})"
-        ET.SubElement(element, _tag("eqn")).text = render(tree, engine_name, parameter, time)
+        equation = render(tree, engine_name, parameter, time)
+        if component.type == "stock":
+            initials.append((component.id, equation))
+            equation = initial_name(component.id)
+        ET.SubElement(element, _tag("eqn")).text = equation
         if component.type == "flow":
             hidden = ET.SubElement(variables, _tag("flow"), {"name": step_name(component.id)})
             ET.SubElement(hidden, _tag("eqn")).text = f"{engine_name(component.id)} * {amount!r}"
@@ -85,6 +95,7 @@ def xmile_text(
             for flow in model.components:
                 if flow.type == "flow" and flow.settings.get("from") == component.id:
                     ET.SubElement(element, _tag("outflow")).text = step_name(flow.id)
+    _hidden(variables, model, initials)
     ET.indent(root)
     body: bytes = ET.tostring(root, encoding="utf-8", xml_declaration=True)
     return body + b"\n"
@@ -93,6 +104,26 @@ def xmile_text(
 def step_name(component_id: str) -> str:
     """The hidden flow that moves a flow's amount in one step between its stocks."""
     return f"c__step_{component_id}"
+
+
+def initial_name(component_id: str) -> str:
+    """The hidden auxiliary that holds a stock's ``initial``."""
+    return f"c__initial_{component_id}"
+
+
+def _hidden(variables: ET.Element, model: Model, initials: list[tuple[str, str]]) -> None:
+    """The stocks' initial values, and ``c__seen`` with its flow, which has PySD compute
+    every component at every step."""
+    for component_id, equation in initials:
+        element = ET.SubElement(variables, _tag("aux"), {"name": initial_name(component_id)})
+        ET.SubElement(element, _tag("eqn")).text = equation
+    seen = ET.SubElement(variables, _tag("stock"), {"name": "c__seen"})
+    ET.SubElement(seen, _tag("eqn")).text = "0"
+    ET.SubElement(seen, _tag("inflow")).text = "c__seen_each"
+    each = ET.SubElement(variables, _tag("flow"), {"name": "c__seen_each"})
+    ET.SubElement(each, _tag("eqn")).text = " + ".join(
+        [f"{engine_name(item.id)} * 0" for item in model.components] or ["0"]
+    )
 
 
 def _tag(name: str) -> str:

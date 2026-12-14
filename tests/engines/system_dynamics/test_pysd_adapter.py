@@ -1,5 +1,6 @@
 """The ``system_dynamics`` adapter on PySD through XMILE (spec 5 "System dynamics"; #440)."""
 
+import ast
 import copy
 import json
 import threading
@@ -17,6 +18,7 @@ from ithax.engines.system_dynamics.adapter import (
     KNOWN_WARNINGS,
     PysdAdapter,
 )
+from ithax.engines.system_dynamics.checked import NUMPY_FUNCTIONS
 from ithax.engines.system_dynamics.xmile import NAMESPACE
 from ithax.model.catalogue import SYSTEM_DYNAMICS_TYPES
 from ithax.model.loading import load_document
@@ -84,6 +86,12 @@ def test_translate_writes_xmile_with_engine_names(tmp_path: Path) -> None:
         "c__step_infection",
         "c_recovery",
         "c__step_recovery",
+        # Third review of PR #486: each stock's initial value is a hidden auxiliary, so a
+        # failure there names its stock, and c__seen has every component computed at every
+        # step.
+        *(f"c__initial_{stock}" for stock in ("susceptible", "infected", "recovered")),
+        "c__seen",
+        "c__seen_each",
     ]
     infected = variables[1]
     ns = {"x": NAMESPACE}
@@ -257,46 +265,7 @@ def test_a_million_steps_keep_every_record(tmp_path: Path) -> None:
     assert values(results)["level.value.final"] == pytest.approx(1.1)
 
 
-@pytest.mark.parametrize("rate", ["1 / (level - 1)", "ln(level - 1)", "exp(level * 1000)"])
-def test_a_value_that_is_not_finite_stops_the_run_with_e409(rate: str, tmp_path: Path) -> None:
-    """P2 4911649903: a division by zero raised, while ln(0) and an exponential beyond the
-    floats wrote infinities; each now stops the run with E409, naming the time."""
-    adapter = PysdAdapter()
-    adapter.translate(load(tank(rate)), "base", tmp_path)
-    with pytest.raises(RunIssue) as stopped:
-        adapter.run(tmp_path, lambda _: None, threading.Event(), 1)
-    assert stopped.value.issue.code == "E409"
-    assert "at time 0 s" in stopped.value.issue.message
-
-
 # --- the second review of PR #486 --------------------------------------------------------
-
-
-def stopped(document: dict[str, Any], workdir: Path) -> RunIssue:
-    adapter = PysdAdapter()
-    adapter.translate(load(document), "base", workdir)
-    with pytest.raises(RunIssue) as raised:
-        adapter.run(workdir, lambda _: None, threading.Event(), 1)
-    return raised.value
-
-
-@pytest.mark.parametrize("rate", ["(0 - 8) ^ (1 / 3)", "(level - 2.5) ^ 0.5"])
-def test_a_complex_value_stops_the_run_with_e409(rate: str, tmp_path: Path) -> None:
-    """P1 4912154027: a negative number to a power that is not whole is complex in PySD, and
-    the cast to float kept its real part, so the run ended done with wrong numbers."""
-    issue = stopped(tank(rate), tmp_path).issue
-    assert (issue.code, issue.component) == ("E409", "fill")
-    assert "at time 0 s" in issue.message
-
-
-@pytest.mark.parametrize("rate", ["1 / (time - 7)", "ln(7 - time)", "(7 - time) ^ 0.5 + 1"])
-def test_e409_names_the_step_and_component_between_records(rate: str, tmp_path: Path) -> None:
-    """P2 4912154041: a failure mid-chunk and between records (records every 5 s, failure
-    at 7 s or 8 s) is reported at its own step and component, raised or not."""
-    issue = stopped(tank(rate, length="10 s", record_interval="5 s"), tmp_path).issue
-    assert (issue.code, issue.component) == ("E409", "fill")
-    expected = "at time 8 s" if "^" in rate else "at time 7 s"
-    assert expected in issue.message, issue.message
 
 
 def test_time_is_the_grid_time_correctly_rounded(tmp_path: Path) -> None:
@@ -308,3 +277,122 @@ def test_time_is_the_grid_time_correctly_rounded(tmp_path: Path) -> None:
     level = [row["value"] for row in rows if row["metric"] == "level.value"]
     # Filled at 1 per second for the 7 steps from 0 to 0.6 s inclusive: 1 + 0.7.
     assert level[-1] == pytest.approx(1.7)
+
+
+# --- the third review of PR #486: every case of the class, in one place ------------------
+
+
+def tank_with(
+    rate: str = "1",
+    initial: str = "1",
+    watch: str | None = None,
+    parameters: dict[str, Any] | None = None,
+    **experiment: Any,
+) -> dict[str, Any]:
+    """``tank`` with the stock's ``initial``, an auxiliary ``watch`` no flow uses, and
+    parameters."""
+    document = tank(rate, **experiment)
+    document["components"][0]["params"]["initial"] = initial
+    if watch is not None:
+        document["components"] += [
+            {"id": "a_b", "type": "auxiliary", "params": {"equation": "level"}},
+            {"id": "a__b", "type": "auxiliary", "params": {"equation": watch}},
+        ]
+    document["parameters"] = parameters or {}
+    return document
+
+
+TEN: dict[str, Any] = {"length": "10 s", "record_interval": "5 s"}
+#: Every reviewer case of E409, all three rounds: the model, then the component and time.
+NOT_FINITE: dict[str, tuple[dict[str, Any], str, str]] = {
+    # First round (4911649903): raised, or wrote infinities.
+    "division by zero": (tank_with("1 / (level - 1)"), "fill", "0 s"),
+    "ln of 0": (tank_with("ln(level - 1)"), "fill", "0 s"),
+    "exp beyond the floats": (tank_with("exp(level * 1000)"), "fill", "0 s"),
+    # Second round (4912154027, 4912154041): complex values; between records.
+    "complex constant": (tank_with("(0 - 8) ^ (1 / 3)"), "fill", "0 s"),
+    "complex from a stock": (tank_with("(level - 2.5) ^ 0.5"), "fill", "0 s"),
+    "division between records": (tank_with("1 / (time - 7)", **TEN), "fill", "7 s"),
+    "ln between records": (tank_with("ln(7 - time)", **TEN), "fill", "7 s"),
+    "complex between records": (tank_with("(7 - time) ^ 0.5 + 1", **TEN), "fill", "8 s"),
+    # Third round: initial values (P1 line 195).
+    "initial divides by time": (tank_with(initial="1 / time"), "level", "0 s"),
+    "initial beyond the floats": (tank_with(initial="10 ^ 400"), "level", "0 s"),
+    "initial divides by a parameter": (
+        tank_with(
+            initial="$n / $d",
+            parameters={
+                "n": {"type": "number", "value": 1},
+                "d": {"type": "number", "value": 0},
+            },
+        ),
+        "level",
+        "0 s",
+    ),
+    # Third round: hidden intermediate values (P1 line 272).
+    "infinity hidden by min": (tank_with("min(1e308 * 10, 1)"), "fill", "0 s"),
+    "infinity hidden by abs": (tank_with("abs(0 - 1e308 * 10) * 0"), "fill", "0 s"),
+    "infinity hidden by a division": (tank_with("1 / (1e308 * 10)"), "fill", "0 s"),
+    "complex hidden by a comparison": (
+        tank_with("if_then_else((0 - 8) ^ (1 / 3) > 0, 1, 0)"),
+        "fill",
+        "0 s",
+    ),
+    "not a number hidden by max": (tank_with("max(1e308 * 10 - 1e308 * 10, 0)"), "fill", "0 s"),
+    "a stock beyond the floats": (tank_with("1e308"), "level", "2 s"),
+    # Third round: an auxiliary no flow uses, at any step (P2 line 258); its id has a
+    # double underscore, which PySD's Python name drops (P2 line 312).
+    "unused auxiliary, records every 1 s": (
+        tank_with(watch="1 / (level - 13)", length="20 s", record_interval="1 s"),
+        "a__b",
+        "12 s",
+    ),
+    "unused auxiliary, records every 5 s": (
+        tank_with(watch="1 / (level - 13)", length="20 s", record_interval="5 s"),
+        "a__b",
+        "12 s",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(NOT_FINITE))
+def test_every_value_that_is_not_finite_stops_the_run_with_e409(case: str, tmp_path: Path) -> None:
+    """Rule 8's check for the class: each case, through ``run_experiment``, stops with E409
+    naming its component and the time of its step; never "done" and never another
+    exception."""
+    document, component, time = NOT_FINITE[case]
+    with pytest.raises(RunIssue) as raised:
+        run_experiment(PysdAdapter(), load(document), "base", tmp_path)
+    issue = raised.value.issue
+    assert (issue.code, issue.component) == ("E409", component), issue.message
+    assert f"at time {time}," in issue.message, issue.message
+
+
+def test_the_checked_module_leaves_no_operation_unchecked(tmp_path: Path) -> None:
+    """The check for the next case of the class: in the module that runs, a model using
+    every operator and function has no arithmetic outside ``operation`` and no numpy call
+    outside ``value``, and each numpy function PySD writes is one ``checked`` knows."""
+    rate = "min(1, 2) + max(1, 2) * exp(0) - ln(1) / abs(0 - 1) ^ if_then_else(1 < 2, 1, 0)"
+    document = tank_with(rate, watch="-level")
+    run_experiment(PysdAdapter(), load(document), "base", tmp_path)
+    tree = ast.parse((tmp_path / "checked-scenario-0.py").read_text("utf-8"))
+    wrapped = {
+        id(node.args[0])
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "_ithax_value"
+    }
+    calls = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == "np"
+    ]
+    assert {call.func.attr for call in calls if isinstance(call.func, ast.Attribute)} == set(
+        NUMPY_FUNCTIONS
+    )
+    assert all(id(call) in wrapped for call in calls)
+    assert not [node for node in ast.walk(tree) if isinstance(node, ast.BinOp)]
