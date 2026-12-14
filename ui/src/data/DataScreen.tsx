@@ -226,7 +226,7 @@ function DataParts({
         // Only a refused read offers to read again, with the choice it sent; a refused
         // unit change is about the units (review of pull request 488).
         if (read !== undefined) {
-          if (isCsv(picked.name)) offer.keep(picked.name, { picked, readAs: read });
+          if (isCsv(picked.name)) offer.keep(listedName(picked.name), { picked, readAs: read });
           else offer.drop();
         }
         return;
@@ -277,14 +277,24 @@ function DataParts({
   };
 
   // Reading a file another way imports it again. Its columns may change with it, so it is
-  // read without units; when the columns that had units come back as they were (a byte
-  // order mark decides the encoding whatever was chosen, review of pull request 488), the
-  // units are sent again in the same action.
-  const readAgain = (picked: File, name: string, readAs: ReadAs, before?: DataFile) => {
+  // read without units; when the columns that had units in its listed entry come back as
+  // numbers (a byte order mark decides the encoding whatever was chosen), the units are sent
+  // again in the same action. Every re-read goes through here: the listed entry is found by
+  // the name the service lists, and each answer is applied, the read's whatever the units'
+  // step does (reviews of pull request 488).
+  const readAgain = (picked: File, readAs: ReadAs) => {
+    const name = listedName(picked.name);
+    const before = files?.find((item) => item.name === name);
     void pending.run(
       async () => {
-        const read = await client.importData(pid, picked, name, undefined, readAs);
+        const read = await client.importData(pid, picked, picked.name, undefined, readAs);
         const units = read.kind === "ok" && before ? keptUnits(before, read.data) : null;
+        const again =
+          units === null ? null : await client.importData(pid, picked, picked.name, units, readAs);
+        return { read, again };
+      },
+      ({ read, again }) => {
+        imported(read, picked, readAs);
         if (
           read.kind === "ok" &&
           readAs.encoding !== undefined &&
@@ -294,9 +304,9 @@ function DataParts({
             `${name} starts with a byte order mark, which says how it is encoded; the encoding chosen was not used.`,
           );
         }
-        return units === null ? read : client.importData(pid, picked, name, units, readAs);
+        // The units' step: its refusal is shown, and the file stays as read.
+        if (again !== null) imported(again, picked);
       },
-      (result) => imported(result, picked, readAs),
     );
   };
 
@@ -307,13 +317,13 @@ function DataParts({
       writes.say(`To read ${target.name} another way, import it again in this window first.`);
       return;
     }
-    readAgain(picked, target.name, { ...readAsOf(target), ...change }, target);
+    readAgain(picked, { ...readAsOf(target), ...change });
   };
 
   const chooseUnreadAs = (change: ReadAs) => {
     if (unread === null) return;
     const { picked, readAs: sent } = unread.value;
-    readAgain(picked, picked.name, { ...sent, ...change });
+    readAgain(picked, { ...sent, ...change });
   };
 
   const remove = (name: string) => {
@@ -530,6 +540,14 @@ function DataParts({
       ) : null}
     </div>
   );
+}
+
+/**
+ * The name the service lists a picked file under: composed (NFC), as it stores it; a
+ * decomposed name from a macOS file picker is the same file (review of pull request 488).
+ */
+function listedName(name: string): string {
+  return name.normalize("NFC");
 }
 
 /** Whether a picked file is a CSV, which can be read with an encoding and a delimiter. */
