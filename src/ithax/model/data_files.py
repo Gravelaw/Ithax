@@ -519,14 +519,32 @@ def _worksheet(workbook: _Workbook, name: str | None) -> _Worksheet:
         return workbook.worksheets[0]
     found = next((sheet for sheet in workbook.worksheets if str(sheet.title) == name), None)
     if found is None:
-        titles = [str(sheet.title) for sheet in workbook.worksheets]
-        listed = ", ".join(f"'{title}'" for title in titles[:_SHOWN_SHEETS])
-        more = "" if len(titles) <= _SHOWN_SHEETS else f" and {len(titles) - _SHOWN_SHEETS} more"
         raise UnknownSheet(
-            f"The workbook has no worksheet of that name; it has {listed}{more}.",
+            f"The workbook has no worksheet of that name; it has {_listed(workbook)}.",
             "Choose one of the workbook's worksheets.",
         )
     return found
+
+
+def _listed(workbook: _Workbook) -> str:
+    """The workbook's worksheet names, quoted, at most ``_SHOWN_SHEETS`` of them."""
+    titles = [str(sheet.title) for sheet in workbook.worksheets]
+    listed = ", ".join(f"'{title}'" for title in titles[:_SHOWN_SHEETS])
+    more = "" if len(titles) <= _SHOWN_SHEETS else f" and {len(titles) - _SHOWN_SHEETS} more"
+    return listed + more
+
+
+def _with_sheets(refused: UnreadableData, workbook: _Workbook) -> UnreadableData:
+    """``refused`` naming the workbook's worksheets when it has more than one, so a workbook
+    whose sheet cannot be read says which others there are to choose with ``sheet``
+    (review of PR #489); the refusal as it is otherwise."""
+    if isinstance(refused, UnknownSheet) or len(workbook.worksheets) < 2:
+        return refused
+    return UnreadableData(
+        f"{refused.message} The workbook's worksheets are {_listed(workbook)}; another can "
+        "be read by naming it in 'sheet'.",
+        refused.hint,
+    )
 
 
 def _read_xlsx(raw: bytes, name: str | None = None) -> Table:
@@ -555,8 +573,8 @@ def _read_xlsx(raw: bytes, name: str | None = None) -> Table:
         table = builder.table("xlsx", str(sheet.title))
         titles = tuple(str(each.title) for each in workbook.worksheets)
         return dataclasses.replace(table, sheets=titles)
-    except UnreadableData:
-        raise
+    except UnreadableData as refused:
+        raise _with_sheets(refused, workbook) from None
     except Exception:  # an exception while the rows are read (research note)
         _log.info("An Excel file could not be read.", exc_info=True)
         raise _unopenable() from None

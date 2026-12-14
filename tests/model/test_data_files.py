@@ -542,3 +542,35 @@ def test_a_csv_has_no_sheet() -> None:
     with pytest.raises(ValueError, match="worksheets"):
         read_table(b"x\n1\n", "csv", sheet="Sheet1")
     assert read_table(b"x\n1\n", "csv").sheets == ()
+
+
+def empty_first_sheet() -> bytes:
+    """A workbook whose first sheet ``Notes`` is empty and second ``Repairs`` has data."""
+    workbook = openpyxl.Workbook()
+    first = workbook.active
+    assert first is not None
+    first.title = "Notes"
+    second = workbook.create_sheet("Repairs")
+    for row in (("minutes",), (10,), (20,)):
+        second.append(list(row))
+    out = io.BytesIO()
+    workbook.save(out)
+    return out.getvalue()
+
+
+def test_a_sheet_that_cannot_be_read_names_the_others() -> None:
+    """Review of PR #489: a workbook whose first sheet has no header names its worksheets,
+    so its data on another sheet can be reached with ``sheet``."""
+    with pytest.raises(UnreadableData) as caught:
+        read_table(empty_first_sheet(), "xlsx")
+    assert not isinstance(caught.value, UnknownSheet)
+    assert "'Notes', 'Repairs'" in caught.value.message
+    assert "'sheet'" in caught.value.message
+    assert read_table(empty_first_sheet(), "xlsx", sheet="Repairs").records == 2
+
+
+def test_a_one_sheet_workbook_s_refusal_is_as_it_was() -> None:
+    raw = xlsx()
+    with pytest.raises(UnreadableData) as caught:
+        read_table(raw, "xlsx")
+    assert "worksheets are" not in caught.value.message

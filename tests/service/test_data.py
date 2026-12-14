@@ -1212,3 +1212,51 @@ def test_a_run_reads_the_sheet_chosen_and_records_it(client: TestClient) -> None
     folder = folder_of(client, pid) / "runs" / rid
     [record] = read_manifest(folder)["data_files"]
     assert (record["sheet"], record["encoding"], record["delimiter"]) == ("Repairs", None, None)
+
+
+def test_a_workbook_whose_first_sheet_is_empty_names_its_sheets_and_one_is_chosen(
+    client: TestClient,
+) -> None:
+    """Review of PR #489: the refusal of an empty first sheet names the worksheets, so the
+    data on another is reached through the API with ``sheet``."""
+    workbook = openpyxl.Workbook()
+    first = workbook.active
+    assert first is not None
+    first.title = "Notes"
+    second = workbook.create_sheet("Repairs")
+    for row in (("minutes",), (10,), (20,)):
+        second.append(list(row))
+    out = io.BytesIO()
+    workbook.save(out)
+    pid = project(client)
+    body = refusal(
+        upload(client, pid, "log.xlsx", out.getvalue(), content_type=XLSX), 400, "E189", "/file"
+    )
+    assert "'Notes', 'Repairs'" in body["issues"][0]["message"]
+    chosen = upload(
+        client, pid, "log.xlsx", out.getvalue(), content_type=XLSX, parts={"sheet": "Repairs"}
+    )
+    assert chosen.status_code == 200, chosen.text
+    assert chosen.json()["sheet"] == "Repairs"
+
+
+def test_a_fit_of_a_worksheet_the_workbook_lacks_is_e189_at_file(client: TestClient) -> None:
+    """Spec 3 "Project folder" (review of PR #489): a fit reads the worksheet the index
+    records; one the workbook no longer has (an edited index) is E189 at /file, never the
+    first sheet read in its place."""
+    pid = project(client)
+    upload(
+        client,
+        pid,
+        "log.xlsx",
+        two_sheets(),
+        {"minutes": "min"},
+        content_type=XLSX,
+        parts={"sheet": "Repairs"},
+    )
+    index = folder_of(client, pid) / "data" / INDEX_FILE
+    document = json.loads(index.read_text(encoding="utf-8"))
+    document["files"][0]["sheet"] = "Gone"
+    index.write_text(json.dumps(document), encoding="utf-8")
+    response = client.post(f"/v1/projects/{pid}/data/log.xlsx/fit", json={"column": "minutes"})
+    refusal(response, 400, "E189", "/file")
