@@ -106,6 +106,21 @@ function renderScreen(options: { files?: DataFile[]; model?: Model } = {}) {
         },
       };
     })
+    .on(`PATCH ${DATA}/times.csv`, (body) => {
+      const change = (body as { units: Record<string, string | null> }).units;
+      units.push(JSON.stringify(change));
+      files = files.map((item) =>
+        item.name === "times.csv"
+          ? {
+              ...item,
+              columns: item.columns.map((column) =>
+                column.name in change ? { ...column, unit: change[column.name] ?? null } : column,
+              ),
+            }
+          : item,
+      );
+      return { status: 200, body: files.find((item) => item.name === "times.csv") };
+    })
     .on(`DELETE ${DATA}/times.csv`, () => {
       files = files.filter((item) => item.name !== "times.csv");
       return { status: 200, body: files };
@@ -155,28 +170,63 @@ describe("files", () => {
     );
   });
 
-  it("imports the file again with the unit chosen for a number column", async () => {
+  it("changes a unit in the column index, not importing the file again, and undoes it", async () => {
     const { fake, units, user } = renderScreen();
     await screen.findByText("No files imported yet.");
     await importFile(user);
     await user.selectOptions(screen.getByRole("combobox", { name: "Unit of minutes" }), "min");
-    await waitFor(() => expect(fake.requested("POST", DATA)).toHaveLength(2));
-    expect(units).toEqual([null, '{"minutes":"min"}']);
     await waitFor(() =>
       expect(screen.getByRole("combobox", { name: "Unit of minutes" })).toHaveValue("min"),
     );
+    expect(fake.requested("POST", DATA)).toHaveLength(1);
+    expect(fake.requested("PATCH", `${DATA}/times.csv`)[0]?.body).toEqual({
+      units: { minutes: "min" },
+    });
+    const told = screen.getByRole("status", { name: "" });
+    expect(told).toHaveTextContent("The unit of minutes is now");
+    await user.click(within(told).getByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Unit of minutes" })).toHaveValue(""),
+    );
+    expect(units).toEqual([null, '{"minutes":"min"}', '{"minutes":null}']);
   });
 
-  it("asks for the file again to change a unit of a file imported elsewhere", async () => {
+  it("drops the unit's Undo when the file is imported again (review of pull request 490)", async () => {
+    const { user } = renderScreen();
+    await screen.findByText("No files imported yet.");
+    await importFile(user);
+    await user.selectOptions(screen.getByRole("combobox", { name: "Unit of minutes" }), "min");
+    expect(await screen.findByText(/The unit of/)).toBeVisible();
+    await importFile(user);
+    await waitFor(() => expect(screen.queryByText(/The unit of/)).toBeNull());
+  });
+
+  it("offers no Undo after the file is removed and imported again", async () => {
+    // The removal's own clearing of the Undo is not seen here: on this screen a removed
+    // file is listed again only by an import, whose answer clears the Undo too (review of
+    // pull request 490).
+    const { fake, user } = renderScreen();
+    await screen.findByText("No files imported yet.");
+    await importFile(user);
+    await user.selectOptions(screen.getByRole("combobox", { name: "Unit of minutes" }), "min");
+    expect(await screen.findByText(/The unit of/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Remove times.csv" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }));
+    await screen.findByText("No files imported yet.");
+    await importFile(user);
+    expect(screen.queryByText(/The unit of/)).toBeNull();
+    expect(fake.requested("PATCH", `${DATA}/times.csv`)).toHaveLength(1);
+  });
+
+  it("changes a unit of a file imported elsewhere, with no file picked", async () => {
     const { fake, user } = renderScreen({ files: [entry("times.csv")] });
     await screen.findByRole("heading", { name: "times.csv" });
-    expect(screen.getByText(/The first rows are shown after the file is imported/)).toBeVisible();
     await user.selectOptions(screen.getByRole("combobox", { name: "Unit of minutes" }), "h");
-    expect(
-      screen.getByText("To change a unit, import times.csv again in this window first."),
-    ).toBeVisible();
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Unit of minutes" })).toHaveValue("h"),
+    );
     expect(fake.requested("POST", DATA)).toHaveLength(0);
-    expect(screen.getByRole("combobox", { name: "Unit of minutes" })).toHaveValue("");
+    expect(fake.requested("PATCH", `${DATA}/times.csv`)).toHaveLength(1);
   });
 
   it("shows the service's refusal of a file as its issue", async () => {
@@ -208,20 +258,6 @@ describe("files", () => {
     expect(form.get("encoding")).toBe("windows-1252");
     expect(form.get("delimiter")).toBe(",");
     expect(form.has("units")).toBe(false);
-  });
-
-  it("keeps the file's encoding and delimiter when a unit is changed", async () => {
-    const { fake, user } = renderScreen();
-    await screen.findByText("No files imported yet.");
-    await importFile(user);
-    await user.selectOptions(screen.getByRole("combobox", { name: "Unit of minutes" }), "min");
-    await waitFor(() => expect(fake.requested("POST", DATA)).toHaveLength(2));
-    const form = fake.requested("POST", DATA)[1]?.body as FormData;
-    expect([form.get("encoding"), form.get("delimiter"), form.get("units")]).toEqual([
-      "utf-8",
-      ",",
-      '{"minutes":"min"}',
-    ]);
   });
 
   it("offers to read a refused CSV again with an encoding chosen", async () => {
@@ -291,7 +327,7 @@ describe("files", () => {
     await importFile(user);
     const message = "The unit of the column 'minutes' is not one of s, min, h, d or null.";
     fake.answer(
-      `POST ${DATA}`,
+      `PATCH ${DATA}/times.csv`,
       errorBody("E184", message, [issue("E184", message, "/units/minutes")]),
       400,
     );
@@ -305,7 +341,7 @@ describe("files", () => {
     await screen.findByText("No files imported yet.");
     await importFile(user);
     await user.selectOptions(screen.getByRole("combobox", { name: "Unit of minutes" }), "min");
-    await waitFor(() => expect(fake.requested("POST", DATA)).toHaveLength(2));
+    await waitFor(() => expect(fake.requested("PATCH", `${DATA}/times.csv`)).toHaveLength(1));
     // The service reads the file as its byte order mark says, with the same columns.
     fake.on(`POST ${DATA}`, (body) => {
       const units = (body as FormData).get("units") as string | null;
@@ -316,8 +352,8 @@ describe("files", () => {
       };
     });
     await user.selectOptions(screen.getByRole("combobox", { name: "Encoding" }), "windows-1252");
-    await waitFor(() => expect(fake.requested("POST", DATA)).toHaveLength(4));
-    const again = fake.requested("POST", DATA)[3]?.body as FormData;
+    await waitFor(() => expect(fake.requested("POST", DATA)).toHaveLength(3));
+    const again = fake.requested("POST", DATA)[2]?.body as FormData;
     expect(again.get("units")).toBe('{"minutes":"min"}');
     expect(
       await screen.findByText(/starts with a byte order mark.*the encoding chosen was not used/),
@@ -330,7 +366,7 @@ describe("files", () => {
     await screen.findByText("No files imported yet.");
     await importFile(user);
     await user.selectOptions(screen.getByRole("combobox", { name: "Unit of minutes" }), "min");
-    await waitFor(() => expect(fake.requested("POST", DATA)).toHaveLength(2));
+    await waitFor(() => expect(fake.requested("PATCH", `${DATA}/times.csv`)).toHaveLength(1));
     const message = "The file is not text in the encoding shift_jis.";
     fake.answer(`POST ${DATA}`, errorBody("E189", message, [issue("E189", message, "/file")]), 400);
     await user.selectOptions(screen.getByRole("combobox", { name: "Encoding" }), "shift_jis");
@@ -341,8 +377,8 @@ describe("files", () => {
       return { status: 200, body: { ...entry("times.csv", minutes), preview: [["Mon", 1]] } };
     });
     await user.selectOptions(within(choice).getByRole("combobox", { name: "Encoding" }), "utf-8");
-    await waitFor(() => expect(fake.requested("POST", DATA)).toHaveLength(5));
-    const read = fake.requested("POST", DATA)[4]?.body as FormData;
+    await waitFor(() => expect(fake.requested("POST", DATA)).toHaveLength(4));
+    const read = fake.requested("POST", DATA)[3]?.body as FormData;
     expect(read.get("units")).toBe('{"minutes":"min"}');
   });
 
@@ -351,7 +387,7 @@ describe("files", () => {
     await screen.findByText("No files imported yet.");
     await importFile(user);
     await user.selectOptions(screen.getByRole("combobox", { name: "Unit of minutes" }), "min");
-    await waitFor(() => expect(fake.requested("POST", DATA)).toHaveLength(2));
+    await waitFor(() => expect(fake.requested("PATCH", `${DATA}/times.csv`)).toHaveLength(1));
     const message = "The units could not be taken.";
     fake.on(`POST ${DATA}`, (body) =>
       (body as FormData).has("units")
@@ -398,7 +434,7 @@ describe("files", () => {
     await screen.findByText("No files imported yet.");
     await importFile(user);
     await user.selectOptions(screen.getByRole("combobox", { name: "Unit of minutes" }), "min");
-    await waitFor(() => expect(fake.requested("POST", DATA)).toHaveLength(2));
+    await waitFor(() => expect(fake.requested("PATCH", `${DATA}/times.csv`)).toHaveLength(1));
     const message = "The file is not UTF-8 text.";
     fake.answer(`POST ${DATA}`, errorBody("E189", message, [issue("E189", message, "/file")]), 400);
     const other = new File(["minutes\n1\n"], "times.csv", { type: "text/csv" });
@@ -409,9 +445,9 @@ describe("files", () => {
       body: { ...entry("times.csv"), preview: [["Mon", 1]] },
     }));
     await user.selectOptions(within(choice).getByRole("combobox", { name: "Encoding" }), "utf-8");
-    await waitFor(() => expect(fake.requested("POST", DATA)).toHaveLength(4));
+    await waitFor(() => expect(fake.requested("POST", DATA)).toHaveLength(3));
     await screen.findByRole("heading", { name: "times.csv" });
-    const sent = fake.requested("POST", DATA).slice(2);
+    const sent = fake.requested("POST", DATA).slice(1);
     expect(sent.map((request) => (request.body as FormData).get("file"))).toEqual([other, other]);
     expect(sent.map((request) => (request.body as FormData).has("units"))).toEqual([false, false]);
   });
@@ -527,7 +563,7 @@ describe("the fit", () => {
     );
     await user.click(screen.getByRole("button", { name: "Fit a distribution" }));
     expect(await screen.findByRole("rowheader", { name: "exponential" })).toBeVisible();
-    // The same bytes imported again in seconds: the hash is unchanged, the fit is not valid.
+    // The unit changed in the index: the hash is unchanged, the fit is not valid.
     await user.selectOptions(screen.getByRole("combobox", { name: "Unit of minutes" }), "s");
     await waitFor(() =>
       expect(screen.getByRole("combobox", { name: "Unit of minutes" })).toHaveValue("s"),

@@ -94,6 +94,8 @@ class ColumnSnapshot:
             "sha256": self.sha256,
             "encoding": self.encoding,
             "delimiter": self.delimiter,
+            # The declared unit read with (#261): the same bytes may be read in another.
+            "unit": self.unit,
         }
 
 
