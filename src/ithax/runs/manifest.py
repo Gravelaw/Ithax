@@ -10,7 +10,7 @@ only.
 
 Times are ISO 8601 UTC to the millisecond, ending in ``Z``. ``fraction`` is the run's
 progress: 0 when queued, then each progress fraction, 1 at ``done``. ``data_files`` has one
-``{component, setting, file, column, sha256, encoding, delimiter}`` per ``empirical``
+``{component, setting, file, column, sha256, encoding, delimiter, unit}`` per ``empirical``
 ``data`` reference
 (AKS-113), and is empty for a model without one.
 
