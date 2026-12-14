@@ -32,7 +32,15 @@ import type { ApiClient, ApiResult, EventSocket } from "../api/client";
 import type { Edit, Issue, Model, ModelWriteBody, ProjectEvent, StartedRun } from "../api/types";
 import { movesIn, type Point } from "./model";
 import { record } from "./own";
-import { absorb, adopt, type Change, changeSubject, changesBetween, restore } from "./review";
+import {
+  absorb,
+  adopt,
+  type Change,
+  changeSubject,
+  changesBetween,
+  restore,
+  reviewChanges,
+} from "./review";
 
 export const RETRY_MS = 2000;
 export const VALIDATE_MS = 500;
@@ -158,11 +166,14 @@ function settle(baseline: Model, model: Model): Model | null {
   return changesBetween(baseline, model).length === 0 ? null : baseline;
 }
 
-/** The review marks of a state: its baseline compared with the model shown. */
+/**
+ * The review marks of a state: its baseline compared with the model shown, a block's
+ * rename and the references it changed as one mark (issue 263).
+ */
 export function marksOf(state: Pick<SessionState, "baseline" | "model">): Change[] {
   return state.baseline === null || state.model === null
     ? []
-    : changesBetween(state.baseline, state.model);
+    : reviewChanges(state.baseline, state.model);
 }
 
 /** `merge` is a move that joins the previous move's undo step. */
@@ -551,11 +562,14 @@ export class CanvasSession {
       const item =
         baseline === null
           ? undefined
-          : changesBetween(baseline, model).find((mark) => mark.key === key);
+          : reviewChanges(baseline, model).find((mark) => mark.key === key);
       if (item === undefined) return null;
       return {
         kind: "model",
-        label: `reject the change to ${changeSubject(item, domain)}`,
+        label:
+          item.renamed === undefined
+            ? `reject the change to ${changeSubject(item, domain)}`
+            : `reject the rename of ${item.renamed.from} to ${item.renamed.to}`,
         model: restore(model, item),
       };
     });

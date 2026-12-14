@@ -15,7 +15,9 @@ import {
   describeChange,
   fieldChanges,
   putItem,
+  renameIn,
   restore,
+  reviewChanges,
   sameValue,
 } from "./review";
 
@@ -268,5 +270,115 @@ describe("words", () => {
     expect(describeChange(changesBetween(plan, more)[0] as Change, "constructor")).toBe(
       "Added: variables chairs",
     );
+  });
+});
+
+/** `till` renamed to `counter` as the service's rename_component does: its id and every
+ * reference (the connections' ends, a metric). */
+function renamedTill(from: Model = coffeeShop()): Model {
+  return edited((model) => {
+    const found = till(model);
+    if (found) found.id = "counter";
+    for (const connection of model.connections ?? []) {
+      connection.from = connection.from.replace(/^till\./, "counter.");
+      connection.to = connection.to.replace(/^till\./, "counter.");
+    }
+  }, from);
+}
+
+describe("a rename is one change (issue 263, M9-44)", () => {
+  it("renames a name and the names of its ports and metrics, nothing else", () => {
+    expect(
+      renameIn(
+        { a: "till", b: ["till.out", "tills", "x.till"], c: { "till.utilization": 1 } },
+        "till",
+        "counter",
+      ),
+    ).toEqual({
+      a: "counter",
+      b: ["counter.out", "tills", "x.till"],
+      c: { "till.utilization": 1 },
+    });
+  });
+
+  it("groups the block's removal and addition with the references the rename changed", () => {
+    const after = renamedTill();
+    const changes = reviewChanges(coffeeShop(), after);
+    expect(changes).toHaveLength(1);
+    const [item] = changes;
+    expect(item?.renamed).toEqual({ from: "till", to: "counter" });
+    expect(item?.key).toBe("rename:components:till");
+    expect(changeKind(item as Change)).toBe("changed");
+    // The block's two halves and the three connection changes.
+    expect(item?.parts?.map((part) => part.key)).toEqual([
+      "list:components:counter",
+      "list:components:till",
+      "list:connections:arrivals.out",
+      "list:connections:counter.out",
+      "list:connections:till.out",
+    ]);
+    expect(describeChange(item as Change, "process")).toBe(
+      "Renamed: block till → counter, with 3 references",
+    );
+  });
+
+  it("takes in a block that refers to the renamed one, such as a failure's target", () => {
+    const withFailure = edited((model) => {
+      model.components?.push({
+        id: "breakdown",
+        type: "failure",
+        params: { target: "till", time_to_failure: "8 h", time_to_repair: "10 min" },
+      });
+    });
+    const after = edited((model) => {
+      const failure = model.components?.find((entry) => entry.id === "breakdown");
+      if (failure) failure.params.target = "counter";
+    }, renamedTill(withFailure));
+    const [item, ...rest] = reviewChanges(withFailure, after);
+    expect(rest).toEqual([]);
+    expect(item?.parts?.map((part) => part.key)).toContain("list:components:breakdown");
+    expect(describeChange(item as Change, "process")).toBe(
+      "Renamed: block till → counter, with 4 references",
+    );
+    expect(restore(after, item as Change)).toEqual(withFailure);
+  });
+
+  it("rejects and accepts a rename as one change", () => {
+    const after = renamedTill();
+    const [item] = reviewChanges(coffeeShop(), after);
+    expect(restore(after, item as Change)).toEqual(coffeeShop());
+    // Accepted: the baseline holds the rename, so nothing is marked (list order is no change).
+    expect(changesBetween(adopt(coffeeShop(), item as Change), after)).toEqual([]);
+  });
+
+  it("leaves other changes beside the rename as they are", () => {
+    const after = edited((model) => {
+      const arrivals = model.components?.find((entry) => entry.id === "arrivals");
+      if (arrivals) arrivals.params.interarrival = { dist: "exponential", mean: "9 min" };
+    }, renamedTill());
+    const keys = reviewChanges(coffeeShop(), after).map((item) => item.key);
+    expect(keys).toEqual(["list:components:arrivals", "rename:components:till"]);
+  });
+
+  it("does not group a block renamed and changed, or one of two blocks alike", () => {
+    const changed = edited((model) => {
+      const found = model.components?.find((entry) => entry.id === "counter");
+      if (found) found.params.capacity = 9;
+    }, renamedTill());
+    expect(reviewChanges(coffeeShop(), changed).some((item) => item.renamed)).toBe(false);
+    const twins = edited((model) => {
+      model.components = [
+        { id: "a", type: "sink", params: {} },
+        { id: "b", type: "sink", params: {} },
+      ];
+      model.connections = [];
+    });
+    const swapped = edited((model) => {
+      model.components = [
+        { id: "c", type: "sink", params: {} },
+        { id: "d", type: "sink", params: {} },
+      ];
+    }, twins);
+    expect(reviewChanges(twins, swapped).some((item) => item.renamed)).toBe(false);
   });
 });

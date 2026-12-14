@@ -588,22 +588,30 @@ describe("the review of an outside change (AKS-137)", () => {
     expect(session.getState().baseline).toBeNull();
   });
 
-  it("shows renames a to b to c as Removed a and Added c, and Reject all restores a", async () => {
+  it("shows renames a to b to c as one rename of a to c, and Reject all restores a", async () => {
     const { fake, service, session } = await opened();
     outside(fake, service, renamed("till", "b"));
     await vi.advanceTimersByTimeAsync(0);
     outside(fake, service, renamed("b", "c"));
     await vi.advanceTimersByTimeAsync(0);
-    expect(session.marks().map((item) => item.key)).toEqual([
-      "list:components:c",
-      "list:components:till",
-      "list:connections:arrivals.out",
-      "list:connections:c.out",
-      "list:connections:till.out",
-    ]);
+    // One mark (issue 263): the block's rename with the connections it changed.
+    const [mark] = session.marks();
+    expect(session.marks().map((item) => item.key)).toEqual(["rename:components:till"]);
+    expect(mark?.renamed).toEqual({ from: "till", to: "c" });
+    expect(mark?.parts).toHaveLength(5);
     await session.rejectAll();
     expect(service.model).toEqual(coffeeShop());
     expect(session.marks()).toEqual([]);
+  });
+
+  it("rejects a rename with its references as one write and one undo step (issue 263)", async () => {
+    const { fake, service, session } = await opened();
+    outside(fake, service, renamed("till", "counter"));
+    await vi.advanceTimersByTimeAsync(0);
+    await session.reject("rename:components:till");
+    expect(service.model).toEqual(coffeeShop());
+    expect(session.marks()).toEqual([]);
+    expect(session.getState().undoLabel).toBe("reject the rename of till to counter");
   });
 
   it("refuses Reject while a write awaits its answer, and for a mark not shown", async () => {

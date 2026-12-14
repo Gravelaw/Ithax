@@ -8,9 +8,14 @@
  * by `id`, connections by `from`, parameters by name, experiments, `objectives`, variables
  * and constraints by `id`, and every other top-level key (an `optimization` model's
  * `objective`, `meta`, `run`, ...) as one item. A list that is not a list of objects with
- * distinct ids is one item; key order and list order are not changes. A rename is a
- * removal and an addition. Nothing is composed: a later outside change only changes the
- * model shown, and the comparison is made again (review of PR #46).
+ * distinct ids is one item; key order and list order are not changes. Nothing is composed:
+ * a later outside change only changes the model shown, and the comparison is made again
+ * (review of PR #46).
+ *
+ * A rename of a block is one change (`reviewChanges`; issue 263, M9-44): the block's
+ * removal and addition, and every other change the rename alone explains (a connection's
+ * end, a setting or metric that names the block), are its parts, accepted and rejected
+ * together. `changesBetween` stays item by item, for the baseline's bookkeeping.
  *
  * Every lookup by a name the model holds reads own properties only (`own.ts`).
  */
@@ -34,6 +39,10 @@ export interface Change {
   after: unknown;
   /** The item's place in the baseline's list, to put it back there. */
   index?: number;
+  /** A rename: the block's old and new id (`reviewChanges`). */
+  renamed?: { from: string; to: string };
+  /** A rename's item changes, accepted and rejected together. */
+  parts?: Change[];
 }
 
 export type ChangeKind = "added" | "changed" | "removed";
@@ -142,6 +151,104 @@ export function changesBetween(before: Model, after: Model): Change[] {
   return changes;
 }
 
+/**
+ * `value` with the name `from` renamed to `to`: a text that is the name, or the name of
+ * one of its ports or metrics (`from.out`, `from.utilization`). Keys are left as they are.
+ */
+export function renameIn(value: unknown, from: string, to: string): unknown {
+  if (typeof value === "string") {
+    if (value === from) return to;
+    return value.startsWith(`${from}.`) ? to + value.slice(from.length) : value;
+  }
+  if (Array.isArray(value)) return value.map((item) => renameIn(item, from, to));
+  if (isPlain(value)) {
+    const copy: Plain = record();
+    for (const key of Object.keys(value)) setOwn(copy, key, renameIn(own(value, key), from, to));
+    return copy;
+  }
+  return value;
+}
+
+/** Whether `item`, as it was, becomes as it is by the rename alone. */
+function explainedBy(item: Change, from: string, to: string): boolean {
+  return sameValue(renameIn(item.before, from, to), item.after);
+}
+
+/** The blocks renamed from `before` to `after`: each removed block that, renamed, is one
+ * and only one added block, and that no other removed block matches. */
+function renames(changes: readonly Change[]): [Change, Change][] {
+  const blocks = changes.filter(
+    (item) => item.ref.kind === "list" && item.ref.key === "components",
+  );
+  const removed = blocks.filter((item) => item.after === undefined);
+  const added = blocks.filter((item) => item.before === undefined);
+  const pairs: [Change, Change][] = [];
+  for (const gone of removed) {
+    const from = (gone.ref as { id: string }).id;
+    const matches = added.filter((made) => {
+      const to = (made.ref as { id: string }).id;
+      return sameValue(renameIn(gone.before, from, to), made.after);
+    });
+    const [made] = matches;
+    if (matches.length !== 1 || made === undefined) continue;
+    const to = (made.ref as { id: string }).id;
+    const rivals = removed.filter(
+      (other) =>
+        other !== gone &&
+        sameValue(renameIn(other.before, (other.ref as { id: string }).id, to), made.after),
+    );
+    if (rivals.length === 0) pairs.push([gone, made]);
+  }
+  return pairs;
+}
+
+/**
+ * The review's changes from `before` to `after`: `changesBetween`, with each block rename
+ * one change whose parts are its removal and addition and every other change the rename
+ * alone explains (issue 263). A connection whose `from` names the block is a removal and an
+ * addition too; renamed, the one is the other, so both are parts.
+ */
+export function reviewChanges(before: Model, after: Model): Change[] {
+  const changes = changesBetween(before, after);
+  const taken = new Set<Change>();
+  const grouped = new Map<Change, Change>();
+  for (const [gone, made] of renames(changes)) {
+    const from = (gone.ref as { id: string }).id;
+    const to = (made.ref as { id: string }).id;
+    const references = changes.filter((item) => {
+      if (item === gone || item === made || taken.has(item)) return false;
+      if (item.before !== undefined && item.after !== undefined) return explainedBy(item, from, to);
+      // A connection keyed by a renamed end: its removal matches an addition.
+      const other = item.before === undefined ? "after" : "before";
+      return changes.some(
+        (twin) =>
+          twin !== item &&
+          twin.ref.key === item.ref.key &&
+          (other === "before" ? twin.before === undefined : twin.after === undefined) &&
+          sameValue(
+            renameIn(other === "before" ? item.before : twin.before, from, to),
+            other === "before" ? twin.after : item.after,
+          ),
+      );
+    });
+    const parts = [made, gone, ...references].sort((a, b) => a.key.localeCompare(b.key));
+    for (const part of parts) taken.add(part);
+    grouped.set(made, {
+      key: `rename:components:${from}`,
+      ref: made.ref,
+      before: gone.before,
+      after: made.after,
+      renamed: { from, to },
+      parts,
+    });
+  }
+  return changes.flatMap((item) => {
+    const group = grouped.get(item);
+    if (group !== undefined) return [group];
+    return taken.has(item) ? [] : [item];
+  });
+}
+
 export function changeKind(item: Change): ChangeKind {
   if (item.before === undefined) return "added";
   if (item.after === undefined) return "removed";
@@ -180,13 +287,15 @@ export function putItem(model: Model, ref: ItemRef, value: unknown, index?: numb
   return copy;
 }
 
-/** `model` with the item of `item` as it is in the baseline (Reject). */
+/** `model` with the item of `item` as it is in the baseline (Reject); a rename's parts all. */
 export function restore(model: Model, item: Change): Model {
+  if (item.parts !== undefined) return item.parts.reduce(restore, model);
   return putItem(model, item.ref, item.before, item.index);
 }
 
 /** The baseline with the item of `item` as it is in the model shown (Accept). */
 export function adopt(baseline: Model, item: Change): Model {
+  if (item.parts !== undefined) return item.parts.reduce(adopt, baseline);
   return putItem(baseline, item.ref, item.after);
 }
 
@@ -244,6 +353,7 @@ export function changeSubject(item: Change, domain: unknown): string {
   const { ref } = item;
   const nouns = own<Record<string, string>>(NOUNS, String(domain)) ?? own(NOUNS, "process");
   const noun = own<string>(nouns, ref.key) ?? ref.key;
+  if (item.renamed !== undefined) return `${noun} ${item.renamed.from} → ${item.renamed.to}`;
   return ref.kind === "top" ? noun : `${noun} ${ref.id}`;
 }
 
@@ -265,6 +375,11 @@ const WORDS: Readonly<Record<ChangeKind, string>> = {
 
 /** One line for a change: "Changed: block till (capacity: 1 → 2)". */
 export function describeChange(item: Change, domain: unknown): string {
+  if (item.renamed !== undefined) {
+    const others = (item.parts?.length ?? 2) - 2;
+    const tail = others === 0 ? "" : `, with ${others} reference${others === 1 ? "" : "s"}`;
+    return `Renamed: ${changeSubject(item, domain)}${tail}`;
+  }
   const kind = changeKind(item);
   const subject = changeSubject(item, domain);
   if (kind !== "changed") return `${WORDS[kind]}: ${subject}`;

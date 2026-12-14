@@ -1439,6 +1439,34 @@ describe("reviewing an outside change (AKS-137)", () => {
     await waitFor(() => expect(document.getElementById("review-heading")).toHaveFocus());
   });
 
+  it("lists a rename made elsewhere as one change, marked on the renamed block (issue 263)", async () => {
+    const { fake, service, toolbar, user } = renderCanvas();
+    await settled(toolbar);
+    service.outsideWrite((model) => {
+      const till = model.components?.find((item) => item.id === "till");
+      if (till) till.id = "counter";
+      for (const connection of model.connections ?? []) {
+        connection.from = connection.from.replace(/^till\./, "counter.");
+        connection.to = connection.to.replace(/^till\./, "counter.");
+      }
+    });
+    act(() => fake.sockets[0]?.emit({ type: "model", revision: service.revision, client: "mcp" }));
+    await drawn("counter");
+    expect(node("counter").querySelector(".block")).toHaveClass("block-mark-changed");
+    await user.click(within(toolbar).getByRole("button", { name: "1 change to review" }));
+    const list = within(panel()).getByRole("region", { name: "1 change to review" });
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((item) => item.firstChild?.textContent),
+    ).toEqual(["Renamed: block till → counter, with 3 references"]);
+    await user.click(
+      within(list).getByRole("button", { name: "Reject the change to block till → counter" }),
+    );
+    await settled(toolbar);
+    expect(service.model).toEqual(coffeeShop());
+  });
+
   it("rejects one change with a whole-model write and base_revision, an undo step", async () => {
     const { fake, service, toolbar, user } = renderCanvas();
     await settled(toolbar);
