@@ -53,18 +53,18 @@ def remote_field_problems(value: object) -> list[tuple[str, str]]:
     """Each ``(field, problem)`` of a ``remote`` object, with ``""`` as the field for the
     object as a whole: not an object, an unknown key, or no ``destination``."""
     if not isinstance(value, dict):
-        return [("", "must be an object with 'destination', or null")]
+        return [("", "it is not an object with 'destination', or null")]
     problems: list[tuple[str, str]] = []
     for key, item in value.items():
         check = REMOTE_FIELDS.get(key)
         if check is None:
             problems.append(
-                (key, "is not a field of 'remote': its fields are " + ", ".join(REMOTE_FIELDS))
+                (key, "it is not a field of 'remote'; its fields are " + ", ".join(REMOTE_FIELDS))
             )
         elif (problem := check(item)) is not None:
             problems.append((key, problem))
     if "destination" not in value:
-        problems.append(("", "needs a 'destination'"))
+        problems.append(("", "it has no 'destination'"))
     return problems
 
 

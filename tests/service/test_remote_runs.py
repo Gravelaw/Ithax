@@ -6,18 +6,22 @@ each command on this machine."""
 
 import json
 import sys
+import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 from starlette.testclient import TestClient
 
+from ithax.runs import remote as remote_module
 from ithax.runs.manifest import read_manifest
 from ithax.runs.remote import RemoteHost, RemoteTarget, Ssh
 from ithax.service import run_service
 from ithax.service.app import create_app
 from ithax.service.config import ServiceConfig
 from ithax.service.hardware import SETTINGS_FILE
+from processes import processes_naming
 from service.service_support import AUTH, BASE_URL, assert_error
 from service.test_runs import FINAL, folder_of, project, run_folder, shop, start, wait_state
 
@@ -30,10 +34,12 @@ def remote_client(
     """A service whose settings name ``destination`` as the remote host, reached through
     the stand-in ``ssh``."""
 
-    def through_fake_ssh(found: RemoteHost) -> RemoteTarget:
-        return RemoteTarget(found, Ssh(program=(sys.executable, str(FAKE_SSH))))
+    checked = run_service._Checked
 
-    monkeypatch.setattr(run_service, "RemoteTarget", through_fake_ssh)
+    def through_fake_ssh(found: RemoteHost) -> RemoteTarget:
+        return checked(found, Ssh(program=(sys.executable, str(FAKE_SSH))))
+
+    monkeypatch.setattr(run_service, "_Checked", through_fake_ssh)
     config.config_dir.mkdir(parents=True, exist_ok=True)
     remote = {"destination": destination, "python": sys.executable, "folder": str(host)}
     (config.config_dir / SETTINGS_FILE).write_text(json.dumps({"remote": remote}), "utf-8")
@@ -89,4 +95,41 @@ def test_without_a_remote_host_remote_is_not_configured(client: TestClient) -> N
     assert response.status_code == 422
     issue = response.json()["issues"][0]
     assert issue["code"] == "E172" and issue["path"] == "/target"
-    assert "not configured" in issue["message"] and "Settings" in issue["hint"]
+    assert "not configured" in issue["message"] and "restart" in issue["hint"]
+
+
+#: How long a request may take while another request's host check hangs: well under the
+#: check's limit (``CHECK_TIMEOUT_S``, patched to 4 s below), well above a normal answer.
+PROMPT_S = 1.5
+
+
+def test_a_host_check_that_hangs_holds_up_no_other_request(
+    config: ServiceConfig, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The review of #493: the host's check (ssh, up to ``CHECK_TIMEOUT_S``) runs outside
+    the service-wide submit lock and the project's hold, so while it hangs a local run
+    starts on another project and this project's model reads at once; the remote request
+    then ends with E172."""
+    monkeypatch.setattr(remote_module, "CHECK_TIMEOUT_S", 4.0)
+    with remote_client(config, monkeypatch, tmp_path / "host", "silent") as client:
+        pid, other = project(client, shop("simpy")), project(client, shop("simpy"))
+        answers: list[int] = []
+        body = {"experiment_id": "base", "target": "remote"}
+        asking = threading.Thread(
+            target=lambda: answers.append(
+                client.post(f"/v1/projects/{pid}/runs", json=body).status_code
+            )
+        )
+        asking.start()
+        deadline = time.monotonic() + 10
+        while not processes_naming("fake_ssh.py", "silent"):  # bound: the 10 s deadline
+            assert time.monotonic() < deadline
+            time.sleep(0.02)  # sleep: polling for the hanging check, with a deadline
+        began = time.monotonic()
+        start(client, other)
+        assert time.monotonic() - began < PROMPT_S
+        began = time.monotonic()
+        assert client.get(f"/v1/projects/{pid}/model").status_code == 200
+        assert time.monotonic() - began < PROMPT_S
+        asking.join(30)
+        assert not asking.is_alive() and answers == [422]

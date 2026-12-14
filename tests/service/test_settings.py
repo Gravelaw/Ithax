@@ -381,3 +381,15 @@ def test_the_remote_host_is_stored_with_its_defaults_and_removed_by_null(
     assert remote is not None and remote.destination == "me@build-1"
     assert put(client, {"remote": None})["settings"]["remote"] is None
     assert "remote" not in settings_file(config)
+
+
+def test_a_remote_folder_starting_with_a_dash_is_e184(client: TestClient) -> None:
+    """The review of #493: the folder is the first argument of ``remote_host``, whose
+    parser would read ``-runs/<run_id>/1`` as an option and fail every remote run."""
+    response = client.put("/v1/settings", json={"remote": {"destination": "h", "folder": "-runs"}})
+    assert response.status_code == 400
+    [issue] = response.json()["issues"]
+    assert (issue["code"], issue["path"]) == ("E184", "/remote/folder")
+    assert issue["message"] == (
+        "The setting 'remote' field 'folder' is refused: the folder starts with '-'."
+    )

@@ -70,7 +70,7 @@ from ithax.runs.index import RUNS_FOLDER, RunIndex
 from ithax.runs.manager import ExperimentChoiceError
 from ithax.runs.manifest import read_run_manifest
 from ithax.runs.queue import RunQueue
-from ithax.runs.remote import RemoteTarget
+from ithax.runs.remote import RemoteHost, RemoteTarget, Ssh
 from ithax.runs.snapshots import DATA_FOLDER
 from ithax.runs.states import FINAL_STATES, JobState
 from ithax.runs.tables import SUMMARY_FILE, TABLE_NAMES, TABLES_FOLDER
@@ -313,15 +313,32 @@ class RunService:
         """Creates a run of the project's model and puts it in the run queue; its
         ``run_id``."""
         folder = self._project(pid)
+        remote = self._checked_remote(pid, folder, target, client)
         with self.models.settled(pid):
             # The model and the column index are read in this one hold (PR #182).
-            return self._submit(pid, folder, experiment_id, target, client)
+            return self._submit(pid, folder, experiment_id, target, client, remote)
 
-    def _submit(
-        self, pid: str, folder: Path, experiment_id: str | None, target: str | None, client: str
-    ) -> str:
-        model_file = self.models.model_file(pid)
-        local = LocalTarget(
+    def _checked_remote(
+        self, pid: str, folder: Path, target: str | None, client: str
+    ) -> RemoteTarget | None:
+        """The remote host for this run, its check (``ssh``, up to ``CHECK_TIMEOUT_S``)
+        already made outside every hold, so a host that does not answer holds up neither
+        other runs' starts nor this project's model (the review of #493). ``None`` when no
+        host is set."""
+        if self.settings.remote is None:
+            return None
+        remote = _Checked(self.settings.remote)
+        with self.models.settled(pid):  # a short hold: the model is read, nothing more
+            local = self._local_target(pid, folder, client, remote)
+            adapter = local.remote_adapter(self.models.model_file(pid), target)
+        if adapter is not None:
+            remote.check(adapter, requested=target is not None)
+        return remote
+
+    def _local_target(
+        self, pid: str, folder: Path, client: str, remote: RemoteTarget | None
+    ) -> LocalTarget:
+        return LocalTarget(
             folder / RUNS_FOLDER,
             workers=self.workers,
             limits=self.settings.limits,
@@ -331,8 +348,20 @@ class RunService:
             on_state=self._on_state,
             on_progress=self._on_progress,
             data=read_data_index(folder / DATA_FOLDER),
-            remote=None if self.settings.remote is None else RemoteTarget(self.settings.remote),
+            remote=remote,
         )
+
+    def _submit(
+        self,
+        pid: str,
+        folder: Path,
+        experiment_id: str | None,
+        target: str | None,
+        client: str,
+        remote: RemoteTarget | None,
+    ) -> str:
+        model_file = self.models.model_file(pid)
+        local = self._local_target(pid, folder, client, remote)
         with self._submitting:
             try:
                 run = local.create(model_file, experiment_id, target=target)
@@ -543,3 +572,20 @@ class RunService:
         for row in rows:
             writer.writerow([_csv_cell(row[column]) for column in table.column_names])
         return Table("csv", text=out.getvalue())
+
+
+class _Checked(RemoteTarget):
+    """A remote target that keeps its last check's answer: ``RunService.submit`` checks the
+    host outside every hold, and ``LocalTarget.create``, under them, then reuses that
+    answer for the same adapter and request instead of reaching the host again (the
+    review of #493). An adapter the model changed to meanwhile is checked afresh."""
+
+    def __init__(self, host: RemoteHost, ssh: Ssh | None = None) -> None:
+        super().__init__(host, ssh)
+        self._answer: tuple[tuple[str, str, bool], tuple[Issue | None, int]] | None = None
+
+    def check(self, adapter: EngineAdapter, *, requested: bool = False) -> tuple[Issue | None, int]:
+        key = (adapter.name, adapter.version, requested)
+        if self._answer is None or self._answer[0] != key:
+            self._answer = (key, super().check(adapter, requested=requested))
+        return self._answer[1]

@@ -24,6 +24,7 @@ from ithax.runs.limits import Limits
 from ithax.runs.remote import RemoteHost, RemoteRun, RemoteTarget, Ssh, host_problem
 from ithax.runs.remote_host import MAX_WORKERS
 from ithax.runs.targets import LocalTarget, RunRefused
+from processes import processes_naming
 
 FAKE_SSH = Path(__file__).resolve().parent / "fake_ssh.py"
 
@@ -74,7 +75,7 @@ def test_host_settings_are_checked_before_they_reach_a_shell() -> None:
         assert "destination" in str(host_problem(destination, "python3", "r"))
     for python in ("python3; rm -rf ~", "py thon", "", None, "$(x)"):
         assert "Python command" in str(host_problem("host", python, "r"))
-    for folder in ("", "a\nb", "a\0b", 3):
+    for folder in ("", "a\nb", "a\0b", 3, "-runs"):  # "-runs": an option to the host's parser
         assert "folder" in str(host_problem("host", "python3", folder))
 
 
@@ -357,22 +358,6 @@ def no_threads_left() -> bool:
             return False
         time.sleep(0.05)  # sleep: polling for the readers' end, with a deadline
     return True
-
-
-def processes_naming(text: str, *also: str) -> list[int]:
-    """The live processes whose command line holds ``text`` and each of ``also``."""
-    found = []
-    for entry in Path("/proc").iterdir():
-        if not entry.name.isdigit():
-            continue
-        try:
-            command = (entry / "cmdline").read_bytes()
-            state = (entry / "stat").read_text().rsplit(")", 1)[1].split()[0]
-        except OSError:
-            continue
-        if all(part.encode() in command for part in (text, *also)) and state != "Z":
-            found.append(int(entry.name))
-    return found
 
 
 def test_a_hook_that_raises_ends_the_connection_and_removes_the_host_folder(

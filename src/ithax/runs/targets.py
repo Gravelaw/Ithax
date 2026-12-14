@@ -193,7 +193,8 @@ def _target_issue(target: object, *, requested: bool = False) -> Issue | None:
             component=None,
             path="/target" if requested else pointer("run", "target"),
             message="The run target 'remote' is not configured: no remote host is set.",
-            hint="Set the remote host in Settings, or run on 'local'.",
+            hint="Set the remote host ('remote' in the settings) and restart the engine "
+            "service, which reads it when it starts; or run on 'local'.",
         )
     if requested:
         return Issue(
@@ -299,6 +300,19 @@ class LocalTarget:
         self.kill_grace_s = kill_grace_s
         self.on_state = on_state
         self.on_progress = on_progress
+
+    def remote_adapter(self, model_file: bytes, target: str | None = None) -> EngineAdapter | None:
+        """The adapter whose runs a run of ``model_file`` would check the remote host for, so
+        a caller can check the host before it takes any hold (the review of #493): ``None``
+        when the run is not ``remote`` (``target``, else the file's ``run.target``), no
+        remote host is set, or the file is one ``create`` refuses anyway."""
+        if self.remote is None:
+            return None
+        engines = None if self.adapters is None else installed_engines(self.adapters)
+        model = load_text(model_file, data=self.data, engines=engines).model
+        if model is None or (model.run.target if target is None else target) != "remote":
+            return None
+        return select_adapter(model.domain, model.run.engine, self.adapters).adapter
 
     def create(
         self,

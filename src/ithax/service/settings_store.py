@@ -236,7 +236,7 @@ def _remote_issues(value: object, place: str) -> list[Issue]:
     return [
         _issue(
             place + (pointer(field) if field else ""),
-            f"The setting 'remote'{f' field {field!r}' if field else ''} {problem}.",
+            f"The setting 'remote'{f' field {field!r}' if field else ''} is refused: {problem}.",
             "Send {destination, python?, folder?}, or null for no remote host.",
         )
         for field, problem in remote_field_problems(value)
