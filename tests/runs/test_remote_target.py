@@ -331,6 +331,20 @@ def nothing_left(text: str) -> bool:
     return True
 
 
+#: How long a proxy killed with its ssh's group may take to be gone: a SIGKILL's delivery.
+PROXY_ENDS_WITHIN_S = 1.0
+
+
+def gone_within(text: str, seconds: float) -> bool:
+    """Whether no process whose command line holds ``text`` is left within ``seconds``."""
+    deadline = time.monotonic() + seconds
+    while processes_naming(text):  # bound: seconds
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.02)  # sleep: polling for the processes' end, with a deadline
+    return True
+
+
 def no_threads_left() -> bool:
     """Whether no writer is alive now, and every reader of an ssh child ends within
     ``HOST_ENDS_WITHIN_S``: a reader ends at the end of its pipe, which the stand-in host's
@@ -557,11 +571,14 @@ def test_a_stall_in_any_phase_cannot_hold_up_a_stop(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase: str, stop: str
 ) -> None:
     """The host stalls in ``phase``; a cancel, or the time limit, ends the run within its
-    stop bound (``RemoteRun.stop_bound_s``: the cancel grace, three kill graces and
-    ``REMOVE_WHEN_STOPPED_S``) plus a margin for a loaded machine, with ssh reaped and the
-    lock released."""
+    stop bound (``RemoteRun.stop_bound_s``: the cancel grace, five kill graces and
+    ``REMOVE_WHEN_STOPPED_S``) plus a margin for a loaded machine, with ssh reaped, the
+    proxy each ssh started gone with it, and the lock released. A stalled removal leaves a
+    process holding its output open past the kill (``fake_ssh.py``)."""
     destination, host_adapter, stalled = PHASES[phase]
     monkeypatch.setenv("ITHAX_TEST_ADAPTER", "DummyAdapter")
+    proxy = f"ithax-test-proxy-{os.getpid()}-{phase}-{stop}"
+    monkeypatch.setenv("ITHAX_TEST_PROXY", proxy)
     adapter = BigInput() if host_adapter == "BigInput" else DummyAdapter()
     target = remote_target(tmp_path, adapter, destination, cancel_grace_s=0.5, kill_grace_s=0.5)
     run = target.create(remote_document(), "base")
@@ -581,6 +598,7 @@ def test_a_stall_in_any_phase_cannot_hold_up_a_stop(
     assert not ending.is_alive()
     took = time.monotonic() - asked
     assert took < run.stop_bound_s() + STOP_MARGIN_S, (took, log_text(run))
+    assert gone_within(proxy, PROXY_ENDS_WITHIN_S)  # the review of #481: no orphaned proxy
     found = manifest(run)
     if phase == "remove after a failure":
         assert (found["state"], found["error"]["code"]) == ("failed", "E190")

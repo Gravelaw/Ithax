@@ -9,7 +9,14 @@ as ``ssh`` gives), ``dropping`` (``run`` only), ``nosend`` (``send`` fails), ``g
 ``stuck`` (``run`` fails as ``dropping``, and ``remove`` never answers), ``badsend``
 (``send`` writes an archive without ``engine/``), ``deaf`` (``run`` never reads its input),
 ``slowsend`` (``send`` stalls) and ``deafstuck`` (``run`` as ``deaf``, ``remove`` as
-``stuck``).
+``stuck``). A ``remove`` that stalls also leaves a process outside its group holding its
+output open, as an orphan would.
+
+The host side runs in a session of its own, as it would on another machine: killing this
+stand-in does not kill it; it ends on the end of its input. When ``ITHAX_TEST_PROXY`` is
+set, the stand-in first starts a child in its own group that ignores the end of its input
+and holds standard error, as a ProxyCommand does, named by that variable; it ends the child
+when it ends by itself, as ``ssh`` does, so only a kill of the whole group can leave it.
 """
 
 import io
@@ -24,6 +31,25 @@ HERE = Path(__file__).resolve().parent
 
 
 def main(arguments: list[str]) -> int:
+    tag = os.environ.get("ITHAX_TEST_PROXY")
+    proxy = None if tag is None else _proxy(tag)
+    try:
+        return _act(arguments)
+    finally:
+        if proxy is not None:
+            proxy.kill()
+            proxy.wait(5)
+
+
+def _proxy(tag: str) -> subprocess.Popen[bytes]:
+    """A child of this group that outlives the end of its input, as ``nc`` does."""
+    sleeper = "import signal, time; signal.signal(signal.SIGHUP, signal.SIG_IGN); time.sleep(60)"
+    return subprocess.Popen(
+        [sys.executable, "-c", sleeper, tag], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL
+    )
+
+
+def _act(arguments: list[str]) -> int:
     cut = arguments.index("--")
     destination, command = arguments[cut + 1], arguments[cut + 2]
     words = command.split()
@@ -35,6 +61,8 @@ def main(arguments: list[str]) -> int:
         time.sleep(60)  # sleep: a host that never reads its input, until it is killed
         return 0
     if destination in ("stuck", "deafstuck") and action == "remove":
+        holder = "import time; time.sleep(10)  # ithax-test-pipe-holder"
+        subprocess.Popen([sys.executable, "-c", holder], start_new_session=True)
         time.sleep(30)  # sleep: a host that never answers, until the caller's timeout
         return 0
     if destination == "unreachable" or (destination in ("dropping", "stuck") and action == "run"):
@@ -59,7 +87,8 @@ def main(arguments: list[str]) -> int:
     if destination == "silent" and action == "check":
         time.sleep(30)  # sleep: a host that never answers, until the caller's timeout
         return 0
-    return subprocess.call(["sh", "-c", command], env=_environment())
+    host = subprocess.Popen(["sh", "-c", command], env=_environment(), start_new_session=True)
+    return host.wait()
 
 
 def _environment() -> dict[str, str]:
