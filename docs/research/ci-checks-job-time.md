@@ -31,8 +31,12 @@ successful `checks` runs on `main`:
 | 47645769610 | 6,718 | 919 s | 844 s |
 
 3.13 was the slower of the two in five of the eight runs. The same test count ran from 471 s
-to 1,047 s. The 1.5 factor in #497 (one PR head, 3.12 cancelled near 1,100 s, 3.13 at 729 s)
-lies inside this spread. It is runner variation, not a property of 3.12.
+to 1,047 s. The 1.5 factor in #497 comes from one PR head (#496 at 446659a): 3.12's pytest
+took 1,159 s, and the job was then cancelled in the sshd stage, while 3.13 took 729 s. That
+lies inside the spread above, so it is runner variation, not a property of 3.12. In the two
+`main` runs after these, 49362561997 and 49362632498, 3.12 was the slower one: its
+`checks (3.12)` jobs were cancelled at 20.25 and 20.23 minutes, and `checks (3.13)` passed
+in 11.6 and 13.0 minutes.
 
 ### 2. Coverage's cost, by Python
 
