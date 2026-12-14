@@ -1,0 +1,160 @@
+"""The ``agent`` types and their checks (spec 5 "Agent-based models"; #439)."""
+
+import copy
+from typing import Any
+
+import pytest
+
+from ithax.model.catalogue import AGENT_TYPES, STEPPED_STATISTICS, component_metrics
+from ithax.model.issues import Issue
+from ithax.model.loading import load_document
+from ithax.model.model import Model, ParamRef
+from ithax.model.units import Quantity
+from ithax.model.validation import InstalledEngine
+
+ENGINES = (InstalledEngine("mesa", ("agent",)),)
+
+
+def sir() -> dict[str, Any]:
+    return {
+        "format_version": "0.17",
+        "meta": {"name": "SIR"},
+        "domain": "agent",
+        "parameters": {"beta": {"type": "quantity", "unit": "1/d", "value": "0.5 1/d"}},
+        "components": [
+            {
+                "id": "people",
+                "type": "population",
+                "params": {
+                    "count": 100,
+                    "states": ["susceptible", "infected", "recovered"],
+                    "initial": {"susceptible": 95, "infected": 5},
+                },
+            },
+            {
+                "id": "infection",
+                "type": "transition",
+                "params": {
+                    "population": "people",
+                    "from": "susceptible",
+                    "to": "infected",
+                    "rate": {"$param": "beta"},
+                    "contact": "infected",
+                },
+            },
+            {
+                "id": "recovery",
+                "type": "transition",
+                "params": {
+                    "population": "people",
+                    "from": "infected",
+                    "to": "recovered",
+                    "rate": "0.25 1/d",
+                },
+            },
+        ],
+        "experiments": [
+            {"id": "base", "length": "10 d", "time_step": "0.1 d", "replications": 3, "seed": 7}
+        ],
+    }
+
+
+def issues(document: dict[str, Any]) -> list[Issue]:
+    return list(load_document(document, engines=ENGINES).issues)
+
+
+def codes(document: dict[str, Any]) -> list[tuple[str, str]]:
+    return [(issue.code, issue.path) for issue in issues(document)]
+
+
+def model(document: dict[str, Any]) -> Model:
+    result = load_document(document, engines=ENGINES)
+    assert result.model is not None, [issue.as_dict() for issue in result.issues]
+    return result.model
+
+
+def test_an_agent_model_loads_with_its_rates_in_si() -> None:
+    loaded = model(sir())
+    people, infection, recovery = loaded.components
+    assert people.settings["count"] == 100
+    assert people.settings["states"] == ("susceptible", "infected", "recovered")
+    assert infection.settings["rate"] == ParamRef("beta")
+    assert infection.settings["contact"] == "infected"
+    rate = recovery.settings["rate"]
+    assert isinstance(rate, Quantity)
+    assert rate.magnitude == pytest.approx(0.25 / 86_400)
+
+
+def test_a_population_measures_each_of_its_states() -> None:
+    people = model(sir()).components[0]
+    names = component_metrics(AGENT_TYPES["population"], people.settings)
+    assert "susceptible.final" in names
+    assert "recovered.time_of_max" in names
+    assert len(names) == 3 * len(STEPPED_STATISTICS)
+
+
+def test_an_objective_on_a_state_loads_and_one_on_another_name_is_e174() -> None:
+    document = sir()
+    document["objectives"] = [{"id": "few", "sense": "minimize", "metric": "people.infected.max"}]
+    assert issues(document) == []
+    document["objectives"][0]["metric"] = "people.dead.max"
+    assert [code for code, _ in codes(document)] == ["E174"]
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        (
+            lambda d: d["components"][0]["params"]["initial"].update(infected=4),
+            [("E402", "/components/0/params/initial")],
+        ),
+        (
+            lambda d: d["components"][0]["params"]["initial"].update(dead=0),
+            [("E402", "/components/0/params/initial/dead")],
+        ),
+        (
+            lambda d: d["components"][1]["params"].update(contact="dead"),
+            [("E402", "/components/1/params/contact")],
+        ),
+        (
+            lambda d: d["components"][2]["params"].update(to="gone"),
+            [("E402", "/components/2/params/to")],
+        ),
+        (
+            lambda d: d["components"][0]["params"]["states"].append("infected"),
+            [("E110", "/components/0/params/states/3")],
+        ),
+        (
+            lambda d: d["components"][0]["params"]["states"].append("Dead"),
+            [("E111", "/components/0/params/states/3")],
+        ),
+        (
+            lambda d: d["components"][1]["params"].update(population="nobody"),
+            [("E124", "/components/1/params/population")],
+        ),
+    ],
+)
+def test_the_agent_checks(change: Any, expected: list[tuple[str, str]]) -> None:
+    document = copy.deepcopy(sir())
+    change(document)
+    assert codes(document) == expected
+
+
+def test_a_rate_that_is_a_time_is_e140() -> None:
+    document = sir()
+    document["components"][2]["params"]["rate"] = "4 d"
+    assert [code for code, _ in codes(document)] == ["E140"]
+
+
+def test_a_search_is_not_allowed_in_an_agent_experiment() -> None:
+    document = sir()
+    document["experiments"][0]["search"] = {}
+    assert ("E100", "/experiments/0/search") in codes(document)
+
+
+def test_a_population_of_no_agents_is_e123() -> None:
+    """The catalogue's minimum of 1 for 'count' holds in the agent domain: range_issues is
+    applied to stepped models (#439)."""
+    document = sir()
+    document["components"][0]["params"].update(count=0, initial={"susceptible": 0})
+    assert ("E123", "/components/0/params/count") in codes(document)

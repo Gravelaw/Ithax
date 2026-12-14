@@ -16,6 +16,7 @@ from ithax.model.catalogue import (
     MODEL_METRICS,
     STEPPED_DOMAINS,
     MeasureKind,
+    component_metrics,
 )
 from ithax.model.issues import Issue
 from ithax.model.model import (
@@ -483,7 +484,7 @@ def _metric_problem(metric: str, by_id: Mapping[str, Component], domain: str) ->
     component = by_id.get(prefix)
     if component is None:
         return f"but no component has the id {_quote(prefix)}"
-    metrics = COMPONENT_TYPES[domain][component.type].metrics
+    metrics = component_metrics(COMPONENT_TYPES[domain][component.type], component.settings)
     if measure in metrics:
         return None
     if not metrics:
