@@ -335,9 +335,8 @@ describe("files", () => {
     });
     await user.selectOptions(within(choice).getByRole("combobox", { name: "Encoding" }), "utf-8");
     await waitFor(() => expect(fake.requested("POST", DATA)).toHaveLength(5));
-    expect((fake.requested("POST", DATA)[4]?.body as FormData).get("units")).toBe(
-      '{"minutes":"min"}',
-    );
+    const read = fake.requested("POST", DATA)[4]?.body as FormData;
+    expect(read.get("units")).toBe('{"minutes":"min"}');
   });
 
   it("applies the read when sending the units again is refused", async () => {
