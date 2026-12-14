@@ -24,10 +24,12 @@ import numpy
 from ithax.strict_json import is_whole
 
 __all__ = [
+    "AGENT_STREAM",
     "GENERATOR_NAME",
     "MAX_SEED",
     "OPTIMIZER_STREAM",
     "GeneratorInfo",
+    "agent_generator",
     "generator_for",
     "generator_info",
     "optimizer_generator",
@@ -100,6 +102,16 @@ def streams_for(
             raise ValueError(f"component id {component_id!r} more than once")
         streams[component_id] = generator_for(seed, replication, component_id)
     return streams
+
+
+#: The agent engine's stream key (spec 5 "Agent-based models", #441): ``@`` is outside
+#: the identifier pattern, so no component id can collide with it.
+AGENT_STREAM = "@agents"
+
+
+def agent_generator(seed: int, replication: int) -> numpy.random.Generator:
+    """One replication's generator for the agent engine, ``<seed>:<replication>:@agents``."""
+    return generator_for(seed, replication, AGENT_STREAM)
 
 
 def optimizer_generator(seed: int) -> numpy.random.Generator:

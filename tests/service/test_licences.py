@@ -54,6 +54,13 @@ def test_the_product_and_its_engines_are_listed(client: TestClient) -> None:
             "authors": "HiGHS developers",
         },
         {
+            "name": "mesa",
+            "version": metadata.version("mesa"),
+            "licence": "Apache-2.0",
+            "distribution": "mesa",
+            "authors": authors(metadata.distribution("mesa")),
+        },
+        {
             "name": "pysd",
             "version": metadata.version("pysd"),
             "licence": "MIT",
@@ -75,7 +82,7 @@ def test_the_product_and_its_engines_are_listed(client: TestClient) -> None:
             "authors": authors(metadata.distribution("simpy")),
         },
     ]
-    assert "Ontje" in body["engines"][3]["authors"]
+    assert "Ontje" in body["engines"][4]["authors"]
 
 
 def test_every_run_time_package_is_listed_with_the_recorded_licence(client: TestClient) -> None:

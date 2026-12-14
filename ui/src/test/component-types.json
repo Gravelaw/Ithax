@@ -1,4 +1,86 @@
 {
+  "population": {
+    "type": "population",
+    "domain": "agent",
+    "engine": "mesa",
+    "description": "Agents, each in one of its 'states', mixing uniformly; 'initial' gives the count in each state.",
+    "inputs": [],
+    "outputs": [],
+    "outputs_from": null,
+    "inputs_from": null,
+    "settings": [
+      {
+        "name": "count",
+        "kind": "number",
+        "required": true,
+        "integer": true,
+        "minimum": 1,
+        "takes_parameter": false
+      },
+      {
+        "name": "states",
+        "kind": "identifier",
+        "required": true,
+        "many": true,
+        "min_items": 1
+      },
+      {
+        "name": "initial",
+        "kind": "object",
+        "required": true,
+        "values": {
+          "name": "count",
+          "kind": "number",
+          "required": true,
+          "integer": true,
+          "minimum": 0,
+          "takes_parameter": false
+        }
+      }
+    ],
+    "metrics": []
+  },
+  "transition": {
+    "type": "transition",
+    "domain": "agent",
+    "engine": "mesa",
+    "description": "Moves agents of 'population' from one state to another at hazard 'rate', or 'rate' times the share in 'contact' when it is given.",
+    "inputs": [],
+    "outputs": [],
+    "outputs_from": null,
+    "inputs_from": null,
+    "settings": [
+      {
+        "name": "population",
+        "kind": "identifier",
+        "required": true,
+        "refers_to": ["population"]
+      },
+      {
+        "name": "from",
+        "kind": "identifier",
+        "required": true
+      },
+      {
+        "name": "to",
+        "kind": "identifier",
+        "required": true
+      },
+      {
+        "name": "rate",
+        "kind": "quantity",
+        "required": true,
+        "dimension": "rate",
+        "minimum": 0
+      },
+      {
+        "name": "contact",
+        "kind": "identifier",
+        "required": false
+      }
+    ],
+    "metrics": []
+  },
   "stock": {
     "type": "stock",
     "domain": "system_dynamics",
