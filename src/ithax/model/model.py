@@ -23,6 +23,9 @@ from ithax.model.catalogue import PROCESS_TYPES, output_ports
 from ithax.model.units import Quantity
 
 __all__ = [
+    "Chain",
+    "ChainLink",
+    "ChainMember",
     "Component",
     "Connection",
     "DataRef",
@@ -470,6 +473,43 @@ class Meta:
 
 
 @dataclass(frozen=True)
+class ChainMember:
+    """One model of a chain (spec 5 "Combining engines"; #443): its id, the model as
+    loaded, and the experiment that runs it."""
+
+    id: str
+    model: Model
+    experiment: str
+
+
+@dataclass(frozen=True)
+class ChainLink:
+    """A scalar passed from one member's metric (its mean across replications) to another
+    member's parameter; ``unit`` reads a plain-number metric as a quantity of that unit,
+    ``None`` when the metric is passed as it is."""
+
+    source: str
+    metric: str
+    target: str
+    parameter: str
+    unit: str | None
+
+
+@dataclass(frozen=True)
+class Chain:
+    """A chain's members and links, with the members in the order they run: each after
+    every member it takes a value from (a topological order, ties in file order)."""
+
+    members: tuple[ChainMember, ...]
+    links: tuple[ChainLink, ...]
+    order: tuple[str, ...]
+
+    def member(self, member_id: str) -> ChainMember:
+        """The member with id ``member_id``."""
+        return next(item for item in self.members if item.id == member_id)
+
+
+@dataclass(frozen=True)
 class Model:
     """A loaded model file.
 
@@ -495,6 +535,8 @@ class Model:
     declared: IndexedProgram | None = None
     #: ``system_dynamics``: the unit of its expressions' time and rates (spec 5; #437).
     time_unit: str | None = None
+    #: A ``chain`` model's members and links (spec 5; #443); ``None`` otherwise.
+    chain: Chain | None = None
 
     def component(self, component_id: str) -> Component | None:
         """The component with id ``component_id``, or ``None``."""

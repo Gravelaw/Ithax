@@ -507,3 +507,14 @@ def _metric_issue(
         else "Name a metric that spec 2 'Statistic definitions' defines for that component's "
         "type, such as '<server>.wait.mean' or '<sink>.throughput'.",
     )
+
+
+def metric_problem(model: Model, metric: str) -> str | None:
+    """Why ``metric`` is not a metric of ``model``, or ``None`` when it is one (for a
+    chain's links, #443)."""
+    return _metric_problem(metric, _first_by_id(model.components), model.domain)
+
+
+def metric_kind(model: Model, metric: str) -> MeasureKind:
+    """What a metric of ``model`` that ``metric_problem`` accepts is measured in."""
+    return _measure_kind(metric.partition(".")[2], model.domain)
