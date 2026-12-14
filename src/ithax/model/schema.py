@@ -196,9 +196,11 @@ _OBJECTIVES_MINOR = "10"
 # The minor version that added the ``system_dynamics`` and ``agent`` domains, with their
 # ``time_unit`` and an experiment's ``time_step`` (spec 5; #437).
 _SPEC_5_MINOR = "17"
+#: Chain files (spec 5 "Combining engines"; #443).
+_CHAIN_MINOR = "18"
 #: Domains added after format 0.0, with the minor that added each (#437).
 NEWER_DOMAINS: Mapping[str, str] = MappingProxyType(
-    {"system_dynamics": _SPEC_5_MINOR, "agent": _SPEC_5_MINOR}
+    {"system_dynamics": _SPEC_5_MINOR, "agent": _SPEC_5_MINOR, "chain": _CHAIN_MINOR}
 )
 
 
@@ -234,7 +236,7 @@ def _newer_domains(document: Mapping[str, Any]) -> list[Issue]:
         _issue(
             ["domain"],
             document,
-            f"The domain '{domain}' arrived in format version 0.{minor}, but this file is "
+            f"The 'domain' '{domain}' arrived in format version 0.{minor}, but this file is "
             f"format version {document['format_version']}, which has no '{domain}' domain.",
             f"Set 'format_version' to \"0.{minor}\".",
         )

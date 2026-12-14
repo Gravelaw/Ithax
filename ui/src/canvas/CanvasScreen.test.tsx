@@ -1119,6 +1119,7 @@ describe("why Run waits", () => {
     busy: false,
     starting: false,
     renamed: {},
+    dataChanges: 0,
   };
   const error: Issue = {
     code: "E122",

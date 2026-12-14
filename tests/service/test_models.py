@@ -1069,6 +1069,38 @@ def test_a_model_the_store_accepts_it_can_read_back(
         assert saved.json()["revision"] == 1
 
 
+def test_validate_checks_each_member_of_a_chain_with_its_adapter(
+    flagging: tuple[FastAPI, FlaggingAdapter],
+) -> None:
+    """Review of PR #495: a chain has no adapter of its own, and validate failed with an
+    AssertionError (500); each member is now checked by its own adapter, its issues at the
+    member's place (second review: with an adapter that reports one issue per member)."""
+    app, adapter = flagging
+    chain = json.loads(
+        (
+            Path(__file__).resolve().parents[1]
+            / "compat"
+            / "models"
+            / "0.18"
+            / "chain_of_two_cafes.json"
+        ).read_text("utf-8")
+    )
+    with TestClient(app, base_url=BASE_URL, headers=AUTH) as client:
+        pid = seeded(client, chain)
+        response = client.post(f"/v1/projects/{pid}/validate")
+    assert response.status_code == 200, response.text
+    found = [
+        (issue["code"], issue["path"])
+        for issue in response.json()["issues"]
+        if issue["code"] == "E300"
+    ]
+    assert found == [
+        ("E300", "/models/0/model/components/2"),
+        ("E300", "/models/1/model/components/2"),
+    ]
+    assert len(adapter.calls) == 2
+
+
 # --- edits that remove (#262) --------------------------------------------------------------
 
 

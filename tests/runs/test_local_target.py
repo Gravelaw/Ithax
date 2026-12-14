@@ -236,7 +236,12 @@ def test_remote_and_cluster_are_refused_with_e172_and_no_folder(tmp_path: Path, 
     [issue] = refusal.issues
     assert issue.code == "E172" and issue.severity == "error"
     assert issue.path == "/run/target" and issue.component is None
-    assert f"'{where}'" in issue.message and "M11" in issue.message
+    assert f"'{where}'" in issue.message
+    # M22 (#434): 'remote' runs once a remote host is configured; 'cluster' not yet.
+    if where == "remote":
+        assert "not configured" in issue.message and "Settings" in issue.hint
+    else:
+        assert "not available on this build" in issue.message
     assert "E172" in str(refusal)
 
 
