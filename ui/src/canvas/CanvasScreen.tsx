@@ -94,7 +94,7 @@ import { own, record } from "./own";
 import { BLOCK_MIME, Palette } from "./Palette";
 import { PlanScreen } from "./PlanScreen";
 import { ProblemsList } from "./ProblemsList";
-import { type EditPlan, editsWrite, modelWrite } from "./plans";
+import { type EditPlan, editsWrite } from "./plans";
 import { ReferenceEdge } from "./ReferenceEdge";
 import { OutsideNotice, type ReviewActions, ReviewContext, ReviewCount } from "./ReviewParts";
 import type { Change } from "./review";
@@ -1025,9 +1025,6 @@ function ProcessCanvas({
     },
     edit: (label, edits) => {
       void send(label, edits);
-    },
-    replace: (label, build) => {
-      if (free()) void session.write(modelWrite(label, build));
     },
     select: selectBlocks,
     remove: requestDelete,
