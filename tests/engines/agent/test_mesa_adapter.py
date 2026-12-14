@@ -2,6 +2,7 @@
 
 import math
 import threading
+import time
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -12,7 +13,7 @@ import pytest
 from ithax.engines.adapter import Progress
 from ithax.engines.agent.adapter import MesaAdapter
 from ithax.engines.agent.wellmixed import (
-    CHECK_STEPS,
+    Cancelled,
     Population,
     Transition,
     WellMixed,
@@ -51,7 +52,7 @@ def test_a_step_conserves_the_population_and_moves_only_along_transitions() -> N
 
 def test_the_same_seed_and_replication_give_the_same_run() -> None:
     def run(seed: int) -> dict[tuple[str, str], list[float]] | None:
-        return recorded(well_mixed(INFECTION, RECOVERY, seed=seed), 5, 100, lambda: False)
+        return recorded(well_mixed(INFECTION, RECOVERY, seed=seed), 5, 100)
 
     assert run(3) == run(3)
     assert run(3) != run(4)
@@ -84,7 +85,7 @@ def test_pick_follows_the_cumulative_shares_and_falls_back_to_the_last() -> None
 
 
 def test_recorded_samples_at_zero_and_every_interval() -> None:
-    found = recorded(well_mixed(RECOVERY), 10, 100, lambda: False)
+    found = recorded(well_mixed(RECOVERY), 10, 100)
     assert found is not None
     assert all(len(values) == 11 for values in found.values())
     assert found[("people", "i")][0] == 10.0
@@ -95,10 +96,100 @@ def test_recorded_stops_when_cancelled() -> None:
 
     def cancelled() -> bool:
         asked.append(1)
-        return True
+        return len(asked) > 3
 
-    assert recorded(well_mixed(RECOVERY), 10, 3 * CHECK_STEPS, cancelled) is None
-    assert asked == [1]
+    model = WellMixed([PEOPLE], [RECOVERY], 0.1, agent_generator(1, 0), cancelled)
+    assert recorded(model, 10, 300) is None
+    assert len(asked) == 4  # once while creating the agents, then before each step
+
+
+@pytest.mark.parametrize("stage", ["building", "stepping"])
+def test_a_large_population_stops_within_a_second(stage: str) -> None:
+    """Review of PR #509: ``cancel`` was asked every 100 steps, and a run of 1,000,000
+    agents took 27.6 s to stop; it is now asked before each step and every
+    ``CHECK_AGENTS`` agents, while the agents are created and while they step."""
+    people = Population("people", 1_000_000, ("s", "i"), {"s": 1_000_000})
+    move = Transition("people", "s", "i", 0.1, None)
+    if stage == "building":
+        started = time.monotonic()
+        with pytest.raises(Cancelled):  # cancelled 0.2 s in, part-way through the agents
+            WellMixed(
+                [people],
+                [move],
+                1.0,
+                agent_generator(1, 0),
+                lambda: time.monotonic() - started > 0.2,
+            )
+        assert time.monotonic() - started < 1.2
+        return
+    model = WellMixed([people], [move], 1.0, agent_generator(1, 0))
+    flag = threading.Event()
+    model.cancelled = flag.is_set
+    timer = threading.Timer(0.05, flag.set)  # cancel within the first step
+    timer.start()
+    started = time.monotonic()
+    try:
+        with pytest.raises(Cancelled):
+            for _ in range(1000):
+                model.step()
+    finally:
+        timer.cancel()
+    assert time.monotonic() - started < 1.0
+
+
+def test_one_step_follows_spec_5_draw_by_draw() -> None:
+    """Review of PR #509: nothing pinned spec 5's order of draws. Worked by hand for 4
+    susceptible and 2 infected agents, seed 1, replication 0, a step of 1 s: Mesa's model
+    takes one draw first (``integers(int32 max)``, the seed of its ``random``); then the 6
+    agents that can move draw two each, in creation order, from hazards counted at the step's
+    start (infection 1.0 * 2/6, recovery 0.6 and relapse 0.4 out of 'i'), and every move
+    applies at the end. Each other order gives another answer at this seed: the two draws
+    swapped, the agents reversed, all leave draws before all choice draws, and moves applied
+    at once (which raises a later agent's infection hazard)."""
+    people = Population("people", 6, ("s", "i", "r"), {"s": 4, "i": 2})
+    moves = [
+        Transition("people", "s", "i", 1.0, "i"),
+        Transition("people", "i", "r", 0.6, None),
+        Transition("people", "i", "s", 0.4, None),
+    ]
+    model = WellMixed([people], moves, 1.0, agent_generator(1, 0))
+    model.step()
+    expected = _by_hand(1, "spec")
+    assert [person.state for person in model.people] == expected == ["i", "s", "s", "s", "i", "r"]
+    for other in ("swapped", "reversed", "blocked", "at once"):
+        assert _by_hand(1, other) != expected, other
+
+
+def _by_hand(seed: int, order: str) -> list[str]:
+    """The step of ``test_one_step_follows_spec_5_draw_by_draw``, worked out directly."""
+    rng = agent_generator(seed, 0)
+    rng.integers(np.iinfo(np.int32).max)  # mesa.Model's own draw
+    states = ["s"] * 4 + ["i"] * 2
+
+    def hazards(now: list[str]) -> dict[str, list[tuple[float, str]]]:
+        return {"s": [(1.0 * now.count("i") / 6, "i")], "i": [(0.6, "r"), (0.4, "s")]}
+
+    at_start = hazards(states)
+    movers = list(range(6))
+    draws = rng.random(12)
+    after = list(states)
+    for n, agent in enumerate(movers[::-1] if order == "reversed" else movers):
+        out = hazards(after)[states[agent]] if order == "at once" else at_start[states[agent]]
+        total = sum(rate for rate, _ in out)
+        leave, which = draws[2 * n], draws[2 * n + 1]
+        if order == "swapped":
+            leave, which = which, leave
+        elif order == "blocked":
+            leave, which = draws[n], draws[6 + n]
+        if leave < -math.expm1(-total):
+            reached, destination = 0.0, out[-1][1]
+            for rate, state in out:
+                reached += rate / total
+                if which < reached:
+                    destination = state
+                    break
+            after[agent] = destination
+    return after
 
 
 # --- the adapter -------------------------------------------------------------------------

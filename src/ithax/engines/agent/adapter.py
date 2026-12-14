@@ -30,7 +30,13 @@ from typing import Any
 import pyarrow.parquet as pq
 
 from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results, Table
-from ithax.engines.agent.wellmixed import Population, Transition, WellMixed, recorded
+from ithax.engines.agent.wellmixed import (
+    Cancelled,
+    Population,
+    Transition,
+    WellMixed,
+    recorded,
+)
 from ithax.engines.stepped import (
     REPLICATIONS_SCHEMA,
     TIMESERIES_SCHEMA,
@@ -180,21 +186,29 @@ def _replication(
     replication: int,
     cancel: CancelToken,
 ) -> dict[tuple[str, str], list[float]] | None:
-    model = WellMixed(
-        [
-            Population(item["id"], item["count"], tuple(item["states"]), item["initial"])
-            for item in scenario["populations"]
-        ],
-        [
-            Transition(
-                item["population"], item["from"], item["to"], item["rate_per_s"], item["contact"]
-            )
-            for item in scenario["transitions"]
-        ],
-        engine_input["step_s"],
-        agent_generator(engine_input["seed"], replication),
-    )
-    return recorded(model, engine_input["record_every"], engine_input["steps"], cancel.is_set)
+    try:
+        model = WellMixed(
+            [
+                Population(item["id"], item["count"], tuple(item["states"]), item["initial"])
+                for item in scenario["populations"]
+            ],
+            [
+                Transition(
+                    item["population"],
+                    item["from"],
+                    item["to"],
+                    item["rate_per_s"],
+                    item["contact"],
+                )
+                for item in scenario["transitions"]
+            ],
+            engine_input["step_s"],
+            agent_generator(engine_input["seed"], replication),
+            cancel.is_set,
+        )
+    except Cancelled:
+        return None
+    return recorded(model, engine_input["record_every"], engine_input["steps"])
 
 
 def _series(

@@ -14,7 +14,12 @@ Mesa keeps as ``model.rng``. One ``step`` is spec 5's:
 - all moves apply together at the end of the step.
 
 The draws come from ``model.rng`` in one call per step, which numpy gives in the same order
-as one draw at a time.
+as one draw at a time. Before the first step, ``mesa.Model`` itself takes one draw from the
+generator, ``integers(int32 max)``, the seed of its ``random``; the first agent's first draw
+is the one after it (``test_one_step_follows_spec_5_draw_by_draw`` works a step by hand).
+
+``cancelled`` is asked while the agents are created and before each step, and every
+``CHECK_AGENTS`` agents within both, so a run stops within a second however large it is.
 """
 
 from __future__ import annotations
@@ -27,7 +32,20 @@ from dataclasses import dataclass
 import mesa
 import numpy as np
 
-__all__ = ["Population", "Transition", "WellMixed"]
+__all__ = ["CHECK_AGENTS", "Cancelled", "Population", "Transition", "WellMixed", "recorded"]
+
+#: The most agents created, or stepped, between two checks of ``cancel``: spec 1 asks for a
+#: check at least once a second, and 100,000 agents take well under one (review of PR #509:
+#: a check every 100 steps took 27.6 s to stop a run of 1,000,000 agents).
+CHECK_AGENTS = 100_000
+
+
+class Cancelled(Exception):
+    """``cancelled()`` was true while the model was built or stepped."""
+
+
+def _never() -> bool:
+    return False
 
 
 @dataclass(frozen=True)
@@ -65,8 +83,10 @@ class WellMixed(mesa.Model):  # type: ignore[misc]  # Mesa ships no type informa
         transitions: Sequence[Transition],
         step_s: float,
         rng: np.random.Generator,
+        cancelled: Callable[[], bool] = _never,
     ) -> None:
         super().__init__(rng=rng)
+        self.cancelled = cancelled
         self.populations = tuple(populations)
         self.step_s = step_s
         self.sizes = {population.id: population.count for population in populations}
@@ -75,25 +95,32 @@ class WellMixed(mesa.Model):  # type: ignore[misc]  # Mesa ships no type informa
             key = (transition.population, transition.origin)
             self.leaving.setdefault(key, []).append(transition)
         # Agent creation order: populations in component order, each in the order of its
-        # states, the counts of ``initial``.
-        self.people: list[Person] = [
-            Person(self, population.id, state)
-            for population in populations
-            for state in population.states
-            for _ in range(population.initial.get(state, 0))
-        ]
+        # states, the counts of ``initial``; ``cancelled`` asked every ``CHECK_AGENTS``.
+        self.people: list[Person] = []
+        for population in populations:
+            for state in population.states:
+                for _ in range(population.initial.get(state, 0)):
+                    if len(self.people) % CHECK_AGENTS == 0 and cancelled():
+                        raise Cancelled
+                    self.people.append(Person(self, population.id, state))
 
     def counts(self) -> Counter[tuple[str, str]]:
         """How many agents are in each (population, state)."""
         return Counter((person.population, person.state) for person in self.people)
 
     def step(self) -> None:
+        """One step; ``Cancelled`` (with no move applied) when ``cancelled()`` is true at
+        its start or at every ``CHECK_AGENTS`` agents."""
+        if self.cancelled():
+            raise Cancelled
         counts = self.counts()
         choices = {key: self._choice(key, counts) for key in self.leaving}
         movers = [person for person in self.people if (person.population, person.state) in choices]
         draws = self.rng.random(2 * len(movers))
         moves: list[tuple[Person, str]] = []
         for index, person in enumerate(movers):
+            if index and index % CHECK_AGENTS == 0 and self.cancelled():
+                raise Cancelled
             leave, which = choices[(person.population, person.state)]
             if draws[2 * index] < leave:
                 moves.append((person, _pick(which, draws[2 * index + 1])))
@@ -131,16 +158,12 @@ def _pick(shares: Sequence[tuple[float, str]], draw: float) -> str:
     return shares[-1][1]  # rounding left the last share a hair short of 1
 
 
-#: The most steps between two checks of ``cancel`` within a replication.
-CHECK_STEPS = 100
-
-
 def recorded(
-    model: WellMixed, record_every: int, steps: int, cancelled: Callable[[], bool]
+    model: WellMixed, record_every: int, steps: int
 ) -> dict[tuple[str, str], list[float]] | None:
     """Run ``model`` for ``steps`` steps, recording each population state's count at time 0
-    and after every ``record_every`` steps; ``None`` once ``cancelled()`` is true, which is
-    asked every ``CHECK_STEPS`` steps."""
+    and after every ``record_every`` steps; ``None`` once the model's ``cancelled()`` is
+    true, which each step asks (``WellMixed.step``)."""
     found: dict[tuple[str, str], list[float]] = {
         (population.id, state): []
         for population in model.populations
@@ -153,10 +176,11 @@ def recorded(
             values.append(float(counts.get(key, 0)))
 
     record()
-    for step in range(1, steps + 1):
-        if step % CHECK_STEPS == 0 and cancelled():
-            return None
-        model.step()
-        if step % record_every == 0:
-            record()
+    try:
+        for step in range(1, steps + 1):
+            model.step()
+            if step % record_every == 0:
+                record()
+    except Cancelled:
+        return None
     return found
