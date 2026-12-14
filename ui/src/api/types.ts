@@ -313,6 +313,8 @@ export interface DataFile {
 
 /** `POST .../data`: the file as listed, with its first 10 records. */
 export interface ImportedFile extends DataFile {
+  /** A workbook's worksheets in order, so another can be chosen; `null` for a CSV. */
+  sheets: string[] | null;
   preview: (number | string | null)[][];
 }
 
