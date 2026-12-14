@@ -193,7 +193,8 @@ def _target_issue(target: object, *, requested: bool = False) -> Issue | None:
             component=None,
             path="/target" if requested else pointer("run", "target"),
             message="The run target 'remote' is not configured: no remote host is set.",
-            hint="Set the remote host in Settings, or run on 'local'.",
+            hint="Set the remote host ('remote' in the settings) and restart the engine "
+            "service, which reads it when it starts; or run on 'local'.",
         )
     if requested:
         return Issue(
@@ -300,6 +301,26 @@ class LocalTarget:
         self.on_state = on_state
         self.on_progress = on_progress
 
+    def remote_adapter(
+        self, model_file: bytes, experiment_id: str | None = None, target: str | None = None
+    ) -> EngineAdapter | None:
+        """The adapter whose runs a run of ``model_file`` would check the remote host for,
+        after every check ``create`` makes before the host's, so a caller can check the host
+        before it takes any hold and only for a run nothing else refuses (reviews of #493):
+        ``None`` when the run is not ``remote``, no remote host is set, or another check
+        refuses it (``create`` then refuses it the same way, without reaching the host)."""
+        if self.remote is None:
+            return None
+        engines = None if self.adapters is None else installed_engines(self.adapters)
+        model = load_text(model_file, data=self.data, engines=engines).model
+        if model is None or (model.run.target if target is None else target) != "remote":
+            return None  # a local run's columns are read once, by create (review of #493)
+        try:
+            local, remote = self._checked(model_file, experiment_id, target, None)
+        except (RunRefused, ValueError):  # ExperimentChoiceError is a ValueError
+            return None
+        return None if remote is None else local[4]
+
     def create(
         self,
         model_file: bytes,
@@ -319,6 +340,24 @@ class LocalTarget:
         E172 at ``/target`` unless it is ``local``). ``seed_source`` gives the seed of an
         experiment the file leaves without one.
         """
+        local, remote = self._checked(model_file, experiment_id, target, seed_source)
+        if remote is None:
+            return LocalRun(*local)
+        # Last: it reaches another machine.
+        unusable, workers = remote.check(local[4], requested=target is not None)
+        if unusable is not None:
+            raise RunRefused((unusable,))
+        return remote.new_run(workers, local=local)
+
+    def _checked(
+        self,
+        model_file: bytes,
+        experiment_id: str | None,
+        target: str | None,
+        seed_source: SeedSource | None,
+    ) -> tuple[LocalRunArguments, RemoteTarget | None]:
+        """Every check of ``create`` but the remote host's: the run's arguments, and the
+        remote target when the run is ``remote``. Raises as ``create`` does."""
         engines = None if self.adapters is None else installed_engines(self.adapters)
         loaded = load_text(model_file, seed_source=seed_source, data=self.data, engines=engines)
         if loaded.model is None:
@@ -342,14 +381,7 @@ class LocalTarget:
         columns, refused = read_columns(model, self.data)
         if refused:
             raise RunRefused(refused)
-        local = (self, model_file, model, experiment_id, adapter, warnings, columns)
-        if remote is None:
-            return LocalRun(*local)
-        # Last: it reaches another machine.
-        unusable, workers = remote.check(adapter, requested=target is not None)
-        if unusable is not None:
-            raise RunRefused((unusable,))
-        return remote.new_run(workers, local=local)
+        return (self, model_file, model, experiment_id, adapter, warnings, columns), remote
 
 
 #: A chain loads and validates, but no engine runs one until chain runs are built (spec 5

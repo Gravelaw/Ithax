@@ -95,7 +95,7 @@ def test_nesting_is_bounded() -> None:
     assert not isinstance(parse("(" * MAX_DEPTH + "a" + ")" * MAX_DEPTH), SyntaxProblem)
     deep = parse("(" * (MAX_DEPTH + 1) + "a" + ")" * (MAX_DEPTH + 1))
     assert isinstance(deep, SyntaxProblem)
-    assert "deeper than 64" in deep.message
+    assert f"deeper than {MAX_DEPTH}" in deep.message
     assert isinstance(parse("-" * 10_000 + "a"), SyntaxProblem)
     assert isinstance(parse("a^" * 10_000 + "a"), SyntaxProblem)
 

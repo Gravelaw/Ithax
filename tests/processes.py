@@ -31,3 +31,19 @@ def kill_quietly(pid: int, number: int) -> None:
     """Send signal ``number`` to ``pid`` in a clean-up, where it may already have gone."""
     with contextlib.suppress(ProcessLookupError):
         os.kill(pid, number)
+
+
+def processes_naming(text: str, *also: str) -> list[int]:
+    """The live processes whose command line holds ``text`` and each of ``also``."""
+    found = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            command = (entry / "cmdline").read_bytes()
+            state = (entry / "stat").read_text().rsplit(")", 1)[1].split()[0]
+        except OSError:
+            continue
+        if all(part.encode() in command for part in (text, *also)) and state != "Z":
+            found.append(int(entry.name))
+    return found
