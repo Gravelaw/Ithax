@@ -1393,12 +1393,16 @@ def test_the_ownership_check_finds_a_connection_outside_its_owner() -> None:
 #: Where ``ithax.runs.remote`` may start and wait for an ssh child (the review of #481).
 CHILD_STARTS = {"_start"}
 CHILD_WAITS = {"_supervise"}
+#: Where it may start a thread that watches a child: only in a ``setup`` that ``_start``
+#: runs under the child's ownership, or in ``_own`` for it (the second review of #481).
+THREAD_STARTS = {"_own", "_setup"}
 
 
 def unsupervised_children(source: str) -> list[tuple[str, int, str]]:
     """Each (function, line, what) in ``source`` that starts or waits for a child process
     outside ``_start`` and ``_supervise``: ``Popen``, ``subprocess.run``, ``communicate``,
-    ``check_output``, ``call``, or ``.wait`` on a process."""
+    ``check_output``, ``call``, or ``.wait`` on a process; or that starts a thread
+    (``_thread``) outside ``THREAD_STARTS``, where a failed start would not end the child."""
     found: list[tuple[str, int, str]] = []
 
     def visit(node: ast.AST, function: str) -> None:
@@ -1415,6 +1419,9 @@ def unsupervised_children(source: str) -> list[tuple[str, int, str]]:
                 found.append((function, node.lineno, "communicate"))
             if name == "wait" and "process" in receiver and function not in CHILD_WAITS:
                 found.append((function, node.lineno, f"{receiver}.wait"))
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            if node.func.id == "_thread" and function not in THREAD_STARTS:
+                found.append((function, node.lineno, "_thread"))
         for child in ast.iter_child_nodes(node):
             visit(child, function)
 
@@ -1442,10 +1449,14 @@ def test_the_supervision_check_finds_each_way_around_it() -> None:
         "    p.communicate()\n"
         "    self.process.wait()\n"
         "    event.wait(1)\n"
+        "    _thread(read)\n"
+        "def _own():\n"
+        "    _thread(read)\n"
     )
     assert [what for _, _, what in unsupervised_children(source)] == [
         "subprocess.run",
         "Popen",
         "communicate",
         "self.process.wait",
+        "_thread",
     ]

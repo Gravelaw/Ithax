@@ -244,6 +244,13 @@ that reads input, and say whether the shared helper was bypassed:
   through `member_problem` (check: the table
   `test_a_received_run_that_cannot_be_used_is_status_2_and_starts_nothing` and the property
   `tests/properties/test_remote_receive_never_raises.py`; review of #453, three findings).
+  This machine's side, `ithax.runs.remote`, starts every `ssh` child in its one `_start`,
+  whose `setup` (the readers, through `_own`, and the run's writer) runs under the child's
+  ownership, and waits for it only in `_supervise`; a run's connection is owned by
+  `_HostRun` from the `with` that starts it (check: `unsupervised_children` and
+  `ownership_escapes` in `tests/test_conventions.py`, and the table
+  `test_a_thread_that_cannot_start_leaves_no_ssh_no_writer_and_no_host_folder`; reviews of
+  #481).
 - a scheduled workflow whose time limit, or a cancel, stops its long work uncleanly or skips
   its report: a step's `timeout-minutes` signals the shell, not the tool, and a job's cancels
   every step that runs only on `failure()`. Run each long tool (`pytest`, `mutmut run`) under
