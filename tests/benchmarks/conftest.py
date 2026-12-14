@@ -11,8 +11,9 @@ milestone no longer describes the build
 import pytest
 
 LAST_CLOSED = "M20"
-# M19 and M20 closed on 2026-12-05, so every case through M20 runs and none is active.
-ACTIVE: frozenset[str] = frozenset()
+# M19 and M20 closed on 2026-12-05. M21, M22 and M23 run at the same time
+# (docs/decisions/2026-12-06-parallel-m21-m22-m23.md); M23's spec 5 cases are active.
+ACTIVE: frozenset[str] = frozenset({"M23"})
 
 
 @pytest.fixture

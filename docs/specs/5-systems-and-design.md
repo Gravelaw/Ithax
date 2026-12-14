@@ -1,6 +1,6 @@
 # Spec 5: Systems and Design Optimization
 
-> Version 0.8 · detailed from the spec 5 research session and its council (#104); the ten owner decisions' defaults applied on 2026-11-18 · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
+> Version 0.9 · detailed from the spec 5 research session and its council (#104); the ten owner decisions' defaults applied on 2026-11-18 · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
 
 Phase 2 adds four more ways of modelling and one layer above all engines: design optimization. That layer is what later lets a user optimize a machine across several kinds of physics.
 
@@ -76,7 +76,9 @@ Format 0.17, the next free minor format version after M19's and M20's (#234; #43
 | E406 | meaning | A physical connection joins connectors of different kinds |
 | E407 | meaning | In a stepped domain, `length` is not a whole multiple of `time_step` |
 | E408 | meaning | Multibody joints do not form a tree from `world`: a body that is the `child` of no joint or of more than one, or a loop of joints |
+| E409 | run | A system dynamics run reaches a value that is not a finite real number: a division by zero, the logarithm of 0 or less, an exponential beyond the floats, or a negative number to a power that is not whole; the run stops, naming the component and the step where the value first appears |
 | E410 | calculator | A block diagram does not reduce by series, parallel and k-out-of-n steps |
+| E411 | run | A system dynamics model that validation accepts is nested too deeply or is too long for the engine (PySD's parser or Python's compiler; approximately, with PySD 3.14.3 on Python 3.12 or 3.13, since the limits move with the Python version and the stack depth: products of sums nested about 20 levels, a chain of about 480 components that each need the next, a sum of about 9,900 terms); the run stops before its first step, naming the component when it is known |
 | E421 | meaning | Chained models form a cycle |
 | E422 | meaning | A chain's member model is itself a chain or names an `experiment` its model lacks; a link names a member, metric or parameter its chain lacks; a link's value is not one value: the upstream experiment has several scenarios or a `search`, or the fed parameter is set by a downstream scenario, varied by a downstream `search`, or fed by two links |
 | E430 | study | A surrogate's run budget is below the larger of 5 per input and 10 |
@@ -126,9 +128,12 @@ The `timeseries` table holds each measure at every `record_interval` from 0 to `
   - Operands: numbers in spec 1's JSON number grammar; the ids of stocks, flows and auxiliaries; parameters written `$id`; and `time`, in `time_unit` from 0. `time` and the function names are reserved identifiers (E112) in this domain.
   - Operators, loosest first: `+` and `-`; `*` and `/`; unary `-`; `^`, which binds to the right. Parentheses group.
   - Functions: `min(a, b)`, `max(a, b)`, `exp(a)`, `ln(a)`, `abs(a)` and `if_then_else(c, a, b)`. The condition `c` is one comparison, `<`, `<=`, `>`, `>=`, `==` or `!=`, between two expressions; comparisons appear nowhere else.
-  - Errors: an unknown name is E403, a syntax error E404, and a loop in what must be evaluated before it is known is E405. Two graphs are checked. (1) In each step, a flow's `rate` and an auxiliary's `equation` may not need themselves, directly or through other flows and auxiliaries; a stock's value is known at the start of the step, so a stock breaks such a loop. (2) Before the first step, stocks' `initial` expressions, and the flows and auxiliaries they name, are evaluated in dependency order; there no stock is yet known, so any loop through `initial` expressions is E405, stocks included.
+  - Errors: an unknown name is E403, a syntax error E404 (nesting deeper than 32 levels of parentheses, calls, unary minus and powers included: parentheses, calls, unary minus and powers each run at 32 when nested bare, while operators at each level, such as a product of sums, can reach E411 from about 20 levels, as the E411 row says), and a loop in what must be evaluated before it is known is E405. Two graphs are checked. (1) In each step, a flow's `rate` and an auxiliary's `equation` may not need themselves, directly or through other flows and auxiliaries; a stock's value is known at the start of the step, so a stock breaks such a loop. (2) Before the first step, stocks' `initial` expressions, and the flows and auxiliaries they name, are evaluated in dependency order; there no stock is yet known, so any loop through `initial` expressions is E405, stocks included.
   - Not in Phase 2: lookup tables and delays (Open).
 - **Engine.** The adapter writes the model as XMILE 1.0 in `engine/`: on both benchmarks PySD's results from XMILE equal its results from Vensim `.mdl` exactly (#278, `spec-5-pysd.md`). PySD translates and runs it with `run(time_step=…, saveper=…)`. Never pass the step through `params`: PySD 3.14.3 ignored it there in the trial. PySD integrates by Euler only, so the answer depends on `time_step`, which the label states.
+- **Steps.** The adapter runs the model in steps, `dt` 1, so every time PySD keeps is a whole number and its float tolerance on times never drops a record, however long or fine the grid; a flow is reported per `time_unit` and moves its stocks through a hidden flow of its amount in one step (review of PR #486).
+- **Models the engine cannot take.** Validation bounds an expression's nesting (E404 past 32 levels), but PySD's parser and Python's compiler have limits of their own that a model within the bound can still reach: a very long sum, a long chain of components that each need the next, or nesting with operators at every level, such as a product of sums. Such a run stops before its first step with E411, an issue that names the component when it is known, never an engine error.
+- **Values that are not finite.** A division by zero, the logarithm of 0 or less, an exponential beyond the floats, or a negative number to a power that is not whole (a complex value) stops the run with E409, naming the component and the time of the step where the value first appears, whether or not that step is a record time. This holds for every value the run computes: a stock's initial value, every auxiliary at every step (whether or not a flow uses it), a stock carried beyond the floats by its flows, and a value inside an expression that `min`, `max`, `abs`, a comparison or a division would otherwise hide (`if_then_else((0 - 8) ^ (1 / 3) > 0, 1, 0)` is E409, never a result). Time in an expression is the grid time correctly rounded, from the exact step. A parameter an expression names whose value, or a scenario's value for it, no float holds is E123 at load; a parameter no expression names is never read.
 - **Warnings.** PySD 3.14.3 raises a chardet `DeprecationWarning` on import and a pandas `set_index(inplace=...)` deprecation on each run. Ithax's tests turn warnings into errors, so the adapter filters exactly these two, by message and module, and a test shows that nothing else is raised (#278).
 
 ### Physical systems (Specified)
@@ -303,6 +308,10 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 | Agent walkthroughs in the student and business-analyst roles (C1) build and run one model of each new domain | M29 | agent |
 
 ## Changes in this version
+
+2026-12-14, version 0.9, M23 (#440):
+
+- The PySD adapter (#440, review of PR #486): it runs in whole steps (`dt` 1) so no record is lost on a long or fine grid; E409 is added, a run-time code for a value that is not finite; E123 covers a parameter an expression names whose value no float holds. Second review: E409 also covers a complex value and names the first failing step between records; time is written from the exact step. Third review: E409 covers every value the run computes (initial values, auxiliaries no flow uses, values inside an expression), each operation checked where it happens. Fourth review: expressions nest at most 32 levels (E404 above). Fifth review: E411 is added, a run-time code for a model the engine cannot take; a long sum or many components no longer multiply the depth of the checked module (`docs/decisions/2026-12-14-sd-nesting-bound-and-e411.md`).
 
 2026-12-14, version 0.8, M23 (#443):
 

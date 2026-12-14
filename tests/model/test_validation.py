@@ -157,6 +157,7 @@ def test_every_phase_1_domain_has_an_installed_adapter() -> None:
     # From M20 the SCIP adapter also takes optimization models (#348).
     assert installed_engines() == (
         PHASE_1_ENGINES[0],
+        InstalledEngine("pysd", ("system_dynamics",)),  # spec 5, #440
         InstalledEngine("scip", ("optimization",)),
         PHASE_1_ENGINES[1],
     )
