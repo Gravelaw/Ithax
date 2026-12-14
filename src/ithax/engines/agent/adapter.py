@@ -10,7 +10,8 @@ Registered in ``pyproject.toml`` as entry point ``mesa`` in group ``ithax.engine
 - ``run`` builds one ``WellMixed`` Mesa model per scenario and replication, its generator
   from ``<seed>:<replication>:@agents`` (``ithax.model.streams.agent_generator``), steps it
   and records each population's state counts every ``record_interval``; ``cancel`` is
-  checked every 100 steps. Then it writes the ``replications`` and ``timeseries`` tables
+  asked before the build and each step, and by the clock within both
+  (``wellmixed.Gate``). Then it writes the ``replications`` and ``timeseries`` tables
   (``ithax.engines.stepped``), whose statistics start at ``warmup``; nothing when
   cancelled.
 - ``collect`` reads both tables.

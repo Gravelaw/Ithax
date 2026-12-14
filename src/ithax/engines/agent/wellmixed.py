@@ -172,22 +172,36 @@ class WellMixed(mesa.Model):  # type: ignore[misc]  # Mesa ships no type informa
     def _choice(
         self, key: tuple[str, str], counts: Mapping[tuple[str, str], int]
     ) -> tuple[float, list[tuple[float, str]]]:
-        """The probability of leaving the state in one step, and each destination's
-        hazard (the competing risks out of the state), from the counts at its start."""
+        """The probability of leaving the state in one step, and each destination's share
+        of the hazard (the competing risks out of the state), from the counts at its start.
+
+        Hazards near the largest float can sum to an infinity, which once made every share
+        NaN and sent every agent to the last transition (review of PR #509). Then leaving
+        is certain, as 1 - exp(-inf) is, and the shares are taken from the hazards scaled
+        by the largest, whose sum is finite."""
         hazards = [
             (self._hazard(transition, counts), transition.destination)
             for transition in self.leaving[key]
         ]
         total = sum(hazard for hazard, _ in hazards)
+        if math.isinf(total):
+            largest = max(hazard for hazard, _ in hazards)
+            scaled = [(hazard / largest, destination) for hazard, destination in hazards]
+            whole = sum(share for share, _ in scaled)
+            return 1.0, [(share / whole, destination) for share, destination in scaled]
         return -math.expm1(-total * self.step_s), [
             (h / total if total else 0.0, d) for h, d in hazards
         ]
 
     def _hazard(self, transition: Transition, counts: Mapping[tuple[str, str], int]) -> float:
+        """A transition's hazard per second; a contact's share is taken first when the
+        product would pass the largest float, so a finite hazard stays finite."""
         if transition.contact is None:
             return transition.rate_per_s
         share = counts.get((transition.population, transition.contact), 0)
-        return transition.rate_per_s * share / self.sizes[transition.population]
+        size = self.sizes[transition.population]
+        hazard = transition.rate_per_s * share / size
+        return hazard if math.isfinite(hazard) else transition.rate_per_s * (share / size)
 
 
 def _pick(shares: Sequence[tuple[float, str]], draw: float) -> str:

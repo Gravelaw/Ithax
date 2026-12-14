@@ -175,25 +175,26 @@ def test_a_large_population_stops_within_a_second() -> None:
 
 def test_one_step_follows_spec_5_draw_by_draw() -> None:
     """Review of PR #509: nothing pinned spec 5's order of draws. Worked by hand for 4
-    susceptible and 2 infected agents, seed 1, replication 0, a step of 1 s: Mesa's model
+    susceptible and 2 infected agents, seed 12, replication 0, a step of 1 s: Mesa's model
     takes one draw first (``integers(int32 max)``, the seed of its ``random``); then the 6
     agents that can move draw two each, in creation order, from hazards counted at the step's
     start (infection 1.0 * 2/6, recovery 0.6 and relapse 0.4 out of 'i'), and every move
     applies at the end. Each other order gives another answer at this seed: the two draws
-    swapped, the agents reversed, all leave draws before all choice draws, and moves applied
-    at once (which raises a later agent's infection hazard)."""
+    swapped, the transition picked with the leave draw (second review), the agents
+    reversed, all leave draws before all choice draws, and moves applied at once (which
+    raises a later agent's infection hazard)."""
     people = Population("people", 6, ("s", "i", "r"), {"s": 4, "i": 2})
     moves = [
         Transition("people", "s", "i", 1.0, "i"),
         Transition("people", "i", "r", 0.6, None),
         Transition("people", "i", "s", 0.4, None),
     ]
-    model = WellMixed([people], moves, 1.0, agent_generator(1, 0))
+    model = WellMixed([people], moves, 1.0, agent_generator(12, 0))
     model.step()
-    expected = _by_hand(1, "spec")
-    assert [person.state for person in model.people] == expected == ["i", "s", "s", "s", "i", "r"]
-    for other in ("swapped", "reversed", "blocked", "at once"):
-        assert _by_hand(1, other) != expected, other
+    expected = _by_hand(12, "spec")
+    assert [person.state for person in model.people] == expected == ["s", "i", "i", "s", "r", "s"]
+    for other in ("swapped", "one draw", "reversed", "blocked", "at once"):
+        assert _by_hand(12, other) != expected, other
 
 
 def _by_hand(seed: int, order: str) -> list[str]:
@@ -215,6 +216,8 @@ def _by_hand(seed: int, order: str) -> list[str]:
         leave, which = draws[2 * n], draws[2 * n + 1]
         if order == "swapped":
             leave, which = which, leave
+        elif order == "one draw":
+            which = leave
         elif order == "blocked":
             leave, which = draws[n], draws[6 + n]
         if leave < -math.expm1(-total):
@@ -348,3 +351,22 @@ def test_the_adapter_writes_only_inside_its_folder(tmp_path: Path) -> None:
     folder = tmp_path / "run"
     run(folder, loaded())
     assert [path.name for path in tmp_path.iterdir()] == ["run"]
+
+
+@pytest.mark.parametrize("contact", [None, "s"])
+def test_hazards_near_the_largest_float_split_by_their_shares(contact: str | None) -> None:
+    """Review of PR #509: two hazards of 1e308 summed to an infinity, every share became
+    NaN, and all 1,000 agents took the last transition. Leaving is now certain and the two
+    destinations share the agents about equally; a contact hazard of 1e308 times its whole
+    population stays finite."""
+    people = Population("people", 1000, ("s", "i", "r"), {"s": 1000})
+    moves = [
+        Transition("people", "s", "i", 1e308, contact),
+        Transition("people", "s", "r", 1e308, contact),
+    ]
+    model = WellMixed([people], moves, 1.0, agent_generator(1, 0))
+    model.step()
+    counts = model.counts()
+    assert counts[("people", "s")] == 0
+    assert 400 < counts[("people", "i")] < 600
+    assert counts[("people", "i")] + counts[("people", "r")] == 1000
