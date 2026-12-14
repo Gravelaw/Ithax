@@ -377,7 +377,7 @@ def _slot_issues(model: Model, slots: Sequence[_Slot]) -> list[Issue]:
     issues: list[Issue] = []
     for slot in slots:
         spec = slot.spec
-        if not _fits(model, slot.value, slot.expects):
+        if not _fits(model, slot.value, slot.expects, slot.dimension):
             continue
         beyond = _beyond_floats(model, slot)
         if beyond is not None:
@@ -455,7 +455,7 @@ def _stock_range_issues(
     paths = {f"/components/{index}/params/{name}" for name in names}
     scalars = [component.settings.get(name) for name in names]
     if any(issue.path in paths for issue in found) or not all(
-        isinstance(scalar, Scalar) and _fits(model, scalar, "integer") for scalar in scalars
+        isinstance(scalar, Scalar) and _fits(model, scalar, "integer", None) for scalar in scalars
     ):
         return []
     checked = [scalar for scalar in scalars if isinstance(scalar, Scalar)]
@@ -512,7 +512,7 @@ def _order_up_to_issues(
     if point is None or any(issue.path in paths for issue in found):
         return issues
     assert isinstance(point, Scalar) and isinstance(level, Scalar)
-    if not (_fits(model, point, "integer") and _fits(model, level, "integer")):
+    if not (_fits(model, point, "integer", None) and _fits(model, level, "integer", None)):
         return issues  # a reference with E150 or E152 is left to that issue
     failure = _first_failure(model, [point, level], lambda pair: pair[0] < pair[1])
     if failure is not None:
@@ -577,7 +577,7 @@ def _all_zero(
 ) -> list[Issue]:
     weights = list(value.values())
     if not all(
-        isinstance(item, int | float | ParamRef) and _fits(model, item, "number")
+        isinstance(item, int | float | ParamRef) and _fits(model, item, "number", None)
         for item in weights
     ):
         return []
@@ -681,7 +681,8 @@ def _too_many_arrivals(
         for key in ("start", "end", "rate"):
             value = piece[key]
             assert isinstance(value, Quantity | ParamRef)
-            if not _fits(model, value, "quantity"):
+            dimension = Dimension.RATE if key == "rate" else Dimension.TIME
+            if not _fits(model, value, "quantity", dimension):
                 return []
             scalars.append(value)
 
@@ -718,7 +719,7 @@ def _interval_issues(
     then E198 for intervals that overlap (``_overlap_issues``)."""
     assert isinstance(period, Quantity | ParamRef) and period_spec.minimum is not None
     issues: list[Issue] = []
-    period_bad = _fits(model, period, "quantity") and (
+    period_bad = _fits(model, period, "quantity", Dimension.TIME) and (
         _first_failure(
             model, [period], _at_least(period_spec.minimum, period_spec.exclusive_minimum)
         )
@@ -730,7 +731,7 @@ def _interval_issues(
         start, end = interval["start"], interval["end"]
         assert isinstance(start, Quantity | ParamRef) and isinstance(end, Quantity | ParamRef)
         if number in flagged or not all(
-            _fits(model, item, "quantity") for item in (start, end, period)
+            _fits(model, item, "quantity", Dimension.TIME) for item in (start, end, period)
         ):
             continue
         found = _bounds_issue(model, component, words, number, (start, end), period, period_bad)
@@ -827,7 +828,7 @@ def distribution_issues(model: Model) -> list[Issue]:
         slots, uses, _ = _setting_values(index, component)
         for use in uses:
             mine = [slot for slot in slots if slot.at[: len(use.at)] == use.at]
-            if not all(_fits(model, slot.value, slot.expects) for slot in mine):
+            if not all(_fits(model, slot.value, slot.expects, slot.dimension) for slot in mine):
                 continue
             issues += _distribution_issues(model, use)
     return issues

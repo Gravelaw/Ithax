@@ -130,10 +130,12 @@ def _run_cases(model: Model) -> list[_Case]:
     return cases
 
 
-def _exact(model: Model, value: Scalar, expects: Expects, case: _Case) -> Fraction | None:
+def _exact(
+    model: Model, value: Scalar, expects: Expects, case: _Case, dimension: Dimension | None
+) -> Fraction | None:
     """``value`` in the case, as an exact fraction; ``None`` for a reference with E150 or
-    E152."""
-    if not _fits(model, value, expects):
+    E152. ``dimension`` is what a quantity is (``_fits``), ``None`` for a number."""
+    if not _fits(model, value, expects, dimension):
         return None
     return Fraction(_resolve(model, value, case))
 
@@ -152,7 +154,9 @@ def _fields(
     is beyond the floats, so every field it gives converts with ``_admitted``."""
     fields: dict[str, Fraction] = {}
     for name, value in distribution.fields.items():
-        number = _exact(model, value, _field_expects(distribution, name, dimension), case)
+        number = _exact(
+            model, value, _field_expects(distribution, name, dimension), case, dimension
+        )
         if number is None or to_float(number) is None:
             return None  # beyond the floats: E123 already (review of PR #402)
         fields[name] = number
@@ -188,7 +192,9 @@ def _mean(
         return None
     values: list[Fraction] = []
     for value in distribution.values or ():
-        number = _exact(model, value, _field_expects(distribution, "values", dimension), case)
+        number = _exact(
+            model, value, _field_expects(distribution, "values", dimension), case, dimension
+        )
         if number is None:
             return None
         values.append(number)
@@ -326,7 +332,7 @@ def _outputs(
     if stops:
         return {port: None for port in ports}
     if component.type == "batch":
-        size = _exact(model, _scalar(settings["size"]), "integer", case)
+        size = _exact(model, _scalar(settings["size"]), "integer", case, None)
         if size is None or size < 1:
             return {"out": None}
         whole = int(size)
@@ -354,7 +360,7 @@ def _source_rate(model: Model, source: Component, case: _Case) -> Fraction | Non
         return None if mean is None or mean <= 0 else 1 / mean
     period = table.get("period", _DAY)
     assert isinstance(period, Quantity | ParamRef)
-    length = _exact(model, period, "quantity", case)
+    length = _exact(model, period, "quantity", case, Dimension.TIME)
     per_period = _per_period(model, table, case)
     if per_period is None or length is None or length <= 0:
         return None
@@ -372,7 +378,10 @@ def _per_period(model: Model, table: Mapping[str, SettingValue], case: _Case) ->
     total = Fraction(0)
     for piece in pieces:
         assert isinstance(piece, Mapping)
-        values = [_exact(model, _scalar(piece[key]), "quantity", case) for key in _PIECE]
+        values = [
+            _exact(model, _scalar(piece[key]), "quantity", case, _PIECE_DIMENSIONS[key])
+            for key in _PIECE
+        ]
         if any(value is None for value in values):
             return None
         start, end, rate = (value for value in values if value is not None)
@@ -383,6 +392,7 @@ def _per_period(model: Model, table: Mapping[str, SettingValue], case: _Case) ->
 
 
 _PIECE = ("start", "end", "rate")
+_PIECE_DIMENSIONS = {"start": Dimension.TIME, "end": Dimension.TIME, "rate": Dimension.RATE}
 
 
 def _silent(table: Mapping[str, SettingValue]) -> bool:
@@ -432,7 +442,7 @@ def _branch_outputs(
     shares: dict[str, Fraction] = {}
     for route in routes:
         weight = weights.get(route) if isinstance(weights, Mapping) else None
-        number = None if weight is None else _exact(model, _scalar(weight), "number", case)
+        number = None if weight is None else _exact(model, _scalar(weight), "number", case, None)
         if number is None or number < 0:
             return {route: None for route in routes}
         shares[route] = number
@@ -537,16 +547,20 @@ def _schedule_segments(
     period_spec = PROCESS_TYPES["schedule"].setting("period")
     assert period_spec is not None and isinstance(period_spec.default, Quantity)
     period = _exact(
-        model, _scalar(schedule.settings.get("period", period_spec.default)), "quantity", case
+        model,
+        _scalar(schedule.settings.get("period", period_spec.default)),
+        "quantity",
+        case,
+        Dimension.TIME,
     )
     shifts = schedule.settings["shifts"]
     assert isinstance(shifts, tuple)
     spans: list[tuple[Fraction, Fraction, Fraction]] = []
     for shift in shifts:
         assert isinstance(shift, Mapping)
-        start = _exact(model, _scalar(shift["start"]), "quantity", case)
-        end = _exact(model, _scalar(shift["end"]), "quantity", case)
-        units = _exact(model, _scalar(shift["capacity"]), "integer", case)
+        start = _exact(model, _scalar(shift["start"]), "quantity", case, Dimension.TIME)
+        end = _exact(model, _scalar(shift["end"]), "quantity", case, Dimension.TIME)
+        units = _exact(model, _scalar(shift["capacity"]), "integer", case, None)
         if period is None or start is None or end is None or units is None:
             return None
         if not 0 <= start < end <= period or units < 0:
@@ -649,7 +663,7 @@ def _down_share(model: Model, failure: Component, case: _Case) -> Fraction | Non
         return None
     preventive = failure.settings.get("preventive")
     if isinstance(preventive, Mapping):
-        age = _exact(model, _scalar(preventive["age"]), "quantity", case)
+        age = _exact(model, _scalar(preventive["age"]), "quantity", case, Dimension.TIME)
         duration = preventive["duration"]
         assert isinstance(duration, Distribution)
         fields = _fields(model, up, Dimension.TIME, case)
@@ -691,7 +705,7 @@ def _slowed_speed(model: Model, failures: Sequence[Component], case: _Case) -> F
         return Fraction(0)
     if len(failures) != 1 or "preventive" in failures[0].settings:
         return None
-    return _exact(model, _scalar(given[0]), "number", case)
+    return _exact(model, _scalar(given[0]), "number", case, None)
 
 
 def _mean_capacity(
@@ -702,7 +716,7 @@ def _mean_capacity(
     E[max(scheduled - failed units, 0)], the failures independent of the schedule and of
     each other, each taking one unit at a time (spec 2 "Schedule", "Failure"). ``None``
     when it cannot be known, or when two schedules target the same block."""
-    nominal = _exact(model, _scalar(component.settings["capacity"]), "integer", case)
+    nominal = _exact(model, _scalar(component.settings["capacity"]), "integer", case, None)
     schedules = graph.schedules.get(component.id, ())
     failures = graph.failures.get(component.id, ())
     if nominal is None or nominal < 1 or len(schedules) > 1:
@@ -902,7 +916,7 @@ def failure_capacity_issues(model: Model) -> list[Issue]:
         if server is None or component.settings.get("per_unit") is True:  # #357: each unit
             continue
         for case in cases:
-            capacity = _exact(model, _scalar(server.settings["capacity"]), "integer", case)
+            capacity = _exact(model, _scalar(server.settings["capacity"]), "integer", case, None)
             if capacity is None or capacity <= 1:
                 continue
             issues.append(_failure_capacity_issue(index, component, server, capacity, case))
