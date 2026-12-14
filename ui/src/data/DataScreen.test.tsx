@@ -656,49 +656,63 @@ describe("Use for", () => {
 describe("the listing a data event reads (review of pull request 496)", () => {
   // One request at a time: a listing read on a data event and this window's own actions never
   // overlap, so no answer is applied against a state a newer action has changed.
-  const actions: [string, (user: ReturnType<typeof userEvent.setup>) => Promise<void>, string][] = [
+  type User = ReturnType<typeof userEvent.setup>;
+  const actions: [string, DataFile[], (user: User) => Promise<void>, DataFile[], () => void][] = [
     [
       "a unit change",
+      [entry("times.csv")],
       (user) =>
         user.selectOptions(screen.getByRole("combobox", { name: "Unit of minutes" }), "min"),
-      `PATCH ${DATA}/times.csv`,
+      [entry("times.csv", "min")],
+      () => {
+        expect(screen.getByRole("combobox", { name: "Unit of minutes" })).toHaveValue("min");
+        expect(screen.getByText(/The unit of/)).toBeVisible();
+      },
     ],
     [
       "a removal",
-      (user) => user.click(screen.getByRole("button", { name: "Remove times.csv" })),
-      "dialog",
+      [entry("times.csv")],
+      async (user) => {
+        await user.click(screen.getByRole("button", { name: "Remove times.csv" }));
+        await user.click(
+          within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }),
+        );
+      },
+      [],
+      () => expect(screen.getByText("No files imported yet.")).toBeVisible(),
     ],
     [
       "an import",
-      (user) => user.upload(screen.getByLabelText("Import CSV or Excel"), csv()),
-      `POST ${DATA}`,
+      [],
+      (user) => importFile(user),
+      [entry("times.csv", null, "b".repeat(64))],
+      () => expect(screen.getByRole("cell", { name: "Mon" })).toBeVisible(),
     ],
   ];
 
-  it.each(actions)("holds back %s while the listing is out", async (_what, perform, sent) => {
-    const { fake, user } = renderScreen({ files: [entry("times.csv")] });
-    await screen.findByRole("heading", { name: "times.csv" });
-    const release = fake.hold(`GET ${DATA}`);
-    fake.sockets
-      .find((item) => item.url.endsWith("/events"))
-      ?.emit({ type: "data", file: "times.csv", change: "imported", client: "ui" });
-    await waitFor(() => expect(fake.heldOn(`GET ${DATA}`)).toBe(1));
-    await perform(user);
-    const started = () =>
-      sent === "dialog"
-        ? screen.queryAllByRole("dialog").length
-        : fake.requested(sent.split(" ")[0] ?? "", sent.split(" ")[1] ?? "").length;
-    expect(started()).toBe(0);
-    release();
-    await waitFor(() => expect(fake.requested("GET", DATA)).toHaveLength(2));
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Remove times.csv" })).not.toHaveAttribute(
-        "aria-disabled",
-      ),
-    );
-    await perform(user);
-    await waitFor(() => expect(started()).toBe(1));
-  });
+  it.each(actions)(
+    "sets aside a listing that answers after %s started, and asks again",
+    async (_what, files, perform, after, shows) => {
+      const { fake, user } = renderScreen({ files });
+      await screen.findByRole("heading", { name: "Files" });
+      await waitFor(() => expect(fake.requested("GET", DATA)).toHaveLength(1));
+      // The listing out when the action starts answers with the files before it.
+      let asked = 0;
+      fake.on(`GET ${DATA}`, () => {
+        asked += 1;
+        return { status: 200, body: asked === 1 ? files : after };
+      });
+      const release = fake.hold(`GET ${DATA}`);
+      fake.sockets
+        .find((item) => item.url.endsWith("/events"))
+        ?.emit({ type: "data", file: "times.csv", change: "imported", client: "ui" });
+      await waitFor(() => expect(fake.heldOn(`GET ${DATA}`)).toBe(1));
+      await perform(user);
+      release();
+      await waitFor(() => expect(fake.requested("GET", DATA)).toHaveLength(3));
+      await waitFor(shows);
+    },
+  );
 
   it("reads the listing a data event asks for only once this window's request is answered", async () => {
     const { fake, user } = renderScreen({ files: [entry("times.csv")] });

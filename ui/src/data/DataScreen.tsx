@@ -210,37 +210,57 @@ function DataParts({
   const inputId = useId();
 
   // The listing, read again on every `data` event (issue 266): an import or removal in
-  // another window shows here without a reload. It goes through the screen's one request at
-  // a time, so no answer is applied against a state a newer action has changed (AGENTS.md
-  // "Interface"; review of pull request 496): a read waits for the pending request, and no
-  // import, removal or unit change starts while it is out. `listedAt` is the data event
-  // count the listing shown answers; a later count asks again.
+  // another window shows here without a reload. No answer is applied against a state a
+  // newer action changed (AGENTS.md "Interface"; review of pull request 496): the listing is
+  // asked for only once this window's request is answered, and one that answers after an
+  // import, removal or unit change started is set aside and asked for again. `listedAt` is
+  // the data event count the listing shown answers; `started` counts this window's actions.
+  const started = useRef(0);
+  const act = <T,>(request: () => Promise<T>, done: (result: T) => void) => {
+    started.current += 1;
+    return pending.run(request, done);
+  };
   const [listedAt, setListedAt] = useState(-1);
+  const [setAside, setSetAside] = useState(0);
+  const listing = useRef(false);
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: setAside asks again
   useEffect(() => {
-    if (listedAt === dataChanges || pending.busy) return;
+    if (listedAt === dataChanges || pending.busy || listing.current) return;
     const asked = dataChanges;
-    void pending.run(
-      () => client.listData(pid),
-      (result) => {
-        setListedAt(asked);
-        if (result.kind !== "ok") {
-          setListProblem(result);
-          return;
-        }
-        // A listing equal to the one shown is kept as it is: a fit belongs to its listing,
-        // and a data event for this window's own import must not drop it (issue 266).
-        setFiles((before) => (sameListing(before, result.data) ? before : result.data));
-        // A unit's Undo stays while its file is listed as the change left it: another
-        // window's import or unit change of the file takes it away (issue 266).
-        undoUnit.relisted((name, change) =>
-          sameListing(
-            [change.entry],
-            result.data.filter((item) => item.name === name),
-          ),
-        );
-      },
-    );
-  }, [client, pid, dataChanges, listedAt, pending.busy, pending.run, undoUnit.relisted]);
+    const at = started.current;
+    listing.current = true;
+    void client.listData(pid).then((result) => {
+      listing.current = false;
+      if (!mounted.current) return;
+      if (started.current !== at) {
+        setSetAside((count) => count + 1);
+        return;
+      }
+      setListedAt(asked);
+      if (result.kind !== "ok") {
+        setListProblem(result);
+        return;
+      }
+      // A listing equal to the one shown is kept as it is: a fit belongs to its listing,
+      // and a data event for this window's own import must not drop it (issue 266).
+      setFiles((before) => (sameListing(before, result.data) ? before : result.data));
+      // A unit's Undo stays while its file is listed as the change left it: another
+      // window's import or unit change of the file takes it away (issue 266).
+      undoUnit.relisted((name, change) =>
+        sameListing(
+          [change.entry],
+          result.data.filter((item) => item.name === name),
+        ),
+      );
+    });
+  }, [client, pid, dataChanges, listedAt, pending.busy, setAside, undoUnit.relisted]);
 
   const file = files?.find((item) => item.name === selected) ?? files?.[0] ?? null;
 
@@ -273,7 +293,7 @@ function DataParts({
     const picked = event.target.files?.[0];
     event.target.value = "";
     if (picked === undefined) return;
-    void pending.run(
+    void act(
       () => client.importData(pid, picked, picked.name),
       (result) => imported(result),
     );
@@ -283,7 +303,7 @@ function DataParts({
   // again, so it need not be picked in this window. The change can be undone.
   const changeUnit = (target: DataFile, name: string, unit: string | null) => {
     const from = target.columns.find((item) => item.name === name)?.unit ?? null;
-    void pending.run(
+    void act(
       () => client.changeUnits(pid, target.name, { [name]: unit }),
       (result) => {
         if (result.kind !== "ok") {
@@ -304,7 +324,7 @@ function DataParts({
 
   const remove = (name: string) => {
     setRemoving(null);
-    void pending.run(
+    void act(
       () => client.deleteData(pid, name),
       (result) => {
         if (result.kind !== "ok") {
@@ -323,7 +343,7 @@ function DataParts({
   const runFit = (target: DataFile, name: string) => {
     // The listing the fit is asked against; a later listing does not show it.
     const listing = files;
-    void pending.run(
+    void act(
       () => client.fitData(pid, target.name, name),
       (result) => {
         if (result.kind !== "ok") {
