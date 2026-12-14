@@ -12,10 +12,12 @@ code in spec 5's table; the orchestrating session may assign another.
 Validation accepted expressions nested up to 64 levels, but PySD 3.14.3, which runs them,
 raised RecursionError from 40 nested calls or powers and from 48 unary minuses. Within any
 bound, PySD's parser and CPython's compiler still have limits of their own. Measured by
-bisection with PySD 3.14.3 (the adapter's run, `level` the stock): `1 * (` nested around
-`+ 1` from 21 levels, `(` around `* 2 - 1` from 22, a chain `a_i = a_(i+1) + 1` from 494
-components, and a flat sum from 9,995 terms each raised RecursionError or SyntaxError,
-which ended the run as an engine error.
+bisection over `PysdAdapter.run` in a plain Python 3.13.18 process with PySD 3.14.3
+(`level` the stock): `1 * (` nested around `+ 1` from 21 levels, `(` around `* 2 - 1` from
+22, a chain `a_i = a_(i+1) + 1` from 494 components, and a flat sum from 9,995 terms each
+raised RecursionError or SyntaxError, which ended the run as an engine error. The seventh
+review measured 9,990 terms on Python 3.12, and 480 components and 20 levels under pytest,
+so the limits are approximate: they move with the Python version and the stack depth.
 
 ## Decision
 

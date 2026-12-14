@@ -365,9 +365,10 @@ def too_deep_issue(scenario: str, name: str | None, engine_input: Mapping[str, A
         path="",
         message=(
             f"The run of scenario {scenario!r} could not start: {where} is nested too deeply "
-            "or is too long for the engine, PySD, or for Python (measured with PySD 3.14.3: "
-            "products of sums nested from 21 levels, a chain from 494 components that each "
-            "need the next, or a sum from 9,995 terms)."
+            "or is too long for the engine, PySD, or for Python (approximately, with PySD "
+            "3.14.3: products of sums nested about 20 levels, a chain of about 480 "
+            "components that each need the next, or a sum of about 9,900 terms; the limits "
+            "move with the Python version)."
         ),
         hint="Split the expression into auxiliaries, or shorten the chain of components.",
     )

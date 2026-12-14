@@ -255,15 +255,16 @@ def test_a_used_value_no_float_holds_is_e123() -> None:
     assert found == [("E123", "/components/1/params/rate")]
 
 
-@pytest.mark.perf  # about 60 s under coverage, past CI's budget (sixth review of PR #486)
 def test_a_million_steps_keep_every_record(tmp_path: Path) -> None:
     """P2 4911649896: at a step of 0.1 s over 1e6 steps, PySD's float tolerance on times
-    lost records (KeyError); the model now runs in whole steps."""
-    document = tank("0.000001", length="100000 s", time_step="0.1 s", record_interval="0.1 s")
+    lost records (KeyError); the model now runs in whole steps. Records every 1000 s keep
+    the test cheap and gated (seventh review of PR #486): the adapter as it was at b4f5755
+    still raised the KeyError at this length, and gave every record at 800,000 steps."""
+    document = tank("0.000001", length="100000 s", time_step="0.1 s", record_interval="1000 s")
     results = run(document, tmp_path)
     rows = results.tables["timeseries"].to_pylist()
-    assert len(rows) == 2 * 1_000_001  # every step, for two measures
-    assert rows[1_000_000]["time_s"] == 100000.0
+    assert len(rows) == 2 * 101  # every record, for two measures
+    assert rows[100]["time_s"] == 100000.0
     assert values(results)["level.value.final"] == pytest.approx(1.1)
 
 
