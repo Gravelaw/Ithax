@@ -226,7 +226,6 @@ def test_the_preview_holds_the_first_ten_records() -> None:
     [
         (b"", "no header row"),
         (b"\n\n", "no header row"),
-        ("gap\n1\n".encode("utf-16"), "UTF-8"),
         ("gap,zeit\n1,\xe4\n".encode("latin-1"), "UTF-8"),
         (b"a,,c\n1,2,3\n", "empty"),
         (b"a,a\n1,2\n", "twice"),
@@ -395,3 +394,97 @@ def test_an_excel_value_of_another_kind_is_its_text() -> None:
 
     assert data_files._excel_cell(Decimal("1.5")) == "1.5"
     assert data_files._excel_cell(" 2 ") == 2.0
+
+
+# --- encodings and delimiters (#260, M6-55; docs/research/m21-data-import.md 1 and 2) ---
+
+
+@pytest.mark.parametrize(
+    ("raw", "encoding"),
+    [
+        ("zeit\n\u00e4\n".encode("utf-8"), "utf-8"),
+        ("zeit\n\u00e4\n".encode("utf-8-sig"), "utf-8"),
+        (b"\xff\xfe" + "zeit\n\u00e4\n".encode("utf-16-le"), "utf-16-le"),
+        (b"\xfe\xff" + "zeit\n\u00e4\n".encode("utf-16-be"), "utf-16-be"),
+    ],
+)
+def test_utf_8_and_a_byte_order_mark_need_no_choice(raw: bytes, encoding: str) -> None:
+    table = read_table(raw, "csv")
+    assert (table.encoding, table.preview[0]) == (encoding, ("\u00e4",))
+
+
+def test_a_byte_order_mark_decides_over_the_choice() -> None:
+    raw = b"\xff\xfe" + "zeit\n\u00e4\n".encode("utf-16-le")
+    assert read_table(raw, "csv", encoding="windows-1252").encoding == "utf-16-le"
+
+
+@pytest.mark.parametrize(
+    ("encoding", "text"),
+    [
+        ("windows-1252", "zeit,preis\n\u00e4,\u20ac\n"),
+        ("iso-8859-1", "zeit\n\u00e4\n"),
+        ("iso-8859-15", "preis\n\u20ac\n"),
+        ("shift_jis", "\u6642\u9593\n\u6771\u4eac\n"),
+        ("gb18030", "\u65f6\u95f4\n\u5317\u4eac\n"),
+        ("utf-16-le", "zeit\n\u00e4\n"),
+        ("utf-16-be", "zeit\n\u00e4\n"),
+    ],
+)
+def test_another_encoding_is_read_when_chosen(encoding: str, text: str) -> None:
+    table = read_table(text.encode(encoding), "csv", encoding=encoding)
+    expected = tuple(text.splitlines()[1].split(","))
+    assert (table.encoding, table.preview[0]) == (encoding, expected)
+
+
+def test_text_that_is_not_utf_8_names_the_choice() -> None:
+    problem = refused("zeit\n\u00e4\n".encode("windows-1252"))
+    assert "UTF-8" in problem.message and "encoding" in problem.hint
+
+
+def test_text_that_is_not_the_chosen_encoding_is_e189() -> None:
+    with pytest.raises(UnreadableData) as caught:
+        read_table(b"zeit\n\xff\xfe\x80\n", "csv", encoding="shift_jis")
+    assert "Shift_JIS" in caught.value.message or "shift_jis" in caught.value.message
+
+
+def test_an_encoding_outside_the_list_is_a_programming_error() -> None:
+    with pytest.raises(ValueError, match="encoding"):
+        read_table(b"a\n1\n", "csv", encoding="rot13")
+
+
+@pytest.mark.parametrize(
+    ("text", "delimiter"),
+    [
+        ("a,b\n1,2\n", ","),
+        ("a;b\n1;2\n3;4\n", ";"),
+        ("a\tb\n1\t2\n", "\t"),
+        ("a|b\n1|2\n", "|"),
+        ("only\n1\n2\n", ","),
+        ('name;note\n"a, b";1\n', ";"),
+    ],
+)
+def test_the_delimiter_is_sniffed_from_four(text: str, delimiter: str) -> None:
+    table = read_table(csv(text), "csv")
+    assert table.delimiter == delimiter
+    assert len(table.columns) == len(text.splitlines()[0].split(delimiter))
+
+
+def test_a_chosen_delimiter_is_used_as_given() -> None:
+    table = read_table(csv("a;b\n1;2\n"), "csv", delimiter=",")
+    assert (table.delimiter, [column.name for column in table.columns]) == (",", ["a;b"])
+
+
+def test_a_decimal_comma_stays_text_a_known_gap() -> None:
+    """docs/research/m21-data-import.md 2: a ';' file with 3,5 cells has text columns."""
+    table = read_table(csv("a;b\n3,5;1\n"), "csv")
+    assert (table.delimiter, [column.type for column in table.columns]) == (";", ["text", "number"])
+
+
+def test_a_delimiter_outside_the_four_is_a_programming_error() -> None:
+    with pytest.raises(ValueError, match="delimiter"):
+        read_table(b"a\n1\n", "csv", delimiter=":")
+
+
+def test_a_workbook_has_no_encoding_or_delimiter() -> None:
+    table = read_table(xlsx(("a",), (1,)), "xlsx")
+    assert (table.encoding, table.delimiter) == (None, None)

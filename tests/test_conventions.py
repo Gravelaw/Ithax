@@ -1240,6 +1240,72 @@ def test_the_stub_check_finds_a_partial_write() -> None:
     assert partial_writes_in_adapter_stubs(stub) == [("Stub", 4), ("Child", 8)]
 
 
+#: Where a data file's bytes may be read into a table (#484): the one reader of an
+#: imported file's column, and the import, which reads a new file with the request's
+#: options. Everything else asks ``ithax.model.data.read_column``.
+TABLE_READERS = {
+    ("model/data.py", "read_column"),
+    ("service/data_store.py", "upload"),
+}
+
+
+def _calls_data_reader(call: ast.Call) -> bool:
+    """Whether ``call`` is the data reader: ``read_table(...)``, or ``<module>.read_table``
+    on any receiver but ``pq`` (Parquet's reader)."""
+    target = call.func
+    if isinstance(target, ast.Name):
+        return target.id == "read_table"
+    return (
+        isinstance(target, ast.Attribute)
+        and target.attr == "read_table"
+        and not (isinstance(target.value, ast.Name) and target.value.id == "pq")
+    )
+
+
+def table_reads(tree: ast.Module) -> list[str]:
+    """The functions of ``tree``, ``async`` ones included, that call the data reader
+    (``_calls_data_reader``), by name; ``<module>`` outside one."""
+    found: list[str] = []
+
+    def visit(node: ast.AST, function: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            inner = (
+                child.name
+                if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef)
+                else function
+            )
+            if isinstance(child, ast.Call) and _calls_data_reader(child):
+                found.append(function)
+            visit(child, inner)
+
+    visit(tree, "<module>")
+    return found
+
+
+def test_an_imported_file_is_read_only_through_read_column() -> None:
+    """Review of PR 484: the fit indexed into a table it read itself and raised when an
+    edited index named a delimiter that split the file differently; the run's reader
+    checked. One reader finds the column and checks it; no caller reads a table."""
+    found = {
+        (str(path.relative_to(SRC)), function)
+        for path in sorted(SRC.rglob("*.py"))
+        if path.relative_to(SRC).as_posix() != "model/data_files.py"
+        for function in table_reads(ast.parse(path.read_text("utf-8")))
+    }
+    assert found - TABLE_READERS == set()
+
+
+def test_table_reads_finds_a_call_but_not_parquet() -> None:
+    tree = ast.parse("def fit():\n    table = read_table(raw, 'csv')\n    pq.read_table(p)\n")
+    assert table_reads(tree) == ["fit"]
+    attribute = ast.parse("def fit():\n    data_files.read_table(raw, 'csv')\n")
+    assert table_reads(attribute) == ["fit"]
+    awaited = ast.parse("async def route():\n    return read_table(raw, 'csv')\n")
+    assert table_reads(awaited) == ["route"]
+    nested = ast.parse("async def route():\n    ithax.model.data_files.read_table(raw)\n")
+    assert table_reads(nested) == ["route"]
+
+
 # The edits find references to components and parameters only through
 # ``ithax.model.references`` (review of PR #483: a rename and a removal missed the names
 # written inside expressions). A reference walker of their own would miss the next form.

@@ -301,6 +301,9 @@ export interface DataFile {
   name: string;
   format: "csv" | "xlsx";
   sheet: string | null;
+  /** A CSV's encoding and delimiter as it was read; `null` for an Excel file. */
+  encoding: string | null;
+  delimiter: string | null;
   size: number;
   sha256: string;
   imported: string;

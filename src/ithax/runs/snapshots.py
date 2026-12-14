@@ -27,8 +27,7 @@ import numpy
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from ithax.model.data import DataIndex, fits_in_seconds
-from ithax.model.data_files import UnreadableData, read_table
+from ithax.model.data import ColumnProblem, DataIndex, fits_in_seconds, read_column
 from ithax.model.issues import Issue, pointer
 from ithax.model.model import Model
 from ithax.model.units import Dimension, parse_quantity
@@ -74,6 +73,10 @@ class ColumnSnapshot:
     # The setting's dimension from the catalogue (#358): validation lets a unit through only
     # for a time, so a column of plain numbers is kept as it is.
     dimension: Dimension = Dimension.TIME
+    # What the file was read with (#260): a CSV's encoding and delimiter, ``None`` for an
+    # Excel file; the manifest records them, so one SHA-256 stands for one reading.
+    encoding: str | None = None
+    delimiter: str | None = None
 
     def seconds(self) -> Values:
         """The values in SI units: times in seconds, plain numbers as they are."""
@@ -81,7 +84,7 @@ class ColumnSnapshot:
             return self.values
         return self.values * parse_quantity(f"1 {self.unit}", self.dimension).magnitude
 
-    def record(self) -> dict[str, str]:
+    def record(self) -> dict[str, str | None]:
         """The manifest's ``data_files`` entry of this reference."""
         return {
             "component": self.component,
@@ -89,6 +92,8 @@ class ColumnSnapshot:
             "file": self.file,
             "column": self.column,
             "sha256": self.sha256,
+            "encoding": self.encoding,
+            "delimiter": self.delimiter,
         }
 
 
@@ -129,15 +134,18 @@ def read_columns(
             continue
         column = entry.column(reference.column)
         assert column is not None and column.type == "number"  # validated against `data`
-        values = _column_values(read[0], entry.format, reference.column)
-        if values is None:  # the bytes hashed as imported, so they read as imported
+        values = read_column(entry, read[0], reference.column)
+        if isinstance(values, ColumnProblem):
+            # An encoding or delimiter the index misnames is E189 (#260); any other is
+            # E162: the bytes hashed as imported, so only an edited index or a changed
+            # reader gets here (review of PR #484).
             issues.append(
-                _issue(
-                    component_id,
-                    (*at, "column"),
-                    f"In {where}, the column '{reference.column}' of '{reference.file}' "
-                    "cannot be read as numbers.",
-                    "Import the file again, then start the run again.",
+                Issue(
+                    code="E189" if values.kind == "options" else "E162",
+                    component=component_id,
+                    path=pointer(*at, "column"),
+                    message=f"In {where}, {values.message}",
+                    hint=values.hint,
                 )
             )
             continue
@@ -164,6 +172,7 @@ def read_columns(
                 column.unit,
                 values,
                 found.dimension,
+                *entry.read_with(),
             )
         )
     return tuple(columns), tuple(issues)
@@ -179,17 +188,6 @@ def _read_file(data: DataIndex, name: str) -> tuple[bytes, str] | None:
     except OSError:
         return None
     return raw, hashlib.sha256(raw).hexdigest()
-
-
-def _column_values(raw: bytes, form: str, name: str) -> Values | None:
-    try:
-        table = read_table(raw, form)
-    except UnreadableData:
-        return None
-    column = next((item for item in table.columns if item.name == name), None)
-    if column is None or column.type != "number":
-        return None
-    return column.values
 
 
 def _issue(component: str, at: Sequence[str | int], message: str, hint: str) -> Issue:
