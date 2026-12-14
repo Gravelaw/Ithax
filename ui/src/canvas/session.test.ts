@@ -665,6 +665,69 @@ describe("the review of an outside change (AKS-137)", () => {
   // What the baseline takes in after a write (reviews of PR #505): each kind of item, crossed
   // with each kind of Reject. Own and accepted items follow the write, so they are never
   // marked; an outside change not accepted stays marked until it is rejected or accepted.
+  // Every kind of item crossed with where it names the renamed block, generated so the next
+  // place is not missed (third review of PR #505): the rename back moves the key of a
+  // connection out of the block (`counter.out` to `till.out`), not of one into it.
+  describe("the baseline after a rename's Reject, by where an item names the block", () => {
+    const failure = {
+      id: "breakdown",
+      type: "failure",
+      params: { target: "counter", time_to_failure: "8 h", time_to_repair: "10 min" },
+    };
+    const PLACES = {
+      "a connection into it": {
+        outside: (model: Model) => model.connections?.push({ from: "x.out", to: "counter.in" }),
+        own: [{ edit: "connect", from: "x.out", to: "counter.in" }] as Edit[],
+        before: "list:connections:x.out",
+        after: "list:connections:x.out",
+      },
+      "a connection out of it": {
+        outside: (model: Model) => {
+          const out = model.connections?.find((item) => item.from === "counter.out");
+          if (out) out.to = "arrivals.in";
+        },
+        own: [{ edit: "connect", from: "counter.out", to: "arrivals.in" }] as Edit[],
+        before: "list:connections:counter.out",
+        after: "list:connections:till.out",
+      },
+      "another block's setting": {
+        outside: (model: Model) => model.components?.push(structuredClone(failure)),
+        own: [{ edit: "add_component", ...structuredClone(failure) }] as Edit[],
+        before: "list:components:breakdown",
+        after: "list:components:breakdown",
+      },
+    } as const;
+    const KINDS = {
+      own: "the user's own",
+      accepted: "an accepted",
+      outside: "an outside",
+    } as const;
+    const ROWS = (Object.keys(KINDS) as (keyof typeof KINDS)[]).flatMap((kind) =>
+      Object.keys(PLACES).map(
+        (place) => [KINDS[kind], kind, place as keyof typeof PLACES] as const,
+      ),
+    );
+
+    it.each(ROWS)("%s change in %s", async (_name, kind, place) => {
+      const at = PLACES[place];
+      const { fake, service, session } = await opened();
+      session.setTypes(TYPES);
+      outside(fake, service, (model) => {
+        renamed("till", "counter")(model);
+        if (kind !== "own") at.outside(model);
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      if (kind === "accepted") expect(session.accept(at.before)).toBe(true);
+      if (kind === "own") await write(session, [...at.own], "mine");
+      expect(session.marks().map((mark) => mark.key)).toContain("rename:components:till");
+      await session.reject("rename:components:till");
+      const keys = session.marks().map((mark) => mark.key);
+      expect(keys.some((key) => key.startsWith("rename:"))).toBe(false);
+      // Own and accepted changes are never marked; an outside change stays marked.
+      expect(keys.includes(at.after)).toBe(kind === "outside");
+    });
+  });
+
   describe("the baseline after a Reject", () => {
     /** An outside rename of till to counter, an outside connection into counter, an
      * outside name change, an accepted outside connection, and the user's own connection. */

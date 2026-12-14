@@ -38,6 +38,7 @@ import {
   type Change,
   changeSubject,
   changesBetween,
+  type Rejecting,
   type RenameTypes,
   restore,
   reviewChanges,
@@ -65,7 +66,7 @@ export interface Step {
 export type Write = (
   | { kind: "edits"; label: string; edits: Edit[] }
   | { kind: "model"; label: string; model: Model }
-) & { reject?: true };
+) & { reject?: Exclude<Rejecting, false> };
 
 /** Builds the write from the model shown; `null` sends nothing. */
 export type Plan = (model: Model) => Write | null;
@@ -408,7 +409,10 @@ export class CanvasSession {
       const kept =
         baseline === null
           ? null
-          : settle(absorb(baseline, before, result.data.model, write.reject), result.data.model);
+          : settle(
+              absorb(baseline, before, result.data.model, write.reject ?? false),
+              result.data.model,
+            );
       // The model and the end of the wait in one change, so the screen never draws the
       // new model while still refusing changes, nor the reverse.
       this.set({
@@ -608,7 +612,7 @@ export class CanvasSession {
           kind: "edits",
           label: `reject the rename of ${from} to ${to}`,
           edits: [{ edit: "rename_component", id: to, new_id: from }],
-          reject: true,
+          reject: { from: to, to: from },
         };
       }
       return {

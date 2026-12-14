@@ -440,19 +440,49 @@ function itemAt(model: Model, ref: ItemRef): unknown {
   return at < 0 ? undefined : (value as unknown[])[at];
 }
 
+/** The key `ref`, with the block name `from` written `to` where the key holds it: a
+ * component's id, or a connection's `from` end (`<id>.<port>`). */
+function keyRenamed(ref: ItemRef, from: string, to: string): ItemRef {
+  if (ref.kind !== "list") return ref;
+  if (ref.key === "components" && ref.id === from) return { ...ref, id: to };
+  if (ref.key === "connections" && ref.id.startsWith(`${from}.`)) {
+    return { ...ref, id: to + ref.id.slice(from.length) };
+  }
+  return ref;
+}
+
+/** What a write was, for the baseline: the user's own, a Reject, or a rename's Reject (the
+ * service's `rename_component` from `from` back to `to`). */
+export type Rejecting = false | true | { readonly from: string; readonly to: string };
+
 /**
  * The baseline after a write from `before` to `after`, the one rule every write follows
  * (reviews of pull request 505). An item the write changed that was not marked (the
  * baseline holds it as `before` did: the user's own, or accepted) is taken in as the write
  * left it, so it is never marked. A marked item the user's own write changed is the user's
- * from then on, and is taken in too. A Reject (`reject`) takes in no marked item: what it
- * puts back equals the baseline already, and another outside change it rewrites as it goes
- * (a rename back renames every reference) stays marked, so only Accept takes it in.
+ * from then on, and is taken in too. A Reject takes in no marked item: what it puts back
+ * equals the baseline already, and another outside change it rewrites as it goes (a rename
+ * back renames every reference) stays marked, so only Accept takes it in.
+ *
+ * A rename back also moves keys: a connection leaving the block, keyed by its `from` end,
+ * goes from `counter.out` to `till.out`, and the block from `counter` to `till`. An item at
+ * a key the rename back made is judged by the item it came from (third review of pull
+ * request 505), never by what the baseline holds at its new key.
  */
-export function absorb(baseline: Model, before: Model, after: Model, reject = false): Model {
+export function absorb(
+  baseline: Model,
+  before: Model,
+  after: Model,
+  rejecting: Rejecting = false,
+): Model {
   return changesBetween(before, after).reduce((model, item) => {
-    const marked = !sameValue(itemAt(baseline, item.ref), item.before);
-    return marked && reject ? model : putItem(model, item.ref, item.after);
+    const origin =
+      item.before === undefined && typeof rejecting === "object"
+        ? keyRenamed(item.ref, rejecting.to, rejecting.from)
+        : item.ref;
+    const was = origin === item.ref ? item.before : itemAt(before, origin);
+    const marked = !sameValue(itemAt(baseline, origin), was);
+    return marked && rejecting !== false ? model : putItem(model, item.ref, item.after);
   }, baseline);
 }
 
