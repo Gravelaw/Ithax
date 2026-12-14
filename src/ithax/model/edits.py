@@ -1,4 +1,4 @@
-"""The sixteen model edits of spec 3 "Model edits", as pure functions on a model document.
+"""The model edits of spec 3 "Model edits", as pure functions on a model document.
 
 The interface, the MCP server and scripts change a model through one mechanism: a batch
 of edits, applied in order, all or nothing. This module applies a batch to the model file
@@ -84,14 +84,17 @@ _FIELDS: dict[str, tuple[dict[str, str], dict[str, str]]] = {
     "remove_component": ({"id": _TEXT}, {}),
     "rename_component": ({"id": _TEXT, "new_id": _TEXT}, {}),
     "set_setting": ({"id": _TEXT, "path": _POINTER, "value": _ANY}, {}),
+    "remove_setting": ({"id": _TEXT, "path": _POINTER}, {}),
     "connect": ({"from": _TEXT, "to": _TEXT}, {}),
     "disconnect": ({"from": _TEXT}, {}),
     "set_parameter": (
         {"id": _TEXT},
         {"value": _ANY, "type": _ANY, "min": _ANY, "max": _ANY},
     ),
+    "remove_parameter_field": ({"id": _TEXT, "field": _TEXT}, {}),
     "remove_parameter": ({"id": _TEXT}, {}),
     "set_experiment": ({"id": _TEXT}, dict.fromkeys(_EXPERIMENT_FIELDS, _ANY)),
+    "remove_experiment_field": ({"id": _TEXT, "field": _TEXT}, {}),
     "remove_experiment": ({"id": _TEXT}, {}),
     "set_scenario": ({"experiment_id": _TEXT, "id": _TEXT, "set": _OBJECT}, {}),
     "remove_scenario": ({"experiment_id": _TEXT, "id": _TEXT}, {}),
@@ -101,7 +104,7 @@ _FIELDS: dict[str, tuple[dict[str, str], dict[str, str]]] = {
     "set_label": ({"id": _TEXT, "label": _LABEL}, {}),
 }
 
-#: The sixteen edit kinds, in the order of spec 3's table.
+#: The edit kinds, in the order of spec 3's table.
 EDIT_KINDS: tuple[str, ...] = tuple(_FIELDS)
 
 # The JSON Schema of each field kind: a pointer is "" or starts with "/" (RFC 6901).
@@ -609,6 +612,16 @@ def _set_setting(model: Model, edit: Mapping[str, Any], _types: object) -> None:
     _set_at(found.get("params"), segments, edit["value"], where)
 
 
+def _remove_setting(model: Model, edit: Mapping[str, Any], _types: object) -> None:
+    """Removes the entry at ``path`` in a component's settings (#262); a required one
+    fails the schema pass after the batch (E180), as a set to a wrong value does."""
+    found = _component(model, edit["id"])
+    segments = parse_pointer(edit["path"])
+    assert segments is not None
+    where = f"'{edit['path']}' in the settings of '{edit['id']}'"
+    _remove_at(found.get("params"), segments, where)
+
+
 def _connect(model: Model, edit: Mapping[str, Any], _types: object) -> None:
     connections = _list(model, "connections")
     kept: list[Any] = []
@@ -651,6 +664,33 @@ def _set_parameter(model: Model, edit: Mapping[str, Any], _types: object) -> Non
     entry.update(copy.deepcopy(fields))
 
 
+# The fields of a parameter that may be removed: its bounds (#262). `value` and `type` are
+# what a parameter is.
+_PARAMETER_BOUNDS = ("min", "max")
+
+
+def _remove_parameter_field(model: Model, edit: Mapping[str, Any], _types: object) -> None:
+    """Removes a parameter's ``min`` or ``max`` (#262)."""
+    ident, field = edit["id"], edit["field"]
+    if field not in _PARAMETER_BOUNDS:
+        raise _Rejected(
+            f"'{field}' is not a field of a parameter that can be removed.",
+            "Name min or max; a parameter keeps its value and type.",
+        )
+    entry = _parameters(model).get(ident)
+    if entry is None:
+        raise _Rejected(
+            f"The model has no parameter '{ident}'.",
+            "Name a parameter by its id; GET the model to see them.",
+        )
+    if not isinstance(entry, dict) or field not in entry:
+        raise _Rejected(
+            f"The parameter '{ident}' has no '{field}', so there is nothing to remove.",
+            "GET the model to see what it holds.",
+        )
+    del entry[field]
+
+
 def _remove_parameter(
     model: Model, edit: Mapping[str, Any], types: Mapping[str, BlockType]
 ) -> None:
@@ -685,6 +725,24 @@ def _set_experiment(model: Model, edit: Mapping[str, Any], _types: object) -> No
         found = {"id": ident, **_NEW_EXPERIMENT}
         _list(model, "experiments").append(found)
     found.update(copy.deepcopy(fields))
+
+
+def _remove_experiment_field(model: Model, edit: Mapping[str, Any], _types: object) -> None:
+    """Removes one of an experiment's fields that ``set_experiment`` sets (#262); a
+    required one fails the schema pass after the batch (E180)."""
+    field = edit["field"]
+    if field not in _EXPERIMENT_FIELDS:
+        raise _Rejected(
+            f"'{field}' is not a field of an experiment that can be removed.",
+            f"Name one of: {', '.join(_EXPERIMENT_FIELDS)}.",
+        )
+    found = _experiment(model, edit["id"])
+    if field not in found:
+        raise _Rejected(
+            f"The experiment '{edit['id']}' has no '{field}', so there is nothing to remove.",
+            "GET the model to see what it holds.",
+        )
+    del found[field]
 
 
 def _remove_experiment(model: Model, edit: Mapping[str, Any], _types: object) -> None:
@@ -764,11 +822,14 @@ _APPLY: dict[str, _Apply] = {
     "remove_component": _remove_component,
     "rename_component": _rename_component,
     "set_setting": _set_setting,
+    "remove_setting": _remove_setting,
     "connect": _connect,
     "disconnect": _disconnect,
     "set_parameter": _set_parameter,
+    "remove_parameter_field": _remove_parameter_field,
     "remove_parameter": _remove_parameter,
     "set_experiment": _set_experiment,
+    "remove_experiment_field": _remove_experiment_field,
     "remove_experiment": _remove_experiment,
     "set_scenario": _set_scenario,
     "remove_scenario": _remove_scenario,

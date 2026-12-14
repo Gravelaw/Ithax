@@ -27,8 +27,6 @@ import {
   typeName,
   unitLabel,
   valueAt,
-  withoutParameterField,
-  withoutSetting,
   words,
 } from "./model";
 
@@ -178,27 +176,6 @@ describe("building setting edits", () => {
       id: "till",
       path: "/shifts",
       value: [{ start: "0 h" }],
-    });
-  });
-
-  it("clears a setting or a parameter field by copying the model without it", () => {
-    const model = coffeeShop();
-    const cleared = withoutSetting(model, "till", ["service", "mean"]);
-    expect(cleared.components?.[1]?.params.service).toEqual({ dist: "exponential" });
-    expect(model.components?.[1]?.params.service).toEqual({ dist: "exponential", mean: "1.5 min" });
-    const rows = withComponents({
-      id: "s",
-      type: "schedule",
-      params: { shifts: [{ a: 1 }, { b: 2 }] },
-    });
-    expect(withoutSetting(rows, "s", ["shifts", 0]).components?.[0]?.params.shifts).toEqual([
-      { b: 2 },
-    ]);
-    expect(withoutSetting(model, "ghost", ["x"])).toEqual(model);
-    expect(withoutParameterField(model, "tills", "max").parameters?.tills).toEqual({
-      value: 1,
-      type: "integer",
-      min: 1,
     });
   });
 

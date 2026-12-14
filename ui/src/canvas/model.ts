@@ -249,35 +249,6 @@ export function settingEdit(
   };
 }
 
-/**
- * A copy of `model` without the value at `segments` of a component's `params`. No edit
- * removes a setting (spec 3 "Model edits"), so clearing an optional one writes the whole
- * model, as undo does.
- */
-export function withoutSetting(
-  model: Model,
-  id: string,
-  segments: readonly (string | number)[],
-): Model {
-  const copy = structuredClone(model);
-  const component = components(copy).find((item) => item.id === id);
-  if (!component || segments.length === 0) return copy;
-  const parent = valueAt(component.params, segments.slice(0, -1));
-  const last = segments.at(-1) as string | number;
-  if (Array.isArray(parent)) parent.splice(Number(last), 1);
-  else if (typeof parent === "object" && parent !== null)
-    delete (parent as Record<string, unknown>)[String(last)];
-  return copy;
-}
-
-/** A copy of `model` without a parameter field, such as `min` (no edit removes one). */
-export function withoutParameterField(model: Model, id: string, field: string): Model {
-  const copy = structuredClone(model);
-  const parameter = own<Record<string, unknown>>(copy.parameters, id);
-  if (parameter) delete parameter[field];
-  return copy;
-}
-
 const NUMBER = /^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$/;
 
 /**
