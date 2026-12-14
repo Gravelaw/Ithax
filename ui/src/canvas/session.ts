@@ -586,7 +586,8 @@ export class CanvasSession {
 
   /**
    * Validates the model shown again, at once: what validation reads besides the model
-   * changed (an imported or removed data file, which `empirical` `data` references name).
+   * changed (a data file imported, removed or with its units changed, which `empirical`
+   * `data` references name).
    */
   revalidate(): void {
     if (this.stopped || this.state.status !== "ready") return;

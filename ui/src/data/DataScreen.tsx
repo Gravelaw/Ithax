@@ -245,8 +245,8 @@ function DataParts({
     (target ?? document.getElementById(inputId))?.focus();
   }, [unread, problem, inputId]);
 
-  // The listing, read again on every `data` event (issue 266): an import or removal in
-  // another window shows here without a reload. No answer is applied against a state a
+  // The listing, read again on every `data` event (issue 266): an import, removal or unit
+  // change in another window shows here without a reload. No answer is applied against a state a
   // newer action changed (AGENTS.md "Interface"; review of pull request 496): the listing is
   // asked for only once this window's request is answered, and one that answers after an
   // import, removal or unit change started is set aside and asked for again. `listedAt` is
