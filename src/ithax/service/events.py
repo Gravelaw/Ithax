@@ -13,8 +13,9 @@ of AKS-112 in its own threads) and reach each listener's loop through
   is created (``queued``) and on every run state change (``ithax.service.run_service``,
   AKS-112);
 - ``data_changed(pid, file, change, client)``: ``{"type": "data", "file", "change",
-  "client"}``, after an import (``imported``) or a removal (``removed``) of a data file has
-  committed, with the file's stored name and the request's ``X-Client`` (#266, M9-65).
+  "client"}``, after an import (``imported``), a removal (``removed``) or a unit change
+  (``units``) of a data file has committed, with the file's stored name and the request's
+  ``X-Client`` (#266, M9-65).
 
 The WebSocket first checks the token message (``authenticate_websocket``), then sends
 ``{"type": "model", "revision": N, "client": null}`` with the current revision, then every

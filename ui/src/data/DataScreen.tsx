@@ -21,8 +21,8 @@
  *   column include time spent waiting?" (flows B7b): No sets it; Yes or Not sure shows the
  *   warning, and only "Use it anyway" sets it.
  *
- * - **Other windows.** A `data` event on the project's events (an import or a removal
- *   anywhere; issue 266) reads the listing again, so it shows without a reload.
+ * - **Other windows.** A `data` event on the project's events (an import, a removal or a
+ *   unit change anywhere; issue 266) reads the listing again, so it shows without a reload.
  *
  * Problems are the service's issue objects (E184, E185, E189), shown as it wrote them.
  * One data request at a time: its controls are unavailable until it is answered.
@@ -68,6 +68,7 @@ import { Chart, useChartColours } from "../charts/Chart";
 import { fieldsText, histogramData, histogramOption, rounded } from "../charts/histogram";
 import { Dialog } from "../components/Dialog";
 import { ServiceProblem } from "../components/ServiceProblem";
+import { useMounted } from "../components/useMounted";
 import { usePendingRequest } from "../components/usePendingRequest";
 import { unitWords } from "../results/display";
 import { useFileDraft } from "./fileDraft";
@@ -258,14 +259,8 @@ function DataParts({
   const [listedAt, setListedAt] = useState(-1);
   const [setAside, setSetAside] = useState(0);
   const listing = useRef(false);
-  // Set in the setup too: StrictMode sets up, cleans up and sets up again (review of PR 496).
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  // Set up again under StrictMode, which sets up, cleans up and sets up (review of PR 496).
+  const mounted = useMounted();
   // biome-ignore lint/correctness/useExhaustiveDependencies: setAside asks again
   useEffect(() => {
     if (listedAt === dataChanges || pending.busy || listing.current) return;
