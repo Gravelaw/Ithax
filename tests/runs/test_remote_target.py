@@ -22,6 +22,7 @@ from ithax.files import atomic_write
 from ithax.runs import remote
 from ithax.runs.limits import Limits
 from ithax.runs.remote import RemoteHost, RemoteRun, RemoteTarget, Ssh, host_problem
+from ithax.runs.remote_host import MAX_WORKERS
 from ithax.runs.targets import LocalTarget, RunRefused
 
 FAKE_SSH = Path(__file__).resolve().parent / "fake_ssh.py"
@@ -90,11 +91,13 @@ def test_the_ssh_command_has_no_prompts_strict_host_keys_and_quoted_arguments() 
 # --- the check before a run (E172) ------------------------------------------------------
 
 
-def refusal(target: LocalTarget, document: bytes) -> str:
+def refusal(target: LocalTarget, document: bytes, *, requested: str | None = None) -> str:
+    """The message of the E172 refusal, at the field that chose the target."""
     with pytest.raises(RunRefused) as caught:
-        target.create(document, "base")
+        target.create(document, "base", target=requested)
     [issue] = caught.value.issues
-    assert issue.code == "E172" and issue.path == "/run/target"
+    assert issue.code == "E172"
+    assert issue.path == ("/run/target" if requested is None else "/target")
     assert list((target.runs_root).glob("*")) == []
     return issue.message
 
@@ -104,6 +107,17 @@ def test_a_host_that_cannot_be_reached_refuses_the_run(tmp_path: Path) -> None:
     assert "could not connect or log in" in refusal(target, remote_document())
     target = remote_target(tmp_path, DummyAdapter(), "garbled")
     assert "Ithax did not answer" in refusal(target, remote_document())
+
+
+@pytest.mark.parametrize("destination", ["unreachable", "garbled"])
+def test_a_failed_check_of_a_target_the_request_chose_is_at_target(
+    tmp_path: Path, destination: str
+) -> None:
+    """The review of #481: the request's ``target`` chose the host, so E172 points at it,
+    not at the file's ``run.target`` (which says ``local`` here)."""
+    target = remote_target(tmp_path, DummyAdapter(), destination)
+    refusal(target, file_bytes(coffee_shop()), requested="remote")
+    refusal(target, remote_document(), requested="remote")
 
 
 def test_a_missing_ssh_or_a_silent_host_refuses_the_run(
@@ -135,7 +149,8 @@ def test_the_hosts_cores_are_the_runs_workers() -> None:
     adapter = DummyAdapter()
     host = RemoteHost("h")
     answer = {"product_version": ithax.__version__, "engines": {"dummy": "9.9.9"}}
-    for cores, workers in ((8, 8), (0, 1), (2.5, 1), ("8", 1), (None, 1)):
+    cases = ((8, 8), (0, 1), (2.5, 1), ("8", 1), (None, 1), (4096, MAX_WORKERS))
+    for cores, workers in cases:
         found = json.dumps({**answer, "cores": cores}).encode()
         assert remote._compare(host, 0, found, adapter) == (None, workers)
     issue, _ = remote._compare(host, 1, b"", adapter)
@@ -238,6 +253,9 @@ def test_lines_that_are_not_reports_are_left_out(tmp_path: Path) -> None:
     assert isinstance(run, RemoteRun)
     for line in (b"\n", b"not json\n", b"[1]\n", b'{"type": "progress"}\n'):
         assert run._read_line(line) is None
+    for fraction in ("1.5", "-0.1", "true", "1" + "0" * 400):  # the review of #481
+        text = '{"type": "progress", "fraction": ' + fraction + ', "message": "m"}\n'
+        assert run._read_line(text.encode()) is None
     assert run._read_line(b'{"type": "issue", "issue": 3}\n') is None
     assert run._read_line(b'{"type": "other", "issue": {}}\n') is None
     assert not remote._is_issue({"code": "E196", "path": "", "message": "m", "hint": 3})
@@ -527,6 +545,9 @@ PHASES: dict[str, tuple[str, str, str]] = {
     "follow": ("deaf", "DummyAdapter", "remote worker started"),
     "download": ("slowsend", "DummyAdapter", "remote worker ended"),
     "remove": ("deafstuck", "DummyAdapter", "remote worker started"),
+    # The run fails (ssh's 255) and its removal starts under the 30 s limit; the stop comes
+    # during it, and the run ends as it already had: failed, E190 (the review of #481).
+    "remove after a failure": ("stuck", "DummyAdapter", "remote worker ended"),
 }
 
 
@@ -561,8 +582,11 @@ def test_a_stall_in_any_phase_cannot_hold_up_a_stop(
     took = time.monotonic() - asked
     assert took < run.stop_bound_s() + STOP_MARGIN_S, (took, log_text(run))
     found = manifest(run)
-    assert found["state"] == ("cancelled" if stop == "cancel" else "failed")
-    if stop == "time limit":
+    if phase == "remove after a failure":
+        assert (found["state"], found["error"]["code"]) == ("failed", "E190")
+    else:
+        assert found["state"] == ("cancelled" if stop == "cancel" else "failed")
+    if stop == "time limit" and phase != "remove after a failure":
         assert found["error"]["code"] == "E192"
     assert nothing_left(str(tmp_path / "host" / run.run_id))
     assert no_threads_left()
@@ -572,3 +596,41 @@ def test_a_stall_in_any_phase_cannot_hold_up_a_stop(
 #: Room for a loaded machine above a stop's bound: the stand-in ssh is a Python process
 #: (one start-up, about 0.3 s alone and several times that under ``-n auto``).
 STOP_MARGIN_S = 3.0
+
+
+#: How many threads a finished remote run starts: two readers for the check, two readers
+#: and a writer for the run connection, two readers for the download.
+THREAD_STARTS = 7
+
+
+@pytest.mark.parametrize("failing", range(1, THREAD_STARTS + 1))
+def test_a_thread_that_cannot_start_leaves_no_ssh_no_writer_and_no_host_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failing: int
+) -> None:
+    """The review of #481: the n-th thread of a remote run cannot start ("can't start new
+    thread"). The check or the run fails, and nothing is left: no ssh, no writer, no reader,
+    no host folder."""
+    original = remote._thread
+    calls = []
+
+    def thread(target: Any, *arguments: object, name: str | None = None) -> threading.Thread:
+        calls.append(name)
+        if len(calls) == failing:
+            raise RuntimeError("can't start new thread")
+        return original(target, *arguments, name=name)
+
+    monkeypatch.setattr(remote, "_thread", thread)
+    target = remote_target(tmp_path, DummyAdapter())
+    if failing <= 2:  # the check's readers
+        with pytest.raises(RuntimeError, match="new thread"):
+            target.create(remote_document(), "base")
+    else:
+        run = target.create(remote_document(), "base")
+        assert run.execute() == "failed"
+        assert manifest(run)["error"]["code"] == "E190"
+        assert not (tmp_path / "host" / run.run_id / "1").exists(), log_text(run)
+        assert not (run.folder / "worker.lock").exists()
+    assert len(calls) >= failing
+    assert processes_naming(str(tmp_path / "host"), "fake_ssh.py") == []  # ssh: reaped
+    assert nothing_left(str(tmp_path / "host"))
+    assert no_threads_left()

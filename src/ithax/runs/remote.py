@@ -36,16 +36,16 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Any
+from typing import IO, TYPE_CHECKING, Any, TypeVar
 
 import ithax
 from ithax.engines.adapter import EngineAdapter
 from ithax.model.issues import Issue
 from ithax.runs.limits import limit_exceeded
-from ithax.runs.remote_host import pack, unpack
+from ithax.runs.remote_host import MAX_WORKERS, pack, unpack
 from ithax.runs.targets import LocalRun, engine_error, limit_issue
 from ithax.runs.worker import EXIT_DONE, EXIT_ISSUE
-from ithax.strict_json import is_whole, read_json
+from ithax.strict_json import is_whole, read_json, real_in
 
 if TYPE_CHECKING:
     from ithax.runs.targets import LocalRunArguments
@@ -94,6 +94,8 @@ POLL_S = 0.1
 # starts with "-", which ssh would read as an option; a Python command is a path or a name.
 _DESTINATION = re.compile(r"[A-Za-z0-9_.@:\[\]%/][A-Za-z0-9_.@:\[\]%/-]*")
 _PYTHON = re.compile(r"[A-Za-z0-9_./~+-]+")
+
+_T = TypeVar("_T")
 
 
 def host_problem(destination: object, python: object, folder: object) -> str | None:
@@ -145,11 +147,13 @@ class Ssh:
         return [*self.program, *options, *self.options, "--", host.destination, remote]
 
 
-def _unreachable(host: RemoteHost, why: str) -> Issue:
+def _unreachable(host: RemoteHost, why: str, *, requested: bool = False) -> Issue:
+    """E172 at the field that chose the target: the request's ``target`` when ``requested``,
+    otherwise the file's ``run.target`` (spec 1 "Manifest values"; the review of #481)."""
     return Issue(
         code="E172",
         component=None,
-        path="/run/target",
+        path="/target" if requested else "/run/target",
         message=f"The remote host '{host.destination}' cannot run this model: {why}.",
         hint="Check that 'ssh " + host.destination + "' works without a prompt, and that "
         "the host has this version of Ithax and of the engine installed.",
@@ -163,22 +167,24 @@ class RemoteTarget:
         self.host = host
         self.ssh = Ssh() if ssh is None else ssh
 
-    def check(self, adapter: EngineAdapter) -> tuple[Issue | None, int]:
-        """E172 when the host cannot run ``adapter``'s runs, and the host's processor count
-        (the remote run's ``workers``)."""
+    def check(self, adapter: EngineAdapter, *, requested: bool = False) -> tuple[Issue | None, int]:
+        """E172 when the host cannot run ``adapter``'s runs, at ``/target`` when the request
+        chose the target (``requested``), and the host's processor count (the remote run's
+        ``workers``)."""
         command = self.ssh.command(self.host, ["check"])
         try:
-            process = _start(command)
-        except OSError:
-            return _unreachable(self.host, "ssh could not be started"), 1
-        chunks, readers = _collect(process)
+            process, chunks, readers = _start(command, _collect)
+        except _NotStarted:
+            return _unreachable(self.host, "ssh could not be started", requested=requested), 1
         status, reason = _supervise(process, limit_s=CHECK_TIMEOUT_S)
         _join_all(readers, KILL_WAIT_S)
         if reason is not None:
-            return _unreachable(self.host, "it did not answer in time"), 1
+            return _unreachable(self.host, "it did not answer in time", requested=requested), 1
         if status == SSH_FAILED:
-            return _unreachable(self.host, "ssh could not connect or log in"), 1
-        return _compare(self.host, status or 0, chunks.get("out", b""), adapter)
+            why = "ssh could not connect or log in"
+            return _unreachable(self.host, why, requested=requested), 1
+        output = chunks.get("out", b"")
+        return _compare(self.host, status or 0, output, adapter, requested=requested)
 
     def new_run(self, workers: int, *, local: LocalRunArguments) -> RemoteRun:
         """A remote run of ``workers`` workers, created ``queued`` like a ``LocalRun``."""
@@ -186,35 +192,52 @@ class RemoteTarget:
 
 
 def _compare(
-    host: RemoteHost, status: int, output: bytes, adapter: EngineAdapter
+    host: RemoteHost, status: int, output: bytes, adapter: EngineAdapter, *, requested: bool = False
 ) -> tuple[Issue | None, int]:
-    """What the host's ``check`` answer means for a run of ``adapter``."""
+    """What the host's ``check`` answer means for a run of ``adapter``: the workers are the
+    host's processors, at most what ``remote_host run`` takes (``MAX_WORKERS``)."""
     try:
         answer = read_json(output) if status == 0 else None
     except ValueError:
         answer = None
     if not isinstance(answer, dict) or not isinstance(answer.get("engines"), dict):
-        return _unreachable(host, "Ithax did not answer there"), 1
+        return _unreachable(host, "Ithax did not answer there", requested=requested), 1
     if answer.get("product_version") != ithax.__version__:
         why = f"it has Ithax {answer.get('product_version')!s}, not {ithax.__version__}"
-        return _unreachable(host, why), 1
+        return _unreachable(host, why, requested=requested), 1
     found = answer["engines"].get(adapter.name)
     if found != adapter.version:
         why = f"its engine '{adapter.name}' is {found!s}, not {adapter.version}"
-        return _unreachable(host, why), 1
+        return _unreachable(host, why, requested=requested), 1
     cores = answer.get("cores")
-    return None, cores if is_whole(cores) and cores >= 1 else 1
+    return None, min(cores, MAX_WORKERS) if is_whole(cores) and cores >= 1 else 1
 
 
-def _start(command: list[str], *, stdin: bool = False) -> subprocess.Popen[bytes]:
+def _start(
+    command: list[str], setup: Callable[[subprocess.Popen[bytes]], _T], *, stdin: bool = False
+) -> _T:
     """The one place an ``ssh`` child starts (``tests/test_conventions.py`` checks it); its
-    output and standard error are pipes, its input one too when ``stdin``."""
-    return subprocess.Popen(
-        command,
-        stdin=subprocess.PIPE if stdin else subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
+    output and standard error are pipes, its input one too when ``stdin``. ``setup`` gives
+    each output pipe its reader (``_own``) and starts whatever else watches the child; it
+    runs under the child's ownership (the review of #481): should it raise, the child is
+    killed and reaped and its input closed before the error goes on. ``_NotStarted`` when
+    the child cannot be started."""
+    try:
+        process = subprocess.Popen(
+            command,
+            stdin=subprocess.PIPE if stdin else subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+    except OSError as problem:
+        raise _NotStarted from problem
+    try:
+        return setup(process)
+    except BaseException:
+        _supervise(process, limit_s=0.0)  # nothing may outlive a failed setup
+        if process.stdin is not None:
+            process.stdin.close()  # the output pipes are their readers' (``_own``)
+        raise
 
 
 def _supervise(
@@ -250,14 +273,34 @@ def _join_all(threads: Sequence[threading.Thread], within_s: float) -> None:
         thread.join(max(ends - time.monotonic(), 0.0))
 
 
-def _collect(process: subprocess.Popen[bytes]) -> tuple[dict[str, bytes], list[threading.Thread]]:
-    """Threads that read the child's output and standard error to their ends."""
+def _collect(
+    process: subprocess.Popen[bytes],
+) -> tuple[subprocess.Popen[bytes], dict[str, bytes], list[threading.Thread]]:
+    """A ``setup`` for ``_start``: threads that read the child's output and standard error
+    to their ends."""
     chunks: dict[str, bytes] = {}
     readers = [
-        _thread(_read_all, process.stdout, chunks, "out", name=READER),
-        _thread(_read_all, process.stderr, chunks, "err", name=READER),
+        _own(process.stdout, process.stderr, _read_all, chunks, "out"),
+        _own(process.stderr, None, _read_all, chunks, "err"),
     ]
-    return chunks, readers
+    return process, chunks, readers
+
+
+def _own(
+    stream: IO[bytes] | None,
+    unowned: IO[bytes] | None,
+    reader: Callable[..., None],
+    *arguments: object,
+) -> threading.Thread:
+    """Starts ``reader`` on ``stream``, which it then owns and closes at its end. Should the
+    thread not start, ``stream`` and the pipe that no reader owns yet (``unowned``) are
+    closed here, so every output pipe of a child always has one owner (the review of #481)."""
+    try:
+        return _thread(reader, stream, *arguments, name=READER)
+    except BaseException:
+        for pipe in filter(None, (stream, unowned)):
+            pipe.close()
+        raise
 
 
 class _Connection:
@@ -271,30 +314,34 @@ class _Connection:
     ``end``) ends a write that would never end."""
 
     def __init__(self, command: list[str], archive: bytes) -> None:
-        self.process = _start(command, stdin=True)
-        try:
-            stdin = self.process.stdin
-            assert stdin is not None
-            self._input = os.dup(stdin.fileno())  # this connection's own; the file is closed
-            stdin.close()
-        except BaseException:
-            _supervise(self.process, limit_s=0.0)  # nothing may outlive a failed start
-            pipes = (self.process.stdin, self.process.stdout, self.process.stderr)
-            for stream in filter(None, pipes):
-                stream.close()  # closing one already closed does nothing
-            raise
+        framed = str(len(archive)).encode("ascii") + b"\n" + archive  # before ssh starts
         self.lines: queue.Queue[bytes | None] = queue.Queue()
         self.stderr = bytearray()
         self._state = threading.Lock()  # held only to read or change the three below
         self._writing = False
-        self._input_open = True
+        self._input_open = False
         self._stopped = threading.Event()
-        framed = str(len(archive)).encode("ascii") + b"\n" + archive
-        self._threads = [
-            _thread(self._send, framed, name=SENDER),
-            _thread(self._read_lines, name=READER),
-            _thread(self._read_stderr, name=READER),
-        ]
+        self._threads: list[threading.Thread] = []
+        self.process = _start(command, lambda process: self._setup(process, framed), stdin=True)
+
+    def _setup(self, process: subprocess.Popen[bytes], framed: bytes) -> subprocess.Popen[bytes]:
+        """``_start``'s ``setup``: the readers, then this connection's own descriptor of the
+        input, then the writer. Should any step raise, the writer is told to stop and the
+        descriptor closed; ``_start`` kills ``ssh``, which ends the readers."""
+        self.process = process
+        try:
+            self._threads.append(_own(process.stdout, process.stderr, self._read_lines))
+            self._threads.append(_own(process.stderr, None, self._read_stderr))
+            stdin = process.stdin
+            assert stdin is not None
+            self._input = os.dup(stdin.fileno())  # this connection's own; the file is closed
+            self._input_open = True
+            stdin.close()
+            self._threads.append(_thread(self._send, framed, name=SENDER))
+        except BaseException:
+            self.stop()
+            raise
+        return process
 
     def _send(self, framed: bytes) -> None:
         """Writes the archive, then a line every ``HEARTBEAT_S`` until ``stop``: the
@@ -332,20 +379,16 @@ class _Connection:
                 self._input_open = False
                 os.close(self._input)
 
-    def _read_lines(self) -> None:
+    def _read_lines(self, stdout: IO[bytes]) -> None:
         """Reads the lines to the connection's end, then closes standard output: only this
         thread closes it, so no read is ever cut under it (the review of #481)."""
-        stdout = self.process.stdout
-        assert stdout is not None
         with stdout, contextlib.suppress(OSError, ValueError):
             for line in stdout:  # bound: the connection's end
                 self.lines.put(line)
         self.lines.put(None)
 
-    def _read_stderr(self) -> None:
+    def _read_stderr(self, stderr: IO[bytes]) -> None:
         """Keeps the end of standard error, then closes it, as ``_read_lines`` does."""
-        stderr = self.process.stderr
-        assert stderr is not None
         with stderr, contextlib.suppress(OSError, ValueError):
             for chunk in iter(lambda: stderr.read(4096), b""):  # bound: the connection's end
                 self.stderr.extend(chunk)
@@ -405,8 +448,11 @@ class _HostRun:
         self._ended = False
         try:
             self.connection = _Connection(command, archive)
-        except OSError as problem:
-            raise _NotStarted from problem
+        except _NotStarted:
+            raise  # nothing exists on the host
+        except BaseException:  # ssh had started, and is gone: the host may hold the folder
+            run.remove_host_folder(folder)
+            raise
 
     def __enter__(self) -> _HostRun:
         return self
@@ -525,9 +571,9 @@ class RemoteRun(LocalRun):
         if not isinstance(data, dict):
             return None
         if data.get("type") == "progress":
-            fraction, message = data.get("fraction"), data.get("message")
-            if isinstance(fraction, int | float) and isinstance(message, str):
-                (self._on_report or self._record_progress)(float(fraction), message)
+            fraction, message = real_in(data.get("fraction"), 0.0, 1.0), data.get("message")
+            if fraction is not None and isinstance(message, str):  # the review of #481
+                (self._on_report or self._record_progress)(fraction, message)
             return None
         issue = data.get("issue")
         return issue if data.get("type") == "issue" and isinstance(issue, dict) else None
@@ -582,8 +628,7 @@ class RemoteRun(LocalRun):
         output and standard error, or ``"cancel"`` or ``"time"`` when a cancel or the time
         limit stopped it, ssh then killed and reaped within the kill grace. A download
         longer than ``TRANSFER_TIMEOUT_S`` raises ``TimeoutError``."""
-        process = _start(command)
-        chunks, readers = _collect(process)
+        process, chunks, readers = _start(command, _collect)
         try:
             status, reason = _supervise(
                 process,
@@ -608,6 +653,21 @@ class RemoteRun(LocalRun):
             return "time"
         return "cancel" if self._cancel.is_set() else None
 
+    def _stopping_for(self, budget_s: float) -> Callable[[], str | None]:
+        """A ``stop`` for ``_supervise`` that names a reason once a cancel or the time limit
+        has stood for ``budget_s``: a stop that comes during a removal shortens it to what a
+        stopped run's removal gets (the review of #481)."""
+        since: list[float] = []
+
+        def stop() -> str | None:
+            if self._stop_reason() is None:
+                return None
+            since[:1] = since[:1] or [time.monotonic()]
+            spent = time.monotonic() - since[0]
+            return f"stopped for {budget_s:g} s" if spent >= budget_s else None
+
+        return stop
+
     def stop_bound_s(self) -> float:
         """How long a remote run may take to end once stopped (a cancel or the time limit):
         the cancel grace, three kill graces and ``REMOVE_WHEN_STOPPED_S``."""
@@ -630,13 +690,13 @@ class RemoteRun(LocalRun):
         command = self._remote.ssh.command(self._remote.host, ["remove", folder])
         stopping = self._cancel.is_set()
         limit = REMOVE_WHEN_STOPPED_S if stopping else REMOVE_TIMEOUT_S
+        stop = (lambda: None) if stopping else self._stopping_for(REMOVE_WHEN_STOPPED_S)
         try:
-            process = _start(command)
-            _chunks, readers = _collect(process)
-            _status, reason = _supervise(process, limit_s=limit)
+            process, _chunks, readers = _start(command, _collect)
+            _status, reason = _supervise(process, limit_s=limit, stop=stop)
             _join_all(readers, KILL_WAIT_S)
             if reason is not None:
-                self.log(f"the remote folder {folder} was not removed within {limit:g} s")
+                self.log(f"the remote folder {folder} was not removed: {reason}")
         except Exception as problem:  # broad: the run's own outcome or error must stand
             self.log(f"the remote folder {folder} was not removed: {problem!r}")
 

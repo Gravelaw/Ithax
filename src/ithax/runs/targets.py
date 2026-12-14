@@ -343,7 +343,8 @@ class LocalTarget:
         local = (self, model_file, model, experiment_id, adapter, warnings, columns)
         if remote is None:
             return LocalRun(*local)
-        unusable, workers = remote.check(adapter)  # last: it reaches another machine
+        # Last: it reaches another machine.
+        unusable, workers = remote.check(adapter, requested=target is not None)
         if unusable is not None:
             raise RunRefused((unusable,))
         return remote.new_run(workers, local=local)
