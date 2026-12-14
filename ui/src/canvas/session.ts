@@ -189,7 +189,7 @@ function settle(baseline: Model, model: Model): Model | null {
   return changesBetween(baseline, model).length === 0 ? null : baseline;
 }
 
-/** The review marks of a state: its baseline against the model shown, by `types` (#263). */
+/** The review marks of a state: its baseline against the model shown, by `types` (issue 263). */
 export function marksOf(state: Pick<SessionState, "baseline" | "model" | "types">): Change[] {
   return state.baseline === null || state.model === null
     ? []
