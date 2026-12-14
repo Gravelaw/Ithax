@@ -442,6 +442,8 @@ GROUP_ESCAPE_ALLOWED = {
     ("runs/groups.py", "adopt_group"): "the service makes the worker a group leader",
     # The remote host's worker leads its own group too, which run_worker ends (M22, #433).
     ("runs/remote_host.py", "_start_worker"): "the remote worker becomes its group's leader",
+    # Each ssh child leads its own group, so a stop ends its proxy too (review of #481).
+    ("runs/remote.py", "_start"): "an ssh child and what it starts",
     # These detach the service itself from the launcher or the MCP server, so that it
     # outlives them; the service is not a run's child.
     ("launcher/launch.py", "detach_options"): "starts the service, not a run",
@@ -1336,6 +1338,247 @@ def test_the_reference_walk_check_finds_each_form() -> None:
     assert own_reference_walks("parameters = _parameters(model)") == []
 
 
+def ownership_escapes(source: str) -> list[int]:
+    """Lines in ``source`` where a remote run's connection is created outside its owner
+    (the reviews of #481): ``_HostRun(...)`` anywhere but as the context expression of a
+    ``with``, or ``_Connection(...)`` anywhere but in ``_HostRun.__init__``."""
+    tree = ast.parse(source)
+    owned = {
+        id(item.context_expr)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.With | ast.AsyncWith)
+        for item in node.items
+    }
+    allowed: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef) and node.name == "_HostRun":
+            for item in node.body:
+                if isinstance(item, ast.FunctionDef) and item.name == "__init__":
+                    allowed |= {id(inner) for inner in ast.walk(item)}
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            if node.func.id == "_HostRun" and id(node) not in owned:
+                found.append(node.lineno)
+            if node.func.id == "_Connection" and id(node) not in allowed:
+                found.append(node.lineno)
+    return found
+
+
+def test_a_remote_runs_connection_is_owned_from_its_start() -> None:
+    """The reviews of #481: whatever runs between starting ssh and the start of its owner
+    can leave ssh, its writer and the host's folder behind, so the owner is created in the
+    ``with`` statement itself."""
+    found = [
+        f"{path.relative_to(SRC)}:{line}"
+        for path in sorted(SRC.rglob("*.py"))
+        for line in ownership_escapes(path.read_text(encoding="utf-8"))
+    ]
+    assert found == []
+
+
+def test_the_ownership_check_finds_a_connection_outside_its_owner() -> None:
+    source = (
+        "class _HostRun:\n"
+        "    def __init__(self):\n"
+        "        self.connection = _Connection()\n"
+        "def good():\n"
+        "    with _HostRun() as host:\n"
+        "        pass\n"
+        "def bad():\n"
+        "    host = _HostRun()\n"
+        "    connection = _Connection()\n"
+    )
+    assert ownership_escapes(source) == [8, 9]
+
+
+#: Where ``ithax.runs.remote`` may start, wait for and kill an ssh child (reviews of #481).
+CHILD_STARTS = {"_start"}
+CHILD_WAITS = {"_supervise"}
+CHILD_KILLS = {"_kill"}
+#: The ``threading.Event`` receivers whose ``wait`` is not a wait on a child.
+EVENT_RECEIVERS = {"self._stopped"}
+#: What signals a process, outside ``CHILD_KILLS``.
+SIGNALS = {"kill", "killpg", "terminate", "send_signal"}
+#: A child's pipes: touched only in ``_start`` and the setups it runs, which hand the output
+#: pipes to their owning readers (``_own``); anywhere else a read or write of one is a wait
+#: that no cancel or limit reaches (the fourth review of #481).
+PIPES = {"stdin", "stdout", "stderr"}
+
+
+def child_setups(tree: ast.AST) -> set[str]:
+    """The functions ``_start`` runs as a child's ``setup``: its second argument, a name or
+    an attribute, or what a lambda there calls."""
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and ast.unparse(node.func) == "_start"):
+            continue
+        for argument in node.args[1:2]:
+            called = (
+                [inner.func for inner in ast.walk(argument) if isinstance(inner, ast.Call)]
+                if isinstance(argument, ast.Lambda)
+                else [argument]
+            )
+            for function in called:
+                if isinstance(function, ast.Name):
+                    names.add(function.id)
+                elif isinstance(function, ast.Attribute):
+                    names.add(function.attr)
+    return names
+
+
+def identity_setups(tree: ast.AST) -> list[int]:
+    """The lines of each ``_start`` whose setup is a lambda that calls nothing, which leaves
+    the child's pipes without an owner."""
+    return [
+        node.lineno
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "_start"
+        for argument in node.args[1:2]
+        if isinstance(argument, ast.Lambda)
+        and not any(isinstance(inner, ast.Call) for inner in ast.walk(argument.body))
+    ]
+
+
+def _child_call(called: str, within: set[str]) -> str | None:
+    """What a call spelled ``called`` does to a child outside its one place, if any."""
+    name = called.rsplit(".", 1)[-1]
+    receiver = called.rsplit(".", 1)[0] if "." in called else ""
+    if name == "Popen" and not CHILD_STARTS & within:
+        return "Popen"
+    if name in {"run", "call", "check_output", "check_call"} and receiver == "subprocess":
+        return f"subprocess.{name}"
+    if name == "communicate":
+        return "communicate"
+    waits = name in {"wait", "poll"} and receiver not in EVENT_RECEIVERS
+    if waits and not CHILD_WAITS & within:
+        return called
+    if (name in SIGNALS or called == "os.kill") and not CHILD_KILLS & within:
+        return called
+    return None
+
+
+def _unsupervised_call(node: ast.Call, within: list[str], setups: set[str]) -> str | None:
+    """What ``node`` does to a child or its watchers outside the one place for it, if any."""
+    called = ast.unparse(node.func)
+    found = _child_call(called, set(within))
+    if found is not None:
+        return found
+    if called in {"threading.Thread", "Thread"} and "_thread" not in within:
+        return "threading.Thread"
+    if called == "_thread" and not (setups | {"_own"}) & set(within):
+        return "_thread"
+    if called == "_own" and not setups & set(within):
+        return "_own"
+    return None
+
+
+def unsupervised_children(source: str) -> list[tuple[str, int, str]]:
+    """Each (function, line, what) in ``source`` that starts, waits for or signals a child
+    process outside ``_start``, ``_supervise`` and ``_kill`` (``Popen``, ``subprocess.run``,
+    ``communicate``, ``check_output``, ``call``; any ``wait`` or ``poll`` but an Event's in
+    ``EVENT_RECEIVERS``; any ``kill``, ``killpg``, ``terminate``, ``send_signal`` or
+    ``os.kill``), that calls a child's ``setup`` anywhere but as ``_start``'s argument, or
+    that starts a thread outside a ``setup`` that ``_start`` runs under the child's
+    ownership: ``_own`` or ``_thread`` elsewhere, or a ``threading.Thread`` outside
+    ``_thread``, where a failed start would not end the child (reviews of #481)."""
+    tree = ast.parse(source)
+    setups = child_setups(tree)
+    given = {  # the nodes inside a ``setup`` argument of ``_start``
+        id(inner)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "_start"
+        for argument in node.args[1:2]
+        for inner in ast.walk(argument)
+    }
+    found = [("", line, "a setup that owns nothing") for line in identity_setups(tree)]
+
+    def visit(node: ast.AST, within: list[str]) -> None:
+        if isinstance(node, ast.FunctionDef):
+            within = [*within, node.name]
+        if isinstance(node, ast.Attribute) and node.attr in PIPES:
+            owned = ast.unparse(node.value) == "self" or (CHILD_STARTS | setups) & set(within)
+            if not owned:
+                found.append((within[-1] if within else "", node.lineno, ast.unparse(node)))
+        if isinstance(node, ast.Call):
+            called = ast.unparse(node.func).rsplit(".", 1)[-1]
+            what = _unsupervised_call(node, within, setups)
+            if what is None and called in setups and id(node) not in given:
+                what = f"setup {called} outside _start"
+            if what is not None:
+                found.append((within[-1] if within else "", node.lineno, what))
+        for child in ast.iter_child_nodes(node):
+            visit(child, within)
+
+    visit(tree, [])
+    return found
+
+
+def test_every_ssh_child_of_a_remote_run_is_supervised() -> None:
+    """The review of #481: a wait on an ssh child that no cancel or limit reaches held a
+    cancelled run for 600 s. Every child starts in ``_start`` and is waited for only in
+    ``_supervise``, which a cancel, the time limit and its own limit end."""
+    source = (SRC / "runs" / "remote.py").read_text(encoding="utf-8")
+    assert unsupervised_children(source) == []
+
+
+def test_the_supervision_check_finds_each_way_around_it() -> None:
+    source = (
+        "def _start():\n"
+        "    return subprocess.Popen(c)\n"
+        "def _supervise(process):\n"
+        "    process.wait(1)\n"
+        "def elsewhere(self, event):\n"
+        "    subprocess.run(c)\n"
+        "    p = subprocess.Popen(c)\n"
+        "    p.communicate()\n"
+        "    self.process.wait()\n"
+        "    self._stopped.wait(1)\n"
+        "    _thread(read)\n"
+        "    self.process.kill()\n"
+        "def _own():\n"
+        "    _thread(read)\n"
+        "def _kill(process):\n"
+        "    process.kill()\n"
+        "def _collect(process):\n"
+        "    _own(process.stdout)\n"
+        "def _setup(process):\n"
+        "    _own(process.stdout)\n"
+        "def _download(command):\n"
+        "    _start(command, _collect)\n"
+        "    process = _start(command, lambda p: p)\n"
+        "    _own(process.stdout)\n"
+        "    threading.Thread(target=read).start()\n"
+        "    os.kill(connection.process.pid, SIGKILL)\n"
+        "    connection.process.terminate()\n"
+        "    ssh.wait()\n"
+        "    _collect(process)\n"
+        "    output = process.stdout.read()\n"
+        "    for line in process.stdout:\n"
+        "        pass\n"
+    )
+    assert [what for _, _, what in unsupervised_children(source)] == [
+        "a setup that owns nothing",
+        "subprocess.run",
+        "Popen",
+        "communicate",
+        "self.process.wait",
+        "_thread",
+        "self.process.kill",
+        "_own",
+        "process.stdout",
+        "_own",
+        "process.stdout",
+        "threading.Thread",
+        "os.kill",
+        "connection.process.terminate",
+        "ssh.wait",
+        "setup _collect outside _start",
+        "process.stdout",
+        "process.stdout",
+    ]
+
+
 # One reference walker (#485): only ``ithax.model.references`` finds what a model names.
 # A ``{"$param": id}`` key in code belongs to the walker and to the format reader that
 # builds a ``ParamRef``; the expression parser's name lists, or the parser module itself,
@@ -1471,3 +1714,19 @@ def test_the_second_walker_check_finds_each_form() -> None:
     assert second_walkers(outside, read) == []
     assert second_walkers(REFERENCE_WALKER, 'x = v["$param"]\n') == []
     assert second_walkers(other, "from ithax.model.sd_expressions import parse\n") == []
+
+
+#: The interface's copy of the largest data file (review of PR #488).
+_UI_FILE_LIMIT = re.compile(r"const MAX_FILE_BYTES = (\d+) \* 2 \*\* (\d+);")
+
+
+def test_the_interface_offers_a_re_read_only_below_the_service_s_file_limit() -> None:
+    """The Data screen offers to read a refused CSV again only when it is not too large;
+    its limit is the service's, so a file the service refuses for size never gets the
+    offer (review of PR #488)."""
+    from ithax.model.data_files import MAX_FILE_BYTES
+
+    screen = REPOSITORY / "ui" / "src" / "data" / "DataScreen.tsx"
+    found = _UI_FILE_LIMIT.search(screen.read_text(encoding="utf-8"))
+    assert found is not None, "DataScreen.tsx no longer states MAX_FILE_BYTES"
+    assert int(found[1]) * 2 ** int(found[2]) == MAX_FILE_BYTES
