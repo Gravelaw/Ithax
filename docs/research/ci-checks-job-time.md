@@ -5,8 +5,9 @@
 `checks (3.12)` reached the job's 20-minute limit on green PRs (#497), and #497 read it as
 Python 3.12 running the suite about 1.5 times slower than 3.13 under coverage. It asked
 whether coverage's tracer is the cause on 3.12 (where 3.13 might use `sys.monitoring`), and
-whether `COVERAGE_CORE=sysmon` would help. #501 proposes raising the limit to 30 minutes,
-with its reasons in a decision record of its own; this note measures the time.
+whether `COVERAGE_CORE=sysmon` would help. #501 raised the limit to 30 minutes (merged
+2026-12-14; `docs/decisions/2026-12-14-checks-job-timeout-30.md`); this note measures the
+time.
 
 ## What was measured
 
@@ -72,7 +73,7 @@ suite's `filterwarnings = ["error"]` turns that warning into an error. Branch co
 ### 4. Where the wall time goes
 
 `.venv/bin/python -m pytest -n auto -q -p no:cacheprovider --durations=25`, on 3.13 without
-coverage, in #501's tree (main with one more decision record, so one more test than here):
+coverage, in #501's tree before it merged:
 "6985 passed in 444.14s". The longest items are:
 
 - 79 s: the setup of `test_each_example_agrees_with_its_theory_at_300_replications`, whose
@@ -113,7 +114,7 @@ builds compete with every other test for the same 4 cores.
 
 ## Options, not taken here
 
-- Keep the 30-minute limit proposed in #501, and report a green `checks` run on `main` over
+- Keep the 30-minute limit of #501, and report a green `checks` run on `main` over
   25 minutes on #497. This needs no work.
 - Build the 300-replication fixture once per run instead of once per worker. Two ways: keep
   its 14 items on one worker (`@pytest.mark.xdist_group` with `--dist loadgroup`), or cache
