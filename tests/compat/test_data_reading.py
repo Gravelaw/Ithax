@@ -76,3 +76,20 @@ def test_a_manifest_written_before_the_encodings_is_still_a_run(tmp_path: Path) 
         "column": "minutes",
         "sha256": OLD_ENTRY["sha256"],
     }
+
+
+def test_a_manifest_written_before_the_worksheet_is_still_a_run(tmp_path: Path) -> None:
+    """Review of PR #489 (the class #490 found for ``unit``): a manifest written after the
+    encoding and delimiter were recorded but before the worksheet has no ``sheet``."""
+    run = old_run(tmp_path)
+    manifest = read_manifest(run)
+    for record in manifest["data_files"]:
+        del record["sheet"]
+    older = tmp_path / "older" / run.name
+    shutil.copytree(run, older)
+    write_manifest(older, manifest)
+    read = read_run_manifest(older)
+    assert read is not None
+    [record] = read["data_files"]
+    assert "sheet" not in record
+    assert (record["encoding"], record["delimiter"]) == ("utf-8", ",")
