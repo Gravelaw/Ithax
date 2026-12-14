@@ -438,7 +438,8 @@ def test_a_thousand_components_and_a_thousand_terms_run(tmp_path: Path) -> None:
 )
 def test_the_deepest_nesting_runs_and_one_more_is_e404(nest: Any, tmp_path: Path) -> None:
     """P2 4915059864: 64 levels passed validation, but PySD raised RecursionError
-    from 40 nested calls; the bound is now 32, which every kind of nesting runs at."""
+    from 40 nested calls; the bound is now 32, which each kind of nesting runs at when
+    nested bare."""
     outcome = run_experiment(PysdAdapter(), load(tank_with(nest(MAX_DEPTH))), "base", tmp_path)
     assert outcome.state == "done"
     deeper = [issue.code for issue in load_document(tank_with(nest(MAX_DEPTH + 1))).issues]

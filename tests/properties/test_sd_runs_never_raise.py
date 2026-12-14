@@ -1,6 +1,6 @@
 """Property: no system dynamics expression the loader accepts makes a run raise anything
 but an issue (fifth review of PR #486, the third finding of the class: expressions within
-``MAX_DEPTH`` that mix kinds per level made PySD's parser, CPython's compiler or the checked
+``MAX_DEPTH`` with operators at each level made PySD's parser, CPython's compiler or the checked
 module's rewrite raise RecursionError or SyntaxError, an engine crash).
 
 Each expression wraps ``level`` in levels drawn from calls around short sums, products of
