@@ -717,7 +717,16 @@ describe("the review of an outside change (AKS-137)", () => {
         if (kind !== "own") at.outside(model);
       });
       await vi.advanceTimersByTimeAsync(0);
-      if (kind === "accepted") expect(session.accept(at.before)).toBe(true);
+      if (kind === "accepted") {
+        // It names counter, which the baseline does not have until the rename is accepted, so
+        // the Accept is refused (judge's third ruling) and the item stays marked.
+        expect(session.accept(at.before)).toBe(true);
+        expect(session.getState().reviewNotice?.text).toBe(
+          "This change names counter, the new name of till. Accept the rename of till → counter first, or accept all.",
+        );
+        expect(session.marks().map((mark) => mark.key)).toContain(at.before);
+        return;
+      }
       if (kind === "own") {
         // The user's own write builds on the renamed block, so the rename is taken in with
         // it, and said so (judge's decision, option B limited to the rename).
@@ -739,8 +748,9 @@ describe("the review of an outside change (AKS-137)", () => {
 
   describe("the baseline after a Reject", () => {
     /** An outside rename of till to counter, an outside connection into counter, an
-     * outside name change, an accepted outside connection, and the user's own connection
-     * (to exit, so it does not build on the rename). */
+     * outside name change, an accepted outside connection and the user's own connection
+     * (both to exit: the first's Accept would be refused, the second would build on the
+     * rename). */
     async function reviewed() {
       const parts = await opened();
       const { fake, service, session } = parts;
@@ -748,7 +758,7 @@ describe("the review of an outside change (AKS-137)", () => {
       outside(fake, service, (model) => {
         renamed("till", "counter")(model);
         model.connections?.push({ from: "u.out", to: "counter.in" });
-        model.connections?.push({ from: "a.out", to: "counter.in" });
+        model.connections?.push({ from: "a.out", to: "exit.in" });
         model.meta = { name: "Elsewhere" };
       });
       await vi.advanceTimersByTimeAsync(0);
