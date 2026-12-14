@@ -139,6 +139,29 @@ def _equation_naming_nothing(document: dict[str, Any]) -> None:
     ]
 
 
+def _agents(document: dict[str, Any], **transition: Any) -> None:
+    """One population of two states and a transition between them, changed by
+    ``transition``."""
+    document["components"] = [
+        {
+            "id": "people",
+            "type": "population",
+            "params": {"count": 2, "states": ["well", "ill"], "initial": {"well": 2}},
+        },
+        {
+            "id": "falling_ill",
+            "type": "transition",
+            "params": {
+                "population": "people",
+                "from": "well",
+                "to": "ill",
+                "rate": "1 1/d",
+                **transition,
+            },
+        },
+    ]
+
+
 Change = Callable[[dict[str, Any]], None]
 #: Rows every stepped domain reaches with the same change.
 EVERY_DOMAIN: dict[str, tuple[str, Change]] = {
@@ -155,6 +178,10 @@ FIXTURES: dict[tuple[str, str], tuple[str, Change]] = {
     },
     ("setting_issues", "system_dynamics"): ("E124", _flow_into_nowhere),
     ("system_dynamics_issues", "system_dynamics"): ("E403", _equation_naming_nothing),
+    ("setting_issues", "agent"): ("E124", lambda d: _agents(d, population="nobody")),
+    ("reference_issues", "agent"): ("E150", lambda d: _agents(d, rate={"$param": "missing"})),
+    ("agent_issues", "agent"): ("E402", lambda d: _agents(d, to="gone")),
+    ("range_issues", "agent"): ("E123", lambda d: _agents(d, rate="-1 1/d")),
 }
 #: Applied rows that a file of a stepped domain cannot reach, and why.
 UNREACHABLE = {
@@ -163,8 +190,11 @@ UNREACHABLE = {
         "as $id, which system_dynamics_issues checks (E150, E152)"
     ),
     ("system_dynamics_issues", "agent"): "it checks system_dynamics models only",
-    ("setting_issues", "agent"): "#439 brings the agent types, whose transitions name a population",
-    ("reference_issues", "agent"): "#439 brings the agent types, whose rates take a $param",
+    ("agent_issues", "system_dynamics"): "it checks agent models only",
+    ("range_issues", "system_dynamics"): (
+        "no system_dynamics setting has a minimum, an item count or shifts: each is an "
+        "expression or a stock's id"
+    ),
 }
 
 
