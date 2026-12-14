@@ -303,7 +303,7 @@ function ExperimentFieldInput({
   /** Clears an optional field; a required one is not cleared, and shows its value again. */
   const clear = (): boolean => {
     if (field.required) return false;
-    void writes.replace(
+    void writes.edit(
       `clear ${field.key} of experiment ${experiment.id}`,
       clearFieldPlan(experiment.id, field.key),
     );

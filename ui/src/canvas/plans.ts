@@ -3,7 +3,7 @@
  * changes while one awaits its answer, so a plan is built from the model the user sees.
  */
 import type { Component, Edit, Model } from "../api/types";
-import { components, pointer, settingEdit, valueAt, withoutSetting } from "./model";
+import { components, pointer, settingEdit, valueAt } from "./model";
 import type { Plan } from "./session";
 
 /** Edits, or a plan that builds them from the model shown; `null` or `[]` sends nothing. */
@@ -19,14 +19,6 @@ export function editsWrite(label: string, edits: EditPlan): Plan {
     const built = typeof edits === "function" ? edits(model) : edits;
     if (built === null || built.length === 0) return null;
     return { kind: "edits", label, edits: built };
-  };
-}
-
-/** The session's plan for one action that writes a whole model; `null` sends nothing. */
-export function modelWrite(label: string, build: (model: Model) => Model | null): Plan {
-  return (model) => {
-    const built = build(model);
-    return built === null ? null : { kind: "model", label, model: built };
   };
 }
 
@@ -50,15 +42,15 @@ export function settingPlan(
   };
 }
 
-/** Clears the value at `segments`, if the component holds one. */
-export function clearPlan(
-  id: string,
-  segments: readonly (string | number)[],
-): (model: Model) => Model | null {
+/**
+ * Clears the value at `segments`, if the component holds one: `remove_setting` (issue
+ * 262), so the write is an edit, not the whole model.
+ */
+export function clearPlan(id: string, segments: readonly (string | number)[]): EditPlan {
   return (model) => {
     const component = componentIn(model, id);
     if (component === undefined || valueAt(component.params, segments) === undefined) return null;
-    return withoutSetting(model, id, segments);
+    return [{ edit: "remove_setting", id, path: pointer(segments) }];
   };
 }
 
