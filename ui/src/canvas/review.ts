@@ -494,11 +494,8 @@ function blockOf(value: unknown): string[] {
 }
 
 /**
- * Each name of a block `model` does not have, with the item that holds it: a connection's
- * end, an objective's or constraint's metric, and a setting its type marks `refers_to`, as
- * text or a list item (the names `ithax.model.references` walks, but expressions). The
- * judge's decisions on pull request 505 refuse an item Reject whose model, or an Accept
- * whose baseline, would add one, and Reject all says which it writes.
+ * Each name of a block `model` lacks, with its item: ends, metrics and `refers_to` settings
+ * (as `ithax.model.references` walks them, but expressions), for the refusals (PR 505).
  */
 export function missingBlocks(
   model: Model,
@@ -517,7 +514,10 @@ export function missingBlocks(
     ),
     ...["objective", "constraint"].flatMap((noun) =>
       items(`${noun}s`).flatMap((item) =>
-        blockOf(own(item, "metric")).map((block) => ({ block, by: `${noun} ${own(item, "id")}` })),
+        blockOf(own(item, "metric"))
+          // `model.<measure>` is the whole process model's (`_metric_problem`), no block's.
+          .filter((block) => block !== "model" || own(model, "domain") !== "process")
+          .map((block) => ({ block, by: `${noun} ${own(item, "id")}` })),
       ),
     ),
     ...items("components").flatMap((item) => {
@@ -547,19 +547,20 @@ export function brokenBaselineText(missing: readonly { block: string; by: string
   return `Reject all restored the model as it was, and it names blocks it does not have: ${each.join("; ")}.`;
 }
 
-/** The notice for a rename taken in with the user's own write (judge's decision B). */
-export function takenInText({ from, to }: { from: string; to: string }): string {
-  return `Your change builds on the renamed block, so the rename ${from} → ${to} was accepted. To take it back, rename the block.`;
+/** The notice for the renames taken in with the user's own write (judge's decision B). */
+export function takenInText(renames: readonly { from: string; to: string }[]): string {
+  const each = renames.map(({ from, to }) => `${from} → ${to}`);
+  if (each.length === 1)
+    return `Your change builds on the renamed block, so the rename ${each[0]} was accepted. To take it back, rename the block.`;
+  const listed = `${each.slice(0, -1).join(", ")} and ${each.at(-1)}`;
+  return `Your change builds on the renamed blocks, so the renames ${listed} were accepted. To take them back, rename the blocks.`;
 }
 
-/**
- * Why an Accept or an item Reject that would leave `name` naming a missing block is refused
- * (judge's decisions C and its extension to Accept): what to do first, when a marked rename
- * of that block, or to that name, explains it.
- */
+/** Why an Accept or item Reject naming the missing block `name` is refused, and what first. */
 export function refusedText(
   name: string,
   renames: readonly { from: string; to: string }[],
+  accepting: boolean,
 ): string {
   const from = renames.find((renamed) => renamed.from === name);
   if (from !== undefined)
@@ -567,7 +568,9 @@ export function refusedText(
   const to = renames.find((renamed) => renamed.to === name);
   if (to !== undefined)
     return `This change names ${name}, the new name of ${to.from}. Accept the rename of ${to.from} → ${name} first, or accept all.`;
-  return `This change names ${name}, which is not in the model. Reject all to restore it.`;
+  return accepting
+    ? `This change names ${name}, which is not in the model. Accept all, or reject all.`
+    : `This change names ${name}, which is not in the model. Reject all to restore it.`;
 }
 
 /** A name no block can have, to tell whether renaming a block changes an item. */
@@ -583,11 +586,8 @@ function namesBlock(item: Change, id: string, types: RenameTypes): boolean {
 }
 
 /**
- * The marked renames a write of the user's own, `before` to `after`, builds on: each whose
- * renamed block the write changes, or an item naming it (judge's decision on pull request
- * 505, option B limited to the rename). A user who builds on `counter` does not mean "till
- * was never renamed", so such a rename is taken into the baseline first, and said so;
- * every other marked item still comes in only by Accept.
+ * The marked renames the user's own write builds on: it changes the renamed block, or an
+ * item naming it (judge's decision B, limited to the rename; only Accept takes the rest).
  */
 export function renamesBuiltOn(
   baseline: Model,

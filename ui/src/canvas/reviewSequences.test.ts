@@ -8,7 +8,8 @@
  * (ii) neither the model the session holds nor its baseline names a missing block, in a
  *      connection's end or a setting that names a block (`pool`, `target`), read by this
  *      test's own oracle, not the product's `missingBlocks`;
- * (iii) Reject all leaves the model equal to the baseline it had, and nothing marked;
+ * (iii) Reject all leaves the model equal to the baseline it had, and nothing marked, and
+ *       its notice says the baseline names a missing block exactly when the oracle does;
  * (iv) no write of the user's own leaves marked a rename it wrote across: one whose renamed
  *      block it changed, or an item naming it (judge's decision, option B limited to the
  *      rename);
@@ -86,6 +87,14 @@ function dangling(model: Model): string[] {
       if (!ids.has(block)) found.push(`connection end ${end}`);
     }
   }
+  const goals = [model.objectives, model.constraints].flatMap((list) =>
+    Array.isArray(list) ? (list as { metric?: string }[]) : [],
+  );
+  for (const item of goals) {
+    const block = String(item.metric ?? "").split(".")[0] ?? "";
+    // `model.<measure>` is the whole process model's metric (spec 2), not a block's.
+    if (block !== "model" && !ids.has(block)) found.push(`metric ${item.metric}`);
+  }
   for (const item of model.components ?? []) {
     for (const key of ["pool", "target"]) {
       const named = item.params[key];
@@ -109,7 +118,9 @@ interface Run {
 async function run(seed: number, { blocksToo, baselineToo }: Run): Promise<void> {
   const random = generator(seed);
   const fake = new FakeService();
-  const service = new ModelService(fake, { model: coffeeShop(), revision: 3 });
+  // An objective on the whole model's metric, `model.<measure>`, which names no block.
+  const start = { ...coffeeShop(), objectives: [{ id: "w", metric: "model.wip.mean" }] };
+  const service = new ModelService(fake, { model: start, revision: 3 });
   const session = new CanvasSession(fake.client(), PID, { undoLimit: 100 });
   session.setTypes(TYPES);
   session.start();
@@ -259,6 +270,11 @@ async function run(seed: number, { blocksToo, baselineToo }: Run): Promise<void>
         throw new Error(`${why}(iii) Reject all did not write the baseline`);
       }
       if (session.marks().length > 0) throw new Error(`${why}(iii) marks after Reject all`);
+      // Its notice says the baseline names a missing block exactly when the oracle does.
+      const said = session.getState().reviewNotice?.text.startsWith("Reject all restored") ?? false;
+      if (said !== dangling(baseline).length > 0) {
+        throw new Error(`${why}(iii) Reject all's notice disagrees with the oracle`);
+      }
     }
   }
 }
@@ -295,8 +311,8 @@ const KNOWN: Readonly<Record<"main" | "baseline" | "blocks", Readonly<Record<num
     ...Object.fromEntries(
       [13, 19, 53, 64, 72, 99, 100, 129, 140].map((seed) => [seed, "issue 515"]),
     ),
+    20: "issue 515",
     14: "issue 512",
-    20: "issue 512",
   },
 };
 const RUNS = { main: MAIN, baseline: BASELINE, blocks: BLOCKS } as const;

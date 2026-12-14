@@ -63,11 +63,7 @@ export interface Step {
   moved?: string;
 }
 
-/**
- * What one user action writes: edits, or a whole model. A `reject` (Reject or Reject all)
- * puts marked items back as the baseline has them; the baseline after it, as after every
- * write, is `absorb`'s (review of pull request 505).
- */
+/** What one user action writes: edits, or a whole model; `reject` for a Reject (`absorb`). */
 export type Write = (
   | { kind: "edits"; label: string; edits: Edit[] }
   | { kind: "model"; label: string; model: Model }
@@ -89,12 +85,7 @@ export interface Outside {
 
 export interface SessionState {
   status: "loading" | "ready" | "unavailable";
-  /**
-   * The component types the schema describes, which the review reads a block's rename from
-   * (`setTypes`); `null` until a screen gives them, when a rename is a removal and an
-   * addition. One copy, so the marks, Accept and Reject never read different ones (review
-   * of pull request 505).
-   */
+  /** The schema's component types, a rename is read from (`setTypes`); one copy for all. */
   types: RenameTypes | null;
   /** Why the model could not be loaded, as the service said it. */
   loadProblem: ApiResult<unknown> | null;
@@ -127,11 +118,10 @@ export interface SessionState {
   /** The last outside change, for its notice; `null` until one happens. */
   outside: Outside | null;
   /**
-   * The review's last notice: a rename the user's own write built on, taken in with it, or
-   * an item Reject refused (judge's decisions B and C on pull request 505); `seq` counts
-   * them, so a dismissed notice shows again for the next.
+   * The review's last notice: renames taken in, a refusal (gone with the next success), or
+   * a Reject all's broken baseline (pull request 505); dismissed for every screen at once.
    */
-  reviewNotice: { text: string; seq: number } | null;
+  reviewNotice: { text: string; seq: number; refusal: boolean } | null;
   /** The client of each `model` event the notice may need, by revision. */
   writers: Readonly<Record<number, string | null>>;
   /** The events socket closed with this reason (lost contact). */
@@ -199,11 +189,7 @@ function settle(baseline: Model, model: Model): Model | null {
   return changesBetween(baseline, model).length === 0 ? null : baseline;
 }
 
-/**
- * The review marks of a state: its baseline compared with the model shown, a block's
- * rename and the references it changed as one mark, read from the component `types` the
- * schema describes (issue 263; without them, a rename is a removal and an addition).
- */
+/** The review marks of a state: its baseline against the model shown, by `types` (#263). */
 export function marksOf(state: Pick<SessionState, "baseline" | "model" | "types">): Change[] {
   return state.baseline === null || state.model === null
     ? []
@@ -416,8 +402,7 @@ export class CanvasSession {
           if (edit.edit === "rename_component") renamed[edit.id] = edit.new_id;
         }
       }
-      // The user's own change is never marked: it goes into the baseline too. A rename it
-      // builds on is taken in first, and said so (judge's decision on pull request 505).
+      // The user's own change goes into the baseline; a rename it builds on first (B).
       const taken =
         this.state.baseline === null || write.reject
           ? []
@@ -430,7 +415,7 @@ export class CanvasSession {
               absorb(baseline, before, result.data.model, write.reject ?? false),
               result.data.model,
             );
-      const last = taken.at(-1)?.renamed;
+      const renames = taken.flatMap((mark) => mark.renamed ?? []);
       // The model and the end of the wait in one change, so the screen never draws the
       // new model while still refusing changes, nor the reverse.
       this.set({
@@ -440,7 +425,8 @@ export class CanvasSession {
         model: result.data.model,
         revision: result.data.revision,
         baseline: kept,
-        ...(last === undefined ? {} : this.reviewNotice(takenInText(last))),
+        ...this.refusalGone(),
+        ...(renames.length === 0 ? {} : this.reviewNotice(takenInText(renames))),
         writers: this.keptWriters(result.data.revision),
       });
     } else if (result.kind === "refused" && result.error.code === "E181") {
@@ -601,16 +587,46 @@ export class CanvasSession {
     const item = marks.find((mark) => mark.key === key);
     if (baseline === null || model === null || item === undefined) return true;
     const next = adopt(baseline, item);
-    const refused = this.refused(next, [model, baseline], item);
-    this.set(refused === null ? { baseline: settle(next, model) } : this.reviewNotice(refused));
+    const refused = this.refused(next, [model, baseline], item, true);
+    this.set(
+      refused === null
+        ? { baseline: settle(next, model), ...this.refusalGone() }
+        : this.reviewNotice(refused, true),
+    );
     return true;
   }
 
   /** Takes the model shown as the baseline: no marks remain. */
   acceptAll(): boolean {
     if (!this.canWrite()) return false;
-    this.set({ baseline: null });
+    this.set({ baseline: null, ...this.refusalGone() });
     return true;
+  }
+
+  /** Why writing `next` is refused: a block it names missing that `already` does not (C). */
+  private refused(next: Model, already: Model[], item: Change, accepting = false): string | null {
+    const names = (model: Model) => missingBlocks(model, this.state.types).map((m) => m.block);
+    const known = new Set(already.flatMap(names));
+    const missing = names(next).find((name) => !known.has(name));
+    const renames = this.marks().flatMap((mark) =>
+      mark.key === item.key ? [] : (mark.renamed ?? []),
+    );
+    return missing === undefined ? null : refusedText(missing, renames, accepting);
+  }
+
+  /** The state that shows `text` as the review's notice. */
+  private reviewNotice(text: string, refusal = false): Pick<SessionState, "reviewNotice"> {
+    return { reviewNotice: { text, seq: (this.state.reviewNotice?.seq ?? 0) + 1, refusal } };
+  }
+
+  /** The state without a refusal's notice, once a write or review action succeeds. */
+  private refusalGone(): Partial<Pick<SessionState, "reviewNotice">> {
+    return this.state.reviewNotice?.refusal ? { reviewNotice: null } : {};
+  }
+
+  /** Dismisses the review's notice, on every screen. */
+  dismissReviewNotice(): void {
+    this.set({ reviewNotice: null });
   }
 
   /**
@@ -619,25 +635,6 @@ export class CanvasSession {
    * reference it finds, so the interface never writes references it found itself; a
    * refusal (E180) writes nothing (owner-delegated decision on issue 498).
    */
-  /**
-   * Why writing `next` (a model, or the baseline) is refused: a block it names as missing
-   * that none of `already` does (judge's decision C, extended to Accept); `null` if none.
-   */
-  private refused(next: Model, already: readonly Model[], item: Change): string | null {
-    const names = (model: Model) => missingBlocks(model, this.state.types).map((m) => m.block);
-    const known = new Set(already.flatMap(names));
-    const missing = names(next).find((name) => !known.has(name));
-    const renames = this.marks().flatMap((mark) =>
-      mark.key === item.key ? [] : (mark.renamed ?? []),
-    );
-    return missing === undefined ? null : refusedText(missing, renames);
-  }
-
-  /** The state that shows `text` as the review's notice, a new one if one was dismissed. */
-  private reviewNotice(text: string): Pick<SessionState, "reviewNotice"> {
-    return { reviewNotice: { text, seq: (this.state.reviewNotice?.seq ?? 0) + 1 } };
-  }
-
   reject(key: string): Promise<ApiResult<ModelWriteBody> | null> {
     const domain = this.state.model?.domain;
     return this.write((model) => {
@@ -658,7 +655,7 @@ export class CanvasSession {
       const restored = restore(model, item);
       const refused = this.refused(restored, [model], item);
       if (refused !== null) {
-        this.set(this.reviewNotice(refused));
+        this.set(this.reviewNotice(refused, true));
         return null;
       }
       return {

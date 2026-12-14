@@ -1195,7 +1195,7 @@ function ProcessCanvas({
                     onDismiss={() => setDismissed(state.outside?.seq ?? 0)}
                   />
                 ) : null}
-                <ReviewNotice notice={state.reviewNotice} />
+                <ReviewNotice notice={state.reviewNotice} session={session} />
                 <ServiceProblem result={refusal} />
                 {notice !== null ? (
                   <p className="notice">

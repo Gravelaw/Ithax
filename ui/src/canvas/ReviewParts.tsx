@@ -17,7 +17,7 @@ import {
   PlusIcon,
   XIcon,
 } from "@phosphor-icons/react";
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext } from "react";
 import type { Model } from "../api/types";
 import { lock, useBusy } from "./busy";
 import { shown } from "./model";
@@ -111,13 +111,15 @@ export function OutsideNotice({
   );
 }
 
-/**
- * The review's notice (a rename taken in, or an item Reject refused); it stays until
- * dismissed, and shows again for the next.
- */
-export function ReviewNotice({ notice }: { notice: SessionState["reviewNotice"] }) {
-  const [dismissed, setDismissed] = useState(0);
-  if (notice === null || notice.seq === dismissed) return null;
+/** The review's notice (`SessionState.reviewNotice`); dismissed in the session. */
+export function ReviewNotice({
+  notice,
+  session,
+}: {
+  notice: SessionState["reviewNotice"];
+  session: { dismissReviewNotice(): void } | null;
+}) {
+  if (notice === null) return null;
   return (
     <p className="notice notice-outside">
       <span>{notice.text}</span>
@@ -125,7 +127,7 @@ export function ReviewNotice({ notice }: { notice: SessionState["reviewNotice"] 
         type="button"
         className="icon-button"
         aria-label="Dismiss"
-        onClick={() => setDismissed(notice.seq)}
+        onClick={() => session?.dismissReviewNotice()}
       >
         <XIcon aria-hidden="true" size={14} />
       </button>

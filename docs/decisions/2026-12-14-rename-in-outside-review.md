@@ -131,7 +131,22 @@ and (b″), B taking in the other items naming the block, are rejected.
 - The test asserts (i), (ii) for the model, (iii), (iv) and (v) on every seed but 19 and 96,
   where Reject all writes #515's baseline; (ii) for the baseline on every seed but #515's
   ten; and the run with outside additions and removals of blocks on every seed but #515's
-  and #512's (14, 20). Each known seed is its own `it.fails` naming its issue.
+  and #512's (14). Each known seed is its own `it.fails` naming its issue.
+- Seeds 19 and 96 fail the main run's model half of (ii) by necessity: when (iii) holds and
+  the baseline names a missing block, the model Reject all writes names it too.
+
+### Sixth review of PR #505, 2026-12-14
+
+- A process model's metric `model.<measure>` (spec 2) names no block, as
+  `_metric_problem` reads it: `missingBlocks` and the property test's oracle skip it, so an
+  objective on `model.wip.mean` neither blocks its Reject nor shows in Reject all's notice.
+- The notice names every rename the user's own write takes in, not only the last.
+- A refused Accept that no marked rename explains says "Accept all, or reject all.".
+- A refusal's notice goes with the next write or review action that succeeds, and a notice
+  is dismissed in the session, so it does not show again on another screen.
+- Blocks run seed 20 fails for #515's cause (Reject all puts the removed block back, then B
+  takes in its rename while an outside disconnect leaves its connection in the baseline),
+  so it is labelled #515; #512 keeps seed 14 only.
 
 ## Dependencies added
 

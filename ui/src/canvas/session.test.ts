@@ -861,6 +861,105 @@ describe("the review of an outside change (AKS-137)", () => {
     );
   });
 
+  describe("the review's notices and refusals (sixth review of pull request 505)", () => {
+    async function reviewing(...changes: ((model: Model) => void)[]) {
+      const parts = await opened();
+      parts.session.setTypes(TYPES);
+      for (const change of changes) {
+        outside(parts.fake, parts.service, change);
+        await vi.advanceTimersByTimeAsync(0);
+      }
+      return parts;
+    }
+    const objective = (model: Model) => {
+      model.objectives = [{ id: "w", metric: "model.wip.mean", sense: "minimize" }];
+    };
+    const noObjective = (model: Model) => {
+      model.objectives = [];
+    };
+    const relabel = (model: Model) => {
+      model.meta = { name: "Elsewhere" };
+    };
+
+    it("lets a Reject put back an objective on model.wip.mean, and Reject all says nothing of it", async () => {
+      const { fake, service, session } = await reviewing(objective);
+      session.acceptAll();
+      outside(fake, service, noObjective);
+      await vi.advanceTimersByTimeAsync(0);
+      await session.reject("list:objectives:w");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(session.getState().reviewNotice).toBeNull();
+      expect(service.model.objectives).toEqual([
+        { id: "w", metric: "model.wip.mean", sense: "minimize" },
+      ]);
+      outside(fake, service, relabel);
+      await vi.advanceTimersByTimeAsync(0);
+      await session.rejectAll();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(session.getState().reviewNotice).toBeNull();
+    });
+
+    it("names each rename the user's own write takes in", async () => {
+      const { session } = await reviewing(renamed("arrivals", "r2"), renamed("till", "r1"));
+      await write(
+        session,
+        [
+          { edit: "set_label", id: "r2", label: "In" },
+          { edit: "set_label", id: "r1", label: "Till" },
+        ],
+        "mine",
+      );
+      expect(session.marks().filter((mark) => mark.renamed !== undefined)).toEqual([]);
+      expect(session.getState().reviewNotice?.text).toBe(
+        "Your change builds on the renamed blocks, so the renames arrivals → r2 and till → r1 were accepted. To take them back, rename the blocks.",
+      );
+    });
+
+    it("refuses an Accept with its own words when no marked rename explains it", async () => {
+      const { session } = await reviewing(renamed("exit", "r1"), renamed("till", "r2"));
+      const marks = session.marks();
+      expect(session.accept("rename:components:exit")).toBe(true);
+      expect(session.marks()).toEqual(marks);
+      expect(session.getState().reviewNotice?.text).toBe(
+        "This change names exit, which is not in the model. Accept all, or reject all.",
+      );
+    });
+
+    it("drops a refusal's notice with the next success, and a dismissal on every screen", async () => {
+      const { session } = await reviewing(renamed("exit", "r1"), renamed("till", "r2"), relabel);
+      session.accept("rename:components:exit");
+      expect(session.getState().reviewNotice?.refusal).toBe(true);
+      expect(session.accept("top:meta")).toBe(true);
+      expect(session.getState().reviewNotice).toBeNull();
+      session.accept("rename:components:exit");
+      await write(session, [{ edit: "set_label", id: "arrivals", label: "In" }], "mine");
+      expect(session.getState().reviewNotice).toBeNull();
+      session.accept("rename:components:exit");
+      session.dismissReviewNotice();
+      expect(session.getState().reviewNotice).toBeNull();
+    });
+
+    it("lets an Accept through when the baseline already names the missing block", async () => {
+      // Seed 96's path (issue 515) leaves the baseline naming arrivals, which is gone.
+      const { fake, service, session } = await reviewing(renamed("arrivals", "r1"), (model) => {
+        model.connections = model.connections?.filter((item) => item.from !== "till.out");
+      });
+      await session.reject("list:connections:till.out");
+      await vi.advanceTimersByTimeAsync(0);
+      outside(fake, service, renamed("till", "r2"));
+      await vi.advanceTimersByTimeAsync(0);
+      await write(session, [{ edit: "set_label", id: "r1", label: "In" }], "mine");
+      const baseline = session.getState().baseline as Model;
+      expect(baseline.connections?.map((item) => item.from)).toContain("arrivals.out");
+      session.dismissReviewNotice();
+      outside(fake, service, relabel);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(session.accept("top:meta")).toBe(true);
+      expect(session.getState().reviewNotice).toBeNull();
+      expect(session.marks().map((mark) => mark.key)).not.toContain("top:meta");
+    });
+  });
+
   it("accepts a rename as one change: no marks remain and nothing is written (review of PR #505)", async () => {
     const { fake, service, session } = await opened();
     session.setTypes(TYPES);
