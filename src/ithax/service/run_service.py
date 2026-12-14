@@ -313,24 +313,25 @@ class RunService:
         """Creates a run of the project's model and puts it in the run queue; its
         ``run_id``."""
         folder = self._project(pid)
-        remote = self._checked_remote(pid, folder, target, client)
+        remote = self._checked_remote(pid, folder, experiment_id, target, client)
         with self.models.settled(pid):
             # The model and the column index are read in this one hold (PR #182).
             return self._submit(pid, folder, experiment_id, target, client, remote)
 
     def _checked_remote(
-        self, pid: str, folder: Path, target: str | None, client: str
+        self, pid: str, folder: Path, experiment_id: str | None, target: str | None, client: str
     ) -> RemoteTarget | None:
         """The remote host for this run, its check (``ssh``, up to ``CHECK_TIMEOUT_S``)
         already made outside every hold, so a host that does not answer holds up neither
-        other runs' starts nor this project's model (the review of #493). ``None`` when no
-        host is set."""
+        other runs' starts nor this project's model, and made only for a run that every
+        other check passes, as spec 1 orders them (reviews of #493). ``None`` when no host
+        is set."""
         if self.settings.remote is None:
             return None
         remote = _Checked(self.settings.remote)
-        with self.models.settled(pid):  # a short hold: the model is read, nothing more
+        with self.models.settled(pid):  # a short hold: the model and its columns are read
             local = self._local_target(pid, folder, client, remote)
-            adapter = local.remote_adapter(self.models.model_file(pid), target)
+            adapter = local.remote_adapter(self.models.model_file(pid), experiment_id, target)
         if adapter is not None:
             remote.check(adapter, requested=target is not None)
         return remote

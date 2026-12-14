@@ -10,6 +10,7 @@ import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from starlette.testclient import TestClient
@@ -133,3 +134,48 @@ def test_a_host_check_that_hangs_holds_up_no_other_request(
         assert time.monotonic() - began < PROMPT_S
         asking.join(30)
         assert not asking.is_alive() and answers == [422]
+
+
+def counting_checks(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Each check of the host that reaches ``ssh``, by the adapter it was for."""
+    made: list[str] = []
+    original = RemoteTarget.check
+
+    def check(self: RemoteTarget, adapter: Any, *, requested: bool = False) -> Any:
+        made.append(adapter.name)
+        return original(self, adapter, requested=requested)
+
+    monkeypatch.setattr(RemoteTarget, "check", check)
+    return made
+
+
+def test_the_host_is_checked_once_per_request(
+    remote: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The second review of #493: the check made outside the holds is the one ``create``
+    uses, so ``ssh`` is not reached again under them."""
+    made = counting_checks(monkeypatch)
+    pid = project(remote, shop("simpy"))
+    rid = start(remote, pid, {"experiment_id": "base", "target": "remote"})
+    assert made == ["simpy"]
+    assert wait_state(remote, rid, *FINAL)["state"] == "done"
+
+
+def test_a_run_refused_for_another_reason_never_reaches_the_host(
+    config: ServiceConfig, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The second review of #493: spec 1 checks the host after every other check, so an
+    experiment the model does not have is refused at once, with no ``ssh``, even when the
+    host would not answer."""
+    monkeypatch.setattr(remote_module, "CHECK_TIMEOUT_S", 4.0)
+    made = counting_checks(monkeypatch)
+    with remote_client(config, monkeypatch, tmp_path / "host", "silent") as client:
+        pid = project(client, shop("simpy"))
+        began = time.monotonic()
+        response = client.post(
+            f"/v1/projects/{pid}/runs", json={"experiment_id": "nope", "target": "remote"}
+        )
+        assert time.monotonic() - began < PROMPT_S
+        assert response.status_code == 400
+        assert_error(response.json(), "E184")
+    assert made == []
