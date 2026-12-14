@@ -6,16 +6,18 @@ import threading
 import time
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 import pytest
 
 from ithax.engines.adapter import Progress
+from ithax.engines.agent import wellmixed
 from ithax.engines.agent.adapter import MesaAdapter
 from ithax.engines.agent.wellmixed import (
     CHECK_INTERVAL_S,
     Cancelled,
+    Gate,
     Population,
     Transition,
     WellMixed,
@@ -106,8 +108,8 @@ class FakeClock:
 
 
 def test_cancel_is_asked_before_building_and_before_each_step() -> None:
-    """With a clock that never moves, the only asks are the ones before building and
-    before each step; a run asked to stop then stops at once."""
+    """With a clock that never moves, the only asks are the ones before building, before
+    each step and before a step's moves are applied; a run asked to stop stops at once."""
     asked: list[int] = []
 
     def cancelled() -> bool:
@@ -117,7 +119,7 @@ def test_cancel_is_asked_before_building_and_before_each_step() -> None:
     model = WellMixed([PEOPLE], [RECOVERY], 0.1, agent_generator(1, 0), cancelled, lambda: 0.0)
     assert len(asked) == 1
     assert recorded(model, 10, 300) is None
-    assert len(asked) == 4  # building, then before each of three steps
+    assert len(asked) == 4  # building; step one, its moves; step two
 
 
 def test_cancel_is_asked_at_least_every_interval_by_the_clock() -> None:
@@ -145,6 +147,41 @@ def test_cancel_is_asked_at_least_every_interval_by_the_clock() -> None:
     gaps = [later - earlier for earlier, later in itertools.pairwise(times)]
     assert len(times) > 10
     assert max(gaps) <= CHECK_INTERVAL_S + clock.per_read + 1e-9
+
+
+class RecordingGate(Gate):
+    """A ``Gate`` that notes how many agents it had been ticked by at each ask the clock
+    brought about (``tick`` passes the time it read; the asks before a walk do not)."""
+
+    places: ClassVar[list[int]] = []
+
+    def ask(self, now: float | None = None) -> None:
+        if now is not None:
+            RecordingGate.places.append(self.calls)
+        super().ask(now)
+
+
+def test_every_walk_over_the_agents_asks_by_the_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review of PR #509: a clock that moves only when read cannot tell a walk with no tick
+    from a quick one, so the test above passed with a tick removed. Here each of the three
+    walks over 50,000 agents (creating them, counting them, drawing their moves) holds at
+    least one ask brought about by the clock."""
+    monkeypatch.setattr(wellmixed, "Gate", RecordingGate)
+    monkeypatch.setattr(RecordingGate, "places", [])
+    size = 50_000
+    people = Population("people", size, ("s", "i"), {"s": size})
+    model = WellMixed(
+        [people],
+        [Transition("people", "s", "i", 0.1, None)],
+        1.0,
+        agent_generator(1, 0),
+        lambda: False,
+        FakeClock(0.05),
+    )
+    model.step()
+    walks = {"creating": (0, size), "counting": (size, 2 * size), "drawing": (2 * size, 3 * size)}
+    for walk, (start, end) in walks.items():
+        assert any(start < place <= end for place in RecordingGate.places), walk
 
 
 def test_a_large_population_stops_within_a_second() -> None:

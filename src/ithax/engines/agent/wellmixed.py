@@ -18,9 +18,14 @@ as one draw at a time. Before the first step, ``mesa.Model`` itself takes one dr
 generator, ``integers(int32 max)``, the seed of its ``random``; the first agent's first draw
 is the one after it (``test_one_step_follows_spec_5_draw_by_draw`` works a step by hand).
 
-``cancelled`` is asked before the agents are created and before each step, and within both
-by the clock (``Gate``: whenever ``CHECK_INTERVAL_S`` has passed, the clock read every
-``CLOCK_AGENTS`` agents), so a run stops within a second however large it is.
+``cancelled`` is asked before the agents are created, before each step and before a step's
+moves are applied, and by the clock within every walk over the agents (``Gate``: whenever
+``CHECK_INTERVAL_S`` has passed, the clock read every ``CLOCK_AGENTS`` agents): creating
+them, counting them, and drawing their moves. Two passes are not checked: drawing a step's
+random numbers (one numpy call) and applying its moves, kept whole so a cancel never leaves
+a step half applied. Both are plain passes: measured without coverage, applying took
+0.033 s per million moves and drawing 0.007 s per two million numbers, so they reach a
+second only near 30 million moving agents (review of PR #509).
 """
 
 from __future__ import annotations
@@ -158,14 +163,19 @@ class WellMixed(mesa.Model):  # type: ignore[misc]  # Mesa ships no type informa
         self.gate.ask()
         counts = self.counts()
         choices = {key: self._choice(key, counts) for key in self.leaving}
-        movers = [person for person in self.people if (person.population, person.state) in choices]
-        draws = self.rng.random(2 * len(movers))
+        draws = self.rng.random(2 * sum(counts[key] for key in choices))
         moves: list[tuple[Person, str]] = []
-        for index, person in enumerate(movers):
+        index = 0  # the agents that can move, in creation order, take two draws each
+        for person in self.people:
             self.gate.tick()
-            leave, which = choices[(person.population, person.state)]
+            choice = choices.get((person.population, person.state))
+            if choice is None:
+                continue
+            leave, which = choice
             if draws[2 * index] < leave:
                 moves.append((person, _pick(which, draws[2 * index + 1])))
+            index += 1
+        self.gate.ask()  # last chance to stop with no move applied
         for person, state in moves:
             person.state = state
 
