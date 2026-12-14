@@ -78,7 +78,7 @@ Format 0.17, the next free minor format version after M19's and M20's (#234; #43
 | E408 | meaning | Multibody joints do not form a tree from `world`: a body that is the `child` of no joint or of more than one, or a loop of joints |
 | E409 | run | A system dynamics run reaches a value that is not a finite real number: a division by zero, the logarithm of 0 or less, an exponential beyond the floats, or a negative number to a power that is not whole; the run stops, naming the component and the step where the value first appears |
 | E410 | calculator | A block diagram does not reduce by series, parallel and k-out-of-n steps |
-| E411 | run | A system dynamics model that validation accepts is nested too deeply or is too long for the engine (PySD's parser or Python's compiler: a sum of about 10,000 terms, a chain of about 1,000 components that each need the next, or nesting that mixes kinds at every level); the run stops before its first step, naming the component when it is known |
+| E411 | run | A system dynamics model that validation accepts is nested too deeply or is too long for the engine (PySD's parser or Python's compiler; measured with PySD 3.14.3: products of sums nested from 21 levels, a chain from 494 components that each need the next, a sum from 9,995 terms); the run stops before its first step, naming the component when it is known |
 | E421 | meaning | Chained models form a cycle |
 | E422 | meaning | A chain's member model is itself a chain, or a link names a model, metric, statistic or parameter its chain lacks |
 | E430 | study | A surrogate's run budget is below the larger of 5 per input and 10 |

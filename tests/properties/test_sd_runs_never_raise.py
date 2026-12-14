@@ -74,12 +74,14 @@ def stops_with_an_issue_or_runs(rate: str) -> None:
             assert outcome.state == "done"
 
 
-@settings(max_examples=examples(25), deadline=None)
+# At most 300 in a long profile: each example is a PySD translation, about 0.12 s, and the
+# nightly run's 20,000 would pass fuzz.yml's 20 minutes (sixth review of PR #486).
+@settings(max_examples=examples(25, at_most=300), deadline=None)
 @given(expressions())
 # The reviewer's cases: products of parenthesised sums, and calls around sums.
 @example("1 * (" * 21 + "level" + " + 1)" * 21)
 @example("abs(1 + " * 32 + "level" + ")" * 32)
-@example("abs(" * 24 + "level" + " + 1" * 8 + ")" * 24)
+@example("abs(" * 24 + "level" + (" + 1" * 8 + ")") * 24)
 @example(" + ".join(["1"] * 10_000))
 def test_an_accepted_expression_runs_or_stops_with_an_issue(rate: str) -> None:
     stops_with_an_issue_or_runs(rate)

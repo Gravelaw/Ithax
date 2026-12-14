@@ -255,6 +255,7 @@ def test_a_used_value_no_float_holds_is_e123() -> None:
     assert found == [("E123", "/components/1/params/rate")]
 
 
+@pytest.mark.perf  # about 60 s under coverage, past CI's budget (sixth review of PR #486)
 def test_a_million_steps_keep_every_record(tmp_path: Path) -> None:
     """P2 4911649896: at a step of 0.1 s over 1e6 steps, PySD's float tolerance on times
     lost records (KeyError); the model now runs in whole steps."""
@@ -474,3 +475,13 @@ def test_a_model_too_deep_for_the_engine_stops_with_e411(
         run_experiment(PysdAdapter(), load(document), "base", tmp_path)
     assert raised.value.issue.code == "E411"
     assert "nested too deeply or is too long" in raised.value.issue.message
+
+
+@pytest.mark.parametrize("depth", [24, MAX_DEPTH])
+def test_calls_around_runs_of_operations_run_to_the_bound(depth: int, tmp_path: Path) -> None:
+    """P2 of the sixth review: with runs of up to 8 operations kept as nested calls, the
+    checked module nested up to ten times deeper than this expression; every run of two or
+    more is now one ``fold``, so it runs, at 24 levels and at the bound."""
+    rate = "abs(" * depth + "level" + (" + 1" * 8 + ")") * depth
+    outcome = run_experiment(PysdAdapter(), load(tank_with(rate)), "base", tmp_path)
+    assert outcome.state == "done"
