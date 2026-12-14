@@ -1338,23 +1338,69 @@ def test_the_reference_walk_check_finds_each_form() -> None:
 
 # One reference walker (#485): only ``ithax.model.references`` finds what a model names.
 # A ``{"$param": id}`` key in code belongs to the walker and to the format reader that
-# builds a ``ParamRef``; the expression parser's name lists belong to the walker alone.
+# builds a ``ParamRef``; the expression parser's name lists, or the parser module itself,
+# belong to the walker alone. In validation and the edits, reading a ``ParamRef``'s
+# ``.parameter`` or a setting's ``.refers_to`` is walking references, except in the
+# functions named below, which use a reference the walker found (review of PR #487).
 REFERENCE_WALKER = SRC / "model" / "references.py"
 PARAM_KEY_READERS = {REFERENCE_WALKER, SRC / "model" / "loading" / "building.py"}
 NAME_LISTS = frozenset({"names", "parameters"})
+PARSER_MODULE = "ithax.model.sd_expressions"
+WALK_ATTRIBUTES = frozenset({"parameter", "refers_to"})
+WALK_SCOPE = (SRC / "model" / "validation", SRC / "model" / "edits.py")
+#: (file, function) -> why it may read ``.parameter`` or ``.refers_to``.
+REFERENCE_READERS = {
+    ("model/validation/_common.py", "_resolve"): "the value a reference has in a case",
+    ("model/validation/_common.py", "_fits"): "the type of a parameter a reference names",
+    ("model/validation/values.py", "_first_failure"): "the parameters a failing case varies",
+    ("model/validation/structure.py", "_allowed_types"): (
+        "the types a setting may name (E124), for a reference the walker found"
+    ),
+}
+
+
+def _in_walk_scope(path: Path) -> bool:
+    return any(path == place or place in path.parents for place in WALK_SCOPE)
+
+
+def _imports(node: ast.AST, path: Path) -> list[str]:
+    if isinstance(node, ast.ImportFrom) and node.module == PARSER_MODULE:
+        listed = sorted(alias.name for alias in node.names if alias.name in NAME_LISTS)
+        return [f"imports {', '.join(listed)}"] if listed else []
+    if isinstance(node, ast.ImportFrom) and node.module == "ithax.model":
+        return ["imports sd_expressions"] * any(a.name == "sd_expressions" for a in node.names)
+    if isinstance(node, ast.Import):
+        return ["imports sd_expressions"] * any(a.name == PARSER_MODULE for a in node.names)
+    return []
+
+
+def _attribute_reads(tree: ast.AST, path: Path) -> list[str]:
+    """``.parameter`` and ``.refers_to`` reads in functions not in ``REFERENCE_READERS``."""
+    found: list[str] = []
+    place = str(path.relative_to(SRC))
+    for function in ast.walk(tree):
+        if not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
+            continue
+        if (place, function.name) in REFERENCE_READERS:
+            continue
+        for node in ast.walk(function):
+            if isinstance(node, ast.Attribute) and node.attr in WALK_ATTRIBUTES:
+                found.append(f"{node.lineno}: .{node.attr} in {function.name}")
+    return sorted(set(found))
 
 
 def second_walkers(path: Path, source: str) -> list[str]:
     """The places in ``source`` (the file ``path``) that walk references themselves."""
+    tree = ast.parse(source)
     found: list[str] = []
-    for node in ast.walk(ast.parse(source)):
+    for node in ast.walk(tree):
         if isinstance(node, ast.Constant) and node.value == "$param":
             if path not in PARAM_KEY_READERS:
                 found.append(f'{node.lineno}: "$param"')
-        elif isinstance(node, ast.ImportFrom) and node.module == "ithax.model.sd_expressions":
-            listed = sorted(alias.name for alias in node.names if alias.name in NAME_LISTS)
-            if listed and path != REFERENCE_WALKER:
-                found.append(f"{node.lineno}: imports {', '.join(listed)}")
+        elif path != REFERENCE_WALKER:
+            found += [f"{getattr(node, 'lineno', 0)}: {what}" for what in _imports(node, path)]
+    if _in_walk_scope(path):
+        found += _attribute_reads(tree, path)
     return found
 
 
@@ -1362,9 +1408,17 @@ def test_only_the_walker_finds_references() -> None:
     found = {
         f"{path.relative_to(SRC)}:{place}"
         for path in sorted(SRC.rglob("*.py"))
+        if path.name != "sd_expressions.py"
         for place in second_walkers(path, path.read_text(encoding="utf-8"))
     }
     assert not found, f"references walked outside ithax.model.references: {sorted(found)}"
+
+
+def test_each_allowed_reader_exists() -> None:
+    for (place, function), reason in REFERENCE_READERS.items():
+        tree = ast.parse((SRC / place).read_text(encoding="utf-8"))
+        names = {node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)}
+        assert function in names and reason, (place, function)
 
 
 def test_the_second_walker_check_finds_each_form() -> None:
@@ -1373,5 +1427,18 @@ def test_the_second_walker_check_finds_each_form() -> None:
     assert second_walkers(other, "from ithax.model.sd_expressions import names, parse\n") == [
         "1: imports names"
     ]
+    assert second_walkers(other, "import ithax.model.sd_expressions\n") == [
+        "1: imports sd_expressions"
+    ]
+    assert second_walkers(other, "from ithax.model import sd_expressions\n") == [
+        "1: imports sd_expressions"
+    ]
+    read = "def f(v):\n    if isinstance(v, ParamRef):\n        return v.parameter\n"
+    assert second_walkers(other, read) == ["3: .parameter in f"]
+    assert second_walkers(other, "def g(spec):\n    return spec.refers_to\n") == [
+        "2: .refers_to in g"
+    ]
+    outside = SRC / "runs" / "chain.py"
+    assert second_walkers(outside, read) == []
     assert second_walkers(REFERENCE_WALKER, 'x = v["$param"]\n') == []
     assert second_walkers(other, "from ithax.model.sd_expressions import parse\n") == []
