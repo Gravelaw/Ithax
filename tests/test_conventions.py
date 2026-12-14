@@ -1471,3 +1471,19 @@ def test_the_second_walker_check_finds_each_form() -> None:
     assert second_walkers(outside, read) == []
     assert second_walkers(REFERENCE_WALKER, 'x = v["$param"]\n') == []
     assert second_walkers(other, "from ithax.model.sd_expressions import parse\n") == []
+
+
+#: The interface's copy of the largest data file (review of PR #488).
+_UI_FILE_LIMIT = re.compile(r"const MAX_FILE_BYTES = (\d+) \* 2 \*\* (\d+);")
+
+
+def test_the_interface_offers_a_re_read_only_below_the_service_s_file_limit() -> None:
+    """The Data screen offers to read a refused CSV again only when it is not too large;
+    its limit is the service's, so a file the service refuses for size never gets the
+    offer (review of PR #488)."""
+    from ithax.model.data_files import MAX_FILE_BYTES
+
+    screen = REPOSITORY / "ui" / "src" / "data" / "DataScreen.tsx"
+    found = _UI_FILE_LIMIT.search(screen.read_text(encoding="utf-8"))
+    assert found is not None, "DataScreen.tsx no longer states MAX_FILE_BYTES"
+    assert int(found[1]) * 2 ** int(found[2]) == MAX_FILE_BYTES

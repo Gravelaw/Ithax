@@ -7,7 +7,10 @@
  *   is chosen in the columns table; choosing one changes it in the column index
  *   (`PATCH .../data/{file}`; issue 261), the file not imported again, and the change can
  *   be undone. The preview is the import's answer, so it is shown for files imported in
- *   this window.
+ *   this window. A CSV's encoding and delimiter, as the service read them, are beside the
+ *   preview ("Read as"; issue 260): choosing another imports the file again with it, which
+ *   needs the file picked in this window, and a CSV whose content was refused can be read
+ *   again with a choice.
  * - **Fit.** `POST .../data/{file}/fit` lists the candidates best first with "how well it
  *   fits" (the Kolmogorov–Smirnov statistic, 0 best); a histogram of the column (the fit's
  *   `histogram`) draws the chosen candidate's curve, with the same numbers as a table.
@@ -22,9 +25,18 @@
  * One data request at a time: its controls are unavailable until it is answered.
  */
 import { TrashIcon, UploadSimpleIcon } from "@phosphor-icons/react";
-import { type ChangeEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  type ChangeEvent,
+  type Ref,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { ApiClient, ApiResult } from "../api/client";
-import type { ComponentType, DataFile, FitBody, Issue, Model, Project } from "../api/types";
+import type { ComponentType, DataFile, FitBody, Issue, Model, Project, ReadAs } from "../api/types";
 import type { Route } from "../app/router";
 import { lock, useBusy } from "../canvas/busy";
 import { distributionSlots } from "../canvas/distributionSlots";
@@ -47,6 +59,7 @@ import { ServiceProblem } from "../components/ServiceProblem";
 import { usePendingRequest } from "../components/usePendingRequest";
 import { unitWords } from "../results/display";
 import { useFileDraft } from "./fileDraft";
+import { DELIMITERS, ENCODINGS } from "./readAs";
 
 /** The settings that are a service or process time: the question of flows B7b is asked. */
 export const WORK_TIMES: readonly (readonly [string, string])[] = [
@@ -186,14 +199,35 @@ function DataParts({
   const [column, setColumn] = useState<string | null>(null);
   const [fit, setFit] = useState<FitShown | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
-  // The first rows each import answered with.
+  // The files picked in this window, by name, so one can be read again another way (issue
+  // 260); and the first rows each import answered with.
+  const held = useRef(new Map<string, File>());
   const [previews, setPreviews] = useState(new Map<string, (number | string | null)[][]>());
+  // A CSV whose read was refused, kept so it can be read again with an encoding or a
+  // delimiter chosen (issue 260), with the choice that was sent; any other listing of the
+  // file clears it (`fileDraft.ts`).
+  const offer = useFileDraft<{ picked: File; readAs: ReadAs }>();
+  const unread = offer.draft;
+  // The listed file's encoding select, where the focus goes when a read is taken.
+  const readAsEncoding = useRef<HTMLSelectElement>(null);
   // The last unit changed, so it can be undone; any other listing of its file (an import,
   // a removal) clears it, so Undo never sends a unit read from an older listing (review of
   // pull request 490; `fileDraft.ts`).
   const undoUnit = useFileDraft<UnitChange>();
   const unitChange = undoUnit.draft?.value ?? null;
   const inputId = useId();
+  // Whenever the offer goes while its select has the focus, the focus moves to a control
+  // that stays: the listed file's encoding after a read, the import control after a refusal
+  // or a failure (WCAG 2.4.3; reviews of pull request 488). The one place it is moved.
+  const offerOpen = useRef(false);
+  useEffect(() => {
+    const was = offerOpen.current;
+    offerOpen.current = unread !== null;
+    if (!was || unread !== null) return;
+    if (document.activeElement !== null && document.activeElement !== document.body) return;
+    const target = problem === null ? readAsEncoding.current : null;
+    (target ?? document.getElementById(inputId))?.focus();
+  }, [unread, problem, inputId]);
 
   useEffect(() => {
     let live = true;
@@ -210,13 +244,26 @@ function DataParts({
   const file = files?.find((item) => item.name === selected) ?? files?.[0] ?? null;
 
   const imported = useCallback(
-    (result: ApiResult<DataFile & { preview: (number | string | null)[][] }>) => {
+    (
+      result: ApiResult<DataFile & { preview: (number | string | null)[][] }>,
+      picked: File,
+      read?: ReadAs,
+    ) => {
       if (result.kind !== "ok") {
         setProblem(result);
+        // Only a refused read offers to read again, with the choice it sent; a refused
+        // unit change is about the units (review of pull request 488).
+        if (read !== undefined) {
+          if (readsAnotherWay(result, picked)) {
+            offer.keep(listedName(picked.name), { picked, readAs: read });
+          } else offer.drop();
+        }
         return;
       }
       setProblem(null);
       const { preview, ...entry } = result.data;
+      offer.listed(entry.name);
+      held.current.set(entry.name, picked);
       undoUnit.listed(entry.name);
       setPreviews((before) => new Map(before).set(entry.name, preview));
       setFiles((before) => {
@@ -229,7 +276,7 @@ function DataParts({
       // A data reference to this file is checked again (spec 1 E162).
       session.revalidate();
     },
-    [session, undoUnit.listed],
+    [session, offer.keep, offer.listed, offer.drop, undoUnit.listed],
   );
 
   const importPicked = (event: ChangeEvent<HTMLInputElement>) => {
@@ -238,7 +285,7 @@ function DataParts({
     if (picked === undefined) return;
     void pending.run(
       () => client.importData(pid, picked, picked.name),
-      (result) => imported(result),
+      (result) => imported(result, picked, {}),
     );
   };
 
@@ -258,11 +305,65 @@ function DataParts({
         setFiles((before) =>
           (before ?? []).map((item) => (item.name === entry.name ? entry : item)),
         );
+        // A new listing of the file: an offer to read it again goes (`fileDraft.ts`).
+        offer.listed(entry.name);
         undoUnit.keep(entry.name, { file: entry.name, column: name, from, to: unit });
         // A data reference to this column reads its values with the new unit (spec 1).
         session.revalidate();
       },
     );
+  };
+
+  // Reading a file another way imports it again. Its columns may change with it, so it is
+  // read without units; when the columns that had units in its listed entry come back as
+  // numbers (a byte order mark decides the encoding whatever was chosen), the units are sent
+  // again in the same action. Every re-read goes through here: the listed entry is found by
+  // the name the service lists, its units are kept only when `picked` is the file that
+  // listing was imported from in this window, and each answer is applied, the read's
+  // whatever the units' step does (reviews of pull request 488).
+  const readAgain = (picked: File, readAs: ReadAs) => {
+    const name = listedName(picked.name);
+    const before =
+      held.current.get(name) === picked ? files?.find((item) => item.name === name) : undefined;
+    void pending.run(
+      async () => {
+        const read = await client.importData(pid, picked, picked.name, undefined, readAs);
+        const units = read.kind === "ok" && before ? keptUnits(before, read.data) : null;
+        const again =
+          units === null ? null : await client.importData(pid, picked, picked.name, units, readAs);
+        return { read, again };
+      },
+      ({ read, again }) => {
+        imported(read, picked, readAs);
+        if (
+          read.kind === "ok" &&
+          readAs.encoding !== undefined &&
+          read.data.encoding !== readAs.encoding
+        ) {
+          writes.say(
+            `${name} starts with a byte order mark, which says how it is encoded; the encoding chosen was not used.`,
+          );
+        }
+        // The units' step: its refusal is shown, and the file stays as read.
+        if (again !== null) imported(again, picked);
+      },
+    );
+  };
+
+  const chooseReadAs = (target: DataFile, change: ReadAs) => {
+    const picked = held.current.get(target.name);
+    if (picked === undefined) {
+      setProblem(null);
+      writes.say(`To read ${target.name} another way, import it again in this window first.`);
+      return;
+    }
+    readAgain(picked, { ...readAsOf(target), ...change });
+  };
+
+  const chooseUnreadAs = (change: ReadAs) => {
+    if (unread === null) return;
+    const { picked, readAs: sent } = unread.value;
+    readAgain(picked, { ...sent, ...change });
   };
 
   const remove = (name: string) => {
@@ -276,6 +377,7 @@ function DataParts({
         }
         setProblem(null);
         setFiles(result.data);
+        offer.listed(name);
         undoUnit.listed(name);
         if (selected === name) setSelected(null);
         session.revalidate();
@@ -379,6 +481,14 @@ function DataParts({
       </nav>
       <section className="data-main" aria-labelledby="file-heading">
         <ServiceProblem result={problem} />
+        {unread === null ? null : (
+          <ReadAsChoice
+            legend={`Read ${unread.file} as`}
+            value={unread.value.readAs}
+            busy={pending.busy}
+            onChange={chooseUnreadAs}
+          />
+        )}
         {file === null ? (
           <p className="muted">Import a file to see its columns and fit a distribution to one.</p>
         ) : (
@@ -408,6 +518,15 @@ function DataParts({
                   Undo
                 </button>
               </p>
+            ) : null}
+            {file.format === "csv" ? (
+              <ReadAsChoice
+                legend="Read as"
+                encodingRef={readAsEncoding}
+                value={readAsOf(file)}
+                busy={pending.busy}
+                onChange={(change) => chooseReadAs(file, change)}
+              />
             ) : null}
             <h3 className="heading">Preview (first rows)</h3>
             {preview === undefined ? (
@@ -477,6 +596,123 @@ function DataParts({
         <RemoveDialog name={removing} onCancel={() => setRemoving(null)} onRemove={remove} />
       ) : null}
     </div>
+  );
+}
+
+/**
+ * The name the service lists a picked file under: composed (NFC), as it stores it; a
+ * decomposed name from a macOS file picker is the same file (review of pull request 488).
+ */
+function listedName(name: string): string {
+  return name.normalize("NFC");
+}
+
+/** Whether a picked file is a CSV, which can be read with an encoding and a delimiter. */
+function isCsv(name: string): boolean {
+  return name.toLowerCase().endsWith(".csv");
+}
+
+/** The largest data file the service takes (spec 3; `MAX_FILE_BYTES` in `data_files.py`). */
+const MAX_FILE_BYTES = 64 * 2 ** 20;
+
+/**
+ * Whether the refused import of `picked` can be read again another way: a CSV of at most
+ * `MAX_FILE_BYTES` whose content was refused (E189 at /file). A refused name, project,
+ * request or size is not about how the bytes are read, so no encoding or delimiter changes
+ * it. The one rule for the offer (reviews of pull request 488).
+ */
+function readsAnotherWay(result: ApiResult<unknown>, picked: File): boolean {
+  return (
+    isCsv(picked.name) &&
+    picked.size <= MAX_FILE_BYTES &&
+    result.kind === "refused" &&
+    result.error.code === "E189" &&
+    result.issues.some((item) => item.path === "/file")
+  );
+}
+
+/**
+ * The units of `before` to send again with a re-read that came back as `after`: each unit of
+ * a column `after` still has as numbers; `null` when there is none to send.
+ */
+function keptUnits(before: DataFile, after: DataFile): Record<string, string | null> | null {
+  const units: Record<string, string | null> = {};
+  for (const column of before.columns) {
+    const still = after.columns.find((item) => item.name === column.name);
+    if (column.unit !== null && still?.type === "number") units[column.name] = column.unit;
+  }
+  return Object.keys(units).length === 0 ? null : units;
+}
+
+/** The encoding and delimiter a file was read with, as a choice to read it again. */
+function readAsOf(file: DataFile): ReadAs {
+  return {
+    ...(file.encoding === null ? {} : { encoding: file.encoding }),
+    ...(file.delimiter === null ? {} : { delimiter: file.delimiter }),
+  };
+}
+
+/**
+ * How a CSV is read (issue 260): its encoding and its delimiter, each as the service read
+ * it, or "Found by the service" before any is chosen. Choosing one reads the file again.
+ * A wrong single-byte encoding gives wrong letters, not an error, so the choice sits beside
+ * the preview, where they show.
+ */
+function ReadAsChoice({
+  legend,
+  encodingRef,
+  value,
+  busy,
+  onChange,
+}: {
+  legend: string;
+  encodingRef?: Ref<HTMLSelectElement>;
+  value: ReadAs;
+  busy: boolean;
+  onChange: (change: ReadAs) => void;
+}) {
+  const id = useId();
+  const choose = (kind: keyof ReadAs) => (event: ChangeEvent<HTMLSelectElement>) => {
+    if (!busy && event.target.value !== "") onChange({ [kind]: event.target.value });
+  };
+  return (
+    <fieldset className="read-as">
+      <legend className="heading">{legend}</legend>
+      <label htmlFor={`${id}-encoding`} className="field-label">
+        Encoding
+      </label>
+      <select
+        ref={encodingRef}
+        id={`${id}-encoding`}
+        value={value.encoding ?? ""}
+        {...lock(false, busy)}
+        onChange={choose("encoding")}
+      >
+        {value.encoding === undefined ? <option value="">Found by the service</option> : null}
+        {ENCODINGS.map(([code, words]) => (
+          <option key={code} value={code}>
+            {words}
+          </option>
+        ))}
+      </select>
+      <label htmlFor={`${id}-delimiter`} className="field-label">
+        Delimiter
+      </label>
+      <select
+        id={`${id}-delimiter`}
+        value={value.delimiter ?? ""}
+        {...lock(false, busy)}
+        onChange={choose("delimiter")}
+      >
+        {value.delimiter === undefined ? <option value="">Found by the service</option> : null}
+        {DELIMITERS.map(([code, words]) => (
+          <option key={code} value={code}>
+            {words}
+          </option>
+        ))}
+      </select>
+      <p className="hint">Reading the file another way imports it again; choose its units after.</p>
+    </fieldset>
   );
 }
 
