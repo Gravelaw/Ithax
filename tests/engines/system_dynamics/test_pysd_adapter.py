@@ -23,6 +23,7 @@ from ithax.engines.system_dynamics.xmile import NAMESPACE
 from ithax.model.catalogue import SYSTEM_DYNAMICS_TYPES
 from ithax.model.loading import load_document
 from ithax.model.model import Model
+from ithax.model.sd_expressions import MAX_DEPTH
 from ithax.runs.manager import run_experiment
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -340,6 +341,12 @@ NOT_FINITE: dict[str, tuple[dict[str, Any], str, str]] = {
     ),
     "not a number hidden by max": (tank_with("max(1e308 * 10 - 1e308 * 10, 0)"), "fill", "0 s"),
     "a stock beyond the floats": (tank_with("1e308"), "level", "2 s"),
+    # Fourth review (P2 4915059851): the hidden step amount names its flow.
+    "a step amount beyond the floats": (
+        tank_with("1e308", length="20 s", time_step="10 s"),
+        "fill",
+        "0 s",
+    ),
     # Third round: an auxiliary no flow uses, at any step (P2 line 258); its id has a
     # double underscore, which PySD's Python name drops (P2 line 312).
     "unused auxiliary, records every 1 s": (
@@ -396,3 +403,41 @@ def test_the_checked_module_leaves_no_operation_unchecked(tmp_path: Path) -> Non
     )
     assert all(id(call) in wrapped for call in calls)
     assert not [node for node in ast.walk(tree) if isinstance(node, ast.BinOp)]
+
+
+# --- the fourth review of PR #486 ---------------------------------------------------------
+
+
+def test_a_thousand_components_and_a_thousand_terms_run(tmp_path: Path) -> None:
+    """P1 4915059817: c__seen_each, and any long sum, became a call nest as deep as
+    the sum, past Python's limits at 199 terms; a run of operations is now one ``fold``,
+    and c__seen_each a balanced sum."""
+    document = tank_with(" + ".join(["1"] * 1000))
+    document["components"] += [
+        {"id": f"a{index}", "type": "auxiliary", "params": {"equation": "level"}}
+        for index in range(998)
+    ]
+    outcome = run_experiment(PysdAdapter(), load(document), "base", tmp_path)
+    assert outcome.state == "done" and outcome.summary is not None
+    metric = outcome.summary["scenarios"]["default"]["metrics"]["level.value.final"]
+    assert metric["mean"] == 1 + 1000 * 3
+
+
+@pytest.mark.parametrize(
+    "nest",
+    [
+        lambda depth: "(" * depth + "level" + ")" * depth,
+        lambda depth: "abs(" * depth + "level" + ")" * depth,
+        lambda depth: "max(1, " * depth + "level" + ")" * depth,
+        lambda depth: "-" * depth + "level",
+        lambda depth: " ^ ".join(["1"] * (depth + 1)),
+    ],
+    ids=["parentheses", "calls", "two-argument calls", "minus", "powers"],
+)
+def test_the_deepest_nesting_runs_and_one_more_is_e404(nest: Any, tmp_path: Path) -> None:
+    """P2 4915059864: 64 levels passed validation, but PySD raised RecursionError
+    from 40 nested calls; the bound is now 32, which every kind of nesting runs at."""
+    outcome = run_experiment(PysdAdapter(), load(tank_with(nest(MAX_DEPTH))), "base", tmp_path)
+    assert outcome.state == "done"
+    deeper = [issue.code for issue in load_document(tank_with(nest(MAX_DEPTH + 1))).issues]
+    assert deeper == ["E404"]

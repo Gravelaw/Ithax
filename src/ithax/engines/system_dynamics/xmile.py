@@ -35,7 +35,7 @@ from ithax.model.exact import reported
 from ithax.model.model import Model
 from ithax.model.sd_expressions import SyntaxProblem, parse, render
 
-__all__ = ["NAMESPACE", "engine_name", "initial_name", "xmile_text"]
+__all__ = ["NAMESPACE", "engine_name", "initial_name", "step_name", "xmile_text"]
 
 NAMESPACE = "http://docs.oasis-open.org/xmile/ns/XMILE/v1.0"
 _TAGS = {"stock": "stock", "flow": "flow", "auxiliary": "aux"}
@@ -121,9 +121,18 @@ def _hidden(variables: ET.Element, model: Model, initials: list[tuple[str, str]]
     ET.SubElement(seen, _tag("eqn")).text = "0"
     ET.SubElement(seen, _tag("inflow")).text = "c__seen_each"
     each = ET.SubElement(variables, _tag("flow"), {"name": "c__seen_each"})
-    ET.SubElement(each, _tag("eqn")).text = " + ".join(
-        [f"{engine_name(item.id)} * 0" for item in model.components] or ["0"]
-    )
+    terms = [f"{engine_name(item.id)} * 0" for item in model.components] or ["0"]
+    ET.SubElement(each, _tag("eqn")).text = _balanced_sum(terms)
+
+
+def _balanced_sum(terms: list[str]) -> str:
+    """``terms`` added in pairs, then pairs of pairs, so the sum nests about log2 of their
+    number deep, however many components there are (fourth review of PR #486: a flat sum of
+    199 terms or more failed in the checked module)."""
+    level = terms
+    while len(level) > 1:  # bound: each pass halves the number of terms, rounding up
+        level = [f"({' + '.join(level[index : index + 2])})" for index in range(0, len(level), 2)]
+    return level[0]
 
 
 def _tag(name: str) -> str:

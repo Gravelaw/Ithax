@@ -46,7 +46,7 @@ from ithax.engines.stepped import (
     timeseries_table,
 )
 from ithax.engines.system_dynamics.checked import NotFinite, checked_source
-from ithax.engines.system_dynamics.xmile import engine_name, initial_name, xmile_text
+from ithax.engines.system_dynamics.xmile import engine_name, initial_name, step_name, xmile_text
 from ithax.files import atomic_write, atomic_write_with
 from ithax.model.catalogue import SYSTEM_DYNAMICS_TYPES
 from ithax.model.exact import to_float
@@ -279,20 +279,21 @@ def _chunk(
 def _failing_name(model: object, stopped: BaseException, columns: list[str]) -> str | None:
     """The engine name of the component whose value failed: the innermost frame of the
     traceback that is a component's function, its Python name mapped back through the
-    model's ``namespace`` (an id like ``a__b`` is ``c_a_b`` in Python); a stock's hidden
-    initial value names its stock."""
+    model's ``namespace`` (an id like ``a__b`` is not ``c_a__b`` in Python); a stock's hidden
+    initial value names its stock, and a flow's hidden step amount its flow."""
     namespace: Mapping[str, str] = getattr(model, "namespace")  # noqa: B009
     names = {python: name for name, python in namespace.items()}
     for frame in reversed(traceback.extract_tb(stopped.__traceback__)):
         name = names.get(frame.name, "")
-        if name.startswith(_INITIAL):
-            name = engine_name(name.removeprefix(_INITIAL))
+        for hidden in _HIDDEN:  # a stock's initial value, a flow's amount in one step
+            if name.startswith(hidden):
+                name = engine_name(name.removeprefix(hidden))
         if name in columns:
             return name
     return None
 
 
-_INITIAL = initial_name("")
+_HIDDEN = (initial_name(""), step_name(""))
 
 
 def not_finite_issue(

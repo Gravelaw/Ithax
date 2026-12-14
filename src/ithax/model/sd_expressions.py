@@ -61,8 +61,10 @@ FUNCTIONS: Mapping[str, int] = {
 #: Words that may not be a component id in this domain (E112): ``time`` and the functions.
 RESERVED: tuple[str, ...] = ("time", *FUNCTIONS)
 COMPARISONS: tuple[str, ...] = ("<=", ">=", "==", "!=", "<", ">")
-#: The deepest nesting of parentheses, calls, unary minus and powers a text may have.
-MAX_DEPTH = 64
+#: The deepest nesting of parentheses, calls, unary minus and powers a text may have: one
+#: PySD parses, with room to spare (fourth review of PR #486: PySD 3.14.3 raised
+#: RecursionError from 40 nested calls or powers, and from 48 unary minuses).
+MAX_DEPTH = 32
 
 
 @dataclass(frozen=True)
