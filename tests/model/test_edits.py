@@ -1,4 +1,4 @@
-"""The sixteen model edits as pure functions on a model document (spec 3 "Model edits";
+"""The model edits as pure functions on a model document (spec 3 "Model edits";
 AKS-111). The request tests of the same edits are ``tests/service/test_models.py``."""
 
 import copy

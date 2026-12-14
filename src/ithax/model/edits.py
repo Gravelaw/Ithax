@@ -1,4 +1,4 @@
-"""The sixteen model edits of spec 3 "Model edits", as pure functions on a model document.
+"""The model edits of spec 3 "Model edits", as pure functions on a model document.
 
 The interface, the MCP server and scripts change a model through one mechanism: a batch
 of edits, applied in order, all or nothing. This module applies a batch to the model file
@@ -104,7 +104,7 @@ _FIELDS: dict[str, tuple[dict[str, str], dict[str, str]]] = {
     "set_label": ({"id": _TEXT, "label": _LABEL}, {}),
 }
 
-#: The sixteen edit kinds, in the order of spec 3's table.
+#: The edit kinds, in the order of spec 3's table.
 EDIT_KINDS: tuple[str, ...] = tuple(_FIELDS)
 
 # The JSON Schema of each field kind: a pointer is "" or starts with "/" (RFC 6901).
