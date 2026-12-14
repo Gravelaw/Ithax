@@ -1,6 +1,9 @@
 """System dynamics expressions (spec 5 "System dynamics", Expressions; #438)."""
 
+import inspect
+import sys
 import tracemalloc
+from collections.abc import Callable
 
 import pytest
 from hypothesis import given
@@ -208,3 +211,35 @@ def test_every_walker_takes_a_long_flat_expression(op: str) -> None:
         tracemalloc.stop()
     assert len(written) < 300_000
     assert peak < 16 * 1024 * 1024
+
+
+#: Frames the parser may use above its caller for the deepest text it accepts. At
+#: ``MAX_DEPTH`` 32 the deepest kind, nested calls, needs about 205; at 64 it needed about
+#: 395, which under mutmut's trampolines passed Python's limit (#494). 250 leaves 45 frames
+#: of margin, so raising ``MAX_DEPTH`` again fails here, not only in the weekly mutation run.
+STACK_BUDGET = 250
+
+
+@pytest.mark.parametrize(
+    "nest",
+    [
+        lambda depth: "(" * depth + "a" + ")" * depth,
+        lambda depth: "abs(" * depth + "a" + ")" * depth,
+        lambda depth: "max(1, " * depth + "a" + ")" * depth,
+        lambda depth: "-" * depth + "a",
+        lambda depth: "a^" * depth + "a",
+    ],
+    ids=["parentheses", "calls", "two-argument calls", "minus", "powers"],
+)
+def test_the_parser_stays_within_its_stack_budget(nest: Callable[[int], str]) -> None:
+    """#494: the limit is set from the current depth, not as an absolute number, so pytest,
+    xdist and coverage, which change the caller's depth, change nothing here."""
+    limit = sys.getrecursionlimit()
+    sys.setrecursionlimit(len(inspect.stack(0)) + STACK_BUDGET)
+    try:
+        accepted = parse(nest(MAX_DEPTH))
+        refused = parse(nest(MAX_DEPTH + 1))
+    finally:
+        sys.setrecursionlimit(limit)
+    assert not isinstance(accepted, SyntaxProblem)
+    assert isinstance(refused, SyntaxProblem)
