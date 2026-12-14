@@ -21,7 +21,6 @@ from properties.profiles import examples
 _XML = st.characters(
     codec="utf-8",
     exclude_characters="\\*?:/[]'",
-    exclude_categories=("Cs",),
 ).filter(lambda char: char in "\t\n\r" or ord(char) >= 0x20)
 TITLES = st.text(_XML, min_size=1, max_size=31).filter(lambda text: text.strip() != "")
 
