@@ -25,7 +25,16 @@
  * One data request at a time: its controls are unavailable until it is answered.
  */
 import { TrashIcon, UploadSimpleIcon } from "@phosphor-icons/react";
-import { type ChangeEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  type ChangeEvent,
+  type Ref,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { ApiClient, ApiResult } from "../api/client";
 import type { ComponentType, DataFile, FitBody, Issue, Model, Project, ReadAs } from "../api/types";
 import type { Route } from "../app/router";
@@ -199,6 +208,13 @@ function DataParts({
   // file clears it (`fileDraft.ts`).
   const offer = useFileDraft<{ picked: File; readAs: ReadAs }>();
   const unread = offer.draft;
+  // A read from the offer removes the offer's select, which had the focus: it goes to the
+  // listed file's encoding (WCAG 2.4.3; review of pull request 488).
+  const readAsEncoding = useRef<HTMLSelectElement>(null);
+  const [focusReadAs, setFocusReadAs] = useState(0);
+  useEffect(() => {
+    if (focusReadAs > 0) readAsEncoding.current?.focus();
+  }, [focusReadAs]);
   const inputId = useId();
 
   useEffect(() => {
@@ -226,7 +242,7 @@ function DataParts({
         // Only a refused read offers to read again, with the choice it sent; a refused
         // unit change is about the units (review of pull request 488).
         if (read !== undefined) {
-          if (readsAnotherWay(result, picked.name)) {
+          if (readsAnotherWay(result, picked)) {
             offer.keep(listedName(picked.name), { picked, readAs: read });
           } else offer.drop();
         }
@@ -284,7 +300,7 @@ function DataParts({
   // the name the service lists, its units are kept only when `picked` is the file that
   // listing was imported from in this window, and each answer is applied, the read's
   // whatever the units' step does (reviews of pull request 488).
-  const readAgain = (picked: File, readAs: ReadAs) => {
+  const readAgain = (picked: File, readAs: ReadAs, fromOffer = false) => {
     const name = listedName(picked.name);
     const before =
       held.current.get(name) === picked ? files?.find((item) => item.name === name) : undefined;
@@ -298,6 +314,7 @@ function DataParts({
       },
       ({ read, again }) => {
         imported(read, picked, readAs);
+        if (fromOffer && read.kind === "ok") setFocusReadAs((count) => count + 1);
         if (
           read.kind === "ok" &&
           readAs.encoding !== undefined &&
@@ -326,7 +343,7 @@ function DataParts({
   const chooseUnreadAs = (change: ReadAs) => {
     if (unread === null) return;
     const { picked, readAs: sent } = unread.value;
-    readAgain(picked, { ...sent, ...change });
+    readAgain(picked, { ...sent, ...change }, true);
   };
 
   const remove = (name: string) => {
@@ -469,6 +486,7 @@ function DataParts({
             {file.format === "csv" ? (
               <ReadAsChoice
                 legend="Read as"
+                encodingRef={readAsEncoding}
                 value={readAsOf(file)}
                 busy={pending.busy}
                 onChange={(change) => chooseReadAs(file, change)}
@@ -558,14 +576,19 @@ function isCsv(name: string): boolean {
   return name.toLowerCase().endsWith(".csv");
 }
 
+/** The largest data file the service takes (spec 3; `MAX_FILE_BYTES` in `data_files.py`). */
+const MAX_FILE_BYTES = 64 * 2 ** 20;
+
 /**
- * Whether the refused import of the file `name` can be read again another way: a CSV whose
- * content was refused (E189 at /file). A refused name, project or request is not about how
- * the bytes are read, so no encoding or delimiter changes it (review of pull request 488).
+ * Whether the refused import of `picked` can be read again another way: a CSV of at most
+ * `MAX_FILE_BYTES` whose content was refused (E189 at /file). A refused name, project,
+ * request or size is not about how the bytes are read, so no encoding or delimiter changes
+ * it. The one rule for the offer (reviews of pull request 488).
  */
-function readsAnotherWay(result: ApiResult<unknown>, name: string): boolean {
+function readsAnotherWay(result: ApiResult<unknown>, picked: File): boolean {
   return (
-    isCsv(name) &&
+    isCsv(picked.name) &&
+    picked.size <= MAX_FILE_BYTES &&
     result.kind === "refused" &&
     result.error.code === "E189" &&
     result.issues.some((item) => item.path === "/file")
@@ -601,11 +624,13 @@ function readAsOf(file: DataFile): ReadAs {
  */
 function ReadAsChoice({
   legend,
+  encodingRef,
   value,
   busy,
   onChange,
 }: {
   legend: string;
+  encodingRef?: Ref<HTMLSelectElement>;
   value: ReadAs;
   busy: boolean;
   onChange: (change: ReadAs) => void;
@@ -621,6 +646,7 @@ function ReadAsChoice({
         Encoding
       </label>
       <select
+        ref={encodingRef}
         id={`${id}-encoding`}
         value={value.encoding ?? ""}
         {...lock(false, busy)}

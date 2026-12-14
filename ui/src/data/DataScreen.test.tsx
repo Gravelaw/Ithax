@@ -247,6 +247,13 @@ describe("files", () => {
     expect(form.has("delimiter")).toBe(false);
     expect(screen.queryByRole("group", { name: "Read times.csv as" })).toBeNull();
     expect(screen.getByRole("group", { name: "Read as" })).toBeVisible();
+    // The offer's select had the focus; it moves to the listed file's (WCAG 2.4.3, review
+    // of pull request 488).
+    expect(document.activeElement).toBe(
+      within(screen.getByRole("group", { name: "Read as" })).getByRole("combobox", {
+        name: "Encoding",
+      }),
+    );
   });
 
   it("drops the offer to read a refused CSV again when another file is refused", async () => {
@@ -409,21 +416,27 @@ describe("files", () => {
     expect(sent.map((request) => (request.body as FormData).has("units"))).toEqual([false, false]);
   });
 
+  // Every refusal no encoding or delimiter changes: a new one belongs in this table and in
+  // `readsAnotherWay` (reviews of pull request 488).
   it.each([
-    ["a file name the service refuses", "E184", "/file", 400],
-    ["a project that cannot be used", "E186", "", 400],
-  ])("offers no re-read for %s, which no encoding changes", async (_what, code, path, status) => {
-    // Review of pull request 488: only a refusal of the file's content (E189 at /file) is
-    // about how its bytes are read.
-    const { fake, user } = renderScreen();
-    await screen.findByText("No files imported yet.");
-    const message = "The file cannot be taken.";
-    const issues = path === "" ? [] : [issue(code, message, path)];
-    fake.answer(`POST ${DATA}`, errorBody(code, message, issues), status);
-    await user.upload(screen.getByLabelText("Import CSV or Excel"), csv());
-    expect(await screen.findByRole("alert")).toHaveTextContent(code);
-    expect(screen.queryByRole("group", { name: "Read times.csv as" })).toBeNull();
-  });
+    ["a file name the service refuses", "E184", "/file", 400, 0],
+    ["a project that cannot be used", "E186", "", 400, 0],
+    ["a file larger than 64 MiB", "E189", "/file", 400, 64 * 2 ** 20 + 1],
+  ])(
+    "offers no re-read for %s, which no encoding changes",
+    async (_what, code, path, status, size) => {
+      const { fake, user } = renderScreen();
+      await screen.findByText("No files imported yet.");
+      const message = "The file cannot be taken.";
+      const issues = path === "" ? [] : [issue(code, message, path)];
+      fake.answer(`POST ${DATA}`, errorBody(code, message, issues), status);
+      const picked = csv();
+      if (size > 0) Object.defineProperty(picked, "size", { value: size });
+      await user.upload(screen.getByLabelText("Import CSV or Excel"), picked);
+      expect(await screen.findByRole("alert")).toHaveTextContent(code);
+      expect(screen.queryByRole("group", { name: "Read times.csv as" })).toBeNull();
+    },
+  );
 
   it("asks for the file again to read a file imported elsewhere another way", async () => {
     const { fake, user } = renderScreen({ files: [entry("times.csv")] });
