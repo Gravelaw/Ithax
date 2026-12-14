@@ -1,6 +1,6 @@
 # Spec 5: Systems and Design Optimization
 
-> Version 0.8 · detailed from the spec 5 research session and its council (#104); the ten owner decisions' defaults applied on 2026-11-18 · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
+> Version 0.9 · detailed from the spec 5 research session and its council (#104); the ten owner decisions' defaults applied on 2026-11-18 · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
 
 Phase 2 adds four more ways of modelling and one layer above all engines: design optimization. That layer is what later lets a user optimize a machine across several kinds of physics.
 
@@ -80,7 +80,7 @@ Format 0.17, the next free minor format version after M19's and M20's (#234; #43
 | E410 | calculator | A block diagram does not reduce by series, parallel and k-out-of-n steps |
 | E411 | run | A system dynamics model that validation accepts is nested too deeply or is too long for the engine (PySD's parser or Python's compiler; measured with PySD 3.14.3: products of sums nested from 21 levels, a chain from 494 components that each need the next, a sum from 9,995 terms); the run stops before its first step, naming the component when it is known |
 | E421 | meaning | Chained models form a cycle |
-| E422 | meaning | A chain's member model is itself a chain, or a link names a model, metric, statistic or parameter its chain lacks |
+| E422 | meaning | A chain's member model is itself a chain or names an `experiment` its model lacks; a link names a member, metric or parameter its chain lacks; a link's value is not one value: the upstream experiment has several scenarios or a `search`, or the fed parameter is set by a downstream scenario, varied by a downstream `search`, or fed by two links |
 | E430 | study | A surrogate's run budget is below the larger of 5 per input and 10 |
 | E431 | load | A surrogate's refit does not reproduce its stored validation numbers to a relative 1e-9 |
 
@@ -189,10 +189,17 @@ From `spec-5-reliability.md`; M24. **Proposed** for the calculators' home and en
 
 **Chaining (Specified, #235; M23).** One model's output becomes another's input: a system model sets the cycle time used by a process model. From `spec-5-cosimulation.md`:
 
-- **One file** (#235). A chain is a model file with `domain: "chain"` that holds its member models and the links between them, so it runs from one file. A member is not itself a chain (E422). The keys are written at M23 with a compat test. A word that the links give a fixed meaning is reserved under E112, as `world` is in multibody, so it can never also be a member's or a component's id.
+- **One file** (#235). A chain is a model file with `domain: "chain"` that holds its member models and the links between them, so it runs from one file. A member is not itself a chain (E422). The keys are written at M23, in format 0.18, with a compat test.
 - A chain is a directed acyclic graph of models. The manager runs them in order, each as an ordinary run with its own adapter, run folder and manifest, so no adapter changes. `/v1` shows one chain run that lists its member runs.
 - In Phase 2 a link passes a scalar: a metric from the upstream `summary.json` (statistic `mean` for a replicated run) into a downstream parameter, whose unit must fit (E152). Time series pass once a downstream domain has a time-varying input (M19's source schedules, or system dynamics lookups).
 - A cycle is E421, naming the models: Ithax never iterates whole runs to a fixed point (rule 7).
+- **The keys** (format 0.18; #443). A chain file has `format_version`, `meta`, `domain: "chain"`, `models`, `links` and optional `run`, and none of a model's keys.
+  - `models`: an array of `{id, experiment, model}`. `id` is an identifier, unique in the chain (E111, E110). `model` is a whole model file, checked as one, each issue reported under `/models/<i>/model`. `experiment` is one of its experiments (E422 otherwise), with one scenario and no `search`, since a link passes one value (E422).
+  - `links`: an array of `{from: {model, metric}, to: {model, parameter}, unit?}`. `metric` is a metric of the upstream member with its statistic (`cycle.value.final`, `till.utilization`), whose mean across replications is passed (a link names no statistic: in Phase 2 the mean is implied, and a deterministic run's mean is its one value); `parameter` is a parameter of the downstream member, fed by one link only, set by none of its scenarios and varied by no `search` of its experiment, which would replace the linked value (E422).
+  - Fit (E152): a plain-number metric feeds a `number` parameter, a time metric a time `quantity`, a rate metric a rate `quantity`. A plain-number metric (every system dynamics and agent measure but `time_of_max`) feeds a `quantity` through the link's `unit`, one of spec 1's units, in which the number is read. A metric that has its own unit takes no `unit`. An `integer` parameter takes no mean.
+  - A link's `unit` that is not one of spec 1's units, text or not, `null` included, is E152; a link with no unit leaves the key out.
+  - Until chain runs are built (#444), a chain loads and validates, each member through its own adapter, issues under `/models/<i>/model`; a run of a chain is refused with E102 at `/domain`, since no engine runs the domain `chain`.
+  - Links are objects, not dotted names, so they give no word a fixed meaning and nothing is reserved under E112 (`docs/decisions/2026-12-06-chain-files.md`).
 - The downstream `manifest.json` gains `chain_inputs`: each upstream run id, model SHA-256, metric, statistic and value. An upstream run is reused when its model and experiment are unchanged.
 
 **Stepping together (Phase 3).** Two engines in step need a co-simulation master, which with step control, rollback or loop iteration is a numerical solver (rule 7). When it starts, it wraps a tool, libcosim through libcosimpy (MPL-2.0) first, after chaining has passed its acceptance row and the tool reproduces the note's two-mass benchmark. In the trial a Jacobi master with zero-order hold gained energy at every step tried, and a Gauss–Seidel one kept it.
@@ -302,9 +309,13 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 
 ## Changes in this version
 
-2026-12-14, version 0.8, M23 (#440):
+2026-12-14, version 0.9, M23 (#440):
 
 - The PySD adapter (#440, review of PR #486): it runs in whole steps (`dt` 1) so no record is lost on a long or fine grid; E409 is added, a run-time code for a value that is not finite; E123 covers a parameter an expression names whose value no float holds. Second review: E409 also covers a complex value and names the first failing step between records; time is written from the exact step. Third review: E409 covers every value the run computes (initial values, auxiliaries no flow uses, values inside an expression), each operation checked where it happens. Fourth review: expressions nest at most 32 levels (E404 above). Fifth review: E411 is added, a run-time code for a model the engine cannot take; a long sum or many components no longer multiply the depth of the checked module (`docs/decisions/2026-12-14-sd-nesting-bound-and-e411.md`).
+
+2026-12-14, version 0.8, M23 (#443):
+
+- Chain files (#443), format 0.18, the next minor after 0.17: the keys of a `chain` file, E421, E422 and E152 for links, and E100 for `domain: "chain"` in an older file ("Combining engines"). The sentence that reserved the words links give a fixed meaning under E112 is replaced: links are objects, so no word is reserved. A link names no statistic; the mean is implied. A link's `unit` reads a plain-number metric as a quantity, and is E152 on a metric with its own unit or of a dimension the parameter does not take (`docs/decisions/2026-12-06-chain-files.md`). Review of PR #495: E422 also covers a `search` upstream, or a downstream `search` that varies the fed parameter; a link `unit` that is not text is E152; until #444 a chain validates member by member and a run of one is E102. The E422 row lists every chain case and no longer names a statistic.
 
 2026-12-06, version 0.7, M23 (#438):
 

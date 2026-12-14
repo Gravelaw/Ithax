@@ -324,6 +324,8 @@ class LocalTarget:
         if loaded.model is None:
             raise RunRefused(loaded.issues)
         model = loaded.model
+        if model.chain is not None:
+            raise RunRefused((CHAIN_NOT_RUN,))
         chosen = model.run.target if target is None else target
         remote = self.remote if chosen == "remote" else None
         target_issue = None if remote else _target_issue(chosen, requested=target is not None)
@@ -348,6 +350,18 @@ class LocalTarget:
         if unusable is not None:
             raise RunRefused((unusable,))
         return remote.new_run(workers, local=local)
+
+
+#: A chain loads and validates, but no engine runs one until chain runs are built (spec 5
+#: "Combining engines"; review of PR #495: it reached the engine choice and failed there).
+CHAIN_NOT_RUN = Issue(
+    code="E102",
+    component=None,
+    path=pointer("domain"),
+    message="This build of Ithax validates a chain but cannot run one yet: no engine runs the "
+    "domain 'chain'.",
+    hint="Run each member model on its own until chain runs are available.",
+)
 
 
 class LocalRun:
