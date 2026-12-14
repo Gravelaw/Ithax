@@ -242,9 +242,10 @@ def test_e422_a_downstream_scenario_that_sets_the_linked_parameter() -> None:
 # --- the first review of PR #495 ---------------------------------------------------------
 
 
-@pytest.mark.parametrize("unit", [[], {}, ["min"], 5, True])
+@pytest.mark.parametrize("unit", [[], {}, ["min"], 5, True, None])
 def test_e152_a_link_unit_that_is_not_text(unit: object) -> None:
-    """P1 4914732537: a ``unit`` of [] or {} made the loader raise TypeError."""
+    """P1 4914732537: a ``unit`` of [] or {} made the loader raise TypeError; ``null`` is a
+    value too, not the key left out (second review)."""
     document = chain(link("cafe", "till.utilization", "learning", "pace", unit=unit))
     assert codes(document) == [("E152", "/links/0/unit")]
 

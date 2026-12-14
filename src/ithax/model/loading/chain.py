@@ -35,6 +35,9 @@ from ithax.model.validation.experiments import metric_kind, metric_problem
 
 __all__ = ["load_chain"]
 
+#: A link's ``unit`` when the key is left out; ``"unit": null`` is a value, E152 like any
+#: other that is not a unit (review of PR #495).
+_ABSENT = object()
 #: What a metric of each kind is as a quantity, when its link gives no unit.
 _KIND_DIMENSION = {MeasureKind.TIME: Dimension.TIME, MeasureKind.RATE: Dimension.RATE}
 
@@ -154,7 +157,7 @@ def _links(
         if source in failed or target in failed:
             continue
         found = _link_issues(
-            index + 1, members, source, metric, target, parameter, item.get("unit")
+            index + 1, members, source, metric, target, parameter, item.get("unit", _ABSENT)
         )
         if not found and (target, parameter) in fed:
             found = [
@@ -298,7 +301,7 @@ def _fit_issues(
     """E152 unless the metric fits the parameter (spec 5: "whose unit must fit")."""
     at = ("links", number - 1)
     takes = Dimension.TIME if parameter_unit is None else PHASE_1_UNITS[parameter_unit]
-    if unit is not None and (
+    if unit is not _ABSENT and (
         kind is not MeasureKind.NUMBER or not isinstance(unit, str) or unit not in PHASE_1_UNITS
     ):
         reason = (
@@ -315,10 +318,10 @@ def _fit_issues(
                 "Remove 'unit' or correct it.",
             )
         ]
-    if parameter_type == "number" and kind is MeasureKind.NUMBER and unit is None:
+    if parameter_type == "number" and kind is MeasureKind.NUMBER and unit is _ABSENT:
         return []
     if parameter_type == "quantity":
-        given = _KIND_DIMENSION.get(kind) if unit is None else PHASE_1_UNITS[str(unit)]
+        given = _KIND_DIMENSION.get(kind) if unit is _ABSENT else PHASE_1_UNITS[str(unit)]
         if given is takes:
             return []
     return [
