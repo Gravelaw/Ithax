@@ -289,6 +289,29 @@ def test_an_import_and_a_removal_send_a_data_event_with_their_client(client: Tes
         }
 
 
+def test_a_unit_change_sends_a_data_event_and_a_refused_one_none(client: TestClient) -> None:
+    """#266 with #261: a unit change lists the file anew for every open screen."""
+    pid = new_project(client)
+    assert import_file(client, pid, "a.csv", b"x\n1\n", None).status_code == 200
+    with client.websocket_connect(f"{WS_URL}/v1/projects/{pid}/events") as socket:
+        socket.send_text(json.dumps({"token": TOKEN}))
+        assert socket.receive_json()["type"] == "model"
+        refused = client.patch(f"/v1/projects/{pid}/data/a.csv", json={"units": {"y": "h"}})
+        assert refused.status_code == 400
+        changed = client.patch(
+            f"/v1/projects/{pid}/data/A.csv",
+            json={"units": {"x": "min"}},
+            headers={"X-Client": "ui"},
+        )
+        assert changed.status_code == 200, changed.text
+        assert socket.receive_json() == {
+            "type": "data",
+            "file": "a.csv",
+            "change": "units",
+            "client": "ui",
+        }
+
+
 def test_a_refused_import_or_removal_sends_no_data_event(client: TestClient) -> None:
     pid = new_project(client)
     with client.websocket_connect(f"{WS_URL}/v1/projects/{pid}/events") as socket:

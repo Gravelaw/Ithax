@@ -97,8 +97,9 @@ class ProjectEvents:
         self.publish(pid, {"type": "model", "revision": revision, "client": client})
 
     def data_changed(self, pid: str, file: str, change: str, client: str) -> None:
-        """A data file of ``pid``, ``file`` as stored, that ``client`` has ``imported`` or
-        ``removed`` (#266): every screen reads the project's data again."""
+        """A data file of ``pid``, ``file`` as stored, that ``client`` has ``imported``,
+        ``removed`` or changed the ``units`` of (#266): every screen reads the project's data
+        again."""
         self.publish(pid, {"type": "data", "file": file, "change": change, "client": client})
 
     def run_changed(self, pid: str, run_id: str, state: str) -> None:

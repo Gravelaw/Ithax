@@ -4,10 +4,10 @@
  *
  * - **Files.** Import a CSV or Excel file (`POST .../data`, multipart), list them
  *   (`GET .../data`) and remove one (`DELETE .../data/{file}`). A number column's time unit
- *   is chosen in the columns table; choosing one imports the file again with its units,
- *   which needs the file picked in this window (the service keeps the bytes, not a way to
- *   send them back). The preview is the import's answer, so it is shown for files imported
- *   in this window.
+ *   is chosen in the columns table; choosing one changes it in the column index
+ *   (`PATCH .../data/{file}`; issue 261), the file not imported again, and the change can
+ *   be undone. The preview is the import's answer, so it is shown for files imported in
+ *   this window.
  * - **Fit.** `POST .../data/{file}/fit` lists the candidates best first with "how well it
  *   fits" (the Kolmogorov–Smirnov statistic, 0 best); a histogram of the column (the fit's
  *   `histogram`) draws the chosen candidate's curve, with the same numbers as a table.
@@ -49,6 +49,7 @@ import { Dialog } from "../components/Dialog";
 import { ServiceProblem } from "../components/ServiceProblem";
 import { usePendingRequest } from "../components/usePendingRequest";
 import { unitWords } from "../results/display";
+import { useFileDraft } from "./fileDraft";
 
 /** The settings that are a service or process time: the question of flows B7b is asked. */
 export const WORK_TIMES: readonly (readonly [string, string])[] = [
@@ -191,10 +192,13 @@ function DataParts({
   const [column, setColumn] = useState<string | null>(null);
   const [fit, setFit] = useState<FitShown | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
-  // The files picked in this window, by name, so a unit can be changed by importing again;
-  // and the first rows each import answered with.
-  const held = useRef(new Map<string, File>());
+  // The first rows each import answered with.
   const [previews, setPreviews] = useState(new Map<string, (number | string | null)[][]>());
+  // The last unit changed, so it can be undone; any other listing of its file (an import,
+  // a removal) clears it, so Undo never sends a unit read from an older listing (review of
+  // pull request 490; `fileDraft.ts`).
+  const undoUnit = useFileDraft<UnitChange>();
+  const unitChange = undoUnit.draft?.value ?? null;
   const inputId = useId();
 
   // The listing, read again on every `data` event (issue 266): an import or removal in
@@ -206,26 +210,34 @@ function DataParts({
       if (!live) return;
       // A listing equal to the one shown is kept as it is: a fit belongs to its listing, and
       // a data event for this window's own import must not drop it (the e2e fit, issue 266).
-      if (result.kind === "ok")
+      if (result.kind === "ok") {
         setFiles((before) => (sameListing(before, result.data) ? before : result.data));
-      else setListProblem(result);
+        // A unit's Undo stays while its file is listed as the change left it: another
+        // window's import or unit change of the file takes it away (issue 266).
+        undoUnit.relisted((name, change) =>
+          sameListing(
+            [change.entry],
+            result.data.filter((item) => item.name === name),
+          ),
+        );
+      } else setListProblem(result);
     });
     return () => {
       live = false;
     };
-  }, [client, pid, dataChanges]);
+  }, [client, pid, dataChanges, undoUnit.relisted]);
 
   const file = files?.find((item) => item.name === selected) ?? files?.[0] ?? null;
 
   const imported = useCallback(
-    (result: ApiResult<DataFile & { preview: (number | string | null)[][] }>, picked: File) => {
+    (result: ApiResult<DataFile & { preview: (number | string | null)[][] }>) => {
       if (result.kind !== "ok") {
         setProblem(result);
         return;
       }
       setProblem(null);
       const { preview, ...entry } = result.data;
-      held.current.set(entry.name, picked);
+      undoUnit.listed(entry.name);
       setPreviews((before) => new Map(before).set(entry.name, preview));
       setFiles((before) => {
         const list = before ?? [];
@@ -237,7 +249,7 @@ function DataParts({
       // A data reference to this file is checked again (spec 1 E162).
       session.revalidate();
     },
-    [session],
+    [session, undoUnit.listed],
   );
 
   const importPicked = (event: ChangeEvent<HTMLInputElement>) => {
@@ -246,24 +258,30 @@ function DataParts({
     if (picked === undefined) return;
     void pending.run(
       () => client.importData(pid, picked, picked.name),
-      (result) => imported(result, picked),
+      (result) => imported(result),
     );
   };
 
+  // A unit is changed in the column index alone (issue 261): the file is not imported
+  // again, so it need not be picked in this window. The change can be undone.
   const changeUnit = (target: DataFile, name: string, unit: string | null) => {
-    const picked = held.current.get(target.name);
-    if (picked === undefined) {
-      setProblem(null);
-      writes.say(`To change a unit, import ${target.name} again in this window first.`);
-      return;
-    }
-    const units: Record<string, string | null> = {};
-    for (const item of target.columns) {
-      if (item.type === "number") units[item.name] = item.name === name ? unit : item.unit;
-    }
+    const from = target.columns.find((item) => item.name === name)?.unit ?? null;
     void pending.run(
-      () => client.importData(pid, picked, target.name, units),
-      (result) => imported(result, picked),
+      () => client.changeUnits(pid, target.name, { [name]: unit }),
+      (result) => {
+        if (result.kind !== "ok") {
+          setProblem(result);
+          return;
+        }
+        setProblem(null);
+        const entry = result.data;
+        setFiles((before) =>
+          (before ?? []).map((item) => (item.name === entry.name ? entry : item)),
+        );
+        undoUnit.keep(entry.name, { file: entry.name, column: name, from, to: unit, entry });
+        // A data reference to this column reads its values with the new unit (spec 1).
+        session.revalidate();
+      },
     );
   };
 
@@ -277,8 +295,8 @@ function DataParts({
           return;
         }
         setProblem(null);
-        held.current.delete(name);
         setFiles(result.data);
+        undoUnit.listed(name);
         if (selected === name) setSelected(null);
         session.revalidate();
       },
@@ -395,6 +413,22 @@ function DataParts({
               onChoose={setColumn}
               onUnit={(name, unit) => changeUnit(file, name, unit)}
             />
+            {unitChange !== null && unitChange.file === file.name ? (
+              <p className="hint" role="status">
+                The unit of <span className="mono">{unitChange.column}</span> is now{" "}
+                {unitWordsOr(unitChange.to)}, was {unitWordsOr(unitChange.from)}.{" "}
+                <button
+                  type="button"
+                  className="secondary small-button"
+                  aria-disabled={pending.busy || undefined}
+                  onClick={() => {
+                    if (!pending.busy) changeUnit(file, unitChange.column, unitChange.from);
+                  }}
+                >
+                  Undo
+                </button>
+              </p>
+            ) : null}
             <h3 className="heading">Preview (first rows)</h3>
             {preview === undefined ? (
               <p className="muted">
@@ -469,6 +503,21 @@ function DataParts({
 /** Whether two listings of the project's files are the same, entry by entry. */
 export function sameListing(before: DataFile[] | null, after: DataFile[]): boolean {
   return before !== null && JSON.stringify(before) === JSON.stringify(after);
+}
+
+/** A unit in words, or that the column holds plain numbers. */
+function unitWordsOr(unit: string | null): string {
+  return unit === null ? "no unit (plain numbers)" : unitWords(unit);
+}
+
+/** A unit changed in the column index: the file, the column, and the units before and after. */
+interface UnitChange {
+  file: string;
+  column: string;
+  from: string | null;
+  to: string | null;
+  /** The file as the change left it listed. */
+  entry: DataFile;
 }
 
 function RemoveDialog({
