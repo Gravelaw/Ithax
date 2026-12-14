@@ -34,6 +34,7 @@ import threading
 from collections.abc import Callable, Mapping, Sequence
 from fractions import Fraction
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Protocol
 
 import pytest
@@ -396,11 +397,17 @@ def shared_long_runs(
         return as_samples(read_json_file(cache))
 
 
+def is_xdist_worker(config: object) -> bool:
+    """Whether this session is a pytest-xdist worker: only a worker's config has
+    ``workerinput`` (as ``tests/xdist_routes.py`` tells). Not ``PYTEST_XDIST_WORKER``, which
+    a pytest started inside a worker inherits (review of #510)."""
+    return getattr(config, "workerinput", None) is not None
+
+
 @pytest.fixture(scope="module")
 def long_runs(tmp_path_factory: pytest.TempPathFactory, pytestconfig: pytest.Config) -> Samples:
     """The line and the warehouse at 300 replications, built once for the session."""
-    worker = getattr(pytestconfig, "workerinput", None) is not None
-    return shared_long_runs(tmp_path_factory, worker)
+    return shared_long_runs(tmp_path_factory, is_xdist_worker(pytestconfig))
 
 
 def test_the_theory_is_the_one_each_file_states() -> None:
@@ -452,7 +459,7 @@ class Factory:
 
 
 def test_under_xdist_the_samples_are_built_once_and_read_by_the_other_workers(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
     """#497: the first worker builds and writes them; the next reads them, equal."""
     built: list[str] = []
@@ -496,3 +503,13 @@ def test_samples_read_back_must_have_the_built_shape() -> None:
         with pytest.raises(AssertionError):
             as_samples(bad)
     assert len(samples_key()) == 16 and samples_key() == samples_key()
+
+
+def test_a_worker_is_told_by_its_config_not_by_an_inherited_variable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The second review of #510: with ``PYTEST_XDIST_WORKER`` set, a config without
+    ``workerinput`` is no worker, and one with it is."""
+    monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
+    assert not is_xdist_worker(SimpleNamespace())
+    assert is_xdist_worker(SimpleNamespace(workerinput={}))
