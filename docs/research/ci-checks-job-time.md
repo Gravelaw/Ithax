@@ -1,0 +1,147 @@
+# How long the `checks` job takes, and why (#497)
+
+## Question
+
+`checks (3.12)` reached the job's 20-minute limit on green PRs (#497), and #497 read it as
+Python 3.12 running the suite about 1.5 times slower than 3.13 under coverage. It asked
+whether coverage's tracer is the cause on 3.12 (where 3.13 might use `sys.monitoring`), and
+whether `COVERAGE_CORE=sysmon` would help. #501 raised the limit to 30 minutes (merged
+2026-12-14; `docs/decisions/2026-12-14-checks-job-timeout-30.md`); this note measures the
+time.
+
+## What was measured
+
+All measurements on 2026-12-14. CI numbers come from the GitHub Actions API and the job logs
+of `main`. The local numbers come from a 4-core cloud container, with coverage 7.17.3 and
+`pytest -n 4`. The Pythons were CPython 3.12.13 (from `uv python install`) and 3.13.18.
+
+### 1. CI on `main`: the slower Python changes from run to run
+
+The pytest line of `scripts/check.sh` (`pytest -n auto --cov=ithax ...`), from eight
+successful `checks` runs on `main`, from run 47645769610 to run 49356745209. Each time is the last "N passed in Ns" line before the
+sshd stage in the job's log, read with `gh api` from `actions/jobs/<job>/logs`. Each run's
+head is from `actions/runs/<run>`:
+
+| Run | Head | Tests | 3.12 | 3.13 |
+|---|---|---|---|---|
+| 49356745209 | da12a0cc | 6,900 | 681 s | 1,047 s |
+| 49342394658 | 9e920d06 | 6,896 | 782 s | 1,030 s |
+| 49329555574 | 8280f9a3 | 6,835 | 994 s | 1,043 s |
+| 49329362331 | c66b917f | 6,769 | 502 s | 809 s |
+| 49313296832 | b0177aaf | 6,741 | 504 s | 575 s |
+| 49306638832 | 4dd93d9b | 6,723 | 616 s | 568 s |
+| 49164902300 | 2de27bec | 6,720 | 893 s | 471 s |
+| 47645769610 | bbf51e99 | 6,718 | 919 s | 844 s |
+
+3.13 was the slower of the two in five of the eight runs. The same job on the same tests can
+differ by more than half again. Run 49349544279 (#496 at 446659a) ran `checks (3.12)` twice.
+The first attempt (job 151866944004) took "6900 passed in 1159.32s" and the second (job
+151882633309) "6900 passed in 711.75s": the same Python, head and tests, a factor of 1.63.
+The 1.5 factor in #497 comes from one PR head (#496 at 446659a): 3.12's pytest
+took 1,159 s, and the job was then cancelled in the sshd stage, while 3.13 took 729 s. That
+lies inside the spread above, so it is runner variation, not a property of 3.12. In two
+later `main` runs, 49362561997 and 49362632498, 3.12 was the slower one: its
+`checks (3.12)` jobs were cancelled at 20.25 and 20.23 minutes, and `checks (3.13)` passed
+in 11.6 and 13.0 minutes.
+
+### 2. Coverage's cost, by Python
+
+`tests/model` alone is CPU-bound (2,815 tests, no subprocesses). The command was
+`<venv>/bin/python -m pytest -n 4 -q -p no:cacheprovider tests/model`, with
+`--cov=ithax --cov-report=` added for the coverage column. Here `<venv>` is `.venv` (3.13) or
+`.venv312` (3.12, made with `UV_PROJECT_ENVIRONMENT=.venv312 uv sync --locked --extra dev -p 3.12`).
+The figures are the "passed in" times, listed in the order the runs were made:
+
+| Python | Without coverage | With `--cov=ithax` (branch) | Cost |
+|---|---|---|---|
+| 3.12.13 | 11.75 s, 9.94 s | 17.81 s, 15.63 s | +52 %, +57 % |
+| 3.13.18 | 10.06 s, 8.85 s | 15.32 s, 13.47 s | +52 %, +52 % |
+
+Coverage costs about half again on both Pythons. 3.12 is 12 to 17 % slower than 3.13 with or
+without it. `tests/model`, `tests/engines` and `tests/runs` together took 263 s without and
+265 s with coverage on 3.12, and 272 s without and 231 s with it on 3.13. That was the same
+command with those three folders, and "4369 passed" each time. Waits
+on subprocesses dominate that wider subset, so coverage disappears into its noise.
+
+### 3. `COVERAGE_CORE=sysmon` is not available
+
+With `branch = true` (`[tool.coverage.run]`, gated at 99 % of lines and branches), coverage
+7.17.3 refuses `sysmon` on both 3.12 and 3.13. It warns "Can't use core=sysmon:
+sys.monitoring can't measure branches in this version, using default core" (`no-sysmon`). The
+suite's `filterwarnings = ["error"]` turns that warning into an error. Branch coverage through
+`sys.monitoring` needs Python 3.14, so today both CI Pythons use the C tracer (`ctrace`).
+
+### 4. Where the wall time goes
+
+`.venv/bin/python -m pytest -n auto -q -p no:cacheprovider --durations=25`, on 3.13 without
+coverage, in #501's tree before it merged:
+"6985 passed in 444.14s". The longest items are:
+
+- 79 s: the setup of `test_each_example_agrees_with_its_theory_at_300_replications`, whose
+  module fixture `long_runs` runs 300 replications of the two examples gated at 300
+  replications (the three-machine line and the warehouse; the coffee shop's M/M/1 theory,
+  `COFFEE_SHOP_THEORY`, is gated at 30 replications in another test) with
+  `workers = min(4, cpus)` processes.
+- 10 to 16 s each: seven benchmarks (`test_benchmark[...]`, `test_spec_5_benchmark`), two
+  template reproductions, the scenario-search theory check and the licence property.
+- 11 to 13 s each: five remote-target stall and failure tests, which wait on bounded stops
+  by design.
+- 8 to 15 s each: three PySD scale tests (a million steps, a thousand components, the E411
+  chain).
+
+Under `-n auto` that fixture is not built once. pytest-xdist's default `--dist load` sends
+its 14 items to several workers, and each of those workers builds the module fixture again,
+each with its own pool of 4 processes. Measured here at ba65f97 with
+`.venv/bin/python -m pytest tests/engines/process/test_example_models.py -k 300_replications --durations=5 -q -p no:cacheprovider`:
+
+- serially, one setup of 32.89 s, and "14 passed, 35 deselected in 33.59s";
+- with `-n 4` added, four setups of 125.6 to 125.8 s, one per worker, and "14 passed in
+  131.27s". The fixture was built four times, with 16 processes on 4 cores.
+
+So the fixture costs four builds instead of one. Under `-n auto` in the full suite, those
+builds compete with every other test for the same 4 cores.
+
+## Findings
+
+1. The job's time is not a 3.12 problem. Either Python can be the slower one, and green runs
+   reach about 18 minutes on both (`docs/decisions/2026-12-14-checks-job-timeout-30.md`).
+2. Coverage costs about +50 % of CPU-bound test time on both Pythons, and nothing measurable
+   on the wait-bound tests. `COVERAGE_CORE=sysmon` cannot be used while branch coverage is
+   gated, until CI runs Python 3.14.
+3. Runner variation (a factor of 1.63 between two attempts of the same job, head and Python)
+   is larger than any difference between the Pythons.
+4. The longest single item is the 300-replication example fixture: one build of about 33 s
+   serially, but built once per worker under `-n 4`, with 4 processes each (four builds of
+   126 s here). The benchmarks, templates, the scenario-search theory check and the licence
+   property (10 to 16 s each) and
+   the bounded remote waits (11 to 13 s each) come next.
+
+## Options
+
+- Keep the 30-minute limit of #501, and report a green `checks` run on `main` over
+  25 minutes on #497. This needs no work.
+- Build the 300-replication fixture once per run instead of once per worker, which leaves
+  the test's statistics as they are. Proposed in #510, with the cache below:
+  - `@pytest.mark.xdist_group` with `--dist loadgroup` does not work with the pinned pytest
+    9.2.0 and pytest-xdist 3.8.0. xdist marks a group by rewriting `item._nodeid`, but
+    pytest 9.2's `Node.nodeid` returns `str(self._id)`, so no group forms. With the mark
+    and `-n 4 --dist loadgroup`, the 14 items still had four setups (133.4 to 134.1 s) and
+    took "14 passed in 140.53s".
+  - `--dist loadscope` keeps a module's tests on one worker. The second review of #504 saw
+    it put all 14 items on one worker. It schedules the whole suite by module, and its effect
+    on the suite's total time is not measured.
+  - A session-scoped fixture is also built once per worker, so a cache has to be shared
+    between workers. #510 proposes this: the first worker builds the samples under an `fcntl`
+    lock in `tmp_path_factory.getbasetemp().parent` and the others read them, with a
+    decision record of its own. Measured there
+    on Python 3.12.13: the 14 items under `-n 4` went from "14 passed in 120.59s" to "14
+    passed in 35.09s". The suite as `scripts/check.sh` runs it went from "7015 passed in
+    521.99s" to "7019 passed in 479.57s", one run each.
+  - Splitting it into per-example module fixtures would not help, since each would still be
+    built in every worker that got one of its items.
+- Run the benchmarks and templates without coverage in a job of their own. Coverage of
+  `src` already comes from the unit tests. This would change `scripts/check.sh` and the
+  gate, so it needs an owner decision.
+- Use `sysmon` when CI moves to Python 3.14, where it measures branches.
+
+Each other option is its own issue if the orchestrating session wants it.
