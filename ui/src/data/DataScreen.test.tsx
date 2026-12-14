@@ -384,6 +384,47 @@ describe("files", () => {
     expect(screen.queryByRole("group", { name: /^Read zeit/ })).toBeNull();
   });
 
+  it("sends no units when another file picked under a listed name is read from the offer", async () => {
+    // Review of pull request 488: the listed units belong to the bytes they were imported
+    // with, not to another file of the same name.
+    const { fake, user } = renderScreen();
+    await screen.findByText("No files imported yet.");
+    await importFile(user);
+    await user.selectOptions(screen.getByRole("combobox", { name: "Unit of minutes" }), "min");
+    await waitFor(() => expect(fake.requested("POST", DATA)).toHaveLength(2));
+    const message = "The file is not UTF-8 text.";
+    fake.answer(`POST ${DATA}`, errorBody("E189", message, [issue("E189", message, "/file")]), 400);
+    const other = new File(["minutes\n1\n"], "times.csv", { type: "text/csv" });
+    await user.upload(screen.getByLabelText("Import CSV or Excel"), other);
+    const choice = await screen.findByRole("group", { name: "Read times.csv as" });
+    fake.on(`POST ${DATA}`, () => ({
+      status: 200,
+      body: { ...entry("times.csv"), preview: [["Mon", 1]] },
+    }));
+    await user.selectOptions(within(choice).getByRole("combobox", { name: "Encoding" }), "utf-8");
+    await waitFor(() => expect(fake.requested("POST", DATA)).toHaveLength(4));
+    await screen.findByRole("heading", { name: "times.csv" });
+    const sent = fake.requested("POST", DATA).slice(2);
+    expect(sent.map((request) => (request.body as FormData).get("file"))).toEqual([other, other]);
+    expect(sent.map((request) => (request.body as FormData).has("units"))).toEqual([false, false]);
+  });
+
+  it.each([
+    ["a file name the service refuses", "E184", "/file", 400],
+    ["a project that cannot be used", "E186", "", 400],
+  ])("offers no re-read for %s, which no encoding changes", async (_what, code, path, status) => {
+    // Review of pull request 488: only a refusal of the file's content (E189 at /file) is
+    // about how its bytes are read.
+    const { fake, user } = renderScreen();
+    await screen.findByText("No files imported yet.");
+    const message = "The file cannot be taken.";
+    const issues = path === "" ? [] : [issue(code, message, path)];
+    fake.answer(`POST ${DATA}`, errorBody(code, message, issues), status);
+    await user.upload(screen.getByLabelText("Import CSV or Excel"), csv());
+    expect(await screen.findByRole("alert")).toHaveTextContent(code);
+    expect(screen.queryByRole("group", { name: "Read times.csv as" })).toBeNull();
+  });
+
   it("asks for the file again to read a file imported elsewhere another way", async () => {
     const { fake, user } = renderScreen({ files: [entry("times.csv")] });
     await screen.findByRole("heading", { name: "times.csv" });

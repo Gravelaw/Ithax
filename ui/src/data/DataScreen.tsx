@@ -226,8 +226,9 @@ function DataParts({
         // Only a refused read offers to read again, with the choice it sent; a refused
         // unit change is about the units (review of pull request 488).
         if (read !== undefined) {
-          if (isCsv(picked.name)) offer.keep(listedName(picked.name), { picked, readAs: read });
-          else offer.drop();
+          if (readsAnotherWay(result, picked.name)) {
+            offer.keep(listedName(picked.name), { picked, readAs: read });
+          } else offer.drop();
         }
         return;
       }
@@ -280,11 +281,13 @@ function DataParts({
   // read without units; when the columns that had units in its listed entry come back as
   // numbers (a byte order mark decides the encoding whatever was chosen), the units are sent
   // again in the same action. Every re-read goes through here: the listed entry is found by
-  // the name the service lists, and each answer is applied, the read's whatever the units'
-  // step does (reviews of pull request 488).
+  // the name the service lists, its units are kept only when `picked` is the file that
+  // listing was imported from in this window, and each answer is applied, the read's
+  // whatever the units' step does (reviews of pull request 488).
   const readAgain = (picked: File, readAs: ReadAs) => {
     const name = listedName(picked.name);
-    const before = files?.find((item) => item.name === name);
+    const before =
+      held.current.get(name) === picked ? files?.find((item) => item.name === name) : undefined;
     void pending.run(
       async () => {
         const read = await client.importData(pid, picked, picked.name, undefined, readAs);
@@ -553,6 +556,20 @@ function listedName(name: string): string {
 /** Whether a picked file is a CSV, which can be read with an encoding and a delimiter. */
 function isCsv(name: string): boolean {
   return name.toLowerCase().endsWith(".csv");
+}
+
+/**
+ * Whether the refused import of the file `name` can be read again another way: a CSV whose
+ * content was refused (E189 at /file). A refused name, project or request is not about how
+ * the bytes are read, so no encoding or delimiter changes it (review of pull request 488).
+ */
+function readsAnotherWay(result: ApiResult<unknown>, name: string): boolean {
+  return (
+    isCsv(name) &&
+    result.kind === "refused" &&
+    result.error.code === "E189" &&
+    result.issues.some((item) => item.path === "/file")
+  );
 }
 
 /**
