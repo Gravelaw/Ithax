@@ -110,6 +110,8 @@ def host_problem(destination: object, python: object, folder: object) -> str | N
         return "the Python command is not a path or a program name"
     if not isinstance(folder, str) or not folder or "\n" in folder or "\0" in folder:
         return "the folder is not a path"
+    if folder.startswith("-"):  # the host's argument parser would read it as an option
+        return "the folder starts with '-'"
     return None
 
 

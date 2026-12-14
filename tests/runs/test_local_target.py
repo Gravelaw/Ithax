@@ -239,7 +239,7 @@ def test_remote_and_cluster_are_refused_with_e172_and_no_folder(tmp_path: Path, 
     assert f"'{where}'" in issue.message
     # M22 (#434): 'remote' runs once a remote host is configured; 'cluster' not yet.
     if where == "remote":
-        assert "not configured" in issue.message and "Settings" in issue.hint
+        assert "not configured" in issue.message and "restart" in issue.hint
     else:
         assert "not available on this build" in issue.message
     assert "E172" in str(refusal)
