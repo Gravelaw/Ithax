@@ -1,5 +1,6 @@
 """The well-mixed Mesa model and the ``agent`` adapter (spec 5 "Agent-based models"; #441)."""
 
+import itertools
 import math
 import threading
 import time
@@ -13,6 +14,7 @@ import pytest
 from ithax.engines.adapter import Progress
 from ithax.engines.agent.adapter import MesaAdapter
 from ithax.engines.agent.wellmixed import (
+    CHECK_INTERVAL_S,
     Cancelled,
     Population,
     Transition,
@@ -91,50 +93,84 @@ def test_recorded_samples_at_zero_and_every_interval() -> None:
     assert found[("people", "i")][0] == 10.0
 
 
-def test_recorded_stops_when_cancelled() -> None:
+class FakeClock:
+    """A clock that moves on by ``per_read`` each time it is read."""
+
+    def __init__(self, per_read: float) -> None:
+        self.now = 0.0
+        self.per_read = per_read
+
+    def __call__(self) -> float:
+        self.now += self.per_read
+        return self.now
+
+
+def test_cancel_is_asked_before_building_and_before_each_step() -> None:
+    """With a clock that never moves, the only asks are the ones before building and
+    before each step; a run asked to stop then stops at once."""
     asked: list[int] = []
 
     def cancelled() -> bool:
         asked.append(1)
         return len(asked) > 3
 
-    model = WellMixed([PEOPLE], [RECOVERY], 0.1, agent_generator(1, 0), cancelled)
+    model = WellMixed([PEOPLE], [RECOVERY], 0.1, agent_generator(1, 0), cancelled, lambda: 0.0)
+    assert len(asked) == 1
     assert recorded(model, 10, 300) is None
-    assert len(asked) == 4  # once while creating the agents, then before each step
+    assert len(asked) == 4  # building, then before each of three steps
 
 
-@pytest.mark.parametrize("stage", ["building", "stepping"])
-def test_a_large_population_stops_within_a_second(stage: str) -> None:
-    """Review of PR #509: ``cancel`` was asked every 100 steps, and a run of 1,000,000
-    agents took 27.6 s to stop; it is now asked before each step and every
-    ``CHECK_AGENTS`` agents, while the agents are created and while they step."""
+def test_cancel_is_asked_at_least_every_interval_by_the_clock() -> None:
+    """Review of PR #509: a fixed number of agents is not a fixed time. Within a build and
+    within a step, ``cancelled`` is asked whenever ``CHECK_INTERVAL_S`` has passed on the
+    clock, which is read every ``CLOCK_AGENTS`` agents: with a clock moving 0.05 s per read,
+    no two asks are more than one reading past the interval apart."""
+    clock = FakeClock(0.05)
+    times: list[float] = []
+
+    def cancelled() -> bool:
+        times.append(clock.now)
+        return False
+
+    people = Population("people", 50_000, ("s", "i"), {"s": 50_000})
+    model = WellMixed(
+        [people],
+        [Transition("people", "s", "i", 0.1, None)],
+        1.0,
+        agent_generator(1, 0),
+        cancelled,
+        clock,
+    )
+    model.step()
+    gaps = [later - earlier for earlier, later in itertools.pairwise(times)]
+    assert len(times) > 10
+    assert max(gaps) <= CHECK_INTERVAL_S + clock.per_read + 1e-9
+
+
+def test_a_large_population_stops_within_a_second() -> None:
+    """Review of PR #509, on the real clock: a cancel during a step of 1,000,000 agents
+    stops it within ``CHECK_INTERVAL_S`` plus a margin of one second for a slow runner
+    under coverage (``cancel`` was once asked every 100 steps, and took 27.6 s)."""
     people = Population("people", 1_000_000, ("s", "i"), {"s": 1_000_000})
-    move = Transition("people", "s", "i", 0.1, None)
-    if stage == "building":
-        started = time.monotonic()
-        with pytest.raises(Cancelled):  # cancelled 0.2 s in, part-way through the agents
-            WellMixed(
-                [people],
-                [move],
-                1.0,
-                agent_generator(1, 0),
-                lambda: time.monotonic() - started > 0.2,
-            )
-        assert time.monotonic() - started < 1.2
-        return
-    model = WellMixed([people], [move], 1.0, agent_generator(1, 0))
     flag = threading.Event()
-    model.cancelled = flag.is_set
+    model = WellMixed(
+        [people],
+        [Transition("people", "s", "i", 0.1, None)],
+        1.0,
+        agent_generator(1, 0),
+        flag.is_set,
+    )
     timer = threading.Timer(0.05, flag.set)  # cancel within the first step
     timer.start()
-    started = time.monotonic()
     try:
+        started = time.monotonic()
         with pytest.raises(Cancelled):
             for _ in range(1000):
                 model.step()
+        stopped = time.monotonic() - started
     finally:
         timer.cancel()
-    assert time.monotonic() - started < 1.0
+    assert stopped < CHECK_INTERVAL_S + 1.0
 
 
 def test_one_step_follows_spec_5_draw_by_draw() -> None:

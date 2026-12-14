@@ -18,13 +18,15 @@ as one draw at a time. Before the first step, ``mesa.Model`` itself takes one dr
 generator, ``integers(int32 max)``, the seed of its ``random``; the first agent's first draw
 is the one after it (``test_one_step_follows_spec_5_draw_by_draw`` works a step by hand).
 
-``cancelled`` is asked while the agents are created and before each step, and every
-``CHECK_AGENTS`` agents within both, so a run stops within a second however large it is.
+``cancelled`` is asked before the agents are created and before each step, and within both
+by the clock (``Gate``: whenever ``CHECK_INTERVAL_S`` has passed, the clock read every
+``CLOCK_AGENTS`` agents), so a run stops within a second however large it is.
 """
 
 from __future__ import annotations
 
 import math
+import time
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -32,16 +34,52 @@ from dataclasses import dataclass
 import mesa
 import numpy as np
 
-__all__ = ["CHECK_AGENTS", "Cancelled", "Population", "Transition", "WellMixed", "recorded"]
+__all__ = [
+    "CHECK_INTERVAL_S",
+    "CLOCK_AGENTS",
+    "Cancelled",
+    "Gate",
+    "Population",
+    "Transition",
+    "WellMixed",
+    "recorded",
+]
 
-#: The most agents created, or stepped, between two checks of ``cancel``: spec 1 asks for a
-#: check at least once a second, and 100,000 agents take well under one (review of PR #509:
-#: a check every 100 steps took 27.6 s to stop a run of 1,000,000 agents).
-CHECK_AGENTS = 100_000
+#: How often ``cancelled()`` is asked while a model is built or stepped: spec 1 asks for a
+#: check at least once a second. A fixed number of agents is not a fixed time (review of PR
+#: #509: 100,000 agents took over a second on a CI runner under coverage), so the check is
+#: by the clock.
+CHECK_INTERVAL_S = 0.2
+#: The agents handled between two readings of the clock: a few milliseconds of work at most.
+CLOCK_AGENTS = 1_000
 
 
 class Cancelled(Exception):
     """``cancelled()`` was true while the model was built or stepped."""
+
+
+class Gate:
+    """Asks ``cancelled()`` once ``CHECK_INTERVAL_S`` has passed on ``clock`` since it last
+    did, reading the clock every ``CLOCK_AGENTS`` calls of ``tick``; ``ask`` asks at once.
+    Either raises ``Cancelled`` when the answer is yes."""
+
+    def __init__(self, cancelled: Callable[[], bool], clock: Callable[[], float]) -> None:
+        self.cancelled = cancelled
+        self.clock = clock
+        self.calls = 0
+        self.asked_at = clock()
+
+    def ask(self, now: float | None = None) -> None:
+        self.asked_at = self.clock() if now is None else now
+        if self.cancelled():
+            raise Cancelled
+
+    def tick(self) -> None:
+        self.calls += 1
+        if self.calls % CLOCK_AGENTS == 0:
+            now = self.clock()
+            if now - self.asked_at >= CHECK_INTERVAL_S:
+                self.ask(now)
 
 
 def _never() -> bool:
@@ -84,9 +122,10 @@ class WellMixed(mesa.Model):  # type: ignore[misc]  # Mesa ships no type informa
         step_s: float,
         rng: np.random.Generator,
         cancelled: Callable[[], bool] = _never,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         super().__init__(rng=rng)
-        self.cancelled = cancelled
+        self.gate = Gate(cancelled, clock)
         self.populations = tuple(populations)
         self.step_s = step_s
         self.sizes = {population.id: population.count for population in populations}
@@ -95,32 +134,35 @@ class WellMixed(mesa.Model):  # type: ignore[misc]  # Mesa ships no type informa
             key = (transition.population, transition.origin)
             self.leaving.setdefault(key, []).append(transition)
         # Agent creation order: populations in component order, each in the order of its
-        # states, the counts of ``initial``; ``cancelled`` asked every ``CHECK_AGENTS``.
+        # states, the counts of ``initial``; the gate is asked first and ticked per agent.
+        self.gate.ask()
         self.people: list[Person] = []
         for population in populations:
             for state in population.states:
                 for _ in range(population.initial.get(state, 0)):
-                    if len(self.people) % CHECK_AGENTS == 0 and cancelled():
-                        raise Cancelled
+                    self.gate.tick()
                     self.people.append(Person(self, population.id, state))
 
     def counts(self) -> Counter[tuple[str, str]]:
-        """How many agents are in each (population, state)."""
-        return Counter((person.population, person.state) for person in self.people)
+        """How many agents are in each (population, state); a walk over every agent, so it
+        ticks the gate."""
+        counts: Counter[tuple[str, str]] = Counter()
+        for person in self.people:
+            self.gate.tick()
+            counts[(person.population, person.state)] += 1
+        return counts
 
     def step(self) -> None:
-        """One step; ``Cancelled`` (with no move applied) when ``cancelled()`` is true at
-        its start or at every ``CHECK_AGENTS`` agents."""
-        if self.cancelled():
-            raise Cancelled
+        """One step; ``Cancelled`` (with no move applied) when ``cancelled()`` is true
+        before it or at a check by the clock within it (``Gate``)."""
+        self.gate.ask()
         counts = self.counts()
         choices = {key: self._choice(key, counts) for key in self.leaving}
         movers = [person for person in self.people if (person.population, person.state) in choices]
         draws = self.rng.random(2 * len(movers))
         moves: list[tuple[Person, str]] = []
         for index, person in enumerate(movers):
-            if index and index % CHECK_AGENTS == 0 and self.cancelled():
-                raise Cancelled
+            self.gate.tick()
             leave, which = choices[(person.population, person.state)]
             if draws[2 * index] < leave:
                 moves.append((person, _pick(which, draws[2 * index + 1])))
@@ -175,8 +217,8 @@ def recorded(
         for key, values in found.items():
             values.append(float(counts.get(key, 0)))
 
-    record()
     try:
+        record()
         for step in range(1, steps + 1):
             model.step()
             if step % record_every == 0:
