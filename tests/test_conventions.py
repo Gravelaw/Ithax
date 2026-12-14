@@ -1400,6 +1400,10 @@ CHILD_KILLS = {"_kill"}
 EVENT_RECEIVERS = {"self._stopped"}
 #: What signals a process, outside ``CHILD_KILLS``.
 SIGNALS = {"kill", "killpg", "terminate", "send_signal"}
+#: A child's pipes: touched only in ``_start`` and the setups it runs, which hand the output
+#: pipes to their owning readers (``_own``); anywhere else a read or write of one is a wait
+#: that no cancel or limit reaches (the fourth review of #481).
+PIPES = {"stdin", "stdout", "stderr"}
 
 
 def child_setups(tree: ast.AST) -> set[str]:
@@ -1421,6 +1425,19 @@ def child_setups(tree: ast.AST) -> set[str]:
                 elif isinstance(function, ast.Attribute):
                     names.add(function.attr)
     return names
+
+
+def identity_setups(tree: ast.AST) -> list[int]:
+    """The lines of each ``_start`` whose setup is a lambda that calls nothing, which leaves
+    the child's pipes without an owner."""
+    return [
+        node.lineno
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "_start"
+        for argument in node.args[1:2]
+        if isinstance(argument, ast.Lambda)
+        and not any(isinstance(inner, ast.Call) for inner in ast.walk(argument.body))
+    ]
 
 
 def _child_call(called: str, within: set[str]) -> str | None:
@@ -1474,11 +1491,15 @@ def unsupervised_children(source: str) -> list[tuple[str, int, str]]:
         for argument in node.args[1:2]
         for inner in ast.walk(argument)
     }
-    found: list[tuple[str, int, str]] = []
+    found = [("", line, "a setup that owns nothing") for line in identity_setups(tree)]
 
     def visit(node: ast.AST, within: list[str]) -> None:
         if isinstance(node, ast.FunctionDef):
             within = [*within, node.name]
+        if isinstance(node, ast.Attribute) and node.attr in PIPES:
+            owned = ast.unparse(node.value) == "self" or (CHILD_STARTS | setups) & set(within)
+            if not owned:
+                found.append((within[-1] if within else "", node.lineno, ast.unparse(node)))
         if isinstance(node, ast.Call):
             called = ast.unparse(node.func).rsplit(".", 1)[-1]
             what = _unsupervised_call(node, within, setups)
@@ -1532,8 +1553,12 @@ def test_the_supervision_check_finds_each_way_around_it() -> None:
         "    connection.process.terminate()\n"
         "    ssh.wait()\n"
         "    _collect(process)\n"
+        "    output = process.stdout.read()\n"
+        "    for line in process.stdout:\n"
+        "        pass\n"
     )
     assert [what for _, _, what in unsupervised_children(source)] == [
+        "a setup that owns nothing",
         "subprocess.run",
         "Popen",
         "communicate",
@@ -1541,12 +1566,16 @@ def test_the_supervision_check_finds_each_way_around_it() -> None:
         "_thread",
         "self.process.kill",
         "_own",
+        "process.stdout",
         "_own",
+        "process.stdout",
         "threading.Thread",
         "os.kill",
         "connection.process.terminate",
         "ssh.wait",
         "setup _collect outside _start",
+        "process.stdout",
+        "process.stdout",
     ]
 
 
