@@ -49,9 +49,12 @@ MAX_REQUEST_BYTES = data_files.MAX_FILE_BYTES + MAX_FORM_BYTES
 
 _PARTS = ("file", "units", "encoding", "delimiter", "sheet")
 _TEXT_PARTS = _PARTS[1:]
+#: Every control character (Unicode category Cc: U+0000 to U+001F and U+007F to U+009F).
+_EVERY_CONTROL = "".join(chr(code) for code in (*range(0x20), *range(0x7F, 0xA0)))
 #: The control characters each text part may hold: `units` is JSON, a tab delimits, and a
-#: worksheet's title can hold a tab or a line break (review of PR #489).
-_CONTROLS = {"units": "\t\n\r", "encoding": "", "delimiter": "\t", "sheet": "\t\n\r"}
+#: `sheet` is compared with the workbook's titles only, which can hold any of them, so it
+#: takes every one (review of PR #489; `tests/properties/test_listed_sheets_are_choosable.py`).
+_CONTROLS = {"units": "\t\n\r", "encoding": "", "delimiter": "\t", "sheet": _EVERY_CONTROL}
 #: The longest part name a refusal repeats.
 _SHOWN_PART = 200
 

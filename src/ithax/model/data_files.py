@@ -586,6 +586,6 @@ def _read_xlsx(raw: bytes, name: str | None = None) -> Table:
         raise _with_sheets(refused, workbook) from None
     except Exception:  # an exception while the rows are read (research note)
         _log.info("An Excel file could not be read.", exc_info=True)
-        raise _unopenable() from None
+        raise _with_sheets(_unopenable(), workbook) from None
     finally:
         workbook.close()

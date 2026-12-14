@@ -613,3 +613,14 @@ def test_a_worksheet_title_with_a_tab_or_line_break_is_listed_and_can_be_chosen(
     title = caught.value.sheets[1]
     assert title == "Line\tone\ntwo\rthree"
     assert read_table(out.getvalue(), "xlsx", sheet=title).records == 2
+
+
+def test_a_damaged_first_worksheet_names_the_others() -> None:
+    """Review of PR #489: a first worksheet that cannot be parsed refuses the workbook,
+    naming its worksheets, and another is still read with ``sheet``."""
+    raw = edited(two_sheets(), SHEET, {b"</worksheet>": b""})
+    with pytest.raises(UnreadableData) as caught:
+        read_table(raw, "xlsx")
+    assert caught.value.sheets == ("Arrivals", "Repairs")
+    assert "'Arrivals', 'Repairs'" in caught.value.message
+    assert read_table(raw, "xlsx", sheet="Repairs").records == 3
