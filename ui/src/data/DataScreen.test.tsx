@@ -51,6 +51,8 @@ function entry(name: string, unit: string | null = null, sha256 = "a".repeat(64)
     name,
     format: "csv",
     sheet: null,
+    encoding: "utf-8",
+    delimiter: ",",
     size: 40,
     sha256,
     imported: "2026-11-08T10:00:00.000Z",
