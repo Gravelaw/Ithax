@@ -1028,3 +1028,22 @@ def test_a_model_the_store_accepts_it_can_read_back(
         assert_error(response.json(), "E100" if way == "put" else "E180")
         assert "nested too deeply" in response.json()["issues"][0]["message"]
         assert saved.json()["revision"] == 1
+
+
+def test_validate_checks_each_member_of_a_chain_with_its_adapter(client: TestClient) -> None:
+    """Review of PR #495: a chain has no adapter of its own, and validate failed with an
+    AssertionError (500); each member is now checked by its own adapter."""
+    chain = json.loads(
+        (
+            Path(__file__).resolve().parents[1]
+            / "compat"
+            / "models"
+            / "0.18"
+            / "chain_of_two_cafes.json"
+        ).read_text("utf-8")
+    )
+    pid = seeded(client, chain)
+    response = client.post(f"/v1/projects/{pid}/validate")
+    assert response.status_code == 200, response.text
+    issues = response.json()["issues"]
+    assert all(issue["path"].startswith("/models/") for issue in issues), issues

@@ -78,7 +78,7 @@ Format 0.17, the next free minor format version after M19's and M20's (#234; #43
 | E408 | meaning | Multibody joints do not form a tree from `world`: a body that is the `child` of no joint or of more than one, or a loop of joints |
 | E410 | calculator | A block diagram does not reduce by series, parallel and k-out-of-n steps |
 | E421 | meaning | Chained models form a cycle |
-| E422 | meaning | A chain's member model is itself a chain, or a link names a model, metric, statistic or parameter its chain lacks |
+| E422 | meaning | A chain's member model is itself a chain or names an `experiment` its model lacks; a link names a member, metric or parameter its chain lacks; a link's value is not one value: the upstream experiment has several scenarios or a `search`, or the fed parameter is set by a downstream scenario, varied by a downstream `search`, or fed by two links |
 | E430 | study | A surrogate's run budget is below the larger of 5 per input and 10 |
 | E431 | load | A surrogate's refit does not reproduce its stored validation numbers to a relative 1e-9 |
 
@@ -189,9 +189,11 @@ From `spec-5-reliability.md`; M24. **Proposed** for the calculators' home and en
 - In Phase 2 a link passes a scalar: a metric from the upstream `summary.json` (statistic `mean` for a replicated run) into a downstream parameter, whose unit must fit (E152). Time series pass once a downstream domain has a time-varying input (M19's source schedules, or system dynamics lookups).
 - A cycle is E421, naming the models: Ithax never iterates whole runs to a fixed point (rule 7).
 - **The keys** (format 0.18; #443). A chain file has `format_version`, `meta`, `domain: "chain"`, `models`, `links` and optional `run`, and none of a model's keys.
-  - `models`: an array of `{id, experiment, model}`. `id` is an identifier, unique in the chain (E111, E110). `model` is a whole model file, checked as one, each issue reported under `/models/<i>/model`. `experiment` is one of its experiments (E422 otherwise), with one scenario, since a link passes one value (E422).
-  - `links`: an array of `{from: {model, metric}, to: {model, parameter}, unit?}`. `metric` is a metric of the upstream member with its statistic (`cycle.value.final`, `till.utilization`), whose mean across replications is passed (a link names no statistic: in Phase 2 the mean is implied, and a deterministic run's mean is its one value); `parameter` is a parameter of the downstream member, fed by one link only (E422).
+  - `models`: an array of `{id, experiment, model}`. `id` is an identifier, unique in the chain (E111, E110). `model` is a whole model file, checked as one, each issue reported under `/models/<i>/model`. `experiment` is one of its experiments (E422 otherwise), with one scenario and no `search`, since a link passes one value (E422).
+  - `links`: an array of `{from: {model, metric}, to: {model, parameter}, unit?}`. `metric` is a metric of the upstream member with its statistic (`cycle.value.final`, `till.utilization`), whose mean across replications is passed (a link names no statistic: in Phase 2 the mean is implied, and a deterministic run's mean is its one value); `parameter` is a parameter of the downstream member, fed by one link only, set by none of its scenarios and varied by no `search` of its experiment, which would replace the linked value (E422).
   - Fit (E152): a plain-number metric feeds a `number` parameter, a time metric a time `quantity`, a rate metric a rate `quantity`. A plain-number metric (every system dynamics and agent measure but `time_of_max`) feeds a `quantity` through the link's `unit`, one of spec 1's units, in which the number is read. A metric that has its own unit takes no `unit`. An `integer` parameter takes no mean.
+  - A link's `unit` that is not one of spec 1's units, text or not, is E152.
+  - Until chain runs are built (#444), a chain loads and validates, each member through its own adapter, issues under `/models/<i>/model`; a run of a chain is refused with E102 at `/domain`, since no engine runs the domain `chain`.
   - Links are objects, not dotted names, so they give no word a fixed meaning and nothing is reserved under E112 (`docs/decisions/2026-12-06-chain-files.md`).
 - The downstream `manifest.json` gains `chain_inputs`: each upstream run id, model SHA-256, metric, statistic and value. An upstream run is reused when its model and experiment are unchanged.
 
@@ -304,7 +306,7 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 
 2026-12-14, version 0.8, M23 (#443):
 
-- Chain files (#443), format 0.18, the next minor after 0.17: the keys of a `chain` file, E421, E422 and E152 for links, and E100 for `domain: "chain"` in an older file ("Combining engines"). The sentence that reserved the words links give a fixed meaning under E112 is replaced: links are objects, so no word is reserved. A link names no statistic; the mean is implied. A link's `unit` reads a plain-number metric as a quantity, and is E152 on a metric with its own unit or of a dimension the parameter does not take (`docs/decisions/2026-12-06-chain-files.md`).
+- Chain files (#443), format 0.18, the next minor after 0.17: the keys of a `chain` file, E421, E422 and E152 for links, and E100 for `domain: "chain"` in an older file ("Combining engines"). The sentence that reserved the words links give a fixed meaning under E112 is replaced: links are objects, so no word is reserved. A link names no statistic; the mean is implied. A link's `unit` reads a plain-number metric as a quantity, and is E152 on a metric with its own unit or of a dimension the parameter does not take (`docs/decisions/2026-12-06-chain-files.md`). Review of PR #495: E422 also covers a `search` upstream, or a downstream `search` that varies the fed parameter; a link `unit` that is not text is E152; until #444 a chain validates member by member and a run of one is E102. The E422 row lists every chain case and no longer names a statistic.
 
 2026-12-06, version 0.7, M23 (#438):
 

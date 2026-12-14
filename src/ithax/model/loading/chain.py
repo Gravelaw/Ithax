@@ -19,6 +19,7 @@ from, ties in file order (``Chain.order``).
 
 from __future__ import annotations
 
+import heapq
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
@@ -122,8 +123,9 @@ def _member_issues(raw: Sequence[Mapping[str, Any]], members: Sequence[ChainMemb
                 )
             )
         seen.add(member_id)
+    by_id = {member.id: member for member in members}
     for index, item in enumerate(raw):
-        member = next((m for m in members if m.id == item["id"]), None)
+        member = by_id.get(item["id"])
         if member is not None and member.experiment not in [e.id for e in member.model.experiments]:
             known = [e.id for e in member.model.experiments]
             issues.append(
@@ -192,7 +194,7 @@ def _link_issues(
                     (*at, key, "model"),
                     f"The 'model' in the '{key}' of link {number} is {_quote(name)}, which is "
                     "not a member of the chain.",
-                    f"Name one of the chain's members: {_words(list(members))}.",
+                    _member_hint(members),
                 )
             )
     if issues:
@@ -228,6 +230,14 @@ def _link_issues(
     )
 
 
+def _member_hint(members: Mapping[str, ChainMember]) -> str:
+    """The hint for a link naming a member the chain lacks; ``members`` holds only those
+    that loaded, and may be empty (review of PR #495: ``_words`` of none raised)."""
+    if not members:
+        return "Correct the chain's members first: none of them loaded."
+    return f"Name one of the chain's members: {_words(list(members))}."
+
+
 def _scenario_issue(
     number: int, source: ChainMember, target: ChainMember, parameter: str
 ) -> Issue | None:
@@ -238,6 +248,24 @@ def _scenario_issue(
     downstream = next((e for e in target.model.experiments if e.id == target.experiment), None)
     if upstream is None or downstream is None:
         return None  # E422 at the member's 'experiment' already
+    if upstream.search is not None:
+        return _issue(
+            "E422",
+            (*at, "from", "model"),
+            f"The 'model' of link {number}'s 'from', {_quote(source.id)}, runs experiment "
+            f"{_quote(source.experiment)}, which has a 'search': it gives a value for each "
+            "candidate, and a link passes one value.",
+            "Give that member an experiment with one scenario and no 'search'.",
+        )
+    if downstream.search is not None and parameter in downstream.search.variables:
+        return _issue(
+            "E422",
+            (*at, "to", "parameter"),
+            f"The 'parameter' of link {number}, {_quote(parameter)} of {_quote(target.id)}, is "
+            f"varied by the 'search' of its experiment {_quote(target.experiment)}, which "
+            "would replace the linked value.",
+            f"Leave {_quote(parameter)} out of the search's 'variables'.",
+        )
     if len(upstream.scenarios) > 1:
         return _issue(
             "E422",
@@ -270,9 +298,12 @@ def _fit_issues(
     """E152 unless the metric fits the parameter (spec 5: "whose unit must fit")."""
     at = ("links", number - 1)
     takes = Dimension.TIME if parameter_unit is None else PHASE_1_UNITS[parameter_unit]
-    if unit is not None and (kind is not MeasureKind.NUMBER or unit not in PHASE_1_UNITS):
+    if unit is not None and (
+        kind is not MeasureKind.NUMBER or not isinstance(unit, str) or unit not in PHASE_1_UNITS
+    ):
         reason = (
-            f"{_quote(str(unit))} is not one of {_words(list(PHASE_1_UNITS))}"
+            f"{_quote(unit) if isinstance(unit, str) else 'it'} is not one of "
+            f"{_words(list(PHASE_1_UNITS))}"
             if kind is MeasureKind.NUMBER
             else "a unit reads only a plain-number metric, and this one has its own"
         )
@@ -306,21 +337,34 @@ def _fit_issues(
 
 
 def _order(members: Sequence[str], links: Sequence[ChainLink]) -> tuple[str, ...] | Issue:
-    """The members in a topological order, or E421 for a cycle."""
-    needs = {member: [link.source for link in links if link.target == member] for member in members}
-    loop = find_loop(needs)
-    if loop is not None:
-        path = " → ".join(_quote(item) for item in reversed(loop))
-        return _issue(
-            "E421",
-            ("links",),
-            f"The chain's 'links' form a cycle: {path}. Ithax runs each member once, so a "
-            "member cannot take a value from itself, directly or not.",
-            "Remove a link on the cycle.",
-        )
+    """The members in a topological order, ties in file order, or E421 for a cycle: Kahn's
+    algorithm over the members by position, linear in members and links (review of PR
+    #495: the earlier scan was cubic, 69 s for 3,000 members)."""
+    position = {member: index for index, member in enumerate(members)}
+    needs: dict[str, list[str]] = {member: [] for member in members}
+    feeds: dict[str, list[str]] = {member: [] for member in members}
+    for link in links:
+        needs[link.target].append(link.source)
+        feeds[link.source].append(link.target)
+    waiting = {member: len(needs[member]) for member in members}
+    ready = [position[member] for member in members if waiting[member] == 0]
+    heapq.heapify(ready)
     placed: list[str] = []
-    while len(placed) < len(members):  # bound: each pass places at least one member
-        placed.append(
-            next(m for m in members if m not in placed and all(n in placed for n in needs[m]))
-        )
-    return tuple(placed)
+    while ready:  # bound: each member enters ``ready`` once, when its last need is placed
+        member = members[heapq.heappop(ready)]
+        placed.append(member)
+        for after in feeds[member]:
+            waiting[after] -= 1
+            if waiting[after] == 0:
+                heapq.heappush(ready, position[after])
+    if len(placed) == len(members):
+        return tuple(placed)
+    loop = find_loop(needs)
+    path = " → ".join(_quote(item) for item in reversed(loop or ()))
+    return _issue(
+        "E421",
+        ("links",),
+        f"The chain's 'links' form a cycle: {path}. Ithax runs each member once, so a "
+        "member cannot take a value from itself, directly or not.",
+        "Remove a link on the cycle.",
+    )

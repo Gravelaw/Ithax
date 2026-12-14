@@ -29,8 +29,9 @@ changed in spec 5 in the same PR (decision 2): it assumed dotted link names.
    metric's mean across replications, in the upstream's one scenario. A link has no
    `statistic` key: the mean is implied, the only statistic Phase 2 passes, and spec 5
    says so.
-3. **One value per link.** An upstream member's experiment has one scenario, and no
-   scenario of a downstream member sets a linked parameter. Each parameter is fed by one
+3. **One value per link.** An upstream member's experiment has one scenario and no
+   `search`, and no scenario or `search` of a downstream member sets a linked parameter (a
+   search gives a value per candidate; review of PR #495). Each parameter is fed by one
    link. Each of these is E422, as are a member, metric, parameter or experiment the chain
    lacks.
 4. **Fit (E152).** A plain-number metric feeds a `number` parameter. A time metric feeds a

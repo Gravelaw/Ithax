@@ -6,6 +6,7 @@ model file, and the links that pass a metric of one into a parameter of another.
 
 import copy
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +14,8 @@ import pytest
 
 from ithax.model.issues import Issue
 from ithax.model.loading import load_document
-from ithax.model.model import Model
+from ithax.model.loading.chain import _order
+from ithax.model.model import ChainLink, Model
 from ithax.model.schema import newer_minor
 from ithax.model.validation import InstalledEngine
 
@@ -235,3 +237,60 @@ def test_e422_a_downstream_scenario_that_sets_the_linked_parameter() -> None:
     found = issues(document)
     assert [(issue.code, issue.path) for issue in found] == [("E422", "/links/0/to/parameter")]
     assert "also set by its scenario 'quick'" in found[0].message
+
+
+# --- the first review of PR #495 ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("unit", [[], {}, ["min"], 5, True])
+def test_e152_a_link_unit_that_is_not_text(unit: object) -> None:
+    """P1 4914732537: a ``unit`` of [] or {} made the loader raise TypeError."""
+    document = chain(link("cafe", "till.utilization", "learning", "pace", unit=unit))
+    assert codes(document) == [("E152", "/links/0/unit")]
+
+
+def test_e422_a_link_to_an_unknown_member_when_none_loaded() -> None:
+    """P1 4914732547: the hint listed the members that loaded, and none had, so ``_words``
+    of an empty list raised IndexError."""
+    document = chain(link("nowhere", "x.value.final", "elsewhere", "share"))
+    for member in document["models"]:
+        member["model"]["components"] = 5
+    found = issues(document)
+    assert ("E422", "/links/0/from/model") in [(issue.code, issue.path) for issue in found]
+    assert "none of them loaded" in found[-1].hint
+
+
+def test_e422_an_upstream_experiment_with_a_search() -> None:
+    """P2 4914732581: a search gives a value for each candidate, not one value."""
+    document = chain(link("cafe", "till.utilization", "learning", "pace"))
+    cafe_model = document["models"][1]["model"]
+    cafe_model["objectives"] = [{"id": "wait", "metric": "till.wait.mean", "sense": "minimize"}]
+    cafe_model["experiments"][0]["search"] = {"objective": "wait", "budget": 5}
+    assert codes(document) == [("E422", "/links/0/from/model")]
+
+
+def test_e422_a_downstream_search_that_varies_the_linked_parameter() -> None:
+    """P2 4914732581: the search sets the parameter for each candidate, replacing the
+    linked value; by default it varies every parameter with a min and a max."""
+    document = chain()
+    cafe_model = document["models"][1]["model"]
+    cafe_model["parameters"]["service"].update(min="1 min", max="2 min")
+    cafe_model["objectives"] = [{"id": "wait", "metric": "till.wait.mean", "sense": "minimize"}]
+    cafe_model["experiments"][0]["search"] = {"objective": "wait", "budget": 5}
+    assert codes(document) == [("E422", "/links/0/to/parameter")]
+
+
+def test_ordering_three_thousand_members_is_linear() -> None:
+    """P2 4914732575: the order was found by a cubic scan, 69 s for 3,000 members; Kahn's
+    algorithm takes milliseconds, ties in file order."""
+    count = 3000
+    members = [f"m{index}" for index in range(count)]
+    links = [
+        ChainLink(members[index + 1], "x.value.final", members[index], "p", None)
+        for index in range(count - 1)
+    ]
+    started = time.perf_counter()
+    order = _order(members, links)
+    assert time.perf_counter() - started < 1.0
+    assert order == tuple(reversed(members))
+    assert _order(["b", "a", "c"], []) == ("b", "a", "c")
