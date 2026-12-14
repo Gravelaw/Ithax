@@ -8,6 +8,7 @@ import pytest
 from jsonschema import Draft202012Validator
 from starlette.testclient import TestClient
 
+from engine_names import ENGINE_NAMES
 from ithax.engines.registry import installed_adapters
 from ithax.model.catalogue import (
     AGENT_TYPES,
@@ -34,7 +35,7 @@ def test_engines_lists_the_installed_adapters(client: TestClient) -> None:
     response = client.get("/v1/engines")
     assert response.status_code == 200
     engines = response.json()
-    assert [engine["name"] for engine in engines] == ["highs", "mesa", "pysd", "scip", "simpy"]
+    assert [engine["name"] for engine in engines] == ENGINE_NAMES
     by_name = {engine["name"]: engine for engine in engines}
     simpy = by_name["simpy"]
     scip = by_name["scip"]
