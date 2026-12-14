@@ -160,7 +160,7 @@ function ProjectCanvas({ client, project, toolbar, onGo }: CanvasProps & { proje
   const { settings } = useSettings();
   const [state, session] = useSession(client, project.id, undoSteps(settings));
   const schema = useSchema(client);
-  // The review reads a block's rename from these types (issue 263; review of PR #505).
+  // The review reads a block's rename from these types (issue 263; review of pull request 505).
   useEffect(() => {
     if (schema?.kind === "ok") session?.setTypes(schema.data["x-component-types"] ?? null);
   }, [session, schema]);

@@ -82,7 +82,7 @@ export interface SessionState {
    * The component types the schema describes, which the review reads a block's rename from
    * (`setTypes`); `null` until a screen gives them, when a rename is a removal and an
    * addition. One copy, so the marks, Accept and Reject never read different ones (review
-   * of PR #505).
+   * of pull request 505).
    */
   types: RenameTypes | null;
   /** Why the model could not be loaded, as the service said it. */
