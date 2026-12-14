@@ -1461,7 +1461,7 @@ describe("reviewing an outside change (AKS-137)", () => {
       within(list)
         .getAllByRole("listitem")
         .map((item) => item.firstChild?.textContent),
-    ).toEqual(["Renamed: block till → counter (3 references)"]);
+    ).toEqual(["Renamed: block till → counter (2 references)"]);
     await user.click(
       within(list).getByRole("button", { name: "Reject the change to block till → counter" }),
     );

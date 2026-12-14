@@ -360,7 +360,7 @@ describe("a rename is one change (issue 263, M9-44)", () => {
       "list:connections:till.out",
     ]);
     expect(describeChange(item as Change, "process")).toBe(
-      "Renamed: block till → counter (3 references)",
+      "Renamed: block till → counter (2 references)",
     );
   });
 
@@ -380,7 +380,7 @@ describe("a rename is one change (issue 263, M9-44)", () => {
     expect(rest).toEqual([]);
     expect(item?.parts?.map((part) => part.key)).toContain("list:components:breakdown");
     expect(describeChange(item as Change, "process")).toBe(
-      "Renamed: block till → counter (4 references)",
+      "Renamed: block till → counter (3 references)",
     );
     expect(restore(after, item as Change)).toEqual(withFailure);
   });

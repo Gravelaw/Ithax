@@ -508,7 +508,12 @@ const WORDS: Readonly<Record<ChangeKind, string>> = {
 /** One line for a change: "Changed: block till (capacity: 1 → 2)". */
 export function describeChange(item: Change, domain: unknown): string {
   if (item.renamed !== undefined) {
-    const others = (item.parts?.length ?? 2) - 2;
+    // Each reference once: a connection keyed by the renamed end is a removal and an
+    // addition, counted by its removal (review of pull request 505).
+    const halves = [`list:components:${item.renamed.from}`, `list:components:${item.renamed.to}`];
+    const others = (item.parts ?? []).filter(
+      (part) => !halves.includes(part.key) && part.before !== undefined,
+    ).length;
     const tail = others === 0 ? "" : ` (${others} reference${others === 1 ? "" : "s"})`;
     return `Renamed: ${changeSubject(item, domain)}${tail}`;
   }

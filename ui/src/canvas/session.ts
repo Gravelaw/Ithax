@@ -57,10 +57,17 @@ export interface Step {
   moved?: string;
 }
 
-/** What one user action writes: edits, or a whole model. */
-export type Write =
+/**
+ * What one user action writes: edits, or a whole model. A `reject` puts marked items back
+ * as the baseline has them, so the baseline stays as it is; any other write of the user's
+ * goes into the baseline too, never marked. A rename's Reject is the service's
+ * `rename_component`, which also rewrites other outside changes that name the block: those
+ * stay marked (review of pull request 505).
+ */
+export type Write = (
   | { kind: "edits"; label: string; edits: Edit[] }
-  | { kind: "model"; label: string; model: Model };
+  | { kind: "model"; label: string; model: Model }
+) & { reject?: true };
 
 /** Builds the write from the model shown; `null` sends nothing. */
 export type Plan = (model: Model) => Write | null;
@@ -403,7 +410,10 @@ export class CanvasSession {
       const kept =
         baseline === null
           ? null
-          : settle(absorb(baseline, before, result.data.model), result.data.model);
+          : settle(
+              write.reject ? baseline : absorb(baseline, before, result.data.model),
+              result.data.model,
+            );
       // The model and the end of the wait in one change, so the screen never draws the
       // new model while still refusing changes, nor the reverse.
       this.set({
@@ -603,12 +613,14 @@ export class CanvasSession {
           kind: "edits",
           label: `reject the rename of ${from} to ${to}`,
           edits: [{ edit: "rename_component", id: to, new_id: from }],
+          reject: true,
         };
       }
       return {
         kind: "model",
         label: `reject the change to ${changeSubject(item, domain)}`,
         model: restore(model, item),
+        reject: true,
       };
     });
   }

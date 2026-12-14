@@ -642,6 +642,26 @@ describe("the review of an outside change (AKS-137)", () => {
     expect(fake.requested("PUT", `/v1/projects/${PID}/model`)).toHaveLength(0);
   });
 
+  it("keeps another outside change marked when it rejects a rename that rewrote it (review of PR #505)", async () => {
+    const { fake, service, session } = await opened();
+    session.setTypes(TYPES);
+    // One outside write: the rename, and a new connection into the renamed block.
+    outside(fake, service, (model) => {
+      renamed("till", "counter")(model);
+      model.connections?.push({ from: "exit.out", to: "counter.in" });
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.marks().map((mark) => mark.key)).toEqual([
+      "rename:components:till",
+      "list:connections:exit.out",
+    ]);
+    await session.reject("rename:components:till");
+    // The service's rename back rewrote the new connection's end; it is still an outside
+    // change, so it stays marked, and only Accept takes it in.
+    expect(service.model.connections).toContainEqual({ from: "exit.out", to: "till.in" });
+    expect(session.marks().map((mark) => mark.key)).toEqual(["list:connections:exit.out"]);
+  });
+
   it("accepts a rename as one change: no marks remain and nothing is written (review of PR #505)", async () => {
     const { fake, service, session } = await opened();
     session.setTypes(TYPES);
