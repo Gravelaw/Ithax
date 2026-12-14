@@ -21,6 +21,9 @@ export interface FileDrafts<T> {
   listed: (file: string) => void;
   /** Whatever file it is for, the draft goes (another action made it moot). */
   drop: () => void;
+  /** The draft stays only while `holds` says its file's new listing still bears it out:
+   * a listing read again after an outside change (issue 266). */
+  relisted: (holds: (file: string, value: T) => boolean) => void;
 }
 
 export function useFileDraft<T>(): FileDrafts<T> {
@@ -31,5 +34,10 @@ export function useFileDraft<T>(): FileDrafts<T> {
     [],
   );
   const drop = useCallback(() => setDraft(null), []);
-  return { draft, keep, listed, drop };
+  const relisted = useCallback(
+    (holds: (file: string, value: T) => boolean) =>
+      setDraft((before) => (before === null || holds(before.file, before.value) ? before : null)),
+    [],
+  );
+  return { draft, keep, listed, drop, relisted };
 }

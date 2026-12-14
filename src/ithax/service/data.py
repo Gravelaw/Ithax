@@ -32,6 +32,7 @@ from starlette.formparsers import MultiPartException, MultiPartParser
 
 from ithax.model import data_files
 from ithax.model.issues import Issue, pointer
+from ithax.service.auth import request_client
 from ithax.service.data_store import UNUSABLE, checked_units, parse_options, parse_units
 from ithax.service.errors import MALFORMED, ServiceError, malformed
 from ithax.service.form_text import form_text
@@ -165,7 +166,8 @@ async def import_data(pid: str, request: Request, state: State) -> dict[str, Any
             checked.get("encoding"), checked.get("delimiter"), checked.get("sheet")
         )
         name = form_text("file", upload.filename or "", max_length=MAX_FORM_BYTES)
-        return await run_in_threadpool(state.data.upload, pid, name, raw, declared, options)
+        who = request_client(request)
+        return await run_in_threadpool(state.data.upload, pid, name, raw, declared, options, who)
     finally:
         await form.close()
 
@@ -177,9 +179,9 @@ def list_data(pid: str, state: State) -> list[dict[str, Any]]:
 
 
 @router.delete("/{pid}/data/{file}")
-def delete_data(pid: str, file: str, state: State) -> list[dict[str, Any]]:
+def delete_data(pid: str, file: str, request: Request, state: State) -> list[dict[str, Any]]:
     """Remove an imported file and its index entry."""
-    return state.data.delete(pid, file)
+    return state.data.delete(pid, file, request_client(request))
 
 
 class FitRequest(BaseModel):
@@ -212,9 +214,12 @@ class UnitsChange(BaseModel):
 
 
 @router.patch("/{pid}/data/{file}")
-def change_units(pid: str, file: str, body: UnitsChange, state: State) -> dict[str, Any]:
+def change_units(
+    pid: str, file: str, body: UnitsChange, request: Request, state: State
+) -> dict[str, Any]:
     """Change the declared units of a file's columns without importing it again."""
-    return state.data.change_units(pid, file, checked_units(body.units))
+    units = checked_units(body.units)
+    return state.data.change_units(pid, file, units, request_client(request))
 
 
 @router.post("/{pid}/data/{file}/fit")

@@ -21,6 +21,9 @@
  *   column include time spent waiting?" (flows B7b): No sets it; Yes or Not sure shows the
  *   warning, and only "Use it anyway" sets it.
  *
+ * - **Other windows.** A `data` event on the project's events (an import, a removal or a
+ *   unit change anywhere; issue 266) reads the listing again, so it shows without a reload.
+ *
  * Problems are the service's issue objects (E184, E185, E189), shown as it wrote them.
  * One data request at a time: its controls are unavailable until it is answered.
  */
@@ -36,7 +39,16 @@ import {
   useState,
 } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
-import type { ComponentType, DataFile, FitBody, Issue, Model, Project, ReadAs } from "../api/types";
+import type {
+  ComponentType,
+  DataFile,
+  FitBody,
+  ImportedFile,
+  Issue,
+  Model,
+  Project,
+  ReadAs,
+} from "../api/types";
 import type { Route } from "../app/router";
 import { lock, useBusy } from "../canvas/busy";
 import { distributionSlots } from "../canvas/distributionSlots";
@@ -56,6 +68,7 @@ import { Chart, useChartColours } from "../charts/Chart";
 import { fieldsText, histogramData, histogramOption, rounded } from "../charts/histogram";
 import { Dialog } from "../components/Dialog";
 import { ServiceProblem } from "../components/ServiceProblem";
+import { useMounted } from "../components/useMounted";
 import { usePendingRequest } from "../components/usePendingRequest";
 import { unitWords } from "../results/display";
 import { useFileDraft } from "./fileDraft";
@@ -147,6 +160,7 @@ export function DataScreen({
             pid={project.id}
             model={model}
             issues={state.issues}
+            dataChanges={state.dataChanges}
             readOnly={state.failing}
             session={session}
             writes={writes}
@@ -175,6 +189,7 @@ function DataParts({
   pid,
   model,
   issues,
+  dataChanges,
   readOnly,
   session,
   writes,
@@ -185,6 +200,7 @@ function DataParts({
   pid: string;
   model: Model;
   issues: Issue[];
+  dataChanges: number;
   readOnly: boolean;
   session: CanvasSession;
   writes: ModelWrites;
@@ -229,26 +245,59 @@ function DataParts({
     (target ?? document.getElementById(inputId))?.focus();
   }, [unread, problem, inputId]);
 
+  // The listing, read again on every `data` event (issue 266): an import, removal or unit
+  // change in another window shows here without a reload. No answer is applied against a state a
+  // newer action changed (AGENTS.md "Interface"; review of pull request 496): the listing is
+  // asked for only once this window's request is answered, and one that answers after an
+  // import, removal or unit change started is set aside and asked for again. `listedAt` is
+  // the data event count the listing shown answers; `started` counts this window's actions.
+  const started = useRef(0);
+  const act = <T,>(request: () => Promise<T>, done: (result: T) => void) => {
+    started.current += 1;
+    return pending.run(request, done);
+  };
+  const [listedAt, setListedAt] = useState(-1);
+  const [setAside, setSetAside] = useState(0);
+  const listing = useRef(false);
+  // Set up again under StrictMode, which sets up, cleans up and sets up (review of PR 496).
+  const mounted = useMounted();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: setAside asks again
   useEffect(() => {
-    let live = true;
+    if (listedAt === dataChanges || pending.busy || listing.current) return;
+    const asked = dataChanges;
+    const at = started.current;
+    listing.current = true;
     void client.listData(pid).then((result) => {
-      if (!live) return;
-      if (result.kind === "ok") setFiles(result.data);
-      else setListProblem(result);
+      listing.current = false;
+      if (!mounted.current) return;
+      if (started.current !== at) {
+        setSetAside((count) => count + 1);
+        return;
+      }
+      setListedAt(asked);
+      if (result.kind !== "ok") {
+        setListProblem(result);
+        return;
+      }
+      setListProblem(null);
+      // A listing equal to the one shown is kept as it is: a fit belongs to its listing,
+      // and a data event for this window's own import must not drop it (issue 266).
+      setFiles((before) => (sameListing(before, result.data) ? before : result.data));
+      // A unit's Undo stays while its file is listed as the change left it: another
+      // window's import or unit change of the file takes it away (issue 266).
+      undoUnit.relisted((name, change) =>
+        sameListing(
+          [change.entry],
+          result.data.filter((item) => item.name === name),
+        ),
+      );
     });
-    return () => {
-      live = false;
-    };
-  }, [client, pid]);
+  }, [client, pid, dataChanges, listedAt, pending.busy, setAside, undoUnit.relisted]);
 
   const file = files?.find((item) => item.name === selected) ?? files?.[0] ?? null;
 
   const imported = useCallback(
-    (
-      result: ApiResult<DataFile & { preview: (number | string | null)[][] }>,
-      picked: File,
-      read?: ReadAs,
-    ) => {
+    (result: ApiResult<ImportedFile>, picked: File, read?: ReadAs) => {
       if (result.kind !== "ok") {
         setProblem(result);
         // Only a refused read offers to read again, with the choice it sent; a refused
@@ -261,7 +310,9 @@ function DataParts({
         return;
       }
       setProblem(null);
-      const { preview, ...entry } = result.data;
+      // The file as `GET .../data` lists it: the answer's `preview` and `sheets` are its
+      // own, so an equal listing read on the import's data event is kept (review of PR 496).
+      const { preview, sheets: _sheets, ...entry } = result.data;
       offer.listed(entry.name);
       held.current.set(entry.name, picked);
       undoUnit.listed(entry.name);
@@ -283,7 +334,7 @@ function DataParts({
     const picked = event.target.files?.[0];
     event.target.value = "";
     if (picked === undefined) return;
-    void pending.run(
+    void act(
       () => client.importData(pid, picked, picked.name),
       (result) => imported(result, picked, {}),
     );
@@ -293,7 +344,7 @@ function DataParts({
   // again, so it need not be picked in this window. The change can be undone.
   const changeUnit = (target: DataFile, name: string, unit: string | null) => {
     const from = target.columns.find((item) => item.name === name)?.unit ?? null;
-    void pending.run(
+    void act(
       () => client.changeUnits(pid, target.name, { [name]: unit }),
       (result) => {
         if (result.kind !== "ok") {
@@ -307,7 +358,7 @@ function DataParts({
         );
         // A new listing of the file: an offer to read it again goes (`fileDraft.ts`).
         offer.listed(entry.name);
-        undoUnit.keep(entry.name, { file: entry.name, column: name, from, to: unit });
+        undoUnit.keep(entry.name, { file: entry.name, column: name, from, to: unit, entry });
         // A data reference to this column reads its values with the new unit (spec 1).
         session.revalidate();
       },
@@ -325,7 +376,7 @@ function DataParts({
     const name = listedName(picked.name);
     const before =
       held.current.get(name) === picked ? files?.find((item) => item.name === name) : undefined;
-    void pending.run(
+    void act(
       async () => {
         const read = await client.importData(pid, picked, picked.name, undefined, readAs);
         const units = read.kind === "ok" && before ? keptUnits(before, read.data) : null;
@@ -368,7 +419,7 @@ function DataParts({
 
   const remove = (name: string) => {
     setRemoving(null);
-    void pending.run(
+    void act(
       () => client.deleteData(pid, name),
       (result) => {
         if (result.kind !== "ok") {
@@ -388,7 +439,7 @@ function DataParts({
   const runFit = (target: DataFile, name: string) => {
     // The listing the fit is asked against; a later listing does not show it.
     const listing = files;
-    void pending.run(
+    void act(
       () => client.fitData(pid, target.name, name),
       (result) => {
         if (result.kind !== "ok") {
@@ -599,6 +650,11 @@ function DataParts({
   );
 }
 
+/** Whether two listings of the project's files are the same, entry by entry. */
+export function sameListing(before: DataFile[] | null, after: DataFile[]): boolean {
+  return before !== null && JSON.stringify(before) === JSON.stringify(after);
+}
+
 /**
  * The name the service lists a picked file under: composed (NFC), as it stores it; a
  * decomposed name from a macOS file picker is the same file (review of pull request 488).
@@ -727,6 +783,8 @@ interface UnitChange {
   column: string;
   from: string | null;
   to: string | null;
+  /** The file as the change left it listed. */
+  entry: DataFile;
 }
 
 function RemoveDialog({

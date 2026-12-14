@@ -1307,3 +1307,21 @@ def test_a_project_with_a_queued_or_running_run_is_not_removed(client: TestClien
         wait_state(client, rid, *FINAL)
     assert client.post(f"/v1/projects/{pid}/remove").status_code == 200
     assert client.get("/v1/projects").json() == []
+
+
+def test_a_chain_is_refused_with_e102_and_creates_nothing(client: TestClient) -> None:
+    """Review of PR #495: a saved chain reached the engine choice, which has no adapter for
+    it, and failed with an AssertionError (500). Until chains run (#444) it is refused."""
+    chain = json.loads(
+        (ROOT / "tests" / "compat" / "models" / "0.18" / "chain_of_two_cafes.json").read_text(
+            "utf-8"
+        )
+    )
+    for member in chain["models"]:  # this service has two process engines
+        member["model"]["run"] = {**member["model"].get("run", {}), "engine": "simpy"}
+    pid = project(client, chain)
+    refused = client.post(f"/v1/projects/{pid}/runs", json={"experiment_id": "base"})
+    assert refused.status_code == 422, refused.text
+    assert_error(refused.json(), "E102")
+    assert refused.json()["issues"][0]["path"] == "/domain"
+    assert list((folder_of(client, pid) / "runs").iterdir()) == []

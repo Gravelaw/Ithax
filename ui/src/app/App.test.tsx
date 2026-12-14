@@ -427,6 +427,34 @@ describe("the frame", () => {
     expect(screen.getByRole("heading", { name: "What would you like to do?" })).toBeVisible();
   });
 
+  it("keeps one session of the project from screen to screen (issue 266, M9-66)", async () => {
+    const { fake } = boot(seen);
+    new ModelService(fake);
+    const created = {
+      id: "p1",
+      name: "Shop",
+      created: "2026-11-08T10:00:00Z",
+      layout_version: 1,
+      model_revision: 0,
+      path: "/p1",
+      available: true,
+    };
+    fake.answer("POST /v1/projects", created).answer("GET /v1/projects", [created]);
+    await userEvent.click(await screen.findByRole("button", { name: "New empty project" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "Shop");
+    await userEvent.click(screen.getByRole("button", { name: "Create" }));
+    expect(await screen.findByRole("heading", { name: "Canvas" })).toBeInTheDocument();
+    for (const name of ["Data", "Experiment", "Canvas"]) {
+      await userEvent.click(screen.getByRole("button", { name }));
+      expect(await screen.findByRole("heading", { name })).toBeInTheDocument();
+    }
+    // One load of the model and one events socket for the three screens.
+    expect(fake.requested("GET", "/v1/projects/p1/model")).toHaveLength(1);
+    const events = fake.sockets.filter((socket) => socket.url.endsWith("/v1/projects/p1/events"));
+    expect(events).toHaveLength(1);
+    expect(events[0]?.closedWith).toBeUndefined();
+  });
+
   it("finds the project of a reloaded route, or goes Home when it is gone", async () => {
     const listed = {
       id: "p2",

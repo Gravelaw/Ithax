@@ -87,3 +87,64 @@ def test_a_whole_number_in_an_optimization_model_is_e197_exactly_when_inexact(
     except OverflowError:
         exact = False
     assert codes == ([] if exact else ["E197"])
+
+
+CHAIN = json.loads(
+    (ROOT / "tests" / "compat" / "models" / "0.18" / "chain_of_two_cafes.json").read_text("utf-8")
+)
+CHAIN["links"][0]["unit"] = "min"  # so the link's ``unit`` is a leaf too
+CHAIN_LEAVES = _leaf_paths(CHAIN)
+
+
+# Review of PR #495: a link ``unit`` of [] raised TypeError, and a link to an unknown member
+# raised IndexError when no member loaded (two leaves at once). Up to three hostile leaves.
+@settings(max_examples=examples(300), deadline=None)
+@given(st.lists(st.tuples(st.sampled_from(CHAIN_LEAVES), JSON_VALUES), min_size=1, max_size=3))
+def test_a_chain_with_hostile_leaves_gives_a_model_or_an_issue(
+    changes: list[tuple[tuple[object, ...], object]],
+) -> None:
+    document = copy.deepcopy(CHAIN)
+    for path, value in changes:
+        target: object = document
+        try:
+            for key in path[:-1]:
+                target = target[key]  # type: ignore[index]
+            target[path[-1]] = value  # type: ignore[index]
+        except (KeyError, IndexError, TypeError):
+            continue  # an earlier change replaced this leaf's parent
+    result = load_document(document)
+    assert result.model is not None or result.issues
+
+
+ENDS = ["first", "second", "zz"]
+
+
+# Second review of PR #495: the case of no member loaded and a link to an unknown member
+# needs whole member models replaced at once, past three hostile leaves; here each member
+# model is kept or replaced, and each link end is drawn from the members and one unknown.
+@settings(max_examples=examples(300), deadline=None)
+@given(
+    st.lists(st.one_of(st.none(), JSON_VALUES), min_size=2, max_size=2),
+    st.lists(
+        st.tuples(st.sampled_from(ENDS), st.sampled_from(ENDS)),
+        max_size=3,
+    ),
+)
+def test_a_chain_with_hostile_members_and_links_gives_a_model_or_an_issue(
+    models: list[object], ends: list[tuple[str, str]]
+) -> None:
+    document = copy.deepcopy(CHAIN)
+    for member, replacement in zip(document["models"], models, strict=True):
+        if replacement is not None:
+            member["model"] = replacement
+    template = document["links"][0]
+    document["links"] = [
+        {
+            **copy.deepcopy(template),
+            "from": {**template["from"], "model": source},
+            "to": {**template["to"], "model": target},
+        }
+        for source, target in ends
+    ]
+    result = load_document(document)
+    assert result.model is not None or result.issues
