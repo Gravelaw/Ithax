@@ -30,6 +30,7 @@ import queue
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import threading
 import time
@@ -67,8 +68,9 @@ CHECK_TIMEOUT_S = 30.0
 TRANSFER_TIMEOUT_S = 600.0
 #: How long removing the host's folder may take.
 REMOVE_TIMEOUT_S = 30.0
-#: How long it may take when the run is being stopped: a stop ends within the cancel grace,
-#: three kill graces (``_Connection.end``) and this (``stop_bound_s``; spec 1).
+#: How long it may take when the run is being stopped, before its kill: a stop ends within
+#: the cancel grace, three kill graces (``_Connection.end``), this, and two more kill graces
+#: (the removal's kill and its readers; ``stop_bound_s``; spec 1).
 REMOVE_WHEN_STOPPED_S = 5.0
 #: ``ssh``'s exit status when SSH itself failed (``ssh(1)``, "EXIT STATUS").
 SSH_FAILED = 255
@@ -222,12 +224,15 @@ def _start(
     runs under the child's ownership (the review of #481): should it raise, the child is
     killed and reaped and its input closed before the error goes on. ``_NotStarted`` when
     the child cannot be started."""
+    # Its own process group, so a stop ends what ssh starts too: a ProxyCommand, or the
+    # ``ssh -W`` of a ProxyJump (``_kill``; the review of #481).
     try:
         process = subprocess.Popen(
             command,
             stdin=subprocess.PIPE if stdin else subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
+            process_group=0 if os.name == "posix" else None,
         )
     except OSError as problem:
         raise _NotStarted from problem
@@ -257,13 +262,23 @@ def _supervise(
     while process.poll() is None:  # bound: limit_s; a stop or the limit kills the child
         reason = stop() or ("timeout" if time.monotonic() >= ends else None)
         if reason is not None:
-            process.kill()
+            _kill(process)
             with contextlib.suppress(subprocess.TimeoutExpired):  # reported as no status
                 process.wait(kill_wait_s)
             break
         with contextlib.suppress(subprocess.TimeoutExpired):  # the next look
             process.wait(min(POLL_S, max(ends - time.monotonic(), 0.0)))
     return process.returncode, reason
+
+
+def _kill(process: subprocess.Popen[bytes]) -> None:
+    """The one way an ``ssh`` child is stopped (``tests/test_conventions.py`` checks it):
+    SIGKILL to its whole process group (``_start``), so a proxy it started goes with it."""
+    if os.name != "posix":
+        process.kill()
+        return
+    with contextlib.suppress(ProcessLookupError, PermissionError):  # the group has ended
+        os.killpg(process.pid, signal.SIGKILL)
 
 
 def _join_all(threads: Sequence[threading.Thread], within_s: float) -> None:
@@ -461,7 +476,7 @@ class _HostRun:
         try:
             if not self._ended:
                 self.connection.stop()
-                self.connection.process.kill()
+                _kill(self.connection.process)
                 self.connection.end(self._run.kill_grace_s)
         finally:
             if not self.sent:
@@ -560,7 +575,7 @@ class RemoteRun(LocalRun):
                 connection.stop()
                 stopped_at = clock
             if stopped_at is not None and clock - stopped_at > self._target.cancel_grace_s:
-                connection.process.kill()
+                _kill(connection.process)
 
     def _read_line(self, line: bytes) -> dict[str, Any] | None:
         """A progress line is reported; an issue line's issue is returned."""
@@ -670,8 +685,10 @@ class RemoteRun(LocalRun):
 
     def stop_bound_s(self) -> float:
         """How long a remote run may take to end once stopped (a cancel or the time limit):
-        the cancel grace, three kill graces and ``REMOVE_WHEN_STOPPED_S``."""
-        return self._target.cancel_grace_s + 3 * self._target.kill_grace_s + REMOVE_WHEN_STOPPED_S
+        the cancel grace, three kill graces (the connection), ``REMOVE_WHEN_STOPPED_S`` and two
+        more (the removal's kill and its readers)."""
+        target = self._target
+        return target.cancel_grace_s + 5 * target.kill_grace_s + REMOVE_WHEN_STOPPED_S
 
     @property
     def kill_grace_s(self) -> float:
@@ -685,16 +702,18 @@ class RemoteRun(LocalRun):
     def _remove(self, folder: str) -> None:
         """Removes the host's folder, as far as the host can be reached within
         ``REMOVE_TIMEOUT_S``, or ``REMOVE_WHEN_STOPPED_S`` when the run is being stopped (a
-        cancel, the time limit, a failure here), so a stop's time stays bounded; a failure is
-        logged, never raised, so it hides no error of the run's own."""
+        cancel, the time limit, a failure here), then a kill grace for its kill and one for
+        its readers, so a stop's time stays bounded; a failure is logged, never raised, so it
+        hides no error of the run's own."""
         command = self._remote.ssh.command(self._remote.host, ["remove", folder])
         stopping = self._cancel.is_set()
         limit = REMOVE_WHEN_STOPPED_S if stopping else REMOVE_TIMEOUT_S
         stop = (lambda: None) if stopping else self._stopping_for(REMOVE_WHEN_STOPPED_S)
         try:
             process, _chunks, readers = _start(command, _collect)
-            _status, reason = _supervise(process, limit_s=limit, stop=stop)
-            _join_all(readers, KILL_WAIT_S)
+            grace = self._target.kill_grace_s
+            _status, reason = _supervise(process, limit_s=limit, stop=stop, kill_wait_s=grace)
+            _join_all(readers, grace)
             if reason is not None:
                 self.log(f"the remote folder {folder} was not removed: {reason}")
         except Exception as problem:  # broad: the run's own outcome or error must stand

@@ -442,6 +442,8 @@ GROUP_ESCAPE_ALLOWED = {
     ("runs/groups.py", "adopt_group"): "the service makes the worker a group leader",
     # The remote host's worker leads its own group too, which run_worker ends (M22, #433).
     ("runs/remote_host.py", "_start_worker"): "the remote worker becomes its group's leader",
+    # Each ssh child leads its own group, so a stop ends its proxy too (review of #481).
+    ("runs/remote.py", "_start"): "an ssh child and what it starts",
     # These detach the service itself from the launcher or the MCP server, so that it
     # outlives them; the service is not a run's child.
     ("launcher/launch.py", "detach_options"): "starts the service, not a run",
@@ -1390,42 +1392,79 @@ def test_the_ownership_check_finds_a_connection_outside_its_owner() -> None:
     assert ownership_escapes(source) == [8, 9]
 
 
-#: Where ``ithax.runs.remote`` may start and wait for an ssh child (the review of #481).
+#: Where ``ithax.runs.remote`` may start, wait for and kill an ssh child (reviews of #481).
 CHILD_STARTS = {"_start"}
 CHILD_WAITS = {"_supervise"}
-#: Where it may start a thread that watches a child: only in a ``setup`` that ``_start``
-#: runs under the child's ownership, or in ``_own`` for it (the second review of #481).
-THREAD_STARTS = {"_own", "_setup"}
+CHILD_KILLS = {"_kill"}
+
+
+def child_setups(tree: ast.AST) -> set[str]:
+    """The functions ``_start`` runs as a child's ``setup``: its second argument, a name or
+    an attribute, or what a lambda there calls."""
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and ast.unparse(node.func) == "_start"):
+            continue
+        for argument in node.args[1:2]:
+            called = (
+                [inner.func for inner in ast.walk(argument) if isinstance(inner, ast.Call)]
+                if isinstance(argument, ast.Lambda)
+                else [argument]
+            )
+            for function in called:
+                if isinstance(function, ast.Name):
+                    names.add(function.id)
+                elif isinstance(function, ast.Attribute):
+                    names.add(function.attr)
+    return names
+
+
+def _unsupervised_call(node: ast.Call, within: list[str], setups: set[str]) -> str | None:
+    """What ``node`` does to a child or its watchers outside the one place for it, if any."""
+    called = ast.unparse(node.func)
+    name = called.rsplit(".", 1)[-1]
+    receiver = called.rsplit(".", 1)[0] if "." in called else ""
+    if name == "Popen" and not CHILD_STARTS & set(within):
+        return "Popen"
+    if name in {"run", "call", "check_output", "check_call"} and receiver == "subprocess":
+        return f"subprocess.{name}"
+    if name == "communicate":
+        return "communicate"
+    if name == "wait" and "process" in receiver and not CHILD_WAITS & set(within):
+        return f"{receiver}.wait"
+    if name == "kill" and "process" in receiver and not CHILD_KILLS & set(within):
+        return f"{receiver}.kill"
+    if called in {"threading.Thread", "Thread"} and "_thread" not in within:
+        return "threading.Thread"
+    if called == "_thread" and not (setups | {"_own"}) & set(within):
+        return "_thread"
+    if called == "_own" and not setups & set(within):
+        return "_own"
+    return None
 
 
 def unsupervised_children(source: str) -> list[tuple[str, int, str]]:
-    """Each (function, line, what) in ``source`` that starts or waits for a child process
-    outside ``_start`` and ``_supervise``: ``Popen``, ``subprocess.run``, ``communicate``,
-    ``check_output``, ``call``, or ``.wait`` on a process; or that starts a thread
-    (``_thread``) outside ``THREAD_STARTS``, where a failed start would not end the child."""
+    """Each (function, line, what) in ``source`` that starts, waits for or kills a child
+    process outside ``_start``, ``_supervise`` and ``_kill`` (``Popen``, ``subprocess.run``,
+    ``communicate``, ``check_output``, ``call``, ``.wait`` or ``.kill`` on a process), or
+    that starts a thread outside a ``setup`` that ``_start`` runs under the child's
+    ownership: ``_own`` or ``_thread`` elsewhere, or a ``threading.Thread`` outside
+    ``_thread``, where a failed start would not end the child (reviews of #481)."""
+    tree = ast.parse(source)
+    setups = child_setups(tree)
     found: list[tuple[str, int, str]] = []
 
-    def visit(node: ast.AST, function: str) -> None:
+    def visit(node: ast.AST, within: list[str]) -> None:
         if isinstance(node, ast.FunctionDef):
-            function = node.name
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-            name = node.func.attr
-            receiver = ast.unparse(node.func.value)
-            if name == "Popen" and function not in CHILD_STARTS:
-                found.append((function, node.lineno, "Popen"))
-            if name in {"run", "call", "check_output", "check_call"} and receiver == "subprocess":
-                found.append((function, node.lineno, f"subprocess.{name}"))
-            if name == "communicate":
-                found.append((function, node.lineno, "communicate"))
-            if name == "wait" and "process" in receiver and function not in CHILD_WAITS:
-                found.append((function, node.lineno, f"{receiver}.wait"))
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-            if node.func.id == "_thread" and function not in THREAD_STARTS:
-                found.append((function, node.lineno, "_thread"))
+            within = [*within, node.name]
+        if isinstance(node, ast.Call):
+            what = _unsupervised_call(node, within, setups)
+            if what is not None:
+                found.append((within[-1] if within else "", node.lineno, what))
         for child in ast.iter_child_nodes(node):
-            visit(child, function)
+            visit(child, within)
 
-    visit(ast.parse(source), "")
+    visit(tree, [])
     return found
 
 
@@ -1450,8 +1489,20 @@ def test_the_supervision_check_finds_each_way_around_it() -> None:
         "    self.process.wait()\n"
         "    event.wait(1)\n"
         "    _thread(read)\n"
+        "    self.process.kill()\n"
         "def _own():\n"
         "    _thread(read)\n"
+        "def _kill(process):\n"
+        "    process.kill()\n"
+        "def _collect(process):\n"
+        "    _own(process.stdout)\n"
+        "def _setup(process):\n"
+        "    _own(process.stdout)\n"
+        "def _download(command):\n"
+        "    _start(command, _collect)\n"
+        "    process = _start(command, lambda p: p)\n"
+        "    _own(process.stdout)\n"
+        "    threading.Thread(target=read).start()\n"
     )
     assert [what for _, _, what in unsupervised_children(source)] == [
         "subprocess.run",
@@ -1459,4 +1510,8 @@ def test_the_supervision_check_finds_each_way_around_it() -> None:
         "communicate",
         "self.process.wait",
         "_thread",
+        "self.process.kill",
+        "_own",
+        "_own",
+        "threading.Thread",
     ]
