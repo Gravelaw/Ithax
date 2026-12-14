@@ -27,7 +27,16 @@ import math
 import operator
 from collections.abc import Callable
 
-__all__ = ["NUMPY_FUNCTIONS", "NotFinite", "checked_source", "fold", "operation", "value"]
+__all__ = [
+    "NUMPY_FUNCTIONS",
+    "TOO_DEEP",
+    "NotFinite",
+    "TooDeep",
+    "checked_source",
+    "fold",
+    "operation",
+    "value",
+]
 
 _OPERATIONS: dict[str, Callable[[float, float], float | complex]] = {
     "Add": operator.add,
@@ -43,6 +52,19 @@ _PRELUDE = (
     "from ithax.engines.system_dynamics.checked import value as _ithax_value\n"
     "from ithax.engines.system_dynamics.checked import fold as _ithax_fold\n"
 )
+
+
+#: What CPython or PySD raise on a module or an expression nested too deeply or too long.
+TOO_DEEP = (RecursionError, SyntaxError)
+
+
+class TooDeep(Exception):
+    """The engine cannot take the model: ``name`` (its XMILE name, when known) is nested too
+    deeply, or is too long, for PySD's parser or for CPython."""
+
+    def __init__(self, name: str | None) -> None:
+        super().__init__(name)
+        self.name = name
 
 
 class NotFinite(ArithmeticError):
@@ -73,8 +95,10 @@ def fold(first: float, *rest: str | Callable[[], float]) -> float:
     return result
 
 
-#: Runs of operations at most this long stay nested calls; longer ones are one ``fold``.
-_NESTED = 8
+#: A single operation stays a nested call; a run of two or more is one ``fold``, so the
+#: module nests no deeper than the expression (fifth review of PR #486: runs of up to 8
+#: kept as nested calls made it up to ten times deeper).
+_NESTED = 1
 _NO_ARGUMENTS = ast.arguments(
     posonlyargs=[], args=[], vararg=None, kwonlyargs=[], kw_defaults=[], kwarg=None, defaults=[]
 )
@@ -149,6 +173,31 @@ def _is_component(decorator: ast.expr) -> bool:
 
 
 def checked_source(source: str) -> str:
-    """The module PySD wrote, with every operation, numpy call and component value checked."""
-    tree = ast.fix_missing_locations(_Checked().visit(ast.parse(source)))
-    return _PRELUDE + ast.unparse(tree) + "\n"
+    """The module PySD wrote, with every operation, numpy call and component value checked;
+    each statement is rewritten, written out and compiled on its own, so one nested too
+    deeply for CPython raises ``TooDeep`` naming its component (fifth review of PR #486)."""
+    try:
+        tree = ast.parse(source)
+    except TOO_DEEP as failed:
+        raise TooDeep(None) from failed
+    parts = [_PRELUDE]
+    for statement in tree.body:
+        try:
+            text = ast.unparse(ast.fix_missing_locations(_Checked().visit(statement)))
+            compile(text, "<checked>", "exec")
+        except TOO_DEEP as failed:
+            raise TooDeep(_component_name(statement)) from failed
+        parts.append(text + "\n")
+    return "".join(parts)
+
+
+def _component_name(statement: ast.stmt) -> str | None:
+    """The XMILE name in ``@component.add(name=...)`` on a component's function."""
+    if not isinstance(statement, ast.FunctionDef):
+        return None
+    for decorator in statement.decorator_list:
+        if _is_component(decorator) and isinstance(decorator, ast.Call):
+            for keyword in decorator.keywords:
+                if keyword.arg == "name" and isinstance(keyword.value, ast.Constant):
+                    return str(keyword.value.value)
+    return None

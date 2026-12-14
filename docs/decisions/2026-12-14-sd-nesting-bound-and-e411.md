@@ -1,0 +1,40 @@
+# System dynamics nesting bound of 32, and E411 for a model the engine cannot take
+
+## Status
+
+Accepted, 2026-12-14, M23 (#440, reviews of PR #486). Supersedes item 3 of
+`docs/decisions/2026-12-06-system-dynamics-expressions.md` (nesting deeper than 64 levels
+is E404) for its bound only. Reading (reversible, guide rule 5): E411 is the next free
+code in spec 5's table; the orchestrating session may assign another.
+
+## Context
+
+Validation accepted expressions nested up to 64 levels, but PySD 3.14.3, which runs them,
+raised RecursionError from 40 nested calls or powers and from 48 unary minuses. Within any
+bound, PySD's parser and CPython's compiler still have limits of their own: a sum of about
+10,000 terms, a chain of about 1,000 components that each need the next, and nesting that
+mixes kinds at every level (`1 * (` 21 times around `+ 1`) each raised RecursionError or
+SyntaxError, which ended the run as an engine error.
+
+## Decision
+
+1. **Nesting deeper than 32 levels** (parentheses, calls, unary minus, powers) is E404. Every
+   kind of nesting runs at 32 (`test_the_deepest_nesting_runs_and_one_more_is_e404`).
+2. **E411** (run): a model that validation accepts but that PySD's parser, CPython's compiler
+   or the checked module's rewrite cannot take stops its run before the first step with an
+   issue, naming the component when it is known. The adapter turns every RecursionError and
+   SyntaxError from translating, rewriting, loading or running the model into it, in one
+   place (`ithax.engines.system_dynamics.checked.TooDeep`).
+3. The checked module folds every run of two or more operations into one call, so it never
+   nests deeper than the expression.
+
+## Consequences
+
+- A model never ends a run with an engine error for being too deep or too long; the
+  property `tests/properties/test_sd_runs_never_raise.py` draws expressions that mix kinds
+  per level up to the bound and checks that a run ends "done" or with E409 or E411.
+- The exact limits are PySD's and CPython's, so E411's message gives them as approximate.
+
+## Dependencies added
+
+None.

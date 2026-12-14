@@ -441,3 +441,36 @@ def test_the_deepest_nesting_runs_and_one_more_is_e404(nest: Any, tmp_path: Path
     assert outcome.state == "done"
     deeper = [issue.code for issue in load_document(tank_with(nest(MAX_DEPTH + 1))).issues]
     assert deeper == ["E404"]
+
+
+# --- the fifth review of PR #486: the class, an engine that cannot take the model ---------
+
+
+def chain_of(count: int) -> dict[str, Any]:
+    """``fill`` needs ``a0``, which needs ``a1``, and so on ``count`` components long."""
+    document = tank_with("a0")
+    document["components"] += [
+        {
+            "id": f"a{index}",
+            "type": "auxiliary",
+            "params": {"equation": f"a{index + 1} + 1" if index < count - 1 else "level"},
+        }
+        for index in range(count)
+    ]
+    return document
+
+
+@pytest.mark.parametrize(
+    "document",
+    [tank_with(" + ".join(["1"] * 10_000)), chain_of(1000)],
+    ids=["a sum of 10,000 terms", "a chain of 1,000 components"],
+)
+def test_a_model_too_deep_for_the_engine_stops_with_e411(
+    document: dict[str, Any], tmp_path: Path
+) -> None:
+    """Both load and validate, but PySD's translation, or CPython compiling PySD's module,
+    raised RecursionError: an engine crash. It is now E411, an issue."""
+    with pytest.raises(RunIssue) as raised:
+        run_experiment(PysdAdapter(), load(document), "base", tmp_path)
+    assert raised.value.issue.code == "E411"
+    assert "nested too deeply or is too long" in raised.value.issue.message

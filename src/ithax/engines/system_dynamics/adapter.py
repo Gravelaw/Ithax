@@ -45,7 +45,12 @@ from ithax.engines.stepped import (
     replications_table,
     timeseries_table,
 )
-from ithax.engines.system_dynamics.checked import NotFinite, checked_source
+from ithax.engines.system_dynamics.checked import (
+    TOO_DEEP,
+    NotFinite,
+    TooDeep,
+    checked_source,
+)
 from ithax.engines.system_dynamics.xmile import engine_name, initial_name, step_name, xmile_text
 from ithax.files import atomic_write, atomic_write_with
 from ithax.model.catalogue import SYSTEM_DYNAMICS_TYPES
@@ -189,12 +194,16 @@ def _run_scenario(
     """Each measure's values in one scenario, by engine name, at every record from 0 to
     the end; ``None`` when ``cancel`` was set."""
     with _known_warnings():
-        model = _load(workdir, scenario["file"])
+        columns = [measure["name"] for measure in engine_input["measures"]]
+        try:
+            model = _load(workdir, scenario["file"])
+        except TooDeep as failed:
+            name = None if failed.name is None else _measure_name(failed.name, columns)
+            raise RunIssue(too_deep_issue(scenario["id"], name, engine_input)) from failed
         records, per_chunk = (
             engine_input["records"],
             max(1, CHUNK_STEPS // engine_input["steps_per_record"]),
         )
-        columns = [measure["name"] for measure in engine_input["measures"]]
         found: dict[str, list[float]] = {name: [] for name in columns}
         done = 0
         total = len(engine_input["scenarios"])
@@ -222,11 +231,19 @@ def _load(workdir: Path, file: str) -> object:
     are computed inside ``_chunk``'s handler."""
     import pysd
 
-    pysd.read_xmile(str(workdir / file), initialize=False)
     written = (workdir / file).with_suffix(".py")
     checked = workdir / f"checked-{written.name}"
+    # The one place for the class (fifth review of PR #486): whatever nests too deeply for
+    # PySD's parser, for CPython's compiler or for the rewrite is ``TooDeep``, E411.
+    try:
+        pysd.read_xmile(str(workdir / file), initialize=False)
+    except TOO_DEEP as failed:
+        raise TooDeep(None) from failed
     atomic_write(checked, checked_source(written.read_text("utf-8")).encode("utf-8"))
-    model: object = pysd.load(str(checked), initialize=False)
+    try:
+        model: object = pysd.load(str(checked), initialize=False)
+    except TOO_DEEP as failed:
+        raise TooDeep(None) from failed
     return model
 
 
@@ -268,6 +285,9 @@ def _chunk(
         step = int(getattr(model, "time")())  # noqa: B009  # the step that failed
         name = _failing_name(model, stopped, columns)
         raise RunIssue(not_finite_issue(place.scenario, name, step, engine_input)) from stopped
+    except TOO_DEEP as stopped:  # a chain of components too long for Python's stack
+        name = _failing_name(model, stopped, columns)
+        raise RunIssue(too_deep_issue(place.scenario, name, engine_input)) from stopped
     if len(frame) != place.upto - place.done + 1:
         raise RuntimeError(
             f"PySD returned {len(frame)} records for records {place.done} to {place.upto} "
@@ -284,13 +304,19 @@ def _failing_name(model: object, stopped: BaseException, columns: list[str]) -> 
     namespace: Mapping[str, str] = getattr(model, "namespace")  # noqa: B009
     names = {python: name for name, python in namespace.items()}
     for frame in reversed(traceback.extract_tb(stopped.__traceback__)):
-        name = names.get(frame.name, "")
-        for hidden in _HIDDEN:  # a stock's initial value, a flow's amount in one step
-            if name.startswith(hidden):
-                name = engine_name(name.removeprefix(hidden))
-        if name in columns:
+        name = _measure_name(names.get(frame.name, ""), columns)
+        if name is not None:
             return name
     return None
+
+
+def _measure_name(name: str, columns: list[str]) -> str | None:
+    """The engine name of the component an XMILE name stands for: itself, or for a hidden
+    name the component it belongs to (a stock's initial value, a flow's step amount)."""
+    for hidden in _HIDDEN:
+        if name.startswith(hidden):
+            name = engine_name(name.removeprefix(hidden))
+    return name if name in columns else None
 
 
 _HIDDEN = (initial_name(""), step_name(""))
@@ -321,6 +347,29 @@ def not_finite_issue(
         ),
         hint="Guard the expression, for example with max(x, 1e-9) before ln, a division or "
         "a power.",
+    )
+
+
+def too_deep_issue(scenario: str, name: str | None, engine_input: Mapping[str, Any]) -> Issue:
+    """E411 (spec 5 "System dynamics"): the engine cannot take the model, which validation
+    accepted, because an expression, or the model, is nested too deeply or is too long for
+    PySD's parser or for CPython (fifth review of PR #486)."""
+    ids = {
+        measure["name"]: measure["measure"].split(".")[0] for measure in engine_input["measures"]
+    }
+    component = ids.get(name) if name is not None else None
+    where = f"the expression of {component!r}" if component else "an expression of the model"
+    return Issue(
+        code="E411",
+        component=component,
+        path="",
+        message=(
+            f"The run of scenario {scenario!r} could not start: {where} is nested too deeply "
+            "or is too long for the engine, PySD, or for Python (with PySD 3.14.3, about 35 "
+            "nested levels mixing calls, sums and products, a chain of about 1,000 "
+            "components that each need the next, or a sum of about 10,000 terms)."
+        ),
+        hint="Split the expression into auxiliaries, or shorten the chain of components.",
     )
 
 
