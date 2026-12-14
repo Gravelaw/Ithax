@@ -128,6 +128,10 @@ function SessionFrame({
 }: Omit<Parameters<typeof ModelScreen>[0], "project"> & { project: Project }) {
   const { settings } = useSettings();
   const [state, session] = useSession(client, project.id, undoSteps(settings));
+  // The component types a rename's references are read from, as on the Canvas, so every
+  // screen counts the same marks (issue 263); none until the schema answers.
+  const schema = useSchema(client);
+  const types = schema?.kind === "ok" ? (schema.data["x-component-types"] ?? null) : null;
   const [notice, setNotice] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState(0);
   const [openReview, setOpenReview] = useState(0);
@@ -171,7 +175,7 @@ function SessionFrame({
         if (free()) session?.accept(key);
       },
       reject: (key) => {
-        if (free()) void session?.reject(key);
+        if (free()) void session?.reject(key, types);
       },
       acceptAll: () => {
         if (free()) session?.acceptAll();
@@ -181,12 +185,12 @@ function SessionFrame({
       },
       readOnly: state.failing,
     }),
-    [free, session, state.failing],
+    [free, session, state.failing, types],
   );
 
   const marks = useMemo(
-    () => marksOf({ baseline: state.baseline, model: state.model }),
-    [state.baseline, state.model],
+    () => marksOf({ baseline: state.baseline, model: state.model }, types),
+    [state.baseline, state.model, types],
   );
 
   if (state.status === "unavailable") {

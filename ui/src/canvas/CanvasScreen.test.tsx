@@ -1460,12 +1460,16 @@ describe("reviewing an outside change (AKS-137)", () => {
       within(list)
         .getAllByRole("listitem")
         .map((item) => item.firstChild?.textContent),
-    ).toEqual(["Renamed: block till → counter, with 3 references"]);
+    ).toEqual(["Renamed: block till → counter (3 references)"]);
     await user.click(
       within(list).getByRole("button", { name: "Reject the change to block till → counter" }),
     );
     await settled(toolbar);
     expect(service.model).toEqual(coffeeShop());
+    // Taken back by the service's own rename, not a whole-model write (issue 498).
+    expect(fake.requested("POST", `${MODEL}/edits`).at(-1)?.body).toMatchObject({
+      edits: [{ edit: "rename_component", id: "counter", new_id: "till" }],
+    });
   });
 
   it("rejects one change with a whole-model write and base_revision, an undo step", async () => {

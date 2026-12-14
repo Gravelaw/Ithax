@@ -1,0 +1,1783 @@
+{
+  "types": {
+    "auxiliary": {
+      "settings": [
+        {
+          "name": "equation",
+          "kind": "expression",
+          "required": true
+        }
+      ]
+    },
+    "failure": {
+      "settings": [
+        {
+          "name": "target",
+          "kind": "identifier",
+          "required": true,
+          "refers_to": [
+            "server"
+          ]
+        },
+        {
+          "name": "time_to_failure",
+          "kind": "distribution",
+          "required": true,
+          "dimension": "time"
+        },
+        {
+          "name": "time_to_repair",
+          "kind": "distribution",
+          "required": true,
+          "dimension": "time"
+        },
+        {
+          "name": "per_unit",
+          "kind": "boolean",
+          "required": false
+        },
+        {
+          "name": "speed",
+          "kind": "number",
+          "required": false,
+          "minimum": 0,
+          "maximum": 1,
+          "exclusive_maximum": true
+        },
+        {
+          "name": "preventive",
+          "kind": "object",
+          "required": false,
+          "fields": [
+            {
+              "name": "age",
+              "kind": "quantity",
+              "required": true,
+              "dimension": "time",
+              "minimum": 0,
+              "exclusive_minimum": true
+            },
+            {
+              "name": "duration",
+              "kind": "distribution",
+              "required": true,
+              "dimension": "time"
+            }
+          ]
+        }
+      ]
+    },
+    "flow": {
+      "settings": [
+        {
+          "name": "from",
+          "kind": "identifier",
+          "required": true,
+          "refers_to": [
+            "stock"
+          ],
+          "nullable": true
+        },
+        {
+          "name": "to",
+          "kind": "identifier",
+          "required": true,
+          "refers_to": [
+            "stock"
+          ],
+          "nullable": true
+        },
+        {
+          "name": "rate",
+          "kind": "expression",
+          "required": true
+        }
+      ]
+    },
+    "resource_pool": {
+      "settings": [
+        {
+          "name": "capacity",
+          "kind": "number",
+          "required": true,
+          "integer": true,
+          "minimum": 1
+        }
+      ]
+    },
+    "schedule": {
+      "settings": [
+        {
+          "name": "target",
+          "kind": "identifier",
+          "required": true,
+          "refers_to": [
+            "server",
+            "resource_pool"
+          ]
+        },
+        {
+          "name": "shifts",
+          "kind": "object",
+          "required": true,
+          "many": true,
+          "fields": [
+            {
+              "name": "start",
+              "kind": "quantity",
+              "required": true,
+              "dimension": "time",
+              "minimum": 0
+            },
+            {
+              "name": "end",
+              "kind": "quantity",
+              "required": true,
+              "dimension": "time",
+              "minimum": 0
+            },
+            {
+              "name": "capacity",
+              "kind": "number",
+              "required": true,
+              "integer": true,
+              "minimum": 0
+            }
+          ]
+        },
+        {
+          "name": "period",
+          "kind": "quantity",
+          "required": false,
+          "dimension": "time",
+          "minimum": 0,
+          "exclusive_minimum": true,
+          "default": "86400 s"
+        }
+      ]
+    },
+    "server": {
+      "settings": [
+        {
+          "name": "capacity",
+          "kind": "number",
+          "required": true,
+          "integer": true,
+          "minimum": 1
+        },
+        {
+          "name": "service",
+          "kind": "distribution",
+          "required": true,
+          "dimension": "time"
+        },
+        {
+          "name": "queue_capacity",
+          "kind": "number",
+          "required": false,
+          "integer": true,
+          "minimum": 0
+        },
+        {
+          "name": "discipline",
+          "kind": "identifier",
+          "required": false,
+          "choices": [
+            "fifo",
+            "lifo",
+            "priority"
+          ],
+          "default": "fifo"
+        },
+        {
+          "name": "pool",
+          "kind": "identifier",
+          "required": false,
+          "refers_to": [
+            "resource_pool"
+          ]
+        },
+        {
+          "name": "patience",
+          "kind": "distribution",
+          "required": false,
+          "dimension": "time"
+        },
+        {
+          "name": "priority_attribute",
+          "kind": "identifier",
+          "required": false,
+          "required_when": [
+            "discipline",
+            "priority"
+          ]
+        }
+      ]
+    },
+    "sink": {
+      "settings": []
+    },
+    "source": {
+      "settings": [
+        {
+          "name": "interarrival",
+          "kind": "distribution",
+          "required": false,
+          "dimension": "time",
+          "required_unless": "arrival_rate"
+        },
+        {
+          "name": "first_arrival",
+          "kind": "quantity",
+          "required": false,
+          "dimension": "time",
+          "minimum": 0
+        },
+        {
+          "name": "max_items",
+          "kind": "number",
+          "required": false,
+          "integer": true,
+          "minimum": 1
+        },
+        {
+          "name": "arrival_rate",
+          "kind": "object",
+          "required": false,
+          "fields": [
+            {
+              "name": "pieces",
+              "kind": "object",
+              "required": true,
+              "many": true,
+              "fields": [
+                {
+                  "name": "start",
+                  "kind": "quantity",
+                  "required": true,
+                  "dimension": "time",
+                  "minimum": 0
+                },
+                {
+                  "name": "end",
+                  "kind": "quantity",
+                  "required": true,
+                  "dimension": "time",
+                  "minimum": 0
+                },
+                {
+                  "name": "rate",
+                  "kind": "quantity",
+                  "required": true,
+                  "dimension": "rate",
+                  "minimum": 0,
+                  "takes_parameter": false
+                }
+              ]
+            },
+            {
+              "name": "period",
+              "kind": "quantity",
+              "required": false,
+              "dimension": "time",
+              "minimum": 0,
+              "exclusive_minimum": true,
+              "default": "86400 s"
+            }
+          ],
+          "excludes": [
+            "interarrival",
+            "first_arrival"
+          ]
+        },
+        {
+          "name": "attributes",
+          "kind": "object",
+          "required": false,
+          "values": {
+            "name": "attribute",
+            "kind": "distribution",
+            "required": true,
+            "dimension": "dimensionless"
+          }
+        }
+      ]
+    },
+    "stock": {
+      "settings": [
+        {
+          "name": "initial",
+          "kind": "expression",
+          "required": true
+        }
+      ]
+    }
+  },
+  "cases": [
+    {
+      "name": "settings that name the block as text (a pool, a schedule's target)",
+      "old": "staff",
+      "new": "crew",
+      "before": {
+        "format_version": "0.1",
+        "meta": {
+          "name": "Shop"
+        },
+        "domain": "process",
+        "parameters": {
+          "tills": {
+            "value": 1,
+            "type": "integer",
+            "min": 1,
+            "max": 3
+          },
+          "spare": {
+            "value": 2,
+            "type": "integer"
+          }
+        },
+        "components": [
+          {
+            "id": "arrivals",
+            "type": "source",
+            "params": {
+              "interarrival": {
+                "dist": "exponential",
+                "mean": "2 min"
+              }
+            }
+          },
+          {
+            "id": "staff",
+            "type": "resource_pool",
+            "params": {
+              "capacity": {
+                "$param": "tills"
+              }
+            }
+          },
+          {
+            "id": "till",
+            "type": "server",
+            "label": "Till",
+            "params": {
+              "capacity": 1,
+              "service": {
+                "dist": "exponential",
+                "mean": "1.5 min"
+              },
+              "pool": "staff"
+            },
+            "ui": {
+              "x": 10,
+              "y": 20
+            }
+          },
+          {
+            "id": "shifts",
+            "type": "schedule",
+            "params": {
+              "target": "staff",
+              "shifts": [
+                {
+                  "start": "0 h",
+                  "end": "8 h",
+                  "capacity": 1
+                }
+              ]
+            }
+          },
+          {
+            "id": "breakdown",
+            "type": "failure",
+            "params": {
+              "target": "till",
+              "time_to_failure": {
+                "dist": "exponential",
+                "mean": "4 h"
+              },
+              "time_to_repair": {
+                "dist": "constant",
+                "value": "5 min"
+              }
+            }
+          },
+          {
+            "id": "exit",
+            "type": "sink",
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": "arrivals.out",
+            "to": "till.in"
+          },
+          {
+            "from": "till.out",
+            "to": "exit.in"
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "8 h",
+            "replications": 10,
+            "scenarios": [
+              {
+                "id": "more",
+                "set": {
+                  "spare": 3
+                }
+              }
+            ]
+          }
+        ],
+        "objectives": [
+          {
+            "id": "wait",
+            "metric": "till.wait.mean",
+            "sense": "minimize"
+          }
+        ],
+        "constraints": [
+          {
+            "id": "busy",
+            "metric": "till.utilization",
+            "op": "<=",
+            "value": 0.9
+          }
+        ],
+        "run": {
+          "target": "local",
+          "fidelity": "standard"
+        }
+      },
+      "after": {
+        "format_version": "0.1",
+        "meta": {
+          "name": "Shop"
+        },
+        "domain": "process",
+        "parameters": {
+          "tills": {
+            "value": 1,
+            "type": "integer",
+            "min": 1,
+            "max": 3
+          },
+          "spare": {
+            "value": 2,
+            "type": "integer"
+          }
+        },
+        "components": [
+          {
+            "id": "arrivals",
+            "type": "source",
+            "params": {
+              "interarrival": {
+                "dist": "exponential",
+                "mean": "2 min"
+              }
+            }
+          },
+          {
+            "id": "crew",
+            "type": "resource_pool",
+            "params": {
+              "capacity": {
+                "$param": "tills"
+              }
+            }
+          },
+          {
+            "id": "till",
+            "type": "server",
+            "label": "Till",
+            "params": {
+              "capacity": 1,
+              "service": {
+                "dist": "exponential",
+                "mean": "1.5 min"
+              },
+              "pool": "crew"
+            },
+            "ui": {
+              "x": 10,
+              "y": 20
+            }
+          },
+          {
+            "id": "shifts",
+            "type": "schedule",
+            "params": {
+              "target": "crew",
+              "shifts": [
+                {
+                  "start": "0 h",
+                  "end": "8 h",
+                  "capacity": 1
+                }
+              ]
+            }
+          },
+          {
+            "id": "breakdown",
+            "type": "failure",
+            "params": {
+              "target": "till",
+              "time_to_failure": {
+                "dist": "exponential",
+                "mean": "4 h"
+              },
+              "time_to_repair": {
+                "dist": "constant",
+                "value": "5 min"
+              }
+            }
+          },
+          {
+            "id": "exit",
+            "type": "sink",
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": "arrivals.out",
+            "to": "till.in"
+          },
+          {
+            "from": "till.out",
+            "to": "exit.in"
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "8 h",
+            "replications": 10,
+            "scenarios": [
+              {
+                "id": "more",
+                "set": {
+                  "spare": 3
+                }
+              }
+            ]
+          }
+        ],
+        "objectives": [
+          {
+            "id": "wait",
+            "metric": "till.wait.mean",
+            "sense": "minimize"
+          }
+        ],
+        "constraints": [
+          {
+            "id": "busy",
+            "metric": "till.utilization",
+            "op": "<=",
+            "value": 0.9
+          }
+        ],
+        "run": {
+          "target": "local",
+          "fidelity": "standard"
+        }
+      }
+    },
+    {
+      "name": "a setting that names the block as a list item",
+      "old": "staff",
+      "new": "crew",
+      "before": {
+        "format_version": "0.1",
+        "meta": {
+          "name": "Shop"
+        },
+        "domain": "process",
+        "parameters": {
+          "tills": {
+            "value": 1,
+            "type": "integer",
+            "min": 1,
+            "max": 3
+          },
+          "spare": {
+            "value": 2,
+            "type": "integer"
+          }
+        },
+        "components": [
+          {
+            "id": "arrivals",
+            "type": "source",
+            "params": {
+              "interarrival": {
+                "dist": "exponential",
+                "mean": "2 min"
+              }
+            }
+          },
+          {
+            "id": "staff",
+            "type": "resource_pool",
+            "params": {
+              "capacity": {
+                "$param": "tills"
+              }
+            }
+          },
+          {
+            "id": "till",
+            "type": "server",
+            "label": "Till",
+            "params": {
+              "capacity": 1,
+              "service": {
+                "dist": "exponential",
+                "mean": "1.5 min"
+              },
+              "pool": [
+                "staff"
+              ]
+            },
+            "ui": {
+              "x": 10,
+              "y": 20
+            }
+          },
+          {
+            "id": "shifts",
+            "type": "schedule",
+            "params": {
+              "target": "staff",
+              "shifts": [
+                {
+                  "start": "0 h",
+                  "end": "8 h",
+                  "capacity": 1
+                }
+              ]
+            }
+          },
+          {
+            "id": "breakdown",
+            "type": "failure",
+            "params": {
+              "target": "till",
+              "time_to_failure": {
+                "dist": "exponential",
+                "mean": "4 h"
+              },
+              "time_to_repair": {
+                "dist": "constant",
+                "value": "5 min"
+              }
+            }
+          },
+          {
+            "id": "exit",
+            "type": "sink",
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": "arrivals.out",
+            "to": "till.in"
+          },
+          {
+            "from": "till.out",
+            "to": "exit.in"
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "8 h",
+            "replications": 10,
+            "scenarios": [
+              {
+                "id": "more",
+                "set": {
+                  "spare": 3
+                }
+              }
+            ]
+          }
+        ],
+        "objectives": [
+          {
+            "id": "wait",
+            "metric": "till.wait.mean",
+            "sense": "minimize"
+          }
+        ],
+        "constraints": [
+          {
+            "id": "busy",
+            "metric": "till.utilization",
+            "op": "<=",
+            "value": 0.9
+          }
+        ],
+        "run": {
+          "target": "local",
+          "fidelity": "standard"
+        }
+      },
+      "after": {
+        "format_version": "0.1",
+        "meta": {
+          "name": "Shop"
+        },
+        "domain": "process",
+        "parameters": {
+          "tills": {
+            "value": 1,
+            "type": "integer",
+            "min": 1,
+            "max": 3
+          },
+          "spare": {
+            "value": 2,
+            "type": "integer"
+          }
+        },
+        "components": [
+          {
+            "id": "arrivals",
+            "type": "source",
+            "params": {
+              "interarrival": {
+                "dist": "exponential",
+                "mean": "2 min"
+              }
+            }
+          },
+          {
+            "id": "crew",
+            "type": "resource_pool",
+            "params": {
+              "capacity": {
+                "$param": "tills"
+              }
+            }
+          },
+          {
+            "id": "till",
+            "type": "server",
+            "label": "Till",
+            "params": {
+              "capacity": 1,
+              "service": {
+                "dist": "exponential",
+                "mean": "1.5 min"
+              },
+              "pool": [
+                "crew"
+              ]
+            },
+            "ui": {
+              "x": 10,
+              "y": 20
+            }
+          },
+          {
+            "id": "shifts",
+            "type": "schedule",
+            "params": {
+              "target": "crew",
+              "shifts": [
+                {
+                  "start": "0 h",
+                  "end": "8 h",
+                  "capacity": 1
+                }
+              ]
+            }
+          },
+          {
+            "id": "breakdown",
+            "type": "failure",
+            "params": {
+              "target": "till",
+              "time_to_failure": {
+                "dist": "exponential",
+                "mean": "4 h"
+              },
+              "time_to_repair": {
+                "dist": "constant",
+                "value": "5 min"
+              }
+            }
+          },
+          {
+            "id": "exit",
+            "type": "sink",
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": "arrivals.out",
+            "to": "till.in"
+          },
+          {
+            "from": "till.out",
+            "to": "exit.in"
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "8 h",
+            "replications": 10,
+            "scenarios": [
+              {
+                "id": "more",
+                "set": {
+                  "spare": 3
+                }
+              }
+            ]
+          }
+        ],
+        "objectives": [
+          {
+            "id": "wait",
+            "metric": "till.wait.mean",
+            "sense": "minimize"
+          }
+        ],
+        "constraints": [
+          {
+            "id": "busy",
+            "metric": "till.utilization",
+            "op": "<=",
+            "value": 0.9
+          }
+        ],
+        "run": {
+          "target": "local",
+          "fidelity": "standard"
+        }
+      }
+    },
+    {
+      "name": "both ends of connections, both metrics and a failure's target",
+      "old": "till",
+      "new": "counter",
+      "before": {
+        "format_version": "0.1",
+        "meta": {
+          "name": "Shop"
+        },
+        "domain": "process",
+        "parameters": {
+          "tills": {
+            "value": 1,
+            "type": "integer",
+            "min": 1,
+            "max": 3
+          },
+          "spare": {
+            "value": 2,
+            "type": "integer"
+          }
+        },
+        "components": [
+          {
+            "id": "arrivals",
+            "type": "source",
+            "params": {
+              "interarrival": {
+                "dist": "exponential",
+                "mean": "2 min"
+              }
+            }
+          },
+          {
+            "id": "staff",
+            "type": "resource_pool",
+            "params": {
+              "capacity": {
+                "$param": "tills"
+              }
+            }
+          },
+          {
+            "id": "till",
+            "type": "server",
+            "label": "Till",
+            "params": {
+              "capacity": 1,
+              "service": {
+                "dist": "exponential",
+                "mean": "1.5 min"
+              },
+              "pool": "staff"
+            },
+            "ui": {
+              "x": 10,
+              "y": 20
+            }
+          },
+          {
+            "id": "shifts",
+            "type": "schedule",
+            "params": {
+              "target": "staff",
+              "shifts": [
+                {
+                  "start": "0 h",
+                  "end": "8 h",
+                  "capacity": 1
+                }
+              ]
+            }
+          },
+          {
+            "id": "breakdown",
+            "type": "failure",
+            "params": {
+              "target": "till",
+              "time_to_failure": {
+                "dist": "exponential",
+                "mean": "4 h"
+              },
+              "time_to_repair": {
+                "dist": "constant",
+                "value": "5 min"
+              }
+            }
+          },
+          {
+            "id": "exit",
+            "type": "sink",
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": "arrivals.out",
+            "to": "till.in"
+          },
+          {
+            "from": "till.out",
+            "to": "exit.in"
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "8 h",
+            "replications": 10,
+            "scenarios": [
+              {
+                "id": "more",
+                "set": {
+                  "spare": 3
+                }
+              }
+            ]
+          }
+        ],
+        "objectives": [
+          {
+            "id": "wait",
+            "metric": "till.wait.mean",
+            "sense": "minimize"
+          }
+        ],
+        "constraints": [
+          {
+            "id": "busy",
+            "metric": "till.utilization",
+            "op": "<=",
+            "value": 0.9
+          }
+        ],
+        "run": {
+          "target": "local",
+          "fidelity": "standard"
+        }
+      },
+      "after": {
+        "format_version": "0.1",
+        "meta": {
+          "name": "Shop"
+        },
+        "domain": "process",
+        "parameters": {
+          "tills": {
+            "value": 1,
+            "type": "integer",
+            "min": 1,
+            "max": 3
+          },
+          "spare": {
+            "value": 2,
+            "type": "integer"
+          }
+        },
+        "components": [
+          {
+            "id": "arrivals",
+            "type": "source",
+            "params": {
+              "interarrival": {
+                "dist": "exponential",
+                "mean": "2 min"
+              }
+            }
+          },
+          {
+            "id": "staff",
+            "type": "resource_pool",
+            "params": {
+              "capacity": {
+                "$param": "tills"
+              }
+            }
+          },
+          {
+            "id": "counter",
+            "type": "server",
+            "label": "Till",
+            "params": {
+              "capacity": 1,
+              "service": {
+                "dist": "exponential",
+                "mean": "1.5 min"
+              },
+              "pool": "staff"
+            },
+            "ui": {
+              "x": 10,
+              "y": 20
+            }
+          },
+          {
+            "id": "shifts",
+            "type": "schedule",
+            "params": {
+              "target": "staff",
+              "shifts": [
+                {
+                  "start": "0 h",
+                  "end": "8 h",
+                  "capacity": 1
+                }
+              ]
+            }
+          },
+          {
+            "id": "breakdown",
+            "type": "failure",
+            "params": {
+              "target": "counter",
+              "time_to_failure": {
+                "dist": "exponential",
+                "mean": "4 h"
+              },
+              "time_to_repair": {
+                "dist": "constant",
+                "value": "5 min"
+              }
+            }
+          },
+          {
+            "id": "exit",
+            "type": "sink",
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": "arrivals.out",
+            "to": "counter.in"
+          },
+          {
+            "from": "counter.out",
+            "to": "exit.in"
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "8 h",
+            "replications": 10,
+            "scenarios": [
+              {
+                "id": "more",
+                "set": {
+                  "spare": 3
+                }
+              }
+            ]
+          }
+        ],
+        "objectives": [
+          {
+            "id": "wait",
+            "metric": "counter.wait.mean",
+            "sense": "minimize"
+          }
+        ],
+        "constraints": [
+          {
+            "id": "busy",
+            "metric": "counter.utilization",
+            "op": "<=",
+            "value": 0.9
+          }
+        ],
+        "run": {
+          "target": "local",
+          "fidelity": "standard"
+        }
+      }
+    },
+    {
+      "name": "a label, the model's name and a scenario id equal to the id, left as they are",
+      "old": "till",
+      "new": "counter",
+      "before": {
+        "format_version": "0.1",
+        "meta": {
+          "name": "till"
+        },
+        "domain": "process",
+        "parameters": {
+          "tills": {
+            "value": 1,
+            "type": "integer",
+            "min": 1,
+            "max": 3
+          },
+          "spare": {
+            "value": 2,
+            "type": "integer"
+          }
+        },
+        "components": [
+          {
+            "id": "arrivals",
+            "type": "source",
+            "params": {
+              "interarrival": {
+                "dist": "exponential",
+                "mean": "2 min"
+              }
+            }
+          },
+          {
+            "id": "staff",
+            "type": "resource_pool",
+            "params": {
+              "capacity": {
+                "$param": "tills"
+              }
+            }
+          },
+          {
+            "id": "till",
+            "type": "server",
+            "label": "till",
+            "params": {
+              "capacity": 1,
+              "service": {
+                "dist": "exponential",
+                "mean": "1.5 min"
+              },
+              "pool": "staff"
+            },
+            "ui": {
+              "x": 10,
+              "y": 20
+            }
+          },
+          {
+            "id": "shifts",
+            "type": "schedule",
+            "params": {
+              "target": "staff",
+              "shifts": [
+                {
+                  "start": "0 h",
+                  "end": "8 h",
+                  "capacity": 1
+                }
+              ]
+            }
+          },
+          {
+            "id": "breakdown",
+            "type": "failure",
+            "params": {
+              "target": "till",
+              "time_to_failure": {
+                "dist": "exponential",
+                "mean": "4 h"
+              },
+              "time_to_repair": {
+                "dist": "constant",
+                "value": "5 min"
+              }
+            }
+          },
+          {
+            "id": "exit",
+            "type": "sink",
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": "arrivals.out",
+            "to": "till.in"
+          },
+          {
+            "from": "till.out",
+            "to": "exit.in"
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "8 h",
+            "replications": 10,
+            "scenarios": [
+              {
+                "id": "till",
+                "set": {
+                  "spare": 3
+                }
+              }
+            ]
+          }
+        ],
+        "objectives": [
+          {
+            "id": "wait",
+            "metric": "till.wait.mean",
+            "sense": "minimize"
+          }
+        ],
+        "constraints": [
+          {
+            "id": "busy",
+            "metric": "till.utilization",
+            "op": "<=",
+            "value": 0.9
+          }
+        ],
+        "run": {
+          "target": "local",
+          "fidelity": "standard"
+        }
+      },
+      "after": {
+        "format_version": "0.1",
+        "meta": {
+          "name": "till"
+        },
+        "domain": "process",
+        "parameters": {
+          "tills": {
+            "value": 1,
+            "type": "integer",
+            "min": 1,
+            "max": 3
+          },
+          "spare": {
+            "value": 2,
+            "type": "integer"
+          }
+        },
+        "components": [
+          {
+            "id": "arrivals",
+            "type": "source",
+            "params": {
+              "interarrival": {
+                "dist": "exponential",
+                "mean": "2 min"
+              }
+            }
+          },
+          {
+            "id": "staff",
+            "type": "resource_pool",
+            "params": {
+              "capacity": {
+                "$param": "tills"
+              }
+            }
+          },
+          {
+            "id": "counter",
+            "type": "server",
+            "label": "till",
+            "params": {
+              "capacity": 1,
+              "service": {
+                "dist": "exponential",
+                "mean": "1.5 min"
+              },
+              "pool": "staff"
+            },
+            "ui": {
+              "x": 10,
+              "y": 20
+            }
+          },
+          {
+            "id": "shifts",
+            "type": "schedule",
+            "params": {
+              "target": "staff",
+              "shifts": [
+                {
+                  "start": "0 h",
+                  "end": "8 h",
+                  "capacity": 1
+                }
+              ]
+            }
+          },
+          {
+            "id": "breakdown",
+            "type": "failure",
+            "params": {
+              "target": "counter",
+              "time_to_failure": {
+                "dist": "exponential",
+                "mean": "4 h"
+              },
+              "time_to_repair": {
+                "dist": "constant",
+                "value": "5 min"
+              }
+            }
+          },
+          {
+            "id": "exit",
+            "type": "sink",
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": "arrivals.out",
+            "to": "counter.in"
+          },
+          {
+            "from": "counter.out",
+            "to": "exit.in"
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "8 h",
+            "replications": 10,
+            "scenarios": [
+              {
+                "id": "till",
+                "set": {
+                  "spare": 3
+                }
+              }
+            ]
+          }
+        ],
+        "objectives": [
+          {
+            "id": "wait",
+            "metric": "counter.wait.mean",
+            "sense": "minimize"
+          }
+        ],
+        "constraints": [
+          {
+            "id": "busy",
+            "metric": "counter.utilization",
+            "op": "<=",
+            "value": 0.9
+          }
+        ],
+        "run": {
+          "target": "local",
+          "fidelity": "standard"
+        }
+      }
+    },
+    {
+      "name": "an expression naming level, levelx, level_b and $level",
+      "old": "level",
+      "new": "tank",
+      "before": {
+        "format_version": "0.17",
+        "meta": {
+          "name": "Tank"
+        },
+        "domain": "system_dynamics",
+        "time_unit": "d",
+        "parameters": {
+          "level": {
+            "type": "number",
+            "value": 10
+          }
+        },
+        "components": [
+          {
+            "id": "level",
+            "type": "stock",
+            "params": {
+              "initial": "$level - 1"
+            }
+          },
+          {
+            "id": "out",
+            "type": "stock",
+            "params": {
+              "initial": "0"
+            }
+          },
+          {
+            "id": "drain",
+            "type": "flow",
+            "params": {
+              "from": "level",
+              "to": "out",
+              "rate": "level + 1"
+            }
+          },
+          {
+            "id": "levelx",
+            "type": "stock",
+            "params": {
+              "initial": "0"
+            }
+          },
+          {
+            "id": "level_b",
+            "type": "stock",
+            "params": {
+              "initial": "0"
+            }
+          },
+          {
+            "id": "sum",
+            "type": "auxiliary",
+            "params": {
+              "equation": "level + levelx + level_b + $level + level*2"
+            }
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "10 d",
+            "time_step": "1 d"
+          }
+        ]
+      },
+      "after": {
+        "format_version": "0.17",
+        "meta": {
+          "name": "Tank"
+        },
+        "domain": "system_dynamics",
+        "time_unit": "d",
+        "parameters": {
+          "level": {
+            "type": "number",
+            "value": 10
+          }
+        },
+        "components": [
+          {
+            "id": "tank",
+            "type": "stock",
+            "params": {
+              "initial": "$level - 1"
+            }
+          },
+          {
+            "id": "out",
+            "type": "stock",
+            "params": {
+              "initial": "0"
+            }
+          },
+          {
+            "id": "drain",
+            "type": "flow",
+            "params": {
+              "from": "tank",
+              "to": "out",
+              "rate": "tank + 1"
+            }
+          },
+          {
+            "id": "levelx",
+            "type": "stock",
+            "params": {
+              "initial": "0"
+            }
+          },
+          {
+            "id": "level_b",
+            "type": "stock",
+            "params": {
+              "initial": "0"
+            }
+          },
+          {
+            "id": "sum",
+            "type": "auxiliary",
+            "params": {
+              "equation": "tank + levelx + level_b + $level + tank*2"
+            }
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "10 d",
+            "time_step": "1 d"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a block whose own expression names it",
+      "old": "level",
+      "new": "tank",
+      "before": {
+        "format_version": "0.17",
+        "meta": {
+          "name": "Tank"
+        },
+        "domain": "system_dynamics",
+        "time_unit": "d",
+        "parameters": {
+          "level": {
+            "type": "number",
+            "value": 10
+          }
+        },
+        "components": [
+          {
+            "id": "level",
+            "type": "stock",
+            "params": {
+              "initial": "level * 0 + $level"
+            }
+          },
+          {
+            "id": "out",
+            "type": "stock",
+            "params": {
+              "initial": "0"
+            }
+          },
+          {
+            "id": "drain",
+            "type": "flow",
+            "params": {
+              "from": "level",
+              "to": "out",
+              "rate": "level + 1"
+            }
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "10 d",
+            "time_step": "1 d"
+          }
+        ]
+      },
+      "after": {
+        "format_version": "0.17",
+        "meta": {
+          "name": "Tank"
+        },
+        "domain": "system_dynamics",
+        "time_unit": "d",
+        "parameters": {
+          "level": {
+            "type": "number",
+            "value": 10
+          }
+        },
+        "components": [
+          {
+            "id": "tank",
+            "type": "stock",
+            "params": {
+              "initial": "tank * 0 + $level"
+            }
+          },
+          {
+            "id": "out",
+            "type": "stock",
+            "params": {
+              "initial": "0"
+            }
+          },
+          {
+            "id": "drain",
+            "type": "flow",
+            "params": {
+              "from": "tank",
+              "to": "out",
+              "rate": "tank + 1"
+            }
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "10 d",
+            "time_step": "1 d"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an expression that does not parse, left as written",
+      "old": "level",
+      "new": "tank",
+      "before": {
+        "format_version": "0.17",
+        "meta": {
+          "name": "Tank"
+        },
+        "domain": "system_dynamics",
+        "time_unit": "d",
+        "parameters": {
+          "level": {
+            "type": "number",
+            "value": 10
+          }
+        },
+        "components": [
+          {
+            "id": "level",
+            "type": "stock",
+            "params": {
+              "initial": "$level - 1"
+            }
+          },
+          {
+            "id": "out",
+            "type": "stock",
+            "params": {
+              "initial": "0"
+            }
+          },
+          {
+            "id": "drain",
+            "type": "flow",
+            "params": {
+              "from": "level",
+              "to": "out",
+              "rate": "level + 1"
+            }
+          },
+          {
+            "id": "broken",
+            "type": "auxiliary",
+            "params": {
+              "equation": "level +"
+            }
+          },
+          {
+            "id": "twice",
+            "type": "auxiliary",
+            "params": {
+              "equation": "level * 2"
+            }
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "10 d",
+            "time_step": "1 d"
+          }
+        ]
+      },
+      "after": {
+        "format_version": "0.17",
+        "meta": {
+          "name": "Tank"
+        },
+        "domain": "system_dynamics",
+        "time_unit": "d",
+        "parameters": {
+          "level": {
+            "type": "number",
+            "value": 10
+          }
+        },
+        "components": [
+          {
+            "id": "tank",
+            "type": "stock",
+            "params": {
+              "initial": "$level - 1"
+            }
+          },
+          {
+            "id": "out",
+            "type": "stock",
+            "params": {
+              "initial": "0"
+            }
+          },
+          {
+            "id": "drain",
+            "type": "flow",
+            "params": {
+              "from": "tank",
+              "to": "out",
+              "rate": "tank + 1"
+            }
+          },
+          {
+            "id": "broken",
+            "type": "auxiliary",
+            "params": {
+              "equation": "level +"
+            }
+          },
+          {
+            "id": "twice",
+            "type": "auxiliary",
+            "params": {
+              "equation": "tank * 2"
+            }
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "10 d",
+            "time_step": "1 d"
+          }
+        ]
+      }
+    }
+  ]
+}
