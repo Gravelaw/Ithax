@@ -510,3 +510,13 @@ def test_the_package_folders_are_the_subfolders_not_starting_with_a_dot(tmp_path
         (tmp_path / name).mkdir()
     (tmp_path / "README.md").write_text("x", encoding="utf-8")
     assert [folder.name for folder in package_folders(tmp_path)] == ["a", "b"]
+
+
+def test_a_population_reports_a_measure_per_state() -> None:
+    """#503: ``model_metrics`` read only a type's fixed measures, so an agent model's
+    ``<population>.<state>`` metrics were missing."""
+    sir = json.loads((ROOT / "benchmarks" / "spec_5" / "sir_agents" / "model.json").read_text())
+    model = load_document(sir).model
+    assert model is not None
+    metrics = model_metrics(model, "base")
+    assert {"people.infected.max", "people.recovered.final"} <= metrics

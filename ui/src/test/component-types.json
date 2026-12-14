@@ -8,6 +8,7 @@
     "outputs": [],
     "outputs_from": null,
     "inputs_from": null,
+    "metrics_from": "states",
     "settings": [
       {
         "name": "count",
@@ -49,6 +50,7 @@
     "outputs": [],
     "outputs_from": null,
     "inputs_from": null,
+    "metrics_from": null,
     "settings": [
       {
         "name": "population",
@@ -90,6 +92,7 @@
     "outputs": [],
     "outputs_from": null,
     "inputs_from": null,
+    "metrics_from": null,
     "settings": [
       {
         "name": "initial",
@@ -108,6 +111,7 @@
     "outputs": [],
     "outputs_from": null,
     "inputs_from": null,
+    "metrics_from": null,
     "settings": [
       {
         "name": "from",
@@ -140,6 +144,7 @@
     "outputs": [],
     "outputs_from": null,
     "inputs_from": null,
+    "metrics_from": null,
     "settings": [
       {
         "name": "equation",
@@ -158,6 +163,7 @@
     "outputs": ["out"],
     "outputs_from": null,
     "inputs_from": null,
+    "metrics_from": null,
     "settings": [
       {
         "name": "interarrival",
@@ -250,6 +256,7 @@
     "outputs": ["out"],
     "outputs_from": null,
     "inputs_from": null,
+    "metrics_from": null,
     "settings": [
       {
         "name": "capacity",
@@ -316,6 +323,7 @@
     "outputs": ["out"],
     "outputs_from": null,
     "inputs_from": null,
+    "metrics_from": null,
     "settings": [
       {
         "name": "time",
@@ -335,6 +343,7 @@
     "outputs": [],
     "outputs_from": "routes",
     "inputs_from": null,
+    "metrics_from": null,
     "settings": [
       {
         "name": "routes",
@@ -392,6 +401,7 @@
     "outputs": ["out"],
     "outputs_from": null,
     "inputs_from": null,
+    "metrics_from": null,
     "settings": [
       {
         "name": "capacity",
@@ -438,6 +448,7 @@
     "outputs": ["out"],
     "outputs_from": null,
     "inputs_from": null,
+    "metrics_from": null,
     "settings": [
       {
         "name": "size",
@@ -466,6 +477,7 @@
     "outputs": ["out"],
     "outputs_from": null,
     "inputs_from": null,
+    "metrics_from": null,
     "settings": [],
     "metrics": []
   },
@@ -478,6 +490,7 @@
     "outputs": ["out"],
     "outputs_from": null,
     "inputs_from": "parts",
+    "metrics_from": null,
     "settings": [
       {
         "name": "parts",
@@ -503,6 +516,7 @@
     "outputs": ["out"],
     "outputs_from": null,
     "inputs_from": null,
+    "metrics_from": null,
     "settings": [
       {
         "name": "initial",
@@ -565,6 +579,7 @@
     "outputs": [],
     "outputs_from": null,
     "inputs_from": null,
+    "metrics_from": null,
     "settings": [
       {
         "name": "capacity",
@@ -585,6 +600,7 @@
     "outputs": [],
     "outputs_from": null,
     "inputs_from": null,
+    "metrics_from": null,
     "settings": [
       {
         "name": "target",
@@ -642,6 +658,7 @@
     "outputs": [],
     "outputs_from": null,
     "inputs_from": null,
+    "metrics_from": null,
     "settings": [
       {
         "name": "target",
@@ -707,6 +724,7 @@
     "outputs": [],
     "outputs_from": null,
     "inputs_from": null,
+    "metrics_from": null,
     "settings": [],
     "metrics": ["throughput", "cycle_time.mean", "count"]
   }

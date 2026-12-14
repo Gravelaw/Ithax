@@ -277,6 +277,8 @@ export interface ComponentType {
   outputs: string[];
   outputs_from: string | null;
   inputs_from?: string | null;
+  /** The setting whose entries name more measures, each with the stepped statistics. */
+  metrics_from?: string | null;
   settings: SettingDescription[];
   metrics: string[];
 }

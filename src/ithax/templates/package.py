@@ -22,7 +22,7 @@ from typing import Any
 
 from ithax.engines.adapter import EngineAdapter
 from ithax.engines.registry import installed_adapters
-from ithax.model.catalogue import MODEL_METRICS, BlockType
+from ithax.model.catalogue import MODEL_METRICS, BlockType, component_metrics
 from ithax.model.edits import apply_edits
 from ithax.model.issues import Issue, pointer
 from ithax.model.loading import load_document, load_text
@@ -148,7 +148,7 @@ def model_metrics(model: Model, experiment: str | None) -> frozenset[str]:
         f"{component.id}.{measure}"
         for component in model.components
         if component.type in types
-        for measure in types[component.type].metrics
+        for measure in component_metrics(types[component.type], component.settings)
     } | {f"model.{measure}" for measure in MODEL_METRICS}
     search = next((item.search for item in model.experiments if item.id == experiment), None)
     if search is not None:

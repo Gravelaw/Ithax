@@ -97,6 +97,8 @@ def describe_component(
         "outputs": list(block.outputs),
         "outputs_from": block.outputs_from,
         "inputs_from": block.inputs_from,
+        # The setting whose entries name more measures (a population's states; #503).
+        "metrics_from": block.metrics_from,
         "settings": [describe_setting(spec) for spec in block.settings],
         "metrics": list(block.metrics),
     }
