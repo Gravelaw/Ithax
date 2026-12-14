@@ -1396,6 +1396,10 @@ def test_the_ownership_check_finds_a_connection_outside_its_owner() -> None:
 CHILD_STARTS = {"_start"}
 CHILD_WAITS = {"_supervise"}
 CHILD_KILLS = {"_kill"}
+#: The ``threading.Event`` receivers whose ``wait`` is not a wait on a child.
+EVENT_RECEIVERS = {"self._stopped"}
+#: What signals a process, outside ``CHILD_KILLS``.
+SIGNALS = {"kill", "killpg", "terminate", "send_signal"}
 
 
 def child_setups(tree: ast.AST) -> set[str]:
@@ -1419,21 +1423,30 @@ def child_setups(tree: ast.AST) -> set[str]:
     return names
 
 
-def _unsupervised_call(node: ast.Call, within: list[str], setups: set[str]) -> str | None:
-    """What ``node`` does to a child or its watchers outside the one place for it, if any."""
-    called = ast.unparse(node.func)
+def _child_call(called: str, within: set[str]) -> str | None:
+    """What a call spelled ``called`` does to a child outside its one place, if any."""
     name = called.rsplit(".", 1)[-1]
     receiver = called.rsplit(".", 1)[0] if "." in called else ""
-    if name == "Popen" and not CHILD_STARTS & set(within):
+    if name == "Popen" and not CHILD_STARTS & within:
         return "Popen"
     if name in {"run", "call", "check_output", "check_call"} and receiver == "subprocess":
         return f"subprocess.{name}"
     if name == "communicate":
         return "communicate"
-    if name == "wait" and "process" in receiver and not CHILD_WAITS & set(within):
-        return f"{receiver}.wait"
-    if name == "kill" and "process" in receiver and not CHILD_KILLS & set(within):
-        return f"{receiver}.kill"
+    waits = name in {"wait", "poll"} and receiver not in EVENT_RECEIVERS
+    if waits and not CHILD_WAITS & within:
+        return called
+    if (name in SIGNALS or called == "os.kill") and not CHILD_KILLS & within:
+        return called
+    return None
+
+
+def _unsupervised_call(node: ast.Call, within: list[str], setups: set[str]) -> str | None:
+    """What ``node`` does to a child or its watchers outside the one place for it, if any."""
+    called = ast.unparse(node.func)
+    found = _child_call(called, set(within))
+    if found is not None:
+        return found
     if called in {"threading.Thread", "Thread"} and "_thread" not in within:
         return "threading.Thread"
     if called == "_thread" and not (setups | {"_own"}) & set(within):
@@ -1444,21 +1457,33 @@ def _unsupervised_call(node: ast.Call, within: list[str], setups: set[str]) -> s
 
 
 def unsupervised_children(source: str) -> list[tuple[str, int, str]]:
-    """Each (function, line, what) in ``source`` that starts, waits for or kills a child
+    """Each (function, line, what) in ``source`` that starts, waits for or signals a child
     process outside ``_start``, ``_supervise`` and ``_kill`` (``Popen``, ``subprocess.run``,
-    ``communicate``, ``check_output``, ``call``, ``.wait`` or ``.kill`` on a process), or
+    ``communicate``, ``check_output``, ``call``; any ``wait`` or ``poll`` but an Event's in
+    ``EVENT_RECEIVERS``; any ``kill``, ``killpg``, ``terminate``, ``send_signal`` or
+    ``os.kill``), that calls a child's ``setup`` anywhere but as ``_start``'s argument, or
     that starts a thread outside a ``setup`` that ``_start`` runs under the child's
     ownership: ``_own`` or ``_thread`` elsewhere, or a ``threading.Thread`` outside
     ``_thread``, where a failed start would not end the child (reviews of #481)."""
     tree = ast.parse(source)
     setups = child_setups(tree)
+    given = {  # the nodes inside a ``setup`` argument of ``_start``
+        id(inner)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "_start"
+        for argument in node.args[1:2]
+        for inner in ast.walk(argument)
+    }
     found: list[tuple[str, int, str]] = []
 
     def visit(node: ast.AST, within: list[str]) -> None:
         if isinstance(node, ast.FunctionDef):
             within = [*within, node.name]
         if isinstance(node, ast.Call):
+            called = ast.unparse(node.func).rsplit(".", 1)[-1]
             what = _unsupervised_call(node, within, setups)
+            if what is None and called in setups and id(node) not in given:
+                what = f"setup {called} outside _start"
             if what is not None:
                 found.append((within[-1] if within else "", node.lineno, what))
         for child in ast.iter_child_nodes(node):
@@ -1487,7 +1512,7 @@ def test_the_supervision_check_finds_each_way_around_it() -> None:
         "    p = subprocess.Popen(c)\n"
         "    p.communicate()\n"
         "    self.process.wait()\n"
-        "    event.wait(1)\n"
+        "    self._stopped.wait(1)\n"
         "    _thread(read)\n"
         "    self.process.kill()\n"
         "def _own():\n"
@@ -1503,6 +1528,10 @@ def test_the_supervision_check_finds_each_way_around_it() -> None:
         "    process = _start(command, lambda p: p)\n"
         "    _own(process.stdout)\n"
         "    threading.Thread(target=read).start()\n"
+        "    os.kill(connection.process.pid, SIGKILL)\n"
+        "    connection.process.terminate()\n"
+        "    ssh.wait()\n"
+        "    _collect(process)\n"
     )
     assert [what for _, _, what in unsupervised_children(source)] == [
         "subprocess.run",
@@ -1514,6 +1543,10 @@ def test_the_supervision_check_finds_each_way_around_it() -> None:
         "_own",
         "_own",
         "threading.Thread",
+        "os.kill",
+        "connection.process.terminate",
+        "ssh.wait",
+        "setup _collect outside _start",
     ]
 
 
