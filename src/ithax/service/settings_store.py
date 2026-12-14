@@ -1,7 +1,7 @@
 """The user's settings in ``settings.json``, read and written whole (spec 3 "Endpoints",
 ``GET /v1/settings`` and ``PUT /v1/settings``; AKS-119, owner to confirm).
 
-``settings.json`` in the configuration folder holds seven keys the service knows:
+``settings.json`` in the configuration folder holds eight keys the service knows:
 
 - ``tier``: ``low``, ``mid`` or ``high`` (spec 3 "Hardware tiers"), read at start;
 - ``max_concurrent_runs``, ``run_time_limit_s``, ``run_memory_limit_bytes``: the run
@@ -11,13 +11,15 @@
 - ``finding_thresholds``: the five thresholds of spec 4's finding rules (spec 3 "Finding
   thresholds", ``ithax.service.finding_settings``), read at each summary;
 - ``interface``: the interface's seven preferences, which the service stores and does not
-  use (``INTERFACE_DEFAULTS``).
+  use (``INTERFACE_DEFAULTS``);
+- ``remote``: the remote host of ``remote`` runs (``ithax.service.remote_settings``; M22,
+  #434), read at start, ``null`` when there is none.
 
 ``SettingsStore.read`` gives each as the service takes it now, with its default where the
 key is absent or holds a value that cannot be used, and the W220 issues of the thresholds and
 of the idle timeout.
 ``SettingsStore.write`` takes a request body: a JSON object (read by the strict reader) of
-any of the seven keys, each replacing the stored key whole, ``null`` removing it; every value
+any of the eight keys, each replacing the stored key whole, ``null`` removing it; every value
 is checked by the rule the service reads it with, every problem is an E184 issue at its JSON
 Pointer in the body, and nothing is written when there is one. Writes are made one at a
 time, through a temporary file and a rename; other keys of the file are kept, and a file
@@ -51,6 +53,7 @@ from ithax.service.idle_settings import (
     read_idle_settings,
 )
 from ithax.service.projects_store import write_json
+from ithax.service.remote_settings import REMOTE, remote_field_problems, remote_view
 from ithax.service.run_settings import MAX_CONCURRENT_RUNS, MAX_TIME_LIMIT_S, read_run_settings
 from ithax.strict_json import MAX_WHOLE, read_json, read_json_file, real_in, whole_in
 
@@ -80,6 +83,7 @@ SETTINGS_KEYS = (
     IDLE_TIMEOUT,
     FINDING_THRESHOLDS,
     INTERFACE,
+    REMOTE,
 )
 
 THEMES = ("system", "light", "dark")
@@ -227,6 +231,18 @@ _PREFERENCE_CHECKS: dict[str, tuple[Callable[[object], bool], str]] = {
 }
 
 
+def _remote_issues(value: object, place: str) -> list[Issue]:
+    """The issues of ``remote`` (M22, #434): each at its field, or at ``/remote``."""
+    return [
+        _issue(
+            place + (pointer(field) if field else ""),
+            f"The setting 'remote'{f' field {field!r}' if field else ''} {problem}.",
+            "Send {destination, python?, folder?}, or null for no remote host.",
+        )
+        for field, problem in remote_field_problems(value)
+    ]
+
+
 def check_settings(body: object) -> list[Issue]:
     """The E184 issues of a ``PUT /v1/settings`` body, in body order; none when it can be
     written."""
@@ -249,6 +265,8 @@ def check_settings(body: object) -> list[Issue]:
             issues.extend(_check_object(value, place, key, _THRESHOLD_CHECKS))
         elif key == INTERFACE:
             issues.extend(_check_object(value, place, key, _PREFERENCE_CHECKS))
+        elif key == REMOTE:
+            issues.extend(_remote_issues(value, place))
         elif not _PLAIN[key][0](value):
             issues.append(_value_issue(place, key, _PLAIN[key][1]))
     return issues
@@ -307,6 +325,7 @@ class SettingsStore:
             IDLE_TIMEOUT: idle.minutes,
             FINDING_THRESHOLDS: dataclasses.asdict(findings.thresholds),
             INTERFACE: _preferences(stored.get(INTERFACE)),
+            REMOTE: remote_view(run.remote),
         }
         issues = (*findings.issues, *idle.issues)
         return {"settings": settings, "issues": [issue.as_dict() for issue in issues]}
