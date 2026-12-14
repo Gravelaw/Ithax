@@ -16,6 +16,9 @@ and notes, and "Project folder"; AKS-113).
   write lock (``ModelStore.locked``), so no model write or run creation meets half an
   import.
 - **Listing** the index's files in the order first imported.
+- **Changing units** (#261): ``change_units`` rewrites one entry's declared units in the
+  index, the file and its hash unchanged, through the same commit and lock; the next
+  validation and run read the values with the new units.
 - **Removing** a file: its entry is removed from the index (the commit), then the file. A
   file the model names may be removed; validation then reports E162.
 - **Fitting** a column (``ithax.model.fit``) from the file's bytes as they are now, which
@@ -29,6 +32,7 @@ E189; never exception text.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import logging
 from collections.abc import Iterable, Mapping
@@ -52,6 +56,7 @@ from ithax.model.data_files import (
     DELIMITERS,
     ENCODINGS,
     Table,
+    UnknownSheet,
     UnreadableData,
     file_format,
     file_name_problem,
@@ -103,9 +108,16 @@ def parse_units(text: str | None) -> dict[str, str | None]:
         raise _bad("/units", "The part 'units' is not a JSON object.", hint) from None
     if not isinstance(document, dict):
         raise _bad("/units", "The part 'units' is not a JSON object.", hint)
+    return checked_units(document)
+
+
+def checked_units(document: Mapping[str, object]) -> dict[str, str | None]:
+    """``document``, column names mapped to a Phase 1 time unit or ``null``, checked; E184
+    at ``/units/<column>`` for any other value. An import's ``units`` part and a unit change
+    (#261) take the same."""
     units: dict[str, str | None] = {}
     for column, unit in document.items():
-        if unit is not None and unit not in time_units():
+        if unit is not None and (not isinstance(unit, str) or unit not in time_units()):
             raise _bad(
                 pointer("units", column),
                 f"The unit of the column '{column}' is not one of "
@@ -118,17 +130,22 @@ def parse_units(text: str | None) -> dict[str, str | None]:
 
 @dataclass(frozen=True)
 class ReadOptions:
-    """How an upload's CSV is read (#260): an encoding of ``ENCODINGS`` and a delimiter of
+    """How an upload is read (#260): a CSV's encoding of ``ENCODINGS`` and delimiter of
     ``DELIMITERS``, each ``None`` when the request does not choose one (found from the
-    bytes: a byte order mark or UTF-8, and ``csv.Sniffer``)."""
+    bytes: a byte order mark or UTF-8, and ``csv.Sniffer``); a workbook's worksheet by
+    name, ``None`` for its first."""
 
     encoding: str | None = None
     delimiter: str | None = None
+    sheet: str | None = None
 
 
-def parse_options(encoding: str | None, delimiter: str | None) -> ReadOptions:
+def parse_options(
+    encoding: str | None, delimiter: str | None, sheet: str | None = None
+) -> ReadOptions:
     """The upload's parts ``encoding`` and ``delimiter`` checked against the lists; E184
-    at the part for another value, which the message does not repeat (it may be long)."""
+    at the part for another value, which the message does not repeat (it may be long).
+    ``sheet`` is any worksheet name, checked against the workbook when it is read."""
     if encoding is not None and encoding not in ENCODINGS:
         raise _bad(
             "/encoding",
@@ -141,7 +158,41 @@ def parse_options(encoding: str | None, delimiter: str | None) -> ReadOptions:
             "The part 'delimiter' is not a delimiter a CSV file is split at.",
             "Choose a comma, a semicolon, a tab or a vertical bar.",
         )
-    return ReadOptions(encoding, delimiter)
+    return ReadOptions(encoding, delimiter, sheet)
+
+
+def _read_upload(name: str, raw: bytes, options: ReadOptions) -> Table:
+    """The upload ``raw`` of the file ``name`` read with ``options``: E189 at ``/file`` for
+    content that cannot be used, E184 at ``/sheet`` for a worksheet the workbook lacks or
+    a ``sheet`` sent with a CSV."""
+    form = file_format(name)
+    if options.sheet is not None and form != "xlsx":
+        raise _bad(
+            "/sheet",
+            "The part 'sheet' names a worksheet, which only an Excel workbook has.",
+            "Send 'sheet' only with an .xlsx file.",
+        )
+    try:
+        return read_table(
+            raw,
+            form,
+            encoding=options.encoding,
+            delimiter=options.delimiter,
+            sheet=options.sheet,
+        )
+    except UnknownSheet as unknown:
+        raise _listing(_bad("/sheet", unknown.message, unknown.hint), unknown) from None
+    except UnreadableData as unreadable:
+        refusal = _unusable("/file", unreadable.message, unreadable.hint)
+        raise _listing(refusal, unreadable) from None
+
+
+def _listing(error: ServiceError, refused: UnreadableData) -> ServiceError:
+    """``error`` with ``sheets``, every worksheet of a workbook of more than one, when
+    ``refused`` names them (spec 3 "Endpoints"; review of PR #489)."""
+    if refused.sheets:
+        error.extra["sheets"] = list(refused.sheets)
+    return error
 
 
 def _sentence(text: str) -> str:
@@ -191,6 +242,7 @@ class DataStore:
         raw: bytes,
         units: Mapping[str, str | None],
         options: ReadOptions = ReadOptions(),
+        client: str = "script",
     ) -> dict[str, Any]:
         """Imports the file ``name`` with bytes ``raw``, a CSV read with ``options`` (an
         encoding and a delimiter, each found when not chosen); the entry and its
@@ -204,12 +256,7 @@ class DataStore:
                 problem,
                 "Rename the file, for example to 'arrivals.csv', and import it again.",
             )
-        try:
-            table = read_table(
-                raw, file_format(name), encoding=options.encoding, delimiter=options.delimiter
-            )
-        except UnreadableData as unreadable:
-            raise _unusable("/file", unreadable.message, unreadable.hint) from None
+        table = _read_upload(name, raw, options)
         _check_units(table, units)
         entry = new_entry(name, raw, table, units, _now())
         with self.models.settled(pid) as (root, _record):
@@ -239,7 +286,11 @@ class DataStore:
                 files.values(),
                 "imported",
             )
-        return {**entry.as_dict(), "preview": [list(row) for row in table.preview]}
+        self.models.events.data_changed(pid, entry.name, "imported", client)
+        # A workbook's worksheets, so another can be chosen; ``None`` for a CSV (#260).
+        sheets = list(table.sheets) if table.format == "xlsx" else None
+        preview = [list(row) for row in table.preview]
+        return {**entry.as_dict(), "sheets": sheets, "preview": preview}
 
     def _save(
         self, folder: Path, planned: list[Planned], files: Iterable[DataFile], what: str
@@ -272,20 +323,50 @@ class DataStore:
             raise ServiceError(404, NOT_FOUND, f"The project has no imported file '{name}'.")
         return current, entry
 
-    def delete(self, pid: str, name: str) -> list[dict[str, Any]]:
-        """Removes the file ``name`` and its entry; the files that remain."""
+    def delete(self, pid: str, name: str, client: str = "script") -> list[dict[str, Any]]:
+        """Removes the file ``name`` and its entry; the files that remain. A ``data`` event
+        names the file as stored once the index is written (#266)."""
         with self.models.settled(pid) as (root, _record):
             folder = self._folder(root)
             current, removed = self._entry(folder, name)
             stored = removed.name  # as stored, whatever the spelling (review of PR #480)
             remaining = [entry for entry in current.entries() if entry.name != stored]
             self._save(folder, [], remaining, "removed")
+            self.models.events.data_changed(pid, stored, "removed", client)
             try:
                 (folder / stored).unlink(missing_ok=True)
             except OSError:
                 # The index no longer lists it, so it is not part of the project.
                 _log.warning("The file %s could not be removed.", folder / stored, exc_info=True)
             return [entry.as_dict() for entry in remaining]
+
+    # --- changing units (#261) ----------------------------------------------------------
+
+    def change_units(
+        self, pid: str, name: str, units: Mapping[str, str | None], client: str = "script"
+    ) -> dict[str, Any]:
+        """Changes the declared unit of each column ``units`` names in the entry of the file
+        ``name``; the file and its hash are unchanged, and a column left out keeps its unit.
+        The entry as listed, and a ``data`` event with ``units`` once the index is written
+        (#266). E185 for a file not imported, E184 for a column the file does not have or
+        that does not hold numbers; nothing changes then."""
+        with self.models.settled(pid) as (root, _record):
+            folder = self._folder(root)
+            current, entry = self._entry(folder, name)
+            _check_declared(entry, units)
+            changed = dataclasses.replace(
+                entry,
+                columns=tuple(
+                    dataclasses.replace(column, unit=units[column.name])
+                    if column.name in units
+                    else column
+                    for column in entry.columns
+                ),
+            )
+            files = [changed if item.name == entry.name else item for item in current.entries()]
+            self._save(folder, [], files, "changed")
+            self.models.events.data_changed(pid, changed.name, "units", client)
+            return changed.as_dict()
 
     # --- fitting -----------------------------------------------------------------------
 
@@ -336,6 +417,25 @@ class DataStore:
             "candidates": [candidate.as_dict() for candidate in candidates],
             "histogram": histogram(values),
         }
+
+
+def _check_declared(entry: DataFile, units: Mapping[str, str | None]) -> None:
+    """E184 for a unit change that names a column the file does not have, or one that does
+    not hold numbers, as an import's ``units`` would be (#261)."""
+    kinds = {column.name: column.type for column in entry.columns}
+    for column, unit in units.items():
+        if column not in kinds:
+            raise _bad(
+                pointer("units", column),
+                f"The file '{entry.name}' has no column '{column}'.",
+                "Name only columns that GET .../data lists for the file.",
+            )
+        if unit is not None and kinds[column] != "number":
+            raise _bad(
+                pointer("units", column),
+                f"The column '{column}' does not hold numbers, so it takes no unit.",
+                "Declare units only for columns of numbers.",
+            )
 
 
 def _check_units(table: Table, units: Mapping[str, str | None]) -> None:

@@ -76,7 +76,7 @@ test("a CSV column is imported, fitted and used for a setting", async ({ page, s
   await expect(page.getByRole("heading", { name: "service_times.csv" })).toBeVisible();
   await expect(page.getByRole("rowheader", { name: "service_min" })).toBeVisible();
   await expect(page.locator(".data-main tbody tr")).toHaveCount(2 + 10);
-  // The unit: the file is imported again with it.
+  // The unit: changed in the column index, the file not imported again.
   await page.getByRole("combobox", { name: "Unit of service_min" }).selectOption("min");
   await expect(page.getByRole("combobox", { name: "Unit of service_min" })).toHaveValue("min");
   const listed = (await service.api("GET", `/v1/projects/${pid}/data`)).body as {
@@ -139,12 +139,17 @@ test("a CSV column is imported, fitted and used for a setting", async ({ page, s
   const checked = await service.api("POST", `/v1/projects/${pid}/validate`);
   expect((checked.body as { issues: unknown[] }).issues).toEqual([]);
 
-  // Only the documented routes: the data routes, model edits and validation.
+  // Only the documented routes: the data routes, model edits and validation. The unit was
+  // changed in the column index, the file imported once (issue 261).
   const data = `/v1/projects/${pid}/data`;
+  const routes = sent.slice(before).map((request) => `${request.method} ${request.path}`);
+  expect(routes.filter((request) => request === `POST ${data}`)).toHaveLength(1);
+  expect(routes).toContain(`PATCH ${data}/service_times.csv`);
   for (const request of sent.slice(before)) {
     expect([
       `GET ${data}`,
       `POST ${data}`,
+      `PATCH ${data}/service_times.csv`,
       `POST ${data}/service_times.csv/fit`,
       `POST /v1/projects/${pid}/model/edits`,
       `POST /v1/projects/${pid}/validate`,
@@ -171,4 +176,86 @@ test("the service's refusal of a file is shown as its issue", async ({ page, ser
   });
   await expect(page.getByRole("alert")).toContainText("E189");
   await expect(page.getByText("No files imported yet.")).toBeVisible();
+});
+
+test("a CSV saved by Excel on Windows is read after its encoding is chosen", async ({
+  page,
+  service,
+}) => {
+  await service.api("PUT", "/v1/settings", { interface: { first_start_seen: true } });
+  const made = await service.api("POST", "/v1/projects", { name: "Café" });
+  const pid = (made.body as { id: string }).id;
+  await page.goto(service.url);
+  await page.getByRole("region", { name: "Recent projects" }).getByText("Café").click();
+  await settled(page);
+  await page
+    .getByRole("navigation", { name: "Screens" })
+    .getByRole("button", { name: "Data" })
+    .click();
+  await expect(page.getByText("No files imported yet.")).toBeVisible();
+
+  // Windows-1252, split at semicolons: not UTF-8, so the service asks for the encoding.
+  const text = "café;minutes\nthé;1.5\ncrème;2\nthé;0.5\n";
+  await page.locator("input[type=file]").setInputFiles({
+    name: "orders.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(text, "latin1"),
+  });
+  await expect(page.getByRole("alert")).toContainText("E189");
+  const choice = page.getByRole("group", { name: "Read orders.csv as" });
+  await choice.getByRole("combobox", { name: "Encoding" }).selectOption("windows-1252");
+
+  // Read again: the letters are right, and the semicolon was found.
+  await expect(page.getByRole("heading", { name: "orders.csv" })).toBeVisible();
+  await expect(page.getByRole("rowheader", { name: "café" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "crème" })).toBeVisible();
+  const readAs = page.getByRole("group", { name: "Read as" });
+  await expect(readAs.getByRole("combobox", { name: "Encoding" })).toHaveValue("windows-1252");
+  await expect(readAs.getByRole("combobox", { name: "Delimiter" })).toHaveValue(";");
+
+  // A unit change keeps the encoding and the delimiter.
+  await page.getByRole("combobox", { name: "Unit of minutes" }).selectOption("min");
+  await expect(page.getByRole("combobox", { name: "Unit of minutes" })).toHaveValue("min");
+  const listed = (await service.api("GET", `/v1/projects/${pid}/data`)).body as {
+    encoding: string | null;
+    delimiter: string | null;
+    columns: { name: string; unit: string | null }[];
+  }[];
+  expect([listed[0]?.encoding, listed[0]?.delimiter]).toEqual(["windows-1252", ";"]);
+  expect(listed[0]?.columns.find((item) => item.name === "minutes")?.unit).toBe("min");
+  expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+});
+
+test("a second window lists a file imported in the first without reloading", async ({
+  page,
+  service,
+}) => {
+  await service.api("PUT", "/v1/settings", { interface: { first_start_seen: true } });
+  await service.api("POST", "/v1/projects", { name: "Shared" });
+  const open = async (window: Page) => {
+    await window.goto(service.url);
+    await window.getByRole("region", { name: "Recent projects" }).getByText("Shared").click();
+    await settled(window);
+    await window
+      .getByRole("navigation", { name: "Screens" })
+      .getByRole("button", { name: "Data" })
+      .click();
+    await expect(window.getByText("No files imported yet.")).toBeVisible();
+  };
+  const second = await page.context().newPage();
+  await open(page);
+  await open(second);
+
+  await page.locator("input[type=file]").setInputFiles({
+    name: "gaps.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("gap\n1.5\n2\n"),
+  });
+  await expect(page.getByRole("heading", { name: "gaps.csv" })).toBeVisible();
+  // The second window was not reloaded: the data event brought the file.
+  await expect(second.getByRole("heading", { name: "gaps.csv" })).toBeVisible();
+  await page.getByRole("button", { name: "Remove gaps.csv" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
+  await expect(second.getByText("No files imported yet.")).toBeVisible();
+  await second.close();
 });

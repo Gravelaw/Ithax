@@ -116,6 +116,11 @@ export interface SessionState {
    * selection and the side panel follow a renamed block in the same drawing.
    */
   renamed: Readonly<Record<string, string>>;
+  /**
+   * How many `data` events the project's events have sent (issue 266): a screen that
+   * shows the project's data reads it again when this changes, whoever changed it.
+   */
+  dataChanges: number;
 }
 
 export interface SessionOptions {
@@ -145,6 +150,7 @@ export const INITIAL_STATE: SessionState = {
   writers: {},
   eventsClosed: null,
   renamed: {},
+  dataChanges: 0,
 };
 
 /** The clients named in the notice of the last outside change, in revision order. */
@@ -449,7 +455,14 @@ export class CanvasSession {
    * that write's own.
    */
   private onEvent(event: ProjectEvent): void {
-    if (event.type !== "model" || this.stopped) return;
+    if (this.stopped) return;
+    if (event.type === "data") {
+      // The column index changed: a `data` reference may now be met, or no longer.
+      this.set({ dataChanges: this.state.dataChanges + 1 });
+      this.revalidate();
+      return;
+    }
+    if (event.type !== "model") return;
     this.announced = Math.max(this.announced, event.revision);
     if (event.revision > this.state.revision || this.inOutside(event.revision)) {
       this.set({ writers: { ...this.state.writers, [event.revision]: event.client } });
@@ -587,7 +600,8 @@ export class CanvasSession {
 
   /**
    * Validates the model shown again, at once: what validation reads besides the model
-   * changed (an imported or removed data file, which `empirical` `data` references name).
+   * changed (a data file imported, removed or with its units changed, which `empirical`
+   * `data` references name).
    */
   revalidate(): void {
     if (this.stopped || this.state.status !== "ready") return;

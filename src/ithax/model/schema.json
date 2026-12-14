@@ -59,6 +59,8 @@
       "additionalProperties": false,
       "properties": {"time_limit": {}, "mip_gap": {}}
     },
+    "models": {"type": "array", "items": {"$ref": "#/$defs/chain_member"}},
+    "links": {"type": "array", "items": {"$ref": "#/$defs/chain_link"}},
     "run": {"$ref": "#/$defs/run"}
   },
   "allOf": [
@@ -75,6 +77,8 @@
           "trade_off": {"not": {}},
           "solver": {"not": {}},
           "time_unit": {"not": {}},
+          "models": {"not": {}},
+          "links": {"not": {}},
           "experiments": {"items": {"properties": {"time_step": {"not": {}}}}}
         }
       }
@@ -89,7 +93,9 @@
           "connections": {"not": {}},
           "experiments": {"not": {}},
           "objectives": {"not": {}},
-          "time_unit": {"not": {}}
+          "time_unit": {"not": {}},
+          "models": {"not": {}},
+          "links": {"not": {}}
         }
       }
     },
@@ -98,6 +104,8 @@
       "then": {
         "required": ["components", "experiments", "time_unit"],
         "properties": {
+          "models": {"not": {}},
+          "links": {"not": {}},
           "constraints": {"items": {"$ref": "#/$defs/metric_constraint"}},
           "connections": {"not": {}},
           "variables": {"not": {}},
@@ -133,14 +141,67 @@
           "trade_off": {"not": {}},
           "solver": {"not": {}},
           "time_unit": {"not": {}},
+          "models": {"not": {}},
+          "links": {"not": {}},
           "experiments": {
             "items": {"required": ["time_step"], "properties": {"search": {"not": {}}}}
           }
         }
       }
+    },
+    {
+      "if": {"required": ["domain"], "properties": {"domain": {"const": "chain"}}},
+      "then": {
+        "required": ["models", "links"],
+        "properties": {
+          "parameters": {"not": {}},
+          "components": {"not": {}},
+          "connections": {"not": {}},
+          "experiments": {"not": {}},
+          "objectives": {"not": {}},
+          "constraints": {"not": {}},
+          "variables": {"not": {}},
+          "objective": {"not": {}},
+          "sets": {"not": {}},
+          "tables": {"not": {}},
+          "trade_off": {"not": {}},
+          "solver": {"not": {}},
+          "time_unit": {"not": {}}
+        }
+      }
     }
   ],
   "$defs": {
+    "chain_member": {
+      "type": "object",
+      "required": ["id", "experiment", "model"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string"},
+        "experiment": {"type": "string"},
+        "model": {"type": "object"}
+      }
+    },
+    "chain_link": {
+      "type": "object",
+      "required": ["from", "to"],
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "type": "object",
+          "required": ["model", "metric"],
+          "additionalProperties": false,
+          "properties": {"model": {"type": "string"}, "metric": {"type": "string"}}
+        },
+        "to": {
+          "type": "object",
+          "required": ["model", "parameter"],
+          "additionalProperties": false,
+          "properties": {"model": {"type": "string"}, "parameter": {"type": "string"}}
+        },
+        "unit": {}
+      }
+    },
     "meta": {
       "type": "object",
       "required": ["name"],

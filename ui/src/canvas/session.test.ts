@@ -251,6 +251,18 @@ describe("the canvas's session with the service", () => {
     expect(session.getState()).toMatchObject({ failing: false, revision: 4 });
   });
 
+  it("counts a data event and validates again, with no reload of the model (issue 266)", async () => {
+    const { fake, session } = setup();
+    session.start();
+    await vi.advanceTimersByTimeAsync(VALIDATE_MS);
+    const checks = fake.requested("POST", VALIDATE).length;
+    fake.sockets[0]?.emit({ type: "data", file: "a.csv", change: "imported", client: "ui" });
+    await vi.advanceTimersByTimeAsync(VALIDATE_MS);
+    expect(session.getState().dataChanges).toBe(1);
+    expect(fake.requested("POST", VALIDATE).length).toBe(checks + 1);
+    expect(fake.requested("GET", MODEL)).toHaveLength(1);
+  });
+
   it("reloads and clears undo on a revision it did not write, and ignores its own", async () => {
     const { fake, service, session } = setup();
     session.start();

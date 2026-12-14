@@ -254,3 +254,91 @@ def test_an_event_for_a_listener_whose_loop_has_closed_is_dropped() -> None:
     loop.close()
     events.model_written("p", 1, "ui")
     assert events.listeners("p") == 1
+
+
+# --- data events (#266) --------------------------------------------------------------------
+
+
+def import_file(client: TestClient, pid: str, name: str, raw: bytes, who: str | None) -> Any:
+    headers = {} if who is None else {"X-Client": who}
+    return client.post(
+        f"/v1/projects/{pid}/data", files={"file": (name, raw, "text/csv")}, headers=headers
+    )
+
+
+def test_an_import_and_a_removal_send_a_data_event_with_their_client(client: TestClient) -> None:
+    """M9-65: an open screen learns that the project's data changed, and from whom."""
+    pid = new_project(client)
+    with client.websocket_connect(f"{WS_URL}/v1/projects/{pid}/events") as socket:
+        socket.send_text(json.dumps({"token": TOKEN}))
+        assert socket.receive_json()["type"] == "model"
+        assert import_file(client, pid, "a.csv", b"x\n1\n", "ui").status_code == 200
+        assert socket.receive_json() == {
+            "type": "data",
+            "file": "a.csv",
+            "change": "imported",
+            "client": "ui",
+        }
+        assert client.delete(f"/v1/projects/{pid}/data/A.CSV").status_code == 200
+        # The file as stored, whatever the spelling asked for.
+        assert socket.receive_json() == {
+            "type": "data",
+            "file": "a.csv",
+            "change": "removed",
+            "client": "script",
+        }
+
+
+def test_a_unit_change_sends_a_data_event_and_a_refused_one_none(client: TestClient) -> None:
+    """#266 with #261: a unit change lists the file anew for every open screen."""
+    pid = new_project(client)
+    assert import_file(client, pid, "a.csv", b"x\n1\n", None).status_code == 200
+    with client.websocket_connect(f"{WS_URL}/v1/projects/{pid}/events") as socket:
+        socket.send_text(json.dumps({"token": TOKEN}))
+        assert socket.receive_json()["type"] == "model"
+        refused = client.patch(f"/v1/projects/{pid}/data/a.csv", json={"units": {"y": "h"}})
+        assert refused.status_code == 400
+        changed = client.patch(
+            f"/v1/projects/{pid}/data/A.csv",
+            json={"units": {"x": "min"}},
+            headers={"X-Client": "ui"},
+        )
+        assert changed.status_code == 200, changed.text
+        assert socket.receive_json() == {
+            "type": "data",
+            "file": "a.csv",
+            "change": "units",
+            "client": "ui",
+        }
+
+
+def test_a_refused_import_or_removal_sends_no_data_event(client: TestClient) -> None:
+    pid = new_project(client)
+    with client.websocket_connect(f"{WS_URL}/v1/projects/{pid}/events") as socket:
+        socket.send_text(json.dumps({"token": TOKEN}))
+        assert socket.receive_json()["type"] == "model"
+        assert import_file(client, pid, "a.csv", b"x,x\n1,2\n", None).status_code == 400
+        assert client.delete(f"/v1/projects/{pid}/data/none.csv").status_code == 404
+        # A write after them: its event is the next one, so none was sent before it.
+        assert (
+            client.put(
+                f"/v1/projects/{pid}/model", content=json.dumps(model_of(client, pid))
+            ).status_code
+            == 200
+        )
+        assert socket.receive_json()["type"] == "model"
+
+
+def test_data_events_go_only_to_the_project_s_listeners(client: TestClient) -> None:
+    first, second = new_project(client), new_project(client)
+    with client.websocket_connect(f"{WS_URL}/v1/projects/{second}/events") as socket:
+        socket.send_text(json.dumps({"token": TOKEN}))
+        assert socket.receive_json()["type"] == "model"
+        assert import_file(client, first, "a.csv", b"x\n1\n", None).status_code == 200
+        assert (
+            client.put(
+                f"/v1/projects/{second}/model", content=json.dumps(model_of(client, second))
+            ).status_code
+            == 200
+        )
+        assert socket.receive_json()["type"] == "model"

@@ -46,8 +46,9 @@ from ithax.engines.registry import installed_engines, select_adapter
 from ithax.model.catalogue import BlockType
 from ithax.model.data import DataIndex, read_data_index
 from ithax.model.edits import apply_edits, check_edits, first_unstorable
-from ithax.model.issues import Issue
+from ithax.model.issues import Issue, pointer
 from ithax.model.loading import LoadResult, load_document, load_text
+from ithax.model.model import Model
 from ithax.model.schema import schema_pass
 from ithax.service.commit import CommitFailed, Planned, replace_in_order
 from ithax.service.errors import MALFORMED, PROJECT_FOLDER, ServiceError, malformed
@@ -300,11 +301,22 @@ class ModelStore:
             result = self._load(pid, raw)
         issues = list(result.issues)
         if result.model is not None:
-            selection = select_adapter(result.model.domain, result.model.run.engine, self.adapters)
-            # A model that loads has passed engine selection (E102).
-            assert selection.adapter is not None
-            issues.extend(selection.adapter.validate(result.model))
+            issues.extend(self._adapter_issues(result.model))
         return {"revision": record.model_revision, "issues": [issue.as_dict() for issue in issues]}
+
+    def _adapter_issues(self, model: Model) -> list[Issue]:
+        """The adapter's ``validate`` issues; for a chain, each member's, at its place under
+        ``/models/<i>/model`` (review of PR #495: a chain has no adapter of its own)."""
+        if model.chain is not None:
+            return [
+                replace(issue, path=pointer("models", index, "model") + issue.path)
+                for index, member in enumerate(model.chain.members)
+                for issue in self._adapter_issues(member.model)
+            ]
+        selection = select_adapter(model.domain, model.run.engine, self.adapters)
+        # A model that loads has passed engine selection (E102); a chain's members too.
+        assert selection.adapter is not None
+        return selection.adapter.validate(model)
 
     # --- writing ---------------------------------------------------------------------
 

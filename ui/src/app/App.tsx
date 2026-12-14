@@ -7,6 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import type { ApiClient, ApiResult } from "../api/client";
 import type { Project, SettingsBody } from "../api/types";
 import { CanvasScreen } from "../canvas/CanvasScreen";
+import { ProjectSession, undoSteps } from "../canvas/useSession";
 import { ServiceProblem } from "../components/ServiceProblem";
 import { useCurrent } from "../components/useCurrent";
 import { DataScreen } from "../data/DataScreen";
@@ -181,42 +182,48 @@ export function App({ client }: { client: ApiClient }) {
         data-region="main"
         tabIndex={-1}
       >
-        {route.screen === "home" ? (
-          <Home
-            client={client}
-            projects={projects}
-            onBuild={() => go({ screen: "build", projectId: null })}
-          />
-        ) : null}
-        {route.screen === "build" ? (
-          <BuildForm
-            client={client}
-            run={run}
-            onCreated={(api, made, data) => {
-              // A project the Build form made: the Data screen with data, else the Canvas.
-              exitLesson();
-              return open(api, made, data ? "data" : "canvas");
-            }}
-            onBack={() => go(HOME)}
-          />
-        ) : null}
-        {route.screen === "canvas" ? (
-          <CanvasScreen client={client} project={shownProject} toolbar={tools} onGo={go} />
-        ) : null}
-        {route.screen === "data" ? (
-          <DataScreen client={client} project={shownProject} toolbar={tools} onGo={go} />
-        ) : null}
-        {route.screen === "experiment" ? (
-          <ExperimentScreen client={client} project={shownProject} toolbar={tools} onGo={go} />
-        ) : null}
-        {route.screen === "monitor" ? (
-          <RunMonitor client={client} project={shownProject} runId={route.runId} onGo={go} />
-        ) : null}
-        {route.screen === "results" ? (
-          <ResultsScreen client={client} project={shownProject} runId={route.runId} onGo={go} />
-        ) : null}
-        {route.screen === "settings" ? <SettingsScreen client={client} /> : null}
-        {route.screen === "help" ? <HelpScreen client={client} /> : null}
+        <ProjectSession
+          client={client}
+          pid={shownProject?.id ?? null}
+          undoLimit={undoSteps(settings)}
+        >
+          {route.screen === "home" ? (
+            <Home
+              client={client}
+              projects={projects}
+              onBuild={() => go({ screen: "build", projectId: null })}
+            />
+          ) : null}
+          {route.screen === "build" ? (
+            <BuildForm
+              client={client}
+              run={run}
+              onCreated={(api, made, data) => {
+                // A project the Build form made: the Data screen with data, else the Canvas.
+                exitLesson();
+                return open(api, made, data ? "data" : "canvas");
+              }}
+              onBack={() => go(HOME)}
+            />
+          ) : null}
+          {route.screen === "canvas" ? (
+            <CanvasScreen client={client} project={shownProject} toolbar={tools} onGo={go} />
+          ) : null}
+          {route.screen === "data" ? (
+            <DataScreen client={client} project={shownProject} toolbar={tools} onGo={go} />
+          ) : null}
+          {route.screen === "experiment" ? (
+            <ExperimentScreen client={client} project={shownProject} toolbar={tools} onGo={go} />
+          ) : null}
+          {route.screen === "monitor" ? (
+            <RunMonitor client={client} project={shownProject} runId={route.runId} onGo={go} />
+          ) : null}
+          {route.screen === "results" ? (
+            <ResultsScreen client={client} project={shownProject} runId={route.runId} onGo={go} />
+          ) : null}
+          {route.screen === "settings" ? <SettingsScreen client={client} /> : null}
+          {route.screen === "help" ? <HelpScreen client={client} /> : null}
+        </ProjectSession>
       </main>
       {noticeOpen ? <FirstStartNotice onContinue={() => void continueFromNotice()} /> : null}
     </div>

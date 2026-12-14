@@ -5,13 +5,17 @@
 listener lives in the event loop that serves its WebSocket; events are published from any
 thread (the routes that write the model run in FastAPI's thread pool, and the run driver
 of AKS-112 in its own threads) and reach each listener's loop through
-``call_soon_threadsafe``, in the order they were published. Two kinds are published:
+``call_soon_threadsafe``, in the order they were published. Three kinds are published:
 
 - ``model_written(pid, revision, client)``: ``{"type": "model", "revision", "client"}``,
   on every write of the model (AKS-111);
 - ``run_changed(pid, run_id, state)``: ``{"type": "run", "run_id", "state"}``, when a run
   is created (``queued``) and on every run state change (``ithax.service.run_service``,
-  AKS-112).
+  AKS-112);
+- ``data_changed(pid, file, change, client)``: ``{"type": "data", "file", "change",
+  "client"}``, after an import (``imported``), a removal (``removed``) or a unit change
+  (``units``) of a data file has committed, with the file's stored name and the request's
+  ``X-Client`` (#266, M9-65).
 
 The WebSocket first checks the token message (``authenticate_websocket``), then sends
 ``{"type": "model", "revision": N, "client": null}`` with the current revision, then every
@@ -92,6 +96,12 @@ class ProjectEvents:
         """A write of the model of ``pid``, now at ``revision``, by ``client``; ``None``
         for a save a replay finished, whose writer is not known (#71)."""
         self.publish(pid, {"type": "model", "revision": revision, "client": client})
+
+    def data_changed(self, pid: str, file: str, change: str, client: str) -> None:
+        """A data file of ``pid``, ``file`` as stored, that ``client`` has ``imported``,
+        ``removed`` or changed the ``units`` of (#266): every screen reads the project's data
+        again."""
+        self.publish(pid, {"type": "data", "file": file, "change": change, "client": client})
 
     def run_changed(self, pid: str, run_id: str, state: str) -> None:
         """A run of ``pid`` that has moved to ``state`` (AKS-112)."""

@@ -284,7 +284,10 @@ export interface SchemaBody {
 /** The first and every later event of `GET /v1/projects/{pid}/events`. */
 export type ProjectEvent =
   | { type: "model"; revision: number; client: string | null }
-  | { type: "run"; run_id: string; state: string };
+  | { type: "run"; run_id: string; state: string }
+  /** A data file imported, removed or with its units changed (`change`: `imported`, `removed`,
+   * `units`; issue 266): every screen reads the data again. */
+  | { type: "data"; file: string; change: string; client: string };
 
 /** A column of an imported file (spec 3 `GET .../data`). */
 export interface DataColumn {
@@ -311,8 +314,16 @@ export interface DataFile {
   columns: DataColumn[];
 }
 
+/** How `POST .../data` reads a CSV (issue 260); a field left out is found by the service. */
+export interface ReadAs {
+  encoding?: string;
+  delimiter?: string;
+}
+
 /** `POST .../data`: the file as listed, with its first 10 records. */
 export interface ImportedFile extends DataFile {
+  /** A workbook's worksheets in order, so another can be chosen; `null` for a CSV. */
+  sheets: string[] | null;
   preview: (number | string | null)[][];
 }
 
