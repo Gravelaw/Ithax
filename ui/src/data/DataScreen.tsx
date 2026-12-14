@@ -49,6 +49,7 @@ import { Dialog } from "../components/Dialog";
 import { ServiceProblem } from "../components/ServiceProblem";
 import { usePendingRequest } from "../components/usePendingRequest";
 import { unitWords } from "../results/display";
+import { useFileDraft } from "./fileDraft";
 import { DELIMITERS, ENCODINGS } from "./readAs";
 
 /** The settings that are a service or process time: the question of flows B7b is asked. */
@@ -193,9 +194,11 @@ function DataParts({
   // and the first rows each import answered with.
   const held = useRef(new Map<string, File>());
   const [previews, setPreviews] = useState(new Map<string, (number | string | null)[][]>());
-  // A CSV whose import was refused, kept so it can be read again with an encoding or a
-  // delimiter chosen (issue 260), with the choice so far.
-  const [unread, setUnread] = useState<{ file: File; readAs: ReadAs } | null>(null);
+  // A CSV whose read was refused, kept so it can be read again with an encoding or a
+  // delimiter chosen (issue 260), with the choice that was sent; any other listing of the
+  // file clears it (`fileDraft.ts`).
+  const offer = useFileDraft<{ picked: File; readAs: ReadAs }>();
+  const unread = offer.draft;
   const inputId = useId();
 
   useEffect(() => {
@@ -213,19 +216,24 @@ function DataParts({
   const file = files?.find((item) => item.name === selected) ?? files?.[0] ?? null;
 
   const imported = useCallback(
-    (result: ApiResult<DataFile & { preview: (number | string | null)[][] }>, picked: File) => {
+    (
+      result: ApiResult<DataFile & { preview: (number | string | null)[][] }>,
+      picked: File,
+      read?: ReadAs,
+    ) => {
       if (result.kind !== "ok") {
         setProblem(result);
-        setUnread((before) =>
-          isCsv(picked.name)
-            ? { file: picked, readAs: before?.file === picked ? before.readAs : {} }
-            : null,
-        );
+        // Only a refused read offers to read again, with the choice it sent; a refused
+        // unit change is about the units (review of pull request 488).
+        if (read !== undefined) {
+          if (isCsv(picked.name)) offer.keep(picked.name, { picked, readAs: read });
+          else offer.drop();
+        }
         return;
       }
       setProblem(null);
-      setUnread(null);
       const { preview, ...entry } = result.data;
+      offer.listed(entry.name);
       held.current.set(entry.name, picked);
       setPreviews((before) => new Map(before).set(entry.name, preview));
       setFiles((before) => {
@@ -238,7 +246,7 @@ function DataParts({
       // A data reference to this file is checked again (spec 1 E162).
       session.revalidate();
     },
-    [session],
+    [session, offer.keep, offer.listed, offer.drop],
   );
 
   const importPicked = (event: ChangeEvent<HTMLInputElement>) => {
@@ -247,7 +255,7 @@ function DataParts({
     if (picked === undefined) return;
     void pending.run(
       () => client.importData(pid, picked, picked.name),
-      (result) => imported(result, picked),
+      (result) => imported(result, picked, {}),
     );
   };
 
@@ -268,12 +276,27 @@ function DataParts({
     );
   };
 
-  // Reading a file another way imports it again; its columns may change with it, so the
-  // units are not sent and are chosen again.
-  const readAgain = (picked: File, name: string, readAs: ReadAs) => {
+  // Reading a file another way imports it again. Its columns may change with it, so it is
+  // read without units; when the columns that had units come back as they were (a byte
+  // order mark decides the encoding whatever was chosen, review of pull request 488), the
+  // units are sent again in the same action.
+  const readAgain = (picked: File, name: string, readAs: ReadAs, before?: DataFile) => {
     void pending.run(
-      () => client.importData(pid, picked, name, undefined, readAs),
-      (result) => imported(result, picked),
+      async () => {
+        const read = await client.importData(pid, picked, name, undefined, readAs);
+        const units = read.kind === "ok" && before ? keptUnits(before, read.data) : null;
+        if (
+          read.kind === "ok" &&
+          readAs.encoding !== undefined &&
+          read.data.encoding !== readAs.encoding
+        ) {
+          writes.say(
+            `${name} starts with a byte order mark, which says how it is encoded; the encoding chosen was not used.`,
+          );
+        }
+        return units === null ? read : client.importData(pid, picked, name, units, readAs);
+      },
+      (result) => imported(result, picked, readAs),
     );
   };
 
@@ -284,14 +307,13 @@ function DataParts({
       writes.say(`To read ${target.name} another way, import it again in this window first.`);
       return;
     }
-    readAgain(picked, target.name, { ...readAsOf(target), ...change });
+    readAgain(picked, target.name, { ...readAsOf(target), ...change }, target);
   };
 
   const chooseUnreadAs = (change: ReadAs) => {
     if (unread === null) return;
-    const readAs = { ...unread.readAs, ...change };
-    setUnread({ file: unread.file, readAs });
-    readAgain(unread.file, unread.file.name, readAs);
+    const { picked, readAs: sent } = unread.value;
+    readAgain(picked, picked.name, { ...sent, ...change });
   };
 
   const remove = (name: string) => {
@@ -306,6 +328,7 @@ function DataParts({
         setProblem(null);
         held.current.delete(name);
         setFiles(result.data);
+        offer.listed(name);
         if (selected === name) setSelected(null);
         session.revalidate();
       },
@@ -410,8 +433,8 @@ function DataParts({
         <ServiceProblem result={problem} />
         {unread === null ? null : (
           <ReadAsChoice
-            legend={`Read ${unread.file.name} as`}
-            value={unread.readAs}
+            legend={`Read ${unread.file} as`}
+            value={unread.value.readAs}
             busy={pending.busy}
             onChange={chooseUnreadAs}
           />
@@ -512,6 +535,19 @@ function DataParts({
 /** Whether a picked file is a CSV, which can be read with an encoding and a delimiter. */
 function isCsv(name: string): boolean {
   return name.toLowerCase().endsWith(".csv");
+}
+
+/**
+ * The units of `before` to send again with a re-read that came back as `after`: each unit of
+ * a column `after` still has as numbers; `null` when there is none to send.
+ */
+function keptUnits(before: DataFile, after: DataFile): Record<string, string | null> | null {
+  const units: Record<string, string | null> = {};
+  for (const column of before.columns) {
+    const still = after.columns.find((item) => item.name === column.name);
+    if (column.unit !== null && still?.type === "number") units[column.name] = column.unit;
+  }
+  return Object.keys(units).length === 0 ? null : units;
 }
 
 /** The encoding and delimiter a file was read with, as a choice to read it again. */

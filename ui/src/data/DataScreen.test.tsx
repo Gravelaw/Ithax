@@ -266,6 +266,58 @@ describe("files", () => {
     );
   });
 
+  it("keeps the choice a refused re-read sent in its offer (review of pull request 488)", async () => {
+    const { fake, user } = renderScreen();
+    await screen.findByText("No files imported yet.");
+    await importFile(user);
+    const message = "The file is not text in the encoding shift_jis.";
+    fake.answer(`POST ${DATA}`, errorBody("E189", message, [issue("E189", message, "/file")]), 400);
+    await user.selectOptions(screen.getByRole("combobox", { name: "Encoding" }), "shift_jis");
+    const choice = await screen.findByRole("group", { name: "Read times.csv as" });
+    expect(within(choice).getByRole("combobox", { name: "Encoding" })).toHaveValue("shift_jis");
+    expect(within(choice).getByRole("combobox", { name: "Delimiter" })).toHaveValue(",");
+  });
+
+  it("offers no re-read when a unit change is refused", async () => {
+    const { fake, user } = renderScreen();
+    await screen.findByText("No files imported yet.");
+    await importFile(user);
+    const message = "The unit of the column 'minutes' is not one of s, min, h, d or null.";
+    fake.answer(
+      `POST ${DATA}`,
+      errorBody("E184", message, [issue("E184", message, "/units/minutes")]),
+      400,
+    );
+    await user.selectOptions(screen.getByRole("combobox", { name: "Unit of minutes" }), "min");
+    expect(await screen.findByRole("alert")).toHaveTextContent("E184");
+    expect(screen.queryByRole("group", { name: "Read times.csv as" })).toBeNull();
+  });
+
+  it("keeps the units when a byte order mark decides the encoding over the choice", async () => {
+    const { fake, user } = renderScreen();
+    await screen.findByText("No files imported yet.");
+    await importFile(user);
+    await user.selectOptions(screen.getByRole("combobox", { name: "Unit of minutes" }), "min");
+    await waitFor(() => expect(fake.requested("POST", DATA)).toHaveLength(2));
+    // The service reads the file as its byte order mark says, with the same columns.
+    fake.on(`POST ${DATA}`, (body) => {
+      const units = (body as FormData).get("units") as string | null;
+      const minutes = units === null ? null : (JSON.parse(units) as { minutes: string }).minutes;
+      return {
+        status: 200,
+        body: { ...entry("times.csv", minutes), encoding: "utf-16-le", preview: [["Mon", 1]] },
+      };
+    });
+    await user.selectOptions(screen.getByRole("combobox", { name: "Encoding" }), "windows-1252");
+    await waitFor(() => expect(fake.requested("POST", DATA)).toHaveLength(4));
+    const again = fake.requested("POST", DATA)[3]?.body as FormData;
+    expect(again.get("units")).toBe('{"minutes":"min"}');
+    expect(
+      await screen.findByText(/starts with a byte order mark.*the encoding chosen was not used/),
+    ).toBeVisible();
+    expect(screen.getByRole("combobox", { name: "Unit of minutes" })).toHaveValue("min");
+  });
+
   it("asks for the file again to read a file imported elsewhere another way", async () => {
     const { fake, user } = renderScreen({ files: [entry("times.csv")] });
     await screen.findByRole("heading", { name: "times.csv" });
