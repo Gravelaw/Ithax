@@ -76,7 +76,7 @@ Format 0.17, the next free minor format version after M19's and M20's (#234; #43
 | E406 | meaning | A physical connection joins connectors of different kinds |
 | E407 | meaning | In a stepped domain, `length` is not a whole multiple of `time_step` |
 | E408 | meaning | Multibody joints do not form a tree from `world`: a body that is the `child` of no joint or of more than one, or a loop of joints |
-| E409 | run | A system dynamics run reaches a value that is not a finite number: a division by zero, the logarithm of 0 or less, or an exponential beyond the floats; the run stops, naming the component and the time |
+| E409 | run | A system dynamics run reaches a value that is not a finite real number: a division by zero, the logarithm of 0 or less, an exponential beyond the floats, or a negative number to a power that is not whole; the run stops, naming the component and the step where the value first appears |
 | E410 | calculator | A block diagram does not reduce by series, parallel and k-out-of-n steps |
 | E421 | meaning | Chained models form a cycle |
 | E422 | meaning | A chain's member model is itself a chain, or a link names a model, metric, statistic or parameter its chain lacks |
@@ -131,7 +131,7 @@ The `timeseries` table holds each measure at every `record_interval` from 0 to `
   - Not in Phase 2: lookup tables and delays (Open).
 - **Engine.** The adapter writes the model as XMILE 1.0 in `engine/`: on both benchmarks PySD's results from XMILE equal its results from Vensim `.mdl` exactly (#278, `spec-5-pysd.md`). PySD translates and runs it with `run(time_step=…, saveper=…)`. Never pass the step through `params`: PySD 3.14.3 ignored it there in the trial. PySD integrates by Euler only, so the answer depends on `time_step`, which the label states.
 - **Steps.** The adapter runs the model in steps, `dt` 1, so every time PySD keeps is a whole number and its float tolerance on times never drops a record, however long or fine the grid; a flow is reported per `time_unit` and moves its stocks through a hidden flow of its amount in one step (review of PR #486).
-- **Values that are not finite.** A division by zero, the logarithm of 0 or less, or an exponential beyond the floats stops the run with E409, naming the component and the time. A parameter an expression names whose value, or a scenario's value for it, no float holds is E123 at load; a parameter no expression names is never read.
+- **Values that are not finite.** A division by zero, the logarithm of 0 or less, an exponential beyond the floats, or a negative number to a power that is not whole (a complex value) stops the run with E409, naming the component and the time of the step where the value first appears, whether or not that step is a record time. Time in an expression is the grid time correctly rounded, from the exact step. A parameter an expression names whose value, or a scenario's value for it, no float holds is E123 at load; a parameter no expression names is never read.
 - **Warnings.** PySD 3.14.3 raises a chardet `DeprecationWarning` on import and a pandas `set_index(inplace=...)` deprecation on each run. Ithax's tests turn warnings into errors, so the adapter filters exactly these two, by message and module, and a test shows that nothing else is raised (#278).
 
 ### Physical systems (Specified)
@@ -302,7 +302,7 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 
 2026-12-14, version 0.8, M23 (#440):
 
-- The PySD adapter (#440, review of PR #486): it runs in whole steps (`dt` 1) so no record is lost on a long or fine grid; E409 is added, a run-time code for a value that is not finite; E123 covers a parameter an expression names whose value no float holds.
+- The PySD adapter (#440, review of PR #486): it runs in whole steps (`dt` 1) so no record is lost on a long or fine grid; E409 is added, a run-time code for a value that is not finite; E123 covers a parameter an expression names whose value no float holds. Second review: E409 also covers a complex value and names the first failing step between records; time is written from the exact step.
 
 2026-12-06, version 0.7, M23 (#438):
 

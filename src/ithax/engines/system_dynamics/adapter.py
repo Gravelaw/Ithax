@@ -22,9 +22,11 @@ these two, by message and module (spec 5, #278).
 
 from __future__ import annotations
 
+import traceback
 import warnings
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
+from dataclasses import dataclass
 from fractions import Fraction
 from functools import partial
 from importlib import metadata
@@ -109,7 +111,7 @@ class PysdAdapter:
             raise ValueError("a system_dynamics experiment needs its time grid and time unit")
         size = UNIT_SIZES[unit]
         steps = int(grid.length / grid.time_step)
-        step = _float(grid.time_step / size)
+        step = grid.time_step / size
         workdir.mkdir(parents=True, exist_ok=True)
         files = []
         for index, scenario in enumerate(experiment.scenarios):
@@ -118,6 +120,7 @@ class PysdAdapter:
             atomic_write(workdir / name, xmile_text(model, value, steps, step, ithax.__version__))
             files.append({"id": scenario.id, "file": name})
         engine_input = {
+            "stocks": [engine_name(item.id) for item in model.components if item.type == "stock"],
             "records": int(grid.length / grid.record_interval),
             "record_s": _pair(grid.record_interval),
             "steps_per_record": int(grid.record_interval / grid.time_step),
@@ -188,13 +191,13 @@ def _run_scenario(
     with _known_warnings():
         import pysd
 
-        model = pysd.read_xmile(str(workdir / scenario["file"]))
+        source = str(workdir / scenario["file"])
+        model = pysd.read_xmile(source)
         records, per_chunk = (
             engine_input["records"],
             max(1, CHUNK_STEPS // engine_input["steps_per_record"]),
         )
         columns = [measure["name"] for measure in engine_input["measures"]]
-        every = engine_input["steps_per_record"]
         found: dict[str, list[float]] = {name: [] for name in columns}
         done = 0
         total = len(engine_input["scenarios"])
@@ -202,7 +205,9 @@ def _run_scenario(
             if cancel.is_set():
                 return None
             upto = min(records, done + per_chunk)
-            values = _chunk(model.run, columns, every, done, upto, engine_input, scenario["id"])
+            start = {name: found[name][-1] for name in engine_input["stocks"]} if done else {}
+            place = _Place(scenario["id"], done, upto, start)
+            values = _chunk(model, partial(pysd.read_xmile, source), place, columns, engine_input)
             skip = 0 if done == 0 else 1  # a continued chunk repeats its start
             for column, name in enumerate(columns):
                 found[name] += [float(value) for value in values[skip:, column]]
@@ -216,52 +221,104 @@ def _run_scenario(
         return found
 
 
+#: What PySD raises when an expression's arithmetic fails in Python floats.
+_ARITHMETIC = (ZeroDivisionError, OverflowError, ValueError)
+
+
+@dataclass(frozen=True)
+class _Place:
+    """A chunk of one scenario: records ``done`` to ``upto``, and the stocks' values at
+    its start (none for the first chunk, which starts from the initial values)."""
+
+    scenario: str
+    done: int
+    upto: int
+    start: Mapping[str, float]
+
+
 def _chunk(
-    run: Callable[..., object],
+    model: object,
+    fresh: Callable[[], object],
+    place: _Place,
     columns: list[str],
-    every: int,
-    done: int,
-    upto: int,
     engine_input: Mapping[str, Any],
-    scenario: str,
 ) -> np.ndarray:
-    """Records ``done`` to ``upto`` of one scenario. The model runs in steps (``dt`` 1), so
-    every time PySD keeps is a whole number of steps and its float tolerance on times
-    drops no record (review of PR #486); the row count is checked all the same. A value
-    that is not a finite number stops the run with E409."""
-    more = {} if done == 0 else {"initial_condition": "current"}
+    """One chunk's records, checked. The model runs in steps (``dt`` 1), so every time
+    PySD keeps is a whole number of steps and its float tolerance on times drops no record
+    (review of PR #486); the row count is checked all the same. Every check of the values
+    is here: a value that is not a finite real number stops the run with E409, at the
+    step and component where it first appears (``_check``)."""
+    every = engine_input["steps_per_record"]
+    more = {} if place.done == 0 else {"initial_condition": "current"}
     try:
         with np.errstate(all="ignore"):
-            frame: Any = run(
+            frame: Any = getattr(model, "run")(  # noqa: B009  # PySD ships no types
                 time_step=1,
                 saveper=every,
-                final_time=upto * every,
+                final_time=place.upto * every,
                 return_columns=columns,
                 **more,
             )
-    except (ZeroDivisionError, OverflowError) as stopped:
-        raise RunIssue(not_finite_issue(scenario, None, done * every, engine_input)) from stopped
-    if len(frame) != upto - done + 1:
+    except _ARITHMETIC as stopped:
+        step = int(getattr(model, "time")())  # noqa: B009  # the step that failed
+        name = _failing_name(stopped, columns)
+        raise RunIssue(not_finite_issue(place.scenario, name, step, engine_input)) from stopped
+    if len(frame) != place.upto - place.done + 1:
         raise RuntimeError(
-            f"PySD returned {len(frame)} records for records {done} to {upto} of "
-            f"scenario {scenario!r}; expected {upto - done + 1}"
+            f"PySD returned {len(frame)} records for records {place.done} to {place.upto} "
+            f"of scenario {place.scenario!r}; expected {place.upto - place.done + 1}"
         )
-    values: np.ndarray = np.asarray(frame[columns].to_numpy(dtype=float))
-    bad = ~np.isfinite(values)
-    if bad.any():
-        row, column = (int(index) for index in np.argwhere(bad)[0])
-        at = (done + row) * every
-        raise RunIssue(not_finite_issue(scenario, columns[column], at, engine_input))
-    return values
+    raw: np.ndarray = np.asarray(frame[columns].to_numpy())
+    if _bad(raw).any():
+        step, name = _locate(fresh, place, columns, every)
+        raise RunIssue(not_finite_issue(place.scenario, name, step, engine_input))
+    return np.asarray(raw.real, dtype=float)
+
+
+def _bad(values: np.ndarray) -> np.ndarray:
+    """Where a value is not a finite real number: an infinity or NaN, or a complex number
+    (a negative number to a power that is not whole) with an imaginary part."""
+    bad: np.ndarray = ~np.isfinite(values)
+    if np.iscomplexobj(values):
+        bad |= values.imag != 0
+    return bad
+
+
+def _locate(
+    fresh: Callable[[], object], place: _Place, columns: list[str], every: int
+) -> tuple[int, str]:
+    """The first step, and the engine name of the first component, with a value that is
+    not a finite real number, in a chunk whose records showed one: the chunk is run again
+    from its start, keeping every step (only on this path, so a run keeps its speed)."""
+    model = fresh()
+    begin = place.done * every
+    more = {"initial_condition": (begin, dict(place.start))} if place.done else {}
+    with np.errstate(all="ignore"):
+        frame: Any = getattr(model, "run")(  # noqa: B009  # PySD ships no types
+            time_step=1,
+            saveper=1,
+            final_time=place.upto * every,
+            return_columns=columns,
+            **more,
+        )
+    row, column = (int(index) for index in np.argwhere(_bad(frame[columns].to_numpy()))[0])
+    return begin + row, columns[column]
+
+
+def _failing_name(stopped: BaseException, columns: list[str]) -> str | None:
+    """The engine name of the component whose expression raised: PySD's generated
+    function for it is named so, the innermost such frame of the traceback."""
+    frames = [frame.name for frame in traceback.extract_tb(stopped.__traceback__)]
+    return next((name for name in reversed(frames) if name in columns), None)
 
 
 def not_finite_issue(
     scenario: str, name: str | None, step: int, engine_input: Mapping[str, Any]
 ) -> Issue:
-    """E409 (spec 5 "System dynamics"): a value of the run is not a finite number, from a
-    division by zero, the logarithm of 0 or less, or an exponential beyond the floats.
-    ``name`` is the engine name of the component, when PySD says which; ``step`` is the
-    step it was found at or after."""
+    """E409 (spec 5 "System dynamics"): a value of the run is not a finite real number, from
+    a division by zero, the logarithm of 0 or less, an exponential beyond the floats, or a
+    negative number to a power that is not whole. ``name`` is the engine name of the
+    component, when one is known; ``step`` is the step where the value first appears."""
     ids = {
         measure["name"]: measure["measure"].split(".")[0] for measure in engine_input["measures"]
     }
@@ -273,11 +330,13 @@ def not_finite_issue(
         component=component,
         path="",
         message=(
-            f"The run of scenario {scenario!r} was stopped: {where} is not a finite number "
-            f"at time {_float(when):g} {engine_input['unit']}, from a division by zero, the "
-            "logarithm of 0 or less, or an exponential beyond the largest number."
+            f"The run of scenario {scenario!r} was stopped: {where} is not a finite real "
+            f"number at time {_float(when):g} {engine_input['unit']}, from a division by "
+            "zero, the logarithm of 0 or less, an exponential beyond the largest number, or "
+            "a negative number to a power that is not whole."
         ),
-        hint="Guard the expression, for example with max(x, 1e-9) before ln or a division.",
+        hint="Guard the expression, for example with max(x, 1e-9) before ln, a division or "
+        "a power.",
     )
 
 

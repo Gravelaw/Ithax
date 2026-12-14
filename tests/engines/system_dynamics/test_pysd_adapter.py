@@ -267,3 +267,44 @@ def test_a_value_that_is_not_finite_stops_the_run_with_e409(rate: str, tmp_path:
         adapter.run(tmp_path, lambda _: None, threading.Event(), 1)
     assert stopped.value.issue.code == "E409"
     assert "at time 0 s" in stopped.value.issue.message
+
+
+# --- the second review of PR #486 --------------------------------------------------------
+
+
+def stopped(document: dict[str, Any], workdir: Path) -> RunIssue:
+    adapter = PysdAdapter()
+    adapter.translate(load(document), "base", workdir)
+    with pytest.raises(RunIssue) as raised:
+        adapter.run(workdir, lambda _: None, threading.Event(), 1)
+    return raised.value
+
+
+@pytest.mark.parametrize("rate", ["(0 - 8) ^ (1 / 3)", "(level - 2.5) ^ 0.5"])
+def test_a_complex_value_stops_the_run_with_e409(rate: str, tmp_path: Path) -> None:
+    """P1 4912154027: a negative number to a power that is not whole is complex in PySD, and
+    the cast to float kept its real part, so the run ended done with wrong numbers."""
+    issue = stopped(tank(rate), tmp_path).issue
+    assert (issue.code, issue.component) == ("E409", "fill")
+    assert "at time 0 s" in issue.message
+
+
+@pytest.mark.parametrize("rate", ["1 / (time - 7)", "ln(7 - time)", "(7 - time) ^ 0.5 + 1"])
+def test_e409_names_the_step_and_component_between_records(rate: str, tmp_path: Path) -> None:
+    """P2 4912154041: a failure mid-chunk and between records (records every 5 s, failure
+    at 7 s or 8 s) is reported at its own step and component, raised or not."""
+    issue = stopped(tank(rate, length="10 s", record_interval="5 s"), tmp_path).issue
+    assert (issue.code, issue.component) == ("E409", "fill")
+    expected = "at time 8 s" if "^" in rate else "at time 7 s"
+    assert expected in issue.message, issue.message
+
+
+def test_time_is_the_grid_time_correctly_rounded(tmp_path: Path) -> None:
+    """P2 4912154053: time was TIME * 0.1, and 6 * 0.1 is 0.6000000000000001, so a pulse
+    while time <= 0.6 ended a step early. It is now TIME * 1 / 10, the grid time."""
+    document = tank("if_then_else(time <= 0.6, 1, 0)", length="1 s", time_step="0.1 s")
+    document["experiments"][0]["record_interval"] = "0.1 s"
+    rows = run(document, tmp_path).tables["timeseries"].to_pylist()
+    level = [row["value"] for row in rows if row["metric"] == "level.value"]
+    # Filled at 1 per second for the 7 steps from 0 to 0.6 s inclusive: 1 + 0.7.
+    assert level[-1] == pytest.approx(1.7)

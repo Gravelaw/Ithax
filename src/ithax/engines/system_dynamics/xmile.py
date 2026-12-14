@@ -24,7 +24,9 @@ from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
+from fractions import Fraction
 
+from ithax.model.exact import reported
 from ithax.model.model import Model
 from ithax.model.sd_expressions import SyntaxProblem, parse, render
 
@@ -44,7 +46,7 @@ def xmile_text(
     model: Model,
     parameter: Callable[[str], float],
     steps: int,
-    step: float,
+    step: Fraction,
     product_version: str,
 ) -> bytes:
     """The model as an XMILE document run for ``steps`` steps of ``step`` (in
@@ -58,6 +60,7 @@ def xmile_text(
     specs = ET.SubElement(
         root, _tag("sim_specs"), {"method": "Euler", "time_units": str(model.time_unit)}
     )
+    amount = reported(step)  # a step's share of one time unit, for the hidden flows
     for key, value in (("start", 0), ("stop", steps), ("dt", 1)):
         ET.SubElement(specs, _tag(key)).text = str(value)
     variables = ET.SubElement(ET.SubElement(root, _tag("model")), _tag("variables"))
@@ -68,11 +71,13 @@ def xmile_text(
         tree = parse(text) if isinstance(text, str) else None
         if tree is None or isinstance(tree, SyntaxProblem):
             raise ValueError(f"component {component.id!r} has no expression that parses")
-        time = f"(TIME * {step!r})"
+        # The grid time, correctly rounded: whole steps times the exact step's numerator,
+        # over its denominator (review of PR #486: 6 * 0.1 is 0.6000000000000001).
+        time = f"(TIME * {step.numerator} / {step.denominator})"
         ET.SubElement(element, _tag("eqn")).text = render(tree, engine_name, parameter, time)
         if component.type == "flow":
             hidden = ET.SubElement(variables, _tag("flow"), {"name": step_name(component.id)})
-            ET.SubElement(hidden, _tag("eqn")).text = f"{engine_name(component.id)} * {step!r}"
+            ET.SubElement(hidden, _tag("eqn")).text = f"{engine_name(component.id)} * {amount!r}"
         if component.type == "stock":
             for flow in model.components:
                 if flow.type == "flow" and flow.settings.get("to") == component.id:
