@@ -258,13 +258,14 @@ function DataParts({
   const [listedAt, setListedAt] = useState(-1);
   const [setAside, setSetAside] = useState(0);
   const listing = useRef(false);
+  // Set in the setup too: StrictMode sets up, cleans up and sets up again (review of PR 496).
   const mounted = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
       mounted.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: setAside asks again
   useEffect(() => {
     if (listedAt === dataChanges || pending.busy || listing.current) return;
@@ -283,6 +284,7 @@ function DataParts({
         setListProblem(result);
         return;
       }
+      setListProblem(null);
       // A listing equal to the one shown is kept as it is: a fit belongs to its listing,
       // and a data event for this window's own import must not drop it (issue 266).
       setFiles((before) => (sameListing(before, result.data) ? before : result.data));

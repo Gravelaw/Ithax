@@ -4,8 +4,10 @@
  * the waiting question, under the Canvas's rules. The chart itself is ECharts, drawn in the
  * end-to-end test; here it is a stand-in that shows its name and option.
  */
+
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { StrictMode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { ComponentType, DataFile, FitBody, Model, Project } from "../api/types";
 import { WAIT_MODEL } from "../canvas/ModelFrame";
@@ -78,7 +80,7 @@ const FIT: FitBody = {
   histogram: { edges: [1, 2, 3], counts: [2, 1] },
 };
 
-function renderScreen(options: { files?: DataFile[]; model?: Model } = {}) {
+function renderScreen(options: { files?: DataFile[]; model?: Model; strict?: boolean } = {}) {
   const fake = new FakeService();
   const service = new ModelService(fake, { model: options.model ?? coffeeShop(), revision: 1 });
   let files = options.files ?? [];
@@ -133,11 +135,13 @@ function renderScreen(options: { files?: DataFile[]; model?: Model } = {}) {
   const client = fake.client();
   const toolbar = document.createElement("div");
   document.body.append(toolbar);
-  render(
+  const shown = (
     <SettingsProvider client={client} initial={SETTINGS} root={document.documentElement}>
       <DataScreen client={client} project={PROJECT} toolbar={toolbar} onGo={go} />
-    </SettingsProvider>,
+    </SettingsProvider>
   );
+  // StrictMode, as `main.tsx` renders the app: effects set up, clean up and set up again.
+  render(options.strict ? <StrictMode>{shown}</StrictMode> : shown);
   return { fake, service, go, toolbar, units, user: userEvent.setup({ applyAccept: false }) };
 }
 
@@ -619,6 +623,26 @@ describe("files", () => {
       </SettingsProvider>,
     );
     expect(await screen.findByText("The project cannot be read.")).toBeVisible();
+  });
+
+  it("lists the files under StrictMode (review of pull request 496)", async () => {
+    renderScreen({ files: [entry("times.csv")], strict: true });
+    expect(await screen.findByRole("heading", { name: "times.csv" })).toBeVisible();
+  });
+
+  it("takes away the listing's problem once a later listing reads (review of pull request 496)", async () => {
+    const { fake } = renderScreen();
+    fake.answer(`GET ${DATA}`, errorBody("E186", "The project cannot be read.", []), 400);
+    fake.sockets
+      .find((item) => item.url.endsWith("/events"))
+      ?.emit({ type: "data", file: "times.csv", change: "imported", client: "ui" });
+    expect(await screen.findByText("The project cannot be read.")).toBeVisible();
+    fake.answer(`GET ${DATA}`, [entry("times.csv")]);
+    fake.sockets
+      .find((item) => item.url.endsWith("/events"))
+      ?.emit({ type: "data", file: "times.csv", change: "imported", client: "ui" });
+    expect(await screen.findByRole("heading", { name: "times.csv" })).toBeVisible();
+    expect(screen.queryByText("The project cannot be read.")).toBeNull();
   });
 
   it("removes a file after asking, and Cancel keeps it", async () => {
