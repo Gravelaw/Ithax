@@ -363,7 +363,9 @@ def as_samples(found: object) -> Samples:
 
 
 def shared_long_runs(
-    tmp_path_factory: TempFolders, build: Callable[[TempFolders], Samples] = build_long_runs
+    tmp_path_factory: TempFolders,
+    worker: bool,
+    build: Callable[[TempFolders], Samples] = build_long_runs,
 ) -> Samples:
     """The samples, built once per session even under pytest-xdist (#497;
     ``docs/decisions/2026-12-14-example-samples-shared-between-workers.md``).
@@ -373,8 +375,13 @@ def shared_long_runs(
     the samples and writes them, keyed by ``samples_key``, beside the workers' own temporary
     folders (the session's, never another session's); the others wait for the lock and read
     them. The file is written whole (``atomic_write``) while the lock is held, so a reader
-    finds it complete or not at all. A serial run builds them itself."""
-    if os.environ.get("PYTEST_XDIST_WORKER") is None:
+    finds it complete or not at all. A serial run builds them itself.
+
+    ``worker`` is whether this session is an xdist worker, from its config's
+    ``workerinput`` (as ``tests/xdist_routes.py`` tells), not from ``PYTEST_XDIST_WORKER``:
+    a pytest started inside a worker inherits that variable, and its temporary root's parent
+    is shared by every session and never cleaned (review of #510)."""
+    if not worker:
         return build(tmp_path_factory)
     import fcntl  # POSIX (owner decision B4: Linux first)
 
@@ -390,9 +397,10 @@ def shared_long_runs(
 
 
 @pytest.fixture(scope="module")
-def long_runs(tmp_path_factory: pytest.TempPathFactory) -> Samples:
+def long_runs(tmp_path_factory: pytest.TempPathFactory, pytestconfig: pytest.Config) -> Samples:
     """The line and the warehouse at 300 replications, built once for the session."""
-    return shared_long_runs(tmp_path_factory)
+    worker = getattr(pytestconfig, "workerinput", None) is not None
+    return shared_long_runs(tmp_path_factory, worker)
 
 
 def test_the_theory_is_the_one_each_file_states() -> None:
@@ -454,10 +462,8 @@ def test_under_xdist_the_samples_are_built_once_and_read_by_the_other_workers(
         built.append(str(factory.getbasetemp()))
         return one
 
-    monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
-    first = shared_long_runs(Factory(tmp_path, "gw0"), build)
-    monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw1")
-    second = shared_long_runs(Factory(tmp_path, "gw1"), build)
+    first = shared_long_runs(Factory(tmp_path, "gw0"), True, build)
+    second = shared_long_runs(Factory(tmp_path, "gw1"), True, build)
     assert first == second == one
     assert built == [str(tmp_path / "popen-gw0")]
     assert [path.name for path in tmp_path.glob("long-runs-*.json")] == [
@@ -465,12 +471,20 @@ def test_under_xdist_the_samples_are_built_once_and_read_by_the_other_workers(
     ]
 
 
-def test_a_serial_run_builds_the_samples_itself(
+def test_a_serial_run_builds_the_samples_itself_even_with_a_worker_s_environment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
-    one = {name: {"m": [1.0]} for name in THEORY}
-    assert shared_long_runs(Factory(tmp_path, "gw0"), lambda _: one) == one
+    """The review of #510: a pytest started inside an xdist worker inherits
+    ``PYTEST_XDIST_WORKER`` but is not a worker; it builds its own samples and writes
+    nothing, so no later session can read them."""
+    monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
+    for value in (1.5, 2.5):
+        one: Samples = {name: {"m": [value]} for name in THEORY}
+
+        def build(_: TempFolders, samples: Samples = one) -> Samples:
+            return samples
+
+        assert shared_long_runs(Factory(tmp_path, "gw0"), False, build) == one
     assert list(tmp_path.glob("long-runs-*")) == []
 
 

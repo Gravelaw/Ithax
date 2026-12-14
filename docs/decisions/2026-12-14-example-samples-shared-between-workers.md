@@ -32,7 +32,10 @@ module. A session fixture is also built once per worker.
 3. It is written whole while the lock is held, so a reader finds it complete or not at all.
    The wait has no time limit: the builder releases the lock when it finishes, or when its
    process ends, which closes the file.
-4. A serial run (no `PYTEST_XDIST_WORKER`) builds the samples itself and writes nothing.
+4. A session that is not an xdist worker builds the samples itself and writes nothing. A
+   worker is told by its config's `workerinput`, not by `PYTEST_XDIST_WORKER`: a pytest
+   started inside a worker inherits that variable, and its temporary root's parent is shared
+   by every session and never cleaned (review of #510).
 5. The test's statistics do not change: the same runs are made, once.
 
 ## Consequences
@@ -47,8 +50,10 @@ container on Python 3.12.13:
 - `python -m pytest -n auto -q -p no:cacheprovider --cov=ithax --cov-report=`, the suite
   `scripts/check.sh` runs: before (d4029e4), "7015 passed in 521.99s"; after (on d4029e4 with
   this change), "7019 passed in 479.57s". That is one run each, so runner noise is in the
-  42 s difference. A test run on Windows under xdist would fail to import
-`fcntl` in this fixture; Windows is deferred (B4). If pytest-xdist's `loadgroup` works
+  42 s difference.
+
+A test run on Windows under xdist would fail to import `fcntl` in this fixture; Windows is
+deferred (B4). If pytest-xdist's `loadgroup` works
 again in a later release, a mark can replace this.
 
 ## Dependencies added
