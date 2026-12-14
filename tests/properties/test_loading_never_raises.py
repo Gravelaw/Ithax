@@ -126,9 +126,7 @@ ENDS = ["first", "second", "zz"]
 @given(
     st.lists(st.one_of(st.none(), JSON_VALUES), min_size=2, max_size=2),
     st.lists(
-        st.tuples(
-            st.sampled_from(["first", "second", "zz"]), st.sampled_from(["first", "second", "zz"])
-        ),
+        st.tuples(st.sampled_from(ENDS), st.sampled_from(ENDS)),
         max_size=3,
     ),
 )
