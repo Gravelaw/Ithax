@@ -132,6 +132,23 @@ def test_an_objective_on_a_state_loads_and_one_on_another_name_is_e174() -> None
             lambda d: d["components"][1]["params"].update(population="nobody"),
             [("E124", "/components/1/params/population")],
         ),
+        # Review of PR #500: states left empty raised IndexError; each setting below
+        # killed a surviving mutant.
+        (
+            lambda d: d["components"][0]["params"].update(states=[], initial={}),
+            [("E123", "/components/0/params/states")],
+        ),
+        (
+            lambda d: d["components"][2]["params"].update({"from": "gone"}),
+            [("E402", "/components/2/params/from")],
+        ),
+        (
+            lambda d: (
+                d["parameters"].update(n={"type": "integer", "value": 5}),
+                d["components"][0]["params"].update(count={"$param": "n"}),
+            ),
+            [("E123", "/components/0/params/count")],
+        ),
     ],
 )
 def test_the_agent_checks(change: Any, expected: list[tuple[str, str]]) -> None:
@@ -158,3 +175,23 @@ def test_a_population_of_no_agents_is_e123() -> None:
     document = sir()
     document["components"][0]["params"].update(count=0, initial={"susceptible": 0})
     assert ("E123", "/components/0/params/count") in codes(document)
+
+
+def test_a_negative_initial_count_is_e123() -> None:
+    """Review of PR #500: the minimum of 0 for each count in 'initial' was untested."""
+    document = sir()
+    document["components"][0]["params"]["initial"].update(infected=-1)
+    assert ("E123", "/components/0/params/initial/infected") in codes(document)
+
+
+@pytest.mark.parametrize("where", ["parameter", "scenario"])
+def test_a_negative_rate_through_a_parameter_is_e123(where: str) -> None:
+    """Review of PR #500: a rate parameter was checked as a time, so its range check was
+    skipped and a negative rate loaded clean; ``_fits`` now takes the dimension from
+    every caller."""
+    document = sir()
+    if where == "parameter":
+        document["parameters"]["beta"]["value"] = "-1 1/d"
+    else:
+        document["experiments"][0]["scenarios"] = [{"id": "neg", "set": {"beta": "-1 1/d"}}]
+    assert codes(document) == [("E123", "/components/1/params/rate")]

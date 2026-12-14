@@ -76,8 +76,8 @@ def _population_issues(index: int, component: Component) -> list[Issue]:
         seen.add(state)
     initial = component.settings.get("initial")
     count = component.settings.get("count")
-    if not isinstance(initial, Mapping) or not isinstance(count, int):
-        return issues
+    if not states or not isinstance(initial, Mapping) or not isinstance(count, int):
+        return issues  # no states is E123 ('states' needs one); nothing to check against
     for key in initial:
         if key not in seen:
             issues.append(
@@ -112,6 +112,8 @@ def _transition_issues(
     if population is None:
         return []
     states = population_states(population)
+    if not states:
+        return []  # E123 at the population's 'states' (review of PR #500: _words([]) raised)
     issues: list[Issue] = []
     for key in ("from", "to", "contact"):
         state = component.settings.get(key)
