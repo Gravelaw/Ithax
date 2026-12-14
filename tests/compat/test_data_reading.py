@@ -76,3 +76,20 @@ def test_a_manifest_written_before_the_encodings_is_still_a_run(tmp_path: Path) 
         "column": "minutes",
         "sha256": OLD_ENTRY["sha256"],
     }
+
+
+def test_a_manifest_written_before_the_unit_is_still_a_run(tmp_path: Path) -> None:
+    """Review of PR #490: a manifest written between #260 and #261 has the encoding and
+    delimiter of each entry but no ``unit``."""
+    run = old_run(tmp_path)
+    manifest = read_manifest(run)
+    for record in manifest["data_files"]:
+        del record["unit"]
+    older = tmp_path / "older" / run.name
+    shutil.copytree(run, older)
+    write_manifest(older, manifest)
+    read = read_run_manifest(older)
+    assert read is not None
+    [record] = read["data_files"]
+    assert "unit" not in record
+    assert (record["encoding"], record["delimiter"]) == ("utf-8", ",")

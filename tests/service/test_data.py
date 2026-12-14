@@ -1192,6 +1192,8 @@ def test_the_values_a_run_reads_after_a_change_match_a_fresh_import(client: Test
         ({"units": []}, None),
         ({}, None),
         ({"units": {}, "more": 1}, None),
+        ({"units": {"Minutes": "h"}}, "/units/Minutes"),
+        ({"units": {" minutes": "h"}}, "/units/ minutes"),
     ],
 )
 def test_a_unit_change_the_file_cannot_take_is_e184_and_changes_nothing(
@@ -1201,6 +1203,21 @@ def test_a_unit_change_the_file_cannot_take_is_e184_and_changes_nothing(
     upload(client, pid, "times.csv", TIMES, {"minutes": "min"})
     index = (folder_of(client, pid) / "data" / INDEX_FILE).read_bytes()
     refusal(change_units(client, pid, "times.csv", body), 400, "E184", path)
+    assert (folder_of(client, pid) / "data" / INDEX_FILE).read_bytes() == index
+
+
+def test_a_unit_change_of_no_column_changes_nothing_and_answers_the_entry(
+    client: TestClient,
+) -> None:
+    """Spec 3 data notes (review of PR #490): ``{"units": {}}`` names no column, so every
+    unit is kept and the answer is the file as listed."""
+    pid = project(client)
+    upload(client, pid, "times.csv", TIMES, {"minutes": "min"})
+    index = (folder_of(client, pid) / "data" / INDEX_FILE).read_bytes()
+    answered = change_units(client, pid, "times.csv", {"units": {}})
+    assert answered.status_code == 200, answered.text
+    [listed] = client.get(f"/v1/projects/{pid}/data").json()
+    assert answered.json() == listed
     assert (folder_of(client, pid) / "data" / INDEX_FILE).read_bytes() == index
 
 

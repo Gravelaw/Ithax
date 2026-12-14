@@ -201,7 +201,10 @@ describe("files", () => {
     await waitFor(() => expect(screen.queryByText(/The unit of/)).toBeNull());
   });
 
-  it("drops the unit's Undo when the file is removed, so a new import offers none", async () => {
+  it("offers no Undo after the file is removed and imported again", async () => {
+    // The removal's own clearing of the Undo is not seen here: on this screen a removed
+    // file is listed again only by an import, whose answer clears the Undo too (review of
+    // pull request 490).
     const { fake, user } = renderScreen();
     await screen.findByText("No files imported yet.");
     await importFile(user);
