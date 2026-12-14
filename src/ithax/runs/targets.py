@@ -311,6 +311,10 @@ class LocalTarget:
         refuses it (``create`` then refuses it the same way, without reaching the host)."""
         if self.remote is None:
             return None
+        engines = None if self.adapters is None else installed_engines(self.adapters)
+        model = load_text(model_file, data=self.data, engines=engines).model
+        if model is None or (model.run.target if target is None else target) != "remote":
+            return None  # a local run's columns are read once, by create (review of #493)
         try:
             local, remote = self._checked(model_file, experiment_id, target, None)
         except (RunRefused, ValueError):  # ExperimentChoiceError is a ValueError

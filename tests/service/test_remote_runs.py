@@ -16,6 +16,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from ithax.runs import remote as remote_module
+from ithax.runs import snapshots, targets
 from ithax.runs.manifest import read_manifest
 from ithax.runs.remote import RemoteHost, RemoteTarget, Ssh
 from ithax.service import run_service
@@ -179,3 +180,23 @@ def test_a_run_refused_for_another_reason_never_reaches_the_host(
         assert response.status_code == 400
         assert_error(response.json(), "E184")
     assert made == []
+
+
+def test_a_local_run_reads_its_columns_once_with_a_remote_host_set(
+    remote: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The third review of #493: the check before the holds goes through every other check
+    only for a ``remote`` run, so a local run reads and parses its data columns once."""
+    reads: list[int] = []
+    original = snapshots.read_columns
+
+    def read_columns(*arguments: Any) -> Any:
+        reads.append(1)
+        return original(*arguments)
+
+    monkeypatch.setattr(targets, "read_columns", read_columns)
+    made = counting_checks(monkeypatch)
+    pid = project(remote, shop("simpy"))
+    rid = start(remote, pid)
+    assert reads == [1] and made == []
+    assert wait_state(remote, rid, *FINAL)["state"] == "done"

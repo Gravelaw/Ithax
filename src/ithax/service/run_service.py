@@ -579,7 +579,10 @@ class _Checked(RemoteTarget):
     """A remote target that keeps its last check's answer: ``RunService.submit`` checks the
     host outside every hold, and ``LocalTarget.create``, under them, then reuses that
     answer for the same adapter and request instead of reaching the host again (the
-    review of #493). An adapter the model changed to meanwhile is checked afresh."""
+    review of #493). An adapter the model changed to meanwhile is checked afresh: the
+    check is outside the holds for the model and data the first hold read, and a change
+    made between the two holds (a run's target or engine edited, a data file imported)
+    can bring it under them for that request."""
 
     def __init__(self, host: RemoteHost, ssh: Ssh | None = None) -> None:
         super().__init__(host, ssh)
