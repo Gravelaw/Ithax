@@ -242,6 +242,7 @@ class DataStore:
         raw: bytes,
         units: Mapping[str, str | None],
         options: ReadOptions = ReadOptions(),
+        client: str = "script",
     ) -> dict[str, Any]:
         """Imports the file ``name`` with bytes ``raw``, a CSV read with ``options`` (an
         encoding and a delimiter, each found when not chosen); the entry and its
@@ -285,6 +286,7 @@ class DataStore:
                 files.values(),
                 "imported",
             )
+        self.models.events.data_changed(pid, entry.name, "imported", client)
         # A workbook's worksheets, so another can be chosen; ``None`` for a CSV (#260).
         sheets = list(table.sheets) if table.format == "xlsx" else None
         preview = [list(row) for row in table.preview]
@@ -321,14 +323,16 @@ class DataStore:
             raise ServiceError(404, NOT_FOUND, f"The project has no imported file '{name}'.")
         return current, entry
 
-    def delete(self, pid: str, name: str) -> list[dict[str, Any]]:
-        """Removes the file ``name`` and its entry; the files that remain."""
+    def delete(self, pid: str, name: str, client: str = "script") -> list[dict[str, Any]]:
+        """Removes the file ``name`` and its entry; the files that remain. A ``data`` event
+        names the file as stored once the index is written (#266)."""
         with self.models.settled(pid) as (root, _record):
             folder = self._folder(root)
             current, removed = self._entry(folder, name)
             stored = removed.name  # as stored, whatever the spelling (review of PR #480)
             remaining = [entry for entry in current.entries() if entry.name != stored]
             self._save(folder, [], remaining, "removed")
+            self.models.events.data_changed(pid, stored, "removed", client)
             try:
                 (folder / stored).unlink(missing_ok=True)
             except OSError:
@@ -338,11 +342,14 @@ class DataStore:
 
     # --- changing units (#261) ----------------------------------------------------------
 
-    def change_units(self, pid: str, name: str, units: Mapping[str, str | None]) -> dict[str, Any]:
+    def change_units(
+        self, pid: str, name: str, units: Mapping[str, str | None], client: str = "script"
+    ) -> dict[str, Any]:
         """Changes the declared unit of each column ``units`` names in the entry of the file
         ``name``; the file and its hash are unchanged, and a column left out keeps its unit.
-        The entry as listed. E185 for a file not imported, E184 for a column the file does
-        not have or that does not hold numbers; nothing changes then."""
+        The entry as listed, and a ``data`` event with ``units`` once the index is written
+        (#266). E185 for a file not imported, E184 for a column the file does not have or
+        that does not hold numbers; nothing changes then."""
         with self.models.settled(pid) as (root, _record):
             folder = self._folder(root)
             current, entry = self._entry(folder, name)
@@ -358,6 +365,7 @@ class DataStore:
             )
             files = [changed if item.name == entry.name else item for item in current.entries()]
             self._save(folder, [], files, "changed")
+            self.models.events.data_changed(pid, changed.name, "units", client)
             return changed.as_dict()
 
     # --- fitting -----------------------------------------------------------------------

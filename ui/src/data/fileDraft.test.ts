@@ -17,4 +17,13 @@ describe("useFileDraft", () => {
     act(() => result.current.drop());
     expect(result.current.draft).toBeNull();
   });
+
+  it("keeps a draft through a new listing only while the listing bears it out", () => {
+    const { result } = renderHook(() => useFileDraft<number>());
+    act(() => result.current.keep("a.csv", 1));
+    act(() => result.current.relisted((file, value) => file === "a.csv" && value === 1));
+    expect(result.current.draft?.value).toBe(1);
+    act(() => result.current.relisted(() => false));
+    expect(result.current.draft).toBeNull();
+  });
 });

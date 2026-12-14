@@ -4,8 +4,10 @@
  * the waiting question, under the Canvas's rules. The chart itself is ECharts, drawn in the
  * end-to-end test; here it is a stand-in that shows its name and option.
  */
+
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { StrictMode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { ComponentType, DataFile, FitBody, Model, Project } from "../api/types";
 import { WAIT_MODEL } from "../canvas/ModelFrame";
@@ -21,6 +23,7 @@ import {
   WAITING_QUESTION,
   WAITING_WARNING,
 } from "./DataScreen";
+import screenSource from "./DataScreen.tsx?raw";
 
 const componentTypes = componentTypeFixture as unknown as Record<string, ComponentType>;
 
@@ -77,7 +80,7 @@ const FIT: FitBody = {
   histogram: { edges: [1, 2, 3], counts: [2, 1] },
 };
 
-function renderScreen(options: { files?: DataFile[]; model?: Model } = {}) {
+function renderScreen(options: { files?: DataFile[]; model?: Model; strict?: boolean } = {}) {
   const fake = new FakeService();
   const service = new ModelService(fake, { model: options.model ?? coffeeShop(), revision: 1 });
   let files = options.files ?? [];
@@ -98,6 +101,8 @@ function renderScreen(options: { files?: DataFile[]; model?: Model } = {}) {
         status: 200,
         body: {
           ...made,
+          // The service's answer: the file as listed, with its worksheets and first rows.
+          sheets: null,
           preview: [
             ["Mon", 1],
             ["Tue", 3],
@@ -130,11 +135,13 @@ function renderScreen(options: { files?: DataFile[]; model?: Model } = {}) {
   const client = fake.client();
   const toolbar = document.createElement("div");
   document.body.append(toolbar);
-  render(
+  const shown = (
     <SettingsProvider client={client} initial={SETTINGS} root={document.documentElement}>
       <DataScreen client={client} project={PROJECT} toolbar={toolbar} onGo={go} />
-    </SettingsProvider>,
+    </SettingsProvider>
   );
+  // StrictMode, as `main.tsx` renders the app: effects set up, clean up and set up again.
+  render(options.strict ? <StrictMode>{shown}</StrictMode> : shown);
   return { fake, service, go, toolbar, units, user: userEvent.setup({ applyAccept: false }) };
 }
 
@@ -201,10 +208,9 @@ describe("files", () => {
     await waitFor(() => expect(screen.queryByText(/The unit of/)).toBeNull());
   });
 
-  it("offers no Undo after the file is removed and imported again", async () => {
-    // The removal's own clearing of the Undo is not seen here: on this screen a removed
-    // file is listed again only by an import, whose answer clears the Undo too (review of
-    // pull request 490).
+  it("drops the unit's Undo when the file is removed, though the same entry is listed again", async () => {
+    // Review of pull request 490: another window imports the same file again, so the
+    // listing read on the data event matches the Undo's entry; only the removal clears it.
     const { fake, user } = renderScreen();
     await screen.findByText("No files imported yet.");
     await importFile(user);
@@ -213,9 +219,36 @@ describe("files", () => {
     await user.click(screen.getByRole("button", { name: "Remove times.csv" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }));
     await screen.findByText("No files imported yet.");
-    await importFile(user);
+    fake.on(`GET ${DATA}`, () => ({
+      status: 200,
+      body: [entry("times.csv", "min", "b".repeat(64))],
+    }));
+    fake.sockets
+      .find((item) => item.url.endsWith("/events"))
+      ?.emit({ type: "data", file: "times.csv", change: "imported", client: "ui" });
+    await screen.findByRole("heading", { name: "times.csv" });
     expect(screen.queryByText(/The unit of/)).toBeNull();
-    expect(fake.requested("PATCH", `${DATA}/times.csv`)).toHaveLength(1);
+  });
+
+  it("keeps the unit's Undo through its own data event, and drops it for another window's", async () => {
+    const { fake, user } = renderScreen();
+    await screen.findByText("No files imported yet.");
+    await importFile(user);
+    await user.selectOptions(screen.getByRole("combobox", { name: "Unit of minutes" }), "min");
+    expect(await screen.findByText(/The unit of/)).toBeVisible();
+    const socket = fake.sockets.find((item) => item.url.endsWith("/events"));
+    socket?.emit({ type: "data", file: "times.csv", change: "units", client: "ui" });
+    await waitFor(() => expect(fake.requested("GET", DATA)).toHaveLength(2));
+    expect(screen.getByText(/The unit of/)).toBeVisible();
+    fake.on(`GET ${DATA}`, () => ({
+      status: 200,
+      body: [entry("times.csv", "h", "b".repeat(64))],
+    }));
+    socket?.emit({ type: "data", file: "times.csv", change: "units", client: "ui" });
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Unit of minutes" })).toHaveValue("h"),
+    );
+    expect(screen.queryByText(/The unit of/)).toBeNull();
   });
 
   it("changes a unit of a file imported elsewhere, with no file picked", async () => {
@@ -243,6 +276,16 @@ describe("files", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("E189");
     expect(screen.getByText("Row 2 has a cell beyond the header.")).toBeVisible();
     expect(screen.getByText("No files imported yet.")).toBeVisible();
+  });
+
+  it("lists a file imported in another window when the data event comes (issue 266)", async () => {
+    const { fake } = renderScreen();
+    await screen.findByText("No files imported yet.");
+    fake.on(`GET ${DATA}`, () => ({ status: 200, body: [entry("times.csv")] }));
+    const socket = fake.sockets.find((item) => item.url.endsWith("/events"));
+    socket?.emit({ type: "data", file: "times.csv", change: "imported", client: "ui" });
+    expect(await screen.findByRole("heading", { name: "times.csv" })).toBeVisible();
+    expect(fake.requested("GET", DATA)).toHaveLength(2);
   });
 
   it("reads a CSV again in a chosen encoding, keeping its delimiter, without its units", async () => {
@@ -517,24 +560,37 @@ describe("files", () => {
   // Every refusal no encoding or delimiter changes: a new one belongs in this table and in
   // `readsAnotherWay` (reviews of pull request 488).
   it.each([
-    ["a file name the service refuses", "E184", "/file", 400, 0],
-    ["a project that cannot be used", "E186", "", 400, 0],
-    ["a file larger than 64 MiB", "E189", "/file", 400, 64 * 2 ** 20 + 1],
+    ["a file name the service refuses", "E184", "/file", 400, 0, "times.csv"],
+    ["a project that cannot be used", "E186", "", 400, 0, "times.csv"],
+    ["a file larger than 64 MiB", "E189", "/file", 400, 64 * 2 ** 20 + 1, "times.csv"],
+    ["a workbook whose sheet cannot be read", "E189", "/file", 400, 0, "log.xlsx"],
   ])(
     "offers no re-read for %s, which no encoding changes",
-    async (_what, code, path, status, size) => {
+    async (_what, code, path, status, size, name) => {
       const { fake, user } = renderScreen();
       await screen.findByText("No files imported yet.");
       const message = "The file cannot be taken.";
       const issues = path === "" ? [] : [issue(code, message, path)];
-      fake.answer(`POST ${DATA}`, errorBody(code, message, issues), status);
-      const picked = csv();
+      const body = errorBody(code, message, issues);
+      // A workbook's refusal names its worksheets, as the service's does (#489).
+      const sent = name.endsWith(".xlsx") ? { ...body, sheets: ["Notes", "Repairs"] } : body;
+      fake.answer(`POST ${DATA}`, sent, status);
+      const picked = name.endsWith(".xlsx")
+        ? new File(["PK"], name, {
+            type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          })
+        : csv();
       if (size > 0) Object.defineProperty(picked, "size", { value: size });
       await user.upload(screen.getByLabelText("Import CSV or Excel"), picked);
       expect(await screen.findByRole("alert")).toHaveTextContent(code);
-      expect(screen.queryByRole("group", { name: "Read times.csv as" })).toBeNull();
+      expect(screen.queryByRole("group", { name: /^Read .+ as$/ })).toBeNull();
     },
   );
+
+  it("sends every request through the one action helper (review of pull request 496)", () => {
+    // A request sent past `act` would let a listing put back what it changed.
+    expect(screenSource.split("pending.run(").length - 1).toBe(1);
+  });
 
   it("asks for the file again to read a file imported elsewhere another way", async () => {
     const { fake, user } = renderScreen({ files: [entry("times.csv")] });
@@ -567,6 +623,26 @@ describe("files", () => {
       </SettingsProvider>,
     );
     expect(await screen.findByText("The project cannot be read.")).toBeVisible();
+  });
+
+  it("lists the files under StrictMode (review of pull request 496)", async () => {
+    renderScreen({ files: [entry("times.csv")], strict: true });
+    expect(await screen.findByRole("heading", { name: "times.csv" })).toBeVisible();
+  });
+
+  it("takes away the listing's problem once a later listing reads (review of pull request 496)", async () => {
+    const { fake } = renderScreen();
+    fake.answer(`GET ${DATA}`, errorBody("E186", "The project cannot be read.", []), 400);
+    fake.sockets
+      .find((item) => item.url.endsWith("/events"))
+      ?.emit({ type: "data", file: "times.csv", change: "imported", client: "ui" });
+    expect(await screen.findByText("The project cannot be read.")).toBeVisible();
+    fake.answer(`GET ${DATA}`, [entry("times.csv")]);
+    fake.sockets
+      .find((item) => item.url.endsWith("/events"))
+      ?.emit({ type: "data", file: "times.csv", change: "imported", client: "ui" });
+    expect(await screen.findByRole("heading", { name: "times.csv" })).toBeVisible();
+    expect(screen.queryByText("The project cannot be read.")).toBeNull();
   });
 
   it("removes a file after asking, and Cancel keeps it", async () => {
@@ -636,6 +712,32 @@ describe("the fit", () => {
     expect(fake.requested("POST", `${DATA}/times.csv/fit`)).toHaveLength(1);
     await user.click(screen.getByRole("button", { name: "Fit a distribution" }));
     expect(await screen.findByRole("rowheader", { name: "exponential" })).toBeVisible();
+  });
+
+  it("keeps a fit through the data event of an import made in this window", async () => {
+    // Review of pull request 496: the import's answer carries `sheets` and `preview`, which
+    // the listing does not; the entry kept is the listed one, so the listings are equal.
+    const { fake, user } = renderScreen();
+    await screen.findByText("No files imported yet.");
+    await importFile(user);
+    await user.click(screen.getByRole("button", { name: "Fit a distribution" }));
+    expect(await screen.findByRole("rowheader", { name: "exponential" })).toBeVisible();
+    fake.sockets
+      .find((item) => item.url.endsWith("/events"))
+      ?.emit({ type: "data", file: "times.csv", change: "imported", client: "ui" });
+    await waitFor(() => expect(fake.requested("GET", DATA)).toHaveLength(2));
+    expect(screen.getByRole("rowheader", { name: "exponential" })).toBeVisible();
+  });
+
+  it("keeps a fit when a data event brings the same listing (this window's own import)", async () => {
+    const { fake, user } = renderScreen({ files: [entry("times.csv", "min")] });
+    await screen.findByRole("heading", { name: "times.csv" });
+    await user.click(screen.getByRole("button", { name: "Fit a distribution" }));
+    expect(await screen.findByRole("rowheader", { name: "exponential" })).toBeVisible();
+    const socket = fake.sockets.find((item) => item.url.endsWith("/events"));
+    socket?.emit({ type: "data", file: "times.csv", change: "imported", client: "ui" });
+    await waitFor(() => expect(fake.requested("GET", DATA)).toHaveLength(2));
+    expect(screen.getByRole("rowheader", { name: "exponential" })).toBeVisible();
   });
 
   it("shows the service's refusal of a fit, such as a column of text", async () => {
@@ -897,5 +999,91 @@ describe("Use for", () => {
     expect(await screen.findByText(/The model has no block with a time to set/)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Go to the canvas" }));
     expect(go).toHaveBeenCalledWith({ screen: "canvas", projectId: PID });
+  });
+});
+
+describe("the listing a data event reads (review of pull request 496)", () => {
+  // One request at a time: a listing read on a data event and this window's own actions never
+  // overlap, so no answer is applied against a state a newer action has changed.
+  type User = ReturnType<typeof userEvent.setup>;
+  const actions: [string, DataFile[], (user: User) => Promise<void>, DataFile[], () => void][] = [
+    [
+      "a unit change",
+      [entry("times.csv")],
+      (user) =>
+        user.selectOptions(screen.getByRole("combobox", { name: "Unit of minutes" }), "min"),
+      [entry("times.csv", "min")],
+      () => {
+        expect(screen.getByRole("combobox", { name: "Unit of minutes" })).toHaveValue("min");
+        expect(screen.getByText(/The unit of/)).toBeVisible();
+      },
+    ],
+    [
+      "a removal",
+      [entry("times.csv")],
+      async (user) => {
+        await user.click(screen.getByRole("button", { name: "Remove times.csv" }));
+        await user.click(
+          within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }),
+        );
+      },
+      [],
+      () => expect(screen.getByText("No files imported yet.")).toBeVisible(),
+    ],
+    [
+      "an import",
+      [],
+      (user) => importFile(user),
+      [entry("times.csv", null, "b".repeat(64))],
+      () => expect(screen.getByRole("cell", { name: "Mon" })).toBeVisible(),
+    ],
+  ];
+
+  it.each(actions)(
+    "sets aside a listing that answers after %s started, and asks again",
+    async (_what, files, perform, after, shows) => {
+      const { fake, user } = renderScreen({ files });
+      await screen.findByRole("heading", { name: "Files" });
+      await waitFor(() => expect(fake.requested("GET", DATA)).toHaveLength(1));
+      // The listing out when the action starts answers with the files before it.
+      let asked = 0;
+      fake.on(`GET ${DATA}`, () => {
+        asked += 1;
+        return { status: 200, body: asked === 1 ? files : after };
+      });
+      const release = fake.hold(`GET ${DATA}`);
+      fake.sockets
+        .find((item) => item.url.endsWith("/events"))
+        ?.emit({ type: "data", file: "times.csv", change: "imported", client: "ui" });
+      await waitFor(() => expect(fake.heldOn(`GET ${DATA}`)).toBe(1));
+      await perform(user);
+      release();
+      await waitFor(() => expect(fake.requested("GET", DATA)).toHaveLength(3));
+      await waitFor(shows);
+    },
+  );
+
+  it("reads the listing a data event asks for only once this window's request is answered", async () => {
+    const { fake, user } = renderScreen({ files: [entry("times.csv")] });
+    await screen.findByRole("heading", { name: "times.csv" });
+    const release = fake.hold(`PATCH ${DATA}/times.csv`);
+    await user.selectOptions(screen.getByRole("combobox", { name: "Unit of minutes" }), "min");
+    await waitFor(() => expect(fake.heldOn(`PATCH ${DATA}/times.csv`)).toBe(1));
+    await act(async () => {
+      fake.sockets
+        .find((item) => item.url.endsWith("/events"))
+        ?.emit({ type: "data", file: "times.csv", change: "units", client: "ui" });
+    });
+    // No listing is asked for while the change is out.
+    expect(fake.requested("GET", DATA)).toHaveLength(1);
+    release();
+    await waitFor(() => expect(fake.requested("GET", DATA)).toHaveLength(2));
+    const order = fake.requests.map((request) => `${request.method} ${request.path}`);
+    expect(order.lastIndexOf(`GET ${DATA}`)).toBeGreaterThan(
+      order.indexOf(`PATCH ${DATA}/times.csv`),
+    );
+    // The listing read after the change shows it, and its Undo stays.
+    expect(screen.getByRole("combobox", { name: "Unit of minutes" })).toHaveValue("min");
+    expect(screen.getByText(/The unit of/)).toBeVisible();
   });
 });

@@ -225,3 +225,37 @@ test("a CSV saved by Excel on Windows is read after its encoding is chosen", asy
   expect(listed[0]?.columns.find((item) => item.name === "minutes")?.unit).toBe("min");
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
 });
+
+test("a second window lists a file imported in the first without reloading", async ({
+  page,
+  service,
+}) => {
+  await service.api("PUT", "/v1/settings", { interface: { first_start_seen: true } });
+  await service.api("POST", "/v1/projects", { name: "Shared" });
+  const open = async (window: Page) => {
+    await window.goto(service.url);
+    await window.getByRole("region", { name: "Recent projects" }).getByText("Shared").click();
+    await settled(window);
+    await window
+      .getByRole("navigation", { name: "Screens" })
+      .getByRole("button", { name: "Data" })
+      .click();
+    await expect(window.getByText("No files imported yet.")).toBeVisible();
+  };
+  const second = await page.context().newPage();
+  await open(page);
+  await open(second);
+
+  await page.locator("input[type=file]").setInputFiles({
+    name: "gaps.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("gap\n1.5\n2\n"),
+  });
+  await expect(page.getByRole("heading", { name: "gaps.csv" })).toBeVisible();
+  // The second window was not reloaded: the data event brought the file.
+  await expect(second.getByRole("heading", { name: "gaps.csv" })).toBeVisible();
+  await page.getByRole("button", { name: "Remove gaps.csv" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
+  await expect(second.getByText("No files imported yet.")).toBeVisible();
+  await second.close();
+});
