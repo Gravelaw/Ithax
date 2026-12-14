@@ -213,11 +213,12 @@ def test_every_walker_takes_a_long_flat_expression(op: str) -> None:
     assert peak < 16 * 1024 * 1024
 
 
-#: Frames the parser may use above its caller for the deepest text it accepts. At
-#: ``MAX_DEPTH`` 32 the deepest kind, ``if_then_else`` nested in its condition, needs about
-#: 235 (nested calls about 205); at 64 it needed about 460, which under mutmut's trampolines
-#: passed Python's limit (#494). 250 leaves 15 frames of margin: ``MAX_DEPTH`` 34 still
-#: passes, and 36 or more fails here, not only in the weekly mutation run.
+#: Frames the parser may use above its caller for the deepest text the test parses, the
+#: refused one at ``MAX_DEPTH + 1``. At ``MAX_DEPTH`` 32 the deepest kind, ``if_then_else``
+#: nested in its condition, needs about 235 (nested calls 201 accepted, 204 refused); at 64
+#: it needed about 460, which under mutmut's trampolines passed Python's limit (#494). 250
+#: leaves about 15 frames of margin: ``MAX_DEPTH`` 34 still passes, and 35 or more fails
+#: here, not only in the weekly mutation run.
 STACK_BUDGET = 250
 
 
