@@ -111,14 +111,17 @@ _FLOAT_MAX = sys.float_info.max
 
 class UnreadableData(Exception):
     """An imported file whose content cannot be used: spec 1 E189 with a message and a
-    hint, for the service to turn into an issue."""
+    hint, for the service to turn into an issue; for a workbook of more than one worksheet,
+    ``sheets``, all of their names in order, which the message lists at most 20 of (review
+    of PR #489)."""
 
     code: ClassVar[str] = "E189"
 
-    def __init__(self, message: str, hint: str) -> None:
+    def __init__(self, message: str, hint: str, sheets: tuple[str, ...] = ()) -> None:
         super().__init__(message)
         self.message = message
         self.hint = hint
+        self.sheets = sheets
 
 
 class UnknownSheet(UnreadableData):
@@ -522,13 +525,19 @@ def _worksheet(workbook: _Workbook, name: str | None) -> _Worksheet:
         raise UnknownSheet(
             f"The workbook has no worksheet of that name; it has {_listed(workbook)}.",
             "Choose one of the workbook's worksheets.",
+            _titles(workbook),
         )
     return found
 
 
+def _titles(workbook: _Workbook) -> tuple[str, ...]:
+    """The workbook's worksheet names, in order."""
+    return tuple(str(sheet.title) for sheet in workbook.worksheets)
+
+
 def _listed(workbook: _Workbook) -> str:
     """The workbook's worksheet names, quoted, at most ``_SHOWN_SHEETS`` of them."""
-    titles = [str(sheet.title) for sheet in workbook.worksheets]
+    titles = _titles(workbook)
     listed = ", ".join(f"'{title}'" for title in titles[:_SHOWN_SHEETS])
     more = "" if len(titles) <= _SHOWN_SHEETS else f" and {len(titles) - _SHOWN_SHEETS} more"
     return listed + more
@@ -544,6 +553,7 @@ def _with_sheets(refused: UnreadableData, workbook: _Workbook) -> UnreadableData
         f"{refused.message} The workbook's worksheets are {_listed(workbook)}; another can "
         "be read by naming it in 'sheet'.",
         refused.hint,
+        _titles(workbook),
     )
 
 
@@ -571,8 +581,7 @@ def _read_xlsx(raw: bytes, name: str | None = None) -> Table:
         for line, row in enumerate(rows, start=2):
             builder.add([_excel_cell(cell) for cell in row], line)
         table = builder.table("xlsx", str(sheet.title))
-        titles = tuple(str(each.title) for each in workbook.worksheets)
-        return dataclasses.replace(table, sheets=titles)
+        return dataclasses.replace(table, sheets=_titles(workbook))
     except UnreadableData as refused:
         raise _with_sheets(refused, workbook) from None
     except Exception:  # an exception while the rows are read (research note)

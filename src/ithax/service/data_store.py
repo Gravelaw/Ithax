@@ -170,9 +170,18 @@ def _read_upload(name: str, raw: bytes, options: ReadOptions) -> Table:
             sheet=options.sheet,
         )
     except UnknownSheet as unknown:
-        raise _bad("/sheet", unknown.message, unknown.hint) from None
+        raise _listing(_bad("/sheet", unknown.message, unknown.hint), unknown) from None
     except UnreadableData as unreadable:
-        raise _unusable("/file", unreadable.message, unreadable.hint) from None
+        refusal = _unusable("/file", unreadable.message, unreadable.hint)
+        raise _listing(refusal, unreadable) from None
+
+
+def _listing(error: ServiceError, refused: UnreadableData) -> ServiceError:
+    """``error`` with ``sheets``, every worksheet of a workbook of more than one, when
+    ``refused`` names them (spec 3 "Endpoints"; review of PR #489)."""
+    if refused.sheets:
+        error.extra["sheets"] = list(refused.sheets)
+    return error
 
 
 def _sentence(text: str) -> str:

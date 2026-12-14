@@ -49,8 +49,9 @@ MAX_REQUEST_BYTES = data_files.MAX_FILE_BYTES + MAX_FORM_BYTES
 
 _PARTS = ("file", "units", "encoding", "delimiter", "sheet")
 _TEXT_PARTS = _PARTS[1:]
-#: The control characters each text part may hold: `units` is JSON, and a tab delimits.
-_CONTROLS = {"units": "\t\n\r", "encoding": "", "delimiter": "\t", "sheet": ""}
+#: The control characters each text part may hold: `units` is JSON, a tab delimits, and a
+#: worksheet's title can hold a tab or a line break (review of PR #489).
+_CONTROLS = {"units": "\t\n\r", "encoding": "", "delimiter": "\t", "sheet": "\t\n\r"}
 #: The longest part name a refusal repeats.
 _SHOWN_PART = 200
 

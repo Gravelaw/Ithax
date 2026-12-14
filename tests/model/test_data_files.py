@@ -574,3 +574,42 @@ def test_a_one_sheet_workbook_s_refusal_is_as_it_was() -> None:
     with pytest.raises(UnreadableData) as caught:
         read_table(raw, "xlsx")
     assert "worksheets are" not in caught.value.message
+
+
+def test_a_refusal_carries_every_worksheet_name_while_its_message_shows_twenty() -> None:
+    """Review of PR #489: the message names at most 20 worksheets, so ``sheets`` carries
+    them all, in order, for a client to read, a name holding ``', '`` included."""
+    names = ("Notes", *(f"S{index}" for index in range(24)), "a', 'b")
+    workbook = openpyxl.Workbook()
+    first = workbook.active
+    assert first is not None
+    first.title = names[0]
+    for title in names[1:]:
+        workbook.create_sheet(title).append(["other"])
+    out = io.BytesIO()
+    workbook.save(out)
+    with pytest.raises(UnreadableData) as unreadable:
+        read_table(out.getvalue(), "xlsx")
+    assert unreadable.value.sheets == names
+    assert unreadable.value.message.count("'S") == 19
+    with pytest.raises(UnknownSheet) as unknown:
+        read_table(out.getvalue(), "xlsx", sheet="Nope")
+    assert unknown.value.sheets == names
+
+
+def test_a_worksheet_title_with_a_tab_or_line_break_is_listed_and_can_be_chosen() -> None:
+    """Review of PR #489: a title may hold a tab, LF or CR; the one listed reads it."""
+    workbook = openpyxl.Workbook()
+    first = workbook.active
+    assert first is not None
+    first.title = "Notes"
+    second = workbook.create_sheet("Line\tone\ntwo\rthree")
+    for row in (("minutes",), (10,), (20,)):
+        second.append(list(row))
+    out = io.BytesIO()
+    workbook.save(out)
+    with pytest.raises(UnreadableData) as caught:
+        read_table(out.getvalue(), "xlsx")
+    title = caught.value.sheets[1]
+    assert title == "Line\tone\ntwo\rthree"
+    assert read_table(out.getvalue(), "xlsx", sheet=title).records == 2

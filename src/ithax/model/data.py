@@ -39,6 +39,7 @@ from ithax.model.data_files import (
     ColumnType,
     ColumnValues,
     Table,
+    UnknownSheet,
     UnreadableData,
     file_name_problem,
     normal_file_name,
@@ -305,6 +306,13 @@ def read_column(entry: DataFile, raw: bytes, name: str) -> Values | ColumnProble
     sheet = entry.sheet if entry.format == "xlsx" else None  # the worksheet imported (#260)
     try:
         table = read_table(raw, entry.format, encoding=encoding, delimiter=delimiter, sheet=sheet)
+    except UnknownSheet:  # only an edited index names one (review of PR #489)
+        return ColumnProblem(
+            "unreadable",
+            f"the column index records the worksheet '{entry.sheet}' for '{entry.name}', "
+            "which the workbook does not have.",
+            "Import the file again, choosing one of its worksheets.",
+        )
     except UnreadableData as unreadable:
         return ColumnProblem("unreadable", _end(unreadable.message), unreadable.hint)
     found = next((column for column in table.columns if column.name == name), None)

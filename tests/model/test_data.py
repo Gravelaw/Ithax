@@ -9,11 +9,13 @@ plus a column index. The meaning pass's use of the index is tested in
 
 import dataclasses
 import hashlib
+import io
 import json
 import logging
 from pathlib import Path
 from typing import Any
 
+import openpyxl
 import pytest
 
 from ithax.model.data import (
@@ -472,3 +474,27 @@ def test_read_column_gives_the_numbers_or_the_problem(
     else:
         assert isinstance(found, ColumnProblem) and found.kind == kind
         assert found.message and found.hint
+
+
+def repairs_workbook() -> bytes:
+    """A workbook whose sheet ``Repairs`` has the column ``minutes``."""
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    assert sheet is not None
+    sheet.title = "Repairs"
+    for row in (("minutes",), (10,), (20,)):
+        sheet.append(list(row))
+    out = io.BytesIO()
+    workbook.save(out)
+    return out.getvalue()
+
+
+def test_a_worksheet_the_index_records_that_the_workbook_lacks_says_to_import_again() -> None:
+    """Review of PR #489: only an edited index names a missing worksheet, so a run's E162
+    tells the user to import the file again, not to choose a worksheet."""
+    raw = repairs_workbook()
+    made = new_entry("log.xlsx", raw, read_table(raw, "xlsx"), {}, "2026-12-14T10:00:00.000Z")
+    problem = read_column(dataclasses.replace(made, sheet="Gone"), raw, "minutes")
+    assert isinstance(problem, ColumnProblem) and problem.kind == "unreadable"
+    assert "'Gone'" in problem.message and "'log.xlsx'" in problem.message
+    assert problem.hint.startswith("Import the file again")

@@ -97,7 +97,7 @@ def xlsx(*rows: tuple[object, ...]) -> bytes:
 def refusal(response: Any, status: int, code: str, path: str | None = None) -> Json:
     assert response.status_code == status, response.text
     body: Json = response.json()
-    assert_error(body, code)
+    assert_error(body, code, optional=("sheets",))
     if path is not None:
         assert [issue["path"] for issue in body["issues"]] == [path], body
         assert all(issue["code"] == code for issue in body["issues"])
@@ -1260,3 +1260,73 @@ def test_a_fit_of_a_worksheet_the_workbook_lacks_is_e189_at_file(client: TestCli
     index.write_text(json.dumps(document), encoding="utf-8")
     response = client.post(f"/v1/projects/{pid}/data/log.xlsx/fit", json={"column": "minutes"})
     refusal(response, 400, "E189", "/file")
+
+
+def many_sheets(titles: tuple[str, ...]) -> bytes:
+    """A workbook of ``titles`` whose first sheet is empty and whose last has ``minutes``."""
+    workbook = openpyxl.Workbook()
+    first = workbook.active
+    assert first is not None
+    first.title = titles[0]
+    for title in titles[1:]:
+        workbook.create_sheet(title)
+    for row in (("minutes",), (10,), (20,)):
+        workbook[titles[-1]].append(list(row))
+    out = io.BytesIO()
+    workbook.save(out)
+    return out.getvalue()
+
+
+def test_a_refusal_lists_every_worksheet_in_sheets_and_any_listed_one_can_be_chosen(
+    client: TestClient,
+) -> None:
+    """Review of PR #489: past the 20 the message names, the refusal's ``sheets`` carries
+    every worksheet, and a listed title with a tab or a line break is a ``sheet`` the
+    upload takes."""
+    titles = ("Notes", *(f"S{index}" for index in range(24)), "a', 'b", "Line\tone\ntwo\rthree")
+    raw = many_sheets(titles)
+    pid = project(client)
+    body = refusal(upload(client, pid, "log.xlsx", raw, content_type=XLSX), 400, "E189", "/file")
+    assert body["sheets"] == list(titles)
+    unknown = upload(client, pid, "log.xlsx", raw, content_type=XLSX, parts={"sheet": "Nope"})
+    assert refusal(unknown, 400, "E184", "/sheet")["sheets"] == list(titles)
+    chosen = upload(client, pid, "log.xlsx", raw, content_type=XLSX, parts={"sheet": titles[-1]})
+    assert chosen.status_code == 200, chosen.text
+    assert chosen.json()["sheet"] == titles[-1]
+
+
+def test_a_refusal_of_a_csv_has_no_sheets(client: TestClient) -> None:
+    pid = project(client)
+    body = refusal(upload(client, pid, "a.csv", b""), 400, "E189", "/file")
+    assert "sheets" not in body
+
+
+def test_a_run_of_a_worksheet_the_workbook_lacks_is_e162_and_says_to_import_again(
+    client: TestClient,
+) -> None:
+    """Spec 1 "Distributions" (review of PR #489): an index edited to name a worksheet the
+    workbook lacks refuses the run with E162 at the reference's column."""
+    pid = project(client)
+    upload(
+        client,
+        pid,
+        "log.xlsx",
+        two_sheets(),
+        {"minutes": "min"},
+        content_type=XLSX,
+        parts={"sheet": "Repairs"},
+    )
+    model = json.loads((ROOT / "examples" / "coffee_shop.json").read_text())
+    model["experiments"][0].update(length="1 h", warmup="0 s", replications=2)
+    model["components"][1]["params"]["service"] = {
+        "dist": "empirical",
+        "data": {"file": "log.xlsx", "column": "minutes"},
+    }
+    client.put(f"/v1/projects/{pid}/model", content=json.dumps(model))
+    index = folder_of(client, pid) / "data" / INDEX_FILE
+    document = json.loads(index.read_text(encoding="utf-8"))
+    document["files"][0]["sheet"] = "Gone"
+    index.write_text(json.dumps(document), encoding="utf-8")
+    refused = client.post(f"/v1/projects/{pid}/runs", json={"experiment_id": "base"})
+    body = refusal(refused, 422, "E162", "/components/1/params/service/data/column")
+    assert body["issues"][0]["hint"].startswith("Import the file again")
