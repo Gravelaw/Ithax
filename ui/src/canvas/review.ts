@@ -431,57 +431,6 @@ export function adopt(baseline: Model, item: Change): Model {
   return putItem(baseline, item.ref, item.after);
 }
 
-/**
- * `adopt` with the types (fifth review of pull request 505). A rename is taken in whole: its
- * block renamed in every item of the baseline, so the marks left are read against a
- * baseline that names only blocks it has. Any other item is taken in with each rename still
- * marked, `from` → `to`, written back in its key and its value, so the baseline it goes into
- * keeps naming the block as that baseline does, and the rename stays one mark.
- */
-export function accepted(
-  baseline: Model,
-  item: Change,
-  types: RenameTypes | null,
-  renames: readonly { from: string; to: string }[] = [],
-): Model {
-  if (types === null) return adopt(baseline, item);
-  if (item.renamed !== undefined) return adopt(renamedModel(baseline, item.renamed, types), item);
-  return leaves(item).reduce((next, part) => {
-    let ref = part.ref;
-    let value = part.after;
-    for (const { from, to } of renames) {
-      if (value !== undefined) value = renamedItem(ref, value, to, from, types);
-      ref = keyRenamed(ref, to, from);
-    }
-    return putItem(next, ref, value, part.index);
-  }, baseline);
-}
-
-/** The items of a change: its parts, or itself. */
-function leaves(item: Change): Change[] {
-  return item.parts === undefined ? [item] : item.parts.flatMap(leaves);
-}
-
-/** `model` with the block `from` named `to` in every item that names it. */
-function renamedModel(
-  model: Model,
-  { from, to }: { from: string; to: string },
-  types: RenameTypes,
-): Model {
-  const copy: Model = { ...model };
-  for (const key of Object.keys(LISTS)) {
-    const list = own(model, key);
-    if (!Array.isArray(list)) continue;
-    const ref: ItemRef = { kind: "list", key, id: "" };
-    setOwn(
-      copy,
-      key,
-      list.map((value) => renamedItem(ref, value, from, to, types)),
-    );
-  }
-  return copy;
-}
-
 /** The item `ref` names in `model`, or `undefined` when it is not there. */
 function itemAt(model: Model, ref: ItemRef): unknown {
   const value = own(model, ref.key);
@@ -545,13 +494,16 @@ function blockOf(value: unknown): string[] {
 }
 
 /**
- * The blocks `model` names but does not have, each once: in a connection's end, an
- * objective's or constraint's metric, and a setting its type marks `refers_to`, as text or a
- * list item (the names `ithax.model.references` walks, but expressions). The judge's
- * decision C on pull request 505 refuses an item Reject that would add one; the seeded
- * sequences check the model and the baseline by it.
+ * Each name of a block `model` does not have, with the item that holds it: a connection's
+ * end, an objective's or constraint's metric, and a setting its type marks `refers_to`, as
+ * text or a list item (the names `ithax.model.references` walks, but expressions). The
+ * judge's decisions on pull request 505 refuse an item Reject whose model, or an Accept
+ * whose baseline, would add one, and Reject all says which it writes.
  */
-export function missingBlocks(model: Model, types: RenameTypes | null): string[] {
+export function missingBlocks(
+  model: Model,
+  types: RenameTypes | null,
+): { block: string; by: string }[] {
   const items = (key: string): Plain[] => {
     const found = own(model, key);
     return Array.isArray(found) ? found.filter(isPlain) : [];
@@ -559,10 +511,14 @@ export function missingBlocks(model: Model, types: RenameTypes | null): string[]
   const ids = new Set(items("components").map((item) => own(item, "id")));
   const named = [
     ...items("connections").flatMap((item) =>
-      ["from", "to"].flatMap((end) => blockOf(own(item, end))),
+      ["from", "to"].flatMap((end) =>
+        blockOf(own(item, end)).map((block) => ({ block, by: `connection ${own(item, "from")}` })),
+      ),
     ),
-    ...["objectives", "constraints"].flatMap((key) =>
-      items(key).flatMap((item) => blockOf(own(item, "metric"))),
+    ...["objective", "constraint"].flatMap((noun) =>
+      items(`${noun}s`).flatMap((item) =>
+        blockOf(own(item, "metric")).map((block) => ({ block, by: `${noun} ${own(item, "id")}` })),
+      ),
     ),
     ...items("components").flatMap((item) => {
       const type = own(item, "type");
@@ -576,13 +532,19 @@ export function missingBlocks(model: Model, types: RenameTypes | null): string[]
         .filter((spec) => (spec.refers_to?.length ?? 0) > 0 && hasOwn(params, spec.name))
         .flatMap((spec) => {
           const value = own(params, spec.name);
-          return (Array.isArray(value) ? value : [value]).filter(
-            (entry) => typeof entry === "string",
-          );
+          return (Array.isArray(value) ? value : [value])
+            .filter((entry) => typeof entry === "string")
+            .map((block) => ({ block, by: `block ${own(item, "id")}` }));
         });
     }),
   ];
-  return [...new Set(named.filter((name) => !ids.has(name)))];
+  return named.filter(({ block }) => !ids.has(block));
+}
+
+/** The notice of a Reject all whose baseline names missing blocks (judge's fourth ruling). */
+export function brokenBaselineText(missing: readonly { block: string; by: string }[]): string {
+  const each = [...new Set(missing.map(({ block, by }) => `${by} names ${block}`))];
+  return `Reject all restored the model as it was, and it names blocks it does not have: ${each.join("; ")}.`;
 }
 
 /** The notice for a rename taken in with the user's own write (judge's decision B). */
@@ -590,11 +552,22 @@ export function takenInText({ from, to }: { from: string; to: string }): string 
   return `Your change builds on the renamed block, so the rename ${from} → ${to} was accepted. To take it back, rename the block.`;
 }
 
-/** Why an item Reject naming the missing block `name` was refused (judge's decision C). */
-export function refusedText(name: string, renamed?: { from: string; to: string }): string {
-  return renamed === undefined
-    ? `This change names ${name}, which is not in the model. Reject all to restore it.`
-    : `This change names ${name}, which is now ${renamed.to}. Reject the rename of ${name} → ${renamed.to} first, or reject all.`;
+/**
+ * Why an Accept or an item Reject that would leave `name` naming a missing block is refused
+ * (judge's decisions C and its extension to Accept): what to do first, when a marked rename
+ * of that block, or to that name, explains it.
+ */
+export function refusedText(
+  name: string,
+  renames: readonly { from: string; to: string }[],
+): string {
+  const from = renames.find((renamed) => renamed.from === name);
+  if (from !== undefined)
+    return `This change names ${name}, which is now ${from.to}. Reject the rename of ${name} → ${from.to} first, or reject all.`;
+  const to = renames.find((renamed) => renamed.to === name);
+  if (to !== undefined)
+    return `This change names ${name}, the new name of ${to.from}. Accept the rename of ${to.from} → ${name} first, or accept all.`;
+  return `This change names ${name}, which is not in the model. Reject all to restore it.`;
 }
 
 /** A name no block can have, to tell whether renaming a block changes an item. */

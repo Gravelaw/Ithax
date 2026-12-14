@@ -71,12 +71,12 @@ limited to the rename:
   Accept, Reject and Reject all, checked after every step for (i) no own change marked,
   (ii) no connection end or naming setting naming a missing block, (iii) Reject all gives
   the baseline with nothing marked, (iv) no own write leaves marked a rename it wrote
-  across. It fails on 68c78d3 and 8606473 (35 sequences each).
+  across. Its main run fails on 68c78d3 and 8606473 (34 sequences each).
 
-The test also found that an item's Accept or Reject while a rename is marked left the old
-id behind (Reject put back `arrivals.out → till.in` after `till` became `r1`). Accept of a
-rename now renames the block across the baseline, and an item's Accept is taken in under
-the old name (`accepted`); the Reject is the next decision.
+The test also found that an item's Reject while a rename is marked left the old id behind
+(Reject put back `arrivals.out → till.in` after `till` became `r1`). A first fix wrote the
+item back with the rename's new name (`restoreUnder`), and renamed the block across the
+baseline on Accept (`renamedModel`, `accepted`); both were withdrawn by the third ruling.
 
 ### Judge decision (owner-delegated), 2026-12-14: C, for item Reject only
 
@@ -85,19 +85,53 @@ interface still never rewrites a reference it found itself (#498):
 
 - An item Reject is refused when the model it would write names a missing block that the
   model shown does not already name, so a model already broken does not block every Reject.
-  One helper, `missingBlocks` in `ui/src/canvas/review.ts`, reads connection ends,
-  `refers_to` settings through the schema's types and objective and constraint metrics;
-  the property test's invariant (ii) reads the same helper.
 - The messages: "This change names till, which is now r1. Reject the rename of till → r1
   first, or reject all." when a marked rename explains it, else "This change names till,
   which is not in the model. Reject all to restore it."
 - A refusal writes nothing, adds no undo step and leaves the marks as they were. Reject all
   is the way out, writes the baseline, and is never checked or refused.
-- The property test's 150 sequences, with outside connection changes, pass with no
-  expected failure, and also check that the baseline never names a missing block.
-- The same sequences with outside additions and removals of blocks still fail with no
-  rename involved, by an Accept of one item or the user's own write that names a block
-  added from outside. That is #512, an `it.fails` case naming it; it is not fixed here.
+
+This ruling also said that under B the baseline cannot name a missing block. That is not
+so: the fourth ruling corrects it (below).
+
+### Judge decision (owner-delegated), 2026-12-14 (third ruling): (b), extended to Accept
+
+- `restoreUnder`, `renamedModel` and the rename mapping in `accepted` are withdrawn: the
+  interface's own walk rewrote names in a model it wrote, a value neither the baseline nor
+  the outside write held, against #498.
+- One product helper, `missingBlocks` in `ui/src/canvas/review.ts`, lists each name of a
+  missing block with the item holding it: connection ends, objective and constraint metrics,
+  and `refers_to` settings read through the schema's types. An item Reject is refused when
+  the model it would write names one, and any Accept, a rename's too, when the baseline it
+  would write names one, unless the model shown (or, for Accept, the baseline) already
+  names it. An Accept that names the new id of a marked rename says to accept the rename
+  first. A rename's own Reject and Reject all are never refused.
+- The property test keeps its own oracle, applies (ii) to the baseline too, and adds (v): a
+  refusal changes no model, baseline or revision, and Reject all then succeeds.
+
+### Judge decision (owner-delegated), 2026-12-14 (fourth ruling): the third ruling's build
+
+Measured on the same 150 sequences, with the test's own oracle, as seeds failing (ii):
+
+| Build | Baseline names a missing block | Model names a missing block |
+|---|---|---|
+| 8606473, before B | 28 | 11 |
+| B alone, option (a) | 19 | 5 |
+| B, C and the Accept refusal | 10 | 0 |
+
+The third ruling's build goes in, up to +600 product lines; (b′), B declining the rename,
+and (b″), B taking in the other items naming the block, are rejected.
+
+- B's take-in leaves the baseline naming a missing block when an item naming the block is
+  in neither rename's group (two renames, or another outside change to it): #515, with
+  its seeds under `it.fails`.
+- Reject all is never refused and writes exactly the baseline, so (iii) holds; when the
+  baseline names a missing block, a notice names each such item and its block, with no
+  repair and no item dropped. A session test pins seed 96.
+- The test asserts (i), (ii) for the model, (iii), (iv) and (v) on every seed but 19 and 96,
+  where Reject all writes #515's baseline; (ii) for the baseline on every seed but #515's
+  ten; and the run with outside additions and removals of blocks on every seed but #515's
+  and #512's (14, 20). Each known seed is its own `it.fails` naming its issue.
 
 ## Dependencies added
 

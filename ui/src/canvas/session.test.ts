@@ -825,6 +825,32 @@ describe("the review of an outside change (AKS-137)", () => {
     });
   });
 
+  it("writes a baseline naming a missing block by Reject all exactly, and says so (seed 96, issue 515)", async () => {
+    const { fake, service, session } = await opened();
+    session.setTypes(TYPES);
+    const step = async (change: (model: Model) => void) => {
+      outside(fake, service, change);
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    await step(renamed("arrivals", "r1"));
+    await step((model) => {
+      model.connections = model.connections?.filter((item) => item.from !== "till.out");
+    });
+    await session.reject("list:connections:till.out");
+    await vi.advanceTimersByTimeAsync(0);
+    await step(renamed("till", "r2"));
+    // Builds on r1, so B takes arrivals → r1 in; r1.out → r2.in is in neither rename's group.
+    await write(session, [{ edit: "set_label", id: "r1", label: "In" }], "mine");
+    const baseline = structuredClone(session.getState().baseline);
+    await session.rejectAll();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(service.model).toEqual(baseline);
+    expect(session.marks()).toEqual([]);
+    expect(session.getState().reviewNotice?.text).toBe(
+      "Reject all restored the model as it was, and it names blocks it does not have: connection arrivals.out names arrivals.",
+    );
+  });
+
   it("accepts a rename as one change: no marks remain and nothing is written (review of PR #505)", async () => {
     const { fake, service, session } = await opened();
     session.setTypes(TYPES);

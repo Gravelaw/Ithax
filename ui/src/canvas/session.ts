@@ -34,7 +34,8 @@ import { movesIn, type Point } from "./model";
 import { record } from "./own";
 import {
   absorb,
-  accepted,
+  adopt,
+  brokenBaselineText,
   type Change,
   changeSubject,
   changesBetween,
@@ -421,12 +422,7 @@ export class CanvasSession {
         this.state.baseline === null || write.reject
           ? []
           : renamesBuiltOn(this.state.baseline, before, result.data.model, this.state.types);
-      const baseline =
-        this.state.baseline &&
-        taken.reduce(
-          (base: Model, mark) => accepted(base, mark, this.state.types),
-          this.state.baseline,
-        );
+      const baseline = this.state.baseline && taken.reduce(adopt, this.state.baseline);
       const kept =
         baseline === null
           ? null
@@ -604,8 +600,9 @@ export class CanvasSession {
     const marks = this.marks();
     const item = marks.find((mark) => mark.key === key);
     if (baseline === null || model === null || item === undefined) return true;
-    const renames = marks.flatMap((mark) => mark.renamed ?? []);
-    this.set({ baseline: settle(accepted(baseline, item, this.state.types, renames), model) });
+    const next = adopt(baseline, item);
+    const refused = this.refused(next, [model, baseline], item);
+    this.set(refused === null ? { baseline: settle(next, model) } : this.reviewNotice(refused));
     return true;
   }
 
@@ -622,6 +619,20 @@ export class CanvasSession {
    * reference it finds, so the interface never writes references it found itself; a
    * refusal (E180) writes nothing (owner-delegated decision on issue 498).
    */
+  /**
+   * Why writing `next` (a model, or the baseline) is refused: a block it names as missing
+   * that none of `already` does (judge's decision C, extended to Accept); `null` if none.
+   */
+  private refused(next: Model, already: readonly Model[], item: Change): string | null {
+    const names = (model: Model) => missingBlocks(model, this.state.types).map((m) => m.block);
+    const known = new Set(already.flatMap(names));
+    const missing = names(next).find((name) => !known.has(name));
+    const renames = this.marks().flatMap((mark) =>
+      mark.key === item.key ? [] : (mark.renamed ?? []),
+    );
+    return missing === undefined ? null : refusedText(missing, renames);
+  }
+
   /** The state that shows `text` as the review's notice, a new one if one was dismissed. */
   private reviewNotice(text: string): Pick<SessionState, "reviewNotice"> {
     return { reviewNotice: { text, seq: (this.state.reviewNotice?.seq ?? 0) + 1 } };
@@ -643,14 +654,11 @@ export class CanvasSession {
           reject: { from: to, to: from },
         };
       }
-      // Judge's decision C: refused, writing nothing, when the model it would write names a
-      // block the model shown does not already name as missing.
+      // Refused, writing nothing, if it names a block missing (judge's decision C).
       const restored = restore(model, item);
-      const before = new Set(missingBlocks(model, this.state.types));
-      const missing = missingBlocks(restored, this.state.types).find((name) => !before.has(name));
-      if (missing !== undefined) {
-        const renamed = marks.find((mark) => mark.renamed?.from === missing)?.renamed;
-        this.set(this.reviewNotice(refusedText(missing, renamed)));
+      const refused = this.refused(restored, [model], item);
+      if (refused !== null) {
+        this.set(this.reviewNotice(refused));
         return null;
       }
       return {
@@ -663,13 +671,18 @@ export class CanvasSession {
   }
 
   /** Writes the baseline: every marked item as it was, in one write and one undo step. */
-  rejectAll(): Promise<ApiResult<ModelWriteBody> | null> {
-    return this.write(() => {
+  async rejectAll(): Promise<ApiResult<ModelWriteBody> | null> {
+    let missing: ReturnType<typeof missingBlocks> = [];
+    const result = await this.write(() => {
       const baseline = this.state.baseline;
-      return baseline === null
-        ? null
-        : { kind: "model", label: "reject every change", model: baseline, reject: true };
+      if (baseline === null) return null;
+      // Never refused, and written exactly; a baseline naming a missing block is said so.
+      missing = missingBlocks(baseline, this.state.types);
+      return { kind: "model", label: "reject every change", model: baseline, reject: true };
     });
+    if (result?.kind === "ok" && missing.length > 0)
+      this.set(this.reviewNotice(brokenBaselineText(missing)));
+    return result;
   }
 
   /**

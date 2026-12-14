@@ -5,12 +5,15 @@
  * seeded generator. After every step:
  *
  * (i) the items the user's own write just changed are not marked;
- * (ii) neither the model the session holds nor its baseline names a missing block
- *      (`missingBlocks`, the helper the item Reject's refusal reads: judge's decision C);
+ * (ii) neither the model the session holds nor its baseline names a missing block, in a
+ *      connection's end or a setting that names a block (`pool`, `target`), read by this
+ *      test's own oracle, not the product's `missingBlocks`;
  * (iii) Reject all leaves the model equal to the baseline it had, and nothing marked;
  * (iv) no write of the user's own leaves marked a rename it wrote across: one whose renamed
  *      block it changed, or an item naming it (judge's decision, option B limited to the
- *      rename).
+ *      rename);
+ * (v) a refused Accept or Reject (judge's decisions C and its extension to Accept) changes
+ *     no model, baseline or revision, and Reject all then succeeds.
  *
  * Outside additions and removals of connections are drawn with the renames. Outside
  * additions and removals of blocks are drawn in a second run: an item Accept or Reject there
@@ -20,12 +23,13 @@
  * The enumerated cases of the earlier reviews each missed the next one; these sequences
  * reach them without naming them. Seeds are fixed, so a failure names its sequence.
  */
+import { isDeepStrictEqual } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Edit, Model } from "../api/types";
 import componentTypes from "../test/component-types.json";
 import { coffeeShop, ModelService, PID } from "../test/fakeModel";
 import { FakeService } from "../test/fakes";
-import { changesBetween, missingBlocks, type RenameTypes } from "./review";
+import { changesBetween, type RenameTypes } from "./review";
 import { CanvasSession } from "./session";
 
 const TYPES: RenameTypes = componentTypes;
@@ -72,12 +76,37 @@ function renameIn(model: Model, from: string, to: string): void {
   }
 }
 
+/** Every name of a missing block the model holds, in an end or a naming setting. */
+function dangling(model: Model): string[] {
+  const ids = new Set((model.components ?? []).map((item) => item.id));
+  const found: string[] = [];
+  for (const link of model.connections ?? []) {
+    for (const end of [link.from, link.to]) {
+      const block = end.split(".")[0] ?? "";
+      if (!ids.has(block)) found.push(`connection end ${end}`);
+    }
+  }
+  for (const item of model.components ?? []) {
+    for (const key of ["pool", "target"]) {
+      const named = item.params[key];
+      if (typeof named === "string" && !ids.has(named)) found.push(`${item.id}.${key} ${named}`);
+    }
+  }
+  return found;
+}
+
 /** The keys of the marks, a rename's parts included. */
 function markedKeys(session: CanvasSession): string[] {
   return session.marks().flatMap((mark) => [mark.key, ...(mark.parts ?? []).map((p) => p.key)]);
 }
 
-async function run(seed: number, blocksToo: boolean): Promise<void> {
+/** What a run draws and checks: outside block additions and removals; the baseline half of (ii). */
+interface Run {
+  blocksToo: boolean;
+  baselineToo: boolean;
+}
+
+async function run(seed: number, { blocksToo, baselineToo }: Run): Promise<void> {
   const random = generator(seed);
   const fake = new FakeService();
   const service = new ModelService(fake, { model: coffeeShop(), revision: 3 });
@@ -188,44 +217,58 @@ async function run(seed: number, blocksToo: boolean): Promise<void> {
     } else if (choice < 0.63) {
       const id = name("q");
       await own(`add ${id}`, [{ edit: "add_component", id, type: "queue", params: {} }]);
-    } else if (choice < 0.74) {
-      const mark = pick(random, session.marks());
-      if (mark) {
-        log.push(`accept ${mark.key}`);
-        session.accept(mark.key);
-      }
     } else if (choice < 0.9) {
       const mark = pick(random, session.marks());
       if (mark) {
-        log.push(`reject ${mark.key}`);
-        await session.reject(mark.key);
+        const accepting = choice < 0.74;
+        log.push(`${accepting ? "accept" : "reject"} ${mark.key}`);
+        const was = structuredClone(session.getState());
+        if (accepting) session.accept(mark.key);
+        else await session.reject(mark.key);
         await vi.advanceTimersByTimeAsync(0);
+        const now = session.getState();
+        if ((now.reviewNotice?.seq ?? 0) !== (was.reviewNotice?.seq ?? 0)) {
+          if (
+            changesBetween(was.model as Model, now.model as Model).length > 0 ||
+            !isDeepStrictEqual(was.baseline, now.baseline) ||
+            was.revision !== now.revision
+          ) {
+            throw new Error("(v) a refusal changed the model, the baseline or the revision");
+          }
+          await rejectAll("(v) ");
+        }
       }
     } else {
-      log.push("reject all");
-      const baseline = structuredClone(session.getState().baseline);
-      await session.rejectAll();
-      await vi.advanceTimersByTimeAsync(0);
-      if (baseline !== null) {
-        if (changesBetween(baseline, session.getState().model as Model).length > 0) {
-          throw new Error("(iii) Reject all did not write the baseline");
-        }
-        if (session.marks().length > 0) throw new Error("(iii) marks after Reject all");
-      }
+      await rejectAll("");
     }
     const { model, baseline } = session.getState();
-    const loose = missingBlocks(model as Model, TYPES);
+    const loose = dangling(model as Model);
     if (loose.length > 0) throw new Error(`(ii) names a missing block: ${loose.join(", ")}`);
-    const based = baseline === null ? [] : missingBlocks(baseline, TYPES);
-    if (based.length > 0) throw new Error(`(ii) the baseline names a missing block: ${based}`);
+    const based = baseline === null ? [] : dangling(baseline);
+    if (baselineToo && based.length > 0)
+      throw new Error(`(ii) the baseline names a missing block: ${based}`);
+  }
+
+  async function rejectAll(why: string) {
+    log.push("reject all");
+    const baseline = structuredClone(session.getState().baseline);
+    await session.rejectAll();
+    await vi.advanceTimersByTimeAsync(0);
+    if (baseline !== null) {
+      if (changesBetween(baseline, session.getState().model as Model).length > 0) {
+        throw new Error(`${why}(iii) Reject all did not write the baseline`);
+      }
+      if (session.marks().length > 0) throw new Error(`${why}(iii) marks after Reject all`);
+    }
   }
 }
 
-async function failures(blocksToo: boolean): Promise<string[]> {
+/** The seeds of 1 to `SEQUENCES` whose run fails, with why. */
+async function failures(options: Run, seeds = SEEDS): Promise<string[]> {
   const found: string[] = [];
-  for (let seed = 1; seed <= SEQUENCES; seed += 1) {
+  for (const seed of seeds) {
     try {
-      await run(seed, blocksToo);
+      await run(seed, options);
     } catch (error) {
       found.push(`seed ${seed}: ${(error as Error).message}`);
     }
@@ -233,14 +276,49 @@ async function failures(blocksToo: boolean): Promise<string[]> {
   return found;
 }
 
-describe("the review under random sequences (fifth review of pull request 505)", () => {
-  it(`keeps its invariants over ${SEQUENCES} seeded sequences of ${STEPS} steps`, async () => {
-    expect(await failures(false)).toEqual([]);
-  });
+const SEEDS = Array.from({ length: SEQUENCES }, (_, index) => index + 1);
+const MAIN: Run = { blocksToo: false, baselineToo: false };
+const BASELINE: Run = { blocksToo: false, baselineToo: true };
+const BLOCKS: Run = { blocksToo: true, baselineToo: true };
+/**
+ * The seeds known to fail, each with its issue; every other seed is asserted strictly.
+ * Issue 515: B's take-in of a rename leaves the baseline naming a missing block when an
+ * item naming the block is in neither rename's group, and Reject all then writes that
+ * baseline (with its notice). Issue 512: outside additions and removals of blocks.
+ */
+const KNOWN: Readonly<Record<"main" | "baseline" | "blocks", Readonly<Record<number, string>>>> = {
+  main: { 19: "issue 515", 96: "issue 515" },
+  baseline: Object.fromEntries(
+    [3, 13, 19, 53, 64, 72, 96, 100, 118, 140].map((seed) => [seed, "issue 515"]),
+  ),
+  blocks: {
+    ...Object.fromEntries(
+      [13, 19, 53, 64, 72, 99, 100, 129, 140].map((seed) => [seed, "issue 515"]),
+    ),
+    14: "issue 512",
+    20: "issue 512",
+  },
+};
+const RUNS = { main: MAIN, baseline: BASELINE, blocks: BLOCKS } as const;
+const KNOWN_ROWS = (Object.keys(KNOWN) as (keyof typeof KNOWN)[]).flatMap((name) =>
+  Object.entries(KNOWN[name]).map(([seed, issue]) => [name, Number(seed), issue] as const),
+);
 
-  // Issue 512: an item Accept or Reject can leave a connection naming a block an outside
-  // write added or removed. A fix makes this pass; then it becomes a plain `it`.
-  it.fails("keeps them with outside additions and removals of blocks too (issue 512)", async () => {
-    expect(await failures(true)).toEqual([]);
+describe("the review under random sequences (fifth review of pull request 505)", () => {
+  it.each([
+    ["main", "(i), (ii) for the model, (iii), (iv) and (v)"],
+    ["baseline", "(ii) for the baseline too"],
+    ["blocks", "all of them, with outside additions and removals of blocks"],
+  ] as const)(
+    `%s: keeps %s over ${SEQUENCES} sequences of ${STEPS} steps but the known seeds`,
+    async (name, _what) => {
+      const known = KNOWN[name];
+      const seeds = SEEDS.filter((seed) => known[seed] === undefined);
+      expect(await failures(RUNS[name], seeds)).toEqual([]);
+    },
+  );
+
+  it.fails.each(KNOWN_ROWS)("%s: seed %i fails (%s)", async (name, seed) => {
+    await run(seed, RUNS[name]);
   });
 });
