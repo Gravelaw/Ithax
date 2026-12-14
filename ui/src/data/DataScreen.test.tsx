@@ -191,6 +191,30 @@ describe("files", () => {
     expect(units).toEqual([null, '{"minutes":"min"}', '{"minutes":null}']);
   });
 
+  it("drops the unit's Undo when the file is imported again (review of pull request 490)", async () => {
+    const { user } = renderScreen();
+    await screen.findByText("No files imported yet.");
+    await importFile(user);
+    await user.selectOptions(screen.getByRole("combobox", { name: "Unit of minutes" }), "min");
+    expect(await screen.findByText(/The unit of/)).toBeVisible();
+    await importFile(user);
+    await waitFor(() => expect(screen.queryByText(/The unit of/)).toBeNull());
+  });
+
+  it("drops the unit's Undo when the file is removed, so a new import offers none", async () => {
+    const { fake, user } = renderScreen();
+    await screen.findByText("No files imported yet.");
+    await importFile(user);
+    await user.selectOptions(screen.getByRole("combobox", { name: "Unit of minutes" }), "min");
+    expect(await screen.findByText(/The unit of/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Remove times.csv" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }));
+    await screen.findByText("No files imported yet.");
+    await importFile(user);
+    expect(screen.queryByText(/The unit of/)).toBeNull();
+    expect(fake.requested("PATCH", `${DATA}/times.csv`)).toHaveLength(1);
+  });
+
   it("changes a unit of a file imported elsewhere, with no file picked", async () => {
     const { fake, user } = renderScreen({ files: [entry("times.csv")] });
     await screen.findByRole("heading", { name: "times.csv" });

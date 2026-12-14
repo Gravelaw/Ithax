@@ -46,6 +46,7 @@ import { Dialog } from "../components/Dialog";
 import { ServiceProblem } from "../components/ServiceProblem";
 import { usePendingRequest } from "../components/usePendingRequest";
 import { unitWords } from "../results/display";
+import { useFileDraft } from "./fileDraft";
 
 /** The settings that are a service or process time: the question of flows B7b is asked. */
 export const WORK_TIMES: readonly (readonly [string, string])[] = [
@@ -187,8 +188,11 @@ function DataParts({
   const [removing, setRemoving] = useState<string | null>(null);
   // The first rows each import answered with.
   const [previews, setPreviews] = useState(new Map<string, (number | string | null)[][]>());
-  // The last unit changed, so it can be undone.
-  const [unitChange, setUnitChange] = useState<UnitChange | null>(null);
+  // The last unit changed, so it can be undone; any other listing of its file (an import,
+  // a removal) clears it, so Undo never sends a unit read from an older listing (review of
+  // pull request 490; `fileDraft.ts`).
+  const undoUnit = useFileDraft<UnitChange>();
+  const unitChange = undoUnit.draft?.value ?? null;
   const inputId = useId();
 
   useEffect(() => {
@@ -213,6 +217,7 @@ function DataParts({
       }
       setProblem(null);
       const { preview, ...entry } = result.data;
+      undoUnit.listed(entry.name);
       setPreviews((before) => new Map(before).set(entry.name, preview));
       setFiles((before) => {
         const list = before ?? [];
@@ -224,7 +229,7 @@ function DataParts({
       // A data reference to this file is checked again (spec 1 E162).
       session.revalidate();
     },
-    [session],
+    [session, undoUnit.listed],
   );
 
   const importPicked = (event: ChangeEvent<HTMLInputElement>) => {
@@ -253,7 +258,7 @@ function DataParts({
         setFiles((before) =>
           (before ?? []).map((item) => (item.name === entry.name ? entry : item)),
         );
-        setUnitChange({ file: entry.name, column: name, from, to: unit });
+        undoUnit.keep(entry.name, { file: entry.name, column: name, from, to: unit });
         // A data reference to this column reads its values with the new unit (spec 1).
         session.revalidate();
       },
@@ -271,6 +276,7 @@ function DataParts({
         }
         setProblem(null);
         setFiles(result.data);
+        undoUnit.listed(name);
         if (selected === name) setSelected(null);
         session.revalidate();
       },
