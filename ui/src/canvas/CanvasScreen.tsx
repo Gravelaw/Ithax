@@ -96,7 +96,13 @@ import { PlanScreen } from "./PlanScreen";
 import { ProblemsList } from "./ProblemsList";
 import { type EditPlan, editsWrite } from "./plans";
 import { ReferenceEdge } from "./ReferenceEdge";
-import { OutsideNotice, type ReviewActions, ReviewContext, ReviewCount } from "./ReviewParts";
+import {
+  OutsideNotice,
+  type ReviewActions,
+  ReviewContext,
+  ReviewCount,
+  ReviewNotice,
+} from "./ReviewParts";
 import type { Change } from "./review";
 import { type PanelActions, type Selection, SidePanel } from "./SidePanel";
 import { ShowPanel, SideSheet, useSheet } from "./SideSheet";
@@ -160,6 +166,10 @@ function ProjectCanvas({ client, project, toolbar, onGo }: CanvasProps & { proje
   const { settings } = useSettings();
   const [state, session] = useSession(client, project.id, undoSteps(settings));
   const schema = useSchema(client);
+  // The review reads a block's rename from these types (issue 263; review of pull request 505).
+  useEffect(() => {
+    if (schema?.kind === "ok") session?.setTypes(schema.data["x-component-types"] ?? null);
+  }, [session, schema]);
 
   if (state.status === "unavailable") {
     return (
@@ -499,8 +509,8 @@ function ProcessCanvas({
   const drawn = useRef(new Set<string>());
   drawn.current = new Set(nodes.map((node) => node.id));
   const marks = useMemo(
-    () => marksOf({ baseline: state.baseline, model }),
-    [state.baseline, model],
+    () => marksOf({ baseline: state.baseline, model, types: state.types }),
+    [state.baseline, model, state.types],
   );
   const marked = useMemo(() => blockMarks(marks), [marks]);
   const [dismissed, setDismissed] = useState(0);
@@ -1185,6 +1195,7 @@ function ProcessCanvas({
                     onDismiss={() => setDismissed(state.outside?.seq ?? 0)}
                   />
                 ) : null}
+                <ReviewNotice notice={state.reviewNotice} session={session} />
                 <ServiceProblem result={refusal} />
                 {notice !== null ? (
                   <p className="notice">

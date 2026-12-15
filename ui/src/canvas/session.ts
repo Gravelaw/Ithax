@@ -32,7 +32,23 @@ import type { ApiClient, ApiResult, EventSocket } from "../api/client";
 import type { Edit, Issue, Model, ModelWriteBody, ProjectEvent, StartedRun } from "../api/types";
 import { movesIn, type Point } from "./model";
 import { record } from "./own";
-import { absorb, adopt, type Change, changeSubject, changesBetween, restore } from "./review";
+import {
+  absorb,
+  adopt,
+  brokenBaselineText,
+  type Change,
+  changeSubject,
+  changesBetween,
+  missingBlocks,
+  type Rejecting,
+  type RenameTypes,
+  refusedText,
+  renamesBuiltOn,
+  restore,
+  reviewChanges,
+  sameValue,
+  takenInText,
+} from "./review";
 
 export const RETRY_MS = 2000;
 export const VALIDATE_MS = 500;
@@ -48,10 +64,11 @@ export interface Step {
   moved?: string;
 }
 
-/** What one user action writes: edits, or a whole model. */
-export type Write =
+/** What one user action writes: edits, or a whole model; `reject` for a Reject (`absorb`). */
+export type Write = (
   | { kind: "edits"; label: string; edits: Edit[] }
-  | { kind: "model"; label: string; model: Model };
+  | { kind: "model"; label: string; model: Model }
+) & { reject?: Exclude<Rejecting, false> };
 
 /** Builds the write from the model shown; `null` sends nothing. */
 export type Plan = (model: Model) => Write | null;
@@ -69,6 +86,8 @@ export interface Outside {
 
 export interface SessionState {
   status: "loading" | "ready" | "unavailable";
+  /** The schema's component types, a rename is read from (`setTypes`); one copy for all. */
+  types: RenameTypes | null;
   /** Why the model could not be loaded, as the service said it. */
   loadProblem: ApiResult<unknown> | null;
   model: Model | null;
@@ -99,6 +118,11 @@ export interface SessionState {
   baseline: Model | null;
   /** The last outside change, for its notice; `null` until one happens. */
   outside: Outside | null;
+  /**
+   * The review's last notice: renames taken in, a refusal (gone with the next success), or
+   * a Reject all's broken baseline (pull request 505); dismissed for every screen at once.
+   */
+  reviewNotice: { text: string; seq: number; refusal: boolean } | null;
   /** The client of each `model` event the notice may need, by revision. */
   writers: Readonly<Record<number, string | null>>;
   /** The events socket closed with this reason (lost contact). */
@@ -124,6 +148,7 @@ export interface SessionOptions {
 
 export const INITIAL_STATE: SessionState = {
   status: "loading",
+  types: null,
   loadProblem: null,
   model: null,
   revision: 0,
@@ -139,6 +164,7 @@ export const INITIAL_STATE: SessionState = {
   reloads: 0,
   baseline: null,
   outside: null,
+  reviewNotice: null,
   writers: {},
   eventsClosed: null,
   renamed: {},
@@ -164,11 +190,11 @@ function settle(baseline: Model, model: Model): Model | null {
   return changesBetween(baseline, model).length === 0 ? null : baseline;
 }
 
-/** The review marks of a state: its baseline compared with the model shown. */
-export function marksOf(state: Pick<SessionState, "baseline" | "model">): Change[] {
+/** The review marks of a state: its baseline against the model shown, by `types` (issue 263). */
+export function marksOf(state: Pick<SessionState, "baseline" | "model" | "types">): Change[] {
   return state.baseline === null || state.model === null
     ? []
-    : changesBetween(state.baseline, state.model);
+    : reviewChanges(state.baseline, state.model, state.types);
 }
 
 /** `merge` is a move that joins the previous move's undo step. */
@@ -377,12 +403,20 @@ export class CanvasSession {
           if (edit.edit === "rename_component") renamed[edit.id] = edit.new_id;
         }
       }
-      // The user's own change is never marked: it goes into the baseline too.
-      const baseline = this.state.baseline;
+      // The user's own change goes into the baseline; a rename it builds on first (B).
+      const taken =
+        this.state.baseline === null || write.reject
+          ? []
+          : renamesBuiltOn(this.state.baseline, before, result.data.model, this.state.types);
+      const baseline = this.state.baseline && taken.reduce(adopt, this.state.baseline);
       const kept =
         baseline === null
           ? null
-          : settle(absorb(baseline, before, result.data.model), result.data.model);
+          : settle(
+              absorb(baseline, before, result.data.model, write.reject ?? false),
+              result.data.model,
+            );
+      const renames = taken.flatMap((mark) => mark.renamed ?? []);
       // The model and the end of the wait in one change, so the screen never draws the
       // new model while still refusing changes, nor the reverse.
       this.set({
@@ -392,6 +426,8 @@ export class CanvasSession {
         model: result.data.model,
         revision: result.data.revision,
         baseline: kept,
+        ...this.refusalGone(),
+        ...(renames.length === 0 ? {} : this.reviewNotice(takenInText(renames))),
         writers: this.keptWriters(result.data.revision),
       });
     } else if (result.kind === "refused" && result.error.code === "E181") {
@@ -514,6 +550,7 @@ export class CanvasSession {
       const outside: Outside | null = moved
         ? { from, to: loaded.data.revision, conflict, seq: (this.state.outside?.seq ?? 0) + 1 }
         : this.state.outside;
+      const marks = marksOf(this.state);
       const writers: Record<number, string | null> = {};
       for (const [at, client] of Object.entries(this.state.writers)) {
         if (Number(at) > from) writers[Number(at)] = client;
@@ -526,6 +563,9 @@ export class CanvasSession {
         baseline,
         outside,
         writers,
+        ...(sameValue(marks, marksOf({ ...this.state, baseline, model: loaded.data.model }))
+          ? {}
+          : this.refusalGone()),
       });
     } else {
       this.announced = this.state.revision;
@@ -539,49 +579,112 @@ export class CanvasSession {
     return marksOf(this.state);
   }
 
+  /** The component types the schema describes, for the review's renames (`SessionState`). */
+  setTypes(types: RenameTypes | null): void {
+    if (this.state.types !== types) this.set({ types });
+  }
+
   /** Takes one marked item as shown into the baseline; writes nothing. */
   accept(key: string): boolean {
     if (!this.canWrite()) return false;
     const { baseline, model } = this.state;
-    const item = this.marks().find((mark) => mark.key === key);
+    const marks = this.marks();
+    const item = marks.find((mark) => mark.key === key);
     if (baseline === null || model === null || item === undefined) return true;
-    this.set({ baseline: settle(adopt(baseline, item), model) });
+    const next = adopt(baseline, item);
+    const refused = this.refused(next, [model, baseline], item, true);
+    this.set(
+      refused === null
+        ? { baseline: settle(next, model), ...this.refusalGone() }
+        : this.reviewNotice(refused, true),
+    );
     return true;
   }
 
   /** Takes the model shown as the baseline: no marks remain. */
   acceptAll(): boolean {
     if (!this.canWrite()) return false;
-    this.set({ baseline: null });
+    this.set({ baseline: null, ...this.refusalGone() });
     return true;
   }
 
-  /** Writes the model shown with one marked item as in the baseline: one undo step. */
+  /** Why writing `next` is refused: a block it names missing that `already` does not (C). */
+  private refused(next: Model, already: Model[], item: Change, accepting = false): string | null {
+    const names = (model: Model) => missingBlocks(model, this.state.types).map((m) => m.block);
+    const known = new Set(already.flatMap(names));
+    const missing = names(next).find((name) => !known.has(name));
+    const renames = this.marks().flatMap((mark) =>
+      mark.key === item.key ? [] : (mark.renamed ?? []),
+    );
+    return missing === undefined ? null : refusedText(missing, renames, accepting);
+  }
+
+  /** The state that shows `text` as the review's notice. */
+  private reviewNotice(text: string, refusal = false): Pick<SessionState, "reviewNotice"> {
+    return { reviewNotice: { text, seq: (this.state.reviewNotice?.seq ?? 0) + 1, refusal } };
+  }
+
+  /** Without a refusal's notice: a write or review action succeeded, or the marks changed. */
+  private refusalGone(): Partial<Pick<SessionState, "reviewNotice">> {
+    return this.state.reviewNotice?.refusal ? { reviewNotice: null } : {};
+  }
+
+  /** Dismisses the review's notice, on every screen. */
+  dismissReviewNotice(): void {
+    this.set({ reviewNotice: null });
+  }
+
+  /**
+   * Writes the model shown with one marked item as in the baseline: one undo step. A
+   * rename is taken back by the service's own `rename_component`, which renames every
+   * reference it finds, so the interface never writes references it found itself; a
+   * refusal (E180) writes nothing (owner-delegated decision on issue 498).
+   */
   reject(key: string): Promise<ApiResult<ModelWriteBody> | null> {
     const domain = this.state.model?.domain;
     return this.write((model) => {
       const baseline = this.state.baseline;
-      const item =
-        baseline === null
-          ? undefined
-          : changesBetween(baseline, model).find((mark) => mark.key === key);
+      const marks = baseline === null ? [] : reviewChanges(baseline, model, this.state.types);
+      const item = marks.find((mark) => mark.key === key);
       if (item === undefined) return null;
+      if (item.renamed !== undefined) {
+        const { from, to } = item.renamed;
+        return {
+          kind: "edits",
+          label: `reject the rename of ${from} to ${to}`,
+          edits: [{ edit: "rename_component", id: to, new_id: from }],
+          reject: { from: to, to: from },
+        };
+      }
+      // Refused, writing nothing, if it names a block missing (judge's decision C).
+      const restored = restore(model, item);
+      const refused = this.refused(restored, [model], item);
+      if (refused !== null) {
+        this.set(this.reviewNotice(refused, true));
+        return null;
+      }
       return {
         kind: "model",
         label: `reject the change to ${changeSubject(item, domain)}`,
-        model: restore(model, item),
+        model: restored,
+        reject: true,
       };
     });
   }
 
   /** Writes the baseline: every marked item as it was, in one write and one undo step. */
-  rejectAll(): Promise<ApiResult<ModelWriteBody> | null> {
-    return this.write(() => {
+  async rejectAll(): Promise<ApiResult<ModelWriteBody> | null> {
+    let missing: ReturnType<typeof missingBlocks> = [];
+    const result = await this.write(() => {
       const baseline = this.state.baseline;
-      return baseline === null
-        ? null
-        : { kind: "model", label: "reject every change", model: baseline };
+      if (baseline === null) return null;
+      // Never refused, and written exactly; a baseline naming a missing block is said so.
+      missing = missingBlocks(baseline, this.state.types);
+      return { kind: "model", label: "reject every change", model: baseline, reject: true };
     });
+    if (result?.kind === "ok" && missing.length > 0)
+      this.set(this.reviewNotice(brokenBaselineText(missing)));
+    return result;
   }
 
   /**
