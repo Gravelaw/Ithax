@@ -372,9 +372,10 @@ LIST_PROJECTS = ToolSpec(
     summary=(
         "List the projects the service knows, in the order they were registered (GET "
         "/v1/projects). Each is {id, name, created, layout_version, model_revision, path, "
-        "available, opened, template, lesson_step}; id is the project_id the other tools "
-        "take, and a project whose folder cannot be read has available false. opened, "
-        "template and lesson_step are the interface's notes, null until known."
+        "available, opened, template, lesson_step, edited}; id is the project_id the other "
+        "tools take, and a project whose folder cannot be read has available false. opened, "
+        "template and lesson_step are the interface's notes, null until known; edited is "
+        "when the model was last saved."
     ),
     inputs=(),
     example_arguments={},
@@ -382,7 +383,8 @@ LIST_PROJECTS = ToolSpec(
         f'[{{"id": "{_EXAMPLE_PID}", "name": "Coffee shop", "created": '
         '"2026-11-08T09:30:00.000Z", "layout_version": 1, "model_revision": 3, "path": '
         f'"/home/me/.local/share/ithax/projects/{_EXAMPLE_PID}", "available": true, '
-        '"opened": "2026-11-08T10:02:00.000Z", "template": "coffee_shop", "lesson_step": null}]'
+        '"opened": "2026-11-08T10:02:00.000Z", "template": "coffee_shop", "lesson_step": null, '
+        '"edited": "2026-11-08T10:05:00.000Z"}]'
     ),
     calls=_get("/v1/projects"),
 )
@@ -413,7 +415,8 @@ RENAME_PROJECT = ToolSpec(
         f'{{"id": "{_EXAMPLE_PID}", "name": "Corner café", "created": '
         '"2026-11-08T09:30:00.000Z", "layout_version": 1, "model_revision": 3, "path": '
         f'"/home/me/.local/share/ithax/projects/{_EXAMPLE_PID}", "available": true, '
-        '"opened": null, "template": "coffee_shop", "lesson_step": null}'
+        '"opened": null, "template": "coffee_shop", "lesson_step": null, '
+        '"edited": "2026-11-08T09:30:00.000Z"}'
     ),
     calls=_rename_project,
 )
@@ -655,7 +658,8 @@ CREATE_MODEL = ToolSpec(
         f'{{"id": "{_EXAMPLE_PID}", "name": "Coffee shop", "created": '
         '"2026-11-08T09:30:00.000Z", "layout_version": 1, "model_revision": 0, "path": '
         f'"/home/me/.local/share/ithax/projects/{_EXAMPLE_PID}", "available": true, '
-        '"opened": null, "template": "coffee_shop", "lesson_step": null}'
+        '"opened": null, "template": "coffee_shop", "lesson_step": null, '
+        '"edited": "2026-11-08T09:30:00.000Z"}'
     ),
     calls=_create_model,
 )

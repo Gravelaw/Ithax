@@ -65,3 +65,31 @@ test("a project is renamed and taken off the list, its folder kept", async ({ pa
   };
   expect(again.name).toBe("Corner café");
 });
+
+test("Home lists the project edited last first, with when it was edited (#265)", async ({
+  page,
+  service,
+}) => {
+  await service.api("PUT", "/v1/settings", { interface: { first_start_seen: true } });
+  const shop = (await service.api("POST", "/v1/projects", { name: "Shop" })).body as {
+    id: string;
+  };
+  await service.api("POST", "/v1/projects", { name: "Bakery" });
+  // An edit of Shop's model, as an assistant would make it, makes Shop the newest used.
+  const shown = (await service.api("GET", `/v1/projects/${shop.id}/model`)).body as {
+    revision: number;
+    model: { meta: Record<string, unknown> };
+  };
+  const put = await service.api(
+    "PUT",
+    `/v1/projects/${shop.id}/model?base_revision=${shown.revision}`,
+    { ...shown.model, meta: { ...shown.model.meta, name: "Shop" } },
+  );
+  expect(put.status).toBe(200);
+  await page.goto(service.url);
+  const recent = page.getByRole("region", { name: "Recent projects" });
+  await expect(recent.locator(".project .subheading")).toHaveText(["Shop", "Bakery"]);
+  await expect(recent.locator(".project-row").first()).toContainText(
+    /Edited \d+ \w+ \d{4}, \d\d:\d\d/,
+  );
+});

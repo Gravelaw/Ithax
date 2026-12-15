@@ -49,6 +49,7 @@ const PROJECT: Project = {
   opened: null,
   template: null,
   lesson_step: null,
+  edited: null,
 };
 
 const REPLICATIONS = [

@@ -19,6 +19,7 @@ export interface ProjectEntry {
   opened: string | null;
   template: string | null;
   lesson_step: number | null;
+  edited: string | null;
 }
 
 /**

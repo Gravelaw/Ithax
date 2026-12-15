@@ -40,6 +40,7 @@ function made(name: string): Project {
     opened: null,
     template: null,
     lesson_step: null,
+    edited: null,
   };
 }
 

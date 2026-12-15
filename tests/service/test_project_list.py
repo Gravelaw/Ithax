@@ -9,10 +9,12 @@ the lesson step and the template a project came from (spec 3 "Endpoints").
 - ``GET /v1/projects`` adds ``opened``, ``template`` and ``lesson_step`` to each project, each
   ``null`` until known. They are kept in the configuration folder, not in the project
   folder, whose ``project.json`` keeps its five fields.
+- ``edited`` is when the project's model was last saved, read from its ``model.json`` (#265).
 """
 
 import dataclasses
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -45,6 +47,36 @@ def test_a_new_project_lists_the_added_fields_as_null(client: TestClient) -> Non
     assert made["lesson_step"] is None
     [entry] = listed(client)
     assert (entry["opened"], entry["template"], entry["lesson_step"]) == (None, None, None)
+
+
+#: 2026-01-02T03:04:05Z, as a file's modification time.
+_PAST = 1767323045
+
+
+def test_edited_is_when_the_model_was_last_saved(client: TestClient) -> None:
+    made = make(client)
+    model = Path(str(made["path"])) / "model.json"
+    os.utime(model, (_PAST, _PAST))
+    [entry] = listed(client)
+    assert entry["edited"] == "2026-01-02T03:04:05.000Z"
+    # A rename and an opened time are not edits of the model.
+    client.patch(f"/v1/projects/{made['id']}", json={"name": "Corner café", "opened": True})
+    assert listed(client)[0]["edited"] == "2026-01-02T03:04:05.000Z"
+    shown = client.get(f"/v1/projects/{made['id']}/model").json()
+    response = client.put(
+        f"/v1/projects/{made['id']}/model",
+        params={"base_revision": shown["revision"]},
+        json={**shown["model"], "meta": {**shown["model"]["meta"], "name": "Corner café"}},
+    )
+    assert response.status_code == 200, response.text
+    edited = listed(client)[0]["edited"]
+    assert isinstance(edited, str) and edited.endswith("Z") and edited > "2026-01-02T03:04:05.000Z"
+
+
+def test_edited_is_null_when_the_model_cannot_be_read(client: TestClient) -> None:
+    made = make(client)
+    (Path(str(made["path"])) / "model.json").unlink()
+    assert listed(client)[0]["edited"] is None
 
 
 def test_rename_changes_the_name_only(client: TestClient) -> None:

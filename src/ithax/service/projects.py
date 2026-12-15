@@ -70,9 +70,9 @@ class ChangeProject(BaseModel):
 
 class ProjectEntry(BaseModel):
     """A project as ``GET /v1/projects`` lists it (``ProjectRegistry.view``): its record's
-    fields, each ``null`` when the project cannot be read (``available`` ``false``), and the
-    interface's notes, each ``null`` when unknown (#97). The route's ``response_model``
-    (#250)."""
+    fields, each ``null`` when the project cannot be read (``available`` ``false``), the
+    interface's notes, each ``null`` when unknown (#97), and when its model was last saved,
+    ``edited`` (#265). The route's ``response_model`` (#250)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -86,6 +86,7 @@ class ProjectEntry(BaseModel):
     opened: str | None
     template: str | None
     lesson_step: int | None
+    edited: str | None
 
 
 def _absolute(path: str) -> Path:
