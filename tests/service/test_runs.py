@@ -389,8 +389,9 @@ def test_the_runs_of_a_project_are_listed_in_the_order_accepted(client: TestClie
             "started",
             "ended",
             "error",
+            "chain",
         }
-        assert run["project_id"] == pid
+        assert run["project_id"] == pid and run["chain"] is None
         assert run["engine"] == {"name": "gated", "version": "1.0.0"}
     assert runs[1]["state"] == "queued"
     assert runs[1]["fraction"] == 0
@@ -979,6 +980,29 @@ def test_a_service_that_stops_marks_its_unfinished_runs_failed_with_e191(
         assert not (folder / "runs" / rid / LOCK_FILE).exists()
 
 
+def test_a_service_that_stops_marks_its_unfinished_chains_failed_with_e191(
+    run_config: ServiceConfig,
+) -> None:
+    """Review of #519: the service stops a chain as it stops a run, its running member too;
+    a chain still queued ends without running a member."""
+    chain = two_cafes()
+    for member in chain["models"]:
+        member["model"]["run"]["engine"] = "gated"
+    with TestClient(create_app(run_config), base_url=BASE_URL, headers=AUTH) as client:
+        pid = project(client, chain)
+        first = start(client, pid, {})
+        second = start(client, pid, {})
+        wait_until(lambda: get_run(client, first)["chain"]["members"][0]["run_id"] is not None)
+        member = get_run(client, first)["chain"]["members"][0]["run_id"]
+        wait_state(client, member, "running")
+        folder = folder_of(client, pid)
+    for rid in (first, second, member):
+        manifest = read_manifest(folder / "runs" / rid)
+        assert (manifest["state"], manifest["error"]["code"]) == ("failed", "E191"), rid
+        assert not (folder / "runs" / rid / LOCK_FILE).exists()
+    assert read_manifest(folder / "runs" / second)["chain"]["members"][0]["run_id"] is None
+
+
 # --- Edges ------------------------------------------------------------------------------
 
 
@@ -1309,19 +1333,45 @@ def test_a_project_with_a_queued_or_running_run_is_not_removed(client: TestClien
     assert client.get("/v1/projects").json() == []
 
 
-def test_a_chain_is_refused_with_e102_and_creates_nothing(client: TestClient) -> None:
-    """Review of PR #495: a saved chain reached the engine choice, which has no adapter for
-    it, and failed with an AssertionError (500). Until chains run (#444) it is refused."""
-    chain = json.loads(
+def two_cafes() -> Json:
+    chain: Json = json.loads(
         (ROOT / "tests" / "compat" / "models" / "0.18" / "chain_of_two_cafes.json").read_text(
             "utf-8"
         )
     )
     for member in chain["models"]:  # this service has two process engines
         member["model"]["run"] = {**member["model"].get("run", {}), "engine": "simpy"}
-    pid = project(client, chain)
-    refused = client.post(f"/v1/projects/{pid}/runs", json={"experiment_id": "base"})
-    assert refused.status_code == 422, refused.text
-    assert_error(refused.json(), "E102")
-    assert refused.json()["issues"][0]["path"] == "/domain"
+        member["model"]["experiments"][0].update(length="2 h", warmup="0 s", replications=2)
+    return chain
+
+
+@pytest.mark.parametrize("key", ["experiment_id", "target"])
+def test_a_chain_run_naming_an_experiment_or_a_target_is_400_and_creates_nothing(
+    client: TestClient, key: str
+) -> None:
+    """A chain runs each member's own experiment on the member's own run target (#444)."""
+    pid = project(client, two_cafes())
+    refused = client.post(f"/v1/projects/{pid}/runs", json={key: "base"})
+    assert refused.status_code == 400, refused.text
+    assert_error(refused.json(), "E184")
+    assert refused.json()["issues"][0]["path"] == f"/{key}"
     assert list((folder_of(client, pid) / "runs").iterdir()) == []
+
+
+def test_a_chain_runs_through_the_service_and_lists_its_members(client: TestClient) -> None:
+    """Review of PR #495 found a chain reached the engine choice and failed (500); a chain
+    now runs (#444), its members listed after it as ordinary runs, each reaching the
+    project's events."""
+    pid = project(client, two_cafes())
+    rid = start(client, pid, {})
+    ended = wait_state(client, rid, *FINAL)
+    assert ended["state"] == "done", ended
+    assert ended["engine"]["name"] == "chain" and ended["experiment_id"] is None
+    members = ended["chain"]["members"]
+    assert [item["id"] for item in members] == ["first", "second"]
+    listed = [run["run_id"] for run in client.get(f"/v1/projects/{pid}/runs").json()]
+    assert listed == [rid, *(item["run_id"] for item in members)]
+    for item in members:
+        member = get_run(client, item["run_id"])
+        assert (member["state"], member["chain"]) == ("done", None)
+    assert state_of(client).runs.unfinished(pid) == []

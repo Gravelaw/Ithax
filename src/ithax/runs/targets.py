@@ -421,15 +421,17 @@ class LocalTarget:
         return arguments, remote
 
 
-#: A chain loads and validates, but no engine runs one until chain runs are built (spec 5
-#: "Combining engines"; review of PR #495: it reached the engine choice and failed there).
+#: A chain is run by ``ithax.runs.chain.ChainRun``, which the service starts (#444), never as
+#: one model on a target: no engine runs it (spec 5 "Combining engines"; review of PR #495:
+#: it reached the engine choice and failed there).
 CHAIN_NOT_RUN = Issue(
     code="E102",
     component=None,
     path=pointer("domain"),
-    message="This build of Ithax validates a chain but cannot run one yet: no engine runs the "
-    "domain 'chain'.",
-    hint="Run each member model on its own until chain runs are available.",
+    message="A chain is not one model a run target runs: no engine runs the domain 'chain'; "
+    "its members run one by one as a chain run.",
+    hint="Start it as a project's run (POST /v1/projects/{pid}/runs), which runs a chain's "
+    "members in order (ithax.runs.chain).",
 )
 
 

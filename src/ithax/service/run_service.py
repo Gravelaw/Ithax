@@ -49,7 +49,7 @@ import io
 import logging
 import math
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -62,9 +62,10 @@ from ithax.engines.registry import installed_engines
 from ithax.findings import find
 from ithax.model.data import read_data_index
 from ithax.model.issues import Issue
-from ithax.model.loading import build_document
+from ithax.model.loading import build_document, load_text
 from ithax.model.model import Model
 from ithax.model.validation import meaning_pass
+from ithax.runs.chain import ChainRun
 from ithax.runs.ids import RUN_ID_PATTERN
 from ithax.runs.index import RUNS_FOLDER, RunIndex
 from ithax.runs.manager import ExperimentChoiceError
@@ -74,7 +75,14 @@ from ithax.runs.remote import RemoteHost, RemoteTarget, Ssh
 from ithax.runs.snapshots import DATA_FOLDER
 from ithax.runs.states import FINAL_STATES, JobState
 from ithax.runs.tables import SUMMARY_FILE, TABLE_NAMES, TABLES_FOLDER
-from ithax.runs.targets import MODEL_FILE, LocalRun, LocalTarget, RunRefused, recover_interrupted
+from ithax.runs.targets import (
+    MODEL_FILE,
+    LocalRun,
+    LocalTarget,
+    RunRefused,
+    now,
+    recover_interrupted,
+)
 from ithax.service.errors import (
     MALFORMED,
     NOT_ALLOWED,
@@ -89,7 +97,7 @@ from ithax.service.model_store import ModelStore
 from ithax.service.projects_store import ProjectRegistry
 from ithax.service.run_feed import RunFeed
 from ithax.service.run_settings import RunSettings
-from ithax.strict_json import read_json_file
+from ithax.strict_json import read_json, read_json_file
 
 __all__ = ["STOP_WAIT_S", "TABLE_FORMATS", "RunService", "Table"]
 
@@ -112,12 +120,16 @@ class Table:
     text: str | None = None
 
 
+#: A run the service drives: an ordinary run, or a chain run (spec 5 "Combining engines").
+ServiceRun = LocalRun | ChainRun
+
+
 @dataclass
 class _Active:
     """An unfinished run of this service: its project, the run and its lifetime hold."""
 
     pid: str
-    run: LocalRun
+    run: ServiceRun
     hold: contextlib.ExitStack
     started: bool = False
 
@@ -167,6 +179,73 @@ def _engine(value: object) -> dict[str, Any] | None:
         if isinstance(name, str) and (version is None or isinstance(version, str)):
             return {"name": name, "version": version}
     return None
+
+
+def _chain(value: object) -> dict[str, Any] | None:
+    """A chain run's ``chain`` record as the run endpoints show it, ``{members}``, each
+    member ``{id, experiment_id, run_id, reused}``; ``None`` for a run that is not a chain's
+    or a record changed outside the product (spec 5 "Combining engines"; #444)."""
+    if not isinstance(value, dict) or not isinstance(value.get("members"), list):
+        return None
+    members = []
+    for item in value["members"]:
+        if not isinstance(item, dict):
+            return None
+        fields = {key: item.get(key) for key in ("id", "experiment_id", "run_id", "reused")}
+        if not (
+            isinstance(fields["id"], str)
+            and isinstance(fields["experiment_id"], str)
+            and (fields["run_id"] is None or isinstance(fields["run_id"], str))
+            and isinstance(fields["reused"], bool)
+        ):
+            return None
+        members.append(fields)
+    return {"members": members}
+
+
+def _is_chain(model_file: bytes) -> bool:
+    """Whether the project's model file is a chain file (``domain: "chain"``)."""
+    try:
+        document = read_json(model_file)
+    except ValueError:
+        return False  # ``create`` refuses it and says why
+    return isinstance(document, dict) and document.get("domain") == "chain"
+
+
+def _chain_request_issue(key: str) -> Issue:
+    return Issue(
+        code=MALFORMED,
+        component=None,
+        path=f"/{key}",
+        message=f"The request names '{key}', but a chain runs each member's own experiment "
+        "on the member's own run target.",
+        hint=f"Leave '{key}' out to run the chain.",
+    )
+
+
+class _MemberTarget:
+    """The project's run target as a chain sees it: each member run it creates is added to
+    the project's index (in the order created, after the chain run) and its states reach
+    the project's events through ``RunService._on_state``."""
+
+    def __init__(self, local: LocalTarget, created: Callable[[LocalRun], None]) -> None:
+        self._local = local
+        self._created = created
+        self.runs_root = local.runs_root
+
+    def create(
+        self,
+        model_file: bytes,
+        experiment_id: str | None = None,
+        *,
+        chain_inputs: Sequence[Mapping[str, Any]] | None = None,
+    ) -> LocalRun:
+        run = self._local.create(model_file, experiment_id, chain_inputs=chain_inputs)
+        self._created(run)
+        return run
+
+    def result_record(self, model_file: bytes, experiment_id: str | None) -> dict[str, Any] | None:
+        return self._local.result_record(model_file, experiment_id)
 
 
 def _cell(value: object) -> object:
@@ -219,6 +298,7 @@ class RunService:
         self._submitting = threading.Lock()
         self._preparing = threading.Lock()
         self._active: dict[str, _Active] = {}
+        self._members: dict[str, str] = {}  # an unfinished chain member's run id -> project
         self._indexes: dict[str, RunIndex] = {}
         self._prepared: set[str] = set()
 
@@ -267,12 +347,19 @@ class RunService:
 
     # --- the run target's hooks ----------------------------------------------------------
 
-    def _on_state(self, run: LocalRun, state: JobState) -> None:
+    def _on_state(self, run: ServiceRun, state: JobState) -> None:
         """Publishes a state change; a final state of a run the queue started waits for
-        the queue to report it (``_finished``), so that its place is free first."""
+        the queue to report it (``_finished``), so that its place is free first. A chain's
+        member, which its chain executes in the chain's queue place, reaches the project's
+        events only."""
         with self._lock:
             active = self._active.get(run.run_id)
+            member = self._members.get(run.run_id) if active is None else None
+            if member is not None and state in FINAL_STATES:
+                del self._members[run.run_id]
             if active is None:
+                if member is not None:
+                    self.events.run_changed(member, run.run_id, state)
                 return
             if state == "running":
                 active.started = True
@@ -286,7 +373,7 @@ class RunService:
 
     def _finished(self, job: object) -> None:
         """The queue's report that a run it executed has returned and freed its place."""
-        assert isinstance(job, LocalRun)
+        assert isinstance(job, LocalRun | ChainRun)
         state = job.state
         if state in FINAL_STATES:
             self._publish_final(job.run_id, state)
@@ -304,7 +391,7 @@ class RunService:
         self.events.run_changed(active.pid, rid, state)
         active.hold.close()
 
-    def _on_progress(self, run: LocalRun, fraction: float, message: str) -> None:
+    def _on_progress(self, run: ServiceRun, fraction: float, message: str) -> None:
         self.feed.progress(run.run_id, fraction, message)
 
     # --- starting ----------------------------------------------------------------------
@@ -364,8 +451,12 @@ class RunService:
         model_file = self.models.model_file(pid)
         local = self._local_target(pid, folder, client, remote)
         with self._submitting:
+            run: ServiceRun
             try:
-                run = local.create(model_file, experiment_id, target=target)
+                if _is_chain(model_file):
+                    run = self._chain(pid, folder, local, model_file, experiment_id, target)
+                else:
+                    run = local.create(model_file, experiment_id, target=target)
             except RunRefused as refused:
                 raise _refused(refused.issues) from None
             except ExperimentChoiceError as error:
@@ -379,6 +470,42 @@ class RunService:
             self.events.run_changed(pid, run.run_id, "queued")
             self.queue.submit(run)
         return run.run_id
+
+    def _chain(
+        self,
+        pid: str,
+        folder: Path,
+        local: LocalTarget,
+        model_file: bytes,
+        experiment_id: str | None,
+        target: str | None,
+    ) -> ChainRun:
+        """A chain run of the project's chain file (spec 5 "Combining engines"; #444): it
+        names no experiment and no target, since each member runs its own experiment on
+        its own ``run.target``; a chain with errors is refused like a model (422)."""
+        for key, value in (("experiment_id", experiment_id), ("target", target)):
+            if value is not None:
+                raise malformed([_chain_request_issue(key)])
+        loaded = load_text(model_file, data=local.data, engines=installed_engines(self.adapters))
+        if loaded.model is None:
+            raise RunRefused(loaded.issues)
+        index = self._index(folder)
+
+        def created(member: LocalRun) -> None:
+            with self._lock:
+                self._members[member.run_id] = pid
+            index.add(member.run_id, member.manifest["created"], member.manifest["experiment_id"])
+            self.events.run_changed(pid, member.run_id, "queued")
+
+        return ChainRun(
+            _MemberTarget(local, created),
+            model_file,
+            loaded.model,
+            project_id=pid,
+            client=local.client,
+            now=now,
+            on_state=self._on_state,
+        )
 
     # --- reading -----------------------------------------------------------------------
 
@@ -399,6 +526,7 @@ class RunService:
             "started": manifest.get("started"),
             "ended": manifest.get("ended"),
             "error": manifest.get("error"),
+            "chain": _chain(manifest.get("chain")),
         }
         if snapshot is not None:
             view.update(

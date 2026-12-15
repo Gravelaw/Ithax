@@ -372,6 +372,16 @@ export interface Run {
   started: string | null;
   ended: string | null;
   error: Issue | null;
+  /** A chain run's members in order (spec 5 "Combining engines"), `null` for any other run. */
+  chain?: { members: ChainMember[] } | null;
+}
+
+/** One member of a chain run: an ordinary run of the project, `run_id` `null` until made. */
+export interface ChainMember {
+  id: string;
+  experiment_id: string;
+  run_id: string | null;
+  reused: boolean;
 }
 
 /** `POST /v1/projects/{pid}/runs`. */

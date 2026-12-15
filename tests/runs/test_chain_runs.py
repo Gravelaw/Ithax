@@ -14,7 +14,7 @@ import pytest
 from ithax.model.loading import load_text
 from ithax.runs.chain import CHAIN_ENGINE, ChainRun, ChainTarget, MemberRun, member_document
 from ithax.runs.manifest import read_manifest
-from ithax.runs.targets import LocalRun, LocalTarget, now
+from ithax.runs.targets import LocalRun, LocalTarget, RunRefused, now
 from ithax.strict_json import encode_json, read_json_object_file
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -195,3 +195,12 @@ def test_an_upstream_whose_summary_cannot_be_read_fails_the_chain(tmp_path: Path
     assert again.execute() == "failed"
     assert again.manifest["error"]["code"] == "E422"
     assert "its results cannot be read" in again.manifest["error"]["message"]
+
+
+def test_a_chain_file_sent_to_a_target_directly_is_e102(tmp_path: Path) -> None:
+    """A chain runs as a chain run (``ChainRun``), never as one model on a target."""
+    with pytest.raises(RunRefused) as refused:
+        LocalTarget(tmp_path).create(chain_file())
+    [issue] = refused.value.issues
+    assert (issue.code, issue.path) == ("E102", "/domain")
+    assert list(tmp_path.iterdir()) == []
