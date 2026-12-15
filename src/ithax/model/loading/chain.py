@@ -48,6 +48,17 @@ def load_chain(
     """The chain ``document`` (it passed the schema pass), loading each member with
     ``load_member``."""
     issues: list[Issue] = []
+    if not document["models"]:
+        # W204 as for a process model with no blocks: a new chain project starts empty,
+        # and a run of it has nothing to run (review of #529).
+        issues.append(
+            _issue(
+                "W204",
+                ("models",),
+                "The chain has no models: 'models' is empty, so a run has nothing to run.",
+                "Add the chain's member models and the links between them.",
+            )
+        )
     members: list[ChainMember] = []
     for index, raw in enumerate(document["models"]):
         at = ("models", index)

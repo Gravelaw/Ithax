@@ -485,7 +485,8 @@ LIST_ENGINES = ToolSpec(
     name="list_engines",
     summary=(
         "List the installed engines and what each can do (GET /v1/engines): name, version, "
-        "the model domains it runs (process or optimization), its block types, hardware, "
+        "the model domains it runs (process, optimization, system_dynamics or agent), its "
+        "block types, hardware, "
         "parallel modes, licence and how it is invoked."
     ),
     inputs=(),

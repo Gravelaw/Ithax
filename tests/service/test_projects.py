@@ -130,7 +130,8 @@ def test_a_project_of_a_spec_5_domain_starts_empty_and_validates(
     client: TestClient, domain: str
 ) -> None:
     """#445: ``POST /v1/projects`` takes spec 5's domains; each new model loads with no
-    issue, an empty model of its domain with the experiment ``base``, in days."""
+    error, an empty model of its domain (a system dynamics or agent one with the
+    experiment ``base``, in days)."""
     response = client.post("/v1/projects", json={"name": "New", "domain": domain})
     assert response.status_code == 200, response.text
     text = (Path(response.json()["path"]) / MODEL_FILE).read_text(encoding="utf-8")
@@ -140,7 +141,9 @@ def test_a_project_of_a_spec_5_domain_starts_empty_and_validates(
     pid = response.json()["id"]
     checked = client.post(f"/v1/projects/{pid}/validate")
     assert checked.status_code == 200, checked.text
-    assert checked.json()["issues"] == []
+    # An empty chain has nothing to run, as an empty process model has (review of #529).
+    expected = [("W204", "/models")] if domain == "chain" else []
+    assert [(issue["code"], issue["path"]) for issue in checked.json()["issues"]] == expected
     assert client.get(f"/v1/projects/{pid}/model").json()["model"] == model
 
 

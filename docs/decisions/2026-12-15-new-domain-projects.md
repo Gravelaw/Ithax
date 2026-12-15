@@ -22,7 +22,9 @@ an experiment with a `time_step` (spec 5); a `chain` needs `models` and `links`.
 3. `chain`: `models` and `links` empty; its members are set with `PUT .../model`, since
    the edit kinds work on a model's components, not a chain's members.
 4. Each keeps `run` `{target: "local", fidelity: "standard"}`, as the other defaults do,
-   and each loads with no issue.
+   and each loads with no error. The empty chain has W204 at `/models`, as an empty process
+   model has: a run of it would end `done` with no member and no results, so the warning
+   says so before it runs (review of #529, option (a)).
 5. The edit kinds are unchanged: they build a system dynamics or agent model's components.
    `set_parameter` has no `unit`, so a rate parameter (`1/d`) cannot yet be made by edits;
    a transition takes a literal rate meanwhile. This is reported, not changed, here.
