@@ -636,3 +636,12 @@ button {
 .build-buttons {
   margin-top: var(--space-3);
 }
+
+/* A screen, or the interface, that failed to draw (issue 535). */
+.screen-failed {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 44rem;
+  padding: var(--space-6);
+  justify-items: start;
+}

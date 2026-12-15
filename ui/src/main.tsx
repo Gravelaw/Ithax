@@ -11,21 +11,30 @@ import { createRoot } from "react-dom/client";
 import { ApiClient } from "./api/client";
 import { takeToken } from "./api/token";
 import { Boot, NoToken } from "./app/Boot";
+import { RootBoundary } from "./app/ErrorBoundary";
 import { installTheme } from "./theme/tokens";
 
 installTheme(document);
 const token = takeToken({ location, history, storage: () => window.sessionStorage });
 const container = document.getElementById("root");
 if (container === null) throw new Error("index.html has no #root");
-createRoot(container).render(
+// An error no boundary catches is logged; the root's boundary catches every other one, so
+// a failure shows a message, never a blank page (issue 535).
+createRoot(container, {
+  onUncaughtError: (error, info) => {
+    console.error("Ithax: an error no boundary caught.", error, info.componentStack);
+  },
+}).render(
   <StrictMode>
-    {token === null ? (
-      <NoToken />
-    ) : (
-      <Boot
-        client={new ApiClient({ origin: location.origin, token })}
-        root={document.documentElement}
-      />
-    )}
+    <RootBoundary reload={() => location.reload()}>
+      {token === null ? (
+        <NoToken />
+      ) : (
+        <Boot
+          client={new ApiClient({ origin: location.origin, token })}
+          root={document.documentElement}
+        />
+      )}
+    </RootBoundary>
   </StrictMode>,
 );
