@@ -25,7 +25,16 @@ from ithax.service.config import ServiceConfig
 from ithax.service.hardware import SETTINGS_FILE
 from processes import processes_naming
 from service.service_support import AUTH, BASE_URL, assert_error
-from service.test_runs import FINAL, folder_of, project, run_folder, shop, start, wait_state
+from service.test_runs import (
+    FINAL,
+    folder_of,
+    project,
+    run_folder,
+    shop,
+    start,
+    two_cafes,
+    wait_state,
+)
 
 FAKE_SSH = Path(__file__).resolve().parents[1] / "runs" / "fake_ssh.py"
 
@@ -137,6 +146,30 @@ def test_a_host_check_that_hangs_holds_up_no_other_request(
         assert not asking.is_alive() and answers == [422]
 
 
+def test_a_chain_member_s_host_check_holds_up_no_model_read(
+    config: ServiceConfig, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Review of #525: a chain's member is made in the project's hold, but its host check
+    runs outside it, so while a remote member's check hangs the project's model reads at
+    once; the member is then refused (E172) and the chain fails with it."""
+    monkeypatch.setattr(remote_module, "CHECK_TIMEOUT_S", 4.0)
+    chain = two_cafes()
+    chain["models"][0]["model"]["run"]["target"] = "remote"
+    with remote_client(config, monkeypatch, tmp_path / "host", "silent") as client:
+        pid = project(client, chain)
+        rid = start(client, pid, {})
+        deadline = time.monotonic() + 10
+        while not processes_naming("fake_ssh.py", "silent"):  # bound: the 10 s deadline
+            assert time.monotonic() < deadline
+            time.sleep(0.02)  # sleep: polling for the hanging check, with a deadline
+        began = time.monotonic()
+        assert client.get(f"/v1/projects/{pid}/model").status_code == 200
+        assert time.monotonic() - began < PROMPT_S
+        ended = wait_state(client, rid, *FINAL)
+        assert (ended["state"], ended["error"]["code"]) == ("failed", "E172")
+        assert ended["error"]["path"] == "/models/0/model/run/target"
+
+
 def counting_checks(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Each check of the host that reaches ``ssh``, by the adapter it was for."""
     made: list[str] = []
@@ -160,6 +193,43 @@ def test_the_host_is_checked_once_per_request(
     rid = start(remote, pid, {"experiment_id": "base", "target": "remote"})
     assert made == ["simpy"]
     assert wait_state(remote, rid, *FINAL)["state"] == "done"
+
+
+def test_each_remote_chain_member_has_its_own_host_check(
+    remote: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of #525: a chain's members are checked one by one, each when it is made, so a
+    host that went down or changed between members refuses the later one (E172), not its
+    transfer; the submit's check stood in for every member before."""
+    made = counting_checks(monkeypatch)
+    chain = two_cafes()
+    for member in chain["models"]:
+        member["model"]["run"]["target"] = "remote"
+    pid = project(remote, chain)
+    rid = start(remote, pid, {})
+    ended = wait_state(remote, rid, *FINAL)
+    assert ended["state"] == "done", ended["error"]
+    assert made == ["simpy", "simpy"]
+
+
+def test_a_remote_chain_member_is_reused_with_no_host_check(
+    remote: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of #525: the reuse check of a remote member is made with the host set, or it
+    refuses the member and nothing is reused; it reaches no host itself."""
+    chain = two_cafes()
+    for member in chain["models"]:
+        member["model"]["run"]["target"] = "remote"
+    pid = project(remote, chain)
+    first = start(remote, pid, {})
+    assert wait_state(remote, first, *FINAL)["state"] == "done"
+    made = counting_checks(monkeypatch)
+    again = start(remote, pid, {})
+    ended = wait_state(remote, again, *FINAL)
+    assert ended["state"] == "done", ended["error"]
+    reused, fed = ended["chain"]["members"]
+    assert (reused["reused"], fed["reused"]) == (True, False)
+    assert made == ["simpy"]  # the fed member's check only
 
 
 def test_a_run_refused_for_another_reason_never_reaches_the_host(

@@ -290,3 +290,107 @@ test("a Pareto search's run shows its front, every till on it (issue 400)", asyn
   ).toBeVisible();
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
 });
+
+test("the trials table sorts, filters, and Use puts a trial into the model (issue 268)", async ({
+  page,
+  service,
+}) => {
+  const pid = await openProject(
+    page,
+    service,
+    "Pareto tills",
+    example("benchmarks", "pareto_tills", "model.json"),
+  );
+  await run(page);
+  await done(page);
+  await page.getByRole("button", { name: "See the results" }).click();
+  const table = page.getByRole("table", { name: "All trials, in the order tried" });
+  await expect(table.getByRole("rowheader").first()).toHaveText("0 (starting values)");
+  // Sort by tills, most first.
+  await table.getByRole("button", { name: "tills" }).click();
+  await table.getByRole("button", { name: "tills" }).click();
+  await expect(table.getByRole("columnheader", { name: "tills" })).toHaveAttribute(
+    "aria-sort",
+    "descending",
+  );
+  await expect(table.locator("tbody tr").first().locator("td").first()).toHaveText("5");
+  // Filter by a value shown in a cell.
+  await page.getByRole("searchbox", { name: "Filter trials" }).fill("starting");
+  await expect(table.locator("tbody tr")).toHaveCount(1);
+  await page.getByRole("searchbox", { name: "Filter trials" }).fill("");
+  // Use: the trial's settings go into the model, one undo step the notice can undo.
+  const parameter = async () =>
+    (
+      (await service.api("GET", `/v1/projects/${pid}/model`)).body as {
+        model: { parameters: { tills: { value: number } } };
+      }
+    ).model.parameters.tills.value;
+  const before = await parameter();
+  const use = table
+    .locator("tbody tr")
+    .first()
+    .getByRole("button", { name: /^Use trial/ });
+  await expect(use).not.toHaveAttribute("aria-disabled", "true");
+  await use.click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "settings are in the model" }),
+  ).toHaveText(/tills 5\./);
+  await expect.poll(parameter).toBe(5);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(parameter).toBe(before);
+});
+
+test("Use writes a quantity variable as a time, and the model stays valid (review of PR 523)", async ({
+  page,
+  service,
+}) => {
+  const model = example("benchmarks", "machine_count", "model.json") as {
+    parameters: Record<string, unknown>;
+    components: { id: string; params: Record<string, unknown> }[];
+    experiments: Record<string, unknown>[];
+  };
+  // The search moves the service time, a quantity, and nothing else.
+  model.parameters = {
+    tills: { value: 2, type: "integer" },
+    service: { value: "1.5 min", type: "quantity", min: "1 min", max: "1.5 min" },
+  };
+  const till = model.components.find((item) => item.id === "till");
+  if (till) till.params.service = { dist: "exponential", mean: { $param: "service" } };
+  model.experiments = [
+    {
+      id: "base",
+      length: "20 h",
+      warmup: "1 h",
+      replications: 5,
+      seed: 12345,
+      search: { objective: "wait", budget: 3 },
+    },
+  ];
+  const pid = await openProject(page, service, "Quantity search", model);
+  await run(page);
+  await done(page);
+  await page.getByRole("button", { name: "See the results" }).click();
+  const table = page.getByRole("table", { name: "All trials, in the order tried" });
+  const use = table.getByRole("button", { name: "Use trial 1" });
+  await expect(use).not.toHaveAttribute("aria-disabled", "true");
+  await use.click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "settings are in the model" }),
+  ).toBeVisible();
+  // The notice shows the time in its unit, not as a bare number of seconds.
+  await expect(
+    page.getByRole("status").filter({ hasText: "settings are in the model" }),
+  ).toContainText(/service [\d.]+ (s|min)\./);
+  const read = async () =>
+    (await service.api("GET", `/v1/projects/${pid}/model`)).body as {
+      model: { parameters: { service: { value: unknown } } };
+    };
+  await expect
+    .poll(async () => String((await read()).model.parameters.service.value))
+    .toMatch(/^\d+(\.\d+)?(e-?\d+)? s$/);
+  // Valid: a plain number there would be E123 (issue 524 is the service's side of it).
+  const checked = (await service.api("POST", `/v1/projects/${pid}/validate`)).body as {
+    issues: { code: string }[];
+  };
+  expect(checked.issues.map((issue) => issue.code)).not.toContain("E123");
+});

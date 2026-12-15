@@ -1,0 +1,159 @@
+{
+  "format_version": "0.18",
+  "meta": {
+    "name": "Training feeds the shop",
+    "description": "Spec 5 acceptance row (#444): a system dynamics model of staff training feeds a process model. The training's final service time, 2 - trained after 30 d at 0.1/d, about 1.04 min, is the shop's mean service time."
+  },
+  "domain": "chain",
+  "models": [
+    {
+      "id": "training",
+      "experiment": "base",
+      "model": {
+        "format_version": "0.18",
+        "meta": {
+          "name": "Staff training"
+        },
+        "domain": "system_dynamics",
+        "time_unit": "d",
+        "parameters": {
+          "learning": {
+            "type": "number",
+            "value": 0.1
+          }
+        },
+        "components": [
+          {
+            "id": "untrained",
+            "type": "stock",
+            "params": {
+              "initial": "1"
+            }
+          },
+          {
+            "id": "trained",
+            "type": "stock",
+            "params": {
+              "initial": "0"
+            }
+          },
+          {
+            "id": "practice",
+            "type": "flow",
+            "params": {
+              "from": "untrained",
+              "to": "trained",
+              "rate": "$learning * untrained"
+            }
+          },
+          {
+            "id": "service_minutes",
+            "type": "auxiliary",
+            "params": {
+              "equation": "2 - trained"
+            }
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "30 d",
+            "time_step": "1 d",
+            "record_interval": "1 d"
+          }
+        ]
+      }
+    },
+    {
+      "id": "shop",
+      "experiment": "base",
+      "model": {
+        "format_version": "0.18",
+        "meta": {
+          "name": "Coffee shop"
+        },
+        "domain": "process",
+        "parameters": {
+          "tills": {
+            "value": 1,
+            "type": "integer",
+            "min": 1,
+            "max": 5
+          },
+          "service": {
+            "type": "quantity",
+            "value": "1.5 min"
+          }
+        },
+        "components": [
+          {
+            "id": "arrivals",
+            "type": "source",
+            "params": {
+              "interarrival": {
+                "dist": "exponential",
+                "mean": "2 min"
+              }
+            }
+          },
+          {
+            "id": "till",
+            "type": "server",
+            "params": {
+              "capacity": {
+                "$param": "tills"
+              },
+              "service": {
+                "dist": "exponential",
+                "mean": {
+                  "$param": "service"
+                }
+              }
+            }
+          },
+          {
+            "id": "exit",
+            "type": "sink",
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": "arrivals.out",
+            "to": "till.in"
+          },
+          {
+            "from": "till.out",
+            "to": "exit.in"
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "20 h",
+            "warmup": "1 h",
+            "replications": 3,
+            "seed": 12345
+          }
+        ],
+        "run": {
+          "target": "local",
+          "fidelity": "standard"
+        }
+      }
+    }
+  ],
+  "links": [
+    {
+      "from": {
+        "model": "training",
+        "metric": "service_minutes.value.final"
+      },
+      "to": {
+        "model": "shop",
+        "parameter": "service"
+      },
+      "unit": "min"
+    }
+  ]
+}
