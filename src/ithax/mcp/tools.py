@@ -636,7 +636,11 @@ CREATE_MODEL = ToolSpec(
         "results are measured over length minus warmup. domain is 'process' (the default, "
         "simulation) or "
         "'optimization', which starts a mathematical model with no variables or "
-        "constraints instead (it does not run until it has a variable: E179); a model's "
+        "constraints instead (it does not run until it has a variable: E179), or one of "
+        "spec 5's: 'system_dynamics' (stocks, flows and auxiliaries; experiment base of "
+        "100 d at a 0.25 d step), 'agent' (populations and transitions; base of 100 d at "
+        "a 1 d step, 30 replications) or 'chain' (member models and links, set with "
+        "PUT /v1/projects/{project_id}/model); a model's "
         "domain cannot be changed by edits. Then read the "
         "model with get_model and build it with edit_model; the user sees it on the canvas."
     ),
@@ -650,7 +654,8 @@ CREATE_MODEL = ToolSpec(
         Input(
             "domain",
             "text",
-            "'process' (the default) or 'optimization'; leave out for a process model.",
+            "'process' (the default), 'optimization', 'system_dynamics', 'agent' or "
+            "'chain'; leave out for a process model.",
         ),
     ),
     example_arguments={"name": "Coffee shop"},

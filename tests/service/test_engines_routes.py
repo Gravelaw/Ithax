@@ -187,3 +187,38 @@ def test_a_population_names_the_setting_its_measures_come_from(client: TestClien
     assert population["metrics_from"] == "states"
     assert population["metrics"] == []
     assert client.get("/v1/schema/components/server").json()["metrics_from"] is None
+
+
+@pytest.mark.parametrize(
+    ("component_type", "domain", "engine"),
+    [
+        ("stock", "system_dynamics", "pysd"),
+        ("flow", "system_dynamics", "pysd"),
+        ("auxiliary", "system_dynamics", "pysd"),
+        ("population", "agent", "mesa"),
+        ("transition", "agent", "mesa"),
+    ],
+)
+def test_spec_5_s_component_types_are_served(
+    client: TestClient, component_type: str, domain: str, engine: str
+) -> None:
+    """#445: ``GET /v1/schema/components/{type}`` serves the new types, with the keys every
+    type has, ``metrics_from`` among them."""
+    response = client.get(f"/v1/schema/components/{component_type}")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["type"], body["domain"], body["engine"]) == (component_type, domain, engine)
+    assert set(body) == {
+        "type",
+        "domain",
+        "engine",
+        "description",
+        "inputs",
+        "outputs",
+        "outputs_from",
+        "inputs_from",
+        "settings",
+        "metrics",
+        "metrics_from",
+    }
+    assert body["metrics_from"] == ("states" if component_type == "population" else None)

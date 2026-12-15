@@ -124,6 +124,35 @@ def test_an_optimization_project_starts_empty_with_e179(client: TestClient) -> N
     assert [(issue["code"], issue["path"]) for issue in validate(text)] == [("E179", "/variables")]
 
 
+@pytest.mark.parametrize("domain", ["system_dynamics", "agent", "chain"])
+def test_a_project_of_a_spec_5_domain_starts_empty_and_validates(
+    client: TestClient, domain: str
+) -> None:
+    """#445: ``POST /v1/projects`` takes spec 5's domains; each new model loads with no
+    issue, an empty model of its domain with the experiment ``base``, in days."""
+    response = client.post("/v1/projects", json={"name": "New", "domain": domain})
+    assert response.status_code == 200, response.text
+    text = (Path(response.json()["path"]) / MODEL_FILE).read_text(encoding="utf-8")
+    model = json.loads(text)
+    assert model == default_model("New", domain)  # type: ignore[arg-type]
+    assert model["domain"] == domain and model["format_version"] == FORMAT_VERSION
+    pid = response.json()["id"]
+    checked = client.post(f"/v1/projects/{pid}/validate")
+    assert checked.status_code == 200, checked.text
+    assert checked.json()["issues"] == []
+    assert client.get(f"/v1/projects/{pid}/model").json()["model"] == model
+
+
+def test_the_spec_5_defaults(client: TestClient) -> None:
+    assert default_model("S", "system_dynamics")["experiments"] == [
+        {"id": "base", "length": "100 d", "time_step": "0.25 d", "record_interval": "1 d"}
+    ]
+    assert default_model("A", "agent")["experiments"] == [
+        {"id": "base", "length": "100 d", "time_step": "1 d", "replications": 30}
+    ]
+    assert (default_model("C", "chain")["models"], default_model("C", "chain")["links"]) == ([], [])
+
+
 def test_domain_process_is_the_default(client: TestClient) -> None:
     explicit = client.post("/v1/projects", json={"name": "A", "domain": "process"}).json()
     model = json.loads((Path(explicit["path"]) / MODEL_FILE).read_text(encoding="utf-8"))
