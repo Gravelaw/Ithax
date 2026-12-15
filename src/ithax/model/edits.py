@@ -89,7 +89,7 @@ _FIELDS: dict[str, tuple[dict[str, str], dict[str, str]]] = {
     "disconnect": ({"from": _TEXT}, {}),
     "set_parameter": (
         {"id": _TEXT},
-        {"value": _ANY, "type": _ANY, "min": _ANY, "max": _ANY},
+        {"value": _ANY, "type": _ANY, "unit": _ANY, "min": _ANY, "max": _ANY},
     ),
     "remove_parameter_field": ({"id": _TEXT, "field": _TEXT}, {}),
     "remove_parameter": ({"id": _TEXT}, {}),
@@ -645,10 +645,15 @@ def _disconnect(model: Model, edit: Mapping[str, Any], _types: object) -> None:
     connections[:] = [item for item in connections if not _is_from(item, edit["from"])]
 
 
+# The fields ``set_parameter`` sets: a parameter's ``unit`` (spec 5 "Parameters", format
+# 0.17) since #530, which raises an older file's minor as other later keys do.
+_PARAMETER_FIELDS = ("value", "type", "unit", "min", "max")
+
+
 def _set_parameter(model: Model, edit: Mapping[str, Any], _types: object) -> None:
     ident = edit["id"]
     parameters = _mapping(model, "parameters")
-    fields = {name: edit[name] for name in ("value", "type", "min", "max") if name in edit}
+    fields = {name: edit[name] for name in _PARAMETER_FIELDS if name in edit}
     if ident not in parameters and not ("value" in fields and "type" in fields):
         raise _Rejected(
             f"The model has no parameter '{ident}', and a new parameter needs both "
@@ -664,18 +669,18 @@ def _set_parameter(model: Model, edit: Mapping[str, Any], _types: object) -> Non
     entry.update(copy.deepcopy(fields))
 
 
-# The fields of a parameter that may be removed: its bounds (#262). `value` and `type` are
-# what a parameter is.
-_PARAMETER_BOUNDS = ("min", "max")
+# The fields of a parameter that may be removed: its bounds (#262) and its unit (#530).
+# `value` and `type` are what a parameter is.
+_PARAMETER_BOUNDS = ("min", "max", "unit")
 
 
 def _remove_parameter_field(model: Model, edit: Mapping[str, Any], _types: object) -> None:
-    """Removes a parameter's ``min`` or ``max`` (#262)."""
+    """Removes a parameter's ``min``, ``max`` (#262) or ``unit`` (#530)."""
     ident, field = edit["id"], edit["field"]
     if field not in _PARAMETER_BOUNDS:
         raise _Rejected(
             f"'{field}' is not a field of a parameter that can be removed.",
-            "Name min or max; a parameter keeps its value and type.",
+            "Name min, max or unit; a parameter keeps its value and type.",
         )
     entry = _parameters(model).get(ident)
     if entry is None:

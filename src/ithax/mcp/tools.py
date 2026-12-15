@@ -732,8 +732,9 @@ EDIT_MODEL = ToolSpec(
         "into the component's params such as /service/mean, and remove_setting {id, path}; "
         "connect {from, to} and "
         "disconnect {from}, naming ports such as 'arrivals.out' and 'till.in'; "
-        "set_parameter {id, value?, type?, min?, max?}, remove_parameter_field {id, field} "
-        "(min, max) and remove_parameter {id}, a "
+        "set_parameter {id, value?, type?, unit?, min?, max?} (unit such as 1/d for a "
+        "rate), remove_parameter_field {id, field} "
+        "(min, max, unit) and remove_parameter {id}, a "
         'setting using a parameter as {"$param": "<id>"}; '
         "set_experiment {id, and any experiment fields such as length, warmup, "
         "replications, seed, search}, where length includes the warmup (results cover "
@@ -748,8 +749,8 @@ EDIT_MODEL = ToolSpec(
         "ui}; set_label {id, label}. "
         "get_schema gives each block type's settings. A batch that applies is saved and "
         "returns "
-        "{model, revision, issues}: the issues are the checks made on loading the model, "
-        "errors to fix before a run and warnings to read; with an error the result is "
+        "{model, revision, issues}: the issues are loading's checks, errors to fix before "
+        "a run and warnings to read; with an error the result is "
         "marked as an error, though the batch is still saved. validate_model adds the "
         "engine's own check. An edit that cannot be applied (an unknown or duplicate "
         "component id, an unknown type, parameter or experiment, a path whose parent does "
@@ -758,9 +759,8 @@ EDIT_MODEL = ToolSpec(
         "changed the model meanwhile nothing is applied, and the refusal, E181, carries the "
         "current model and revision. Randomness is set by an "
         "experiment's seed (set_experiment), never per component; each component draws "
-        "from its own stream. The example: two servers sharing a pool of two staff on a "
-        "daily rota; the night shift is split at the period end (22 h to 24 h, 0 h to 6 h), "
-        "since no shift crosses it."
+        "from its own stream. The example: two servers share a pool of two staff on a daily "
+        "rota; the night shift is split at the period end, since no shift crosses it."
     ),
     inputs=(
         _PROJECT_ID,
