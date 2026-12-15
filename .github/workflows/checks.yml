@@ -81,9 +81,10 @@ jobs:
       - run: npm run check
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      # A failed test keeps its screenshot and trace in test-results/, uploaded below, so a
-      # failure that does not repeat still shows its cause (#516).
-      - run: npx playwright test --trace retain-on-failure
+      # The later --trace wins over the script's own, so a failed test keeps its screenshot and
+      # trace in test-results/, uploaded below: a failure that does not repeat still shows its
+      # cause (#516).
+      - run: npm run e2e -- --trace retain-on-failure
         env:
           ITHAX_PYTHON: python
       - uses: actions/upload-artifact@v4
