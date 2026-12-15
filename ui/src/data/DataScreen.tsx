@@ -57,8 +57,8 @@ import {
   components,
   issueComponent,
   issueSetting,
-  placeWords,
   settingEdit,
+  settingPlaceWords,
   TIME_UNITS,
 } from "../canvas/model";
 import { own } from "../canvas/own";
@@ -117,7 +117,7 @@ export function targetsOf(model: Model, types: Record<string, ComponentType>): T
       found.push({
         key: `${component.id}/${path.join("/")}`,
         id: component.id,
-        setting: placeWords(component.params ?? {}, path),
+        setting: settingPlaceWords(component.params ?? {}, path),
         path,
         work: WORK_TIMES.some(([type, name]) => type === component.type && name === path[0]),
         dimension: setting.dimension ?? "time",

@@ -24,7 +24,7 @@
  * Every lookup by a name the model holds reads own properties only (`own.ts`).
  */
 import type { Model } from "../api/types";
-import { placeWords, pointer, shown } from "./model";
+import { placeWords, pointer, settingPlaceWords, shown } from "./model";
 import { hasOwn, own, record, setOwn } from "./own";
 
 /** Where an item lives in the model. */
@@ -664,7 +664,7 @@ export function fieldName(path: string, root: unknown): string {
     .map((part) => part.replace(/~1/g, "/").replace(/~0/g, "~"));
   if (at.length === 0) return "value";
   return at[0] === "params" && at.length > 1
-    ? placeWords(own(root, "params"), at.slice(1))
+    ? settingPlaceWords(own(root, "params"), at.slice(1))
     : placeWords(root, at);
 }
 

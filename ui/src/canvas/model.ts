@@ -209,13 +209,30 @@ export function singular(name: string): string {
 
 /**
  * A place in `root` in plain words, not a JSON pointer (issue 264, M10-53): its parts from
- * the innermost out, joined by "of", as "mean of service". The first part, a setting's
- * name, is in words; an entry of a list `root` holds by its place, "capacity of shift 1";
- * any other key as written, since a user may have named it ("2 of parts"). Where `root`
- * holds nothing there, a number is read as a place. The pointer
- * stays `pointer(segments)`.
+ * the innermost out, joined by "of", as "unit_cost of tables". An entry of a list `root`
+ * holds is named by its place, "capacity of shift 1"; every key is as written, since a user
+ * may have named it ("product_types of sets", "2 of parts"). Where `root` holds nothing
+ * there, a number is read as a place. The pointer stays `pointer(segments)`. A block's
+ * settings, whose first part is a name from the component type, use `settingPlaceWords`.
  */
 export function placeWords(root: unknown, segments: readonly (string | number)[]): string {
+  return wordsOf(root, segments, false);
+}
+
+/**
+ * `placeWords` within a block's `params`: the first part is a setting's name from the
+ * component type, so it is put in words ("time to repair"); every later key is as written
+ * (three reviews of pull request 521).
+ */
+export function settingPlaceWords(params: unknown, segments: readonly (string | number)[]): string {
+  return wordsOf(params, segments, true);
+}
+
+function wordsOf(
+  root: unknown,
+  segments: readonly (string | number)[],
+  settingFirst: boolean,
+): string {
   const parts: string[] = [];
   let here = root;
   segments.forEach((segment, at) => {
@@ -226,7 +243,7 @@ export function placeWords(root: unknown, segments: readonly (string | number)[]
     const listed = Array.isArray(here) || here === undefined || here === null;
     if (listed && list !== undefined && /^\d+$/.test(text)) {
       parts[parts.length - 1] = `${singular(list)} ${Number(text) + 1}`;
-    } else parts.push(at === 0 ? text.replace(/_/g, " ") : text);
+    } else parts.push(at === 0 && settingFirst ? text.replace(/_/g, " ") : text);
     here = valueAt(here, [segment]);
   });
   return parts.reverse().join(" of ");
@@ -237,7 +254,7 @@ export function settingWords(
   component: { id: string; params?: unknown },
   segments: readonly (string | number)[],
 ): string {
-  return `${placeWords(component.params, segments)} of ${component.id}`;
+  return `${settingPlaceWords(component.params, segments)} of ${component.id}`;
 }
 
 /** JSON Pointer tokens (RFC 6901). */
