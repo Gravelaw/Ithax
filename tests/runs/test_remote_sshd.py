@@ -20,13 +20,16 @@ import sys
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
+import pyarrow.parquet as pq
 import pytest
 from dummy_adapters import RUN_RECORD, DummyAdapter, IssueAdapter, SlowAdapter
 from test_local_target import coffee_shop, file_bytes, log_text
 
 import ithax
 from ithax.engines.adapter import EngineAdapter
+from ithax.engines.registry import installed_adapters
 from ithax.runs.remote import RemoteHost, RemoteRun, RemoteTarget, Ssh
 from ithax.runs.targets import LocalTarget, RunRefused
 
@@ -34,6 +37,7 @@ pytestmark = pytest.mark.remote
 
 SSHD = shutil.which("sshd") or "/usr/sbin/sshd"
 HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
 
 
 def free_port() -> int:
@@ -168,3 +172,49 @@ def test_an_unknown_host_key_is_refused_with_e172(ssh_config: Path, tmp_path: Pa
     with pytest.raises(RunRefused) as refused:
         target(strange, tmp_path, DummyAdapter()).create(remote_file(), "base")
     assert refused.value.issues[0].code == "E172"
+
+
+# --- M23's adapters on the remote target (spec 5 acceptance row; #446) ---------------------
+
+
+def stepped_case(case: str) -> dict[str, Any]:
+    """A spec 5 benchmark, the agent one cut to 4 replications: results equal to a local
+    run need only the same seed and engine, not the benchmark's 100."""
+    document: dict[str, Any] = json.loads(
+        (ROOT / "benchmarks" / "spec_5" / case / "model.json").read_text(encoding="utf-8")
+    )
+    if document["domain"] == "agent":
+        document["experiments"][0]["replications"] = 4
+    return document
+
+
+@pytest.mark.parametrize(
+    ("case", "engine"),
+    [("sir_system_dynamics", "pysd"), ("sir_agents", "mesa")],
+    ids=["system dynamics", "agent"],
+)
+def test_each_m23_adapter_runs_on_the_remote_target_as_it_runs_here(
+    ssh_config: Path, tmp_path: Path, case: str, engine: str
+) -> None:
+    """Spec 5 "Every new adapter runs on the `remote` target", for M23's adapters (#446):
+    the same model, run here and on the sshd host, gives the same summary and tables."""
+    adapter = installed_adapters()[engine]
+    document = stepped_case(case)
+    here = LocalTarget(tmp_path / "here", adapters={engine: adapter})
+    local = here.create(file_bytes(document), "base")
+    assert local.execute() == "done", log_text(local)
+    document["run"] = {"target": "remote", "fidelity": "standard"}
+    run = target(ssh_config, tmp_path, adapter).create(file_bytes(document), "base")
+    assert isinstance(run, RemoteRun)
+    assert run.execute() == "done", log_text(run)
+    manifest = json.loads((run.folder / "manifest.json").read_text(encoding="utf-8"))
+    assert (manifest["target"], manifest["engine"]["name"]) == ("remote", engine)
+    summary = json.loads((run.folder / "summary.json").read_text(encoding="utf-8"))
+    expected = json.loads((local.folder / "summary.json").read_text(encoding="utf-8"))
+    assert summary == expected
+    tables = sorted(path.name for path in (run.folder / "tables").iterdir())
+    assert tables == sorted(path.name for path in (local.folder / "tables").iterdir())
+    for name in tables:
+        assert pq.read_table(run.folder / "tables" / name).equals(
+            pq.read_table(local.folder / "tables" / name)
+        ), name
