@@ -209,6 +209,13 @@ def test_each_m23_adapter_runs_on_the_remote_target_as_it_runs_here(
     assert run.execute() == "done", log_text(run)
     manifest = json.loads((run.folder / "manifest.json").read_text(encoding="utf-8"))
     assert (manifest["target"], manifest["engine"]["name"]) == ("remote", engine)
+    # It ran on the host (review of #526): PySD and Mesa leave no run record with a pid, so
+    # the results' arrival over ssh and the host's run folder, made and then emptied, show
+    # that the worker did not run here.
+    assert "remote results received" in log_text(run)
+    host = tmp_path / "host"
+    assert list(host.iterdir()) == [host / run.run_id]
+    assert list((host / run.run_id).iterdir()) == []
     summary = json.loads((run.folder / "summary.json").read_text(encoding="utf-8"))
     expected = json.loads((local.folder / "summary.json").read_text(encoding="utf-8"))
     assert summary == expected
