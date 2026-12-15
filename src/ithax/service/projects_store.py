@@ -80,6 +80,18 @@ def utc_now() -> str:
     return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
+def edited_at(folder: Path) -> str | None:
+    """When ``folder``'s model was last saved, as ``utc_now`` writes a time: the
+    modification time of its ``model.json``, or ``None`` when it cannot be read (#265)."""
+    try:
+        stamp = (folder / MODEL_FILE).stat().st_mtime
+    except OSError:
+        return None
+    return (
+        datetime.fromtimestamp(stamp, UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    )
+
+
 def default_model(name: str, domain: Domain) -> dict[str, Any]:
     """The model of a project created without a template (spec 3 "Endpoints" notes)."""
     model: dict[str, Any] = {"format_version": FORMAT_VERSION, "meta": {"name": name}}
@@ -276,12 +288,22 @@ class ProjectRegistry:
     ) -> dict[str, Any]:
         """A project as the API shows it; ``record`` ``None`` for one that cannot be
         read, which is ``available`` ``false``. ``note`` gives ``opened``, ``template`` and
-        ``lesson_step``, each ``null`` when unknown (#97)."""
+        ``lesson_step``, each ``null`` when unknown (#97); ``edited`` is ``edited_at`` once
+        the model has been saved since the project was made, else ``null`` (#265)."""
         noted = {field: (note or {}).get(field) for field in NOTE_FIELDS}
         if record is None or record.id != pid:
             empty: dict[str, Any] = dict.fromkeys(_FIELDS)
-            return {**empty, "id": pid, "path": str(folder), "available": False, **noted}
-        return {**asdict(record), "path": str(folder), "available": True, **noted}
+            return {
+                **empty,
+                "id": pid,
+                "path": str(folder),
+                "available": False,
+                **noted,
+                "edited": None,
+            }
+        # Revision 0 is the model as the project was made: not yet edited (review of #520).
+        edited = edited_at(folder) if record.model_revision > 0 else None
+        return {**asdict(record), "path": str(folder), "available": True, **noted, "edited": edited}
 
     def entries(self) -> list[dict[str, Any]]:
         """Every registered project, in the order registered."""

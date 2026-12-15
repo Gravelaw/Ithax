@@ -118,8 +118,9 @@ def responses(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Js
             "post-projects", client.post("/v1/projects", json={"name": "Shop", "domain": "process"})
         )
         pid = project["id"]
-        ok("get-projects", client.get("/v1/projects"))
         ok("put-model", client.put(f"/v1/projects/{pid}/model", content=json.dumps(model)))
+        # After a save, so the list records `edited` as a project once edited has it (#265).
+        ok("get-projects", client.get("/v1/projects"))
         ok("get-model", client.get(f"/v1/projects/{pid}/model"))
         ok("post-validate", client.post(f"/v1/projects/{pid}/validate"))
         ok("get-data", client.get(f"/v1/projects/{pid}/data"))

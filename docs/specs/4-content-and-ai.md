@@ -1,6 +1,6 @@
 # Spec 4: Content, Learning and AI Access
 
-> Version 1.10 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.11 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 This spec covers what makes the tool usable by non-experts: ready-made templates, lessons, findings in plain language, and an MCP server so any assistant can build and run models.
 
@@ -225,7 +225,7 @@ Each tool calls the spec 3 API and returns its response. Inputs and outputs are 
 | --- | --- | --- | --- |
 | `list_templates` | none | Array of `template.json`, each with at least `{id, title, summary}` | `GET /v1/templates` |
 | `get_schema` | optional `component_type` | The JSON Schema, or one component type's settings, ports and description | `GET /v1/schema` or `GET /v1/schema/components/{type}` |
-| `list_projects` | none | Array of `{id, name, created, layout_version, model_revision, path, available, opened, template, lesson_step}`, as spec 3 lists projects; `id` is the `project_id` the other tools take | `GET /v1/projects` |
+| `list_projects` | none | Array of `{id, name, created, layout_version, model_revision, path, available, opened, template, lesson_step, edited}`, as spec 3 lists projects; `id` is the `project_id` the other tools take | `GET /v1/projects` |
 | `create_model` | `name`, optional `template_id`, optional `domain` | The new project, as `list_projects` lists it; its `id` is the `project_id` the other tools take | `POST /v1/projects` |
 | `rename_project` | `project_id`, `name` | The project, as `list_projects` lists it; only its name changes | `PATCH /v1/projects/{pid}` |
 | `remove_project` | `project_id` | `{id, path}`; the folder and its files are kept | `POST /v1/projects/{pid}/remove` |
@@ -361,3 +361,4 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-12-06, `pool_use` wording (#425, M21): a busy pool used by one server says "{server} waits for its units". Version 1.8.
 - 2026-12-06, a search's metric in words (#419, M21): `optimization_result` names a search's objective metric as Results does, "the average wait at till", not by its id; `ithax.findings.display` keeps the interface's statistic words, a test keeping the two equal. Version 1.9.
 - 2026-12-14, the edit kinds (#262, M21; review of PR #499): "Tools" (Inputs) no longer counts spec 3's edit kinds, which the removing edits made nineteen; `edits` is declared from spec 3's table, so the count was the table's. Version 1.10.
+- 2026-12-15, a last-edited time (#265, M21): `list_projects`, `create_model` and `rename_project` give `edited` too, when the model was last saved, `null` until it is saved after the project is made (spec 3 `GET /v1/projects`). Version 1.11.

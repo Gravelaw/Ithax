@@ -26,6 +26,7 @@ function project(id: string, name: string, available = true): Project {
     opened: null,
     template: null,
     lesson_step: null,
+    edited: null,
   };
 }
 
@@ -129,6 +130,38 @@ describe("Home", () => {
     const names = [...recent.querySelectorAll(".project .subheading")].map((n) => n.textContent);
     expect(names).toEqual(["Newest", "Old", "Never opened"]);
     expect(within(recent).getByText(/^Last opened 12 Nov 2026/)).toBeVisible();
+  });
+
+  it("orders by the later of last opened and last edited, and says both (issue 265)", async () => {
+    const used = (id: string, name: string, opened: string | null, edited: string | null) => ({
+      ...project(id, name),
+      opened,
+      edited,
+    });
+    const fake = service([
+      used("a", "Opened lately", "2026-11-12T10:00:00Z", "2026-11-09T10:00:00Z"),
+      used("b", "Edited lately", "2026-11-10T10:00:00Z", "2026-11-13T09:30:00Z"),
+      used("c", "Edited only", null, "2026-11-11T10:00:00Z"),
+      used("d", "Neither", null, null),
+    ]);
+    renderHome(fake.client());
+    const recent = await screen.findByRole("region", { name: "Recent projects" });
+    await within(recent).findByText("Edited lately");
+    const names = [...recent.querySelectorAll(".project .subheading")].map((n) => n.textContent);
+    expect(names).toEqual(["Edited lately", "Opened lately", "Edited only", "Neither"]);
+    expect(
+      within(recent).getByText(/^Edited 13 Nov 2026, .* · last opened 10 Nov 2026/),
+    ).toBeVisible();
+    expect(within(recent).getByText(/^Edited 11 Nov 2026, [0-9:]+$/)).toBeVisible();
+  });
+
+  it("says a project just made was created, not edited (review of pull request 520)", async () => {
+    // As the service lists one: `edited` stays null until the model is saved after it is made.
+    const made = { ...project("a", "Just made"), created: "2026-11-14T08:00:00.000Z" };
+    renderHome(service([made]).client());
+    const recent = await screen.findByRole("region", { name: "Recent projects" });
+    expect(await within(recent).findByText("Created 14 Nov 2026")).toBeVisible();
+    expect(within(recent).queryByText(/Edited/)).toBeNull();
   });
 
   it("hands an opened project to onOpen, which notes the time (#97)", async () => {
