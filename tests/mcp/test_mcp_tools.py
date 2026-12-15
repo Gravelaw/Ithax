@@ -474,3 +474,14 @@ def test_a_call_without_arguments_is_a_call_with_none(folders: tuple[Path, Path]
         run(check, client)
     finally:
         stub.stop()
+
+
+def test_create_model_offers_the_domains_an_assistant_can_build() -> None:
+    """#445, review of #529: ``create_model`` names spec 5's ``system_dynamics`` and
+    ``agent``, which ``edit_model`` builds, and not ``chain``, whose members no tool can set
+    yet; it names no spec an assistant cannot read."""
+    tool = tool_named("create_model")
+    [domain] = [item for item in tool.inputs if item.name == "domain"]
+    for text in (tool.summary, domain.description):
+        assert "'system_dynamics'" in text and "'agent'" in text
+        assert "chain" not in text and "spec " not in text

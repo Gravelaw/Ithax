@@ -1,6 +1,6 @@
 # Spec 5: Systems and Design Optimization
 
-> Version 0.11 · detailed from the spec 5 research session and its council (#104); the ten owner decisions' defaults applied on 2026-11-18 · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
+> Version 0.12 · detailed from the spec 5 research session and its council (#104); the ten owner decisions' defaults applied on 2026-11-18 · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
 
 Phase 2 adds four more ways of modelling and one layer above all engines: design optimization. That layer is what later lets a user optimize a machine across several kinds of physics.
 
@@ -198,11 +198,11 @@ From `spec-5-reliability.md`; M24. **Proposed** for the calculators' home and en
   - `links`: an array of `{from: {model, metric}, to: {model, parameter}, unit?}`. `metric` is a metric of the upstream member with its statistic (`cycle.value.final`, `till.utilization`), whose mean across replications is passed (a link names no statistic: in Phase 2 the mean is implied, and a deterministic run's mean is its one value); `parameter` is a parameter of the downstream member, fed by one link only, set by none of its scenarios and varied by no `search` of its experiment, which would replace the linked value (E422).
   - Fit (E152): a plain-number metric feeds a `number` parameter, a time metric a time `quantity`, a rate metric a rate `quantity`. A plain-number metric (every system dynamics and agent measure but `time_of_max`) feeds a `quantity` through the link's `unit`, one of spec 1's units, in which the number is read. A metric that has its own unit takes no `unit`. An `integer` parameter takes no mean.
   - A link's `unit` that is not one of spec 1's units, text or not, `null` included, is E152; a link with no unit leaves the key out.
-  - Until chain runs are built (#444), a chain loads and validates, each member through its own adapter, issues under `/models/<i>/model`; a run of a chain is refused with E102 at `/domain`, since no engine runs the domain `chain`.
+  - A chain loads and validates, each member through its own adapter, issues under `/models/<i>/model`. It runs only as a chain run, which the service starts from `POST /v1/projects/{pid}/runs` with no `experiment_id` or `target` (spec 3); a chain file given to a run target directly is E102 at `/domain`, since no engine runs the domain `chain`.
   - Links are objects, not dotted names, so they give no word a fixed meaning and nothing is reserved under E112 (`docs/decisions/2026-12-06-chain-files.md`).
 - The downstream `manifest.json` gains `chain_inputs`: each upstream run id, model SHA-256, metric, statistic and value. An upstream run is reused when its model and experiment are unchanged.
   - The run manager (#444, `ithax.runs.chain`): a chain run is a run folder of its own, holding the chain file, whose manifest names the engine `chain`, no experiment, and a `chain` record listing the members in order, each with its experiment, run id and whether it was reused. Before a member runs, each parameter a link feeds is set, in a copy of the member's model file, to the upstream mean: as `"<value> <unit>"` for a `quantity` (the link's `unit`, or the summary's `s` or `1/s`), as the number for a `number`. A member with no link into it is reused when a `done` run in the runs folder has the same file bytes and the same manifest record of what decides its results: the experiment, the engine and generator versions, Ithax's version, the format, every `data` file's digest, the fidelity and a search's optimizer. A member's refusal or failure fails the chain with that member's issue at its place under `/models/<i>/model`, its message prefixed with the member's id; a cancel reaches the running member, and a member created after the cancel never starts. Any other error of the chain run ends it `failed` with E190. An upstream summary with no finite mean for a link's metric, or that cannot be read, fails the chain with E422 (`docs/decisions/2026-12-15-chain-runs.md`).
-  - Until the service runs chains (#444, `/v1` and MCP), a chain file sent to a run target is still E102 at `/domain`.
+  - The service (#444; `docs/decisions/2026-12-15-chain-service.md`): `/v1` shows the chain run with its `chain` record and lists each member as one of the project's runs; MCP's `get_run_status` shows the same (spec 3, spec 4). Each member reads the project's `data` files when the chain makes it, not when the chain starts, so a file imported between members reaches the later one (the reuse record's digests then differ). Stopping the service ends a running chain `failed` with E191, its running member too, as it ends a run (spec 3 "Runs outlive the interface"); the restart check runs before any chain of the project starts, as for a run.
 
 **Stepping together (Phase 3).** Two engines in step need a co-simulation master, which with step control, rollback or loop iteration is a numerical solver (rule 7). When it starts, it wraps a tool, libcosim through libcosimpy (MPL-2.0) first, after chaining has passed its acceptance row and the tool reproduces the note's two-mass benchmark. In the trial a Jacobi master with zero-order hold gained energy at every step tried, and a Gauss–Seidel one kept it.
 
@@ -310,6 +310,10 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 | Agent walkthroughs in the student and business-analyst roles (C1) build and run one model of each new domain | M29 | agent |
 
 ## Changes in this version
+
+2026-12-15, version 0.12, M23 (#444):
+
+- Chain runs in the service (#444): `/v1` and MCP start and show a chain run and list its members; stopping the service ends a chain with E191; each member reads the project's data when it is made (review of PR #525). The acceptance row "A chained model, system model feeding process model, runs from one file" passes (`tests/mcp/test_mcp_write_tools.py`, `tests/fixtures/chain_training_shop.json`).
 
 2026-12-15, version 0.11, M23 (#444):
 

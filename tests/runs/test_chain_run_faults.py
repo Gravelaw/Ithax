@@ -559,3 +559,83 @@ def test_a_chain_that_cannot_be_written_lets_go_of_its_lock(
         chain_run(tmp_path, chain_file())
     [folder] = [path for path in tmp_path.iterdir() if path.is_dir()]
     assert not (folder / LOCK_FILE).exists()
+
+
+# --- the service stopping ----------------------------------------------------------------
+
+
+def test_an_interrupted_running_chain_fails_with_e191_and_so_does_its_member(
+    tmp_path: Path,
+) -> None:
+    """Review of #519: the service stops a chain as it stops a run (``LocalRun.interrupt``)."""
+    target = LocalTarget(tmp_path, adapters={"dummy": SlowAdapter()})
+    run = chain_run(tmp_path, chain_file(), target)
+    thread = threading.Thread(target=run.execute)
+    thread.start()
+
+    def member() -> Path | None:
+        found = run.manifest["chain"]["members"][0]["run_id"]
+        return None if found is None else tmp_path / found
+
+    wait_for(lambda: (folder := member()) is not None and read_manifest(folder)["fraction"] > 0)
+    run.interrupt()
+    thread.join(timeout=10)
+    assert not thread.is_alive()
+    ended = read_manifest(run.folder)
+    assert (ended["state"], ended["error"]["code"]) == ("failed", "E191")
+    folder = member()
+    assert folder is not None and read_manifest(folder)["error"]["code"] == "E191"
+    assert run.manifest["chain"]["members"][1]["run_id"] is None
+    assert not (run.folder / LOCK_FILE).exists()
+
+
+def test_an_interrupted_queued_chain_fails_with_e191_and_runs_nothing(tmp_path: Path) -> None:
+    run = chain_run(tmp_path, chain_file())
+    run.interrupt()
+    assert (run.state, run.manifest["error"]["code"]) == ("failed", "E191")
+    assert run.execute() == "failed"
+    assert run.manifest["chain"]["members"][0]["run_id"] is None
+
+
+def test_a_finished_chain_is_not_interrupted(tmp_path: Path) -> None:
+    run = chain_run(tmp_path, chain_file())
+    assert run.execute() == "done"
+    run.interrupt()
+    assert run.state == "done" and "error" not in run.manifest
+
+
+def test_an_interrupt_while_a_member_is_reused_ends_the_chain_with_e191(tmp_path: Path) -> None:
+    raw = three_cafes()
+    chain_run(tmp_path, raw).execute()
+    holder: list[ChainRun] = []
+
+    class Interrupting(LocalTarget):
+        def result_record(self, *args: Any) -> dict[str, Any] | None:
+            holder[0].interrupt()
+            return super().result_record(*args)
+
+    run = chain_run(tmp_path, raw, Interrupting(tmp_path))
+    holder.append(run)
+    assert run.execute() == "failed"
+    assert run.manifest["error"]["code"] == "E191"
+
+
+def test_the_chain_tells_its_hook_of_each_state(tmp_path: Path) -> None:
+    seen: list[str] = []
+    loaded = load_text(chain_file())
+    assert loaded.model is not None
+    run = ChainRun(
+        LocalTarget(tmp_path),
+        chain_file(),
+        loaded.model,
+        now=now,
+        on_state=lambda chain, state: seen.append(f"{chain.run_id == run.run_id}:{state}"),
+    )
+    assert run.execute() == "done"
+    assert seen == ["True:running", "True:done"]
+
+
+def test_a_reused_run_cannot_be_interrupted(tmp_path: Path) -> None:
+    reused = chain_module._Finished("r", tmp_path)
+    reused.interrupt()
+    assert reused.state == "done"

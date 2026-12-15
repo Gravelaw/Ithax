@@ -1295,3 +1295,57 @@ def test_a_note_names_only_what_was_cut() -> None:
         "note": "This answer holds the first 50 of 51 constraints, in the model's order. "
         "GET /v1/runs/r/summary and the project's export hold every value.",
     }
+
+
+def test_a_chain_of_a_system_dynamics_model_feeding_a_process_model_runs_from_one_file(
+    client: ServiceClient, http: httpx2.Client
+) -> None:
+    """Spec 5 acceptance row (M23, #444): "A chained model, system model feeding process
+    model, runs from one file", end to end through ``/v1`` and the MCP tools, which show the
+    same chain run (parity)."""
+    chain = json.loads((ROOT / "tests" / "fixtures" / "chain_training_shop.json").read_text())
+
+    async def check(mcp_client: Client) -> None:
+        error, project = await call(mcp_client, "create_model", {"name": "Training and shop"})
+        assert not error
+        pid = project["id"]
+        put = http.put(f"/v1/projects/{pid}/model", json=chain)
+        assert put.status_code == 200, put.text
+        error, started = await call(mcp_client, "run_model", {"project_id": pid})
+        assert not error, started
+        rid = started["run_id"]
+        status = await finished(mcp_client, rid)
+        assert status["state"] == "done", status
+        assert status == http.get(f"/v1/runs/{rid}").json()
+        assert status["engine"]["name"] == "chain" and status["experiment_id"] is None
+        training, shop = status["chain"]["members"]
+        assert (training["id"], shop["id"]) == ("training", "shop")
+        # Each member is an ordinary run of the project, listed after the chain run.
+        listed = [run["run_id"] for run in http.get(f"/v1/projects/{pid}/runs").json()]
+        assert listed == [rid, training["run_id"], shop["run_id"]]
+        for member, engine in ((training, "pysd"), (shop, "simpy")):
+            error, member_status = await call(
+                mcp_client, "get_run_status", {"run_id": member["run_id"]}
+            )
+            assert not error and member_status["state"] == "done"
+            assert member_status["engine"]["name"] == engine
+            assert member_status == http.get(f"/v1/runs/{member['run_id']}").json()
+        # The shop's mean service time is the training's final service time, in minutes.
+        error, upstream = await call(mcp_client, "get_results", {"run_id": training["run_id"]})
+        assert not error
+        final = upstream["summary"]["scenarios"]["default"]["metrics"][
+            "service_minutes.value.final"
+        ]["mean"]
+        assert final == pytest.approx(2 - (1 - 0.9**30))
+        folder = Path(http.get("/v1/projects").json()[0]["path"]) / "runs"
+        manifest = json.loads((folder / shop["run_id"] / "manifest.json").read_text())
+        [given] = manifest["chain_inputs"]
+        assert (given["run_id"], given["value"], given["unit"]) == (
+            training["run_id"],
+            final,
+            "min",
+        )
+        model = json.loads((folder / shop["run_id"] / "model.json").read_text())
+        assert model["parameters"]["service"]["value"] == f"{final!r} min"
+
+    run(check, client)
