@@ -41,9 +41,23 @@ ENGINES = (InstalledEngine("mesa", ("agent",)),)
 
 @pytest.fixture(autouse=True)
 def _collector_restored() -> Iterator[None]:
-    """A model a test never releases leaves the collector frozen; undo it after each."""
+    """A model a test never releases leaves the collector frozen; each test starts and ends
+    with it unfrozen, whatever ran before on the same worker."""
+    gc.unfreeze()
     yield
     gc.unfreeze()
+
+
+def assert_not_frozen() -> None:
+    """Nothing is frozen beyond what the interpreter keeps itself. Python 3.12 moves some
+    of its own objects (375 here) into the permanent generation at every collection, which
+    ``gc.get_freeze_count`` counts, so a count of 0 would fail there (CI, review of PR
+    #509); the gate's freeze would leave every object alive, tens of thousands. The baseline
+    is the count once the collector is unfrozen and has collected."""
+    left = gc.get_freeze_count()
+    gc.unfreeze()
+    gc.collect()
+    assert left <= gc.get_freeze_count(), left
 
 
 PEOPLE = Population("people", 100, ("s", "i", "r"), {"s": 90, "i": 10})
@@ -232,7 +246,7 @@ def test_the_agents_are_out_of_the_collectors_reach_inside_a_walk(
     for calls, count in frozen:
         assert count >= min(calls, size) - CLOCK_AGENTS, (calls, count)
     assert model.release()
-    assert gc.get_freeze_count() == 0
+    assert_not_frozen()
 
 
 def test_release_frees_the_agents_without_a_collection() -> None:
@@ -259,7 +273,7 @@ def test_a_cancel_part_way_through_release_leaves_the_rest_to_the_collector() ->
     stop.set()
     assert not model.release()
     assert 0 < len(model.people) < 5000
-    assert gc.get_freeze_count() == 0
+    assert_not_frozen()
 
 
 def test_a_large_population_stops_within_a_second() -> None:
@@ -520,7 +534,7 @@ def test_a_run_frees_each_replication_s_model(
     run(tmp_path, loaded())
     assert len(kept) == 2
     assert all(model() is None for model in kept)
-    assert gc.get_freeze_count() == 0
+    assert_not_frozen()
 
 
 def test_an_error_in_a_run_leaves_the_collector_unfrozen(
@@ -533,7 +547,7 @@ def test_an_error_in_a_run_leaves_the_collector_unfrozen(
     monkeypatch.setattr(agent_adapter, "recorded", broken)
     with pytest.raises(RuntimeError, match="a failure in a step"):
         run(tmp_path, loaded())
-    assert gc.get_freeze_count() == 0
+    assert_not_frozen()
 
 
 class AfterFirst:
@@ -562,6 +576,29 @@ def test_a_run_cancelled_while_building_leaves_the_collector_unfrozen(
     engine_input["scenarios"][0]["populations"][0]["initial"] = {"susceptible": 5000}
     atomic_write(input_file, encode_json(engine_input))
     adapter.run(tmp_path, lambda _: None, AfterFirst(), 1)
-    assert gc.get_freeze_count() == 0
+    assert_not_frozen()
     with pytest.raises(FileNotFoundError):
         adapter.collect(tmp_path)
+
+
+def test_an_error_while_building_leaves_the_collector_unfrozen(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review of PR #509: any error while the agents are created, not only a cancel,
+    releases what was built; a ``MemoryError`` there left 82,437 objects frozen when the
+    handler caught ``Cancelled`` alone. It comes after the gate has frozen what is alive."""
+    created: list[int] = []
+
+    class Failing(wellmixed.Person):
+        def __init__(self, *arguments: Any) -> None:
+            created.append(1)
+            if len(created) == 2500:
+                raise MemoryError
+            super().__init__(*arguments)
+
+    monkeypatch.setattr(wellmixed, "Person", Failing)
+    people = Population("people", 3000, ("s", "i"), {"s": 3000})
+    with pytest.raises(MemoryError):
+        WellMixed([people], [], 1.0, agent_generator(1, 0))
+    assert len(created) == 2500
+    assert_not_frozen()
