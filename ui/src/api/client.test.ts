@@ -189,6 +189,27 @@ describe("ApiClient data routes (AKS-120)", () => {
     }
   });
 
+  it("sends the worksheet chosen, and keeps the worksheets a refusal names (issue 260)", async () => {
+    const refused = { ...errorBody("E184", "No worksheet 'X'.", []), sheets: ["Log", "Summary"] };
+    const service = new FakeService().answer("POST /v1/projects/p/data", refused, 400);
+    const result = await service
+      .client()
+      .importData("p", new Blob(["x"]), "a.xlsx", undefined, { sheet: "Summary" });
+    const sent = service.requests[0]?.body as FormData;
+    expect(sent.get("sheet")).toBe("Summary");
+    expect(result).toMatchObject({ kind: "refused", sheets: ["Log", "Summary"] });
+    // A `sheets` that is not a list of names is not taken.
+    const odd = new FakeService().answer(
+      "POST /v1/projects/p/data",
+      { ...errorBody("E189", "Bad.", []), sheets: ["Log", 2] },
+      400,
+    );
+    const plain = await odd.client().importData("p", new Blob(["x"]), "a.xlsx");
+    expect(plain.kind === "refused" && "sheets" in plain).toBe(false);
+    const none = odd.requests[0]?.body as FormData;
+    expect(none.has("sheet")).toBe(false);
+  });
+
   it("lists, removes and fits files at their documented paths", async () => {
     const service = new FakeService()
       .answer("GET /v1/projects/p/data", [])

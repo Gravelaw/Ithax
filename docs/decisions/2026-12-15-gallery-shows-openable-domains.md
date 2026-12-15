@@ -38,7 +38,7 @@ could not tell these templates apart.
 ## Consequences
 
 A student does not see the two spec 5 templates in the interface until #538. The gallery
-stays at Phase 1's ten. Spec 3 1.29 and spec 4 1.15 say so.
+stays at Phase 1's ten. Spec 3 1.31 and spec 4 1.15 say so.
 
 Not chosen: listing them with a spec 4 line saying the Canvas cannot draw them yet, since a
 lesson that opens on a misleading diagram teaches the wrong structure and the owner is

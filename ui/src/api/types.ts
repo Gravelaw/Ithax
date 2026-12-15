@@ -334,10 +334,14 @@ export interface DataFile {
   columns: DataColumn[];
 }
 
-/** How `POST .../data` reads a CSV (issue 260); a field left out is found by the service. */
+/**
+ * How `POST .../data` reads a file (issue 260): a CSV's encoding and delimiter, each found
+ * by the service when left out, or a workbook's worksheet, its first when left out.
+ */
 export interface ReadAs {
   encoding?: string;
   delimiter?: string;
+  sheet?: string;
 }
 
 /** `POST .../data`: the file as listed, with its first 10 records. */
