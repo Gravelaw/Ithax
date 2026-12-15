@@ -1,6 +1,6 @@
 # Spec 4: Content, Learning and AI Access
 
-> Version 1.12 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.13 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 This spec covers what makes the tool usable by non-experts: ready-made templates, lessons, findings in plain language, and an MCP server so any assistant can build and run models.
 
@@ -232,8 +232,8 @@ Each tool calls the spec 3 API and returns its response. Inputs and outputs are 
 | `get_model` | `project_id` | `{model, revision}`: the model file and its revision | `GET /v1/projects/{pid}/model` |
 | `edit_model` | `project_id`, `edits` as in spec 3, optional `base_revision` | `{model, revision, issues}`; E181 is returned as data | `POST /v1/projects/{pid}/model/edits` |
 | `validate_model` | `project_id` | `{revision, issues}` | `POST /v1/projects/{pid}/validate` |
-| `run_model` | `project_id`, optional `experiment_id` (required for a process model, absent for an optimization model, as spec 3 defines), optional `target` (local or remote, replacing the model's run.target for this run; M22) | `{run_id}` | `POST /v1/projects/{pid}/runs` |
-| `get_run_status` | `run_id` | The run as spec 3 shows it: `{run_id, project_id, experiment_id, engine, state, fraction, message, created, started, ended, error}` | `GET /v1/runs/{rid}` |
+| `run_model` | `project_id`, optional `experiment_id` (required for a process model, absent for an optimization model or a chain, as spec 3 defines), optional `target` (local or remote, replacing the model's run.target for this run; M22) | `{run_id}` | `POST /v1/projects/{pid}/runs` |
+| `get_run_status` | `run_id` | The run as spec 3 shows it: `{run_id, project_id, experiment_id, engine, state, fraction, message, created, started, ended, error, chain}`, `chain` listing a chain run's members (#444) | `GET /v1/runs/{rid}` |
 | `get_results` | `run_id`, optional `tables` | `{summary, findings, issues, tables}`: `summary`, `findings` and `issues` as `GET .../summary` gives them, and `tables` an object mapping each requested table name to its rows | `GET /v1/runs/{rid}/summary` plus one `GET /v1/runs/{rid}/tables/{name}?format=json` per requested table |
 | `list_engines` | none | Installed adapters and capabilities | `GET /v1/engines` |
 
@@ -363,3 +363,4 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-12-14, the edit kinds (#262, M21; review of PR #499): "Tools" (Inputs) no longer counts spec 3's edit kinds, which the removing edits made nineteen; `edits` is declared from spec 3's table, so the count was the table's. Version 1.10.
 - 2026-12-15, a last-edited time (#265, M21): `list_projects`, `create_model` and `rename_project` give `edited` too, when the model was last saved, `null` until it is saved after the project is made (spec 3 `GET /v1/projects`). Version 1.11.
 - 2026-12-15, plain words for an edit's paths (#264, M21): "Learn and Build modes" (The exercise) says a setting as "mean of service of till", and keeps the edit's own form as the tooltip; it was "till: service mean". Version 1.12.
+- 2026-12-15, chain runs (#444; M23): `run_model` starts a chain with no `experiment_id`; `get_run_status` gives the run's `chain`, as spec 3 shows it. Version 1.13.

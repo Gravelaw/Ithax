@@ -70,6 +70,7 @@ class MemberRun(Protocol):
     def state(self) -> JobState: ...
     def execute(self) -> JobState: ...
     def cancel(self) -> bool: ...
+    def interrupt(self) -> None: ...
 
 
 class ChainTarget(Protocol):
@@ -102,14 +103,21 @@ class ChainRun:
         project_id: str | None = None,
         client: str = "",
         now: Callable[[], Any],
+        on_state: Callable[[ChainRun, JobState], None] | None = None,
+        on_progress: Callable[[ChainRun, float, str], None] | None = None,
     ) -> None:
         assert model.chain is not None
         self._chain = model.chain
         self._document = read_json(chain_file)
         self._target = target
         self._now = now
+        # Told of each state the chain moves to, as a run target's ``on_state`` is.
+        self._on_state = on_state
+        # Told of the chain's progress as each member starts or is reused (review of #525).
+        self._on_progress = on_progress
         self._mutex = threading.RLock()
         self._cancelled = False
+        self._interrupted = False  # the service is stopping: E191, not ``cancelled``
         self._current: MemberRun | None = None
         runs_root = target.runs_root
         runs_root.mkdir(parents=True, exist_ok=True)
@@ -194,6 +202,8 @@ class ChainRun:
             self._manifest.update(state=state, **fields)
             if state in FINAL_STATES:
                 self._release()
+            if self._on_state is not None:
+                self._on_state(self, state)
 
     def _release(self) -> None:
         with self._mutex:
@@ -204,6 +214,30 @@ class ChainRun:
     def _fail(self, issue: Issue) -> JobState:
         self._move("failed", error=issue.as_dict())
         return "failed"
+
+    def _stop(self) -> JobState:
+        """Ends a chain whose cancel was taken: ``cancelled``, or ``failed`` with E191 when
+        the service is stopping (``interrupt``)."""
+        if self._interrupted:
+            return self._fail(_interrupted())
+        self._move("cancelled")
+        return "cancelled"
+
+    def interrupt(self) -> None:
+        """Stops the chain because the service is stopping: as ``cancel``, but the chain
+        ends ``failed`` with E191, and so does its running member (``LocalRun.interrupt``;
+        spec 3 "Runs outlive the interface"). A finished chain is left as it is."""
+        with self._mutex:
+            if self.state in FINAL_STATES:
+                return
+            self._interrupted = True
+            self._cancelled = True
+            if self.state == "queued":
+                self._stop()
+                return
+            current = self._current
+        if current is not None:
+            current.interrupt()
 
     def cancel(self) -> bool:
         """Cancels the chain: a queued chain at once, a running one through its member."""
@@ -262,8 +296,7 @@ class ChainRun:
             # A cancel taken while the last member was reused or its results kept reached
             # no check above; it still ends the chain (review of #519).
             if self._cancelled:
-                self._move("cancelled")
-                return "cancelled"
+                return self._stop()
             self._move("done", fraction=1.0)
         return "done"
 
@@ -272,8 +305,7 @@ class ChainRun:
     ) -> JobState | None:
         """Runs (or reuses) one member; the chain's final state when it ends the chain."""
         if self._cancelled:
-            self._move("cancelled")
-            return "cancelled"
+            return self._stop()
         feeding = [link for link in self._chain.links if link.target == member]
         try:
             inputs = [
@@ -355,8 +387,7 @@ class ChainRun:
         with self._mutex:
             self._current = None
         if run.state == "cancelled" or self._cancelled:
-            self._move("cancelled")
-            return "cancelled"
+            return self._stop()
         if run.state != "done":
             error = (read_run_manifest(run.folder) or {}).get("error")
             issue = _issue_of(error) or _unreadable_error(run.run_id)
@@ -385,6 +416,11 @@ class ChainRun:
         members[position].update(run_id=run_id, reused=reused)
         fraction = position / len(members)
         self._manifest.update(chain={**chain, "members": members}, fraction=fraction)
+        if self._on_progress is not None:
+            member = members[position]["id"]
+            verb = "Reusing" if reused else "Running"
+            message = f"{verb} member '{member}' ({position + 1} of {len(members)})"
+            self._on_progress(self, fraction, message)
 
 
 def _chain_error() -> Issue:
@@ -395,6 +431,17 @@ def _chain_error() -> Issue:
         path="",
         message="The chain run stopped with an error of its own, so it failed.",
         hint="The details are in log.txt in the chain run's folder; run the chain again.",
+    )
+
+
+def _interrupted() -> Issue:
+    """E191: the chain was stopped because the service stopped."""
+    return Issue(
+        code="E191",
+        component=None,
+        path="",
+        message="The chain run was interrupted by a service restart.",
+        hint="Run the chain again; a member nothing feeds that finished is reused.",
     )
 
 
@@ -512,3 +559,6 @@ class _Finished:
 
     def cancel(self) -> bool:
         return False
+
+    def interrupt(self) -> None:
+        return None
