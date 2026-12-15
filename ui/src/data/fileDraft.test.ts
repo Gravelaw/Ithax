@@ -62,29 +62,81 @@ describe("useFileDraftMap", () => {
 /**
  * Every value the Data screen keeps for a file goes through `fileDraft.ts`, so a new listing
  * of the file ends it (the third finding of this class, review of pull request 534: a
- * workbook's worksheets, kept in a plain map, outlived another window's import). A `Map`
- * held in the screen's state or a ref is that mistake again.
+ * workbook's worksheets, kept in a plain map, outlived another window's import). A keyed
+ * collection held in the screen's state or a ref is that mistake again: a `Map`, `Set` or
+ * `Record<string, …>` in a `useState` or `useRef` call's type or argument, however the
+ * call is wrapped over lines (second review of pull request 534).
  */
-describe("the Data screen keeps no file's state outside fileDraft.ts", () => {
-  const held = /\buse(?:State|Ref)\b[^;\n]*\bnew\s+(?:Map|Set)\b/;
 
-  it("finds a map held in state or a ref", () => {
-    for (const line of [
+/** Each `useState` or `useRef` call in `code`: its type arguments and arguments, whole. */
+function stateCalls(code: string): string[] {
+  const found: string[] = [];
+  for (const match of code.matchAll(/\buse(?:State|Ref)\b/g)) {
+    let at = (match.index ?? 0) + match[0].length;
+    const start = at;
+    // bound: each turn moves `at` forward, and the text is finite.
+    for (const [open, close] of [
+      ["<", ">"],
+      ["(", ")"],
+    ] as const) {
+      while (at < code.length && /\s/.test(code[at] as string)) at += 1;
+      if (code[at] !== open) continue;
+      let depth = 0;
+      // bound: the text's length.
+      while (at < code.length) {
+        const here = code[at];
+        if (here === open) depth += 1;
+        else if (here === close && code[at - 1] !== "=") depth -= 1;
+        at += 1;
+        if (depth === 0) break;
+      }
+    }
+    found.push(code.slice(start, at));
+  }
+  return found;
+}
+
+/** Whether a call's text holds a keyed collection: a Map, a Set or a Record by string. */
+function keyed(call: string): boolean {
+  return /\b(?:new\s+(?:Map|Set)\b|(?:ReadonlyMap|Map|ReadonlySet|Set)\s*<|Record\s*<\s*string\b)/.test(
+    call,
+  );
+}
+
+describe("the Data screen keeps no file's state outside fileDraft.ts", () => {
+  it("finds a keyed collection held in state or a ref, however it is wrapped", () => {
+    const caught = [
       "const held = useRef(new Map<string, File>());",
       "const [a, b] = useState(new Map<string, string[]>());",
-      "const [a, b] = useState<Map<string, number>>(() => new Map());",
       "const seen = useRef(new Set<string>());",
-    ]) {
-      expect(held.test(line), line).toBe(true);
-    }
-    expect(held.test("const drafts = useFileDraftMap<OwnImport>();")).toBe(false);
+      "const [a, b] = useState<Record<string, string[]>>({});",
+      [
+        "const [sheets, setSheets] = useState<ReadonlyMap<string, readonly string[]>>(",
+        "  () => new Map(),",
+        ");",
+      ].join("\n"),
+      "const [a, b] = useState<\n  Map<string, number>\n>(() => new Map());",
+    ];
+    for (const code of caught) expect(stateCalls(code).some(keyed), code).toBe(true);
+    const passed = [
+      "const drafts = useFileDraftMap<OwnImport>();",
+      "const [files, setFiles] = useState<DataFile[] | null>(null);",
+      "const [fit, setFit] = useState<{ id: string; path: string[] } | null>(null);",
+      "const started = useRef(0);",
+      "const f = useState<(a: number) => number>(() => (a) => a);",
+    ];
+    for (const code of passed) expect(stateCalls(code).some(keyed), code).toBe(false);
   });
 
   it("holds none in the screen's files", () => {
     const folder = join(__dirname);
     const found = readdirSync(folder)
       .filter((name) => /\.tsx?$/.test(name) && !/\.test\./.test(name) && name !== "fileDraft.ts")
-      .filter((name) => held.test(readFileSync(join(folder, name), "utf8")));
+      .flatMap((name) =>
+        stateCalls(readFileSync(join(folder, name), "utf8"))
+          .filter(keyed)
+          .map((call) => `${name}: ${call}`),
+      );
     expect(found).toEqual([]);
   });
 });

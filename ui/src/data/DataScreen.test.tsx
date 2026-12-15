@@ -689,6 +689,36 @@ describe("files", () => {
     expect(fake.requested("POST", DATA)).toHaveLength(1);
   });
 
+  it("ends this window's import when another window imports the same bytes again", async () => {
+    const { fake, user } = renderScreen();
+    await screen.findByText("No files imported yet.");
+    // This window's import answered with b*64; the other window's has the same bytes, read
+    // from another worksheet, at a later time (second review of pull request 534).
+    const workbook = {
+      ...entry("log.xlsx", null, "b".repeat(64)),
+      format: "xlsx" as const,
+      sheet: "Log",
+      encoding: null,
+      delimiter: null,
+    };
+    fake.on(`POST ${DATA}`, () => ({
+      status: 200,
+      body: { ...workbook, sheets: ["Log", "Week 2"], preview: [["Mon", 1]] },
+    }));
+    await user.upload(screen.getByLabelText("Import CSV or Excel"), new File(["PK"], "log.xlsx"));
+    expect(await screen.findByRole("combobox", { name: "Worksheet" })).toHaveValue("Log");
+    const again = { ...workbook, sheet: "Week 2", imported: "2026-11-09T10:00:00.000Z" };
+    fake.on(`GET ${DATA}`, () => ({ status: 200, body: [again] }));
+    fake.sockets
+      .find((item) => item.url.endsWith("/events"))
+      ?.emit({ type: "data", file: "log.xlsx", change: "imported", client: "mcp" });
+    expect(
+      await screen.findByText(/To read another, import the file again in this window\./),
+    ).toBeVisible();
+    expect(screen.queryByRole("combobox", { name: "Worksheet" })).toBeNull();
+    expect(screen.queryByRole("cell", { name: "Mon" })).toBeNull();
+  });
+
   it("asks for the file again to read a CSV another window imported anew", async () => {
     const { fake, user } = renderScreen();
     await screen.findByText("No files imported yet.");
