@@ -21,6 +21,7 @@ import { Home } from "../screens/Home";
 import { HelpScreen } from "../settings/HelpScreen";
 import { useSettings } from "../settings/SettingsContext";
 import { SettingsScreen } from "../settings/SettingsScreen";
+import { ScreenBoundary } from "./ErrorBoundary";
 import { NAV_ITEMS, NavRail } from "./NavRail";
 import type { ProjectActions, ProjectApi, RunProjects } from "./projectActions";
 import { cycleRegion } from "./regions";
@@ -157,6 +158,8 @@ export function App({ client }: { client: ApiClient }) {
     setSaveProblem(result.kind === "ok" ? null : result);
   };
 
+  // "Reload this screen" after a screen failed draws it afresh (issue 535).
+  const [reloads, setReloads] = useState(0);
   const shownProject = route.projectId !== null && project?.id === route.projectId ? project : null;
   const title =
     route.screen === "home" ||
@@ -187,42 +190,49 @@ export function App({ client }: { client: ApiClient }) {
           pid={shownProject?.id ?? null}
           undoLimit={undoSteps(settings)}
         >
-          {route.screen === "home" ? (
-            <Home
-              client={client}
-              projects={projects}
-              onBuild={() => go({ screen: "build", projectId: null })}
-            />
-          ) : null}
-          {route.screen === "build" ? (
-            <BuildForm
-              client={client}
-              run={run}
-              onCreated={(api, made, data) => {
-                // A project the Build form made: the Data screen with data, else the Canvas.
-                exitLesson();
-                return open(api, made, data ? "data" : "canvas");
-              }}
-              onBack={() => go(HOME)}
-            />
-          ) : null}
-          {route.screen === "canvas" ? (
-            <CanvasScreen client={client} project={shownProject} toolbar={tools} onGo={go} />
-          ) : null}
-          {route.screen === "data" ? (
-            <DataScreen client={client} project={shownProject} toolbar={tools} onGo={go} />
-          ) : null}
-          {route.screen === "experiment" ? (
-            <ExperimentScreen client={client} project={shownProject} toolbar={tools} onGo={go} />
-          ) : null}
-          {route.screen === "monitor" ? (
-            <RunMonitor client={client} project={shownProject} runId={route.runId} onGo={go} />
-          ) : null}
-          {route.screen === "results" ? (
-            <ResultsScreen client={client} project={shownProject} runId={route.runId} onGo={go} />
-          ) : null}
-          {route.screen === "settings" ? <SettingsScreen client={client} /> : null}
-          {route.screen === "help" ? <HelpScreen client={client} /> : null}
+          <ScreenBoundary
+            name={screenTitle(route)}
+            screenKey={`${route.screen}/${route.projectId ?? ""}/${"runId" in route ? (route.runId ?? "") : ""}`}
+            attempt={reloads}
+            onReload={() => setReloads((count) => count + 1)}
+          >
+            {route.screen === "home" ? (
+              <Home
+                client={client}
+                projects={projects}
+                onBuild={() => go({ screen: "build", projectId: null })}
+              />
+            ) : null}
+            {route.screen === "build" ? (
+              <BuildForm
+                client={client}
+                run={run}
+                onCreated={(api, made, data) => {
+                  // A project the Build form made: the Data screen with data, else the Canvas.
+                  exitLesson();
+                  return open(api, made, data ? "data" : "canvas");
+                }}
+                onBack={() => go(HOME)}
+              />
+            ) : null}
+            {route.screen === "canvas" ? (
+              <CanvasScreen client={client} project={shownProject} toolbar={tools} onGo={go} />
+            ) : null}
+            {route.screen === "data" ? (
+              <DataScreen client={client} project={shownProject} toolbar={tools} onGo={go} />
+            ) : null}
+            {route.screen === "experiment" ? (
+              <ExperimentScreen client={client} project={shownProject} toolbar={tools} onGo={go} />
+            ) : null}
+            {route.screen === "monitor" ? (
+              <RunMonitor client={client} project={shownProject} runId={route.runId} onGo={go} />
+            ) : null}
+            {route.screen === "results" ? (
+              <ResultsScreen client={client} project={shownProject} runId={route.runId} onGo={go} />
+            ) : null}
+            {route.screen === "settings" ? <SettingsScreen client={client} /> : null}
+            {route.screen === "help" ? <HelpScreen client={client} /> : null}
+          </ScreenBoundary>
         </ProjectSession>
       </main>
       {noticeOpen ? <FirstStartNotice onContinue={() => void continueFromNotice()} /> : null}

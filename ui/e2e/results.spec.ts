@@ -94,6 +94,45 @@ async function saved(page: Page, button: string): Promise<{ name: string; path: 
   return { name: download.suggestedFilename(), path: await download.path() };
 }
 
+test("a chart that fails shows the Results screen's message; the other screens still work (issue 535)", async ({
+  page,
+  service,
+}) => {
+  // The chart chunk is served as one whose drawing throws, as ECharts does on an option it
+  // refuses (review of PR 533).
+  await page.route(/\/assets\/draw-[^/]*\.js$/, (route) =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: 'export function drawIn() { throw new Error("forced chart error"); }',
+    }),
+  );
+  const errors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  await openProject(page, service, "Coffee shop", example("examples", "coffee_shop.json"));
+  await run(page);
+  await done(page);
+  await page.getByRole("button", { name: "See the results" }).click();
+
+  const failed = page.getByRole("alert", { name: "The Results screen failed" });
+  await expect(failed).toBeVisible();
+  await expect(failed).toContainText("forced chart error");
+  expect(errors.some((text) => text.includes("Ithax: the Results screen failed."))).toBe(true);
+  expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+
+  // The rest of the interface works: the Canvas shows the model, saved.
+  const rail = page.getByRole("navigation", { name: "Screens" });
+  await rail.getByRole("button", { name: "Canvas" }).click();
+  await expect(page.locator(".save-state")).toHaveText("Saved");
+  await expect(page.locator('.react-flow__node[data-id="till"]')).toBeVisible();
+  // Back on Results, Reload this screen draws it afresh, and the chart fails again.
+  await rail.getByRole("button", { name: "Results" }).click();
+  await expect(failed).toBeVisible();
+  await failed.getByRole("button", { name: "Reload this screen" }).click();
+  await expect(failed).toBeVisible();
+});
+
 test("the coffee shop runs from the Canvas; its results have no finding, the footer and the exports", async ({
   page,
   service,
