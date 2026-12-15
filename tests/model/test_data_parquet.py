@@ -7,6 +7,7 @@ are checked from the footer before any data is decoded. Every problem is ``Unrea
 """
 
 import io
+import os
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
 
@@ -130,7 +131,8 @@ def test_a_record_of_nulls_is_skipped_as_an_empty_row_is() -> None:
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
 def test_nan_and_infinities_are_refused_at_their_column(value: float) -> None:
     problem = refused(parquet(pa.table({"minutes": pa.array([1.0, value])})))
-    assert "Column 'minutes'" in problem.message and "row 3" in problem.message
+    # Records are counted from 1: a Parquet file has no header row (review of PR #539).
+    assert "Column 'minutes'" in problem.message and "in record 2;" in problem.message
 
 
 def test_a_decimal_nan_is_refused_too() -> None:
@@ -226,3 +228,94 @@ def test_a_workbook_s_sheet_or_a_csv_s_options_are_not_for_parquet() -> None:
     raw = parquet(pa.table({"x": pa.array([1.0])}))
     with pytest.raises(ValueError, match="worksheets"):
         read_table(raw, "parquet", sheet="Sheet1")
+
+
+# --- what a file decodes to (two reviews of PR #539) ---------------------------------------
+
+
+def repeated(value: str, records: int) -> pa.DictionaryArray:
+    """One text value named by every record: small to write, large as cells."""
+    indices = pa.array([0] * records, pa.int32())
+    return pa.DictionaryArray.from_arrays(indices, pa.array([value]))
+
+
+def never_made(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """The records made into cells; the tests below expect none."""
+    made: list[int] = []
+    real = data_files._Builder.add
+
+    def counted(self: data_files._Builder, row: list[object], line: int) -> None:
+        made.append(line)
+        real(self, row, line)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(data_files._Builder, "add", counted)
+    return made
+
+
+def test_a_dictionary_counts_its_value_once_per_record(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 64 KiB named by 1,024 records: a file of a few KB whose cells take 64 MiB.
+    raw = parquet(pa.table({"note": repeated("x" * 65536, 1024)}))
+    assert len(raw) < 20_000
+    monkeypatch.setattr(data_files, "MAX_UNPACKED_BYTES", 4 * 2**20)
+    made = never_made(monkeypatch)
+    assert refused(raw).message == "The file decodes to more than 512 MiB."
+    assert made == []
+
+
+def test_text_stored_with_a_dictionary_but_no_schema_is_held_as_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Without the stored Arrow schema the column reads as plain text, which would expand on
+    # decoding; it is read as a dictionary, so it is counted before it expands.
+    out = io.BytesIO()
+    pq.write_table(pa.table({"note": repeated("y" * 65536, 1024)}), out, store_schema=False)
+    raw = out.getvalue()
+    assert pq.ParquetFile(io.BytesIO(raw)).schema_arrow.field("note").type == pa.string()
+    monkeypatch.setattr(data_files, "MAX_UNPACKED_BYTES", 4 * 2**20)
+    made = never_made(monkeypatch)
+    counted: list[pa.DataType] = []
+    real = data_files._cell_bytes
+
+    def seen(column: pa.Array) -> int:
+        counted.append(column.type)
+        return real(column)
+
+    monkeypatch.setattr(data_files, "_cell_bytes", seen)
+    assert refused(raw).message == "The file decodes to more than 512 MiB."
+    assert made == []
+    # Decoded as a dictionary: the 64 KiB value is held once, not 1,024 times.
+    assert counted and all(pa.types.is_dictionary(kind) for kind in counted)
+
+
+def test_a_single_large_cell_is_refused_from_the_footer(monkeypatch: pytest.MonkeyPatch) -> None:
+    raw = parquet(pa.table({"blob": pa.array([os.urandom(1024).hex() * 1024])}))
+
+    def never(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("the data was decoded")
+
+    monkeypatch.setattr(data_files, "MAX_UNPACKED_BYTES", 2**20)
+    monkeypatch.setattr(pq.ParquetFile, "iter_batches", never)
+    assert refused(raw).message == "The file decodes to more than 512 MiB."
+
+
+def test_the_columns_are_counted_together(monkeypatch: pytest.MonkeyPatch) -> None:
+    one = parquet(pa.table({"a": repeated("z" * 4096, 600)}))
+    two = parquet(pa.table({"a": repeated("z" * 4096, 600), "b": repeated("w" * 4096, 600)}))
+    monkeypatch.setattr(data_files, "MAX_UNPACKED_BYTES", 3 * 2**20)
+    assert read_table(one, "parquet").records == 600
+    assert refused(two).message == "The file decodes to more than 512 MiB."
+
+
+@pytest.mark.parametrize(
+    ("column", "kind"),
+    [
+        (pa.array([2**31 - 1], pa.int32()), pa.date32()),
+        (pa.array([-(2**62)], pa.int64()), pa.timestamp("ms")),
+    ],
+    ids=["date32", "timestamp-ms"],
+)
+def test_a_value_python_cannot_hold_is_e189_at_its_column(
+    column: pa.Array, kind: pa.DataType
+) -> None:
+    problem = refused(parquet(pa.table({"when": column.cast(kind)})))
+    assert problem.message.startswith("Column 'when' holds a value that cannot be read")

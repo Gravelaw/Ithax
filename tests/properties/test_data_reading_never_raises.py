@@ -6,10 +6,14 @@ is read or the index is taken as empty; and a read entry whose ``encoding`` or `
 is any text is a table or E189, never another exception.
 """
 
+import io
 import json
 import tempfile
+from decimal import Decimal
 from pathlib import Path
 
+import pyarrow as pa
+import pyarrow.parquet as pq
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -50,6 +54,69 @@ def test_any_parquet_bytes_read_as_a_table_or_e189(raw: bytes) -> None:
             read_table(candidate, "parquet")
         except UnreadableData as unreadable:
             assert unreadable.message and unreadable.hint
+
+
+def _column(kind: str, values: list[int | None]) -> pa.Array:
+    """A valid Parquet column of ``kind`` built from whole numbers, out to its type's ends."""
+    if kind == "date32":
+        return pa.array(
+            [None if v is None else v % 2**32 - 2**31 for v in values], pa.int32()
+        ).cast(pa.date32())
+    if kind in ("timestamp[ms]", "timestamp[us]", "time64[us]"):
+        typed = {
+            "timestamp[ms]": pa.timestamp("ms"),
+            "timestamp[us]": pa.timestamp("us", tz="UTC"),
+            "time64[us]": pa.time64("us"),
+        }[kind]
+        return pa.array(values, pa.int64()).cast(typed)
+    if kind == "float64":
+        specials = [0.0, -0.0, 1e308, -1e308, 5e-324, float("nan"), float("inf")]
+        return pa.array(
+            [None if v is None else specials[v % len(specials)] * (v % 3) for v in values],
+            pa.float64(),
+        )
+    if kind == "decimal":
+        return pa.array(
+            [None if v is None else Decimal(v % 10**30) / Decimal(10**8) for v in values],
+            pa.decimal128(38, 8),
+        )
+    if kind == "string":
+        return pa.array([None if v is None else str(v) * (v % 4) for v in values])
+    if kind == "bool":
+        return pa.array([None if v is None else v % 2 == 0 for v in values])
+    return pa.array(values, pa.int64())
+
+
+KINDS = ["int64", "float64", "decimal", "string", "bool", "date32"]
+KINDS += ["timestamp[ms]", "timestamp[us]", "time64[us]"]
+WHOLE = st.one_of(st.none(), st.integers(-(2**63), 2**63 - 1), st.sampled_from([0, 1, -1]))
+
+
+@given(
+    st.lists(
+        st.tuples(st.sampled_from(KINDS), st.lists(WHOLE, min_size=1, max_size=4)),
+        min_size=1,
+        max_size=3,
+    )
+)
+def test_any_valid_parquet_of_extreme_values_reads_as_a_table_or_e189(
+    columns: list[tuple[str, list[int | None]]],
+) -> None:
+    # Valid files whose values reach their types' ends: a value Python cannot hold is E189
+    # at its column, never another exception (review of PR #539).
+    length = min(len(values) for _, values in columns)
+    table = pa.table(
+        {
+            f"c{index}": _column(kind, values[:length])
+            for index, (kind, values) in enumerate(columns)
+        }
+    )
+    out = io.BytesIO()
+    pq.write_table(table, out)
+    try:
+        read_table(out.getvalue(), "parquet")
+    except UnreadableData as unreadable:
+        assert unreadable.message and unreadable.hint
 
 
 @given(st.binary(max_size=200), TEXTS, TEXTS, st.sampled_from(["x", "y", "", "x,y"]))

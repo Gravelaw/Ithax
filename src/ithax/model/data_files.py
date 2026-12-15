@@ -17,8 +17,9 @@ The rules, in brief (spec 3 has them in full):
   values, from the first worksheet, at most ``MAX_UNPACKED_BYTES`` unpacked. defusedxml is a
   dependency, so openpyxl refuses entity declarations whatever Expat the Python has.
 - **Parquet** (#117, D6): read with pyarrow, its record and cell counts checked from the
-  footer before any data and what it decodes to checked a batch at a time against
-  ``MAX_UNPACKED_BYTES``; integer, float and decimal columns are numbers (a null is empty,
+  footer before any data, and what it decodes to counted against ``MAX_UNPACKED_BYTES``
+  by ``_DecodeBudget`` (the footer's uncompressed sizes first, then each batch's size as
+  cells before they are made); integer, float and decimal columns are numbers (a null is empty,
   NaN and infinities refused), strings are cells as in a CSV, booleans, dates, times and
   timestamps text as an Excel file's are; any other type (a list, a struct, a map, bytes)
   refuses the file at its column. The column names are the header.
@@ -51,6 +52,7 @@ from typing import Any, ClassVar, Literal, Protocol, TypeAlias
 
 import numpy
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from ithax.strict_json import is_number, is_unicode, real_in
@@ -151,10 +153,11 @@ class ColumnValues:
 
 @dataclass(frozen=True)
 class Table:
-    """A file read: its format, the worksheet read (``None`` for a CSV), its columns, the
-    number of records and the first records as a preview; for a CSV, the encoding and the
-    delimiter it was read with (``None`` for a workbook; #260); for a workbook, the names of
-    all its worksheets in order, so another can be chosen (empty for a CSV)."""
+    """A file read: its format, the worksheet read (``None`` for a CSV or a Parquet file),
+    its columns, the number of records and the first records as a preview; for a CSV, the
+    encoding and the delimiter it was read with (``None`` for a workbook or a Parquet file;
+    #260); for a workbook, the names of all its worksheets in order, so another can be
+    chosen (empty for a CSV or a Parquet file)."""
 
     format: str
     sheet: str | None
@@ -669,22 +672,29 @@ def _flat(kind: pa.DataType) -> bool:
     )
 
 
-def _parquet_cell(value: object, name: str, line: int) -> Cell:
+def _parquet_cell(value: object, name: str, record: int) -> Cell:
     """A Parquet value as a cell; a NaN or an infinity refuses the file."""
     if isinstance(value, Decimal):
         value = float(value)
     if isinstance(value, float) and not numpy.isfinite(value):
         raise UnreadableData(
-            f"Column '{name}' holds {value!r} in row {line}; a number must be finite.",
+            f"Column '{name}' holds {value!r} in record {record}; a number must be finite.",
             "Leave the cell empty (null) where there is no value.",
         )
     return _excel_cell(value)
 
 
+def _text(kind: pa.DataType) -> bool:
+    return bool(pa.types.is_string(kind) or pa.types.is_large_string(kind))
+
+
 def _read_parquet(raw: bytes) -> Table:
     try:
-        parquet = pq.ParquetFile(io.BytesIO(raw))
-        schema = parquet.schema_arrow
+        schema = pq.ParquetFile(io.BytesIO(raw)).schema_arrow
+        # Text is read as a dictionary, so a value repeated in many records is held once
+        # until its cells are made, when `_DecodeBudget` has counted it (review of PR #539).
+        texts = [column.name for column in schema if _text(column.type)]
+        parquet = pq.ParquetFile(io.BytesIO(raw), read_dictionary=texts)
         records = parquet.metadata.num_rows
     except Exception:  # pyarrow raises many kinds on untrusted bytes
         _log.info("A Parquet file could not be opened.", exc_info=True)
@@ -708,29 +718,93 @@ def _read_parquet(raw: bytes) -> Table:
                 "import does not take.",
                 "Keep numbers, text, booleans, dates and times in their own flat columns.",
             )
+    budget = _DecodeBudget(parquet)
     builder = _Builder(names)
-    line = 1
-    decoded = 0
+    record = 0
     for batch in _parquet_batches(parquet):
-        # What the data decodes to, which the footer does not bound (a few hundred KB of
-        # compressed text can decode to gigabytes; review of PR #539): checked batch by
-        # batch against an Excel workbook's limit before the batch is read into cells.
-        decoded += batch.nbytes
-        if decoded > MAX_UNPACKED_BYTES:
-            raise UnreadableData(
-                "The file decodes to more than 512 MiB.",
-                "Import a smaller file, such as only the rows and columns the model needs.",
-            )
-        for row in zip(*(column.to_pylist() for column in batch.columns), strict=True):
-            line += 1
+        for row in zip(*budget.values(batch, names), strict=True):
+            record += 1
             builder.add(
-                [_parquet_cell(value, name, line) for value, name in zip(row, names, strict=True)],
-                line,
+                [
+                    _parquet_cell(value, name, record)
+                    for value, name in zip(row, names, strict=True)
+                ],
+                record,
             )
     return builder.table("parquet", None)
 
 
-#: Records decoded at a time, so the decoded size is checked before much is held.
+def _too_large() -> UnreadableData:
+    return UnreadableData(
+        "The file decodes to more than 512 MiB.",
+        "Import a smaller file, such as only the rows and columns the model needs.",
+    )
+
+
+class _DecodeBudget:
+    """What a Parquet file's data decodes to, counted against ``MAX_UNPACKED_BYTES`` (an
+    Excel workbook's limit): the one place every read goes through (two reviews of PR #539).
+
+    - Before any data, the footer's uncompressed size of every column chunk, so a single
+      cell of gigabytes is refused before it is decoded.
+    - Then, batch by batch, each column's size as cells, before any is made: a dictionary
+      column (text is read as one) counts its value once per record that names it, which
+      is what its cells take, not what the dictionary takes.
+
+    Making a column's cells is the one conversion: an exception from it (a date or time out
+    of Python's range) is E189 naming the column.
+    """
+
+    def __init__(self, parquet: pq.ParquetFile) -> None:
+        try:
+            metadata = parquet.metadata
+            stored = sum(
+                max(metadata.row_group(group).column(index).total_uncompressed_size, 0)
+                for group in range(metadata.num_row_groups)
+                for index in range(metadata.num_columns)
+            )
+        except Exception:  # a footer whose column chunks cannot be read
+            _log.info("A Parquet footer could not be read.", exc_info=True)
+            raise _parquet_unreadable() from None
+        if stored > MAX_UNPACKED_BYTES:
+            raise _too_large()
+        self.used = 0
+
+    def values(self, batch: pa.RecordBatch, names: Sequence[str]) -> list[list[object]]:
+        """The batch's columns as Python values, once their size as cells is counted."""
+        for column in batch.columns:
+            self.used += _cell_bytes(column)
+        if self.used > MAX_UNPACKED_BYTES:
+            raise _too_large()
+        made: list[list[object]] = []
+        for column, name in zip(batch.columns, names, strict=True):
+            try:
+                made.append(column.to_pylist())
+            except Exception:  # a value Python cannot hold, such as a date out of range
+                _log.info("A Parquet column could not be read.", exc_info=True)
+                raise UnreadableData(
+                    f"Column '{name}' holds a value that cannot be read, such as a date or "
+                    "time out of range.",
+                    "Save the column again with values in range, or as text.",
+                ) from None
+        return made
+
+
+def _cell_bytes(column: pa.Array) -> int:
+    """What ``column``'s cells take: a dictionary's value for every record that names it."""
+    if not pa.types.is_dictionary(column.type):
+        return int(column.nbytes)
+    dictionary = column.dictionary
+    if _text(dictionary.type):
+        sizes = pc.binary_length(dictionary)
+    else:
+        width = max(dictionary.type.bit_width // 8, 1)
+        sizes = pa.array([width] * len(dictionary), pa.int64())
+    named = pc.sum(pc.take(sizes, column.indices)).as_py()
+    return int(named or 0) + int(column.indices.nbytes)
+
+
+#: Records decoded at a time, so the size is counted before much is held.
 _PARQUET_BATCH = 1024
 
 

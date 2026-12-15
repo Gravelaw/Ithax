@@ -4,7 +4,8 @@
   file; its file name is its name in ``data/``) and optionally ``units`` (a JSON object of
   column names and Phase 1 time units or ``null``), ``encoding`` and ``delimiter`` (how a
   CSV is read; #260) and ``sheet`` (a workbook's worksheet by name); the file as listed,
-  with ``sheets`` (a workbook's worksheets, ``null`` for a CSV) and ``preview``;
+  with ``sheets`` (a workbook's worksheets, ``null`` for a CSV or a Parquet file) and
+  ``preview``;
 - ``GET /v1/projects/{pid}/data``: the imported files and their columns;
 - ``PATCH /v1/projects/{pid}/data/{file}``: ``{units}``, the declared units of named columns
   changed without importing again (#261); the file as listed;
