@@ -207,12 +207,19 @@ function valueText(value: unknown): string {
 }
 
 /** A changed item's fields, the old value beside the new (`design-system.md` "Block states"). */
-export function ChangedFields({ fields }: { fields: readonly FieldChange[] }) {
+export function ChangedFields({
+  fields,
+  root,
+}: {
+  fields: readonly FieldChange[];
+  /** The item as shown, which the fields' places are read in. */
+  root: unknown;
+}) {
   return (
     <ul className="changed-fields">
       {fields.map((field) => (
         <li key={field.path}>
-          <span className="mono">{fieldName(field.path)}</span>:{" "}
+          <span title={field.path}>{fieldName(field.path, root)}</span>:{" "}
           <span className="old-value">{valueText(field.before)}</span> →{" "}
           <span className="new-value">{valueText(field.after)}</span>
         </li>
@@ -230,7 +237,9 @@ export function BlockReview({ item, model }: { item: Change; model: Model }) {
       <h2 className="subheading" id="block-review-heading">
         <MarkChip kind={kind} /> by another client
       </h2>
-      {kind === "changed" ? <ChangedFields fields={fieldChanges(item.before, item.after)} /> : null}
+      {kind === "changed" ? (
+        <ChangedFields fields={fieldChanges(item.before, item.after)} root={item.after} />
+      ) : null}
       <MarkButtons item={item} subject={subject} />
     </section>
   );

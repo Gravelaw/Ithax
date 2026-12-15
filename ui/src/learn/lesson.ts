@@ -16,7 +16,7 @@
  * back).
  */
 import type { Edit, Model } from "../api/types";
-import { components, valueAt, words } from "../canvas/model";
+import { components, settingWords, valueAt, words } from "../canvas/model";
 import { hasOwn, own } from "../canvas/own";
 
 export interface LessonStep {
@@ -159,6 +159,8 @@ function equal(a: unknown, b: unknown): boolean {
 /** One edit of the exercise: where it changes the model, the value there now, the value it sets. */
 export interface ChangeRow {
   where: string;
+  /** Where as the edit writes it (an id, `<block><pointer>` or a pointer), for the curious (issue 264). */
+  raw?: string;
   /** The value the model shown holds; `undefined` when it holds none. */
   now: unknown;
   to: unknown;
@@ -177,6 +179,7 @@ function readEdit(model: Model, edit: Edit): { pairs: ChangeRow[] } | null {
       .filter((key) => hasOwn(fields, key))
       .map((key) => ({
         where: key === "value" ? id : `${id}: ${key}`,
+        raw: key === "value" ? id : `${id}/${key}`,
         now: parameter === undefined ? undefined : own(parameter, key),
         to: fields[key],
       }));
@@ -187,12 +190,18 @@ function readEdit(model: Model, edit: Edit): { pairs: ChangeRow[] } | null {
     const path = String(fields.path);
     const found = components(model).find((item) => item.id === id);
     const now = found === undefined ? undefined : valueAt(found.params, segments(path));
-    return { pairs: [{ where: `${id}: ${segments(path).join(" ")}`, now, to: fields.value }] };
+    // Not capitalised: the first part may be a key a user named (review of pull request 521).
+    const where = settingWords(found ?? { id }, segments(path));
+    return { pairs: [{ where, raw: `${id}${path}`, now, to: fields.value }] };
   }
   if (edit.edit === "set_path") {
     const path = String(fields.path);
     const at = segments(path);
-    return { pairs: [{ where: placeWords(model, at), now: valueAt(model, at), to: fields.value }] };
+    return {
+      pairs: [
+        { where: placeWords(model, at), raw: path, now: valueAt(model, at), to: fields.value },
+      ],
+    };
   }
   return null;
 }

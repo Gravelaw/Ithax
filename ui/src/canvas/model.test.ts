@@ -13,6 +13,7 @@ import {
   moveEdit,
   nextId,
   paramOf,
+  placeWords,
   pointer,
   portsOf,
   positionOf,
@@ -20,7 +21,9 @@ import {
   readNumber,
   references,
   settingEdit,
+  settingWords,
   shown,
+  singular,
   splitEnd,
   splitQuantity,
   typeLine,
@@ -29,6 +32,7 @@ import {
   valueAt,
   words,
 } from "./model";
+import { settingLabel } from "./plans";
 
 const types = componentTypes as Record<string, import("../api/types").ComponentType>;
 
@@ -252,5 +256,58 @@ describe("building setting edits", () => {
     // With no rule chosen yet, every setting is shown.
     expect(isShown(setting("weights"), {})).toBe(true);
     expect(isShown(setting("routes"), { rule: "attribute" })).toBe(true);
+  });
+});
+
+describe("a setting in plain words (issue 264)", () => {
+  it("names the parts from the innermost out, ending in the block", () => {
+    expect(settingWords({ id: "nurses", params: { capacity: 2 } }, ["capacity"])).toBe(
+      "capacity of nurses",
+    );
+    const breakdown = { id: "breakdown", params: { time_to_repair: { mean: "1 min" } } };
+    expect(settingWords(breakdown, ["time_to_repair", "mean"])).toBe(
+      "mean of time to repair of breakdown",
+    );
+  });
+
+  it("names a list's entry by its place, from the value the block holds", () => {
+    const rota = { id: "rota", params: { shifts: [{ capacity: 1 }, { capacity: 2 }] } };
+    expect(settingWords(rota, ["shifts", 1, "capacity"])).toBe("capacity of shift 2 of rota");
+    expect(settingWords(rota, ["shifts", "0"])).toBe("shift 1 of rota");
+    const classes = { id: "q", params: { classes: [{}], probabilities: [0.5] } };
+    expect(settingWords(classes, ["classes", 0])).toBe("class 1 of q");
+    expect(settingWords(classes, ["probabilities", 0])).toBe("probability 1 of q");
+  });
+
+  it("keeps a key a user named as written, digits and underscores too", () => {
+    const assemble = { id: "assemble_1", params: { parts: { "2": 1, widget_a: 3 } } };
+    expect(settingWords(assemble, ["parts", "2"])).toBe("2 of parts of assemble_1");
+    expect(settingWords(assemble, ["parts", "widget_a"])).toBe("widget_a of parts of assemble_1");
+    // Nothing held to read (the block renamed or removed): a number is a place, 1-based.
+    expect(settingWords({ id: "rota" }, ["shifts", "0", "capacity"])).toBe(
+      "capacity of shift 1 of rota",
+    );
+    expect(placeWords({ weights: { fast_lane: 1 } }, ["weights", "fast_lane"])).toBe(
+      "fast_lane of weights",
+    );
+  });
+
+  it("puts a list's name in the singular", () => {
+    expect(
+      ["pieces", "classes", "probabilities", "boxes", "matches", "weights", "s"].map(singular),
+    ).toEqual(["piece", "class", "probability", "box", "match", "weight", "s"]);
+    expect(["cases", "sizes", "series", "species", "class"].map(singular)).toEqual([
+      "case",
+      "size",
+      "series",
+      "species",
+      "class",
+    ]);
+  });
+
+  it("names a setting's Undo step in words, the pointer kept for whoever needs it", () => {
+    const till = { id: "till", params: { service: { mean: "1 min" } } };
+    expect(settingLabel(till, ["service", "mean"])).toBe("set mean of service of till");
+    expect(pointer(["service", "mean"])).toBe("/service/mean");
   });
 });
