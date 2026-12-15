@@ -1,0 +1,245 @@
+"""The ``agent`` adapter: well-mixed populations on Mesa (spec 5 "Agent-based models").
+
+Registered in ``pyproject.toml`` as entry point ``mesa`` in group ``ithax.engines``. Its
+``capabilities()`` reports the model layer's ``agent`` catalogue, Mesa's licence
+(Apache-2.0) and invocation (imported, ``in-process``;
+``docs/decisions/2026-12-06-mesa-dependency.md``).
+
+- ``translate`` writes ``input.json``: each scenario's populations and transitions, every
+  rate in SI units with that scenario's parameter values, and the run's steps.
+- ``run`` builds one ``WellMixed`` Mesa model per scenario and replication, its generator
+  from ``<seed>:<replication>:@agents`` (``ithax.model.streams.agent_generator``), steps it
+  and records each population's state counts every ``record_interval``; ``cancel`` is
+  asked before the build and each step, and by the clock within both
+  (``wellmixed.Gate``). Then it writes the ``replications`` and ``timeseries`` tables
+  (``ithax.engines.stepped``), whose statistics start at ``warmup``; nothing when
+  cancelled.
+- ``collect`` reads both tables.
+
+Replications are numbered from the experiment's ``first_replication``, as in spec 1.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from fractions import Fraction
+from functools import partial
+from importlib import metadata
+from pathlib import Path
+from typing import Any
+
+import pyarrow.parquet as pq
+
+from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results, Table
+from ithax.engines.agent.wellmixed import (
+    Cancelled,
+    Population,
+    Transition,
+    WellMixed,
+    discard,
+    recorded,
+)
+from ithax.engines.stepped import (
+    REPLICATIONS_SCHEMA,
+    TIMESERIES_SCHEMA,
+    Series,
+    replications_table,
+    timeseries_table,
+)
+from ithax.files import atomic_write, atomic_write_with
+from ithax.model.catalogue import AGENT_TYPES
+from ithax.model.exact import to_float
+from ithax.model.issues import Issue
+from ithax.model.model import Component, Model, ParamRef, Scenario
+from ithax.model.streams import agent_generator
+from ithax.model.units import Quantity
+from ithax.strict_json import encode_json, read_json_object_file
+
+__all__ = ["INPUT_FILE", "MesaAdapter"]
+
+INPUT_FILE = "input.json"
+REPLICATIONS_FILE = Path("output") / "replications.parquet"
+TIMESERIES_FILE = Path("output") / "timeseries.parquet"
+
+
+class MesaAdapter:
+    """The Mesa adapter for the ``agent`` domain."""
+
+    name: str = "mesa"
+    version: str = metadata.version("mesa")
+
+    def capabilities(self) -> Capabilities:
+        """The ``agent`` domain and its two types, no special hardware, Apache-2.0,
+        imported into the process."""
+        return Capabilities(
+            domains=("agent",),
+            component_types=AGENT_TYPES,
+            hardware=(),
+            parallel_modes=(),
+            licence="Apache-2.0",
+            invocation="in-process",
+            distribution="mesa",
+        )
+
+    def validate(self, model: Model) -> list[Issue]:
+        """Checks beyond the common ones (codes E300 to E399): none."""
+        return []
+
+    def translate(self, model: Model, experiment_id: str | None, workdir: Path) -> None:
+        """Writes ``input.json`` for experiment ``experiment_id``."""
+        experiment = next(item for item in model.experiments if item.id == experiment_id)
+        grid = experiment.grid
+        if grid is None:
+            raise ValueError("an agent experiment needs its time grid")
+        engine_input = {
+            "seed": experiment.seed,
+            "first_replication": experiment.first_replication,
+            "replications": experiment.replications,
+            "step_s": _float(grid.time_step),
+            "steps": int(grid.length / grid.time_step),
+            "record_every": int(grid.record_interval / grid.time_step),
+            "record_s": [grid.record_interval.numerator, grid.record_interval.denominator],
+            "warmup_s": _float(grid.warmup),
+            "scenarios": [_scenario(model, scenario) for scenario in experiment.scenarios],
+        }
+        workdir.mkdir(parents=True, exist_ok=True)
+        atomic_write(workdir / INPUT_FILE, encode_json(engine_input))
+
+    def run(
+        self,
+        workdir: Path,
+        on_progress: Callable[[Progress], None],
+        cancel: CancelToken,
+        workers: int,
+    ) -> None:
+        """Runs every scenario and replication, then writes the two tables; nothing when
+        cancelled."""
+        engine_input = read_json_object_file(workdir / INPUT_FILE)
+        for output in (REPLICATIONS_FILE, TIMESERIES_FILE):
+            (workdir / output).unlink(missing_ok=True)
+        series: list[Series] = []
+        scenarios = engine_input["scenarios"]
+        first, count = engine_input["first_replication"], engine_input["replications"]
+        total, done = len(scenarios) * count, 0
+        for scenario in scenarios:
+            for replication in range(first, first + count):
+                found = _replication(engine_input, scenario, replication, cancel)
+                if found is None:
+                    return
+                series += _series(engine_input, scenario["id"], replication, found)
+                done += 1
+                on_progress(
+                    Progress(
+                        done / total, f"Scenario {scenario['id']}, replication {done} of {total}"
+                    )
+                )
+        warmup = {scenario["id"]: engine_input["warmup_s"] for scenario in scenarios}
+        for table, path in (
+            (timeseries_table(series), TIMESERIES_FILE),
+            (replications_table(series, warmup), REPLICATIONS_FILE),
+        ):
+            (workdir / path).parent.mkdir(parents=True, exist_ok=True)
+            atomic_write_with(workdir / path, partial(_write_parquet, table))
+
+    def collect(self, workdir: Path) -> Results:
+        """The two tables ``run`` wrote; ``FileNotFoundError`` when ``run`` did not finish."""
+        replications = pq.read_table(workdir / REPLICATIONS_FILE, schema=REPLICATIONS_SCHEMA)
+        timeseries = pq.read_table(workdir / TIMESERIES_FILE, schema=TIMESERIES_SCHEMA)
+        return Results(tables={"replications": replications, "timeseries": timeseries}, warnings=[])
+
+
+def _scenario(model: Model, scenario: Scenario) -> dict[str, Any]:
+    populations = [item for item in model.components if item.type == "population"]
+    transitions = [item for item in model.components if item.type == "transition"]
+    return {
+        "id": scenario.id,
+        "populations": [
+            {
+                "id": item.id,
+                "count": item.settings["count"],
+                "states": list(item.settings["states"]),  # type: ignore[arg-type]
+                "initial": dict(item.settings["initial"]),  # type: ignore[arg-type]
+            }
+            for item in populations
+        ],
+        "transitions": [_transition(model, scenario, item) for item in transitions],
+    }
+
+
+def _transition(model: Model, scenario: Scenario, item: Component) -> dict[str, Any]:
+    rate = item.settings["rate"]
+    if isinstance(rate, ParamRef):
+        parameter = model.parameters[rate.parameter]
+        rate = scenario.set.get(rate.parameter, parameter.value)
+    if not isinstance(rate, Quantity):
+        raise ValueError(f"the rate of {item.id!r} is not a rate quantity")
+    return {
+        "population": item.settings["population"],
+        "from": item.settings["from"],
+        "to": item.settings["to"],
+        "rate_per_s": rate.magnitude,
+        "contact": item.settings.get("contact"),
+    }
+
+
+def _replication(
+    engine_input: Mapping[str, Any],
+    scenario: Mapping[str, Any],
+    replication: int,
+    cancel: CancelToken,
+) -> dict[tuple[str, str], list[float]] | None:
+    try:
+        model = WellMixed(
+            [
+                Population(item["id"], item["count"], tuple(item["states"]), item["initial"])
+                for item in scenario["populations"]
+            ],
+            [
+                Transition(
+                    item["population"],
+                    item["from"],
+                    item["to"],
+                    item["rate_per_s"],
+                    item["contact"],
+                )
+                for item in scenario["transitions"]
+            ],
+            engine_input["step_s"],
+            agent_generator(engine_input["seed"], replication),
+            cancel.is_set,
+        )
+    except Cancelled:
+        return None
+    try:
+        found = recorded(model, engine_input["record_every"], engine_input["steps"])
+    finally:
+        released = model.release()  # the agents freed a chunk at a time, under the gate
+        del model
+        if released:
+            discard()  # the emptied model, before the next build freezes what is alive
+    return found if released else None
+
+
+def _series(
+    engine_input: Mapping[str, Any],
+    scenario: str,
+    replication: int,
+    found: Mapping[tuple[str, str], list[float]],
+) -> list[Series]:
+    record = Fraction(*engine_input["record_s"])
+    times = [_float(record * k) for k in range(len(next(iter(found.values()))))]
+    return [
+        Series(scenario, replication, f"{population}.{state}", "1", times, values)
+        for (population, state), values in found.items()
+    ]
+
+
+def _write_parquet(table: Table, target: Path) -> None:
+    pq.write_table(table, target)
+
+
+def _float(value: int | float | Fraction) -> float:
+    converted = to_float(value)
+    if converted is None:
+        raise ValueError(f"{value} is beyond the largest float")
+    return converted

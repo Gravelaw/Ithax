@@ -31,6 +31,7 @@ from mcp_support import (
     spec_4_tool_rows,
 )
 
+from engine_names import ENGINE_NAMES
 from ithax.mcp.client import ServiceClient
 from ithax.mcp.tools import TOOLS, check_arguments, run_tool, tool_named
 from ithax.service.discovery import ServiceInfo
@@ -345,7 +346,7 @@ def test_list_engines_returns_the_installed_adapters(
         assert not result.is_error
         engines = payload(result)
         assert engines == http.get("/v1/engines").json()
-        assert {engine["name"] for engine in engines} == {"highs", "pysd", "scip", "simpy"}
+        assert {engine["name"] for engine in engines} == set(ENGINE_NAMES)
 
     run(check, client)
 

@@ -18,6 +18,7 @@ from mcp.server import Server
 from mcp.types import TextContent
 from mcp_support import in_process_service, stop_started
 
+from engine_names import ENGINE_NAMES
 from ithax import __version__
 from ithax.mcp import __main__ as entry
 from ithax.mcp.client import ServiceClient
@@ -187,7 +188,8 @@ def test_python_dash_m_ithax_mcp_starts_the_service_on_demand(tmp_path: Path) ->
         anyio.run(session)
         assert seen["before"] is None
         assert seen["error"] is False
-        assert {engine["name"] for engine in seen["engines"]} == {"highs", "pysd", "scip", "simpy"}
+        names = {engine["name"] for engine in seen["engines"]}
+        assert names == set(ENGINE_NAMES)
         assert seen["during"] is not None
         # The service outlives the MCP server that started it (spec 3 "Lifetime").
         info = read_service_file(config_dir)

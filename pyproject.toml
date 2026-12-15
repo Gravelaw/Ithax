@@ -69,6 +69,7 @@ dev = [
 # is the adapter's name, which run.engine refers to.
 [project.entry-points."ithax.engines"]
 highs = "ithax.engines.optimize.adapter:HighsAdapter"
+mesa = "ithax.engines.agent.adapter:MesaAdapter"
 pysd = "ithax.engines.system_dynamics.adapter:PysdAdapter"
 scip = "ithax.engines.nonlinear.adapter:ScipAdapter"
 simpy = "ithax.engines.process.adapter:ProcessAdapter"
@@ -183,6 +184,12 @@ ignore_missing_imports = true
 # imports it (docs/DECISIONS.md, AKS-108).
 [[tool.mypy.overrides]]
 module = ["pyomo", "pyomo.*"]
+ignore_missing_imports = true
+
+# Mesa 3.5 ships no py.typed and has no stubs; only ithax.engines.agent imports it
+# (docs/decisions/2026-12-06-mesa-dependency.md).
+[[tool.mypy.overrides]]
+module = ["mesa", "mesa.*"]
 ignore_missing_imports = true
 
 # PySD 3.14.3 ships no py.typed and has no stubs; only ithax.engines.system_dynamics

@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from engine_names import ENGINE_NAMES
 from ithax.model.catalogue import DOMAINS
 from ithax.model.issues import Issue
 from ithax.model.loading import (
@@ -154,13 +155,16 @@ def test_every_phase_1_domain_has_an_installed_adapter() -> None:
     # adapters (pip install -e writes both entry points).
     from ithax.engines.registry import installed_engines
 
-    # From M20 the SCIP adapter also takes optimization models (#348).
-    assert installed_engines() == (
-        PHASE_1_ENGINES[0],
-        InstalledEngine("pysd", ("system_dynamics",)),  # spec 5, #440
-        InstalledEngine("scip", ("optimization",)),
-        PHASE_1_ENGINES[1],
-    )
+    # The names come from the entry points (review of PR #509); each engine's domains are
+    # checked one by one. From M20 the SCIP adapter also takes optimization models (#348).
+    engines = installed_engines()
+    assert [engine.name for engine in engines] == ENGINE_NAMES
+    by_name = {engine.name: engine for engine in engines}
+    assert by_name["highs"] == PHASE_1_ENGINES[0]
+    assert by_name["simpy"] == PHASE_1_ENGINES[1]
+    assert by_name["scip"] == InstalledEngine("scip", ("optimization",))
+    assert by_name["pysd"] == InstalledEngine("pysd", ("system_dynamics",))  # spec 5, #440
+    assert by_name["mesa"] == InstalledEngine("mesa", ("agent",))  # spec 5, #441
     assert set(DOMAINS) == {"process", "optimization", "system_dynamics", "agent"}
 
 

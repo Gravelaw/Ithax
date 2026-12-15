@@ -8,11 +8,14 @@ domain; each metric is its mean across replications (one replication for a deter
 domain), judged by spec 5's pass rule for the case:
 
 - ``absolute``: |estimate - known| <= ``tolerance``;
-- ``relative``: |estimate - known| <= ``tolerance`` * |known|.
+- ``relative``: |estimate - known| <= ``tolerance`` * |known|;
+- ``three_se``: |estimate - known| <= ``tolerance`` standard errors of the mean across
+  replications (spec 2's rule; the agent cases, #441).
 """
 
 import json
 import math
+import statistics
 from pathlib import Path
 from typing import Any
 
@@ -29,12 +32,16 @@ CASES = sorted(path.parent.name for path in SPEC_5.glob("*/model.json"))
 ROW_KEYS = {"metric", "value", "method", "tolerance", "source", "milestone"}
 
 
-def passes(method: str, estimate: float, known: float, tolerance: float) -> bool:
+def passes(
+    method: str, estimate: float, known: float, tolerance: float, standard_error: float = 0.0
+) -> bool:
     deviation = abs(estimate - known)
     if method == "absolute":
         return deviation <= tolerance
     if method == "relative":
         return deviation <= tolerance * abs(known)
+    if method == "three_se":
+        return deviation <= tolerance * standard_error
     raise ValueError(f"unknown pass rule {method!r}")
 
 
@@ -46,12 +53,12 @@ def read_case(case: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
 
 
 def test_every_case_states_its_rule_and_source() -> None:
-    assert CASES == ["predator_prey", "sir_system_dynamics"]
+    assert CASES == ["predator_prey", "sir_agents", "sir_system_dynamics"]
     for case in CASES:
         _, rows = read_case(case)
         for row in rows:
             assert set(row) == ROW_KEYS, (case, row)
-            assert row["method"] in ("absolute", "relative")
+            assert row["method"] in ("absolute", "relative", "three_se")
             assert row["tolerance"] > 0 and row["source"]
 
 
@@ -60,8 +67,10 @@ def test_the_pass_rules() -> None:
     assert not passes("absolute", 797.7, 797.1541, 0.5)
     assert passes("relative", -0.010444461, -0.01044744, 1e-3)
     assert not passes("relative", -0.0104, -0.01044744, 1e-3)
+    assert passes("three_se", 199.0, 199.796032, 3, 0.3)
+    assert not passes("three_se", 198.0, 199.796032, 3, 0.3)
     with pytest.raises(ValueError, match="unknown"):
-        passes("three_se", 1.0, 1.0, 1.0)
+        passes("sig_figs_4", 1.0, 1.0, 1.0)
 
 
 @pytest.mark.benchmark
@@ -81,13 +90,17 @@ def test_spec_5_benchmark(
     outcome = run_experiment(adapter, result.model, "base", tmp_path)
     assert outcome.state == "done" and outcome.summary is not None
     metrics = outcome.summary["scenarios"]["default"]["metrics"]
+    assert outcome.results is not None
+    table = outcome.results.tables["replications"].to_pylist()
     failed = []
     for row in rows:
         estimate = metrics[row["metric"]]["mean"]
+        each = [item["value"] for item in table if item["metric"] == row["metric"]]
+        error = statistics.stdev(each) / math.sqrt(len(each)) if len(each) > 1 else 0.0
         if not (
             isinstance(estimate, float)
             and math.isfinite(estimate)
-            and passes(row["method"], estimate, row["value"], row["tolerance"])
+            and passes(row["method"], estimate, row["value"], row["tolerance"], error)
         ):
             rule = f"{row['method']} {row['tolerance']}"
             failed.append(f"{row['metric']}: {estimate!r} against {row['value']!r} ({rule})")

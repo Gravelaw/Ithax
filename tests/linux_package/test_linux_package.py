@@ -40,6 +40,7 @@ from desktop.test_shell import (
     driver,
     stop_service,
 )
+from engine_names import ENGINE_NAMES
 from ithax.service.discovery import probe, read_service_file
 
 pytestmark = [
@@ -138,7 +139,7 @@ def clean_install(archive: Path, offline: bool, tmp_path: Path) -> tuple[float, 
 def assert_first_result(result: dict[str, Any]) -> None:
     assert result["interface_title"] == "Ithax"
     assert result["templates"] == TEMPLATES
-    assert result["engines"] == ["highs", "pysd", "scip", "simpy"]
+    assert result["engines"] == ENGINE_NAMES
     assert result["run_state"] == "done"
     # The coffee shop's till.wait.mean within 3 standard errors of the M/M/1 value, 270 s
     # (spec 2's pass rule; the template's expected.json).

@@ -10,7 +10,9 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
+from engine_names import ENGINE_NAMES
 from ithax import __version__
+from ithax.engines.registry import installed_adapters
 from ithax.files import atomic_write
 from ithax.service.app import create_app
 from ithax.service.config import ServiceConfig, default_licences_file
@@ -45,37 +47,28 @@ def test_the_product_and_its_engines_are_listed(client: TestClient) -> None:
         "source": "https://github.com/Gravelaw/Ithax",
         "version": __version__,
     }
-    assert body["engines"] == [
-        {
-            "name": "highs",
-            "version": metadata.version("highspy"),
-            "licence": "MIT",
-            "distribution": "highspy",
-            "authors": "HiGHS developers",
-        },
-        {
-            "name": "pysd",
-            "version": metadata.version("pysd"),
-            "licence": "MIT",
-            "distribution": "pysd",
-            "authors": authors(metadata.distribution("pysd")),
-        },
-        {
-            "name": "scip",
-            "version": metadata.version("pyscipopt"),
-            "licence": "Apache-2.0",
-            "distribution": "pyscipopt",
-            "authors": authors(metadata.distribution("pyscipopt")),
-        },
-        {
-            "name": "simpy",
-            "version": metadata.version("simpy"),
-            "licence": "MIT",
-            "distribution": "simpy",
-            "authors": authors(metadata.distribution("simpy")),
-        },
-    ]
-    assert "Ontje" in body["engines"][3]["authors"]
+    # The names come from the entry points (review of PR #509); each row is its adapter's
+    # capabilities with the installed distribution's version and authors.
+    rows = {row["name"]: row for row in body["engines"]}
+    assert [row["name"] for row in body["engines"]] == ENGINE_NAMES
+    adapters = installed_adapters()
+    for name, row in rows.items():
+        capabilities = adapters[name].capabilities()
+        distribution = capabilities.distribution
+        assert distribution is not None
+        assert row == {
+            "name": name,
+            "version": metadata.version(distribution),
+            "licence": capabilities.licence,
+            "distribution": distribution,
+            "authors": authors(metadata.distribution(distribution)),
+        }
+    assert (rows["highs"]["licence"], rows["highs"]["authors"]) == ("MIT", "HiGHS developers")
+    assert rows["mesa"]["licence"] == "Apache-2.0"
+    assert rows["pysd"]["licence"] == "MIT"
+    assert rows["scip"]["licence"] == "Apache-2.0"
+    assert rows["simpy"]["licence"] == "MIT"
+    assert "Ontje" in rows["simpy"]["authors"]
 
 
 def test_every_run_time_package_is_listed_with_the_recorded_licence(client: TestClient) -> None:

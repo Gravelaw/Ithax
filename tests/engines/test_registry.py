@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+from engine_names import ENGINE_NAMES
 from ithax.engines import registry
 from ithax.engines.adapter import Capabilities, EngineAdapter, Progress, Results
 from ithax.engines.process.adapter import ProcessAdapter
@@ -301,7 +302,7 @@ def test_the_installed_optimization_adapter_is_discovered() -> None:
     [point] = [p for p in entry_points(group=ENTRY_POINT_GROUP) if p.name == "highs"]
     assert point.value == "ithax.engines.optimize.adapter:HighsAdapter"
     adapters = load_adapters()
-    assert list(adapters) == ["highs", "pysd", "scip", "simpy"]
+    assert list(adapters) == ENGINE_NAMES
     assert isinstance(adapters["highs"], RealHighsAdapter)
 
 

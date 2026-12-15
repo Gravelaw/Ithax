@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 import ithax
+from engine_names import ENGINE_NAMES
 from ithax.engines.registry import load_adapters
 from ithax.install_check import PHASE_1_ENGINES, check, main
 
@@ -32,7 +33,7 @@ def test_phase_1_engines_are_highs_and_simpy() -> None:
 def test_a_complete_installation_has_no_problem(ui_dir: Path) -> None:
     report = check(ui_dir, TEMPLATES)
     assert report.problems == []
-    assert report.engines == ["highs", "pysd", "scip", "simpy"]
+    assert report.engines == ENGINE_NAMES
     assert report.templates == 10
 
 
@@ -69,7 +70,7 @@ def test_main_reports_a_complete_installation(ui_dir: Path) -> None:
     assert err.getvalue() == ""
     python = ".".join(str(part) for part in sys.version_info[:3])
     assert out.getvalue() == (
-        f"Ithax {ithax.__version__} on Python {python}: engines highs, pysd, scip, simpy; "
+        f"Ithax {ithax.__version__} on Python {python}: engines {', '.join(ENGINE_NAMES)}; "
         f"the interface in {ui_dir}; 10 templates in {TEMPLATES}.\n"
     )
 

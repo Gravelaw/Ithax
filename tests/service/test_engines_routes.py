@@ -8,8 +8,15 @@ import pytest
 from jsonschema import Draft202012Validator
 from starlette.testclient import TestClient
 
+from engine_names import ENGINE_NAMES
 from ithax.engines.registry import installed_adapters
-from ithax.model.catalogue import PROCESS_TYPES, SYSTEM_DYNAMICS_TYPES, SettingKind, SettingSpec
+from ithax.model.catalogue import (
+    AGENT_TYPES,
+    PROCESS_TYPES,
+    SYSTEM_DYNAMICS_TYPES,
+    SettingKind,
+    SettingSpec,
+)
 from ithax.model.schema import model_schema, published_schema
 from ithax.model.units import Dimension, Quantity
 from ithax.service.engines import (
@@ -28,7 +35,7 @@ def test_engines_lists_the_installed_adapters(client: TestClient) -> None:
     response = client.get("/v1/engines")
     assert response.status_code == 200
     engines = response.json()
-    assert [engine["name"] for engine in engines] == ["highs", "pysd", "scip", "simpy"]
+    assert [engine["name"] for engine in engines] == ENGINE_NAMES
     by_name = {engine["name"]: engine for engine in engines}
     simpy = by_name["simpy"]
     scip = by_name["scip"]
@@ -54,8 +61,8 @@ def test_the_schema_is_spec_1s_with_the_component_types(client: TestClient) -> N
     static = published_schema()
     types = schema.pop(COMPONENT_TYPES_KEY)
     assert schema == static
-    # Each adapter's types, adapters by name: pysd's before simpy's (#440).
-    assert list(types) == [*SYSTEM_DYNAMICS_TYPES, *PROCESS_TYPES]
+    # Each adapter's types, adapters by name: mesa's, pysd's, then simpy's (#440, #441).
+    assert list(types) == [*AGENT_TYPES, *SYSTEM_DYNAMICS_TYPES, *PROCESS_TYPES]
     assert types["server"] == client.get("/v1/schema/components/server").json()
 
 
