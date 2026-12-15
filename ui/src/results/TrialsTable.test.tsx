@@ -151,6 +151,10 @@ describe("a trial's settings for people (review of pull request 523)", () => {
     expect(trialValueText(parameters.rate, 30 / 3600)).toBe("30 per hour");
     expect(trialValueText(parameters.tills, 2)).toBe("2");
     expect(trialValueText(undefined, 90)).toBe("90");
+    // A whole number in full, as the edit writes it; another to four figures.
+    expect(trialValueText(parameters.tills, 12345)).toBe("12,345");
+    expect(trialValueText({ value: 1, type: "number" }, 12345)).toBe("12,345");
+    expect(trialValueText(undefined, 1234.56)).toBe("1,235");
     expect(
       trialSettingsText(parameters, trial(1, { tills: 2, service: 90, rate: 30 / 3600 }, 1)),
     ).toBe("tills 2, service 1.5 min, rate 30 per hour");
@@ -169,6 +173,21 @@ describe("a trial's settings for people (review of pull request 523)", () => {
     const rows = within(screen.getByRole("table")).getAllByRole("row").slice(1);
     expect(rows[0]).toHaveTextContent("1.5 min30 per hour");
     await userEvent.setup().type(screen.getByRole("searchbox", { name: "Filter trials" }), "1 min");
+    expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(2);
+  });
+
+  it("shows a whole number in full in a cell and filters on it", async () => {
+    const counts: Search = {
+      ...search,
+      variables: ["tills"],
+      trials: [trial(0, { tills: 12345 }, 1), trial(1, { tills: 12350 }, 2)],
+    };
+    render(<TrialsTable search={counts} parameters={parameters} />);
+    const rows = within(screen.getByRole("table")).getAllByRole("row").slice(1);
+    expect(rows[0]).toHaveTextContent("12,345");
+    await userEvent
+      .setup()
+      .type(screen.getByRole("searchbox", { name: "Filter trials" }), "12,345");
     expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(2);
   });
 });

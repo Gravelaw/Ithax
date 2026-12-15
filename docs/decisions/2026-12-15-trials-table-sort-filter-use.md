@@ -46,6 +46,11 @@ does not say how a filter is typed, what "Use" writes, or where its Undo lives.
   - The undo label names an option, not a scenario, as Results does (#420).
   - The sorted column is marked by an arrow beside its heading, and the status says "sorted
     by …, least first" or "most first".
+- 2026-12-15, review of PR #523, round 3: the cells, "Filter trials" and the notice show
+  each value as Key numbers show it, in display units chosen from the parameter's `type` and
+  `unit`: a `quantity` time in the largest unit it reaches ("1.5 min"), a rate per hour ("30
+  per hour"); a whole number in full ("12,345", as the edit writes it; #418), and any other
+  number to four significant figures (`trialValueText`).
 
 ## Dependencies added
 

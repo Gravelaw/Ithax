@@ -308,6 +308,32 @@ describe("a run's results", () => {
     await waitFor(() => expect(model.model.parameters?.tills?.value).toBe(1));
   });
 
+  it("says a used trial's quantity in its unit and a whole number in full (review of PR 523)", async () => {
+    const summary = searchSummary();
+    const search = summary.search as { candidates: { set: Record<string, number> }[] };
+    for (const candidate of search.candidates) candidate.set = { service: 90, batch: 12345 };
+    const fake = service(summary, SEARCH_FINDINGS);
+    const start = coffeeShop();
+    start.parameters = {
+      ...start.parameters,
+      service: { value: "1 min", type: "quantity" },
+      batch: { value: 1, type: "integer" },
+    };
+    const model = new ModelService(fake, { model: start, revision: 3 });
+    show(fake);
+    const table = await screen.findByRole("table", { name: "All trials, in the order tried" });
+    const use = within(table).getByRole("button", { name: "Use trial 1" });
+    await waitFor(() => expect(use).not.toHaveAttribute("aria-disabled"));
+    await userEvent.setup().click(use);
+    expect(
+      await screen.findByText(
+        "Trial 1's settings are in the model: service 1.5 min, batch 12,345.",
+      ),
+    ).toBeVisible();
+    expect(model.model.parameters?.service?.value).toBe("90 s");
+    expect(model.model.parameters?.batch?.value).toBe(12345);
+  });
+
   it("offers Undo for a used trial only while it is the last change (review of PR 523)", async () => {
     const fake = service(searchSummary(), SEARCH_FINDINGS);
     const model = new ModelService(fake, { model: coffeeShop(), revision: 3 });

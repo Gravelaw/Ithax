@@ -30,12 +30,15 @@ function siUnitOf(parameter: unknown): "s" | "1/s" | null {
 
 /**
  * A search value for people, in its dimension (the Numbers class of issue 461): a time in the
- * largest unit it reaches, a rate per hour, as Key numbers show them (`quantity`); a plain
- * or whole number to four figures. `parameter` is the model's, when it is known.
+ * largest unit it reaches, a rate per hour, as Key numbers show them (`quantity`); a whole
+ * number in full, as the edit writes it (12345 is "12,345", as issue 418 keeps exact counts);
+ * any other number to four figures. `parameter` is the model's, when it is known.
  */
 export function trialValueText(parameter: unknown, si: number): string {
   const unit = siUnitOf(parameter);
-  return unit === null ? figures(si, 4) : quantity(si, unit);
+  if (unit !== null) return quantity(si, unit);
+  if (Number.isSafeInteger(si)) return si.toLocaleString("en-US", { useGrouping: true });
+  return figures(si, 4);
 }
 
 /** A trial's settings for people: "tills 2, service 1.5 min". */
