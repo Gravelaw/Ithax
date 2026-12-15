@@ -4,7 +4,9 @@
  * the baseline against the model shown, item by item by stable id.
  */
 import { describe, expect, it } from "vitest";
+import renameCases from "../../../tests/fixtures/rename_cases.json";
 import type { Model } from "../api/types";
+import componentTypes from "../test/component-types.json";
 import { coffeeShop } from "../test/fakeModel";
 import {
   absorb,
@@ -15,7 +17,10 @@ import {
   describeChange,
   fieldChanges,
   putItem,
+  type RenameTypes,
+  renamedItem,
   restore,
+  reviewChanges,
   sameValue,
 } from "./review";
 
@@ -24,6 +29,20 @@ function edited(change: (model: Model) => void, from: Model = coffeeShop()): Mod
   change(copy);
   return copy;
 }
+
+/** The process types `GET /v1/schema` serves, which the review reads a rename from. */
+const TYPES: RenameTypes = componentTypes;
+
+/** `tests/fixtures/rename_cases.json`: the service's renames, with the types they read. */
+interface RenameCase {
+  name: string;
+  old: string;
+  new: string;
+  before: Model;
+  after: Model;
+}
+const CASES = renameCases.cases as unknown as RenameCase[];
+const CASE_TYPES = renameCases.types as unknown as RenameTypes;
 
 const till = (model: Model) => model.components?.find((item) => item.id === "till");
 
@@ -268,5 +287,140 @@ describe("words", () => {
     expect(describeChange(changesBetween(plan, more)[0] as Change, "constructor")).toBe(
       "Added: variables chairs",
     );
+  });
+});
+
+/** `till` renamed to `counter` as the service's rename_component does: its id and every
+ * reference (the connections' ends, a metric). */
+function renamedTill(from: Model = coffeeShop()): Model {
+  return edited((model) => {
+    const found = till(model);
+    if (found) found.id = "counter";
+    for (const connection of model.connections ?? []) {
+      connection.from = connection.from.replace(/^till\./, "counter.");
+      connection.to = connection.to.replace(/^till\./, "counter.");
+    }
+  }, from);
+}
+
+describe("a rename is one change (issue 263, M9-44)", () => {
+  it("renames only what the service's rename changes: ids, named settings, ends and metrics", () => {
+    const server = {
+      id: "till",
+      type: "server",
+      label: "till",
+      params: { pool: "till", capacity: 1 },
+    };
+    const components = { kind: "list", key: "components", id: "till" } as const;
+    expect(renamedItem(components, server, "till", "counter", TYPES)).toEqual({
+      id: "counter",
+      type: "server",
+      label: "till",
+      params: { pool: "counter", capacity: 1 },
+    });
+    const connection = { from: "till.out", to: "tills.in" };
+    const ends = { kind: "list", key: "connections", id: "till.out" } as const;
+    expect(renamedItem(ends, connection, "till", "counter", TYPES)).toEqual({
+      from: "counter.out",
+      to: "tills.in",
+    });
+    // A type the schema does not describe names nothing.
+    const unknown = { id: "x", type: "gadget", params: { pool: "till" } };
+    expect(
+      renamedItem({ kind: "list", key: "components", id: "x" }, unknown, "till", "c", TYPES),
+    ).toEqual(unknown);
+  });
+
+  // The service and the review read one fixture (owner-delegated decision on issue 498).
+  it.each(CASES.map((item) => [item.name, item] as const))(
+    "sees the service's rename as one change: %s",
+    (_name, item) => {
+      const changes = reviewChanges(item.before, item.after, CASE_TYPES);
+      expect(changes).toHaveLength(1);
+      const [only] = changes;
+      expect(only?.renamed).toEqual({ from: item.old, to: item.new });
+      expect(restore(item.after, only as Change)).toEqual(item.before);
+    },
+  );
+
+  it("groups the block's removal and addition with the references the rename changed", () => {
+    const after = renamedTill();
+    const changes = reviewChanges(coffeeShop(), after, TYPES);
+    expect(changes).toHaveLength(1);
+    const [item] = changes;
+    expect(item?.renamed).toEqual({ from: "till", to: "counter" });
+    expect(item?.key).toBe("rename:components:till");
+    expect(changeKind(item as Change)).toBe("changed");
+    // The block's two halves and the three connection changes.
+    expect(item?.parts?.map((part) => part.key)).toEqual([
+      "list:components:counter",
+      "list:components:till",
+      "list:connections:arrivals.out",
+      "list:connections:counter.out",
+      "list:connections:till.out",
+    ]);
+    expect(describeChange(item as Change, "process")).toBe(
+      "Renamed: block till → counter (2 references)",
+    );
+  });
+
+  it("takes in a block that refers to the renamed one, such as a failure's target", () => {
+    const withFailure = edited((model) => {
+      model.components?.push({
+        id: "breakdown",
+        type: "failure",
+        params: { target: "till", time_to_failure: "8 h", time_to_repair: "10 min" },
+      });
+    });
+    const after = edited((model) => {
+      const failure = model.components?.find((entry) => entry.id === "breakdown");
+      if (failure) failure.params.target = "counter";
+    }, renamedTill(withFailure));
+    const [item, ...rest] = reviewChanges(withFailure, after, TYPES);
+    expect(rest).toEqual([]);
+    expect(item?.parts?.map((part) => part.key)).toContain("list:components:breakdown");
+    expect(describeChange(item as Change, "process")).toBe(
+      "Renamed: block till → counter (3 references)",
+    );
+    expect(restore(after, item as Change)).toEqual(withFailure);
+  });
+
+  it("rejects and accepts a rename as one change", () => {
+    const after = renamedTill();
+    const [item] = reviewChanges(coffeeShop(), after, TYPES);
+    expect(restore(after, item as Change)).toEqual(coffeeShop());
+    // Accepted: the baseline holds the rename, so nothing is marked (list order is no change).
+    expect(changesBetween(adopt(coffeeShop(), item as Change), after)).toEqual([]);
+  });
+
+  it("leaves other changes beside the rename as they are", () => {
+    const after = edited((model) => {
+      const arrivals = model.components?.find((entry) => entry.id === "arrivals");
+      if (arrivals) arrivals.params.interarrival = { dist: "exponential", mean: "9 min" };
+    }, renamedTill());
+    const keys = reviewChanges(coffeeShop(), after, TYPES).map((item) => item.key);
+    expect(keys).toEqual(["list:components:arrivals", "rename:components:till"]);
+  });
+
+  it("does not group a block renamed and changed, or one of two blocks alike", () => {
+    const changed = edited((model) => {
+      const found = model.components?.find((entry) => entry.id === "counter");
+      if (found) found.params.capacity = 9;
+    }, renamedTill());
+    expect(reviewChanges(coffeeShop(), changed, TYPES).some((item) => item.renamed)).toBe(false);
+    const twins = edited((model) => {
+      model.components = [
+        { id: "a", type: "sink", params: {} },
+        { id: "b", type: "sink", params: {} },
+      ];
+      model.connections = [];
+    });
+    const swapped = edited((model) => {
+      model.components = [
+        { id: "c", type: "sink", params: {} },
+        { id: "d", type: "sink", params: {} },
+      ];
+    }, twins);
+    expect(reviewChanges(twins, swapped, TYPES).some((item) => item.renamed)).toBe(false);
   });
 });

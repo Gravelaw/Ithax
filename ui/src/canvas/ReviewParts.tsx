@@ -32,7 +32,7 @@ import {
   fieldChanges,
   fieldName,
 } from "./review";
-import type { Outside } from "./session";
+import type { Outside, SessionState } from "./session";
 
 /** What the marks' buttons do; given by the screen, which knows the session. */
 export interface ReviewActions {
@@ -105,6 +105,30 @@ export function OutsideNotice({
     <p className="notice notice-outside">
       <span>{outsideText(outside, clients, reloaded)}</span>
       <button type="button" className="icon-button" aria-label="Dismiss" onClick={onDismiss}>
+        <XIcon aria-hidden="true" size={14} />
+      </button>
+    </p>
+  );
+}
+
+/** The review's notice (`SessionState.reviewNotice`); dismissed in the session. */
+export function ReviewNotice({
+  notice,
+  session,
+}: {
+  notice: SessionState["reviewNotice"];
+  session: { dismissReviewNotice(): void } | null;
+}) {
+  if (notice === null) return null;
+  return (
+    <p className="notice notice-outside">
+      <span>{notice.text}</span>
+      <button
+        type="button"
+        className="icon-button"
+        aria-label="Dismiss"
+        onClick={() => session?.dismissReviewNotice()}
+      >
         <XIcon aria-hidden="true" size={14} />
       </button>
     </p>

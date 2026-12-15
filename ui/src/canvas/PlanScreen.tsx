@@ -70,6 +70,7 @@ import {
   ReviewContext,
   ReviewCount,
   ReviewList,
+  ReviewNotice,
 } from "./ReviewParts";
 import { type Change, changeKind } from "./review";
 import { CommitInput, FieldIssues } from "./SettingFields";
@@ -848,8 +849,8 @@ export function PlanScreen({
   const [dismissed, setDismissed] = useState(0);
   const [focusPath, setFocusPath] = useState<string | null>(null);
   const marks = useMemo(
-    () => marksOf({ baseline: state.baseline, model }),
-    [state.baseline, model],
+    () => marksOf({ baseline: state.baseline, model, types: state.types }),
+    [state.baseline, model, state.types],
   );
   // A Learn lesson on this project: the step card, and the row its step highlights.
   const { learning } = useLessonFor(project.id);
@@ -1102,6 +1103,7 @@ export function PlanScreen({
                     onDismiss={() => setDismissed(state.outside?.seq ?? 0)}
                   />
                 ) : null}
+                <ReviewNotice notice={state.reviewNotice} session={session} />
                 <ServiceProblem result={state.refusal} />
                 {notice !== null ? (
                   <p className="notice">

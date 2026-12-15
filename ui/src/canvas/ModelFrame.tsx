@@ -34,6 +34,7 @@ import {
   ReviewContext,
   ReviewCount,
   ReviewList,
+  ReviewNotice,
 } from "./ReviewParts";
 import { type CanvasSession, clientsOf, marksOf, type SessionState } from "./session";
 import "./screens.css";
@@ -123,6 +124,11 @@ function SessionFrame({
 }: Omit<Parameters<typeof ModelScreen>[0], "project"> & { project: Project }) {
   const { settings } = useSettings();
   const [state, session] = useSession(client, project.id, undoSteps(settings));
+  // The component types a rename's references are read from, as on the Canvas, so every
+  // screen counts the same marks (issue 263); none until the schema answers.
+  const schema = useSchema(client);
+  const types = schema?.kind === "ok" ? (schema.data["x-component-types"] ?? null) : null;
+  useEffect(() => session?.setTypes(types), [session, types]);
   const [notice, setNotice] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState(0);
   const [openReview, setOpenReview] = useState(0);
@@ -175,10 +181,7 @@ function SessionFrame({
     [free, session, state.failing],
   );
 
-  const marks = useMemo(
-    () => marksOf({ baseline: state.baseline, model: state.model }),
-    [state.baseline, state.model],
-  );
+  const marks = useMemo(() => marksOf(state), [state]);
 
   if (state.status === "unavailable") {
     return (
@@ -257,6 +260,7 @@ function SessionFrame({
                   onDismiss={() => setDismissed(state.outside?.seq ?? 0)}
                 />
               ) : null}
+              <ReviewNotice notice={state.reviewNotice} session={session} />
               <ServiceProblem result={state.refusal} />
               {notice !== null ? (
                 <p className="notice">
