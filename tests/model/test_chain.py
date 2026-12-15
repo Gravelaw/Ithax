@@ -295,3 +295,20 @@ def test_ordering_three_thousand_members_is_linear() -> None:
     assert time.perf_counter() - started < 1.0
     assert order == tuple(reversed(members))
     assert _order(["b", "a", "c"], []) == ("b", "a", "c")
+
+
+def test_a_chain_with_no_models_loads_with_w204() -> None:
+    """Review of #529: a new chain project starts with no models, and a run of it has
+    nothing to run, so it warns as an empty process model does; a chain with one model
+    does not."""
+    empty = {"format_version": "0.18", "meta": {"name": "C"}, "domain": "chain"}
+    loaded = load_document({**empty, "models": [], "links": []})
+    assert loaded.model is not None
+    assert [(issue.code, issue.path, issue.severity) for issue in loaded.issues] == [
+        ("W204", "/models", "warning")
+    ]
+    cafe = json.loads(
+        (Path(__file__).resolve().parents[2] / "examples" / "coffee_shop.json").read_text()
+    )
+    one = {**empty, "models": [{"id": "a", "experiment": "base", "model": cafe}], "links": []}
+    assert [issue.code for issue in load_document(one).issues if issue.code == "W204"] == []

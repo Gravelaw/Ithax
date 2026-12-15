@@ -149,7 +149,8 @@ def create_project(body: CreateProject, state: State) -> dict[str, Any]:
                     component=None,
                     path="/domain",
                     message="The request field 'domain' is null, which is not a domain.",
-                    hint="Give 'process' or 'optimization', or leave 'domain' out.",
+                    hint="Give 'process', 'optimization', 'system_dynamics', 'agent' or "
+                    "'chain', or leave 'domain' out.",
                 )
             ]
         )
