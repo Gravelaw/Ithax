@@ -30,9 +30,14 @@ def parquet(table: pa.Table) -> bytes:
     return out.getvalue()
 
 
-def refused(raw: bytes) -> UnreadableData:
+def refused(raw: bytes, *, here: bool = False) -> UnreadableData:
+    """The refusal of ``raw``, read as the service reads it (in a child process), or in this
+    process (``here``) where a test changes the reader's limits or watches its steps."""
     with pytest.raises(UnreadableData) as caught:
-        read_table(raw, "parquet")
+        if here:
+            data_files.read_parquet_here(raw)
+        else:
+            read_table(raw, "parquet")
     problem = caught.value
     assert problem.code == "E189"
     assert problem.message and problem.hint
@@ -175,7 +180,7 @@ def test_what_the_file_decodes_to_is_limited_batch_by_batch(
     # A small file of repeated text decodes to far more than its bytes (review of PR #539).
     raw = parquet(pa.table({"note": pa.array(["x" * 400] * 3000)}))
     assert len(raw) < 20_000
-    assert read_table(raw, "parquet").records == 3000
+    assert data_files.read_parquet_here(raw).records == 3000
     monkeypatch.setattr(data_files, "MAX_UNPACKED_BYTES", 500_000)
     read: list[int] = []
     real = data_files._Builder.add
@@ -185,7 +190,7 @@ def test_what_the_file_decodes_to_is_limited_batch_by_batch(
         real(self, row, line)  # type: ignore[arg-type]
 
     monkeypatch.setattr(data_files._Builder, "add", counted)
-    assert refused(raw).message == "The file decodes to more than 512 MiB."
+    assert refused(raw, here=True).message == "The file decodes to more than 512 MiB."
     # Stopped at the batch that passed the limit, not after decoding the whole file.
     assert len(read) < 3000
 
@@ -200,10 +205,10 @@ def test_the_limits_are_read_from_the_footer_before_the_data(
 
     monkeypatch.setattr(pq.ParquetFile, "read", never)
     monkeypatch.setattr(data_files, "MAX_RECORDS", 2)
-    assert "more than 2 records" in refused(raw).message
+    assert "more than 2 records" in refused(raw, here=True).message
     monkeypatch.setattr(data_files, "MAX_RECORDS", 10)
     monkeypatch.setattr(data_files, "MAX_CELLS", 5)
-    assert "more than 5 cells" in refused(raw).message
+    assert "more than 5 cells" in refused(raw, here=True).message
 
 
 @pytest.mark.parametrize("raw", [b"", b"PAR1", b"PAR1\x00\x00\x00\x00PAR1", b"not parquet at all"])
@@ -258,7 +263,7 @@ def test_a_dictionary_counts_its_value_once_per_record(monkeypatch: pytest.Monke
     assert len(raw) < 20_000
     monkeypatch.setattr(data_files, "MAX_UNPACKED_BYTES", 4 * 2**20)
     made = never_made(monkeypatch)
-    assert refused(raw).message == "The file decodes to more than 512 MiB."
+    assert refused(raw, here=True).message == "The file decodes to more than 512 MiB."
     assert made == []
 
 
@@ -281,7 +286,7 @@ def test_text_stored_with_a_dictionary_but_no_schema_is_held_as_one(
         return real(column)
 
     monkeypatch.setattr(data_files, "_cell_bytes", seen)
-    assert refused(raw).message == "The file decodes to more than 512 MiB."
+    assert refused(raw, here=True).message == "The file decodes to more than 512 MiB."
     assert made == []
     # Decoded as a dictionary: the 64 KiB value is held once, not 1,024 times.
     assert counted and all(pa.types.is_dictionary(kind) for kind in counted)
@@ -295,15 +300,15 @@ def test_a_single_large_cell_is_refused_from_the_footer(monkeypatch: pytest.Monk
 
     monkeypatch.setattr(data_files, "MAX_UNPACKED_BYTES", 2**20)
     monkeypatch.setattr(pq.ParquetFile, "iter_batches", never)
-    assert refused(raw).message == "The file decodes to more than 512 MiB."
+    assert refused(raw, here=True).message == "The file decodes to more than 512 MiB."
 
 
 def test_the_columns_are_counted_together(monkeypatch: pytest.MonkeyPatch) -> None:
     one = parquet(pa.table({"a": repeated("z" * 4096, 600)}))
     two = parquet(pa.table({"a": repeated("z" * 4096, 600), "b": repeated("w" * 4096, 600)}))
     monkeypatch.setattr(data_files, "MAX_UNPACKED_BYTES", 3 * 2**20)
-    assert read_table(one, "parquet").records == 600
-    assert refused(two).message == "The file decodes to more than 512 MiB."
+    assert data_files.read_parquet_here(one).records == 600
+    assert refused(two, here=True).message == "The file decodes to more than 512 MiB."
 
 
 @pytest.mark.parametrize(

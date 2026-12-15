@@ -40,6 +40,7 @@ import dataclasses
 import io
 import logging
 import re
+import subprocess
 import sys
 import unicodedata
 import zipfile
@@ -55,7 +56,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
-from ithax.strict_json import is_number, is_unicode, real_in
+from ithax.strict_json import is_number, is_unicode, is_whole, read_json, real_in
 
 __all__ = [
     "COLUMN_TYPES",
@@ -253,7 +254,7 @@ def read_table(
     if format == "csv":
         return _read_csv(raw, encoding, delimiter)
     if format == "parquet":
-        return _read_parquet(raw)
+        return read_parquet_bounded(raw)
     return _read_xlsx(raw, sheet)
 
 
@@ -688,7 +689,91 @@ def _text(kind: pa.DataType) -> bool:
     return bool(pa.types.is_string(kind) or pa.types.is_large_string(kind))
 
 
-def _read_parquet(raw: bytes) -> Table:
+#: The child process that reads a Parquet file (third review of PR #539): its address space
+#: and its time. Nothing in a file a user supplies is trusted in the service's own process.
+PARQUET_MEMORY_BYTES = 2 * 2**30
+PARQUET_SECONDS = 60.0
+
+
+def read_parquet_bounded(
+    raw: bytes,
+    *,
+    memory_bytes: int = PARQUET_MEMORY_BYTES,
+    seconds: float = PARQUET_SECONDS,
+    decoded_bytes: int | None = None,
+) -> Table:
+    """``raw`` read as Parquet in a child process (``ithax.model.parquet_child``) whose
+    address space is limited to ``memory_bytes`` where the platform can limit it, ended
+    after ``seconds``, with what the data decodes to capped at ``decoded_bytes``
+    (``MAX_UNPACKED_BYTES`` by default). The decoder is pyarrow's C++, which a damaged file
+    can abort or a footer that understates its sizes can lead to decode gigabytes; any end
+    of the child but its answer (an abort, a kill, the memory limit, the time limit) is
+    E189, and the service goes on."""
+    command = [
+        sys.executable,
+        "-I",
+        "-m",
+        "ithax.model.parquet_child",
+        "--memory",
+        str(memory_bytes),
+        "--decoded",
+        str(MAX_UNPACKED_BYTES if decoded_bytes is None else decoded_bytes),
+    ]
+    try:
+        done = subprocess.run(command, input=raw, capture_output=True, timeout=seconds, check=False)
+    except subprocess.TimeoutExpired:
+        raise UnreadableData(
+            f"The file took more than {seconds:g} s to read.",
+            "Import a smaller file, such as only the rows and columns the model needs.",
+        ) from None
+    except OSError:
+        _log.warning("The Parquet reader could not be started.", exc_info=True)
+        raise _parquet_unreadable() from None
+    if done.returncode != 0:
+        _log.info(
+            "The Parquet reader ended with %s: %s",
+            done.returncode,
+            done.stderr[-2000:].decode("utf-8", "replace"),
+        )
+        raise _parquet_unreadable()
+    return _child_table(done.stdout)
+
+
+def _child_table(answer: bytes) -> Table:
+    """The table the child wrote (``parquet_child``: a JSON line, then each number column's
+    values as little-endian float64), or its refusal raised; E189 for anything else."""
+    head, _, rest = answer.partition(b"\n")
+    try:
+        found = read_json(head)
+        if isinstance(found, dict) and set(found) == {"refused"}:
+            refusal = found["refused"]
+            raise UnreadableData(str(refusal["message"]), str(refusal["hint"]))
+        assert isinstance(found, dict)
+        records = found["records"]
+        assert is_whole(records) and records >= 0
+        columns: list[ColumnValues] = []
+        at = 0
+        for column in found["columns"]:
+            count = column["numbers"]
+            assert column["type"] in COLUMN_TYPES and is_whole(count) and count >= 0
+            values = numpy.frombuffer(rest, dtype="<f8", count=count, offset=at).astype(
+                numpy.float64
+            )
+            at += 8 * count
+            columns.append(ColumnValues(str(column["name"]), column["type"], values))
+        assert at == len(rest)
+        preview = tuple(tuple(row) for row in found["preview"])
+    except UnreadableData:
+        raise
+    except Exception:  # an answer that is not the child's protocol
+        _log.warning("The Parquet reader's answer could not be read.", exc_info=True)
+        raise _parquet_unreadable() from None
+    return Table("parquet", None, tuple(columns), records, preview)
+
+
+def read_parquet_here(raw: bytes, decoded_bytes: int | None = None) -> Table:
+    """``raw`` read as Parquet in this process: what ``ithax.model.parquet_child`` runs,
+    and never the service itself (``read_parquet_bounded``)."""
     try:
         schema = pq.ParquetFile(io.BytesIO(raw)).schema_arrow
         # Text is read as a dictionary, so a value repeated in many records is held once
@@ -718,7 +803,7 @@ def _read_parquet(raw: bytes) -> Table:
                 "import does not take.",
                 "Keep numbers, text, booleans, dates and times in their own flat columns.",
             )
-    budget = _DecodeBudget(parquet)
+    budget = _DecodeBudget(parquet, MAX_UNPACKED_BYTES if decoded_bytes is None else decoded_bytes)
     builder = _Builder(names)
     record = 0
     for batch in _parquet_batches(parquet):
@@ -755,7 +840,8 @@ class _DecodeBudget:
     of Python's range) is E189 naming the column.
     """
 
-    def __init__(self, parquet: pq.ParquetFile) -> None:
+    def __init__(self, parquet: pq.ParquetFile, cap: int) -> None:
+        self.cap = cap
         try:
             metadata = parquet.metadata
             stored = sum(
@@ -766,7 +852,7 @@ class _DecodeBudget:
         except Exception:  # a footer whose column chunks cannot be read
             _log.info("A Parquet footer could not be read.", exc_info=True)
             raise _parquet_unreadable() from None
-        if stored > MAX_UNPACKED_BYTES:
+        if stored > cap:
             raise _too_large()
         self.used = 0
 
@@ -774,7 +860,7 @@ class _DecodeBudget:
         """The batch's columns as Python values, once their size as cells is counted."""
         for column in batch.columns:
             self.used += _cell_bytes(column)
-        if self.used > MAX_UNPACKED_BYTES:
+        if self.used > self.cap:
             raise _too_large()
         made: list[list[object]] = []
         for column, name in zip(batch.columns, names, strict=True):
