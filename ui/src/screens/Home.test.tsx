@@ -102,6 +102,22 @@ describe("Home", () => {
     expect(screen.getByText("Students · 15 min")).toBeInTheDocument();
   });
 
+  it("lists only the templates the interface can open (issue 537)", async () => {
+    const templates = [
+      { id: "shop", title: "Coffee shop queue", domain: "process" },
+      { id: "infusion", title: "Infusion", domain: "system_dynamics" },
+      { id: "epidemic", title: "Epidemic", domain: "agent" },
+      { id: "mix", title: "Product mix", domain: "optimization" },
+    ];
+    renderHome(service([], templates).client());
+    await screen.findByText("Coffee shop queue");
+    const titles = within(screen.getByRole("list", { name: "Templates" }))
+      .getAllByRole("listitem")
+      .map((item) => item.querySelector(".subheading")?.textContent);
+    expect(titles).toEqual(["Coffee shop queue", "Product mix"]);
+    expect(screen.queryByText("Infusion")).not.toBeInTheDocument();
+  });
+
   it("opens the Build form when the service serves one of its templates", async () => {
     const onBuild = vi.fn();
     const templates = [{ id: "coffee_shop", title: "Coffee shop queue" }];

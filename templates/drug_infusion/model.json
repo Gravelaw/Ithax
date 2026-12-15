@@ -1,0 +1,73 @@
+{
+  "format_version": "0.18",
+  "meta": {
+    "name": "Drug infusion",
+    "description": "A drug runs from an infusion bag into the body at a constant rate and leaves the body in proportion to the amount there: a one-compartment model with zero-order input and first-order elimination."
+  },
+  "domain": "system_dynamics",
+  "time_unit": "h",
+  "parameters": {
+    "infusion_rate": {
+      "type": "number",
+      "value": 10
+    },
+    "elimination": {
+      "type": "number",
+      "value": 0.2
+    }
+  },
+  "components": [
+    {
+      "id": "bag",
+      "type": "stock",
+      "params": {
+        "initial": "1000"
+      }
+    },
+    {
+      "id": "body",
+      "type": "stock",
+      "params": {
+        "initial": "0"
+      }
+    },
+    {
+      "id": "eliminated",
+      "type": "stock",
+      "params": {
+        "initial": "0"
+      }
+    },
+    {
+      "id": "infusion",
+      "type": "flow",
+      "params": {
+        "from": "bag",
+        "to": "body",
+        "rate": "$infusion_rate"
+      }
+    },
+    {
+      "id": "elimination_flow",
+      "type": "flow",
+      "params": {
+        "from": "body",
+        "to": "eliminated",
+        "rate": "$elimination * body"
+      }
+    }
+  ],
+  "experiments": [
+    {
+      "id": "base",
+      "length": "48 h",
+      "time_step": "0.015625 h",
+      "record_interval": "0.25 h",
+      "seed": 1
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}

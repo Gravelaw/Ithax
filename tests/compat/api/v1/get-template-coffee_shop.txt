@@ -12,6 +12,7 @@ $.template object
 $.template.audience string
 $.template.concepts array
 $.template.concepts[] string
+$.template.domain string
 $.template.exercise object
 $.template.exercise.edits array
 $.template.exercise.edits[] object

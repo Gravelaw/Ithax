@@ -301,7 +301,8 @@ LIST_TEMPLATES = ToolSpec(
         "List the ready-made templates a new project can start from (GET /v1/templates). "
         "Returns an array of every installed template's template.json, in id order, each "
         "with id, title, summary, audience, concepts, minutes, experiment (the experiment "
-        "its lesson runs; null for an optimization model), origin, licence and exercise. "
+        "its lesson runs; null for an optimization model), origin, licence and exercise, "
+        "and the domain of its model. "
         "Start a project from one with create_model and its id as template_id. An empty "
         "array means no template is installed."
     ),
