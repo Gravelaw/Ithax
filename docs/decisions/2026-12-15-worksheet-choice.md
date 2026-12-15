@@ -25,6 +25,10 @@ from its first worksheet only. `GET .../data` lists the worksheet read, not the 
   workbook of more than one whose worksheet cannot be read, E184 at `/sheet` for one it
   lacks) offers them as "Read <file> from", with no worksheet chosen when the one sent is
   not among them. A refusal that names none offers nothing, as no worksheet changes it.
+- **How long.** The worksheets, the preview and the file picked are what this window's
+  import gave; they last while the listing shows that import (its hash and time), so
+  another window's import of the file or its removal ends them (`useFileDraftMap`; review
+  of PR #534).
 
 ## Consequences
 

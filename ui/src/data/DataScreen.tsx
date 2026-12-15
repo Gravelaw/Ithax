@@ -72,7 +72,7 @@ import { ServiceProblem } from "../components/ServiceProblem";
 import { useMounted } from "../components/useMounted";
 import { usePendingRequest } from "../components/usePendingRequest";
 import { unitWords } from "../results/display";
-import { useFileDraft } from "./fileDraft";
+import { useFileDraft, useFileDraftMap } from "./fileDraft";
 import { DELIMITERS, ENCODINGS } from "./readAs";
 
 /** The settings that are a service or process time: the question of flows B7b is asked. */
@@ -231,12 +231,10 @@ function DataParts({
   const [column, setColumn] = useState<string | null>(null);
   const [fit, setFit] = useState<FitShown | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
-  // The files picked in this window, by name, so one can be read again another way (issue
-  // 260); and the first rows each import answered with.
-  const held = useRef(new Map<string, File>());
-  const [previews, setPreviews] = useState(new Map<string, (number | string | null)[][]>());
-  // A workbook's worksheets, as its import in this window named them, so another can be read.
-  const [sheetLists, setSheetLists] = useState(new Map<string, string[]>());
+  // What this window's own import of each file gave: the file picked, so it can be read
+  // again another way (issue 260), the first rows, and a workbook's worksheets. It stays
+  // only while the listing shows that import (`fileDraft.ts`; review of pull request 534).
+  const ownImports = useFileDraftMap<OwnImport>();
   // A file whose read was refused, kept so it can be read again another way (issue 260): a
   // CSV with an encoding or a delimiter chosen, a workbook with one of the worksheets the
   // refusal named; with the choice that was sent. Any other listing of the file clears it
@@ -311,8 +309,25 @@ function DataParts({
           result.data.filter((item) => item.name === name),
         ),
       );
+      // Another window's import of the file (other bytes, or the same imported again) or
+      // its removal ends what this window's import gave.
+      ownImports.relisted((name, own) =>
+        result.data.some(
+          (item) =>
+            item.name === name && item.sha256 === own.sha256 && item.imported === own.imported,
+        ),
+      );
     });
-  }, [client, pid, dataChanges, listedAt, pending.busy, setAside, undoUnit.relisted]);
+  }, [
+    client,
+    pid,
+    dataChanges,
+    listedAt,
+    pending.busy,
+    setAside,
+    undoUnit.relisted,
+    ownImports.relisted,
+  ]);
 
   const file = files?.find((item) => item.name === selected) ?? files?.[0] ?? null;
 
@@ -335,10 +350,14 @@ function DataParts({
       // own, so an equal listing read on the import's data event is kept (review of PR 496).
       const { preview, sheets, ...entry } = result.data;
       offer.listed(entry.name);
-      held.current.set(entry.name, picked);
       undoUnit.listed(entry.name);
-      setPreviews((before) => new Map(before).set(entry.name, preview));
-      if (sheets !== null) setSheetLists((before) => new Map(before).set(entry.name, sheets));
+      ownImports.keep(entry.name, {
+        picked,
+        preview,
+        sheets,
+        sha256: entry.sha256,
+        imported: entry.imported,
+      });
       setFiles((before) => {
         const list = before ?? [];
         return list.some((item) => item.name === entry.name)
@@ -349,7 +368,7 @@ function DataParts({
       // A data reference to this file is checked again (spec 1 E162).
       session.revalidate();
     },
-    [session, offer.keep, offer.listed, offer.drop, undoUnit.listed],
+    [session, offer.keep, offer.listed, offer.drop, undoUnit.listed, ownImports.keep],
   );
 
   const importPicked = (event: ChangeEvent<HTMLInputElement>) => {
@@ -397,7 +416,9 @@ function DataParts({
   const readAgain = (picked: File, readAs: ReadAs) => {
     const name = listedName(picked.name);
     const before =
-      held.current.get(name) === picked ? files?.find((item) => item.name === name) : undefined;
+      ownImports.get(name)?.picked === picked
+        ? files?.find((item) => item.name === name)
+        : undefined;
     void act(
       async () => {
         const read = await client.importData(pid, picked, picked.name, undefined, readAs);
@@ -424,7 +445,7 @@ function DataParts({
   };
 
   const chooseReadAs = (target: DataFile, change: ReadAs) => {
-    const picked = held.current.get(target.name);
+    const picked = ownImports.get(target.name)?.picked;
     if (picked === undefined) {
       setProblem(null);
       writes.say(`To read ${target.name} another way, import it again in this window first.`);
@@ -452,6 +473,7 @@ function DataParts({
         setFiles(result.data);
         offer.listed(name);
         undoUnit.listed(name);
+        ownImports.listed(name);
         if (selected === name) setSelected(null);
         session.revalidate();
       },
@@ -487,7 +509,7 @@ function DataParts({
     fit.body.column === chosenColumn
       ? fit.body
       : null;
-  const preview = file === null ? undefined : previews.get(file.name);
+  const preview = file === null ? undefined : ownImports.get(file.name)?.preview;
 
   return (
     <div className="screen-body data-screen">
@@ -611,7 +633,7 @@ function DataParts({
             ) : (
               <ListedSheet
                 file={file}
-                sheets={sheetLists.get(file.name)}
+                sheets={ownImports.get(file.name)?.sheets ?? undefined}
                 selectRef={readAsEncoding}
                 busy={pending.busy}
                 onChange={(change) => chooseReadAs(file, change)}
@@ -908,6 +930,15 @@ function ReadAsChoice({
 /** A unit in words, or that the column holds plain numbers. */
 function unitWordsOr(unit: string | null): string {
   return unit === null ? "no unit (plain numbers)" : unitWords(unit);
+}
+
+/** What this window's own import of a file gave, and the import it was (its hash and time). */
+interface OwnImport {
+  picked: File;
+  preview: (number | string | null)[][];
+  sheets: string[] | null;
+  sha256: string;
+  imported: string;
 }
 
 /** A unit changed in the column index: the file, the column, and the units before and after. */

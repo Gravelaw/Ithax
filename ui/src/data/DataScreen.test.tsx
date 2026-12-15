@@ -651,6 +651,63 @@ describe("files", () => {
     );
   });
 
+  it("ends what this window's import gave when another window imports the file (review of PR 534)", async () => {
+    const { fake, user } = renderScreen();
+    await screen.findByText("No files imported yet.");
+    const workbook = {
+      ...entry("log.xlsx"),
+      format: "xlsx" as const,
+      sheet: "Log",
+      encoding: null,
+      delimiter: null,
+    };
+    fake.on(`POST ${DATA}`, () => ({
+      status: 200,
+      body: { ...workbook, sheets: ["Log", "Summary"], preview: [["Mon", 1]] },
+    }));
+    await user.upload(screen.getByLabelText("Import CSV or Excel"), new File(["PK"], "log.xlsx"));
+    expect(await screen.findByRole("combobox", { name: "Worksheet" })).toHaveValue("Log");
+    expect(screen.getByRole("cell", { name: "Mon" })).toBeVisible();
+    const socket = fake.sockets.find((item) => item.url.endsWith("/events"));
+    // This window's own import, listed by its data event: what it gave stays.
+    fake.on(`GET ${DATA}`, () => ({ status: 200, body: [workbook] }));
+    const asked = fake.requested("GET", DATA).length;
+    socket?.emit({ type: "data", file: "log.xlsx", change: "imported", client: "ui" });
+    await waitFor(() => expect(fake.requested("GET", DATA)).toHaveLength(asked + 1));
+    expect(screen.getByRole("combobox", { name: "Worksheet" })).toHaveValue("Log");
+    // Another window imports another log.xlsx, read from its second worksheet.
+    const theirs = { ...workbook, sheet: "Week 2", sha256: "c".repeat(64) };
+    fake.on(`GET ${DATA}`, () => ({ status: 200, body: [theirs] }));
+    socket?.emit({ type: "data", file: "log.xlsx", change: "imported", client: "mcp" });
+    expect(
+      await screen.findByText(/To read another, import the file again in this window\./),
+    ).toBeVisible();
+    expect(screen.queryByRole("combobox", { name: "Worksheet" })).toBeNull();
+    expect(screen.getByText("Week 2", { selector: ".mono" })).toBeVisible();
+    // Its preview and the file picked here go too: nothing re-imports the older file.
+    expect(screen.queryByRole("cell", { name: "Mon" })).toBeNull();
+    expect(fake.requested("POST", DATA)).toHaveLength(1);
+  });
+
+  it("asks for the file again to read a CSV another window imported anew", async () => {
+    const { fake, user } = renderScreen();
+    await screen.findByText("No files imported yet.");
+    await importFile(user);
+    fake.on(`GET ${DATA}`, () => ({
+      status: 200,
+      body: [{ ...entry("times.csv"), imported: "2026-11-09T10:00:00.000Z" }],
+    }));
+    fake.sockets
+      .find((item) => item.url.endsWith("/events"))
+      ?.emit({ type: "data", file: "times.csv", change: "imported", client: "mcp" });
+    await screen.findByText("The first rows are shown after the file is imported in this window.");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Delimiter" }), ";");
+    expect(
+      screen.getByText("To read times.csv another way, import it again in this window first."),
+    ).toBeVisible();
+    expect(fake.requested("POST", DATA)).toHaveLength(1);
+  });
+
   it("names the worksheet of a workbook imported elsewhere, and how to read another", async () => {
     renderScreen({
       files: [
