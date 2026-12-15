@@ -485,7 +485,8 @@ LIST_ENGINES = ToolSpec(
     name="list_engines",
     summary=(
         "List the installed engines and what each can do (GET /v1/engines): name, version, "
-        "the model domains it runs (process or optimization), its block types, hardware, "
+        "the model domains it runs (process, optimization, system_dynamics or agent), its "
+        "block types, hardware, "
         "parallel modes, licence and how it is invoked."
     ),
     inputs=(),
@@ -636,7 +637,10 @@ CREATE_MODEL = ToolSpec(
         "results are measured over length minus warmup. domain is 'process' (the default, "
         "simulation) or "
         "'optimization', which starts a mathematical model with no variables or "
-        "constraints instead (it does not run until it has a variable: E179); a model's "
+        "constraints instead (it does not run until it has a variable: E179), "
+        "'system_dynamics' (stocks, flows and auxiliaries; experiment base of 100 d at a "
+        "0.25 d step) or 'agent' (populations and transitions; base of 100 d at a 1 d "
+        "step, 30 replications); a model's "
         "domain cannot be changed by edits. Then read the "
         "model with get_model and build it with edit_model; the user sees it on the canvas."
     ),
@@ -650,7 +654,8 @@ CREATE_MODEL = ToolSpec(
         Input(
             "domain",
             "text",
-            "'process' (the default) or 'optimization'; leave out for a process model.",
+            "'process' (the default), 'optimization', 'system_dynamics' or 'agent'; leave "
+            "out for a process model.",
         ),
     ),
     example_arguments={"name": "Coffee shop"},
