@@ -2,7 +2,7 @@
  * The Data screen (spec 3 "Screens" 3; `docs/design/flows.md` B5b to B7b;
  * `docs/design/wireframes/03-data.svg`).
  *
- * - **Files.** Import a CSV or Excel file (`POST .../data`, multipart), list them
+ * - **Files.** Import a CSV, Excel or Parquet file (`POST .../data`, multipart), list them
  *   (`GET .../data`) and remove one (`DELETE .../data/{file}`). A number column's time unit
  *   is chosen in the columns table; choosing one changes it in the column index
  *   (`PATCH .../data/{file}`; issue 261), the file not imported again, and the change can

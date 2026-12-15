@@ -154,11 +154,38 @@ def test_a_column_of_another_type_refuses_the_file_at_the_column(column: pa.Arra
     assert "Column 'odd'" in problem.message
 
 
-def test_the_column_names_are_the_header() -> None:
-    assert "is a number" in refused(parquet(pa.table({"12": pa.array([1])}))).message
+def test_the_column_names_are_the_header_in_their_own_words() -> None:
+    # A Parquet file has no first row: its problems name the columns (review of PR #539).
+    number = refused(parquet(pa.table({"12": pa.array([1])})))
+    assert number.message == "The name of column 1 is a number; a column's name must be text."
     twice = pa.Table.from_arrays([pa.array([1]), pa.array([2])], names=["x", "x"])
-    assert "twice" in refused(parquet(twice)).message
-    assert "no header" in refused(parquet(pa.table({}))).message
+    assert refused(parquet(twice)).message == "Two columns are named 'x'."
+    assert refused(parquet(pa.table({}))).message == "The file has no columns."
+    unnamed = pa.Table.from_arrays([pa.array([1])], names=[" "])
+    assert refused(parquet(unnamed)).message == "Column 1 has no name; every column must have one."
+    for problem in (number, refused(parquet(twice))):
+        assert "first row" not in problem.message + problem.hint
+
+
+def test_what_the_file_decodes_to_is_limited_batch_by_batch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A small file of repeated text decodes to far more than its bytes (review of PR #539).
+    raw = parquet(pa.table({"note": pa.array(["x" * 400] * 3000)}))
+    assert len(raw) < 20_000
+    assert read_table(raw, "parquet").records == 3000
+    monkeypatch.setattr(data_files, "MAX_UNPACKED_BYTES", 500_000)
+    read: list[int] = []
+    real = data_files._Builder.add
+
+    def counted(self: data_files._Builder, row: list[object], line: int) -> None:
+        read.append(line)
+        real(self, row, line)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(data_files._Builder, "add", counted)
+    assert refused(raw).message == "The file decodes to more than 512 MiB."
+    # Stopped at the batch that passed the limit, not after decoding the whole file.
+    assert len(read) < 3000
 
 
 def test_the_limits_are_read_from_the_footer_before_the_data(

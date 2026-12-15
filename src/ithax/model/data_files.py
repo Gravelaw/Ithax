@@ -17,7 +17,8 @@ The rules, in brief (spec 3 has them in full):
   values, from the first worksheet, at most ``MAX_UNPACKED_BYTES`` unpacked. defusedxml is a
   dependency, so openpyxl refuses entity declarations whatever Expat the Python has.
 - **Parquet** (#117, D6): read with pyarrow, its record and cell counts checked from the
-  footer before any data; integer, float and decimal columns are numbers (a null is empty,
+  footer before any data and what it decodes to checked a batch at a time against
+  ``MAX_UNPACKED_BYTES``; integer, float and decimal columns are numbers (a null is empty,
   NaN and infinities refused), strings are cells as in a CSV, booleans, dates, times and
   timestamps text as an Excel file's are; any other type (a list, a struct, a map, bytes)
   refuses the file at its column. The column names are the header.
@@ -304,48 +305,81 @@ class _Builder:
         return Table(format, sheet, tuple(columns), self.records, tuple(self.preview))
 
 
-def _header(cells: Sequence[object]) -> list[str]:
+@dataclass(frozen=True)
+class _HeaderWords:
+    """How the header's problems are said: of a first row (CSV, Excel), or of the column
+    names a file's schema holds (Parquet; review of PR #539). ``{number}`` and ``{name}``
+    are filled in."""
+
+    empty: tuple[str, str]
+    number: tuple[str, str]
+    shorten: str
+    twice: tuple[str, str]
+    none: tuple[str, str]
+
+
+_FIRST_ROW = _HeaderWords(
+    empty=(
+        "Column {number} of the first row is empty; the first row must name every column.",
+        "Write a name in the first row above every column.",
+    ),
+    number=(
+        "Column {number} of the first row is a number; the first row must hold the column names.",
+        "Add a first row that names each column, such as 'minutes between arrivals'.",
+    ),
+    shorten="Shorten the column names in the first row.",
+    twice=("The first row names the column '{name}' twice.", "Give every column its own name."),
+    none=(
+        "The file has no header row: its first row must name the columns.",
+        "Add a first row that names each column.",
+    ),
+)
+
+_SCHEMA_NAMES = _HeaderWords(
+    empty=(
+        "Column {number} has no name; every column must have one.",
+        "Name every column when the file is written.",
+    ),
+    number=(
+        "The name of column {number} is a number; a column's name must be text.",
+        "Name each column when the file is written, such as 'minutes between arrivals'.",
+    ),
+    shorten="Shorten the column names when the file is written.",
+    twice=("Two columns are named '{name}'.", "Give every column its own name."),
+    none=("The file has no columns.", "Write the table with at least one named column."),
+)
+
+
+def _header(cells: Sequence[object], words: _HeaderWords = _FIRST_ROW) -> list[str]:
     names: list[str] = []
     for number, cell in enumerate(cells, start=1):
         if is_number(cell):
-            raise _number_header(number)
+            raise _number_header(number, words)
         name = "" if cell is None else str(cell).strip()
         if not name:
-            raise UnreadableData(
-                f"Column {number} of the first row is empty; the first row must name every column.",
-                "Write a name in the first row above every column.",
-            )
+            raise UnreadableData(words.empty[0].format(number=number), words.empty[1])
         if _NUMBER.fullmatch(name):
-            raise _number_header(number)
+            raise _number_header(number, words)
         if len(name) > MAX_COLUMN_NAME:
             raise UnreadableData(
                 f"The name of column {number} is {len(name)} characters long; at most "
                 f"{MAX_COLUMN_NAME} are taken.",
-                "Shorten the column names in the first row.",
+                words.shorten,
             )
         if name in names:
-            raise UnreadableData(
-                f"The first row names the column '{name}' twice.",
-                "Give every column its own name.",
-            )
+            raise UnreadableData(words.twice[0].format(name=name), words.twice[1])
         names.append(name)
     if not names:
-        raise _no_header()
+        raise _no_header(words)
     return names
 
 
-def _number_header(number: int) -> UnreadableData:
-    return UnreadableData(
-        f"Column {number} of the first row is a number; the first row must hold the column names.",
-        "Add a first row that names each column, such as 'minutes between arrivals'.",
-    )
+def _number_header(number: int, words: _HeaderWords = _FIRST_ROW) -> UnreadableData:
+    return UnreadableData(words.number[0].format(number=number), words.number[1])
 
 
-def _no_header() -> UnreadableData:
-    return UnreadableData(
-        "The file has no header row: its first row must name the columns.",
-        "Add a first row that names each column.",
-    )
+def _no_header(words: _HeaderWords = _FIRST_ROW) -> UnreadableData:
+    return UnreadableData(*words.none)
 
 
 def _text_cell(text: str) -> Cell:
@@ -655,7 +689,7 @@ def _read_parquet(raw: bytes) -> Table:
     except Exception:  # pyarrow raises many kinds on untrusted bytes
         _log.info("A Parquet file could not be opened.", exc_info=True)
         raise _parquet_unreadable() from None
-    names = _header(list(schema.names))
+    names = _header(list(schema.names), _SCHEMA_NAMES)
     # The footer's counts, checked before any data is decoded.
     if records > MAX_RECORDS:
         raise UnreadableData(
@@ -674,15 +708,42 @@ def _read_parquet(raw: bytes) -> Table:
                 "import does not take.",
                 "Keep numbers, text, booleans, dates and times in their own flat columns.",
             )
-    try:
-        values = [column.to_pylist() for column in parquet.read().columns]
-    except Exception:  # an exception while the data is decoded
-        _log.info("A Parquet file could not be read.", exc_info=True)
-        raise _parquet_unreadable() from None
     builder = _Builder(names)
-    for line, row in enumerate(zip(*values, strict=True), start=2):
-        builder.add(
-            [_parquet_cell(value, name, line) for value, name in zip(row, names, strict=True)],
-            line,
-        )
+    line = 1
+    decoded = 0
+    for batch in _parquet_batches(parquet):
+        # What the data decodes to, which the footer does not bound (a few hundred KB of
+        # compressed text can decode to gigabytes; review of PR #539): checked batch by
+        # batch against an Excel workbook's limit before the batch is read into cells.
+        decoded += batch.nbytes
+        if decoded > MAX_UNPACKED_BYTES:
+            raise UnreadableData(
+                "The file decodes to more than 512 MiB.",
+                "Import a smaller file, such as only the rows and columns the model needs.",
+            )
+        for row in zip(*(column.to_pylist() for column in batch.columns), strict=True):
+            line += 1
+            builder.add(
+                [_parquet_cell(value, name, line) for value, name in zip(row, names, strict=True)],
+                line,
+            )
     return builder.table("parquet", None)
+
+
+#: Records decoded at a time, so the decoded size is checked before much is held.
+_PARQUET_BATCH = 1024
+
+
+def _parquet_batches(parquet: pq.ParquetFile) -> Iterator[pa.RecordBatch]:
+    """The file's records, a batch at a time; E189 when the data cannot be decoded."""
+    batches = parquet.iter_batches(batch_size=_PARQUET_BATCH)
+    # bound: the file's batches, each decoded once.
+    while True:
+        try:
+            batch = next(batches)
+        except StopIteration:
+            return
+        except Exception:  # an exception while the data is decoded
+            _log.info("A Parquet file could not be read.", exc_info=True)
+            raise _parquet_unreadable() from None
+        yield batch

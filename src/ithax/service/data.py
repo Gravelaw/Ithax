@@ -127,7 +127,7 @@ def _parts(form: FormData) -> tuple[UploadFile | None, dict[str, str]]:
 
 @router.post("/{pid}/data")
 async def import_data(pid: str, request: Request, state: State) -> dict[str, Any]:
-    """Import an uploaded CSV or Excel file."""
+    """Import an uploaded CSV, Excel or Parquet file."""
     await run_in_threadpool(state.data.check_project, pid)
     content_type = request.headers.get("content-type", "")
     if not content_type.lower().startswith("multipart/form-data"):

@@ -94,7 +94,7 @@ describe("the Build form", () => {
         .getAllByRole("radio")
         .map((radio) => radio.closest("label")?.textContent),
     ).toEqual([
-      "Yes, import a fileOpens the Data screen (CSV or Excel)",
+      "Yes, import a fileOpens the Data screen (CSV, Excel or Parquet)",
       "No, I will estimateOpens the canvas with the parameters",
     ]);
     expect(screen.queryByRole("group", { name: "Which of these?" })).toBeNull();
