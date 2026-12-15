@@ -16,7 +16,7 @@
 import { DownloadSimpleIcon } from "@phosphor-icons/react";
 import { Fragment, type ReactNode, useEffect, useMemo, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
-import type { Edit, Project, Run, SummaryBody, TableRow } from "../api/types";
+import type { Project, Run, SummaryBody, TableRow } from "../api/types";
 import type { Route } from "../app/router";
 import { editsWrite } from "../canvas/plans";
 import { undoSteps, useSession } from "../canvas/useSession";
@@ -56,7 +56,7 @@ import {
   type Trial,
   tradeOffOf,
 } from "./summary";
-import { TrialsTable } from "./TrialsTable";
+import { TrialsTable, trialEdits } from "./TrialsTable";
 import "./results.css";
 
 /** Where "Tell us what you built" goes (spec 0 "Success measures"): it only opens the browser. */
@@ -629,9 +629,11 @@ function OverTimeChart({ rows }: { rows: readonly TableRow[] }) {
 }
 
 /**
- * The run's searches, with one session on the project's model for "Use" (issue 268): a
- * trial's settings go in as one batch of `set_parameter` edits, one undo step, and the
- * notice it leaves can undo it. A refusal shows the service's issues.
+ * The run's searches, with the project's session for "Use" (issue 268): a trial's settings
+ * go in as one batch of `set_parameter` edits, each in its parameter's own form
+ * (`trialEdits`), one undo step. Its notice offers Undo while that step is the last one,
+ * and says it cannot be undone here once another change came after it. A refusal shows the
+ * service's issues.
  */
 function Searches({
   client,
@@ -644,28 +646,25 @@ function Searches({
 }) {
   const { settings } = useSettings();
   const [state, session] = useSession(client, project.id, undoSteps(settings));
-  const [used, setUsed] = useState<string | null>(null);
+  const [used, setUsed] = useState<{ text: string; label: string } | null>(null);
   const [problem, setProblem] = useState<ApiResult<unknown> | null>(null);
   const using = session === null || state.status !== "ready" || state.busy;
   const use = (trial: Trial, scenario: string | null) => {
     if (session === null) return;
-    const edits: Edit[] = Object.entries(trial.set).map(([id, value]) => ({
-      edit: "set_parameter",
-      id,
-      value,
-    }));
-    const where = scenario === null ? "" : ` in scenario ${scenario}`;
-    void session.write(editsWrite(`use trial ${trial.index}${where}`, edits)).then((result) => {
+    // "Option", as the screen names a scenario (issue 420).
+    const where = scenario === null ? "" : ` in option ${scenario}`;
+    const label = `use trial ${trial.index}${where}`;
+    void session.write(editsWrite(label, (model) => trialEdits(model, trial))).then((result) => {
       if (result === null) return;
       setProblem(result.kind === "ok" ? null : result);
-      setUsed(
-        result.kind === "ok"
-          ? `Trial ${trial.index}'s settings are in the model: ${settingText(Object.entries(trial.set))}.`
-          : null,
-      );
+      const text = `Trial ${trial.index}'s settings are in the model: ${settingText(Object.entries(trial.set))}.`;
+      setUsed(result.kind === "ok" ? { text, label } : null);
     });
   };
+  // Undo here only while this step is the last one: it undoes the last step, whatever it is.
+  const undoable = used !== null && state.undoLabel === used.label;
   const undo = () => {
+    if (!undoable) return;
     void session?.undo().then((result) => {
       if (result?.kind === "ok") setUsed(null);
       else if (result) setProblem(result);
@@ -675,10 +674,14 @@ function Searches({
     <>
       {used !== null ? (
         <p className="notice" role="status">
-          <span>{used}</span>{" "}
-          <button type="button" onClick={undo} aria-disabled={using || undefined}>
-            Undo
-          </button>
+          <span>{used.text}</span>{" "}
+          {undoable ? (
+            <button type="button" onClick={undo} aria-disabled={using || undefined}>
+              Undo
+            </button>
+          ) : (
+            <span>Other changes came after it, so it cannot be undone here.</span>
+          )}
         </p>
       ) : null}
       <ServiceProblem result={problem} />

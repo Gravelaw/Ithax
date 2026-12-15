@@ -339,3 +339,54 @@ test("the trials table sorts, filters, and Use puts a trial into the model (issu
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(parameter).toBe(before);
 });
+
+test("Use writes a quantity variable as a time, and the model stays valid (review of PR 523)", async ({
+  page,
+  service,
+}) => {
+  const model = example("benchmarks", "machine_count", "model.json") as {
+    parameters: Record<string, unknown>;
+    components: { id: string; params: Record<string, unknown> }[];
+    experiments: Record<string, unknown>[];
+  };
+  // The search moves the service time, a quantity, and nothing else.
+  model.parameters = {
+    tills: { value: 2, type: "integer" },
+    service: { value: "1.5 min", type: "quantity", min: "1 min", max: "1.5 min" },
+  };
+  const till = model.components.find((item) => item.id === "till");
+  if (till) till.params.service = { dist: "exponential", mean: { $param: "service" } };
+  model.experiments = [
+    {
+      id: "base",
+      length: "20 h",
+      warmup: "1 h",
+      replications: 5,
+      seed: 12345,
+      search: { objective: "wait", budget: 3 },
+    },
+  ];
+  const pid = await openProject(page, service, "Quantity search", model);
+  await run(page);
+  await done(page);
+  await page.getByRole("button", { name: "See the results" }).click();
+  const table = page.getByRole("table", { name: "All trials, in the order tried" });
+  const use = table.getByRole("button", { name: "Use trial 1" });
+  await expect(use).not.toHaveAttribute("aria-disabled", "true");
+  await use.click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "settings are in the model" }),
+  ).toBeVisible();
+  const read = async () =>
+    (await service.api("GET", `/v1/projects/${pid}/model`)).body as {
+      model: { parameters: { service: { value: unknown } } };
+    };
+  await expect
+    .poll(async () => String((await read()).model.parameters.service.value))
+    .toMatch(/^\d+(\.\d+)?(e-?\d+)? s$/);
+  // Valid: a plain number there would be E123 (issue 524 is the service's side of it).
+  const checked = (await service.api("POST", `/v1/projects/${pid}/validate`)).body as {
+    issues: { code: string }[];
+  };
+  expect(checked.issues.map((issue) => issue.code)).not.toContain("E123");
+});

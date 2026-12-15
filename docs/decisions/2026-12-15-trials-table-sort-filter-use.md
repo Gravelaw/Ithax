@@ -34,6 +34,19 @@ does not say how a filter is typed, what "Use" writes, or where its Undo lives.
 - If the owner wants the filter as per-column ranges, or "Use" to set the scenario's own
   values too, the change is `shownTrials` or `Searches` in `ui/src/results/`.
 
+- 2026-12-15, review of PR #523, corrections:
+  - The search's values are SI plain numbers, so "Use" writes each in its parameter's own form:
+    a `quantity` parameter as seconds ("90 s"), or `1/s` when its `unit` is a rate; a plain or
+    whole number as the number (`trialEdits`). A plain number for a quantity parameter is
+    E123, and the service stores it all the same (#524).
+  - The step is the project's: Results shares the project's session, so the Canvas, Data and
+    Experiment screens list it too ("Undo: use trial 3 in option busy"). The notice's Undo is
+    offered only while it is the last step, since Undo takes the last step back; after another
+    change it says the step cannot be undone there.
+  - The undo label names an option, not a scenario, as Results does (#420).
+  - The sorted column is marked by an arrow beside its heading, and the status says "sorted
+    by …, least first" or "most first".
+
 ## Dependencies added
 
 None.

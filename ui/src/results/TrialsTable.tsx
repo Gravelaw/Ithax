@@ -4,10 +4,32 @@
  * what is typed, and "Use trial N" puts that trial's settings into the model: one batch of
  * `set_parameter` edits, one undo step, which the notice it leaves can undo.
  */
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
+import type { Edit, Model } from "../api/types";
 import { own } from "../canvas/own";
-import { figures, metricWords, rangeText, UNDEFINED, valueText } from "./display";
+import { figures, meanText, metricWords, rangeText, UNDEFINED } from "./display";
 import type { Search, Trial } from "./summary";
+
+/**
+ * A search value in its parameter's own form (review of pull request 523): the summary gives
+ * SI plain numbers (seconds, items per second), but a `quantity` parameter is written with
+ * a unit, in its SI unit: seconds, or `1/s` for one whose `unit` is a rate. A plain or whole
+ * number parameter takes the number.
+ */
+export function parameterValue(parameter: unknown, si: number): number | string {
+  if (own<string>(parameter, "type") !== "quantity") return si;
+  const unit = own<string>(parameter, "unit");
+  return `${si} ${typeof unit === "string" && unit.startsWith("1/") ? "1/s" : "s"}`;
+}
+
+/** The edits that put `trial`'s settings into `model`: one `set_parameter` per variable. */
+export function trialEdits(model: Model, trial: Trial): Edit[] {
+  return Object.entries(trial.set).map(([id, si]) => ({
+    edit: "set_parameter",
+    id,
+    value: parameterValue(own(model.parameters, id), si),
+  }));
+}
 
 /** A column of the table: what it sorts by and what a cell shows. */
 interface Column {
@@ -49,7 +71,10 @@ export function columnsOf(search: Search): Column[] {
       value: (trial) => objective(trial)?.mean ?? null,
       text: (trial) => {
         const found = objective(trial);
-        return found === null ? UNDEFINED : valueText(search.metric, found.mean, found.unit);
+        // Exact whole counts stay whole (issue 418).
+        return found === null
+          ? UNDEFINED
+          : meanText(search.metric, found.mean, found.unit, found.half_width);
       },
     },
     {
@@ -124,17 +149,20 @@ export function TrialsTable({
   using?: boolean;
 }) {
   const columns = useMemo(() => columnsOf(search), [search]);
+  // One table per option a run lists, so each box needs its own id (review of PR 523).
+  const filterId = useId();
   const [filter, setFilter] = useState("");
   const [order, setOrder] = useState<Order>({ key: "trial", ascending: true });
   const rows = shownTrials(search, columns, filter, order);
+  const sorted = columns.find((column) => column.key === order.key);
   const sortBy = (key: string) =>
     setOrder((now) => ({ key, ascending: now.key === key ? !now.ascending : true }));
   return (
     <>
       <div className="trials-tools">
-        <label htmlFor="trials-filter">Filter trials</label>
+        <label htmlFor={filterId}>Filter trials</label>
         <input
-          id="trials-filter"
+          id={filterId}
           type="search"
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
@@ -143,6 +171,9 @@ export function TrialsTable({
           {rows.length === search.trials.length
             ? `${rows.length} trials`
             : `${rows.length} of ${search.trials.length} trials`}
+          {order.key === "trial" && order.ascending
+            ? ""
+            : `, sorted by ${sorted?.heading ?? ""}, ${order.ascending ? "least" : "most"} first`}
         </span>
       </div>
       <div className="table-wrap">
@@ -166,6 +197,9 @@ export function TrialsTable({
                 >
                   <button type="button" className="sort" onClick={() => sortBy(column.key)}>
                     {column.heading}
+                    {order.key === column.key ? (
+                      <span aria-hidden="true">{order.ascending ? " ▲" : " ▼"}</span>
+                    ) : null}
                   </button>
                 </th>
               ))}

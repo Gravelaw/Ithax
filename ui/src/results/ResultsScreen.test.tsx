@@ -287,7 +287,9 @@ describe("a run's results", () => {
     // Filter: the rows whose shown text holds it.
     await user.type(screen.getByRole("searchbox", { name: "Filter trials" }), "best");
     expect(within(table).getAllByRole("row")).toHaveLength(2);
-    expect(screen.getByText("1 of 3 trials")).toBeVisible();
+    expect(
+      screen.getByText("1 of 3 trials, sorted by till: average wait, most first"),
+    ).toBeVisible();
     // Use: one batch of set_parameter edits, which the notice can undo.
     await waitFor(() =>
       expect(within(table).getByRole("button", { name: "Use trial 1" })).not.toHaveAttribute(
@@ -304,6 +306,27 @@ describe("a run's results", () => {
       within(notice.closest("p") as HTMLElement).getByRole("button", { name: "Undo" }),
     );
     await waitFor(() => expect(model.model.parameters?.tills?.value).toBe(1));
+  });
+
+  it("offers Undo for a used trial only while it is the last change (review of PR 523)", async () => {
+    const fake = service(searchSummary(), SEARCH_FINDINGS);
+    const model = new ModelService(fake, { model: coffeeShop(), revision: 3 });
+    show(fake);
+    const table = await screen.findByRole("table", { name: "All trials, in the order tried" });
+    const use = within(table).getByRole("button", { name: "Use trial 2" });
+    await waitFor(() => expect(use).not.toHaveAttribute("aria-disabled"));
+    await userEvent.setup().click(use);
+    const notice = (await screen.findByText(/^Trial 2's settings are in the model/)).closest(
+      "p",
+    ) as HTMLElement;
+    expect(within(notice).getByRole("button", { name: "Undo" })).toBeVisible();
+    // Another client's change reloads the model and clears the undo steps.
+    model.outsideWrite((current) => {
+      current.meta = { name: "Elsewhere" };
+    });
+    act(() => fake.sockets[0]?.emit({ type: "model", revision: model.revision, client: "mcp" }));
+    await waitFor(() => expect(within(notice).queryByRole("button", { name: "Undo" })).toBeNull());
+    expect(notice).toHaveTextContent("Other changes came after it, so it cannot be undone here.");
   });
 
   it("shows each scenario's search under its own heading (#254)", async () => {
