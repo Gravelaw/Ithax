@@ -25,6 +25,23 @@ function option(column: string) {
   );
 }
 
+/** Shows that a child failed, and hands the error to `onCatch`. */
+class Boundary extends Component<
+  { children: ReactNode; onCatch: (error: unknown) => void },
+  { failed: boolean }
+> {
+  override state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  override componentDidCatch(error: unknown) {
+    this.props.onCatch(error);
+  }
+  override render() {
+    return this.state.failed ? <p>The chart failed.</p> : this.props.children;
+  }
+}
+
 describe("the chart", () => {
   it("draws its option as an SVG image with a name, and goes with its screen", async () => {
     const { rerender, unmount } = render(<Chart option={option("gap")} label="Histogram" />);
@@ -60,23 +77,11 @@ describe("the chart", () => {
 
   it("lets a drawing ECharts refuses reach React, not a blank chart (review of PR 533)", async () => {
     const caught: unknown[] = [];
-    class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
-      override state = { failed: false };
-      static getDerivedStateFromError() {
-        return { failed: true };
-      }
-      override componentDidCatch(error: unknown) {
-        caught.push(error);
-      }
-      override render() {
-        return this.state.failed ? <p>The chart failed.</p> : this.props.children;
-      }
-    }
     // React reports the caught error on the console as well; it is expected here.
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const refused = { xAxis: {}, yAxis: {}, series: [{ type: "bar", xAxisIndex: 5, data: [1] }] };
     render(
-      <Boundary>
+      <Boundary onCatch={(error) => caught.push(error)}>
         <Chart option={refused} label="Refused" />
       </Boundary>,
     );
