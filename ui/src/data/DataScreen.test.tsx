@@ -323,13 +323,36 @@ describe("files", () => {
     expect(bar).toHaveAttribute("value", "0");
     act(() => progress(13, 26));
     expect(bar).toHaveAttribute("value", "13");
-    expect(screen.getByText("Sending times.csv: 50%")).toBeVisible();
+    expect(screen.getByText("50%")).toBeVisible();
+    // One status while it sends, as "Waiting for the service…" was; the share is not in it.
+    expect(screen.getByText(/^Sending times\.csv$/)).toHaveAttribute("role", "status");
     act(() => progress(26, 26));
     expect(screen.queryByRole("progressbar")).toBeNull();
     expect(screen.getByText("Reading times.csv…")).toBeVisible();
     release();
     await screen.findByRole("heading", { name: "times.csv" });
     expect(screen.queryByText("Reading times.csv…")).toBeNull();
+  });
+
+  it("says the service is waited for after an import or a re-read, not the file read (review of PR 543)", async () => {
+    const { fake, user } = renderScreen();
+    await screen.findByText("No files imported yet.");
+    const waitsAfter = async (unit: string) => {
+      // The next action, a unit change held by the service, says it waits for it.
+      const release = fake.hold(`PATCH ${DATA}/times.csv`);
+      await user.selectOptions(screen.getByRole("combobox", { name: "Unit of minutes" }), unit);
+      expect(await screen.findByText("Waiting for the service…")).toBeVisible();
+      expect(screen.queryByText(/^Reading times\.csv/)).toBeNull();
+      release();
+      await waitFor(() => expect(screen.queryByText("Waiting for the service…")).toBeNull());
+    };
+    await importFile(user);
+    await waitsAfter("min");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Encoding" }), "windows-1252");
+    // The re-read, then its units sent again: two imports, then nothing pending.
+    await waitFor(() => expect(fake.requested("POST", DATA)).toHaveLength(3));
+    await waitFor(() => expect(screen.queryByText(/^Reading times\.csv/)).toBeNull());
+    await waitsAfter("h");
   });
 
   it("reads a CSV again in a chosen encoding, keeping its delimiter, without its units", async () => {

@@ -972,6 +972,8 @@ function SendingState({ sending }: { sending: Sending }) {
     );
   }
   const share = sending.total > 0 ? Math.floor((100 * sending.sent) / sending.total) : 0;
+  // The status says what is happening once, as "Waiting for the service…" did; the share
+  // changes too often to be announced, so it stays out of it (review of PR 543).
   return (
     <div className="sending">
       <progress
@@ -979,9 +981,10 @@ function SendingState({ sending }: { sending: Sending }) {
         value={sending.sent}
         aria-label={`Sending ${sending.name}`}
       />
-      <span className="hint">
-        Sending {sending.name}: {share}%
+      <span className="hint" role="status">
+        Sending {sending.name}
       </span>
+      <span className="hint">{share}%</span>
     </div>
   );
 }
