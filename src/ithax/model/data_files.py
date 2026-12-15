@@ -737,8 +737,7 @@ _PARQUET_BATCH = 1024
 def _parquet_batches(parquet: pq.ParquetFile) -> Iterator[pa.RecordBatch]:
     """The file's records, a batch at a time; E189 when the data cannot be decoded."""
     batches = parquet.iter_batches(batch_size=_PARQUET_BATCH)
-    # bound: the file's batches, each decoded once.
-    while True:
+    while True:  # bound: the file's batches, each decoded once.
         try:
             batch = next(batches)
         except StopIteration:
