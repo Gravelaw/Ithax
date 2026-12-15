@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
+import { bundleBudget } from "./plugins/budget.ts";
 import { notices } from "./plugins/notices.ts";
 
 const licence = fileURLToPath(new URL("../LICENSE", import.meta.url));
@@ -9,7 +10,14 @@ const licence = fileURLToPath(new URL("../LICENSE", import.meta.url));
 // relative to index.html.
 export default defineConfig({
   base: "./",
-  plugins: [react(), notices(licence)],
+  plugins: [
+    react(),
+    notices(licence),
+    // What every screen loads at start, gzipped (issue 267,
+    // docs/decisions/2026-12-15-chart-chunk-and-bundle-budget.md): 236,676 bytes when set,
+    // with about 5% to grow; ECharts loads the first time a chart is shown.
+    bundleBudget({ startGzipBytes: 248_500, lazy: ["echarts", "zrender"] }),
+  ],
   build: {
     outDir: "dist",
     emptyOutDir: true,

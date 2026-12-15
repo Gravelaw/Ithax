@@ -99,6 +99,11 @@ test("the coffee shop runs from the Canvas; its results have no finding, the foo
   service,
   sent,
 }) => {
+  // ECharts is a chunk of its own, asked for the first time a chart is shown (issue 267).
+  const chartChunks: string[] = [];
+  page.on("request", (request) => {
+    if (/\/assets\/draw-[^/]*\.js$/.test(request.url())) chartChunks.push(request.url());
+  });
   const pid = await openProject(
     page,
     service,
@@ -109,10 +114,13 @@ test("the coffee shop runs from the Canvas; its results have no finding, the foo
   await expect(page.getByRole("progressbar", { name: `Progress of run ${rid}` })).toBeVisible();
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
   await done(page);
+  expect(chartChunks).toEqual([]);
   await page.getByRole("button", { name: "See the results" }).click();
   await expect(page.locator(".headline-card")).toHaveText(
     "No finding rule fired at the thresholds in Settings.",
   );
+  await expect(page.locator(".chart svg").first()).toBeAttached();
+  expect(chartChunks).toHaveLength(1);
   const runBody = (await service.api("GET", `/v1/runs/${rid}`)).body as {
     engine: { name: string; version: string };
   };

@@ -1,21 +1,18 @@
 /**
  * A chart drawn by Apache ECharts (`docs/design/design-system.md` "Charts": SVG or canvas,
- * never WebGL). Only the parts the interface uses are imported, so the build leaves the
- * rest of ECharts out; it is drawn as SVG and bundled, nothing is fetched at run time.
+ * never WebGL). ECharts is in `draw.ts`, loaded the first time a chart is shown, so the code
+ * every screen loads at start leaves it out (issue 267); it is a file of the build, and
+ * nothing is fetched from outside the app.
  *
  * A chart is an image with a name (`role="img"`); every chart has a data table beside it
- * with the same numbers (`accessibility.md`, WCAG 1.1.1 and 1.4.1), which its screen draws.
+ * with the same numbers (`accessibility.md`, WCAG 1.1.1 and 1.4.1), which its screen draws,
+ * so the numbers are there while the drawing loads.
  */
-import { BarChart, CustomChart, LineChart, ScatterChart } from "echarts/charts";
-import { GridComponent, LegendComponent } from "echarts/components";
-import { type EChartsType, init, use } from "echarts/core";
-import { SVGRenderer } from "echarts/renderers";
-import { useEffect, useMemo, useRef } from "react";
+import type { EChartsType } from "echarts/core";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSettings } from "../settings/SettingsContext";
 import { designTokens } from "../theme/tokens";
 import type { ChartColours } from "./histogram";
-
-use([BarChart, CustomChart, LineChart, ScatterChart, GridComponent, LegendComponent, SVGRenderer]);
 
 /** A token's colour as the page shows it now (the theme in use), else the light theme's. */
 function token(name: string): string {
@@ -72,17 +69,40 @@ export function useSeriesColours(): SeriesColours {
 export function Chart({ option, label }: { option: Record<string, unknown>; label: string }) {
   const box = useRef<HTMLDivElement>(null);
   const chart = useRef<EChartsType | null>(null);
+  // The option to draw once ECharts has loaded: the latest one given.
+  const latest = useRef(option);
+  latest.current = option;
+  const [failure, setFailure] = useState<{ error: unknown } | null>(null);
+  if (failure !== null) throw failure.error;
 
   useEffect(() => {
     const element = box.current;
     if (element === null) return;
-    const made = init(element, null, { renderer: "svg" });
-    chart.current = made;
-    const observer = new ResizeObserver(() => made.resize());
-    observer.observe(element);
+    let gone = false;
+    let made: EChartsType | null = null;
+    let observer: ResizeObserver | null = null;
+    const loaded = ({ drawIn }: typeof import("./draw")) => {
+      if (gone) return;
+      try {
+        const drawn = drawIn(element);
+        made = drawn;
+        chart.current = drawn;
+        drawn.setOption(latest.current, true);
+        observer = new ResizeObserver(() => drawn.resize());
+        observer.observe(element);
+      } catch (error) {
+        // A drawing that fails (ECharts refuses an option) reaches React, as it would from
+        // an effect, rather than leaving the chart blank unseen (review of PR 533).
+        setFailure({ error });
+      }
+    };
+    // Only a failed load is let go: it leaves the image empty, and the data table beside it
+    // has the numbers.
+    void import("./draw").then(loaded, () => undefined);
     return () => {
-      observer.disconnect();
-      made.dispose();
+      gone = true;
+      observer?.disconnect();
+      made?.dispose();
       chart.current = null;
     };
   }, []);
