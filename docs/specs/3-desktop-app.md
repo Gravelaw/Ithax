@@ -1,6 +1,6 @@
 # Spec 3: Desktop Application
 
-> Version 1.33 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.34 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 The app is two programs: an engine service that does all the work, and an interface that talks to it only through an API. That split is what lets a Windows interface drive Linux engines.
 
@@ -473,4 +473,4 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-12-15, a workbook's worksheet on the Data screen (#260, M21): "Screens" (Data and Experiment screens) shows a workbook's worksheet under "Read from", a choice of the worksheets its import or its refusal named, and reads the file again from the one chosen; it was read from the first worksheet only, or from one a script sent. Version 1.29.
 - 2026-12-15, a screen that fails (#535, M21): "Service rules" adds "A screen that fails": an error while a screen draws shows that screen's message with "Reload this screen", the rest of the interface working, and one outside a screen "The interface failed" with "Reload the interface"; such an error blanked the whole page. Version 1.30.
 - 2026-12-15, a gallery of the templates the interface can open (#442, review of PR #537; M23): `GET /v1/templates` and `GET /v1/templates/{tid}` add each template's model `domain`; Home's gallery lists only the `process` and `optimization` templates, since the Canvas cannot yet draw a system dynamics or agent model (#538; `docs/decisions/2026-12-15-gallery-shows-openable-domains.md`). Version 1.31.
-- 2026-12-15, the import's progress (#117, M21): "Screens" (Data and Experiment screens) shows a progress bar of the bytes of a file being sent, then that the service is reading it; it said only that it was waiting for the service. Version 1.33.
+- 2026-12-15, the import's progress (#117, M21): "Screens" (Data and Experiment screens) shows a progress bar of the bytes of a file being sent, then that the service is reading it; it said only that it was waiting for the service. Version 1.34.
