@@ -9,12 +9,13 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { ApiClient, type Uploader } from "../api/client";
 import type { ComponentType, DataFile, FitBody, Model, Project } from "../api/types";
 import { WAIT_MODEL } from "../canvas/ModelFrame";
 import { SettingsProvider } from "../settings/SettingsContext";
 import componentTypeFixture from "../test/component-types.json";
 import { coffeeShop, ModelService, PID } from "../test/fakeModel";
-import { errorBody, FakeService, issue, SETTINGS } from "../test/fakes";
+import { errorBody, FakeService, issue, ORIGIN, SETTINGS, TOKEN } from "../test/fakes";
 import {
   columnFits,
   DataScreen,
@@ -82,7 +83,9 @@ const FIT: FitBody = {
   histogram: { edges: [1, 2, 3], counts: [2, 1] },
 };
 
-function renderScreen(options: { files?: DataFile[]; model?: Model; strict?: boolean } = {}) {
+function renderScreen(
+  options: { files?: DataFile[]; model?: Model; strict?: boolean; upload?: Uploader } = {},
+) {
   const fake = new FakeService();
   const service = new ModelService(fake, { model: options.model ?? coffeeShop(), revision: 1 });
   let files = options.files ?? [];
@@ -134,7 +137,16 @@ function renderScreen(options: { files?: DataFile[]; model?: Model; strict?: boo
     })
     .on(`POST ${DATA}/times.csv/fit`, () => ({ status: 200, body: FIT }));
   const go = vi.fn();
-  const client = fake.client();
+  const client =
+    options.upload === undefined
+      ? fake.client()
+      : new ApiClient({
+          origin: ORIGIN,
+          token: TOKEN,
+          fetch: fake.fetch,
+          webSocket: fake.webSocket,
+          upload: options.upload,
+        });
   const toolbar = document.createElement("div");
   document.body.append(toolbar);
   const shown = (
@@ -288,6 +300,36 @@ describe("files", () => {
     socket?.emit({ type: "data", file: "times.csv", change: "imported", client: "ui" });
     expect(await screen.findByRole("heading", { name: "times.csv" })).toBeVisible();
     expect(fake.requested("GET", DATA)).toHaveLength(2);
+  });
+
+  it("shows how much of the file is sent, then that it is read (issue 117)", async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let progress: (sent: number, total: number) => void = () => undefined;
+    // The screen's fake service, once it is drawn; the upload sends through it when released.
+    let service: FakeService | undefined;
+    const upload: Uploader = async (url, init, onProgress) => {
+      progress = onProgress;
+      await held;
+      return (service as FakeService).fetch(url, init);
+    };
+    const { fake, user } = renderScreen({ upload });
+    service = fake;
+    await screen.findByText("No files imported yet.");
+    await user.upload(screen.getByLabelText("Import CSV or Excel"), csv());
+    const bar = await screen.findByRole("progressbar", { name: "Sending times.csv" });
+    expect(bar).toHaveAttribute("value", "0");
+    act(() => progress(13, 26));
+    expect(bar).toHaveAttribute("value", "13");
+    expect(screen.getByText("Sending times.csv: 50%")).toBeVisible();
+    act(() => progress(26, 26));
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.getByText("Reading times.csv…")).toBeVisible();
+    release();
+    await screen.findByRole("heading", { name: "times.csv" });
+    expect(screen.queryByText("Reading times.csv…")).toBeNull();
   });
 
   it("reads a CSV again in a chosen encoding, keeping its delimiter, without its units", async () => {

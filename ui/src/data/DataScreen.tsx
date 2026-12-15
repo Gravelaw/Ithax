@@ -371,13 +371,25 @@ function DataParts({
     [session, offer.keep, offer.listed, offer.drop, undoUnit.listed, ownImports.keep],
   );
 
+  // How far the file being sent has gone (issue 117): a bar while its bytes are sent, then
+  // "Reading the file…" until the service answers.
+  const [sending, setSending] = useState<Sending | null>(null);
+  const progressOf = (picked: File) => {
+    setSending({ name: picked.name, sent: 0, total: picked.size });
+    return (sent: number, total: number) => setSending({ name: picked.name, sent, total });
+  };
+
   const importPicked = (event: ChangeEvent<HTMLInputElement>) => {
     const picked = event.target.files?.[0];
     event.target.value = "";
     if (picked === undefined) return;
+    const progress = progressOf(picked);
     void act(
-      () => client.importData(pid, picked, picked.name),
-      (result) => imported(result, picked, {}),
+      () => client.importData(pid, picked, picked.name, undefined, {}, progress),
+      (result) => {
+        setSending(null);
+        imported(result, picked, {});
+      },
     );
   };
 
@@ -419,15 +431,19 @@ function DataParts({
       ownImports.get(name)?.picked === picked
         ? files?.find((item) => item.name === name)
         : undefined;
+    const progress = progressOf(picked);
     void act(
       async () => {
-        const read = await client.importData(pid, picked, picked.name, undefined, readAs);
+        const read = await client.importData(pid, picked, picked.name, undefined, readAs, progress);
         const units = read.kind === "ok" && before ? keptUnits(before, read.data) : null;
         const again =
-          units === null ? null : await client.importData(pid, picked, picked.name, units, readAs);
+          units === null
+            ? null
+            : await client.importData(pid, picked, picked.name, units, readAs, progress);
         return { read, again };
       },
       ({ read, again }) => {
+        setSending(null);
         imported(read, picked, readAs);
         if (
           read.kind === "ok" &&
@@ -534,9 +550,13 @@ function DataParts({
           Import CSV or Excel
         </label>
         {pending.busy ? (
-          <p className="hint" role="status">
-            Waiting for the service…
-          </p>
+          sending === null ? (
+            <p className="hint" role="status">
+              Waiting for the service…
+            </p>
+          ) : (
+            <SendingState sending={sending} />
+          )
         ) : null}
         <ServiceProblem result={listProblem} />
         {files !== null && files.length === 0 ? (
@@ -930,6 +950,40 @@ function ReadAsChoice({
 /** A unit in words, or that the column holds plain numbers. */
 function unitWordsOr(unit: string | null): string {
   return unit === null ? "no unit (plain numbers)" : unitWords(unit);
+}
+
+/** A file being sent: its name and the bytes sent of its size. */
+interface Sending {
+  name: string;
+  sent: number;
+  total: number;
+}
+
+/**
+ * A file being sent (issue 117): a progress bar with the share sent while its bytes go,
+ * then, once all are sent, that the service is reading it.
+ */
+function SendingState({ sending }: { sending: Sending }) {
+  if (sending.total > 0 && sending.sent >= sending.total) {
+    return (
+      <p className="hint" role="status">
+        Reading {sending.name}…
+      </p>
+    );
+  }
+  const share = sending.total > 0 ? Math.floor((100 * sending.sent) / sending.total) : 0;
+  return (
+    <div className="sending">
+      <progress
+        max={sending.total > 0 ? sending.total : 1}
+        value={sending.sent}
+        aria-label={`Sending ${sending.name}`}
+      />
+      <span className="hint">
+        Sending {sending.name}: {share}%
+      </span>
+    </div>
+  );
 }
 
 /** What this window's own import of a file gave, and the import it was (its hash and time). */
