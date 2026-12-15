@@ -64,7 +64,13 @@ async function settled(page: Page): Promise<void> {
 
 async function drop(page: Page, type: string, x: number, y: number, id: string): Promise<void> {
   const pane = page.locator(".react-flow__pane");
-  await page.getByRole("button", { name: typeName(type), exact: true }).dragTo(pane, {
+  const item = page.getByRole("button", { name: typeName(type), exact: true });
+  // A drop was once lost with no block made, cause unknown (#516): the canvas ignores a drop
+  // while it is busy, and the palette offers no drag then. So wait for both to say they take
+  // one, as the product shows it, before dragging.
+  await expect(page.locator(".canvas-screen")).toHaveAttribute("aria-busy", "false");
+  await expect(item).toHaveAttribute("draggable", "true");
+  await item.dragTo(pane, {
     targetPosition: { x, y },
   });
   await expect(block(page, id)).toBeVisible();

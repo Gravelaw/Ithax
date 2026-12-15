@@ -81,9 +81,18 @@ jobs:
       - run: npm run check
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      - run: npm run e2e
+      # A failed test keeps its screenshot and trace in test-results/, uploaded below, so a
+      # failure that does not repeat still shows its cause (#516).
+      - run: npx playwright test --trace retain-on-failure
         env:
           ITHAX_PYTHON: python
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-failures
+          path: ui/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
 
   # The desktop shell (AKS-142; docs/DECISIONS.md, 2026-11-09 · M11): Tauri's Linux
   # prerequisites, WebKitWebDriver and Xvfb from Ubuntu's archive; the shell built with the
