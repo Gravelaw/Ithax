@@ -24,7 +24,7 @@
  * Every lookup by a name the model holds reads own properties only (`own.ts`).
  */
 import type { Model } from "../api/types";
-import { pointer, shown } from "./model";
+import { placeWords, pointer, settingPlaceWords, shown } from "./model";
 import { hasOwn, own, record, setOwn } from "./own";
 
 /** Where an item lives in the model. */
@@ -653,10 +653,19 @@ function valueText(value: unknown): string {
   return value === undefined ? "(none)" : shown(value);
 }
 
-/** A field's name for people: a block's setting without `/params`, else the path's words. */
-export function fieldName(path: string): string {
-  const inner = path.startsWith("/params/") ? path.slice("/params".length) : path;
-  return inner.slice(1).replaceAll("/", " ") || "value";
+/**
+ * A field's name for people, in words (`placeWords`; issue 264): a block's setting without
+ * `params`, "mean of service", else the field's place in the item, `root`.
+ */
+export function fieldName(path: string, root: unknown): string {
+  const at = path
+    .split("/")
+    .slice(1)
+    .map((part) => part.replace(/~1/g, "/").replace(/~0/g, "~"));
+  if (at.length === 0) return "value";
+  return at[0] === "params" && at.length > 1
+    ? settingPlaceWords(own(root, "params"), at.slice(1))
+    : placeWords(root, at);
 }
 
 const WORDS: Readonly<Record<ChangeKind, string>> = {
@@ -683,7 +692,8 @@ export function describeChange(item: Change, domain: unknown): string {
   const parts = fields
     .slice(0, 3)
     .map(
-      (field) => `${fieldName(field.path)}: ${valueText(field.before)} → ${valueText(field.after)}`,
+      (field) =>
+        `${fieldName(field.path, item.after ?? item.before)}: ${valueText(field.before)} → ${valueText(field.after)}`,
     );
   if (fields.length > 3) parts.push(`${fields.length - 3} more`);
   return `${WORDS[kind]}: ${subject} (${parts.join("; ")})`;

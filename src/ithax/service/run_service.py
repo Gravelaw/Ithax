@@ -553,8 +553,11 @@ class RunService:
             return target.start(prepared)  # the host's check reaches another machine
 
         def record(member_file: bytes, experiment: str | None) -> dict[str, Any] | None:
-            with self.models.settled(pid):  # no host check: ``result_record`` makes none
-                target = self._local_target(pid, folder, local.client, None)
+            # A remote member needs a remote target to be checked as one, or its reuse check
+            # refuses it (E172) and it is never reused; ``result_record`` reaches no host.
+            remote = None if self.settings.remote is None else _Checked(self.settings.remote)
+            with self.models.settled(pid):
+                target = self._local_target(pid, folder, local.client, remote)
                 return target.result_record(member_file, experiment)
 
         return _MemberTarget(local.runs_root, create, record, created)

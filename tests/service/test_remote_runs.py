@@ -212,6 +212,26 @@ def test_each_remote_chain_member_has_its_own_host_check(
     assert made == ["simpy", "simpy"]
 
 
+def test_a_remote_chain_member_is_reused_with_no_host_check(
+    remote: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of #525: the reuse check of a remote member is made with the host set, or it
+    refuses the member and nothing is reused; it reaches no host itself."""
+    chain = two_cafes()
+    for member in chain["models"]:
+        member["model"]["run"]["target"] = "remote"
+    pid = project(remote, chain)
+    first = start(remote, pid, {})
+    assert wait_state(remote, first, *FINAL)["state"] == "done"
+    made = counting_checks(monkeypatch)
+    again = start(remote, pid, {})
+    ended = wait_state(remote, again, *FINAL)
+    assert ended["state"] == "done", ended["error"]
+    reused, fed = ended["chain"]["members"]
+    assert (reused["reused"], fed["reused"]) == (True, False)
+    assert made == ["simpy"]  # the fed member's check only
+
+
 def test_a_run_refused_for_another_reason_never_reaches_the_host(
     config: ServiceConfig, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

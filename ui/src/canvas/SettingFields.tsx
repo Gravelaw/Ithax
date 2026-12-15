@@ -34,7 +34,9 @@ import {
   RATE_UNITS,
   readNumber,
   settingEdit,
+  settingWords,
   shown,
+  singular,
   splitQuantity,
   TIME_UNITS,
   unitLabel,
@@ -238,7 +240,7 @@ function write(
   value: unknown | ((current: unknown) => unknown),
 ): void {
   ctx.actions.edit(
-    settingLabel(ctx.component.id, segments),
+    settingLabel(ctx.component, segments),
     settingPlan(ctx.component.id, segments, value),
   );
 }
@@ -246,7 +248,7 @@ function write(
 /** Clears the value at `segments`, if the model holds one. */
 function clear(ctx: FieldContext, segments: Segments): void {
   const id = ctx.component.id;
-  ctx.actions.edit(`clear ${id}${pointer(segments)}`, clearPlan(id, segments));
+  ctx.actions.edit(`clear ${settingWords(ctx.component, segments)}`, clearPlan(id, segments));
 }
 
 /** "Use parameter": a tick box and a picker of the model's parameters. */
@@ -255,12 +257,15 @@ function ParameterLink({
   segments,
   value,
   fieldId,
+  name,
   onUnlink,
 }: {
   ctx: FieldContext;
   segments: Segments;
   value: unknown;
   fieldId: string;
+  /** The field's name as its label shows it: a key a user named stays as written. */
+  name: string;
   onUnlink: () => void;
 }) {
   const busy = useBusy();
@@ -275,7 +280,6 @@ function ParameterLink({
   const on = draft?.on ?? bound !== null;
   const chosen = draft === null ? bound : draft.id;
   const ids = Object.keys(ctx.model.parameters ?? {});
-  const name = words(String(segments.at(-1)));
   return (
     <div className="param-link">
       <label className="tick">
@@ -371,7 +375,7 @@ function ValueField({
   };
   const unlink = () => {
     const id = ctx.component.id;
-    ctx.actions.edit(`set ${id}${pointer(segments)}`, (model) => {
+    ctx.actions.edit(settingLabel(ctx.component, segments), (model) => {
       const component = componentIn(model, id);
       if (component === undefined) return null;
       const current = paramOf(valueAt(component.params, segments));
@@ -381,6 +385,7 @@ function ValueField({
     });
   };
   const title = label ?? labelOf(setting, required);
+  const name = label ?? words(setting.name);
   return (
     <Field
       label={title}
@@ -443,6 +448,7 @@ function ValueField({
             segments={segments}
             value={value}
             fieldId={id}
+            name={name}
             onUnlink={unlink}
           />
           <TryChange
@@ -518,7 +524,7 @@ function TryChange({
       tried: tried ?? shown(current),
     };
     void actions
-      .send(`try a change to ${ctx.component.id}${pointer(segments)}`, (model) =>
+      .send(`try a change to ${settingWords(ctx.component, segments)}`, (model) =>
         tryChangeEdits(model, plan),
       )
       .then((result) => {
@@ -582,17 +588,22 @@ export function fieldIsTime(setting: SettingDescription, timeField: boolean): bo
   return timeField && setting.dimension === "time";
 }
 
-/** A distribution: its type, then the fields that type needs (spec 1 "Distributions"). */
+/**
+ * A distribution: its type, then the fields that type needs (spec 1 "Distributions"). A
+ * `label` is a key a user named, such as an attribute's, shown as written (issue 264).
+ */
 function DistributionField({
   ctx,
   setting,
   segments,
   required,
+  label,
 }: {
   ctx: FieldContext;
   setting: SettingDescription;
   segments: Segments;
   required: boolean;
+  label?: string;
 }) {
   const busy = useBusy();
   const id = `field-${ctx.component.id}${pointer(segments)}`;
@@ -624,7 +635,7 @@ function DistributionField({
   };
   return (
     <fieldset className="distribution">
-      <legend className="field-label">{labelOf(setting, required)}</legend>
+      <legend className="field-label">{label ?? labelOf(setting, required)}</legend>
       <Field label="Distribution" htmlFor={id} issues={ctx.issues.get(pointer(segments))}>
         <select
           id={id}
@@ -845,9 +856,10 @@ function NamedField({
             // A source's attributes (issue 358): one distribution per name.
             <DistributionField
               ctx={ctx}
-              setting={{ ...values, name: key }}
+              setting={values}
               segments={[...segments, key]}
               required
+              label={key}
             />
           ) : (
             <ValueField
@@ -905,7 +917,7 @@ function RowsField({
   const one = singular(name);
   const add = () => {
     const id = ctx.component.id;
-    ctx.actions.edit(`add to ${id}${pointer(segments)}`, (model) => {
+    ctx.actions.edit(`add to ${settingWords(ctx.component, segments)}`, (model) => {
       const component = componentIn(model, id);
       if (component === undefined) return null;
       return Array.isArray(valueAt(component.params, segments))
@@ -955,11 +967,6 @@ function RowsField({
       </button>
     </fieldset>
   );
-}
-
-/** A list's name for one of its rows: "Pieces" → "Piece", "Shifts" → "Shift". */
-function singular(name: string): string {
-  return name.endsWith("s") && name.length > 1 ? name.slice(0, -1) : name;
 }
 
 /** An object with fixed fields (a source's `arrival_rate`, issue 352): one field per key. */

@@ -301,3 +301,38 @@
   gap: var(--space-2);
   font-weight: 700;
 }
+
+/* The trials table's tools and sortable headings (issue 268). */
+.trials-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.trials-tools input {
+  min-height: 2rem;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.trials th .sort {
+  border: none;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+  text-decoration: underline dotted;
+}
+
+.trials th[aria-sort] .sort {
+  text-decoration: none;
+  font-weight: 700;
+}

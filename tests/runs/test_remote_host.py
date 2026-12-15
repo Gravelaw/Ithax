@@ -24,6 +24,7 @@ from ithax.engines.process.adapter import REPLICATIONS_FILE
 from ithax.runs import remote_host
 from ithax.runs.remote_host import (
     ARCHIVE_LIMIT,
+    CANCEL_GRACE_S,
     EXIT_KILLED,
     check_line,
     main,
@@ -118,15 +119,27 @@ def test_run_receives_the_run_and_passes_the_worker_through(
     assert (folder / "manifest.json").is_file()
 
 
+#: The longest a worker takes from its start to the point where it reads ``CANCEL``: its
+#: imports, up to the adapter. Measured for #527 on 4 cores with 16 busy processes (CI's
+#: ``-n auto`` under load): 5.2 s to 7.9 s over 10 starts, against 1.3 s to 1.8 s unloaded.
+#: The input here ends before the worker starts, so its cancel waits out the start.
+WORKER_START_S = 30.0
+
+
 def test_an_end_of_input_cancels_the_worker(
     tmp_path: Path, pipe: tuple[io.BufferedReader, io.BufferedWriter]
 ) -> None:
+    """The end of input cancels the worker, which ends ``cancelled``. The grace covers the
+    worker's start as well as ``CANCEL_GRACE_S``: under load the worker took 5.7 s to 9.1 s
+    to stop over 20 runs (#527), its start alone up to 7.9 s, so the product's 5 s killed it
+    (137). The kill after the grace is ``test_a_worker_that_ignores_cancel_is_killed...``."""
     engine = prepared_engine_folder(tmp_path, coffee_shop(length="2000 h", replications=30))
     reading, writing = pipe
     writing.write(framed(run_archive(engine)))
     writing.close()  # the connection went: the run is cancelled
     folder = tmp_path / "host"
-    assert main(["run", str(folder)], stdin=reading) == EXIT_CANCELLED
+    grace = str(WORKER_START_S + CANCEL_GRACE_S)
+    assert main(["run", str(folder), "--grace", grace], stdin=reading) == EXIT_CANCELLED
     assert (folder / "engine" / CANCEL_FILE).exists()
     assert not (folder / "engine" / REPLICATIONS_FILE).exists()
 

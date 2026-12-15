@@ -16,6 +16,7 @@ import {
   changesBetween,
   describeChange,
   fieldChanges,
+  fieldName,
   putItem,
   type RenameTypes,
   renamedItem,
@@ -422,5 +423,16 @@ describe("a rename is one change (issue 263, M9-44)", () => {
       ];
     }, twins);
     expect(reviewChanges(twins, swapped, TYPES).some((item) => item.renamed)).toBe(false);
+  });
+});
+
+describe("a changed field's name (issue 264)", () => {
+  it("is in words, a block's setting without params, a user's key as written", () => {
+    const till = { id: "till", params: { service: { mean: "1 min" }, parts: { "2": 1 } } };
+    expect(fieldName("/params/service/mean", till)).toBe("mean of service");
+    expect(fieldName("/params/parts/2", till)).toBe("2 of parts");
+    const goal = { sense: "minimize", linear: { wood_a: 3 } };
+    expect(fieldName("/linear/wood_a", goal)).toBe("wood_a of linear");
+    expect(fieldName("", goal)).toBe("value");
   });
 });
