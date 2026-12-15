@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from ithax.model.loading import load_text
-from ithax.runs.chain import CHAIN_ENGINE, ChainRun, member_document
+from ithax.runs.chain import CHAIN_ENGINE, ChainRun, ChainTarget, MemberRun, member_document
 from ithax.runs.manifest import read_manifest
 from ithax.runs.targets import LocalRun, LocalTarget, now
 from ithax.strict_json import encode_json, read_json_object_file
@@ -51,15 +51,10 @@ def chain_file(**parameter: Any) -> bytes:
     )
 
 
-def chain_run(root: Path, raw: bytes) -> ChainRun:
+def chain_run(root: Path, raw: bytes, target: ChainTarget | None = None) -> ChainRun:
     loaded = load_text(raw)
     assert loaded.model is not None, [issue.as_dict() for issue in loaded.issues]
-    target = LocalTarget(root)
-
-    def create(model_file: bytes, experiment: str, inputs: list[dict[str, Any]]) -> LocalRun:
-        return target.create(model_file, experiment, chain_inputs=inputs)
-
-    return ChainRun(root, raw, loaded.model, create, now=now)
+    return ChainRun(LocalTarget(root) if target is None else target, raw, loaded.model, now=now)
 
 
 def test_members_run_in_order_and_the_downstream_records_its_inputs(tmp_path: Path) -> None:
@@ -107,6 +102,9 @@ def test_a_value_its_member_refuses_fails_the_chain(tmp_path: Path) -> None:
     error = run.manifest["error"]
     assert error["code"] == "E151"
     assert error["message"].startswith("Member 'second' of the chain was refused: ")
+    # Review of #519: at its place in the chain file, as loading reports a member's issue.
+    assert error["path"] == "/models/1/model/parameters/service/value"
+    assert set(error) == {"code", "severity", "component", "path", "message", "hint"}
 
 
 def test_a_cancelled_chain_runs_no_more_members(tmp_path: Path) -> None:
@@ -136,19 +134,17 @@ def test_a_finished_chain_is_left_as_it_is(tmp_path: Path, state: str) -> None:
 def test_a_cancel_while_a_member_is_created_stops_it_before_it_starts(tmp_path: Path) -> None:
     """A cancel that lands between the chain's own check and the member's start cancels
     the member while it is queued, so it never runs."""
-    loaded = load_text(chain_file())
-    assert loaded.model is not None
-    target = LocalTarget(tmp_path)
-    created: list[LocalRun] = []
     holder: list[ChainRun] = []
+    created: list[MemberRun] = []
 
-    def create(model_file: bytes, experiment: str, inputs: list[dict[str, Any]]) -> LocalRun:
-        run = target.create(model_file, experiment, chain_inputs=inputs)
-        created.append(run)
-        assert holder[0].cancel() is True
-        return run
+    class Cancelling(LocalTarget):
+        def create(self, *args: Any, **options: Any) -> LocalRun:
+            run = super().create(*args, **options)
+            created.append(run)
+            assert holder[0].cancel() is True
+            return run
 
-    run = ChainRun(tmp_path, chain_file(), loaded.model, create, now=now)
+    run = chain_run(tmp_path, chain_file(), Cancelling(tmp_path))
     holder.append(run)
     assert run.execute() == "cancelled"
     [member] = created

@@ -81,6 +81,7 @@ from ithax.runs.manifest import (
     ManifestWriter,
     new_manifest,
     read_run_manifest,
+    result_record,
     utc_text,
     write_manifest,
 )
@@ -323,6 +324,28 @@ class LocalTarget:
             return None
         return None if remote is None else local[4]
 
+    def result_record(self, model_file: bytes, experiment_id: str | None) -> dict[str, Any] | None:
+        """``manifest.result_record`` of the manifest ``create`` would write for a run of
+        ``model_file``, without creating it, or ``None`` when ``create`` would refuse it: a
+        chain reuses a finished run only when this and its record agree (review of #519)."""
+        try:
+            local, _ = self._checked(model_file, experiment_id, None, None, None)
+        except (RunRefused, ValueError):  # ExperimentChoiceError is a ValueError
+            return None
+        _, _, model, _, adapter, _, columns, _ = local
+        manifest = new_manifest(
+            run_id="",
+            project_id=None,
+            experiment_id=experiment_id,
+            scenario_ids=[],
+            created=now(),
+            host="",
+            client="",
+            seed=None,
+            **_result_fields(model, experiment_id, adapter, columns),
+        )
+        return result_record(manifest)
+
     def create(
         self,
         model_file: bytes,
@@ -410,6 +433,28 @@ CHAIN_NOT_RUN = Issue(
 )
 
 
+def _result_fields(
+    model: Model,
+    experiment_id: str | None,
+    adapter: EngineAdapter,
+    columns: tuple[ColumnSnapshot, ...],
+) -> dict[str, Any]:
+    """The arguments of ``new_manifest`` that, with the model file, decide a run's results
+    (``manifest.RESULT_KEYS``): one place, so a chain's reuse check and a run's manifest
+    agree (review of #519)."""
+    experiment = next((item for item in model.experiments if item.id == experiment_id), None)
+    return {
+        "engine_name": adapter.name,
+        "engine_version": adapter.version,
+        "format_version": model.format_version,
+        "data_files": [column.record() for column in columns],
+        "fidelity": model.run.fidelity if isinstance(model.run.fidelity, str) else "",
+        "optimizer": None
+        if experiment is None or experiment.search is None
+        else optimizer_record(search_method(model, experiment.search)),
+    }
+
+
 class LocalRun:
     """One run on the local target: created ``queued``; ``execute`` runs it."""
 
@@ -474,17 +519,10 @@ class LocalRun:
                 created=created,
                 host=self.manifest_host(),
                 client=target.client,
-                engine_name=adapter.name,
-                engine_version=adapter.version,
-                format_version=model.format_version,
                 target=self.manifest_target(),
                 seed=None if experiment is None else experiment.seed,
-                data_files=[column.record() for column in columns],
-                fidelity=model.run.fidelity if isinstance(model.run.fidelity, str) else "",
-                optimizer=None
-                if experiment is None or experiment.search is None
-                else optimizer_record(search_method(model, experiment.search)),
                 chain_inputs=chain_inputs,
+                **_result_fields(model, experiment_id, adapter, columns),
             ),
         )
         self.log("state queued")

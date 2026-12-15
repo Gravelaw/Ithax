@@ -33,7 +33,7 @@ from ithax.model.units import PHASE_1_UNITS, Dimension
 from ithax.model.validation._common import IDENTIFIER_PATTERN, _issue, _quote, _words
 from ithax.model.validation.experiments import metric_kind, metric_problem
 
-__all__ = ["load_chain"]
+__all__ = ["in_member", "load_chain"]
 
 #: A link's ``unit`` when the key is left out; ``"unit": null`` is a value, E152 like any
 #: other that is not a unit (review of PR #495).
@@ -64,7 +64,7 @@ def load_chain(
             )
             continue
         loaded = load_member(raw["model"])
-        issues += [_moved(issue, (*at, "model")) for issue in loaded.issues]
+        issues += [in_member(issue, index) for issue in loaded.issues]
         if loaded.model is not None:
             members.append(ChainMember(member_id, loaded.model, raw["experiment"]))
     issues += _member_issues(document["models"], members)
@@ -95,9 +95,10 @@ def load_chain(
     return LoadResult(model, tuple(issues))
 
 
-def _moved(issue: Issue, under: Sequence[str | int]) -> Issue:
-    """A member's issue at its place in the chain file."""
-    return replace(issue, path=pointer(*under) + issue.path)
+def in_member(issue: Issue, index: int) -> Issue:
+    """The issue of the member at ``index`` of ``models``, at its place in the chain file:
+    under ``/models/<index>/model``, where loading reports it and a chain run's error too."""
+    return replace(issue, path=pointer("models", index, "model") + issue.path)
 
 
 def _member_issues(raw: Sequence[Mapping[str, Any]], members: Sequence[ChainMember]) -> list[Issue]:

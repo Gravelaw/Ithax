@@ -21,7 +21,8 @@ statistic, value); an upstream run is reused when its model and experiment are u
    ordinary manifest with `engine` `{name: "chain", version: <Ithax>}`, `experiment_id`
    `null`, no seed, and a `chain` record: `members`, in `Chain.order`, each
    `{id, experiment_id, run_id, reused}`. `fraction` is the share of members done before
-   the current one, and 1 at the end. So the service can later list it like any run and point at its members.
+   the current one, and 1 at the end. So the service can later list it like any run and
+   point at its members.
 2. **Values go into a copy of the member's file.** Each fed parameter's `value` is the
    upstream mean in the upstream's one scenario: `"<value> <unit>"` for a `quantity`,
    where the unit is the link's `unit` or the summary's own (`s`, `1/s`), and the number
@@ -30,14 +31,30 @@ statistic, value); an upstream run is reused when its model and experiment are u
 3. **`chain_inputs`.** For each fed parameter:
    `{parameter, run_id, model_sha256, member, metric, statistic: "mean", value, unit}`.
    `model_sha256` is of the upstream run's `model.json`, the bytes that ran.
-4. **Reuse.** A member with no link into it is reused when a `done` run of the same
-   file bytes and experiment is in the runs folder (the newest). A fed member is run
+4. **Reuse.** A member with no link into it is reused when a `done` run in the runs
+   folder (the newest) has the same file bytes and the same result record: the manifest
+   keys that, with the file, decide a run's results (`manifest.RESULT_KEYS`: the
+   experiment, the engine and generator versions, Ithax's version, the format, every
+   `data` file's entry with its digest, the fidelity and a search's optimizer). The
+   target computes the record a new run would have without creating it
+   (`LocalTarget.result_record`), from the same helper its runs' manifests are written
+   from, so the two cannot drift (review of #519: a re-imported data file reused a stale
+   run). A member the target would refuse is never reused. A fed member is run
    again: its file differs whenever its inputs do, and the summary it would reuse
    depends on a seed the file already fixes, so the saving is small; this may widen later.
 5. **Failure and cancel.** A refused or failed member fails the chain with that member's
-   issue, its message starting "Member '<id>' of the chain was refused: " or "... failed: ".
-   A cancel reaches the running member; a member created after the cancel is cancelled
-   while queued and never starts. Later members are not created.
+   issue, its message starting "Member '<id>' of the chain was refused: " or "... failed: ",
+   its path moved under `/models/<i>/model` as loading reports a member's issues
+   (`ithax.model.loading.chain.in_member`). An experiment the target refuses is E422 at
+   `/models/<i>/experiment`; a failed member whose error cannot be read is E190. A cancel
+   reaches the running member; a member created after the cancel is cancelled while
+   queued and never starts; a cancel as the last member ends leaves the chain
+   `cancelled`. Later members are not created.
+7. **The chain's own errors.** Anything else that raises while the chain runs (a full
+   disk while a member is created or the manifest written) ends the chain `failed` with
+   E190 and the traceback in the chain folder's `log.txt`, and a member it created but
+   did not start is cancelled, as `LocalRun.execute` does for a run (AKS-112). Every
+   `error` the chain records is a whole issue object.
 6. **No value to pass.** The upstream summary is read from disk (a reused run's may be
    old or changed), so a link whose metric has no finite mean there, or a fed-from member
    whose results cannot be read, fails the chain with E422 at `/links/<i>` (or with no
