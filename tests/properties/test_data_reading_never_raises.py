@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.parquet as pq
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from ithax.model.data import (
@@ -25,7 +25,13 @@ from ithax.model.data import (
     read_column,
     read_data_index,
 )
-from ithax.model.data_files import DELIMITERS, ENCODINGS, UnreadableData, read_table
+from ithax.model.data_files import (
+    DELIMITERS,
+    ENCODINGS,
+    UnreadableData,
+    read_parquet_here,
+    read_table,
+)
 from properties.strategies import HOSTILE_STRINGS, JSON_VALUES
 
 DIGEST = "0" * 64
@@ -46,6 +52,9 @@ def test_any_csv_bytes_read_as_a_table_or_e189(
         assert unreadable.message and unreadable.hint
 
 
+# Each read starts the bounded child process (about half a second), so fewer examples and
+# no per-example deadline; an abort in pyarrow ends only the child.
+@settings(max_examples=25, deadline=None)
 @given(st.binary(max_size=300))
 def test_any_parquet_bytes_read_as_a_table_or_e189(raw: bytes) -> None:
     # Bytes that end in Parquet's magic reach the footer reader, not only its first check.
@@ -113,8 +122,9 @@ def test_any_valid_parquet_of_extreme_values_reads_as_a_table_or_e189(
     )
     out = io.BytesIO()
     pq.write_table(table, out)
+    # A valid file: read in this process, where the conversion is (the child runs the same).
     try:
-        read_table(out.getvalue(), "parquet")
+        read_parquet_here(out.getvalue())
     except UnreadableData as unreadable:
         assert unreadable.message and unreadable.hint
 

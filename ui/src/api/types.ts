@@ -237,11 +237,13 @@ export type Edit =
       id: string;
       value?: unknown;
       type?: unknown;
+      /** A `quantity` parameter's unit, such as `1/d` for a rate (issue 530). */
+      unit?: unknown;
       min?: unknown;
       max?: unknown;
     }
-  /** Removes a parameter's `min` or `max` (issue 262). */
-  | { edit: "remove_parameter_field"; id: string; field: "min" | "max" }
+  /** Removes a parameter's `min` or `max` (issue 262) or `unit` (issue 530). */
+  | { edit: "remove_parameter_field"; id: string; field: "min" | "max" | "unit" }
   | { edit: "remove_parameter"; id: string }
   | { edit: "set_ui"; id: string; ui: Record<string, unknown> }
   | { edit: "set_label"; id: string; label: string | null }
