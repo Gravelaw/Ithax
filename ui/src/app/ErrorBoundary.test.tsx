@@ -6,7 +6,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
-import { errorText, RootBoundary, ScreenBoundary } from "./ErrorBoundary";
+import { errorText, ROOT_HINT, RootBoundary, SCREEN_HINT, ScreenBoundary } from "./ErrorBoundary";
 
 let logged: MockInstance<typeof console.error>;
 
@@ -53,7 +53,7 @@ describe("a screen that fails", () => {
     const alert = screen.getByRole("alert");
     expect(alert).toHaveAccessibleName("The Results screen failed");
     expect(alert).toHaveTextContent('xAxis "5" not found');
-    expect(alert).toHaveTextContent("Your project and its saved changes are kept.");
+    expect(alert).toHaveTextContent(SCREEN_HINT);
     expect(
       logged.mock.calls.some(
         ([message, error]) =>
@@ -91,6 +91,9 @@ describe("the interface that fails outside a screen", () => {
       </RootBoundary>,
     );
     expect(screen.getByRole("alert")).toHaveAccessibleName("The interface failed");
+    // Nothing else of the interface is left, so it says only what reloading keeps.
+    expect(screen.getByRole("alert")).toHaveTextContent(ROOT_HINT);
+    expect(screen.getByRole("alert")).not.toHaveTextContent("other screens");
     await userEvent.setup().click(screen.getByRole("button", { name: "Reload the interface" }));
     expect(reload).toHaveBeenCalledTimes(1);
     expect(logged.mock.calls.some(([message]) => message === "Ithax: the interface failed.")).toBe(

@@ -18,10 +18,18 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 interface Props {
   /** What failed, in words: "the Results screen". */
   what: string;
+  /** What is kept and how to carry on, true for this boundary alone (review of PR 536). */
+  hint: string;
   /** The button that recovers, and what it does. */
   action: { label: string; run: () => void };
   children: ReactNode;
 }
+
+/** A screen failed: the rail, the top bar and the project's session are still there. */
+export const SCREEN_HINT =
+  "Your project and its saved changes are kept. The other screens still work.";
+/** The whole interface failed: nothing but reloading the page is left. */
+export const ROOT_HINT = "Your saved changes are kept. Reload the interface to carry on.";
 
 interface State {
   error: unknown;
@@ -57,9 +65,7 @@ class Boundary extends Component<Props, State> {
           It met an error it cannot recover from by itself:{" "}
           <span className="mono">{errorText(error)}</span>
         </p>
-        <p className="hint">
-          Your project and its saved changes are kept. The other screens still work.
-        </p>
+        <p className="hint">{this.props.hint}</p>
         <button type="button" onClick={() => this.props.action.run()}>
           {this.props.action.label}
         </button>
@@ -90,6 +96,7 @@ export function ScreenBoundary({
     <Boundary
       key={`${screenKey}#${attempt}`}
       what={`the ${name} screen`}
+      hint={SCREEN_HINT}
       action={{ label: "Reload this screen", run: onReload }}
     >
       {children}
@@ -100,7 +107,11 @@ export function ScreenBoundary({
 /** The whole interface; "Reload the interface" loads the page again. */
 export function RootBoundary({ reload, children }: { reload: () => void; children: ReactNode }) {
   return (
-    <Boundary what="the interface" action={{ label: "Reload the interface", run: reload }}>
+    <Boundary
+      what="the interface"
+      hint={ROOT_HINT}
+      action={{ label: "Reload the interface", run: reload }}
+    >
       {children}
     </Boundary>
   );
