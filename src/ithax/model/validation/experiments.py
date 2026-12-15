@@ -13,10 +13,10 @@ from ithax.model.catalogue import (
     COMPONENT_TYPES,
     DETERMINISTIC_DOMAINS,
     MEASURE_KINDS,
-    MODEL_METRICS,
     STEPPED_DOMAINS,
     MeasureKind,
     component_metrics,
+    whole_model_metrics,
 )
 from ithax.model.issues import Issue
 from ithax.model.model import (
@@ -477,10 +477,11 @@ def _metric_problem(metric: str, by_id: Mapping[str, Component], domain: str) ->
             "which is not a metric name: a metric is written as a component id, a dot and a "
             "measure, as in 'till.wait.mean'"
         )
-    if prefix == "model" and domain == "process":
-        if measure in MODEL_METRICS:
+    whole = whole_model_metrics(domain)
+    if prefix == "model" and whole:
+        if measure in whole:
             return None
-        return f"but the whole model reports only {_words(['model.' + m for m in MODEL_METRICS])}"
+        return f"but the whole model reports only {_words(['model.' + m for m in whole])}"
     component = by_id.get(prefix)
     if component is None:
         return f"but no component has the id {_quote(prefix)}"

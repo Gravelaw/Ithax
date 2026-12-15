@@ -3,6 +3,9 @@ $.available boolean
 $.created string
 $.id string
 $.layout_version number
+$.lesson_step null
 $.model_revision number
 $.name string
+$.opened null
 $.path string
+$.template null
