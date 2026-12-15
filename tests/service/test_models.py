@@ -1146,3 +1146,72 @@ def test_removing_what_is_not_there_is_e180_and_saves_nothing(client: TestClient
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "E180"
     assert on_disk(client, pid) == (model, revision)
+
+
+# --- spec 5's domains (#445) ------------------------------------------------------------------
+
+
+def stepped_project(client: TestClient, domain: str) -> str:
+    response = client.post("/v1/projects", json={"name": "New", "domain": domain})
+    assert response.status_code == 200, response.text
+    pid: str = response.json()["id"]
+    return pid
+
+
+def test_the_edit_tools_build_a_system_dynamics_model(client: TestClient) -> None:
+    """#445: the existing edits work on the new types, with no new edit kinds."""
+    pid = stepped_project(client, "system_dynamics")
+    response = edit(
+        client,
+        pid,
+        {"edit": "set_parameter", "id": "rate", "value": 0.1, "type": "number"},
+        {"edit": "add_component", "id": "untrained", "type": "stock", "params": {"initial": "1"}},
+        {"edit": "add_component", "id": "trained", "type": "stock", "params": {"initial": "0"}},
+        {
+            "edit": "add_component",
+            "id": "practice",
+            "type": "flow",
+            "params": {"from": "untrained", "to": "trained", "rate": "$rate * untrained"},
+        },
+        base_revision=0,
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["issues"] == []
+    model, revision = on_disk(client, pid)
+    assert revision == 1
+    assert [item["type"] for item in model["components"]] == ["stock", "stock", "flow"]
+    renamed = edit(client, pid, {"edit": "rename_component", "id": "trained", "new_id": "skilled"})
+    assert renamed.status_code == 200, renamed.text
+    model, _ = on_disk(client, pid)
+    assert component(model, "practice")["params"]["to"] == "skilled"
+
+
+def test_the_edit_tools_build_an_agent_model(client: TestClient) -> None:
+    pid = stepped_project(client, "agent")
+    population = {
+        "count": 100,
+        "states": ["well", "ill"],
+        "initial": {"well": 99, "ill": 1},
+    }
+    response = edit(
+        client,
+        pid,
+        {"edit": "add_component", "id": "people", "type": "population", "params": population},
+        {
+            "edit": "add_component",
+            "id": "infection",
+            "type": "transition",
+            "params": {
+                "population": "people",
+                "from": "well",
+                "to": "ill",
+                "rate": "0.3 1/d",
+                "contact": "ill",
+            },
+        },
+        base_revision=0,
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["issues"] == []
+    model, _ = on_disk(client, pid)
+    assert component(model, "infection")["params"]["population"] == "people"

@@ -19,6 +19,7 @@ from ithax.service.projects_store import (
     MODEL_FILE,
     PROJECT_FILE,
     PROJECTS_FILE,
+    Domain,
     ProjectRecord,
     ProjectRegistry,
     default_model,
@@ -122,6 +123,54 @@ def test_an_optimization_project_starts_empty_with_e179(client: TestClient) -> N
         "run": {"target": "local", "fidelity": "standard"},
     }
     assert [(issue["code"], issue["path"]) for issue in validate(text)] == [("E179", "/variables")]
+
+
+@pytest.mark.parametrize("domain", ["system_dynamics", "agent", "chain"])
+def test_a_project_of_a_spec_5_domain_starts_empty_and_validates(
+    client: TestClient, domain: str
+) -> None:
+    """#445: ``POST /v1/projects`` takes spec 5's domains; each new model loads with no
+    error, an empty model of its domain (a system dynamics or agent one with the
+    experiment ``base``, in days)."""
+    response = client.post("/v1/projects", json={"name": "New", "domain": domain})
+    assert response.status_code == 200, response.text
+    text = (Path(response.json()["path"]) / MODEL_FILE).read_text(encoding="utf-8")
+    model = json.loads(text)
+    assert model == default_model("New", domain)  # type: ignore[arg-type]
+    assert model["domain"] == domain and model["format_version"] == FORMAT_VERSION
+    pid = response.json()["id"]
+    checked = client.post(f"/v1/projects/{pid}/validate")
+    assert checked.status_code == 200, checked.text
+    # An empty chain has nothing to run, as an empty process model has (review of #529).
+    expected = [("W204", "/models")] if domain == "chain" else []
+    assert [(issue["code"], issue["path"]) for issue in checked.json()["issues"]] == expected
+    assert client.get(f"/v1/projects/{pid}/model").json()["model"] == model
+
+
+def test_the_spec_5_defaults(client: TestClient) -> None:
+    assert default_model("S", "system_dynamics")["experiments"] == [
+        {"id": "base", "length": "100 d", "time_step": "0.25 d", "record_interval": "1 d"}
+    ]
+    assert default_model("A", "agent")["experiments"] == [
+        {"id": "base", "length": "100 d", "time_step": "1 d", "replications": 30}
+    ]
+    assert (default_model("C", "chain")["models"], default_model("C", "chain")["links"]) == ([], [])
+
+
+@pytest.mark.parametrize("domain", ["system_dynamics", "agent", "chain"])
+def test_each_new_model_is_the_callers_own(domain: Domain) -> None:
+    """Review of #529: a change to one new model reaches no later one."""
+    pristine = json.dumps(default_model("A", domain))
+    changed = default_model("A", domain)
+    for key in ("parameters", "components", "experiments", "models", "links"):
+        value = changed.get(key)
+        if isinstance(value, dict):
+            value["changed"] = {"type": "number", "value": 1}
+        elif isinstance(value, list):
+            value.append({"changed": 1})
+    for item in changed.get("experiments", []):
+        item["length"] = "1 d"
+    assert json.dumps(default_model("A", domain)) == pristine
 
 
 def test_domain_process_is_the_default(client: TestClient) -> None:

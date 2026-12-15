@@ -21,6 +21,7 @@ available.
 from __future__ import annotations
 
 import contextlib
+import copy
 import logging
 import os
 import threading
@@ -57,7 +58,7 @@ __all__ = [
 
 _log = logging.getLogger(__name__)
 
-Domain = Literal["process", "optimization"]
+Domain = Literal["process", "optimization", "system_dynamics", "agent", "chain"]
 
 PROJECT_FILE = "project.json"
 MODEL_FILE = "model.json"
@@ -107,7 +108,7 @@ def default_model(name: str, domain: Domain) -> dict[str, Any]:
                 ],
             }
         )
-    else:
+    elif domain == "optimization":
         model.update(
             {
                 "domain": "optimization",
@@ -116,8 +117,33 @@ def default_model(name: str, domain: Domain) -> dict[str, Any]:
                 "constraints": [],
             }
         )
+    else:
+        # A copy: the caller owns the model it gets (review of #529).
+        model.update(copy.deepcopy(_STEPPED_DEFAULTS[domain]))
     model["run"] = {"target": "local", "fidelity": "standard"}
     return model
+
+
+#: A new project's model in spec 5's domains (#445; `docs/decisions/2026-12-15-new-domain-
+#: projects.md`): no components, and one experiment, `base`, in days.
+_STEPPED_DEFAULTS: dict[str, dict[str, Any]] = {
+    "system_dynamics": {
+        "domain": "system_dynamics",
+        "time_unit": "d",
+        "parameters": {},
+        "components": [],
+        "experiments": [
+            {"id": "base", "length": "100 d", "time_step": "0.25 d", "record_interval": "1 d"}
+        ],
+    },
+    "agent": {
+        "domain": "agent",
+        "parameters": {},
+        "components": [],
+        "experiments": [{"id": "base", "length": "100 d", "time_step": "1 d", "replications": 30}],
+    },
+    "chain": {"domain": "chain", "models": [], "links": []},
+}
 
 
 @dataclass(frozen=True)

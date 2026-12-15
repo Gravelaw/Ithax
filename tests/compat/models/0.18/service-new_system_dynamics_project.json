@@ -1,0 +1,22 @@
+{
+  "format_version": "0.18",
+  "meta": {
+    "name": "New project"
+  },
+  "domain": "system_dynamics",
+  "time_unit": "d",
+  "parameters": {},
+  "components": [],
+  "experiments": [
+    {
+      "id": "base",
+      "length": "100 d",
+      "time_step": "0.25 d",
+      "record_interval": "1 d"
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}

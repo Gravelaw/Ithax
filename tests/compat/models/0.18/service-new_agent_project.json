@@ -1,0 +1,21 @@
+{
+  "format_version": "0.18",
+  "meta": {
+    "name": "New project"
+  },
+  "domain": "agent",
+  "parameters": {},
+  "components": [],
+  "experiments": [
+    {
+      "id": "base",
+      "length": "100 d",
+      "time_step": "1 d",
+      "replications": 30
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}
