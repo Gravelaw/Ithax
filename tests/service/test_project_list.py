@@ -58,8 +58,12 @@ _PAST = 1767323045
 @pytest.fixture
 def tokyo(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """The local time zone UTC+9, so a time written in local time instead of UTC shows."""
+    if not hasattr(time, "tzset"):
+        pytest.skip("this platform cannot change the local time zone (no time.tzset)")
     monkeypatch.setenv("TZ", "Asia/Tokyo")
     time.tzset()
+    # Without the zone's data TZ falls back to UTC, and the test would check nothing.
+    assert time.localtime(_PAST).tm_gmtoff == 9 * 3600
     yield
     monkeypatch.undo()
     time.tzset()

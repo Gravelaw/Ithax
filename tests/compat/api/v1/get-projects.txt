@@ -2,7 +2,7 @@ $ array
 $[] object
 $[].available boolean
 $[].created string
-$[].edited null
+$[].edited string
 $[].id string
 $[].layout_version number
 $[].lesson_step null
