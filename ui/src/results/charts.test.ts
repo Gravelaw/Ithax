@@ -1,7 +1,8 @@
 /** The data and options of the Results charts (AKS-138). */
 import { init } from "echarts/core";
 import { describe, expect, it } from "vitest";
-import "../charts/Chart";
+// The parts of ECharts the interface registers, as the chart chunk does (issue 267).
+import "../charts/draw";
 import {
   frontSummary,
   optionsSummary,
