@@ -92,4 +92,7 @@ test("Home lists the project edited last first, with when it was edited (#265)",
   await expect(recent.locator(".project-row").first()).toContainText(
     /Edited \d+ \w+ \d{4}, \d\d:\d\d/,
   );
+  // Bakery is as it was made: created, not edited (review of pull request 520).
+  await expect(recent.locator(".project-row").nth(1)).toContainText(/Created \d+ \w+ \d{4}/);
+  await expect(recent.locator(".project-row").nth(1)).not.toContainText("Edited");
 });

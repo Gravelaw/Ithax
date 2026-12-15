@@ -15,6 +15,8 @@ the lesson step and the template a project came from (spec 3 "Endpoints").
 import dataclasses
 import json
 import os
+import time
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -53,28 +55,52 @@ def test_a_new_project_lists_the_added_fields_as_null(client: TestClient) -> Non
 _PAST = 1767323045
 
 
-def test_edited_is_when_the_model_was_last_saved(client: TestClient) -> None:
-    made = make(client)
-    model = Path(str(made["path"])) / "model.json"
-    os.utime(model, (_PAST, _PAST))
-    [entry] = listed(client)
-    assert entry["edited"] == "2026-01-02T03:04:05.000Z"
-    # A rename and an opened time are not edits of the model.
-    client.patch(f"/v1/projects/{made['id']}", json={"name": "Corner café", "opened": True})
-    assert listed(client)[0]["edited"] == "2026-01-02T03:04:05.000Z"
-    shown = client.get(f"/v1/projects/{made['id']}/model").json()
+@pytest.fixture
+def tokyo(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The local time zone UTC+9, so a time written in local time instead of UTC shows."""
+    monkeypatch.setenv("TZ", "Asia/Tokyo")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+def save_model(client: TestClient, pid: object) -> None:
+    """A save of the model, as the interface or the assistant makes one."""
+    shown = client.get(f"/v1/projects/{pid}/model").json()
     response = client.put(
-        f"/v1/projects/{made['id']}/model",
+        f"/v1/projects/{pid}/model",
         params={"base_revision": shown["revision"]},
         json={**shown["model"], "meta": {**shown["model"]["meta"], "name": "Corner café"}},
     )
     assert response.status_code == 200, response.text
+
+
+def test_a_project_just_made_is_not_edited(client: TestClient) -> None:
+    made = make(client)
+    assert made["edited"] is None
+    assert listed(client)[0]["edited"] is None
+
+
+@pytest.mark.usefixtures("tokyo")
+def test_edited_is_when_the_model_was_last_saved_in_utc(client: TestClient) -> None:
+    made = make(client)
+    save_model(client, made["id"])
     edited = listed(client)[0]["edited"]
-    assert isinstance(edited, str) and edited.endswith("Z") and edited > "2026-01-02T03:04:05.000Z"
+    assert isinstance(edited, str) and edited.endswith("Z")
+    os.utime(Path(str(made["path"])) / "model.json", (_PAST, _PAST))
+    assert listed(client)[0]["edited"] == "2026-01-02T03:04:05.000Z"
+    # A rename and an opened time are not edits of the model.
+    client.patch(f"/v1/projects/{made['id']}", json={"name": "Corner café", "opened": True})
+    assert listed(client)[0]["edited"] == "2026-01-02T03:04:05.000Z"
+    save_model(client, made["id"])
+    later = listed(client)[0]["edited"]
+    assert isinstance(later, str) and later > "2026-01-02T03:04:05.000Z"
 
 
 def test_edited_is_null_when_the_model_cannot_be_read(client: TestClient) -> None:
     made = make(client)
+    save_model(client, made["id"])
     (Path(str(made["path"])) / "model.json").unlink()
     assert listed(client)[0]["edited"] is None
 

@@ -18,7 +18,9 @@ time comes from, or whether the order changes.
   Every model write, from the interface, the assistant or a script, saves that file through
   `atomic_write`, so the time covers them all with nothing new stored. A rename, an opened
   time, a lesson step and a data import do not change the model, so they are not edits.
-  It is `null` when the file cannot be read or the project is not available.
+  Making the project writes `model.json` too, which is not an edit: `edited` is `null`
+  while `model_revision` is 0, the model as it was made (review of #520). It is also
+  `null` when the file cannot be read or the project is not available.
 - Recent projects are ordered by the later of `opened` and `edited`, so a project the
   assistant changed comes up even if it was not opened since. Before, the order was by
   `opened` only.

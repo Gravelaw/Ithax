@@ -361,4 +361,4 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-12-06, `pool_use` wording (#425, M21): a busy pool used by one server says "{server} waits for its units". Version 1.8.
 - 2026-12-06, a search's metric in words (#419, M21): `optimization_result` names a search's objective metric as Results does, "the average wait at till", not by its id; `ithax.findings.display` keeps the interface's statistic words, a test keeping the two equal. Version 1.9.
 - 2026-12-14, the edit kinds (#262, M21; review of PR #499): "Tools" (Inputs) no longer counts spec 3's edit kinds, which the removing edits made nineteen; `edits` is declared from spec 3's table, so the count was the table's. Version 1.10.
-- 2026-12-15, a last-edited time (#265, M21): `list_projects`, `create_model` and `rename_project` give `edited` too, when the model was last saved (spec 3 `GET /v1/projects`). Version 1.11.
+- 2026-12-15, a last-edited time (#265, M21): `list_projects`, `create_model` and `rename_project` give `edited` too, when the model was last saved, `null` until it is saved after the project is made (spec 3 `GET /v1/projects`). Version 1.11.

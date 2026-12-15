@@ -155,6 +155,15 @@ describe("Home", () => {
     expect(within(recent).getByText(/^Edited 11 Nov 2026, [0-9:]+$/)).toBeVisible();
   });
 
+  it("says a project just made was created, not edited (review of pull request 520)", async () => {
+    // As the service lists one: `edited` stays null until the model is saved after it is made.
+    const made = { ...project("a", "Just made"), created: "2026-11-14T08:00:00.000Z" };
+    renderHome(service([made]).client());
+    const recent = await screen.findByRole("region", { name: "Recent projects" });
+    expect(await within(recent).findByText("Created 14 Nov 2026")).toBeVisible();
+    expect(within(recent).queryByText(/Edited/)).toBeNull();
+  });
+
   it("hands an opened project to onOpen, which notes the time (#97)", async () => {
     const onOpen = vi.fn();
     const fake = service([project("a", "Shop")]);

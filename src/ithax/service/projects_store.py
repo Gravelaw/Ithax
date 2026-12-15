@@ -288,8 +288,8 @@ class ProjectRegistry:
     ) -> dict[str, Any]:
         """A project as the API shows it; ``record`` ``None`` for one that cannot be
         read, which is ``available`` ``false``. ``note`` gives ``opened``, ``template`` and
-        ``lesson_step``, each ``null`` when unknown (#97); ``edited`` is ``edited_at``
-        (#265)."""
+        ``lesson_step``, each ``null`` when unknown (#97); ``edited`` is ``edited_at`` once
+        the model has been saved since the project was made, else ``null`` (#265)."""
         noted = {field: (note or {}).get(field) for field in NOTE_FIELDS}
         if record is None or record.id != pid:
             empty: dict[str, Any] = dict.fromkeys(_FIELDS)
@@ -301,7 +301,8 @@ class ProjectRegistry:
                 **noted,
                 "edited": None,
             }
-        edited = edited_at(folder)
+        # Revision 0 is the model as the project was made: not yet edited (review of #520).
+        edited = edited_at(folder) if record.model_revision > 0 else None
         return {**asdict(record), "path": str(folder), "available": True, **noted, "edited": edited}
 
     def entries(self) -> list[dict[str, Any]]:

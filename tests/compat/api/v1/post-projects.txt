@@ -1,7 +1,7 @@
 $ object
 $.available boolean
 $.created string
-$.edited string
+$.edited null
 $.id string
 $.layout_version number
 $.lesson_step null
