@@ -25,7 +25,16 @@ from ithax.service.config import ServiceConfig
 from ithax.service.hardware import SETTINGS_FILE
 from processes import processes_naming
 from service.service_support import AUTH, BASE_URL, assert_error
-from service.test_runs import FINAL, folder_of, project, run_folder, shop, start, wait_state
+from service.test_runs import (
+    FINAL,
+    folder_of,
+    project,
+    run_folder,
+    shop,
+    start,
+    two_cafes,
+    wait_state,
+)
 
 FAKE_SSH = Path(__file__).resolve().parents[1] / "runs" / "fake_ssh.py"
 
@@ -135,6 +144,30 @@ def test_a_host_check_that_hangs_holds_up_no_other_request(
         assert time.monotonic() - began < PROMPT_S
         asking.join(30)
         assert not asking.is_alive() and answers == [422]
+
+
+def test_a_chain_member_s_host_check_holds_up_no_model_read(
+    config: ServiceConfig, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Review of #525: a chain's member is made in the project's hold, but its host check
+    runs outside it, so while a remote member's check hangs the project's model reads at
+    once; the member is then refused (E172) and the chain fails with it."""
+    monkeypatch.setattr(remote_module, "CHECK_TIMEOUT_S", 4.0)
+    chain = two_cafes()
+    chain["models"][0]["model"]["run"]["target"] = "remote"
+    with remote_client(config, monkeypatch, tmp_path / "host", "silent") as client:
+        pid = project(client, chain)
+        rid = start(client, pid, {})
+        deadline = time.monotonic() + 10
+        while not processes_naming("fake_ssh.py", "silent"):  # bound: the 10 s deadline
+            assert time.monotonic() < deadline
+            time.sleep(0.02)  # sleep: polling for the hanging check, with a deadline
+        began = time.monotonic()
+        assert client.get(f"/v1/projects/{pid}/model").status_code == 200
+        assert time.monotonic() - began < PROMPT_S
+        ended = wait_state(client, rid, *FINAL)
+        assert (ended["state"], ended["error"]["code"]) == ("failed", "E172")
+        assert ended["error"]["path"] == "/models/0/model/run/target"
 
 
 def counting_checks(monkeypatch: pytest.MonkeyPatch) -> list[str]:

@@ -504,8 +504,17 @@ class RunService:
         def created(member: LocalRun) -> None:
             with self._lock:
                 self._members[member.run_id] = (pid, chain_id[0])
-            index.add(member.run_id, member.manifest["created"], member.manifest["experiment_id"])
-            self.events.run_changed(pid, member.run_id, "queued")
+            try:
+                manifest = member.manifest
+                index.add(member.run_id, manifest["created"], manifest["experiment_id"])
+                self.events.run_changed(pid, member.run_id, "queued")
+            except BaseException:
+                # The chain ends E190 for this; the member it never got must not stay queued
+                # with its lock, nor be named a member of that chain (review of #525).
+                with self._lock:
+                    self._members.pop(member.run_id, None)
+                member.cancel()
+                raise
 
         def create(
             member_file: bytes,
@@ -514,7 +523,9 @@ class RunService:
         ) -> LocalRun:
             with self.models.settled(pid):  # the project's data as it is now (PR #182)
                 target = self._local_target(pid, folder, local.client, local.remote)
-                return target.create(member_file, experiment, chain_inputs=inputs)
+                prepared = target.prepare(member_file, experiment, chain_inputs=inputs)
+            # The remote host's check reaches another machine: never in the hold (#493).
+            return target.start(prepared)
 
         def record(member_file: bytes, experiment: str | None) -> dict[str, Any] | None:
             with self.models.settled(pid):

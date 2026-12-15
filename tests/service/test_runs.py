@@ -29,6 +29,7 @@ from starlette.websockets import WebSocketDisconnect
 from ithax.engines.adapter import EngineAdapter
 from ithax.engines.optimize.adapter import HighsAdapter
 from ithax.engines.process.adapter import ProcessAdapter
+from ithax.runs.index import RunIndex
 from ithax.runs.lock import LOCK_FILE, RunLock, take_lock
 from ithax.runs.manifest import MANIFEST_FILE, read_manifest, write_manifest
 from ithax.runs.targets import LocalTarget
@@ -1510,3 +1511,30 @@ def test_a_chain_s_project_is_recovered_before_the_chain_starts(client: TestClie
     start(client, pid, {})
     manifest = read_manifest(gone)
     assert (manifest["state"], manifest["error"]["code"]) == ("failed", "E191")
+
+
+def test_a_member_the_service_cannot_record_is_cancelled_and_forgotten(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of #525: when adding a new member to the project's runs raises, the chain
+    ends E190, and the member it never got is cancelled, not left queued with its lock and
+    named a member of that ended chain."""
+    pid = project(client, two_cafes())
+    adds: list[str] = []
+    add = RunIndex.add
+
+    def failing(index: RunIndex, rid: str, *args: Any) -> None:
+        adds.append(rid)
+        if len(adds) == 2:  # the chain run's own add is the first
+            raise sqlite3.OperationalError("database is locked")
+        add(index, rid, *args)
+
+    monkeypatch.setattr(RunIndex, "add", failing)
+    rid = start(client, pid, {})
+    ended = wait_state(client, rid, *FINAL)
+    assert (ended["state"], ended["error"]["code"]) == ("failed", "E190")
+    member = adds[1]
+    manifest = read_manifest(run_folder(client, pid, member))
+    assert manifest["state"] == "cancelled"
+    assert not (run_folder(client, pid, member) / LOCK_FILE).exists()
+    assert state_of(client).runs._members == {}

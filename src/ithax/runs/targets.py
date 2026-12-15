@@ -56,6 +56,7 @@ import threading
 import time
 import traceback
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from multiprocessing.connection import Connection
 from multiprocessing.process import BaseProcess
@@ -104,6 +105,7 @@ __all__ = [
     "LocalRun",
     "LocalRunArguments",
     "LocalTarget",
+    "Prepared",
     "ProgressHook",
     "RunRefused",
     "StateHook",
@@ -152,6 +154,16 @@ LocalRunArguments = tuple[
     tuple[ColumnSnapshot, ...],
     Sequence[Mapping[str, Any]] | None,
 ]
+
+
+@dataclass(frozen=True)
+class Prepared:
+    """A run ``LocalTarget.prepare`` checked and ``start`` creates: its arguments, the remote
+    target when it is ``remote``, and whether the request chose the target."""
+
+    local: LocalRunArguments
+    remote: RemoteTarget | None
+    requested: bool
 
 
 def now() -> datetime:
@@ -366,14 +378,41 @@ class LocalTarget:
         E172 at ``/target`` unless it is ``local``). ``seed_source`` gives the seed of an
         experiment the file leaves without one.
         """
+        return self.start(
+            self.prepare(
+                model_file,
+                experiment_id,
+                target=target,
+                seed_source=seed_source,
+                chain_inputs=chain_inputs,
+            )
+        )
+
+    def prepare(
+        self,
+        model_file: bytes,
+        experiment_id: str | None = None,
+        *,
+        target: str | None = None,
+        seed_source: SeedSource | None = None,
+        chain_inputs: Sequence[Mapping[str, Any]] | None = None,
+    ) -> Prepared:
+        """The first part of ``create``: every check but the remote host's, with the
+        ``data`` columns read, so a caller can do it in the project's hold and leave the
+        host's check, which reaches another machine, to ``start`` outside it (review of
+        #525). Raises as ``create`` does."""
         local, remote = self._checked(model_file, experiment_id, target, seed_source, chain_inputs)
-        if remote is None:
-            return LocalRun(*local)
+        return Prepared(local, remote, requested=target is not None)
+
+    def start(self, prepared: Prepared) -> LocalRun:
+        """The rest of ``create``: the remote host's check, then the run, ``queued``."""
+        if prepared.remote is None:
+            return LocalRun(*prepared.local)
         # Last: it reaches another machine.
-        unusable, workers = remote.check(local[4], requested=target is not None)
+        unusable, workers = prepared.remote.check(prepared.local[4], requested=prepared.requested)
         if unusable is not None:
             raise RunRefused((unusable,))
-        return remote.new_run(workers, local=local)
+        return prepared.remote.new_run(workers, local=prepared.local)
 
     def _checked(
         self,

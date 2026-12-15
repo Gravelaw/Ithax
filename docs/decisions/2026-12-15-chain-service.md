@@ -22,7 +22,10 @@ still run before any chain starts.
    as a model is. The chain run takes one place in the run queue; its members run one by
    one inside that place. Each member is made, and a reuse checked, in the project's
    `settled` hold with the project's data read then, as a run's start is, so a data import
-   between members reaches the later one (review of #525).
+   between members reaches the later one (review of #525). Only the reading is in the
+   hold: a remote member's host check runs after it (`LocalTarget.prepare`, then `start`),
+   as a run's does (#493). A member made whose record in the project then fails is
+   cancelled and forgotten, and the chain ends E190.
 2. **Listing.** The chain run is added to the project's runs when accepted. Each member
    run is added when the chain creates it, so the list reads chain, then members in
    order. A member is an ordinary run: `GET /v1/runs/{rid}` shows it, and its states reach
