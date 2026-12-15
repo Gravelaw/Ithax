@@ -850,6 +850,15 @@ describe("Use for", () => {
       age: "6 h",
       duration: { dist: "exponential", mean: "2.0 min" },
     });
+    // A nested setting in words, its parts from the innermost out (issue 264).
+    expect(
+      screen.getByText("Duration of preventive of wear is now exponential, mean 2.0 min."),
+    ).toBeVisible();
+    expect(
+      within(rendered.toolbar).getByRole("button", {
+        name: "Undo: use minutes for duration of preventive of wear",
+      }),
+    ).toBeVisible();
   });
 
   it("sets an interarrival time to the candidate, with no question", async () => {

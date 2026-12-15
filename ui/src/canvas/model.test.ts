@@ -296,6 +296,13 @@ describe("a setting in plain words (issue 264)", () => {
     expect(
       ["pieces", "classes", "probabilities", "boxes", "matches", "weights", "s"].map(singular),
     ).toEqual(["piece", "class", "probability", "box", "match", "weight", "s"]);
+    expect(["cases", "sizes", "series", "species", "class"].map(singular)).toEqual([
+      "case",
+      "size",
+      "series",
+      "species",
+      "class",
+    ]);
   });
 
   it("names a setting's Undo step in words, the pointer kept for whoever needs it", () => {

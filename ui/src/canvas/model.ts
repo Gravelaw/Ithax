@@ -200,9 +200,11 @@ export function countsText(issues: Issue[]): string {
 
 /** One of a list's entries named in the singular: "pieces" "piece", "classes" "class". */
 export function singular(name: string): string {
+  if (/(series|species)$/.test(name)) return name;
   if (name.length > 3 && name.endsWith("ies")) return `${name.slice(0, -3)}y`;
-  if (/(s|x|z|ch|sh)es$/.test(name)) return name.slice(0, -2);
-  return name.endsWith("s") && name.length > 1 ? name.slice(0, -1) : name;
+  // "classes", "boxes", "matches"; not "cases" or "sizes", whose e is the word's own.
+  if (/(ss|x|zz|ch|sh)es$/.test(name)) return name.slice(0, -2);
+  return name.endsWith("s") && !name.endsWith("ss") && name.length > 1 ? name.slice(0, -1) : name;
 }
 
 /**
