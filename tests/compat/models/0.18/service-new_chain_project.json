@@ -1,0 +1,13 @@
+{
+  "format_version": "0.18",
+  "meta": {
+    "name": "New project"
+  },
+  "domain": "chain",
+  "models": [],
+  "links": [],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}

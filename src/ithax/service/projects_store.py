@@ -21,6 +21,7 @@ available.
 from __future__ import annotations
 
 import contextlib
+import copy
 import logging
 import os
 import threading
@@ -117,7 +118,8 @@ def default_model(name: str, domain: Domain) -> dict[str, Any]:
             }
         )
     else:
-        model.update(_STEPPED_DEFAULTS[domain])
+        # A copy: the caller owns the model it gets (review of #529).
+        model.update(copy.deepcopy(_STEPPED_DEFAULTS[domain]))
     model["run"] = {"target": "local", "fidelity": "standard"}
     return model
 

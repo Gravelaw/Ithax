@@ -19,6 +19,7 @@ from ithax.service.projects_store import (
     MODEL_FILE,
     PROJECT_FILE,
     PROJECTS_FILE,
+    Domain,
     ProjectRecord,
     ProjectRegistry,
     default_model,
@@ -151,6 +152,22 @@ def test_the_spec_5_defaults(client: TestClient) -> None:
         {"id": "base", "length": "100 d", "time_step": "1 d", "replications": 30}
     ]
     assert (default_model("C", "chain")["models"], default_model("C", "chain")["links"]) == ([], [])
+
+
+@pytest.mark.parametrize("domain", ["system_dynamics", "agent", "chain"])
+def test_each_new_model_is_the_callers_own(domain: Domain) -> None:
+    """Review of #529: a change to one new model reaches no later one."""
+    pristine = json.dumps(default_model("A", domain))
+    changed = default_model("A", domain)
+    for key in ("parameters", "components", "experiments", "models", "links"):
+        value = changed.get(key)
+        if isinstance(value, dict):
+            value["changed"] = {"type": "number", "value": 1}
+        elif isinstance(value, list):
+            value.append({"changed": 1})
+    for item in changed.get("experiments", []):
+        item["length"] = "1 d"
+    assert json.dumps(default_model("A", domain)) == pristine
 
 
 def test_domain_process_is_the_default(client: TestClient) -> None:

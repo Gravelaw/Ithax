@@ -35,3 +35,8 @@ failure's `per_unit` and `preventive`.
 
 On 2026-12-04 (M19, #356) it gained `0.14/`: `benchmarks-failure_speed.json` is the partial
 availability benchmark at 0.14, whose addition is a failure's `speed`.
+
+On 2026-12-15 (M23, #445) `0.18/` gained `service-new_system_dynamics_project.json`,
+`service-new_agent_project.json` and `service-new_chain_project.json`: what the service writes
+for a new project in each of spec 5's domains (`projects_store.default_model`), at the
+reader's version, 0.18. Each loads with zero issues (review of #529).
