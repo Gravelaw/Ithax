@@ -9,7 +9,7 @@
  * so the numbers are there while the drawing loads.
  */
 import type { EChartsType } from "echarts/core";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSettings } from "../settings/SettingsContext";
 import { designTokens } from "../theme/tokens";
 import type { ChartColours } from "./histogram";
@@ -72,6 +72,8 @@ export function Chart({ option, label }: { option: Record<string, unknown>; labe
   // The option to draw once ECharts has loaded: the latest one given.
   const latest = useRef(option);
   latest.current = option;
+  const [failure, setFailure] = useState<{ error: unknown } | null>(null);
+  if (failure !== null) throw failure.error;
 
   useEffect(() => {
     const element = box.current;
@@ -79,18 +81,24 @@ export function Chart({ option, label }: { option: Record<string, unknown>; labe
     let gone = false;
     let made: EChartsType | null = null;
     let observer: ResizeObserver | null = null;
-    // A failed load leaves the image empty; the data table beside it has the numbers.
-    void import("./draw")
-      .then(({ drawIn }) => {
-        if (gone) return;
+    const loaded = ({ drawIn }: typeof import("./draw")) => {
+      if (gone) return;
+      try {
         const drawn = drawIn(element);
         made = drawn;
         chart.current = drawn;
         drawn.setOption(latest.current, true);
         observer = new ResizeObserver(() => drawn.resize());
         observer.observe(element);
-      })
-      .catch(() => undefined);
+      } catch (error) {
+        // A drawing that fails (ECharts refuses an option) reaches React, as it would from
+        // an effect, rather than leaving the chart blank unseen (review of PR 533).
+        setFailure({ error });
+      }
+    };
+    // Only a failed load is let go: it leaves the image empty, and the data table beside it
+    // has the numbers.
+    void import("./draw").then(loaded, () => undefined);
     return () => {
       gone = true;
       observer?.disconnect();

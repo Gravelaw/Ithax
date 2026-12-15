@@ -17,7 +17,8 @@ how much room it leaves.
 - **The split.** ECharts is imported only in `ui/src/charts/draw.ts`; `Chart` loads it with
   `import("./draw")` when it is first drawn and draws the latest option given. A chart gone
   before the load ends is not drawn; a failed load leaves the image empty beside its data
-  table, which has the numbers.
+  table, which has the numbers. Only the load's failure is let go: a drawing ECharts
+  refuses reaches React, as it did from an effect before (review of PR #533).
 - **What the budget counts.** The start: the entry chunk and every chunk it imports
   statically, gzipped at zlib's default level, in bytes, counted by the build itself
   (`ui/plugins/budget.ts`), not Vite's report.

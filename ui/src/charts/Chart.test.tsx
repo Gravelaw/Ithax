@@ -3,8 +3,8 @@
  * disposed of when it goes; its colours follow the colour-blind safe setting.
  */
 import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
-import type { ReactNode } from "react";
-import { describe, expect, it } from "vitest";
+import { Component, type ReactNode } from "react";
+import { describe, expect, it, vi } from "vitest";
 import { SettingsProvider } from "../settings/SettingsContext";
 import { FakeService, SETTINGS } from "../test/fakes";
 import { designTokens } from "../theme/tokens";
@@ -56,6 +56,32 @@ describe("the chart", () => {
       await import("./draw");
     });
     expect(image.querySelector("svg")).toBeNull();
+  });
+
+  it("lets a drawing ECharts refuses reach React, not a blank chart (review of PR 533)", async () => {
+    const caught: unknown[] = [];
+    class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+      override state = { failed: false };
+      static getDerivedStateFromError() {
+        return { failed: true };
+      }
+      override componentDidCatch(error: unknown) {
+        caught.push(error);
+      }
+      override render() {
+        return this.state.failed ? <p>The chart failed.</p> : this.props.children;
+      }
+    }
+    // React reports the caught error on the console as well; it is expected here.
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const refused = { xAxis: {}, yAxis: {}, series: [{ type: "bar", xAxisIndex: 5, data: [1] }] };
+    render(
+      <Boundary>
+        <Chart option={refused} label="Refused" />
+      </Boundary>,
+    );
+    expect(await screen.findByText("The chart failed.")).toBeVisible();
+    expect(String(caught[0])).toMatch(/xAxis "5" not found/);
   });
 
   it("uses the colour-blind safe series colours when that setting is on", () => {
