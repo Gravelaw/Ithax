@@ -114,18 +114,20 @@ describe("the exercise's change", () => {
 
   it("reads a parameter's value before and after, and whether the model holds it", () => {
     const model = coffeeShop();
-    expect(changeRows(model, tills)).toEqual([{ where: "tills", now: 1, to: 2 }]);
+    expect(changeRows(model, tills)).toEqual([{ where: "tills", raw: "tills", now: 1, to: 2 }]);
     expect(changeMade(model, tills)).toBe(false);
     const changed = coffeeShop();
     changed.parameters = { tills: { value: 2, type: "integer", min: 1, max: 5 } };
     expect(changeMade(changed, tills)).toBe(true);
     const typed: Edit[] = [{ edit: "set_parameter", id: "tills", type: "number", max: 9 }];
     expect(changeRows(model, typed)).toEqual([
-      { where: "tills: type", now: "integer", to: "number" },
-      { where: "tills: max", now: 5, to: 9 },
+      { where: "tills: type", raw: "tills/type", now: "integer", to: "number" },
+      { where: "tills: max", raw: "tills/max", now: 5, to: 9 },
     ]);
     const missing: Edit[] = [{ edit: "set_parameter", id: "staff", value: 3 }];
-    expect(changeRows(model, missing)).toEqual([{ where: "staff", now: undefined, to: 3 }]);
+    expect(changeRows(model, missing)).toEqual([
+      { where: "staff", raw: "staff", now: undefined, to: 3 },
+    ]);
     expect(changeMade({ ...model, parameters: undefined } as never, missing)).toBe(false);
   });
 
@@ -134,7 +136,12 @@ describe("the exercise's change", () => {
     const service = { dist: "exponential", mean: "1 min" };
     const setting: Edit[] = [{ edit: "set_setting", id: "till", path: "/service", value: service }];
     expect(changeRows(model, setting)).toEqual([
-      { where: "till: service", now: { dist: "exponential", mean: "1.5 min" }, to: service },
+      {
+        where: "Service of till",
+        raw: "till/service",
+        now: { dist: "exponential", mean: "1.5 min" },
+        to: service,
+      },
     ]);
     expect(changeMade(model, setting)).toBe(false);
     const till = (model.components ?? [])[1];
@@ -162,6 +169,9 @@ describe("the exercise's change", () => {
       constraints: [{ name: "wood", linear: { tables: 30 }, op: "<=", rhs: 300 }],
     } as unknown as Model;
     const at = (path: string) => changeRows(plan, [{ edit: "set_path", path, value: 1 }])[0]?.where;
+    expect(
+      changeRows(plan, [{ edit: "set_path", path: "/constraints/0/rhs", value: 1 }])[0]?.raw,
+    ).toBe("/constraints/0/rhs");
     expect(at("/objective/linear/tables")).toBe("objective coefficient of tables");
     expect(at("/constraints/0/rhs")).toBe("wood: limit");
     expect(at("/constraints/0/linear/tables")).toBe("wood: coefficient of tables");
@@ -170,7 +180,7 @@ describe("the exercise's change", () => {
     const deep: Edit[] = [
       { edit: "set_setting", id: "till", path: "/service/mean", value: "1 min" },
     ];
-    expect(changeRows(coffeeShop(), deep)[0]?.where).toBe("till: service mean");
+    expect(changeRows(coffeeShop(), deep)[0]?.where).toBe("Mean of service of till");
   });
 
   it("cannot tell for another kind of edit", () => {

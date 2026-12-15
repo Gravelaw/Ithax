@@ -198,6 +198,25 @@ export function countsText(issues: Issue[]): string {
     .join(", ");
 }
 
+/**
+ * A block's setting in plain words, not a JSON pointer (#264, M10-53): its parts from the
+ * innermost out, joined by "of" and ending in the block, as "mean of service of till"; a
+ * list entry by its place, "capacity of shift 1 of shifts". The pointer stays available as
+ * `pointer(segments)`.
+ */
+export function settingWords(id: string, segments: readonly (string | number)[]): string {
+  const parts: string[] = [];
+  segments.forEach((segment, at) => {
+    const text = String(segment);
+    const list = parts.at(-1);
+    if (at > 0 && /^\d+$/.test(text) && list !== undefined) {
+      parts[parts.length - 1] =
+        `${list.endsWith("s") ? list.slice(0, -1) : list} ${Number(text) + 1}`;
+    } else parts.push(text.replaceAll("_", " "));
+  });
+  return [...parts.reverse(), id].join(" of ");
+}
+
 /** JSON Pointer tokens (RFC 6901). */
 export function pointer(segments: readonly (string | number)[]): string {
   return segments

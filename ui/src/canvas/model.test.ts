@@ -20,6 +20,7 @@ import {
   readNumber,
   references,
   settingEdit,
+  settingWords,
   shown,
   splitEnd,
   splitQuantity,
@@ -252,5 +253,20 @@ describe("building setting edits", () => {
     // With no rule chosen yet, every setting is shown.
     expect(isShown(setting("weights"), {})).toBe(true);
     expect(isShown(setting("routes"), { rule: "attribute" })).toBe(true);
+  });
+});
+
+describe("a setting in plain words (#264)", () => {
+  it("names the parts from the innermost out, ending in the block", () => {
+    expect(settingWords("nurses", ["capacity"])).toBe("capacity of nurses");
+    expect(settingWords("breakdown", ["time_to_repair", "mean"])).toBe(
+      "mean of time to repair of breakdown",
+    );
+    expect(settingWords("shifts", ["shifts", 2, "capacity"])).toBe("capacity of shift 3 of shifts");
+    expect(settingWords("rota", ["shifts", "0"])).toBe("shift 1 of rota");
+    // A first part that is a number is a name, not a place in a list.
+    expect(settingWords("table", ["2024"])).toBe("2024 of table");
+    // The pointer is still there for whoever needs it.
+    expect(pointer(["time_to_repair", "mean"])).toBe("/time_to_repair/mean");
   });
 });

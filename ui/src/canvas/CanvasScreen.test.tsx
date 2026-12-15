@@ -825,7 +825,9 @@ describe("the properties panel", () => {
     await user.selectOptions(screen.getByRole("combobox", { name: "Discipline (optional)" }), "");
     await settled(toolbar);
     expect(service.component("server_1")?.params).toEqual({});
-    const undo = within(toolbar).getByRole("button", { name: /^Undo: clear server_1/ });
+    const undo = within(toolbar).getByRole("button", {
+      name: /^Undo: clear discipline of server_1/,
+    });
     await user.click(undo);
     await settled(toolbar);
     expect(service.component("server_1")?.params).toEqual({ discipline: "lifo" });
@@ -1727,7 +1729,9 @@ describe("Try a change (AKS-120)", () => {
     expect(screen.getByText("= till_service_mean")).toBeVisible();
     expect(screen.getByText(/Added an option to experiment base/)).toBeVisible();
     expect(
-      within(toolbar).getByRole("button", { name: "Undo: try a change to till/service/mean" }),
+      within(toolbar).getByRole("button", {
+        name: "Undo: try a change to mean of service of till",
+      }),
     ).toBeEnabled();
   });
 

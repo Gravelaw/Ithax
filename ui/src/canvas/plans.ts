@@ -3,7 +3,7 @@
  * changes while one awaits its answer, so a plan is built from the model the user sees.
  */
 import type { Component, Edit, Model } from "../api/types";
-import { components, pointer, settingEdit, valueAt } from "./model";
+import { components, pointer, settingEdit, settingWords, valueAt } from "./model";
 import type { Plan } from "./session";
 
 /** Edits, or a plan that builds them from the model shown; `null` or `[]` sends nothing. */
@@ -54,7 +54,7 @@ export function clearPlan(id: string, segments: readonly (string | number)[]): E
   };
 }
 
-/** The label of a setting's change, for its undo step. */
+/** The label of a setting's change, for its undo step, in plain words (#264). */
 export function settingLabel(id: string, segments: readonly (string | number)[]): string {
-  return `set ${id}${pointer(segments)}`;
+  return `set ${settingWords(id, segments)}`;
 }
