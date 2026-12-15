@@ -198,6 +198,65 @@ export function countsText(issues: Issue[]): string {
     .join(", ");
 }
 
+/** One of a list's entries named in the singular: "pieces" "piece", "classes" "class". */
+export function singular(name: string): string {
+  if (/(series|species)$/.test(name)) return name;
+  if (name.length > 3 && name.endsWith("ies")) return `${name.slice(0, -3)}y`;
+  // "classes", "boxes", "matches"; not "cases" or "sizes", whose e is the word's own.
+  if (/(ss|x|zz|ch|sh)es$/.test(name)) return name.slice(0, -2);
+  return name.endsWith("s") && !name.endsWith("ss") && name.length > 1 ? name.slice(0, -1) : name;
+}
+
+/**
+ * A place in `root` in plain words, not a JSON pointer (issue 264, M10-53): its parts from
+ * the innermost out, joined by "of", as "unit_cost of tables". An entry of a list `root`
+ * holds is named by its place, "capacity of shift 1"; every key is as written, since a user
+ * may have named it ("product_types of sets", "2 of parts"). Where `root` holds nothing
+ * there, a number is read as a place. The pointer stays `pointer(segments)`. A block's
+ * settings, whose first part is a name from the component type, use `settingPlaceWords`.
+ */
+export function placeWords(root: unknown, segments: readonly (string | number)[]): string {
+  return wordsOf(root, segments, false);
+}
+
+/**
+ * `placeWords` within a block's `params`: the first part is a setting's name from the
+ * component type, so it is put in words ("time to repair"); every later key is as written
+ * (three reviews of pull request 521).
+ */
+export function settingPlaceWords(params: unknown, segments: readonly (string | number)[]): string {
+  return wordsOf(params, segments, true);
+}
+
+function wordsOf(
+  root: unknown,
+  segments: readonly (string | number)[],
+  settingFirst: boolean,
+): string {
+  const parts: string[] = [];
+  let here = root;
+  segments.forEach((segment, at) => {
+    const text = String(segment);
+    const list = parts.at(-1);
+    // Where nothing is held to read (a block renamed or removed since), a number after a
+    // name is taken as a place too, "shift 1", never the 0-based index.
+    const listed = Array.isArray(here) || here === undefined || here === null;
+    if (listed && list !== undefined && /^\d+$/.test(text)) {
+      parts[parts.length - 1] = `${singular(list)} ${Number(text) + 1}`;
+    } else parts.push(at === 0 && settingFirst ? text.replace(/_/g, " ") : text);
+    here = valueAt(here, [segment]);
+  });
+  return parts.reverse().join(" of ");
+}
+
+/** A block's setting in plain words, ending in the block: "mean of service of till". */
+export function settingWords(
+  component: { id: string; params?: unknown },
+  segments: readonly (string | number)[],
+): string {
+  return `${settingPlaceWords(component.params, segments)} of ${component.id}`;
+}
+
 /** JSON Pointer tokens (RFC 6901). */
 export function pointer(segments: readonly (string | number)[]): string {
   return segments
