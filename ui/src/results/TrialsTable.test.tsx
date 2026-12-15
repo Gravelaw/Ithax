@@ -5,7 +5,15 @@ import { describe, expect, it, vi } from "vitest";
 import type { Model } from "../api/types";
 import { searchSummary } from "../test/runs";
 import { type Search, searchesOf, type Trial } from "./summary";
-import { columnsOf, parameterValue, shownTrials, TrialsTable, trialEdits } from "./TrialsTable";
+import {
+  columnsOf,
+  parameterValue,
+  shownTrials,
+  TrialsTable,
+  trialEdits,
+  trialSettingsText,
+  trialValueText,
+} from "./TrialsTable";
 
 const [found] = searchesOf(searchSummary());
 if (found === undefined) throw new Error("no search");
@@ -128,5 +136,39 @@ describe("a trial's settings as edits", () => {
       { edit: "set_parameter", id: "share", value: 0.25 },
     ]);
     expect(parameterValue(undefined, 2)).toBe(2);
+  });
+});
+
+describe("a trial's settings for people (review of pull request 523)", () => {
+  const parameters = {
+    tills: { value: 1, type: "integer" },
+    service: { value: "1 min", type: "quantity" },
+    rate: { value: "30 1/h", type: "quantity", unit: "1/h" },
+  };
+
+  it("shows a time in its unit, a rate per hour and a number as itself", () => {
+    expect(trialValueText(parameters.service, 90)).toBe("1.5 min");
+    expect(trialValueText(parameters.rate, 30 / 3600)).toBe("30 per hour");
+    expect(trialValueText(parameters.tills, 2)).toBe("2");
+    expect(trialValueText(undefined, 90)).toBe("90");
+    expect(
+      trialSettingsText(parameters, trial(1, { tills: 2, service: 90, rate: 30 / 3600 }, 1)),
+    ).toBe("tills 2, service 1.5 min, rate 30 per hour");
+  });
+
+  it("shows the table's variable cells so, and filters on what it shows", async () => {
+    const quantities: Search = {
+      ...search,
+      variables: ["service", "rate"],
+      trials: [
+        trial(0, { service: 90, rate: 30 / 3600 }, 1),
+        trial(1, { service: 60, rate: 1 / 3600 }, 2),
+      ],
+    };
+    render(<TrialsTable search={quantities} parameters={parameters} />);
+    const rows = within(screen.getByRole("table")).getAllByRole("row").slice(1);
+    expect(rows[0]).toHaveTextContent("1.5 min30 per hour");
+    await userEvent.setup().type(screen.getByRole("searchbox", { name: "Filter trials" }), "1 min");
+    expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(2);
   });
 });

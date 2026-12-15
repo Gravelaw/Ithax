@@ -7,7 +7,7 @@
 import { useId, useMemo, useState } from "react";
 import type { Edit, Model } from "../api/types";
 import { own } from "../canvas/own";
-import { figures, meanText, metricWords, rangeText, UNDEFINED } from "./display";
+import { figures, meanText, metricWords, quantity, rangeText, UNDEFINED } from "./display";
 import type { Search, Trial } from "./summary";
 
 /**
@@ -17,9 +17,32 @@ import type { Search, Trial } from "./summary";
  * number parameter takes the number.
  */
 export function parameterValue(parameter: unknown, si: number): number | string {
-  if (own<string>(parameter, "type") !== "quantity") return si;
+  const unit = siUnitOf(parameter);
+  return unit === null ? si : `${si} ${unit}`;
+}
+
+/** The SI unit of a `quantity` parameter: `s`, or `1/s` for a rate; `null` for a number. */
+function siUnitOf(parameter: unknown): "s" | "1/s" | null {
+  if (own<string>(parameter, "type") !== "quantity") return null;
   const unit = own<string>(parameter, "unit");
-  return `${si} ${typeof unit === "string" && unit.startsWith("1/") ? "1/s" : "s"}`;
+  return typeof unit === "string" && unit.startsWith("1/") ? "1/s" : "s";
+}
+
+/**
+ * A search value for people, in its dimension (the Numbers class of #461): a time in the
+ * largest unit it reaches, a rate per hour, as Key numbers show them (`quantity`); a plain
+ * or whole number to four figures. `parameter` is the model's, when it is known.
+ */
+export function trialValueText(parameter: unknown, si: number): string {
+  const unit = siUnitOf(parameter);
+  return unit === null ? figures(si, 4) : quantity(si, unit);
+}
+
+/** A trial's settings for people: "tills 2, service 1.5 min". */
+export function trialSettingsText(parameters: unknown, trial: Trial): string {
+  return Object.entries(trial.set)
+    .map(([name, si]) => `${name} ${trialValueText(own(parameters, name), si)}`)
+    .join(", ");
 }
 
 /** The edits that put `trial`'s settings into `model`: one `set_parameter` per variable. */
@@ -42,7 +65,7 @@ interface Column {
   text: (trial: Trial) => string;
 }
 
-export function columnsOf(search: Search): Column[] {
+export function columnsOf(search: Search, parameters?: unknown): Column[] {
   const objective = (trial: Trial) => trial.objective;
   return [
     {
@@ -60,7 +83,7 @@ export function columnsOf(search: Search): Column[] {
         value: (trial) => own<number>(trial.set, name) ?? null,
         text: (trial) => {
           const value = own<number>(trial.set, name);
-          return value === undefined ? "—" : figures(value, 4);
+          return value === undefined ? "—" : trialValueText(own(parameters, name), value);
         },
       }),
     ),
@@ -139,16 +162,19 @@ export function shownTrials(
 
 export function TrialsTable({
   search,
+  parameters,
   onUse,
   using,
 }: {
   search: Search;
+  /** The model's parameters, so a quantity variable shows in its unit; absent: as numbers. */
+  parameters?: unknown;
   /** Puts a trial's settings into the model; absent where the model cannot be changed. */
   onUse?: (trial: Trial) => void;
   /** While a write awaits its answer: "Use" is unavailable. */
   using?: boolean;
 }) {
-  const columns = useMemo(() => columnsOf(search), [search]);
+  const columns = useMemo(() => columnsOf(search, parameters), [search, parameters]);
   // One table per option a run lists, so each box needs its own id (review of PR 523).
   const filterId = useId();
   const [filter, setFilter] = useState("");

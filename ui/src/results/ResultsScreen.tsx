@@ -56,7 +56,7 @@ import {
   type Trial,
   tradeOffOf,
 } from "./summary";
-import { TrialsTable, trialEdits } from "./TrialsTable";
+import { TrialsTable, trialEdits, trialSettingsText } from "./TrialsTable";
 import "./results.css";
 
 /** Where "Tell us what you built" goes (spec 0 "Success measures"): it only opens the browser. */
@@ -657,7 +657,8 @@ function Searches({
     void session.write(editsWrite(label, (model) => trialEdits(model, trial))).then((result) => {
       if (result === null) return;
       setProblem(result.kind === "ok" ? null : result);
-      const text = `Trial ${trial.index}'s settings are in the model: ${settingText(Object.entries(trial.set))}.`;
+      const shown = trialSettingsText(state.model?.parameters, trial);
+      const text = `Trial ${trial.index}'s settings are in the model: ${shown}.`;
       setUsed(result.kind === "ok" ? { text, label } : null);
     });
   };
@@ -691,6 +692,7 @@ function Searches({
           <Trials
             search={search}
             scenario={scenario}
+            parameters={state.model?.parameters}
             onUse={(trial) => use(trial, scenario)}
             using={using}
           />
@@ -703,11 +705,13 @@ function Searches({
 function Trials({
   search,
   scenario,
+  parameters,
   onUse,
   using,
 }: {
   search: Search;
   scenario: string | null;
+  parameters: unknown;
   onUse: (trial: Trial) => void;
   using: boolean;
 }) {
@@ -729,7 +733,7 @@ function Trials({
           best found. A trial checked with all repeat runs shows that check's average.
         </p>
       </figure>
-      <TrialsTable search={search} onUse={onUse} using={using} />
+      <TrialsTable search={search} parameters={parameters} onUse={onUse} using={using} />
       <p className="chart-caption">
         {search.status === "infeasible"
           ? "No trial checked with all repeat runs meets every limit."

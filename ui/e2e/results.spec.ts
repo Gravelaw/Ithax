@@ -377,6 +377,10 @@ test("Use writes a quantity variable as a time, and the model stays valid (revie
   await expect(
     page.getByRole("status").filter({ hasText: "settings are in the model" }),
   ).toBeVisible();
+  // The notice shows the time in its unit, not as a bare number of seconds.
+  await expect(
+    page.getByRole("status").filter({ hasText: "settings are in the model" }),
+  ).toContainText(/service [\d.]+ (s|min)\./);
   const read = async () =>
     (await service.api("GET", `/v1/projects/${pid}/model`)).body as {
       model: { parameters: { service: { value: unknown } } };
