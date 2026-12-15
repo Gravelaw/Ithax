@@ -9,12 +9,14 @@
  * fit returned and the `empirical` `data` reference, and validates with no issues. Only
  * documented routes are used, and the screen meets WCAG 2.2 AA.
  */
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
+import { python } from "./service";
 
 const REPOSITORY = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
@@ -223,6 +225,66 @@ test("a CSV saved by Excel on Windows is read after its encoding is chosen", asy
   }[];
   expect([listed[0]?.encoding, listed[0]?.delimiter]).toEqual(["windows-1252", ";"]);
   expect(listed[0]?.columns.find((item) => item.name === "minutes")?.unit).toBe("min");
+  expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+});
+
+/** A workbook of two worksheets, "Notes" first, made by openpyxl as Excel would save it. */
+function twoSheets(): Buffer {
+  const script = [
+    "import base64, io, sys",
+    "from openpyxl import Workbook",
+    "book = Workbook()",
+    "notes = book.active",
+    "notes.title = 'Notes'",
+    "notes.append(['note'])",
+    "notes.append(['measured at the till'])",
+    "log = book.create_sheet('Log')",
+    "log.append(['minutes'])",
+    "for value in (1.5, 2, 0.5): log.append([value])",
+    "out = io.BytesIO()",
+    "book.save(out)",
+    "sys.stdout.write(base64.b64encode(out.getvalue()).decode())",
+  ].join("\n");
+  return Buffer.from(execFileSync(python(), ["-c", script], { encoding: "utf8" }), "base64");
+}
+
+test("a workbook is read again from the worksheet chosen (issue 260)", async ({
+  page,
+  service,
+}) => {
+  await service.api("PUT", "/v1/settings", { interface: { first_start_seen: true } });
+  const made = await service.api("POST", "/v1/projects", { name: "Till log" });
+  const pid = (made.body as { id: string }).id;
+  await page.goto(service.url);
+  await page.getByRole("region", { name: "Recent projects" }).getByText("Till log").click();
+  await settled(page);
+  await page
+    .getByRole("navigation", { name: "Screens" })
+    .getByRole("button", { name: "Data" })
+    .click();
+  await expect(page.getByText("No files imported yet.")).toBeVisible();
+  await page.locator("input[type=file]").setInputFiles({
+    name: "till.xlsx",
+    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    buffer: twoSheets(),
+  });
+
+  // The first worksheet is read; the others are offered.
+  await expect(page.getByRole("heading", { name: "till.xlsx" })).toBeVisible();
+  await expect(page.getByRole("rowheader", { name: "note" })).toBeVisible();
+  const sheet = page.getByRole("group", { name: "Read from" }).getByRole("combobox", {
+    name: "Worksheet",
+  });
+  await expect(sheet).toHaveValue("Notes");
+  await sheet.selectOption("Log");
+
+  await expect(page.getByRole("rowheader", { name: "minutes" })).toBeVisible();
+  await expect(sheet).toHaveValue("Log");
+  const listed = (await service.api("GET", `/v1/projects/${pid}/data`)).body as {
+    sheet: string | null;
+    rows: number;
+  }[];
+  expect([listed[0]?.sheet, listed[0]?.rows]).toEqual(["Log", 3]);
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
 });
 

@@ -48,7 +48,14 @@ import type {
 
 export type ApiResult<T> =
   | { kind: "ok"; status: number; data: T }
-  | { kind: "refused"; status: number; error: ErrorBody["error"]; issues: Issue[] }
+  | {
+      kind: "refused";
+      status: number;
+      error: ErrorBody["error"];
+      issues: Issue[];
+      /** A refused upload's worksheets, when the refusal names them (spec 3; issue 260). */
+      sheets?: string[];
+    }
   | { kind: "failed"; status: number; reason: "unreachable" | "not-json" };
 
 export type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -95,6 +102,16 @@ export interface SocketHandlers<E> {
 
 export interface EventSocket {
   close(): void;
+}
+
+/** A refusal from an error body, with the worksheets it names when it names them. */
+function refusal(status: number, body: ErrorBody): ApiResult<never> {
+  const sheets = (body as { sheets?: unknown }).sheets;
+  const named =
+    Array.isArray(sheets) && sheets.every((item) => typeof item === "string")
+      ? { sheets: sheets as string[] }
+      : {};
+  return { kind: "refused", status, error: body.error, issues: body.issues, ...named };
 }
 
 function isErrorBody(body: unknown): body is ErrorBody {
@@ -160,14 +177,7 @@ export class ApiClient {
     if (response.ok) {
       return { kind: "ok", status: response.status, data: parsed as T };
     }
-    if (isErrorBody(parsed)) {
-      return {
-        kind: "refused",
-        status: response.status,
-        error: parsed.error,
-        issues: parsed.issues,
-      };
-    }
+    if (isErrorBody(parsed)) return refusal(response.status, parsed);
     return { kind: "failed", status: response.status, reason: "not-json" };
   }
 
@@ -210,14 +220,7 @@ export class ApiClient {
     } catch {
       return { kind: "failed", status: response.status, reason: "not-json" };
     }
-    if (isErrorBody(parsed)) {
-      return {
-        kind: "refused",
-        status: response.status,
-        error: parsed.error,
-        issues: parsed.issues,
-      };
-    }
+    if (isErrorBody(parsed)) return refusal(response.status, parsed);
     return { kind: "failed", status: response.status, reason: "not-json" };
   }
 
@@ -342,6 +345,7 @@ export class ApiClient {
     }
     if (readAs.encoding !== undefined) form.append("encoding", readAs.encoding);
     if (readAs.delimiter !== undefined) form.append("delimiter", readAs.delimiter);
+    if (readAs.sheet !== undefined) form.append("sheet", readAs.sheet);
     return this.request("POST", `/v1/projects/${encodeURIComponent(pid)}/data`, form);
   }
 
