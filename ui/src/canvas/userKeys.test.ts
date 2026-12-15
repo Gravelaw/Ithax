@@ -130,10 +130,11 @@ describe("a key a user named, in every place put in words", () => {
  * `words()` respaces and capitalises, so it takes only a name the component types or the
  * edit kinds give, never a key a user named (the fourth finding of this class in pull
  * request 521: an attribute's legend and "Use parameter for" a part). A new argument is
- * added here only when it cannot hold a user's key; a field showing one takes `label`.
+ * added here only when it cannot hold a user's key; a field showing one takes `label`. A
+ * bare `name` is not one (`keys.map((name) => words(name))`), nor is `words` passed as a
+ * value (`.map(words)`), since neither shows where the text came from.
  */
 const WORDS_TAKES = new Set([
-  "name", // the declaration in model.ts
   "type", // a component type's name
   "edit.edit", // an edit's kind
   "setting.name", // a setting's name from its component type
@@ -149,11 +150,41 @@ function sources(dir: string): string[] {
   });
 }
 
-/** The argument of each `words(` call in `code`, to its matching parenthesis. */
-function wordsArguments(code: string): string[] {
+/** `code` without its comments, so prose naming `words` is not read as a use. */
+function withoutComments(code: string): string {
+  return code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
+}
+
+/** The spans of `code` that are import lists, where `words` is named, not used. */
+function importLists(code: string): [number, number][] {
+  return [...code.matchAll(/\bimport\s*(?:type\s*)?\{[^}]*\}/g)].map((match) => [
+    match.index ?? 0,
+    (match.index ?? 0) + match[0].length,
+  ]);
+}
+
+/**
+ * Each use of `words` in `code`: a call's argument, to its matching parenthesis, or
+ * "(as a value)" where it is passed or kept without a call (`.map(words)`, `const w = words`).
+ * Its declaration and the import lists that name it are not uses.
+ */
+function wordsUses(source: string): string[] {
+  const code = withoutComments(source).replace(/\bfunction\s+words\s*\(/g, "function declared(");
+  const imports = importLists(code);
   const found: string[] = [];
-  for (const match of code.matchAll(/\bwords\(/g)) {
-    const start = (match.index ?? 0) + match[0].length;
+  for (const match of code.matchAll(/\bwords\b/g)) {
+    const at = match.index ?? 0;
+    if (imports.some(([from, to]) => at >= from && at < to)) {
+      // An alias in an import list (`words as label`) is a use under another name.
+      if (/^words\s+as\b/.test(code.slice(at))) found.push("(as a value)");
+      continue;
+    }
+    const call = /^words\s*\(/.exec(code.slice(at));
+    if (call === null) {
+      found.push("(as a value)");
+      continue;
+    }
+    const start = at + call[0].length;
     let depth = 1;
     let end = start;
     // bound: the code's length
@@ -162,30 +193,58 @@ function wordsArguments(code: string): string[] {
       if (code[end] === ")") depth -= 1;
       end += 1;
     }
-    found.push(
-      code
-        .slice(start, end - 1)
-        .replace(/:\s*string$/, "")
-        .trim(),
-    );
+    found.push(code.slice(start, end - 1).trim());
   }
   return found;
 }
 
+/** Whether `code` imports `words` from the Canvas's model, or is that model. */
+function bringsWords(path: string, code: string): boolean {
+  return (
+    path.endsWith(join("canvas", "model.ts")) ||
+    importLists(code).some(([from, to]) => {
+      const rest = code.slice(to, to + 80);
+      return /\bwords\b/.test(code.slice(from, to)) && /^\s*from\s*["'][^"']*model["']/.test(rest);
+    })
+  );
+}
+
 describe("words() takes no key a user named", () => {
-  it("finds a call's argument, a nested one included", () => {
-    expect(wordsArguments("a(words(String(segments.at(-1))), words(type))")).toEqual([
-      "String(segments.at(-1))",
-      "type",
+  it("finds each call's argument and each use as a value, and skips its declaration", () => {
+    expect(
+      wordsUses(
+        [
+          'import { settingWords, words } from "./model";',
+          "export function words(name: string): string {",
+          "  return a(words(String(segments.at(-1))), words(type));",
+          "}",
+          "// words(user_key) in a comment is prose",
+          "Object.keys(v).map((name) => words(name));",
+          "keys.map(words);",
+          "const label = words;",
+        ].join("\n"),
+      ),
+    ).toEqual(["String(segments.at(-1))", "type", "name", "(as a value)", "(as a value)"]);
+    expect(wordsUses('import { words as label } from "./model";')).toEqual(["(as a value)"]);
+  });
+
+  it("reads the files that bring words in", () => {
+    const read = sources("src").filter((path) => bringsWords(path, readFileSync(path, "utf8")));
+    expect(read.map((path) => path.split("src/")[1]).sort()).toEqual([
+      "canvas/SettingFields.tsx",
+      "canvas/model.ts",
+      "learn/lesson.ts",
     ]);
   });
 
   it("is given only a name from a component type or an edit kind", () => {
-    const stray = sources("src").flatMap((path) =>
-      wordsArguments(readFileSync(path, "utf8"))
-        .filter((argument) => !WORDS_TAKES.has(argument))
-        .map((argument) => `${path}: words(${argument})`),
-    );
+    const stray = sources("src").flatMap((path) => {
+      const code = readFileSync(path, "utf8");
+      if (!bringsWords(path, code)) return [];
+      return wordsUses(code)
+        .filter((use) => !WORDS_TAKES.has(use))
+        .map((use) => `${path}: words ${use}`);
+    });
     expect(stray).toEqual([]);
   });
 
