@@ -22,6 +22,7 @@ const PROJECT: Project = {
   opened: null,
   template: null,
   lesson_step: null,
+  edited: null,
 };
 const OLD = "20261108T090000-AAAAAA";
 const NEXT = "20261108T110000-BBBBBB";

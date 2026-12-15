@@ -1,7 +1,8 @@
 /**
- * Home's recent projects (#97, Reviewer B finding 10): newest opened first (a project never
- * opened after the ones that were, newest registered first among them), each with when it
- * was last opened or made, a rename in place, and "Remove from the list", which keeps the
+ * Home's recent projects (#97, Reviewer B finding 10): newest used first, by the later of
+ * when it was last opened and when its model was last edited (issue 265; a project with neither
+ * after the ones with one, newest registered first among them), each with when it was last
+ * edited and opened, or made, a rename in place, and "Remove from the list", which keeps the
  * project's folder (`POST /v1/projects/{pid}/remove`; "Open a project folder" lists it
  * again). Opening one notes the time (`PATCH /v1/projects/{pid}` `{opened: true}`).
  */
@@ -16,14 +17,21 @@ import { dateText, whenText } from "../results/display";
 export const REMOVED_KEEPS_FILES =
   "Taken off the list. Its folder and files are kept: open the folder to list it again.";
 
-/** Newest opened first, then those never opened, newest registered first. */
+/** When a project was last used: the later of opened and edited, both ISO 8601 UTC. */
+function lastUsed(project: Project): string {
+  const opened = project.opened ?? "";
+  const edited = project.edited ?? "";
+  return opened > edited ? opened : edited;
+}
+
+/** Newest used first, then those never opened or edited, newest registered first. */
 export function recentOrder(projects: readonly Project[]): Project[] {
   const registered = [...projects].reverse();
   return registered
     .map((project, index) => ({ project, index }))
     .sort((a, b) => {
-      const left = a.project.opened ?? "";
-      const right = b.project.opened ?? "";
+      const left = lastUsed(a.project);
+      const right = lastUsed(b.project);
       if (left !== right) return left < right ? 1 : -1;
       return a.index - b.index;
     })
@@ -32,7 +40,11 @@ export function recentOrder(projects: readonly Project[]): Project[] {
 
 function when(project: Project): string {
   if (!project.available) return "Not available";
-  if (project.opened) return `Last opened ${whenText(project.opened)}`;
+  const used = [
+    ...(project.edited ? [`Edited ${whenText(project.edited)}`] : []),
+    ...(project.opened ? [`last opened ${whenText(project.opened)}`] : []),
+  ].join(" · ");
+  if (used !== "") return used.charAt(0).toUpperCase() + used.slice(1);
   if (project.created === null) return "";
   const date = dateText(project.created);
   return date === project.created ? "" : `Created ${date}`;

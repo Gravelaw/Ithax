@@ -30,6 +30,7 @@ const PROJECT: Project = {
   opened: null,
   template: null,
   lesson_step: null,
+  edited: null,
 };
 const EDITS = `/v1/projects/${PID}/model/edits`;
 const RUNS = `/v1/projects/${PID}/runs`;
