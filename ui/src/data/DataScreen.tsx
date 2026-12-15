@@ -521,7 +521,7 @@ function DataParts({
           id={inputId}
           type="file"
           className="file-input"
-          accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          accept=".csv,.xlsx,.parquet,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           disabled={pending.busy}
           onChange={importPicked}
         />
@@ -531,7 +531,7 @@ function DataParts({
           aria-disabled={pending.busy || undefined}
         >
           <UploadSimpleIcon aria-hidden="true" size={16} />
-          Import CSV or Excel
+          Import CSV, Excel or Parquet
         </label>
         {pending.busy ? (
           <p className="hint" role="status">

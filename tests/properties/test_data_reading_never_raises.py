@@ -1,9 +1,9 @@
 """Property: no bytes and no column index make the data readers raise (P6; #99, #260).
 
-A CSV read with any listed encoding and delimiter, or with none chosen, is a table or E189
-(``UnreadableData``); a column index entry with any values is read or the index is taken as
-empty; and a read entry whose ``encoding`` or ``delimiter`` is any text is a table or E189,
-never another exception.
+A CSV read with any listed encoding and delimiter, or with none chosen, and any bytes read as
+Parquet (#117), is a table or E189 (``UnreadableData``); a column index entry with any values
+is read or the index is taken as empty; and a read entry whose ``encoding`` or ``delimiter``
+is any text is a table or E189, never another exception.
 """
 
 import json
@@ -40,6 +40,16 @@ def test_any_csv_bytes_read_as_a_table_or_e189(
         read_table(raw, "csv", encoding=encoding, delimiter=delimiter)
     except UnreadableData as unreadable:
         assert unreadable.message and unreadable.hint
+
+
+@given(st.binary(max_size=300))
+def test_any_parquet_bytes_read_as_a_table_or_e189(raw: bytes) -> None:
+    # Bytes that end in Parquet's magic reach the footer reader, not only its first check.
+    for candidate in (raw, b"PAR1" + raw + b"PAR1"):
+        try:
+            read_table(candidate, "parquet")
+        except UnreadableData as unreadable:
+            assert unreadable.message and unreadable.hint
 
 
 @given(st.binary(max_size=200), TEXTS, TEXTS, st.sampled_from(["x", "y", "", "x,y"]))

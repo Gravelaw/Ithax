@@ -310,7 +310,7 @@ export interface DataColumn {
 /** An imported file as `GET .../data` lists it. */
 export interface DataFile {
   name: string;
-  format: "csv" | "xlsx";
+  format: "csv" | "xlsx" | "parquet";
   sheet: string | null;
   /** A CSV's encoding and delimiter as it was read; `null` for an Excel file. */
   encoding: string | null;

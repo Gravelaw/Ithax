@@ -1,0 +1,201 @@
+"""Reading an imported Parquet file (#117, D6; docs/research/m21-data-import.md 5).
+
+Integer, float and decimal columns are numbers, a null is empty and NaN or an infinity is
+refused; strings are cells as in a CSV; booleans, dates, times and timestamps are text as an
+Excel file's are; any other type refuses the file at its column. The record and cell limits
+are checked from the footer before any data is decoded. Every problem is ``UnreadableData``.
+"""
+
+import io
+from datetime import UTC, date, datetime, time
+from decimal import Decimal
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+
+from ithax.model import data_files
+from ithax.model.data_files import (
+    UnreadableData,
+    file_format,
+    file_name_problem,
+    read_table,
+)
+
+
+def parquet(table: pa.Table) -> bytes:
+    out = io.BytesIO()
+    pq.write_table(table, out)
+    return out.getvalue()
+
+
+def refused(raw: bytes) -> UnreadableData:
+    with pytest.raises(UnreadableData) as caught:
+        read_table(raw, "parquet")
+    problem = caught.value
+    assert problem.code == "E189"
+    assert problem.message and problem.hint
+    assert "Error" not in problem.message and "Traceback" not in problem.message
+    return problem
+
+
+def test_a_parquet_name_is_taken_and_its_format_is_parquet() -> None:
+    assert file_name_problem("arrivals.parquet") is None
+    assert file_name_problem("Arrivals.PARQUET") is None
+    assert file_format("Arrivals.PARQUET") == "parquet"
+    problem = file_name_problem("arrivals.feather")
+    assert problem is not None and ".parquet" in problem
+
+
+def test_numbers_text_and_empty_columns_are_read_by_type() -> None:
+    table = read_table(
+        parquet(
+            pa.table(
+                {
+                    "minutes": pa.array([1.5, None, 3.0]),
+                    "count": pa.array([1, 2, 3], pa.int64()),
+                    "price": pa.array(
+                        [Decimal("2.50"), Decimal("1.25"), None], pa.decimal128(5, 2)
+                    ),
+                    "day": pa.array(["Mon", "Tue", " "]),
+                    "nothing": pa.array([None, None, None], pa.null()),
+                }
+            )
+        ),
+        "parquet",
+    )
+    assert (table.format, table.sheet, table.encoding, table.delimiter) == (
+        "parquet",
+        None,
+        None,
+        None,
+    )
+    assert table.sheets == ()
+    kinds = {column.name: column.type for column in table.columns}
+    assert kinds == {
+        "minutes": "number",
+        "count": "number",
+        "price": "number",
+        "day": "text",
+        "nothing": "empty",
+    }
+    values = {column.name: list(column.values) for column in table.columns}
+    assert values["minutes"] == [1.5, 3.0]
+    assert values["price"] == [2.5, 1.25]
+    assert table.records == 3
+    assert table.preview[0] == (1.5, 1.0, 2.5, "Mon", None)
+    # A string of only spaces is an empty cell, as in a CSV.
+    assert table.preview[2] == (3.0, 3.0, None, None, None)
+
+
+def test_strings_that_are_numbers_are_numbers_as_in_a_csv() -> None:
+    table = read_table(parquet(pa.table({"gap": pa.array(["1.5", " 2 ", None])})), "parquet")
+    assert table.columns[0].type == "number"
+    assert list(table.columns[0].values) == [1.5, 2.0]
+
+
+def test_booleans_dates_times_and_timestamps_are_text_as_in_excel() -> None:
+    table = read_table(
+        parquet(
+            pa.table(
+                {
+                    "open": pa.array([True, False]),
+                    "day": pa.array([date(2026, 12, 15), None], pa.date32()),
+                    "at": pa.array([time(9, 30), None], pa.time64("us")),
+                    "stamp": pa.array(
+                        [datetime(2026, 12, 15, 9, 30, tzinfo=UTC), None],
+                        pa.timestamp("us", tz="UTC"),
+                    ),
+                }
+            )
+        ),
+        "parquet",
+    )
+    assert table.preview[0] == ("TRUE", "2026-12-15", "09:30:00", "2026-12-15T09:30:00+00:00")
+    assert table.preview[1] == ("FALSE", None, None, None)
+
+
+def test_a_dictionary_column_is_read_as_its_values() -> None:
+    column = pa.array(["Mon", "Tue", "Mon"]).dictionary_encode()
+    table = read_table(parquet(pa.table({"day": column})), "parquet")
+    assert table.columns[0].type == "text"
+    assert [row[0] for row in table.preview] == ["Mon", "Tue", "Mon"]
+
+
+def test_a_record_of_nulls_is_skipped_as_an_empty_row_is() -> None:
+    table = read_table(parquet(pa.table({"x": pa.array([1.0, None, 2.0])})), "parquet")
+    assert table.records == 2
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_nan_and_infinities_are_refused_at_their_column(value: float) -> None:
+    problem = refused(parquet(pa.table({"minutes": pa.array([1.0, value])})))
+    assert "Column 'minutes'" in problem.message and "row 3" in problem.message
+
+
+def test_a_decimal_nan_is_refused_too() -> None:
+    # pyarrow cannot write a decimal NaN, so the cell rule is checked directly.
+    with pytest.raises(UnreadableData):
+        data_files._parquet_cell(Decimal("NaN"), "x", 2)
+
+
+@pytest.mark.parametrize(
+    "column",
+    [
+        pa.array([[1, 2], [3]]),
+        pa.array([{"a": 1}, {"a": 2}]),
+        pa.array([b"\x00", b"\x01"]),
+        pa.array([[("k", 1)], [("k", 2)]], pa.map_(pa.string(), pa.int64())),
+    ],
+    ids=["list", "struct", "bytes", "map"],
+)
+def test_a_column_of_another_type_refuses_the_file_at_the_column(column: pa.Array) -> None:
+    problem = refused(parquet(pa.table({"ok": pa.array([1, 2]), "odd": column})))
+    assert "Column 'odd'" in problem.message
+
+
+def test_the_column_names_are_the_header() -> None:
+    assert "is a number" in refused(parquet(pa.table({"12": pa.array([1])}))).message
+    twice = pa.Table.from_arrays([pa.array([1]), pa.array([2])], names=["x", "x"])
+    assert "twice" in refused(parquet(twice)).message
+    assert "no header" in refused(parquet(pa.table({}))).message
+
+
+def test_the_limits_are_read_from_the_footer_before_the_data(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    raw = parquet(pa.table({"x": pa.array([1.0, 2.0, 3.0]), "y": pa.array([1, 2, 3])}))
+
+    def never(*_args: object) -> None:
+        raise AssertionError("the data was decoded")
+
+    monkeypatch.setattr(pq.ParquetFile, "read", never)
+    monkeypatch.setattr(data_files, "MAX_RECORDS", 2)
+    assert "more than 2 records" in refused(raw).message
+    monkeypatch.setattr(data_files, "MAX_RECORDS", 10)
+    monkeypatch.setattr(data_files, "MAX_CELLS", 5)
+    assert "more than 5 cells" in refused(raw).message
+
+
+@pytest.mark.parametrize("raw", [b"", b"PAR1", b"PAR1\x00\x00\x00\x00PAR1", b"not parquet at all"])
+def test_bytes_that_are_not_parquet_are_e189(raw: bytes) -> None:
+    assert refused(raw).message == "The file cannot be read as Parquet."
+
+
+def test_a_file_whose_data_cannot_be_decoded_is_e189() -> None:
+    raw = bytearray(parquet(pa.table({"x": pa.array([float(n) for n in range(200)])})))
+    # Damage the data pages, past the magic, while the footer stays readable.
+    for at in range(8, 60):
+        raw[at] ^= 0xFF
+    try:
+        table = read_table(bytes(raw), "parquet")
+    except UnreadableData as problem:
+        assert problem.message and problem.hint
+    else:
+        assert table.format == "parquet"
+
+
+def test_a_workbook_s_sheet_or_a_csv_s_options_are_not_for_parquet() -> None:
+    raw = parquet(pa.table({"x": pa.array([1.0])}))
+    with pytest.raises(ValueError, match="worksheets"):
+        read_table(raw, "parquet", sheet="Sheet1")

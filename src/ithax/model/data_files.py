@@ -1,8 +1,9 @@
-"""Reading an imported data file: CSV or Excel bytes into columns (spec 3 "Endpoints", the
+"""Reading an imported data file: CSV, Excel or Parquet bytes into columns (spec 3 "Endpoints", the
 data notes; AKS-113; research note ``docs/research/spec-3-distribution-fit.md``).
 
 ``file_name_problem(name)`` says why a file name cannot be used in ``data/``, or ``None``.
-``read_table(raw, format)`` reads the bytes of a ``csv`` or ``xlsx`` file into a ``Table``:
+``read_table(raw, format)`` reads the bytes of a ``csv``, ``xlsx`` or ``parquet`` file into a
+``Table``:
 the first row names the columns, each later row is a record, and each column has a type
 (``number``, ``text`` or ``empty``), its numbers in row order (float64) and the first
 records as a preview. Every problem with the content raises ``UnreadableData`` (spec 1
@@ -15,6 +16,11 @@ The rules, in brief (spec 3 has them in full):
 - **Excel**: ``.xlsx`` read with openpyxl in read-only mode, formulas by their saved
   values, from the first worksheet, at most ``MAX_UNPACKED_BYTES`` unpacked. defusedxml is a
   dependency, so openpyxl refuses entity declarations whatever Expat the Python has.
+- **Parquet** (#117, D6): read with pyarrow, its record and cell counts checked from the
+  footer before any data; integer, float and decimal columns are numbers (a null is empty,
+  NaN and infinities refused), strings are cells as in a CSV, booleans, dates, times and
+  timestamps text as an Excel file's are; any other type (a list, a struct, a map, bytes)
+  refuses the file at its column. The column names are the header.
 - **Header**: each name stripped, non-empty, not a number, at most ``MAX_COLUMN_NAME``
   characters, unlike the others. Trailing empty header cells of a workbook are not columns.
 - **Records**: a row whose cells are all empty is skipped; a shorter row has empty cells
@@ -39,9 +45,12 @@ from array import array
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
+from decimal import Decimal
 from typing import Any, ClassVar, Literal, Protocol, TypeAlias
 
 import numpy
+import pyarrow as pa
+import pyarrow.parquet as pq
 
 from ithax.strict_json import is_number, is_unicode, real_in
 
@@ -80,7 +89,7 @@ COLUMN_TYPES: tuple[ColumnType, ...] = ("number", "text", "empty")
 Cell: TypeAlias = float | str | None
 
 #: The formats an imported file may have, by its name's extension.
-FORMATS = ("csv", "xlsx")
+FORMATS = ("csv", "xlsx", "parquet")
 
 #: The largest file that may be imported (spec 3, AKS-113).
 MAX_FILE_BYTES = 64 * 2**20
@@ -104,7 +113,7 @@ _NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
 _NAME_MARKS = frozenset(" ._-")
 # The Unicode categories a name's own characters come from: letters, marks, numbers.
 _NAME_CATEGORIES = ("L", "M", "N")
-_EXTENSIONS = (".csv", ".xlsx")
+_EXTENSIONS = (".csv", ".xlsx", ".parquet")
 _DEVICE = re.compile(r"(?:con|prn|aux|nul|com[0-9]|lpt[0-9])", re.IGNORECASE)
 _FLOAT_MAX = sys.float_info.max
 
@@ -174,9 +183,9 @@ def file_name_problem(name: str) -> str | None:
     1 to ``MAX_NAME_LENGTH`` characters of letters, marks and numbers of any script (Unicode
     categories L*, M*, N*: combining marks, which NFC does not compose, are part of Hindi,
     Thai or Arabic words), space, ``.``, ``_`` and ``-``, a letter or number first, ending in
-    ``.csv`` or ``.xlsx`` in any case, and not a Windows device name before its first ``.``
-    (``con.csv`` names the console there). No control, format or other space character can
-    be part of one.
+    ``.csv``, ``.xlsx`` or ``.parquet`` in any case, and not a Windows device name before its
+    first ``.`` (``con.csv`` names the console there). No control, format or other space
+    character can be part of one.
     """
     if not name:
         return "The file has no name."
@@ -196,7 +205,7 @@ def file_name_problem(name: str) -> str | None:
     if not (allowed and first and name.casefold().endswith(_EXTENSIONS)):
         return (
             f"The file name '{name}' cannot be used: a name is letters, digits, spaces, "
-            "'.', '_' and '-', starts with a letter or a digit and ends in .csv or .xlsx."
+            "'.', '_' and '-', starts with a letter or a digit and ends in .csv, .xlsx or .parquet."
         )
     if _DEVICE.fullmatch(name.split(".", 1)[0]) is not None:
         return f"The file name '{name}' names a device on Windows, so it cannot be used."
@@ -204,7 +213,8 @@ def file_name_problem(name: str) -> str | None:
 
 
 def file_format(name: str) -> str:
-    """The format of a file whose name ``file_name_problem`` accepts: ``csv`` or ``xlsx``."""
+    """The format of a file whose name ``file_name_problem`` accepts: ``csv``, ``xlsx`` or
+    ``parquet``."""
     return name.rsplit(".", 1)[1].lower()
 
 
@@ -216,7 +226,7 @@ def read_table(
     delimiter: str | None = None,
     sheet: str | None = None,
 ) -> Table:
-    """The bytes ``raw`` of a ``csv`` or ``xlsx`` file, read. ``UnreadableData`` when
+    """The bytes ``raw`` of a ``csv``, ``xlsx`` or ``parquet`` file, read. ``UnreadableData`` when
     their content cannot be used; ``ValueError`` for another format, an ``encoding`` or
     ``delimiter`` outside ``ENCODINGS`` and ``DELIMITERS``, or a ``sheet`` for a CSV (a
     programming error: the service checks a request's choice first). A CSV's text is
@@ -238,6 +248,8 @@ def read_table(
         )
     if format == "csv":
         return _read_csv(raw, encoding, delimiter)
+    if format == "parquet":
+        return _read_parquet(raw)
     return _read_xlsx(raw, sheet)
 
 
@@ -589,3 +601,88 @@ def _read_xlsx(raw: bytes, name: str | None = None) -> Table:
         raise _with_sheets(_unopenable(), workbook) from None
     finally:
         workbook.close()
+
+
+# --- Parquet -----------------------------------------------------------------------------
+
+
+def _parquet_unreadable() -> UnreadableData:
+    return UnreadableData(
+        "The file cannot be read as Parquet.",
+        "Save the table again as a Parquet file, or as CSV.",
+    )
+
+
+def _flat(kind: pa.DataType) -> bool:
+    """Whether a Parquet column of type ``kind`` holds cells the import takes: numbers,
+    strings, booleans, dates, times, timestamps or nulls, or a dictionary of them."""
+    if pa.types.is_dictionary(kind):
+        return _flat(kind.value_type)
+    return any(
+        test(kind)
+        for test in (
+            pa.types.is_integer,
+            pa.types.is_floating,
+            pa.types.is_decimal,
+            pa.types.is_string,
+            pa.types.is_large_string,
+            pa.types.is_boolean,
+            pa.types.is_date,
+            pa.types.is_time,
+            pa.types.is_timestamp,
+            pa.types.is_null,
+        )
+    )
+
+
+def _parquet_cell(value: object, name: str, line: int) -> Cell:
+    """A Parquet value as a cell; a NaN or an infinity refuses the file."""
+    if isinstance(value, Decimal):
+        value = float(value)
+    if isinstance(value, float) and not numpy.isfinite(value):
+        raise UnreadableData(
+            f"Column '{name}' holds {value!r} in row {line}; a number must be finite.",
+            "Leave the cell empty (null) where there is no value.",
+        )
+    return _excel_cell(value)
+
+
+def _read_parquet(raw: bytes) -> Table:
+    try:
+        parquet = pq.ParquetFile(io.BytesIO(raw))
+        schema = parquet.schema_arrow
+        records = parquet.metadata.num_rows
+    except Exception:  # pyarrow raises many kinds on untrusted bytes
+        _log.info("A Parquet file could not be opened.", exc_info=True)
+        raise _parquet_unreadable() from None
+    names = _header(list(schema.names))
+    # The footer's counts, checked before any data is decoded.
+    if records > MAX_RECORDS:
+        raise UnreadableData(
+            f"The file has more than {MAX_RECORDS} records.",
+            "Import a smaller file, such as only the rows the model needs.",
+        )
+    if records * len(names) > MAX_CELLS:
+        raise UnreadableData(
+            f"The file has more than {MAX_CELLS} cells.",
+            "Import a smaller file, such as only the columns the model needs.",
+        )
+    for column in schema:
+        if not _flat(column.type):
+            raise UnreadableData(
+                f"Column '{column.name}' holds values of the type {column.type}, which the "
+                "import does not take.",
+                "Keep numbers, text, booleans, dates and times in their own flat columns.",
+            )
+    try:
+        values = [column.to_pylist() for column in parquet.read().columns]
+    except Exception:  # an exception while the data is decoded
+        _log.info("A Parquet file could not be read.", exc_info=True)
+        raise _parquet_unreadable() from None
+    builder = _Builder(names)
+    for line, row in enumerate(zip(*values, strict=True), start=2):
+        builder.add(
+            [_parquet_cell(value, name, line) for value, name in zip(row, names, strict=True)],
+            line,
+        )
+    return builder.table("parquet", None)

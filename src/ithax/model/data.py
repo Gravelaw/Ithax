@@ -409,7 +409,7 @@ def _entry(entry: object) -> DataFile:
         raise ValueError("not a file name")
     if form not in FORMATS:
         raise ValueError("not a format")
-    if not (sheet is None if form == "csv" else isinstance(sheet, str)):
+    if not (isinstance(sheet, str) if form == "xlsx" else sheet is None):
         raise ValueError("not a sheet")
     size = whole_in(entry["size"], 0, MAX_WHOLE)
     rows = whole_in(entry["rows"], 0, MAX_WHOLE)

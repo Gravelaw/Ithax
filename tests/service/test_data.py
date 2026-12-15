@@ -155,6 +155,61 @@ def test_an_uploaded_excel_file_gives_a_column_index_with_units(client: TestClie
     assert client.get(f"/v1/projects/{pid}/data").json()[0]["columns"][1]["unit"] == "h"
 
 
+def test_an_uploaded_parquet_file_is_listed_and_fitted(client: TestClient) -> None:
+    # #117 (D6): a Parquet file is imported, listed and fitted as a CSV or a workbook is.
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    out = io.BytesIO()
+    gaps = [float(line) for line in exponential_column().decode().split()[1:]]
+    pq.write_table(pa.table({"gap": pa.array(gaps), "day": pa.array(["Mon"] * len(gaps))}), out)
+    pid = project(client)
+    response = upload(
+        client,
+        pid,
+        "gaps.parquet",
+        out.getvalue(),
+        {"gap": "min"},
+        content_type="application/octet-stream",
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["format"], body["sheet"], body["encoding"], body["delimiter"]) == (
+        "parquet",
+        None,
+        None,
+        None,
+    )
+    assert body["sheets"] is None
+    assert body["columns"][0] == {
+        "name": "gap",
+        "type": "number",
+        "unit": "min",
+        "largest": max(gaps),
+    }
+    assert client.get(f"/v1/projects/{pid}/data").json()[0]["format"] == "parquet"
+    fit = client.post(f"/v1/projects/{pid}/data/gaps.parquet/fit", json={"column": "gap"})
+    assert fit.status_code == 200, fit.text
+    assert fit.json()["values"] == len(gaps)
+    # A sheet is for a workbook only.
+    refused = upload(
+        client,
+        pid,
+        "gaps.parquet",
+        out.getvalue(),
+        parts={"sheet": "Log"},
+        content_type="application/octet-stream",
+    )
+    refusal(refused, 400, "E184", "/sheet")
+
+
+def test_a_parquet_file_that_cannot_be_read_is_e189(client: TestClient) -> None:
+    pid = project(client)
+    body = refusal(upload(client, pid, "a.parquet", b"PAR1 not parquet PAR1"), 400, "E189", "/file")
+    assert body["error"]["message"] == "The file cannot be read as Parquet."
+    assert "sheets" not in body
+
+
 def test_a_unit_may_be_null_and_columns_left_out_have_none(client: TestClient) -> None:
     pid = project(client)
     response = upload(client, pid, units={"gap_min": None})
