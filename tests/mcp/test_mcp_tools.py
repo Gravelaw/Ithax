@@ -36,6 +36,7 @@ from ithax.mcp.client import ServiceClient
 from ithax.mcp.tools import TOOLS, check_arguments, run_tool, tool_named
 from ithax.service.discovery import ServiceInfo
 from ithax.strict_json import MAX_DEPTH, nesting_depth
+from template_names import TEMPLATE_IDS
 
 COFFEE_SHOP = ROOT / "examples" / "coffee_shop.json"
 READ_TOOLS = {
@@ -218,20 +219,7 @@ def test_list_templates_returns_the_installed_templates(
         assert not result.is_error
         listed = payload(result)
         assert listed == http.get("/v1/templates").json()
-        assert {
-            "clinic_patient_flow",
-            "coffee_shop",
-            "drug_infusion",
-            "epidemic_agents",
-            "how_many_machines",
-            "inventory_reorder_point",
-            "machine_breakdowns",
-            "product_mix",
-            "staff_rota",
-            "three_machine_line",
-            "transport_plan",
-            "warehouse_pick_pack",
-        } == {item["id"] for item in listed}
+        assert {item["id"] for item in listed} == set(TEMPLATE_IDS)
         assert all({"id", "title", "summary"} <= set(item) for item in listed)
 
     run(check, client)

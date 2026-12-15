@@ -293,6 +293,8 @@ def expected_value(package: TemplatePackage, metric: str, run: Run = "template")
             {"source", "batch", "unbatch", "delay", "schedule", "server", "sink"},
         ),
         ("inventory_reorder_point", {"source", "store", "sink"}),
+        ("drug_infusion", {"stock", "flow"}),
+        ("epidemic_agents", {"population", "transition"}),
     ],
 )
 def test_the_template_exercises_the_blocks_spec_4_lists(tid: str, blocks: set[str]) -> None:

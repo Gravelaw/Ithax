@@ -16,6 +16,7 @@ from ithax.model.loading import load_text
 from ithax.service.app import create_app
 from ithax.service.config import ServiceConfig, default_templates_dir
 from service.service_support import AUTH, BASE_URL, assert_error
+from template_names import TEMPLATE_IDS
 
 ROOT = Path(__file__).resolve().parents[2]
 TEMPLATES = ROOT / "templates"
@@ -57,18 +58,7 @@ def test_the_templates_are_listed_in_id_order(templated: TestClient) -> None:
     listed = response.json()
     ids = [item["id"] for item in listed]
     assert ids == sorted(ids)
-    assert {
-        "clinic_patient_flow",
-        "coffee_shop",
-        "how_many_machines",
-        "inventory_reorder_point",
-        "machine_breakdowns",
-        "product_mix",
-        "staff_rota",
-        "three_machine_line",
-        "transport_plan",
-        "warehouse_pick_pack",
-    } == set(ids)
+    assert set(ids) == set(TEMPLATE_IDS)
     assert listed[ids.index("coffee_shop")] == read("template.json")
 
 
