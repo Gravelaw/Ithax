@@ -4,6 +4,8 @@
  * from the component type is respaced. Each row is one caller of the place helpers, with an
  * underscored user key in one position; a new caller gets a row here.
  */
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ComponentType, Model } from "../api/types";
 import { targetsOf, usedText } from "../data/DataScreen";
@@ -121,5 +123,76 @@ describe("a key a user named, in every place put in words", () => {
   it.each(ROWS)("%s keeps it as written", (_name, shown, expected) => {
     expect(shown()).toContain(expected);
     expect(shown()).not.toMatch(/service time|product types|unit cost/);
+  });
+});
+
+/**
+ * `words()` respaces and capitalises, so it takes only a name the component types or the
+ * edit kinds give, never a key a user named (the fourth finding of this class in pull
+ * request 521: an attribute's legend and "Use parameter for" a part). A new argument is
+ * added here only when it cannot hold a user's key; a field showing one takes `label`.
+ */
+const WORDS_TAKES = new Set([
+  "name", // the declaration in model.ts
+  "type", // a component type's name
+  "edit.edit", // an edit's kind
+  "setting.name", // a setting's name from its component type
+  "field.name", // a distribution's field: mean, min, max
+  'setting.keyed_by ?? ""', // the setting a keyed one follows
+]);
+
+function sources(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return sources(path);
+    return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) ? [path] : [];
+  });
+}
+
+/** The argument of each `words(` call in `code`, to its matching parenthesis. */
+function wordsArguments(code: string): string[] {
+  const found: string[] = [];
+  for (const match of code.matchAll(/\bwords\(/g)) {
+    const start = (match.index ?? 0) + match[0].length;
+    let depth = 1;
+    let end = start;
+    // bound: the code's length
+    while (end < code.length && depth > 0) {
+      if (code[end] === "(") depth += 1;
+      if (code[end] === ")") depth -= 1;
+      end += 1;
+    }
+    found.push(
+      code
+        .slice(start, end - 1)
+        .replace(/:\s*string$/, "")
+        .trim(),
+    );
+  }
+  return found;
+}
+
+describe("words() takes no key a user named", () => {
+  it("finds a call's argument, a nested one included", () => {
+    expect(wordsArguments("a(words(String(segments.at(-1))), words(type))")).toEqual([
+      "String(segments.at(-1))",
+      "type",
+    ]);
+  });
+
+  it("is given only a name from a component type or an edit kind", () => {
+    const stray = sources("src").flatMap((path) =>
+      wordsArguments(readFileSync(path, "utf8"))
+        .filter((argument) => !WORDS_TAKES.has(argument))
+        .map((argument) => `${path}: words(${argument})`),
+    );
+    expect(stray).toEqual([]);
+  });
+
+  it("sees no setting renamed to a user's key", () => {
+    const renamed = sources("src").filter((path) =>
+      /\.\.\.\w+,\s*name:/.test(readFileSync(path, "utf8")),
+    );
+    expect(renamed).toEqual([]);
   });
 });

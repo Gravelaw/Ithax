@@ -757,7 +757,7 @@ describe("the properties panel", () => {
     });
     const { fake, toolbar, user } = renderCanvas({ model });
     await select(user, "tagged");
-    const kind = screen.getByRole("group", { name: /^Kind/ });
+    const kind = screen.getByRole("group", { name: "kind" });
     expect(within(kind).queryByRole("combobox", { name: "Unit of Value" })).toBeNull();
     await user.type(within(kind).getByRole("textbox", { name: "Value" }), "2{Enter}");
     await settled(toolbar);
@@ -775,6 +775,30 @@ describe("the properties panel", () => {
         value: { dist: "constant", value: 1 },
       },
     ]);
+  });
+
+  it("names an attribute and a part by the key as written (issue 264)", async () => {
+    // The fourth finding of this class in pull request 521; userKeys.test.ts holds the rest.
+    const model = coffeeShop();
+    model.components?.push(
+      {
+        id: "tagged",
+        type: "source",
+        params: {
+          interarrival: { dist: "exponential", mean: "1 min" },
+          attributes: { service_time: { dist: "constant", value: 1 } },
+        },
+        ui: { x: 0, y: 200 },
+      },
+      { id: "kit", type: "assemble", params: { parts: { part_a: 2 } }, ui: { x: 0, y: 400 } },
+    );
+    const { user } = renderCanvas({ model });
+    await select(user, "tagged");
+    expect(screen.getByRole("group", { name: "service_time" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: /Service time/ })).toBeNull();
+    await select(user, "kit");
+    expect(screen.getByRole("checkbox", { name: "Use parameter for part_a" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "part_a" })).toBeInTheDocument();
   });
 
   it("sends numbers as numbers and other text as typed, and binds a parameter", async () => {
