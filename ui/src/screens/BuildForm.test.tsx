@@ -75,7 +75,9 @@ function group(name: string | RegExp): HTMLElement {
 describe("the Build form", () => {
   it("asks spec 4's six answers, each with the template it opens, nothing preselected", async () => {
     setup();
-    expect(screen.getByRole("heading", { name: "Build a model" })).toHaveFocus();
+    expect(
+      screen.getByRole("heading", { name: "Build a model" }),
+    ).toHaveFocus();
     const first = group("Step 1 of 2: What do you want to find out?");
     await within(first).findByText("Opens: Coffee shop queue");
     const radios = within(first).getAllByRole("radio");
@@ -98,23 +100,30 @@ describe("the Build form", () => {
       "No, I will estimateOpens the canvas with the parameters",
     ]);
     expect(screen.queryByRole("group", { name: "Which of these?" })).toBeNull();
-    expect(screen.getByText("Build mode never requires a data file.")).toBeVisible();
+    expect(
+      screen.getByText("Build mode never requires a data file."),
+    ).toBeVisible();
   });
 
   it("maps each answer to spec 4's template, the last by a second question", () => {
-    expect(ANSWERS.map((item) => [item.answer, item.template ?? null])).toEqual([
-      ["How long will people or items wait?", "coffee_shop"],
-      ["Where is the bottleneck?", "three_machine_line"],
-      ["How much does downtime cost?", "machine_breakdowns"],
-      ["How many staff or machines do I need?", "how_many_machines"],
-      ["How much stock should I hold?", "inventory_reorder_point"],
-      ["What mix, plan or rota is best?", null],
-    ]);
-    expect(ANSWERS[5]?.second?.map((item) => [item.answer, item.template])).toEqual([
+    expect(ANSWERS.map((item) => [item.answer, item.template ?? null])).toEqual(
+      [
+        ["How long will people or items wait?", "coffee_shop"],
+        ["Where is the bottleneck?", "three_machine_line"],
+        ["How much does downtime cost?", "machine_breakdowns"],
+        ["How many staff or machines do I need?", "how_many_machines"],
+        ["How much stock should I hold?", "inventory_reorder_point"],
+        ["What mix, plan or rota is best?", null],
+      ],
+    );
+    expect(
+      ANSWERS[5]?.second?.map((item) => [item.answer, item.template]),
+    ).toEqual([
       ["A product mix", "product_mix"],
       ["A transport plan", "transport_plan"],
       ["A staff rota", "staff_rota"],
     ]);
+    // template group: the Build form's own, not the whole library (#442).
     expect(BUILD_TEMPLATES).toEqual([
       "coffee_shop",
       "three_machine_line",
@@ -133,7 +142,9 @@ describe("the Build form", () => {
     expect(go).toHaveAttribute("aria-disabled", "true");
     expect(go).toHaveAccessibleDescription(NEED_ANSWER);
     await user.click(
-      await screen.findByRole("radio", { name: /What mix, plan or rota is best\?/ }),
+      await screen.findByRole("radio", {
+        name: /What mix, plan or rota is best\?/,
+      }),
     );
     expect(go).toHaveAccessibleDescription(NEED_SECOND);
     const second = group("Which of these?");
@@ -146,9 +157,13 @@ describe("the Build form", () => {
       "A transport planOpens: Transport plan",
       "A staff rotaOpens: Staff rota",
     ]);
-    await user.click(within(second).getByRole("radio", { name: /A staff rota/ }));
+    await user.click(
+      within(second).getByRole("radio", { name: /A staff rota/ }),
+    );
     expect(go).toHaveAccessibleDescription(NEED_DATA);
-    await user.click(screen.getByRole("radio", { name: /No, I will estimate/ }));
+    await user.click(
+      screen.getByRole("radio", { name: /No, I will estimate/ }),
+    );
     // The name starts as the template's title; emptied, Continue says so.
     const name = screen.getByRole("textbox", { name: "Project name" });
     expect(name).toHaveValue("Staff rota");
@@ -158,19 +173,29 @@ describe("the Build form", () => {
     await user.click(go);
     expect(fake.requested("POST", "/v1/projects")).toHaveLength(0);
     // Another first answer forgets the second.
-    await user.click(screen.getByRole("radio", { name: /Where is the bottleneck\?/ }));
+    await user.click(
+      screen.getByRole("radio", { name: /Where is the bottleneck\?/ }),
+    );
     expect(screen.queryByRole("group", { name: "Which of these?" })).toBeNull();
   });
 
   it("creates the project from the template, and opens the Canvas without data", async () => {
     const { user, fake, onCreated } = setup();
     await user.click(
-      await screen.findByRole("radio", { name: /How long will people or items wait\?/ }),
+      await screen.findByRole("radio", {
+        name: /How long will people or items wait\?/,
+      }),
     );
-    await user.click(screen.getByRole("radio", { name: /No, I will estimate/ }));
-    expect(screen.getByRole("textbox", { name: "Project name" })).toHaveValue("Coffee shop queue");
+    await user.click(
+      screen.getByRole("radio", { name: /No, I will estimate/ }),
+    );
+    expect(screen.getByRole("textbox", { name: "Project name" })).toHaveValue(
+      "Coffee shop queue",
+    );
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    await waitFor(() => expect(onCreated).toHaveBeenCalledWith(made("Coffee shop queue"), false));
+    await waitFor(() =>
+      expect(onCreated).toHaveBeenCalledWith(made("Coffee shop queue"), false),
+    );
     expect(fake.requested("POST", "/v1/projects")[0]?.body).toEqual({
       name: "Coffee shop queue",
       template: "coffee_shop",
@@ -179,7 +204,9 @@ describe("the Build form", () => {
 
   it("opens the Data screen with data, under the name typed", async () => {
     const { user, fake, onCreated } = setup();
-    await user.click(await screen.findByRole("radio", { name: /What mix, plan or rota/ }));
+    await user.click(
+      await screen.findByRole("radio", { name: /What mix, plan or rota/ }),
+    );
     await user.click(screen.getByRole("radio", { name: /A transport plan/ }));
     await user.click(screen.getByRole("radio", { name: /Yes, import a file/ }));
     const name = screen.getByRole("textbox", { name: "Project name" });
@@ -189,7 +216,9 @@ describe("the Build form", () => {
     await user.click(screen.getByRole("radio", { name: /A product mix/ }));
     expect(name).toHaveValue("Depots");
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    await waitFor(() => expect(onCreated).toHaveBeenCalledWith(made("Depots"), true));
+    await waitFor(() =>
+      expect(onCreated).toHaveBeenCalledWith(made("Depots"), true),
+    );
     expect(fake.requested("POST", "/v1/projects")[0]?.body).toEqual({
       name: "Depots",
       template: "product_mix",
@@ -198,9 +227,19 @@ describe("the Build form", () => {
 
   it("shows the service's refusal and keeps the answers; sends one creation at a time", async () => {
     const { user, fake, onCreated } = setup();
-    fake.answer("POST /v1/projects", errorBody("E186", "The folder cannot be written."), 400);
-    await user.click(await screen.findByRole("radio", { name: /How much stock should I hold\?/ }));
-    await user.click(screen.getByRole("radio", { name: /No, I will estimate/ }));
+    fake.answer(
+      "POST /v1/projects",
+      errorBody("E186", "The folder cannot be written."),
+      400,
+    );
+    await user.click(
+      await screen.findByRole("radio", {
+        name: /How much stock should I hold\?/,
+      }),
+    );
+    await user.click(
+      screen.getByRole("radio", { name: /No, I will estimate/ }),
+    );
     const release = fake.holdWrites();
     const go = screen.getByRole("button", { name: "Continue" });
     await user.click(go);
@@ -214,12 +253,16 @@ describe("the Build form", () => {
     );
     expect(fake.requested("POST", "/v1/projects")).toHaveLength(1);
     expect(onCreated).not.toHaveBeenCalled();
-    expect(screen.getByRole("radio", { name: /How much stock should I hold\?/ })).toBeChecked();
+    expect(
+      screen.getByRole("radio", { name: /How much stock should I hold\?/ }),
+    ).toBeChecked();
   });
 
   it("does nothing with an answer that arrives after the form was left", async () => {
     const fake = new FakeService()
-      .answer("GET /v1/templates", [{ id: "coffee_shop", title: "Coffee shop queue" }])
+      .answer("GET /v1/templates", [
+        { id: "coffee_shop", title: "Coffee shop queue" },
+      ])
       .answer("POST /v1/projects", made("Coffee shop queue"));
     const onCreated = vi.fn();
     const shown = render(
@@ -231,24 +274,34 @@ describe("the Build form", () => {
       />,
     );
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("radio", { name: /How long will people/ }));
-    await user.click(screen.getByRole("radio", { name: /No, I will estimate/ }));
+    await user.click(
+      await screen.findByRole("radio", { name: /How long will people/ }),
+    );
+    await user.click(
+      screen.getByRole("radio", { name: /No, I will estimate/ }),
+    );
     const release = fake.holdWrites();
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await waitFor(() => expect(fake.held).toBe(1));
     shown.unmount();
     release();
-    await waitFor(() => expect(fake.requested("POST", "/v1/projects")).toHaveLength(1));
+    await waitFor(() =>
+      expect(fake.requested("POST", "/v1/projects")).toHaveLength(1),
+    );
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(onCreated).not.toHaveBeenCalled();
   });
 
   it("shows an answer whose template is not served as unavailable", async () => {
     const { user } = setup(["coffee_shop", "product_mix"]);
-    const line = await screen.findByRole("radio", { name: /Where is the bottleneck\?/ });
+    const line = await screen.findByRole("radio", {
+      name: /Where is the bottleneck\?/,
+    });
     expect(line).toBeDisabled();
     expect(line.closest("label")).toHaveTextContent(NOT_INSTALLED);
-    await user.click(screen.getByRole("radio", { name: /What mix, plan or rota/ }));
+    await user.click(
+      screen.getByRole("radio", { name: /What mix, plan or rota/ }),
+    );
     expect(screen.getByRole("radio", { name: /A staff rota/ })).toBeDisabled();
     expect(screen.getByRole("radio", { name: /A product mix/ })).toBeEnabled();
   });
@@ -264,10 +317,14 @@ describe("the Build form", () => {
         onBack={onBack}
       />,
     );
-    expect(await screen.findByText("Lost contact with the engine service.")).toBeVisible();
+    expect(
+      await screen.findByText("Lost contact with the engine service."),
+    ).toBeVisible();
     // Without the list, no answer is called not installed: the service judges the template.
     expect(screen.queryByText(NOT_INSTALLED)).toBeNull();
-    expect(screen.getByRole("radio", { name: /Where is the bottleneck\?/ })).toBeEnabled();
+    expect(
+      screen.getByRole("radio", { name: /Where is the bottleneck\?/ }),
+    ).toBeEnabled();
     await userEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(onBack).toHaveBeenCalledTimes(1);
   });

@@ -30,8 +30,18 @@ function project(id: string, name: string, available = true): Project {
   };
 }
 
-function renderHome(client: ApiClient, given: Given = {}, onBuild?: () => void) {
-  return render(<Home client={client} projects={testActions(client, given)} onBuild={onBuild} />);
+function renderHome(
+  client: ApiClient,
+  given: Given = {},
+  onBuild?: () => void,
+) {
+  return render(
+    <Home
+      client={client}
+      projects={testActions(client, given)}
+      onBuild={onBuild}
+    />,
+  );
 }
 
 function service(projects: Project[] = [], templates: unknown[] = []) {
@@ -44,7 +54,9 @@ describe("Home", () => {
   it("lists recent projects, newest registered first", async () => {
     const fake = service([project("a", "First"), project("b", "Second")]);
     renderHome(fake.client());
-    const recent = await screen.findByRole("region", { name: "Recent projects" });
+    const recent = await screen.findByRole("region", {
+      name: "Recent projects",
+    });
     await within(recent).findByText("Second");
     const names = within(recent)
       .getAllByRole("button")
@@ -59,7 +71,9 @@ describe("Home", () => {
     const onOpen = vi.fn();
     const fake = service([project("a", "Shop"), project("b", "", false)]);
     renderHome(fake.client(), { open: onOpen });
-    await userEvent.click(await screen.findByText("/data/projects/b", { selector: ".subheading" }));
+    await userEvent.click(
+      await screen.findByText("/data/projects/b", { selector: ".subheading" }),
+    );
     expect(onOpen).not.toHaveBeenCalled();
     expect(screen.getByText("Not available")).toBeInTheDocument();
     await userEvent.click(screen.getByText("Shop"));
@@ -84,15 +98,20 @@ describe("Home", () => {
   it("Learn goes to the template gallery, lessons for students first", async () => {
     const templates = [
       { id: "mix", title: "Product mix", audience: "Business", minutes: 20 },
-      { id: "shop", title: "Coffee shop queue", audience: "Students", minutes: 15 },
+      {
+        id: "shop",
+        title: "Coffee shop queue",
+        audience: "Students",
+        minutes: 15,
+      },
       { id: "x", title: "Other" },
     ];
     renderHome(service([], templates).client());
     await screen.findByText("Product mix");
     // None of these ids is one the Build form opens, so Build stays unavailable.
-    expect(screen.getByRole("button", { name: /^Build/ })).toHaveAccessibleDescription(
-      BUILD_UNAVAILABLE,
-    );
+    expect(
+      screen.getByRole("button", { name: /^Build/ }),
+    ).toHaveAccessibleDescription(BUILD_UNAVAILABLE);
     await userEvent.click(screen.getByRole("button", { name: /^Learn/ }));
     expect(screen.getByRole("heading", { name: "Templates" })).toHaveFocus();
     const titles = within(screen.getByRole("list", { name: "Templates" }))
@@ -100,6 +119,22 @@ describe("Home", () => {
       .map((item) => item.querySelector(".subheading")?.textContent);
     expect(titles).toEqual(["Coffee shop queue", "Product mix", "Other"]);
     expect(screen.getByText("Students · 15 min")).toBeInTheDocument();
+  });
+
+  it("lists only the templates the interface can open (issue 537)", async () => {
+    const templates = [
+      { id: "shop", title: "Coffee shop queue", domain: "process" },
+      { id: "infusion", title: "Infusion", domain: "system_dynamics" },
+      { id: "epidemic", title: "Epidemic", domain: "agent" },
+      { id: "mix", title: "Product mix", domain: "optimization" },
+    ];
+    renderHome(service([], templates).client());
+    await screen.findByText("Coffee shop queue");
+    const titles = within(screen.getByRole("list", { name: "Templates" }))
+      .getAllByRole("listitem")
+      .map((item) => item.querySelector(".subheading")?.textContent);
+    expect(titles).toEqual(["Coffee shop queue", "Product mix"]);
+    expect(screen.queryByText("Infusion")).not.toBeInTheDocument();
   });
 
   it("opens the Build form when the service serves one of its templates", async () => {
@@ -125,42 +160,81 @@ describe("Home", () => {
       opened("c", "Newest", "2026-11-12T10:00:00Z"),
     ]);
     renderHome(fake.client());
-    const recent = await screen.findByRole("region", { name: "Recent projects" });
+    const recent = await screen.findByRole("region", {
+      name: "Recent projects",
+    });
     await within(recent).findByText("Newest");
-    const names = [...recent.querySelectorAll(".project .subheading")].map((n) => n.textContent);
+    const names = [...recent.querySelectorAll(".project .subheading")].map(
+      (n) => n.textContent,
+    );
     expect(names).toEqual(["Newest", "Old", "Never opened"]);
     expect(within(recent).getByText(/^Last opened 12 Nov 2026/)).toBeVisible();
   });
 
   it("orders by the later of last opened and last edited, and says both (issue 265)", async () => {
-    const used = (id: string, name: string, opened: string | null, edited: string | null) => ({
+    const used = (
+      id: string,
+      name: string,
+      opened: string | null,
+      edited: string | null,
+    ) => ({
       ...project(id, name),
       opened,
       edited,
     });
     const fake = service([
-      used("a", "Opened lately", "2026-11-12T10:00:00Z", "2026-11-09T10:00:00Z"),
-      used("b", "Edited lately", "2026-11-10T10:00:00Z", "2026-11-13T09:30:00Z"),
+      used(
+        "a",
+        "Opened lately",
+        "2026-11-12T10:00:00Z",
+        "2026-11-09T10:00:00Z",
+      ),
+      used(
+        "b",
+        "Edited lately",
+        "2026-11-10T10:00:00Z",
+        "2026-11-13T09:30:00Z",
+      ),
       used("c", "Edited only", null, "2026-11-11T10:00:00Z"),
       used("d", "Neither", null, null),
     ]);
     renderHome(fake.client());
-    const recent = await screen.findByRole("region", { name: "Recent projects" });
+    const recent = await screen.findByRole("region", {
+      name: "Recent projects",
+    });
     await within(recent).findByText("Edited lately");
-    const names = [...recent.querySelectorAll(".project .subheading")].map((n) => n.textContent);
-    expect(names).toEqual(["Edited lately", "Opened lately", "Edited only", "Neither"]);
+    const names = [...recent.querySelectorAll(".project .subheading")].map(
+      (n) => n.textContent,
+    );
+    expect(names).toEqual([
+      "Edited lately",
+      "Opened lately",
+      "Edited only",
+      "Neither",
+    ]);
     expect(
-      within(recent).getByText(/^Edited 13 Nov 2026, .* · last opened 10 Nov 2026/),
+      within(recent).getByText(
+        /^Edited 13 Nov 2026, .* · last opened 10 Nov 2026/,
+      ),
     ).toBeVisible();
-    expect(within(recent).getByText(/^Edited 11 Nov 2026, [0-9:]+$/)).toBeVisible();
+    expect(
+      within(recent).getByText(/^Edited 11 Nov 2026, [0-9:]+$/),
+    ).toBeVisible();
   });
 
   it("says a project just made was created, not edited (review of pull request 520)", async () => {
     // As the service lists one: `edited` stays null until the model is saved after it is made.
-    const made = { ...project("a", "Just made"), created: "2026-11-14T08:00:00.000Z" };
+    const made = {
+      ...project("a", "Just made"),
+      created: "2026-11-14T08:00:00.000Z",
+    };
     renderHome(service([made]).client());
-    const recent = await screen.findByRole("region", { name: "Recent projects" });
-    expect(await within(recent).findByText("Created 14 Nov 2026")).toBeVisible();
+    const recent = await screen.findByRole("region", {
+      name: "Recent projects",
+    });
+    expect(
+      await within(recent).findByText("Created 14 Nov 2026"),
+    ).toBeVisible();
     expect(within(recent).queryByText(/Edited/)).toBeNull();
   });
 
@@ -175,24 +249,39 @@ describe("Home", () => {
   it("renames a project and takes one off the list, keeping its files (#97)", async () => {
     const fake = service([project("a", "Shop"), project("b", "Spare")])
       .answer("PATCH /v1/projects/a", { ...project("a", "Corner café") })
-      .answer("POST /v1/projects/b/remove", { id: "b", path: "/data/projects/b" });
+      .answer("POST /v1/projects/b/remove", {
+        id: "b",
+        path: "/data/projects/b",
+      });
     renderHome(fake.client());
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Rename Shop" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Rename Shop" }),
+    );
     const box = screen.getByRole("textbox", { name: "New name for Shop" });
     await user.clear(box);
     await user.type(box, "Corner café{Enter}");
     await waitFor(() =>
-      expect(fake.requested("PATCH", "/v1/projects/a")[0]?.body).toEqual({ name: "Corner café" }),
+      expect(fake.requested("PATCH", "/v1/projects/a")[0]?.body).toEqual({
+        name: "Corner café",
+      }),
     );
-    await user.click(screen.getByRole("button", { name: "Remove Spare from the list" }));
-    await waitFor(() => expect(fake.requested("POST", "/v1/projects/b/remove")).toHaveLength(1));
+    await user.click(
+      screen.getByRole("button", { name: "Remove Spare from the list" }),
+    );
+    await waitFor(() =>
+      expect(fake.requested("POST", "/v1/projects/b/remove")).toHaveLength(1),
+    );
     expect(await screen.findByText(REMOVED_KEEPS_FILES)).toBeVisible();
   });
 
   it("starts a lesson in the project already made from its template, at its step (#97)", async () => {
     const onLesson = vi.fn();
-    const shop = { id: "coffee_shop", title: "Coffee shop queue", summary: "Customers wait." };
+    const shop = {
+      id: "coffee_shop",
+      title: "Coffee shop queue",
+      summary: "Customers wait.",
+    };
     const lesson =
       "# Coffee shop queue\n\n## Arrive\n\nComponent: `arrivals`\n\nThey arrive.\n\n" +
       "## Exercise: two tills\n\nComponent: `till`\n\n### Change\n\nSet it.\n\n" +
@@ -203,14 +292,22 @@ describe("Home", () => {
       lesson_step: 1,
     };
     const fake = service([earlier], [shop])
-      .answer("GET /v1/templates/coffee_shop", { template: shop, lesson, expected: [] })
+      .answer("GET /v1/templates/coffee_shop", {
+        template: shop,
+        lesson,
+        expected: [],
+      })
       .answer("PATCH /v1/projects/made", earlier);
     renderHome(fake.client(), { lesson: onLesson });
     // The card offers to resume, in place of starting a new project (#97).
     const resume = await screen.findByRole("button", {
       name: "Resume the lesson Coffee shop queue",
     });
-    expect(screen.queryByRole("button", { name: "Start the lesson Coffee shop queue" })).toBeNull();
+    expect(
+      screen.queryByRole("button", {
+        name: "Start the lesson Coffee shop queue",
+      }),
+    ).toBeNull();
     await userEvent.click(resume);
     await waitFor(() => expect(onLesson).toHaveBeenCalledTimes(1));
     const [made, , , step] = onLesson.mock.calls[0] ?? [];
@@ -220,64 +317,98 @@ describe("Home", () => {
   });
 
   it("makes no project when the list cannot be read before a lesson starts (review of pull request 201)", async () => {
-    const shop = { id: "coffee_shop", title: "Coffee shop queue", summary: "Customers wait." };
+    const shop = {
+      id: "coffee_shop",
+      title: "Coffee shop queue",
+      summary: "Customers wait.",
+    };
     const lesson =
       "# Coffee shop queue\n\n## Arrive\n\nComponent: `arrivals`\n\nThey arrive.\n\n" +
       "## Exercise: two tills\n\nComponent: `till`\n\n### Change\n\nSet it.\n\n" +
       "### Prediction\n\n- [x] Less.\n- [ ] More.\n\n### Explanation\n\nBecause.\n";
-    const earlier = { ...project("p1", "Coffee shop queue"), template: "coffee_shop" };
+    const earlier = {
+      ...project("p1", "Coffee shop queue"),
+      template: "coffee_shop",
+    };
     let reads = 0;
     const onLesson = vi.fn();
     const fake = service([], [shop])
-      .answer("GET /v1/templates/coffee_shop", { template: shop, lesson, expected: [] })
+      .answer("GET /v1/templates/coffee_shop", {
+        template: shop,
+        lesson,
+        expected: [],
+      })
       .answer("POST /v1/projects", project("made", "Coffee shop queue"))
       .on("GET /v1/projects", () => {
         reads += 1;
         // The lesson's own read of the list fails, as when the service drops a connection.
         return reads === 1
           ? { status: 200, body: [earlier] }
-          : { status: 500, body: errorBody("E900", "The list could not be read.") };
+          : {
+              status: 500,
+              body: errorBody("E900", "The list could not be read."),
+            };
       });
     renderHome(fake.client(), { lesson: onLesson });
     await userEvent.click(
-      await screen.findByRole("button", { name: "Resume the lesson Coffee shop queue" }),
+      await screen.findByRole("button", {
+        name: "Resume the lesson Coffee shop queue",
+      }),
     );
-    expect(await screen.findByText(/The list could not be read\./)).toBeVisible();
+    expect(
+      await screen.findByText(/The list could not be read\./),
+    ).toBeVisible();
     expect(fake.requested("POST", "/v1/projects")).toHaveLength(0);
     expect(onLesson).not.toHaveBeenCalled();
   });
 
   it("starts a lesson: the template first, then a project named after it", async () => {
     const onLesson = vi.fn();
-    const shop = { id: "coffee_shop", title: "Coffee shop queue", summary: "Customers wait." };
+    const shop = {
+      id: "coffee_shop",
+      title: "Coffee shop queue",
+      summary: "Customers wait.",
+    };
     const lesson =
       "# Coffee shop queue\n\n## Arrive\n\nComponent: `arrivals`\n\nThey arrive.\n\n" +
       "## Exercise: two tills\n\nComponent: `till`\n\n### Change\n\nSet it.\n\n" +
       "### Prediction\n\n- [x] Less.\n- [ ] More.\n\n### Explanation\n\nBecause.\n";
     const created = project("made", "Coffee shop queue");
     const fake = service([], [shop])
-      .answer("GET /v1/templates/coffee_shop", { template: shop, lesson, expected: [] })
+      .answer("GET /v1/templates/coffee_shop", {
+        template: shop,
+        lesson,
+        expected: [],
+      })
       .answer("POST /v1/projects", created);
     renderHome(fake.client(), { lesson: onLesson });
     expect(await screen.findByText("Customers wait.")).toBeVisible();
-    const start = screen.getByRole("button", { name: "Start the lesson Coffee shop queue" });
+    const start = screen.getByRole("button", {
+      name: "Start the lesson Coffee shop queue",
+    });
     const release = fake.holdWrites();
     await userEvent.click(start);
     await waitFor(() => expect(fake.held).toBe(1));
     // One lesson starts at a time: a press meanwhile sends nothing.
     expect(start).toHaveAttribute("aria-disabled", "true");
-    expect(screen.getByRole("status")).toHaveTextContent("Starting the lesson…");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Starting the lesson…",
+    );
     await userEvent.click(start);
     release();
     await waitFor(() => expect(onLesson).toHaveBeenCalledTimes(1));
     const [made, template, read] = onLesson.mock.calls[0] ?? [];
     expect(made).toEqual(created);
     expect(template).toEqual(shop);
-    expect(read.steps.map((step: { component: string }) => step.component)).toEqual(["arrivals"]);
+    expect(
+      read.steps.map((step: { component: string }) => step.component),
+    ).toEqual(["arrivals"]);
     expect(read.exercise.choices).toHaveLength(2);
     // The lesson's action reads the list again before it decides to make a project, so it
     // sees a project made or removed meanwhile (review of pull request 201).
-    expect(fake.requests.map((request) => `${request.method} ${request.path}`)).toEqual([
+    expect(
+      fake.requests.map((request) => `${request.method} ${request.path}`),
+    ).toEqual([
       "GET /v1/templates",
       "GET /v1/projects",
       "GET /v1/templates/coffee_shop",
@@ -297,17 +428,25 @@ describe("Home", () => {
       "# T\n## A\nComponent: `a`\nText\n## Exercise: x\nComponent: `a`\n### Change\nc\n" +
       "### Prediction\n- [x] y\n- [ ] n\n### Explanation\ne\n";
     const fake = service([], [shop])
-      .answer("GET /v1/templates/coffee_shop", { template: shop, lesson, expected: [] })
+      .answer("GET /v1/templates/coffee_shop", {
+        template: shop,
+        lesson,
+        expected: [],
+      })
       .answer("POST /v1/projects", project("made", "Coffee shop queue"));
     const shown = renderHome(fake.client(), { lesson: onLesson });
     const release = fake.holdWrites();
     await userEvent.click(
-      await screen.findByRole("button", { name: "Start the lesson Coffee shop queue" }),
+      await screen.findByRole("button", {
+        name: "Start the lesson Coffee shop queue",
+      }),
     );
     await waitFor(() => expect(fake.held).toBe(1));
     shown.unmount();
     release();
-    await waitFor(() => expect(fake.requested("POST", "/v1/projects")).toHaveLength(1));
+    await waitFor(() =>
+      expect(fake.requested("POST", "/v1/projects")).toHaveLength(1),
+    );
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(onLesson).not.toHaveBeenCalled();
   });
@@ -322,7 +461,9 @@ describe("Home", () => {
     );
     renderHome(fake.client(), { lesson: onLesson });
     await userEvent.click(
-      await screen.findByRole("button", { name: "Start the lesson Coffee shop queue" }),
+      await screen.findByRole("button", {
+        name: "Start the lesson Coffee shop queue",
+      }),
     );
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "E185 There is no template 'coffee_shop'.",
@@ -343,11 +484,19 @@ describe("Home", () => {
         status: 200,
         body: { template: shop, lesson, expected: [] },
       }))
-      .answer("POST /v1/projects", errorBody("E186", "The folder cannot be written."), 400);
+      .answer(
+        "POST /v1/projects",
+        errorBody("E186", "The folder cannot be written."),
+        400,
+      );
     renderHome(fake.client(), { lesson: onLesson });
-    const start = await screen.findByRole("button", { name: "Start the lesson Coffee shop queue" });
+    const start = await screen.findByRole("button", {
+      name: "Start the lesson Coffee shop queue",
+    });
     await userEvent.click(start);
-    expect(await screen.findByRole("alert")).toHaveTextContent(LESSON_UNREADABLE);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      LESSON_UNREADABLE,
+    );
     expect(fake.requested("POST", "/v1/projects")).toHaveLength(0);
     lesson = good;
     await userEvent.click(start);
@@ -367,7 +516,9 @@ describe("Home", () => {
     });
     fake.on("GET /v1/templates", () => "unreachable");
     renderHome(fake.client());
-    expect(await screen.findAllByText("Lost contact with the engine service.")).toHaveLength(2);
+    expect(
+      await screen.findAllByText("Lost contact with the engine service."),
+    ).toHaveLength(2);
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText(NO_PROJECTS)).toBeInTheDocument();
   });
@@ -377,16 +528,27 @@ describe("Home", () => {
     const created = project("new", "Plan A");
     const fake = service().answer("POST /v1/projects", created);
     renderHome(fake.client(), { open: onOpen });
-    await userEvent.click(await screen.findByRole("button", { name: "New empty project" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "New empty project" }),
+    );
     const dialog = screen.getByRole("dialog", { name: "New empty project" });
     expect(within(dialog).getByRole("textbox", { name: "Name" })).toHaveFocus();
-    const process = within(dialog).getByRole("radio", { name: /Process \(flows and queues\)/ });
+    const process = within(dialog).getByRole("radio", {
+      name: /Process \(flows and queues\)/,
+    });
     expect(process).toBeChecked();
-    await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), "Plan A");
-    await userEvent.click(
-      within(dialog).getByRole("radio", { name: /Plan \(decisions and limits\)/ }),
+    await userEvent.type(
+      within(dialog).getByRole("textbox", { name: "Name" }),
+      "Plan A",
     );
-    await userEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+    await userEvent.click(
+      within(dialog).getByRole("radio", {
+        name: /Plan \(decisions and limits\)/,
+      }),
+    );
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Create" }),
+    );
     await waitFor(() => expect(onOpen).toHaveBeenCalledWith(created));
     expect(fake.requested("POST", "/v1/projects")[0]?.body).toEqual({
       name: "Plan A",
@@ -414,12 +576,17 @@ describe("Home", () => {
       },
     });
     renderHome(client, { open: onOpen });
-    await userEvent.click(await screen.findByRole("button", { name: "New empty project" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "New empty project" }),
+    );
     await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "Once");
     const create = screen.getByRole("button", { name: "Create" });
     await userEvent.click(create);
     await userEvent.click(create);
-    await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "{Enter}");
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "Name" }),
+      "{Enter}",
+    );
     expect(posts).toHaveLength(1);
     expect(create).toHaveAttribute("aria-disabled", "true");
     release(new Response(JSON.stringify(created), { status: 200 }));
@@ -445,7 +612,9 @@ describe("Home", () => {
       },
     });
     renderHome(client);
-    await userEvent.click(await screen.findByRole("button", { name: "Open a project folder" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Open a project folder" }),
+    );
     await userEvent.type(screen.getByRole("textbox", { name: "Folder" }), "/x");
     const open = screen.getByRole("button", { name: "Open" });
     await userEvent.click(open);
@@ -453,7 +622,10 @@ describe("Home", () => {
     expect(posts).toHaveLength(1);
     expect(open).toHaveAttribute("aria-disabled", "true");
     release(
-      new Response(JSON.stringify(errorBody("E185", "There is no folder '/x'.")), { status: 404 }),
+      new Response(
+        JSON.stringify(errorBody("E185", "There is no folder '/x'.")),
+        { status: 404 },
+      ),
     );
     expect(await screen.findByRole("alert")).toHaveTextContent("E185");
     expect(open).not.toHaveAttribute("aria-disabled");
@@ -471,7 +643,9 @@ describe("Home", () => {
     ]);
     const fake = service().answer("POST /v1/projects", refusal, 400);
     renderHome(fake.client(), { open: onOpen });
-    await userEvent.click(await screen.findByRole("button", { name: "New empty project" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "New empty project" }),
+    );
     await userEvent.click(screen.getByRole("button", { name: "Create" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("E184 The request field 'name' is empty.");
@@ -485,7 +659,9 @@ describe("Home", () => {
 
   it("cancels the new project with Cancel or Escape, giving focus back", async () => {
     renderHome(service().client());
-    const link = await screen.findByRole("button", { name: "New empty project" });
+    const link = await screen.findByRole("button", {
+      name: "New empty project",
+    });
     await userEvent.click(link);
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -501,7 +677,9 @@ describe("Home", () => {
     const opened = project("o", "Opened");
     const fake = service().answer("POST /v1/projects/open", opened);
     renderHome(fake.client(), { open: onOpen });
-    await userEvent.click(await screen.findByRole("button", { name: "Open a project folder" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Open a project folder" }),
+    );
     const field = screen.getByRole("textbox", { name: "Folder" });
     expect(field).toHaveAccessibleDescription(
       "The full path of a folder that holds a project.json.",
@@ -509,7 +687,9 @@ describe("Home", () => {
     await userEvent.type(field, "/home/me/shop");
     await userEvent.click(screen.getByRole("button", { name: "Open" }));
     await waitFor(() => expect(onOpen).toHaveBeenCalledWith(opened));
-    expect(fake.requested("POST", "/v1/projects/open")[0]?.body).toEqual({ path: "/home/me/shop" });
+    expect(fake.requested("POST", "/v1/projects/open")[0]?.body).toEqual({
+      path: "/home/me/shop",
+    });
   });
 
   it("shows the service's error when the folder cannot be opened, and cancels", async () => {
@@ -519,8 +699,13 @@ describe("Home", () => {
       404,
     );
     renderHome(fake.client());
-    await userEvent.click(await screen.findByRole("button", { name: "Open a project folder" }));
-    await userEvent.type(screen.getByRole("textbox", { name: "Folder" }), "/nowhere");
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Open a project folder" }),
+    );
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "Folder" }),
+      "/nowhere",
+    );
     await userEvent.keyboard("{Enter}");
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "E185 There is no folder '/nowhere'.",

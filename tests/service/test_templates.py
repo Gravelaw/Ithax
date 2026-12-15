@@ -59,7 +59,16 @@ def test_the_templates_are_listed_in_id_order(templated: TestClient) -> None:
     ids = [item["id"] for item in listed]
     assert ids == sorted(ids)
     assert set(ids) == set(TEMPLATE_IDS)
-    assert listed[ids.index("coffee_shop")] == read("template.json")
+    assert listed[ids.index("coffee_shop")] == {**read("template.json"), "domain": "process"}
+
+
+def test_each_listed_template_names_its_model_s_domain(templated: TestClient) -> None:
+    listed = {item["id"]: item["domain"] for item in templated.get("/v1/templates").json()}
+    for tid, domain in listed.items():
+        assert domain == read("model.json", tid)["domain"], tid
+    assert listed["drug_infusion"] == "system_dynamics"
+    assert listed["epidemic_agents"] == "agent"
+    assert listed["product_mix"] == "optimization"
 
 
 def test_one_template_is_its_template_lesson_and_expected_values(templated: TestClient) -> None:
@@ -67,7 +76,7 @@ def test_one_template_is_its_template_lesson_and_expected_values(templated: Test
     assert response.status_code == 200
     body = response.json()
     assert set(body) == {"template", "lesson", "expected"}
-    assert body["template"] == read("template.json", "three_machine_line")
+    assert body["template"] == {**read("template.json", "three_machine_line"), "domain": "process"}
     lesson = (TEMPLATES / "three_machine_line" / "lesson.md").read_text(encoding="utf-8")
     assert body["lesson"] == lesson
     assert body["expected"] == read("expected.json", "three_machine_line")

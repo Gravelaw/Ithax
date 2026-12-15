@@ -9,12 +9,19 @@
  * students first. Since AKS-124 each card starts its lesson ("Start the lesson": the
  * template with `GET /v1/templates/{tid}`, then `POST /v1/projects` with `template`), and
  * Build opens the Build form, unavailable with its reason when none of its templates is
- * served (spec 3 "Screens", spec 4 "Learn and Build modes").
+ * served (spec 3 "Screens", spec 4 "Learn and Build modes"). The gallery lists only the
+ * templates whose model the interface can open (`OPENABLE_DOMAINS`, issue 537): a system dynamics
+ * or agent template is served but not listed until the Canvas can draw it (issue 538).
  */
-import { FolderOpenIcon, GraduationCapIcon, HammerIcon, PlusIcon } from "@phosphor-icons/react";
+import {
+  FolderOpenIcon,
+  GraduationCapIcon,
+  HammerIcon,
+  PlusIcon,
+} from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
-import type { Project, Template } from "../api/types";
+import { canOpen, type Project, type Template } from "../api/types";
 import type { ProjectActions } from "../app/projectActions";
 import { ServiceProblem } from "../components/ServiceProblem";
 import { useMounted } from "../components/useMounted";
@@ -26,8 +33,10 @@ import { RecentProjects, recentOrder } from "./RecentProjects";
 
 export const EMPTY_GALLERY = "No templates are installed yet.";
 export { REMOVED_KEEPS_FILES } from "./RecentProjects";
-export const NO_PROJECTS = "No projects yet. Create one, or open a project folder.";
-export const BUILD_UNAVAILABLE = "The Build form needs the templates, and none are installed yet.";
+export const NO_PROJECTS =
+  "No projects yet. Create one, or open a project folder.";
+export const BUILD_UNAVAILABLE =
+  "The Build form needs the templates, and none are installed yet.";
 /** Said while a project action is pending; the actions that conflict wait (review of pull request 201). */
 export const PROJECTS_BUSY =
   "Saving your projects… Opening, renaming and removing wait until it is done.";
@@ -45,7 +54,10 @@ function audienceRank(template: Template): number {
 type Loaded<T> = ApiResult<T> | null;
 
 /** The newest available project made from `template`, whose lesson is resumed (#97). */
-function lessonProjectIn(projects: readonly Project[], template: Template): Project | undefined {
+function lessonProjectIn(
+  projects: readonly Project[],
+  template: Template,
+): Project | undefined {
   return recentOrder(projects).find(
     (project) => project.available && project.template === template.id,
   );
@@ -65,7 +77,9 @@ export function Home({
   const [projects, setProjects] = useState<Loaded<Project[]>>(null);
   // The lesson being started (one at a time), and why the last one did not start.
   const [starting, setStarting] = useState<string | null>(null);
-  const [startProblem, setStartProblem] = useState<ApiResult<unknown> | null>(null);
+  const [startProblem, setStartProblem] = useState<ApiResult<unknown> | null>(
+    null,
+  );
   const [unreadable, setUnreadable] = useState(false);
   // An answer that arrives after Home was left neither navigates nor sets state.
   const mounted = useMounted();
@@ -94,13 +108,17 @@ export function Home({
     void load();
   }, [load]);
 
-  const shown = templates?.kind === "ok" ? [...templates.data] : [];
+  const shown = templates?.kind === "ok" ? templates.data.filter(canOpen) : [];
   if (lessonsFirst) shown.sort((a, b) => audienceRank(a) - audienceRank(b));
-  const buildable = shown.some((template) => BUILD_TEMPLATES.includes(template.id));
+  const buildable = shown.some((template) =>
+    BUILD_TEMPLATES.includes(template.id),
+  );
 
   /** The newest available project made from `template` as listed now, if any. */
   const lessonProject = (template: Template): Project | undefined =>
-    projects?.kind === "ok" ? lessonProjectIn(projects.data, template) : undefined;
+    projects?.kind === "ok"
+      ? lessonProjectIn(projects.data, template)
+      : undefined;
 
   /**
    * Reads the template and its lesson, then resumes it in the project already made from
@@ -143,7 +161,10 @@ export function Home({
         await actions.lesson(api, earlier, read.data.template, lesson, step);
         return;
       }
-      const made = await api.create({ name: read.data.template.title, template: template.id });
+      const made = await api.create({
+        name: read.data.template.title,
+        template: template.id,
+      });
       if (!mounted.current) return;
       if (made.kind !== "ok") {
         setStartProblem(made);
@@ -173,7 +194,8 @@ export function Home({
             <span className="heading">Learn</span>
             <span className="muted">Start from a worked example</span>
             <span>
-              A guided lesson explains each block, then asks you to change something and predict.
+              A guided lesson explains each block, then asks you to change
+              something and predict.
             </span>
           </button>
           <div className="entry-wrap">
@@ -189,7 +211,9 @@ export function Home({
               <HammerIcon aria-hidden="true" size={32} weight="duotone" />
               <span className="heading">Build</span>
               <span className="muted">Answer a question of your own</span>
-              <span>Two questions pick the closest template; your data is optional.</span>
+              <span>
+                Two questions pick the closest template; your data is optional.
+              </span>
             </button>
             {buildable ? null : (
               <p id="build-reason" className="reason">
@@ -199,7 +223,12 @@ export function Home({
           </div>
         </div>
 
-        <h2 ref={gallery} tabIndex={-1} className="heading" id="templates-heading">
+        <h2
+          ref={gallery}
+          tabIndex={-1}
+          className="heading"
+          id="templates-heading"
+        >
           Templates
         </h2>
         {templates === null ? (
@@ -213,11 +242,15 @@ export function Home({
             {shown.map((template) => (
               <li key={template.id} className="card">
                 <p className="subheading">{template.title}</p>
-                {template.summary ? <p className="small">{template.summary}</p> : null}
+                {template.summary ? (
+                  <p className="small">{template.summary}</p>
+                ) : null}
                 <p className="muted small">
                   {[
                     template.audience,
-                    template.minutes !== undefined ? `${template.minutes} min` : null,
+                    template.minutes !== undefined
+                      ? `${template.minutes} min`
+                      : null,
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -229,7 +262,9 @@ export function Home({
                   aria-disabled={starting !== null || actions.busy || undefined}
                   onClick={() => void startLesson(template)}
                 >
-                  {lessonProject(template) ? "Resume the lesson" : "Start the lesson"}
+                  {lessonProject(template)
+                    ? "Resume the lesson"
+                    : "Start the lesson"}
                 </button>
                 {starting === template.id ? (
                   <p className="muted small" role="status">
@@ -258,7 +293,11 @@ export function Home({
         ) : projects.kind !== "ok" ? (
           <>
             <ServiceProblem result={projects} />
-            <button type="button" className="secondary" onClick={() => void load()}>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => void load()}
+            >
               Try again
             </button>
           </>
@@ -272,11 +311,19 @@ export function Home({
           />
         )}
         <div className="links">
-          <button type="button" className="link" onClick={() => setDialog("new")}>
+          <button
+            type="button"
+            className="link"
+            onClick={() => setDialog("new")}
+          >
             <PlusIcon aria-hidden="true" size={18} />
             New empty project
           </button>
-          <button type="button" className="link" onClick={() => setDialog("open")}>
+          <button
+            type="button"
+            className="link"
+            onClick={() => setDialog("open")}
+          >
             <FolderOpenIcon aria-hidden="true" size={18} />
             Open a project folder
           </button>

@@ -3,6 +3,7 @@ $[] object
 $[].audience string
 $[].concepts array
 $[].concepts[] string
+$[].domain string
 $[].exercise object
 $[].exercise.edits array
 $[].exercise.edits[] object
