@@ -7,6 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Project } from "../api/types";
 import { SettingsProvider } from "../settings/SettingsContext";
+import { coffeeShop, ModelService } from "../test/fakeModel";
 import { FakeService, SETTINGS } from "../test/fakes";
 import { readPdf } from "../test/readPdf";
 import {
@@ -251,9 +252,9 @@ describe("a run's results", () => {
     const table = await screen.findByRole("table", { name: "All trials, in the order tried" });
     const rows = within(table).getAllByRole("row").slice(1);
     expect(rows.map((row) => row.textContent)).toEqual([
-      "0 (starting values)14.5 min± 0.45 minYesYes",
-      "1 (best)214.7 s± 1.47 sYesYes",
-      "231.5 s± 0.15 sNoNo",
+      "0 (starting values)14.5 min± 0.45 minYesYesUse trial 0",
+      "1 (best)214.7 s± 1.47 sYesYesUse trial 1",
+      "231.5 s± 0.15 sNoNoUse trial 2",
     ]);
     expect(rows[1]).toHaveAttribute("data-selected", "true");
     expect(screen.getByRole("img", { name: /^Every trial's till: average wait/ })).toHaveAttribute(
@@ -265,6 +266,44 @@ describe("a run's results", () => {
       table.compareDocumentPosition(screen.getByRole("heading", { name: "Key numbers" })) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+
+  it("sorts and filters the trials, and Use puts a trial's settings into the model (issue 268)", async () => {
+    const fake = service(searchSummary(), SEARCH_FINDINGS);
+    const model = new ModelService(fake, { model: coffeeShop(), revision: 3 });
+    show(fake);
+    const table = await screen.findByRole("table", { name: "All trials, in the order tried" });
+    const first = () => within(table).getAllByRole("row")[1]?.firstChild?.textContent;
+    const user = userEvent.setup();
+    // Sort: the average wait, least first, then most first.
+    await user.click(within(table).getByRole("button", { name: "till: average wait" }));
+    expect(first()).toBe("2");
+    expect(within(table).getByRole("columnheader", { name: "till: average wait" })).toHaveAttribute(
+      "aria-sort",
+      "ascending",
+    );
+    await user.click(within(table).getByRole("button", { name: "till: average wait" }));
+    expect(first()).toBe("0 (starting values)");
+    // Filter: the rows whose shown text holds it.
+    await user.type(screen.getByRole("searchbox", { name: "Filter trials" }), "best");
+    expect(within(table).getAllByRole("row")).toHaveLength(2);
+    expect(screen.getByText("1 of 3 trials")).toBeVisible();
+    // Use: one batch of set_parameter edits, which the notice can undo.
+    await waitFor(() =>
+      expect(within(table).getByRole("button", { name: "Use trial 1" })).not.toHaveAttribute(
+        "aria-disabled",
+      ),
+    );
+    await user.click(within(table).getByRole("button", { name: "Use trial 1" }));
+    await waitFor(() => expect(model.model.parameters?.tills?.value).toBe(2));
+    expect(fake.requested("POST", "/v1/projects/p1/model/edits").at(-1)?.body).toMatchObject({
+      edits: [{ edit: "set_parameter", id: "tills", value: 2 }],
+    });
+    const notice = await screen.findByText("Trial 1's settings are in the model: tills 2.");
+    await user.click(
+      within(notice.closest("p") as HTMLElement).getByRole("button", { name: "Undo" }),
+    );
+    await waitFor(() => expect(model.model.parameters?.tills?.value).toBe(1));
   });
 
   it("shows each scenario's search under its own heading (#254)", async () => {

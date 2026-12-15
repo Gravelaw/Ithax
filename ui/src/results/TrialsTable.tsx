@@ -1,0 +1,207 @@
+/**
+ * A search's table of trials (issue 268; M9-81): every column sorts (its heading is a
+ * button, `aria-sort` says which and how), a filter box keeps the rows whose shown text holds
+ * what is typed, and "Use trial N" puts that trial's settings into the model: one batch of
+ * `set_parameter` edits, one undo step, which the notice it leaves can undo.
+ */
+import { useMemo, useState } from "react";
+import { own } from "../canvas/own";
+import { figures, metricWords, rangeText, UNDEFINED, valueText } from "./display";
+import type { Search, Trial } from "./summary";
+
+/** A column of the table: what it sorts by and what a cell shows. */
+interface Column {
+  key: string;
+  heading: string;
+  title?: string;
+  mono?: boolean;
+  /** The value it sorts by; `null` sorts last. */
+  value: (trial: Trial) => number | string | null;
+  text: (trial: Trial) => string;
+}
+
+export function columnsOf(search: Search): Column[] {
+  const objective = (trial: Trial) => trial.objective;
+  return [
+    {
+      key: "trial",
+      heading: "Trial",
+      value: (trial) => trial.index,
+      text: (trial) =>
+        `${trial.index}${trial.index === 0 ? " (starting values)" : ""}${trial.best ? " (best)" : ""}`,
+    },
+    ...search.variables.map(
+      (name): Column => ({
+        key: `set:${name}`,
+        heading: name,
+        mono: true,
+        value: (trial) => own<number>(trial.set, name) ?? null,
+        text: (trial) => {
+          const value = own<number>(trial.set, name);
+          return value === undefined ? "—" : figures(value, 4);
+        },
+      }),
+    ),
+    {
+      key: "objective",
+      heading: metricWords(search.metric),
+      title: search.metric,
+      value: (trial) => objective(trial)?.mean ?? null,
+      text: (trial) => {
+        const found = objective(trial);
+        return found === null ? UNDEFINED : valueText(search.metric, found.mean, found.unit);
+      },
+    },
+    {
+      key: "range",
+      heading: "Likely range",
+      value: (trial) => objective(trial)?.half_width ?? null,
+      text: (trial) => {
+        const found = objective(trial);
+        return found === null
+          ? UNDEFINED
+          : rangeText(search.metric, found.half_width, found.unit, found.mean);
+      },
+    },
+    {
+      key: "feasible",
+      heading: "Meets every limit?",
+      value: (trial) => (trial.feasible ? "Yes" : "No"),
+      text: (trial) => (trial.feasible ? "Yes" : "No"),
+    },
+    {
+      key: "confirmed",
+      heading: "Checked with all repeat runs?",
+      value: (trial) => (trial.confirmed ? "Yes" : "No"),
+      text: (trial) => (trial.confirmed ? "Yes" : "No"),
+    },
+  ];
+}
+
+export interface Order {
+  key: string;
+  ascending: boolean;
+}
+
+/** The trials whose shown text holds `filter`, in `order`; ties keep the order tried. */
+export function shownTrials(
+  search: Search,
+  columns: readonly Column[],
+  filter: string,
+  order: Order,
+): Trial[] {
+  const wanted = filter.trim().toLowerCase();
+  const column = columns.find((item) => item.key === order.key) ?? columns[0];
+  const kept = search.trials.filter(
+    (trial) =>
+      wanted === "" || columns.some((item) => item.text(trial).toLowerCase().includes(wanted)),
+  );
+  if (column === undefined) return kept;
+  const sign = order.ascending ? 1 : -1;
+  return [...kept].sort((a, b) => {
+    const left = column.value(a);
+    const right = column.value(b);
+    if (left === right) return a.index - b.index;
+    if (left === null) return 1;
+    if (right === null) return -1;
+    const by =
+      typeof left === "number" && typeof right === "number"
+        ? left - right
+        : String(left).localeCompare(String(right));
+    return sign * by || a.index - b.index;
+  });
+}
+
+export function TrialsTable({
+  search,
+  onUse,
+  using,
+}: {
+  search: Search;
+  /** Puts a trial's settings into the model; absent where the model cannot be changed. */
+  onUse?: (trial: Trial) => void;
+  /** While a write awaits its answer: "Use" is unavailable. */
+  using?: boolean;
+}) {
+  const columns = useMemo(() => columnsOf(search), [search]);
+  const [filter, setFilter] = useState("");
+  const [order, setOrder] = useState<Order>({ key: "trial", ascending: true });
+  const rows = shownTrials(search, columns, filter, order);
+  const sortBy = (key: string) =>
+    setOrder((now) => ({ key, ascending: now.key === key ? !now.ascending : true }));
+  return (
+    <>
+      <div className="trials-tools">
+        <label htmlFor="trials-filter">Filter trials</label>
+        <input
+          id="trials-filter"
+          type="search"
+          value={filter}
+          onChange={(event) => setFilter(event.target.value)}
+        />
+        <span role="status">
+          {rows.length === search.trials.length
+            ? `${rows.length} trials`
+            : `${rows.length} of ${search.trials.length} trials`}
+        </span>
+      </div>
+      <div className="table-wrap">
+        <table className="data-table trials">
+          <caption>All trials, in the order tried</caption>
+          <thead>
+            <tr>
+              {columns.map((column) => (
+                <th
+                  key={column.key}
+                  scope="col"
+                  title={column.title}
+                  className={column.mono ? "mono" : undefined}
+                  aria-sort={
+                    order.key === column.key
+                      ? order.ascending
+                        ? "ascending"
+                        : "descending"
+                      : undefined
+                  }
+                >
+                  <button type="button" className="sort" onClick={() => sortBy(column.key)}>
+                    {column.heading}
+                  </button>
+                </th>
+              ))}
+              {onUse ? <th scope="col">Use</th> : null}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((trial) => (
+              <tr key={trial.index} data-selected={trial.best || undefined}>
+                {columns.map((column, at) =>
+                  at === 0 ? (
+                    <th key={column.key} scope="row">
+                      {column.text(trial)}
+                    </th>
+                  ) : (
+                    <td key={column.key}>{column.text(trial)}</td>
+                  ),
+                )}
+                {onUse ? (
+                  <td>
+                    <button
+                      type="button"
+                      aria-disabled={using || undefined}
+                      onClick={() => {
+                        if (!using) onUse(trial);
+                      }}
+                    >
+                      Use trial {trial.index}
+                    </button>
+                  </td>
+                ) : null}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}

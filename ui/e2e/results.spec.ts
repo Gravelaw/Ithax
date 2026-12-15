@@ -290,3 +290,52 @@ test("a Pareto search's run shows its front, every till on it (issue 400)", asyn
   ).toBeVisible();
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
 });
+
+test("the trials table sorts, filters, and Use puts a trial into the model (issue 268)", async ({
+  page,
+  service,
+}) => {
+  const pid = await openProject(
+    page,
+    service,
+    "Pareto tills",
+    example("benchmarks", "pareto_tills", "model.json"),
+  );
+  await run(page);
+  await done(page);
+  await page.getByRole("button", { name: "See the results" }).click();
+  const table = page.getByRole("table", { name: "All trials, in the order tried" });
+  await expect(table.getByRole("rowheader").first()).toHaveText("0 (starting values)");
+  // Sort by tills, most first.
+  await table.getByRole("button", { name: "tills" }).click();
+  await table.getByRole("button", { name: "tills" }).click();
+  await expect(table.getByRole("columnheader", { name: "tills" })).toHaveAttribute(
+    "aria-sort",
+    "descending",
+  );
+  await expect(table.locator("tbody tr").first().locator("td").first()).toHaveText("5");
+  // Filter by a value shown in a cell.
+  await page.getByRole("searchbox", { name: "Filter trials" }).fill("starting");
+  await expect(table.locator("tbody tr")).toHaveCount(1);
+  await page.getByRole("searchbox", { name: "Filter trials" }).fill("");
+  // Use: the trial's settings go into the model, one undo step the notice can undo.
+  const parameter = async () =>
+    (
+      (await service.api("GET", `/v1/projects/${pid}/model`)).body as {
+        model: { parameters: { tills: { value: number } } };
+      }
+    ).model.parameters.tills.value;
+  const before = await parameter();
+  const use = table
+    .locator("tbody tr")
+    .first()
+    .getByRole("button", { name: /^Use trial/ });
+  await expect(use).not.toHaveAttribute("aria-disabled", "true");
+  await use.click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "settings are in the model" }),
+  ).toHaveText(/tills 5\./);
+  await expect.poll(parameter).toBe(5);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(parameter).toBe(before);
+});

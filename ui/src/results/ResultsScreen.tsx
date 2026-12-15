@@ -16,14 +16,16 @@
 import { DownloadSimpleIcon } from "@phosphor-icons/react";
 import { Fragment, type ReactNode, useEffect, useMemo, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
-import type { Project, Run, SummaryBody, TableRow } from "../api/types";
+import type { Edit, Project, Run, SummaryBody, TableRow } from "../api/types";
 import type { Route } from "../app/router";
-import { own } from "../canvas/own";
+import { editsWrite } from "../canvas/plans";
+import { undoSteps, useSession } from "../canvas/useSession";
 import { Chart, useSeriesColours } from "../charts/Chart";
 import { IssueList, ServiceProblem } from "../components/ServiceProblem";
 import { usePendingRequest } from "../components/usePendingRequest";
 import { useLessonFor } from "../learn/LearnContext";
 import { LessonResult } from "../learn/LessonResult";
+import { useSettings } from "../settings/SettingsContext";
 import {
   barGroups,
   barsOption,
@@ -51,8 +53,10 @@ import {
   searchesOf,
   solutionOf,
   type TradeOff,
+  type Trial,
   tradeOffOf,
 } from "./summary";
+import { TrialsTable } from "./TrialsTable";
 import "./results.css";
 
 /** Where "Tell us what you built" goes (spec 0 "Success measures"): it only opens the browser. */
@@ -375,12 +379,9 @@ function Shown({
 
       {kind === "optimization" ? <Plan solution={solutionOf(summary)} /> : null}
       {tradeOff !== null ? <Front tradeOff={tradeOff} /> : null}
-      {searches.map(({ scenario, search }) => (
-        <Fragment key={scenario ?? ""}>
-          {search.front !== null ? <Front tradeOff={search.front} scenario={scenario} /> : null}
-          <Trials search={search} scenario={scenario} />
-        </Fragment>
-      ))}
+      {searches.length > 0 ? (
+        <Searches client={client} project={project} searches={searches} />
+      ) : null}
       {scenarios.length > 0 ? <KeyNumbers scenarios={scenarios} /> : null}
       {differences.length > 0 ? (
         <>
@@ -627,7 +628,86 @@ function OverTimeChart({ rows }: { rows: readonly TableRow[] }) {
   );
 }
 
-function Trials({ search, scenario }: { search: Search; scenario: string | null }) {
+/**
+ * The run's searches, with one session on the project's model for "Use" (issue 268): a
+ * trial's settings go in as one batch of `set_parameter` edits, one undo step, and the
+ * notice it leaves can undo it. A refusal shows the service's issues.
+ */
+function Searches({
+  client,
+  project,
+  searches,
+}: {
+  client: ApiClient;
+  project: Project;
+  searches: readonly { scenario: string | null; search: Search }[];
+}) {
+  const { settings } = useSettings();
+  const [state, session] = useSession(client, project.id, undoSteps(settings));
+  const [used, setUsed] = useState<string | null>(null);
+  const [problem, setProblem] = useState<ApiResult<unknown> | null>(null);
+  const using = session === null || state.status !== "ready" || state.busy;
+  const use = (trial: Trial, scenario: string | null) => {
+    if (session === null) return;
+    const edits: Edit[] = Object.entries(trial.set).map(([id, value]) => ({
+      edit: "set_parameter",
+      id,
+      value,
+    }));
+    const where = scenario === null ? "" : ` in scenario ${scenario}`;
+    void session.write(editsWrite(`use trial ${trial.index}${where}`, edits)).then((result) => {
+      if (result === null) return;
+      setProblem(result.kind === "ok" ? null : result);
+      setUsed(
+        result.kind === "ok"
+          ? `Trial ${trial.index}'s settings are in the model: ${settingText(Object.entries(trial.set))}.`
+          : null,
+      );
+    });
+  };
+  const undo = () => {
+    void session?.undo().then((result) => {
+      if (result?.kind === "ok") setUsed(null);
+      else if (result) setProblem(result);
+    });
+  };
+  return (
+    <>
+      {used !== null ? (
+        <p className="notice" role="status">
+          <span>{used}</span>{" "}
+          <button type="button" onClick={undo} aria-disabled={using || undefined}>
+            Undo
+          </button>
+        </p>
+      ) : null}
+      <ServiceProblem result={problem} />
+      {searches.map(({ scenario, search }) => (
+        <Fragment key={scenario ?? ""}>
+          {search.front !== null ? <Front tradeOff={search.front} scenario={scenario} /> : null}
+          <Trials
+            search={search}
+            scenario={scenario}
+            onUse={(trial) => use(trial, scenario)}
+            using={using}
+          />
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+function Trials({
+  search,
+  scenario,
+  onUse,
+  using,
+}: {
+  search: Search;
+  scenario: string | null;
+  onUse: (trial: Trial) => void;
+  using: boolean;
+}) {
   const colours = useSeriesColours();
   const points = useMemo(() => trialPoints(search), [search]);
   return (
@@ -646,67 +726,7 @@ function Trials({ search, scenario }: { search: Search; scenario: string | null 
           best found. A trial checked with all repeat runs shows that check's average.
         </p>
       </figure>
-      <div className="table-wrap">
-        <table className="data-table trials">
-          <caption>All trials, in the order tried</caption>
-          <thead>
-            <tr>
-              <th scope="col">Trial</th>
-              {search.variables.map((name) => (
-                <th key={name} scope="col" className="mono">
-                  {name}
-                </th>
-              ))}
-              <th scope="col" title={search.metric}>
-                {metricWords(search.metric)}
-              </th>
-              <th scope="col">Likely range</th>
-              <th scope="col">Meets every limit?</th>
-              <th scope="col">Checked with all repeat runs?</th>
-            </tr>
-          </thead>
-          <tbody>
-            {search.trials.map((trial) => {
-              const objective = trial.objective;
-              return (
-                <tr key={trial.index} data-selected={trial.best || undefined}>
-                  <th scope="row">
-                    {trial.index}
-                    {trial.index === 0 ? " (starting values)" : ""}
-                    {trial.best ? " (best)" : ""}
-                  </th>
-                  {search.variables.map((name) => {
-                    const value = own<number>(trial.set, name);
-                    return <td key={name}>{value === undefined ? "—" : figures(value, 4)}</td>;
-                  })}
-                  <td>
-                    {objective === null
-                      ? UNDEFINED
-                      : meanText(
-                          search.metric,
-                          objective.mean,
-                          objective.unit,
-                          objective.half_width,
-                        )}
-                  </td>
-                  <td>
-                    {objective === null
-                      ? UNDEFINED
-                      : rangeText(
-                          search.metric,
-                          objective.half_width,
-                          objective.unit,
-                          objective.mean,
-                        )}
-                  </td>
-                  <td>{trial.feasible ? "Yes" : "No"}</td>
-                  <td>{trial.confirmed ? "Yes" : "No"}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      <TrialsTable search={search} onUse={onUse} using={using} />
       <p className="chart-caption">
         {search.status === "infeasible"
           ? "No trial checked with all repeat runs meets every limit."
