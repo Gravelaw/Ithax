@@ -68,8 +68,45 @@ describe("useFileDraftMap", () => {
  * call is wrapped over lines (second review of pull request 534).
  */
 
+/**
+ * `code` with its comments and its quoted and template texts blanked to spaces, so a
+ * `useState(` in prose or a string is not read as a call (third review of pull request 534).
+ * A quoted text ends at its line's end; a template's placeholders are blanked with it.
+ */
+function codeOnly(code: string): string {
+  let out = "";
+  let at = 0;
+  // bound: each turn moves `at` forward by at least one character.
+  while (at < code.length) {
+    const here = code[at] as string;
+    const next = code[at + 1];
+    let end = at + 1;
+    if (here === "/" && next === "/") {
+      end = code.indexOf("\n", at);
+      if (end < 0) end = code.length;
+    } else if (here === "/" && next === "*") {
+      end = code.indexOf("*/", at + 2);
+      end = end < 0 ? code.length : end + 2;
+    } else if (here === '"' || here === "'" || here === "`") {
+      // bound: the text's length.
+      while (end < code.length && code[end] !== here && (here === "`" || code[end] !== "\n")) {
+        end += code[end] === "\\" ? 2 : 1;
+      }
+      end = Math.min(end + 1, code.length);
+    } else {
+      out += here;
+      at += 1;
+      continue;
+    }
+    out += code.slice(at, end).replace(/[^\n]/g, " ");
+    at = end;
+  }
+  return out;
+}
+
 /** Each `useState` or `useRef` call in `code`: its type arguments and arguments, whole. */
-function stateCalls(code: string): string[] {
+function stateCalls(source: string): string[] {
+  const code = codeOnly(source);
   const found: string[] = [];
   for (const match of code.matchAll(/\buse(?:State|Ref)\b/g)) {
     let at = (match.index ?? 0) + match[0].length;
@@ -96,9 +133,13 @@ function stateCalls(code: string): string[] {
   return found;
 }
 
-/** Whether a call's text holds a keyed collection: a Map, a Set or a Record by string. */
+/**
+ * Whether a call's text holds a keyed collection: a Map, a Set, a Record by string or an
+ * object type with a string index signature. A type alias, `useReducer` and `useMemo` are not
+ * seen (AGENTS.md says so).
+ */
 function keyed(call: string): boolean {
-  return /\b(?:new\s+(?:Map|Set)\b|(?:ReadonlyMap|Map|ReadonlySet|Set)\s*<|Record\s*<\s*string\b)/.test(
+  return /\b(?:new\s+(?:Map|Set)\b|(?:ReadonlyMap|Map|ReadonlySet|Set)\s*<|Record\s*<\s*string\b)|\[\s*\w+\s*:\s*string\s*\]/.test(
     call,
   );
 }
@@ -116,6 +157,7 @@ describe("the Data screen keeps no file's state outside fileDraft.ts", () => {
         ");",
       ].join("\n"),
       "const [a, b] = useState<\n  Map<string, number>\n>(() => new Map());",
+      "const [a, b] = useState<{ [name: string]: string[] }>({});",
     ];
     for (const code of caught) expect(stateCalls(code).some(keyed), code).toBe(true);
     const passed = [
@@ -124,6 +166,11 @@ describe("the Data screen keeps no file's state outside fileDraft.ts", () => {
       "const [fit, setFit] = useState<{ id: string; path: string[] } | null>(null);",
       "const started = useRef(0);",
       "const f = useState<(a: number) => number>(() => (a) => a);",
+      // A call named in prose or a string is no call, and leaves no open paren behind.
+      "// useState( in a comment\nconst units: Record<string, string> = {};",
+      'const said = "useState(";\nconst units: Record<string, string> = {};',
+      "const said = `useState(`;\nconst units: Record<string, string> = {};",
+      "/* useRef( */ const units: Record<string, string> = {};",
     ];
     for (const code of passed) expect(stateCalls(code).some(keyed), code).toBe(false);
   });
