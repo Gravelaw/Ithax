@@ -55,7 +55,7 @@ import socket
 import threading
 import time
 import traceback
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from multiprocessing.connection import Connection
 from multiprocessing.process import BaseProcess
@@ -81,6 +81,7 @@ from ithax.runs.manifest import (
     ManifestWriter,
     new_manifest,
     read_run_manifest,
+    result_record,
     utc_text,
     write_manifest,
 )
@@ -139,7 +140,8 @@ StateHook = Callable[["LocalRun", JobState], None]
 #: Told of every progress report of a run: its fraction and message (AKS-112).
 ProgressHook = Callable[["LocalRun", float, str], None]
 #: What a ``LocalRun`` is created from: its target, the model file's bytes, the model, the
-#: experiment, the adapter, the warnings and the ``data`` columns.
+#: experiment, the adapter, the warnings, the ``data`` columns and, for a chain's member, the
+#: values the members before it passed (spec 5 "Combining engines"; #444).
 LocalRunArguments = tuple[
     "LocalTarget",
     bytes,
@@ -148,6 +150,7 @@ LocalRunArguments = tuple[
     EngineAdapter,
     tuple[Issue, ...],
     tuple[ColumnSnapshot, ...],
+    Sequence[Mapping[str, Any]] | None,
 ]
 
 
@@ -316,10 +319,32 @@ class LocalTarget:
         if model is None or (model.run.target if target is None else target) != "remote":
             return None  # a local run's columns are read once, by create (review of #493)
         try:
-            local, remote = self._checked(model_file, experiment_id, target, None)
+            local, remote = self._checked(model_file, experiment_id, target, None, None)
         except (RunRefused, ValueError):  # ExperimentChoiceError is a ValueError
             return None
         return None if remote is None else local[4]
+
+    def result_record(self, model_file: bytes, experiment_id: str | None) -> dict[str, Any] | None:
+        """``manifest.result_record`` of the manifest ``create`` would write for a run of
+        ``model_file``, without creating it, or ``None`` when ``create`` would refuse it: a
+        chain reuses a finished run only when this and its record agree (review of #519)."""
+        try:
+            local, _ = self._checked(model_file, experiment_id, None, None, None)
+        except (RunRefused, ValueError):  # ExperimentChoiceError is a ValueError
+            return None
+        _, _, model, _, adapter, _, columns, _ = local
+        manifest = new_manifest(
+            run_id="",
+            project_id=None,
+            experiment_id=experiment_id,
+            scenario_ids=[],
+            created=now(),
+            host="",
+            client="",
+            seed=None,
+            **_result_fields(model, experiment_id, adapter, columns),
+        )
+        return result_record(manifest)
 
     def create(
         self,
@@ -328,6 +353,7 @@ class LocalTarget:
         *,
         target: str | None = None,
         seed_source: SeedSource | None = None,
+        chain_inputs: Sequence[Mapping[str, Any]] | None = None,
     ) -> LocalRun:
         """Checks a run of experiment ``experiment_id`` of the model file ``model_file``
         (``None`` for an optimization model, which has no experiments) and creates it,
@@ -340,7 +366,7 @@ class LocalTarget:
         E172 at ``/target`` unless it is ``local``). ``seed_source`` gives the seed of an
         experiment the file leaves without one.
         """
-        local, remote = self._checked(model_file, experiment_id, target, seed_source)
+        local, remote = self._checked(model_file, experiment_id, target, seed_source, chain_inputs)
         if remote is None:
             return LocalRun(*local)
         # Last: it reaches another machine.
@@ -355,6 +381,7 @@ class LocalTarget:
         experiment_id: str | None,
         target: str | None,
         seed_source: SeedSource | None,
+        chain_inputs: Sequence[Mapping[str, Any]] | None,
     ) -> tuple[LocalRunArguments, RemoteTarget | None]:
         """Every check of ``create`` but the remote host's: the run's arguments, and the
         remote target when the run is ``remote``. Raises as ``create`` does."""
@@ -381,7 +408,17 @@ class LocalTarget:
         columns, refused = read_columns(model, self.data)
         if refused:
             raise RunRefused(refused)
-        return (self, model_file, model, experiment_id, adapter, warnings, columns), remote
+        arguments = (
+            self,
+            model_file,
+            model,
+            experiment_id,
+            adapter,
+            warnings,
+            columns,
+            chain_inputs,
+        )
+        return arguments, remote
 
 
 #: A chain loads and validates, but no engine runs one until chain runs are built (spec 5
@@ -396,6 +433,28 @@ CHAIN_NOT_RUN = Issue(
 )
 
 
+def _result_fields(
+    model: Model,
+    experiment_id: str | None,
+    adapter: EngineAdapter,
+    columns: tuple[ColumnSnapshot, ...],
+) -> dict[str, Any]:
+    """The arguments of ``new_manifest`` that, with the model file, decide a run's results
+    (``manifest.RESULT_KEYS``): one place, so a chain's reuse check and a run's manifest
+    agree (review of #519)."""
+    experiment = next((item for item in model.experiments if item.id == experiment_id), None)
+    return {
+        "engine_name": adapter.name,
+        "engine_version": adapter.version,
+        "format_version": model.format_version,
+        "data_files": [column.record() for column in columns],
+        "fidelity": model.run.fidelity if isinstance(model.run.fidelity, str) else "",
+        "optimizer": None
+        if experiment is None or experiment.search is None
+        else optimizer_record(search_method(model, experiment.search)),
+    }
+
+
 class LocalRun:
     """One run on the local target: created ``queued``; ``execute`` runs it."""
 
@@ -408,6 +467,7 @@ class LocalRun:
         adapter: EngineAdapter,
         warnings: tuple[Issue, ...],
         columns: tuple[ColumnSnapshot, ...] = (),
+        chain_inputs: Sequence[Mapping[str, Any]] | None = None,
     ) -> None:
         self._target = target
         # The model with its `data` columns read (AKS-113), cut to a sketch's replications
@@ -459,16 +519,10 @@ class LocalRun:
                 created=created,
                 host=self.manifest_host(),
                 client=target.client,
-                engine_name=adapter.name,
-                engine_version=adapter.version,
-                format_version=model.format_version,
                 target=self.manifest_target(),
                 seed=None if experiment is None else experiment.seed,
-                data_files=[column.record() for column in columns],
-                fidelity=model.run.fidelity if isinstance(model.run.fidelity, str) else "",
-                optimizer=None
-                if experiment is None or experiment.search is None
-                else optimizer_record(search_method(model, experiment.search)),
+                chain_inputs=chain_inputs,
+                **_result_fields(model, experiment_id, adapter, columns),
             ),
         )
         self.log("state queued")
