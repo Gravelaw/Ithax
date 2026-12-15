@@ -18,8 +18,10 @@ export default defineConfig({
   use: {
     ...devices["Desktop Chrome"],
     viewport: { width: 1280, height: 800 },
+    // CI's interface job runs `npm run e2e -- --trace retain-on-failure` and uploads `test-results/`
+    // when a test fails, so a failure that does not repeat (#516) leaves its evidence.
     trace: "off",
-    screenshot: "off",
+    screenshot: "only-on-failure",
     video: "off",
     ...(executablePath ? { launchOptions: { executablePath } } : {}),
   },

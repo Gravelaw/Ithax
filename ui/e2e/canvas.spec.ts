@@ -12,9 +12,9 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
-import type { Locator, Page } from "@playwright/test";
-import { typeName } from "../src/canvas/model";
+import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
+import { block, drop, settled } from "./palette";
 import type { Service } from "./service";
 
 const REPOSITORY = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -48,27 +48,9 @@ async function model(service: Service, pid: string): Promise<Model> {
   return ((await service.api("GET", `/v1/projects/${pid}/model`)).body as { model: Model }).model;
 }
 
-function block(page: Page, id: string): Locator {
-  return page.locator(`.react-flow__node[data-id="${id}"]`);
-}
-
 /** Leaves a field by clicking the side panel's heading, which commits it. */
 async function commit(page: Page): Promise<void> {
   await page.locator(".side-panel h2").first().click();
-}
-
-async function settled(page: Page): Promise<void> {
-  await expect(page.locator(".save-state")).toHaveText("Saved");
-  await expect(page.locator(".problems [role=status]")).not.toContainText("Checking");
-}
-
-async function drop(page: Page, type: string, x: number, y: number, id: string): Promise<void> {
-  const pane = page.locator(".react-flow__pane");
-  await page.getByRole("button", { name: typeName(type), exact: true }).dragTo(pane, {
-    targetPosition: { x, y },
-  });
-  await expect(block(page, id)).toBeVisible();
-  await settled(page);
 }
 
 async function rename(page: Page, from: string, to: string): Promise<void> {

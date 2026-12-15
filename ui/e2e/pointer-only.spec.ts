@@ -26,8 +26,8 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
-import { typeName } from "../src/canvas/model";
 import { test as base, expect } from "./fixtures";
+import { block, drop, settled } from "./palette";
 import { python, REPOSITORY_ROOT, type Service, startService } from "./service";
 
 const test = base.extend<{ service: Service }>({
@@ -77,10 +77,6 @@ function withoutUi(model: Model): Model {
   return { ...rest, components: rest.components.map(({ ui: _c, ...component }) => component) };
 }
 
-function block(page: Page, id: string): Locator {
-  return page.locator(`.react-flow__node[data-id="${id}"]`);
-}
-
 function rail(page: Page, screen: string): Locator {
   return page.getByRole("navigation", { name: "Screens" }).getByRole("button", { name: screen });
 }
@@ -89,22 +85,9 @@ async function saved(page: Page): Promise<void> {
   await expect(page.locator(".save-state")).toHaveText("Saved");
 }
 
-async function settled(page: Page): Promise<void> {
-  await saved(page);
-  await expect(page.locator(".problems [role=status]")).not.toContainText("Checking");
-}
-
 /** Leaves a side-panel field by clicking the panel's heading, which commits it. */
 async function commitPanel(page: Page): Promise<void> {
   await page.locator(".side-panel h2").first().click();
-}
-
-async function drop(page: Page, type: string, x: number, y: number, id: string): Promise<void> {
-  await page
-    .getByRole("button", { name: typeName(type), exact: true })
-    .dragTo(page.locator(".react-flow__pane"), { targetPosition: { x, y } });
-  await expect(block(page, id)).toBeVisible();
-  await settled(page);
 }
 
 async function rename(page: Page, from: string, to: string): Promise<void> {
