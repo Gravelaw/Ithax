@@ -21,20 +21,27 @@ from __future__ import annotations
 
 import hashlib
 import socket
+import sys
 import threading
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, Protocol
 
 import ithax
+from ithax.model.issues import Issue, pointer
 from ithax.model.model import ChainLink, Model
 from ithax.runs.ids import new_run_id
 from ithax.runs.manager import ExperimentChoiceError
-from ithax.runs.manifest import ManifestWriter, new_manifest, read_manifest, utc_text
+from ithax.runs.manifest import (
+    ManifestWriter,
+    new_manifest,
+    read_run_manifest,
+    utc_text,
+)
 from ithax.runs.states import FINAL_STATES, JobState, check_move
 from ithax.runs.tables import SUMMARY_FILE
 from ithax.runs.targets import RunRefused
-from ithax.strict_json import encode_json, read_json, read_json_object_file
+from ithax.strict_json import encode_json, read_json, read_json_object_file, real_in
 
 __all__ = ["CHAIN_ENGINE", "ChainRun", "member_document"]
 
@@ -178,7 +185,13 @@ class ChainRun:
             self._move("cancelled")
             return "cancelled"
         feeding = [link for link in self._chain.links if link.target == member]
-        inputs = [_input(link, values[link.source]) for link in feeding]
+        try:
+            inputs = [
+                _input(link, self._chain.links.index(link), values[link.source]) for link in feeding
+            ]
+        except _NoValue as missing:
+            self._move("failed", error=missing.issue.as_dict())
+            return "failed"
         document = member_document(self._document, member, inputs)
         model_file = encode_json(document)
         experiment = self._chain.member(member).experiment
@@ -208,17 +221,24 @@ class ChainRun:
                 self._move("cancelled")
                 return "cancelled"
             if run.state != "done":
-                error = dict(read_manifest(run.folder).get("error") or {})
+                error = dict((read_run_manifest(run.folder) or {}).get("error") or {})
                 error["message"] = f"Member {member!r} of the chain failed: " + str(
                     error.get("message", "")
                 )
                 self._move("failed", error=error)
                 return "failed"
-        values[member] = {
-            "run_id": run.run_id,
-            "model_sha256": hashlib.sha256((run.folder / _MODEL_FILE).read_bytes()).hexdigest(),
-            "summary": read_json_object_file(run.folder / SUMMARY_FILE),
-        }
+        try:
+            values[member] = {
+                "run_id": run.run_id,
+                "model_sha256": hashlib.sha256((run.folder / _MODEL_FILE).read_bytes()).hexdigest(),
+                "summary": read_json_object_file(run.folder / SUMMARY_FILE),
+            }
+        except (OSError, ValueError):  # UnreadableJSON is a ValueError
+            # Only a member something feeds from needs its results; say which.
+            if any(link.source == member for link in self._chain.links):
+                issue = _no_value(member, run.run_id, "its results cannot be read", "")
+                self._move("failed", error=issue.as_dict())
+                return "failed"
         return None
 
     def _record(self, position: int, run_id: str, reused: bool) -> None:
@@ -229,11 +249,41 @@ class ChainRun:
         self._manifest.update(chain={**chain, "members": members}, fraction=fraction)
 
 
-def _input(link: ChainLink, upstream: Mapping[str, Any]) -> dict[str, Any]:
-    """What one link passes: the upstream metric's mean in its first scenario."""
-    summary = upstream["summary"]
-    scenario = next(iter(summary["scenarios"].values()))
-    metric = scenario["metrics"][link.metric]
+class _NoValue(Exception):
+    """A link's upstream run gave no value to pass (spec 5 "Combining engines"; #444)."""
+
+    def __init__(self, issue: Issue) -> None:
+        super().__init__(issue.message)
+        self.issue = issue
+
+
+def _no_value(member: str, run_id: str, why: str, path: str) -> Issue:
+    """E422: what member ``member`` (run ``run_id``) should pass cannot be passed."""
+    return Issue(
+        code="E422",
+        component=None,
+        path=path,
+        message=f"Member {member!r} of the chain (run {run_id}) gave no value to pass on: {why}.",
+        hint="Open that run's results; a metric with no observations has no mean to pass.",
+    )
+
+
+def _input(link: ChainLink, index: int, upstream: Mapping[str, Any]) -> dict[str, Any]:
+    """What one link passes: the upstream metric's mean in its one scenario. Raises
+    ``_NoValue`` when the summary holds no finite mean for it (a metric with no
+    observations, or a summary changed on disk)."""
+    metric: object = None
+    try:
+        scenario = next(iter(upstream["summary"]["scenarios"].values()))
+        metric = scenario["metrics"][link.metric]
+    except (AttributeError, KeyError, StopIteration, TypeError):
+        pass
+    mean = metric.get("mean") if isinstance(metric, dict) else None
+    unit = metric.get("unit") if isinstance(metric, dict) else None
+    value = real_in(mean, -sys.float_info.max, sys.float_info.max)
+    if value is None or (link.unit is None and not isinstance(unit, str)):
+        why = f"its summary holds no finite mean of {link.metric!r}"
+        raise _NoValue(_no_value(link.source, upstream["run_id"], why, pointer("links", index)))
     return {
         "parameter": link.parameter,
         "run_id": upstream["run_id"],
@@ -241,8 +291,8 @@ def _input(link: ChainLink, upstream: Mapping[str, Any]) -> dict[str, Any]:
         "member": link.source,
         "metric": link.metric,
         "statistic": "mean",
-        "value": metric["mean"],
-        "unit": link.unit if link.unit is not None else metric["unit"],
+        "value": mean,
+        "unit": link.unit if link.unit is not None else unit,
     }
 
 
@@ -269,12 +319,14 @@ def _finished_run(runs_root: Path, model_file: bytes, experiment: str) -> Member
     """A finished run of the same model file and experiment in ``runs_root``, newest
     first, as a reused member, or ``None``."""
     for folder in sorted(runs_root.iterdir(), reverse=True):
-        try:
-            manifest = read_manifest(folder)
-            same = (folder / _MODEL_FILE).read_bytes() == model_file
-        except (OSError, ValueError):
+        manifest = read_run_manifest(folder)
+        if manifest is None or manifest["state"] != "done":
             continue
-        if same and manifest.get("state") == "done" and manifest.get("experiment_id") == experiment:
+        try:
+            same = (folder / _MODEL_FILE).read_bytes() == model_file
+        except OSError:
+            continue
+        if same and manifest["experiment_id"] == experiment:
             return _Finished(manifest["run_id"], folder)
     return None
 

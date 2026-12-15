@@ -38,6 +38,11 @@ statistic, value); an upstream run is reused when its model and experiment are u
    issue, its message starting "Member '<id>' of the chain was refused: " or "... failed: ".
    A cancel reaches the running member; a member created after the cancel is cancelled
    while queued and never starts. Later members are not created.
+6. **No value to pass.** The upstream summary is read from disk (a reused run's may be
+   old or changed), so a link whose metric has no finite mean there, or a fed-from member
+   whose results cannot be read, fails the chain with E422 at `/links/<i>` (or with no
+   path), "gave no value to pass on": E422 already covers "a link's value is not one
+   value". Nothing is written into the downstream file.
 
 ## Consequences
 

@@ -155,3 +155,47 @@ def test_a_cancel_while_a_member_is_created_stops_it_before_it_starts(tmp_path: 
     assert member.state == "cancelled"
     assert read_manifest(member.folder)["started"] is None
     assert not (member.folder / "summary.json").exists()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda summary: summary["scenarios"]["default"]["metrics"]["till.utilization"].update(
+            mean=None
+        ),
+        lambda summary: summary["scenarios"]["default"]["metrics"].pop("till.utilization"),
+        lambda summary: summary.update(scenarios={}),
+        lambda summary: summary.update(scenarios=[]),
+    ],
+    ids=["null mean", "metric gone", "no scenario", "scenarios not an object"],
+)
+def test_an_upstream_without_a_finite_mean_fails_the_chain_with_e422(
+    tmp_path: Path, change: Any
+) -> None:
+    """Review walk of #444: a reused upstream's summary is read from disk, so a mean it
+    lacks fails the chain with an issue rather than raising or writing ``None min``."""
+    raw = chain_file()
+    first = chain_run(tmp_path, raw)
+    assert first.execute() == "done"
+    upstream = tmp_path / first.manifest["chain"]["members"][0]["run_id"]
+    summary = read_json_object_file(upstream / "summary.json")
+    change(summary)
+    (upstream / "summary.json").write_bytes(encode_json(summary))
+    again = chain_run(tmp_path, raw)
+    assert again.execute() == "failed"
+    error = again.manifest["error"]
+    assert (error["code"], error["path"]) == ("E422", "/links/0")
+    assert "gave no value to pass on" in error["message"]
+    assert again.manifest["chain"]["members"][1]["run_id"] is None
+
+
+def test_an_upstream_whose_summary_cannot_be_read_fails_the_chain(tmp_path: Path) -> None:
+    raw = chain_file()
+    first = chain_run(tmp_path, raw)
+    assert first.execute() == "done"
+    upstream = tmp_path / first.manifest["chain"]["members"][0]["run_id"]
+    (upstream / "summary.json").write_bytes(b'{"scenarios": NaN}')
+    again = chain_run(tmp_path, raw)
+    assert again.execute() == "failed"
+    assert again.manifest["error"]["code"] == "E422"
+    assert "its results cannot be read" in again.manifest["error"]["message"]
