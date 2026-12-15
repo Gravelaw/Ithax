@@ -36,6 +36,7 @@ from ithax.engines.agent.wellmixed import (
     Population,
     Transition,
     WellMixed,
+    discard,
     recorded,
 )
 from ithax.engines.stepped import (
@@ -213,6 +214,9 @@ def _replication(
         found = recorded(model, engine_input["record_every"], engine_input["steps"])
     finally:
         released = model.release()  # the agents freed a chunk at a time, under the gate
+        del model
+        if released:
+            discard()  # the emptied model, before the next build freezes what is alive
     return found if released else None
 
 

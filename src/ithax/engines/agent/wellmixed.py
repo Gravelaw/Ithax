@@ -24,11 +24,13 @@ moves are applied, and by the clock within every walk over the agents (``Gate``:
 them, counting them, drawing their moves and freeing them (``release``). At each clock
 reading the gate moves what is alive out of the cyclic collector's reach (``gc.freeze``), so
 no collection inside a walk scans the agents, and ``release`` frees them a chunk at a time
-rather than by one long collection (review of PR #509). Two passes are not checked: drawing
-a step's random numbers (one numpy call) and applying its moves, kept whole so a cancel
-never leaves a step half applied. Measured on this code without coverage, the largest gap
-between two asks was 0.20 s at 1,000,000 agents and 0.81 s at 10,000,000; releasing took
-1.3 s per million agents, asked by the clock throughout.
+rather than by one long collection (review of PR #509). Three passes are not checked:
+drawing a step's random numbers (one numpy call); applying its moves, kept whole so a
+cancel never leaves a step half applied; and Mesa resizing its agent dict while the agents
+are created (a gap of about 1.1 s was seen in a build of 20,000,000 agents). Measured on
+this code without coverage, the largest gap between two asks was 0.20 s at 1,000,000
+agents and 0.81 s at 10,000,000; releasing took 1.3 s per million agents, asked by the
+clock throughout.
 """
 
 from __future__ import annotations
@@ -51,6 +53,7 @@ __all__ = [
     "Population",
     "Transition",
     "WellMixed",
+    "discard",
     "recorded",
 ]
 
@@ -156,7 +159,7 @@ class WellMixed(mesa.Model):  # type: ignore[misc]  # Mesa ships no type informa
                     for _ in range(population.initial.get(state, 0)):
                         self.gate.tick()
                         self.people.append(Person(self, population.id, state))
-        except Cancelled:
+        except BaseException:  # a cancel or any error: never leave the collector frozen
             self.release()
             raise
 
@@ -165,7 +168,8 @@ class WellMixed(mesa.Model):  # type: ignore[misc]  # Mesa ships no type informa
         at once, not by one long collection (review of PR #509: freeing a model of 1e7
         agents took 4.5 s), then let the collector see objects again (``gc.unfreeze``).
         False when ``cancelled()`` stopped it part-way; what is left is then freed by the
-        collector, as the run is stopping."""
+        collector, as the run is stopping. The emptied model itself is in a reference
+        cycle with Mesa's agent dict; its owner drops it and collects (``discard``)."""
         try:
             while self.people:  # bound: each pass removes up to CLOCK_AGENTS agents
                 chunk = self.people[-CLOCK_AGENTS:]
@@ -253,6 +257,16 @@ def _pick(shares: Sequence[tuple[float, str]], draw: float) -> str:
         if draw < reached:
             return destination
     return shares[-1][1]  # rounding left the last share a hair short of 1
+
+
+def discard() -> None:
+    """Free released models: Mesa keeps each in a reference cycle with its agent dict,
+    and freezing had stopped every full collection, so each replication's model was kept
+    (third review of PR #509: 171 MB a replication at 2,000,000 agents). Called once the
+    model is dropped and before the next is built, whose first clock reading would freeze
+    the dead model for good. Not under the gate, and bounded: with the agents released,
+    only what is still alive is scanned, about 90,000 objects, 0.07 to 0.13 s."""
+    gc.collect()
 
 
 def recorded(

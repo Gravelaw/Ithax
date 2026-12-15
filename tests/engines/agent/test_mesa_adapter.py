@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 
 from ithax.engines.adapter import Progress
+from ithax.engines.agent import adapter as agent_adapter
 from ithax.engines.agent import wellmixed
 from ithax.engines.agent.adapter import MesaAdapter
 from ithax.engines.agent.wellmixed import (
@@ -28,10 +29,12 @@ from ithax.engines.agent.wellmixed import (
     _pick,
     recorded,
 )
+from ithax.files import atomic_write
 from ithax.model.loading import load_document
 from ithax.model.model import Model
 from ithax.model.streams import agent_generator
 from ithax.model.validation import InstalledEngine
+from ithax.strict_json import encode_json, read_json_object_file
 
 ENGINES = (InstalledEngine("mesa", ("agent",)),)
 
@@ -486,3 +489,79 @@ def test_hazards_near_the_largest_float_split_by_their_shares(contact: str | Non
     assert counts[("people", "s")] == 0
     assert 400 < counts[("people", "i")] < 600
     assert counts[("people", "i")] + counts[("people", "r")] == 1000
+
+
+# --- the third review of PR #509: the adapter always releases ---------------------------
+
+
+class Kept(WellMixed):
+    """``WellMixed`` that keeps a weak reference to each model built."""
+
+    built: ClassVar[list[weakref.ref[WellMixed]]] = []
+
+    def __init__(self, *arguments: Any) -> None:
+        Kept.built.append(weakref.ref(self))
+        super().__init__(*arguments)
+
+
+@pytest.fixture
+def kept(monkeypatch: pytest.MonkeyPatch) -> list[weakref.ref[WellMixed]]:
+    monkeypatch.setattr(agent_adapter, "WellMixed", Kept)
+    monkeypatch.setattr(Kept, "built", [])
+    return Kept.built
+
+
+def test_a_run_frees_each_replication_s_model(
+    tmp_path: Path, kept: list[weakref.ref[WellMixed]]
+) -> None:
+    """Freezing stopped every full collection, so each replication's emptied model, in a
+    cycle with Mesa's agent dict, was kept: 171 MB a replication at 2,000,000 agents. After
+    a run the collector is not frozen and no model is left."""
+    run(tmp_path, loaded())
+    assert len(kept) == 2
+    assert all(model() is None for model in kept)
+    assert gc.get_freeze_count() == 0
+
+
+def test_an_error_in_a_run_leaves_the_collector_unfrozen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*_: Any) -> None:
+        gc.freeze()  # as the gate does at its first clock reading
+        raise RuntimeError("a failure in a step")
+
+    monkeypatch.setattr(agent_adapter, "recorded", broken)
+    with pytest.raises(RuntimeError, match="a failure in a step"):
+        run(tmp_path, loaded())
+    assert gc.get_freeze_count() == 0
+
+
+class AfterFirst:
+    """A cancel token that is set from its second question on."""
+
+    def __init__(self) -> None:
+        self.asked = 0
+
+    def is_set(self) -> bool:
+        self.asked += 1
+        return self.asked > 1
+
+
+def test_a_run_cancelled_while_building_leaves_the_collector_unfrozen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The cancel comes at the first clock reading inside the build, after the gate has
+    frozen what is alive; the partly built model is released."""
+    monkeypatch.setattr(wellmixed, "CHECK_INTERVAL_S", 0.0)
+    model = loaded()
+    adapter = MesaAdapter()
+    adapter.translate(model, "base", tmp_path)
+    input_file = tmp_path / "input.json"
+    engine_input = read_json_object_file(input_file)
+    engine_input["scenarios"][0]["populations"][0]["count"] = 5000
+    engine_input["scenarios"][0]["populations"][0]["initial"] = {"susceptible": 5000}
+    atomic_write(input_file, encode_json(engine_input))
+    adapter.run(tmp_path, lambda _: None, AfterFirst(), 1)
+    assert gc.get_freeze_count() == 0
+    with pytest.raises(FileNotFoundError):
+        adapter.collect(tmp_path)
