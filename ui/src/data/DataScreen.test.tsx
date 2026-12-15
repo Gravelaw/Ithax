@@ -614,6 +614,104 @@ describe("files", () => {
     expect(screen.queryByRole("group", { name: "Read as" })).toBeNull();
   });
 
+  it("reads a workbook again from another worksheet its import named (issue 260)", async () => {
+    const { fake, user } = renderScreen();
+    await screen.findByText("No files imported yet.");
+    const workbook = (sheet: string) => ({
+      ...entry("log.xlsx"),
+      format: "xlsx",
+      sheet,
+      encoding: null,
+      delimiter: null,
+      sheets: ["Log", "Summary"],
+      preview: [["Mon", 1]],
+    });
+    fake.on(`POST ${DATA}`, (body) => ({
+      status: 200,
+      body: workbook(((body as FormData).get("sheet") as string | null) ?? "Log"),
+    }));
+    const file = new File(["PK"], "log.xlsx");
+    await user.upload(screen.getByLabelText("Import CSV or Excel"), file);
+    const choice = await screen.findByRole("group", { name: "Read from" });
+    const sheet = within(choice).getByRole("combobox", { name: "Worksheet" });
+    expect(sheet).toHaveValue("Log");
+    expect(
+      within(sheet)
+        .getAllByRole("option")
+        .map((item) => item.textContent),
+    ).toEqual(["Log", "Summary"]);
+    expect(screen.queryByRole("combobox", { name: "Encoding" })).toBeNull();
+    await user.selectOptions(sheet, "Summary");
+    await waitFor(() => expect(fake.requested("POST", DATA)).toHaveLength(2));
+    const form = fake.requested("POST", DATA)[1]?.body as FormData;
+    expect(form.get("sheet")).toBe("Summary");
+    expect(form.has("encoding") || form.has("delimiter") || form.has("units")).toBe(false);
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Worksheet" })).toHaveValue("Summary"),
+    );
+  });
+
+  it("names the worksheet of a workbook imported elsewhere, and how to read another", async () => {
+    renderScreen({
+      files: [
+        { ...entry("log.xlsx"), format: "xlsx", sheet: "Log", encoding: null, delimiter: null },
+      ],
+    });
+    await screen.findByRole("heading", { name: "log.xlsx" });
+    expect(screen.queryByRole("combobox", { name: "Worksheet" })).toBeNull();
+    expect(
+      screen.getByText(/To read another, import the file again in this window\./),
+    ).toBeVisible();
+    expect(screen.getByText("Log", { selector: ".mono" })).toBeVisible();
+  });
+
+  it("offers the worksheets a refused workbook names, and reads the one chosen", async () => {
+    const { fake, user } = renderScreen();
+    await screen.findByText("No files imported yet.");
+    const message = "The first worksheet, 'Notes', holds no table.";
+    fake.answer(
+      `POST ${DATA}`,
+      {
+        ...errorBody("E189", message, [issue("E189", message, "/file")]),
+        sheets: ["Notes", "Log"],
+      },
+      400,
+    );
+    await user.upload(screen.getByLabelText("Import CSV or Excel"), new File(["PK"], "log.xlsx"));
+    const choice = await screen.findByRole("group", { name: "Read log.xlsx from" });
+    const sheet = within(choice).getByRole("combobox", { name: "Worksheet" });
+    expect(sheet).toHaveValue("");
+    expect(within(sheet).getByRole("option", { name: "Choose a worksheet" })).toBeInTheDocument();
+    fake.on(`POST ${DATA}`, () => ({
+      status: 200,
+      body: {
+        ...entry("log.xlsx"),
+        format: "xlsx",
+        sheet: "Log",
+        encoding: null,
+        delimiter: null,
+        sheets: ["Notes", "Log"],
+        preview: [["Mon", 1]],
+      },
+    }));
+    await user.selectOptions(sheet, "Log");
+    await screen.findByRole("heading", { name: "log.xlsx" });
+    const sent = fake.requested("POST", DATA)[1]?.body as FormData;
+    expect(sent.get("sheet")).toBe("Log");
+    expect(screen.queryByRole("group", { name: "Read log.xlsx from" })).toBeNull();
+    expect(screen.getByRole("combobox", { name: "Worksheet" })).toHaveValue("Log");
+  });
+
+  it("offers no worksheet for a refused workbook whose refusal names none", async () => {
+    const { fake, user } = renderScreen();
+    await screen.findByText("No files imported yet.");
+    const message = "The file is not a workbook.";
+    fake.answer(`POST ${DATA}`, errorBody("E189", message, [issue("E189", message, "/file")]), 400);
+    await user.upload(screen.getByLabelText("Import CSV or Excel"), new File(["PK"], "log.xlsx"));
+    await screen.findByText(message);
+    expect(screen.queryByRole("group", { name: /^Read log\.xlsx/ })).toBeNull();
+  });
+
   it("shows why the files cannot be listed", async () => {
     const fake = new FakeService();
     new ModelService(fake, { model: coffeeShop(), revision: 1 });

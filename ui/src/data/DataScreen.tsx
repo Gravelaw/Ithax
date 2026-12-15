@@ -10,7 +10,8 @@
  *   this window. A CSV's encoding and delimiter, as the service read them, are beside the
  *   preview ("Read as"; issue 260): choosing another imports the file again with it, which
  *   needs the file picked in this window, and a CSV whose content was refused can be read
- *   again with a choice.
+ *   again with a choice. A workbook's worksheet is chosen the same way, from the worksheets
+ *   its import or its refusal named.
  * - **Fit.** `POST .../data/{file}/fit` lists the candidates best first with "how well it
  *   fits" (the Kolmogorov–Smirnov statistic, 0 best); a histogram of the column (the fit's
  *   `histogram`) draws the chosen candidate's curve, with the same numbers as a table.
@@ -234,12 +235,16 @@ function DataParts({
   // 260); and the first rows each import answered with.
   const held = useRef(new Map<string, File>());
   const [previews, setPreviews] = useState(new Map<string, (number | string | null)[][]>());
-  // A CSV whose read was refused, kept so it can be read again with an encoding or a
-  // delimiter chosen (issue 260), with the choice that was sent; any other listing of the
-  // file clears it (`fileDraft.ts`).
-  const offer = useFileDraft<{ picked: File; readAs: ReadAs }>();
+  // A workbook's worksheets, as its import in this window named them, so another can be read.
+  const [sheetLists, setSheetLists] = useState(new Map<string, string[]>());
+  // A file whose read was refused, kept so it can be read again another way (issue 260): a
+  // CSV with an encoding or a delimiter chosen, a workbook with one of the worksheets the
+  // refusal named; with the choice that was sent. Any other listing of the file clears it
+  // (`fileDraft.ts`).
+  const offer = useFileDraft<{ picked: File; readAs: ReadAs; sheets: string[] | null }>();
   const unread = offer.draft;
-  // The listed file's encoding select, where the focus goes when a read is taken.
+  // The listed file's first "Read as" select (its encoding, or its worksheet), where the
+  // focus goes when a read is taken.
   const readAsEncoding = useRef<HTMLSelectElement>(null);
   // The last unit changed, so it can be undone; any other listing of its file (an import,
   // a removal) clears it, so Undo never sends a unit read from an older listing (review of
@@ -319,7 +324,8 @@ function DataParts({
         // unit change is about the units (review of pull request 488).
         if (read !== undefined) {
           if (readsAnotherWay(result, picked)) {
-            offer.keep(listedName(picked.name), { picked, readAs: read });
+            const sheets = result.kind === "refused" ? (result.sheets ?? null) : null;
+            offer.keep(listedName(picked.name), { picked, readAs: read, sheets });
           } else offer.drop();
         }
         return;
@@ -327,11 +333,12 @@ function DataParts({
       setProblem(null);
       // The file as `GET .../data` lists it: the answer's `preview` and `sheets` are its
       // own, so an equal listing read on the import's data event is kept (review of PR 496).
-      const { preview, sheets: _sheets, ...entry } = result.data;
+      const { preview, sheets, ...entry } = result.data;
       offer.listed(entry.name);
       held.current.set(entry.name, picked);
       undoUnit.listed(entry.name);
       setPreviews((before) => new Map(before).set(entry.name, preview));
+      if (sheets !== null) setSheetLists((before) => new Map(before).set(entry.name, sheets));
       setFiles((before) => {
         const list = before ?? [];
         return list.some((item) => item.name === entry.name)
@@ -547,7 +554,15 @@ function DataParts({
       </nav>
       <section className="data-main" aria-labelledby="file-heading">
         <ServiceProblem result={problem} />
-        {unread === null ? null : (
+        {unread === null ? null : unread.value.sheets !== null ? (
+          <SheetChoice
+            legend={`Read ${unread.file} from`}
+            sheets={unread.value.sheets}
+            value={unread.value.readAs.sheet}
+            busy={pending.busy}
+            onChange={chooseUnreadAs}
+          />
+        ) : (
           <ReadAsChoice
             legend={`Read ${unread.file} as`}
             value={unread.value.readAs}
@@ -593,7 +608,15 @@ function DataParts({
                 busy={pending.busy}
                 onChange={(change) => chooseReadAs(file, change)}
               />
-            ) : null}
+            ) : (
+              <ListedSheet
+                file={file}
+                sheets={sheetLists.get(file.name)}
+                selectRef={readAsEncoding}
+                busy={pending.busy}
+                onChange={(change) => chooseReadAs(file, change)}
+              />
+            )}
             <h3 className="heading">Preview (first rows)</h3>
             {preview === undefined ? (
               <p className="muted">
@@ -683,20 +706,27 @@ function isCsv(name: string): boolean {
   return name.toLowerCase().endsWith(".csv");
 }
 
+/** Whether a picked file is a workbook, which can be read from another worksheet. */
+function isWorkbook(name: string): boolean {
+  return name.toLowerCase().endsWith(".xlsx");
+}
+
 /** The largest data file the service takes (spec 3; `MAX_FILE_BYTES` in `data_files.py`). */
 const MAX_FILE_BYTES = 64 * 2 ** 20;
 
 /**
- * Whether the refused import of `picked` can be read again another way: a CSV of at most
- * `MAX_FILE_BYTES` whose content was refused (E189 at /file). A refused name, project,
- * request or size is not about how the bytes are read, so no encoding or delimiter changes
- * it. The one rule for the offer (reviews of pull request 488).
+ * Whether the refused import of `picked` can be read again another way: a file of at most
+ * `MAX_FILE_BYTES` that is a CSV whose content was refused (E189 at /file), or a workbook
+ * whose refusal names its worksheets (E189 at /file for a workbook of more than one, E184
+ * at /sheet for a worksheet it lacks; spec 3). A refused name, project, request or size is
+ * not about how the bytes are read, so no other choice changes it. The one rule for the
+ * offer (reviews of pull request 488).
  */
 function readsAnotherWay(result: ApiResult<unknown>, picked: File): boolean {
+  if (picked.size > MAX_FILE_BYTES || result.kind !== "refused") return false;
+  if (isWorkbook(picked.name)) return (result.sheets?.length ?? 0) > 0;
   return (
     isCsv(picked.name) &&
-    picked.size <= MAX_FILE_BYTES &&
-    result.kind === "refused" &&
     result.error.code === "E189" &&
     result.issues.some((item) => item.path === "/file")
   );
@@ -715,12 +745,100 @@ function keptUnits(before: DataFile, after: DataFile): Record<string, string | n
   return Object.keys(units).length === 0 ? null : units;
 }
 
-/** The encoding and delimiter a file was read with, as a choice to read it again. */
+/** How a file was read (encoding and delimiter, or worksheet), as a choice to read it again. */
 function readAsOf(file: DataFile): ReadAs {
   return {
     ...(file.encoding === null ? {} : { encoding: file.encoding }),
     ...(file.delimiter === null ? {} : { delimiter: file.delimiter }),
+    ...(file.sheet === null ? {} : { sheet: file.sheet }),
   };
+}
+
+/**
+ * A listed workbook's worksheet (issue 260): a choice of the worksheets its import in this
+ * window named, or, for one imported elsewhere, the worksheet read and how to choose another.
+ */
+function ListedSheet({
+  file,
+  sheets,
+  selectRef,
+  busy,
+  onChange,
+}: {
+  file: DataFile;
+  sheets: string[] | undefined;
+  selectRef: Ref<HTMLSelectElement>;
+  busy: boolean;
+  onChange: (change: ReadAs) => void;
+}) {
+  if (sheets !== undefined) {
+    return (
+      <SheetChoice
+        legend="Read from"
+        selectRef={selectRef}
+        sheets={sheets}
+        value={file.sheet ?? undefined}
+        busy={busy}
+        onChange={onChange}
+      />
+    );
+  }
+  return (
+    <p className="hint">
+      Read from the worksheet <span className="mono">{file.sheet}</span>. To read another, import
+      the file again in this window.
+    </p>
+  );
+}
+
+/**
+ * Which worksheet of a workbook is read (issue 260), from `sheets`; choosing another reads
+ * the file again. A worksheet sent that the workbook lacks shows as no choice.
+ */
+function SheetChoice({
+  legend,
+  selectRef,
+  sheets,
+  value,
+  busy,
+  onChange,
+}: {
+  legend: string;
+  selectRef?: Ref<HTMLSelectElement>;
+  sheets: readonly string[];
+  value: string | undefined;
+  busy: boolean;
+  onChange: (change: ReadAs) => void;
+}) {
+  const id = useId();
+  const known = value !== undefined && sheets.includes(value);
+  return (
+    <fieldset className="read-as">
+      <legend className="heading">{legend}</legend>
+      <label htmlFor={`${id}-sheet`} className="field-label">
+        Worksheet
+      </label>
+      <select
+        ref={selectRef}
+        id={`${id}-sheet`}
+        value={known ? value : ""}
+        {...lock(false, busy)}
+        onChange={(event) => {
+          if (!busy && event.target.value !== "") onChange({ sheet: event.target.value });
+        }}
+      >
+        {known ? null : <option value="">Choose a worksheet</option>}
+        {sheets.map((name) => (
+          <option key={name} value={name}>
+            {name}
+          </option>
+        ))}
+      </select>
+      <p className="hint">
+        Reading another worksheet imports the file again; choose its units after.
+      </p>
+    </fieldset>
+  );
 }
 
 /**
