@@ -48,8 +48,8 @@ statistic, value); an upstream run is reused when its model and experiment are u
    (`ithax.model.loading.chain.in_member`). An experiment the target refuses is E422 at
    `/models/<i>/experiment`; a failed member whose error cannot be read is E190. A cancel
    reaches the running member; a member created after the cancel is cancelled while
-   queued and never starts; a cancel as the last member ends leaves the chain
-   `cancelled`. Later members are not created.
+   queued and never starts; a cancel as the last member ends, or while it is reused,
+   leaves the chain `cancelled`. Later members are not created.
 6. **No value to pass.** The upstream summary is read from disk (a reused run's may be
    old or changed), so a link whose metric has no finite mean there, or a fed-from member
    whose results cannot be read, fails the chain with E422 at `/links/<i>` (or with no

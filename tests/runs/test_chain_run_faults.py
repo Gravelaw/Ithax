@@ -435,3 +435,53 @@ def test_a_member_whose_record_cannot_be_written_is_cancelled(
     [member] = made
     assert member.state == "cancelled"
     assert read_manifest(member.folder)["state"] == "cancelled"
+
+
+def three_cafes() -> bytes:
+    """``a`` feeds ``b``; ``c`` is fed by nothing and runs last, so it can be reused."""
+    return encode_json(
+        {
+            "format_version": "0.18",
+            "meta": {"name": "Three cafes"},
+            "domain": "chain",
+            "models": [
+                {"id": "a", "experiment": "base", "model": cafe()},
+                {"id": "b", "experiment": "base", "model": cafe()},
+                {"id": "c", "experiment": "base", "model": cafe()},
+            ],
+            "links": [
+                {
+                    "from": {"model": "a", "metric": "till.utilization"},
+                    "to": {"model": "b", "parameter": "service"},
+                    "unit": "min",
+                }
+            ],
+        }
+    )
+
+
+def test_a_cancel_while_the_last_member_is_reused_cancels_the_chain(tmp_path: Path) -> None:
+    """Review of #519 (the reviewer's probe): a reused member reaches no ``_execute``, so a
+    cancel taken during the last member's reuse check left the chain ``done``."""
+    raw = three_cafes()
+    first = chain_run(tmp_path, raw)
+    assert first.execute() == "done"
+    holder: list[ChainRun] = []
+    checks: list[str] = []
+
+    class Cancelling(LocalTarget):
+        def result_record(self, *args: Any) -> dict[str, Any] | None:
+            checks.append("check")
+            if len(checks) == 2:  # a's check, then c's: b is fed, so never reused
+                assert holder[0].cancel() is True
+            return super().result_record(*args)
+
+    run = chain_run(tmp_path, raw, Cancelling(tmp_path))
+    holder.append(run)
+    assert run.execute() == "cancelled"
+    members = run.manifest["chain"]["members"]
+    assert [(item["id"], item["reused"]) for item in members] == [
+        ("a", True),
+        ("b", False),
+        ("c", True),
+    ]

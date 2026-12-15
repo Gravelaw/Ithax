@@ -217,7 +217,13 @@ class ChainRun:
             ended = self._member(position, member, values)
             if ended is not None:
                 return ended
-        self._move("done", fraction=1.0)
+        with self._mutex:
+            # A cancel taken while the last member was reused or its results kept reached
+            # no check above; it still ends the chain (review of #519).
+            if self._cancelled:
+                self._move("cancelled")
+                return "cancelled"
+            self._move("done", fraction=1.0)
         return "done"
 
     def _member(
