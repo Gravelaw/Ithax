@@ -132,7 +132,7 @@ describe("Home", () => {
     expect(within(recent).getByText(/^Last opened 12 Nov 2026/)).toBeVisible();
   });
 
-  it("orders by the later of last opened and last edited, and says both (#265)", async () => {
+  it("orders by the later of last opened and last edited, and says both (issue 265)", async () => {
     const used = (id: string, name: string, opened: string | null, edited: string | null) => ({
       ...project(id, name),
       opened,

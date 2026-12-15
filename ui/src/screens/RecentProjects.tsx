@@ -1,6 +1,6 @@
 /**
  * Home's recent projects (#97, Reviewer B finding 10): newest used first, by the later of
- * when it was last opened and when its model was last edited (#265; a project with neither
+ * when it was last opened and when its model was last edited (issue 265; a project with neither
  * after the ones with one, newest registered first among them), each with when it was last
  * edited and opened, or made, a rename in place, and "Remove from the list", which keeps the
  * project's folder (`POST /v1/projects/{pid}/remove`; "Open a project folder" lists it
