@@ -1,0 +1,32 @@
+[
+  {
+    "metric": "body.value.final",
+    "value": 49.99661356317546,
+    "method": "exact",
+    "source": "theory",
+    "reference": "One-compartment model with constant infusion R = 10 mg/h and elimination k = 0.2 per h from none: A(t) = (R/k)(1 - e^(-k t)) = 50 (1 - e^(-9.6)) = 49.9966 mg at t = 48 h, almost the steady state R/k = 50 mg; Rowland and Tozer (2011), chapter 10"
+  },
+  {
+    "metric": "bag.value.final",
+    "value": 520.0,
+    "method": "exact",
+    "source": "theory",
+    "reference": "A constant outflow empties the bag linearly: 1000 mg - 10 mg/h x 48 h = 520 mg, which Euler's method gives exactly, as each step moves R dt"
+  },
+  {
+    "metric": "body.value.final",
+    "value": 99.99322712635092,
+    "method": "exact",
+    "source": "theory",
+    "run": "exercise",
+    "reference": "A(t) = (R/k)(1 - e^(-k t)) with R = 20 mg/h: 100 (1 - e^(-9.6)) = 99.9932 mg at 48 h, near the steady state R/k = 100 mg, twice the template's; Rowland and Tozer (2011), chapter 10"
+  },
+  {
+    "metric": "bag.value.final",
+    "value": 40.0,
+    "method": "exact",
+    "source": "theory",
+    "run": "exercise",
+    "reference": "1000 mg - 20 mg/h x 48 h = 40 mg"
+  }
+]

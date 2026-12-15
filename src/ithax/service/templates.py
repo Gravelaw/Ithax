@@ -70,10 +70,17 @@ def find_template(state: ServiceState, tid: str) -> TemplatePackage:
     return loaded
 
 
+def template_entry(package: TemplatePackage) -> dict[str, Any]:
+    """``template.json`` as written, with the ``domain`` of the package's model, so a client
+    can tell which templates it can open (#537)."""
+    return {**package.template, "domain": package.model["domain"]}
+
+
 @router.get("")
 def list_templates(state: State) -> list[dict[str, Any]]:
-    """Every served template's ``template.json``, in ``id`` order."""
-    return [dict(package.template) for package in served_templates(state)]
+    """Every served template's ``template.json`` with its model's ``domain``, in ``id``
+    order."""
+    return [template_entry(package) for package in served_templates(state)]
 
 
 @router.get("/{tid}")
@@ -81,7 +88,7 @@ def get_template(tid: str, state: State) -> dict[str, Any]:
     """One template's ``template.json``, ``lesson.md`` text and ``expected.json``."""
     package = find_template(state, tid)
     return {
-        "template": dict(package.template),
+        "template": template_entry(package),
         "lesson": package.lesson_text,
         "expected": list(package.expected_document),
     }

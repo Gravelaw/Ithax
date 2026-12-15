@@ -21,6 +21,7 @@ import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { test as base, expect } from "./fixtures";
+import { galleryTitles } from "./gallery";
 import { python, REPOSITORY_ROOT, type Service, startService } from "./service";
 
 const logged = base.extend<{ service: Service }>({
@@ -68,7 +69,7 @@ logged(
       .getByRole("dialog", { name: "Welcome" })
       .getByRole("button", { name: "Continue" })
       .click();
-    await expect(page.locator(".gallery .card")).toHaveCount(10);
+    await expect(page.locator(".gallery .card")).toHaveCount((await galleryTitles(service)).length);
     await page.getByRole("button", { name: /^Build/ }).click();
     await expect(page.getByRole("heading", { name: "Build a model" })).toBeVisible();
     const first = page.getByRole("group", { name: "Step 1 of 2: What do you want to find out?" });
@@ -174,7 +175,7 @@ for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await service.api("PUT", "/v1/settings", { interface: { first_start_seen: true } });
     await page.goto(service.url);
-    await expect(page.locator(".gallery .card")).toHaveCount(10);
+    await expect(page.locator(".gallery .card")).toHaveCount((await galleryTitles(service)).length);
     await page.getByRole("button", { name: /^Build/ }).click();
     await page.getByRole("radio", { name: /What mix, plan or rota is best\?/ }).check();
     await expect(page.getByRole("group", { name: "Which of these?" })).toBeVisible();
@@ -188,7 +189,7 @@ base("the Build form works from the keyboard alone", async ({ page, service }) =
   await expect(page.getByRole("heading", { name: "What would you like to do?" })).toBeVisible();
   const build = page.getByRole("button", { name: /^Build/ });
   // Build is available once the templates are listed.
-  await expect(page.locator(".gallery .card")).toHaveCount(10);
+  await expect(page.locator(".gallery .card")).toHaveCount((await galleryTitles(service)).length);
   await expect(build).not.toHaveAttribute("aria-disabled", "true");
   await build.focus();
   await page.keyboard.press("Enter");

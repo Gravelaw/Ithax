@@ -13,6 +13,7 @@ import ithax
 from engine_names import ENGINE_NAMES
 from ithax.engines.registry import load_adapters
 from ithax.install_check import PHASE_1_ENGINES, check, main
+from template_names import TEMPLATE_IDS
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATES = ROOT / "templates"
@@ -34,7 +35,7 @@ def test_a_complete_installation_has_no_problem(ui_dir: Path) -> None:
     report = check(ui_dir, TEMPLATES)
     assert report.problems == []
     assert report.engines == ENGINE_NAMES
-    assert report.templates == 10
+    assert report.templates == len(TEMPLATE_IDS)
 
 
 def test_a_missing_engine_is_a_problem(ui_dir: Path) -> None:
@@ -71,7 +72,7 @@ def test_main_reports_a_complete_installation(ui_dir: Path) -> None:
     python = ".".join(str(part) for part in sys.version_info[:3])
     assert out.getvalue() == (
         f"Ithax {ithax.__version__} on Python {python}: engines {', '.join(ENGINE_NAMES)}; "
-        f"the interface in {ui_dir}; 10 templates in {TEMPLATES}.\n"
+        f"the interface in {ui_dir}; {len(TEMPLATE_IDS)} templates in {TEMPLATES}.\n"
     )
 
 
@@ -115,4 +116,4 @@ def test_python_dash_m_runs_it(ui_dir: Path) -> None:
         check=False,
     )
     assert done.returncode == 0, done.stderr
-    assert "10 templates" in done.stdout
+    assert f"{len(TEMPLATE_IDS)} templates" in done.stdout

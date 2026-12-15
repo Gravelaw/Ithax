@@ -1,0 +1,76 @@
+{
+  "format_version": "0.18",
+  "meta": {
+    "name": "Epidemic among people",
+    "description": "1,000 people, each susceptible, infected or recovered; an infected person recovers at 0.25 a day and each contact with an infected person can infect at 0.5 a day, so R0 = 2. Each run follows every person."
+  },
+  "domain": "agent",
+  "parameters": {
+    "beta": {
+      "type": "quantity",
+      "unit": "1/d",
+      "value": "0.5 1/d"
+    },
+    "gamma": {
+      "type": "quantity",
+      "unit": "1/d",
+      "value": "0.25 1/d"
+    }
+  },
+  "components": [
+    {
+      "id": "people",
+      "type": "population",
+      "params": {
+        "count": 1000,
+        "states": [
+          "susceptible",
+          "infected",
+          "recovered"
+        ],
+        "initial": {
+          "susceptible": 990,
+          "infected": 10
+        }
+      }
+    },
+    {
+      "id": "infection",
+      "type": "transition",
+      "params": {
+        "population": "people",
+        "from": "susceptible",
+        "to": "infected",
+        "rate": {
+          "$param": "beta"
+        },
+        "contact": "infected"
+      }
+    },
+    {
+      "id": "recovery",
+      "type": "transition",
+      "params": {
+        "population": "people",
+        "from": "infected",
+        "to": "recovered",
+        "rate": {
+          "$param": "gamma"
+        }
+      }
+    }
+  ],
+  "experiments": [
+    {
+      "id": "base",
+      "length": "150 d",
+      "time_step": "0.1 d",
+      "replications": 30,
+      "seed": 12345
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}

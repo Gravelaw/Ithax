@@ -43,6 +43,8 @@ AKS_122 = {"coffee_shop", "three_machine_line", "machine_breakdowns"}
 AKS_139 = {"clinic_patient_flow", "warehouse_pick_pack", "inventory_reorder_point"}
 AKS_123 = {"transport_plan"}
 AKS_140 = {"product_mix", "staff_rota", "how_many_machines"}
+#: Spec 5's templates (M23, #442): one per new adapter, system dynamics and agents.
+M23 = {"drug_infusion", "epidemic_agents"}
 
 
 def load(tid: str) -> TemplatePackage:
@@ -89,6 +91,10 @@ FINDINGS: dict[tuple[str, Run], list[tuple[str, str | None]]] = {
     ("staff_rota", "exercise"): [("optimization_result", None)],
     ("how_many_machines", "template"): [("optimization_result", None)],
     ("how_many_machines", "exercise"): [("optimization_result", None), ("idle_capacity", "till")],
+    ("drug_infusion", "template"): [],
+    ("drug_infusion", "exercise"): [],
+    ("epidemic_agents", "template"): [],
+    ("epidemic_agents", "exercise"): [],
 }
 
 #: The two wordings the re-check changed, as the templates give them (AKS-125).
@@ -107,10 +113,10 @@ ALTERNATE = {("staff_rota", "template")}
 SEVERAL = " Other plans reach the same objective; this is one of them."
 
 
-def test_spec_4s_ten_templates_exist() -> None:
+def test_spec_4s_ten_templates_and_spec_5s_two_exist() -> None:
     """Spec 4 "Template library": the ten Phase 1 templates (AKS-122, AKS-139, AKS-123,
-    AKS-140)."""
-    assert set(IDS) == AKS_122 | AKS_139 | AKS_123 | AKS_140
+    AKS-140), and spec 5's one per new adapter (#442)."""
+    assert set(IDS) == AKS_122 | AKS_139 | AKS_123 | AKS_140 | M23
 
 
 @pytest.mark.template
@@ -163,8 +169,12 @@ def test_the_template_has_a_theory_or_benchmark_row(tid: str) -> None:
 @pytest.mark.parametrize("tid", IDS)
 def test_a_simulation_template_sets_a_non_zero_warmup(tid: str) -> None:
     package = load(tid)
-    if package.model["domain"] != "process":
+    if package.model["domain"] == "optimization":
         assert package.experiment is None
+        return
+    if package.model["domain"] != "process":
+        # A stepped model (spec 5) follows its course from a known start: no warm-up.
+        assert package.experiment is not None
         return
     loaded = load_document(package.model)
     assert loaded.model is not None
@@ -283,6 +293,8 @@ def expected_value(package: TemplatePackage, metric: str, run: Run = "template")
             {"source", "batch", "unbatch", "delay", "schedule", "server", "sink"},
         ),
         ("inventory_reorder_point", {"source", "store", "sink"}),
+        ("drug_infusion", {"stock", "flow"}),
+        ("epidemic_agents", {"population", "transition"}),
     ],
 )
 def test_the_template_exercises_the_blocks_spec_4_lists(tid: str, blocks: set[str]) -> None:
