@@ -939,6 +939,21 @@ describe("the review of an outside change (AKS-137)", () => {
       expect(session.getState().reviewNotice).toBeNull();
     });
 
+    it("drops a refusal's notice when an outside change changes the marks", async () => {
+      const { fake, service, session } = await reviewing(
+        renamed("exit", "r1"),
+        renamed("till", "r2"),
+      );
+      session.accept("rename:components:exit");
+      expect(session.getState().reviewNotice?.refusal).toBe(true);
+      outside(fake, service, renamed("r2", "till"));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(session.marks().map((mark) => mark.key)).toEqual(["rename:components:exit"]);
+      expect(session.getState().reviewNotice).toBeNull();
+      session.accept("rename:components:exit");
+      expect(session.marks()).toEqual([]);
+    });
+
     it("lets an Accept through when the baseline already names the missing block", async () => {
       // Seed 96's path (issue 515) leaves the baseline naming arrivals, which is gone.
       const { fake, service, session } = await reviewing(renamed("arrivals", "r1"), (model) => {

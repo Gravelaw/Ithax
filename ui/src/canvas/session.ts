@@ -46,6 +46,7 @@ import {
   renamesBuiltOn,
   restore,
   reviewChanges,
+  sameValue,
   takenInText,
 } from "./review";
 
@@ -549,6 +550,7 @@ export class CanvasSession {
       const outside: Outside | null = moved
         ? { from, to: loaded.data.revision, conflict, seq: (this.state.outside?.seq ?? 0) + 1 }
         : this.state.outside;
+      const marks = marksOf(this.state);
       const writers: Record<number, string | null> = {};
       for (const [at, client] of Object.entries(this.state.writers)) {
         if (Number(at) > from) writers[Number(at)] = client;
@@ -561,6 +563,9 @@ export class CanvasSession {
         baseline,
         outside,
         writers,
+        ...(sameValue(marks, marksOf({ ...this.state, baseline, model: loaded.data.model }))
+          ? {}
+          : this.refusalGone()),
       });
     } else {
       this.announced = this.state.revision;
@@ -619,7 +624,7 @@ export class CanvasSession {
     return { reviewNotice: { text, seq: (this.state.reviewNotice?.seq ?? 0) + 1, refusal } };
   }
 
-  /** The state without a refusal's notice, once a write or review action succeeds. */
+  /** Without a refusal's notice: a write or review action succeeded, or the marks changed. */
   private refusalGone(): Partial<Pick<SessionState, "reviewNotice">> {
     return this.state.reviewNotice?.refusal ? { reviewNotice: null } : {};
   }

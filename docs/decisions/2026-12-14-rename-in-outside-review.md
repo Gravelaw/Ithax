@@ -142,7 +142,8 @@ and (b″), B taking in the other items naming the block, are rejected.
   objective on `model.wip.mean` neither blocks its Reject nor shows in Reject all's notice.
 - The notice names every rename the user's own write takes in, not only the last.
 - A refused Accept that no marked rename explains says "Accept all, or reject all.".
-- A refusal's notice goes with the next write or review action that succeeds, and a notice
+- A refusal's notice goes with the next write or review action that succeeds, or when an
+  outside change changes the marks (seventh review), and a notice
   is dismissed in the session, so it does not show again on another screen.
 - Blocks run seed 20 fails for #515's cause (Reject all puts the removed block back, then B
   takes in its rename while an outside disconnect leaves its connection in the baseline),
