@@ -25,8 +25,10 @@ jobs:
   checks:
     runs-on: ubuntu-latest
     # The whole suite runs here, the remote stage included when the runner has sshd. Measured
-    # on 2026-12-15 (#540): 15m47s to 29m50s by runner, one cancelled at 30 minutes with every
-    # test passed (#536, run 49583363167). 45 minutes leaves half again over the slowest.
+    # on 2026-12-15 (#540): 15m47s to 29m50s by runner that finished (8442676's rerun 28m29s),
+    # one cancelled at 30 minutes with every test passed, about 31m in all with its 1m06s
+    # remote stage (#536, run 49583363167). 45 minutes leaves half again over the slowest
+    # that finished.
     timeout-minutes: 45
     strategy:
       fail-fast: false
