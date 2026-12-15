@@ -1,6 +1,6 @@
 # Spec 3: Desktop Application
 
-> Version 1.31 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.32 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 The app is two programs: an engine service that does all the work, and an interface that talks to it only through an API. That split is what lets a Windows interface drive Linux engines.
 
@@ -193,8 +193,8 @@ How edits are written and applied (AKS-111, owner to confirm):
 | `remove_setting` | `id`, `path`; removes the value at `path`, a JSON Pointer relative to the component's `params` as for `set_setting`, which must exist; an array item closes the gap. A required setting may be removed: validation afterwards reports it, as for any value it refuses (#262) |
 | `connect` | `from`, `to`; if `from` is already connected, the old connection is replaced |
 | `disconnect` | `from` |
-| `set_parameter` | `id` and any of `value`, `type`, `min`, `max`; a new `id` creates the parameter and then needs `value` and `type` |
-| `remove_parameter_field` | `id`, `field`; removes the parameter's `min` or `max`, which it must hold; `value` and `type` are not removed (E180) (#262) |
+| `set_parameter` | `id` and any of `value`, `type`, `unit`, `min`, `max`; a new `id` creates the parameter and then needs `value` and `type`. `unit` is a `quantity` parameter's unit (spec 5 "Parameters", format 0.17), so a parameter can be a rate (`1/d`) or a physical setting; loading checks it as for a file (E152 where its dimension does not fit the place that uses it), and an edit that brings it into a file of an older minor raises the file to 0.17 (#530) |
+| `remove_parameter_field` | `id`, `field`; removes the parameter's `min`, `max` (#262) or `unit` (#530), which it must hold; `value` and `type` are not removed (E180) |
 | `remove_parameter` | `id`; E180 if referenced |
 | `set_experiment` | `id` and any experiment fields; a new `id` creates the experiment, and fields not given take the values of the `base` experiment of a new project (`length` 8 h, `warmup` 0 s, `replications` 30) |
 | `remove_experiment_field` | `id`, `field`; removes one of the fields `set_experiment` sets (`length`, `warmup`, `replications`, `seed`, `scenarios`, `confidence`, `record_interval`, `search`), which the experiment must hold; removing a required one fails the schema pass (E180) (#262) |
@@ -473,3 +473,4 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-12-15, a workbook's worksheet on the Data screen (#260, M21): "Screens" (Data and Experiment screens) shows a workbook's worksheet under "Read from", a choice of the worksheets its import or its refusal named, and reads the file again from the one chosen; it was read from the first worksheet only, or from one a script sent. Version 1.29.
 - 2026-12-15, a screen that fails (#535, M21): "Service rules" adds "A screen that fails": an error while a screen draws shows that screen's message with "Reload this screen", the rest of the interface working, and one outside a screen "The interface failed" with "Reload the interface"; such an error blanked the whole page. Version 1.30.
 - 2026-12-15, a gallery of the templates the interface can open (#442, review of PR #537; M23): `GET /v1/templates` and `GET /v1/templates/{tid}` add each template's model `domain`; Home's gallery lists only the `process` and `optimization` templates, since the Canvas cannot yet draw a system dynamics or agent model (#538; `docs/decisions/2026-12-15-gallery-shows-openable-domains.md`). Version 1.31.
+- 2026-12-15, a parameter's unit by edits (#530; M23, review of PR #529): "Model edits" gives `set_parameter` an optional `unit`, a `quantity` parameter's unit (spec 5 "Parameters"), and lets `remove_parameter_field` remove it, so edits, `edit_model` and the interface can make a rate parameter; an edit that brings a `unit` into an older file raises it to format 0.17. Version 1.32.
