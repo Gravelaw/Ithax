@@ -74,6 +74,7 @@ import {
 } from "./BlockNode";
 import { BusyContext, RevisionContext } from "./busy";
 import { ConnectDialog, DeleteDialog, type DeletePlan } from "./Dialogs";
+import { useFitOnce } from "./fitOnce";
 import {
   BLOCK_HEIGHT,
   BLOCK_WIDTH,
@@ -570,13 +571,12 @@ function ProcessCanvas({
   }, [nodes, focusAfter]);
 
   // On opening, the view fits the whole model once its blocks are measured.
-  const fitted = useRef(components(model).length === 0);
-  useEffect(() => {
-    if (fitted.current || nodes.length === 0 || nodes.some((node) => !node.measured)) return;
-    fitted.current = true;
-    const frame = requestAnimationFrame(() => void flow.fitView({ maxZoom: 1, padding: 0.15 }));
-    return () => cancelAnimationFrame(frame);
-  }, [nodes, flow]);
+  useFitOnce(
+    components(model).length === 0,
+    nodes.length > 0 && nodes.every((node) => node.measured),
+    nodes,
+    () => void flow.fitView({ maxZoom: 1, padding: 0.15 }),
+  );
 
   // Notices go after 8 seconds (or at the next one).
   useEffect(() => {
