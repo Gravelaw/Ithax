@@ -214,19 +214,33 @@ class ChainRun:
                 if self._cancelled:
                     run.cancel()
         if reused is None:
-            run.execute()
-            with self._mutex:
-                self._current = None
-            if run.state == "cancelled" or self._cancelled:
-                self._move("cancelled")
-                return "cancelled"
-            if run.state != "done":
-                error = dict((read_run_manifest(run.folder) or {}).get("error") or {})
-                error["message"] = f"Member {member!r} of the chain failed: " + str(
-                    error.get("message", "")
-                )
-                self._move("failed", error=error)
-                return "failed"
+            ended = self._execute(member, run)
+            if ended is not None:
+                return ended
+        return self._keep(member, run, values)
+
+    def _execute(self, member: str, run: MemberRun) -> JobState | None:
+        """Runs one member; the chain's final state when the member did not end ``done``."""
+        run.execute()
+        with self._mutex:
+            self._current = None
+        if run.state == "cancelled" or self._cancelled:
+            self._move("cancelled")
+            return "cancelled"
+        if run.state != "done":
+            error = dict((read_run_manifest(run.folder) or {}).get("error") or {})
+            error["message"] = f"Member {member!r} of the chain failed: " + str(
+                error.get("message", "")
+            )
+            self._move("failed", error=error)
+            return "failed"
+        return None
+
+    def _keep(
+        self, member: str, run: MemberRun, values: dict[str, dict[str, Any]]
+    ) -> JobState | None:
+        """Keeps a done member's results for the links from it; ``failed`` when a member
+        something feeds from has results that cannot be read."""
         try:
             values[member] = {
                 "run_id": run.run_id,
@@ -234,7 +248,6 @@ class ChainRun:
                 "summary": read_json_object_file(run.folder / SUMMARY_FILE),
             }
         except (OSError, ValueError):  # UnreadableJSON is a ValueError
-            # Only a member something feeds from needs its results; say which.
             if any(link.source == member for link in self._chain.links):
                 issue = _no_value(member, run.run_id, "its results cannot be read", "")
                 self._move("failed", error=issue.as_dict())
