@@ -30,7 +30,9 @@ an experiment with a `time_step` (spec 5); a `chain` needs `models` and `links`.
 ## Consequences
 
 - Spec 3 "Endpoints" notes give the three models.
-- MCP's `create_model` names the new domains in its text; no tool is added.
+- MCP's `create_model` names `system_dynamics` and `agent` in its text and its `domain` input;
+  no tool is added. It does not offer `chain`, whose members no tool can set yet (review of
+  #529; spec 4 1.14).
 
 ## Dependencies added
 

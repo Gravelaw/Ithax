@@ -1,6 +1,6 @@
 # Spec 4: Content, Learning and AI Access
 
-> Version 1.12 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.14 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 This spec covers what makes the tool usable by non-experts: ready-made templates, lessons, findings in plain language, and an MCP server so any assistant can build and run models.
 
@@ -363,3 +363,4 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-12-14, the edit kinds (#262, M21; review of PR #499): "Tools" (Inputs) no longer counts spec 3's edit kinds, which the removing edits made nineteen; `edits` is declared from spec 3's table, so the count was the table's. Version 1.10.
 - 2026-12-15, a last-edited time (#265, M21): `list_projects`, `create_model` and `rename_project` give `edited` too, when the model was last saved, `null` until it is saved after the project is made (spec 3 `GET /v1/projects`). Version 1.11.
 - 2026-12-15, plain words for an edit's paths (#264, M21): "Learn and Build modes" (The exercise) says a setting as "mean of service of till", and keeps the edit's own form as the tooltip; it was "till: service mean". Version 1.12.
+- 2026-12-15, new projects in spec 5's domains (#445; M23, review of PR #529): `create_model`'s description and its `domain` input name `system_dynamics` and `agent`, with their empty models. `chain` is not offered: the service takes it (spec 3), but no tool can yet set a chain's members, which `edit_model` does not reach. Version 1.14.
