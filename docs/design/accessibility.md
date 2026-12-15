@@ -87,7 +87,7 @@ Within the window, F6 and Shift+F6 cycle through the regions; Tab moves within a
 
 1. Navigation rail (arrow keys between screens; Enter opens one)
 2. Top bar: project name, save state, Undo, Redo, experiment picker, Run, the reason link
-3. Palette (Canvas screen): filter box, then block types by group
+3. Palette (Canvas screen): filter box, the Kind picker, the Order picker, then block types by group (or in one list, in the A to Z and most-used orders)
 4. Canvas: blocks in model order (the order of `components`), then connections in model order. Model order, not position, so the order is stable while blocks move
 5. Side panel: the selection's issues, then its fields from top to bottom
 6. Problems list

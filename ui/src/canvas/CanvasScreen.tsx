@@ -497,6 +497,14 @@ function ProcessCanvas({
   const [nodes, setNodes] = useState<CanvasNode[]>([]);
   const [edges, setEdges] = useState<Edge[]>([]);
   const [placing, setPlacing] = useState<string | null>(null);
+  // How many blocks of each type the model holds: the palette's "Most used" order.
+  const typeCounts = useMemo(() => {
+    const counts: Record<string, number> = record<number>();
+    for (const component of components(model)) {
+      counts[component.type] = (own<number>(counts, component.type) ?? 0) + 1;
+    }
+    return counts;
+  }, [model]);
   const [notice, setNotice] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<(DeletePlan & { edges: number[] }) | null>(null);
   const [connecting, setConnecting] = useState<string | null>(null);
@@ -1173,6 +1181,7 @@ function ProcessCanvas({
             <h1 className="visually-hidden">Canvas</h1>
             <Palette
               types={types}
+              counts={typeCounts}
               placing={placing}
               readOnly={readOnly}
               onPlace={setPlacing}

@@ -43,7 +43,7 @@ Every product detail traces to a spec. Where the specs were silent, the simplest
 - **Two clients adding at once.** If an assistant and the canvas both add `server_2`, the second write fails with 409 E181 (its `base_revision` is stale) or 400 E180 (duplicate id); the canvas reloads as in "External edits" and nothing is overwritten.
 - **Default settings.** `params` is `{}`. A setting with a default that `GET /v1/schema/components/{type}` declares is left out, since an absent setting takes its default (spec 1), and the side panel shows that default; a required setting with no default is left out too, so the new block shows an E122 error until it is filled in. This is correct behaviour, not a fault: the error tells the user what to fill in, and the block writes only what the model needs, so a model built on the canvas can equal a hand-written one (AKS-136). The side panel opens on the new block.
 - **After adding,** the new block is selected and has keyboard focus.
-- **Palette contents** come from `GET /v1/schema`: only block types the installed adapters provide are listed, in the three groups of `design-system.md` (flow, work, resource). A filter box at the top of the palette narrows the list by name.
+- **Palette contents** come from `GET /v1/schema`: only block types the installed adapters provide are listed, in the three groups of `design-system.md` (flow, work, resource). A filter box at the top of the palette narrows the list by name, id or description; "Kind" shows one group (All kinds, Flow, Work, Resources, Other); "Order" lists them by kind in their groups, A to Z, or most used in this model first (the count of each type's blocks, then by name), one list in the last two (#272; owner review choice 12).
 
 ## Connecting
 
@@ -204,6 +204,6 @@ Learn mode uses this same canvas and model file (spec 4 "Learn and Build modes")
 
 ## Out of scope for Phase 1
 
-Grouping, sub-models, copy and paste, comments on the canvas, alignment tools, inserting a block into an existing connection, delete-and-reconnect, and palette sorting and filtering by date, popularity or industry. None is required by spec 3, and grouping, sub-models and comments have no place in the model file. See `docs/research/spec-3-node-editor-patterns.md`.
+Grouping, sub-models, copy and paste, comments on the canvas, alignment tools, inserting a block into an existing connection, delete-and-reconnect, and palette sorting and filtering by date or industry (by kind, by text and by use in the model are built: #272). None is required by spec 3, and grouping, sub-models and comments have no place in the model file. See `docs/research/spec-3-node-editor-patterns.md`.
 
 Owner review (choice 6): these come after Phase 1, with **grouping and sub-models first in line**, because large models in the owner's target domains (airports, car plants, hospitals) need them to stay readable.
