@@ -145,6 +145,11 @@ describe("Learn mode on the Canvas", () => {
     expect(within(here).getByRole("list", { name: "The change" })).toHaveTextContent(
       "tills: 1 → 2",
     );
+    // The edit's own form stays in reach, as the place's tooltip (issue 264).
+    expect(within(here).getByText("tills", { selector: "li strong" })).toHaveAttribute(
+      "title",
+      "tills",
+    );
     const run = within(here).getByRole("button", { name: "Run the exercise" });
     expect(run).toHaveAttribute("aria-disabled", "true");
     expect(run).toHaveAccessibleDescription(MAKE_THE_CHANGE);

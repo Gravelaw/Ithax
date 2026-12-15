@@ -36,6 +36,7 @@ import {
   settingEdit,
   settingWords,
   shown,
+  singular,
   splitQuantity,
   TIME_UNITS,
   unitLabel,
@@ -239,7 +240,7 @@ function write(
   value: unknown | ((current: unknown) => unknown),
 ): void {
   ctx.actions.edit(
-    settingLabel(ctx.component.id, segments),
+    settingLabel(ctx.component, segments),
     settingPlan(ctx.component.id, segments, value),
   );
 }
@@ -247,7 +248,7 @@ function write(
 /** Clears the value at `segments`, if the model holds one. */
 function clear(ctx: FieldContext, segments: Segments): void {
   const id = ctx.component.id;
-  ctx.actions.edit(`clear ${settingWords(id, segments)}`, clearPlan(id, segments));
+  ctx.actions.edit(`clear ${settingWords(ctx.component, segments)}`, clearPlan(id, segments));
 }
 
 /** "Use parameter": a tick box and a picker of the model's parameters. */
@@ -372,7 +373,7 @@ function ValueField({
   };
   const unlink = () => {
     const id = ctx.component.id;
-    ctx.actions.edit(`set ${id}${pointer(segments)}`, (model) => {
+    ctx.actions.edit(settingLabel(ctx.component, segments), (model) => {
       const component = componentIn(model, id);
       if (component === undefined) return null;
       const current = paramOf(valueAt(component.params, segments));
@@ -519,7 +520,7 @@ function TryChange({
       tried: tried ?? shown(current),
     };
     void actions
-      .send(`try a change to ${settingWords(ctx.component.id, segments)}`, (model) =>
+      .send(`try a change to ${settingWords(ctx.component, segments)}`, (model) =>
         tryChangeEdits(model, plan),
       )
       .then((result) => {
@@ -906,7 +907,7 @@ function RowsField({
   const one = singular(name);
   const add = () => {
     const id = ctx.component.id;
-    ctx.actions.edit(`add to ${id}${pointer(segments)}`, (model) => {
+    ctx.actions.edit(`add to ${settingWords(ctx.component, segments)}`, (model) => {
       const component = componentIn(model, id);
       if (component === undefined) return null;
       return Array.isArray(valueAt(component.params, segments))
@@ -959,10 +960,6 @@ function RowsField({
 }
 
 /** A list's name for one of its rows: "Pieces" → "Piece", "Shifts" → "Shift". */
-function singular(name: string): string {
-  return name.endsWith("s") && name.length > 1 ? name.slice(0, -1) : name;
-}
-
 /** An object with fixed fields (a source's `arrival_rate`, issue 352): one field per key. */
 function GroupField({
   ctx,

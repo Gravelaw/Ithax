@@ -198,23 +198,40 @@ export function countsText(issues: Issue[]): string {
     .join(", ");
 }
 
+/** One of a list's entries named in the singular: "pieces" "piece", "classes" "class". */
+export function singular(name: string): string {
+  if (name.length > 3 && name.endsWith("ies")) return `${name.slice(0, -3)}y`;
+  if (/(s|x|z|ch|sh)es$/.test(name)) return name.slice(0, -2);
+  return name.endsWith("s") && name.length > 1 ? name.slice(0, -1) : name;
+}
+
 /**
- * A block's setting in plain words, not a JSON pointer (issue 264, M10-53): its parts from the
- * innermost out, joined by "of" and ending in the block, as "mean of service of till"; a
- * list entry by its place, "capacity of shift 1 of shifts". The pointer stays available as
- * `pointer(segments)`.
+ * A place in `root` in plain words, not a JSON pointer (issue 264, M10-53): its parts from
+ * the innermost out, joined by "of", as "mean of service". The first part, a setting's
+ * name, is in words; an entry of a list `root` holds by its place, "capacity of shift 1";
+ * any other key as written, since a user may have named it ("2 of parts"). The pointer
+ * stays `pointer(segments)`.
  */
-export function settingWords(id: string, segments: readonly (string | number)[]): string {
+export function placeWords(root: unknown, segments: readonly (string | number)[]): string {
   const parts: string[] = [];
+  let here = root;
   segments.forEach((segment, at) => {
     const text = String(segment);
     const list = parts.at(-1);
-    if (at > 0 && /^\d+$/.test(text) && list !== undefined) {
-      parts[parts.length - 1] =
-        `${list.endsWith("s") ? list.slice(0, -1) : list} ${Number(text) + 1}`;
-    } else parts.push(text.replaceAll("_", " "));
+    if (Array.isArray(here) && list !== undefined && /^\d+$/.test(text)) {
+      parts[parts.length - 1] = `${singular(list)} ${Number(text) + 1}`;
+    } else parts.push(at === 0 ? text.replace(/_/g, " ") : text);
+    here = valueAt(here, [segment]);
   });
-  return [...parts.reverse(), id].join(" of ");
+  return parts.reverse().join(" of ");
+}
+
+/** A block's setting in plain words, ending in the block: "mean of service of till". */
+export function settingWords(
+  component: { id: string; params?: unknown },
+  segments: readonly (string | number)[],
+): string {
+  return `${placeWords(component.params, segments)} of ${component.id}`;
 }
 
 /** JSON Pointer tokens (RFC 6901). */

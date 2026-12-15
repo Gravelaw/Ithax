@@ -137,7 +137,7 @@ describe("the exercise's change", () => {
     const setting: Edit[] = [{ edit: "set_setting", id: "till", path: "/service", value: service }];
     expect(changeRows(model, setting)).toEqual([
       {
-        where: "Service of till",
+        where: "service of till",
         raw: "till/service",
         now: { dist: "exponential", mean: "1.5 min" },
         to: service,
@@ -180,7 +180,21 @@ describe("the exercise's change", () => {
     const deep: Edit[] = [
       { edit: "set_setting", id: "till", path: "/service/mean", value: "1 min" },
     ];
-    expect(changeRows(coffeeShop(), deep)[0]?.where).toBe("Mean of service of till");
+    expect(changeRows(coffeeShop(), deep)[0]?.where).toBe("mean of service of till");
+    // A key a user named stays as written; a list entry is named by its place (issue 264).
+    const model = coffeeShop();
+    model.components?.push(
+      { id: "assemble_1", type: "assemble", params: { parts: { "2": 1, widget_a: 3 } } },
+      { id: "rota", type: "server", params: { shifts: [{ capacity: 1 }] } },
+    );
+    const where = (id: string, path: string) =>
+      changeRows(model, [{ edit: "set_setting", id, path, value: 2 }])[0];
+    expect(where("assemble_1", "/parts/2")).toMatchObject({
+      where: "2 of parts of assemble_1",
+      raw: "assemble_1/parts/2",
+    });
+    expect(where("assemble_1", "/parts/widget_a")?.where).toBe("widget_a of parts of assemble_1");
+    expect(where("rota", "/shifts/0/capacity")?.where).toBe("capacity of shift 1 of rota");
   });
 
   it("cannot tell for another kind of edit", () => {

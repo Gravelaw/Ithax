@@ -190,17 +190,9 @@ function readEdit(model: Model, edit: Edit): { pairs: ChangeRow[] } | null {
     const path = String(fields.path);
     const found = components(model).find((item) => item.id === id);
     const now = found === undefined ? undefined : valueAt(found.params, segments(path));
-    const where = settingWords(id, segments(path));
-    return {
-      pairs: [
-        {
-          where: where.charAt(0).toUpperCase() + where.slice(1),
-          raw: `${id}${path}`,
-          now,
-          to: fields.value,
-        },
-      ],
-    };
+    // Not capitalised: the first part may be a key a user named (review of pull request 521).
+    const where = settingWords(found ?? { id }, segments(path));
+    return { pairs: [{ where, raw: `${id}${path}`, now, to: fields.value }] };
   }
   if (edit.edit === "set_path") {
     const path = String(fields.path);

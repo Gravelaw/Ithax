@@ -13,6 +13,7 @@ import {
   moveEdit,
   nextId,
   paramOf,
+  placeWords,
   pointer,
   portsOf,
   positionOf,
@@ -22,6 +23,7 @@ import {
   settingEdit,
   settingWords,
   shown,
+  singular,
   splitEnd,
   splitQuantity,
   typeLine,
@@ -30,6 +32,7 @@ import {
   valueAt,
   words,
 } from "./model";
+import { settingLabel } from "./plans";
 
 const types = componentTypes as Record<string, import("../api/types").ComponentType>;
 
@@ -258,15 +261,44 @@ describe("building setting edits", () => {
 
 describe("a setting in plain words (issue 264)", () => {
   it("names the parts from the innermost out, ending in the block", () => {
-    expect(settingWords("nurses", ["capacity"])).toBe("capacity of nurses");
-    expect(settingWords("breakdown", ["time_to_repair", "mean"])).toBe(
+    expect(settingWords({ id: "nurses", params: { capacity: 2 } }, ["capacity"])).toBe(
+      "capacity of nurses",
+    );
+    const breakdown = { id: "breakdown", params: { time_to_repair: { mean: "1 min" } } };
+    expect(settingWords(breakdown, ["time_to_repair", "mean"])).toBe(
       "mean of time to repair of breakdown",
     );
-    expect(settingWords("shifts", ["shifts", 2, "capacity"])).toBe("capacity of shift 3 of shifts");
-    expect(settingWords("rota", ["shifts", "0"])).toBe("shift 1 of rota");
-    // A first part that is a number is a name, not a place in a list.
-    expect(settingWords("table", ["2024"])).toBe("2024 of table");
-    // The pointer is still there for whoever needs it.
-    expect(pointer(["time_to_repair", "mean"])).toBe("/time_to_repair/mean");
+  });
+
+  it("names a list's entry by its place, from the value the block holds", () => {
+    const rota = { id: "rota", params: { shifts: [{ capacity: 1 }, { capacity: 2 }] } };
+    expect(settingWords(rota, ["shifts", 1, "capacity"])).toBe("capacity of shift 2 of rota");
+    expect(settingWords(rota, ["shifts", "0"])).toBe("shift 1 of rota");
+    const classes = { id: "q", params: { classes: [{}], probabilities: [0.5] } };
+    expect(settingWords(classes, ["classes", 0])).toBe("class 1 of q");
+    expect(settingWords(classes, ["probabilities", 0])).toBe("probability 1 of q");
+  });
+
+  it("keeps a key a user named as written, digits and underscores too", () => {
+    const assemble = { id: "assemble_1", params: { parts: { "2": 1, widget_a: 3 } } };
+    expect(settingWords(assemble, ["parts", "2"])).toBe("2 of parts of assemble_1");
+    expect(settingWords(assemble, ["parts", "widget_a"])).toBe("widget_a of parts of assemble_1");
+    // Nothing held yet: a digit is a key as written, not a place.
+    expect(settingWords({ id: "a" }, ["parts", "2"])).toBe("2 of parts of a");
+    expect(placeWords({ weights: { fast_lane: 1 } }, ["weights", "fast_lane"])).toBe(
+      "fast_lane of weights",
+    );
+  });
+
+  it("puts a list's name in the singular", () => {
+    expect(
+      ["pieces", "classes", "probabilities", "boxes", "matches", "weights", "s"].map(singular),
+    ).toEqual(["piece", "class", "probability", "box", "match", "weight", "s"]);
+  });
+
+  it("names a setting's Undo step in words, the pointer kept for whoever needs it", () => {
+    const till = { id: "till", params: { service: { mean: "1 min" } } };
+    expect(settingLabel(till, ["service", "mean"])).toBe("set mean of service of till");
+    expect(pointer(["service", "mean"])).toBe("/service/mean");
   });
 });

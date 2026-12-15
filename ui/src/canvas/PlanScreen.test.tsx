@@ -633,7 +633,7 @@ describe("names Object.prototype also has (review of PR #46)", () => {
     });
     act(() => fake.sockets[0]?.emit({ type: "model", revision: service.revision, client: "mcp" }));
     const list = await screen.findByRole("region", { name: "1 change to review" });
-    expect(list).toHaveTextContent("Changed: the goal (linear constructor: (none) → 7)");
+    expect(list).toHaveTextContent("Changed: the goal (constructor of linear: (none) → 7)");
     await user.click(within(list).getByRole("button", { name: "Reject the change to the goal" }));
     await settled(toolbar);
     expect((service.model.objective as { linear: object }).linear).toEqual({ toString: 3 });
