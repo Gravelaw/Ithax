@@ -1,27 +1,105 @@
 /**
  * The palette (`docs/design/canvas-interactions.md` "Adding a block"): the block types the
  * installed adapters provide (`GET /v1/schema`), in the three groups of the design system,
- * with a filter box. A type is added by dragging it onto the canvas; by clicking it and then
- * the canvas (Escape cancels); or from the keyboard with Enter, at the centre of the view.
+ * with a filter box that reads names and descriptions, a filter by kind, and an order: by
+ * kind, A to Z, or the most used in this model first (issue 272; the M9 design review,
+ * choice 12). A type is added by dragging it onto the canvas; by clicking it and then the
+ * canvas (Escape cancels); or from the keyboard with Enter, at the centre of the view.
  */
 import type { DragEvent } from "react";
 import { useState } from "react";
 import type { ComponentType } from "../api/types";
 import { iconOf } from "./BlockNode";
 import { lock, useBusy } from "./busy";
-import { categoryOf, GROUPS, typeName } from "./model";
+import { type Category, categoryOf, GROUPS, typeName } from "./model";
 import { own } from "./own";
 
 export const BLOCK_MIME = "application/x-ithax-block";
 
+/** The palette's order: in the design system's groups, by name, or most used first. */
+export type PaletteOrder = "kind" | "name" | "used";
+
+export const ORDERS: readonly { value: PaletteOrder; label: string }[] = [
+  { value: "kind", label: "By kind" },
+  { value: "name", label: "A to Z" },
+  { value: "used", label: "Most used in this model" },
+];
+
+export const KINDS: readonly { value: Category | "all"; label: string }[] = [
+  { value: "all", label: "All kinds" },
+  ...GROUPS.map((group) => ({ value: group.category, label: group.label })),
+  { value: "other", label: "Other" },
+];
+
+export interface PaletteGroup {
+  category: Category | "all";
+  label: string;
+  types: string[];
+}
+
+/**
+ * The palette's groups: the process types of `types`, those whose name, id or description
+ * holds `filter` and whose kind is `kind`, in `order`. By kind they are the design system's
+ * groups (and "Other"); otherwise one list, by name, or by how many blocks of each type
+ * `counts` says the model holds, most first, then by name.
+ */
+export function paletteGroups(
+  types: Record<string, ComponentType>,
+  options: {
+    filter: string;
+    kind: Category | "all";
+    order: PaletteOrder;
+    counts: Readonly<Record<string, number>>;
+  },
+): PaletteGroup[] {
+  const wanted = options.filter.trim().toLowerCase();
+  const fits = (type: string) => {
+    const description = own<{ description?: string }>(types, type)?.description ?? "";
+    return (
+      (options.kind === "all" || categoryOf(type) === options.kind) &&
+      (wanted === "" ||
+        type.includes(wanted) ||
+        typeName(type).toLowerCase().includes(wanted) ||
+        description.toLowerCase().includes(wanted))
+    );
+  };
+  const known = Object.keys(types).filter(
+    (type) => own<{ domain: string }>(types, type)?.domain === "process" && fits(type),
+  );
+  const byName = (a: string, b: string) => typeName(a).localeCompare(typeName(b));
+  if (options.order !== "kind") {
+    const used = (type: string) => own<number>(options.counts, type) ?? 0;
+    const sorted = [...known].sort((a, b) =>
+      options.order === "used" ? used(b) - used(a) || byName(a, b) : byName(a, b),
+    );
+    const label = ORDERS.find((order) => order.value === options.order)?.label ?? "";
+    return sorted.length === 0 ? [] : [{ category: "all", label, types: sorted }];
+  }
+  return [
+    ...GROUPS.map((group) => ({
+      category: group.category,
+      label: group.label,
+      types: group.types.filter((type) => known.includes(type)),
+    })),
+    {
+      category: "other" as const,
+      label: "Other",
+      types: known.filter((type) => categoryOf(type) === "other"),
+    },
+  ].filter((group) => group.types.length > 0);
+}
+
 export function Palette({
   types,
+  counts,
   placing,
   readOnly,
   onPlace,
   onAdd,
 }: {
   types: Record<string, ComponentType>;
+  /** How many blocks of each type the model holds, for "Most used in this model". */
+  counts: Readonly<Record<string, number>>;
   placing: string | null;
   readOnly: boolean;
   /** Click: start (or stop) placing this type with the next click on the canvas. */
@@ -31,29 +109,9 @@ export function Palette({
 }) {
   const busy = useBusy();
   const [filter, setFilter] = useState("");
-  const wanted = filter.trim().toLowerCase();
-  const known = Object.keys(types).filter(
-    (type) => own<{ domain: string }>(types, type)?.domain === "process",
-  );
-  const groups = [
-    ...GROUPS.map((group) => ({
-      ...group,
-      types: group.types.filter((type) => known.includes(type)),
-    })),
-    {
-      category: "other",
-      label: "Other",
-      types: known.filter((type) => categoryOf(type) === "other"),
-    },
-  ]
-    .map((group) => ({
-      ...group,
-      types: group.types.filter(
-        (type) =>
-          wanted === "" || type.includes(wanted) || typeName(type).toLowerCase().includes(wanted),
-      ),
-    }))
-    .filter((group) => group.types.length > 0);
+  const [kind, setKind] = useState<Category | "all">("all");
+  const [order, setOrder] = useState<PaletteOrder>("kind");
+  const groups = paletteGroups(types, { filter, kind, order, counts });
 
   const start = (event: DragEvent<HTMLButtonElement>, type: string) => {
     event.dataTransfer.setData(BLOCK_MIME, type);
@@ -81,6 +139,44 @@ export function Palette({
         value={filter}
         onChange={(event) => setFilter(event.target.value)}
       />
+      <div className="palette-choices">
+        <label className="small" htmlFor="palette-kind">
+          Kind
+        </label>
+        <select
+          id="palette-kind"
+          className="palette-filter"
+          value={kind}
+          onChange={(event) => setKind(event.target.value as Category | "all")}
+        >
+          {KINDS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+        <label className="small" htmlFor="palette-order">
+          Order
+        </label>
+        <select
+          id="palette-order"
+          className="palette-filter"
+          value={order}
+          onChange={(event) => setOrder(event.target.value as PaletteOrder)}
+        >
+          {ORDERS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </div>
+      {groups.length === 0 ? (
+        // A status, so a filter or a kind that empties the list is announced (WCAG 4.1.3).
+        <p className="hint" role="status">
+          No block matches.
+        </p>
+      ) : null}
       {placing !== null ? (
         <p className="hint" role="status">
           Click the canvas to place {placing}. Escape cancels.

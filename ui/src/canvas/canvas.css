@@ -182,6 +182,13 @@
   font: inherit;
 }
 
+.palette-choices {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
 .palette-group {
   margin: var(--space-3) 0 var(--space-1);
   color: var(--color-text-muted);
