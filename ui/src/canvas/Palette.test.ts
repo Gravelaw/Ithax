@@ -32,6 +32,10 @@ describe("the palette's groups", () => {
     // The store's description speaks of stock; its name does not.
     expect(shown({ filter: "stock" }).flatMap(([, types]) => types)).toContain("store");
     expect(shown({ filter: "nothing like it" })).toEqual([]);
+    // In a single list too, and the query's spaces do not count.
+    expect(shown({ filter: "nothing like it", order: "name" })).toEqual([]);
+    expect(shown({ filter: "nothing like it", order: "used" })).toEqual([]);
+    expect(shown({ filter: "  pool  " })).toEqual(shown({ filter: "pool" }));
   });
 
   it("sorts A to Z, and most used in this model first", () => {

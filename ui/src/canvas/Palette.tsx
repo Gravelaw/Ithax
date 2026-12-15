@@ -171,7 +171,12 @@ export function Palette({
           ))}
         </select>
       </div>
-      {groups.length === 0 ? <p className="hint">No block matches.</p> : null}
+      {groups.length === 0 ? (
+        // A status, so a filter or a kind that empties the list is announced (WCAG 4.1.3).
+        <p className="hint" role="status">
+          No block matches.
+        </p>
+      ) : null}
       {placing !== null ? (
         <p className="hint" role="status">
           Click the canvas to place {placing}. Escape cancels.

@@ -25,7 +25,8 @@ test("the palette filters by text and by kind, and sorts", async ({ page, servic
   await page.getByRole("searchbox", { name: "Filter blocks" }).fill("pool");
   await expect(items(page)).toHaveText(["Resource pool", "Schedule"]);
   await page.getByRole("searchbox", { name: "Filter blocks" }).fill("nothing like it");
-  await expect(palette(page).getByText("No block matches.")).toBeVisible();
+  // Announced as a status (WCAG 4.1.3), not only shown.
+  await expect(palette(page).getByRole("status")).toHaveText("No block matches.");
   await page.getByRole("searchbox", { name: "Filter blocks" }).fill("");
   await page.getByLabel("Kind").selectOption({ label: "All kinds" });
 
