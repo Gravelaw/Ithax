@@ -18,7 +18,7 @@ function sources(folder: string): string[] {
 }
 
 /** Each template literal of `text` that holds a space and calls `pointer(`. */
-export function pointerProse(text: string): string[] {
+function pointerProse(text: string): string[] {
   return [...text.matchAll(/`[^`]*`/g)]
     .map(([literal]) => literal)
     .filter((literal) => /\s/.test(literal) && /\$\{[^}]*\bpointer\(/.test(literal));
