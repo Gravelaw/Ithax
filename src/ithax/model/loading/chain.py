@@ -47,18 +47,7 @@ def load_chain(
 ) -> LoadResult:
     """The chain ``document`` (it passed the schema pass), loading each member with
     ``load_member``."""
-    issues: list[Issue] = []
-    if not document["models"]:
-        # W204 as for a process model with no blocks: a new chain project starts empty,
-        # and a run of it has nothing to run (review of #529).
-        issues.append(
-            _issue(
-                "W204",
-                ("models",),
-                "The chain has no models: 'models' is empty, so a run has nothing to run.",
-                "Add the chain's member models and the links between them.",
-            )
-        )
+    issues: list[Issue] = _empty_issues(document["models"])
     members: list[ChainMember] = []
     for index, raw in enumerate(document["models"]):
         at = ("models", index)
@@ -104,6 +93,21 @@ def load_chain(
         chain=Chain(tuple(members), tuple(links), order),
     )
     return LoadResult(model, tuple(issues))
+
+
+def _empty_issues(models: Sequence[object]) -> list[Issue]:
+    """W204 as for a process model with no blocks: a new chain project starts with no
+    models, and a run of it has nothing to run (review of #529)."""
+    if models:
+        return []
+    return [
+        _issue(
+            "W204",
+            ("models",),
+            "The chain has no models: 'models' is empty, so a run has nothing to run.",
+            "Add the chain's member models and the links between them.",
+        )
+    ]
 
 
 def in_member(issue: Issue, index: int) -> Issue:
