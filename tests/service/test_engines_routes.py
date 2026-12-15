@@ -178,3 +178,12 @@ def test_a_type_two_adapters_declare_is_described_once_by_the_first() -> None:
     schema = composed_schema(doubled)
     assert list(schema[COMPONENT_TYPES_KEY]) == list(PROCESS_TYPES)
     assert {entry["engine"] for entry in schema[COMPONENT_TYPES_KEY].values()} == {"another"}
+
+
+def test_a_population_names_the_setting_its_measures_come_from(client: TestClient) -> None:
+    """#503: a population's measures are its states with the stepped statistics, so the
+    schema serves ``metrics_from``; a type whose measures are fixed serves ``null``."""
+    population = client.get("/v1/schema/components/population").json()
+    assert population["metrics_from"] == "states"
+    assert population["metrics"] == []
+    assert client.get("/v1/schema/components/server").json()["metrics_from"] is None

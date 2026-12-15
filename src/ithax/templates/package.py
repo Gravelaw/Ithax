@@ -22,7 +22,7 @@ from typing import Any
 
 from ithax.engines.adapter import EngineAdapter
 from ithax.engines.registry import installed_adapters
-from ithax.model.catalogue import MODEL_METRICS, BlockType
+from ithax.model.catalogue import BlockType, component_metrics, whole_model_metrics
 from ithax.model.edits import apply_edits
 from ithax.model.issues import Issue, pointer
 from ithax.model.loading import load_document, load_text
@@ -136,10 +136,11 @@ def package_folders(root: Path) -> list[Path]:
 
 
 def model_metrics(model: Model, experiment: str | None) -> frozenset[str]:
-    """Every metric name a run of ``model`` reports, as ``expected.json`` names it: the
-    process metrics of spec 1 "Metric names" (each component's measures and
-    ``model.wip.mean``) and ``search.best.<variable>`` when ``experiment`` has a search;
-    for an optimization model ``objective`` and ``variables.<id>``."""
+    """Every metric name a run of ``model`` reports, as ``expected.json`` names it: each
+    component's measures (spec 1 "Metric names"; a population's per state, spec 5), the
+    whole model's (``model.wip.mean``, a process model's only, as validation reads them)
+    and ``search.best.<variable>`` when ``experiment`` has a search; for an optimization
+    model ``objective`` and ``variables.<id>``."""
     if model.program is not None:
         names = {f"variables.{variable.id}" for variable in model.program.variables}
         return frozenset({"objective", *names})
@@ -148,8 +149,8 @@ def model_metrics(model: Model, experiment: str | None) -> frozenset[str]:
         f"{component.id}.{measure}"
         for component in model.components
         if component.type in types
-        for measure in types[component.type].metrics
-    } | {f"model.{measure}" for measure in MODEL_METRICS}
+        for measure in component_metrics(types[component.type], component.settings)
+    } | {f"model.{measure}" for measure in whole_model_metrics(model.domain)}
     search = next((item.search for item in model.experiments if item.id == experiment), None)
     if search is not None:
         metrics |= {f"search.best.{name}" for name in search.variables}

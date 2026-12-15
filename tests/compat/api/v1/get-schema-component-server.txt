@@ -4,8 +4,10 @@ $.domain string
 $.engine string
 $.inputs array
 $.inputs[] string
+$.inputs_from null
 $.metrics array
 $.metrics[] string
+$.metrics_from null
 $.outputs array
 $.outputs[] string
 $.outputs_from null
@@ -22,4 +24,6 @@ $.settings[].name string
 $.settings[].refers_to array
 $.settings[].refers_to[] string
 $.settings[].required boolean
+$.settings[].required_when array
+$.settings[].required_when[] string
 $.type string

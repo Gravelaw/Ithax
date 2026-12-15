@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from ithax.model.catalogue import whole_model_metrics
 from ithax.model.loading import load_document
 from ithax.templates import load_package, package_folders
 from ithax.templates.package import model_metrics
@@ -510,3 +511,28 @@ def test_the_package_folders_are_the_subfolders_not_starting_with_a_dot(tmp_path
         (tmp_path / name).mkdir()
     (tmp_path / "README.md").write_text("x", encoding="utf-8")
     assert [folder.name for folder in package_folders(tmp_path)] == ["a", "b"]
+
+
+def test_a_population_reports_a_measure_per_state() -> None:
+    """#503: ``model_metrics`` read only a type's fixed measures, so an agent model's
+    ``<population>.<state>`` metrics were missing."""
+    sir = json.loads((ROOT / "benchmarks" / "spec_5" / "sir_agents" / "model.json").read_text())
+    model = load_document(sir).model
+    assert model is not None
+    stats = ("final", "mean", "max", "min", "time_of_max")
+    states = ("susceptible", "infected", "recovered")
+    assert model_metrics(model, "base") == {
+        f"people.{state}.{stat}" for state in states for stat in stats
+    }
+
+
+def test_only_a_process_model_reports_the_whole_model_metrics() -> None:
+    """Review of #518: ``model.wip.mean`` was named for every domain but optimization,
+    though only the process engine reports it and validation takes it only there."""
+    for case in ("spec_5/sir_agents", "spec_5/sir_system_dynamics"):
+        document = json.loads((ROOT / "benchmarks" / case / "model.json").read_text())
+        model = load_document(document).model
+        assert model is not None
+        assert not any(name.startswith("model.") for name in model_metrics(model, "base"))
+    assert whole_model_metrics("process") == ("wip.mean",)
+    assert whole_model_metrics("agent") == whole_model_metrics("system_dynamics") == ()

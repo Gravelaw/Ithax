@@ -62,6 +62,7 @@ __all__ = [
     "SettingSpec",
     "component_metrics",
     "output_ports",
+    "whole_model_metrics",
 ]
 
 # Spec 1 "Top-level keys": the values of `domain`; spec 5 adds the stepped domains (#437).
@@ -721,6 +722,12 @@ assert len(ALL_TYPES) == sum(map(len, COMPONENT_TYPES.values())), "a type name i
 
 # Spec 2 "Statistic definitions": metrics of the whole model, named `model.<metric>`.
 MODEL_METRICS: tuple[str, ...] = ("wip.mean",)
+
+
+def whole_model_metrics(domain: object) -> tuple[str, ...]:
+    """The `model.<metric>` measures a model of ``domain`` reports: spec 2's, so a
+    ``process`` model's only; no other engine reports one (review of PRs #456, #518)."""
+    return MODEL_METRICS if domain == "process" else ()
 
 
 class MeasureKind(Enum):

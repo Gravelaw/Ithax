@@ -80,6 +80,11 @@ $.summary.scenarios.default.metrics.till.queue_length.mean.half_width number
 $.summary.scenarios.default.metrics.till.queue_length.mean.mean number
 $.summary.scenarios.default.metrics.till.queue_length.mean.n number
 $.summary.scenarios.default.metrics.till.queue_length.mean.unit string
+$.summary.scenarios.default.metrics.till.reneged object
+$.summary.scenarios.default.metrics.till.reneged.half_width number
+$.summary.scenarios.default.metrics.till.reneged.mean number
+$.summary.scenarios.default.metrics.till.reneged.n number
+$.summary.scenarios.default.metrics.till.reneged.unit string
 $.summary.scenarios.default.metrics.till.scheduled_fraction object
 $.summary.scenarios.default.metrics.till.scheduled_fraction.half_width number
 $.summary.scenarios.default.metrics.till.scheduled_fraction.mean number
