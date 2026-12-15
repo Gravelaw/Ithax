@@ -1,6 +1,6 @@
 # Spec 3: Desktop Application
 
-> Version 1.31 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.32 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 The app is two programs: an engine service that does all the work, and an interface that talks to it only through an API. That split is what lets a Windows interface drive Linux engines.
 
@@ -470,4 +470,4 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-12-15, chain runs (#444; M23): `POST .../runs` starts a chain run for a chain file, with neither `experiment_id` nor `target`; its members are listed as the project's runs; a run as the run endpoints show it adds `chain`. On review of PR #525: the chain run's progress gives the share of members done and names the member running; each member reads the project's data when it is made, in the project's hold, with its host checked outside it; cancelling a member's own id is 409 with E188 naming its chain run. Version 1.27.
 - 2026-12-15, projects in spec 5's domains (#445; M23): `POST /v1/projects` takes `system_dynamics`, `agent` and `chain`, each with an empty model: a system dynamics or agent model with one experiment `base` in days, which loads with no issue, or a chain with no models and no links, which loads with W204 at `/models`. Version 1.28.
 - 2026-12-15, a workbook's worksheet on the Data screen (#260, M21): "Screens" (Data and Experiment screens) shows a workbook's worksheet under "Read from", a choice of the worksheets its import or its refusal named, and reads the file again from the one chosen; it was read from the first worksheet only, or from one a script sent. Version 1.29.
-- 2026-12-15, Parquet data files (#117, M21; D6): "Endpoints" (the data notes) takes a `.parquet` file, `format` `parquet`, read as the notes say, and the Data screen imports one; the import took CSV and Excel files only. Version 1.31.
+- 2026-12-15, Parquet data files (#117, M21; D6): "Endpoints" (the data notes) takes a `.parquet` file, `format` `parquet`, read as the notes say, and the Data screen imports one; the import took CSV and Excel files only. Version 1.32.
