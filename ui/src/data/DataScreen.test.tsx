@@ -19,6 +19,7 @@ import {
   columnFits,
   DataScreen,
   targetsOf,
+  usedText,
   usedValue,
   WAITING_QUESTION,
   WAITING_WARNING,
@@ -785,6 +786,16 @@ describe("Use for", () => {
     expect(usedValue("fitted", FIT, null)).toBeNull();
   });
 
+  it("says what it set with a key the user named as written (review of PR 521)", () => {
+    const target = { id: "arrivals", setting: "service_time of attributes" };
+    expect(usedText(target, "exponential, mean 2.0 min")).toBe(
+      "Set service_time of attributes of arrivals to exponential, mean 2.0 min.",
+    );
+    expect(usedText(target, { column: "minutes" })).toBe(
+      "Set service_time of attributes of arrivals to use the data of minutes as it is.",
+    );
+  });
+
   it("offers a column without a unit to a source's attribute and a minutes column to a time (PR 402)", () => {
     const model = coffeeShop();
     model.components?.push({
@@ -799,6 +810,9 @@ describe("Use for", () => {
     const fitting = (unit: string | null) =>
       targets.filter((item) => columnFits(item, unit)).map((item) => item.key);
     expect(fitting(null)).toEqual(["tagged/attributes/kind"]);
+    // A key the user named keeps its form, in the picker and in the notice (review of PR 521).
+    const attribute = targets.find((item) => item.key === "tagged/attributes/kind");
+    expect(attribute?.setting).toBe("kind of attributes");
     expect(fitting("min")).toContain("till/service");
     expect(fitting("min")).not.toContain("tagged/attributes/kind");
   });
@@ -852,7 +866,7 @@ describe("Use for", () => {
     });
     // A nested setting in words, its parts from the innermost out (issue 264).
     expect(
-      screen.getByText("Duration of preventive of wear is now exponential, mean 2.0 min."),
+      screen.getByText("Set duration of preventive of wear to exponential, mean 2.0 min."),
     ).toBeVisible();
     expect(
       within(rendered.toolbar).getByRole("button", {
@@ -888,7 +902,7 @@ describe("Use for", () => {
       mean: "2.0 min",
     });
     expect(
-      screen.getByText("Interarrival of arrivals is now exponential, mean 2.0 min."),
+      screen.getByText("Set interarrival of arrivals to exponential, mean 2.0 min."),
     ).toBeVisible();
     // The form went with the model it was filled against.
     expect(screen.getByRole("combobox", { name: "Block setting" })).toHaveValue("");
@@ -919,7 +933,7 @@ describe("Use for", () => {
       data: { file: "times.csv", column: "minutes" },
     });
     expect(
-      screen.getByText("Service of till now uses the data of minutes as it is."),
+      screen.getByText("Set service of till to use the data of minutes as it is."),
     ).toBeVisible();
     // Its Undo step names the setting in words, not a path (issue 264).
     expect(

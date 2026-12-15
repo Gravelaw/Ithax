@@ -60,7 +60,6 @@ import {
   placeWords,
   settingEdit,
   TIME_UNITS,
-  words,
 } from "../canvas/model";
 import { own } from "../canvas/own";
 import { FieldIssues } from "../canvas/SettingFields";
@@ -126,6 +125,20 @@ export function targetsOf(model: Model, types: Record<string, ComponentType>): T
     }
   }
   return found;
+}
+
+/**
+ * The notice of "Use for": `column` the data used as it is, or `distribution` in words. Led
+ * by a verb, so a key a user named keeps its form (review of pull request 521).
+ */
+export function usedText(
+  target: Pick<Target, "id" | "setting">,
+  used: { column: string } | string,
+): string {
+  const place = `${target.setting} of ${target.id}`;
+  return typeof used === "string"
+    ? `Set ${place} to ${used}.`
+    : `Set ${place} to use the data of ${used.column} as it is.`;
 }
 
 /** What "Use for" writes: the candidate, or the column itself as `empirical` `data`. */
@@ -1108,9 +1121,7 @@ function UseFor({
         if (result?.kind !== "ok") return;
         setApplied({ id, path });
         writes.say(
-          choice === "data"
-            ? `${words(setting)} of ${id} now uses the data of ${fit.column} as it is.`
-            : `${words(setting)} of ${id} is now ${fieldsTextOf(value)}.`,
+          usedText(target, choice === "data" ? { column: fit.column } : fieldsTextOf(value)),
         );
       });
   };

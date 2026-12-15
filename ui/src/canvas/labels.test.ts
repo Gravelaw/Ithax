@@ -59,7 +59,12 @@ function pieces(code: string, start = 0, inPart = false): { found: Piece[]; end:
   const atExpression = (operators: string) => {
     const before = recent.trimEnd();
     const last = before.at(-1);
-    return last === undefined || operators.includes(last) || KEYWORDS.test(before);
+    return (
+      last === undefined ||
+      operators.includes(last) ||
+      before.endsWith("=>") ||
+      KEYWORDS.test(before)
+    );
   };
   // bound: each turn moves `at` forward by at least one character.
   while (at < code.length) {
@@ -86,18 +91,26 @@ function pieces(code: string, start = 0, inPart = false): { found: Piece[]; end:
       plain += "/re/";
       seen("0");
     } else if ((here === '"' || here === "'") && atExpression(`${OPERATORS}<`)) {
-      // A quoted text; elsewhere (JSX text, "This step's") a quote is a letter.
-      flush();
+      // A quoted text; elsewhere (JSX text, "This step's") a quote is a letter. A quoted text
+      // cannot hold a raw newline, so a quote with no close on its line is a letter too
+      // (JSX text such as `{name}'s`), and nothing past the line is hidden.
+      let close = at + 1;
       let text = "";
-      at += 1;
-      while (at < code.length && code[at] !== here) {
-        if (code[at] === "\\") at += 1;
-        text += code[at] ?? "";
+      while (close < code.length && code[close] !== here && code[close] !== "\n") {
+        if (code[close] === "\\") close += 1;
+        text += code[close] ?? "";
+        close += 1;
+      }
+      if (code[close] === here) {
+        flush();
+        found.push({ kind: "quoted", text });
+        seen("0");
+        at = close + 1;
+      } else {
+        plain += here;
+        seen(here);
         at += 1;
       }
-      found.push({ kind: "quoted", text });
-      seen("0");
-      at += 1;
     } else if (here === "`") {
       flush();
       const texts: string[] = [""];
@@ -223,11 +236,20 @@ describe("labels in words", () => {
       'const a = text.replace(/\\//g, "~1");' + PROBE,
       "const b = /`[^`]*`/g.test(text);" + PROBE,
       "const c = x / 2 / y;" + PROBE,
+      // A regular expression after an arrow, holding a quote and a backtick.
+      "const f = (text) => /['`]/.test(text);" + PROBE,
       // An apostrophe in JSX text is a letter, not a quote.
       "const d = <p>This step's block is gone. Don't worry.</p>;" + PROBE,
       'const e = <p className="hint">It\'s "quoted" (or \'not\').</p>;' + PROBE,
     ];
     for (const code of cases) expect(pointerProse(code), code).toHaveLength(1);
+  });
+
+  it("hides nothing between two apostrophes of JSX text after a brace", () => {
+    // `{name}'s` twice: the apostrophes are letters, and the label between them is read.
+    const code =
+      "const g = (\n  <p>\n    {name}'s block\n    {edit(`set ${id}${pointer(segments)}`)}\n    {other}'s too\n  </p>\n);";
+    expect(pointerProse(code)).toHaveLength(1);
   });
 
   it("leaves element ids, paths sent to the service and other joins alone", () => {
