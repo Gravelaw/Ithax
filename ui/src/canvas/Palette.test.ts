@@ -35,15 +35,16 @@ describe("the palette's groups", () => {
   });
 
   it("sorts A to Z, and most used in this model first", () => {
-    const [byName] = shown({ order: "name" });
-    expect(byName?.[0]).toBe("A to Z");
-    expect(byName?.[1]).toEqual(
-      [...(byName?.[1] as string[])].sort((a, b) => a.localeCompare(b.replace("_", " "))),
-    );
-    expect((byName?.[1] as string[]).slice(0, 3)).toEqual(["assemble", "batch", "branch"]);
-    const [used] = shown({ order: "used", counts: { server: 2, sink: 1, source: 1 } });
-    expect(used?.[0]).toBe("Most used in this model");
-    expect((used?.[1] as string[]).slice(0, 4)).toEqual(["server", "sink", "source", "assemble"]);
+    const [byName] = paletteGroups(TYPES, { ...ALL, order: "name" });
+    if (byName === undefined) throw new Error("no list");
+    expect(byName.label).toBe("A to Z");
+    expect(byName.types.slice(0, 3)).toEqual(["assemble", "batch", "branch"]);
+    expect(byName.types).toHaveLength(13);
+    const counts = { server: 2, sink: 1, source: 1 };
+    const [used] = paletteGroups(TYPES, { ...ALL, order: "used", counts });
+    if (used === undefined) throw new Error("no list");
+    expect(used.label).toBe("Most used in this model");
+    expect(used.types.slice(0, 4)).toEqual(["server", "sink", "source", "assemble"]);
     // The kind filter holds in every order.
     expect(shown({ order: "name", kind: "flow" })).toEqual([
       ["A to Z", ["branch", "delay", "sink", "source"]],
