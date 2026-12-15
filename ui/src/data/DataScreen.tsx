@@ -58,8 +58,8 @@ import {
   issueComponent,
   issueSetting,
   settingEdit,
+  settingPlaceWords,
   TIME_UNITS,
-  words,
 } from "../canvas/model";
 import { own } from "../canvas/own";
 import { FieldIssues } from "../canvas/SettingFields";
@@ -88,6 +88,7 @@ export const WAITING_WARNING =
 export interface Target {
   key: string;
   id: string;
+  /** The setting in words, `placeWords` (issue 264): "service", "duration of preventive". */
   setting: string;
   /** The setting's path in the block's `params`: one name, or a nested one such as a
    * failure's `preventive` `duration` (review of PR 388). */
@@ -116,7 +117,7 @@ export function targetsOf(model: Model, types: Record<string, ComponentType>): T
       found.push({
         key: `${component.id}/${path.join("/")}`,
         id: component.id,
-        setting: path.join(" "),
+        setting: settingPlaceWords(component.params ?? {}, path),
         path,
         work: WORK_TIMES.some(([type, name]) => type === component.type && name === path[0]),
         dimension: setting.dimension ?? "time",
@@ -124,6 +125,20 @@ export function targetsOf(model: Model, types: Record<string, ComponentType>): T
     }
   }
   return found;
+}
+
+/**
+ * The notice of "Use for": `column` the data used as it is, or `distribution` in words. Led
+ * by a verb, so a key a user named keeps its form (review of pull request 521).
+ */
+export function usedText(
+  target: Pick<Target, "id" | "setting">,
+  used: { column: string } | string,
+): string {
+  const place = `${target.setting} of ${target.id}`;
+  return typeof used === "string"
+    ? `Set ${place} to ${used}.`
+    : `Set ${place} to use the data of ${used.column} as it is.`;
 }
 
 /** What "Use for" writes: the candidate, or the column itself as `empirical` `data`. */
@@ -1098,7 +1113,7 @@ function UseFor({
     if (reason !== null || target === null || value === null) return;
     const { id, setting, path } = target;
     void writes
-      .edit(`use ${fit.column} for ${id} ${setting}`, (current) => {
+      .edit(`use ${fit.column} for ${setting} of ${id}`, (current) => {
         const component = components(current).find((item) => item.id === id);
         return component === undefined ? null : [settingEdit(component, path, value)];
       })
@@ -1106,9 +1121,7 @@ function UseFor({
         if (result?.kind !== "ok") return;
         setApplied({ id, path });
         writes.say(
-          choice === "data"
-            ? `${id} ${words(setting).toLowerCase()} now uses the data of ${fit.column} as it is.`
-            : `${id} ${words(setting).toLowerCase()} is now ${fieldsTextOf(value)}.`,
+          usedText(target, choice === "data" ? { column: fit.column } : fieldsTextOf(value)),
         );
       });
   };

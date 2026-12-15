@@ -757,7 +757,7 @@ describe("the properties panel", () => {
     });
     const { fake, toolbar, user } = renderCanvas({ model });
     await select(user, "tagged");
-    const kind = screen.getByRole("group", { name: /^Kind/ });
+    const kind = screen.getByRole("group", { name: "kind" });
     expect(within(kind).queryByRole("combobox", { name: "Unit of Value" })).toBeNull();
     await user.type(within(kind).getByRole("textbox", { name: "Value" }), "2{Enter}");
     await settled(toolbar);
@@ -775,6 +775,30 @@ describe("the properties panel", () => {
         value: { dist: "constant", value: 1 },
       },
     ]);
+  });
+
+  it("names an attribute and a part by the key as written (issue 264)", async () => {
+    // The fourth finding of this class in pull request 521; userKeys.test.ts holds the rest.
+    const model = coffeeShop();
+    model.components?.push(
+      {
+        id: "tagged",
+        type: "source",
+        params: {
+          interarrival: { dist: "exponential", mean: "1 min" },
+          attributes: { service_time: { dist: "constant", value: 1 } },
+        },
+        ui: { x: 0, y: 200 },
+      },
+      { id: "kit", type: "assemble", params: { parts: { part_a: 2 } }, ui: { x: 0, y: 400 } },
+    );
+    const { user } = renderCanvas({ model });
+    await select(user, "tagged");
+    expect(screen.getByRole("group", { name: "service_time" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: /Service time/ })).toBeNull();
+    await select(user, "kit");
+    expect(screen.getByRole("checkbox", { name: "Use parameter for part_a" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "part_a" })).toBeInTheDocument();
   });
 
   it("sends numbers as numbers and other text as typed, and binds a parameter", async () => {
@@ -803,6 +827,10 @@ describe("the properties panel", () => {
     await user.click(screen.getByRole("checkbox", { name: "Use parameter for Capacity" }));
     await settled(toolbar);
     expect(service.component("server_1")?.params.capacity).toBe(1);
+    // Its Undo step names the setting in words (issue 264).
+    expect(
+      within(toolbar).getByRole("button", { name: "Undo: set capacity of server_1" }),
+    ).toBeVisible();
   });
 
   it("clears an optional setting with remove_setting, and Undo puts it back (issue 262)", async () => {
@@ -826,7 +854,9 @@ describe("the properties panel", () => {
     await user.selectOptions(screen.getByRole("combobox", { name: "Discipline (optional)" }), "");
     await settled(toolbar);
     expect(service.component("server_1")?.params).toEqual({});
-    const undo = within(toolbar).getByRole("button", { name: /^Undo: clear server_1/ });
+    const undo = within(toolbar).getByRole("button", {
+      name: /^Undo: clear discipline of server_1/,
+    });
     await user.click(undo);
     await settled(toolbar);
     expect(service.component("server_1")?.params).toEqual({ discipline: "lifo" });
@@ -889,6 +919,9 @@ describe("the properties panel", () => {
     expect(sentEdits(fake).at(-1)).toEqual([
       { edit: "set_setting", id: "shifts", path: "/shifts/-", value: {} },
     ]);
+    expect(
+      within(toolbar).getByRole("button", { name: "Undo: add to shifts of shifts" }),
+    ).toBeVisible();
     const first = screen.getByRole("group", { name: "Shift 1" });
     await user.type(within(first).getByRole("textbox", { name: "Capacity" }), "2{Enter}");
     await settled(toolbar);
@@ -1605,6 +1638,8 @@ describe("reviewing an outside change (AKS-137)", () => {
     await select(user, "till");
     const review = within(panel()).getByRole("region", { name: /by another client/ });
     expect(review).toHaveTextContent("capacity: tills → 2");
+    // The field's path stays in reach, as its tooltip (spec 3; issue 264).
+    expect(within(review).getByText("capacity")).toHaveAttribute("title", "/params/capacity");
     await user.click(
       within(review).getByRole("button", { name: "Accept the change to block till" }),
     );
@@ -1728,7 +1763,9 @@ describe("Try a change (AKS-120)", () => {
     expect(screen.getByText("= till_service_mean")).toBeVisible();
     expect(screen.getByText(/Added an option to experiment base/)).toBeVisible();
     expect(
-      within(toolbar).getByRole("button", { name: "Undo: try a change to till/service/mean" }),
+      within(toolbar).getByRole("button", {
+        name: "Undo: try a change to mean of service of till",
+      }),
     ).toBeEnabled();
   });
 
