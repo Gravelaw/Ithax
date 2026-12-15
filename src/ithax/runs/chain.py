@@ -245,13 +245,15 @@ class ChainRun:
         except ExperimentChoiceError as refused:
             return self._fail(self._experiment_refused(member, str(refused)))
         with self._mutex:
-            self._record(position, run.run_id, reused is not None)
             if reused is None:
                 # A cancel from here on reaches the member; one made since the check above
-                # cancels it while it is still queued, so it never starts.
+                # cancels it while it is still queued, so it never starts. Set before the
+                # manifest write, so a write that fails leaves the member to the guard in
+                # ``execute``, which cancels it (review of #519).
                 self._current = run
                 if self._cancelled:
                     run.cancel()
+            self._record(position, run.run_id, reused is not None)
         if reused is None:
             ended = self._execute(member, run)
             if ended is not None:

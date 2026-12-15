@@ -77,8 +77,16 @@ def test_an_unchanged_upstream_is_reused_and_a_changed_record_is_not(tmp_path: P
         {"experiment_id": "other"},
         {"product_version": "0.0.0"},
         {"generator": {"name": "PCG64DXSM", "numpy_version": "0.0.0"}},
+        {"optimizer": {"name": "optuna", "version": "0.0.0"}},
     ],
-    ids=["failed", "cancelled", "another experiment", "another Ithax", "another numpy"],
+    ids=[
+        "failed",
+        "cancelled",
+        "another experiment",
+        "another Ithax",
+        "another numpy",
+        "another optimizer",
+    ],
 )
 def test_a_run_that_differs_is_not_reused(tmp_path: Path, fields: dict[str, Any]) -> None:
     raw = chain_file()
@@ -395,9 +403,35 @@ def test_a_recorded_error_that_is_not_an_issue_is_not_taken(error: object) -> No
 def test_a_recorded_issue_is_taken() -> None:
     error = {"code": "E192", "path": "/x", "message": "m", "hint": "h", "component": "till"}
     issue = chain_module._issue_of(error)
-    assert issue is not None and issue.as_dict()["code"] == "E192"
+    assert issue is not None
+    assert (issue.code, issue.component, issue.path) == ("E192", "till", "/x")
 
 
 def test_a_reused_run_is_done_and_cannot_run_or_be_cancelled(tmp_path: Path) -> None:
     reused = chain_module._Finished("r", tmp_path)
     assert (reused.state, reused.execute(), reused.cancel()) == ("done", "done", False)
+
+
+def test_a_member_whose_record_cannot_be_written_is_cancelled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of #519: the chain's manifest write fails after the member is created; the
+    guard cancels the member, so it does not stay ``queued`` holding its lock."""
+    made: list[LocalRun] = []
+
+    class Keeping(LocalTarget):
+        def create(self, *args: Any, **options: Any) -> LocalRun:
+            made.append(super().create(*args, **options))
+            return made[-1]
+
+    run = chain_run(tmp_path, chain_file(), Keeping(tmp_path))
+
+    def full(*args: Any) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(run, "_record", full)
+    assert run.execute() == "failed"
+    assert run.manifest["error"]["code"] == "E190"
+    [member] = made
+    assert member.state == "cancelled"
+    assert read_manifest(member.folder)["state"] == "cancelled"

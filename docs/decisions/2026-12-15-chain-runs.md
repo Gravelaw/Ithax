@@ -50,16 +50,16 @@ statistic, value); an upstream run is reused when its model and experiment are u
    reaches the running member; a member created after the cancel is cancelled while
    queued and never starts; a cancel as the last member ends leaves the chain
    `cancelled`. Later members are not created.
-7. **The chain's own errors.** Anything else that raises while the chain runs (a full
-   disk while a member is created or the manifest written) ends the chain `failed` with
-   E190 and the traceback in the chain folder's `log.txt`, and a member it created but
-   did not start is cancelled, as `LocalRun.execute` does for a run (AKS-112). Every
-   `error` the chain records is a whole issue object.
 6. **No value to pass.** The upstream summary is read from disk (a reused run's may be
    old or changed), so a link whose metric has no finite mean there, or a fed-from member
    whose results cannot be read, fails the chain with E422 at `/links/<i>` (or with no
    path), "gave no value to pass on": E422 already covers "a link's value is not one
    value". Nothing is written into the downstream file.
+7. **The chain's own errors.** Anything else that raises while the chain runs (a full
+   disk while a member is created or the manifest written) ends the chain `failed` with
+   E190 and the traceback in the chain folder's `log.txt`, and a member it created but
+   did not start is cancelled, as `LocalRun.execute` does for a run (AKS-112). Every
+   `error` the chain records is a whole issue object.
 
 ## Consequences
 
