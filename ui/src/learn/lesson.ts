@@ -159,7 +159,7 @@ function equal(a: unknown, b: unknown): boolean {
 /** One edit of the exercise: where it changes the model, the value there now, the value it sets. */
 export interface ChangeRow {
   where: string;
-  /** Where as the edit writes it (an id, `<block><pointer>` or a pointer), for the curious (#264). */
+  /** Where as the edit writes it (an id, `<block><pointer>` or a pointer), for the curious (issue 264). */
   raw?: string;
   /** The value the model shown holds; `undefined` when it holds none. */
   now: unknown;

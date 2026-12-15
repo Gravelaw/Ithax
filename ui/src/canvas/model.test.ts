@@ -256,7 +256,7 @@ describe("building setting edits", () => {
   });
 });
 
-describe("a setting in plain words (#264)", () => {
+describe("a setting in plain words (issue 264)", () => {
   it("names the parts from the innermost out, ending in the block", () => {
     expect(settingWords("nurses", ["capacity"])).toBe("capacity of nurses");
     expect(settingWords("breakdown", ["time_to_repair", "mean"])).toBe(

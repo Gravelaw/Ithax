@@ -54,7 +54,7 @@ export function clearPlan(id: string, segments: readonly (string | number)[]): E
   };
 }
 
-/** The label of a setting's change, for its undo step, in plain words (#264). */
+/** The label of a setting's change, for its undo step, in plain words (issue 264). */
 export function settingLabel(id: string, segments: readonly (string | number)[]): string {
   return `set ${settingWords(id, segments)}`;
 }

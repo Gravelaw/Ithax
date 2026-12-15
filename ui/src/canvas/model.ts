@@ -199,7 +199,7 @@ export function countsText(issues: Issue[]): string {
 }
 
 /**
- * A block's setting in plain words, not a JSON pointer (#264, M10-53): its parts from the
+ * A block's setting in plain words, not a JSON pointer (issue 264, M10-53): its parts from the
  * innermost out, joined by "of" and ending in the block, as "mean of service of till"; a
  * list entry by its place, "capacity of shift 1 of shifts". The pointer stays available as
  * `pointer(segments)`.
