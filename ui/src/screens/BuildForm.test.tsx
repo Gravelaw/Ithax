@@ -115,6 +115,7 @@ describe("the Build form", () => {
       ["A transport plan", "transport_plan"],
       ["A staff rota", "staff_rota"],
     ]);
+    // template group: the Build form's own, not the whole library (issue 442).
     expect(BUILD_TEMPLATES).toEqual([
       "coffee_shop",
       "three_machine_line",

@@ -7,6 +7,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
+import { galleryTitles } from "./gallery";
 import type { Service } from "./service";
 
 const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
@@ -36,23 +37,18 @@ test("Home creates Process and Plan projects and lists them", async ({
 }) => {
   await home(page, service);
   await expect(page.getByText("No projects yet.")).toBeVisible();
-  // The service serves the repository's ten templates (AKS-122, AKS-139, AKS-123,
-  // AKS-140), so the gallery lists them in id order, each with "Start the lesson", and
-  // Build is available (AKS-124; `e2e/learn.spec.ts` and `e2e/build.spec.ts` use them).
+  // The service serves the repository's templates (AKS-122, AKS-139, AKS-123, AKS-140,
+  // issue 442), so the gallery lists those the interface can open (issue 537) in id order,
+  // each with "Start the lesson", and Build is available (AKS-124; `e2e/learn.spec.ts` and
+  // `e2e/build.spec.ts` use them).
   const gallery = page.getByRole("list", { name: "Templates" });
-  await expect(gallery.locator(".card .subheading")).toHaveText([
-    "Clinic patient flow",
-    "Coffee shop queue",
-    "How many machines?",
-    "Inventory reorder point",
-    "Machine breakdowns",
-    "Product mix",
-    "Staff rota",
-    "Three-machine production line",
-    "Transport plan",
-    "Warehouse pick and pack",
-  ]);
-  await expect(gallery.getByRole("button", { name: /^Start the lesson/ })).toHaveCount(10);
+  const titles = await galleryTitles(service);
+  expect(titles).toContain("Coffee shop queue");
+  expect(titles).not.toContain("Drug infusion");
+  await expect(gallery.locator(".card .subheading")).toHaveText(titles);
+  await expect(gallery.getByRole("button", { name: /^Start the lesson/ })).toHaveCount(
+    titles.length,
+  );
   const build = page.getByRole("button", { name: /^Build/ });
   await expect(build).not.toHaveAttribute("aria-disabled", "true");
   await page.getByRole("button", { name: /^Learn/ }).click();

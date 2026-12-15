@@ -325,9 +325,10 @@ class _Loader:
         template's model and, with ``exercise``, to the model after the exercise's edits,
         since the template test and Learn mode run both with the same experiment (review
         of PR #50). An optimization model names no experiment. A simulation's experiment
-        ``name`` exists, sets a seed so its results repeat, has a non-zero warm-up (spec 4)
-        and lists no scenarios of its own, since the expected values are read from the
-        scenario ``default`` (spec 1 "Experiments"). For the template a problem is placed
+        ``name`` exists, sets a seed so its results repeat, has a non-zero warm-up for a
+        process model (spec 4) and lists no scenarios of its own, since the expected values
+        are read from the scenario ``default`` (spec 1 "Experiments"). For the template a
+        problem is placed
         at its key in ``model.json``; for the exercise at its edits."""
 
         def report(where: Sequence[str | int], message: str, hint: str) -> None:
@@ -366,10 +367,12 @@ class _Loader:
                 "not repeat.",
                 "Set 'seed' in the experiment.",
             )
-        if chosen.warmup.magnitude <= 0:
+        # A process model is measured at steady state, after a warm-up; a stepped model
+        # (spec 5) follows its course from a known start, so it needs none (#442).
+        if model.domain == "process" and chosen.warmup.magnitude <= 0:
             report(
                 (*at, "warmup"),
-                f"The template's experiment '{name}' has no warm-up; every simulation "
+                f"The template's experiment '{name}' has no warm-up; every process "
                 "template sets a non-zero warmup (spec 4).",
                 "Set 'warmup' above 0 s, less than 'length'.",
             )

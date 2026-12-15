@@ -35,8 +35,9 @@ describe("parseLesson", () => {
   });
 
   it("reads every template's lesson, one step per '## ' section", () => {
+    // Every package folder, however many there are: the count is not pinned (#442).
     const ids = readdirSync(TEMPLATES).filter((id) => !id.startsWith("."));
-    expect(ids).toHaveLength(10);
+    expect(ids).toContain("coffee_shop");
     for (const id of ids) {
       const text = lessonText(id);
       const lesson = parseLesson(text);

@@ -1,0 +1,25 @@
+{
+  "id": "drug_infusion",
+  "title": "Drug infusion",
+  "summary": "A drip runs a drug into the body at a steady rate while the body clears it. See the amount climb to a level where clearing matches the drip, and why that level is the rate divided by how fast the body clears.",
+  "audience": "Students",
+  "concepts": [
+    "stocks",
+    "flows",
+    "feedback",
+    "steady state"
+  ],
+  "minutes": 10,
+  "experiment": "base",
+  "origin": "Written for this project: a one-compartment pharmacokinetic model with zero-order infusion and first-order elimination, whose steady state is the infusion rate over the elimination rate constant (Rowland and Tozer, Clinical Pharmacokinetics and Pharmacodynamics, 4th ed. (2011), chapter 10).",
+  "licence": "AGPL-3.0-only",
+  "exercise": {
+    "edits": [
+      {
+        "edit": "set_parameter",
+        "id": "infusion_rate",
+        "value": 20
+      }
+    ]
+  }
+}
