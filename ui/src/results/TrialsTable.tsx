@@ -29,7 +29,7 @@ function siUnitOf(parameter: unknown): "s" | "1/s" | null {
 }
 
 /**
- * A search value for people, in its dimension (the Numbers class of #461): a time in the
+ * A search value for people, in its dimension (the Numbers class of issue 461): a time in the
  * largest unit it reaches, a rate per hour, as Key numbers show them (`quantity`); a plain
  * or whole number to four figures. `parameter` is the model's, when it is known.
  */
