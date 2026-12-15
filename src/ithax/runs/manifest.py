@@ -27,7 +27,7 @@ no such folder can stop the service (AKS-112).
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -49,10 +49,12 @@ __all__ = [
     "MANIFEST_FILE",
     "MANIFEST_KEYS",
     "PROGRESS_INTERVAL_S",
+    "RESULT_KEYS",
     "ManifestWriter",
     "new_manifest",
     "read_manifest",
     "read_run_manifest",
+    "result_record",
     "utc_text",
     "write_manifest",
 ]
@@ -80,7 +82,7 @@ MANIFEST_KEYS = (
     "fraction",
     "data_files",
 )
-_OPTIONAL_KEYS = ("optimizer", "error", "fidelity")
+_OPTIONAL_KEYS = ("optimizer", "error", "fidelity", "chain", "chain_inputs")
 
 #: The shortest time between two progress writes (spec 1: at most once a second).
 PROGRESS_INTERVAL_S = 1.0
@@ -108,6 +110,7 @@ def new_manifest(
     target: str = "local",
     data_files: Sequence[dict[str, str | None]] = (),
     fidelity: str = "standard",
+    chain_inputs: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """The manifest of a run just created: ``queued``, on the ``local`` target, with no
     progress; ``data_files`` lists its ``data`` references (AKS-113). An optimization
@@ -139,7 +142,31 @@ def new_manifest(
     }
     if optimizer is not None:
         manifest["optimizer"] = dict(optimizer)
+    if chain_inputs is not None:
+        # A chain member's values from the members before it (spec 5; #444).
+        manifest["chain_inputs"] = [dict(item) for item in chain_inputs]
     return manifest
+
+
+#: The manifest keys that, with the model file's bytes, decide a run's results: a chain
+#: reuses an earlier run only when all of them are equal (spec 5 "Combining engines";
+#: review of #519): the experiment, the engine and generator versions, Ithax's version, the
+#: format, every ``data`` file's digest, the fidelity and a search's optimizer.
+RESULT_KEYS = (
+    "experiment_id",
+    "engine",
+    "generator",
+    "product_version",
+    "format_version",
+    "data_files",
+    "fidelity",
+    "optimizer",
+)
+
+
+def result_record(manifest: Mapping[str, Any]) -> dict[str, Any]:
+    """The values of ``RESULT_KEYS`` in ``manifest`` (``None`` for one it lacks)."""
+    return {key: manifest.get(key) for key in RESULT_KEYS}
 
 
 def write_manifest(folder: Path, manifest: dict[str, Any]) -> None:
