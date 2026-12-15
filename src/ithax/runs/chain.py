@@ -29,6 +29,7 @@ import threading
 import traceback
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -37,6 +38,7 @@ from ithax.model.issues import Issue, pointer
 from ithax.model.loading.chain import in_member
 from ithax.model.model import ChainLink, Model
 from ithax.runs.ids import new_run_id
+from ithax.runs.lock import LOCK_FILE, RunLock, take_lock
 from ithax.runs.manager import ExperimentChoiceError
 from ithax.runs.manifest import (
     ManifestWriter,
@@ -123,6 +125,26 @@ class ChainRun:
         self.run_id = run_id
         self.folder = folder
         self.runs_root = runs_root
+        # Held until the chain is final, as a run's is, so ``recover_interrupted`` leaves a
+        # live chain alone and marks one whose process is gone (review of #519).
+        self._lock: RunLock | None = take_lock(folder / LOCK_FILE)
+        try:
+            self._write_start(model, chain_file, created, project_id, client)
+        except BaseException:
+            self._release()
+            raise
+
+    def _write_start(
+        self,
+        model: Model,
+        chain_file: bytes,
+        created: datetime,
+        project_id: str | None,
+        client: str,
+    ) -> None:
+        """Writes the chain file and the ``queued`` manifest into the new folder."""
+        folder = self.folder
+        run_id = self.run_id
         (folder / _MODEL_FILE).write_bytes(chain_file)
         manifest = new_manifest(
             run_id=run_id,
@@ -161,6 +183,8 @@ class ChainRun:
         return self._manifest.data
 
     def _move(self, state: JobState, **fields: object) -> None:
+        """Moves the chain to ``state`` and writes the manifest; a final state releases
+        the lock, as ``LocalRun.move`` does."""
         with self._mutex:
             check_move(self.state, state)
             if state == "running":
@@ -168,6 +192,14 @@ class ChainRun:
             if state in FINAL_STATES:
                 fields["ended"] = utc_text(self._now())
             self._manifest.update(state=state, **fields)
+            if state in FINAL_STATES:
+                self._release()
+
+    def _release(self) -> None:
+        with self._mutex:
+            if self._lock is not None:
+                self._lock.release(remove=True)
+                self._lock = None
 
     def _fail(self, issue: Issue) -> JobState:
         self._move("failed", error=issue.as_dict())
@@ -195,6 +227,15 @@ class ChainRun:
             if self.state != "queued":
                 return self.state
             self._move("running")
+        try:
+            return self._drive()
+        finally:
+            # Every way out of ``execute`` lets go of the lock, even a manifest write that
+            # failed: the chain is final, or its process can no longer end it.
+            self._release()
+
+    def _drive(self) -> JobState:
+        """``execute`` once the chain is ``running``."""
         try:
             return self._members()
         except Exception:

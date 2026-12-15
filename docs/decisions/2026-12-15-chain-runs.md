@@ -21,8 +21,10 @@ statistic, value); an upstream run is reused when its model and experiment are u
    ordinary manifest with `engine` `{name: "chain", version: <Ithax>}`, `experiment_id`
    `null`, no seed, and a `chain` record: `members`, in `Chain.order`, each
    `{id, experiment_id, run_id, reused}`. `fraction` is the share of members done before
-   the current one, and 1 at the end. So the service can later list it like any run and
-   point at its members.
+   the current one, and 1 at the end. Like a run, it holds its folder's `worker.lock`
+   from creation until it is final, so the restart check (E191) leaves a live chain alone
+   and fails one whose process is gone (review of #519). So the service can later list it
+   like any run and point at its members.
 2. **Values go into a copy of the member's file.** Each fed parameter's `value` is the
    upstream mean in the upstream's one scenario: `"<value> <unit>"` for a `quantity`,
    where the unit is the link's `unit` or the summary's own (`s`, `1/s`), and the number

@@ -21,10 +21,11 @@ from ithax.model.data import DataIndex
 from ithax.model.loading import load_text
 from ithax.runs import chain as chain_module
 from ithax.runs.chain import ChainRun, MemberRun
+from ithax.runs.lock import LOCK_FILE, is_held
 from ithax.runs.manager import ExperimentChoiceError
 from ithax.runs.manifest import read_manifest, result_record, write_manifest
 from ithax.runs.states import JobState
-from ithax.runs.targets import LocalRun, LocalTarget, now
+from ithax.runs.targets import LocalRun, LocalTarget, now, recover_interrupted
 from ithax.strict_json import encode_json
 
 WAIT_S = 60.0
@@ -485,3 +486,76 @@ def test_a_cancel_while_the_last_member_is_reused_cancels_the_chain(tmp_path: Pa
         ("b", False),
         ("c", True),
     ]
+
+
+# --- the chain's lock ---------------------------------------------------------------------
+
+
+def test_a_live_chain_is_left_alone_by_the_restart_check(tmp_path: Path) -> None:
+    """Review of #519 (the reviewer's probe): a running chain held no ``worker.lock``, so
+    ``recover_interrupted`` marked it E191 while its member ran on."""
+    target = LocalTarget(tmp_path, adapters={"dummy": SlowAdapter()})
+    run = chain_run(tmp_path, chain_file(), target)
+    thread = threading.Thread(target=run.execute)
+    thread.start()
+
+    def member() -> Path | None:
+        found = run.manifest["chain"]["members"][0]["run_id"]
+        return None if found is None else tmp_path / found
+
+    wait_for(lambda: (folder := member()) is not None and read_manifest(folder)["fraction"] > 0)
+    assert recover_interrupted(tmp_path) == []
+    assert read_manifest(run.folder)["state"] == "running"
+    assert run.cancel() is True
+    thread.join(timeout=10)
+    assert not thread.is_alive()
+    ended = read_manifest(run.folder)
+    assert (ended["state"], ended.get("error")) == ("cancelled", None)
+    assert not (run.folder / LOCK_FILE).exists()
+
+
+def test_a_chain_whose_process_is_gone_is_marked_interrupted(tmp_path: Path) -> None:
+    run = chain_run(tmp_path, chain_file())
+    assert is_held(run.folder / LOCK_FILE)
+    run._release()  # as when its process ends without finishing it
+    assert recover_interrupted(tmp_path) == [run.run_id]
+    assert read_manifest(run.folder)["error"]["code"] == "E191"
+
+
+@pytest.mark.parametrize("end", ["done", "cancelled before it starts", "failed"])
+def test_a_final_chain_lets_go_of_its_lock(tmp_path: Path, end: str) -> None:
+    raw = chain_file(min="1 min") if end == "failed" else chain_file()
+    run = chain_run(tmp_path, raw)
+    if end.startswith("cancelled"):
+        assert run.cancel() is True
+    else:
+        assert run.execute() == end
+    assert not (run.folder / LOCK_FILE).exists()
+
+
+def test_a_chain_that_cannot_record_its_end_still_lets_go_of_its_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = chain_run(tmp_path, chain_file())
+
+    def raises(*args: Any) -> Any:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(run, "_members", raises)
+    monkeypatch.setattr(run, "_fail", raises)
+    with pytest.raises(OSError):
+        run.execute()
+    assert not (run.folder / LOCK_FILE).exists()
+
+
+def test_a_chain_that_cannot_be_written_lets_go_of_its_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full(*args: Any, **options: Any) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(chain_module, "ManifestWriter", full)
+    with pytest.raises(OSError):
+        chain_run(tmp_path, chain_file())
+    [folder] = [path for path in tmp_path.iterdir() if path.is_dir()]
+    assert not (folder / LOCK_FILE).exists()
