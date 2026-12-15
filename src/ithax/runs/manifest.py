@@ -27,7 +27,7 @@ no such folder can stop the service (AKS-112).
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -80,7 +80,7 @@ MANIFEST_KEYS = (
     "fraction",
     "data_files",
 )
-_OPTIONAL_KEYS = ("optimizer", "error", "fidelity")
+_OPTIONAL_KEYS = ("optimizer", "error", "fidelity", "chain", "chain_inputs")
 
 #: The shortest time between two progress writes (spec 1: at most once a second).
 PROGRESS_INTERVAL_S = 1.0
@@ -108,6 +108,7 @@ def new_manifest(
     target: str = "local",
     data_files: Sequence[dict[str, str | None]] = (),
     fidelity: str = "standard",
+    chain_inputs: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """The manifest of a run just created: ``queued``, on the ``local`` target, with no
     progress; ``data_files`` lists its ``data`` references (AKS-113). An optimization
@@ -139,6 +140,9 @@ def new_manifest(
     }
     if optimizer is not None:
         manifest["optimizer"] = dict(optimizer)
+    if chain_inputs is not None:
+        # A chain member's values from the members before it (spec 5; #444).
+        manifest["chain_inputs"] = [dict(item) for item in chain_inputs]
     return manifest
 
 

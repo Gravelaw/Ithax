@@ -55,7 +55,7 @@ import socket
 import threading
 import time
 import traceback
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from multiprocessing.connection import Connection
 from multiprocessing.process import BaseProcess
@@ -139,7 +139,8 @@ StateHook = Callable[["LocalRun", JobState], None]
 #: Told of every progress report of a run: its fraction and message (AKS-112).
 ProgressHook = Callable[["LocalRun", float, str], None]
 #: What a ``LocalRun`` is created from: its target, the model file's bytes, the model, the
-#: experiment, the adapter, the warnings and the ``data`` columns.
+#: experiment, the adapter, the warnings, the ``data`` columns and, for a chain's member, the
+#: values the members before it passed (spec 5 "Combining engines"; #444).
 LocalRunArguments = tuple[
     "LocalTarget",
     bytes,
@@ -148,6 +149,7 @@ LocalRunArguments = tuple[
     EngineAdapter,
     tuple[Issue, ...],
     tuple[ColumnSnapshot, ...],
+    Sequence[Mapping[str, Any]] | None,
 ]
 
 
@@ -316,7 +318,7 @@ class LocalTarget:
         if model is None or (model.run.target if target is None else target) != "remote":
             return None  # a local run's columns are read once, by create (review of #493)
         try:
-            local, remote = self._checked(model_file, experiment_id, target, None)
+            local, remote = self._checked(model_file, experiment_id, target, None, None)
         except (RunRefused, ValueError):  # ExperimentChoiceError is a ValueError
             return None
         return None if remote is None else local[4]
@@ -328,6 +330,7 @@ class LocalTarget:
         *,
         target: str | None = None,
         seed_source: SeedSource | None = None,
+        chain_inputs: Sequence[Mapping[str, Any]] | None = None,
     ) -> LocalRun:
         """Checks a run of experiment ``experiment_id`` of the model file ``model_file``
         (``None`` for an optimization model, which has no experiments) and creates it,
@@ -340,7 +343,7 @@ class LocalTarget:
         E172 at ``/target`` unless it is ``local``). ``seed_source`` gives the seed of an
         experiment the file leaves without one.
         """
-        local, remote = self._checked(model_file, experiment_id, target, seed_source)
+        local, remote = self._checked(model_file, experiment_id, target, seed_source, chain_inputs)
         if remote is None:
             return LocalRun(*local)
         # Last: it reaches another machine.
@@ -355,6 +358,7 @@ class LocalTarget:
         experiment_id: str | None,
         target: str | None,
         seed_source: SeedSource | None,
+        chain_inputs: Sequence[Mapping[str, Any]] | None,
     ) -> tuple[LocalRunArguments, RemoteTarget | None]:
         """Every check of ``create`` but the remote host's: the run's arguments, and the
         remote target when the run is ``remote``. Raises as ``create`` does."""
@@ -381,7 +385,17 @@ class LocalTarget:
         columns, refused = read_columns(model, self.data)
         if refused:
             raise RunRefused(refused)
-        return (self, model_file, model, experiment_id, adapter, warnings, columns), remote
+        arguments = (
+            self,
+            model_file,
+            model,
+            experiment_id,
+            adapter,
+            warnings,
+            columns,
+            chain_inputs,
+        )
+        return arguments, remote
 
 
 #: A chain loads and validates, but no engine runs one until chain runs are built (spec 5
@@ -408,6 +422,7 @@ class LocalRun:
         adapter: EngineAdapter,
         warnings: tuple[Issue, ...],
         columns: tuple[ColumnSnapshot, ...] = (),
+        chain_inputs: Sequence[Mapping[str, Any]] | None = None,
     ) -> None:
         self._target = target
         # The model with its `data` columns read (AKS-113), cut to a sketch's replications
@@ -469,6 +484,7 @@ class LocalRun:
                 optimizer=None
                 if experiment is None or experiment.search is None
                 else optimizer_record(search_method(model, experiment.search)),
+                chain_inputs=chain_inputs,
             ),
         )
         self.log("state queued")

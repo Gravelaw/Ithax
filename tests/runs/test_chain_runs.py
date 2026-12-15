@@ -1,0 +1,157 @@
+"""Running a chain (spec 5 "Combining engines"; #444).
+
+Each member is an ordinary run on the same target; a downstream member's linked parameters
+are set from the upstream summary, and its manifest records ``chain_inputs``.
+"""
+
+import copy
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from ithax.model.loading import load_text
+from ithax.runs.chain import CHAIN_ENGINE, ChainRun, member_document
+from ithax.runs.manifest import read_manifest
+from ithax.runs.targets import LocalRun, LocalTarget, now
+from ithax.strict_json import encode_json, read_json_object_file
+
+ROOT = Path(__file__).resolve().parents[2]
+COFFEE: dict[str, Any] = json.loads((ROOT / "examples" / "coffee_shop.json").read_text("utf-8"))
+
+
+def cafe(**parameter: Any) -> dict[str, Any]:
+    document = copy.deepcopy(COFFEE)
+    document["format_version"] = "0.18"
+    document["experiments"][0].update({"length": "20 h", "warmup": "1 h", "replications": 2})
+    document["parameters"]["service"] = {"type": "quantity", "value": "1.5 min", **parameter}
+    document["components"][1]["params"]["service"]["mean"] = {"$param": "service"}
+    return document
+
+
+def chain_file(**parameter: Any) -> bytes:
+    return encode_json(
+        {
+            "format_version": "0.18",
+            "meta": {"name": "Two cafes"},
+            "domain": "chain",
+            "models": [
+                {"id": "first", "experiment": "base", "model": cafe()},
+                {"id": "second", "experiment": "base", "model": cafe(**parameter)},
+            ],
+            "links": [
+                {
+                    "from": {"model": "first", "metric": "till.utilization"},
+                    "to": {"model": "second", "parameter": "service"},
+                    "unit": "min",
+                }
+            ],
+        }
+    )
+
+
+def chain_run(root: Path, raw: bytes) -> ChainRun:
+    loaded = load_text(raw)
+    assert loaded.model is not None, [issue.as_dict() for issue in loaded.issues]
+    target = LocalTarget(root)
+
+    def create(model_file: bytes, experiment: str, inputs: list[dict[str, Any]]) -> LocalRun:
+        return target.create(model_file, experiment, chain_inputs=inputs)
+
+    return ChainRun(root, raw, loaded.model, create, now=now)
+
+
+def test_members_run_in_order_and_the_downstream_records_its_inputs(tmp_path: Path) -> None:
+    run = chain_run(tmp_path, chain_file())
+    assert run.state == "queued"
+    assert run.execute() == "done"
+    manifest = read_manifest(run.folder)
+    assert manifest["engine"]["name"] == CHAIN_ENGINE
+    assert manifest["experiment_id"] is None and manifest["fraction"] == 1.0
+    first, second = manifest["chain"]["members"]
+    assert (first["id"], second["id"]) == ("first", "second")
+    assert first["reused"] is False and second["reused"] is False
+    upstream = read_json_object_file(tmp_path / first["run_id"] / "summary.json")
+    utilization = upstream["scenarios"]["default"]["metrics"]["till.utilization"]["mean"]
+    downstream = read_manifest(tmp_path / second["run_id"])
+    [given] = downstream["chain_inputs"]
+    assert given["run_id"] == first["run_id"]
+    assert given["value"] == utilization
+    assert (given["metric"], given["statistic"], given["unit"]) == (
+        "till.utilization",
+        "mean",
+        "min",
+    )
+    assert len(given["model_sha256"]) == 64
+    model = json.loads((tmp_path / second["run_id"] / "model.json").read_text("utf-8"))
+    assert model["parameters"]["service"]["value"] == f"{utilization!r} min"
+
+
+def test_an_unchanged_upstream_run_is_reused(tmp_path: Path) -> None:
+    raw = chain_file()
+    first = chain_run(tmp_path, raw)
+    first.execute()
+    again = chain_run(tmp_path, raw)
+    assert again.execute() == "done"
+    upstream, downstream = again.manifest["chain"]["members"]
+    assert upstream["reused"] is True
+    assert upstream["run_id"] == first.manifest["chain"]["members"][0]["run_id"]
+    assert downstream["reused"] is False
+
+
+def test_a_value_its_member_refuses_fails_the_chain(tmp_path: Path) -> None:
+    """The utilization, about 0.75, read in minutes is below this parameter's ``min``."""
+    run = chain_run(tmp_path, chain_file(min="1 min"))
+    assert run.execute() == "failed"
+    error = run.manifest["error"]
+    assert error["code"] == "E151"
+    assert error["message"].startswith("Member 'second' of the chain was refused: ")
+
+
+def test_a_cancelled_chain_runs_no_more_members(tmp_path: Path) -> None:
+    run = chain_run(tmp_path, chain_file())
+    assert run.cancel() is True
+    assert run.state == "cancelled"
+    assert run.execute() == "cancelled"
+    assert run.manifest["chain"]["members"][0]["run_id"] is None
+
+
+def test_member_document_writes_a_number_as_a_number() -> None:
+    document = json.loads(chain_file())
+    document["models"][1]["model"]["parameters"]["share"] = {"type": "number", "value": 1}
+    inputs = [{"parameter": "share", "value": 0.25, "unit": "1"}]
+    assert member_document(document, "second", inputs)["parameters"]["share"]["value"] == 0.25
+    assert document["models"][1]["model"]["parameters"]["share"]["value"] == 1  # a copy
+
+
+@pytest.mark.parametrize("state", ["done", "failed"])
+def test_a_finished_chain_is_left_as_it_is(tmp_path: Path, state: str) -> None:
+    run = chain_run(tmp_path, chain_file(min="1 min") if state == "failed" else chain_file())
+    assert run.execute() == state
+    assert run.execute() == state
+    assert run.cancel() is False
+
+
+def test_a_cancel_while_a_member_is_created_stops_it_before_it_starts(tmp_path: Path) -> None:
+    """A cancel that lands between the chain's own check and the member's start cancels
+    the member while it is queued, so it never runs."""
+    loaded = load_text(chain_file())
+    assert loaded.model is not None
+    target = LocalTarget(tmp_path)
+    created: list[LocalRun] = []
+    holder: list[ChainRun] = []
+
+    def create(model_file: bytes, experiment: str, inputs: list[dict[str, Any]]) -> LocalRun:
+        run = target.create(model_file, experiment, chain_inputs=inputs)
+        created.append(run)
+        assert holder[0].cancel() is True
+        return run
+
+    run = ChainRun(tmp_path, chain_file(), loaded.model, create, now=now)
+    holder.append(run)
+    assert run.execute() == "cancelled"
+    [member] = created
+    assert member.state == "cancelled"
+    assert read_manifest(member.folder)["started"] is None
+    assert not (member.folder / "summary.json").exists()
