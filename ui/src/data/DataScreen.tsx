@@ -630,7 +630,7 @@ function DataParts({
                 busy={pending.busy}
                 onChange={(change) => chooseReadAs(file, change)}
               />
-            ) : (
+            ) : file.format === "xlsx" ? (
               <ListedSheet
                 file={file}
                 sheets={ownImports.get(file.name)?.sheets ?? undefined}
@@ -638,7 +638,7 @@ function DataParts({
                 busy={pending.busy}
                 onChange={(change) => chooseReadAs(file, change)}
               />
-            )}
+            ) : null}
             <h3 className="heading">Preview (first rows)</h3>
             {preview === undefined ? (
               <p className="muted">
