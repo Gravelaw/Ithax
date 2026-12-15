@@ -195,6 +195,23 @@ def test_the_host_is_checked_once_per_request(
     assert wait_state(remote, rid, *FINAL)["state"] == "done"
 
 
+def test_each_remote_chain_member_has_its_own_host_check(
+    remote: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of #525: a chain's members are checked one by one, each when it is made, so a
+    host that went down or changed between members refuses the later one (E172), not its
+    transfer; the submit's check stood in for every member before."""
+    made = counting_checks(monkeypatch)
+    chain = two_cafes()
+    for member in chain["models"]:
+        member["model"]["run"]["target"] = "remote"
+    pid = project(remote, chain)
+    rid = start(remote, pid, {})
+    ended = wait_state(remote, rid, *FINAL)
+    assert ended["state"] == "done", ended["error"]
+    assert made == ["simpy", "simpy"]
+
+
 def test_a_run_refused_for_another_reason_never_reaches_the_host(
     config: ServiceConfig, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

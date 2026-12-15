@@ -544,14 +544,17 @@ class RunService:
             experiment: str | None,
             inputs: Sequence[Mapping[str, Any]] | None,
         ) -> LocalRun:
+            # Each member's own host check (review of #525): ``_Checked`` keeps one answer
+            # for one request, so the submit's would stand in for a later member's.
+            remote = None if self.settings.remote is None else _Checked(self.settings.remote)
             with self.models.settled(pid):  # the project's data as it is now (PR #182)
-                target = self._local_target(pid, folder, local.client, local.remote)
+                target = self._local_target(pid, folder, local.client, remote)
                 prepared = target.prepare(member_file, experiment, chain_inputs=inputs)
             return target.start(prepared)  # the host's check reaches another machine
 
         def record(member_file: bytes, experiment: str | None) -> dict[str, Any] | None:
-            with self.models.settled(pid):
-                target = self._local_target(pid, folder, local.client, local.remote)
+            with self.models.settled(pid):  # no host check: ``result_record`` makes none
+                target = self._local_target(pid, folder, local.client, None)
                 return target.result_record(member_file, experiment)
 
         return _MemberTarget(local.runs_root, create, record, created)

@@ -24,7 +24,8 @@ still run before any chain starts.
    `settled` hold with the project's data read then, as a run's start is, so a data import
    between members reaches the later one (review of #525). Only the reading is in the
    hold: a remote member's host check runs after it (`LocalTarget.prepare`, then `start`),
-   as a run's does (#493). A member made whose record in the project then fails is
+   as a run's does (#493), and each remote member's host is checked afresh when it is
+   made, not by the submit's answer (review of #525). A member made whose record in the project then fails is
    cancelled and forgotten, and the chain ends E190.
 2. **Listing.** The chain run is added to the project's runs when accepted. Each member
    run is added when the chain creates it, so the list reads chain, then members in
