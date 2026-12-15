@@ -1,0 +1,26 @@
+{
+  "id": "epidemic_agents",
+  "title": "Epidemic among people",
+  "summary": "Follow 1,000 people one by one as an infection spreads by contact and they recover. See how many are never infected, and how cutting contacts changes it.",
+  "audience": "Students",
+  "concepts": [
+    "agents",
+    "contacts",
+    "randomness",
+    "R0",
+    "final size"
+  ],
+  "minutes": 15,
+  "experiment": "base",
+  "origin": "Written for this project: the SIR model of Kermack and McKendrick with each person an agent (spec 5's benchmark benchmarks/spec_5/sir_agents), with the final size from Brauer, Compartmental Models in Epidemiology (2008), section 2.4.",
+  "licence": "AGPL-3.0-only",
+  "exercise": {
+    "edits": [
+      {
+        "edit": "set_parameter",
+        "id": "beta",
+        "value": "0.375 1/d"
+      }
+    ]
+  }
+}

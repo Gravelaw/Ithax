@@ -1,0 +1,17 @@
+[
+  {
+    "metric": "people.susceptible.final",
+    "value": 199.796032,
+    "method": "three_se",
+    "source": "theory",
+    "reference": "Final size S(inf) = S0 exp(-R0 (N - S(inf))/N), S0 = 990, N = 1000, R0 = beta/gamma = 0.5/0.25 = 2: 199.796032; Brauer (2008), section 2.4; spec 5's benchmark benchmarks/spec_5/sir_agents checks the same value. The epidemic is over well within 150 d"
+  },
+  {
+    "metric": "people.susceptible.final",
+    "value": 406.3657,
+    "method": "three_se",
+    "source": "theory",
+    "run": "exercise",
+    "reference": "Final size S(inf) = S0 exp(-R0 (N - S(inf))/N) with R0 = 0.375/0.25 = 1.5, S0 = 990, N = 1000: 406.365700; Brauer (2008), section 2.4"
+  }
+]

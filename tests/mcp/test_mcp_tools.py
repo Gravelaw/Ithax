@@ -221,6 +221,8 @@ def test_list_templates_returns_the_installed_templates(
         assert {
             "clinic_patient_flow",
             "coffee_shop",
+            "drug_infusion",
+            "epidemic_agents",
             "how_many_machines",
             "inventory_reorder_point",
             "machine_breakdowns",
