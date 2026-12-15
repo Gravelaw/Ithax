@@ -104,6 +104,7 @@ class ChainRun:
         client: str = "",
         now: Callable[[], Any],
         on_state: Callable[[ChainRun, JobState], None] | None = None,
+        on_progress: Callable[[ChainRun, float, str], None] | None = None,
     ) -> None:
         assert model.chain is not None
         self._chain = model.chain
@@ -112,6 +113,8 @@ class ChainRun:
         self._now = now
         # Told of each state the chain moves to, as a run target's ``on_state`` is.
         self._on_state = on_state
+        # Told of the chain's progress as each member starts or is reused (review of #525).
+        self._on_progress = on_progress
         self._mutex = threading.RLock()
         self._cancelled = False
         self._interrupted = False  # the service is stopping: E191, not ``cancelled``
@@ -413,6 +416,11 @@ class ChainRun:
         members[position].update(run_id=run_id, reused=reused)
         fraction = position / len(members)
         self._manifest.update(chain={**chain, "members": members}, fraction=fraction)
+        if self._on_progress is not None:
+            member = members[position]["id"]
+            verb = "Reusing" if reused else "Running"
+            message = f"{verb} member '{member}' ({position + 1} of {len(members)})"
+            self._on_progress(self, fraction, message)
 
 
 def _chain_error() -> Issue:

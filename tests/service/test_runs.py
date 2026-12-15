@@ -11,6 +11,7 @@ generous timeout, never on a fixed time.
 
 import concurrent.futures
 import dataclasses
+import hashlib
 import json
 import sqlite3
 import time
@@ -1375,3 +1376,137 @@ def test_a_chain_runs_through_the_service_and_lists_its_members(client: TestClie
         member = get_run(client, item["run_id"])
         assert (member["state"], member["chain"]) == ("done", None)
     assert state_of(client).runs.unfinished(pid) == []
+
+
+# --- a chain run in the service (review of #525) -------------------------------------------
+
+
+def gated_chain(second: Json | None = None) -> Json:
+    """Two cafes, the first on ``GatedAdapter`` so a test decides when it ends; the second
+    as given, else gated too. No link: the gated engine reports no metric to pass."""
+    chain = two_cafes()
+    chain["links"] = []
+    chain["models"][0]["model"]["run"]["engine"] = "gated"
+    chain["models"][1]["model"] = second or {
+        **chain["models"][1]["model"],
+        "run": {**chain["models"][1]["model"]["run"], "engine": "gated"},
+    }
+    # Not the first's bytes, so the second is run, not reused from the first.
+    chain["models"][1]["model"]["meta"] = {"name": "The second cafe"}
+    return chain
+
+
+def member_ids(client: TestClient, rid: str) -> list[str | None]:
+    return [item["run_id"] for item in get_run(client, rid)["chain"]["members"]]
+
+
+def test_a_running_chain_shows_its_progress_through_its_members(client: TestClient) -> None:
+    pid = project(client, gated_chain())
+    rid = start(client, pid, {})
+    wait_until(lambda: member_ids(client, rid)[0] is not None)
+    first = member_ids(client, rid)[0]
+    assert first is not None
+    wait_state(client, first, "running")
+    shown = get_run(client, rid)
+    assert (shown["fraction"], shown["message"]) == (0.0, "Running member 'first' (1 of 2)")
+    release(client, pid, first)
+    wait_until(lambda: member_ids(client, rid)[1] is not None)
+    second = member_ids(client, rid)[1]
+    assert second is not None
+    wait_state(client, second, "running")
+    shown = get_run(client, rid)
+    assert (shown["fraction"], shown["message"]) == (0.5, "Running member 'second' (2 of 2)")
+    release(client, pid, second)
+    assert wait_state(client, rid, *FINAL)["state"] == "done"
+
+
+def test_a_data_import_during_a_chain_reaches_its_later_member(client: TestClient) -> None:
+    """Each member reads the project's data in the project's hold when it is made, as a run
+    does: an import between members no longer fails the later one with E162."""
+    second = two_cafes()["models"][1]["model"]
+    second["components"][1]["params"]["service"] = {
+        "dist": "empirical",
+        "data": {"file": "times.csv", "column": "minutes"},
+    }
+    pid = project(client)
+    old = b"minutes\n1.0\n1.5\n2.0\n"
+    new = b"minutes\n0.5\n0.75\n1.0\n"
+    for raw in (old,):
+        imported = client.post(
+            f"/v1/projects/{pid}/data",
+            files={"file": ("times.csv", raw, "text/csv")},
+            data={"units": json.dumps({"minutes": "min"})},
+        )
+        assert imported.status_code == 200, imported.text
+    put = client.put(f"/v1/projects/{pid}/model", content=json.dumps(gated_chain(second)))
+    assert put.status_code == 200, put.text
+    rid = start(client, pid, {})
+    wait_until(lambda: member_ids(client, rid)[0] is not None)
+    first = member_ids(client, rid)[0]
+    assert first is not None
+    wait_state(client, first, "running")
+    again = client.post(
+        f"/v1/projects/{pid}/data",
+        files={"file": ("times.csv", new, "text/csv")},
+        data={"units": json.dumps({"minutes": "min"})},
+    )
+    assert again.status_code == 200, again.text
+    release(client, pid, first)
+    ended = wait_state(client, rid, *FINAL)
+    assert ended["state"] == "done", ended["error"]
+    later = member_ids(client, rid)[1]
+    assert later is not None
+    [record] = read_manifest(run_folder(client, pid, later))["data_files"]
+    assert record["sha256"] == hashlib.sha256(new).hexdigest()
+
+
+def test_a_chain_member_is_cancelled_through_its_chain(client: TestClient) -> None:
+    pid = project(client, gated_chain())
+    rid = start(client, pid, {})
+    wait_until(lambda: member_ids(client, rid)[0] is not None)
+    first = member_ids(client, rid)[0]
+    assert first is not None
+    refused = client.post(f"/v1/runs/{first}/cancel")
+    assert refused.status_code == 409, refused.text
+    assert_error(refused.json(), "E188")
+    assert f"member of the chain run '{rid}'" in refused.json()["error"]["message"]
+    assert client.post(f"/v1/runs/{rid}/cancel").status_code == 200
+    assert wait_state(client, rid, *FINAL)["state"] == "cancelled"
+    assert wait_state(client, first, *FINAL)["state"] == "cancelled"
+
+
+def test_a_chain_s_members_reach_the_project_s_run_events(client: TestClient) -> None:
+    pid = project(client, two_cafes())
+    with client.websocket_connect(f"{WS_URL}/v1/projects/{pid}/events") as socket:
+        socket.send_text(json.dumps({"token": TOKEN}))
+        assert socket.receive_json()["type"] == "model"
+        rid = start(client, pid, {})
+        seen: list[tuple[str, str]] = []
+        while (rid, "done") not in seen:
+            event = socket.receive_json()
+            if event["type"] == "run":
+                seen.append((event["run_id"], event["state"]))
+    first, second = member_ids(client, rid)
+    assert seen == [
+        (rid, "queued"),
+        (rid, "running"),
+        (first, "queued"),
+        (first, "running"),
+        (first, "done"),
+        (second, "queued"),
+        (second, "running"),
+        (second, "done"),
+        (rid, "done"),
+    ]
+
+
+def test_a_chain_s_project_is_recovered_before_the_chain_starts(client: TestClient) -> None:
+    """Decision item 5 (#444): ``submit`` runs the restart check for the project first, so a
+    run whose process is gone is E191 before any member of a chain is made."""
+    pid = project(client, two_cafes())
+    folder = folder_of(client, pid)
+    state_of(client).runs._prepared.discard(str(folder))  # as for a project opened later
+    gone = orphan(folder, "20261107T100000-AAAAAA", "running")
+    start(client, pid, {})
+    manifest = read_manifest(gone)
+    assert (manifest["state"], manifest["error"]["code"]) == ("failed", "E191")

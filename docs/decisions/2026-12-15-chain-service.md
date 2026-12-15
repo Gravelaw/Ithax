@@ -20,12 +20,17 @@ still run before any chain starts.
    member runs its own experiment on its own `run.target`. Naming either is 400 with E184
    at that key, and nothing is created. A chain that does not load is 422 with its issues,
    as a model is. The chain run takes one place in the run queue; its members run one by
-   one inside that place.
+   one inside that place. Each member is made, and a reuse checked, in the project's
+   `settled` hold with the project's data read then, as a run's start is, so a data import
+   between members reaches the later one (review of #525).
 2. **Listing.** The chain run is added to the project's runs when accepted. Each member
    run is added when the chain creates it, so the list reads chain, then members in
    order. A member is an ordinary run: `GET /v1/runs/{rid}` shows it, and its states reach
    the project's `run` events. It has no progress feed of its own, so its `message` is
-   `""`. A member cannot be cancelled on its own id; cancelling the chain cancels it.
+   `""`; the chain run's feed shows the chain's progress as each member starts, its
+   `fraction` the share of members done and its `message` "Running member '<id>' (k of n)"
+   or "Reusing ...". A member cannot be cancelled on its own id: that is 409 with E188
+   naming its chain run, which cancelling cancels the member (review of #525).
 3. **Showing.** A run as the run endpoints show it gains `chain`: the chain run's
    `{members}` from its manifest, each `{id, experiment_id, run_id, reused}`, and `null`
    for any other run or a record changed outside the product. MCP's `get_run_status`

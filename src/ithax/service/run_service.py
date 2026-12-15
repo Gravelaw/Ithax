@@ -224,14 +224,22 @@ def _chain_request_issue(key: str) -> Issue:
 
 
 class _MemberTarget:
-    """The project's run target as a chain sees it: each member run it creates is added to
-    the project's index (in the order created, after the chain run) and its states reach
-    the project's events through ``RunService._on_state``."""
+    """The project's run target as a chain sees it. ``create`` and ``record`` make a member,
+    or check a reuse, in the project's ``settled`` hold with the project's data read then,
+    as a run's start is (review of #525: a data import during the chain otherwise failed a
+    later member with E162). Each member run made is recorded by ``created``."""
 
-    def __init__(self, local: LocalTarget, created: Callable[[LocalRun], None]) -> None:
-        self._local = local
+    def __init__(
+        self,
+        runs_root: Path,
+        create: Callable[[bytes, str | None, Sequence[Mapping[str, Any]] | None], LocalRun],
+        record: Callable[[bytes, str | None], dict[str, Any] | None],
+        created: Callable[[LocalRun], None],
+    ) -> None:
+        self.runs_root = runs_root
+        self._create = create
+        self._reuse_record = record
         self._created = created
-        self.runs_root = local.runs_root
 
     def create(
         self,
@@ -240,12 +248,12 @@ class _MemberTarget:
         *,
         chain_inputs: Sequence[Mapping[str, Any]] | None = None,
     ) -> LocalRun:
-        run = self._local.create(model_file, experiment_id, chain_inputs=chain_inputs)
+        run = self._create(model_file, experiment_id, chain_inputs)
         self._created(run)
         return run
 
     def result_record(self, model_file: bytes, experiment_id: str | None) -> dict[str, Any] | None:
-        return self._local.result_record(model_file, experiment_id)
+        return self._reuse_record(model_file, experiment_id)
 
 
 def _cell(value: object) -> object:
@@ -298,7 +306,8 @@ class RunService:
         self._submitting = threading.Lock()
         self._preparing = threading.Lock()
         self._active: dict[str, _Active] = {}
-        self._members: dict[str, str] = {}  # an unfinished chain member's run id -> project
+        # An unfinished chain member's run id -> its project and its chain run's id.
+        self._members: dict[str, tuple[str, str]] = {}
         self._indexes: dict[str, RunIndex] = {}
         self._prepared: set[str] = set()
 
@@ -359,7 +368,7 @@ class RunService:
                 del self._members[run.run_id]
             if active is None:
                 if member is not None:
-                    self.events.run_changed(member, run.run_id, state)
+                    self.events.run_changed(member[0], run.run_id, state)
                 return
             if state == "running":
                 active.started = True
@@ -490,22 +499,40 @@ class RunService:
         if loaded.model is None:
             raise RunRefused(loaded.issues)
         index = self._index(folder)
+        chain_id: list[str] = []  # the chain run's id, once it is made
 
         def created(member: LocalRun) -> None:
             with self._lock:
-                self._members[member.run_id] = pid
+                self._members[member.run_id] = (pid, chain_id[0])
             index.add(member.run_id, member.manifest["created"], member.manifest["experiment_id"])
             self.events.run_changed(pid, member.run_id, "queued")
 
-        return ChainRun(
-            _MemberTarget(local, created),
+        def create(
+            member_file: bytes,
+            experiment: str | None,
+            inputs: Sequence[Mapping[str, Any]] | None,
+        ) -> LocalRun:
+            with self.models.settled(pid):  # the project's data as it is now (PR #182)
+                target = self._local_target(pid, folder, local.client, local.remote)
+                return target.create(member_file, experiment, chain_inputs=inputs)
+
+        def record(member_file: bytes, experiment: str | None) -> dict[str, Any] | None:
+            with self.models.settled(pid):
+                target = self._local_target(pid, folder, local.client, local.remote)
+                return target.result_record(member_file, experiment)
+
+        run = ChainRun(
+            _MemberTarget(local.runs_root, create, record, created),
             model_file,
             loaded.model,
             project_id=pid,
             client=local.client,
             now=now,
             on_state=self._on_state,
+            on_progress=self._on_progress,
         )
+        chain_id.append(run.run_id)
+        return run
 
     # --- reading -----------------------------------------------------------------------
 
@@ -586,6 +613,12 @@ class RunService:
         self.find(rid)
         with self._lock:
             active = self._active.get(rid)
+            member = self._members.get(rid)
+        if member is not None:
+            raise _not_allowed(
+                f"The run '{rid}' is a member of the chain run '{member[1]}', which runs it; "
+                "cancel the chain run to stop it."
+            )
         if active is None or not active.run.cancel():
             raise _not_allowed(f"The run '{rid}' has ended, so it cannot be cancelled.")
         return self.run(rid)
