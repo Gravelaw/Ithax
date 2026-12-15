@@ -195,6 +195,8 @@ describe("the exercise's change", () => {
     });
     expect(where("assemble_1", "/parts/widget_a")?.where).toBe("widget_a of parts of assemble_1");
     expect(where("rota", "/shifts/0/capacity")?.where).toBe("capacity of shift 1 of rota");
+    // The exercise's block renamed or removed: still 1-based (warehouse_pick_pack's edits).
+    expect(where("shifts", "/shifts/2/capacity")?.where).toBe("capacity of shift 3 of shifts");
   });
 
   it("cannot tell for another kind of edit", () => {

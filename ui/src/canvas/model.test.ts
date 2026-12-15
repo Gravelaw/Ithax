@@ -283,8 +283,10 @@ describe("a setting in plain words (issue 264)", () => {
     const assemble = { id: "assemble_1", params: { parts: { "2": 1, widget_a: 3 } } };
     expect(settingWords(assemble, ["parts", "2"])).toBe("2 of parts of assemble_1");
     expect(settingWords(assemble, ["parts", "widget_a"])).toBe("widget_a of parts of assemble_1");
-    // Nothing held yet: a digit is a key as written, not a place.
-    expect(settingWords({ id: "a" }, ["parts", "2"])).toBe("2 of parts of a");
+    // Nothing held to read (the block renamed or removed): a number is a place, 1-based.
+    expect(settingWords({ id: "rota" }, ["shifts", "0", "capacity"])).toBe(
+      "capacity of shift 1 of rota",
+    );
     expect(placeWords({ weights: { fast_lane: 1 } }, ["weights", "fast_lane"])).toBe(
       "fast_lane of weights",
     );

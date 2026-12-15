@@ -209,7 +209,8 @@ export function singular(name: string): string {
  * A place in `root` in plain words, not a JSON pointer (issue 264, M10-53): its parts from
  * the innermost out, joined by "of", as "mean of service". The first part, a setting's
  * name, is in words; an entry of a list `root` holds by its place, "capacity of shift 1";
- * any other key as written, since a user may have named it ("2 of parts"). The pointer
+ * any other key as written, since a user may have named it ("2 of parts"). Where `root`
+ * holds nothing there, a number is read as a place. The pointer
  * stays `pointer(segments)`.
  */
 export function placeWords(root: unknown, segments: readonly (string | number)[]): string {
@@ -218,7 +219,10 @@ export function placeWords(root: unknown, segments: readonly (string | number)[]
   segments.forEach((segment, at) => {
     const text = String(segment);
     const list = parts.at(-1);
-    if (Array.isArray(here) && list !== undefined && /^\d+$/.test(text)) {
+    // Where nothing is held to read (a block renamed or removed since), a number after a
+    // name is taken as a place too, "shift 1", never the 0-based index.
+    const listed = Array.isArray(here) || here === undefined || here === null;
+    if (listed && list !== undefined && /^\d+$/.test(text)) {
       parts[parts.length - 1] = `${singular(list)} ${Number(text) + 1}`;
     } else parts.push(at === 0 ? text.replace(/_/g, " ") : text);
     here = valueAt(here, [segment]);

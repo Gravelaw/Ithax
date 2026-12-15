@@ -959,7 +959,6 @@ function RowsField({
   );
 }
 
-/** A list's name for one of its rows: "Pieces" → "Piece", "Shifts" → "Shift". */
 /** An object with fixed fields (a source's `arrival_rate`, issue 352): one field per key. */
 function GroupField({
   ctx,

@@ -57,6 +57,7 @@ import {
   components,
   issueComponent,
   issueSetting,
+  placeWords,
   settingEdit,
   TIME_UNITS,
   words,
@@ -88,6 +89,7 @@ export const WAITING_WARNING =
 export interface Target {
   key: string;
   id: string;
+  /** The setting in words, `placeWords` (issue 264): "service", "duration of preventive". */
   setting: string;
   /** The setting's path in the block's `params`: one name, or a nested one such as a
    * failure's `preventive` `duration` (review of PR 388). */
@@ -116,7 +118,7 @@ export function targetsOf(model: Model, types: Record<string, ComponentType>): T
       found.push({
         key: `${component.id}/${path.join("/")}`,
         id: component.id,
-        setting: path.join(" "),
+        setting: placeWords(component.params ?? {}, path),
         path,
         work: WORK_TIMES.some(([type, name]) => type === component.type && name === path[0]),
         dimension: setting.dimension ?? "time",
@@ -1098,7 +1100,7 @@ function UseFor({
     if (reason !== null || target === null || value === null) return;
     const { id, setting, path } = target;
     void writes
-      .edit(`use ${fit.column} for ${id} ${setting}`, (current) => {
+      .edit(`use ${fit.column} for ${setting} of ${id}`, (current) => {
         const component = components(current).find((item) => item.id === id);
         return component === undefined ? null : [settingEdit(component, path, value)];
       })
@@ -1107,8 +1109,8 @@ function UseFor({
         setApplied({ id, path });
         writes.say(
           choice === "data"
-            ? `${id} ${words(setting).toLowerCase()} now uses the data of ${fit.column} as it is.`
-            : `${id} ${words(setting).toLowerCase()} is now ${fieldsTextOf(value)}.`,
+            ? `${words(setting)} of ${id} now uses the data of ${fit.column} as it is.`
+            : `${words(setting)} of ${id} is now ${fieldsTextOf(value)}.`,
         );
       });
   };

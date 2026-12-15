@@ -878,7 +878,7 @@ describe("Use for", () => {
       mean: "2.0 min",
     });
     expect(
-      screen.getByText("arrivals interarrival is now exponential, mean 2.0 min."),
+      screen.getByText("Interarrival of arrivals is now exponential, mean 2.0 min."),
     ).toBeVisible();
     // The form went with the model it was filled against.
     expect(screen.getByRole("combobox", { name: "Block setting" })).toHaveValue("");
@@ -908,7 +908,13 @@ describe("Use for", () => {
       dist: "empirical",
       data: { file: "times.csv", column: "minutes" },
     });
-    expect(screen.getByText("till service now uses the data of minutes as it is.")).toBeVisible();
+    expect(
+      screen.getByText("Service of till now uses the data of minutes as it is."),
+    ).toBeVisible();
+    // Its Undo step names the setting in words, not a path (issue 264).
+    expect(
+      within(toolbar).getByRole("button", { name: "Undo: use minutes for service of till" }),
+    ).toBeVisible();
     // No: set at once with "Use it".
     await user.selectOptions(
       screen.getByRole("combobox", { name: "Block setting" }),

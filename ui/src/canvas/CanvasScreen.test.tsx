@@ -802,6 +802,10 @@ describe("the properties panel", () => {
     await user.click(screen.getByRole("checkbox", { name: "Use parameter for Capacity" }));
     await settled(toolbar);
     expect(service.component("server_1")?.params.capacity).toBe(1);
+    // Its Undo step names the setting in words (issue 264).
+    expect(
+      within(toolbar).getByRole("button", { name: "Undo: set capacity of server_1" }),
+    ).toBeVisible();
   });
 
   it("clears an optional setting with remove_setting, and Undo puts it back (issue 262)", async () => {
@@ -890,6 +894,9 @@ describe("the properties panel", () => {
     expect(sentEdits(fake).at(-1)).toEqual([
       { edit: "set_setting", id: "shifts", path: "/shifts/-", value: {} },
     ]);
+    expect(
+      within(toolbar).getByRole("button", { name: "Undo: add to shifts of shifts" }),
+    ).toBeVisible();
     const first = screen.getByRole("group", { name: "Shift 1" });
     await user.type(within(first).getByRole("textbox", { name: "Capacity" }), "2{Enter}");
     await settled(toolbar);
@@ -1606,6 +1613,8 @@ describe("reviewing an outside change (AKS-137)", () => {
     await select(user, "till");
     const review = within(panel()).getByRole("region", { name: /by another client/ });
     expect(review).toHaveTextContent("capacity: tills → 2");
+    // The field's path stays in reach, as its tooltip (spec 3; issue 264).
+    expect(within(review).getByText("capacity")).toHaveAttribute("title", "/params/capacity");
     await user.click(
       within(review).getByRole("button", { name: "Accept the change to block till" }),
     );
