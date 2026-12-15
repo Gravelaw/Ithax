@@ -44,23 +44,16 @@ type Model = Record<string, unknown> & {
 };
 
 const template = JSON.parse(
-  readFileSync(
-    join(REPOSITORY_ROOT, "templates", "coffee_shop", "model.json"),
-    "utf8",
-  ),
+  readFileSync(join(REPOSITORY_ROOT, "templates", "coffee_shop", "model.json"), "utf8"),
 ) as Model;
 
 async function accessible(page: Page): Promise<void> {
-  expect(
-    (await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations,
-  ).toEqual([]);
+  expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
 }
 
 async function settled(page: Page): Promise<void> {
   await expect(page.locator(".save-state")).toHaveText("Saved");
-  await expect(page.locator(".problems [role=status]")).not.toContainText(
-    "Checking",
-  );
+  await expect(page.locator(".problems [role=status]")).not.toContainText("Checking");
 }
 
 logged.setTimeout(240_000);
@@ -76,55 +69,36 @@ logged(
       .getByRole("dialog", { name: "Welcome" })
       .getByRole("button", { name: "Continue" })
       .click();
-    await expect(page.locator(".gallery .card")).toHaveCount(
-      (await galleryTitles(service)).length,
-    );
+    await expect(page.locator(".gallery .card")).toHaveCount((await galleryTitles(service)).length);
     await page.getByRole("button", { name: /^Build/ }).click();
-    await expect(
-      page.getByRole("heading", { name: "Build a model" }),
-    ).toBeVisible();
-    const first = page.getByRole("group", {
-      name: "Step 1 of 2: What do you want to find out?",
-    });
+    await expect(page.getByRole("heading", { name: "Build a model" })).toBeVisible();
+    const first = page.getByRole("group", { name: "Step 1 of 2: What do you want to find out?" });
     await expect(first.getByRole("radio")).toHaveCount(6);
     await accessible(page);
 
-    await first
-      .getByRole("radio", { name: /How long will people or items wait\?/ })
-      .check();
+    await first.getByRole("radio", { name: /How long will people or items wait\?/ }).check();
     await expect(first).toContainText("Opens: Coffee shop queue");
     await page.getByRole("radio", { name: /No, I will estimate/ }).check();
-    await expect(
-      page.getByRole("textbox", { name: "Project name" }),
-    ).toHaveValue("Coffee shop queue");
+    await expect(page.getByRole("textbox", { name: "Project name" })).toHaveValue(
+      "Coffee shop queue",
+    );
     await page.getByRole("button", { name: "Continue" }).click();
 
     // The Canvas, nothing selected: the side panel shows the template's parameters.
     await expect(page.getByRole("heading", { name: "Canvas" })).toBeAttached();
     await settled(page);
-    await expect(page.locator(".problems [role=status]")).toHaveText(
-      "No problems",
-    );
-    await expect(
-      page.getByRole("heading", { name: "Parameters" }),
-    ).toBeVisible();
-    const pid = decodeURIComponent(
-      new URL(page.url()).hash.split("/").pop() ?? "",
-    );
+    await expect(page.locator(".problems [role=status]")).toHaveText("No problems");
+    await expect(page.getByRole("heading", { name: "Parameters" })).toBeVisible();
+    const pid = decodeURIComponent(new URL(page.url()).hash.split("/").pop() ?? "");
     const tills = page.getByRole("group", { name: "tills" });
-    await expect(tills.getByRole("textbox", { name: "Value" })).toHaveValue(
-      "1",
-    );
+    await expect(tills.getByRole("textbox", { name: "Value" })).toHaveValue("1");
     await tills.getByRole("textbox", { name: "Value" }).fill("2");
     await page.getByRole("heading", { name: "Parameters" }).click();
     await settled(page);
-    await expect(tills.getByRole("textbox", { name: "Value" })).toHaveValue(
-      "2",
-    );
+    await expect(tills.getByRole("textbox", { name: "Value" })).toHaveValue("2");
 
     // Only the parameter changed.
-    const stored = (await service.api("GET", `/v1/projects/${pid}/model`))
-      .body as {
+    const stored = (await service.api("GET", `/v1/projects/${pid}/model`)).body as {
       model: Model;
     };
     expect(stored.model.meta).toEqual({
@@ -140,37 +114,24 @@ logged(
       ...template.parameters,
       tills: { ...template.parameters.tills, value: 2 },
     });
-    expect((await service.api("GET", `/v1/projects/${pid}/data`)).body).toEqual(
-      [],
-    );
+    expect((await service.api("GET", `/v1/projects/${pid}/data`)).body).toEqual([]);
 
     // Run, follow it to Done, then Results.
     const run = page.getByRole("banner").getByRole("button", { name: "Run" });
     await expect(run).not.toHaveAttribute("aria-disabled", "true");
     await run.click();
-    await expect(
-      page.getByRole("heading", { name: "Run monitor" }),
-    ).toBeVisible();
-    await expect(page.locator(".state-badge")).toHaveText("Done", {
-      timeout: 120_000,
-    });
+    await expect(page.getByRole("heading", { name: "Run monitor" })).toBeVisible();
+    await expect(page.locator(".state-badge")).toHaveText("Done", { timeout: 120_000 });
     await page.getByRole("button", { name: "See the results" }).click();
     await expect(page.locator(".headline-card")).toBeVisible();
-    await expect(page.locator(".results-footer")).toContainText(
-      "Model: Coffee shop queue",
-    );
-    await expect(
-      page.getByRole("rowheader", { name: "till: average wait" }),
-    ).toBeVisible();
+    await expect(page.locator(".results-footer")).toContainText("Model: Coffee shop queue");
+    await expect(page.getByRole("rowheader", { name: "till: average wait" })).toBeVisible();
 
     // The service's log: only documented routes, none refused.
     await page.close();
     const checked = spawnSync(
       python(),
-      [
-        join(REPOSITORY_ROOT, "tests", "service", "request_log.py"),
-        service.requestLog ?? "",
-      ],
+      [join(REPOSITORY_ROOT, "tests", "service", "request_log.py"), service.requestLog ?? ""],
       { encoding: "utf8" },
     );
     const found = JSON.parse(checked.stdout) as {
@@ -194,107 +155,69 @@ logged(
     }
     // No file was imported: Build mode never requires a data file. (The one data route in
     // the log is the test's own listing above, which found none.)
-    expect(
-      Object.keys(found.routes).filter((route) => route.includes("/data")),
-    ).toEqual(["GET /v1/projects/{pid}/data"]);
+    expect(Object.keys(found.routes).filter((route) => route.includes("/data"))).toEqual([
+      "GET /v1/projects/{pid}/data",
+    ]);
 
     const origin = new URL(service.origin);
     for (const url of requests) {
       expect(new URL(url).host, url).toBe(origin.host);
       expect(new URL(url).pathname.startsWith("/v1/"), url).toBe(true);
     }
-    const api = requests.filter(
-      (url) => !new URL(url).pathname.startsWith("/v1/ui/"),
-    );
+    const api = requests.filter((url) => !new URL(url).pathname.startsWith("/v1/ui/"));
     expect(api.length).toBe(sent.length);
     expect(outside).toEqual([]);
   },
 );
 
 for (const scheme of ["light", "dark"] as const) {
-  base(
-    `the Build form meets WCAG 2.2 AA in the ${scheme} theme`,
-    async ({ page, service }) => {
-      await page.emulateMedia({ colorScheme: scheme });
-      await service.api("PUT", "/v1/settings", {
-        interface: { first_start_seen: true },
-      });
-      await page.goto(service.url);
-      await expect(page.locator(".gallery .card")).toHaveCount(
-        (await galleryTitles(service)).length,
-      );
-      await page.getByRole("button", { name: /^Build/ }).click();
-      await page
-        .getByRole("radio", { name: /What mix, plan or rota is best\?/ })
-        .check();
-      await expect(
-        page.getByRole("group", { name: "Which of these?" }),
-      ).toBeVisible();
-      await accessible(page);
-    },
-  );
+  base(`the Build form meets WCAG 2.2 AA in the ${scheme} theme`, async ({ page, service }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await service.api("PUT", "/v1/settings", { interface: { first_start_seen: true } });
+    await page.goto(service.url);
+    await expect(page.locator(".gallery .card")).toHaveCount((await galleryTitles(service)).length);
+    await page.getByRole("button", { name: /^Build/ }).click();
+    await page.getByRole("radio", { name: /What mix, plan or rota is best\?/ }).check();
+    await expect(page.getByRole("group", { name: "Which of these?" })).toBeVisible();
+    await accessible(page);
+  });
 }
 
-base(
-  "the Build form works from the keyboard alone",
-  async ({ page, service }) => {
-    await service.api("PUT", "/v1/settings", {
-      interface: { first_start_seen: true },
-    });
-    await page.goto(service.url);
-    await expect(
-      page.getByRole("heading", { name: "What would you like to do?" }),
-    ).toBeVisible();
-    const build = page.getByRole("button", { name: /^Build/ });
-    // Build is available once the templates are listed.
-    await expect(page.locator(".gallery .card")).toHaveCount(
-      (await galleryTitles(service)).length,
-    );
-    await expect(build).not.toHaveAttribute("aria-disabled", "true");
-    await build.focus();
-    await page.keyboard.press("Enter");
-    await expect(
-      page.getByRole("heading", { name: "Build a model" }),
-    ).toBeFocused();
-    await expect(page.getByText("Opens: Coffee shop queue")).toBeVisible();
-    // Tab into the first group, arrows choose, Space takes the focused answer.
-    await page.keyboard.press("Tab");
-    await expect(
-      page.getByRole("radio", { name: /How long will people/ }),
-    ).toBeFocused();
-    await page.keyboard.press("Space");
-    for (let press = 0; press < 5; press += 1)
-      await page.keyboard.press("ArrowDown");
-    await expect(
-      page.getByRole("radio", { name: /What mix, plan or rota/ }),
-    ).toBeChecked();
-    await page.keyboard.press("Tab");
-    await expect(
-      page.getByRole("radio", { name: /A product mix/ }),
-    ).toBeFocused();
-    await page.keyboard.press("Space");
-    await page.keyboard.press("Tab");
-    await expect(
-      page.getByRole("radio", { name: /Yes, import a file/ }),
-    ).toBeFocused();
-    await page.keyboard.press("ArrowDown");
-    await expect(
-      page.getByRole("radio", { name: /No, I will estimate/ }),
-    ).toBeChecked();
-    await page.keyboard.press("Tab");
-    await expect(
-      page.getByRole("textbox", { name: "Project name" }),
-    ).toHaveValue("Product mix");
-    await page.keyboard.press("Tab");
-    await page.keyboard.press("Tab");
-    await expect(page.getByRole("button", { name: "Continue" })).toBeFocused();
-    await page.keyboard.press("Enter");
-    // A plan opens in the Table view: its decisions, goal and limits are its parameters.
-    await expect(
-      page.getByRole("textbox", { name: "Name of decision 1" }),
-    ).toHaveValue("chairs");
-    await expect(
-      page.getByRole("button", { name: "Table", exact: true }),
-    ).toHaveAttribute("aria-pressed", "true");
-  },
-);
+base("the Build form works from the keyboard alone", async ({ page, service }) => {
+  await service.api("PUT", "/v1/settings", { interface: { first_start_seen: true } });
+  await page.goto(service.url);
+  await expect(page.getByRole("heading", { name: "What would you like to do?" })).toBeVisible();
+  const build = page.getByRole("button", { name: /^Build/ });
+  // Build is available once the templates are listed.
+  await expect(page.locator(".gallery .card")).toHaveCount((await galleryTitles(service)).length);
+  await expect(build).not.toHaveAttribute("aria-disabled", "true");
+  await build.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Build a model" })).toBeFocused();
+  await expect(page.getByText("Opens: Coffee shop queue")).toBeVisible();
+  // Tab into the first group, arrows choose, Space takes the focused answer.
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("radio", { name: /How long will people/ })).toBeFocused();
+  await page.keyboard.press("Space");
+  for (let press = 0; press < 5; press += 1) await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("radio", { name: /What mix, plan or rota/ })).toBeChecked();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("radio", { name: /A product mix/ })).toBeFocused();
+  await page.keyboard.press("Space");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("radio", { name: /Yes, import a file/ })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("radio", { name: /No, I will estimate/ })).toBeChecked();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("textbox", { name: "Project name" })).toHaveValue("Product mix");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Continue" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  // A plan opens in the Table view: its decisions, goal and limits are its parameters.
+  await expect(page.getByRole("textbox", { name: "Name of decision 1" })).toHaveValue("chairs");
+  await expect(page.getByRole("button", { name: "Table", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});

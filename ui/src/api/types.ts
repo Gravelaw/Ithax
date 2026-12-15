@@ -31,11 +31,8 @@ export type { SystemInfo } from "./schema";
 export type Domain = "process" | "optimization";
 
 /** The domains the interface can open on a Canvas; the Home gallery lists only templates of
- * these (issue 537). Widen it with `Domain` when the interface draws another domain (issue 538). */
-export const OPENABLE_DOMAINS: readonly string[] = [
-  "process",
-  "optimization",
-] satisfies Domain[];
+ * these (issue 537). Widen it with `Domain` when the interface draws another (issue 538). */
+export const OPENABLE_DOMAINS: readonly string[] = ["process", "optimization"] satisfies Domain[];
 
 /** A project as `GET /v1/projects` lists it, generated from the route's response model
  * (`schema.ts`, issue 250). The notes (issue 97) are always present, `null` when unknown. */
@@ -64,7 +61,7 @@ export interface Template {
   audience?: string;
   minutes?: number;
   concepts?: string[];
-  /** The domain of the template's model, which the service adds to `template.json` (issue 537). */
+  /** The domain of the template's model, which the service adds (issue 537). */
   domain?: string;
   /** The experiment the lesson runs; `null` for an `optimization` model. */
   experiment?: string | null;
@@ -252,12 +249,7 @@ export type Edit =
   /** Removes one of an experiment's fields that `set_experiment` sets (issue 262). */
   | { edit: "remove_experiment_field"; id: string; field: string }
   | { edit: "remove_experiment"; id: string }
-  | {
-      edit: "set_scenario";
-      experiment_id: string;
-      id: string;
-      set: Record<string, unknown>;
-    }
+  | { edit: "set_scenario"; experiment_id: string; id: string; set: Record<string, unknown> }
   | { edit: "remove_scenario"; experiment_id: string; id: string }
   | { edit: "set_path"; path: string; value: unknown }
   | { edit: "remove_path"; path: string };
@@ -265,13 +257,7 @@ export type Edit =
 /** One setting of a component type, as `GET /v1/schema/components/{type}` describes it. */
 export interface SettingDescription {
   name: string;
-  kind:
-    | "number"
-    | "quantity"
-    | "distribution"
-    | "identifier"
-    | "object"
-    | string;
+  kind: "number" | "quantity" | "distribution" | "identifier" | "object" | string;
   required: boolean;
   dimension?: string;
   integer?: boolean;
@@ -383,11 +369,7 @@ export interface FitBody {
 export type RunState = "queued" | "running" | "done" | "failed" | "cancelled";
 
 /** The run states that are final. */
-export const FINAL_STATES: readonly RunState[] = [
-  "done",
-  "failed",
-  "cancelled",
-];
+export const FINAL_STATES: readonly RunState[] = ["done", "failed", "cancelled"];
 
 /** A run as the run endpoints show it (spec 3; `engine` from AKS-138). */
 export interface Run {

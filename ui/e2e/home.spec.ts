@@ -13,13 +13,9 @@ import type { Service } from "./service";
 const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 async function home(page: Page, service: Service): Promise<void> {
-  await service.api("PUT", "/v1/settings", {
-    interface: { first_start_seen: true },
-  });
+  await service.api("PUT", "/v1/settings", { interface: { first_start_seen: true } });
   await page.goto(service.url);
-  await expect(
-    page.getByRole("heading", { name: "What would you like to do?" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "What would you like to do?" })).toBeVisible();
 }
 
 async function create(page: Page, name: string, kind: RegExp): Promise<string> {
@@ -42,44 +38,34 @@ test("Home creates Process and Plan projects and lists them", async ({
   await home(page, service);
   await expect(page.getByText("No projects yet.")).toBeVisible();
   // The service serves the repository's templates (AKS-122, AKS-139, AKS-123, AKS-140,
-  // issue 442), so the gallery lists those the interface can open (issue 537) in id order, each with
-  // "Start the lesson", and Build is available (AKS-124; `e2e/learn.spec.ts` and
+  // issue 442), so the gallery lists those the interface can open (issue 537) in id order,
+  // each with "Start the lesson", and Build is available (AKS-124; `e2e/learn.spec.ts` and
   // `e2e/build.spec.ts` use them).
   const gallery = page.getByRole("list", { name: "Templates" });
   const titles = await galleryTitles(service);
   expect(titles).toContain("Coffee shop queue");
   expect(titles).not.toContain("Drug infusion");
   await expect(gallery.locator(".card .subheading")).toHaveText(titles);
-  await expect(
-    gallery.getByRole("button", { name: /^Start the lesson/ }),
-  ).toHaveCount(titles.length);
+  await expect(gallery.getByRole("button", { name: /^Start the lesson/ })).toHaveCount(
+    titles.length,
+  );
   const build = page.getByRole("button", { name: /^Build/ });
   await expect(build).not.toHaveAttribute("aria-disabled", "true");
   await page.getByRole("button", { name: /^Learn/ }).click();
   await expect(page.getByRole("heading", { name: "Templates" })).toBeFocused();
 
   const process = await create(page, "Coffee", /Process/);
-  const processModel = await service.api(
-    "GET",
-    `/v1/projects/${process}/model`,
-  );
-  expect(
-    (processModel.body as { model: { domain: string } }).model.domain,
-  ).toBe("process");
+  const processModel = await service.api("GET", `/v1/projects/${process}/model`);
+  expect((processModel.body as { model: { domain: string } }).model.domain).toBe("process");
 
   await page.getByRole("button", { name: "Home" }).click();
   const plan = await create(page, "Mix", /Plan/);
   const planModel = await service.api("GET", `/v1/projects/${plan}/model`);
-  expect((planModel.body as { model: { domain: string } }).model.domain).toBe(
-    "optimization",
-  );
+  expect((planModel.body as { model: { domain: string } }).model.domain).toBe("optimization");
 
   await page.getByRole("button", { name: "Home" }).click();
   const recent = page.getByRole("region", { name: "Recent projects" });
-  await expect(recent.locator(".project .subheading")).toHaveText([
-    "Mix",
-    "Coffee",
-  ]);
+  await expect(recent.locator(".project .subheading")).toHaveText(["Mix", "Coffee"]);
   await recent.getByText("Coffee").click();
   await expect(page.getByRole("banner")).toContainText("Coffee");
 
@@ -87,9 +73,7 @@ test("Home creates Process and Plan projects and lists them", async ({
   // X-Client: ui (spec 3 "Service rules").
   expect(sent.length).toBeGreaterThan(5);
   for (const request of sent) {
-    expect(request.headers.authorization, request.path).toBe(
-      `Bearer ${service.token}`,
-    );
+    expect(request.headers.authorization, request.path).toBe(`Bearer ${service.token}`);
     expect(request.headers["x-client"], request.path).toBe("ui");
   }
   expect(
@@ -116,18 +100,13 @@ test("Home creates Process and Plan projects and lists them", async ({
   expect(outside).toEqual([]);
 });
 
-test("Home opens a project folder, and shows the service's refusal", async ({
-  page,
-  service,
-}) => {
+test("Home opens a project folder, and shows the service's refusal", async ({ page, service }) => {
   const made = await service.api("POST", "/v1/projects", { name: "Line" });
   const folder = (made.body as { path: string }).path;
   await home(page, service);
   await page.getByRole("button", { name: "Open a project folder" }).click();
   const dialog = page.getByRole("dialog", { name: "Open a project folder" });
-  await dialog
-    .getByRole("textbox", { name: "Folder" })
-    .fill(`${folder}-missing`);
+  await dialog.getByRole("textbox", { name: "Folder" }).fill(`${folder}-missing`);
   await dialog.getByRole("button", { name: "Open" }).click();
   // The service's own issue, as it wrote it.
   await expect(dialog.getByRole("alert")).toContainText("E185");
@@ -150,9 +129,7 @@ test("Home works from the keyboard alone", async ({ page, service }) => {
       break;
     await page.keyboard.press("Tab");
   }
-  await expect(
-    page.getByRole("button", { name: "New empty project" }),
-  ).toBeFocused();
+  await expect(page.getByRole("button", { name: "New empty project" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("textbox", { name: "Name" })).toBeFocused();
   await page.keyboard.type("By keys");
@@ -166,27 +143,18 @@ test("Home works from the keyboard alone", async ({ page, service }) => {
   await page.keyboard.press("F6");
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("Enter");
-  await expect(
-    page.getByRole("heading", { name: "What would you like to do?" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "What would you like to do?" })).toBeVisible();
 });
 
 for (const scheme of ["light", "dark"] as const) {
-  test(`Home meets WCAG 2.2 AA in the ${scheme} theme`, async ({
-    page,
-    service,
-  }) => {
+  test(`Home meets WCAG 2.2 AA in the ${scheme} theme`, async ({ page, service }) => {
     await page.emulateMedia({ colorScheme: scheme });
     await service.api("POST", "/v1/projects", { name: "Shop" });
     await home(page, service);
     await expect(page.locator(".project")).toHaveCount(1);
-    expect(
-      (await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations,
-    ).toEqual([]);
+    expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
     await page.getByRole("button", { name: "New empty project" }).click();
     await expect(page.getByRole("dialog")).toBeVisible();
-    expect(
-      (await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations,
-    ).toEqual([]);
+    expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
   });
 }

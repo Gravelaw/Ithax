@@ -6,14 +6,9 @@
 import { canOpen, OPENABLE_DOMAINS, type Template } from "../src/api/types";
 import type { Service } from "./service";
 
-export async function galleryTitles(
-  service: Pick<Service, "api">,
-): Promise<string[]> {
+export async function galleryTitles(service: Pick<Service, "api">): Promise<string[]> {
   const { body } = await service.api("GET", "/v1/templates");
-  const shown = (body as Template[])
-    .filter(canOpen)
-    .map((template) => template.title);
-  if (shown.length === 0)
-    throw new Error(`no template of ${OPENABLE_DOMAINS.join(", ")}`);
+  const shown = (body as Template[]).filter(canOpen).map((template) => template.title);
+  if (shown.length === 0) throw new Error(`no template of ${OPENABLE_DOMAINS.join(", ")}`);
   return shown;
 }

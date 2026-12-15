@@ -40,10 +40,11 @@ could not tell these templates apart.
 A student does not see the two spec 5 templates in the interface until #538. The gallery
 stays at Phase 1's ten. Spec 3 1.29 and spec 4 1.15 say so.
 
-## Alternatives
+Not chosen: listing them with a spec 4 line saying the Canvas cannot draw them yet, since a
+lesson that opens on a misleading diagram teaches the wrong structure and the owner is
+about to use the app; and a `domain` key in `template.json`, which would repeat what the
+model says and need a loader check that the two agree.
 
-- **List them, with a spec 4 line saying the Canvas cannot draw them yet.** Rejected: a
-  lesson that opens on a misleading diagram teaches the wrong structure, and the owner is
-  about to use the app.
-- **A `domain` key in `template.json`.** Rejected: it would repeat what the model says,
-  and the loader would have to check that the two agree.
+## Dependencies added
+
+None.

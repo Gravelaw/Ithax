@@ -12,8 +12,7 @@ import { galleryTitles } from "./gallery";
 
 /** The step's controls, each wholly inside the window and not clipped by the card. */
 async function inView(page: Page, controls: Locator[]): Promise<void> {
-  for (const control of controls)
-    await expect(control).toBeInViewport({ ratio: 1 });
+  for (const control of controls) await expect(control).toBeInViewport({ ratio: 1 });
   // Seen through the card: the card's own scroll would clip a control it holds.
   const card = await page.locator(".step-card").boundingBox();
   if (card === null) throw new Error("no step card");
@@ -27,10 +26,7 @@ async function inView(page: Page, controls: Locator[]): Promise<void> {
 
 test.setTimeout(300_000);
 
-test("every lesson step shows its buttons whole at 1,280 × 800", async ({
-  page,
-  service,
-}) => {
+test("every lesson step shows its buttons whole at 1,280 × 800", async ({ page, service }) => {
   // The gallery's templates: those the interface can open (issue 537).
   const titles = await galleryTitles(service);
   await page.goto(service.url);
@@ -40,9 +36,7 @@ test("every lesson step shows its buttons whole at 1,280 × 800", async ({
     .click();
   for (const title of titles) {
     await page.getByRole("button", { name: "Home", exact: true }).click();
-    await page
-      .getByRole("button", { name: `Start the lesson ${title}` })
-      .click();
+    await page.getByRole("button", { name: `Start the lesson ${title}` }).click();
     const card = page.locator(".step-card");
     await expect(card).toBeVisible();
     for (;;) {
