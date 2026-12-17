@@ -1047,6 +1047,41 @@ def test_tracked_venvs_finds_a_link_or_a_folder_at_any_depth() -> None:
     ]
 
 
+#: What git writes at the start of a line where a merge left a conflict. Built from parts, so
+#: that this file does not hold one.
+_CONFLICT_STARTS = (b"<" * 7 + b" ", b">" * 7 + b" ")
+
+
+def conflict_markers(content: bytes) -> list[int]:
+    """The numbers of the lines that start with a merge conflict marker and a space."""
+    lines = content.split(b"\n")
+    return [n for n, line in enumerate(lines, 1) if line.startswith(_CONFLICT_STARTS)]
+
+
+def test_no_tracked_file_holds_a_merge_conflict_marker() -> None:
+    """A merge of #621 committed ``docs/research/phase-2-milestones.md`` with its conflict
+    markers (review of pull request 621, third round): a document is no program, so no check
+    saw it. Every tracked file is read as bytes; a binary file has no such line."""
+    listed = subprocess.run(
+        ["git", "ls-files", "-z"], cwd=REPOSITORY, capture_output=True, check=True, timeout=60
+    ).stdout.decode("utf-8")
+    found = {}
+    for name in listed.split("\0"):
+        path = REPOSITORY / name
+        if name and path.is_file() and not path.is_symlink():
+            lines = conflict_markers(path.read_bytes())
+            if lines:
+                found[name] = lines
+    assert not found, f"resolve the merge conflicts left in: {found}"
+
+
+def test_conflict_markers_finds_both_ends_and_no_other_line() -> None:
+    ours, theirs = _CONFLICT_STARTS
+    merged = b"a\n" + ours + b"HEAD\nb\n=======\nc\n" + theirs + b"branch\nd\n"
+    assert conflict_markers(merged) == [2, 6]
+    assert conflict_markers(b"=======\n<<<<<<<<\n >>>>>>> quoted\n<<<<<<<no space\n") == []
+
+
 # --- a data file is opened at its stored name (review of PR #480) --------------------------
 
 DATA_FILE_MODULES = ("model/data.py", "service/data_store.py", "runs/snapshots.py")
