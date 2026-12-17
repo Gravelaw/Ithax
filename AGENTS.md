@@ -31,6 +31,7 @@ A `@codex review` comment or an orchestrator message names a section of this fil
 
 A head that merges `main` is reviewed for what the merge changed beyond its two parents:
 - conflicts resolved by hand;
+- a conflict marker left in a file, a document included → `tests/test_conventions.py` (`test_no_tracked_file_holds_a_merge_conflict_marker`; #621);
 - lines dropped from either side;
 - a paragraph left beside its replacement;
 - shared tests and inventories that lost one side;
