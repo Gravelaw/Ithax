@@ -89,6 +89,9 @@ def test_no_milestone_closes_by_listing_or_a_catch_all() -> None:
 PHASE_2 = (
     "M17 M18 M19 M20 M21 M22 M23 M23h M23a M21a M21b M21c M24 M26 M25 M25a M27 M28 M29"
 ).split()
+#: The planning workbench, after M29 (owner decision, 2026-12-17,
+#: ``docs/decisions/2026-12-17-planning-workbench.md``).
+PLANNING = "M30 M31 M32 M33 M34".split()
 
 
 def test_the_guide_holds_the_phase_2_milestones_in_build_order() -> None:
@@ -96,7 +99,7 @@ def test_the_guide_holds_the_phase_2_milestones_in_build_order() -> None:
     on 2026-11-18, and the owner's replan of 2026-12-17 cut, split and reordered it. A row
     added, dropped or moved changes ``PHASE_2`` here, with a decision record."""
     names = [line.split("|")[1].strip() for line in milestone_rows().splitlines()]
-    assert names == PHASE_2
+    assert names == PHASE_2 + PLANNING
 
 
 #: The parent issue of each row the replan of 2026-12-17 cut or added, and of the beta
