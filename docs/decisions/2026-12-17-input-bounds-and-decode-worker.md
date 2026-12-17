@@ -60,7 +60,7 @@ client can see; it is taken because that read could end the service.
 ## Consequences
 
 - Spec 3 version 1.37: three new service rules; SIGHUP; the log's rotation; the import's
-  scanned limits; the run table's read limits; five acceptance rows tagged M23h.
+  scanned limits; the run table's read limits; six acceptance rows tagged M23h.
 - Spec 1 version 1.47: "Division of labour" (where `translate` and `collect` run); "Run
   folder and results" (a run folder as outside input, footer first); a `data` column's
   decode; the E189 row; one acceptance row tagged M23h.
@@ -81,7 +81,8 @@ client can see; it is taken because that read could end the service.
 - A refusal names the wall limit, and the memory limit only when the decoder reports it in
   Python; a native end is "cannot be read". A stop of the service ends a worker on Linux
   only today (`PR_SET_PDEATHSIG`); M23h makes the service end its workers on every
-  platform (second review of PR #622).
+  platform (second review of PR #622; issue #638, tested on Linux with the parent-death
+  signal turned off, and on macOS by the owner, since there is no macOS CI job).
 - An `.xlsx` row is refused only for a cell beyond the header that holds a value, as now;
   empty cells there are counted as scanned (review of PR #622).
 - Not in the specs, because they are code structure or process: the domain plug-in seam,
