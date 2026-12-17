@@ -29,6 +29,16 @@ close-out PR). After M21 closes, the next milestone starts only on the owner's w
   rules for shared `main` (merge, never rebase; spec versions sequenced at merge; one purpose
   and about 400 product lines per PR) stay, as they hold for any session.
 
+### The same day: M21 split
+
+Later on 2026-12-17 the owner cut M21's scope (relayed by the orchestrating session): M21
+finishes #539, #543, #111, #511, #512 and #515, then its stabilisation ticket and close-out.
+Its other items (#116, #118, #269, #270, #271, #506 to #508) move to two new milestones,
+M21a and M21b, which a replan defines (PR #550); the judge's decisions on #545, #546 and #548
+apply when they are built. Branches already built for them are kept as backups under their
+own names, with no PRs, and are reviewed afresh when those milestones open. One milestone at
+a time still holds: M21a starts only on the owner's word, after M21 closes.
+
 ## Consequences
 
 - Guide rule 2 no longer names M21, M22 and M23 as an exception, with a dated line under

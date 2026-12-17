@@ -1,6 +1,6 @@
 # Spec 3: Desktop Application
 
-> Version 1.35 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.36 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 The app is two programs: an engine service that does all the work, and an interface that talks to it only through an API. That split is what lets a Windows interface drive Linux engines.
 
@@ -474,4 +474,4 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-12-15, a screen that fails (#535, M21): "Service rules" adds "A screen that fails": an error while a screen draws shows that screen's message with "Reload this screen", the rest of the interface working, and one outside a screen "The interface failed" with "Reload the interface"; such an error blanked the whole page. Version 1.30.
 - 2026-12-15, a gallery of the templates the interface can open (#442, review of PR #537; M23): `GET /v1/templates` and `GET /v1/templates/{tid}` add each template's model `domain`; Home's gallery lists only the `process` and `optimization` templates, since the Canvas cannot yet draw a system dynamics or agent model (#538; `docs/decisions/2026-12-15-gallery-shows-openable-domains.md`). Version 1.31.
 - 2026-12-15, a parameter's unit by edits (#530; M23, review of PR #529): "Model edits" gives `set_parameter` an optional `unit`, a `quantity` parameter's unit (spec 5 "Parameters"), and lets `remove_parameter_field` remove it, so edits, `edit_model` and the interface can make a rate parameter; an edit that brings a `unit` into an older file raises it to format 0.17. Version 1.32.
-- 2026-12-17, the run count (#111, M21): "Screens" 4 (Experiment) says how the run count, the workers, a search's runs and the estimated time are worked out, and sets owner decision B6's threshold for suggesting a search at the proposed one: an estimate above the run time limit or more than 20 scenarios. Version 1.35.
+- 2026-12-17, the run count (#111, M21): "Screens" 4 (Experiment) says how the run count, the workers, a search's runs and the estimated time are worked out, and sets owner decision B6's threshold for suggesting a search at the proposed one: an estimate above the run time limit or more than 20 scenarios. Version 1.36.
