@@ -92,11 +92,11 @@ Readings:
 
 ## Consequences
 
-- Spec 0 version 0.6: principle 7; the cognitive-load measure.
-- Spec 3 version 1.34: "Words, starting state and layout"; "The answer first"; the Run
+- Spec 0 version 0.7: principle 7; the cognitive-load measure.
+- Spec 3 version 1.40: "Words, starting state and layout"; "The answer first"; the Run
   monitor's times; the "Your numbers" sheet, date and time columns and "Connect an
   assistant" under "Screens"; "To fill in" in "Canvas behaviour"; twelve acceptance rows.
-- Spec 4 version 1.17: "Learn and Build modes" (Run it, Before and after, The setting a
+- Spec 4 version 1.19: "Learn and Build modes" (Run it, Before and after, The setting a
   step is about, What next); `key_measure`, `inputs`, `next` and a step's `Setting` line in
   "Template package"; "Your numbers" in "Build mode"; `answer`, `busiest` and the reworded
   rules in "Finding rules"; "Connecting an assistant"; three acceptance rows.
@@ -107,7 +107,7 @@ Readings:
   search across scenarios warning beyond the form's; the PDF report (#270, M21a); a
   glossary and block reference in Help; the rail's regrouping and folding the Run monitor
   into Results (an opinion of the review, not a finding).
-- The version numbers above are re-sequenced when the pull request merges.
+- The version numbers above are the next free ones after `main` at 4dae031.
 
 ## Dependencies added
 

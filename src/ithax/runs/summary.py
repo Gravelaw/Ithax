@@ -154,6 +154,10 @@ def build_summary(
             else {}
         ),
         "confidence": confidence,
+        # The run's length and warm-up in seconds, so a later estimate knows its pace was
+        # taken at the same ones (#111).
+        "length": experiment.length.magnitude,
+        "warmup": experiment.warmup.magnitude,
         "scenarios": {
             scenario.id: {
                 "set": {name: _si(value) for name, value in scenario.set.items()},

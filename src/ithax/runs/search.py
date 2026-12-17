@@ -87,23 +87,32 @@ from ithax.model.streams import optimizer_generator
 from ithax.model.units import Dimension, Quantity
 from ithax.runs import pareto
 from ithax.runs.fidelity import is_sketch
-from ithax.runs.ranking import Selection, run_kn, selection_entry, selection_reason
+from ithax.runs.ranking import (
+    MAX_COMPARED,
+    Selection,
+    run_kn,
+    selection_entry,
+    selection_reason,
+)
 from ithax.runs.statistics import MetricEstimate, across_replications, estimate
 from ithax.runs.summary import build_summary
 
 __all__ = [
     "ASK_LIMIT_FACTOR",
     "CONFIRM_GROUP",
+    "DEPARTURES",
     "SCENARIO",
     "Candidate",
     "Evaluate",
     "Evaluation",
     "Method",
+    "PlannedRuns",
     "SearchResult",
     "candidate_model",
     "combination_count",
     "combinations",
     "optimizer_record",
+    "planned_replications",
     "run_search",
     "search_method",
     "search_of",
@@ -260,6 +269,108 @@ def search_method(model: Model, search: Search) -> Method:
     if count is not None and count <= search.budget:
         return "exhaustive"
     return "pymoo" if len(search.objectives) > 1 else "optuna"
+
+
+@dataclass(frozen=True)
+class PlannedRuns:
+    """The replications a search of one scenario plans, by stage (#111; reviews of PR #635):
+    the search stage, KN's first stage, and the first confirmation. The interface's run
+    count (``ui/src/experiment/runCount.ts``) and the progress bar are both this plan; a run
+    can take more (KN's later rounds, further confirmation groups) or fewer (Optuna stopping
+    when settings repeat, KN choosing the baseline, candidates infeasible or without a value
+    for the objective)."""
+
+    search: int
+    selection: int
+    confirmation: int
+    #: Which ways a run can depart from this plan (``DEPARTURES``), decided here from the
+    #: rules the search itself follows, so the interface only says them (review r635f).
+    departures: frozenset[str] = frozenset()
+
+    @property
+    def total(self) -> int:
+        return self.search + self.selection + self.confirmation
+
+
+def _indifference_zone(search: Search) -> float | None:
+    """The search's indifference zone as a float (a real quantity), or ``None``."""
+    zone = search.indifference_zone
+    return None if zone is None else float(_number(zone))
+
+
+#: The ways a search's runs can depart from its plan, by stage and direction (#111; reviews
+#: r635d to r635f of PR #635): KN's later rounds (selection, more); KN choosing the baseline,
+#: confirmed alone (confirmation, fewer); KN run though planned out, as the candidates
+#: compared fall to ``ranking.MAX_COMPARED`` or fewer (selection more, confirmation fewer:
+#: the baseline and KN's choice, not the best three); further confirmation
+#: groups (confirmation, more); Optuna stopping when settings repeat (every stage, fewer);
+#: candidates with an undefined objective left out (selection and confirmation, fewer); and
+#: candidates breaking a constraint left out (confirmation, fewer).
+DEPARTURES = (
+    "kn_more",
+    "baseline_only",
+    "kn_if_short",
+    "groups_more",
+    "optuna_short",
+    "undefined_fewer",
+    "constraint_fewer",
+)
+
+
+def _kn_rule(model: Model, search: Search) -> bool:
+    """Whether KN's rule (``_Searcher.select``, ``ranking.selection_reason``) allows KN apart
+    from the number of candidates compared: no sketch, one objective, an indifference zone
+    and no constraints."""
+    if is_sketch(model) or len(search.objectives) > 1:
+        return False
+    return selection_reason(_indifference_zone(search), bool(model.constraints), 2) is None
+
+
+def _plans_kn(model: Model, search: Search, candidates: int) -> bool:
+    """Whether the search plans KN: its rule, with every candidate compared."""
+    zone, constrained = _indifference_zone(search), bool(model.constraints)
+    return _kn_rule(model, search) and selection_reason(zone, constrained, candidates) is None
+
+
+def _departures(
+    model: Model, search: Search, candidates: int, confirmed: int, exhaustive: bool
+) -> frozenset[str]:
+    """``DEPARTURES`` that can apply to a search planned with ``candidates``, ``confirmed``
+    first: none for a front, whose plan is a ceiling."""
+    if len(search.objectives) > 1:
+        return frozenset()
+    kn = _plans_kn(model, search, candidates)
+    found = {
+        "kn_more": kn,
+        "baseline_only": kn,
+        "kn_if_short": _kn_rule(model, search) and candidates > MAX_COMPARED,
+        "groups_more": candidates > confirmed,
+        # One candidate, the baseline, is always run and confirmed (review r635g).
+        "optuna_short": not exhaustive and candidates > 1,
+        "undefined_fewer": candidates > 1,
+        "constraint_fewer": bool(model.constraints) and candidates > 1,
+    }
+    return frozenset(key for key, applies in found.items() if applies)
+
+
+def planned_replications(model: Model, experiment_id: str) -> PlannedRuns:
+    """What a search of experiment ``experiment_id`` of ``model`` (as it is run: a sketch's
+    replications already cut) plans in one scenario: every combination when they fit the
+    budget, otherwise ``budget`` candidates, times ``search.replications``; KN's first stage,
+    every candidate again, when KN applies; then the experiment's ``replications`` for the
+    baseline and the best ``CONFIRM_GROUP``, the baseline and KN's choice, or the baseline
+    and at most ``pareto.CONFIRM_LIMIT`` of a front."""
+    _, experiment, search = search_of(model, experiment_id)
+    count = combination_count(model, search)
+    exhaustive = search_method(model, search) == "exhaustive" and count is not None
+    candidates = count if exhaustive and count is not None else search.budget
+    stage = candidates * search.replications
+    kn = _plans_kn(model, search, candidates)
+    others = pareto.CONFIRM_LIMIT if len(search.objectives) > 1 else CONFIRM_GROUP
+    others = 1 if kn else others
+    confirmed = 1 + min(others, candidates - 1)
+    departures = _departures(model, search, candidates, confirmed, exhaustive)
+    return PlannedRuns(stage, stage if kn else 0, confirmed * experiment.replications, departures)
 
 
 def optimizer_record(method: Method) -> dict[str, str | None]:
@@ -519,12 +630,7 @@ class _Searcher:
         self.codecs = setting_codecs(self.parameters)
         self.judge = _Judge(model, self.search, self.experiment.confidence)
         self.method = search_method(model, self.search)
-        count = combination_count(model, self.search)
-        planned = count if count is not None and self.method == "exhaustive" else 0
-        planned = planned or self.search.budget
-        total = planned * self.search.replications + (1 + CONFIRM_GROUP) * (
-            self.experiment.replications
-        )
+        total = planned_replications(model, experiment_id).total
         self.progress = _Progress(on_progress, float(total))
         self.candidates: list[Candidate] = []
         #: The candidate KN selected, once it has (#108).
@@ -798,8 +904,7 @@ class _Searcher:
             for item in self.candidates
             if self.judge.objective_mean(item.search.metrics) is not None
         ]
-        zone = self.search.indifference_zone
-        delta = None if zone is None else float(_number(zone))
+        delta = _indifference_zone(self.search)
         confidence = self.experiment.confidence
         # A sketch's reason comes first, whatever else applies: KN never runs in a sketch,
         # and its statement says Standard fidelity is needed (#253; review of #382).
