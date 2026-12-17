@@ -16,16 +16,24 @@ for the ``process`` domain":
   random streams); a replication is paired only when both values are not NaN. The paired
   differences get the same mean and half-width; the pair is separated when the interval
   excludes zero: n ≥ 2 and |mean| > half-width.
+- **Convergence** (#269, judge decision on #548). For each scenario and metric, the estimate
+  the run would have reported had it stopped after its first k replications (the k lowest
+  replication numbers), for k from 2 to N. The row at k = N is ``estimate`` itself, so it
+  equals ``summary.json``; the earlier rows use the same formula with cumulative sums of
+  the values less their mean, so a long run's table takes milliseconds rather than the
+  exact rational arithmetic of ``statistics.stdev`` for every prefix.
 """
 
 from __future__ import annotations
 
 import math
 import statistics
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+import numpy as np
+import pyarrow as pa
 from scipy.stats import t
 
 from ithax.engines.adapter import Table
@@ -35,6 +43,7 @@ __all__ = [
     "MetricEstimate",
     "ScenarioDifference",
     "across_replications",
+    "convergence",
     "estimate",
     "paired_differences",
     "t_quantile",
@@ -175,3 +184,69 @@ def paired_differences(
                 metrics[metric] = MetricEstimate(estimate(differences, confidence), unit)
             pairs.append(ScenarioDifference(scenario, against, metrics))
     return pairs
+
+
+#: The columns of the derived ``convergence`` table, in order (judge decision on #548).
+CONVERGENCE_SCHEMA = pa.schema(
+    [
+        ("scenario", pa.string()),
+        ("metric", pa.string()),
+        ("replications", pa.int64()),
+        ("n", pa.int64()),
+        ("mean", pa.float64()),
+        ("half_width", pa.float64()),
+        ("unit", pa.string()),
+    ]
+)
+
+
+def _prefix_estimates(values: np.ndarray, quantile: Callable[[int], float]) -> list[Estimate]:
+    """``estimate`` of each prefix of ``values`` (k = 1 to N), NaN values left out, in
+    floating point: cumulative sums of the values less their overall mean, so the sums of
+    squares lose nothing to cancellation."""
+    kept = ~np.isnan(values)
+    centre = math.fsum(values[kept]) / int(kept.sum()) if kept.any() else 0.0
+    shifted = np.where(kept, values - centre, 0.0)
+    counts = np.cumsum(kept)
+    sums = np.cumsum(shifted)
+    squares = np.cumsum(shifted * shifted)
+    found: list[Estimate] = []
+    for n, total, square in zip(counts.tolist(), sums.tolist(), squares.tolist(), strict=True):
+        if n == 0:
+            found.append(Estimate(None, None, 0))
+        elif n == 1:
+            found.append(Estimate(centre + total, None, 1))
+        else:
+            variance = max(square - total * total / n, 0.0) / (n - 1)
+            half = quantile(n) * math.sqrt(variance) / math.sqrt(n)
+            found.append(Estimate(centre + total / n, half, n))
+    return found
+
+
+def convergence(replications: Table, confidence: float) -> pa.Table:
+    """The derived ``convergence`` table of a ``replications`` table at ``confidence``: per
+    scenario and metric (the table's order), one row for each k from 2 to N replications."""
+    quantiles: dict[int, float] = {}
+
+    def quantile(n: int) -> float:
+        if n not in quantiles:
+            quantiles[n] = t_quantile(confidence, n)
+        return quantiles[n]
+
+    rows: dict[str, list[Any]] = {name: [] for name in CONVERGENCE_SCHEMA.names}
+    for scenario, metrics in _by_scenario(replications).items():
+        for metric, (unit, by_number) in metrics.items():
+            values = np.array([by_number[number] for number in sorted(by_number)], dtype=float)
+            prefixes = _prefix_estimates(values, quantile)
+            for k in range(2, len(values) + 1):
+                # The row at N is the summary's own estimate, exactly.
+                found = (
+                    estimate(values.tolist(), confidence) if k == len(values) else prefixes[k - 1]
+                )
+                for name, value in zip(
+                    CONVERGENCE_SCHEMA.names,
+                    (scenario, metric, k, found.n, found.mean, found.half_width, unit),
+                    strict=True,
+                ):
+                    rows[name].append(value)
+    return pa.table(rows, schema=CONVERGENCE_SCHEMA)

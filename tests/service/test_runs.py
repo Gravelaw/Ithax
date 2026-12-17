@@ -642,6 +642,52 @@ def test_a_table_as_csv_has_a_header_and_an_empty_field_for_nan(
     ]
 
 
+def test_the_convergence_table_is_computed_from_the_replications(
+    client: TestClient, done_run: str
+) -> None:
+    # #269, judge decision on #548: computed when asked, never stored; the fake run has two
+    # replications, the second NaN, so k = 2 keeps one value and has no half-width.
+    response = client.get(f"/v1/runs/{done_run}/tables/convergence")
+    assert response.status_code == 200
+    assert response.json() == [
+        {
+            "scenario": "default",
+            "metric": "till.wait.mean",
+            "replications": 2,
+            "n": 1,
+            "mean": 12.5,
+            "half_width": None,
+            "unit": "s",
+        }
+    ]
+    csv_text = client.get(f"/v1/runs/{done_run}/tables/convergence?format=csv").text
+    assert csv_text.splitlines() == [
+        "scenario,metric,replications,n,mean,half_width,unit",
+        "default,till.wait.mean,2,1,12.5,,s",
+    ]
+    pid = get_run(client, done_run)["project_id"]
+    folder = run_folder(client, pid, done_run)
+    assert not (folder / "tables" / "convergence.parquet").exists()
+    # Without a readable summary there is no confidence to compute it at.
+    (folder / "summary.json").write_text('{"confidence": 1}')
+    response = client.get(f"/v1/runs/{done_run}/tables/convergence")
+    assert response.status_code == 404
+    assert_error(response.json(), "E185")
+    (folder / "summary.json").write_text("{")
+    assert client.get(f"/v1/runs/{done_run}/tables/convergence").status_code == 404
+
+
+def test_a_replications_table_without_its_columns_has_no_convergence(
+    client: TestClient, done_run: str
+) -> None:
+    pid = get_run(client, done_run)["project_id"]
+    path = run_folder(client, pid, done_run) / "tables" / "replications.parquet"
+    pq.write_table(pa.table({"scenario": ["default"]}), path)
+    response = client.get(f"/v1/runs/{done_run}/tables/convergence")
+    assert response.status_code == 404
+    assert_error(response.json(), "E185")
+
+
 @pytest.mark.parametrize("value", ["xml", "JSON", ""])
 def test_another_table_format_is_400_with_e184(
     client: TestClient, done_run: str, value: str
@@ -656,6 +702,7 @@ def test_another_table_name_is_404(client: TestClient, done_run: str, name: str)
     response = client.get(f"/v1/runs/{done_run}/tables/{name}")
     assert response.status_code == 404
     assert_error(response.json(), "E185")
+    assert "replications, timeseries and convergence" in response.json()["error"]["message"]
 
 
 def test_a_table_file_that_cannot_be_read_is_404(client: TestClient, done_run: str) -> None:
@@ -678,6 +725,7 @@ def test_the_summary_and_tables_of_a_run_not_done_are_409_with_e188(client: Test
         client.get(f"/v1/runs/{rid}/summary"),
         client.get(f"/v1/runs/{rid}/tables/replications"),
         client.get(f"/v1/runs/{rid}/tables/replications?format=csv"),
+        client.get(f"/v1/runs/{rid}/tables/convergence"),
     ):
         assert response.status_code == 409
         assert_error(response.json(), "E188")

@@ -26,10 +26,19 @@ from ithax.engines.adapter import Table
 from ithax.files import atomic_write, atomic_write_with
 from ithax.strict_json import encode_json
 
-__all__ = ["SUMMARY_FILE", "TABLES_FOLDER", "TABLE_NAMES", "write_summary", "write_tables"]
+__all__ = [
+    "DERIVED_TABLE_NAMES",
+    "SUMMARY_FILE",
+    "TABLES_FOLDER",
+    "TABLE_NAMES",
+    "write_summary",
+    "write_tables",
+]
 
 #: Spec 1 "Run folder and results": the tables a run folder may hold.
 TABLE_NAMES = ("replications", "timeseries")
+#: Tables a run's results answer that are computed when asked, never stored (#548).
+DERIVED_TABLE_NAMES = ("convergence",)
 #: The tables' folder inside the run folder.
 TABLES_FOLDER = "tables"
 #: The summary's file name inside the run folder.
