@@ -84,11 +84,50 @@ export interface WebSocketLike {
 
 export type WebSocketFactory = (url: string) => WebSocketLike;
 
+/** The bytes of a form sent so far, of its whole size (issue 117). */
+export type UploadProgress = (sent: number, total: number) => void;
+
+/**
+ * Sends a form and reports its progress, which `fetch` cannot (issue 117;
+ * `docs/research/m21-data-import.md` 6): the answer as a `Response`, or a rejection when
+ * the service cannot be reached.
+ */
+export type Uploader = (
+  url: string,
+  init: { method: Method; headers: Record<string, string>; body: FormData },
+  onProgress: UploadProgress,
+) => Promise<Response>;
+
+/** The browser's uploader: `XMLHttpRequest`, whose `upload` reports the bytes sent. */
+export const xhrUpload: Uploader = (url, init, onProgress) =>
+  new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open(init.method, url);
+    for (const [name, value] of Object.entries(init.headers)) {
+      request.setRequestHeader(name, value);
+    }
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress(event.loaded, event.total);
+    };
+    request.onload = () =>
+      resolve(
+        new Response(request.responseText, {
+          status: request.status,
+          headers: { "Content-Type": request.getResponseHeader("Content-Type") ?? "" },
+        }),
+      );
+    request.onerror = () => reject(new TypeError("The service could not be reached."));
+    request.onabort = request.onerror;
+    request.send(init.body);
+  });
+
 export interface ClientOptions {
   /** The service's origin, such as `http://127.0.0.1:8765`: the page's own. */
   origin: string;
   token: string;
   fetch?: typeof fetch;
+  /** Sends a form with its progress; `xhrUpload` unless `fetch` is given, then `fetch`. */
+  upload?: Uploader;
   webSocket?: WebSocketFactory;
   /** Called for every request before it is sent. */
   onRequest?: (request: SentRequest) => void;
@@ -130,6 +169,7 @@ export class ApiClient {
   readonly origin: string;
   private readonly token: string;
   private readonly fetcher: typeof fetch;
+  private readonly uploader: Uploader;
   private readonly openSocket: WebSocketFactory;
   private readonly onRequest: ((request: SentRequest) => void) | undefined;
 
@@ -137,15 +177,32 @@ export class ApiClient {
     this.origin = options.origin.replace(/\/$/, "");
     this.token = options.token;
     this.fetcher = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
+    // A client given its own `fetch` (a test's) sends forms through it too, reporting the
+    // whole form as sent once it is answered.
+    this.uploader =
+      options.upload ??
+      (options.fetch === undefined
+        ? xhrUpload
+        : async (url, init, onProgress) => {
+            const response = await this.fetcher(url, { ...init, cache: "no-store" });
+            onProgress(1, 1);
+            return response;
+          });
     this.openSocket = options.webSocket ?? ((url) => new WebSocket(url));
     this.onRequest = options.onRequest;
   }
 
   /**
    * A request to a documented `/v1` path; `body` is sent as JSON when given, or as it is
-   * when it is a form (`multipart/form-data`, the browser writes its boundary).
+   * when it is a form (`multipart/form-data`, the browser writes its boundary). A form sent
+   * with `onProgress` goes through the uploader, which reports the bytes sent.
    */
-  async request<T>(method: Method, path: string, body?: unknown): Promise<ApiResult<T>> {
+  async request<T>(
+    method: Method,
+    path: string,
+    body?: unknown,
+    onProgress?: UploadProgress,
+  ): Promise<ApiResult<T>> {
     if (!path.startsWith("/v1/")) {
       throw new Error(`'${path}' is not a /v1 path of the service`);
     }
@@ -164,7 +221,10 @@ export class ApiClient {
     }
     let response: Response;
     try {
-      response = await this.fetcher(this.origin + path, init);
+      response =
+        body instanceof FormData && onProgress !== undefined
+          ? await this.uploader(this.origin + path, { method, headers, body }, onProgress)
+          : await this.fetcher(this.origin + path, init);
     } catch {
       return { kind: "failed", status: 0, reason: "unreachable" };
     }
@@ -327,7 +387,7 @@ export class ApiClient {
   }
 
   /**
-   * `POST .../data`: imports a CSV or Excel file under `name`, with the time unit of any
+   * `POST .../data`: imports a CSV, Excel or Parquet file under `name`, with the time unit of any
    * number column in `units` (`null` for plain numbers), and a CSV read with `readAs`'s
    * encoding and delimiter where given (issue 260; the service finds one left out).
    */
@@ -337,6 +397,7 @@ export class ApiClient {
     name: string,
     units?: Readonly<Record<string, string | null>>,
     readAs: ReadAs = {},
+    onProgress?: UploadProgress,
   ): Promise<ApiResult<ImportedFile>> {
     const form = new FormData();
     form.append("file", file, name);
@@ -346,7 +407,7 @@ export class ApiClient {
     if (readAs.encoding !== undefined) form.append("encoding", readAs.encoding);
     if (readAs.delimiter !== undefined) form.append("delimiter", readAs.delimiter);
     if (readAs.sheet !== undefined) form.append("sheet", readAs.sheet);
-    return this.request("POST", `/v1/projects/${encodeURIComponent(pid)}/data`, form);
+    return this.request("POST", `/v1/projects/${encodeURIComponent(pid)}/data`, form, onProgress);
   }
 
   /**
