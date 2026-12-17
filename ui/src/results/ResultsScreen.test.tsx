@@ -266,6 +266,44 @@ describe("a run's results", () => {
     );
   });
 
+  it("shows how the likely range narrows, read only when opened (issue 269)", async () => {
+    // The fixture's "Not enough runs" finding, with the count the service puts in its evidence.
+    const findings = LINE_FINDINGS.map((finding) =>
+      finding.rule === "not_enough_runs" ? { ...finding, evidence: { n_required: 120 } } : finding,
+    );
+    const fake = service(lineSummary(), findings);
+    fake.answer(`GET /v1/runs/${RID}/tables/convergence`, [
+      {
+        scenario: "default",
+        metric: "weld.wait.mean",
+        replications: 2,
+        n: 1,
+        mean: 912.4,
+        half_width: null,
+        unit: "s",
+      },
+    ]);
+    const { user } = show(fake);
+    const open = await screen.findByRole("button", { name: "Are these repeat runs enough?" });
+    expect(fake.requested("GET", `/v1/runs/${RID}/tables/convergence`)).toHaveLength(0);
+    await user.click(open);
+    expect(
+      await screen.findByRole("img", {
+        name: /^How the likely range of weld: average wait narrows/,
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/About 120 repeat runs would give ±10%/)).toBeVisible();
+    await user.click(
+      screen.getByRole("button", { name: /^Show as table: How the likely range of weld/ }),
+    );
+    const table = screen.getByRole("table", { name: /^How the likely range of weld/ });
+    expect(within(table).getAllByRole("row")[1]).toHaveTextContent("default2115.2 minnot defined");
+    // Closed and opened again, it is not read again.
+    await user.click(screen.getByRole("button", { name: "Hide how the range narrows" }));
+    await user.click(screen.getByRole("button", { name: "Are these repeat runs enough?" }));
+    expect(fake.requested("GET", `/v1/runs/${RID}/tables/convergence`)).toHaveLength(1);
+  });
+
   it("shows a search's trials, the best marked, before the key numbers", async () => {
     show(service(searchSummary(), SEARCH_FINDINGS));
     const table = await screen.findByRole("table", { name: "All trials, in the order tried" });

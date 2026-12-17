@@ -14,6 +14,8 @@ import {
   type BarGroup,
   barGroups,
   barsOption,
+  convergenceOf,
+  convergenceOption,
   decisionsOption,
   displayScale,
   dotStrip,
@@ -349,5 +351,52 @@ describe("the repeat runs' dot strip (issue 269)", () => {
     expect(displayScale("x.throughput", "1/s", [1 / 60])[1](1 / 60)).toBeCloseTo(60);
     expect(displayScale("x.throughput", "1/s", [Number.MAX_VALUE])[0]).toBe("per second");
     expect(displayScale("x.count", "1", [3])[1](3)).toBe(3);
+  });
+});
+
+describe("how the likely range narrows (issue 269)", () => {
+  const row = (
+    scenario: string,
+    k: number,
+    n: number,
+    mean: number | null,
+    half: number | null,
+  ) => ({
+    scenario,
+    metric: "till.wait.mean",
+    replications: k,
+    n,
+    mean,
+    half_width: half,
+    unit: "s",
+  });
+  const rows = [
+    row("base", 2, 2, 240, 600),
+    row("base", 3, 3, 180, 120),
+    row("two", 2, 1, 60, null),
+    { ...row("base", 2, 2, 1, 1), metric: "other" },
+  ];
+
+  it("draws the service's half-widths in display units, one line per option", () => {
+    const data = convergenceOf(rows, "till.wait.mean");
+    expect(data.unit).toBe("min");
+    expect(data.lines).toEqual([
+      {
+        scenario: "base",
+        points: [
+          [2, 10, 4, 2],
+          [3, 2, 3, 3],
+        ],
+      },
+      { scenario: "two", points: [[2, null, 1, 1]] },
+    ]);
+    const option = convergenceOption(data, { series: ["a", "b", "c", "d"], text: "t", grid: "g" });
+    const series = option.series as { name: string; data: unknown[] }[];
+    expect(series.map((item) => item.name)).toEqual(["base", "two"]);
+    expect(series[0]?.data).toEqual([
+      [2, 10],
+      [3, 2],
+    ]);
+    expect((option.yAxis as { name: string }).name).toBe("Likely range ± (min)");
   });
 });

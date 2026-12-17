@@ -16,12 +16,13 @@
 import { DownloadSimpleIcon } from "@phosphor-icons/react";
 import { Fragment, type ReactNode, useEffect, useMemo, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
-import type { Project, Run, SummaryBody, TableRow } from "../api/types";
+import type { Finding, Project, Run, SummaryBody, TableRow } from "../api/types";
 import type { Route } from "../app/router";
 import { editsWrite } from "../canvas/plans";
 import { undoSteps, useSession } from "../canvas/useSession";
 import { Chart, useSeriesColours } from "../charts/Chart";
 import { IssueList, ServiceProblem } from "../components/ServiceProblem";
+import { useMounted } from "../components/useMounted";
 import { usePendingRequest } from "../components/usePendingRequest";
 import { useLessonFor } from "../learn/LearnContext";
 import { LessonResult } from "../learn/LessonResult";
@@ -29,6 +30,8 @@ import { useSettings } from "../settings/SettingsContext";
 import {
   barGroups,
   barsOption,
+  convergenceOf,
+  convergenceOption,
   decisionsOption,
   dotStrip,
   dotStripOption,
@@ -430,7 +433,12 @@ function Shown({
           <h2 className="heading">Repeat runs</h2>
           <ServiceProblem result={loaded.replications} />
           {replications !== null && scenarios.length > 0 ? (
-            <DotStripChart rows={replications} scenarios={scenarios} />
+            <DotStripChart
+              rows={replications}
+              scenarios={scenarios}
+              readConvergence={() => client.getTable(rid, "convergence")}
+              required={requiredRuns(findings)}
+            />
           ) : null}
           {replications !== null ? <Replications rows={replications} /> : null}
         </>
@@ -580,12 +588,23 @@ function Bars({ scenarios }: { scenarios: readonly Scenario[] }) {
  * One dot per repeat run of a chosen metric, per option, with the average and its likely
  * range drawn over them (issue 269): how much runs vary, and how sure the average is.
  */
+/** The repeat runs the `not_enough_runs` finding says would be needed, if it fired. */
+function requiredRuns(findings: readonly Finding[]): number | null {
+  const found = findings.find((finding) => finding.rule === "not_enough_runs");
+  const required = found?.evidence.n_required;
+  return typeof required === "number" ? required : null;
+}
+
 function DotStripChart({
   rows,
   scenarios,
+  readConvergence,
+  required,
 }: {
   rows: readonly TableRow[];
   scenarios: readonly Scenario[];
+  readConvergence: () => Promise<ApiResult<TableRow[]>>;
+  required: number | null;
 }) {
   const colours = useSeriesColours();
   const metrics = useMemo(() => replicationMetrics(rows), [rows]);
@@ -649,7 +668,99 @@ function DotStripChart({
           </tbody>
         </table>
       </ShowAsTable>
+      <ConvergenceChart metric={metric} read={readConvergence} required={required} />
     </figure>
+  );
+}
+
+/**
+ * "Are these repeat runs enough?" (issue 269): the likely range of the average the run would
+ * have reported after each number of repeat runs, from the service's `convergence` table,
+ * read only when it is opened (judge decision on issue 548).
+ */
+function ConvergenceChart({
+  metric,
+  read,
+  required,
+}: {
+  metric: string;
+  read: () => Promise<ApiResult<TableRow[]>>;
+  required: number | null;
+}) {
+  const colours = useSeriesColours();
+  const { settings } = useSettings();
+  const [open, setOpen] = useState(false);
+  const [answer, setAnswer] = useState<ApiResult<TableRow[]> | null>(null);
+  const mounted = useMounted();
+  const rows = answer?.kind === "ok" ? answer.data : null;
+  const data = useMemo(() => (rows === null ? null : convergenceOf(rows, metric)), [rows, metric]);
+  const toggle = () => {
+    setOpen((shown) => !shown);
+    if (answer === null) {
+      void read().then((result) => {
+        if (mounted.current) setAnswer(result);
+      });
+    }
+  };
+  const title = `How the likely range of ${metricWords(metric)} narrows with more repeat runs`;
+  const unit = data === null || data.unit === "" ? "" : ` ${data.unit}`;
+  const share = Math.round(settings.finding_thresholds.relative_half_width * 100);
+  return (
+    <>
+      <button type="button" className="link" aria-expanded={open} onClick={toggle}>
+        {open ? "Hide how the range narrows" : "Are these repeat runs enough?"}
+      </button>
+      {open ? (
+        <div className="convergence">
+          {answer === null ? <p className="muted">Reading the repeat runs…</p> : null}
+          <ServiceProblem result={answer} />
+          {data !== null && data.lines.length > 0 ? (
+            <>
+              <Chart
+                option={convergenceOption(data, colours)}
+                label={`${title}. Show as table gives the numbers.`}
+              />
+              <p className="chart-caption">
+                Each point is the likely range the run would have reported had it stopped after that
+                many repeat runs.
+                {required === null
+                  ? ""
+                  : ` About ${required} repeat runs would give ±${share}% (the "Not enough runs" finding).`}
+              </p>
+              <ShowAsTable label={title}>
+                <table className="data-table">
+                  <caption className="visually-hidden">{title}</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Option</th>
+                      <th scope="col">Repeat runs</th>
+                      <th scope="col">Values</th>
+                      <th scope="col">Average</th>
+                      <th scope="col">Likely range</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.lines.flatMap((line) =>
+                      line.points.map(([k, half, mean, n]) => (
+                        <tr key={`${line.scenario} ${k}`}>
+                          <th scope="row" className="mono">
+                            {line.scenario}
+                          </th>
+                          <td>{k}</td>
+                          <td>{n}</td>
+                          <td>{mean === null ? UNDEFINED : `${figures(mean)}${unit}`}</td>
+                          <td>{half === null ? UNDEFINED : `± ${figures(half)}${unit}`}</td>
+                        </tr>
+                      )),
+                    )}
+                  </tbody>
+                </table>
+              </ShowAsTable>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+    </>
   );
 }
 

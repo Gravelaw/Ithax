@@ -263,6 +263,26 @@ test("the three-machine line shows its bottleneck and not-enough-runs findings b
   });
   expect(before).toBe(true);
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+
+  // How the likely range narrows (issue 269): read from the service's convergence table,
+  // its last point is the key number's range (judge decision on issue 548, check 8).
+  await page.getByRole("combobox", { name: "Value of each run" }).selectOption("weld.wait.mean");
+  await page.getByRole("button", { name: "Are these repeat runs enough?" }).click();
+  await expect(
+    page.getByRole("img", { name: /^How the likely range of weld: average wait narrows/ }),
+  ).toBeVisible();
+  await expect(page.getByText(/About \d+ repeat runs would give ±10%/)).toBeVisible();
+  await page
+    .getByRole("button", { name: /^Show as table: How the likely range of weld: average wait/ })
+    .click();
+  const rows = page
+    .getByRole("table", { name: /^How the likely range of weld: average wait/ })
+    .getByRole("row");
+  await expect(rows).toHaveCount(30);
+  const last = rows.last();
+  await expect(last).toContainText("15.7 min");
+  await expect(last).toContainText("± 2.09 min");
+  expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
 });
 
 test("a fresh load mid-run finds the run and shows its progress until it is done", async ({

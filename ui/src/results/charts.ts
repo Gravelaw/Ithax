@@ -398,6 +398,69 @@ export function dotStripOption(data: DotStrip, colours: SeriesColours): Record<s
   };
 }
 
+// --- the likely range against the number of repeat runs (issue 269) --------------------
+
+export interface Convergence {
+  metric: string;
+  unit: string;
+  lines: {
+    scenario: string;
+    /** [repeat runs, half-width in display units or null, average or null, values kept]. */
+    points: [number, number | null, number | null, number][];
+  }[];
+}
+
+/**
+ * The likely range (half-width) of `metric` after each number of repeat runs, per scenario,
+ * in display units, from the service's `convergence` table (judge decision on issue 548);
+ * nothing is computed here but the unit.
+ */
+export function convergenceOf(rows: readonly TableRow[], metric: string): Convergence {
+  const mine = rows.filter((row) => row.metric === metric && typeof row.scenario === "string");
+  const unit = mine.find((row) => typeof row.unit === "string")?.unit;
+  const numbers = (key: string) =>
+    mine.flatMap((row) => (typeof row[key] === "number" ? [row[key] as number] : []));
+  const [symbol, shown] = displayScale(metric, typeof unit === "string" ? unit : "1", [
+    ...numbers("mean"),
+    ...numbers("half_width"),
+  ]);
+  const lines = new Map<string, Convergence["lines"][number]>();
+  for (const row of mine) {
+    const scenario = row.scenario as string;
+    const line = lines.get(scenario) ?? { scenario, points: [] };
+    lines.set(scenario, line);
+    if (typeof row.replications !== "number") continue;
+    const half = typeof row.half_width === "number" ? shown(row.half_width) : null;
+    const mean = typeof row.mean === "number" ? shown(row.mean) : null;
+    line.points.push([row.replications, half, mean, typeof row.n === "number" ? row.n : 0]);
+  }
+  return { metric, unit: symbol, lines: [...lines.values()] };
+}
+
+export function convergenceOption(
+  data: Convergence,
+  colours: SeriesColours,
+): Record<string, unknown> {
+  const name = data.unit === "" ? "Likely range ±" : `Likely range ± (${data.unit})`;
+  return {
+    animation: false,
+    grid: { left: 64, right: 16, top: data.lines.length > 1 ? 36 : 16, bottom: 48 },
+    legend:
+      data.lines.length > 1 ? { top: 0, textStyle: { color: colours.text } } : { show: false },
+    xAxis: { type: "value", min: 2, ...axis(colours, "Repeat runs") },
+    yAxis: { type: "value", min: 0, ...axis(colours, name), nameGap: 48 },
+    series: data.lines.map((line, index) => ({
+      name: line.scenario,
+      type: "line",
+      symbol: SHAPES[index % SHAPES.length],
+      showSymbol: line.points.length <= 40,
+      lineStyle: { color: colour(colours, index), width: 2 },
+      itemStyle: { color: colour(colours, index) },
+      data: line.points.map(([k, half]) => [k, half]),
+    })),
+  };
+}
+
 // --- a search: every trial, and the best found -------------------------------------------
 
 export interface TrialPoints {
