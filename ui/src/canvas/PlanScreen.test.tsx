@@ -484,6 +484,52 @@ describe("an indexed plan (AKS-123)", () => {
     ).toEqual(["cost", "1", "1"]);
   });
 
+  it("renames, adds and removes a set's member as one batch each (issue 118)", {
+    timeout: 15_000,
+  }, async () => {
+    const { fake, toolbar, user } = renderPlan(transport());
+    await settled(toolbar);
+    const sets = within(screen.getByRole("region", { name: /^Sets/ }));
+    // Renaming a depot renames it in place, with every table over depots, in one batch.
+    await user.clear(sets.getByRole("textbox", { name: "Member 1 of depots" }));
+    await user.type(sets.getByRole("textbox", { name: "Member 1 of depots" }), "hill{Enter}");
+    await waitFor(() =>
+      expect((lastEdits(fake) as { path: string }[]).map((edit) => edit.path)).toEqual([
+        "/sets/depots",
+        "/tables/supply/values",
+        "/tables/cost/values",
+      ]),
+    );
+    await settled(toolbar);
+    expect(sets.getByRole("textbox", { name: "Member 1 of depots" })).toHaveValue("hill");
+    expect(
+      within(toolbar).getByRole("button", { name: "Undo: rename north to hill in depots" }),
+    ).toBeVisible();
+    // A name the set has already is refused, with a notice, and nothing is sent.
+    const sent = fake.requested("POST", `/v1/projects/${PID}/model/edits`).length;
+    await user.clear(sets.getByRole("textbox", { name: "Member 2 of depots" }));
+    await user.type(sets.getByRole("textbox", { name: "Member 2 of depots" }), "south{Enter}");
+    expect(await screen.findByText("depots already has a member south.")).toBeVisible();
+    expect(fake.requested("POST", `/v1/projects/${PID}/model/edits`)).toHaveLength(sent);
+    // A new customer adds its cells to every table over customers, and says which.
+    await user.type(sets.getByRole("textbox", { name: "New member of customers" }), "airport");
+    await user.click(sets.getAllByRole("button", { name: "Add member" })[1] as HTMLElement);
+    expect(
+      await screen.findByText(
+        "airport added to customers: demand and cost gained cells for it, set to 0. Fill them in.",
+      ),
+    ).toBeVisible();
+    await settled(toolbar);
+    await user.click(sets.getByRole("button", { name: "Remove city from customers" }));
+    await waitFor(() =>
+      expect((lastEdits(fake) as { path: string }[])[0]).toEqual({
+        edit: "set_path",
+        path: "/sets/customers",
+        value: ["harbour", "park", "market", "airport"],
+      }),
+    );
+  });
+
   it("opens a flat plan without the notice", async () => {
     const { toolbar } = renderPlan(mix());
     await settled(toolbar);

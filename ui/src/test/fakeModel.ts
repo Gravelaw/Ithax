@@ -273,7 +273,8 @@ function applyPath(
   const head = parts[0] ?? "";
   const reached =
     ["meta", "run", "objectives", "constraints"].includes(head) ||
-    (["variables", "objective", "solver"].includes(head) && model.domain === "optimization") ||
+    (["variables", "objective", "sets", "tables", "solver"].includes(head) &&
+      model.domain === "optimization") ||
     (head === "experiments" && /^(0|[1-9][0-9]*)$/.test(parts[1] ?? "") && parts[2] === "search");
   if (!reached) return `The path '${edit.path}' is not one set_path and remove_path may change.`;
   let here: unknown = model;

@@ -16,6 +16,7 @@ import {
   ArrowUUpRightIcon,
   GaugeIcon,
   GraphIcon,
+  ListBulletsIcon,
   PlayIcon,
   PlusIcon,
   SlidersHorizontalIcon,
@@ -24,7 +25,7 @@ import {
   TrashIcon,
   XIcon,
 } from "@phosphor-icons/react";
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Edit, Issue, LinearConstraint, Model, Project, Variable } from "../api/types";
 import type { Route } from "../app/router";
@@ -32,8 +33,16 @@ import { LOST_CONTACT, ServiceProblem } from "../components/ServiceProblem";
 import { useMounted } from "../components/useMounted";
 import { useLessonFor } from "../learn/LearnContext";
 import { StepCard } from "../learn/StepCard";
-import { BusyContext, lock, RevisionContext, useBusy } from "./busy";
+import { BusyContext, lock, RevisionContext, useBusy, useDraft } from "./busy";
 import { hasExpression } from "./expression";
+import {
+  addMemberPlan,
+  NEW_CELL,
+  removeMemberPlan,
+  renameMemberPlan,
+  type SetEntry,
+  setEntries,
+} from "./members";
 import { pointer, shown } from "./model";
 import { own } from "./own";
 import { ProblemsList } from "./ProblemsList";
@@ -92,6 +101,8 @@ interface PlanContext {
   readOnly: boolean;
   marks: readonly Change[];
   edit(label: string, change: Build): void;
+  /** Shows a one-line notice above the plan. */
+  say(text: string): void;
   /** What a Learn step highlights: a decision's or a limit's id, or `objective` (AKS-124). */
   learn: string | null;
 }
@@ -297,6 +308,126 @@ function GhostRows({
       })}
     </>
   );
+}
+
+/**
+ * An indexed plan's sets (issue 118, judge decision on issue 546): each set's members, each
+ * renamed or removed in place and added at the end, with every table over the set and every
+ * expanded name following in the same batch (`members.ts`). An alias follows its set.
+ */
+function Sets({ ctx }: { ctx: PlanContext }) {
+  const entries = setEntries(ctx.model);
+  if (entries.length === 0) return null;
+  return (
+    <section className="plan-section" aria-labelledby="sets-heading">
+      <h3 className="heading plan-heading" id="sets-heading">
+        <ListBulletsIcon aria-hidden="true" size={18} />
+        Sets <span className="muted small">what the plan repeats over</span>
+      </h3>
+      <FieldIssues issues={at(ctx.issues, "/sets")} />
+      {entries.map((entry) => (
+        <SetMembers key={entry.id} ctx={ctx} entry={entry} />
+      ))}
+    </section>
+  );
+}
+
+function SetMembers({ ctx, entry }: { ctx: PlanContext; entry: SetEntry }) {
+  const { id, members, alias } = entry;
+  const [draft, setDraft] = useDraft("");
+  const busy = useBusy();
+  if (members === null) {
+    return (
+      <p className="plan-set">
+        <span className="mono">{id}</span>: the members of{" "}
+        <span className="mono">{alias ?? "no set"}</span>, which change with it.
+      </p>
+    );
+  }
+  const add = (event: FormEvent) => {
+    event.preventDefault();
+    const member = draft.trim();
+    if (member === "") return;
+    setDraft("");
+    const found = addMemberPlan(ctx.model, id, member);
+    if (found === null) {
+      ctx.say(`${id} already has a member ${member}.`);
+      return;
+    }
+    ctx.edit(`add ${member} to ${id}`, (model) => addMemberPlan(model, id, member)?.edits ?? null);
+    if (found.grown.length > 0) {
+      ctx.say(
+        `${member} added to ${id}: ${listed(found.grown)} gained cells for it, set to ${NEW_CELL}. Fill them in.`,
+      );
+    }
+  };
+  return (
+    <div className="plan-set">
+      <h4 className="subheading mono" id={`set-${id}`}>
+        {id}
+      </h4>
+      <FieldIssues issues={at(ctx.issues, `/sets/${id}`)} />
+      <ul className="plan-members" aria-labelledby={`set-${id}`}>
+        {members.map((member, index) => (
+          <li key={member}>
+            <Cell
+              ctx={ctx}
+              path={`/sets/${id}/${index}`}
+              label={`Member ${index + 1} of ${id}`}
+              value={member}
+              onCommit={(typed) => {
+                const to = typed.trim();
+                if (to === "" || to === member) return;
+                if (renameMemberPlan(ctx.model, id, member, to) === null) {
+                  ctx.say(`${id} already has a member ${to}.`);
+                  return;
+                }
+                ctx.edit(
+                  `rename ${member} to ${to} in ${id}`,
+                  (model) => renameMemberPlan(model, id, member, to)?.edits ?? null,
+                );
+              }}
+            />
+            <RemoveButton
+              label={`Remove ${member} from ${id}`}
+              readOnly={ctx.readOnly}
+              onRemove={() =>
+                ctx.edit(
+                  `remove ${member} from ${id}`,
+                  (model) => removeMemberPlan(model, id, member)?.edits ?? null,
+                )
+              }
+            />
+          </li>
+        ))}
+      </ul>
+      <form className="add-form" onSubmit={add}>
+        <label className="field-label" htmlFor={`new-member-${id}`}>
+          New member of {id}
+        </label>
+        <div className="add-row">
+          <input
+            id={`new-member-${id}`}
+            className="mono"
+            value={draft}
+            readOnly={ctx.readOnly}
+            onChange={(event) => setDraft(event.target.value)}
+          />
+          <button type="submit" className="secondary" {...lock(ctx.readOnly, busy)}>
+            <PlusIcon aria-hidden="true" size={16} />
+            Add member
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/** "a", "a and b", "a, b and c". */
+function listed(names: readonly string[]): string {
+  return names.length < 2
+    ? (names[0] ?? "")
+    : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
 function Decisions({ ctx }: { ctx: PlanContext }) {
@@ -1058,6 +1189,7 @@ export function PlanScreen({
     readOnly,
     marks,
     edit,
+    say: setNotice,
     learn: learnTarget,
   };
   const present =
@@ -1070,6 +1202,7 @@ export function PlanScreen({
   const views: ReactNode =
     view === "table" ? (
       <div className="plan-table-view">
+        {indexed ? <Sets ctx={ctx} /> : null}
         <Decisions ctx={ctx} />
         <Goal ctx={ctx} />
         <Limits ctx={ctx} />
@@ -1159,7 +1292,7 @@ export function PlanScreen({
                 {indexed ? (
                   <p className="notice" data-testid="indexed-notice">
                     This plan is indexed: some decisions and limits repeat over sets, with numbers
-                    from tables. The views show them as written; change their sets, tables and terms
+                    from tables. Each set's members are changed under Sets; change tables and terms
                     in the model file or with an assistant. A run solves every repeat, and Results
                     names each one, as in ship[north,city].
                   </p>
