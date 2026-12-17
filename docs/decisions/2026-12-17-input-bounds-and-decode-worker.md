@@ -26,7 +26,7 @@ review measured, at `main` d1e7332:
 
 1. **A decode worker.** Every third-party decoder of outside input runs in a short-lived
    child process. The worker is `ithax.model.bounded_child.run_child` with its
-   `ChildLimits`, the helper PR #539 builds and measures for pyarrow
+   `ChildLimits`, the helper PR #539 built and measured for pyarrow
    (`docs/decisions/2026-12-15-parquet-in-a-child-process.md`); M23h generalises it to
    openpyxl, run tables and PySD and writes no second helper. It limits its data segment
    (`RLIMIT_DATA`, not `RLIMIT_AS`, which #539 measured and rejected), has a wall limit and
@@ -73,9 +73,15 @@ client can see; it is taken because that read could end the service.
   bodies; 2,000,000 rows and
   256 MiB uncompressed for a run table; 1,000 events in a listener's queue; 8 MiB for
   `service.log`. M23h's research note replaces each with a measured one, in the spec.
-- The order: PR #539 (Parquet import, #117) merges first, in M21, with pyarrow in its own
-  bounded child, `run_child`. M23h's decode worker is that helper, extended to openpyxl, a
-  run's tables and PySD; its limits start from #539's measured ones.
+- The order: PR #539 (Parquet import, #117) merged first, in M21 (`main` f8643aa), with
+  pyarrow in its own bounded child, `run_child`, for a Parquet data file's import, fit and
+  run read. M23h's decode worker is that helper, extended to openpyxl, a run's tables and
+  PySD; its limits start from #539's measured ones. So the E189 clause for a stopped
+  decoder holds for Parquet since M21 and for the rest from M23h.
+- A refusal names the wall limit, and the memory limit only when the decoder reports it in
+  Python; a native end is "cannot be read". A stop of the service ends a worker on Linux
+  only today (`PR_SET_PDEATHSIG`); M23h makes the service end its workers on every
+  platform (second review of PR #622).
 - An `.xlsx` row is refused only for a cell beyond the header that holds a value, as now;
   empty cells there are counted as scanned (review of PR #622).
 - Not in the specs, because they are code structure or process: the domain plug-in seam,
