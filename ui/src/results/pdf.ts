@@ -1,15 +1,16 @@
 /**
  * A small PDF writer for the Results export (spec 3 "Screens" 6: the PDF carries the
- * footer on every page). It writes text only, in the two standard fonts every PDF reader
- * has (Helvetica and Helvetica-Bold, with the WinAnsi encoding), so nothing is embedded or
- * fetched, and the page is made in the interface, offline. A character WinAnsi does not
- * have is written as "?" (AKS-138: the same limit jsPDF's standard fonts have).
+ * footer on every page), made in the page, offline (AKS-138). Its text is set in the
+ * interface's typeface, Atkinson Hyperlegible Next, embedded whole (issue 270; research note
+ * `docs/research/m21-pdf-report.md`): each weight is a Type0 font with a CIDFontType2
+ * descendant, `Identity-H` encoding and the TrueType program as `FontFile2`, and a
+ * `ToUnicode` map so the text can be searched and copied (PDF 32000-1 §9.7, §9.9, §9.10.3).
+ * A character the font has no glyph for is written as "?".
  *
- * Text is wrapped by the fonts' published widths (Adobe's Helvetica AFM, in thousandths
- * of the font size), with Helvetica-Bold taken 10% wider, which is never narrower than
- * its own widths, so a wrapped line always fits. `docs/design/accessibility.md` "Text
- * size": 11 pt body text, 10 pt for the footer.
+ * Text is wrapped by the font's own advance widths, so a wrapped line always fits.
+ * `docs/design/accessibility.md` "Text size": 11 pt body text, 10 pt for the footer.
  */
+import type { Font, ReportFonts } from "./font";
 
 /** A paragraph of the report: its text, size in points and weight. */
 export interface Block {
@@ -27,85 +28,36 @@ const MARGIN = 56;
 const FOOTER_SIZE = 10;
 const LINE = 1.35;
 
-// Helvetica widths of the characters 32 to 126 (Adobe AFM, thousandths of an em).
-const ASCII_WIDTHS = [
-  278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556,
-  556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667,
-  611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667,
-  667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500,
-  222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,
-];
-/** Every other WinAnsi character is taken as wide as the widest letter, so it fits. */
-const OTHER_WIDTH = 1015;
-
-// WinAnsi codes 128 to 159 for the characters that have them (PDF 32000-1, annex D).
-const WIN_ANSI_HIGH: Record<number, number> = {
-  8364: 0x80,
-  8218: 0x82,
-  402: 0x83,
-  8222: 0x84,
-  8230: 0x85,
-  8224: 0x86,
-  8225: 0x87,
-  710: 0x88,
-  8240: 0x89,
-  352: 0x8a,
-  8249: 0x8b,
-  338: 0x8c,
-  381: 0x8e,
-  8216: 0x91,
-  8217: 0x92,
-  8220: 0x93,
-  8221: 0x94,
-  8226: 0x95,
-  8211: 0x96,
-  8212: 0x97,
-  732: 0x98,
-  8482: 0x99,
-  353: 0x9a,
-  8250: 0x9b,
-  339: 0x9c,
-  382: 0x9e,
-  376: 0x9f,
-};
-
-/** The WinAnsi code of one character, or that of "?" when it has none. */
-export function winAnsi(character: string): number {
-  const code = character.codePointAt(0) ?? 63;
-  if (code >= 32 && code <= 126) return code;
-  if (code >= 160 && code <= 255) return code;
-  if (code === 0x2212) return 45; // the minus sign, as a hyphen
-  return WIN_ANSI_HIGH[code] ?? 63;
-}
-
-function charWidth(code: number): number {
-  return code >= 32 && code <= 126 ? (ASCII_WIDTHS[code - 32] ?? OTHER_WIDTH) : OTHER_WIDTH;
+/** The glyph a character is written with: its own, else that of "?". */
+export function glyphOf(font: Font, character: string): number {
+  const glyph = font.glyph(character.codePointAt(0) ?? 63);
+  return glyph !== 0 ? glyph : font.glyph(63);
 }
 
 /** The width of `text` in points at `size`. */
-export function textWidth(text: string, size: number, bold = false): number {
+export function textWidth(text: string, size: number, font: Font): number {
   let total = 0;
-  for (const character of text) total += charWidth(winAnsi(character));
-  return (total * size * (bold ? 1.1 : 1)) / 1000;
+  for (const character of text) total += font.advance(glyphOf(font, character));
+  return (total * size) / 1000;
 }
 
 /** `text` broken at spaces into lines no wider than `width`; a longer word is cut. */
-export function wrap(text: string, size: number, width: number, bold = false): string[] {
+export function wrap(text: string, size: number, width: number, font: Font): string[] {
   const lines: string[] = [];
   for (const paragraph of text.split("\n")) {
     let line = "";
     for (const word of paragraph.split(" ")) {
       const tried = line === "" ? word : `${line} ${word}`;
-      if (textWidth(tried, size, bold) <= width) {
+      if (textWidth(tried, size, font) <= width) {
         line = tried;
         continue;
       }
       if (line !== "") lines.push(line);
       line = "";
       let rest = word;
-      while (textWidth(rest, size, bold) > width) {
+      while (textWidth(rest, size, font) > width) {
         let cut = rest.length - 1;
-        while (cut > 1 && textWidth(rest.slice(0, cut), size, bold) > width) cut -= 1;
+        while (cut > 1 && textWidth(rest.slice(0, cut), size, font) > width) cut -= 1;
         lines.push(rest.slice(0, cut));
         rest = rest.slice(cut);
       }
@@ -116,16 +68,35 @@ export function wrap(text: string, size: number, width: number, bold = false): s
   return lines;
 }
 
-/** A PDF string: WinAnsi bytes with `(`, `)` and `\` escaped, the rest as octal. */
-function pdfString(text: string): string {
-  let out = "(";
-  for (const character of text) {
-    const code = winAnsi(character);
-    if (code === 40 || code === 41 || code === 92) out += `\\${String.fromCharCode(code)}`;
-    else if (code < 127) out += String.fromCharCode(code);
-    else out += `\\${code.toString(8).padStart(3, "0")}`;
+const hex4 = (value: number) => value.toString(16).toUpperCase().padStart(4, "0");
+
+/** The UTF-16BE hex of `text`, as a ToUnicode map or a text string writes it. */
+function utf16(text: string): string {
+  let out = "";
+  for (let index = 0; index < text.length; index += 1) out += hex4(text.charCodeAt(index));
+  return out;
+}
+
+/** The glyphs a font has written, each with the text it stands for (`ToUnicode`). */
+class Used {
+  readonly glyphs = new Map<number, string>();
+  constructor(readonly font: Font) {}
+
+  /** `text` as a hex string of glyph ids, noting each glyph. */
+  shown(text: string): string {
+    let out = "<";
+    for (const character of text) {
+      const glyph = glyphOf(this.font, character);
+      if (!this.glyphs.has(glyph)) {
+        this.glyphs.set(
+          glyph,
+          this.font.glyph(character.codePointAt(0) ?? 63) === 0 ? "?" : character,
+        );
+      }
+      out += hex4(glyph);
+    }
+    return `${out}>`;
   }
-  return `${out})`;
 }
 
 interface Placed {
@@ -136,7 +107,7 @@ interface Placed {
 }
 
 /** Lays the blocks out on pages, leaving room at the bottom for the footer. */
-function paginate(blocks: readonly Block[], footerHeight: number): Placed[][] {
+function paginate(blocks: readonly Block[], footerHeight: number, fonts: ReportFonts): Placed[][] {
   const width = PAGE_WIDTH - 2 * MARGIN;
   const bottom = MARGIN + footerHeight + 12;
   const pages: Placed[][] = [[]];
@@ -145,7 +116,7 @@ function paginate(blocks: readonly Block[], footerHeight: number): Placed[][] {
     const bold = block.bold ?? false;
     const height = block.size * LINE;
     y -= block.before ?? 0;
-    for (const line of wrap(block.text, block.size, width, bold)) {
+    for (const line of wrap(block.text, block.size, width, bold ? fonts.bold : fonts.regular)) {
       if (y - height < bottom) {
         pages.push([]);
         y = PAGE_HEIGHT - MARGIN;
@@ -157,40 +128,127 @@ function paginate(blocks: readonly Block[], footerHeight: number): Placed[][] {
   return pages;
 }
 
+/** An object's body: text, or a dictionary with a binary stream. */
+type Body = string | { dictionary: string; data: Uint8Array };
+
+/** A `ToUnicode` CMap for the glyphs `used` (PDF 32000-1 §9.10.3), at most 100 a block. */
+function toUnicode(used: Used): string {
+  const entries = [...used.glyphs].map(([glyph, text]) => `<${hex4(glyph)}> <${utf16(text)}>`);
+  const blocks: string[] = [];
+  for (let at = 0; at < entries.length; at += 100) {
+    const part = entries.slice(at, at + 100);
+    blocks.push(`${part.length} beginbfchar\n${part.join("\n")}\nendbfchar`);
+  }
+  return [
+    "/CIDInit /ProcSet findresource begin 12 dict begin begincmap",
+    "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def",
+    "/CMapName /Adobe-Identity-UCS def /CMapType 2 def",
+    "1 begincodespacerange <0000> <FFFF> endcodespacerange",
+    ...blocks,
+    "endcmap CMapName currentdict /CMap defineresource pop end end",
+  ].join("\n");
+}
+
+/** The objects of one embedded font; `add` numbers them. Gives the Type0 font's number. */
+function embed(used: Used, add: (body: Body) => number): number {
+  const { font } = used;
+  const program = add({
+    dictionary: `<< /Length ${font.program.length} /Length1 ${font.program.length} >>`,
+    data: font.program,
+  });
+  const descriptor = add(
+    `<< /Type /FontDescriptor /FontName /${font.name} /Flags 32 /FontBBox [${font.box.join(" ")}] ` +
+      `/ItalicAngle 0 /Ascent ${font.ascent} /Descent ${font.descent} /CapHeight ${font.capHeight} ` +
+      `/StemV 80 /FontFile2 ${program} 0 R >>`,
+  );
+  const widths = [...used.glyphs.keys()]
+    .sort((a, b) => a - b)
+    .map((glyph) => `${glyph} [${font.advance(glyph)}]`)
+    .join(" ");
+  const cid = add(
+    `<< /Type /Font /Subtype /CIDFontType2 /BaseFont /${font.name} ` +
+      "/CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> " +
+      `/FontDescriptor ${descriptor} 0 R /W [${widths}] /CIDToGIDMap /Identity >>`,
+  );
+  const map = toUnicode(used);
+  const unicode = add(`<< /Length ${map.length} >>\nstream\n${map}\nendstream`);
+  return add(
+    `<< /Type /Font /Subtype /Type0 /BaseFont /${font.name} /Encoding /Identity-H ` +
+      `/DescendantFonts [${cid} 0 R] /ToUnicode ${unicode} 0 R >>`,
+  );
+}
+
+/** ASCII text as bytes (every character the writer puts outside a stream's data is). */
+function ascii(text: string): Uint8Array {
+  const bytes = new Uint8Array(text.length);
+  for (let index = 0; index < text.length; index += 1) bytes[index] = text.charCodeAt(index);
+  return bytes;
+}
+
+/** The file: the header, each object, the cross-reference table and the trailer. */
+function serialise(objects: readonly Body[], catalog: number, info: number): Uint8Array {
+  const parts: Uint8Array[] = [ascii("%PDF-1.4\n%\u00e2\u00e3\u00cf\u00d3\n")];
+  let length = parts[0]?.length ?? 0;
+  const offsets: number[] = [];
+  const push = (part: Uint8Array) => {
+    parts.push(part);
+    length += part.length;
+  };
+  objects.forEach((body, index) => {
+    offsets.push(length);
+    if (typeof body === "string") {
+      push(ascii(`${index + 1} 0 obj\n${body}\nendobj\n`));
+      return;
+    }
+    push(ascii(`${index + 1} 0 obj\n${body.dictionary}\nstream\n`));
+    push(body.data);
+    push(ascii("\nendstream\nendobj\n"));
+  });
+  let tail = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets) tail += `${String(offset).padStart(10, "0")} 00000 n \n`;
+  tail += `trailer\n<< /Size ${objects.length + 1} /Root ${catalog} 0 R /Info ${info} 0 R >>\nstartxref\n${length}\n%%EOF\n`;
+  push(ascii(tail));
+  const bytes = new Uint8Array(length);
+  let at = 0;
+  for (const part of parts) {
+    bytes.set(part, at);
+    at += part.length;
+  }
+  return bytes;
+}
+
 /**
- * A PDF of `blocks`, with `footer` (one item per entry, wrapped) at the bottom of every
- * page and `title` in its information dictionary.
+ * A PDF of `blocks` set in `fonts`, with `footer` (one item per entry, wrapped) at the
+ * bottom of every page and `title` in its information dictionary.
  */
 export function makePdf(
   blocks: readonly Block[],
   footer: readonly string[],
   title: string,
+  fonts: ReportFonts,
 ): Uint8Array {
   const width = PAGE_WIDTH - 2 * MARGIN;
-  const footerLines = footer.flatMap((item) => wrap(item, FOOTER_SIZE, width));
+  const footerLines = footer.flatMap((item) => wrap(item, FOOTER_SIZE, width, fonts.regular));
   const footerHeight = footerLines.length * FOOTER_SIZE * LINE;
-  const pages = paginate(blocks, footerHeight);
+  const pages = paginate(blocks, footerHeight, fonts);
 
-  const objects: string[] = [];
-  const add = (body: string): number => {
+  const objects: Body[] = [];
+  const add = (body: Body): number => {
     objects.push(body);
     return objects.length;
   };
+  const regular = new Used(fonts.regular);
+  const bold = new Used(fonts.bold);
   const catalog = add("");
   const pagesObject = add("");
-  const regular = add(
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
-  );
-  const bold = add(
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
-  );
-  const info = add(`<< /Title ${pdfString(title)} /Producer (Ithax) >>`);
-  const kids: number[] = [];
+  const info = add(`<< /Title <FEFF${utf16(title)}> /Producer (Ithax) >>`);
+  const contents: number[] = [];
   pages.forEach((placed, index) => {
     const ops: string[] = [];
     const text = (line: string, size: number, isBold: boolean, x: number, y: number) => {
+      const shown = (isBold ? bold : regular).shown(line);
       ops.push(
-        `BT /${isBold ? "F2" : "F1"} ${size} Tf ${x.toFixed(2)} ${y.toFixed(2)} Td ${pdfString(line)} Tj ET`,
+        `BT /${isBold ? "F2" : "F1"} ${size} Tf ${x.toFixed(2)} ${y.toFixed(2)} Td ${shown} Tj ET`,
       );
     };
     for (const line of placed) text(line.text, line.size, line.bold, MARGIN, line.y);
@@ -210,30 +268,19 @@ export function makePdf(
       MARGIN - 24,
     );
     const stream = ops.join("\n");
-    const contents = add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
-    kids.push(
-      add(
-        `<< /Type /Page /Parent ${pagesObject} 0 R /MediaBox [0 0 ${PAGE_WIDTH} ${PAGE_HEIGHT}] ` +
-          `/Resources << /Font << /F1 ${regular} 0 R /F2 ${bold} 0 R >> >> /Contents ${contents} 0 R >>`,
-      ),
-    );
+    contents.push(add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`));
   });
+  // The fonts last, once every page has noted the glyphs it uses.
+  const f1 = embed(regular, add);
+  const f2 = embed(bold, add);
+  const kids = contents.map((content) =>
+    add(
+      `<< /Type /Page /Parent ${pagesObject} 0 R /MediaBox [0 0 ${PAGE_WIDTH} ${PAGE_HEIGHT}] ` +
+        `/Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >> >> /Contents ${content} 0 R >>`,
+    ),
+  );
   objects[catalog - 1] = `<< /Type /Catalog /Pages ${pagesObject} 0 R >>`;
   objects[pagesObject - 1] =
     `<< /Type /Pages /Kids [${kids.map((kid) => `${kid} 0 R`).join(" ")}] /Count ${kids.length} >>`;
-
-  let out = "%PDF-1.4\n%âãÏÓ\n";
-  const offsets: number[] = [];
-  objects.forEach((body, index) => {
-    offsets.push(out.length);
-    out += `${index + 1} 0 obj\n${body}\nendobj\n`;
-  });
-  const xref = out.length;
-  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
-  for (const offset of offsets) out += `${String(offset).padStart(10, "0")} 00000 n \n`;
-  out += `trailer\n<< /Size ${objects.length + 1} /Root ${catalog} 0 R /Info ${info} 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-  // Every character above is a byte (ASCII, or the four comment bytes after the header).
-  const bytes = new Uint8Array(out.length);
-  for (let index = 0; index < out.length; index += 1) bytes[index] = out.charCodeAt(index);
-  return bytes;
+  return serialise(objects, catalog, info);
 }

@@ -38,6 +38,7 @@ import {
   trialsOption,
 } from "./charts";
 import { figures, meanText, metricWords, NO_DUAL, rangeText, roomText, UNDEFINED } from "./display";
+import { loadReportFonts } from "./font";
 import { frontCell, frontName } from "./front";
 import { makePdf } from "./pdf";
 import { headline, reportBlocks, ruleName } from "./report";
@@ -64,6 +65,8 @@ export const FEEDBACK_URL = "https://github.com/Gravelaw/Ithax/issues/new";
 
 /** Said when an export is pressed while another awaits its answer: it is not made. */
 export const EXPORT_WAIT = "Not exported: an export was under way. Press it again.";
+export const PDF_FONT_PROBLEM =
+  "Not exported: the report's font could not be read. Reload the page and press it again.";
 /** The search methods that sample settings, so a better one may be untried (#85; issue 401). */
 const SAMPLED_METHODS = ["optuna", "pymoo"];
 
@@ -283,7 +286,13 @@ function Shown({
   const pdf = () =>
     exportWith(async () => {
       const title = typeof summary.model === "string" ? summary.model : rid;
-      const bytes = makePdf(reportBlocks(summary, findings, issues), footer, `Results: ${title}`);
+      const fonts = await loadReportFonts().catch(() => null);
+      if (fonts === null) {
+        setNotice(PDF_FONT_PROBLEM);
+        return null;
+      }
+      const blocks = reportBlocks(summary, findings, issues);
+      const bytes = makePdf(blocks, footer, `Results: ${title}`, fonts);
       saveFile(new Blob([bytes as BlobPart], { type: "application/pdf" }), `${rid}.pdf`);
       return null;
     });

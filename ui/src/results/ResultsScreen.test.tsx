@@ -22,7 +22,13 @@ import {
   SEARCH_FINDINGS,
   searchSummary,
 } from "../test/runs";
-import { EXPORT_WAIT, FEEDBACK_URL, fileName, ResultsScreen } from "./ResultsScreen";
+import {
+  EXPORT_WAIT,
+  FEEDBACK_URL,
+  fileName,
+  PDF_FONT_PROBLEM,
+  ResultsScreen,
+} from "./ResultsScreen";
 import { NO_WARRANTY } from "./summary";
 
 vi.mock("../charts/Chart", () => ({
@@ -31,6 +37,21 @@ vi.mock("../charts/Chart", () => ({
   ),
   useSeriesColours: () => ({ series: ["a", "b", "c", "d"], text: "e", grid: "f" }),
 }));
+
+/** Set to make the next load of the report's fonts fail. */
+const fontsFail: boolean[] = [];
+// The report's fonts from disk, as the page would fetch them from the bundle (issue 270).
+vi.mock("./font", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./font")>();
+  const { fromDisk } = await import("../test/fontFiles");
+  return {
+    ...actual,
+    loadReportFonts: () =>
+      fontsFail.at(-1) === true
+        ? Promise.reject(new Error("offline"))
+        : actual.loadReportFonts(fromDisk),
+  };
+});
 
 const saved: { blob: Blob; name: string }[] = [];
 vi.mock("./save", () => ({
@@ -629,6 +650,18 @@ describe("which run", () => {
 describe("exports", () => {
   beforeEach(() => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
+  });
+
+  it("says the PDF was not exported when its font cannot be read", async () => {
+    fontsFail.push(true);
+    try {
+      const { user } = show(service());
+      await user.click(await screen.findByRole("button", { name: "Export PDF" }));
+      expect(await screen.findByText(PDF_FONT_PROBLEM)).toBeVisible();
+      expect(saved.some((file) => file.name.endsWith(".pdf"))).toBe(false);
+    } finally {
+      fontsFail.pop();
+    }
   });
 
   it("saves each table as CSV, the PDF with its footer and the project zip", async () => {
