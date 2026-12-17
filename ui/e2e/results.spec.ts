@@ -249,6 +249,22 @@ test("the three-machine line shows its bottleneck and not-enough-runs findings b
   });
   expect(before).toBe(true);
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+
+  // On the Canvas, the run's results on the model: weld busy 90%, named the bottleneck
+  // (issue 269), and the page still passes the accessibility checks with them shown.
+  await page
+    .getByRole("navigation", { name: "Screens" })
+    .getByRole("button", { name: "Canvas" })
+    .click();
+  await page.getByRole("checkbox", { name: "Show results on the model" }).check();
+  await expect(
+    page.getByText(/^From run .*The stronger a block's fill, the busier it was\.$/),
+  ).toBeVisible();
+  const weld = page.locator('.react-flow__node[data-id="weld"]');
+  await expect(weld).toContainText("Busy 90%");
+  await expect(weld).toContainText("Bottleneck");
+  await expect(weld.locator(".block-busy-4")).toBeVisible();
+  expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
 });
 
 test("a fresh load mid-run finds the run and shows its progress until it is done", async ({

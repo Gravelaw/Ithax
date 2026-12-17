@@ -21,12 +21,14 @@ import {
   UserGearIcon,
   UsersThreeIcon,
   WarehouseIcon,
+  WarningIcon,
   WrenchIcon,
 } from "@phosphor-icons/react";
 import { Handle, type Node, type NodeProps, Position, useUpdateNodeInternals } from "@xyflow/react";
 import { memo, useEffect } from "react";
 import type { Component } from "../api/types";
 import { type Category, shown, typeLine } from "./model";
+import { type BlockResult, busyStep, resultText } from "./overlay";
 import { own } from "./own";
 import { MarkButtons, MarkChip } from "./ReviewParts";
 import { type Change, type ChangeKind, changeKind } from "./review";
@@ -66,6 +68,8 @@ export interface BlockData extends Record<string, unknown> {
   review?: Change;
   /** The lesson's tag ("Step 2 of 4") while a Learn step highlights it (AKS-124). */
   learn?: string;
+  /** Its numbers from the last finished run, while they are shown (issue 269). */
+  result?: BlockResult;
 }
 
 export type BlockNodeType = Node<BlockData, "block">;
@@ -95,6 +99,11 @@ export function blockName(data: BlockData): string {
     parts.push(`${MARK_WORDS[changeKind(data.review)]} by another client, to review`);
   }
   if (data.learn) parts.push(`highlighted by the lesson, ${data.learn}`);
+  if (data.result) {
+    const numbers = resultText(data.result);
+    if (numbers !== "") parts.push(`last run: ${numbers.replaceAll(" · ", ", ")}`);
+    if (data.result.bottleneck) parts.push("the bottleneck");
+  }
   return parts.join(", ").replace(" · ", ", ");
 }
 
@@ -151,11 +160,15 @@ function BlockNodeView({ id, data, selected, isConnectable }: NodeProps<BlockNod
   const Glyph = iconOf(component.type);
   const routes = component.type === "branch";
   const mark = data.review ? changeKind(data.review) : null;
+  const step = data.result ? busyStep(data.result.busy) : 0;
+  const numbers = data.result ? resultText(data.result) : "";
   return (
     <div
       className={`block block-${category}${data.errors > 0 ? " block-error" : ""}${
         selected ? " block-selected" : ""
-      }${mark ? ` block-mark block-mark-${mark}` : ""}${data.learn ? " block-learn" : ""}`}
+      }${mark ? ` block-mark block-mark-${mark}` : ""}${data.learn ? " block-learn" : ""}${
+        data.result ? ` block-result block-busy-${step}` : ""
+      }`}
       style={
         routes && data.outputs.length > 2
           ? { minHeight: `${4 + (data.outputs.length - 2) * 1.25}rem` }
@@ -183,6 +196,17 @@ function BlockNodeView({ id, data, selected, isConnectable }: NodeProps<BlockNod
           {component.label ? <span className="mono">{component.id} · </span> : null}
           {typeLine(component)}
         </span>
+        {data.result ? (
+          <span className="block-numbers small" aria-hidden="true">
+            {numbers}
+            {data.result.bottleneck ? (
+              <span className="bottleneck-chip">
+                <WarningIcon size={12} weight="fill" />
+                Bottleneck
+              </span>
+            ) : null}
+          </span>
+        ) : null}
       </span>
       <ResourceMark component={component} />
       <Badge data={data} />

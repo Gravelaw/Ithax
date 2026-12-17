@@ -12,6 +12,7 @@ import { LOST_CONTACT } from "../components/ServiceProblem";
 import { SettingsProvider } from "../settings/SettingsContext";
 import { coffeeShop, emptyModel, ModelService, PID } from "../test/fakeModel";
 import { FakeService, SETTINGS } from "../test/fakes";
+import { aRun } from "../test/runs";
 import { CanvasScreen, runBlocked, WAIT } from "./CanvasScreen";
 import { BLOCK_MIME } from "./Palette";
 import type { SessionState } from "./session";
@@ -1792,5 +1793,63 @@ describe("Try a change (AKS-120)", () => {
     await second.user.click(screen.getByRole("button", { name: "Add the option" }));
     expect(screen.getByText(/Add an experiment on the Experiment screen first/)).toBeVisible();
     expect(second.fake.requested("POST", `/v1/projects/${PID}/model/edits`)).toHaveLength(0);
+  });
+});
+
+describe("the last run's results on the model (issue 269)", () => {
+  const RUN = aRun({ run_id: "r9", project_id: PID });
+  const SUMMARY = {
+    replications: 30,
+    scenarios: {
+      default: {
+        set: {},
+        metrics: {
+          "till.utilization": { mean: 0.9, half_width: 0.01, unit: "1", n: 30 },
+          "till.queue_length.mean": { mean: 4.24, half_width: 0.3, unit: "1", n: 30 },
+        },
+      },
+    },
+  };
+  const BOTTLENECK = {
+    rule: "bottleneck",
+    severity: "info",
+    component: "till",
+    scenario: "default",
+    text: "till is the bottleneck.",
+    evidence: {},
+  };
+
+  it("shows each block's numbers, its fill and the bottleneck, and hides them again", async () => {
+    const { fake, user } = renderCanvas();
+    fake
+      .answer(`GET /v1/projects/${PID}/runs`, [RUN])
+      .answer("GET /v1/runs/r9/summary", { summary: SUMMARY, findings: [BOTTLENECK], issues: [] });
+    const till = await drawn("till");
+    expect(till.querySelector(".block-numbers")).toBeNull();
+    const toggle = screen.getByRole("checkbox", { name: "Show results on the model" });
+    await user.click(toggle);
+    expect(
+      await screen.findByText("From run r9. The stronger a block's fill, the busier it was."),
+    ).toBeVisible();
+    await waitFor(() => expect(node("till").querySelector(".block-busy-4")).not.toBeNull());
+    expect(node("till")).toHaveTextContent("Busy 90% · Avg queue 4.2Bottleneck");
+    expect(node("till")).toHaveAttribute(
+      "aria-label",
+      expect.stringContaining("last run: Busy 90%, Avg queue 4.2, the bottleneck"),
+    );
+    // A block the run has no numbers for keeps its look.
+    expect(node("arrivals").querySelector(".block-result")).toBeNull();
+    await user.click(toggle);
+    await waitFor(() => expect(node("till").querySelector(".block-numbers")).toBeNull());
+  });
+
+  it("says so when the project has no finished run", async () => {
+    const { fake, user } = renderCanvas();
+    fake.answer(`GET /v1/projects/${PID}/runs`, [aRun({ state: "failed" })]);
+    await drawn("till");
+    await user.click(screen.getByRole("checkbox", { name: "Show results on the model" }));
+    expect(
+      await screen.findByText("No finished run yet: run the model to see its results here."),
+    ).toBeVisible();
   });
 });

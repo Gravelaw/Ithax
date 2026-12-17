@@ -1398,3 +1398,72 @@
 .canvas-empty p {
   margin: 0 0 var(--space-2);
 }
+
+/* The last run's results on the blocks (issue 269): a fill from light to strong by how busy
+   a block was, its numbers in words, and the bottleneck named. The second line takes the
+   full text colour, which keeps 4.5:1 on every fill (docs/design/tokens.json pairs). */
+.block.block-busy-1 {
+  background: var(--color-busy-1);
+}
+
+.block.block-busy-2 {
+  background: var(--color-busy-2);
+}
+
+.block.block-busy-3 {
+  background: var(--color-busy-3);
+}
+
+.block.block-busy-4 {
+  background: var(--color-busy-4);
+}
+
+.block-result .block-type {
+  color: var(--color-text);
+}
+
+.block-numbers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  align-items: center;
+  font-weight: 700;
+}
+
+.bottleneck-chip {
+  display: inline-flex;
+  gap: 2px;
+  align-items: center;
+  padding: 0 var(--space-1);
+  border: 1px solid currentColor;
+  border-radius: var(--radius-control);
+}
+
+.overlay-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  align-items: flex-end;
+  max-width: 18rem;
+}
+
+.overlay-switch {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: 2rem;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.overlay-legend {
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text);
+  text-align: right;
+}

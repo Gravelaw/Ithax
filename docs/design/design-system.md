@@ -39,6 +39,7 @@ The palette is drawn from Sanzo Wada's *A Dictionary of Color Combinations* (*Ha
 | `cat-resource` | `#BB7125` | Raw Sienna | `#CBA786` | Pinkish Cinnamon, softened | Resource blocks and their reference lines |
 | `chart-1` to `chart-4` | `#1C4286`, `#BB7125`, `#00978D`, `#8F5891` | Deep Lyons Blue, Raw Sienna, Benzol Green, Aconite Violet | `#96A8BE`, `#CBA786`, `#69A9A5`, `#B588AD` | Softened | Chart series, in order |
 | `chart-cb-1` to `chart-cb-4` | `#0072B2`, `#C35A00`, `#008061`, `#B5528F` | Okabe and Ito hues, darkened | `#56B4E9`, `#E69F00`, `#2CB38A`, `#D98CBA` | Okabe and Ito hues | Chart series, colour-blind safe option |
+| `busy-1` to `busy-4` | `#F7EBD6`, `#F1DCB6`, `#EACB94`, `#E2B872` | Apricot Yellow tints, derived | `#2C3231`, `#3A392F`, `#48402B`, `#574726` | Yellow Orange with Slate Color, derived | The fill of a block on the canvas by how busy it was in the last run, light to strong (#269); text on it is `text` |
 
 The block categories group spec 2's block reference by role: what moves items (flow), what holds or works on them (work), and what changes other blocks without items passing through (resource). The palette uses the same three groups (owner review choice 12). A block type that a future adapter adds with no category falls under "Other", drawn with `edge`.
 
@@ -101,6 +102,10 @@ Computed by `python scripts/contrast.py` from `tokens.json`, with the WCAG 2.2 f
 | light | `chart-cb-2` | `surface` | Chart series 2, colour-blind safe option (Okabe and Ito hues) | 4.21:1 | 3.0:1 | 1.4.11 | pass |
 | light | `chart-cb-3` | `surface` | Chart series 3, colour-blind safe option (Okabe and Ito hues) | 4.73:1 | 3.0:1 | 1.4.11 | pass |
 | light | `chart-cb-4` | `surface` | Chart series 4, colour-blind safe option (Okabe and Ito hues) | 4.41:1 | 3.0:1 | 1.4.11 | pass |
+| light | `text` | `busy-1` | Block text on the results fill, step 1 of 4 (issue 269) | 8.47:1 | 4.5:1 | 1.4.3 | pass |
+| light | `text` | `busy-2` | Block text on the results fill, step 2 of 4 (issue 269) | 7.44:1 | 4.5:1 | 1.4.3 | pass |
+| light | `text` | `busy-3` | Block text on the results fill, step 3 of 4 (issue 269) | 6.40:1 | 4.5:1 | 1.4.3 | pass |
+| light | `text` | `busy-4` | Block text on the results fill, step 4 of 4 (issue 269) | 5.39:1 | 4.5:1 | 1.4.3 | pass |
 | dark | `text` | `surface` | Body text on panels and blocks | 9.35:1 | 4.5:1 | 1.4.3 | pass |
 | dark | `text` | `surface-alt` | Text on the nav rail, table headers, hovered rows | 8.15:1 | 4.5:1 | 1.4.3 | pass |
 | dark | `text` | `canvas` | Text placed on the canvas (notices, empty-canvas hint) | 10.67:1 | 4.5:1 | 1.4.3 | pass |
@@ -138,6 +143,10 @@ Computed by `python scripts/contrast.py` from `tokens.json`, with the WCAG 2.2 f
 | dark | `chart-cb-2` | `surface` | Chart series 2, colour-blind safe option (Okabe and Ito hues) | 6.39:1 | 3.0:1 | 1.4.11 | pass |
 | dark | `chart-cb-3` | `surface` | Chart series 3, colour-blind safe option (Okabe and Ito hues) | 5.43:1 | 3.0:1 | 1.4.11 | pass |
 | dark | `chart-cb-4` | `surface` | Chart series 4, colour-blind safe option (Okabe and Ito hues) | 5.76:1 | 3.0:1 | 1.4.11 | pass |
+| dark | `text` | `busy-1` | Block text on the results fill, step 1 of 4 (issue 269) | 8.48:1 | 4.5:1 | 1.4.3 | pass |
+| dark | `text` | `busy-2` | Block text on the results fill, step 2 of 4 (issue 269) | 7.55:1 | 4.5:1 | 1.4.3 | pass |
+| dark | `text` | `busy-3` | Block text on the results fill, step 3 of 4 (issue 269) | 6.67:1 | 4.5:1 | 1.4.3 | pass |
+| dark | `text` | `busy-4` | Block text on the results fill, step 4 of 4 (issue 269) | 5.84:1 | 4.5:1 | 1.4.3 | pass |
 
 <!-- contrast:end -->
 
@@ -295,3 +304,4 @@ Hover: 3 px. Selected flow connection: 3 px `accent`. A reference line is not a 
 
 - 2026-11-06: first version (AKS-118).
 - 2026-11-06: version 2 from the owner design review (AKS-118): Sanzo Wada palette with a softened dark theme; chart and colour-blind safe chart tokens; bundled fonts; Phosphor icons; block shapes per category; distinct resource boxes and lines; review marks for outside changes; after-run overlay; motion setting; charts with ECharts; confirmation dialog; disabled-Run pointers; plain words.
+- 2026-12-17: `busy-1` to `busy-4`, the fill of a block by how busy it was in the last run, for "Show results on the model" on the canvas (#269); text on them is `text`, 5.39:1 or more.

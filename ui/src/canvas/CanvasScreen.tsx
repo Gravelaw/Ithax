@@ -91,12 +91,14 @@ import {
   snap,
   splitEnd,
 } from "./model";
+import type { RunResults } from "./overlay";
 import { own, record } from "./own";
 import { BLOCK_MIME, Palette } from "./Palette";
 import { PlanScreen } from "./PlanScreen";
 import { ProblemsList } from "./ProblemsList";
 import { type EditPlan, editsWrite } from "./plans";
 import { ReferenceEdge } from "./ReferenceEdge";
+import { OverlayPanel, useRunResults } from "./ResultsOverlay";
 import {
   OutsideNotice,
   type ReviewActions,
@@ -262,6 +264,7 @@ function buildNodes(
   renamed: Readonly<Record<string, string>>,
   marks: ReturnType<typeof blockMarks>,
   learn: { id: string; tag: string } | null,
+  results: RunResults | null = null,
 ): CanvasNode[] {
   // A renamed block keeps its selection and size under its new id.
   const before = new Map(previous.map((node) => [own<string>(renamed, node.id) ?? node.id, node]));
@@ -293,6 +296,8 @@ function buildNodes(
     const mark = marks.live.get(component.id);
     if (mark) data.review = mark;
     if (learn?.id === component.id) data.learn = learn.tag;
+    const result = results?.blocks.get(component.id);
+    if (result) data.result = result;
     const old = before.get(component.id);
     const node: BlockNodeType = {
       id: component.id,
@@ -537,18 +542,33 @@ function ProcessCanvas({
     () => (learnTarget === null ? null : { id: learnTarget, tag: learnTag }),
     [learnTarget, learnTag],
   );
+  // "Show results on the model" (issue 269): the last finished run's numbers on the blocks.
+  const [showResults, setShowResults] = useState(false);
+  const overlay = useRunResults(client, project.id, showResults);
+  const results = overlay.kind === "shown" ? overlay.results : null;
 
   // The drawing follows the model, the issues, the review marks and the selection.
   useEffect(() => {
     const want = wanted.current;
     setNodes((previous) =>
-      buildNodes(model, types, state.issues, previous, want, locked, state.renamed, marked, learn),
+      buildNodes(
+        model,
+        types,
+        state.issues,
+        previous,
+        want,
+        locked,
+        state.renamed,
+        marked,
+        learn,
+        results,
+      ),
     );
     setEdges((previous) => buildEdges(model, types, previous, want !== null, marked));
     if (want?.every((id) => components(model).some((item) => item.id === id))) {
       wanted.current = null;
     }
-  }, [model, types, state.issues, locked, state.renamed, marked, learn]);
+  }, [model, types, state.issues, locked, state.renamed, marked, learn, results]);
 
   // A block just added or renamed takes the keyboard focus once it is drawn.
   // React Flow shows a node only once it is measured, so focusing is tried for a few frames.
@@ -1257,6 +1277,7 @@ function ProcessCanvas({
                 >
                   <Background variant={BackgroundVariant.Dots} gap={16} />
                   <ZoomControls />
+                  <OverlayPanel on={showResults} onToggle={setShowResults} overlay={overlay} />
                   <MiniMap pannable zoomable ariaLabel="Overview of the model" />
                 </ReactFlow>
               </section>
