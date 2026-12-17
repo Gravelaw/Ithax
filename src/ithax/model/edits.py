@@ -93,6 +93,7 @@ _FIELDS: dict[str, tuple[dict[str, str], dict[str, str]]] = {
     ),
     "remove_parameter_field": ({"id": _TEXT, "field": _TEXT}, {}),
     "remove_parameter": ({"id": _TEXT}, {}),
+    "rename_parameter": ({"id": _TEXT, "new_id": _TEXT}, {}),
     "set_experiment": ({"id": _TEXT}, dict.fromkeys(_EXPERIMENT_FIELDS, _ANY)),
     "remove_experiment_field": ({"id": _TEXT, "field": _TEXT}, {}),
     "remove_experiment": ({"id": _TEXT}, {}),
@@ -696,6 +697,52 @@ def _remove_parameter_field(model: Model, edit: Mapping[str, Any], _types: objec
     del entry[field]
 
 
+def _rename_parameter(
+    model: Model, edit: Mapping[str, Any], types: Mapping[str, BlockType]
+) -> None:
+    """Renames a parameter and every use ``ithax.model.references`` finds (#508): a
+    ``$param`` object, a ``$name`` in an expression, a scenario's ``set`` key and a search's
+    variable, as ``rename_component`` does for a component."""
+    old, new = edit["id"], edit["new_id"]
+    parameters = _parameters(model)
+    if old not in parameters:
+        raise _Rejected(
+            f"The model has no parameter '{old}'.",
+            "Name a parameter by its id; GET the model to see them.",
+        )
+    if new == old:
+        return
+    if new in parameters:
+        raise _Rejected(
+            f"The model already has a parameter '{new}', so '{old}' cannot take that id.",
+            "Choose an id no other parameter has.",
+        )
+    uses = [
+        ref for ref in references(model, types) if ref.kind == "parameter" and ref.target == old
+    ]
+    model["parameters"] = _key_renamed(parameters, old, new)
+    for ref in uses:
+        *above, last = ref.path
+        holder: Any = model
+        for step in above:
+            holder = holder[step]
+        if ref.how == "expression":
+            holder[last] = renamed(holder[last], old, new, parameter=True)
+        elif ref.how == "param":
+            holder[last] = {"$param": new}
+        elif ref.how == "key":
+            replaced = _key_renamed(holder, old, new)
+            holder.clear()
+            holder.update(replaced)
+        else:  # "item": a search's variable, the whole value is the id
+            holder[last] = new
+
+
+def _key_renamed(mapping: Mapping[str, Any], old: str, new: str) -> dict[str, Any]:
+    """``mapping`` with the key ``old`` written ``new``, at the same place in its order."""
+    return {new if key == old else key: value for key, value in mapping.items()}
+
+
 def _remove_parameter(
     model: Model, edit: Mapping[str, Any], types: Mapping[str, BlockType]
 ) -> None:
@@ -833,6 +880,7 @@ _APPLY: dict[str, _Apply] = {
     "set_parameter": _set_parameter,
     "remove_parameter_field": _remove_parameter_field,
     "remove_parameter": _remove_parameter,
+    "rename_parameter": _rename_parameter,
     "set_experiment": _set_experiment,
     "remove_experiment_field": _remove_experiment_field,
     "remove_experiment": _remove_experiment,

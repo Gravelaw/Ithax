@@ -734,7 +734,8 @@ EDIT_MODEL = ToolSpec(
         "disconnect {from}, naming ports such as 'arrivals.out' and 'till.in'; "
         "set_parameter {id, value?, type?, unit?, min?, max?} (unit such as 1/d for a "
         "rate), remove_parameter_field {id, field} "
-        "(min, max, unit) and remove_parameter {id}, a "
+        "(min, max, unit), remove_parameter {id} and rename_parameter {id, new_id}, which "
+        "renames every use; a "
         'setting using a parameter as {"$param": "<id>"}; '
         "set_experiment {id, and any experiment fields such as length, warmup, "
         "replications, seed, search}, where length includes the warmup (results cover "

@@ -1,6 +1,6 @@
 # Spec 3: Desktop Application
 
-> Version 1.32 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.39 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 The app is two programs: an engine service that does all the work, and an interface that talks to it only through an API. That split is what lets a Windows interface drive Linux engines.
 
@@ -196,6 +196,7 @@ How edits are written and applied (AKS-111, owner to confirm):
 | `set_parameter` | `id` and any of `value`, `type`, `unit`, `min`, `max`; a new `id` creates the parameter and then needs `value` and `type`. `unit` is a `quantity` parameter's unit (spec 5 "Parameters", format 0.17), so a parameter can be a rate (`1/d`) or a physical setting; loading checks it as for a file (E152 where its dimension does not fit the place that uses it), and an edit that brings it into a file of an older minor raises the file to 0.17 (#530) |
 | `remove_parameter_field` | `id`, `field`; removes the parameter's `min`, `max` (#262) or `unit` (#530), which it must hold; `value` and `type` are not removed (E180) |
 | `remove_parameter` | `id`; E180 if referenced |
+| `rename_parameter` | `id`, `new_id`; rewrites every use `ithax.model.references` finds: a `$param` object, a `$name` in an expression, a scenario's `set` key (keeping its place) and a search's variable; the parameter keeps its place among the parameters. E180 for an unknown `id` or a `new_id` another parameter has; a `new_id` equal to `id` changes nothing (#508) |
 | `set_experiment` | `id` and any experiment fields; a new `id` creates the experiment, and fields not given take the values of the `base` experiment of a new project (`length` 8 h, `warmup` 0 s, `replications` 30) |
 | `remove_experiment_field` | `id`, `field`; removes one of the fields `set_experiment` sets (`length`, `warmup`, `replications`, `seed`, `scenarios`, `confidence`, `record_interval`, `search`), which the experiment must hold; removing a required one fails the schema pass (E180) (#262) |
 | `remove_experiment` | `id` |
@@ -474,3 +475,4 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-12-15, a screen that fails (#535, M21): "Service rules" adds "A screen that fails": an error while a screen draws shows that screen's message with "Reload this screen", the rest of the interface working, and one outside a screen "The interface failed" with "Reload the interface"; such an error blanked the whole page. Version 1.30.
 - 2026-12-15, a gallery of the templates the interface can open (#442, review of PR #537; M23): `GET /v1/templates` and `GET /v1/templates/{tid}` add each template's model `domain`; Home's gallery lists only the `process` and `optimization` templates, since the Canvas cannot yet draw a system dynamics or agent model (#538; `docs/decisions/2026-12-15-gallery-shows-openable-domains.md`). Version 1.31.
 - 2026-12-15, a parameter's unit by edits (#530; M23, review of PR #529): "Model edits" gives `set_parameter` an optional `unit`, a `quantity` parameter's unit (spec 5 "Parameters"), and lets `remove_parameter_field` remove it, so edits, `edit_model` and the interface can make a rate parameter; an edit that brings a `unit` into an older file raises it to format 0.17. Version 1.32.
+- 2026-12-17, a parameter's rename (#508, M21): "Model edits" adds `rename_parameter` {`id`, `new_id`}, which renames a parameter and every use of it, as `rename_component` does for a component; additive to `/v1`. The review's grouping of a parameter rename follows in its own change. Version 1.39.

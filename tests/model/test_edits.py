@@ -69,7 +69,7 @@ def test_the_fixtures_load_with_no_issues() -> None:
         assert result.issues == ()
 
 
-def test_there_are_nineteen_edit_kinds_in_spec_order() -> None:
+def test_there_are_twenty_edit_kinds_in_spec_order() -> None:
     assert EDIT_KINDS == (
         "add_component",
         "remove_component",
@@ -81,6 +81,7 @@ def test_there_are_nineteen_edit_kinds_in_spec_order() -> None:
         "set_parameter",
         "remove_parameter_field",
         "remove_parameter",
+        "rename_parameter",
         "set_experiment",
         "remove_experiment_field",
         "remove_experiment",
@@ -295,6 +296,26 @@ def test_remove_component_keeps_other_connections() -> None:
 def test_remove_component_of_an_unknown_id_is_e180() -> None:
     issue = rejected(shop(), {"edit": "remove_component", "id": "pump"})
     assert "'pump'" in issue["message"]
+
+
+# --- rename_parameter (#508) ------------------------------------------------------------
+
+
+def test_rename_parameter_refuses_a_missing_or_a_taken_id_and_keeps_the_same_one() -> None:
+    model = shop()
+    model["parameters"] = {
+        "tills": {"value": 1, "type": "integer"},
+        "spare": {"value": 2, "type": "integer"},
+    }
+    missing = rejected(model, {"edit": "rename_parameter", "id": "nope", "new_id": "x"})
+    assert missing["message"].endswith("The model has no parameter 'nope'.")
+    taken = rejected(model, {"edit": "rename_parameter", "id": "tills", "new_id": "spare"})
+    assert "already has a parameter 'spare'" in taken["message"]
+    same = applied(model, {"edit": "rename_parameter", "id": "tills", "new_id": "tills"})
+    assert list(same["parameters"]) == ["tills", "spare"]
+    moved = applied(model, {"edit": "rename_parameter", "id": "tills", "new_id": "desks"})
+    # The renamed parameter keeps its place.
+    assert list(moved["parameters"]) == ["desks", "spare"]
 
 
 # --- rename_component ----------------------------------------------------------------
@@ -907,6 +928,7 @@ EVERY_KIND: list[dict[str, Any]] = [
     {"edit": "set_parameter", "id": "tills", "value": 2},
     {"edit": "remove_parameter_field", "id": "tills", "field": "max"},
     {"edit": "remove_parameter", "id": "spare"},
+    {"edit": "rename_parameter", "id": "tills", "new_id": "desks"},
     {"edit": "set_experiment", "id": "base", "replications": 5},
     {"edit": "remove_experiment_field", "id": "base", "field": "replications"},
     {"edit": "remove_experiment", "id": "base"},
