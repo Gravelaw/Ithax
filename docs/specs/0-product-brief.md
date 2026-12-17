@@ -58,7 +58,7 @@ Seven rules bind every later spec. A spec that breaks one needs a stated reason.
 4. **Say what level of answer the user is getting.** A coarse laptop result is labelled as coarse, never presented as final. Every exported result carries the same label, so it survives leaving the app.
 5. **No engine ships without benchmarks.** Each adapter passes a set of problems with known answers before users see it.
 6. **Works offline.** Core modelling and solving need no internet connection after installation; the installer itself may be downloaded.
-7. **Answer first, in the user's words.** Every result opens with a sentence that answers the model's question. The interface speaks the words of its screens: no file-format word, JSON pointer, error code or spec reference in its main text, and nothing invalid saved by a single click. The API and MCP keep their exact messages and codes (product review of 2026-12-17, `docs/decisions/2026-12-17-ux-redesigns.md`).
+7. **Answer first, in the user's words.** Every result opens with a sentence that answers the model's question. The interface speaks the words of its screens: no file-format word, JSON pointer, error code or spec reference in its main text. A required setting the user has not filled yet is shown as something to fill in, not as an error, though the model file and the service still say it is missing (owner decision #600); and a form that sets up a search or an objective saves nothing until it is complete. The API and MCP keep their exact messages and codes (product review of 2026-12-17, whose recommendations the owner accepted; `docs/decisions/2026-12-17-ux-redesigns.md`).
 
 ## Platform and hardware
 
