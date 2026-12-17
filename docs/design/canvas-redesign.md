@@ -1,6 +1,6 @@
 # Canvas redesign: one Canvas for every model domain
 
-Design note for issue #538, written 2026-12-17 against `main` at d1e7332 (spec 3 at 1.32, spec 5 at 0.12, format 0.18). The owner accepted it on 2026-12-17 with the recommended default of each question ("Owner decisions" below; `docs/decisions/2026-12-17-canvas-notations.md`). Nothing here is built yet. The binding text is spec 3 "Canvas behaviour" and "Domains the interface opens"; where this note and the spec differ, the spec wins. The read-only fallback is built first, with M23's stabilisation, and the rest is milestone M23a.
+Design note for issue #538, written 2026-12-17 against `main` at d1e7332 (spec 3 at 1.32, spec 5 at 0.12, format 0.18). The owner accepted it on 2026-12-17 with the recommended default of each question ("Owner decisions" below; `docs/decisions/2026-12-17-canvas-notations.md`). Nothing here is built yet. The binding text is spec 3 "Canvas behaviour" and "Domains the interface opens"; where this note and the spec differ, the spec wins. The read-only fallback is built now, as the first step of milestone M23a, and the rest follows in that milestone.
 
 ## The problem
 
@@ -416,7 +416,7 @@ Sizes are in pull requests of the guide's size (one purpose, under about 400 cha
 | 9 | A read-only drawing of a chain | 1 PR, about 300 lines | No |
 | 10 | Later, each with its own milestone: `physical` and `multibody` notations (M25); block diagrams and fault trees (M24, once #234 item 6 says where they live); grouping; the Outline as a second view everywhere | Not sized | No |
 
-As milestones (decision 1): steps 0 to 2 ride with M23's stabilisation, and stop the misdrawing at once. Steps 3 to 8 are milestone M23a, about 13 pull requests. It closes before M25, whose two templates would otherwise be hidden the same way. Step 9 is in no milestone yet.
+As milestones (decision 1): steps 0 to 2 are built now, as the start of milestone M23a, and stop the misdrawing at once. Steps 3 to 8 are the rest of M23a, about 13 pull requests. It closes before M25, whose two templates would otherwise be hidden the same way. Step 9 is in no milestone yet.
 
 Acceptance checks, in the guide's style. Each is a row for spec 3's "Acceptance tests".
 
@@ -495,7 +495,7 @@ Acceptance checks, in the guide's style. Each is a row for spec 3's "Acceptance 
 
 The owner accepted the recommended default of each question on 2026-12-17 (`docs/decisions/2026-12-17-canvas-notations.md`). The options not taken are kept here so the reasons can be read.
 
-1. **When is this built?** Steps 0 to 2 now, with M23's stabilisation; steps 3 to 8 as milestone M23a, before M25. Not taken: everything after M26; or the fallback only, with drawing left to Phase 3. The fallback is small and ends the misdrawing, and M25 adds two more domains that would otherwise be hidden too.
+1. **When is this built?** Steps 0 to 2 now, as the start of milestone M23a; steps 3 to 8 as the rest of M23a, before M25. The proposal's wording was "with M23's stabilisation"; the build guide's M23a row holds all of steps 0 to 8, so the fallback is that milestone's first step. Not taken: everything after M26; or the fallback only, with drawing left to Phase 3. The fallback is small and ends the misdrawing, and M25 adds two more domains that would otherwise be hidden too.
 2. **Information links are derived only.** A link drag opens the target's expression with the name inserted as a draft. Not taken: arrows stored under `ui` with a warning when an expression and its arrows disagree, as Vensim and Stella do. Spec 5 says links follow from equations, and "Single source" says the canvas shows the model and nothing else; stored arrows would be a second truth.
 3. **A state's place and a cloud's place live under the owning component's `ui`** (`states.<name>`, `from_at`, `to_at`). No format change; spec 1 lists the keys, informatively. Not taken: states as objects (`{id, ui}`), a format change with a migration.
 4. **A state is renamed by the interface now**, in one batch of `set_setting` edits, through one helper that also draws the arrows. **A service edit for it is planned for M28** (parity, C6), since an assistant renaming a state has the same problem; the interface then sends that edit.

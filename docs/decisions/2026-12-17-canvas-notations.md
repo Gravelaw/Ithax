@@ -19,8 +19,9 @@ per domain and a read-only outline for a domain without one, and asks eight ques
 
 ## Decision
 
-1. **When.** The read-only outline is built now, with M23's stabilisation. The frame, the
-   stock-and-flow notation and the agents notation are milestone M23a, before M25.
+1. **When.** The read-only outline is built now, as the first step of milestone M23a. The
+   frame, the stock-and-flow notation and the agents notation are the rest of M23a, before
+   M25.
 2. **Information links are derived only.** A link in a system dynamics model is read from
    the expressions and never stored. A drag between two items opens the target's
    expression with the name inserted as a draft. No arrow is stored under `ui`.
@@ -48,7 +49,7 @@ per domain and a read-only outline for a domain without one, and asks eight ques
   References, "System dynamics models", "Agent models", "A domain the Canvas cannot
   draw"), the stepped fields of the Experiment screen, `/time_unit` in "Model edits",
   "Performance targets", "Design before building", "Research before building" and the
-  acceptance rows tagged M23 and M23a. What is not built is marked "planned for M23a".
+  acceptance rows tagged M23a. What is not built is marked "planned for M23a".
 - Spec 1 version 1.46: the `ui` keys the Canvas writes (informative), and the type-name
   clash in "Engine contract".
 - Spec 4 version 1.17 and spec 5 version 0.13: the gallery from M23a, the "Canvas style"
