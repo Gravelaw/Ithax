@@ -109,7 +109,7 @@ The owner may overturn any of them.
 
 | # | Question | Default applied | Source |
 | --- | --- | --- | --- |
-| 1 | v0.1.0 | Overturned by the owner on 2026-12-17: the orchestrating session tags `v0.1.0` at `release/0.1` a9944f7 (`2026-12-17-replan-releases.md`). #102's checks are still asked for at the beta | Plan review, decision 2, A, then the owner |
+| 1 | v0.1.0 | Overturned by the owner on 2026-12-17: `v0.1.0` is tagged at `release/0.1` a9944f7, prepared by the orchestrating session and published by the owner (`2026-12-17-replan-releases.md`). #102's checks are still asked for at the beta | Plan review, decision 2, A, then the owner |
 | 2 | Decoder isolation before #539 merges | Not the reviewers' default: B, by the owner's order (item 2 above) | Plan review, decision 8 |
 | 3 | Review of a documents-only PR | Green CI and one review, two rounds at most | Plan review, decision 9, A |
 | 4 | Bug reports from outside at v0.2.0 | Closed until Phase 4, as C9 says; the trademark search and the lawyer's review are asked of the owner now | Plan review, decision 10, B |
