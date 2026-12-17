@@ -446,6 +446,9 @@ GROUP_ESCAPE_ALLOWED = {
     ("runs/remote_host.py", "_start_worker"): "the remote worker becomes its group's leader",
     # Each ssh child leads its own group, so a stop ends its proxy too (review of #481).
     ("runs/remote.py", "_start"): "an ssh child and what it starts",
+    # A decoding child leads its own group, which run_child ends with killpg on every path;
+    # it also dies with the service (PR_SET_PDEATHSIG). It is the service's child, not a run's.
+    ("model/bounded_child.py", "run_child"): "a decoding child, ended by run_child",
     # These detach the service itself from the launcher or the MCP server, so that it
     # outlives them; the service is not a run's child.
     ("launcher/launch.py", "detach_options"): "starts the service, not a run",
@@ -1732,3 +1735,37 @@ def test_the_interface_offers_a_re_read_only_below_the_service_s_file_limit() ->
     found = _UI_FILE_LIMIT.search(screen.read_text(encoding="utf-8"))
     assert found is not None, "DataScreen.tsx no longer states MAX_FILE_BYTES"
     assert int(found[1]) * 2 ** int(found[2]) == MAX_FILE_BYTES
+
+
+# A decoder of bytes a user supplies runs in a child process, and every bound of that child is
+# set in one place (fourth review of PR #539, rule 8): ``ithax.model.bounded_child``. Any other
+# module under ``src/ithax/model`` that starts a process or sets a resource limit is listed.
+CHILD_HELPER = "bounded_child.py"
+CHILD_MARKERS = re.compile(r"\b(subprocess|resource\.setrlimit|RLIMIT_\w+|os\.fork|Popen)\b")
+
+
+def child_starters(source: str) -> list[int]:
+    """The lines of ``source`` that start a process or set a resource limit."""
+    return [
+        number
+        for number, line in enumerate(source.splitlines(), start=1)
+        if CHILD_MARKERS.search(line.split("#", 1)[0])
+    ]
+
+
+def test_only_the_bounded_child_helper_starts_a_decoding_process() -> None:
+    model = Path(__file__).resolve().parents[1] / "src" / "ithax" / "model"
+    found = {
+        f"{path.name}:{line}"
+        for path in sorted(model.rglob("*.py"))
+        if path.name != CHILD_HELPER
+        for line in child_starters(path.read_text(encoding="utf-8"))
+    }
+    assert not found, f"start the child through bounded_child.run_child: {sorted(found)}"
+
+
+def test_child_starters_finds_each_form() -> None:
+    assert child_starters("import subprocess\n") == [1]
+    assert child_starters("x = 1\nresource.setrlimit(resource.RLIMIT_AS, (1, 1))\n") == [2]
+    assert child_starters("# subprocess in a comment\nos.fork()\n") == [2]
+    assert child_starters("run_child(module, [], data, limits)\n") == []

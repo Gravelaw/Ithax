@@ -10,6 +10,7 @@ that reads through the child runs it as a real, fresh process.
 import io
 import subprocess
 import sys
+from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -103,7 +104,7 @@ def test_a_footer_that_understates_its_sizes_is_counted_after_all() -> None:
 def test_the_child_s_memory_limit_holds_and_its_end_is_e189() -> None:
     raw = parquet(pa.table({"x": pa.array([1.0, 2.0])}))
     assert read_parquet_bounded(raw).records == 2
-    # 64 MiB of address space is too little to load pyarrow: the child ends, the read is E189.
+    # A 64 MiB data segment is too little to load pyarrow: the child ends, the read is E189.
     with pytest.raises(UnreadableData) as caught:
         read_parquet_bounded(raw, memory_bytes=64 * 2**20)
     assert caught.value.message == "The file cannot be read as Parquet."
@@ -117,12 +118,10 @@ def test_the_child_s_time_limit_holds() -> None:
 
 
 def test_a_child_that_cannot_start_is_e189(monkeypatch: pytest.MonkeyPatch) -> None:
-    def refuse(*_args: object, **_kwargs: object) -> None:
-        raise OSError("no such file")
-
-    monkeypatch.setattr(subprocess, "run", refuse)
-    with pytest.raises(UnreadableData):
+    monkeypatch.setattr(sys, "executable", "/nonexistent/python")
+    with pytest.raises(UnreadableData) as caught:
         read_parquet_bounded(b"PAR1")
+    assert caught.value.message == "The file cannot be read as Parquet."
 
 
 @pytest.mark.parametrize(
@@ -135,20 +134,52 @@ def test_a_child_that_cannot_start_is_e189(monkeypatch: pytest.MonkeyPatch) -> N
         b' "columns": [{"name": "x", "type": "number", "numbers": 2}], "preview": []}\n'
         + b"\0"
         * 8,
+        # Trailing bytes after the last column (review r539d).
+        b'{"records": 1,'
+        b' "columns": [{"name": "x", "type": "number", "numbers": 1}], "preview": []}\n'
+        + b"\0"
+        * 9,
+        # A column type the protocol does not have, and a column without its count.
+        b'{"records": 1,'
+        b' "columns": [{"name": "x", "type": "blob", "numbers": 0}], "preview": []}\n',
+        b'{"records": 1, "columns": [{"name": "x", "type": "number"}], "preview": []}\n',
     ],
 )
 def test_an_answer_outside_the_protocol_is_e189(answer: bytes) -> None:
-    with pytest.raises(UnreadableData):
+    with pytest.raises(UnreadableData) as caught:
         data_files._child_table(answer)
+    assert caught.value.message == "The file cannot be read as Parquet."
+
+
+def test_a_valid_answer_from_a_child_that_then_fails_is_e189(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Review r539d: a nonzero exit is a failure, whatever the child wrote before it.
+    answer = tmp_path / "answer"
+    answer.write_bytes(run_child(parquet(pa.table({"x": pa.array([1.0])}))))
+    script = tmp_path / "child"
+    script.write_text(f"#!/bin/sh\ncat > /dev/null\ncat '{answer}'\nexit 3\n")
+    script.chmod(0o755)
+    monkeypatch.setattr(sys, "executable", str(script))
+    with pytest.raises(UnreadableData) as caught:
+        read_parquet_bounded(b"PAR1")
+    assert caught.value.message == "The file cannot be read as Parquet."
+    # The same answer with exit 0 is read: the test above fails for the exit alone.
+    script.write_text(f"#!/bin/sh\ncat > /dev/null\ncat '{answer}'\n")
+    assert read_parquet_bounded(b"PAR1").records == 1
 
 
 def run_child(raw: bytes, *argv: str) -> bytes:
-    """``parquet_child.main`` in this process, its memory limit recorded, not applied."""
-    limits: list[int] = []
+    """``parquet_child.main`` in this process, its limits recorded, not applied."""
+    limits: list[tuple[int, int]] = []
     sink = io.BytesIO()
-    options = ["--memory", "123", "--decoded", str(2**29), *argv]
-    assert parquet_child.main(options, io.BytesIO(raw), sink, limits.append) == 0
-    assert limits == [123]
+    options = ["--decoded", str(2**29), "--memory", "123", "--cpu", "45", *argv]
+
+    def record(memory: int, cpu: int) -> None:
+        limits.append((memory, cpu))
+
+    assert parquet_child.main(options, io.BytesIO(raw), sink, record) == 0
+    assert limits == [(123, 45)]
     return sink.getvalue()
 
 
@@ -162,9 +193,12 @@ def test_the_child_writes_a_table_or_a_refusal_the_service_reads_back() -> None:
     assert caught.value.message == "The file cannot be read as Parquet."
 
 
-def test_the_child_answers_running_out_of_memory_as_e189(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("error", [MemoryError, pa.ArrowMemoryError])
+def test_the_child_answers_running_out_of_memory_as_e189(
+    monkeypatch: pytest.MonkeyPatch, error: type[BaseException]
+) -> None:
     def exhausted(_raw: bytes, _decoded: int | None = None) -> None:
-        raise MemoryError
+        raise error
 
     monkeypatch.setattr(parquet_child, "read_parquet_here", exhausted)
     with pytest.raises(UnreadableData) as caught:
@@ -198,10 +232,49 @@ def test_any_bytes_changed_in_a_valid_file_read_as_a_table_or_e189(
         assert unreadable.message and unreadable.hint
 
 
-def test_the_child_limits_its_address_space(monkeypatch: pytest.MonkeyPatch) -> None:
-    import resource
+def test_running_out_of_memory_while_decoding_is_never_another_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Review r539d: pyarrow's ArrowMemoryError was read as "cannot be read as Parquet" or
+    # "a date or time out of range".
+    raw = parquet(pa.table({"x": pa.array([1.0, 2.0]), "day": pa.array(["a", "b"])}))
 
-    calls: list[tuple[int, tuple[int, int]]] = []
-    monkeypatch.setattr(resource, "setrlimit", lambda kind, limits: calls.append((kind, limits)))
-    parquet_child.limit_memory(2**31)
-    assert calls == [(resource.RLIMIT_AS, (2**31, 2**31))]
+    def failing(*_args: object, **_kwargs: object) -> object:
+        raise pa.ArrowMemoryError("realloc failed")
+
+    class Column:
+        """A decoded column whose values cannot be made: out of memory."""
+
+        type = pa.float64()
+        nbytes = 16
+        to_pylist = staticmethod(failing)
+
+    class Batch:
+        columns = (Column(), Column())
+
+    def batches(*_args: object, **_kwargs: object) -> object:
+        yield Batch()
+
+    for replacement in (failing, batches):
+        with monkeypatch.context() as patched:
+            patched.setattr(pq.ParquetFile, "iter_batches", replacement)
+            with pytest.raises(MemoryError):
+                data_files.read_parquet_here(raw)
+
+
+def test_a_preview_cell_is_cut_in_the_child() -> None:
+    long = "x" * 5000
+    answer = run_child(parquet(pa.table({"note": pa.array([long, "short"])})))
+    preview = data_files._child_table(answer).preview
+    assert preview[0][0] == "x" * (data_files.PREVIEW_CHARACTERS - 1) + "…"
+    assert preview[1][0] == "short"
+
+
+def test_an_honest_file_loads_however_many_threads_the_machine_offers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Review r539d: with Arrow's default allocator and an address-space limit, 8 threads
+    # refused honest files; the child now pins its threads and uses the system allocator.
+    monkeypatch.setenv("OMP_NUM_THREADS", "16")
+    table = pa.table({f"f{i}": pa.array([float(n) for n in range(200_000)]) for i in range(5)})
+    assert read_parquet_bounded(parquet(table)).records == 200_000

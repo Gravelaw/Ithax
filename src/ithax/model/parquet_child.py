@@ -1,11 +1,12 @@
 """The child process that reads a Parquet file the user supplies (third review of PR #539).
 
-``python -I -m ithax.model.parquet_child --memory N --decoded M`` reads the file's bytes on
-standard input, limits its own address space to ``N`` bytes where the platform has
-``resource`` (Linux and macOS; Windows has no such limit here, and its packaging is deferred,
-owner decision B4), and reads them with ``data_files.read_parquet_here``, what they decode to
-capped at ``M`` bytes. It writes one JSON line, then each number column's values as
-little-endian float64:
+``python -I -m ithax.model.parquet_child --decoded M --memory N --cpu S`` limits itself first
+(``bounded_child.limit_self``: its data segment to ``N`` bytes and its processor time to
+``S`` s where the platform has ``resource``, and on Linux its life to its parent's; Windows
+has no such limits here, and its packaging is deferred, owner decision B4), then reads the
+file's bytes on standard input with ``data_files.read_parquet_here``, what they decode to
+capped at ``M`` bytes. It writes one JSON line, its preview's text cut to
+``PREVIEW_CHARACTERS`` characters, then each number column's values as little-endian float64:
 
 - ``{"records": n, "columns": [{"name", "type", "numbers": count}, ...], "preview": [...]}``
   for a table, the values of each column in order after the line;
@@ -25,48 +26,57 @@ from typing import BinaryIO
 
 import numpy
 
-from ithax.model.data_files import UnreadableData, read_parquet_here
+from ithax.model.bounded_child import limit_self
+from ithax.model.data_files import (
+    OUT_OF_MEMORY,
+    PREVIEW_CHARACTERS,
+    UnreadableData,
+    read_parquet_here,
+)
 from ithax.strict_json import json_text
 
-__all__ = ["limit_memory", "main"]
+__all__ = ["main"]
+
+#: The refusal of a file that needs more memory than the child is given.
+NEEDS_MEMORY = {
+    "message": "The file needs more memory to read than the import allows.",
+    "hint": "Import a smaller file, such as only the rows and columns the model needs.",
+}
 
 
-def limit_memory(size: int) -> None:
-    """Limits this process's address space to ``size`` bytes where the platform can."""
-    try:
-        import resource
-    except ImportError:  # pragma: no cover - Windows has no resource module (B4)
-        return
-    resource.setrlimit(resource.RLIMIT_AS, (size, size))
+def _cut(cell: object) -> object:
+    """A preview cell, its text cut to ``PREVIEW_CHARACTERS`` characters."""
+    if isinstance(cell, str) and len(cell) > PREVIEW_CHARACTERS:
+        return cell[: PREVIEW_CHARACTERS - 1] + "…"
+    return cell
 
 
 def main(
     argv: Sequence[str],
     source: BinaryIO,
     sink: BinaryIO,
-    limit: Callable[[int], None] = limit_memory,
+    limit: Callable[[int, int], None] = limit_self,
 ) -> int:
     parser = argparse.ArgumentParser(prog="python -m ithax.model.parquet_child")
-    parser.add_argument("--memory", type=int, required=True)
     parser.add_argument("--decoded", type=int, required=True)
+    parser.add_argument("--memory", type=int, required=True)
+    parser.add_argument("--cpu", type=int, required=True)
     options = parser.parse_args(argv)
-    limit(options.memory)
+    limit(options.memory, options.cpu)
     raw = source.read()
     try:
         table = read_parquet_here(raw, options.decoded)
     except UnreadableData as refused:
         sink.write(_line({"refused": {"message": refused.message, "hint": refused.hint}}))
         return 0
-    except MemoryError:
-        message = "The file needs more memory to read than the import allows."
-        hint = "Import a smaller file, such as only the rows and columns the model needs."
-        sink.write(_line({"refused": {"message": message, "hint": hint}}))
+    except OUT_OF_MEMORY:
+        sink.write(_line({"refused": NEEDS_MEMORY}))
         return 0
     columns = [
         {"name": column.name, "type": column.type, "numbers": len(column.values)}
         for column in table.columns
     ]
-    preview = [list(row) for row in table.preview]
+    preview = [[_cut(cell) for cell in row] for row in table.preview]
     sink.write(_line({"records": table.records, "columns": columns, "preview": preview}))
     for column in table.columns:
         sink.write(numpy.asarray(column.values, dtype="<f8").tobytes())

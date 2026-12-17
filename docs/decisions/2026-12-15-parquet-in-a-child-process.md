@@ -57,3 +57,40 @@ the file can be trusted to bound the decoding itself.
 ## Dependencies added
 
 None.
+
+### Fourth review (r539d, 2026-12-17): the limits, measured, behind one helper
+
+The limits above refused honest files, and one answer was unbounded. They are replaced:
+
+- **One helper.** `ithax.model.bounded_child.run_child` runs any decoding child, and the
+  child's first call is `limit_self`. Every bound is there (`ChildLimits`), so the general
+  decode worker of the replan (openpyxl, PySD) reuses it. `tests/test_conventions.py`
+  checks that no other module under `src/ithax/model` starts a process or sets a limit.
+- **Memory: the data segment, not the address space.** `RLIMIT_AS` counted address space
+  that Arrow's default allocator (mimalloc) and each thread reserve ahead of use: a 1 MB
+  file reached 1.70 GB of it with 92 MB used, and honest files were refused depending on
+  the core count (reproduced here: 10 float64 columns × 1,000,000 records refused with
+  `OMP_NUM_THREADS=8`). The child now limits `RLIMIT_DATA`, runs Arrow on the system
+  allocator (`ARROW_DEFAULT_MEMORY_POOL=system`) and pins Arrow's and OpenMP's threads to
+  two. Measured on this 4-core container, peak resident memory of the child:
+  10 float64 columns × 1,000,000 records 321 MiB; 10 decimal128(38,10) × 800,000
+  326 MiB; 10 tz-aware timestamps × 1,000,000 257 MiB; 10 text cells of 48 MiB 2,525 MiB;
+  10 text cells of 51 MiB (510 MiB, just under the 512 MiB decode cap) 2,678 MiB, the
+  worst. The limit is 4 GiB, with room over that.
+- **Time, measured.** 10 tz-aware (America/New_York) timestamp columns × 1,000,000 records,
+  the slowest honest type at the cell cap, took 80.5 s here and 106 s on the reviewer's
+  loaded machine; floats 13.1 s, decimals 16.6 s. The wall limit is 300 s, and the child
+  limits its own processor time to 310 s (`RLIMIT_CPU`) and, on Linux, dies with its parent
+  (`PR_SET_PDEATHSIG`), so a killed service leaves no child running.
+- **Answer.** The parent reads at most the protocol's own bound of standard output (a
+  16 MiB line, then 8 bytes for each of at most `MAX_CELLS` numbers) and 64 KiB of
+  standard error; more ends the child, E189. The child cuts each preview text cell to 200
+  characters, so a file of 8 MiB text cells no longer makes an 84 MB answer.
+- **Out of memory named.** `MemoryError` and pyarrow's `ArrowMemoryError`, wherever the
+  read catches broad exceptions, are the child's own refusal, "The file needs more memory
+  to read than the import allows.", never "cannot be read" or "a date or time out of
+  range".
+- **Tests.** A fake child (a shell script as the interpreter) for an answer then exit 3,
+  an over-long answer, a flood of standard error, the wall time and a failed start; the
+  processor limit ending a busy child; the protocol's trailing bytes and unknown column
+  type; an honest file read with 16 threads requested; the preview cut.

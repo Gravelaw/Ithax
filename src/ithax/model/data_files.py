@@ -39,8 +39,8 @@ import csv
 import dataclasses
 import io
 import logging
+import math
 import re
-import subprocess
 import sys
 import unicodedata
 import zipfile
@@ -56,6 +56,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
+from ithax.model.bounded_child import ChildFailed, ChildLimits, run_child
 from ithax.strict_json import is_number, is_unicode, is_whole, read_json, real_in
 
 __all__ = [
@@ -689,10 +690,35 @@ def _text(kind: pa.DataType) -> bool:
     return bool(pa.types.is_string(kind) or pa.types.is_large_string(kind))
 
 
-#: The child process that reads a Parquet file (third review of PR #539): its address space
-#: and its time. Nothing in a file a user supplies is trusted in the service's own process.
-PARQUET_MEMORY_BYTES = 2 * 2**30
-PARQUET_SECONDS = 60.0
+#: What running out of memory raises while pyarrow decodes: never "cannot be read" (fourth
+#: review of PR #539); the child answers it as its memory refusal.
+OUT_OF_MEMORY: tuple[type[BaseException], ...] = (MemoryError, pa.ArrowMemoryError)
+
+
+#: The child process that reads a Parquet file (third and fourth reviews of PR #539;
+#: ``ithax.model.bounded_child``): nothing in a file a user supplies is decoded in the
+#: service's own process. Its data segment, its time and its answer are bounded; the numbers
+#: are measured in `docs/decisions/2026-12-15-parquet-in-a-child-process.md`.
+PARQUET_MEMORY_BYTES = 4 * 2**30
+PARQUET_SECONDS = 300.0
+#: A preview text cell is cut to this many characters in the child, so the answer's line is
+#: small whatever the file's cells hold.
+PREVIEW_CHARACTERS = 200
+#: The most the child's JSON line may take: names, types and the cut preview.
+ANSWER_LINE_BYTES = 16 * 2**20
+
+
+def parquet_limits(
+    seconds: float = PARQUET_SECONDS, memory_bytes: int = PARQUET_MEMORY_BYTES
+) -> ChildLimits:
+    """The bounds of the Parquet child: its answer is its line, then at most ``MAX_CELLS``
+    float64 values."""
+    return ChildLimits(
+        memory_bytes=memory_bytes,
+        cpu_seconds=math.ceil(seconds) + 10,
+        wall_seconds=seconds,
+        answer_bytes=ANSWER_LINE_BYTES + 8 * MAX_CELLS,
+    )
 
 
 def read_parquet_bounded(
@@ -702,41 +728,29 @@ def read_parquet_bounded(
     seconds: float = PARQUET_SECONDS,
     decoded_bytes: int | None = None,
 ) -> Table:
-    """``raw`` read as Parquet in a child process (``ithax.model.parquet_child``) whose
-    address space is limited to ``memory_bytes`` where the platform can limit it, ended
-    after ``seconds``, with what the data decodes to capped at ``decoded_bytes``
-    (``MAX_UNPACKED_BYTES`` by default). The decoder is pyarrow's C++, which a damaged file
-    can abort or a footer that understates its sizes can lead to decode gigabytes; any end
-    of the child but its answer (an abort, a kill, the memory limit, the time limit) is
-    E189, and the service goes on."""
-    command = [
-        sys.executable,
-        "-I",
-        "-m",
-        "ithax.model.parquet_child",
-        "--memory",
-        str(memory_bytes),
-        "--decoded",
-        str(MAX_UNPACKED_BYTES if decoded_bytes is None else decoded_bytes),
-    ]
+    """``raw`` read as Parquet in a child process (``ithax.model.parquet_child``, run by
+    ``bounded_child.run_child`` within ``parquet_limits``), with what the data decodes to
+    capped at ``decoded_bytes`` (``MAX_UNPACKED_BYTES`` by default). The decoder is
+    pyarrow's C++, which a damaged file can abort or a footer that understates its sizes can
+    lead to decode gigabytes; any end of the child but its answer is E189, and the service
+    goes on."""
+    decoded = str(MAX_UNPACKED_BYTES if decoded_bytes is None else decoded_bytes)
     try:
-        done = subprocess.run(command, input=raw, capture_output=True, timeout=seconds, check=False)
-    except subprocess.TimeoutExpired:
-        raise UnreadableData(
-            f"The file took more than {seconds:g} s to read.",
-            "Import a smaller file, such as only the rows and columns the model needs.",
-        ) from None
-    except OSError:
-        _log.warning("The Parquet reader could not be started.", exc_info=True)
-        raise _parquet_unreadable() from None
-    if done.returncode != 0:
-        _log.info(
-            "The Parquet reader ended with %s: %s",
-            done.returncode,
-            done.stderr[-2000:].decode("utf-8", "replace"),
+        answer = run_child(
+            "ithax.model.parquet_child",
+            ["--decoded", decoded],
+            raw,
+            parquet_limits(seconds, memory_bytes),
         )
-        raise _parquet_unreadable()
-    return _child_table(done.stdout)
+    except ChildFailed as failed:
+        _log.info("The Parquet reader gave no answer (%s): %s", failed.reason, failed.details)
+        if failed.reason == "time":
+            raise UnreadableData(
+                f"The file took more than {seconds:g} s to read.",
+                "Import a smaller file, such as only the rows and columns the model needs.",
+            ) from None
+        raise _parquet_unreadable() from None
+    return _child_table(answer)
 
 
 def _child_table(answer: bytes) -> Table:
@@ -781,6 +795,8 @@ def read_parquet_here(raw: bytes, decoded_bytes: int | None = None) -> Table:
         texts = [column.name for column in schema if _text(column.type)]
         parquet = pq.ParquetFile(io.BytesIO(raw), read_dictionary=texts)
         records = parquet.metadata.num_rows
+    except OUT_OF_MEMORY:  # the child's memory limit: its own refusal
+        raise MemoryError from None
     except Exception:  # pyarrow raises many kinds on untrusted bytes
         _log.info("A Parquet file could not be opened.", exc_info=True)
         raise _parquet_unreadable() from None
@@ -849,6 +865,8 @@ class _DecodeBudget:
                 for group in range(metadata.num_row_groups)
                 for index in range(metadata.num_columns)
             )
+        except OUT_OF_MEMORY:  # the child's memory limit: its own refusal
+            raise MemoryError from None
         except Exception:  # a footer whose column chunks cannot be read
             _log.info("A Parquet footer could not be read.", exc_info=True)
             raise _parquet_unreadable() from None
@@ -866,6 +884,8 @@ class _DecodeBudget:
         for column, name in zip(batch.columns, names, strict=True):
             try:
                 made.append(column.to_pylist())
+            except OUT_OF_MEMORY:  # the child's memory limit: its own refusal
+                raise MemoryError from None
             except Exception:  # a value Python cannot hold, such as a date out of range
                 _log.info("A Parquet column could not be read.", exc_info=True)
                 raise UnreadableData(
@@ -902,6 +922,8 @@ def _parquet_batches(parquet: pq.ParquetFile) -> Iterator[pa.RecordBatch]:
             batch = next(batches)
         except StopIteration:
             return
+        except OUT_OF_MEMORY:  # the child's memory limit: its own refusal
+            raise MemoryError from None
         except Exception:  # an exception while the data is decoded
             _log.info("A Parquet file could not be read.", exc_info=True)
             raise _parquet_unreadable() from None
