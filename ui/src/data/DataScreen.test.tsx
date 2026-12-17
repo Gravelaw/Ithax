@@ -318,7 +318,7 @@ describe("files", () => {
     const { fake, user } = renderScreen({ upload });
     service = fake;
     await screen.findByText("No files imported yet.");
-    await user.upload(screen.getByLabelText("Import CSV or Excel"), csv());
+    await user.upload(screen.getByLabelText("Import CSV, Excel or Parquet"), csv());
     const bar = await screen.findByRole("progressbar", { name: "Sending times.csv" });
     expect(bar).toHaveAttribute("value", "0");
     act(() => progress(13, 26));
