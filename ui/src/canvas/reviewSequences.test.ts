@@ -17,9 +17,10 @@
  *     no model, baseline or revision, and Reject all then succeeds.
  *
  * Outside additions and removals of connections are drawn with the renames. Outside
- * additions and removals of blocks are drawn in a second run: an item Accept or Reject there
- * can leave a connection naming a block the outside write added or removed, with no rename
- * involved. That is issue 512, and its run is expected to fail until it is fixed.
+ * additions and removals of blocks are drawn in a third run: there an item Accept or Reject
+ * could leave a connection naming a block the outside write added or removed (issue 512),
+ * which the refusals and the take-in of an added block the user's own write builds on now
+ * prevent.
  *
  * The enumerated cases of the earlier reviews each missed the next one; these sequences
  * reach them without naming them. Seeds are fixed, so a failure names its sequence.
@@ -300,7 +301,7 @@ const BLOCKS: Run = { blocksToo: true, baselineToo: true };
  * The seeds known to fail, each with its issue; every other seed is asserted strictly.
  * Issue 515: B's take-in of a rename leaves the baseline naming a missing block when an
  * item naming the block is in neither rename's group, and Reject all then writes that
- * baseline (with its notice). Issue 512: outside additions and removals of blocks.
+ * baseline (with its notice).
  */
 const KNOWN: Readonly<Record<"main" | "baseline" | "blocks", Readonly<Record<number, string>>>> = {
   main: { 19: "issue 515", 96: "issue 515" },
@@ -312,7 +313,6 @@ const KNOWN: Readonly<Record<"main" | "baseline" | "blocks", Readonly<Record<num
       [13, 19, 53, 64, 72, 99, 100, 129, 140].map((seed) => [seed, "issue 515"]),
     ),
     20: "issue 515",
-    14: "issue 512",
   },
 };
 const RUNS = { main: MAIN, baseline: BASELINE, blocks: BLOCKS } as const;

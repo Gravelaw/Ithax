@@ -548,7 +548,28 @@ export function brokenBaselineText(missing: readonly { block: string; by: string
 }
 
 /** The notice for the renames taken in with the user's own write (judge's decision B). */
-export function takenInText(renames: readonly { from: string; to: string }[]): string {
+export function takenInText(
+  renames: readonly { from: string; to: string }[],
+  added: readonly string[] = [],
+): string {
+  const blocks = added.length === 1 ? "block" : "blocks";
+  const addedText =
+    added.length === 0
+      ? ""
+      : `Your change builds on the added ${blocks} ${listed(added)}, so ${added.length === 1 ? "its addition was" : "their additions were"} accepted. To take ${added.length === 1 ? "it" : "them"} back, remove the ${blocks}.`;
+  if (renames.length === 0) return addedText;
+  const renamed = renamesTakenText(renames);
+  return addedText === "" ? renamed : `${renamed} ${addedText}`;
+}
+
+/** "a", "a and b", "a, b and c". */
+function listed(names: readonly string[]): string {
+  return names.length === 1
+    ? (names[0] ?? "")
+    : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+function renamesTakenText(renames: readonly { from: string; to: string }[]): string {
   const each = renames.map(({ from, to }) => `${from} → ${to}`);
   if (each.length === 1)
     return `Your change builds on the renamed block, so the rename ${each[0]} was accepted. To take it back, rename the block.`;
@@ -601,6 +622,50 @@ export function renamesBuiltOn(
     const to = mark.renamed?.to;
     return to !== undefined && written.some((item) => namesBlock(item, to, types));
   });
+}
+
+/**
+ * The marked additions of a block the user's own write builds on: it connects to the added
+ * block, names it in a setting or changes it (issue 512). Taking the addition in with the
+ * write keeps the baseline from naming a block it does not have, as decision B does for a
+ * rename; nothing else the outside write changed is taken in.
+ */
+export function additionsBuiltOn(
+  baseline: Model,
+  before: Model,
+  after: Model,
+  types: RenameTypes | null,
+): Change[] {
+  if (types === null) return [];
+  const written = changesBetween(before, after);
+  return reviewChanges(baseline, before, types).filter((mark) => {
+    const id = addedBlock(mark);
+    return id !== null && written.some((item) => namesBlock(item, id, types));
+  });
+}
+
+/** The id of the block `mark` adds, or `null` for any other mark (a rename included). */
+export function addedBlock(mark: Change): string | null {
+  const { ref } = mark;
+  return ref.kind === "list" &&
+    ref.key === "components" &&
+    mark.before === undefined &&
+    mark.renamed === undefined
+    ? ref.id
+    : null;
+}
+
+/** What the user's own write takes in before itself: the renames, then the additions. */
+export function builtOn(
+  baseline: Model,
+  before: Model,
+  after: Model,
+  types: RenameTypes | null,
+): Change[] {
+  return [
+    ...renamesBuiltOn(baseline, before, after, types),
+    ...additionsBuiltOn(baseline, before, after, types),
+  ];
 }
 
 export interface FieldChange {

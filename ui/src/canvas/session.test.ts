@@ -915,6 +915,49 @@ describe("the review of an outside change (AKS-137)", () => {
       );
     });
 
+    it("takes in an added block the user's own write connects to (issue 512)", async () => {
+      const added = (id: string) => (model: Model) => {
+        model.components?.push({ id, type: "queue", params: {} });
+      };
+      const { session } = await reviewing(added("n2"), added("n3"), relabel);
+      await write(session, [{ edit: "connect", from: "exit.out", to: "n2.in" }], "mine");
+      // n2's addition goes into the baseline with the connection; n3 and the label stay marked.
+      const keys = session.marks().map((mark) => mark.key);
+      expect(keys).not.toContain("list:components:n2");
+      expect(keys).toContain("list:components:n3");
+      expect(keys.length).toBe(2);
+      const baseline = session.getState().baseline;
+      expect(baseline?.components?.some((item) => item.id === "n2")).toBe(true);
+      expect(baseline?.connections).toContainEqual({ from: "exit.out", to: "n2.in" });
+      expect(session.getState().reviewNotice?.text).toBe(
+        "Your change builds on the added block n2, so its addition was accepted. To take it back, remove the block.",
+      );
+      // Reject all keeps the user's connection and the block it names.
+      await session.rejectAll();
+      expect(session.getState().model?.components?.some((item) => item.id === "n2")).toBe(true);
+      expect(session.getState().model?.components?.some((item) => item.id === "n3")).toBe(false);
+    });
+
+    it("names each added block and rename the user's own write takes in", async () => {
+      const { session } = await reviewing(renamed("till", "r1"), (model) => {
+        model.components?.push({ id: "n2", type: "queue", params: {} });
+        model.components?.push({ id: "n3", type: "queue", params: {} });
+      });
+      await write(
+        session,
+        [
+          { edit: "connect", from: "r1.out", to: "n2.in" },
+          { edit: "connect", from: "n2.out", to: "n3.in" },
+        ],
+        "mine",
+      );
+      expect(session.marks()).toEqual([]);
+      expect(session.getState().reviewNotice?.text).toBe(
+        "Your change builds on the renamed block, so the rename till → r1 was accepted. To take it back, rename the block. " +
+          "Your change builds on the added blocks n2 and n3, so their additions were accepted. To take them back, remove the blocks.",
+      );
+    });
+
     it("refuses an Accept with its own words when no marked rename explains it", async () => {
       const { session } = await reviewing(renamed("exit", "r1"), renamed("till", "r2"));
       const marks = session.marks();
