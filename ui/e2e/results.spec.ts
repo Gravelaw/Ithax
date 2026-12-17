@@ -17,7 +17,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { getDocument, OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { expect, test } from "./fixtures";
 import { python, type Service } from "./service";
 
@@ -65,6 +65,18 @@ async function run(page: Page): Promise<string> {
 
 async function done(page: Page): Promise<void> {
   await expect(page.locator(".state-badge")).toHaveText("Done", { timeout: 60_000 });
+}
+
+/** The number of images a PDF's pages draw (issue 270: the charts). */
+async function pdfImages(path: string): Promise<number> {
+  const document = await getDocument({ data: new Uint8Array(readFileSync(path)) }).promise;
+  let count = 0;
+  for (let number = 1; number <= document.numPages; number += 1) {
+    const { fnArray } = await (await document.getPage(number)).getOperatorList();
+    count += fnArray.filter((op) => op === OPS.paintImageXObject).length;
+  }
+  await document.destroy();
+  return count;
 }
 
 async function pdfPages(path: string): Promise<string[]> {
@@ -192,6 +204,12 @@ test("the coffee shop runs from the Canvas; its results have no finding, the foo
   const pages = await pdfPages(pdf.path);
   expect(pages.length).toBeGreaterThan(0);
   for (const text of pages) for (const item of footerItems) expect(text).toContain(item);
+  // Each chart the screen shows is in the PDF as a picture, named below it (issue 270).
+  const charts = await page.locator(".results-screen [role='img'][aria-label] svg").count();
+  expect(charts).toBeGreaterThan(0);
+  expect(await pdfImages(pdf.path)).toBe(charts);
+  expect(pages.join(" ")).toContain("Charts");
+  expect(pages.join(" ")).not.toContain("not drawn here");
   const zip = await saved(page, "Export project (zip)");
   expect(zip.name).toBe("Coffee shop.zip");
   const names = execFileSync(

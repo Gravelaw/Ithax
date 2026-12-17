@@ -19,7 +19,20 @@ export interface Block {
   bold?: boolean;
   /** Space above, in points. */
   before?: number;
+  /** A picture drawn above the text, which is then its caption (a chart, issue 270). */
+  picture?: Picture;
 }
+
+/** A JPEG image, held in the PDF as it is (`DCTDecode`, PDF 32000-1 §7.4.8). */
+export interface Picture {
+  jpeg: Uint8Array;
+  /** In pixels. */
+  width: number;
+  height: number;
+}
+
+/** The tallest a picture is drawn, in points, so a caption fits below it on the page. */
+const PICTURE_HEIGHT = 300;
 
 /** A4 in points. */
 export const PAGE_WIDTH = 595.28;
@@ -99,11 +112,14 @@ class Used {
   }
 }
 
-interface Placed {
-  text: string;
-  size: number;
-  bold: boolean;
-  y: number;
+type Placed =
+  | { text: string; size: number; bold: boolean; y: number }
+  | { picture: Picture; width: number; height: number; y: number };
+
+/** The size a picture is drawn at: the text's width at most, and `PICTURE_HEIGHT`. */
+function drawnSize(picture: Picture, width: number): { width: number; height: number } {
+  const scale = Math.min(width / picture.width, PICTURE_HEIGHT / picture.height);
+  return { width: picture.width * scale, height: picture.height * scale };
 }
 
 /** Lays the blocks out on pages, leaving room at the bottom for the footer. */
@@ -116,6 +132,16 @@ function paginate(blocks: readonly Block[], footerHeight: number, fonts: ReportF
     const bold = block.bold ?? false;
     const height = block.size * LINE;
     y -= block.before ?? 0;
+    if (block.picture !== undefined) {
+      const drawn = drawnSize(block.picture, width);
+      if (y - drawn.height < bottom) {
+        pages.push([]);
+        y = PAGE_HEIGHT - MARGIN;
+      }
+      y -= drawn.height;
+      pages.at(-1)?.push({ picture: block.picture, ...drawn, y });
+      y -= 4;
+    }
     for (const line of wrap(block.text, block.size, width, bold ? fonts.bold : fonts.regular)) {
       if (y - height < bottom) {
         pages.push([]);
@@ -176,6 +202,16 @@ function embed(used: Used, add: (body: Body) => number): number {
     `<< /Type /Font /Subtype /Type0 /BaseFont /${font.name} /Encoding /Identity-H ` +
       `/DescendantFonts [${cid} 0 R] /ToUnicode ${unicode} 0 R >>`,
   );
+}
+
+/** A picture's image object; `add` numbers it. */
+function image(picture: Picture, add: (body: Body) => number): number {
+  return add({
+    dictionary:
+      `<< /Type /XObject /Subtype /Image /Width ${picture.width} /Height ${picture.height} ` +
+      `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${picture.jpeg.length} >>`,
+    data: picture.jpeg,
+  });
 }
 
 /** ASCII text as bytes (every character the writer puts outside a stream's data is). */
@@ -243,6 +279,7 @@ export function makePdf(
   const pagesObject = add("");
   const info = add(`<< /Title <FEFF${utf16(title)}> /Producer (Ithax) >>`);
   const contents: number[] = [];
+  const images: string[] = [];
   pages.forEach((placed, index) => {
     const ops: string[] = [];
     const text = (line: string, size: number, isBold: boolean, x: number, y: number) => {
@@ -251,7 +288,17 @@ export function makePdf(
         `BT /${isBold ? "F2" : "F1"} ${size} Tf ${x.toFixed(2)} ${y.toFixed(2)} Td ${shown} Tj ET`,
       );
     };
-    for (const line of placed) text(line.text, line.size, line.bold, MARGIN, line.y);
+    const pictures: string[] = [];
+    for (const item of placed) {
+      if ("text" in item) {
+        text(item.text, item.size, item.bold, MARGIN, item.y);
+        continue;
+      }
+      const name = `Im${pictures.length + 1}`;
+      pictures.push(`/${name} ${image(item.picture, add)} 0 R`);
+      const at = `${MARGIN} ${item.y.toFixed(2)}`;
+      ops.push(`q ${item.width.toFixed(2)} 0 0 ${item.height.toFixed(2)} ${at} cm /${name} Do Q`);
+    }
     let y = MARGIN + footerHeight - FOOTER_SIZE;
     ops.push(
       `0.5 w ${MARGIN} ${(MARGIN + footerHeight + 6).toFixed(2)} m ${PAGE_WIDTH - MARGIN} ${(MARGIN + footerHeight + 6).toFixed(2)} l S`,
@@ -269,14 +316,16 @@ export function makePdf(
     );
     const stream = ops.join("\n");
     contents.push(add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`));
+    images.push(pictures.length === 0 ? "" : ` /XObject << ${pictures.join(" ")} >>`);
   });
   // The fonts last, once every page has noted the glyphs it uses.
   const f1 = embed(regular, add);
   const f2 = embed(bold, add);
-  const kids = contents.map((content) =>
+  const kids = contents.map((content, index) =>
     add(
       `<< /Type /Page /Parent ${pagesObject} 0 R /MediaBox [0 0 ${PAGE_WIDTH} ${PAGE_HEIGHT}] ` +
-        `/Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >> >> /Contents ${content} 0 R >>`,
+        `/Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >>${images[index] ?? ""} >> ` +
+        `/Contents ${content} 0 R >>`,
     ),
   );
   objects[catalog - 1] = `<< /Type /Catalog /Pages ${pagesObject} 0 R >>`;

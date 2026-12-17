@@ -14,7 +14,7 @@
  * a PDF made here with the footer on every page, and the project zip.
  */
 import { DownloadSimpleIcon } from "@phosphor-icons/react";
-import { Fragment, type ReactNode, useEffect, useMemo, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
 import type { Project, Run, SummaryBody, TableRow } from "../api/types";
 import type { Route } from "../app/router";
@@ -26,6 +26,7 @@ import { usePendingRequest } from "../components/usePendingRequest";
 import { useLessonFor } from "../learn/LearnContext";
 import { LessonResult } from "../learn/LessonResult";
 import { useSettings } from "../settings/SettingsContext";
+import { chartPictures } from "./chartImages";
 import {
   barGroups,
   barsOption,
@@ -41,7 +42,7 @@ import { figures, meanText, metricWords, NO_DUAL, rangeText, roomText, UNDEFINED
 import { loadReportFonts } from "./font";
 import { frontCell, frontName } from "./front";
 import { makePdf } from "./pdf";
-import { headline, reportBlocks, ruleName } from "./report";
+import { chartBlocks, headline, reportBlocks, ruleName } from "./report";
 import { saveFile } from "./save";
 import {
   differencesOf,
@@ -255,6 +256,7 @@ function Shown({
   const { learning, exit } = useLessonFor(project.id);
   const { run, body } = loaded;
   const { summary, findings, issues } = body;
+  const shown = useRef<HTMLElement>(null);
   const kind = kindOf(summary);
   const scenarios = scenariosOf(summary);
   const differences = differencesOf(summary);
@@ -291,7 +293,8 @@ function Shown({
         setNotice(PDF_FONT_PROBLEM);
         return null;
       }
-      const blocks = reportBlocks(summary, findings, issues);
+      const charts = shown.current === null ? [] : await chartPictures(shown.current);
+      const blocks = [...reportBlocks(summary, findings, issues), ...chartBlocks(charts)];
       const bytes = makePdf(blocks, footer, `Results: ${title}`, fonts);
       saveFile(new Blob([bytes as BlobPart], { type: "application/pdf" }), `${rid}.pdf`);
       return null;
@@ -304,7 +307,7 @@ function Shown({
     });
 
   return (
-    <section className="results-screen" aria-labelledby="results-heading">
+    <section ref={shown} className="results-screen" aria-labelledby="results-heading">
       <div className="results-top">
         <h1 id="results-heading" className="title">
           Results

@@ -12,7 +12,7 @@ import {
   searchSummary,
 } from "../test/runs";
 import { metricPhrase } from "./display";
-import { headline, NO_FINDING, reportBlocks, ruleName } from "./report";
+import { chartBlocks, headline, NO_FINDING, reportBlocks, ruleName } from "./report";
 
 const texts = (blocks: { text: string }[]) => blocks.map((block) => block.text);
 
@@ -249,5 +249,23 @@ describe("a search's front in the report (issue 400)", () => {
     );
     expect(joined).toContain("Non-dominated on confirmed means of 30 replications each");
     expect(texts(reportBlocks(searchSummary(), SEARCH_FINDINGS, []))).not.toContain("Trade-off");
+  });
+});
+
+describe("chartBlocks (issue 270)", () => {
+  it("puts each chart's picture above its name, or says where its numbers are", () => {
+    const picture = { jpeg: new Uint8Array([1]), width: 2, height: 1 };
+    expect(chartBlocks([])).toEqual([]);
+    const blocks = chartBlocks([
+      { label: "Busy share by component", picture },
+      { label: "Wait over time", picture: null },
+    ]);
+    expect(blocks.map((block) => block.text)).toEqual([
+      "Charts",
+      "Busy share by component",
+      "Wait over time: not drawn here; its numbers are in the tables above.",
+    ]);
+    expect(blocks[1]?.picture).toBe(picture);
+    expect(blocks[2]?.picture).toBeUndefined();
   });
 });

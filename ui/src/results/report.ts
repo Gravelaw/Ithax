@@ -1,11 +1,12 @@
 /**
  * The Results screen's content as the PDF export holds it (spec 3 "Run monitor, Results
  * and Settings": the headline, the findings, the key numbers and the run kind's tables,
- * with the footer on every page). Charts are left out: the PDF is text, and each chart's
- * numbers are in a table here or on the screen.
+ * with the footer on every page), then the charts the screen shows, each a picture with its
+ * name as its caption (issue 270); each chart's numbers are also in a table.
  */
 import type { Finding, Issue, Summary } from "../api/types";
 import { own } from "../canvas/own";
+import type { ChartPicture } from "./chartImages";
 import {
   figures,
   meanText,
@@ -233,6 +234,27 @@ export function reportBlocks(
           `${separated ? "told apart" : "cannot be told apart yet"}`,
       );
     }
+  }
+  return blocks;
+}
+
+/**
+ * The charts section: each chart's picture with its name below, or, for a chart this
+ * browser could not draw, its name and where its numbers are (issue 270).
+ */
+export function chartBlocks(charts: readonly ChartPicture[]): Block[] {
+  if (charts.length === 0) return [];
+  const blocks: Block[] = [{ text: "Charts", size: H2, bold: true, before: 12 }];
+  for (const { label, picture } of charts) {
+    blocks.push(
+      picture === null
+        ? {
+            text: `${label}: not drawn here; its numbers are in the tables above.`,
+            size: BODY,
+            before: 4,
+          }
+        : { text: label, size: BODY, before: 10, picture },
+    );
   }
   return blocks;
 }

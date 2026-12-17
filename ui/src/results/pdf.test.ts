@@ -66,6 +66,25 @@ describe("the PDF writer", () => {
     expect(page?.text).toContain("Wait at the till: 4.46 min");
   });
 
+  it("draws a picture above its caption, as an image held as JPEG", async () => {
+    // Not decoded here: the writer holds the bytes as they are, and the end-to-end test
+    // draws a real chart's JPEG through pdf.js.
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+    const bytes = makePdf(
+      [{ text: "Busy share by component", size: 11, picture: { jpeg, width: 1200, height: 600 } }],
+      ["F"],
+      "T",
+      fonts,
+    );
+    expect(occurrences(bytes, "/Subtype /Image /Width 1200 /Height 600")).toBe(1);
+    expect(occurrences(bytes, "/Filter /DCTDecode /Length 4")).toBe(1);
+    // Drawn at the text's width, keeping its shape: 483.28 by 241.64 points.
+    expect(occurrences(bytes, "q 483.28 0 0 241.64 56")).toBe(1);
+    expect(occurrences(bytes, "/XObject << /Im1")).toBe(1);
+    const [page] = await readPdf(bytes);
+    expect(page?.text).toContain("Busy share by component");
+  });
+
   it("wraps at spaces, cuts a word too long for a line, and keeps empty lines", () => {
     const { regular, bold } = fonts;
     expect(wrap("a b", 11, 1000, regular)).toEqual(["a b"]);
