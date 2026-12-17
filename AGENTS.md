@@ -25,7 +25,7 @@ A `@codex review` comment or an orchestrator message names a section of this fil
   - its dated line goes under "Unreleased", at the head of "Changes in this version", in that spec's existing format;
   - its version number changes only in a milestone's closing PR, which gives the unreleased lines their version;
   - a statement the change replaces is deleted in the same diff.
-  - M21's and M23's PRs opened before 2026-12-17 keep the numbered line they hold.
+  - Transition (guide rule 6): a PR opened before #550 merged keeps its numbered line and is renumbered at merge to the next free version after `main`'s (#539, #543, the PRs for #111, #511, #512 and #515, and the replan's spec PRs #620, #622 and the two that follow them). The three bullets above apply from the first PR opened after #550 merges.
 
 ### Merge heads
 
@@ -34,7 +34,7 @@ A head that merges `main` is reviewed for what the merge changed beyond its two 
 - lines dropped from either side;
 - a paragraph left beside its replacement;
 - shared tests and inventories that lost one side;
-- a change-log line that left "Unreleased", or a version number changed outside a closing PR.
+- a change-log line that left "Unreleased", or a version number changed outside a closing PR; neither is a finding in a PR opened before #550 merged, which is renumbered at merge (guide rule 6).
 
 ### Treat as P1
 
@@ -89,11 +89,11 @@ Each class was found in review, most more than once. Check every change that rea
 
 **Time and memory**
 - An input is checked for the time and memory it costs, not only for its shape. Found in #486 (PySD nesting), #495 (chain order), #509 (agents), #539 (Parquet, three rounds) and by the code review of 2026-12-17 (a 4.9 KB `.xlsx` that holds a request for minutes, a 224 KB run table that takes 4.2 GB, a quadratic name check).
-  - A third-party decoder of a file from outside the service (openpyxl, pyarrow, PySD's parser; a data file, a run folder's table, a remote host's result, an archive) runs only in the decode worker: a short-lived child process with an address-space limit and a deadline, which hands back checked plain data. A signal death, a breached limit or a passed deadline is one refused request with an issue code, never an error of the service. A decoder imported into the service process for such a file is a finding.
+  - A third-party decoder of a file from outside the service (openpyxl, pyarrow, PySD's parser; a data file, a run folder's table, a remote host's result, an archive) runs only in the decode worker: a short-lived child process with an address-space limit and a deadline, which hands back checked plain data. A signal death, a breached limit or a passed deadline is one refused request with an issue code, never an error of the service. A decoder imported into the service process for such a file is a finding. Parquet import (#539) is not one: it merges in M21 with pyarrow in its own bounded child (`ithax.model.bounded_child.run_child`), by the owner's order, and M23h generalises that helper into the decode worker (guide "Decoders of outside files").
   - A reader counts what it scans, not only what it keeps: rows and cells, empty or not, against a limit; a table's rows and decoded bytes from its footer before it is read; a request body and a model file against a size limit.
   - A check, an edit or a load whose time grows faster than its input (a set rebuilt per item, a list searched per item) → the scaling test of its loader entry point: load at n and at 4n, the ratio under about 6.
   - A new file format needs its decoder note before code (guide "Decoders of outside files").
-  - The helper (the decode worker) and the checks (the scaling tests, the corpus of hostile files) are built in M23h (guide "Milestones"); until then a reviewer applies the rule by reading.
+  - The helper (the decode worker, generalised from #539's `run_child`) and the checks (the scaling tests, the corpus of hostile files) are built in M23h (guide "Milestones"); until then a reviewer applies the rule by reading.
 
 **Model**
 - A validation group that one domain runs and another silently skips → a row of `ithax.model.validation.passes.PASSES`, applied to stepped models or exempt with its reason and spec line; a new group is a new row → `tests/model/test_validation_passes.py` (#456).
@@ -184,7 +184,7 @@ Read this with `CLAUDE.md`. It is drawn from M21 to M23, which ran in parallel o
 
 When the orchestrator says "merge main", make one push:
 1. `git fetch origin main && git merge origin/main`.
-2. For each spec the PR changes, keep its change-log line under "Unreleased" and leave the version number as main has it (guide rule 6). A PR opened before 2026-12-17 with a numbered line takes the next free version after main's, as before.
+2. For each spec the PR changes, keep its change-log line under "Unreleased" and leave the version number as main has it (guide rule 6). A PR opened before #550 merged keeps its numbered line and takes the next free version after main's, as before (guide rule 6, the transition).
 3. Resolve each conflict so both sides' changes survive, except in `docs/DECISIONS.md` and `docs/decisions/`: there, take main's file whole and put the branch's change in a new record (`pre-push` step 1). Keep additions from both sides (shared tests, inventories, change-log lines). Where both changed the same text, write one version carrying both changes, never the old text beside its replacement. If the PR changed a file outside its scope, raise it with the orchestrator rather than dropping the change in the merge.
 4. Run `bash scripts/check.sh; echo EXIT=$?` and `python scripts/decisions_append_only.py origin/main`, plus `cd ui && npm run check` when `ui/` changed.
 5. Report as below. Codex reviews the new head by itself. While Codex reports its usage limit, the orchestrator has a Claude review made of the new head ("Review requests", `docs/decisions/2026-12-13-claude-review-when-codex-is-limited.md`).

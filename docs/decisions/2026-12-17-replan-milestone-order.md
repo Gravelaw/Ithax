@@ -23,7 +23,7 @@ for #538. Their main findings on the plan:
   findings 1 to 6).
 
 The owner had already decided two things: one milestone at a time
-(`docs/decisions/2026-12-17-one-milestone-at-a-time.md`, written by M21's PR for #111), and
+(`docs/decisions/2026-12-17-one-milestone-at-a-time.md`, in this PR), and
 the cut of M21 (`docs/decisions/2026-12-17-replan-m21-split.md`).
 
 ## Decision
@@ -50,7 +50,7 @@ The guide's table from M21 on, in build order:
 
 Decided here:
 
-- **Numbers.** M24 to M29 keep their numbers, because issues #285 to #288, #274 to #276 and
+- **Numbers.** M24 to M29 keep their numbers, because issues #286 to #288, #274 to #276 and
   the spec rows use them. A new row takes a letter. The table is in build order, not number
   order.
 - **M26 before M25** (plan review, owner decision 6). Studies are what a small business asks
@@ -77,10 +77,11 @@ Where two reviews, or a review and the owner's instruction, disagree:
 2. **The decode worker and #539.** The plan review (owner decision 8, default A) and the
    code review (finding 3) want Parquet import to land through the decode worker. The owner's
    order finishes #539 in M21 and builds the worker in M23h, after M23. The owner's order
-   decides: #539 merges with its in-process budget once its open P1 is fixed, and M23h then
-   moves every decoder, Parquet import included, into the worker. Reason: M21 is one review
+   decides: #539 merges with pyarrow in its own bounded child
+   (`ithax.model.bounded_child.run_child`) once its open P1 is fixed, and M23h then
+   generalises that helper into the worker and moves every other decoder into it. Reason: M21 is one review
    round from closing, and the worker is a design of its own. The cost is one alpha build
-   (M21's) that decodes Parquet in the service; it is not announced.
+   (M21's) in which openpyxl and PySD still decode in the service; it is not announced.
 3. **The Canvas steps.** The Canvas design puts steps 0 to 2 with M23's stabilisation and
    steps 3 to 8 in one or two milestones; the plan review has one M23a. One M23a, steps 0 to
    9: M23's stabilisation is fix-only and is closing, and one milestone has one gate.
@@ -136,7 +137,8 @@ until the owner or the judge confirms them.
 - The guide's "Milestones" table and text, `docs/research/phase-2-milestones.md` and
   `tests/test_phase_2_milestones.py` (lettered rows, the build order) change in this PR.
   `tests/test_docs.py` reads a lettered row in `docs/STATUS.md`.
-- Each row from M23h on is a GitHub milestone (`2026-12-17-replan-tracking.md`).
+- Each row from M21 on, and the beta checkpoint, is a GitHub milestone
+  (`2026-12-17-replan-tracking.md`).
 - Every milestone from M23h on gets its tagged acceptance rows before it starts
   (`2026-12-17-replan-process-rules.md`). The spec changes themselves (the Canvas text, the
   interface rows, the drift the plan review lists under "Spec fixes") are made by the
