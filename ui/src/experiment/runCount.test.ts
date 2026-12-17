@@ -12,6 +12,7 @@ import {
   caveatsOf,
   caveatText,
   countText,
+  departuresOf,
   estimateSeconds,
   finishedNewestFirst,
   isSearchSummary,
@@ -100,7 +101,7 @@ describe("searchPlanOf, from the rules of ithax.runs.search", () => {
       confirmed: 4,
       selection: 0,
       constrained: false,
-      knIfShort: false,
+      knRule: false,
     });
     expect(count(model, experiment)).toBe(170);
     // Review r635b: as many combinations as the budget still runs them all.
@@ -275,7 +276,7 @@ describe("the words", () => {
     confirmed: 4,
     selection: 0,
     constrained: false,
-    knIfShort: false,
+    knRule: false,
     ...change,
   });
 
@@ -294,11 +295,16 @@ describe("the words", () => {
     // Review r635e: the constraint clause only with constraints, KN past 500 settings only
     // when Optuna can stop short, and more groups only past the first confirmation.
     expect(caveatsOf(plan({ constrained: true })).at(-1)?.text).toBe(
-      "settings with no value for the objective, or that break a constraint, are not run again",
+      "settings that break a constraint are not confirmed",
     );
-    expect(caveatsOf(plan({ knIfShort: true }))[0]?.text).toBe(
-      "KN can run if the search finds 500 settings or fewer",
+    // Review r635f: KN can run past 500 candidates planned, every combination run or not,
+    // when undefined objectives or Optuna's stop leave 500 or fewer to compare.
+    const wide = plan({ knRule: true, candidates: 501, exhaustive: true, combinations: 501 });
+    expect(departuresOf(wide)).toEqual(["kn_if_short", "groups_more", "undefined_fewer"]);
+    expect(caveatsOf(wide)[0]?.text).toBe(
+      "KN can run if the search compares 500 settings or fewer",
     );
+    expect(departuresOf({ ...wide, candidates: 500 })).not.toContain("kn_if_short");
     const fourOnly = plan({ candidates: 4, exhaustive: true, combinations: 4 });
     expect(caveatsOf(fourOnly).map((caveat) => caveat.text)).toEqual([
       "settings with no value for the objective are not run again",
@@ -376,6 +382,7 @@ describe("the service's plan and runs for the reviewers' cases (tests/fixtures/r
     model: Model;
     experiment: string;
     plan: Stages;
+    departures: string[];
     runs: Stages;
   }[];
   const shown = (model: Model, id: string) => {
@@ -412,26 +419,11 @@ describe("the service's plan and runs for the reviewers' cases (tests/fixtures/r
     }
   });
 
-  it.each(cases)("$case: every caveat shown can apply", ({ model, experiment, plan }) => {
-    // Review r635e: no caveat that cannot apply to its case.
+  it.each(cases)("$case: the departures are the service's", ({ model, experiment, departures }) => {
+    // Review r635f, rule 8: the service decides which departures can apply; the interface's
+    // must be the same, in every case.
     const figure = shown(model, experiment);
-    const found = model.experiments?.find((item) => item.id === experiment);
-    const search = (found?.search ?? {}) as Record<string, unknown>;
-    const constrained = Array.isArray(model.constraints) && model.constraints.length > 0;
-    for (const { text } of figure.caveats) {
-      if (text.startsWith("KN can run more") || text.startsWith("KN confirms")) {
-        expect(plan.selection, text).toBeGreaterThan(0);
-      }
-      if (text.startsWith("KN can run if")) {
-        expect(search.indifference_zone !== undefined && !constrained, text).toBe(true);
-        expect(figure.plan?.candidates, text).toBeGreaterThan(500);
-      }
-      if (text.includes("break a constraint")) expect(constrained, text).toBe(true);
-      if (text.startsWith("the confirmation can add")) {
-        expect(figure.plan?.candidates, text).toBeGreaterThan(figure.plan?.confirmed ?? 0);
-      }
-      if (text.startsWith("Optuna")) expect(figure.plan?.exhaustive, text).toBe(false);
-    }
+    expect(figure.caveats.map((caveat) => caveat.key).sort()).toEqual(departures);
   });
 
   it("holds the reviewers' cases, with runs both short of and past the plan", () => {
@@ -454,12 +446,15 @@ describe("the service's plan and runs for the reviewers' cases (tests/fixtures/r
       "optuna far short",
       "system dynamics",
       "kn after optuna stops short",
+      "kn after an undefined objective",
       "kn with constraints",
       "kn in a sketch",
       "kn with one candidate",
       "few feasible",
       "budget 500",
       "budget 501",
+      "budget 501 with constraints",
+      "budget 501 in a sketch",
     ]);
     const total = (stages: Stages) =>
       stages.search + stages.selection + stages.confirmation + stages.plain;

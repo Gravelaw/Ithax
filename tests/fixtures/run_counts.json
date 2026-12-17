@@ -84,6 +84,7 @@
         "confirmation": 0,
         "plain": 30
       },
+      "departures": [],
       "runs": {
         "search": 0,
         "selection": 0,
@@ -187,6 +188,11 @@
         "confirmation": 120,
         "plain": 0
       },
+      "departures": [
+        "constraint_fewer",
+        "groups_more",
+        "undefined_fewer"
+      ],
       "runs": {
         "search": 50,
         "selection": 0,
@@ -290,6 +296,11 @@
         "confirmation": 20,
         "plain": 0
       },
+      "departures": [
+        "constraint_fewer",
+        "groups_more",
+        "undefined_fewer"
+      ],
       "runs": {
         "search": 25,
         "selection": 0,
@@ -403,6 +414,11 @@
         "confirmation": 240,
         "plain": 0
       },
+      "departures": [
+        "constraint_fewer",
+        "groups_more",
+        "undefined_fewer"
+      ],
       "runs": {
         "search": 100,
         "selection": 0,
@@ -506,6 +522,7 @@
         "confirmation": 150,
         "plain": 0
       },
+      "departures": [],
       "runs": {
         "search": 50,
         "selection": 0,
@@ -609,6 +626,11 @@
         "confirmation": 120,
         "plain": 0
       },
+      "departures": [
+        "constraint_fewer",
+        "groups_more",
+        "undefined_fewer"
+      ],
       "runs": {
         "search": 90,
         "selection": 0,
@@ -705,6 +727,12 @@
         "confirmation": 60,
         "plain": 0
       },
+      "departures": [
+        "baseline_only",
+        "groups_more",
+        "kn_more",
+        "undefined_fewer"
+      ],
       "runs": {
         "search": 50,
         "selection": 50,
@@ -801,6 +829,12 @@
         "confirmation": 60,
         "plain": 0
       },
+      "departures": [
+        "baseline_only",
+        "groups_more",
+        "kn_more",
+        "undefined_fewer"
+      ],
       "runs": {
         "search": 50,
         "selection": 50,
@@ -911,6 +945,12 @@
         "confirmation": 180,
         "plain": 0
       },
+      "departures": [
+        "baseline_only",
+        "groups_more",
+        "kn_more",
+        "undefined_fewer"
+      ],
       "runs": {
         "search": 150,
         "selection": 150,
@@ -1007,6 +1047,11 @@
         "confirmation": 60,
         "plain": 0
       },
+      "departures": [
+        "baseline_only",
+        "kn_more",
+        "undefined_fewer"
+      ],
       "runs": {
         "search": 20,
         "selection": 20,
@@ -1103,6 +1148,13 @@
         "confirmation": 60,
         "plain": 0
       },
+      "departures": [
+        "baseline_only",
+        "groups_more",
+        "kn_more",
+        "optuna_short",
+        "undefined_fewer"
+      ],
       "runs": {
         "search": 200,
         "selection": 200,
@@ -1210,6 +1262,10 @@
         "confirmation": 90,
         "plain": 0
       },
+      "departures": [
+        "optuna_short",
+        "undefined_fewer"
+      ],
       "runs": {
         "search": 20,
         "selection": 0,
@@ -1306,6 +1362,12 @@
         "confirmation": 60,
         "plain": 0
       },
+      "departures": [
+        "baseline_only",
+        "groups_more",
+        "kn_more",
+        "undefined_fewer"
+      ],
       "runs": {
         "search": 50,
         "selection": 40,
@@ -1402,6 +1464,11 @@
         "confirmation": 60,
         "plain": 0
       },
+      "departures": [
+        "baseline_only",
+        "kn_more",
+        "undefined_fewer"
+      ],
       "runs": {
         "search": 20,
         "selection": 2000,
@@ -1505,6 +1572,11 @@
         "confirmation": 120,
         "plain": 0
       },
+      "departures": [
+        "constraint_fewer",
+        "groups_more",
+        "undefined_fewer"
+      ],
       "runs": {
         "search": 150,
         "selection": 0,
@@ -1612,6 +1684,11 @@
         "confirmation": 120,
         "plain": 0
       },
+      "departures": [
+        "groups_more",
+        "optuna_short",
+        "undefined_fewer"
+      ],
       "runs": {
         "search": 20,
         "selection": 0,
@@ -1701,6 +1778,7 @@
         "confirmation": 0,
         "plain": 1
       },
+      "departures": [],
       "runs": {
         "search": 0,
         "selection": 0,
@@ -1785,7 +1863,7 @@
             "seed": 12345,
             "search": {
               "objective": "wait",
-              "budget": 600,
+              "budget": 501,
               "indifference_zone": "1 s"
             }
           }
@@ -1804,15 +1882,123 @@
       },
       "experiment": "base",
       "plan": {
-        "search": 6000,
+        "search": 5010,
         "selection": 0,
         "confirmation": 120,
         "plain": 0
       },
+      "departures": [
+        "groups_more",
+        "kn_if_short",
+        "optuna_short",
+        "undefined_fewer"
+      ],
       "runs": {
         "search": 20,
         "selection": 20,
         "confirmation": 60,
+        "plain": 0
+      }
+    },
+    {
+      "case": "kn after an undefined objective",
+      "model": {
+        "format_version": "0.18",
+        "meta": {
+          "name": "nan"
+        },
+        "domain": "process",
+        "parameters": {
+          "tills": {
+            "value": 1,
+            "type": "integer",
+            "min": 1,
+            "max": 501
+          }
+        },
+        "components": [
+          {
+            "id": "arrivals",
+            "type": "source",
+            "params": {
+              "interarrival": {
+                "dist": "exponential",
+                "mean": "2 min"
+              }
+            }
+          },
+          {
+            "id": "till",
+            "type": "server",
+            "params": {
+              "capacity": {
+                "$param": "tills"
+              },
+              "service": {
+                "dist": "exponential",
+                "mean": "1.5 min"
+              }
+            }
+          },
+          {
+            "id": "exit",
+            "type": "sink",
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": "arrivals.out",
+            "to": "till.in"
+          },
+          {
+            "from": "till.out",
+            "to": "exit.in"
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "210 h",
+            "warmup": "10 h",
+            "replications": 2,
+            "seed": 12345,
+            "search": {
+              "objective": "wait",
+              "budget": 501,
+              "indifference_zone": "1 s",
+              "replications": 2
+            }
+          }
+        ],
+        "run": {
+          "target": "local",
+          "fidelity": "standard"
+        },
+        "objectives": [
+          {
+            "id": "wait",
+            "metric": "till.wait.mean",
+            "sense": "minimize"
+          }
+        ]
+      },
+      "experiment": "base",
+      "plan": {
+        "search": 1002,
+        "selection": 0,
+        "confirmation": 8,
+        "plain": 0
+      },
+      "departures": [
+        "groups_more",
+        "kn_if_short",
+        "undefined_fewer"
+      ],
+      "runs": {
+        "search": 1002,
+        "selection": 1000,
+        "confirmation": 2,
         "plain": 0
       }
     },
@@ -1913,6 +2099,11 @@
         "confirmation": 120,
         "plain": 0
       },
+      "departures": [
+        "constraint_fewer",
+        "groups_more",
+        "undefined_fewer"
+      ],
       "runs": {
         "search": 50,
         "selection": 0,
@@ -2009,6 +2200,10 @@
         "confirmation": 20,
         "plain": 0
       },
+      "departures": [
+        "groups_more",
+        "undefined_fewer"
+      ],
       "runs": {
         "search": 25,
         "selection": 0,
@@ -2105,6 +2300,9 @@
         "confirmation": 30,
         "plain": 0
       },
+      "departures": [
+        "undefined_fewer"
+      ],
       "runs": {
         "search": 10,
         "selection": 0,
@@ -2208,6 +2406,11 @@
         "confirmation": 120,
         "plain": 0
       },
+      "departures": [
+        "constraint_fewer",
+        "groups_more",
+        "undefined_fewer"
+      ],
       "runs": {
         "search": 50,
         "selection": 0,
@@ -2305,6 +2508,12 @@
         "confirmation": 4,
         "plain": 0
       },
+      "departures": [
+        "baseline_only",
+        "groups_more",
+        "kn_more",
+        "undefined_fewer"
+      ],
       "runs": {
         "search": 1000,
         "selection": 1000,
@@ -2402,6 +2611,222 @@
         "confirmation": 8,
         "plain": 0
       },
+      "departures": [
+        "groups_more",
+        "kn_if_short",
+        "undefined_fewer"
+      ],
+      "runs": {
+        "search": 1002,
+        "selection": 0,
+        "confirmation": 8,
+        "plain": 0
+      }
+    },
+    {
+      "case": "budget 501 with constraints",
+      "model": {
+        "format_version": "0.18",
+        "meta": {
+          "name": "bowl"
+        },
+        "domain": "process",
+        "parameters": {
+          "tills": {
+            "value": 1,
+            "type": "integer",
+            "min": 1,
+            "max": 501
+          }
+        },
+        "components": [
+          {
+            "id": "arrivals",
+            "type": "source",
+            "params": {
+              "interarrival": {
+                "dist": "exponential",
+                "mean": "2 min"
+              }
+            }
+          },
+          {
+            "id": "till",
+            "type": "server",
+            "params": {
+              "capacity": {
+                "$param": "tills"
+              },
+              "service": {
+                "dist": "exponential",
+                "mean": "1.5 min"
+              }
+            }
+          },
+          {
+            "id": "exit",
+            "type": "sink",
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": "arrivals.out",
+            "to": "till.in"
+          },
+          {
+            "from": "till.out",
+            "to": "exit.in"
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "210 h",
+            "warmup": "10 h",
+            "replications": 2,
+            "seed": 12345,
+            "search": {
+              "objective": "wait",
+              "budget": 501,
+              "indifference_zone": "1 s",
+              "replications": 2
+            }
+          }
+        ],
+        "run": {
+          "target": "local",
+          "fidelity": "standard"
+        },
+        "objectives": [
+          {
+            "id": "wait",
+            "metric": "till.wait.mean",
+            "sense": "minimize"
+          }
+        ],
+        "constraints": [
+          {
+            "id": "busy",
+            "metric": "till.utilization",
+            "op": ">=",
+            "value": 0.2
+          }
+        ]
+      },
+      "experiment": "base",
+      "plan": {
+        "search": 1002,
+        "selection": 0,
+        "confirmation": 8,
+        "plain": 0
+      },
+      "departures": [
+        "constraint_fewer",
+        "groups_more",
+        "undefined_fewer"
+      ],
+      "runs": {
+        "search": 1002,
+        "selection": 0,
+        "confirmation": 8,
+        "plain": 0
+      }
+    },
+    {
+      "case": "budget 501 in a sketch",
+      "model": {
+        "format_version": "0.18",
+        "meta": {
+          "name": "bowl"
+        },
+        "domain": "process",
+        "parameters": {
+          "tills": {
+            "value": 1,
+            "type": "integer",
+            "min": 1,
+            "max": 501
+          }
+        },
+        "components": [
+          {
+            "id": "arrivals",
+            "type": "source",
+            "params": {
+              "interarrival": {
+                "dist": "exponential",
+                "mean": "2 min"
+              }
+            }
+          },
+          {
+            "id": "till",
+            "type": "server",
+            "params": {
+              "capacity": {
+                "$param": "tills"
+              },
+              "service": {
+                "dist": "exponential",
+                "mean": "1.5 min"
+              }
+            }
+          },
+          {
+            "id": "exit",
+            "type": "sink",
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": "arrivals.out",
+            "to": "till.in"
+          },
+          {
+            "from": "till.out",
+            "to": "exit.in"
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "210 h",
+            "warmup": "10 h",
+            "replications": 2,
+            "seed": 12345,
+            "search": {
+              "objective": "wait",
+              "budget": 501,
+              "indifference_zone": "1 s",
+              "replications": 2
+            }
+          }
+        ],
+        "run": {
+          "target": "local",
+          "fidelity": "sketch"
+        },
+        "objectives": [
+          {
+            "id": "wait",
+            "metric": "till.wait.mean",
+            "sense": "minimize"
+          }
+        ]
+      },
+      "experiment": "base",
+      "plan": {
+        "search": 1002,
+        "selection": 0,
+        "confirmation": 8,
+        "plain": 0
+      },
+      "departures": [
+        "groups_more",
+        "undefined_fewer"
+      ],
       "runs": {
         "search": 1002,
         "selection": 0,

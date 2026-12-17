@@ -87,13 +87,20 @@ from ithax.model.streams import optimizer_generator
 from ithax.model.units import Dimension, Quantity
 from ithax.runs import pareto
 from ithax.runs.fidelity import is_sketch
-from ithax.runs.ranking import Selection, run_kn, selection_entry, selection_reason
+from ithax.runs.ranking import (
+    MAX_COMPARED,
+    Selection,
+    run_kn,
+    selection_entry,
+    selection_reason,
+)
 from ithax.runs.statistics import MetricEstimate, across_replications, estimate
 from ithax.runs.summary import build_summary
 
 __all__ = [
     "ASK_LIMIT_FACTOR",
     "CONFIRM_GROUP",
+    "DEPARTURES",
     "SCENARIO",
     "Candidate",
     "Evaluate",
@@ -276,6 +283,9 @@ class PlannedRuns:
     search: int
     selection: int
     confirmation: int
+    #: Which ways a run can depart from this plan (``DEPARTURES``), decided here from the
+    #: rules the search itself follows, so the interface only says them (review r635f).
+    departures: frozenset[str] = frozenset()
 
     @property
     def total(self) -> int:
@@ -288,13 +298,57 @@ def _indifference_zone(search: Search) -> float | None:
     return None if zone is None else float(_number(zone))
 
 
-def _plans_kn(model: Model, search: Search, candidates: int) -> bool:
-    """Whether the search plans KN (``_Searcher.select``): no sketch, and the rule of
-    ``ranking.selection_reason`` with every candidate compared."""
-    delta = _indifference_zone(search)
+#: The ways a search's runs can depart from its plan, by stage and direction (#111; reviews
+#: r635d to r635f of PR #635): KN's later rounds (selection, more); KN choosing the baseline,
+#: confirmed alone (confirmation, fewer); KN run though planned out, as the candidates
+#: compared fall to ``ranking.MAX_COMPARED`` or fewer (selection, more); further confirmation
+#: groups (confirmation, more); Optuna stopping when settings repeat (every stage, fewer);
+#: candidates with an undefined objective left out (selection and confirmation, fewer); and
+#: candidates breaking a constraint left out (confirmation, fewer).
+DEPARTURES = (
+    "kn_more",
+    "baseline_only",
+    "kn_if_short",
+    "groups_more",
+    "optuna_short",
+    "undefined_fewer",
+    "constraint_fewer",
+)
+
+
+def _kn_rule(model: Model, search: Search) -> bool:
+    """Whether KN's rule (``_Searcher.select``, ``ranking.selection_reason``) allows KN apart
+    from the number of candidates compared: no sketch, one objective, an indifference zone
+    and no constraints."""
     if is_sketch(model) or len(search.objectives) > 1:
         return False
-    return selection_reason(delta, bool(model.constraints), candidates) is None
+    return selection_reason(_indifference_zone(search), bool(model.constraints), 2) is None
+
+
+def _plans_kn(model: Model, search: Search, candidates: int) -> bool:
+    """Whether the search plans KN: its rule, with every candidate compared."""
+    zone, constrained = _indifference_zone(search), bool(model.constraints)
+    return _kn_rule(model, search) and selection_reason(zone, constrained, candidates) is None
+
+
+def _departures(
+    model: Model, search: Search, candidates: int, confirmed: int, exhaustive: bool
+) -> frozenset[str]:
+    """``DEPARTURES`` that can apply to a search planned with ``candidates``, ``confirmed``
+    first: none for a front, whose plan is a ceiling."""
+    if len(search.objectives) > 1:
+        return frozenset()
+    kn = _plans_kn(model, search, candidates)
+    found = {
+        "kn_more": kn,
+        "baseline_only": kn,
+        "kn_if_short": _kn_rule(model, search) and candidates > MAX_COMPARED,
+        "groups_more": candidates > confirmed,
+        "optuna_short": not exhaustive,
+        "undefined_fewer": True,
+        "constraint_fewer": bool(model.constraints),
+    }
+    return frozenset(key for key, applies in found.items() if applies)
 
 
 def planned_replications(model: Model, experiment_id: str) -> PlannedRuns:
@@ -313,7 +367,8 @@ def planned_replications(model: Model, experiment_id: str) -> PlannedRuns:
     others = pareto.CONFIRM_LIMIT if len(search.objectives) > 1 else CONFIRM_GROUP
     others = 1 if kn else others
     confirmed = 1 + min(others, candidates - 1)
-    return PlannedRuns(stage, stage if kn else 0, confirmed * experiment.replications)
+    departures = _departures(model, search, candidates, confirmed, exhaustive)
+    return PlannedRuns(stage, stage if kn else 0, confirmed * experiment.replications, departures)
 
 
 def optimizer_record(method: Method) -> dict[str, str | None]:

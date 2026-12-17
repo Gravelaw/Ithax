@@ -72,6 +72,23 @@ off what the service runs:
   constraints, in a sketch and with one candidate, few feasible candidates, and budgets of
   500 and 501.
 
+
+### Review r635f (2026-12-17)
+
+The interface had re-derived when a stage can depart from the plan, and drifted from the
+service: a search of 501 combinations, one with an undefined objective, left KN 500 settings
+to compare and ran it, with no caveat that adds selection runs. So the service decides:
+`planned_replications` returns, with the plan, the departures that can apply, as keys of
+`ithax.runs.search.DEPARTURES` (`kn_more`, `baseline_only`, `kn_if_short`, `groups_more`,
+`optuna_short`, `undefined_fewer`, `constraint_fewer`), from the predicates the search uses
+(`_kn_rule`, shared with the plan, and `ranking.selection_reason`). The fixture records them
+for each case; the interface maps each key to its sentence, computes the same keys from the
+model, and its test requires them to equal the service's in every case. "KN can run if the
+search compares 500 settings or fewer" applies whenever KN's rule is met with more than 500
+candidates, every combination run or not, and an undefined objective and a broken constraint
+are two departures. Every constant the interface mirrors (the deterministic domains, the
+departures, the confirmation group, KN's limits, the front's, the sketch's) is held equal by a
+test.
 ## Consequences
 
 - The figure on the screen is exact about what it says (the plan), and the sentence under it

@@ -88,12 +88,12 @@ The Experiment screen shows, for the experiment chosen, before a run:
   - The first confirmation × the experiment's repeat runs: the baseline and the best 3, the
     baseline and KN's choice, or the baseline and up to 20 of a front, which is said "Up to
     N runs" since no run passes it.
-  - One sentence names each stage that can change a search's runs, from a fixed list, each
-    only where it can apply: KN's later rounds (up to 1,000 repeat runs a setting), KN
-    confirming the baseline alone, KN running when Optuna finds 500 settings or fewer
-    though the budget planned more, further confirmation groups of 3, Optuna stopping when
-    settings repeat, and settings with no value for the objective (or, with constraints,
-    breaking one) not run again.
+  - One sentence names each way a search's runs can depart from its plan, as the service
+    decides them (`PlannedRuns.departures`): KN's later rounds (up to 1,000 repeat runs a
+    setting), KN confirming the baseline alone, KN running when 500 settings or fewer are
+    left to compare though more were planned, further confirmation groups of 3, Optuna
+    stopping when settings repeat, settings with no value for the objective not run again,
+    and, with constraints, settings breaking one not confirmed.
   - `tests/fixtures/run_counts.json` records the service's plan and runs, by stage, for the
     reviewers' cases: the screen's plan must equal the service's, and each stage whose runs
     differ must be named by a caveat.

@@ -8,27 +8,33 @@ for KN, ``confirm-``; the run's own folder for a plain experiment).
 ``tests/fixtures/run_counts.json`` holds each case's model, the plan
 (``search.planned_replications`` for each scenario searched, or scenarios x replications)
 and the runs taken, by stage. The interface's test (``ui/src/experiment/runCount.test.ts``)
-reads the same file: its plan must equal the service's in every case, a front's "up to" no
-fewer than the runs, and its caveats must name every stage whose runs differ from the plan.
+reads the same file: its plan and departures must equal the service's in every case, a
+front's "up to" no fewer than the runs, and its caveats must name every stage whose runs
+differ from the plan.
 This test fails when the file is stale; ``ITHAX_WRITE_FIXTURES=1`` writes it.
 """
 
 import copy
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any
 
+import pytest
 from dummy_adapters import SearchAdapter
 
 from ithax.engines.system_dynamics.adapter import PysdAdapter
 from ithax.files import atomic_write
+from ithax.model.catalogue import DETERMINISTIC_DOMAINS
 from ithax.model.loading import load_document
 from ithax.model.migration import FORMAT_VERSION
 from ithax.model.model import Model
-from ithax.runs.fidelity import sketched
+from ithax.runs.fidelity import SKETCH_REPLICATIONS, sketched
 from ithax.runs.manager import run_experiment
-from ithax.runs.search import planned_replications
+from ithax.runs.pareto import CONFIRM_LIMIT
+from ithax.runs.ranking import KN_REPLICATION_CAP, MAX_COMPARED
+from ithax.runs.search import CONFIRM_GROUP, DEPARTURES, planned_replications
 from ithax.strict_json import encode_json, read_json
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -178,13 +184,19 @@ CASES: dict[str, dict[str, Any]] = {
     # Review r635e: a deterministic domain, KN out of the plan for a budget over 500 but run
     # when Optuna stops short, the rule of KN at its edges, and few feasible candidates.
     "system dynamics": drug_infusion(),
-    "kn after optuna stops short": bigger_mixed(600, **KN),
+    "kn after optuna stops short": bigger_mixed(501, **KN),
+    # Review r635f: every combination of 501, one with an undefined objective, so KN compares
+    # 500 and runs though the plan leaves it out.
+    "kn after an undefined objective": lean(shop("nan", high=501, budget=501, **KN)),
     "kn with constraints": constrained(shop("bowl", budget=50, **KN)),
     "kn in a sketch": sketch(shop("bowl", budget=50, **KN)),
     "kn with one candidate": shop("bowl", high=1, budget=50, **KN),
     "few feasible": constrained(shop("bowl", budget=10), limit=0.5),
     "budget 500": lean(shop("bowl", high=500, budget=500, **KN)),
     "budget 501": lean(shop("bowl", high=501, budget=501, **KN)),
+    # KN's rule at more than 500 candidates: not with constraints, not in a sketch.
+    "budget 501 with constraints": lean(constrained(shop("bowl", high=501, budget=501, **KN))),
+    "budget 501 in a sketch": lean(sketch(shop("bowl", high=501, budget=501, **KN))),
 }
 
 
@@ -195,15 +207,16 @@ def loaded(found: dict[str, Any]) -> Model:
     return result.model
 
 
-def plan(model: Model) -> dict[str, int]:
-    """The service's plan by stage: ``planned_replications`` for each scenario searched,
-    on the model as it is run (a sketch's replications cut)."""
+def plan(model: Model) -> tuple[dict[str, int], list[str]]:
+    """The service's plan by stage, ``planned_replications`` for each scenario searched on
+    the model as it is run (a sketch's replications cut), and the ways its runs can depart
+    from it."""
     run = sketched(model, "base")
     [experiment] = [item for item in run.experiments if item.id == "base"]
     planned = dict.fromkeys(STAGES, 0)
     if experiment.search is None:
         planned["plain"] = experiment.replications * len(experiment.scenarios)
-        return planned
+        return planned, []
     each = planned_replications(run, "base")
     scenarios = len(experiment.scenarios)
     planned.update(
@@ -211,7 +224,7 @@ def plan(model: Model) -> dict[str, int]:
         selection=scenarios * each.selection,
         confirmation=scenarios * each.confirmation,
     )
-    return planned
+    return planned, sorted(each.departures)
 
 
 def service_runs(model: Model, workdir: Path) -> dict[str, int]:
@@ -223,36 +236,53 @@ def service_runs(model: Model, workdir: Path) -> dict[str, int]:
     return adapter.runs
 
 
-def counted(workdir: Path) -> list[dict[str, Any]]:
-    cases = []
-    for name, found in CASES.items():
-        folder = workdir / name.replace(" ", "-").replace(",", "")
-        folder.mkdir()
-        model = loaded(found)
-        cases.append(
-            {
-                "case": name,
-                "model": found,
-                "experiment": "base",
-                "plan": plan(model),
-                "runs": service_runs(model, folder),
-            }
-        )
-    return cases
+def counted(name: str, workdir: Path) -> dict[str, Any]:
+    """Case ``name`` as the fixture holds it: its model, the service's plan and departures,
+    and the runs the service took."""
+    found = CASES[name]
+    model = loaded(found)
+    planned, departures = plan(model)
+    return {
+        "case": name,
+        "model": found,
+        "experiment": "base",
+        "plan": planned,
+        "departures": departures,
+        "runs": service_runs(model, workdir),
+    }
 
 
-def test_the_run_counts_fixture_is_what_the_service_runs(tmp_path: Path) -> None:
-    cases = counted(tmp_path)
-    if os.environ.get("ITHAX_WRITE_FIXTURES") == "1":
-        atomic_write(FIXTURE, encode_json({"cases": cases}))
+def fixture_cases() -> list[Any]:
     found = read_json(FIXTURE.read_bytes())
-    assert found == {"cases": cases}, (
-        "tests/fixtures/run_counts.json is stale: run this test with ITHAX_WRITE_FIXTURES=1"
-    )
+    assert isinstance(found, dict) and isinstance(found["cases"], list)
+    return found["cases"]
 
 
-def test_the_cases_are_the_reviewers_list() -> None:
-    assert len(CASES) == 24
+STALE = "tests/fixtures/run_counts.json is stale: run its tests with ITHAX_WRITE_FIXTURES=1"
+
+
+@pytest.mark.parametrize("name", list(CASES))
+def test_each_case_is_what_the_service_plans_and_runs(name: str, tmp_path: Path) -> None:
+    """One test a case (review r635f), so that the cases spread over the workers and a
+    stale one is named."""
+    if os.environ.get("ITHAX_WRITE_FIXTURES") == "1":
+        pytest.skip("the fixture is being written")
+    by_name = {case["case"]: case for case in fixture_cases()}
+    assert by_name.get(name) == counted(name, tmp_path), STALE
+
+
+@pytest.mark.skipif(os.environ.get("ITHAX_WRITE_FIXTURES") != "1", reason="writes the fixture")
+def test_write_the_fixture(tmp_path: Path) -> None:
+    cases = []
+    for name in CASES:
+        folder = tmp_path / name.replace(" ", "-").replace(",", "")
+        folder.mkdir()
+        cases.append(counted(name, folder))
+    atomic_write(FIXTURE, encode_json({"cases": cases}))
+
+
+def test_the_fixture_holds_the_cases_in_order() -> None:
+    assert [case["case"] for case in fixture_cases()] == list(CASES), STALE
     assert all(name in CASES for name in ("kn optuna", "optuna stops early", "nan candidate"))
 
 
@@ -272,3 +302,32 @@ def test_the_progress_bar_counts_the_same_plan(tmp_path: Path) -> None:
     assert outcome.state == "done"
     assert fractions and max(fractions) < 1
     assert any(abs(fraction - 10 / 160) < 1e-9 for fraction in fractions)
+
+
+UI_RUN_COUNT = ROOT / "ui" / "src" / "experiment" / "runCount.ts"
+
+
+def ui_constant(name: str) -> str:
+    """The text after ``export const <name>`` in ``ui/src/experiment/runCount.ts``, up to
+    its closing ``;``."""
+    text = UI_RUN_COUNT.read_text(encoding="utf-8")
+    start = text.index(f"export const {name}")
+    return text[text.index("=", start) + 1 : text.index(";", start)]
+
+
+def test_the_interface_mirrors_the_search_s_rules() -> None:
+    """Review r635f: every rule the interface copies from the service is held equal here,
+    so that a change on one side fails until the other follows."""
+    assert re.findall(r'"([a-z_]+)"', ui_constant("DETERMINISTIC_DOMAINS")) == list(
+        DETERMINISTIC_DOMAINS
+    )
+    assert tuple(re.findall(r'"([a-z_]+)"', ui_constant("DEPARTURES"))) == DEPARTURES
+    numbers = {
+        "CONFIRM_GROUP": CONFIRM_GROUP,
+        "MAX_COMPARED": MAX_COMPARED,
+        "FRONT_CONFIRMED": CONFIRM_LIMIT,
+        "KN_REPLICATION_CAP": KN_REPLICATION_CAP,
+        "SKETCH_REPLICATIONS": SKETCH_REPLICATIONS,
+    }
+    for name, value in numbers.items():
+        assert int(ui_constant(name).replace("_", "").strip()) == value, name
