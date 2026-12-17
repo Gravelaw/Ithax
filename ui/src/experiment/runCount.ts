@@ -60,9 +60,15 @@ export interface RunCount {
 }
 
 /** The runs a plain experiment asks for: scenarios (at least one) × repeat runs. */
+/** The domains whose run has one replication (`ithax.model.catalogue.DETERMINISTIC_DOMAINS`;
+ * spec 5): `replications` is not allowed in them. */
+export const DETERMINISTIC_DOMAINS: readonly string[] = ["system_dynamics"];
+
 export function runCountOf(model: Model, experiment: Experiment): RunCount {
   const scenarios = Math.max(1, scenariosOf(experiment).length);
-  const asked = whole(own(experiment, "replications"), 2, DEFAULT_REPLICATIONS);
+  // Review r635e: a system dynamics run is one replication, not spec 1's default of 30.
+  const deterministic = DETERMINISTIC_DOMAINS.includes(String(model.domain ?? "process"));
+  const asked = deterministic ? 1 : whole(own(experiment, "replications"), 2, DEFAULT_REPLICATIONS);
   const replications = ran(model, asked);
   return { scenarios, replications, runs: scenarios * replications };
 }
@@ -85,6 +91,11 @@ export interface SearchPlan {
   confirmed: number;
   /** Runs KN's first stage adds: every candidate again × the search's repeat runs. */
   selection: number;
+  /** Whether the model has constraints (a broken one keeps a candidate from confirmation). */
+  constrained: boolean;
+  /** KN is out of the plan for more than 500 candidates, but runs when Optuna stops at 500
+   * or fewer. */
+  knIfShort: boolean;
 }
 
 /** The variables a search varies: those it lists, else every parameter with a range. */
@@ -115,14 +126,19 @@ function confirmationOf(
 ): Confirmation {
   const objectives = search.objectives;
   if (Array.isArray(objectives) && objectives.length > 1) return "front";
-  const constrained = Array.isArray(model.constraints) && model.constraints.length > 0;
-  const kn =
-    search.indifference_zone !== undefined &&
-    !constrained &&
-    !isSketch(model) &&
-    candidates >= 2 &&
-    candidates <= MAX_COMPARED;
-  return kn ? "kn" : "top_three";
+  return knApplies(model, search) && candidates >= 2 && candidates <= MAX_COMPARED
+    ? "kn"
+    : "top_three";
+}
+
+/** Whether KN's rule allows it apart from the number of candidates: an indifference zone,
+ * no constraints, not a sketch (`ranking.selection_reason`). */
+function knApplies(model: Model, search: Record<string, unknown>): boolean {
+  return search.indifference_zone !== undefined && !hasConstraints(model) && !isSketch(model);
+}
+
+function hasConstraints(model: Model): boolean {
+  return Array.isArray(model.constraints) && model.constraints.length > 0;
 }
 
 /** Candidates besides the baseline confirmed first, as planned: the best three, KN's
@@ -157,6 +173,12 @@ export function searchPlanOf(model: Model, experiment: Experiment): SearchPlan |
     // KN's first stage runs every candidate compared again, n0 = the search's replications
     // each (`search.py` `select`, `ranking.run_kn`); later rounds are not known ahead.
     selection: confirmation === "kn" ? candidates * replications : 0,
+    constrained: hasConstraints(model),
+    knIfShort:
+      confirmation === "top_three" &&
+      !exhaustive &&
+      candidates > MAX_COMPARED &&
+      knApplies(model, search),
   };
 }
 
@@ -212,7 +234,8 @@ export const KN_REPLICATION_CAP = 1000;
 export function caveatsOf(plan: SearchPlan): Caveat[] {
   if (plan.confirmation === "front") return [];
   const found: Caveat[] = [];
-  if (plan.confirmation === "kn") {
+  const kn = plan.confirmation === "kn";
+  if (kn) {
     const cap = Math.max(KN_REPLICATION_CAP, 10 * plan.replications);
     found.push(
       {
@@ -227,11 +250,23 @@ export function caveatsOf(plan: SearchPlan): Caveat[] {
       },
     );
   }
-  found.push({
-    text: `the confirmation can add groups of ${CONFIRM_GROUP}`,
-    more: ["confirmation"],
-    fewer: [],
-  });
+  if (plan.knIfShort) {
+    found.push({
+      text: `KN can run if the search finds ${MAX_COMPARED} settings or fewer`,
+      more: ["selection"],
+      fewer: [],
+    });
+  }
+  // More confirmations only when there are more candidates than the first confirmation
+  // holds (KN stopped short falls back to the top three; review r635e: no caveat that
+  // cannot apply).
+  if (plan.candidates > plan.confirmed) {
+    found.push({
+      text: `the confirmation can add groups of ${CONFIRM_GROUP}`,
+      more: ["confirmation"],
+      fewer: [],
+    });
+  }
   if (!plan.exhaustive) {
     found.push({
       text: "Optuna can stop sooner when settings repeat",
@@ -240,7 +275,9 @@ export function caveatsOf(plan: SearchPlan): Caveat[] {
     });
   }
   found.push({
-    text: "settings with no value for the objective, or that break a constraint, are not run again",
+    text: plan.constrained
+      ? "settings with no value for the objective, or that break a constraint, are not run again"
+      : "settings with no value for the objective are not run again",
     more: [],
     fewer: ["selection", "confirmation"],
   });

@@ -58,6 +58,20 @@ off what the service runs:
   are more (or fewer) than planned must be named by a caveat that can add (or remove) runs
   there.
 
+### Review r635e (2026-12-17)
+
+- Each caveat is shown only where it can apply to the search: the KN caveats when KN is
+  planned; "KN can run if the search finds 500 settings or fewer" when KN's rule is met but
+  the budget plans more than 500 candidates and Optuna can stop short (KN then runs though
+  the plan leaves it out); further groups only with more candidates than the first
+  confirmation holds; "or that break a constraint" only with constraints. The interface's
+  test checks each shown caveat against its case.
+- A deterministic domain (`system_dynamics`) runs one replication, so its count is
+  scenarios × 1, not spec 1's default of 30.
+- The fixture adds a system dynamics model, KN after Optuna stops short, KN with
+  constraints, in a sketch and with one candidate, few feasible candidates, and budgets of
+  500 and 501.
+
 ## Consequences
 
 - The figure on the screen is exact about what it says (the plan), and the sentence under it

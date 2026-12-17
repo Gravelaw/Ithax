@@ -21,6 +21,7 @@ from typing import Any
 
 from dummy_adapters import SearchAdapter
 
+from ithax.engines.system_dynamics.adapter import PysdAdapter
 from ithax.files import atomic_write
 from ithax.model.loading import load_document
 from ithax.model.migration import FORMAT_VERSION
@@ -48,6 +49,12 @@ def stage_of(workdir: Path) -> str:
     return "plain"
 
 
+def count(runs: dict[str, int], model: Model, experiment_id: str | None, workdir: Path) -> None:
+    """Adds one evaluation's replications, of every scenario it runs, to its stage."""
+    [experiment] = [item for item in model.experiments if item.id == experiment_id]
+    runs[stage_of(workdir)] += experiment.replications * len(experiment.scenarios)
+
+
 class Counting(SearchAdapter):
     """``SearchAdapter`` that adds up the replications of every evaluation it translates,
     by stage."""
@@ -57,8 +64,19 @@ class Counting(SearchAdapter):
         self.runs = dict.fromkeys(STAGES, 0)
 
     def translate(self, model: Model, experiment_id: str | None, workdir: Path) -> None:
-        [experiment] = [item for item in model.experiments if item.id == experiment_id]
-        self.runs[stage_of(workdir)] += experiment.replications * len(experiment.scenarios)
+        count(self.runs, model, experiment_id, workdir)
+        super().translate(model, experiment_id, workdir)
+
+
+class CountingPysd(PysdAdapter):
+    """The system dynamics adapter, counted the same way (review r635e: a deterministic
+    domain runs one replication, not spec 1's 30)."""
+
+    def __init__(self) -> None:
+        self.runs = dict.fromkeys(STAGES, 0)
+
+    def translate(self, model: Model, experiment_id: str | None, workdir: Path) -> None:
+        count(self.runs, model, experiment_id, workdir)
         super().translate(model, experiment_id, workdir)
 
 
@@ -75,8 +93,26 @@ def shop(recipe: str, *, high: int = 5, value: int = 1, **search: Any) -> dict[s
     return found
 
 
-def constrained(found: dict[str, Any]) -> dict[str, Any]:
-    found["constraints"] = [{"id": "busy", "metric": "till.utilization", "op": ">=", "value": 0.2}]
+def constrained(found: dict[str, Any], limit: float = 0.2) -> dict[str, Any]:
+    """Utilization at least ``limit``: with ``bowl``, tills up to 1 / ``limit`` feasible."""
+    found["constraints"] = [
+        {"id": "busy", "metric": "till.utilization", "op": ">=", "value": limit}
+    ]
+    return found
+
+
+def lean(found: dict[str, Any]) -> dict[str, Any]:
+    """Two replications at each stage, so that hundreds of candidates stay fast."""
+    found["experiments"][0]["replications"] = 2
+    found["experiments"][0]["search"]["replications"] = 2
+    return found
+
+
+def drug_infusion() -> dict[str, Any]:
+    """A system dynamics model: one replication, whatever spec 1's default."""
+    found: dict[str, Any] = json.loads(
+        (ROOT / "templates" / "drug_infusion" / "model.json").read_text(encoding="utf-8")
+    )
     return found
 
 
@@ -110,10 +146,10 @@ def mixed() -> dict[str, Any]:
     return found
 
 
-def bigger_mixed() -> dict[str, Any]:
-    """The same two settings with a budget of 30: Optuna runs 2 of the 30 planned."""
+def bigger_mixed(budget: int = 30, **search: Any) -> dict[str, Any]:
+    """The same two settings with a larger budget: Optuna runs 2 of those planned."""
     found = mixed()
-    found["experiments"][0]["search"]["budget"] = 30
+    found["experiments"][0]["search"].update({"budget": budget, **search})
     return found
 
 
@@ -139,6 +175,16 @@ CASES: dict[str, dict[str, Any]] = {
     "kn to its cap": shop("flat", high=2, budget=50, indifference_zone="0.01 s"),
     "late, many groups": constrained(shop("late", high=15, budget=15)),
     "optuna far short": bigger_mixed(),
+    # Review r635e: a deterministic domain, KN out of the plan for a budget over 500 but run
+    # when Optuna stops short, the rule of KN at its edges, and few feasible candidates.
+    "system dynamics": drug_infusion(),
+    "kn after optuna stops short": bigger_mixed(600, **KN),
+    "kn with constraints": constrained(shop("bowl", budget=50, **KN)),
+    "kn in a sketch": sketch(shop("bowl", budget=50, **KN)),
+    "kn with one candidate": shop("bowl", high=1, budget=50, **KN),
+    "few feasible": constrained(shop("bowl", budget=10), limit=0.5),
+    "budget 500": lean(shop("bowl", high=500, budget=500, **KN)),
+    "budget 501": lean(shop("bowl", high=501, budget=501, **KN)),
 }
 
 
@@ -169,7 +215,9 @@ def plan(model: Model) -> dict[str, int]:
 
 
 def service_runs(model: Model, workdir: Path) -> dict[str, int]:
-    adapter = Counting()
+    adapter: Counting | CountingPysd = (
+        CountingPysd() if model.domain == "system_dynamics" else Counting()
+    )
     outcome = run_experiment(adapter, model, "base", workdir)
     assert outcome.state == "done", outcome
     return adapter.runs
@@ -204,7 +252,7 @@ def test_the_run_counts_fixture_is_what_the_service_runs(tmp_path: Path) -> None
 
 
 def test_the_cases_are_the_reviewers_list() -> None:
-    assert len(CASES) == 16
+    assert len(CASES) == 24
     assert all(name in CASES for name in ("kn optuna", "optuna stops early", "nan candidate"))
 
 

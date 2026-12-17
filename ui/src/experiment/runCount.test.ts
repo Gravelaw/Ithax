@@ -99,6 +99,8 @@ describe("searchPlanOf, from the rules of ithax.runs.search", () => {
       confirmation: "top_three",
       confirmed: 4,
       selection: 0,
+      constrained: false,
+      knIfShort: false,
     });
     expect(count(model, experiment)).toBe(170);
     // Review r635b: as many combinations as the budget still runs them all.
@@ -272,6 +274,8 @@ describe("the words", () => {
     confirmation: "top_three",
     confirmed: 4,
     selection: 0,
+    constrained: false,
+    knIfShort: false,
     ...change,
   });
 
@@ -285,8 +289,20 @@ describe("the words", () => {
     expect(planText(count, plan({}), 8)).toBe("Planned: 1,240 runs, up to 8 at a time");
     expect(caveatText(caveatsOf(plan({})))).toBe(
       "The confirmation can add groups of 3; Optuna can stop sooner when settings repeat; " +
-        "settings with no value for the objective, or that break a constraint, are not run again.",
+        "settings with no value for the objective are not run again.",
     );
+    // Review r635e: the constraint clause only with constraints, KN past 500 settings only
+    // when Optuna can stop short, and more groups only past the first confirmation.
+    expect(caveatsOf(plan({ constrained: true })).at(-1)?.text).toBe(
+      "settings with no value for the objective, or that break a constraint, are not run again",
+    );
+    expect(caveatsOf(plan({ knIfShort: true }))[0]?.text).toBe(
+      "KN can run if the search finds 500 settings or fewer",
+    );
+    const fourOnly = plan({ candidates: 4, exhaustive: true, combinations: 4 });
+    expect(caveatsOf(fourOnly).map((caveat) => caveat.text)).toEqual([
+      "settings with no value for the objective are not run again",
+    ]);
     const one = { ...count, scenarios: 1 };
     const kn = plan({ combinations: null, confirmation: "kn", confirmed: 2, selection: 500 });
     expect(searchText(one, kn)).toBe(
@@ -299,7 +315,7 @@ describe("the words", () => {
       "KN confirms only the baseline when it chooses it",
       "the confirmation can add groups of 3",
       "Optuna can stop sooner when settings repeat",
-      "settings with no value for the objective, or that break a constraint, are not run again",
+      "settings with no value for the objective are not run again",
     ]);
     // KN's cap is 10 × the search's repeat runs past 100 of them (ranking.KN_REPLICATION_CAP).
     expect(caveatsOf({ ...kn, replications: 150 })[0]?.text).toBe(
@@ -396,6 +412,28 @@ describe("the service's plan and runs for the reviewers' cases (tests/fixtures/r
     }
   });
 
+  it.each(cases)("$case: every caveat shown can apply", ({ model, experiment, plan }) => {
+    // Review r635e: no caveat that cannot apply to its case.
+    const figure = shown(model, experiment);
+    const found = model.experiments?.find((item) => item.id === experiment);
+    const search = (found?.search ?? {}) as Record<string, unknown>;
+    const constrained = Array.isArray(model.constraints) && model.constraints.length > 0;
+    for (const { text } of figure.caveats) {
+      if (text.startsWith("KN can run more") || text.startsWith("KN confirms")) {
+        expect(plan.selection, text).toBeGreaterThan(0);
+      }
+      if (text.startsWith("KN can run if")) {
+        expect(search.indifference_zone !== undefined && !constrained, text).toBe(true);
+        expect(figure.plan?.candidates, text).toBeGreaterThan(500);
+      }
+      if (text.includes("break a constraint")) expect(constrained, text).toBe(true);
+      if (text.startsWith("the confirmation can add")) {
+        expect(figure.plan?.candidates, text).toBeGreaterThan(figure.plan?.confirmed ?? 0);
+      }
+      if (text.startsWith("Optuna")) expect(figure.plan?.exhaustive, text).toBe(false);
+    }
+  });
+
   it("holds the reviewers' cases, with runs both short of and past the plan", () => {
     expect(cases.map((item) => item.case)).toEqual([
       "plain",
@@ -414,6 +452,14 @@ describe("the service's plan and runs for the reviewers' cases (tests/fixtures/r
       "kn to its cap",
       "late, many groups",
       "optuna far short",
+      "system dynamics",
+      "kn after optuna stops short",
+      "kn with constraints",
+      "kn in a sketch",
+      "kn with one candidate",
+      "few feasible",
+      "budget 500",
+      "budget 501",
     ]);
     const total = (stages: Stages) =>
       stages.search + stages.selection + stages.confirmation + stages.plain;
