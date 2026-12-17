@@ -2,7 +2,7 @@
 
 Nov 5, 2026 · @Akshay
 
-> Version 0.6 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 0.7 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 ## Purpose
 
@@ -50,7 +50,7 @@ One correction to the plan as stated. The governing equations are indeed publish
 
 ## Product principles
 
-Six rules bind every later spec. A spec that breaks one needs a stated reason.
+Seven rules bind every later spec. A spec that breaks one needs a stated reason.
 
 1. **Wrap engines; do not write solvers.** The product's own code is interface, translation and orchestration.
 2. **The model file is the product's core.** The interface, the engines and any AI assistant all read and write the same documented format.
@@ -58,6 +58,7 @@ Six rules bind every later spec. A spec that breaks one needs a stated reason.
 4. **Say what level of answer the user is getting.** A coarse laptop result is labelled as coarse, never presented as final. Every exported result carries the same label, so it survives leaving the app.
 5. **No engine ships without benchmarks.** Each adapter passes a set of problems with known answers before users see it.
 6. **Works offline.** Core modelling and solving need no internet connection after installation; the installer itself may be downloaded.
+7. **Answer first, in the user's words.** Every result opens with a sentence that answers the model's question. The interface speaks the words of its screens: no file-format word, JSON pointer, error code or spec reference in its main text. A required setting the user has not filled yet is shown as something to fill in, not as an error, until the user tries to run, though the service still reports it (owner decision #600, with its limits: a branch route with no weight stays an error); and a form that sets up a search or an objective saves nothing until it is complete. The API and MCP keep their exact messages and codes (product review of 2026-12-17, whose recommendations the owner accepted; `docs/decisions/2026-12-17-ux-redesigns.md`).
 
 ## Platform and hardware
 
@@ -137,7 +138,7 @@ Six measures (owner decision B2, 2026-11-13). They have no numeric targets: the 
 | --- | --- | --- |
 | Functionality and flow of the application | Agent walkthroughs in assigned roles, such as a student and a business analyst, as a gate in every phase (C1); one or two people at v0.1.0 (C2); three outside testers timed to a first template run, following `docs/research/usability.md`, in Phase 3 (C3) | The tester script; a fresh install of the Linux package reaching the coffee shop template's first result in 13.3 s in a clean container (M11, `pytest -m package`) |
 | Correctness of simulation and optimization results against open datasets and published benchmarks | `pytest -m benchmark` in CI, with cases from sources such as OR-Library, MIPLIB, Netlib, textbook queueing cases and Kaggle data under reusable licences | Every Phase 1 benchmark passes (34 at M13) |
-| Cognitive load on the user | Agent walkthroughs in assigned roles (C1) | None recorded yet |
+| Cognitive load on the user | Agent walkthroughs in assigned roles (C1), which record four counts from M21c: the clicks and typed fields from Home to a first result of the user's own numbers; the format or statistics words on screen without an explanation, against a fixed word list; the error codes shown on the path "build a source, a server and a sink"; and, per template, whether the headline answers the template's question | None recorded yet. An informal agent reading on 2026-12-17: 3 errors in 6 messages on the three-block path; the headline answered the question on 2 of the 7 simulation templates |
 | MCP parity: what a user does in the interface can be done through MCP | A parity test for each feature, and a trial with a different assistant in every phase (C6) | An assistant built and ran each of the ten templates' problems through MCP (M10, `docs/research/mcp/`) |
 | Speed and responsiveness of the application | `pytest -m perf` and `docs/research/perf-M*.md` | Service ready in 1.4 s (M6); selecting a block on a 200-component canvas at most 36 ms (M9) |
 | Speed and parallelism of simulation and optimization runs | Timed runs of the templates on capped cores and memory, recorded in `docs/research/performance.md` | The ten templates on 4 cores within 8 GiB: 20 runs in 37.2 s (M10) |
@@ -184,6 +185,7 @@ The background for this brief is in the research brief, "Low-Code Simulation, Mo
 
 ## Changes in this version
 
+- 2026-12-17, the product review's redesigns (`docs/decisions/2026-12-17-ux-redesigns.md`): "Product principles" adds principle 7, answer first and in the user's words; "Success measures" says what the walkthroughs count for cognitive load, with the first informal reading. Version 0.7.
 - 2026-12-17, stale sentences (replan, spec drift): "Licence and community" and "Risks and open items" send a new record to `docs/decisions/`, since `docs/DECISIONS.md` is frozen (#244); the open items for the Phase 3 order and the engine research are ticked (#315, #121). Version 0.6.
 - 2026-12-04, owner decision #315 (#121): Phase 3's order points to spec 6's placeholder milestones and backlog, in place of the annex letter order (`docs/decisions/2026-12-04-phase-3-milestones.md`).
 
