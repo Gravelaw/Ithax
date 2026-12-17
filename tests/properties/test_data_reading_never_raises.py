@@ -32,6 +32,7 @@ from ithax.model.data_files import (
     read_parquet_here,
     read_table,
 )
+from properties.profiles import examples
 from properties.strategies import HOSTILE_STRINGS, JSON_VALUES
 
 DIGEST = "0" * 64
@@ -54,7 +55,7 @@ def test_any_csv_bytes_read_as_a_table_or_e189(
 
 # Each read starts the bounded child process (about half a second), so fewer examples and
 # no per-example deadline; an abort in pyarrow ends only the child.
-@settings(max_examples=25, deadline=None)
+@settings(max_examples=examples(25, at_most=200), deadline=None)
 @given(st.binary(max_size=300))
 def test_any_parquet_bytes_read_as_a_table_or_e189(raw: bytes) -> None:
     # Bytes that end in Parquet's magic reach the footer reader, not only its first check.

@@ -8,6 +8,7 @@ are checked from the footer before any data is decoded. Every problem is ``Unrea
 
 import io
 import os
+from collections.abc import Iterator
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
 
@@ -156,8 +157,11 @@ def test_a_decimal_nan_is_refused_too() -> None:
     ],
     ids=["list", "struct", "bytes", "map"],
 )
-def test_a_column_of_another_type_refuses_the_file_at_the_column(column: pa.Array) -> None:
-    problem = refused(parquet(pa.table({"ok": pa.array([1, 2]), "odd": column})))
+@pytest.mark.parametrize("here", [False, True], ids=["child", "here"])
+def test_a_column_of_another_type_refuses_the_file_at_the_column(
+    column: pa.Array, here: bool
+) -> None:
+    problem = refused(parquet(pa.table({"ok": pa.array([1, 2]), "odd": column})), here=here)
     assert "Column 'odd'" in problem.message
 
 
@@ -227,6 +231,48 @@ def test_a_file_whose_data_cannot_be_decoded_is_e189() -> None:
         assert problem.message and problem.hint
     else:
         assert table.format == "parquet"
+
+
+def test_an_error_while_the_data_is_decoded_is_e189(monkeypatch: pytest.MonkeyPatch) -> None:
+    raw = parquet(pa.table({"x": pa.array([1.0, 2.0])}))
+
+    def failing(*_args: object, **_kwargs: object) -> Iterator[pa.RecordBatch]:
+        raise OSError("a damaged page")
+        yield  # a generator, as pyarrow's is
+
+    monkeypatch.setattr(pq.ParquetFile, "iter_batches", failing)
+    assert refused(raw, here=True).message == "The file cannot be read as Parquet."
+
+
+def test_a_footer_whose_column_chunks_cannot_be_read_is_e189(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    raw = parquet(pa.table({"x": pa.array([1.0, 2.0])}))
+    real = pq.ParquetFile.metadata
+
+    class Broken:
+        """The file's metadata, but its row groups cannot be read."""
+
+        def __init__(self, metadata: pq.FileMetaData) -> None:
+            self.metadata = metadata
+
+        def __getattr__(self, name: str) -> object:
+            return getattr(self.metadata, name)
+
+        def row_group(self, _index: int) -> None:
+            raise OSError("a damaged column chunk")
+
+    assert isinstance(real, property) and real.fget is not None
+    getter = real.fget
+    monkeypatch.setattr(pq.ParquetFile, "metadata", property(lambda self: Broken(getter(self))))
+    assert refused(raw, here=True).message == "The file cannot be read as Parquet."
+
+
+def test_a_dictionary_of_numbers_counts_its_width_once_per_record() -> None:
+    # pyarrow decodes only the text columns named in `read_dictionary` as dictionaries, but
+    # the count holds for any dictionary: three records of an 8-byte value, and the indices.
+    column = pa.array([5, 7, 5]).dictionary_encode()
+    assert data_files._cell_bytes(column) == 3 * 8 + column.indices.nbytes
 
 
 def test_a_workbook_s_sheet_or_a_csv_s_options_are_not_for_parquet() -> None:

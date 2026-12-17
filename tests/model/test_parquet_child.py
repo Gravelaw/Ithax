@@ -196,3 +196,12 @@ def test_any_bytes_changed_in_a_valid_file_read_as_a_table_or_e189(
         read_table(bytes(raw), "parquet")
     except UnreadableData as unreadable:
         assert unreadable.message and unreadable.hint
+
+
+def test_the_child_limits_its_address_space(monkeypatch: pytest.MonkeyPatch) -> None:
+    import resource
+
+    calls: list[tuple[int, tuple[int, int]]] = []
+    monkeypatch.setattr(resource, "setrlimit", lambda kind, limits: calls.append((kind, limits)))
+    parquet_child.limit_memory(2**31)
+    assert calls == [(resource.RLIMIT_AS, (2**31, 2**31))]
