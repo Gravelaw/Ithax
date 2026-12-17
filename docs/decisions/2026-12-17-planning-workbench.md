@@ -68,6 +68,9 @@ scheduling domain show which constructs are really missing; routing and forecast
 - The planning spec (the note calls it "spec 8"; whether it is a new spec or an annex of
   spec 2 is settled in M30) is written with research notes, a council and owner decisions,
   as specs 5 to 7 were. No spec changes in this PR.
+- Tracking: M30 to M34 are GitHub milestones, and their issues carry the label
+  `phase:2-planning`: after Phase 2's M29 and before Phase 3, so neither `phase:2` nor
+  `phase:3` fits. The inventory calculators' issue is M24's and carries `phase:2`.
 - Sizes are the note's estimates, taken from the size of M20, and are not measured. The
   Gantt view and the route plot are the least certain parts; M31's row lets the Gantt view
   move to a row of its own.

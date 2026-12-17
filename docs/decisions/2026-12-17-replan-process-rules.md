@@ -48,11 +48,11 @@ F6, F7, F10, F12, F13 and "Process improvements") found:
    "MCP and API only until #n". The feature template carries the line.
 7. **A documents-only PR** that changes no rule, spec behaviour, milestone or decision is
    ready on green CI and one review, with at most two rounds; a later finding becomes a
-   follow-up issue (default applied). It keeps three of the merge-readiness checks (P19):
-   every check run green for the head SHA, one review (Codex's or Claude's) that refers to
-   that head SHA, and no unresolved thread. It drops a second reviewer and any round past
-   the second: a third-round finding is filed as an issue and its thread resolved with the
-   issue's number.
+   follow-up issue (default applied). It keeps every merge-readiness check (P19): every
+   check run green for the head SHA, one review (Codex's or Claude's) that refers to that
+   head SHA, no unresolved thread, the base `main`, not a draft, and no push after the
+   checks were read. It drops only a second reviewer and any round past the second: a
+   third-round finding is filed as an issue and its thread resolved with the issue's number.
 8. **The owner samples the judge:** one verdict in five is linked in each digest (default
    applied).
 9. **Wording corrected:** the guide names `docs/decisions/` where it named `DECISIONS.md`,

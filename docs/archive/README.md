@@ -25,7 +25,7 @@ specs and `docs/decisions/` are.
 
 | File | Why it stays |
 | --- | --- |
-| `docs/release/v0.1.0.md`, `docs/release/v0.1.0-owner-checks.md` | The plan's default is that v0.1.0 is not tagged, but #102 and #103 are the owner's and are open. Archive them when the owner decides |
+| `docs/release/v0.1.0.md`, `docs/release/v0.1.0-owner-checks.md` | v0.1.0 is to be tagged at `release/0.1` a9944f7 (#103; the orchestrating session prepares it and the owner publishes it, `docs/decisions/2026-12-17-replan-releases.md`), and #102's checks are still open. The files stay until the release is published |
 | `docs/release/phase-2-walkthrough.md` | The owner's guide to M18 to M20. The guide's Beta and M29 rows name it as the walkthrough script, and #601 rewrites it |
 | `docs/research/spec-5-chrono.md` and its trial | MuJoCo replaced Project Chrono (#231), but the note is the evidence that decision cites, and `.github/workflows/spec5-trials.yml` still runs its trial |
 | `docs/research/phase-1-review.md` | Read by `tests/test_phase_1_review.py` and `tests/test_phase_2_milestones.py` |

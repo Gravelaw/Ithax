@@ -30,7 +30,8 @@ on it (F8).
 **M23h**, after M23 and before M23a, with these gates (the guide's row):
 
 - the decode worker: every third-party decoder of an outside file in a short-lived child
-  with an address-space limit and a deadline, for data imports, run-table reads and remote
+  with a memory limit (on its data segment, as #539's `run_child` sets it, not on its
+  address space) and a deadline, for data imports, run-table reads and remote
   results; a death or a breach is one refused request with an issue code;
 - the `.xlsx` scan counted in rows and cells;
 - the run table's row and decoded-byte limit, read from the footer;
