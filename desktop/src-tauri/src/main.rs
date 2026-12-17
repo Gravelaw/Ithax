@@ -5,8 +5,11 @@
 //! the launcher (`launcher::run`), which finds or starts the service, and the window then
 //! loads `http://127.0.0.1:<port>/v1/ui/#token=<token>`, so the interface's origin is the
 //! service's own, as in a browser. The webview loads nothing else: navigation outside that
-//! origin and new windows are refused, no capability is granted (no command, no plugin) and
-//! the web inspector is off in a release build. Closing the window ends the shell only; the
+//! origin and new windows are refused, and the web inspector is off in a release build. One
+//! plugin is registered, the dialog plugin, and one capability is granted once the address
+//! is known: its open dialog (`dialog:allow-open`), to the window `main` and the interface's
+//! exact origin only, for the folder picker of "Open a project folder" (#271,
+//! `docs/research/m21-desktop-shell.md`). Closing the window ends the shell only; the
 //! service keeps its own lifetime (spec 3 "Lifetime").
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -17,8 +20,9 @@ use std::ffi::{OsStr, OsString};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
+use tauri::ipc::CapabilityBuilder;
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
-use tauri::{Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 /// The interface's address, once the launcher has printed it.
 type Interface = Arc<Mutex<Option<Url>>>;
@@ -37,6 +41,7 @@ fn main() {
     let interface: Interface = Arc::new(Mutex::new(None));
     let page_loaded: PageLoaded = Arc::new((Mutex::new(false), Condvar::new()));
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
             let allowed = interface.clone();
             let loaded = page_loaded.clone();
@@ -86,6 +91,7 @@ fn open_interface(
         if let Ok(mut known) = interface.lock() {
             *known = Some(url.clone());
         }
+        grant_picker(window, &url)?;
         window
             .navigate(url)
             .map_err(|error| format!("The interface could not be opened ({error})."))
@@ -93,6 +99,18 @@ fn open_interface(
     if let Err(reason) = shown {
         show_failure(window, page_loaded, &reason);
     }
+}
+
+/// Grants the folder picker to the interface's origin in the window `main`, and nothing else.
+fn grant_picker(window: &WebviewWindow, interface: &Url) -> Result<(), String> {
+    let capability = CapabilityBuilder::new("interface-folder-picker")
+        .window("main")
+        .remote(launcher::picker_origin(interface))
+        .permission(launcher::PICKER_PERMISSION);
+    window
+        .app_handle()
+        .add_capability(capability)
+        .map_err(|error| format!("The folder picker could not be granted ({error})."))
 }
 
 /// Puts `reason` on the shell's own page, under "The engine service did not start", once

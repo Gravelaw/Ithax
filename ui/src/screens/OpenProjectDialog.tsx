@@ -1,13 +1,15 @@
 /**
  * "Open a project folder" (`docs/design/flows.md` "Shared start" step 4; spec 3
- * `POST /v1/projects/open`). The folder is typed as a full path: the desktop shell's folder
- * picker comes with the shell (M11). The service checks the path; its issues are shown.
+ * `POST /v1/projects/open`). The folder is typed as a full path, or, in the desktop shell,
+ * chosen with its native folder picker ("Choose folder…", #271). The service checks the
+ * path; its issues are shown.
  * While Open is pending the dialog sends nothing more and cannot be dismissed, and once it
  * is gone it reports nothing (review of PR #44).
  */
 import { type FormEvent, useState } from "react";
 import type { ApiResult } from "../api/client";
 import type { Project } from "../api/types";
+import { type PickFolder, shellPicker } from "../app/folderPicker";
 import type { ProjectApi, RunProjects } from "../app/projectActions";
 import { Dialog } from "../components/Dialog";
 import { ServiceProblem } from "../components/ServiceProblem";
@@ -18,14 +20,27 @@ export function OpenProjectDialog({
   projects,
   onOpened,
   onCancel,
+  pickFolder = shellPicker(),
 }: {
   /** App's queue of project actions (review of pull request 201). */
   projects: RunProjects;
   /** Opens the project, inside the same action. */
   onOpened: (api: ProjectApi, project: Project) => Promise<void>;
   onCancel: () => void;
+  /** The shell's folder picker; `null` in a browser, where the folder is typed. */
+  pickFolder?: PickFolder | null;
 }) {
   const [path, setPath] = useState("");
+  const [pickProblem, setPickProblem] = useState(false);
+  const pick = async () => {
+    if (pickFolder === null || busy) return;
+    setPickProblem(false);
+    const chosen = await pickFolder().catch(() => {
+      if (mounted.current) setPickProblem(true);
+      return null;
+    });
+    if (chosen !== null && mounted.current) setPath(chosen);
+  };
   const { busy, run } = usePendingRequest();
   const mounted = useMounted();
   const [refused, setRefused] = useState<ApiResult<Project> | null>(null);
@@ -61,9 +76,24 @@ export function OpenProjectDialog({
             aria-describedby="open-project-hint"
           />
         </label>
+        {pickFolder === null ? null : (
+          <button
+            type="button"
+            className="secondary"
+            aria-disabled={busy ? "true" : undefined}
+            onClick={() => void pick()}
+          >
+            Choose folder…
+          </button>
+        )}
         <p id="open-project-hint" className="hint">
           The full path of a folder that holds a project.json.
         </p>
+        {pickProblem ? (
+          <p className="hint" role="status">
+            The folder picker could not open. Type the folder's path instead.
+          </p>
+        ) : null}
         <ServiceProblem result={refused} />
         <div className="dialog-actions">
           <button

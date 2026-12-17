@@ -8,7 +8,8 @@ Marker ``desktop``: excluded from ``bash scripts/check.sh`` as ``perf`` is, run 
 - the built interface, ``cd ui && npm run build`` (``ui/dist``);
 - ``tauri-driver`` (``cargo install tauri-driver --version 2.1.0 --locked``) and
   ``WebKitWebDriver`` (Debian and Ubuntu package ``webkit2gtk-driver``);
-- ``Xvfb`` (package ``xvfb``), which the test starts on a free display.
+- ``Xvfb`` (package ``xvfb``), which the test starts on a free display;
+- ``xdotool`` (package ``xdotool``), which presses Escape on the native folder picker (#271).
 
 The test drives the shell through ``tauri-driver`` with plain WebDriver calls (``http.client``),
 against a real service the shell starts through the launcher, with this Python.
@@ -155,6 +156,11 @@ class WebDriver:
         return self.call(
             "POST", f"/session/{self.session}/execute/sync", {"script": script, "args": []}
         )
+
+    def run_async(self, script: str) -> Any:
+        """Runs ``script``, which calls ``done`` with its answer."""
+        body = {"script": f"const done = arguments[arguments.length - 1]; {script}", "args": []}
+        return self.call("POST", f"/session/{self.session}/execute/async", body)
 
 
 @pytest.fixture(scope="module")
@@ -313,6 +319,39 @@ def test_the_shell_starts_the_service_and_reaches_home(display: str, tmp_path: P
                 time.sleep(0.1)
             # The token was never on a command line: it travelled on the launcher's pipe.
             assert not any(info.token.encode() in line for line in command_lines())
+
+            # The folder picker (#271): offered in "Open a project folder", and the open
+            # dialog is all the page is granted; the plugin's other commands are refused.
+            for command in ("plugin:dialog|message", "plugin:dialog|save"):
+                answer = web.run_async(
+                    f"window.__TAURI_INTERNALS__.invoke('{command}', {{ message: 'x' }})"
+                    ".then(() => done('allowed'), (error) => done(String(error)));"
+                )
+                assert answer != "allowed" and "not allowed" in answer, (command, answer)
+            web.click(web.find("//button[normalize-space()='Open a project folder']"))
+            web.find("//button[normalize-space()='Choose folder…']", timeout_s=5)
+            web.click(web.find("//button[normalize-space()='Cancel']"))
+            # The open dialog itself is granted: it opens (a native window WebDriver cannot
+            # reach), Escape cancels it, and the page is told no folder was chosen.
+            web.run(
+                "window.__picked = 'waiting';"
+                "window.__TAURI_INTERNALS__.invoke('plugin:dialog|open',"
+                " { options: { directory: true } })"
+                ".then((chosen) => { window.__picked = String(chosen); },"
+                " (error) => { window.__picked = 'refused: ' + String(error); });"
+            )
+            picked = "waiting"
+            deadline = time.monotonic() + 10
+            while picked == "waiting":
+                assert time.monotonic() < deadline, "the folder picker did not answer"
+                subprocess.run(
+                    [program("xdotool"), "key", "Escape"],
+                    env={**os.environ, "DISPLAY": display},
+                    check=False,
+                )
+                time.sleep(0.5)  # sleep: the dialog takes a moment to map before a key reaches it
+                picked = web.run("return window.__picked;")
+            assert picked == "null", picked
 
             # Nothing outside the interface's origin loads, and no window opens.
             # Each script returns before its navigation is asked for, so that WebKitWebDriver

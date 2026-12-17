@@ -73,7 +73,7 @@ export function packageAuthors(
   return copyrightHolder(text) ?? "not given";
 }
 
-const LICENCE_FILE = /^(licen[cs]e|copying)(\.(md|txt))?$/i;
+const LICENCE_FILE = /^(licen[cs]e|copying)(-[a-z0-9.-]+)?(\.(md|txt))?$/i;
 const NOTICE_FILE = /^notice(\.(md|txt))?$/i;
 
 /** The folder of the npm package a module id belongs to, or `null` for the app's own code. */
@@ -97,11 +97,15 @@ export function readPackage(root: string): BundledPackage {
     contributors?: Person[];
     maintainers?: Person[];
   };
-  const file = readdirSync(root).find((name) => LICENCE_FILE.test(name));
-  if (file === undefined) {
+  // A package under a choice of licences may ship each text in its own file
+  // (`LICENSE-MIT`, `LICENSE-APACHE-2.0`); every one is shipped, in name order.
+  const files = readdirSync(root)
+    .filter((name) => LICENCE_FILE.test(name))
+    .sort();
+  if (files.length === 0) {
     throw new Error(`${manifest.name} has no licence file to ship with the interface`);
   }
-  const parts = [readFileSync(join(root, file), "utf8").trim()];
+  const parts = files.map((file) => readFileSync(join(root, file), "utf8").trim());
   const notice = readdirSync(root).find((name) => NOTICE_FILE.test(name));
   if (notice !== undefined) parts.push(readFileSync(join(root, notice), "utf8").trim());
   // The licences of embedded subcomponents that the licence points to (ECharts embeds d3

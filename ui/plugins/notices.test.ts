@@ -48,6 +48,18 @@ describe("the notices plugin", () => {
     expect(readPackage(bare).license).toBe("UNKNOWN");
   });
 
+  it("ships every licence of a package offered under a choice of them (#271)", () => {
+    const root = mkdtempSync(join(tmpdir(), "notices-"));
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({ name: "@t/api", version: "2.12.5", license: "Apache-2.0 OR MIT" }),
+    );
+    writeFileSync(join(root, "LICENSE-MIT"), "MIT License\n");
+    writeFileSync(join(root, "LICENSE-APACHE-2.0"), "Apache License\n");
+    writeFileSync(join(root, "LICENSE.spdx"), "SPDXVersion: SPDX-2.1\n");
+    expect(readPackage(root).text).toBe("Apache License\n\nMIT License");
+  });
+
   it("ships a package's NOTICE file after its licence (Apache-2.0, section 4(d))", () => {
     const root = mkdtempSync(join(tmpdir(), "notices-"));
     writeFileSync(

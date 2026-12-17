@@ -138,6 +138,24 @@ pub fn may_load(target: &Url, interface: Option<&Url>) -> bool {
     }
 }
 
+/// The one permission the interface is granted: the dialog plugin's open dialog, which the
+/// interface uses as a folder picker for "Open a project folder" (#271).
+pub const PICKER_PERMISSION: &str = "dialog:allow-open";
+
+/// The remote pages the folder picker is granted to: the interface's origin exactly (scheme,
+/// host and port), every path under it, as a capability's `remote.urls` pattern (#271).
+pub fn picker_origin(interface: &Url) -> String {
+    let port = interface
+        .port_or_known_default()
+        .map(|port| format!(":{port}"))
+        .unwrap_or_default();
+    format!(
+        "{}://{}{port}/*",
+        interface.scheme(),
+        interface.host_str().unwrap_or("")
+    )
+}
+
 fn is_own_page(target: &Url) -> bool {
     match target.scheme() {
         "tauri" => target.host_str() == Some("localhost"),
@@ -149,6 +167,13 @@ fn is_own_page(target: &Url) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_picker_is_granted_to_the_interface_s_origin_only() {
+        let interface = Url::parse("http://127.0.0.1:43123/v1/ui/#token=abc").unwrap();
+        assert_eq!(picker_origin(&interface), "http://127.0.0.1:43123/*");
+        assert_eq!(PICKER_PERMISSION, "dialog:allow-open");
+    }
 
     fn strings(values: &[&str]) -> Vec<OsString> {
         values.iter().map(OsString::from).collect()
