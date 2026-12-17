@@ -44,7 +44,7 @@ per domain and a read-only outline for a domain without one, and asks eight ques
 
 ## Consequences
 
-- Spec 3 version 1.33: "Screens", the new "Domains the interface opens", "Canvas
+- Spec 3 version 1.34: "Screens", the new "Domains the interface opens", "Canvas
   behaviour" (Notations, Views, Positions, the general Add, Connect, Delete, Rename and
   References, "System dynamics models", "Agent models", "A domain the Canvas cannot
   draw"), the stepped fields of the Experiment screen, `/time_unit` in "Model edits",
