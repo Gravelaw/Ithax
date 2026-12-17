@@ -2,7 +2,7 @@
  * The Data screen (spec 3 "Screens" 3; `docs/design/flows.md` B5b to B7b;
  * `docs/design/wireframes/03-data.svg`).
  *
- * - **Files.** Import a CSV or Excel file (`POST .../data`, multipart), list them
+ * - **Files.** Import a CSV, Excel or Parquet file (`POST .../data`, multipart), list them
  *   (`GET .../data`) and remove one (`DELETE .../data/{file}`). A number column's time unit
  *   is chosen in the columns table; choosing one changes it in the column index
  *   (`PATCH .../data/{file}`; issue 261), the file not imported again, and the change can
@@ -371,13 +371,25 @@ function DataParts({
     [session, offer.keep, offer.listed, offer.drop, undoUnit.listed, ownImports.keep],
   );
 
+  // How far the file being sent has gone (issue 117): a bar while its bytes are sent, then
+  // "Reading the file…" until the service answers.
+  const [sending, setSending] = useState<Sending | null>(null);
+  const progressOf = (picked: File) => {
+    setSending({ name: picked.name, sent: 0, total: picked.size });
+    return (sent: number, total: number) => setSending({ name: picked.name, sent, total });
+  };
+
   const importPicked = (event: ChangeEvent<HTMLInputElement>) => {
     const picked = event.target.files?.[0];
     event.target.value = "";
     if (picked === undefined) return;
+    const progress = progressOf(picked);
     void act(
-      () => client.importData(pid, picked, picked.name),
-      (result) => imported(result, picked, {}),
+      () => client.importData(pid, picked, picked.name, undefined, {}, progress),
+      (result) => {
+        setSending(null);
+        imported(result, picked, {});
+      },
     );
   };
 
@@ -419,15 +431,19 @@ function DataParts({
       ownImports.get(name)?.picked === picked
         ? files?.find((item) => item.name === name)
         : undefined;
+    const progress = progressOf(picked);
     void act(
       async () => {
-        const read = await client.importData(pid, picked, picked.name, undefined, readAs);
+        const read = await client.importData(pid, picked, picked.name, undefined, readAs, progress);
         const units = read.kind === "ok" && before ? keptUnits(before, read.data) : null;
         const again =
-          units === null ? null : await client.importData(pid, picked, picked.name, units, readAs);
+          units === null
+            ? null
+            : await client.importData(pid, picked, picked.name, units, readAs, progress);
         return { read, again };
       },
       ({ read, again }) => {
+        setSending(null);
         imported(read, picked, readAs);
         if (
           read.kind === "ok" &&
@@ -521,7 +537,7 @@ function DataParts({
           id={inputId}
           type="file"
           className="file-input"
-          accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          accept=".csv,.xlsx,.parquet,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           disabled={pending.busy}
           onChange={importPicked}
         />
@@ -531,12 +547,16 @@ function DataParts({
           aria-disabled={pending.busy || undefined}
         >
           <UploadSimpleIcon aria-hidden="true" size={16} />
-          Import CSV or Excel
+          Import CSV, Excel or Parquet
         </label>
         {pending.busy ? (
-          <p className="hint" role="status">
-            Waiting for the service…
-          </p>
+          sending === null ? (
+            <p className="hint" role="status">
+              Waiting for the service…
+            </p>
+          ) : (
+            <SendingState sending={sending} />
+          )
         ) : null}
         <ServiceProblem result={listProblem} />
         {files !== null && files.length === 0 ? (
@@ -630,7 +650,7 @@ function DataParts({
                 busy={pending.busy}
                 onChange={(change) => chooseReadAs(file, change)}
               />
-            ) : (
+            ) : file.format === "xlsx" ? (
               <ListedSheet
                 file={file}
                 sheets={ownImports.get(file.name)?.sheets ?? undefined}
@@ -638,7 +658,7 @@ function DataParts({
                 busy={pending.busy}
                 onChange={(change) => chooseReadAs(file, change)}
               />
-            )}
+            ) : null}
             <h3 className="heading">Preview (first rows)</h3>
             {preview === undefined ? (
               <p className="muted">
@@ -930,6 +950,43 @@ function ReadAsChoice({
 /** A unit in words, or that the column holds plain numbers. */
 function unitWordsOr(unit: string | null): string {
   return unit === null ? "no unit (plain numbers)" : unitWords(unit);
+}
+
+/** A file being sent: its name and the bytes sent of its size. */
+interface Sending {
+  name: string;
+  sent: number;
+  total: number;
+}
+
+/**
+ * A file being sent (issue 117): a progress bar with the share sent while its bytes go,
+ * then, once all are sent, that the service is reading it.
+ */
+function SendingState({ sending }: { sending: Sending }) {
+  if (sending.total > 0 && sending.sent >= sending.total) {
+    return (
+      <p className="hint" role="status">
+        Reading {sending.name}…
+      </p>
+    );
+  }
+  const share = sending.total > 0 ? Math.floor((100 * sending.sent) / sending.total) : 0;
+  // The status says what is happening once, as "Waiting for the service…" did; the share
+  // changes too often to be announced, so it stays out of it (review of PR 543).
+  return (
+    <div className="sending">
+      <progress
+        max={sending.total > 0 ? sending.total : 1}
+        value={sending.sent}
+        aria-label={`Sending ${sending.name}`}
+      />
+      <span className="hint" role="status">
+        Sending {sending.name}
+      </span>
+      <span className="hint">{share}%</span>
+    </div>
+  );
 }
 
 /** What this window's own import of a file gave, and the import it was (its hash and time). */

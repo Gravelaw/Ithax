@@ -102,10 +102,10 @@ class DataColumn:
 class DataFile:
     """One imported file of ``data/``: its name in the folder, its columns, and the
     SHA-256 of its bytes when it was imported (lower-case hexadecimal); with its format,
-    the worksheet read (``None`` for a CSV), its size in bytes, its number of records and
-    when it was imported (spec 3 ``GET .../data``). A CSV's ``encoding`` and ``delimiter``
-    are the ones it was read with (``None`` for an Excel file); an entry written before
-    they were recorded has ``None``, read as UTF-8 and a comma. A value outside
+    the worksheet read (``None`` for a CSV or a Parquet file), its size in bytes, its number
+    of records and when it was imported (spec 3 ``GET .../data``). A CSV's ``encoding`` and
+    ``delimiter`` are the ones it was read with (``None`` for an Excel or Parquet file); an
+    entry written before they were recorded has ``None``, read as UTF-8 and a comma. A value outside
     ``ENCODINGS`` or ``DELIMITERS`` is kept as written, and ``read`` refuses it (E189)."""
 
     name: str
@@ -409,7 +409,7 @@ def _entry(entry: object) -> DataFile:
         raise ValueError("not a file name")
     if form not in FORMATS:
         raise ValueError("not a format")
-    if not (sheet is None if form == "csv" else isinstance(sheet, str)):
+    if not (isinstance(sheet, str) if form == "xlsx" else sheet is None):
         raise ValueError("not a sheet")
     size = whole_in(entry["size"], 0, MAX_WHOLE)
     rows = whole_in(entry["rows"], 0, MAX_WHOLE)

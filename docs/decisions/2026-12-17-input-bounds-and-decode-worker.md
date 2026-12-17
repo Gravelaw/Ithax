@@ -59,9 +59,9 @@ client can see; it is taken because that read could end the service.
 
 ## Consequences
 
-- Spec 3 version 1.34: three new service rules; SIGHUP; the log's rotation; the import's
+- Spec 3 version 1.37: three new service rules; SIGHUP; the log's rotation; the import's
   scanned limits; the run table's read limits; five acceptance rows tagged M23h.
-- Spec 1 version 1.46: "Division of labour" (where `translate` and `collect` run); "Run
+- Spec 1 version 1.47: "Division of labour" (where `translate` and `collect` run); "Run
   folder and results" (a run folder as outside input, footer first); a `data` column's
   decode; the E189 row; one acceptance row tagged M23h.
 - The decode worker's numbers are #539's measured ones: a 4 GiB data segment with Arrow's

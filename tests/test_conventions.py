@@ -446,6 +446,9 @@ GROUP_ESCAPE_ALLOWED = {
     ("runs/remote_host.py", "_start_worker"): "the remote worker becomes its group's leader",
     # Each ssh child leads its own group, so a stop ends its proxy too (review of #481).
     ("runs/remote.py", "_start"): "an ssh child and what it starts",
+    # A decoding child leads its own group, which run_child ends with killpg on every path;
+    # it also dies with the service (PR_SET_PDEATHSIG). It is the service's child, not a run's.
+    ("model/bounded_child.py", "run_child"): "a decoding child, ended by run_child",
     # These detach the service itself from the launcher or the MCP server, so that it
     # outlives them; the service is not a run's child.
     ("launcher/launch.py", "detach_options"): "starts the service, not a run",
@@ -1042,6 +1045,41 @@ def test_tracked_venvs_finds_a_link_or_a_folder_at_any_depth() -> None:
         ".venv",
         "ui/.venv/bin/python",
     ]
+
+
+#: What git writes at the start of a line where a merge left a conflict. Built from parts, so
+#: that this file does not hold one.
+_CONFLICT_STARTS = (b"<" * 7 + b" ", b">" * 7 + b" ")
+
+
+def conflict_markers(content: bytes) -> list[int]:
+    """The numbers of the lines that start with a merge conflict marker and a space."""
+    lines = content.split(b"\n")
+    return [n for n, line in enumerate(lines, 1) if line.startswith(_CONFLICT_STARTS)]
+
+
+def test_no_tracked_file_holds_a_merge_conflict_marker() -> None:
+    """A merge of #621 committed ``docs/research/phase-2-milestones.md`` with its conflict
+    markers (review of pull request 621, third round): a document is no program, so no check
+    saw it. Every tracked file is read as bytes; a binary file has no such line."""
+    listed = subprocess.run(
+        ["git", "ls-files", "-z"], cwd=REPOSITORY, capture_output=True, check=True, timeout=60
+    ).stdout.decode("utf-8")
+    found = {}
+    for name in listed.split("\0"):
+        path = REPOSITORY / name
+        if name and path.is_file() and not path.is_symlink():
+            lines = conflict_markers(path.read_bytes())
+            if lines:
+                found[name] = lines
+    assert not found, f"resolve the merge conflicts left in: {found}"
+
+
+def test_conflict_markers_finds_both_ends_and_no_other_line() -> None:
+    ours, theirs = _CONFLICT_STARTS
+    merged = b"a\n" + ours + b"HEAD\nb\n=======\nc\n" + theirs + b"branch\nd\n"
+    assert conflict_markers(merged) == [2, 6]
+    assert conflict_markers(b"=======\n<<<<<<<<\n >>>>>>> quoted\n<<<<<<<no space\n") == []
 
 
 # --- a data file is opened at its stored name (review of PR #480) --------------------------
@@ -1732,3 +1770,78 @@ def test_the_interface_offers_a_re_read_only_below_the_service_s_file_limit() ->
     found = _UI_FILE_LIMIT.search(screen.read_text(encoding="utf-8"))
     assert found is not None, "DataScreen.tsx no longer states MAX_FILE_BYTES"
     assert int(found[1]) * 2 ** int(found[2]) == MAX_FILE_BYTES
+
+
+# A decoder of bytes a user supplies runs in a child process, and every bound of that child is
+# set in one place (fourth review of PR #539, rule 8): ``ithax.model.bounded_child``. Any other
+# module under ``src/ithax/model`` that starts a process or sets a resource limit is listed.
+CHILD_HELPER = "bounded_child.py"
+_STARTING = (
+    r"fork|forkpty|system|popen|posix_spawnp?"
+    r"|exec(l|le|lp|lpe|v|ve|vp|vpe)|spawn(l|le|lp|lpe|v|ve|vp|vpe)"
+)
+CHILD_MARKERS = re.compile(
+    r"\b(subprocess|create_subprocess_(exec|shell)|subprocess_(exec|shell)|multiprocessing"
+    r"|ProcessPoolExecutor|Popen|resource\.setrlimit|RLIMIT_\w+"
+    rf"|os\.({_STARTING})|pty\.(fork|spawn))\b"
+)
+#: A name imported from ``os`` or ``pty`` that starts a process.
+CHILD_IMPORTS = re.compile(rf"^({_STARTING}|spawn)$")
+
+
+def child_starters(source: str) -> list[int]:
+    """The lines of ``source`` that start a process or set a resource limit: a use the
+    pattern names, or an import of such a name from ``os`` or ``pty``, on however many
+    lines it is written (sixth review of PR #539)."""
+    lines = {
+        number
+        for number, line in enumerate(source.splitlines(), start=1)
+        if CHILD_MARKERS.search(line.split("#", 1)[0])
+    }
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.ImportFrom) and node.module in ("os", "pty"):
+            if any(CHILD_IMPORTS.match(alias.name) for alias in node.names):
+                lines.add(node.lineno)
+    return sorted(lines)
+
+
+def test_only_the_bounded_child_helper_starts_a_decoding_process() -> None:
+    model = Path(__file__).resolve().parents[1] / "src" / "ithax" / "model"
+    found = {
+        f"{path.name}:{line}"
+        for path in sorted(model.rglob("*.py"))
+        if path.name != CHILD_HELPER
+        for line in child_starters(path.read_text(encoding="utf-8"))
+    }
+    assert not found, f"start the child through bounded_child.run_child: {sorted(found)}"
+
+
+def test_child_starters_finds_each_form() -> None:
+    assert child_starters("import subprocess\n") == [1]
+    assert child_starters("x = 1\nresource.setrlimit(resource.RLIMIT_AS, (1, 1))\n") == [2]
+    assert child_starters("# subprocess in a comment\nos.fork()\n") == [2]
+    assert child_starters("run_child(module, [], data, limits)\n") == []
+    # Review r539e: every other way to start a process.
+    for start in (
+        "import multiprocessing",
+        "from concurrent.futures import ProcessPoolExecutor",
+        "os.posix_spawn(path, argv, env)",
+        "os.posix_spawnp(path, argv, env)",
+        "os.system(command)",
+        "os.popen(command)",
+        "os.spawnv(os.P_WAIT, path, argv)",
+        "os.execv(path, argv)",
+        "os.forkpty()",
+        "pty.spawn(argv)",
+        "await asyncio.create_subprocess_exec(*argv)",
+        "await asyncio.create_subprocess_shell(command)",
+        "from os import system",
+        "from os import execv, getpid",
+        "from pty import fork",
+    ):
+        assert child_starters(f"{start}\n") == [1], start
+    assert child_starters("from os import (\n    getpid,\n    system,\n)\n") == [1]
+    assert child_starters("await loop.subprocess_exec(factory, *argv)\n") == [1]
+    assert child_starters("await loop.subprocess_shell(factory, command)\n") == [1]
+    assert child_starters("os.getpid()\nos.environ\nfrom os import path\n") == []
+    assert child_starters("sys.executable\nsys.exec_prefix\nos.execute_later\n") == []
