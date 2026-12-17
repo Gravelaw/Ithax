@@ -411,7 +411,28 @@ export interface StartedRun {
 export type RunEvent =
   | { type: "state"; state: RunState }
   | { type: "progress"; fraction: number; message: string }
-  | { type: "metrics"; scenario: string; values: Record<string, number> };
+  | MetricsEvent
+  | CandidateEvent;
+
+/** A scenario's key numbers so far, from its finished repeat runs (issue 116). */
+export interface MetricsEvent {
+  type: "metrics";
+  scenario: string;
+  /** The scenario's finished repeat runs so far, of `of`. */
+  replications: number;
+  of: number;
+  values: Record<string, Estimate>;
+}
+
+/** A search's candidate, once its search stage has finished (issue 116). */
+export interface CandidateEvent {
+  type: "candidate";
+  index: number;
+  scenario: string | null;
+  set: Record<string, number>;
+  objective: (Estimate & { metric: string }) | null;
+  feasible: boolean;
+}
 
 /** A metric's estimate in `summary.json` (spec 1), in SI units. */
 export interface Estimate {

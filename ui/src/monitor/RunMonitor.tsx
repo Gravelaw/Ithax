@@ -9,21 +9,33 @@
  * latest progress; the view of one run is keyed by its id, so nothing of one run is shown
  * for another. The project's runs are read when the screen opens and again at each `run`
  * event of the project. One cancel at a time, its controls inert meanwhile; a refusal is
- * the service's issue. Live key numbers are not available (no Phase 1 adapter sends
- * `metrics` events), which the screen says.
+ * the service's issue. The key numbers so far come from the stream's `metrics` events,
+ * one per scenario, from finished repeat runs only, and a search's candidates from its
+ * `candidate` events (issue 116, judge decision on issue 545); a run with no repeat runs
+ * (an optimization model's) says it has none.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
-import { FINAL_STATES, type Project, type Run, type RunState } from "../api/types";
+import {
+  type CandidateEvent,
+  FINAL_STATES,
+  type MetricsEvent,
+  type Project,
+  type Run,
+  type RunState,
+} from "../api/types";
 import type { Route } from "../app/router";
 import { IssueList, LOST_CONTACT, ServiceProblem } from "../components/ServiceProblem";
 import { usePendingRequest } from "../components/usePendingRequest";
-import { whenText } from "../results/display";
+import { metricWords, rangeText, valueText, whenText } from "../results/display";
 import "../results/results.css";
 
 /** Said in place of live key numbers (AKS-138, logged fallback). */
 export const NO_LIVE_NUMBERS =
   "Live numbers are not available: this engine reports them only when the run is done.";
+
+/** Said while a run with repeat runs has finished none yet. */
+export const NUMBERS_SOON = "Key numbers appear here as repeat runs finish.";
 
 /** Said when a cancel is pressed while another awaits its answer: it is not sent. */
 export const CANCEL_WAIT = "Not sent: a cancel was waiting for its answer. Press it again.";
@@ -259,11 +271,16 @@ function RunView({
   const [lost, setLost] = useState(false);
   const [missing, setMissing] = useState<ApiResult<Run> | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [numbers, setNumbers] = useState<Record<string, MetricsEvent>>({});
+  const [candidates, setCandidates] = useState<CandidateEvent[]>([]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: "Connect again" counts an attempt, which opens the stream again
   useEffect(() => {
     let open = true;
     let final = false;
+    // A stream sends every candidate so far again: each connection starts afresh.
+    setNumbers({});
+    setCandidates([]);
     const socket = client.runEvents(rid, {
       onEvent: (event) => {
         if (!open) return;
@@ -276,6 +293,10 @@ function RunView({
             fraction: event.fraction,
             message: event.message,
           }));
+        } else if (event.type === "metrics") {
+          setNumbers((before) => ({ ...before, [event.scenario]: event }));
+        } else if (event.type === "candidate") {
+          setCandidates((before) => [...before, event]);
         }
       },
       onClose: (code) => {
@@ -362,10 +383,133 @@ function RunView({
       </div>
       {progress.state === "failed" && run?.error ? <IssueList issues={[run.error]} /> : null}
       <h3 className="subheading">Key numbers</h3>
-      <p className="live-note">{NO_LIVE_NUMBERS}</p>
-      <p className="chart-caption">
-        The averages and their likely ranges are on Results once the run is done.
-      </p>
+      <LiveNumbers
+        numbers={Object.values(numbers)}
+        going={going}
+        plan={run?.experiment_id === null}
+      />
+      {candidates.length > 0 ? <Candidates candidates={candidates} /> : null}
     </section>
+  );
+}
+
+/** Each scenario's key numbers so far, as Results shows key numbers (issue 116). */
+function LiveNumbers({
+  numbers,
+  going,
+  plan,
+}: {
+  numbers: readonly MetricsEvent[];
+  going: boolean;
+  plan: boolean;
+}) {
+  if (numbers.length === 0) {
+    return (
+      <>
+        <p className="live-note">
+          {plan ? NO_LIVE_NUMBERS : going ? NUMBERS_SOON : NO_LIVE_NUMBERS}
+        </p>
+        <p className="chart-caption">
+          The averages and their likely ranges are on Results once the run is done.
+        </p>
+      </>
+    );
+  }
+  const several = numbers.length > 1;
+  return (
+    <>
+      {numbers.map((event) => {
+        const caption = `${several ? `Option ${event.scenario}: so far` : "So far"}, from ${event.replications} of ${event.of} repeat runs`;
+        return (
+          <div key={event.scenario} className="table-wrap">
+            <table className="data-table">
+              <caption>{caption}</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Metric</th>
+                  <th scope="col">Average</th>
+                  <th scope="col">Likely range</th>
+                </tr>
+              </thead>
+              <tbody>
+                {Object.entries(event.values).map(([name, estimate]) => (
+                  <tr key={name}>
+                    <th scope="row" title={name}>
+                      {metricWords(name)}
+                    </th>
+                    <td>{valueText(name, estimate.mean, estimate.unit)}</td>
+                    <td>{rangeText(name, estimate.half_width, estimate.unit, estimate.mean)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+      })}
+      <p className="chart-caption">
+        From finished repeat runs only; they settle as more finish, and Results has the final
+        numbers.
+      </p>
+    </>
+  );
+}
+
+/** A search's candidates so far, in the order tried (issue 116). */
+function Candidates({ candidates }: { candidates: readonly CandidateEvent[] }) {
+  const scenarios = candidates.some((candidate) => candidate.scenario !== null);
+  const metric = candidates.find((candidate) => candidate.objective !== null)?.objective?.metric;
+  return (
+    <>
+      <h3 className="subheading">Settings tried so far</h3>
+      <div className="table-wrap">
+        <table className="data-table">
+          <caption className="visually-hidden">Each setting the search has tried so far</caption>
+          <thead>
+            <tr>
+              <th scope="col">Trial</th>
+              {scenarios ? <th scope="col">Option</th> : null}
+              <th scope="col">Settings</th>
+              <th scope="col">{metric === undefined ? "Goal" : metricWords(metric)}</th>
+              <th scope="col">Likely range</th>
+              <th scope="col">Within limits</th>
+            </tr>
+          </thead>
+          <tbody>
+            {candidates.map((candidate) => {
+              const objective = candidate.objective;
+              return (
+                <tr key={`${candidate.scenario ?? ""} ${candidate.index}`}>
+                  <th scope="row">
+                    {candidate.index === 0 ? "0 (starting values)" : candidate.index}
+                  </th>
+                  {scenarios ? <td className="mono">{candidate.scenario ?? ""}</td> : null}
+                  <td className="mono">
+                    {Object.entries(candidate.set)
+                      .map(([name, value]) => `${name} ${value}`)
+                      .join(", ")}
+                  </td>
+                  <td>
+                    {objective === null
+                      ? "—"
+                      : valueText(objective.metric, objective.mean, objective.unit)}
+                  </td>
+                  <td>
+                    {objective === null
+                      ? "—"
+                      : rangeText(
+                          objective.metric,
+                          objective.half_width,
+                          objective.unit,
+                          objective.mean,
+                        )}
+                  </td>
+                  <td>{candidate.feasible ? "Yes" : "No"}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }

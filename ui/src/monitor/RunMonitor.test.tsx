@@ -9,7 +9,7 @@ import type { Project } from "../api/types";
 import { LOST_CONTACT } from "../components/ServiceProblem";
 import { FakeService, type FakeSocket } from "../test/fakes";
 import { aRun, RID } from "../test/runs";
-import { CANCEL_WAIT, chooseRun, NO_LIVE_NUMBERS, RunMonitor } from "./RunMonitor";
+import { CANCEL_WAIT, chooseRun, NO_LIVE_NUMBERS, NUMBERS_SOON, RunMonitor } from "./RunMonitor";
 
 const PROJECT: Project = {
   id: "p1",
@@ -89,12 +89,11 @@ describe("which run the monitor shows", () => {
     expect(
       screen.getByText("Scenario 1 of 1, replication 12 of 30", { exact: false }),
     ).toBeVisible();
-    expect(screen.getByText(NO_LIVE_NUMBERS)).toBeVisible();
+    expect(screen.getByText(NUMBERS_SOON)).toBeVisible();
     expect(screen.getByText(/Experiment base · accepted/)).toBeVisible();
     // A readable moment, not the ISO text (#96).
     expect(screen.queryByText(/accepted 2026-/)).toBeNull();
     act(() => {
-      socket.emit({ type: "metrics", scenario: "default", values: { x: 1 } });
       socket.emit("not json");
       socket.emitRaw(new ArrayBuffer(1));
       socket.emit({ type: "progress", fraction: 1, message: "" });
@@ -104,6 +103,101 @@ describe("which run the monitor shows", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Done");
     expect(screen.queryByText(LOST_CONTACT)).toBeNull();
     expect(screen.queryByRole("button", { name: "Cancel run" })).toBeNull();
+  });
+
+  it("shows each option's key numbers so far, from n of N repeat runs (issue 116)", async () => {
+    const fake = new FakeService().answer("GET /v1/projects/p1/runs", [aRun({ state: "running" })]);
+    monitor(fake, RID);
+    const socket = await runSocket(fake);
+    const numbers = (scenario: string, replications: number, mean: number) => ({
+      type: "metrics",
+      scenario,
+      replications,
+      of: 30,
+      values: {
+        "till.wait.mean": {
+          mean,
+          half_width: replications > 1 ? 12 : null,
+          n: replications,
+          unit: "s",
+        },
+      },
+    });
+    act(() => {
+      socket.emit({ type: "state", state: "running" });
+      socket.emit(numbers("base", 1, 240));
+    });
+    const first = screen.getByRole("table", { name: "So far, from 1 of 30 repeat runs" });
+    expect(within(first).getByRole("row", { name: /till: average wait/ })).toHaveTextContent(
+      "till: average wait4 minnot defined",
+    );
+    act(() => {
+      socket.emit(numbers("base", 12, 268.1));
+      socket.emit(numbers("faster", 3, 120));
+    });
+    // With several options, each is named; a later event of an option replaces its numbers.
+    expect(
+      screen.getByRole("table", { name: "Option base: so far, from 12 of 30 repeat runs" }),
+    ).toHaveTextContent("4.47 min");
+    expect(
+      screen.getByRole("table", { name: "Option faster: so far, from 3 of 30 repeat runs" }),
+    ).toBeVisible();
+    expect(screen.queryByText(NUMBERS_SOON)).toBeNull();
+  });
+
+  it("lists a search's settings tried so far, once each after a reconnect", async () => {
+    const fake = new FakeService().answer("GET /v1/projects/p1/runs", [aRun({ state: "running" })]);
+    const { user } = monitor(fake, RID);
+    const candidate = (index: number, tills: number, feasible: boolean) => ({
+      type: "candidate",
+      index,
+      scenario: null,
+      set: { tills },
+      objective: {
+        metric: "till.wait.mean",
+        mean: 60 * (4 - tills),
+        half_width: 6,
+        n: 10,
+        unit: "s",
+      },
+      feasible,
+    });
+    let socket = await runSocket(fake);
+    act(() => {
+      socket.emit({ type: "state", state: "running" });
+      socket.emit(candidate(0, 1, true));
+      socket.emit(candidate(1, 3, false));
+      socket.serverClose(1006, "");
+    });
+    const rows = () =>
+      within(screen.getByRole("table", { name: "Each setting the search has tried so far" }))
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) => row.textContent);
+    expect(rows()).toEqual(["0 (starting values)tills 13 min± 0.1 minYes", "1tills 31 min± 0.1 minNo"]);
+    // Connected again, the stream sends every candidate so far again: each is listed once.
+    await user.click(screen.getByRole("button", { name: "Connect again" }));
+    const streams = () =>
+      fake.sockets.filter((item) => item.url.endsWith(`/v1/runs/${RID}/events`));
+    await waitFor(() => expect(streams()).toHaveLength(2));
+    socket = await runSocket(fake);
+    act(() => {
+      socket.emit({ type: "state", state: "running" });
+      socket.emit(candidate(0, 1, true));
+      socket.emit(candidate(1, 3, false));
+      socket.emit(candidate(2, 2, true));
+    });
+    expect(rows()).toHaveLength(3);
+  });
+
+  it("says an optimization model's run has no live numbers", async () => {
+    const fake = new FakeService().answer("GET /v1/projects/p1/runs", [
+      aRun({ state: "running", experiment_id: null }),
+    ]);
+    monitor(fake, RID);
+    const socket = await runSocket(fake);
+    act(() => socket.emit({ type: "state", state: "running" }));
+    expect(screen.getByText(NO_LIVE_NUMBERS)).toBeVisible();
   });
 
   it("shows the run its address names, and opens its results once done", async () => {

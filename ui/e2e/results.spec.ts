@@ -270,11 +270,19 @@ test("a fresh load mid-run finds the run and shows its progress until it is done
   await expect(page.getByRole("heading", { name: `Run ${rid}` })).toBeVisible();
   await expect(page.locator(".state-badge")).toHaveText("Running");
   await expect(bar).toHaveAttribute("aria-valuetext", /replication \d+ of 30/);
+  // The key numbers so far, from finished repeat runs, after the reload too (issue 116).
+  const numbers = page.getByRole("table", { name: /^So far, from \d+ of 30 repeat runs$/ });
+  await expect(numbers).toBeVisible({ timeout: 30_000 });
+  await expect(numbers.getByRole("row", { name: /till: average wait/ })).toContainText("min");
   const shown = Number(await bar.getAttribute("aria-valuenow"));
   expect(shown).toBeGreaterThanOrEqual(0);
   expect(shown).toBeLessThanOrEqual(100);
   await done(page);
   await expect(bar).toHaveAttribute("aria-valuenow", "100");
+  // The numbers after the last repeat run are the summary's.
+  await expect(
+    page.getByRole("table", { name: "So far, from 30 of 30 repeat runs" }),
+  ).toBeVisible();
 });
 
 test("an optimization model's run shows the best plan", async ({ page, service }) => {
