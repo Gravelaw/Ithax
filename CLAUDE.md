@@ -89,7 +89,8 @@ spec your issue names.
 - `benchmarks/<case>/`, `examples/`, `templates/`: data with known answers.
 - `AGENTS.md`: the rules automated review follows; its "Coding sessions" section holds the
   working practice, merging main and the report format.
-- `docs/research/`, `docs/design/`, `docs/sessions/`, `docs/specs/`, `docs/retrospective/`.
+- `docs/research/`, `docs/design/`, `docs/sessions/`, `docs/specs/`, `docs/retrospective/`; `docs/archive/` holds
+  what a later plan replaced.
 
 ## Things the code does not show
 

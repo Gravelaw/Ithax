@@ -142,7 +142,7 @@ Each class was found in review, most more than once. Check every change that rea
 **Specs and records**
 - `docs/DECISIONS.md` gains a line, or a record in `docs/decisions/` is removed or changes anywhere but its end; a correction is a new record that names the one it supersedes → CI job `decisions` (`scripts/decisions_append_only.py`), `tests/test_decisions.py` (#189, #213, #244).
 - A checklist, plan or spec edit that drops part of an accepted decision, or leaves open a marker the decision answered → `tests/test_phase_1_review.py`, `tests/test_phase_2_milestones.py` (#208, #214).
-  - Map every owner-decision item, later-phase reading and open spec marker (a spec line saying "owner question", "deferred" or "Phase 1 review") to a row of `docs/research/phase-1-review.md` "Coverage"; a plan's items to rows of `docs/research/phase-2-milestones.md`.
+  - Map every owner-decision item, later-phase reading and open spec marker (a spec line saying "owner question", "deferred" or "Phase 1 review") to a row of `docs/research/phase-1-review.md` "Coverage"; a plan's items to rows of the guide's "Milestones" table.
   - Name each item in a row, never through a catch-all ("and the rest").
   - Never let a milestone close by listing an accepted item.
 - A spec's time grid or reference graph with a gap (#241):
