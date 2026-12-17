@@ -247,6 +247,25 @@ describe("a run's results", () => {
     );
   });
 
+  it("shows every repeat run as a dot, with the average and its likely range (issue 269)", async () => {
+    const { user } = show(service());
+    const chart = await screen.findByRole("img", {
+      name: /^Repeat runs: weld: average wait, one dot per run/,
+    });
+    expect(chart).toHaveAttribute("data-series", expect.stringContaining("default: repeat runs"));
+    await user.click(
+      screen.getByRole("button", { name: /^Show as table: Repeat runs: weld: average wait/ }),
+    );
+    // One run has a value (912.4 s); the average 941.5 s ± 125.4 s is the summary's.
+    const table = screen.getByRole("table", { name: /^Repeat runs: weld: average wait/ });
+    expect(within(table).getAllByRole("row")[1]).toHaveTextContent(
+      "default115.2 min15.2 min15.7 min13.6 min to 17.8 min",
+    );
+    expect(screen.getByRole("combobox", { name: "Value of each run" })).toHaveValue(
+      "weld.wait.mean",
+    );
+  });
+
   it("shows a search's trials, the best marked, before the key numbers", async () => {
     show(service(searchSummary(), SEARCH_FINDINGS));
     const table = await screen.findByRole("table", { name: "All trials, in the order tried" });

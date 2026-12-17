@@ -15,9 +15,13 @@ import {
   barGroups,
   barsOption,
   decisionsOption,
+  displayScale,
+  dotStrip,
+  dotStripOption,
   frontOption,
   overTime,
   overTimeOption,
+  replicationMetrics,
   timeseriesMetrics,
   trialPoints,
   trialsOption,
@@ -267,5 +271,83 @@ describe("frontOption", () => {
       [1.5, 0.5],
       [0, 2],
     ]);
+  });
+});
+
+describe("the repeat runs' dot strip (issue 269)", () => {
+  const rows = [
+    { scenario: "base", replication: 0, metric: "till.wait.mean", value: 120, unit: "s" },
+    { scenario: "base", replication: 1, metric: "till.wait.mean", value: 240, unit: "s" },
+    { scenario: "base", replication: 2, metric: "till.wait.mean", value: null, unit: "s" },
+    { scenario: "two", replication: 0, metric: "till.wait.mean", value: 60, unit: "s" },
+    { scenario: "base", replication: 0, metric: "till.utilization", value: 0.5, unit: "1" },
+    { scenario: "base", replication: 0, metric: "exit.count", value: null, unit: "1" },
+  ];
+  const estimate = (mean: number, half: number | null) => ({
+    mean,
+    half_width: half,
+    unit: "s",
+    n: 2,
+  });
+  const scenarios = [
+    {
+      id: "base",
+      metrics: [["till.wait.mean", estimate(180, 60)]] as [string, ReturnType<typeof estimate>][],
+    },
+    {
+      id: "two",
+      metrics: [["till.wait.mean", estimate(60, null)]] as [string, ReturnType<typeof estimate>][],
+    },
+    { id: "none", metrics: [] },
+  ];
+
+  it("lists the metrics with a number, and draws each run in display units", () => {
+    expect(replicationMetrics(rows)).toEqual(["till.wait.mean", "till.utilization"]);
+    const data = dotStrip(rows, "till.wait.mean", scenarios);
+    expect(data.unit).toBe("min");
+    expect(data.rows).toEqual([
+      { scenario: "base", values: [2, 4], mean: 3, low: 2, high: 4 },
+      { scenario: "two", values: [1], mean: 1, low: null, high: null },
+    ]);
+    const share = dotStrip(rows, "till.utilization", scenarios);
+    expect(share.unit).toBe("%");
+    expect(share.rows[0]?.values).toEqual([50]);
+  });
+
+  it("draws the dots, the likely range and the average of each option, on its own row", () => {
+    const colours = { series: ["a", "b", "c", "d"], text: "t", grid: "g" };
+    const option = dotStripOption(dotStrip(rows, "till.wait.mean", scenarios), colours);
+    const series = option.series as { name: string; data: number[][] }[];
+    expect(series.map((item) => item.name)).toEqual([
+      "base: repeat runs",
+      "base: likely range of the average",
+      "base: average",
+      "two: repeat runs",
+      "two: likely range of the average",
+      "two: average",
+    ]);
+    // Each run's dot sits near its row, never on another's.
+    for (const [value, row] of series[0]?.data ?? []) {
+      expect([2, 4]).toContain(value);
+      expect(Math.abs((row ?? 0) - 0)).toBeLessThan(0.5);
+    }
+    expect(series[1]?.data).toEqual([
+      [2, 0],
+      [4, 0],
+    ]);
+    expect(series[4]?.data).toEqual([]);
+    expect(series[5]?.data).toEqual([[1, 1]]);
+    // Drawn by ECharts without a complaint.
+    const element = document.createElement("div");
+    const chart = init(element, null, { renderer: "svg", width: 400, height: 200 });
+    chart.setOption(option);
+    chart.dispose();
+  });
+
+  it("chooses a display unit as the other charts do", () => {
+    expect(displayScale("x.wait.mean", "s", [30, 7200])[0]).toBe("h");
+    expect(displayScale("x.throughput", "1/s", [1 / 60])[1](1 / 60)).toBeCloseTo(60);
+    expect(displayScale("x.throughput", "1/s", [Number.MAX_VALUE])[0]).toBe("per second");
+    expect(displayScale("x.count", "1", [3])[1](3)).toBe(3);
   });
 });

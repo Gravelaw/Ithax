@@ -177,6 +177,20 @@ test("the coffee shop runs from the Canvas; its results have no finding, the foo
   const wait = page.getByRole("rowheader", { name: "till: average wait" }).locator("xpath=..");
   await expect(wait).toContainText("4.46 min");
   await expect(page.getByRole("img", { name: /^Busy share by component/ })).toBeVisible();
+  // Every repeat run as a dot, with the average and its likely range (issue 269).
+  const dots = page.getByRole("img", { name: /^Repeat runs: .*, one dot per run/ });
+  await expect(dots).toBeVisible();
+  await expect(dots.locator("svg path").first()).toBeAttached();
+  await page.getByRole("combobox", { name: "Value of each run" }).selectOption("till.wait.mean");
+  await page
+    .getByRole("button", { name: /^Show as table: Repeat runs: till: average wait/ })
+    .click();
+  await expect(
+    page
+      .getByRole("table", { name: /^Repeat runs: till: average wait/ })
+      .getByRole("row")
+      .nth(1),
+  ).toContainText("30");
   const feedback = page.getByRole("link", { name: "Tell us what you built (opens your browser)" });
   await expect(feedback).toHaveAttribute("rel", "noopener noreferrer");
   await expect(feedback).toHaveAttribute("target", "_blank");

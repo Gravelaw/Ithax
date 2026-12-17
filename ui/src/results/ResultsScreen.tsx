@@ -30,9 +30,12 @@ import {
   barGroups,
   barsOption,
   decisionsOption,
+  dotStrip,
+  dotStripOption,
   frontOption,
   overTime,
   overTimeOption,
+  replicationMetrics,
   timeseriesMetrics,
   trialPoints,
   trialsOption,
@@ -426,6 +429,9 @@ function Shown({
         <>
           <h2 className="heading">Repeat runs</h2>
           <ServiceProblem result={loaded.replications} />
+          {replications !== null && scenarios.length > 0 ? (
+            <DotStripChart rows={replications} scenarios={scenarios} />
+          ) : null}
           {replications !== null ? <Replications rows={replications} /> : null}
         </>
       ) : null}
@@ -567,6 +573,83 @@ function Bars({ scenarios }: { scenarios: readonly Scenario[] }) {
         </figure>
       ))}
     </>
+  );
+}
+
+/**
+ * One dot per repeat run of a chosen metric, per option, with the average and its likely
+ * range drawn over them (issue 269): how much runs vary, and how sure the average is.
+ */
+function DotStripChart({
+  rows,
+  scenarios,
+}: {
+  rows: readonly TableRow[];
+  scenarios: readonly Scenario[];
+}) {
+  const colours = useSeriesColours();
+  const metrics = useMemo(() => replicationMetrics(rows), [rows]);
+  const [picked, setPicked] = useState("");
+  const metric = metrics.includes(picked) ? picked : (metrics[0] ?? "");
+  const data = useMemo(() => dotStrip(rows, metric, scenarios), [rows, metric, scenarios]);
+  if (data.rows.length === 0) return null;
+  const title = `Repeat runs: ${metricWords(metric)}, one dot per run`;
+  const unit = data.unit === "" ? "" : ` ${data.unit}`;
+  const shown = (value: number | null) => (value === null ? UNDEFINED : `${figures(value)}${unit}`);
+  return (
+    <figure className="result-chart">
+      <figcaption className="subheading">Every repeat run</figcaption>
+      <label className="inline-field">
+        <span>Value of each run</span>
+        <select value={metric} onChange={(event) => setPicked(event.target.value)}>
+          {metrics.map((name) => (
+            <option key={name} value={name}>
+              {metricWords(name)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <Chart
+        option={dotStripOption(data, colours)}
+        label={`${title}. Show as table gives the numbers.`}
+      />
+      <p className="chart-caption">
+        Each dot is one run of the model. The bar shows where the true average probably lies (95%).
+      </p>
+      <ShowAsTable label={title}>
+        <table className="data-table">
+          <caption className="visually-hidden">{title}</caption>
+          <thead>
+            <tr>
+              <th scope="col">Option</th>
+              <th scope="col">Runs</th>
+              <th scope="col">Lowest</th>
+              <th scope="col">Highest</th>
+              <th scope="col">Average</th>
+              <th scope="col">Likely range of the average</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.rows.map((row) => (
+              <tr key={row.scenario}>
+                <th scope="row" className="mono">
+                  {row.scenario}
+                </th>
+                <td>{row.values.length}</td>
+                <td>{shown(Math.min(...row.values))}</td>
+                <td>{shown(Math.max(...row.values))}</td>
+                <td>{shown(row.mean)}</td>
+                <td>
+                  {row.low === null || row.high === null
+                    ? UNDEFINED
+                    : `${shown(row.low)} to ${shown(row.high)}`}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </ShowAsTable>
+    </figure>
   );
 }
 

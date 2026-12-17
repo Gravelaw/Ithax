@@ -247,6 +247,157 @@ export function overTimeOption(data: OverTime, colours: SeriesColours): Record<s
   };
 }
 
+/**
+ * The unit a chart draws `values` of `metric` (SI `unit`) in, and the conversion: a time in
+ * the largest unit they reach, a rate per hour unless a value per hour is not a finite
+ * number (review of pull request 165), a share as a percentage, else as they are.
+ */
+export function displayScale(
+  metric: string,
+  unit: string,
+  values: readonly number[],
+): readonly [string, (value: number) => number] {
+  if (unit === "s") {
+    const [symbol] = timeUnit(Math.max(0, ...values.map(Math.abs)));
+    return [symbol, (value) => inUnit(value, symbol) ?? value];
+  }
+  if (unit === "1/s") {
+    return values.every((value) => inUnit(value, "1/h") !== null)
+      ? ["per hour", (value) => inUnit(value, "1/h") ?? value]
+      : ["per second", (value) => value];
+  }
+  return isShare(metric, unit) ? ["%", (value) => value / 0.01] : ["", (value) => value];
+}
+
+// --- the repeat runs: one dot per run, with the average and its likely range -------------
+
+export interface DotStrip {
+  metric: string;
+  /** The display unit's symbol; empty for a plain number. */
+  unit: string;
+  rows: {
+    scenario: string;
+    /** Each repeat run's value, in display units, in the table's order. */
+    values: number[];
+    mean: number | null;
+    low: number | null;
+    high: number | null;
+  }[];
+}
+
+/** The metrics of a `replications` table that have at least one number, in its order. */
+export function replicationMetrics(rows: readonly TableRow[]): string[] {
+  const found: string[] = [];
+  for (const row of rows) {
+    if (typeof row.metric !== "string" || typeof row.value !== "number") continue;
+    if (!found.includes(row.metric)) found.push(row.metric);
+  }
+  return found;
+}
+
+/**
+ * Every repeat run's value of `metric`, per scenario, with the average and its likely range
+ * from the summary (issue 269; `docs/research/spec-3-results-visualization.md`, the
+ * replication dot strip). A run with no value (`null`) has no dot.
+ */
+export function dotStrip(
+  rows: readonly TableRow[],
+  metric: string,
+  scenarios: readonly Scenario[],
+): DotStrip {
+  const values = new Map<string, number[]>();
+  let unit = "1";
+  for (const row of rows) {
+    if (row.metric !== metric || typeof row.scenario !== "string") continue;
+    if (typeof row.value !== "number") continue;
+    if (typeof row.unit === "string") unit = row.unit;
+    values.set(row.scenario, [...(values.get(row.scenario) ?? []), row.value]);
+  }
+  const estimates = scenarios.map((scenario) => ({
+    scenario: scenario.id,
+    estimate: scenario.metrics.find(([name]) => name === metric)?.[1] ?? null,
+  }));
+  const all = [...values.values()].flat();
+  const [symbol, shown] = displayScale(metric, unit, all);
+  const ids = [...new Set([...estimates.map((item) => item.scenario), ...values.keys()])];
+  return {
+    metric,
+    unit: symbol,
+    rows: ids
+      .filter((id) => values.has(id))
+      .map((id) => {
+        const estimate = estimates.find((item) => item.scenario === id)?.estimate ?? null;
+        const mean = estimate?.mean ?? null;
+        const half = estimate?.half_width ?? null;
+        return {
+          scenario: id,
+          values: (values.get(id) ?? []).map(shown),
+          mean: mean === null ? null : shown(mean),
+          low: mean === null || half === null ? null : shown(mean - half),
+          high: mean === null || half === null ? null : shown(mean + half),
+        };
+      }),
+  };
+}
+
+/** A dot's offset from its row's line, the same for the same run, so dots do not hide. */
+function jitter(index: number): number {
+  return (((index * 0.618034) % 1) - 0.5) * 0.5;
+}
+
+export function dotStripOption(data: DotStrip, colours: SeriesColours): Record<string, unknown> {
+  const names = data.rows.map((row) => row.scenario);
+  const name =
+    data.unit === "" ? metricWords(data.metric) : `${metricWords(data.metric)} (${data.unit})`;
+  return {
+    animation: false,
+    grid: { left: 96, right: 16, top: 16, bottom: 48 },
+    legend: { show: false },
+    xAxis: { type: "value", scale: true, ...axis(colours, name) },
+    yAxis: {
+      type: "value",
+      min: -0.5,
+      max: names.length - 0.5,
+      interval: 1,
+      inverse: true,
+      ...axis(colours, ""),
+      axisLabel: { color: colours.text, formatter: (value: number) => names[value] ?? "" },
+      splitLine: { show: false },
+    },
+    series: data.rows.flatMap((row, index) => [
+      {
+        name: `${row.scenario}: repeat runs`,
+        type: "scatter",
+        symbol: SHAPES[index % SHAPES.length],
+        symbolSize: 7,
+        itemStyle: { color: colour(colours, index), opacity: 0.6 },
+        data: row.values.map((value, at) => [value, index + jitter(at)]),
+      },
+      {
+        name: `${row.scenario}: likely range of the average`,
+        type: "line",
+        symbol: "none",
+        lineStyle: { color: colours.text, width: 3 },
+        data:
+          row.low === null || row.high === null
+            ? []
+            : [
+                [row.low, index],
+                [row.high, index],
+              ],
+      },
+      {
+        name: `${row.scenario}: average`,
+        type: "scatter",
+        symbol: "rect",
+        symbolSize: [3, 18],
+        itemStyle: { color: colours.text },
+        data: row.mean === null ? [] : [[row.mean, index]],
+      },
+    ]),
+  };
+}
+
 // --- a search: every trial, and the best found -------------------------------------------
 
 export interface TrialPoints {
@@ -264,21 +415,7 @@ export function trialPoints(search: Search): TrialPoints {
   const means = search.trials.flatMap((trial) =>
     trial.objective?.mean === null || trial.objective === null ? [] : [trial.objective.mean],
   );
-  const share = isShare(search.metric, unit);
-  // A rate is drawn per hour, unless a mean per hour is not a finite number (review of
-  // pull request 165); a time in the largest unit its means reach.
-  const hourly = [...means, search.after ?? 0].every((mean) => inUnit(mean, "1/h") !== null);
-  const [timeSymbol] = timeUnit(Math.max(0, ...means.map(Math.abs)));
-  const [symbol, shown]: readonly [string, (mean: number) => number] =
-    unit === "s"
-      ? [timeSymbol, (mean) => inUnit(mean, timeSymbol) ?? mean]
-      : unit === "1/s"
-        ? hourly
-          ? ["per hour", (mean) => inUnit(mean, "1/h") ?? mean]
-          : ["per second", (mean) => mean]
-        : share
-          ? ["%", (mean) => mean / 0.01]
-          : ["", (mean) => mean];
+  const [symbol, shown] = displayScale(search.metric, unit, [...means, search.after ?? 0]);
   const point = (index: number, mean: number): [number, number] => [index, shown(mean)];
   return {
     unit: symbol,
