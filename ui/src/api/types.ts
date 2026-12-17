@@ -237,11 +237,13 @@ export type Edit =
       id: string;
       value?: unknown;
       type?: unknown;
+      /** A `quantity` parameter's unit, such as `1/d` for a rate (issue 530). */
+      unit?: unknown;
       min?: unknown;
       max?: unknown;
     }
-  /** Removes a parameter's `min` or `max` (issue 262). */
-  | { edit: "remove_parameter_field"; id: string; field: "min" | "max" }
+  /** Removes a parameter's `min` or `max` (issue 262) or `unit` (issue 530). */
+  | { edit: "remove_parameter_field"; id: string; field: "min" | "max" | "unit" }
   | { edit: "remove_parameter"; id: string }
   | { edit: "set_ui"; id: string; ui: Record<string, unknown> }
   | { edit: "set_label"; id: string; label: string | null }
@@ -322,9 +324,9 @@ export interface DataColumn {
 /** An imported file as `GET .../data` lists it. */
 export interface DataFile {
   name: string;
-  format: "csv" | "xlsx";
+  format: "csv" | "xlsx" | "parquet";
   sheet: string | null;
-  /** A CSV's encoding and delimiter as it was read; `null` for an Excel file. */
+  /** A CSV's encoding and delimiter as it was read; `null` for an Excel or Parquet file. */
   encoding: string | null;
   delimiter: string | null;
   size: number;
@@ -346,7 +348,7 @@ export interface ReadAs {
 
 /** `POST .../data`: the file as listed, with its first 10 records. */
 export interface ImportedFile extends DataFile {
-  /** A workbook's worksheets in order, so another can be chosen; `null` for a CSV. */
+  /** A workbook's worksheets in order, so another can be chosen; `null` for a CSV or Parquet. */
   sheets: string[] | null;
   preview: (number | string | null)[][];
 }

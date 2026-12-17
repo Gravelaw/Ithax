@@ -1,8 +1,9 @@
-"""Reading an imported data file: CSV or Excel bytes into columns (spec 3 "Endpoints", the
+"""Reading an imported data file: CSV, Excel or Parquet bytes into columns (spec 3 "Endpoints", the
 data notes; AKS-113; research note ``docs/research/spec-3-distribution-fit.md``).
 
 ``file_name_problem(name)`` says why a file name cannot be used in ``data/``, or ``None``.
-``read_table(raw, format)`` reads the bytes of a ``csv`` or ``xlsx`` file into a ``Table``:
+``read_table(raw, format)`` reads the bytes of a ``csv``, ``xlsx`` or ``parquet`` file into a
+``Table``:
 the first row names the columns, each later row is a record, and each column has a type
 (``number``, ``text`` or ``empty``), its numbers in row order (float64) and the first
 records as a preview. Every problem with the content raises ``UnreadableData`` (spec 1
@@ -15,6 +16,13 @@ The rules, in brief (spec 3 has them in full):
 - **Excel**: ``.xlsx`` read with openpyxl in read-only mode, formulas by their saved
   values, from the first worksheet, at most ``MAX_UNPACKED_BYTES`` unpacked. defusedxml is a
   dependency, so openpyxl refuses entity declarations whatever Expat the Python has.
+- **Parquet** (#117, D6): read with pyarrow, its record and cell counts checked from the
+  footer before any data, and what it decodes to counted against ``MAX_UNPACKED_BYTES``
+  by ``_DecodeBudget`` (the footer's uncompressed sizes first, then each batch's size as
+  cells before they are made); integer, float and decimal columns are numbers (a null is empty,
+  NaN and infinities refused), strings are cells as in a CSV, booleans, dates, times and
+  timestamps text as an Excel file's are; any other type (a list, a struct, a map, bytes)
+  refuses the file at its column. The column names are the header.
 - **Header**: each name stripped, non-empty, not a number, at most ``MAX_COLUMN_NAME``
   characters, unlike the others. Trailing empty header cells of a workbook are not columns.
 - **Records**: a row whose cells are all empty is skipped; a shorter row has empty cells
@@ -39,11 +47,16 @@ from array import array
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
+from decimal import Decimal
 from typing import Any, ClassVar, Literal, Protocol, TypeAlias
 
 import numpy
+import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
 
-from ithax.strict_json import is_number, is_unicode, real_in
+from ithax.model.bounded_child import ChildFailed, ChildLimits, run_child
+from ithax.strict_json import is_number, is_unicode, is_whole, read_json, real_in
 
 __all__ = [
     "COLUMN_TYPES",
@@ -80,7 +93,7 @@ COLUMN_TYPES: tuple[ColumnType, ...] = ("number", "text", "empty")
 Cell: TypeAlias = float | str | None
 
 #: The formats an imported file may have, by its name's extension.
-FORMATS = ("csv", "xlsx")
+FORMATS = ("csv", "xlsx", "parquet")
 
 #: The largest file that may be imported (spec 3, AKS-113).
 MAX_FILE_BYTES = 64 * 2**20
@@ -104,7 +117,7 @@ _NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
 _NAME_MARKS = frozenset(" ._-")
 # The Unicode categories a name's own characters come from: letters, marks, numbers.
 _NAME_CATEGORIES = ("L", "M", "N")
-_EXTENSIONS = (".csv", ".xlsx")
+_EXTENSIONS = (".csv", ".xlsx", ".parquet")
 _DEVICE = re.compile(r"(?:con|prn|aux|nul|com[0-9]|lpt[0-9])", re.IGNORECASE)
 _FLOAT_MAX = sys.float_info.max
 
@@ -141,10 +154,11 @@ class ColumnValues:
 
 @dataclass(frozen=True)
 class Table:
-    """A file read: its format, the worksheet read (``None`` for a CSV), its columns, the
-    number of records and the first records as a preview; for a CSV, the encoding and the
-    delimiter it was read with (``None`` for a workbook; #260); for a workbook, the names of
-    all its worksheets in order, so another can be chosen (empty for a CSV)."""
+    """A file read: its format, the worksheet read (``None`` for a CSV or a Parquet file),
+    its columns, the number of records and the first records as a preview; for a CSV, the
+    encoding and the delimiter it was read with (``None`` for a workbook or a Parquet file;
+    #260); for a workbook, the names of all its worksheets in order, so another can be
+    chosen (empty for a CSV or a Parquet file)."""
 
     format: str
     sheet: str | None
@@ -174,9 +188,9 @@ def file_name_problem(name: str) -> str | None:
     1 to ``MAX_NAME_LENGTH`` characters of letters, marks and numbers of any script (Unicode
     categories L*, M*, N*: combining marks, which NFC does not compose, are part of Hindi,
     Thai or Arabic words), space, ``.``, ``_`` and ``-``, a letter or number first, ending in
-    ``.csv`` or ``.xlsx`` in any case, and not a Windows device name before its first ``.``
-    (``con.csv`` names the console there). No control, format or other space character can
-    be part of one.
+    ``.csv``, ``.xlsx`` or ``.parquet`` in any case, and not a Windows device name before its
+    first ``.`` (``con.csv`` names the console there). No control, format or other space
+    character can be part of one.
     """
     if not name:
         return "The file has no name."
@@ -196,7 +210,7 @@ def file_name_problem(name: str) -> str | None:
     if not (allowed and first and name.casefold().endswith(_EXTENSIONS)):
         return (
             f"The file name '{name}' cannot be used: a name is letters, digits, spaces, "
-            "'.', '_' and '-', starts with a letter or a digit and ends in .csv or .xlsx."
+            "'.', '_' and '-', starts with a letter or a digit and ends in .csv, .xlsx or .parquet."
         )
     if _DEVICE.fullmatch(name.split(".", 1)[0]) is not None:
         return f"The file name '{name}' names a device on Windows, so it cannot be used."
@@ -204,7 +218,8 @@ def file_name_problem(name: str) -> str | None:
 
 
 def file_format(name: str) -> str:
-    """The format of a file whose name ``file_name_problem`` accepts: ``csv`` or ``xlsx``."""
+    """The format of a file whose name ``file_name_problem`` accepts: ``csv``, ``xlsx`` or
+    ``parquet``."""
     return name.rsplit(".", 1)[1].lower()
 
 
@@ -216,7 +231,7 @@ def read_table(
     delimiter: str | None = None,
     sheet: str | None = None,
 ) -> Table:
-    """The bytes ``raw`` of a ``csv`` or ``xlsx`` file, read. ``UnreadableData`` when
+    """The bytes ``raw`` of a ``csv``, ``xlsx`` or ``parquet`` file, read. ``UnreadableData`` when
     their content cannot be used; ``ValueError`` for another format, an ``encoding`` or
     ``delimiter`` outside ``ENCODINGS`` and ``DELIMITERS``, or a ``sheet`` for a CSV (a
     programming error: the service checks a request's choice first). A CSV's text is
@@ -238,6 +253,8 @@ def read_table(
         )
     if format == "csv":
         return _read_csv(raw, encoding, delimiter)
+    if format == "parquet":
+        return read_parquet_bounded(raw)
     return _read_xlsx(raw, sheet)
 
 
@@ -292,48 +309,81 @@ class _Builder:
         return Table(format, sheet, tuple(columns), self.records, tuple(self.preview))
 
 
-def _header(cells: Sequence[object]) -> list[str]:
+@dataclass(frozen=True)
+class _HeaderWords:
+    """How the header's problems are said: of a first row (CSV, Excel), or of the column
+    names a file's schema holds (Parquet; review of PR #539). ``{number}`` and ``{name}``
+    are filled in."""
+
+    empty: tuple[str, str]
+    number: tuple[str, str]
+    shorten: str
+    twice: tuple[str, str]
+    none: tuple[str, str]
+
+
+_FIRST_ROW = _HeaderWords(
+    empty=(
+        "Column {number} of the first row is empty; the first row must name every column.",
+        "Write a name in the first row above every column.",
+    ),
+    number=(
+        "Column {number} of the first row is a number; the first row must hold the column names.",
+        "Add a first row that names each column, such as 'minutes between arrivals'.",
+    ),
+    shorten="Shorten the column names in the first row.",
+    twice=("The first row names the column '{name}' twice.", "Give every column its own name."),
+    none=(
+        "The file has no header row: its first row must name the columns.",
+        "Add a first row that names each column.",
+    ),
+)
+
+_SCHEMA_NAMES = _HeaderWords(
+    empty=(
+        "Column {number} has no name; every column must have one.",
+        "Name every column when the file is written.",
+    ),
+    number=(
+        "The name of column {number} is a number; a column's name must be text.",
+        "Name each column when the file is written, such as 'minutes between arrivals'.",
+    ),
+    shorten="Shorten the column names when the file is written.",
+    twice=("Two columns are named '{name}'.", "Give every column its own name."),
+    none=("The file has no columns.", "Write the table with at least one named column."),
+)
+
+
+def _header(cells: Sequence[object], words: _HeaderWords = _FIRST_ROW) -> list[str]:
     names: list[str] = []
     for number, cell in enumerate(cells, start=1):
         if is_number(cell):
-            raise _number_header(number)
+            raise _number_header(number, words)
         name = "" if cell is None else str(cell).strip()
         if not name:
-            raise UnreadableData(
-                f"Column {number} of the first row is empty; the first row must name every column.",
-                "Write a name in the first row above every column.",
-            )
+            raise UnreadableData(words.empty[0].format(number=number), words.empty[1])
         if _NUMBER.fullmatch(name):
-            raise _number_header(number)
+            raise _number_header(number, words)
         if len(name) > MAX_COLUMN_NAME:
             raise UnreadableData(
                 f"The name of column {number} is {len(name)} characters long; at most "
                 f"{MAX_COLUMN_NAME} are taken.",
-                "Shorten the column names in the first row.",
+                words.shorten,
             )
         if name in names:
-            raise UnreadableData(
-                f"The first row names the column '{name}' twice.",
-                "Give every column its own name.",
-            )
+            raise UnreadableData(words.twice[0].format(name=name), words.twice[1])
         names.append(name)
     if not names:
-        raise _no_header()
+        raise _no_header(words)
     return names
 
 
-def _number_header(number: int) -> UnreadableData:
-    return UnreadableData(
-        f"Column {number} of the first row is a number; the first row must hold the column names.",
-        "Add a first row that names each column, such as 'minutes between arrivals'.",
-    )
+def _number_header(number: int, words: _HeaderWords = _FIRST_ROW) -> UnreadableData:
+    return UnreadableData(words.number[0].format(number=number), words.number[1])
 
 
-def _no_header() -> UnreadableData:
-    return UnreadableData(
-        "The file has no header row: its first row must name the columns.",
-        "Add a first row that names each column.",
-    )
+def _no_header(words: _HeaderWords = _FIRST_ROW) -> UnreadableData:
+    return UnreadableData(*words.none)
 
 
 def _text_cell(text: str) -> Cell:
@@ -589,3 +639,295 @@ def _read_xlsx(raw: bytes, name: str | None = None) -> Table:
         raise _with_sheets(_unopenable(), workbook) from None
     finally:
         workbook.close()
+
+
+# --- Parquet -----------------------------------------------------------------------------
+
+
+def _parquet_unreadable() -> UnreadableData:
+    return UnreadableData(
+        "The file cannot be read as Parquet.",
+        "Save the table again as a Parquet file, or as CSV.",
+    )
+
+
+def _flat(kind: pa.DataType) -> bool:
+    """Whether a Parquet column of type ``kind`` holds cells the import takes: numbers,
+    strings, booleans, dates, times, timestamps or nulls, or a dictionary of them."""
+    if pa.types.is_dictionary(kind):
+        return _flat(kind.value_type)
+    return any(
+        test(kind)
+        for test in (
+            pa.types.is_integer,
+            pa.types.is_floating,
+            pa.types.is_decimal,
+            pa.types.is_string,
+            pa.types.is_large_string,
+            pa.types.is_boolean,
+            pa.types.is_date,
+            pa.types.is_time,
+            pa.types.is_timestamp,
+            pa.types.is_null,
+        )
+    )
+
+
+def _parquet_cell(value: object, name: str, record: int) -> Cell:
+    """A Parquet value as a cell; a NaN or an infinity refuses the file."""
+    if isinstance(value, Decimal):
+        value = float(value)
+    if isinstance(value, float) and not numpy.isfinite(value):
+        raise UnreadableData(
+            f"Column '{name}' holds {value!r} in record {record}; a number must be finite.",
+            "Leave the cell empty (null) where there is no value.",
+        )
+    return _excel_cell(value)
+
+
+def _text(kind: pa.DataType) -> bool:
+    return bool(pa.types.is_string(kind) or pa.types.is_large_string(kind))
+
+
+#: What running out of memory raises while pyarrow decodes: never "cannot be read" (fourth
+#: review of PR #539); the child answers it as its memory refusal.
+OUT_OF_MEMORY: tuple[type[BaseException], ...] = (MemoryError, pa.ArrowMemoryError)
+
+
+#: The child process that reads a Parquet file (third and fourth reviews of PR #539;
+#: ``ithax.model.bounded_child``): nothing in a file a user supplies is decoded in the
+#: service's own process. Its data segment, its time and its answer are bounded; the numbers
+#: are measured in `docs/decisions/2026-12-15-parquet-in-a-child-process.md`.
+PARQUET_MEMORY_BYTES = 4 * 2**30
+PARQUET_SECONDS = 300.0
+#: The child's preview, so its answer's line is small whatever the file holds (fourth and
+#: fifth reviews of PR #539): at most ``PREVIEW_CELLS`` cells (fewer records for a wide
+#: file), each text cut to ``PREVIEW_CHARACTERS`` characters, or fewer so that its text
+#: takes at most ``PREVIEW_TEXT_BYTES``.
+PREVIEW_CELLS = 100_000
+PREVIEW_CHARACTERS = 200
+PREVIEW_TEXT_BYTES = 8 * 2**20
+#: The most the child's JSON line may take: names, types and the cut preview.
+ANSWER_LINE_BYTES = 16 * 2**20
+
+
+def parquet_limits(
+    seconds: float = PARQUET_SECONDS, memory_bytes: int = PARQUET_MEMORY_BYTES
+) -> ChildLimits:
+    """The bounds of the Parquet child: its answer is its line, then at most ``MAX_CELLS``
+    float64 values."""
+    return ChildLimits(
+        memory_bytes=memory_bytes,
+        wall_seconds=seconds,
+        answer_bytes=ANSWER_LINE_BYTES + 8 * MAX_CELLS,
+    )
+
+
+def read_parquet_bounded(
+    raw: bytes,
+    *,
+    memory_bytes: int = PARQUET_MEMORY_BYTES,
+    seconds: float = PARQUET_SECONDS,
+    decoded_bytes: int | None = None,
+) -> Table:
+    """``raw`` read as Parquet in a child process (``ithax.model.parquet_child``, run by
+    ``bounded_child.run_child`` within ``parquet_limits``), with what the data decodes to
+    capped at ``decoded_bytes`` (``MAX_UNPACKED_BYTES`` by default). The decoder is
+    pyarrow's C++, which a damaged file can abort or a footer that understates its sizes can
+    lead to decode gigabytes; any end of the child but its answer is E189, and the service
+    goes on."""
+    decoded = str(MAX_UNPACKED_BYTES if decoded_bytes is None else decoded_bytes)
+    try:
+        answer = run_child(
+            "ithax.model.parquet_child",
+            ["--decoded", decoded],
+            raw,
+            parquet_limits(seconds, memory_bytes),
+        )
+    except ChildFailed as failed:
+        _log.info("The Parquet reader gave no answer (%s): %s", failed.reason, failed.details)
+        if failed.reason == "time":
+            raise UnreadableData(
+                f"The file took more than {seconds:g} s to read.",
+                "Import a smaller file, such as only the rows and columns the model needs.",
+            ) from None
+        raise _parquet_unreadable() from None
+    return _child_table(answer)
+
+
+def _child_table(answer: bytes) -> Table:
+    """The table the child wrote (``parquet_child``: a JSON line, then each number column's
+    values as little-endian float64), or its refusal raised; E189 for anything else."""
+    head, _, rest = answer.partition(b"\n")
+    try:
+        assert len(head) <= ANSWER_LINE_BYTES
+        found = read_json(head)
+        if isinstance(found, dict) and set(found) == {"refused"}:
+            refusal = found["refused"]
+            raise UnreadableData(str(refusal["message"]), str(refusal["hint"]))
+        assert isinstance(found, dict)
+        records = found["records"]
+        assert is_whole(records) and records >= 0
+        columns: list[ColumnValues] = []
+        at = 0
+        for column in found["columns"]:
+            count = column["numbers"]
+            assert column["type"] in COLUMN_TYPES and is_whole(count) and count >= 0
+            values = numpy.frombuffer(rest, dtype="<f8", count=count, offset=at).astype(
+                numpy.float64
+            )
+            at += 8 * count
+            columns.append(ColumnValues(str(column["name"]), column["type"], values))
+        assert at == len(rest)
+        preview = tuple(tuple(row) for row in found["preview"])
+    except UnreadableData:
+        raise
+    except Exception:  # an answer that is not the child's protocol
+        _log.warning("The Parquet reader's answer could not be read.", exc_info=True)
+        raise _parquet_unreadable() from None
+    return Table("parquet", None, tuple(columns), records, preview)
+
+
+def read_parquet_here(raw: bytes, decoded_bytes: int | None = None) -> Table:
+    """``raw`` read as Parquet in this process: what ``ithax.model.parquet_child`` runs,
+    and never the service itself (``read_parquet_bounded``)."""
+    try:
+        schema = pq.ParquetFile(io.BytesIO(raw)).schema_arrow
+        # Text is read as a dictionary, so a value repeated in many records is held once
+        # until its cells are made, when `_DecodeBudget` has counted it (review of PR #539).
+        texts = [column.name for column in schema if _text(column.type)]
+        parquet = pq.ParquetFile(io.BytesIO(raw), read_dictionary=texts)
+        records = parquet.metadata.num_rows
+    except OUT_OF_MEMORY:  # the child's memory limit: its own refusal
+        raise MemoryError from None
+    except Exception:  # pyarrow raises many kinds on untrusted bytes
+        _log.info("A Parquet file could not be opened.", exc_info=True)
+        raise _parquet_unreadable() from None
+    names = _header(list(schema.names), _SCHEMA_NAMES)
+    # The footer's counts, checked before any data is decoded.
+    if records > MAX_RECORDS:
+        raise UnreadableData(
+            f"The file has more than {MAX_RECORDS} records.",
+            "Import a smaller file, such as only the rows the model needs.",
+        )
+    if records * len(names) > MAX_CELLS:
+        raise UnreadableData(
+            f"The file has more than {MAX_CELLS} cells.",
+            "Import a smaller file, such as only the columns the model needs.",
+        )
+    for column in schema:
+        if not _flat(column.type):
+            raise UnreadableData(
+                f"Column '{column.name}' holds values of the type {column.type}, which the "
+                "import does not take.",
+                "Keep numbers, text, booleans, dates and times in their own flat columns.",
+            )
+    budget = _DecodeBudget(parquet, MAX_UNPACKED_BYTES if decoded_bytes is None else decoded_bytes)
+    builder = _Builder(names)
+    record = 0
+    for batch in _parquet_batches(parquet):
+        for row in zip(*budget.values(batch, names), strict=True):
+            record += 1
+            builder.add(
+                [
+                    _parquet_cell(value, name, record)
+                    for value, name in zip(row, names, strict=True)
+                ],
+                record,
+            )
+    return builder.table("parquet", None)
+
+
+def _too_large() -> UnreadableData:
+    return UnreadableData(
+        "The file decodes to more than 512 MiB.",
+        "Import a smaller file, such as only the rows and columns the model needs.",
+    )
+
+
+class _DecodeBudget:
+    """What a Parquet file's data decodes to, counted against ``MAX_UNPACKED_BYTES`` (an
+    Excel workbook's limit): the one place every read goes through (two reviews of PR #539).
+
+    - Before any data, the footer's uncompressed size of every column chunk, so a single
+      cell of gigabytes is refused before it is decoded.
+    - Then, batch by batch, each column's size as cells, before any is made: a dictionary
+      column (text is read as one) counts its value once per record that names it, which
+      is what its cells take, not what the dictionary takes.
+
+    Making a column's cells is the one conversion: an exception from it (a date or time out
+    of Python's range) is E189 naming the column.
+    """
+
+    def __init__(self, parquet: pq.ParquetFile, cap: int) -> None:
+        self.cap = cap
+        try:
+            metadata = parquet.metadata
+            stored = sum(
+                max(metadata.row_group(group).column(index).total_uncompressed_size, 0)
+                for group in range(metadata.num_row_groups)
+                for index in range(metadata.num_columns)
+            )
+        except OUT_OF_MEMORY:  # the child's memory limit: its own refusal
+            raise MemoryError from None
+        except Exception:  # a footer whose column chunks cannot be read
+            _log.info("A Parquet footer could not be read.", exc_info=True)
+            raise _parquet_unreadable() from None
+        if stored > cap:
+            raise _too_large()
+        self.used = 0
+
+    def values(self, batch: pa.RecordBatch, names: Sequence[str]) -> list[list[object]]:
+        """The batch's columns as Python values, once their size as cells is counted."""
+        for column in batch.columns:
+            self.used += _cell_bytes(column)
+        if self.used > self.cap:
+            raise _too_large()
+        made: list[list[object]] = []
+        for column, name in zip(batch.columns, names, strict=True):
+            try:
+                made.append(column.to_pylist())
+            except OUT_OF_MEMORY:  # the child's memory limit: its own refusal
+                raise MemoryError from None
+            except Exception:  # a value Python cannot hold, such as a date out of range
+                _log.info("A Parquet column could not be read.", exc_info=True)
+                raise UnreadableData(
+                    f"Column '{name}' holds a value that cannot be read, such as a date or "
+                    "time out of range.",
+                    "Save the column again with values in range, or as text.",
+                ) from None
+        return made
+
+
+def _cell_bytes(column: pa.Array) -> int:
+    """What ``column``'s cells take: a dictionary's value for every record that names it."""
+    if not pa.types.is_dictionary(column.type):
+        return int(column.nbytes)
+    dictionary = column.dictionary
+    if _text(dictionary.type):
+        sizes = pc.binary_length(dictionary)
+    else:
+        width = max(dictionary.type.bit_width // 8, 1)
+        sizes = pa.array([width] * len(dictionary), pa.int64())
+    named = pc.sum(pc.take(sizes, column.indices)).as_py()
+    return int(named or 0) + int(column.indices.nbytes)
+
+
+#: Records decoded at a time, so the size is counted before much is held.
+_PARQUET_BATCH = 1024
+
+
+def _parquet_batches(parquet: pq.ParquetFile) -> Iterator[pa.RecordBatch]:
+    """The file's records, a batch at a time; E189 when the data cannot be decoded."""
+    batches = parquet.iter_batches(batch_size=_PARQUET_BATCH)
+    while True:  # bound: the file's batches, each decoded once.
+        try:
+            batch = next(batches)
+        except StopIteration:
+            return
+        except OUT_OF_MEMORY:  # the child's memory limit: its own refusal
+            raise MemoryError from None
+        except Exception:  # an exception while the data is decoded
+            _log.info("A Parquet file could not be read.", exc_info=True)
+            raise _parquet_unreadable() from None
+        yield batch

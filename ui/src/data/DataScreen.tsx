@@ -2,7 +2,7 @@
  * The Data screen (spec 3 "Screens" 3; `docs/design/flows.md` B5b to B7b;
  * `docs/design/wireframes/03-data.svg`).
  *
- * - **Files.** Import a CSV or Excel file (`POST .../data`, multipart), list them
+ * - **Files.** Import a CSV, Excel or Parquet file (`POST .../data`, multipart), list them
  *   (`GET .../data`) and remove one (`DELETE .../data/{file}`). A number column's time unit
  *   is chosen in the columns table; choosing one changes it in the column index
  *   (`PATCH .../data/{file}`; issue 261), the file not imported again, and the change can
@@ -537,7 +537,7 @@ function DataParts({
           id={inputId}
           type="file"
           className="file-input"
-          accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          accept=".csv,.xlsx,.parquet,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           disabled={pending.busy}
           onChange={importPicked}
         />
@@ -547,7 +547,7 @@ function DataParts({
           aria-disabled={pending.busy || undefined}
         >
           <UploadSimpleIcon aria-hidden="true" size={16} />
-          Import CSV or Excel
+          Import CSV, Excel or Parquet
         </label>
         {pending.busy ? (
           sending === null ? (
@@ -650,7 +650,7 @@ function DataParts({
                 busy={pending.busy}
                 onChange={(change) => chooseReadAs(file, change)}
               />
-            ) : (
+            ) : file.format === "xlsx" ? (
               <ListedSheet
                 file={file}
                 sheets={ownImports.get(file.name)?.sheets ?? undefined}
@@ -658,7 +658,7 @@ function DataParts({
                 busy={pending.busy}
                 onChange={(change) => chooseReadAs(file, change)}
               />
-            )}
+            ) : null}
             <h3 className="heading">Preview (first rows)</h3>
             {preview === undefined ? (
               <p className="muted">

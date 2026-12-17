@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from ithax.model.catalogue import PROCESS_TYPES, BlockType, SettingKind, SettingSpec
+from ithax.model.catalogue import AGENT_TYPES, PROCESS_TYPES, BlockType, SettingKind, SettingSpec
 from ithax.model.edits import (
     EDIT_KINDS,
     EditOutcome,
@@ -1282,10 +1282,66 @@ def test_remove_parameter_field_removes_a_bound() -> None:
     assert load_document(model).issues == ()
 
 
+# --- a parameter's unit (#530; spec 5 "Parameters") -------------------------------------
+
+EPIDEMIC = Path(__file__).resolve().parents[2] / "templates" / "epidemic_agents" / "model.json"
+RATE = {"edit": "set_parameter", "id": "rate", "type": "quantity", "unit": "1/d"}
+
+
+def epidemic() -> dict[str, Any]:
+    """An agent model whose transitions' rates are parameters with a unit of 1/d."""
+    loaded: dict[str, Any] = json.loads(EPIDEMIC.read_text(encoding="utf-8"))
+    return loaded
+
+
+def use_rate(name: str) -> dict[str, Any]:
+    return {"edit": "set_setting", "id": "recovery", "path": "/rate", "value": {"$param": name}}
+
+
+def test_set_parameter_gives_a_parameter_a_unit_so_it_can_be_a_rate() -> None:
+    edits = [{**RATE, "value": "0.3 1/d"}, use_rate("rate")]
+    outcome = apply_edits(epidemic(), edits, AGENT_TYPES)
+    assert outcome.issues == () and outcome.model is not None
+    assert outcome.model["parameters"]["rate"] == {
+        "type": "quantity",
+        "unit": "1/d",
+        "value": "0.3 1/d",
+    }
+    assert load_document(outcome.model).issues == ()
+
+
+def test_a_rate_without_a_unit_is_a_time_and_e152_as_a_rate() -> None:
+    edits = [{"edit": "set_parameter", "id": "rate", "type": "quantity", "value": "3 d"}]
+    outcome = apply_edits(epidemic(), [*edits, use_rate("rate")], AGENT_TYPES)
+    assert outcome.model is not None
+    assert "E152" in [issue.code for issue in load_document(outcome.model).issues]
+
+
+def test_a_unit_of_the_wrong_dimension_for_its_place_is_e152() -> None:
+    edits = [{**RATE, "unit": "min", "value": "2 min"}, use_rate("rate")]
+    outcome = apply_edits(epidemic(), edits, AGENT_TYPES)
+    assert outcome.model is not None
+    assert "E152" in [issue.code for issue in load_document(outcome.model).issues]
+
+
+def test_a_unit_set_on_an_older_file_raises_it_to_0_17() -> None:
+    """A parameter's ``unit`` arrived in format 0.17 (#437): an edit that brings it into a
+    0.1 file raises the file, as for other later keys (review of PR #387)."""
+    result = applied(shop(), {**RATE, "unit": "min", "value": "2 min"})
+    assert result["format_version"] == "0.17"
+    assert result["parameters"]["rate"]["unit"] == "min"
+
+
+def test_remove_parameter_field_removes_a_unit() -> None:
+    model = applied(epidemic(), {"edit": "remove_parameter_field", "id": "beta", "field": "unit"})
+    assert model["parameters"]["beta"] == {"type": "quantity", "value": "0.5 1/d"}
+
+
 @pytest.mark.parametrize(
     ("edit", "words"),
     [
         ({"edit": "remove_parameter_field", "id": "spare", "field": "max"}, "has no 'max'"),
+        ({"edit": "remove_parameter_field", "id": "tills", "field": "unit"}, "has no 'unit'"),
         ({"edit": "remove_parameter_field", "id": "tills", "field": "value"}, "not a field"),
         ({"edit": "remove_parameter_field", "id": "tills", "field": "type"}, "not a field"),
         ({"edit": "remove_parameter_field", "id": "none", "field": "min"}, "no parameter"),
