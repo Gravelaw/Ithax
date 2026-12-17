@@ -3,6 +3,7 @@
 
 import io
 import json
+import math
 import multiprocessing
 import signal
 import subprocess
@@ -12,9 +13,11 @@ import time
 from pathlib import Path
 from typing import Any
 
+import pyarrow.parquet as pq
 import pytest
 from dummy_adapters import DummyAdapter, FailingAdapter, IssueAdapter
 
+from ithax.engines.adapter import Progress
 from ithax.engines.process.adapter import REPLICATIONS_FILE, TIMESERIES_FILE, ProcessAdapter
 from ithax.model.loading import load_text
 from ithax.runs import worker
@@ -31,6 +34,9 @@ from ithax.runs.worker import (
     child_main,
     main,
     parent_alive,
+    progress_line,
+    progress_of,
+    progress_parts,
 )
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
@@ -119,8 +125,8 @@ def test_child_main_runs_the_adapter_and_reports(
     receive, send = multiprocessing.Pipe(duplex=False)
     child_main(DummyAdapter, str(tmp_path), threading.Event(), 3, send)
     assert received(receive) == [
-        ("progress", 0.5, "Replication 1 of 2"),
-        ("progress", 1.0, "Replication 2 of 2"),
+        ("progress", 0.5, "Replication 1 of 2", None, None, None),
+        ("progress", 1.0, "Replication 2 of 2", None, None, None),
         ("finished",),
     ]
     assert json.loads((tmp_path / "run.json").read_text(encoding="utf-8"))["workers"] == 3
@@ -148,11 +154,22 @@ def test_main_runs_the_installed_adapter_named_in_the_manifest(tmp_path: Path) -
     assert main([str(engine), "--workers", "1"], stdout=out, stderr=err) == EXIT_DONE
     assert err.getvalue() == ""
     lines = [json.loads(line) for line in out.getvalue().splitlines()]
-    assert lines == [
-        {"type": "progress", "fraction": 0.5, "message": "Scenario 1 of 1, replication 1 of 2"},
-        {"type": "progress", "fraction": 1.0, "message": "Scenario 1 of 1, replication 2 of 2"},
+    assert [(line["type"], line["fraction"], line["message"]) for line in lines] == [
+        ("progress", 0.5, "Scenario 1 of 1, replication 1 of 2"),
+        ("progress", 1.0, "Scenario 1 of 1, replication 2 of 2"),
     ]
     assert (engine / REPLICATIONS_FILE).is_file() and (engine / TIMESERIES_FILE).is_file()
+    # Each line carries its finished replication's values, as the table holds them (#116).
+    rows = pq.read_table(engine / REPLICATIONS_FILE).to_pylist()
+    for number, line in enumerate(lines):
+        mine = [row for row in rows if row["replication"] == number]
+        assert line["scenario"] == "default"
+        assert line["metrics"] == {
+            row["metric"]: row["value"] for row in mine if not math.isnan(row["value"])
+        }
+        assert line["units"] == {
+            row["metric"]: row["unit"] for row in mine if row["metric"] in line["metrics"]
+        }
 
 
 def test_main_returns_cancelled_when_cancel_exists(tmp_path: Path) -> None:
@@ -302,3 +319,33 @@ def test_sigint_is_held_while_a_worker_starts_and_released_in_it() -> None:
     finally:
         signal.signal(signal.SIGINT, previous)
     assert signal.pthread_sigmask(signal.SIG_BLOCK, []) == before
+
+
+def test_a_report_crosses_the_pipe_and_the_line_with_its_live_metrics() -> None:
+    plain = Progress(0.25, "Solving")
+    live = Progress(0.5, "r", metrics={"w": 1.5, "n": 3}, scenario="s", units={"w": "s", "n": "1"})
+    assert progress_line(plain) == {"type": "progress", "fraction": 0.25, "message": "Solving"}
+    line = progress_line(live)
+    assert line["metrics"] == {"w": 1.5, "n": 3} and line["scenario"] == "s"
+    for report in (plain, live):
+        assert progress_of(progress_parts(report)) == report
+        keys = ("fraction", "message", "scenario", "metrics", "units")
+        assert progress_of([progress_line(report).get(key) for key in keys]) == report
+
+
+@pytest.mark.parametrize(
+    "parts",
+    [
+        [],
+        [1.5, "x"],
+        [0.5, 7],
+        [0.5, "x", None, {"w": 1.0}, {"w": "s"}],
+        [0.5, "x", "s", {"w": "1"}, {"w": "s"}],
+        [0.5, "x", "s", {"w": float("nan")}, {"w": "s"}],
+        [0.5, "x", "s", {"w": True}, {"w": "s"}],
+        [0.5, "x", "s", {"w": 1.0}, {}],
+        [0.5, "x", "s", {"w": 1.0}, "s"],
+    ],
+)
+def test_a_report_that_is_not_one_is_dropped(parts: list[object]) -> None:
+    assert progress_of(parts) is None

@@ -154,6 +154,8 @@ async def run_events(websocket: WebSocket, rid: str, state: State) -> None:
             snapshot = Snapshot(view["state"], view["fraction"], view["message"])
         await websocket.send_json(dict(state_event(snapshot.state)))
         await websocket.send_json(dict(progress_event(snapshot.fraction, snapshot.message)))
+        for event in snapshot.metrics:  # each scenario's numbers so far (#116)
+            await websocket.send_json(dict(event))
         if not live or snapshot.state in FINAL_STATES:
             await websocket.close(code=NORMAL_CLOSURE)
             return

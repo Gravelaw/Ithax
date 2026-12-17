@@ -6,7 +6,8 @@ Two ways in, both platform-neutral (spec 3 "Architecture": no fork-only process 
   creates the adapter's class with no arguments, calls ``run`` with the target's
   ``multiprocessing.Event`` as the token (``WatchedToken`` also reads as set once the
   process that started it has ended), and sends what happens through a pipe:
-  ``("progress", fraction, message)`` for each report, then ``("finished",)`` or
+  ``("progress", fraction, message, scenario, metrics, units)`` for each report (the last
+  three ``None`` unless the report carries live metrics, #116), then ``("finished",)`` or
   ``("error", traceback)``.
 - ``python -m ithax.runs.worker <workdir> [--workers N]``: the entry point the remote and
   cluster targets invoke. ``<workdir>`` is ``runs/<run_id>/engine/`` with the
@@ -16,6 +17,7 @@ Two ways in, both platform-neutral (spec 3 "Architecture": no fork-only process 
   a file named ``CANCEL`` exists in ``<workdir>`` (spec 1 "Engine adapter interface"),
   looked at no more than every 0.05 s. It prints one JSON line per progress report,
   ``{"type": "progress", "fraction": ..., "message": ...}`` (spec 3 "Progress events"),
+  with ``scenario``, ``metrics`` and ``units`` when the report carries live metrics,
   and exits with ``EXIT_DONE`` (0), ``EXIT_ERROR`` (1, the traceback on standard error),
   ``EXIT_USAGE`` (2: arguments, manifest or adapter unusable), ``EXIT_CANCELLED`` (3) or
   ``EXIT_ISSUE`` (4): the model stopped the run with a ``RunIssue`` (#74), printed as the
@@ -28,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import math
 import multiprocessing
 import signal
 import sys
@@ -41,7 +44,7 @@ from typing import TextIO
 from ithax.engines.adapter import CancelToken, EngineAdapter, Progress, RunIssue
 from ithax.engines.registry import installed_adapters
 from ithax.runs.groups import lead_group
-from ithax.strict_json import json_text, read_json_object_file
+from ithax.strict_json import json_text, read_json_object_file, real_in
 
 __all__ = [
     "CANCEL_FILE",
@@ -115,6 +118,61 @@ class WatchedToken:
         return self._token.is_set() or not self._alive()
 
 
+def progress_parts(
+    progress: Progress,
+) -> tuple[float, str, str | None, dict[str, float] | None, dict[str, str] | None]:
+    """A report as the pipe carries it: fraction, message, and the live metrics' scenario,
+    values and units, or ``None`` for each when it has none (#116)."""
+    if progress.metrics is None:
+        return progress.fraction, progress.message, None, None, None
+    return (
+        progress.fraction,
+        progress.message,
+        progress.scenario,
+        dict(progress.metrics),
+        dict(progress.units or {}),
+    )
+
+
+def progress_line(progress: Progress) -> dict[str, object]:
+    """A report as the remote worker prints it: ``{"type": "progress", "fraction",
+    "message"}``, with ``scenario``, ``metrics`` and ``units`` when it has live metrics."""
+    fraction, message, scenario, metrics, units = progress_parts(progress)
+    line: dict[str, object] = {"type": "progress", "fraction": fraction, "message": message}
+    if metrics is not None:
+        line.update(scenario=scenario, metrics=metrics, units=units)
+    return line
+
+
+def progress_of(parts: Sequence[object]) -> Progress | None:
+    """The report the pipe's parts (or a progress line's values, in that order) describe;
+    ``None`` when they are not a report: a fraction outside 0 to 1, text that is not text,
+    or metrics that are not finite numbers with a text unit each."""
+    if len(parts) < 2:
+        return None
+    given, message, *rest = parts
+    fraction = real_in(given, 0, 1)
+    if fraction is None or not isinstance(message, str):
+        return None
+    scenario, metrics, units = (*rest, None, None, None)[:3]
+    if metrics is None:
+        return Progress(fraction, message)
+    if not (isinstance(scenario, str) and isinstance(metrics, dict) and isinstance(units, dict)):
+        return None
+    values = {name: real_in(value, -math.inf, math.inf) for name, value in metrics.items()}
+    if not all(isinstance(name, str) and value is not None for name, value in values.items()):
+        return None
+    if not all(isinstance(units.get(name), str) for name in values):
+        return None
+    return Progress(
+        fraction,
+        message,
+        metrics={name: float(value) for name, value in values.items() if value is not None},
+        scenario=scenario,
+        units={name: str(units[name]) for name in values},
+    )
+
+
 @contextlib.contextmanager
 def interrupts_held() -> Iterator[None]:
     """Around starting a worker: SIGINT is blocked in this thread, so the worker starts with
@@ -157,7 +215,7 @@ def child_main(
     try:
 
         def report(progress: Progress) -> None:
-            connection.send(("progress", progress.fraction, progress.message))
+            connection.send(("progress", *progress_parts(progress)))
 
         try:
             adapter_class().run(Path(workdir), report, WatchedToken(cancel, parent_alive), workers)
@@ -216,8 +274,7 @@ def main(
         return EXIT_USAGE
 
     def report(progress: Progress) -> None:
-        line = {"type": "progress", "fraction": progress.fraction, "message": progress.message}
-        print(json_text(line, ascii_only=True), file=out, flush=True)
+        print(json_text(progress_line(progress), ascii_only=True), file=out, flush=True)
 
     token = FileCancelToken(workdir / CANCEL_FILE)
     try:

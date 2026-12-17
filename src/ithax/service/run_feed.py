@@ -29,11 +29,13 @@ __all__ = ["RunFeed", "Snapshot", "progress_event", "state_event"]
 
 @dataclass(frozen=True)
 class Snapshot:
-    """A run's state and latest progress at one instant."""
+    """A run's state and latest progress at one instant, with each scenario's latest
+    `metrics` event (#116), which a stream opened mid-run sends after them."""
 
     state: str
     fraction: float
     message: str
+    metrics: tuple[Event, ...] = ()
 
 
 def state_event(state: str) -> Event:
@@ -52,6 +54,7 @@ class _Live:
     fraction: float = 0.0
     message: str = ""
     listeners: list[Listener] = field(default_factory=list)
+    metrics: dict[str, Event] = field(default_factory=dict)
 
 
 class RunFeed:
@@ -75,7 +78,7 @@ class RunFeed:
         """The run's state and progress now; ``None`` when it is not live."""
         with self._lock:
             live = self._runs.get(run_id)
-            return None if live is None else Snapshot(live.state, live.fraction, live.message)
+            return None if live is None else _snapshot(live)
 
     def progress(self, run_id: str, fraction: float, message: str) -> None:
         """A progress report of ``run_id``."""
@@ -86,6 +89,17 @@ class RunFeed:
             live.fraction, live.message = fraction, message
             for listener in live.listeners:
                 listener.deliver(progress_event(fraction, message))
+
+    def metrics(self, run_id: str, event: Event) -> None:
+        """A `metrics` event of ``run_id`` (one scenario's numbers so far, #116): kept as
+        that scenario's latest and sent to every listener."""
+        with self._lock:
+            live = self._runs.get(run_id)
+            if live is None:
+                return
+            live.metrics[str(event.get("scenario"))] = event
+            for listener in live.listeners:
+                listener.deliver(event)
 
     def state(self, run_id: str, state: str) -> None:
         """A state change of ``run_id``; a final state also drops the run."""
@@ -109,7 +123,7 @@ class RunFeed:
             live = self._runs.get(run_id)
             snapshot = None
             if live is not None:
-                snapshot = Snapshot(live.state, live.fraction, live.message)
+                snapshot = _snapshot(live)
                 live.listeners.append(listener)
         try:
             yield snapshot, listener
@@ -117,3 +131,7 @@ class RunFeed:
             with self._lock:
                 if live is not None and listener in live.listeners:
                     live.listeners.remove(listener)
+
+
+def _snapshot(live: _Live) -> Snapshot:
+    return Snapshot(live.state, live.fraction, live.message, tuple(live.metrics.values()))

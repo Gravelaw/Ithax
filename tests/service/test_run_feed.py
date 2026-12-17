@@ -119,3 +119,27 @@ def test_live_lists_unfinished_runs(final: str) -> None:
     assert feed.snapshot("a") == Snapshot("queued", 0.0, "")
     feed.state("a", final)
     assert feed.live() == ["b"]
+
+
+def test_a_listener_opened_mid_run_gets_each_scenario_s_latest_numbers() -> None:
+    # #116: a reload mid-run shows the numbers so far.
+    feed = RunFeed()
+    feed.begin("r")
+    feed.state("r", "running")
+    first = {"type": "metrics", "scenario": "a", "replications": 1, "of": 3, "values": {}}
+    later = {**first, "replications": 2}
+    other = {**first, "scenario": "b"}
+    for event in (first, other, later):
+        feed.metrics("r", event)
+    feed.metrics("gone", first)  # a run not live: ignored
+
+    async def scenario() -> tuple[Snapshot | None, list[dict[str, Any]]]:
+        with feed.listen("r") as (snapshot, listener):
+            final = {**later, "replications": 3}
+            feed.metrics("r", final)
+            feed.state("r", "done")
+            return snapshot, await drain(listener)
+
+    snapshot, events = asyncio.run(scenario())
+    assert snapshot is not None and snapshot.metrics == (later, other)
+    assert events == [{**later, "replications": 3}, {"type": "state", "state": "done"}]

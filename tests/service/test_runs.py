@@ -790,6 +790,25 @@ def test_events_mid_run_start_with_state_and_progress_then_follow_to_done(
     assert {"type": "progress", "fraction": 0.9, "message": "Finishing"} in events
 
 
+def test_events_mid_run_send_each_scenario_s_numbers_so_far(client: TestClient) -> None:
+    # #116: after the state and the progress, a stream opened mid-run gets the latest
+    # metrics event of each scenario, then follows.
+    pid = project(client, shop())
+    rid = start(client, pid)
+    waiting(client, rid)
+    numbers = {"type": "metrics", "scenario": "default", "replications": 1, "of": 2, "values": {}}
+    state_of(client).runs.feed.metrics(rid, numbers)
+    with events_of(client, rid) as socket:
+        socket.send_text(json.dumps({"token": TOKEN}))
+        assert socket.receive_json() == {"type": "state", "state": "running"}
+        assert socket.receive_json() == {"type": "progress", "fraction": 0.5, "message": WAITING}
+        assert socket.receive_json() == numbers
+        release(client, pid, rid)
+        events, code = read_until_closed(socket)
+    assert code == 1000
+    assert events[-1] == {"type": "state", "state": "done"}
+
+
 def test_events_after_done_send_the_final_state_and_progress_and_close(
     client: TestClient, done_run: str
 ) -> None:

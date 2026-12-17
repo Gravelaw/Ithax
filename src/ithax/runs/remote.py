@@ -45,8 +45,8 @@ from ithax.model.issues import Issue
 from ithax.runs.limits import limit_exceeded
 from ithax.runs.remote_host import MAX_WORKERS, pack, unpack
 from ithax.runs.targets import LocalRun, engine_error, limit_issue
-from ithax.runs.worker import EXIT_DONE, EXIT_ISSUE
-from ithax.strict_json import is_whole, read_json, real_in
+from ithax.runs.worker import EXIT_DONE, EXIT_ISSUE, progress_of
+from ithax.strict_json import is_whole, read_json
 
 if TYPE_CHECKING:
     from ithax.runs.targets import LocalRunArguments
@@ -588,9 +588,10 @@ class RemoteRun(LocalRun):
         if not isinstance(data, dict):
             return None
         if data.get("type") == "progress":
-            fraction, message = real_in(data.get("fraction"), 0.0, 1.0), data.get("message")
-            if fraction is not None and isinstance(message, str):  # the review of #481
-                (self._on_report or self._record_progress)(fraction, message)
+            keys = ("fraction", "message", "scenario", "metrics", "units")
+            report = progress_of([data.get(key) for key in keys])
+            if report is not None:  # the review of #481
+                (self._on_report or self._record_progress)(report)
             return None
         issue = data.get("issue")
         return issue if data.get("type") == "issue" and isinstance(issue, dict) else None

@@ -21,6 +21,7 @@ pair just finished: "Scenario 1 of 2, replication 12 of 30".
 
 from __future__ import annotations
 
+import math
 import multiprocessing
 import traceback
 from collections.abc import Callable, Mapping
@@ -104,6 +105,20 @@ def _message(scenario: int, finished: int, scenarios: int, replications: int) ->
     return f"Scenario {scenario + 1} of {scenarios}, replication {finished} of {replications}"
 
 
+def _finished(fraction: float, message: str, scenario: str, outcome: Outcome) -> Progress:
+    """The report of a finished replication, with its values of the summary's metrics (a
+    NaN left out) and their units, for the live key numbers (#116, judge decision on
+    #545)."""
+    kept = [(metric, value, unit) for metric, value, unit in outcome.rows if not math.isnan(value)]
+    return Progress(
+        fraction,
+        message,
+        metrics={metric: value for metric, value, _ in kept},
+        scenario=scenario,
+        units={metric: unit for metric, _, unit in kept},
+    )
+
+
 def run_all(
     workdir: Path,
     engine_input: Mapping[str, Any],
@@ -129,7 +144,8 @@ def run_all(
         finished[task[0]] += 1
         fraction = len(done) / len(tasks)
         message = _message(task[0], finished[task[0]], scenarios, replications)
-        on_progress(Progress(fraction, message))
+        scenario_id = str(engine_input["scenarios"][task[0]]["id"])
+        on_progress(_finished(fraction, message, scenario_id, outcome))
 
     if workers == 1:
         for task in tasks:

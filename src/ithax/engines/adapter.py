@@ -133,12 +133,18 @@ class Progress:
     """A progress report from ``run``: ``fraction`` from 0 to 1, a ``message`` such as
     "Scenario 1 of 2, replication 12 of 30", and optional live ``metrics``.
 
+    ``metrics``, when given, are one finished replication's values of the summary's metrics
+    (a NaN value left out), of the scenario ``scenario``, each in the SI unit ``units``
+    names; never a value from inside a replication (#116, judge decision on #545).
+
     A ``fraction`` outside 0 to 1, or not a number, raises ``ValueError``.
     """
 
     fraction: float
     message: str
     metrics: Mapping[str, float] | None = None
+    scenario: str | None = None
+    units: Mapping[str, str] | None = None
 
     def __post_init__(self) -> None:
         if not 0 <= self.fraction <= 1 or math.isnan(self.fraction):

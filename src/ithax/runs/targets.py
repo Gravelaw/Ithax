@@ -69,7 +69,7 @@ from ithax.engines.registry import installed_engines, select_adapter
 from ithax.model.data import EMPTY_DATA_INDEX, DataIndex
 from ithax.model.issues import Issue, pointer
 from ithax.model.loading import SeedSource, load_text
-from ithax.model.model import Model
+from ithax.model.model import Experiment, Model
 from ithax.model.units import in_unit
 from ithax.runs.cancel import RunCancel
 from ithax.runs.fidelity import sketched
@@ -91,7 +91,7 @@ from ithax.runs.search import optimizer_record, search_method
 from ithax.runs.snapshots import ColumnSnapshot, read_columns, with_columns, write_snapshots
 from ithax.runs.states import FINAL_STATES, JobState, check_move
 from ithax.runs.tables import write_summary, write_tables
-from ithax.runs.worker import child_main, interrupts_held
+from ithax.runs.worker import child_main, interrupts_held, progress_of
 
 if TYPE_CHECKING:
     from ithax.runs.remote import RemoteTarget
@@ -105,6 +105,7 @@ __all__ = [
     "LocalRun",
     "LocalRunArguments",
     "LocalTarget",
+    "MetricsHook",
     "Prepared",
     "ProgressHook",
     "RunRefused",
@@ -141,6 +142,8 @@ _KILL = getattr(signal, "SIGKILL", signal.SIGTERM)
 StateHook = Callable[["LocalRun", JobState], None]
 #: Told of every progress report of a run: its fraction and message (AKS-112).
 ProgressHook = Callable[["LocalRun", float, str], None]
+#: Told of each finished replication's live metrics (#116, judge decision on #545).
+MetricsHook = Callable[["LocalRun", Progress], None]
 #: What a ``LocalRun`` is created from: its target, the model file's bytes, the model, the
 #: experiment, the adapter, the warnings, the ``data`` columns and, for a chain's member, the
 #: values the members before it passed (spec 5 "Combining engines"; #444).
@@ -299,6 +302,7 @@ class LocalTarget:
         kill_grace_s: float = KILL_GRACE_S,
         on_state: StateHook | None = None,
         on_progress: ProgressHook | None = None,
+        on_metrics: MetricsHook | None = None,
         data: DataIndex = EMPTY_DATA_INDEX,
         remote: RemoteTarget | None = None,
     ) -> None:
@@ -315,6 +319,7 @@ class LocalTarget:
         self.kill_grace_s = kill_grace_s
         self.on_state = on_state
         self.on_progress = on_progress
+        self.on_metrics = on_metrics
 
     def remote_adapter(
         self, model_file: bytes, experiment_id: str | None = None, target: str | None = None
@@ -528,7 +533,7 @@ class LocalRun:
         # self: that cycle leaves the run, and its spawn Event, for the cycle collector,
         # which on Python 3.12 can finalize the Event inside the multiprocessing resource
         # tracker and raise ReentrantCallError (#298).
-        self._on_report: Callable[[float, str], None] | None = None
+        self._on_report: Callable[[Progress], None] | None = None
         experiment = next((item for item in model.experiments if item.id == experiment_id), None)
         self._search = experiment is not None and experiment.search is not None
         target.runs_root.mkdir(parents=True, exist_ok=True)
@@ -586,6 +591,13 @@ class LocalRun:
     def manifest(self) -> dict[str, Any]:
         """A copy of the run's manifest."""
         return self._manifest.data
+
+    @property
+    def experiment(self) -> Experiment | None:
+        """The experiment this run runs; ``None`` for an optimization model."""
+        return next(
+            (item for item in self._model.experiments if item.id == self._experiment_id), None
+        )
 
     @property
     def model(self) -> Model:
@@ -734,7 +746,8 @@ class LocalRun:
                 raise _EvaluationFailed(engine_error(engine), details) from None
             if self._cancel.is_set():
                 return None
-            self._on_report = lambda fraction, message: report(Progress(fraction, message))
+            # A candidate's replications send no live metrics (judge decision on #545).
+            self._on_report = lambda progress: report(Progress(progress.fraction, progress.message))
             try:
                 failure = self._run_worker(folder)
             finally:
@@ -750,7 +763,7 @@ class LocalRun:
                 raise _EvaluationFailed(engine_error(engine), details) from None
 
         def progress(report: Progress) -> None:
-            self._record_progress(report.fraction, report.message)
+            self._record_progress(Progress(report.fraction, report.message))
 
         try:
             found = run_experiment_search(
@@ -770,13 +783,15 @@ class LocalRun:
             return self._fail(engine_error(engine), "the search raised:\n" + traceback.format_exc())
         return self._finish(found.results, found.summary)
 
-    def _record_progress(self, fraction: float, message: str) -> None:
+    def _record_progress(self, progress: Progress) -> None:
         """Writes a progress fraction to the manifest (at most once a second) and tells
-        ``on_progress``."""
+        ``on_progress``, and ``on_metrics`` of a report with live metrics."""
         with self._mutex:  # cancel() may write from another thread
-            self._manifest.progress(fraction)
+            self._manifest.progress(progress.fraction)
             if self._target.on_progress is not None:
-                self._target.on_progress(self, fraction, message)
+                self._target.on_progress(self, progress.fraction, progress.message)
+            if progress.metrics is not None and self._target.on_metrics is not None:
+                self._target.on_metrics(self, progress)
 
     def _end_cancelled(self) -> JobState:
         """Ends a run whose token was set: ``cancelled``, or ``failed`` with E191 when the
@@ -901,7 +916,9 @@ class LocalRun:
                     reporting = False
                     continue
                 if message[0] == "progress":
-                    (self._on_report or self._record_progress)(float(message[1]), str(message[2]))
+                    reported = progress_of(message[1:])
+                    if reported is not None:
+                        (self._on_report or self._record_progress)(reported)
                 else:
                     report = message
             clock = time.monotonic()

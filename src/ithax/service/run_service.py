@@ -49,6 +49,7 @@ import io
 import logging
 import math
 import threading
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -57,7 +58,7 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from ithax.engines.adapter import EngineAdapter
+from ithax.engines.adapter import EngineAdapter, Progress
 from ithax.engines.registry import installed_engines
 from ithax.findings import find
 from ithax.model.data import read_data_index
@@ -68,6 +69,7 @@ from ithax.model.validation import meaning_pass
 from ithax.runs.chain import ChainRun
 from ithax.runs.ids import RUN_ID_PATTERN
 from ithax.runs.index import RUNS_FOLDER, RunIndex
+from ithax.runs.live import LiveNumbers
 from ithax.runs.manager import ExperimentChoiceError
 from ithax.runs.manifest import read_run_manifest
 from ithax.runs.queue import RunQueue
@@ -310,6 +312,10 @@ class RunService:
         self._members: dict[str, tuple[str, str]] = {}
         self._indexes: dict[str, RunIndex] = {}
         self._prepared: set[str] = set()
+        # Each running run's key numbers so far (#116), and the clock that paces them.
+        self._live: dict[str, LiveNumbers] = {}
+        self._live_lock = threading.Lock()
+        self.clock: Callable[[], float] = time.monotonic
 
     # --- projects ----------------------------------------------------------------------
 
@@ -361,6 +367,9 @@ class RunService:
         the queue to report it (``_finished``), so that its place is free first. A chain's
         member, which its chain executes in the chain's queue place, reaches the project's
         events only."""
+        if state in FINAL_STATES:
+            with self._live_lock:
+                self._live.pop(run.run_id, None)
         with self._lock:
             active = self._active.get(run.run_id)
             member = self._members.get(run.run_id) if active is None else None
@@ -403,6 +412,21 @@ class RunService:
     def _on_progress(self, run: ServiceRun, fraction: float, message: str) -> None:
         self.feed.progress(run.run_id, fraction, message)
 
+    def _on_metrics(self, run: LocalRun, progress: Progress) -> None:
+        """A finished replication's values: the run's numbers so far, sent as a `metrics`
+        event when one is due (#116, judge decision on #545)."""
+        experiment = run.experiment
+        if experiment is None:
+            return
+        with self._live_lock:
+            numbers = self._live.get(run.run_id)
+            if numbers is None:
+                numbers = LiveNumbers(experiment.confidence, experiment.replications, self.clock)
+                self._live[run.run_id] = numbers
+            event = numbers.add(progress)
+        if event is not None:
+            self.feed.metrics(run.run_id, event)
+
     # --- starting ----------------------------------------------------------------------
 
     def submit(self, pid: str, experiment_id: str | None, target: str | None, client: str) -> str:
@@ -444,6 +468,7 @@ class RunService:
             adapters=self.adapters,
             on_state=self._on_state,
             on_progress=self._on_progress,
+            on_metrics=self._on_metrics,
             data=read_data_index(folder / DATA_FOLDER),
             remote=remote,
         )
