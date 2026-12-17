@@ -45,7 +45,7 @@ table above in its closing PR.
 
 | Milestone | State |
 | --- | --- |
-| M21 Data import and the walkthrough fixes | In progress, cut on 2026-12-17. Open: #117 (Parquet import merged in #539 as f8643aa; #543 open), #111, #511, #512 and #515; then the stabilisation ticket (with #516 and #559) and the close-out, which is tagged `v0.2.0-alpha.2` (#558; `v0.2.0-alpha.1` is M23's close, 79bf9af). Merged before the cut: #260 to #268, #272 and the walkthrough's #413 to #427. Parent: #551. |
+| M21 Data import and the walkthrough fixes | In progress, cut on 2026-12-17. #117 is closed (Parquet import merged in #539 as f8643aa, the upload progress in #543 as e166775). Open: #111 (in review as #635), #511, #512 and #515; then the stabilisation ticket (with #516 and #559) and the close-out, which is tagged `v0.2.0-alpha.2` (#558; `v0.2.0-alpha.1` is M23's close, 79bf9af). Merged before the cut: #260 to #268, #272 and the walkthrough's #413 to #427. Parent: #551. |
 | M23h Hardening: bounds on outside input, and a faster gate | Next. Not started: the issues under #552, counted in its GitHub milestone (the decode worker #561, the `.xlsx` scan #562, the run table #563, size limits #564, the review class #566, the CI split #573, the nightly performance run #576). |
 | M23a Canvas for every model domain | Planned. Steps 0 to 9 under #538 (#579 to #588, with #589 and #590). Until it closes, the interface misdraws a `system_dynamics`, `agent` or `chain` model, and Home hides the two M23 templates (#537). |
 | M21a Run monitor, results and the remote target in the app | Planned. #116 (decided by #545), #269 (decided by #548, option A), #270, the remote target in the app (#591), and #592 and #593. Parent: #553. |
