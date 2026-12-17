@@ -1,12 +1,12 @@
 # Spec 5: Systems and Design Optimization
 
-> Version 0.12 · detailed from the spec 5 research session and its council (#104); the ten owner decisions' defaults applied on 2026-11-18 · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
+> Version 0.13 · detailed from the spec 5 research session and its council (#104); the ten owner decisions' defaults applied on 2026-11-18 · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
 
 Phase 2 adds four more ways of modelling and one layer above all engines: design optimization. That layer is what later lets a user optimize a machine across several kinds of physics.
 
-> **Warning: partly specified.** Version 0.3 is detailed from the research notes `docs/research/spec-5-*.md`, their trial runs (`docs/research/spec-5-trials/`) and the council's review (`docs/research/spec-5-council.md`). Each section says its state:
+> **Warning: partly specified.** Version 0.13 is detailed from the research notes `docs/research/spec-5-*.md`, their trial runs (`docs/research/spec-5-trials/`) and the council's review (`docs/research/spec-5-council.md`). Each section says its state:
 > - **Specified:** ready to build once its milestone starts.
-> - **Proposed:** detailed, with the defaults the research supports, but waiting on a decision that comes back when its milestone starts (#234, item 6: where studies, surrogates and calculators live, and their routes). Do not build it until that decision is recorded.
+> - **Proposed:** detailed, with the defaults the research supports, but waiting on a decision. Do not build it until that decision is recorded. No section is in this state now: where studies, surrogates and calculators live, and their routes (#234, item 6), is decided (#430, judge decision of 2026-12-06, `docs/decisions/2026-12-06-studies-surrogates-calculators.md`).
 > - **Open:** not yet detailed, because an engine has not run or a source has not been read.
 >
 > The ten owner decisions (Q1 to Q10, #231 to #240) were not answered by 2026-11-18, so each recommended default applies ("Owner decisions" below; `docs/DECISIONS.md`, 2026-11-18). Milestones follow the split of M23 in #240; the build guide's table is renumbered in its own change.
@@ -170,7 +170,7 @@ From `spec-5-people-engines.md`, `spec-5-people-methods.md` and `spec-5-transiti
   Fatigue and skill matching: Phase 3 (no published model chosen).
 - **(b) Crowds and pedestrians (Phase 3, #237).** JuPedSim 1.4 is the candidate, after a legal check, next to spec 6's geometry. In the trial, door flows were 0.979 to 1.185 persons/(m·s) with default settings and 1.616 to 1.839 with a time gap of 0.5 s, against 1.2 to 1.8 published (Seyfried et al. 2008), for doors from 1.0 to 2.0 m; a 0.8 m door jammed. Its wheel compiles in CGAL packages under GPL-3.0-or-later (Boolean_set_operations_2, Triangulation_2, Surface_mesh; read from its source, #279), not only the LGPL its metadata states, and carries no notice for pybind11 (BSD-3-Clause). It needs 2D geometry (spec 6). Mesa stays for agents that are not walking.
 - **(c) Biomechanics (Phase 3, #237).** OpenSim 4.6 ran the pendulum benchmark to a relative 2e-11. Its wheel holds no licence file. It bundles Ipopt 3.14.16, which is EPL-2.0 with no Secondary License named, so OpenSim runs as a separate worker process; MUMPS (CeCILL-C) and METIS (Apache-2.0) are read again at OpenSim's own versions before Phase 3 (#279).
-- **(d) Ergonomics and human reliability (#238; M24).** Calculators under the guide's rule 7, each citing its formula and a published worked example. Their home in a project is Proposed (#234, item 6):
+- **(d) Ergonomics and human reliability (#238; M24).** Calculators under the guide's rule 7, each citing its formula and a published worked example. They are stateless and store nothing in a project (#430, judge decision of 2026-12-06, `docs/decisions/2026-12-06-studies-surrogates-calculators.md`; "Service and MCP"):
   - NIOSH revised lifting equation: public domain (NIOSH Applications Manual, 1994). Ithax computes by the formulas, as the manual says (#238): example 1 gives 16.03, 14.31, 34.93 and 24.68 lb, and the test checks each within 2% of the printed limits (16.3, 14.5, 35.1, 24.6 lb), which come from rounded tables.
   - SPAR-H: NUREG/CR-6883. Ithax applies the adjustment by the worksheets' rule, only with three or more negative factors (#238), so example 2 gives 6.40E-5. The two printed discrepancies are recorded beside the test: example 2 prints 6.41E-5 (the adjustment applied with no negative factors), and example 1 prints 0.81 where the formula gives 0.8016.
   - HEART, RULA and REBA: held until a lawyer confirms that Ithax may ship their scoring tables (#238). NIOSH and SPAR-H, US government works, go first.
@@ -178,7 +178,7 @@ From `spec-5-people-engines.md`, `spec-5-people-methods.md` and `spec-5-transiti
 
 ## Reliability and maintenance
 
-From `spec-5-reliability.md`; M24. **Proposed** for the calculators' home and entry point (#234, item 6: where a calculator's inputs live in a project, decided when M24 starts), otherwise as follows:
+From `spec-5-reliability.md`; M24. **Specified.** The calculators are stateless, at `POST /v1/calculators/{kind}` (#430, judge decision of 2026-12-06, `docs/decisions/2026-12-06-studies-surrogates-calculators.md`; "Service and MCP"):
 
 - **Life-data fitting.** `scipy.stats` `fit` with `CensoredData` (right-censored), in-process, for the spec 1 families `exponential`, `weibull`, `lognormal` and `normal`, as `src/ithax/model/fit.py` fits them today: `floc = 0` for `exponential`, `weibull` and `lognormal`, whose location is a threshold that life data starts from, and a free location for `normal`, whose location is its mean. It extends spec 3's distribution fit, and its result can fill a `failure` block's `time_to_failure`.
 - **Block diagrams.** Calculators for nested series, parallel and k-out-of-n blocks, from each block's reliability, or from its MTTF and MTTR for steady-state availability A = MTTF / (MTTF + MTTR). A diagram that does not reduce by those steps is E410 (NIST 8.1.8.6).
@@ -227,7 +227,7 @@ A design study wraps any model from any engine.
 - **Run time.** A study's evaluation count bounds its time: a 1,024-sample Sobol study is about 5,000 runs. The study runs under the run time limit like a search; studies that need more state their budget and the time limit they need.
 - **OpenMDAO and Dakota are not used** (#233): Ithax engines give no derivatives, so OpenMDAO would only wrap SciPy's optimizers, and Dakota has no wheel and no Ubuntu binary.
 - **Packaging** (#236, #279). pymoo and SALib are bundled without matplotlib, which they declare but which the study trials do not need: all three ran with it uninstalled and gave their recorded outputs.
-- **Proposed, decided when M26 starts (#234, item 6):** where a study lives in the model file (proposed: an experiment's `study` object with a `kind` beside spec 2's `search`), its `summary.json` layout, and its `/v1` route and MCP tool.
+- **Specified (#430, judge decision of 2026-12-06, `docs/decisions/2026-12-06-studies-surrogates-calculators.md`; option S1).** A study is an experiment's `study` object with a `kind` (`sweep`, `design`, `sensitivity`, `optimize`, `uncertainty`) beside spec 2's `search`; a file with both in one experiment is refused with an issue code, and `search` and `searches` load and run as before. `study` takes the next free format minor, with a compat test; on a deterministic experiment it takes no `replications`. A study is one run: the run routes and `run_model` and `get_results` serve it with no new route, and cancel, the time limit, the manifest, the remote target and the run list apply unchanged. Its results are a `study` section in `summary.json` and one `evaluations` table common to every kind (inputs, outputs, half-widths), which the surrogate fit reads; a kind adds a table of its own only where `summary.study` cannot hold its result.
 
 ## Surrogate models (#238; M26)
 
@@ -238,11 +238,18 @@ A surrogate is a fast approximation fitted to results from a slower model (`spec
 - **Budget** (#238). Default 10 runs per input (Loeppky, Sacks and Welch 2009); a warning below that, and E430 below the larger of 5 per input and 10.
 - **Always labelled** (#238). Every surrogate result carries the fidelity label `surrogate` and "approximate: surrogate of <model>", with its validation error: the leave-one-out RMSE in the output's unit and as a share of its range, with the run count, and its 95% interval. The leave-one-out error is computed by refitting with scikit-learn once per left-out run, never by Ithax's own algebra (rule 7). With 20 or more runs, more than 5% of standardised residuals beyond ±3 gives a warning that the error estimate is unreliable. The trial found the true error up to 2.1 times the leave-one-out estimate.
 - **Outside the trained range** (#238). Answered, with the mark "outside the trained range: not validated".
-- **Portable and safe** (Proposed, decided when M26 starts: #234, item 6). Saved as `surrogates/<id>.json` in the project through the strict reader: the source model's SHA-256, inputs with units and ranges, outputs, runs, method, settings, seed, fitted hyperparameters, validation numbers and library versions. Rebuilt on load by refitting with the stored hyperparameters, never from a pickle, skops or ONNX file (ONNX could not convert the Matern model, and its RBF standard deviations were wrong in the trial). The refit was bit-identical in the trial; a refit that misses the stored validation numbers by more than a relative 1e-9 is E431.
+- **Portable and safe** (Specified: #430, judge decision of 2026-12-06, `docs/decisions/2026-12-06-studies-surrogates-calculators.md`; option G1; routes under "Service and MCP"). Saved as `surrogates/<id>.json` in the project through the strict reader: the source model's SHA-256, inputs with units and ranges, outputs, runs, method, settings, seed, fitted hyperparameters, validation numbers and library versions. Rebuilt on load by refitting with the stored hyperparameters, never from a pickle, skops or ONNX file (ONNX could not convert the Matern model, and its RBF standard deviations were wrong in the trial). The refit was bit-identical in the trial; a refit that misses the stored validation numbers by more than a relative 1e-9 is E431.
 
 ## Service and MCP
 
-Every Phase 2 feature gets its thin `/v1` route and MCP tool at the milestone that builds it, with a parity test (C6); M28 finishes them. The routes for studies, surrogates and calculators are designed with each when its milestone starts (#234, item 6); a chain is one run that lists its member runs (#235). Component types of the new domains need no new tools: `GET /v1/schema/components/{type}` and the existing edit tools serve them, with the additive changes listed under "New engine adapters".
+Every Phase 2 feature gets its thin `/v1` route and MCP tool at the milestone that builds it, with a parity test (C6); M28 finishes them. The routes for studies, surrogates and calculators are decided (#430, judge decision of 2026-12-06, `docs/decisions/2026-12-06-studies-surrogates-calculators.md`), and each is built with its milestone:
+
+- **Studies (M26).** No new route or tool: a study is a run.
+- **Surrogates (M26).** `POST /v1/projects/{pid}/surrogates` fits one from a `done` run whose `study.kind` is `design` (the run's id, inputs and outputs), read through the run store, so the run's target does not matter; the fit has a time limit. `GET /v1/projects/{pid}/surrogates` and `.../surrogates/{sid}` list and show, `POST .../surrogates/{sid}/predict` predicts and `DELETE .../surrogates/{sid}` removes. `{sid}` follows the identifier pattern. MCP tools: `fit_surrogate`, `predict_surrogate`, `list_surrogates` and `get_surrogate`; a delete tool waits for M28.
+- **Calculators (M24).** `GET /v1/calculators` lists the kinds with their input schemas, and `POST /v1/calculators/{kind}` takes inputs and returns the answer with its formula's citation and `issues` (E410 and the like), never a raised error. Nothing is stored; inputs with units are converted on entry by the model layer's converter. `life_data` takes inline times with a censored flag, and fitting from a project's data column extends `POST .../data/{file}/fit` with an optional field. MCP tools: `calculate` and `list_calculators`. Saved inputs (`calculations/<id>.json`) are built only if the owner asks, and would add to these routes.
+- The study, surrogate and calculator code goes in packages the import contract of `pyproject.toml` lists, below `ithax.service`; MCP reaches them only through `ithax.service_protocol`.
+
+A chain is one run that lists its member runs (#235). Component types of the new domains need no new tools: `GET /v1/schema/components/{type}` and the existing edit tools serve them, with the additive changes listed under "New engine adapters".
 
 ## Benchmarks
 
@@ -273,8 +280,7 @@ Expected values are closed forms computed by `docs/research/spec-5-trials/benchm
 Done on 2026-11-16 and 2026-11-17 (#104); each item has a note under `docs/research/spec-5-*.md` with Question, Finding, Sources, Decision and Tested. The CI trials (#228), the CVODE FMU's contents (#277), XMILE through PySD (#278) and the bundled and transitive licences (#279) are done. Still to do, each before its milestone:
 
 - **M19:** a published worked example of the age-replacement cost rate (#239).
-- **M24:** the calculators' home in a project (#234, item 6).
-- **M26:** where studies and surrogates live, and their routes (#234, item 6).
+- **M24 and M26:** nothing is left of #234's item 6. The calculators' home in a project, and where studies and surrogates live with their routes, were decided on #430 on 2026-12-06 (`docs/decisions/2026-12-06-studies-surrogates-calculators.md`).
 - **Phase 3:** MUMPS and METIS at OpenSim's own versions (#279); the legal checks of JuPedSim's GPL CGAL code and of HEART, RULA and REBA's tables, whose primary sources are not yet read (#237, #238); Project Chrono 10.0.0 with a body of physical inertia, if vehicles or contacts need it (#231).
 
 ## Owner decisions
@@ -299,8 +305,9 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 | Spec 5's research notes, small engine cases and council report exist, and this spec is detailed (B9, F3); the owner reviews it during development | M17 | agent; owner reviews |
 | Each adapter passes its benchmarks and ships with a template | M23 (agent, system dynamics), M25 (physical, multibody) | agent |
 | A chained model, system model feeding process model, runs from one file | M23 | agent |
-| A design study optimizes a process model and a physical system model with the same interface | M26 (with M20's Pareto search), once #234's item 6 is decided | agent |
-| A surrogate trained on the development machine loads on the low tier, gives the same predictions to 1e-9 of the output range on the same library versions, and its held-out RMSE on fresh runs is at most 2.5 × its stated error | M26 measured, once #234's item 6 is decided; owner confirms on the low tier | agent + owner |
+| A design study optimizes a process model and a system dynamics model with the same interface | M26 (with M20's Pareto search) | agent |
+| The same study interface optimizes a physical system model | M25, which is built after M26 | agent |
+| A surrogate trained on the development machine loads on the low tier, gives the same predictions to 1e-9 of the output range on the same library versions, and its held-out RMSE on fresh runs is at most 2.5 × its stated error | M26 | agent, on a container capped to the low tier; the owner's check on a low-tier machine is listed, not gated |
 | Each calculator reproduces its published worked example, NIOSH within 2% | M24 | agent |
 | The learning curve and absenteeism settings pass their benchmarks | M24 | agent |
 | Preventive replacement on `failure` matches the age-replacement cost rate of a published worked example | M19 | agent |
@@ -310,6 +317,11 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 | Agent walkthroughs in the student and business-analyst roles (C1) build and run one model of each new domain | M29 | agent |
 
 ## Changes in this version
+
+2026-12-17, version 0.13, replan (spec drift):
+
+- #234's item 6 is no longer Proposed: the judge decided it on #430 on 2026-12-06 (studies as an experiment's `study` object and one run; surrogates as `surrogates/<id>.json` with their routes; calculators stateless at `POST /v1/calculators/{kind}`), and the record is `docs/decisions/2026-12-06-studies-surrogates-calculators.md`. The warning, "People in models" (d), "Reliability and maintenance", "Design studies", "Surrogate models" and "Service and MCP" say so, and "Service and MCP" lists the routes and tools; "Research before building" no longer lists the item as to do. The record is added by PR #550, which merges before this change. The 2026-11-18 entry below is history.
+- The warning names this version, where it said 0.3. The two M26 acceptance rows no longer wait on #234; the study row is split, since M26 is built before M25 (replan of 2026-12-17): a process model and a system dynamics model at M26, a physical model at M25; the surrogate row is checked by the agent on a capped container, with the owner's low-tier check listed and not gated.
 
 2026-12-15, version 0.12, M23 (#444):
 
