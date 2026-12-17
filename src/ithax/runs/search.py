@@ -508,8 +508,13 @@ class _Searcher:
         evaluate: Evaluate,
         on_progress: Callable[[Progress], None],
         prefix: str = "",
+        on_candidate: Callable[[dict[str, Any]], None] = lambda event: None,
+        scenario: str | None = None,
     ) -> None:
         _, self.experiment, self.search = search_of(model, experiment_id)
+        #: Told of each candidate as its search stage finishes (#116).
+        self.on_candidate = on_candidate
+        self.scenario = scenario
         self.prefix = prefix
         self.model = model
         self.experiment_id = experiment_id
@@ -587,7 +592,23 @@ class _Searcher:
         # The search stage needs only the metrics: its tables are dropped at once.
         candidate = Candidate(index, values, self._drop_tables(found))
         self.candidates.append(candidate)
+        self.on_candidate(self._candidate_event(candidate))
         return candidate
+
+    def _candidate_event(self, candidate: Candidate) -> dict[str, Any]:
+        """``{"type": "candidate", "index", "scenario", "set", "objective", "feasible"}``:
+        a candidate's search stage as it finishes, its objective as the summary's search-stage
+        metric ``{metric, mean, half_width, unit, n}`` (#116, judge decision on #545)."""
+        metric = self.judge.objective.metric
+        found = candidate.search.metrics.get(metric)
+        return {
+            "type": "candidate",
+            "index": candidate.index,
+            "scenario": self.scenario,
+            "set": _si_set(self.search.variables, candidate.values),
+            "objective": None if found is None else {"metric": metric, **found.as_dict()},
+            "feasible": candidate.search.feasible,
+        }
 
     def baseline(self) -> tuple[ParameterValue, ...]:
         return tuple(parameter.value for parameter in self.parameters)
@@ -967,6 +988,8 @@ def run_search(
     on_progress: Callable[[Progress], None] | None = None,
     prefix: str = "",
     stop: Callable[[], bool] = lambda: False,
+    on_candidate: Callable[[dict[str, Any]], None] = lambda event: None,
+    scenario: str | None = None,
 ) -> SearchResult | None:
     """Runs the search of experiment ``experiment_id``; each evaluation goes to a subfolder
     of ``workdir``: ``search-<n>`` for candidate n's search stage and ``confirm-<n>`` for its
@@ -974,7 +997,14 @@ def run_search(
     scenario, #254). Returns ``None`` when an evaluation was cancelled, or when ``stop``
     became true while a Pareto front was being found (#350)."""
     searcher = _Searcher(
-        model, experiment_id, workdir, evaluate, on_progress or (lambda progress: None), prefix
+        model,
+        experiment_id,
+        workdir,
+        evaluate,
+        on_progress or (lambda progress: None),
+        prefix,
+        on_candidate,
+        scenario,
     )
     searcher.stop = stop
     asks = 0

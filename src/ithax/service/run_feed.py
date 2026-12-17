@@ -36,6 +36,8 @@ class Snapshot:
     fraction: float
     message: str
     metrics: tuple[Event, ...] = ()
+    #: A search's candidates so far, in order (#116).
+    candidates: tuple[Event, ...] = ()
 
 
 def state_event(state: str) -> Event:
@@ -55,6 +57,7 @@ class _Live:
     message: str = ""
     listeners: list[Listener] = field(default_factory=list)
     metrics: dict[str, Event] = field(default_factory=dict)
+    candidates: list[Event] = field(default_factory=list)
 
 
 class RunFeed:
@@ -101,6 +104,17 @@ class RunFeed:
             for listener in live.listeners:
                 listener.deliver(event)
 
+    def candidate(self, run_id: str, event: Event) -> None:
+        """A search candidate of ``run_id`` (#116): kept, in order, and sent to every
+        listener."""
+        with self._lock:
+            live = self._runs.get(run_id)
+            if live is None:
+                return
+            live.candidates.append(event)
+            for listener in live.listeners:
+                listener.deliver(event)
+
     def state(self, run_id: str, state: str) -> None:
         """A state change of ``run_id``; a final state also drops the run."""
         with self._lock:
@@ -134,4 +148,10 @@ class RunFeed:
 
 
 def _snapshot(live: _Live) -> Snapshot:
-    return Snapshot(live.state, live.fraction, live.message, tuple(live.metrics.values()))
+    return Snapshot(
+        live.state,
+        live.fraction,
+        live.message,
+        tuple(live.metrics.values()),
+        tuple(live.candidates),
+    )

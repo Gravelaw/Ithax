@@ -140,12 +140,21 @@ def run_experiment_search(
     on_progress: Callable[[Progress], None],
     warnings: Sequence[Issue] = (),
     stop: Callable[[], bool] = lambda: False,
+    on_candidate: Callable[[dict[str, Any]], None] = lambda event: None,
 ) -> SearchRun | None:
     """Runs the search of experiment ``experiment_id``, once or once per listed scenario;
     ``None`` when cancelled. ``stop`` is asked while a Pareto front is found (#350)."""
     _, experiment, _ = search_of(model, experiment_id)
     if experiment.default_scenario_added:
-        result = run_search(model, experiment_id, workdir, evaluate, on_progress, stop=stop)
+        result = run_search(
+            model,
+            experiment_id,
+            workdir,
+            evaluate,
+            on_progress,
+            stop=stop,
+            on_candidate=on_candidate,
+        )
         if result is None:
             return None
         return SearchRun(
@@ -157,7 +166,15 @@ def run_experiment_search(
         local = scenario_model(model, experiment_id, scenario)
         report = _share(on_progress, index, count, scenario.id)
         result = run_search(
-            local, experiment_id, workdir, evaluate, report, f"{scenario.id}-", stop
+            local,
+            experiment_id,
+            workdir,
+            evaluate,
+            report,
+            f"{scenario.id}-",
+            stop,
+            on_candidate,
+            scenario.id,
         )
         if result is None:
             return None

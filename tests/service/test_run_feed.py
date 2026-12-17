@@ -143,3 +143,22 @@ def test_a_listener_opened_mid_run_gets_each_scenario_s_latest_numbers() -> None
     snapshot, events = asyncio.run(scenario())
     assert snapshot is not None and snapshot.metrics == (later, other)
     assert events == [{**later, "replications": 3}, {"type": "state", "state": "done"}]
+
+
+def test_a_listener_opened_mid_search_gets_its_candidates_so_far_in_order() -> None:
+    feed = RunFeed()
+    feed.begin("r")
+    first = {"type": "candidate", "index": 0}
+    second = {"type": "candidate", "index": 1}
+    feed.candidate("r", first)
+    feed.candidate("gone", first)  # a run not live: ignored
+
+    async def scenario() -> tuple[Snapshot | None, list[dict[str, Any]]]:
+        with feed.listen("r") as (snapshot, listener):
+            feed.candidate("r", second)
+            feed.state("r", "done")
+            return snapshot, await drain(listener)
+
+    snapshot, events = asyncio.run(scenario())
+    assert snapshot is not None and snapshot.candidates == (first,)
+    assert events == [second, {"type": "state", "state": "done"}]

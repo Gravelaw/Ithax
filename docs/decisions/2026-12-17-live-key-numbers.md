@@ -28,14 +28,16 @@ is written, so they also cross SSH for the remote target.
 - The run feed keeps each scenario's latest `metrics` event; a stream opened mid-run sends them
   after the state and progress.
 - A search's candidate evaluations pass on no metrics (the judge: no `metrics` events for the
-  replications inside a candidate); their own events are the next part, with the monitor.
+  replications inside a candidate). Instead the searcher tells an `on_candidate` hook of each
+  candidate as its search stage finishes, and the service sends it as a `candidate` event
+  (index, scenario, set, the objective's search-stage estimate, feasible); the feed keeps
+  them in order and a stream opened mid-run gets them all.
 
 ## Consequences
 
 - Spec 1 "Engine adapter interface" and the worker's line, and spec 3 "Progress events", with
   dated lines. The `metrics` event's `values` become objects; no adapter sent one before.
-- The search's candidates (a new event) and the Run monitor's display follow in their own
-  changes (#116).
+- The Run monitor's display of both follows in its own change (#116).
 
 ## Dependencies added
 

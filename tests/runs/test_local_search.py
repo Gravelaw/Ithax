@@ -164,3 +164,28 @@ def test_a_cancel_during_a_candidates_collect_runs_no_further_candidate(
     assert run.execute() == "cancelled"
     assert sorted(path.name for path in run.engine_folder.iterdir()) == ["search-000"]
     assert not (run.folder / "summary.json").exists()
+
+
+def test_each_candidate_is_reported_once_in_order_as_its_search_stage_finishes(
+    tmp_path: Path,
+) -> None:
+    # #116, judge decision on #545: the Run monitor lists a search's candidates as they come.
+    events: list[dict[str, Any]] = []
+    adapter = SearchAdapter()
+    local = LocalTarget(
+        tmp_path / "runs",
+        adapters={adapter.name: adapter},
+        on_candidate=lambda _run, event: events.append(event),
+    )
+    run = local.create(file_bytes(small()), "base")
+    assert run.execute() == "done"
+    summary = json.loads((run.folder / "summary.json").read_text(encoding="utf-8"))
+    listed = summary["search"]["candidates"]
+    assert [event["index"] for event in events] == list(range(len(listed)))
+    assert [event["set"] for event in events] == [item["set"] for item in listed]
+    metric = summary["search"]["objective"]["metric"]
+    for event in events:
+        assert event["type"] == "candidate" and event["scenario"] is None
+        assert event["objective"]["metric"] == metric
+        assert set(event["objective"]) == {"metric", "mean", "half_width", "unit", "n"}
+        assert isinstance(event["feasible"], bool)

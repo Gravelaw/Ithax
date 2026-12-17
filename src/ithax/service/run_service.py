@@ -412,6 +412,10 @@ class RunService:
     def _on_progress(self, run: ServiceRun, fraction: float, message: str) -> None:
         self.feed.progress(run.run_id, fraction, message)
 
+    def _on_candidate(self, run: LocalRun, event: dict[str, Any]) -> None:
+        """A search candidate whose search stage finished: sent as it is (#116)."""
+        self.feed.candidate(run.run_id, event)
+
     def _on_metrics(self, run: LocalRun, progress: Progress) -> None:
         """A finished replication's values: the run's numbers so far, sent as a `metrics`
         event when one is due (#116, judge decision on #545)."""
@@ -469,6 +473,7 @@ class RunService:
             on_state=self._on_state,
             on_progress=self._on_progress,
             on_metrics=self._on_metrics,
+            on_candidate=self._on_candidate,
             data=read_data_index(folder / DATA_FOLDER),
             remote=remote,
         )

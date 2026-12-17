@@ -102,6 +102,7 @@ __all__ = [
     "LIMIT_GRACE_S",
     "LOG_FILE",
     "MODEL_FILE",
+    "CandidateHook",
     "LocalRun",
     "LocalRunArguments",
     "LocalTarget",
@@ -144,6 +145,8 @@ StateHook = Callable[["LocalRun", JobState], None]
 ProgressHook = Callable[["LocalRun", float, str], None]
 #: Told of each finished replication's live metrics (#116, judge decision on #545).
 MetricsHook = Callable[["LocalRun", Progress], None]
+#: Told of each search candidate as its search stage finishes (#116).
+CandidateHook = Callable[["LocalRun", dict[str, Any]], None]
 #: What a ``LocalRun`` is created from: its target, the model file's bytes, the model, the
 #: experiment, the adapter, the warnings, the ``data`` columns and, for a chain's member, the
 #: values the members before it passed (spec 5 "Combining engines"; #444).
@@ -303,6 +306,7 @@ class LocalTarget:
         on_state: StateHook | None = None,
         on_progress: ProgressHook | None = None,
         on_metrics: MetricsHook | None = None,
+        on_candidate: CandidateHook | None = None,
         data: DataIndex = EMPTY_DATA_INDEX,
         remote: RemoteTarget | None = None,
     ) -> None:
@@ -320,6 +324,7 @@ class LocalTarget:
         self.on_state = on_state
         self.on_progress = on_progress
         self.on_metrics = on_metrics
+        self.on_candidate = on_candidate
 
     def remote_adapter(
         self, model_file: bytes, experiment_id: str | None = None, target: str | None = None
@@ -765,6 +770,10 @@ class LocalRun:
         def progress(report: Progress) -> None:
             self._record_progress(Progress(report.fraction, report.message))
 
+        def candidate(event: dict[str, Any]) -> None:
+            if self._target.on_candidate is not None:
+                self._target.on_candidate(self, event)
+
         try:
             found = run_experiment_search(
                 self._model,
@@ -774,6 +783,7 @@ class LocalRun:
                 progress,
                 self._warnings,
                 self._cancel.is_set,
+                candidate,
             )
             if found is None:
                 return self._end_cancelled()
