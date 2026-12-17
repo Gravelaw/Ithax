@@ -1,6 +1,6 @@
 # Spec 1: Model Format and Engine Contract
 
-> Version 1.45 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.46 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 A model is one JSON file that passes a published schema. Every engine is a plugin that implements the same five functions. The interface, the engines and any AI assistant all work through these two contracts.
 
@@ -485,7 +485,9 @@ How the `remote` target runs a run (M22, #433; `docs/decisions/2026-12-06-remote
 - `replications`: columns `scenario` (string), `replication` (int: the replication's number in its stream key, from 0, or from `search.replications` in a search's confirmation, #79), `metric` (string), `value` (float64), `unit` (string: SI symbol or `1`). The unit is `s` for a time (`wait.mean`, `cycle_time.mean`), `1/s` for a rate (`throughput`, `orders`, `discarded`, `reneged`; see "Metric names") and `1` for counts, fractions and numbers of items. Rows follow the experiment's scenario order, then replication, then the model's component order with each component's metrics in spec 2 order, and `model.wip.mean` last. A mean over no items (a `wait.mean` when no service started after warm-up, a `cycle_time.mean` when no item reached the sink after warm-up) is undefined: its row is written with `value` NaN, so every replication has the same rows. Proposed default (AKS-98), owner to confirm.
 - `timeseries`: columns `scenario`, `replication`, `metric`, `time_s` (float64 from run start), `value`, `unit`; time-persistent statistics sampled every `record_interval`. The metrics and sample times are those of spec 2 "Statistic definitions" (`<server>.queue_length`, `<server>.utilization`, `<queue>.queue_length`, `<store>.stock`, `<store>.queue_length`, `<pool>.utilization`, `model.wip`, from 0 s to before the end); `value` is float64 and `unit` is `1`. Rows follow the experiment's scenario order, then replication, then metric (the model's component order with each server's `queue_length` before its `utilization`, each store's `stock` before its `queue_length`, and `model.wip` last), then time. Proposed default (AKS-99; the queue's series AKS-105, the store's AKS-106, the pool's AKS-107), owner to confirm.
 
-Units are a column, not Parquet metadata; `summary.json` repeats them per metric. `GET .../tables/{name}` accepts only these names.
+Units are a column, not Parquet metadata; `summary.json` repeats them per metric. `GET .../tables/{name}` accepts only these names and one derived table, which is never stored in the run folder:
+
+- `convergence` (#269, judge decision on #548): columns `scenario`, `metric`, `replications` (int: k, from 2 to N), `n` (int: the values kept among those k, NaN left out), `mean` and `half_width` (float64, null where undefined: n below 2 for the half-width, n = 0 for the mean) and `unit`; for each scenario and metric of `replications` (in its order), the estimate of spec 2 "Statistic definitions" over the first k replications, the k lowest replication numbers, at the run's `confidence` (from `summary.json`), for each k in turn. The row at k = N equals the metric in `summary.json`. It is computed from `replications` when asked (`ithax.runs.statistics.convergence`).
 
 #### Identical runs
 
@@ -671,3 +673,4 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-12-15, chain runs (#444; spec 5 "Combining engines"; M23): "Run folder and results" adds a member's `chain_inputs` and a chain run's `chain` record to `manifest.json`, a chain run's `error` codes, and that a chain run holds its `worker.lock` as a run does (review of PR #519). Version 1.43.
 - 2026-12-15, a chain member's cancel (#444; M23, review of PR #525): the E188 row adds cancelling a chain's member, which is refused naming its chain run. Version 1.44.
 - 2026-12-15, an empty chain (#445; M23, review of PR #529): W204 covers a `chain` with no `models`, as a new chain project starts; the Canvas sentence holds for a process model, since the interface does not open a chain. Version 1.45.
+- 2026-12-17, a convergence table (#269, M21; judge decision on #548): "Tables for the `process` domain" adds `convergence`, derived from `replications` when asked and never stored, the estimate after each number of replications from 2 to N. Version 1.46.

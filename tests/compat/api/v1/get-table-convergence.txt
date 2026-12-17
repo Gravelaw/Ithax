@@ -1,0 +1,9 @@
+$ array
+$[] object
+$[].half_width number
+$[].mean number
+$[].metric string
+$[].n number
+$[].replications number
+$[].scenario string
+$[].unit string

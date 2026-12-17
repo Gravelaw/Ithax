@@ -74,7 +74,8 @@ from ithax.runs.queue import RunQueue
 from ithax.runs.remote import RemoteHost, RemoteTarget, Ssh
 from ithax.runs.snapshots import DATA_FOLDER
 from ithax.runs.states import FINAL_STATES, JobState
-from ithax.runs.tables import SUMMARY_FILE, TABLE_NAMES, TABLES_FOLDER
+from ithax.runs.statistics import convergence
+from ithax.runs.tables import DERIVED_TABLE_NAMES, SUMMARY_FILE, TABLE_NAMES, TABLES_FOLDER
 from ithax.runs.targets import (
     MODEL_FILE,
     LocalRun,
@@ -97,7 +98,7 @@ from ithax.service.model_store import ModelStore
 from ithax.service.projects_store import ProjectRegistry
 from ithax.service.run_feed import RunFeed
 from ithax.service.run_settings import RunSettings
-from ithax.strict_json import read_json, read_json_file
+from ithax.strict_json import UnreadableJSON, read_json, read_json_file, real_in
 
 __all__ = ["STOP_WAIT_S", "TABLE_FORMATS", "RunService", "Table"]
 
@@ -741,16 +742,15 @@ class RunService:
                     )
                 ]
             )
-        if name not in TABLE_NAMES:
+        if name not in (*TABLE_NAMES, *DERIVED_TABLE_NAMES):
             self.find(rid)
+            names = (*TABLE_NAMES, *DERIVED_TABLE_NAMES)
             raise _not_found(
-                f"There is no table '{name}'; a run's tables are {' and '.join(TABLE_NAMES)}."
+                f"There is no table '{name}'; a run's tables are "
+                f"{', '.join(names[:-1])} and {names[-1]}."
             )
         folder, _ = self._done(rid)
-        try:
-            table = pq.read_table(folder / TABLES_FOLDER / f"{name}.parquet")
-        except (OSError, pa.ArrowException):
-            raise _not_found(f"The run '{rid}' has no readable table '{name}'.") from None
+        table = _read_table(folder, rid, name)
         rows = table.to_pylist()
         if chosen == "json":
             return Table(
@@ -762,6 +762,33 @@ class RunService:
         for row in rows:
             writer.writerow([_csv_cell(row[column]) for column in table.column_names])
         return Table("csv", text=out.getvalue())
+
+
+def _read_table(folder: Path, rid: str, name: str) -> pa.Table:
+    """Table ``name`` of the run in ``folder``: a stored one as written, or ``convergence``
+    computed from the ``replications`` table at the summary's ``confidence`` (#269, judge
+    decision on #548; nothing is written). 404 with E185 when it cannot be read."""
+    unreadable = _not_found(f"The run '{rid}' has no readable table '{name}'.")
+    stored = "replications" if name == "convergence" else name
+    try:
+        table = pq.read_table(folder / TABLES_FOLDER / f"{stored}.parquet")
+    except (OSError, pa.ArrowException):
+        raise unreadable from None
+    if name != "convergence":
+        return table
+    try:
+        summary = read_json_file(folder / SUMMARY_FILE)
+    except (OSError, UnreadableJSON):
+        raise unreadable from None
+    written = summary.get("confidence") if isinstance(summary, dict) else None
+    confidence = real_in(written, 0, 1, above_minimum=True)
+    if confidence is None or confidence >= 1:
+        raise unreadable
+    try:
+        return convergence(table, confidence)
+    except (KeyError, TypeError, ValueError, pa.ArrowException):
+        # A table written outside the product, without the columns spec 1 names.
+        raise unreadable from None
 
 
 class _Checked(RemoteTarget):

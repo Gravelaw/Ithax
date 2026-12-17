@@ -139,6 +139,7 @@ def responses(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Js
         ok("get-runs", client.get(f"/v1/projects/{pid}/runs"))
         ok("get-summary", client.get(f"/v1/runs/{rid}/summary"))
         ok("get-table-replications", client.get(f"/v1/runs/{rid}/tables/replications"))
+        ok("get-table-convergence", client.get(f"/v1/runs/{rid}/tables/convergence"))
     yield bodies
 
 
