@@ -207,7 +207,7 @@ interface Notation {
 | `component` | an entry of `components`, drawn as a node or as an edge | a block; a stock; a transition arrow; a joint | `add_component`, `set_setting` | `remove_component` |
 | `connection` | an entry of `connections` | a process connection; a physical connection | `connect` | `disconnect` |
 | `setting` | a setting of one component that names another item | a server's `pool`; a flow's `from` and `to`; a transition's `contact`; a joint's `parent` | `set_setting` at that setting | `set_setting` to `null` where the setting allows it, else `remove_setting` |
-| `entry` | an entry of a list or object setting of one component | a population's state | `set_setting` at `/states/-` | `remove_setting` |
+| `entry` | an entry of a list or object setting of one component | a population's state | `set_setting` at `/states` (the whole list) for the first, at `/states/-` after | `remove_setting` |
 | `item` | an entry of another top-level list | a chain's member and link; a decision and a limit | `set_path` | `remove_path` |
 | `derived` | something read out of other values | an information link from an expression; a coefficient line; a cloud; a parameter chip | Nothing on the canvas. The value it is read from is changed | Nothing |
 
@@ -293,7 +293,7 @@ Notes.
 | Clear the contact | The picker's "None" | `remove_setting` `/contact` |
 | Set a state's starting count | The count on the state; or the population's side panel | `set_setting` `/initial/<state>` |
 | Remove a state | Delete | `remove_setting` at the state's place in `/states`; `remove_setting` `/initial/<state>` when present; `remove_component` for each transition whose `from` or `to` is the state (as a block's connections go with it); and `set_ui`. A `contact` that names it is left, and validation reports E402. The confirmation lists all of it |
-| Rename a state | F2 on the state | `set_setting` at its place in `/states`; `remove_setting` and `set_setting` moving its `/initial` key; `set_setting` on each transition of that population whose `from`, `to` or `contact` is the old name; `set_ui`. One batch, one undo step |
+| Rename a state | F2 on the state | `set_setting` at its place in `/states`; `remove_setting` and `set_setting` moving its `/initial` key, only when `initial` holds it; `set_setting` on each transition of that population whose `from`, `to` or `contact` is the old name; `set_ui`. One batch, one undo step |
 | Rename a population or transition | F2 or the Id field | `rename_component` |
 
 Notes.
@@ -305,7 +305,7 @@ Notes.
 
 Everything on the canvas uses `add_component`, `remove_component`, `rename_component`, `set_setting`, `remove_setting`, `set_ui` and `set_label`, on format 0.18 as it is. `set_ui` replaces a component's `ui` whole, so the interface always sends the whole object. Spec 1 gains one informative paragraph that records the `ui` keys the Canvas writes, so a second client (an assistant placing nodes) writes the same ones. `ui` keys are unchecked by design, so this is documentation, not a format minor.
 
-One additive `/v1` change is needed, and the review of PR #620 found it: `set_experiment` takes `time_step` (and `remove_experiment_field` names it), from M23a. Today `set_experiment` refuses the field (E184), so the Experiment screen of step 5 could not set it. With it, a new experiment in a stepped domain takes only `length` from the defaults, with no `warmup` and no `replications`, which `system_dynamics` refuses (E100). The Parameters panel also gains a unit field, which needs no `/v1` change (`set_parameter` takes `unit`, #530).
+One additive `/v1` change is needed, and the review of PR #620 found it: `set_experiment` takes `time_step` (and `remove_experiment_field` names it), from M23a. Today `set_experiment` refuses the field (E184), so the Experiment screen of step 5 could not set it. With it, a new experiment in a stepped domain takes no default: no `warmup` and no `replications`, which `system_dynamics` refuses (E100), and no `length`, since 8 h is not a whole number of steps in days (E407). The edit gives `length` and `time_step`, which the screen copies from the experiment shown. The Parameters panel also gains a unit field, which needs no `/v1` change (`set_parameter` takes `unit`, #530).
 
 Three more additive `/v1` changes would each make something better. None is needed to close #538. The first is adopted for M23a, the second is planned for M28, and the third is answered by making a clash a load error (decisions 5, 4 and 8):
 
@@ -455,7 +455,7 @@ Acceptance checks, in the guide's style. Each is a row for spec 3's "Acceptance 
 **Step 5. Fields and screens.**
 - A setting of kind `expression` has a field that shows the service's issues for it (E403, E404, E405) and inserts a name chosen from a list of the model's stocks, flows, auxiliaries and parameters.
 - A reference setting the schema marks `nullable` offers "Outside the model" and writes `null`.
-- `set_experiment` takes `time_step`; a new experiment in a stepped domain starts with no `warmup` and no `replications` (a request test and a compat test).
+- `set_experiment` takes `time_step`; a new experiment in a stepped domain starts with the `length` and `time_step` its edit gives, and no `warmup` or `replications` (a request test and a compat test).
 - The Experiment screen sets `time_step` and `record_interval` for a stepped domain, and does not offer `replications` or `warmup` for a deterministic one; each field shows the service's issue (E170, E401, E407).
 - The Parameters panel's unit field writes and clears a `quantity` parameter's `unit`.
 - "New empty project" offers every domain the registry draws.
@@ -472,7 +472,7 @@ Acceptance checks, in the guide's style. Each is a row for spec 3's "Acceptance 
 **Step 7. Agents notation.**
 - The Epidemic among people template opens as one population holding three states, two transitions between them, and the contact line from `infected` to `infection`.
 - From an empty `agent` project, the template's model is built by pointer; the saved model equals `templates/epidemic_agents/model.json` except `ui`, `format_version` and `meta.description` (`ui/e2e/agents.spec.ts`).
-- Renaming a state is one undo step, and the model then validates with no new issue.
+- Renaming a state is one undo step, and the model then validates with no new issue; so is renaming a state that `initial` leaves out (the template's `recovered`): the batch then holds no edit at `/initial`.
 - Removing a state removes the transitions from and to it, after the confirmation lists them.
 - A transition cannot be drawn between states of two populations.
 - The contract test passes for the notation over every `agent` fixture.

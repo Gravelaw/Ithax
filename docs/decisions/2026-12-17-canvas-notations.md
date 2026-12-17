@@ -57,8 +57,8 @@ per domain and a read-only outline for a domain without one, and asks eight ques
 - `docs/design/canvas-redesign.md` holds the design, the survey and the phased plan.
 - Nothing changes for a `process` or `optimization` model. No model format version
   changes. The `/v1` changes are additive: `time_step` for `set_experiment` and
-  `remove_experiment_field`, with a new experiment of a stepped domain starting without
-  `warmup` or `replications` (M23a; review of PR #620), `/time_unit` for `set_path`
+  `remove_experiment_field`, with a new experiment of a stepped domain starting from the `length` and
+  `time_step` its edit gives, without `warmup` or `replications` (M23a; review of PR #620), `/time_unit` for `set_path`
   (M23a) and the state rename edit (M28).
 - From the review of PR #620: the Parameters panel gains a unit field (no `/v1` change;
   `set_parameter` takes `unit`, #530); the two build-by-pointer rows compare the saved
