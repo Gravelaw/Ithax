@@ -662,6 +662,74 @@ describe("the review of an outside change (AKS-137)", () => {
     expect(session.marks().map((mark) => mark.key)).toEqual(["list:connections:exit.out"]);
   });
 
+  describe("undo of a Reject marks the outside change again (issue 511)", () => {
+    it("after a Reject of one item, and redo rejects it again", async () => {
+      const { fake, service, session } = await opened();
+      outside(fake, service, (model) => {
+        capacity()(model);
+        model.components?.push({ id: "queue_1", type: "queue", params: {} });
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      const before = session.marks().map((item) => item.key);
+      await session.reject("list:components:till");
+      expect(session.marks().map((item) => item.key)).toEqual(["list:components:queue_1"]);
+      await session.undo();
+      expect(service.component("till")?.params.capacity).toBe(2);
+      expect(session.marks().map((item) => item.key)).toEqual(before);
+      await session.redo();
+      expect(session.marks().map((item) => item.key)).toEqual(["list:components:queue_1"]);
+      await session.undo();
+      expect(session.marks().map((item) => item.key)).toEqual(before);
+    });
+
+    it("after a Reject of the last item, when nothing was left marked", async () => {
+      const { fake, service, session } = await opened();
+      outside(fake, service, capacity());
+      await vi.advanceTimersByTimeAsync(0);
+      await session.reject("list:components:till");
+      expect(session.getState().baseline).toBeNull();
+      await session.undo();
+      expect(session.marks().map((item) => item.key)).toEqual(["list:components:till"]);
+    });
+
+    it("after a Reject of a rename, with the connection it rewrote", async () => {
+      const { fake, service, session } = await opened();
+      session.setTypes(TYPES);
+      outside(fake, service, (model) => {
+        renamed("till", "counter")(model);
+        model.connections?.push({ from: "exit.out", to: "counter.in" });
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      const before = session.marks();
+      await session.reject("rename:components:till");
+      await session.undo();
+      expect(service.component("counter")).toBeDefined();
+      expect(session.marks()).toEqual(before);
+      // Redo takes the rename back again; the connection it rewrote stays an outside change.
+      await session.redo();
+      expect(session.marks().map((mark) => mark.key)).toEqual(["list:connections:exit.out"]);
+    });
+
+    it("after Reject all, keeping an item accepted since", async () => {
+      const { fake, service, session } = await opened();
+      outside(fake, service, (model) => {
+        capacity()(model);
+        model.meta = { name: "Cafe" };
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      const before = session.marks().map((item) => item.key);
+      await session.rejectAll();
+      expect(session.marks()).toEqual([]);
+      await session.undo();
+      expect(session.marks().map((item) => item.key)).toEqual(before);
+      // An Accept after a Reject of the other item stays accepted when the Reject is undone.
+      await session.reject("list:components:till");
+      expect(session.accept("top:meta")).toBe(true);
+      await session.undo();
+      expect(session.marks().map((item) => item.key)).toEqual(["list:components:till"]);
+    });
+  });
+
   // What the baseline takes in after a write (reviews of PR #505): each kind of item, crossed
   // with each kind of Reject. Own and accepted items follow the write, so they are never
   // marked; an outside change not accepted stays marked until it is rejected or accepted.

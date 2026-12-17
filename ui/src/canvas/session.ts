@@ -26,7 +26,8 @@
  *   comparison of the baseline with the model shown (`review.ts`, AKS-137). Accept puts
  *   the item as shown into the baseline and writes nothing; Reject writes the model shown
  *   with the item as in the baseline, Reject all writes the baseline, each a whole model
- *   like undo and one undo step. All are changes like any other: refused while busy.
+ *   like undo and one undo step. Undo of a Reject keeps the baseline, so what it brings
+ *   back is marked again (issue 511). All are changes like any other: refused while busy.
  */
 import type { ApiClient, ApiResult, EventSocket } from "../api/client";
 import type { Edit, Issue, Model, ModelWriteBody, ProjectEvent, StartedRun } from "../api/types";
@@ -62,6 +63,8 @@ export interface Step {
   after: Model;
   /** For a move: the blocks it moved, so a following move of them can join it. */
   moved?: string;
+  /** For a Reject: what it rejected, so its undo marks the item again and its redo does not take it in (issue 511). */
+  reject?: Exclude<Rejecting, false>;
 }
 
 /** What one user action writes: edits, or a whole model; `reject` for a Reject (`absorb`). */
@@ -396,7 +399,10 @@ export class CanvasSession {
     }
     const done = { saving: false, busy: false, failing: false };
     if (result.kind === "ok") {
-      this.record(history, write.label, before, result.data.model, moved);
+      const step = history === "undo" ? this.undoStack.at(-1) : this.redoStack.at(-1);
+      const replayed = history === "undo" || history === "redo" ? step : undefined;
+      const rejecting = replayed === undefined ? write.reject : replayed.reject;
+      this.record(history, write, before, result.data.model, moved);
       const renamed = record<string>();
       if (write.kind === "edits") {
         for (const edit of write.edits) {
@@ -405,17 +411,11 @@ export class CanvasSession {
       }
       // The user's own change goes into the baseline; a rename it builds on first (B).
       const taken =
-        this.state.baseline === null || write.reject
+        this.state.baseline === null || rejecting
           ? []
           : renamesBuiltOn(this.state.baseline, before, result.data.model, this.state.types);
       const baseline = this.state.baseline && taken.reduce(adopt, this.state.baseline);
-      const kept =
-        baseline === null
-          ? null
-          : settle(
-              absorb(baseline, before, result.data.model, write.reject ?? false),
-              result.data.model,
-            );
+      const kept = this.keptBaseline(history, rejecting, baseline, before, result.data.model);
       const renames = taken.flatMap((mark) => mark.renamed ?? []);
       // The model and the end of the wait in one change, so the screen never draws the
       // new model while still refusing changes, nor the reverse.
@@ -442,9 +442,29 @@ export class CanvasSession {
     return result;
   }
 
+  /**
+   * The baseline after a write. The undo of a Reject keeps the baseline as it is, so the
+   * outside change it brings back is marked again, as before the Reject (issue 511); any
+   * other write takes in what it changed (`absorb`).
+   */
+  private keptBaseline(
+    history: History,
+    rejecting: Exclude<Rejecting, false> | undefined,
+    baseline: Model | null,
+    before: Model,
+    after: Model,
+  ): Model | null {
+    if (history === "undo" && rejecting !== undefined) {
+      return settle(this.state.baseline ?? before, after);
+    }
+    return baseline === null
+      ? null
+      : settle(absorb(baseline, before, after, rejecting ?? false), after);
+  }
+
   private record(
     history: History,
-    label: string,
+    write: Write,
     before: Model,
     after: Model,
     moved?: string,
@@ -455,8 +475,9 @@ export class CanvasSession {
       top.after = after;
       this.redoStack = [];
     } else if (history === "do" || history === "merge") {
-      const step: Step = { label, before, after };
+      const step: Step = { label: write.label, before, after };
       if (moved !== undefined) step.moved = moved;
+      if (write.reject !== undefined) step.reject = write.reject;
       this.undoStack.push(step);
       this.redoStack = [];
       this.trim();
