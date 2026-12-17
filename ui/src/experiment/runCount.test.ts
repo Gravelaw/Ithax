@@ -3,6 +3,7 @@
  * `docs/research/m21-run-count.md`), the search's from the rules of `ithax.runs.search`.
  */
 import { describe, expect, it } from "vitest";
+import runCounts from "../../../tests/fixtures/run_counts.json";
 import type { Experiment, Model, Summary } from "../api/types";
 import { coffeeShop } from "../test/fakeModel";
 import { aRun, lineSummary } from "../test/runs";
@@ -109,7 +110,7 @@ describe("searchPlanOf, from the rules of ithax.runs.search", () => {
     expect(count(model, { id: "e", search: {} })).toBe(620);
   });
 
-  it("says a continuous range when a variable is not an integer: at least 620 runs", () => {
+  it("says a continuous range when a variable is not an integer: about 620 runs", () => {
     // Review r635a: a continuous search with the defaults showed 530, and runs 620.
     const model = withParameters({ speed: { value: 1, type: "number", min: 0.5, max: 2 } });
     expect(searchPlanOf(model, { id: "e", search: {} })?.combinations).toBeNull();
@@ -126,21 +127,21 @@ describe("searchPlanOf, from the rules of ithax.runs.search", () => {
   it("confirms KN's choice with an indifference zone, no constraints and 2 to 500 settings", () => {
     const model = withParameters(integers);
     const experiment = { id: "e", search: { variables: ["tills"], indifference_zone: 1 } };
-    // Review r635b: at least the search stage, KN's first stage (every candidate again) and
-    // the baseline's confirmation, which is all when KN chooses the baseline: 50 + 50 + 30.
+    // Reviews r635b and r635c: the plan is the search stage, KN's first stage (every
+    // candidate again), then the baseline and KN's choice: 50 + 50 + 60, said "about".
     expect(searchPlanOf(model, experiment)).toMatchObject({
       confirmation: "kn",
-      confirmed: 1,
+      confirmed: 2,
       selection: 50,
     });
-    expect(count(model, experiment)).toBe(130);
-    // tills 1..2, 40 repeat runs, the baseline chosen: 2 × 10 + 2 × 10 + 40 = 80.
+    expect(count(model, experiment)).toBe(160);
+    // tills 1..2, 40 repeat runs: 2 × 10 + 2 × 10 + 2 × 40 = 120.
     const two = withParameters({ tills: { value: 1, type: "integer", min: 1, max: 2 } });
     const forty = { id: "e", replications: 40, search: { indifference_zone: 1 } };
-    expect(count(two, forty)).toBe(80);
-    // With every default: 50 × 10 twice, then 30.
+    expect(count(two, forty)).toBe(120);
+    // With every default: 50 × 10 twice, then 2 × 30.
     const all = withParameters({ speed: { value: 1, type: "number", min: 0.5, max: 2 } });
-    expect(count(all, { id: "e", search: { indifference_zone: 1 } })).toBe(1030);
+    expect(count(all, { id: "e", search: { indifference_zone: 1 } })).toBe(1060);
     // Constraints, a sketch or more than 500 settings keep the top three.
     const constrained = { ...model, constraints: [{ metric: "m", op: "<=", value: 1 }] };
     expect(searchPlanOf(constrained, experiment)?.confirmation).toBe("top_three");
@@ -229,6 +230,9 @@ describe("the pace of the last run", () => {
     expect(timingChanged(timed(), HUNDRED_HOURS)).toBe(false);
     expect(timingChanged(lineSummary(), { length: 3_600_000, warmup: 0 })).toBe(false);
     expect(timingChanged(timed(), { length: null, warmup: 0 })).toBe(false);
+    // Review r635c: a summary with a length and no warm-up records neither.
+    const { warmup: _, ...lengthOnly } = timed(lineSummary(), 360_000, 0);
+    expect(timingChanged(lengthOnly, { length: 3_600_000, warmup: 0 })).toBe(false);
   });
 
   it("reads the experiment's length and warm-up in seconds", () => {
@@ -274,11 +278,11 @@ describe("the words", () => {
         "holds, in each of 2 scenarios = about 1,240 runs, up to 8 at a time",
     );
     const one = { ...count, scenarios: 1 };
-    const kn = plan({ combinations: null, confirmation: "kn", confirmed: 1, selection: 500 });
+    const kn = plan({ combinations: null, confirmation: "kn", confirmed: 2, selection: 500 });
     expect(searchText(one, kn, null)).toBe(
       "A search of a continuous range, at most 50 candidates × 10 repeat runs, then KN runs " +
         "each candidate 10 times more, and more as it needs, and the baseline and its choice " +
-        "× 30 repeat runs confirm = at least 1,030 runs",
+        "× 30 repeat runs confirm = about 1,060 runs",
     );
     expect(searchText(one, plan({ confirmation: "front", confirmed: 21 }), null)).toBe(
       "A search of 121 combinations, at most 50 candidates × 10 repeat runs, then the " +
@@ -312,5 +316,59 @@ describe("suggestsSearch", () => {
 
   it("does not when a search is already set", () => {
     expect(suggestsSearch({ ...count, scenarios: 40 }, true, 6000, 600)).toBe(false);
+  });
+});
+
+describe("the service's runs for the reviewers' cases (tests/fixtures/run_counts.json)", () => {
+  // Reviews r635a to r635c, rule 8: the Python test writes what the service runs for each
+  // case, and fails when this file is stale; here each figure keeps its word.
+  const cases = runCounts.cases as unknown as {
+    case: string;
+    model: Model;
+    experiment: string;
+    runs: number;
+  }[];
+  const shown = (model: Model, id: string) => {
+    const experiment = model.experiments?.find((item) => item.id === id) as Experiment;
+    const count = runCountOf(model, experiment);
+    const plan = searchPlanOf(model, experiment);
+    return plan === null
+      ? { runs: count.runs, word: "exact" }
+      : { runs: searchRuns(count, plan), word: searchQualifier(plan) };
+  };
+
+  it.each(cases)("$case: the figure keeps its word", ({ model, experiment, runs }) => {
+    const figure = shown(model, experiment);
+    expect(["exact", "up to", "about"]).toContain(figure.word);
+    if (figure.word === "exact") expect(figure.runs).toBe(runs);
+    // "up to": no run of the service passes it.
+    if (figure.word === "up to") expect(runs).toBeLessThanOrEqual(figure.runs);
+    // "about": the plan, within a factor of two of what the service runs.
+    if (figure.word === "about") {
+      expect(runs).toBeGreaterThanOrEqual(figure.runs / 2);
+      expect(runs).toBeLessThanOrEqual(figure.runs * 2);
+    }
+  });
+
+  it("holds the reviewers' cases, with services both short of and past the plan", () => {
+    expect(cases.map((item) => item.case)).toEqual([
+      "plain",
+      "top three",
+      "sketch",
+      "two scenarios",
+      "pareto",
+      "late",
+      "kn default",
+      "kn baseline best",
+      "kn three scenarios",
+      "kn exhaustive",
+      "kn optuna",
+      "optuna stops early",
+      "nan candidate",
+    ]);
+    const about = cases.filter((item) => shown(item.model, item.experiment).word === "about");
+    const off = about.map((item) => item.runs - shown(item.model, item.experiment).runs);
+    expect(off.some((difference) => difference < 0)).toBe(true);
+    expect(off.some((difference) => difference > 0)).toBe(true);
   });
 });

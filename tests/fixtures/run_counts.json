@@ -1,0 +1,1174 @@
+{
+  "cases": [
+    {
+      "case": "plain",
+      "model": {
+        "format_version": "0.18",
+        "meta": {
+          "name": "bowl"
+        },
+        "domain": "process",
+        "parameters": {
+          "tills": {
+            "value": 1,
+            "type": "integer",
+            "min": 1,
+            "max": 5
+          }
+        },
+        "components": [
+          {
+            "id": "arrivals",
+            "type": "source",
+            "params": {
+              "interarrival": {
+                "dist": "exponential",
+                "mean": "2 min"
+              }
+            }
+          },
+          {
+            "id": "till",
+            "type": "server",
+            "params": {
+              "capacity": {
+                "$param": "tills"
+              },
+              "service": {
+                "dist": "exponential",
+                "mean": "1.5 min"
+              }
+            }
+          },
+          {
+            "id": "exit",
+            "type": "sink",
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": "arrivals.out",
+            "to": "till.in"
+          },
+          {
+            "from": "till.out",
+            "to": "exit.in"
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "210 h",
+            "warmup": "10 h",
+            "replications": 30,
+            "seed": 12345
+          }
+        ],
+        "run": {
+          "target": "local",
+          "fidelity": "standard"
+        },
+        "objectives": [
+          {
+            "id": "wait",
+            "metric": "till.wait.mean",
+            "sense": "minimize"
+          }
+        ]
+      },
+      "experiment": "base",
+      "runs": 30
+    },
+    {
+      "case": "top three",
+      "model": {
+        "format_version": "0.18",
+        "meta": {
+          "name": "bowl"
+        },
+        "domain": "process",
+        "parameters": {
+          "tills": {
+            "value": 1,
+            "type": "integer",
+            "min": 1,
+            "max": 5
+          }
+        },
+        "components": [
+          {
+            "id": "arrivals",
+            "type": "source",
+            "params": {
+              "interarrival": {
+                "dist": "exponential",
+                "mean": "2 min"
+              }
+            }
+          },
+          {
+            "id": "till",
+            "type": "server",
+            "params": {
+              "capacity": {
+                "$param": "tills"
+              },
+              "service": {
+                "dist": "exponential",
+                "mean": "1.5 min"
+              }
+            }
+          },
+          {
+            "id": "exit",
+            "type": "sink",
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": "arrivals.out",
+            "to": "till.in"
+          },
+          {
+            "from": "till.out",
+            "to": "exit.in"
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "210 h",
+            "warmup": "10 h",
+            "replications": 30,
+            "seed": 12345,
+            "search": {
+              "objective": "wait",
+              "budget": 10
+            }
+          }
+        ],
+        "run": {
+          "target": "local",
+          "fidelity": "standard"
+        },
+        "objectives": [
+          {
+            "id": "wait",
+            "metric": "till.wait.mean",
+            "sense": "minimize"
+          }
+        ],
+        "constraints": [
+          {
+            "id": "busy",
+            "metric": "till.utilization",
+            "op": ">=",
+            "value": 0.2
+          }
+        ]
+      },
+      "experiment": "base",
+      "runs": 170
+    },
+    {
+      "case": "sketch",
+      "model": {
+        "format_version": "0.18",
+        "meta": {
+          "name": "bowl"
+        },
+        "domain": "process",
+        "parameters": {
+          "tills": {
+            "value": 1,
+            "type": "integer",
+            "min": 1,
+            "max": 5
+          }
+        },
+        "components": [
+          {
+            "id": "arrivals",
+            "type": "source",
+            "params": {
+              "interarrival": {
+                "dist": "exponential",
+                "mean": "2 min"
+              }
+            }
+          },
+          {
+            "id": "till",
+            "type": "server",
+            "params": {
+              "capacity": {
+                "$param": "tills"
+              },
+              "service": {
+                "dist": "exponential",
+                "mean": "1.5 min"
+              }
+            }
+          },
+          {
+            "id": "exit",
+            "type": "sink",
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": "arrivals.out",
+            "to": "till.in"
+          },
+          {
+            "from": "till.out",
+            "to": "exit.in"
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "210 h",
+            "warmup": "10 h",
+            "replications": 30,
+            "seed": 12345,
+            "search": {
+              "objective": "wait",
+              "budget": 10
+            }
+          }
+        ],
+        "run": {
+          "target": "local",
+          "fidelity": "sketch"
+        },
+        "objectives": [
+          {
+            "id": "wait",
+            "metric": "till.wait.mean",
+            "sense": "minimize"
+          }
+        ],
+        "constraints": [
+          {
+            "id": "busy",
+            "metric": "till.utilization",
+            "op": ">=",
+            "value": 0.2
+          }
+        ]
+      },
+      "experiment": "base",
+      "runs": 45
+    },
+    {
+      "case": "two scenarios",
+      "model": {
+        "format_version": "0.18",
+        "meta": {
+          "name": "bowl"
+        },
+        "domain": "process",
+        "parameters": {
+          "tills": {
+            "value": 1,
+            "type": "integer",
+            "min": 1,
+            "max": 5
+          }
+        },
+        "components": [
+          {
+            "id": "arrivals",
+            "type": "source",
+            "params": {
+              "interarrival": {
+                "dist": "exponential",
+                "mean": "2 min"
+              }
+            }
+          },
+          {
+            "id": "till",
+            "type": "server",
+            "params": {
+              "capacity": {
+                "$param": "tills"
+              },
+              "service": {
+                "dist": "exponential",
+                "mean": "1.5 min"
+              }
+            }
+          },
+          {
+            "id": "exit",
+            "type": "sink",
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": "arrivals.out",
+            "to": "till.in"
+          },
+          {
+            "from": "till.out",
+            "to": "exit.in"
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "210 h",
+            "warmup": "10 h",
+            "replications": 30,
+            "seed": 12345,
+            "search": {
+              "objective": "wait",
+              "budget": 10
+            },
+            "scenarios": [
+              {
+                "id": "s0",
+                "set": {}
+              },
+              {
+                "id": "s1",
+                "set": {}
+              }
+            ]
+          }
+        ],
+        "run": {
+          "target": "local",
+          "fidelity": "standard"
+        },
+        "objectives": [
+          {
+            "id": "wait",
+            "metric": "till.wait.mean",
+            "sense": "minimize"
+          }
+        ],
+        "constraints": [
+          {
+            "id": "busy",
+            "metric": "till.utilization",
+            "op": ">=",
+            "value": 0.2
+          }
+        ]
+      },
+      "experiment": "base",
+      "runs": 340
+    },
+    {
+      "case": "pareto",
+      "model": {
+        "format_version": "0.18",
+        "meta": {
+          "name": "pareto"
+        },
+        "domain": "process",
+        "parameters": {
+          "tills": {
+            "value": 1,
+            "type": "integer",
+            "min": 1,
+            "max": 5
+          }
+        },
+        "components": [
+          {
+            "id": "arrivals",
+            "type": "source",
+            "params": {
+              "interarrival": {
+                "dist": "exponential",
+                "mean": "2 min"
+              }
+            }
+          },
+          {
+            "id": "till",
+            "type": "server",
+            "params": {
+              "capacity": {
+                "$param": "tills"
+              },
+              "service": {
+                "dist": "exponential",
+                "mean": "1.5 min"
+              }
+            }
+          },
+          {
+            "id": "exit",
+            "type": "sink",
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": "arrivals.out",
+            "to": "till.in"
+          },
+          {
+            "from": "till.out",
+            "to": "exit.in"
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "210 h",
+            "warmup": "10 h",
+            "replications": 30,
+            "seed": 12345,
+            "search": {
+              "objectives": [
+                "wait",
+                "busy"
+              ],
+              "budget": 10
+            }
+          }
+        ],
+        "run": {
+          "target": "local",
+          "fidelity": "standard"
+        },
+        "objectives": [
+          {
+            "id": "wait",
+            "metric": "till.wait.mean",
+            "sense": "minimize"
+          },
+          {
+            "id": "busy",
+            "metric": "till.utilization",
+            "sense": "maximize"
+          }
+        ]
+      },
+      "experiment": "base",
+      "runs": 200
+    },
+    {
+      "case": "late",
+      "model": {
+        "format_version": "0.18",
+        "meta": {
+          "name": "late"
+        },
+        "domain": "process",
+        "parameters": {
+          "tills": {
+            "value": 1,
+            "type": "integer",
+            "min": 1,
+            "max": 9
+          }
+        },
+        "components": [
+          {
+            "id": "arrivals",
+            "type": "source",
+            "params": {
+              "interarrival": {
+                "dist": "exponential",
+                "mean": "2 min"
+              }
+            }
+          },
+          {
+            "id": "till",
+            "type": "server",
+            "params": {
+              "capacity": {
+                "$param": "tills"
+              },
+              "service": {
+                "dist": "exponential",
+                "mean": "1.5 min"
+              }
+            }
+          },
+          {
+            "id": "exit",
+            "type": "sink",
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": "arrivals.out",
+            "to": "till.in"
+          },
+          {
+            "from": "till.out",
+            "to": "exit.in"
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "210 h",
+            "warmup": "10 h",
+            "replications": 30,
+            "seed": 12345,
+            "search": {
+              "objective": "wait",
+              "budget": 10
+            }
+          }
+        ],
+        "run": {
+          "target": "local",
+          "fidelity": "standard"
+        },
+        "objectives": [
+          {
+            "id": "wait",
+            "metric": "till.wait.mean",
+            "sense": "minimize"
+          }
+        ],
+        "constraints": [
+          {
+            "id": "busy",
+            "metric": "till.utilization",
+            "op": ">=",
+            "value": 0.2
+          }
+        ]
+      },
+      "experiment": "base",
+      "runs": 360
+    },
+    {
+      "case": "kn default",
+      "model": {
+        "format_version": "0.18",
+        "meta": {
+          "name": "bowl"
+        },
+        "domain": "process",
+        "parameters": {
+          "tills": {
+            "value": 1,
+            "type": "integer",
+            "min": 1,
+            "max": 5
+          }
+        },
+        "components": [
+          {
+            "id": "arrivals",
+            "type": "source",
+            "params": {
+              "interarrival": {
+                "dist": "exponential",
+                "mean": "2 min"
+              }
+            }
+          },
+          {
+            "id": "till",
+            "type": "server",
+            "params": {
+              "capacity": {
+                "$param": "tills"
+              },
+              "service": {
+                "dist": "exponential",
+                "mean": "1.5 min"
+              }
+            }
+          },
+          {
+            "id": "exit",
+            "type": "sink",
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": "arrivals.out",
+            "to": "till.in"
+          },
+          {
+            "from": "till.out",
+            "to": "exit.in"
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "210 h",
+            "warmup": "10 h",
+            "replications": 30,
+            "seed": 12345,
+            "search": {
+              "objective": "wait",
+              "budget": 50,
+              "indifference_zone": "1 s"
+            }
+          }
+        ],
+        "run": {
+          "target": "local",
+          "fidelity": "standard"
+        },
+        "objectives": [
+          {
+            "id": "wait",
+            "metric": "till.wait.mean",
+            "sense": "minimize"
+          }
+        ]
+      },
+      "experiment": "base",
+      "runs": 160
+    },
+    {
+      "case": "kn baseline best",
+      "model": {
+        "format_version": "0.18",
+        "meta": {
+          "name": "bowl"
+        },
+        "domain": "process",
+        "parameters": {
+          "tills": {
+            "value": 4,
+            "type": "integer",
+            "min": 1,
+            "max": 5
+          }
+        },
+        "components": [
+          {
+            "id": "arrivals",
+            "type": "source",
+            "params": {
+              "interarrival": {
+                "dist": "exponential",
+                "mean": "2 min"
+              }
+            }
+          },
+          {
+            "id": "till",
+            "type": "server",
+            "params": {
+              "capacity": {
+                "$param": "tills"
+              },
+              "service": {
+                "dist": "exponential",
+                "mean": "1.5 min"
+              }
+            }
+          },
+          {
+            "id": "exit",
+            "type": "sink",
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": "arrivals.out",
+            "to": "till.in"
+          },
+          {
+            "from": "till.out",
+            "to": "exit.in"
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "210 h",
+            "warmup": "10 h",
+            "replications": 30,
+            "seed": 12345,
+            "search": {
+              "objective": "wait",
+              "budget": 50,
+              "indifference_zone": "1 s"
+            }
+          }
+        ],
+        "run": {
+          "target": "local",
+          "fidelity": "standard"
+        },
+        "objectives": [
+          {
+            "id": "wait",
+            "metric": "till.wait.mean",
+            "sense": "minimize"
+          }
+        ]
+      },
+      "experiment": "base",
+      "runs": 130
+    },
+    {
+      "case": "kn three scenarios",
+      "model": {
+        "format_version": "0.18",
+        "meta": {
+          "name": "bowl"
+        },
+        "domain": "process",
+        "parameters": {
+          "tills": {
+            "value": 1,
+            "type": "integer",
+            "min": 1,
+            "max": 5
+          }
+        },
+        "components": [
+          {
+            "id": "arrivals",
+            "type": "source",
+            "params": {
+              "interarrival": {
+                "dist": "exponential",
+                "mean": "2 min"
+              }
+            }
+          },
+          {
+            "id": "till",
+            "type": "server",
+            "params": {
+              "capacity": {
+                "$param": "tills"
+              },
+              "service": {
+                "dist": "exponential",
+                "mean": "1.5 min"
+              }
+            }
+          },
+          {
+            "id": "exit",
+            "type": "sink",
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": "arrivals.out",
+            "to": "till.in"
+          },
+          {
+            "from": "till.out",
+            "to": "exit.in"
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "210 h",
+            "warmup": "10 h",
+            "replications": 30,
+            "seed": 12345,
+            "search": {
+              "objective": "wait",
+              "budget": 50,
+              "indifference_zone": "1 s"
+            },
+            "scenarios": [
+              {
+                "id": "s0",
+                "set": {}
+              },
+              {
+                "id": "s1",
+                "set": {}
+              },
+              {
+                "id": "s2",
+                "set": {}
+              }
+            ]
+          }
+        ],
+        "run": {
+          "target": "local",
+          "fidelity": "standard"
+        },
+        "objectives": [
+          {
+            "id": "wait",
+            "metric": "till.wait.mean",
+            "sense": "minimize"
+          }
+        ]
+      },
+      "experiment": "base",
+      "runs": 480
+    },
+    {
+      "case": "kn exhaustive",
+      "model": {
+        "format_version": "0.18",
+        "meta": {
+          "name": "bowl"
+        },
+        "domain": "process",
+        "parameters": {
+          "tills": {
+            "value": 1,
+            "type": "integer",
+            "min": 1,
+            "max": 2
+          }
+        },
+        "components": [
+          {
+            "id": "arrivals",
+            "type": "source",
+            "params": {
+              "interarrival": {
+                "dist": "exponential",
+                "mean": "2 min"
+              }
+            }
+          },
+          {
+            "id": "till",
+            "type": "server",
+            "params": {
+              "capacity": {
+                "$param": "tills"
+              },
+              "service": {
+                "dist": "exponential",
+                "mean": "1.5 min"
+              }
+            }
+          },
+          {
+            "id": "exit",
+            "type": "sink",
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": "arrivals.out",
+            "to": "till.in"
+          },
+          {
+            "from": "till.out",
+            "to": "exit.in"
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "210 h",
+            "warmup": "10 h",
+            "replications": 30,
+            "seed": 12345,
+            "search": {
+              "objective": "wait",
+              "budget": 50,
+              "indifference_zone": "1 s"
+            }
+          }
+        ],
+        "run": {
+          "target": "local",
+          "fidelity": "standard"
+        },
+        "objectives": [
+          {
+            "id": "wait",
+            "metric": "till.wait.mean",
+            "sense": "minimize"
+          }
+        ]
+      },
+      "experiment": "base",
+      "runs": 100
+    },
+    {
+      "case": "kn optuna",
+      "model": {
+        "format_version": "0.18",
+        "meta": {
+          "name": "bowl"
+        },
+        "domain": "process",
+        "parameters": {
+          "tills": {
+            "value": 1,
+            "type": "integer",
+            "min": 1,
+            "max": 60
+          }
+        },
+        "components": [
+          {
+            "id": "arrivals",
+            "type": "source",
+            "params": {
+              "interarrival": {
+                "dist": "exponential",
+                "mean": "2 min"
+              }
+            }
+          },
+          {
+            "id": "till",
+            "type": "server",
+            "params": {
+              "capacity": {
+                "$param": "tills"
+              },
+              "service": {
+                "dist": "exponential",
+                "mean": "1.5 min"
+              }
+            }
+          },
+          {
+            "id": "exit",
+            "type": "sink",
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": "arrivals.out",
+            "to": "till.in"
+          },
+          {
+            "from": "till.out",
+            "to": "exit.in"
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "210 h",
+            "warmup": "10 h",
+            "replications": 30,
+            "seed": 12345,
+            "search": {
+              "objective": "wait",
+              "budget": 20,
+              "indifference_zone": "1 s"
+            }
+          }
+        ],
+        "run": {
+          "target": "local",
+          "fidelity": "standard"
+        },
+        "objectives": [
+          {
+            "id": "wait",
+            "metric": "till.wait.mean",
+            "sense": "minimize"
+          }
+        ]
+      },
+      "experiment": "base",
+      "runs": 460
+    },
+    {
+      "case": "optuna stops early",
+      "model": {
+        "format_version": "0.18",
+        "meta": {
+          "name": "mixed"
+        },
+        "domain": "process",
+        "parameters": {
+          "tills": {
+            "value": 1,
+            "type": "integer",
+            "min": 1,
+            "max": 2
+          },
+          "rate": {
+            "value": 1,
+            "type": "number",
+            "min": 1,
+            "max": 1
+          },
+          "delay": {
+            "value": "2 min",
+            "type": "quantity",
+            "min": "2 min",
+            "max": "2 min"
+          }
+        },
+        "components": [
+          {
+            "id": "arrivals",
+            "type": "source",
+            "params": {
+              "interarrival": {
+                "dist": "exponential",
+                "mean": "2 min"
+              }
+            }
+          },
+          {
+            "id": "till",
+            "type": "server",
+            "params": {
+              "capacity": {
+                "$param": "tills"
+              },
+              "service": {
+                "dist": "exponential",
+                "mean": "1.5 min"
+              }
+            }
+          },
+          {
+            "id": "exit",
+            "type": "sink",
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": "arrivals.out",
+            "to": "till.in"
+          },
+          {
+            "from": "till.out",
+            "to": "exit.in"
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "210 h",
+            "warmup": "10 h",
+            "replications": 30,
+            "seed": 12345,
+            "search": {
+              "objective": "wait",
+              "budget": 3
+            }
+          }
+        ],
+        "run": {
+          "target": "local",
+          "fidelity": "standard"
+        },
+        "objectives": [
+          {
+            "id": "wait",
+            "metric": "till.wait.mean",
+            "sense": "minimize"
+          }
+        ]
+      },
+      "experiment": "base",
+      "runs": 80
+    },
+    {
+      "case": "nan candidate",
+      "model": {
+        "format_version": "0.18",
+        "meta": {
+          "name": "nan"
+        },
+        "domain": "process",
+        "parameters": {
+          "tills": {
+            "value": 1,
+            "type": "integer",
+            "min": 1,
+            "max": 5
+          }
+        },
+        "components": [
+          {
+            "id": "arrivals",
+            "type": "source",
+            "params": {
+              "interarrival": {
+                "dist": "exponential",
+                "mean": "2 min"
+              }
+            }
+          },
+          {
+            "id": "till",
+            "type": "server",
+            "params": {
+              "capacity": {
+                "$param": "tills"
+              },
+              "service": {
+                "dist": "exponential",
+                "mean": "1.5 min"
+              }
+            }
+          },
+          {
+            "id": "exit",
+            "type": "sink",
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": "arrivals.out",
+            "to": "till.in"
+          },
+          {
+            "from": "till.out",
+            "to": "exit.in"
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "210 h",
+            "warmup": "10 h",
+            "replications": 30,
+            "seed": 12345,
+            "search": {
+              "objective": "wait",
+              "budget": 50,
+              "indifference_zone": "1 s"
+            }
+          }
+        ],
+        "run": {
+          "target": "local",
+          "fidelity": "standard"
+        },
+        "objectives": [
+          {
+            "id": "wait",
+            "metric": "till.wait.mean",
+            "sense": "minimize"
+          }
+        ]
+      },
+      "experiment": "base",
+      "runs": 120
+    }
+  ]
+}

@@ -80,8 +80,8 @@ export interface SearchPlan {
   /** Repeat runs a candidate at the search stage. */
   replications: number;
   confirmation: Confirmation;
-  /** Candidates confirmed first, the baseline included (at most, for a front; at least,
-   * for KN, which may choose the baseline). */
+  /** Candidates confirmed first, the baseline included: the plan (KN may choose the
+   * baseline, and confirm it alone), or at most, for a front. */
   confirmed: number;
   /** Runs KN's first stage adds: every candidate again × the search's repeat runs. */
   selection: number;
@@ -125,10 +125,11 @@ function confirmationOf(
   return kn ? "kn" : "top_three";
 }
 
-/** Candidates besides the baseline confirmed first: KN's choice may be the baseline. */
+/** Candidates besides the baseline confirmed first, as planned: the best three, KN's
+ * choice, or up to 20 of a front. */
 const OTHERS_CONFIRMED: Readonly<Record<Confirmation, number>> = {
   top_three: CONFIRM_GROUP,
-  kn: 0,
+  kn: 1,
   front: FRONT_CONFIRMED,
 };
 
@@ -166,17 +167,20 @@ export function searchRuns(count: RunCount, plan: SearchPlan): number {
   return count.scenarios * each;
 }
 
-export type Qualifier = "about" | "at least" | "up to";
+export type Qualifier = "about" | "up to";
 
-const QUALIFIERS: Readonly<Record<Confirmation, Qualifier>> = {
-  top_three: "about",
-  kn: "at least",
-  front: "up to",
-};
-
-/** How sure a search's count is: about (the top three), at least (KN), up to (a front). */
+/**
+ * The one rule for how a search's count is said (reviews of pull request 635, rule 8): "up to" only
+ * for a figure no run of the service passes, a front's (every candidate at most once at
+ * the search stage, at most 20 of the front confirmed); "about" for the plan of every other
+ * search, which the service can pass (the next three confirmed, KN's later rounds) or fall
+ * short of (Optuna stopping after 10 × `budget` asks, a candidate whose objective is
+ * undefined, KN choosing the baseline). No figure is said "at least": no path has a floor
+ * above the baseline's confirmation alone. `tests/fixtures/run_counts.json` holds the
+ * service's runs for the reviewers' cases, and the tests hold each figure to its word.
+ */
 export function searchQualifier(plan: SearchPlan): Qualifier {
-  return QUALIFIERS[plan.confirmation];
+  return plan.confirmation === "front" ? "up to" : "about";
 }
 
 /** The finished runs of `experimentId` with both times, the newest end first. */

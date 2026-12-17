@@ -84,18 +84,21 @@ The Experiment screen shows, for the experiment chosen, before a run:
   - The confirmation runs the experiment's repeat runs of: the baseline and the best 3
     ("about", as the next 3 are confirmed when none of them holds, fewer when fewer are
     feasible); or, when KN applies (an indifference zone, no constraints, 2 to 500
-    candidates, not a sketch; "at least"), KN's first stage of every candidate again × the
-    search's repeat runs, then the baseline and KN's choice, the baseline alone when KN
-    chooses it; or, with several objectives, the baseline and up to 20 of the front ("up
-    to").
+    candidates, not a sketch; "about"), KN's first stage of every candidate again × the
+    search's repeat runs, then the baseline and KN's choice; or, with several objectives,
+    the baseline and up to 20 of the front ("up to").
+  - One rule for the words: "up to" only for a figure no run of the service passes (a
+    front's); "about" for every other search's plan, which the service can pass or fall
+    short of (Optuna stopping after 10 × `budget` asks, an undefined objective, KN choosing
+    the baseline); never "at least". `tests/fixtures/run_counts.json` records the
+    service's runs for the reviewers' cases, and the tests hold each figure to its word.
 - **An estimate, from this project's own pace, as Simio's textbook argues.**
   - It comes from the last finished run of the same experiment that was not a search (its
     summary has neither `search` nor `searches`), among its 10 newest, run at the same
     length and warm-up, which its summary records. Its time per run is its duration ×
     min(workers, its runs) ÷ its runs (its scenarios × replications, read from its summary).
   - The estimate is that time × the runs ÷ min(workers, the runs), said "About 4 min, at
-    the pace of the last run", or "At least about" and "Up to about" for a search as its
-    count says.
+    the pace of the last run", or "Up to about" for a search whose count is "up to".
   - With no such run it says "Run once to see how long a run takes here", not a guess;
     when the run recorded another length or warm-up, it says that they changed.
 - **A search hint past the threshold B6 proposed.** When no search is set and the estimate

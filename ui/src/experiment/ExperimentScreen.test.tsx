@@ -630,10 +630,10 @@ describe("the run count (issue 111)", () => {
       .answer(`GET /v1/projects/${PID}/runs`, [aRun(HUNDRED_SECONDS)])
       .answer(`GET /v1/runs/${RID}/summary`, eightHours());
     const runs = await screen.findByRole("region", { name: "Runs" });
-    // 5 × 10, KN's 5 × 10, then 30: 130 runs at 100 × 4 ÷ 30 s each on 4 workers: 433.3 s.
-    expect(await within(runs).findByText(/= at least 130 runs, up to 4 at a time$/)).toBeVisible();
+    // 5 × 10, KN's 5 × 10, then 2 × 30: 160 runs at 100 × 4 ÷ 30 s each on 4 workers: 533.3 s.
+    expect(await within(runs).findByText(/= about 160 runs, up to 4 at a time$/)).toBeVisible();
     expect(
-      await within(runs).findByText("At least about 7.22 min, at the pace of the last run."),
+      await within(runs).findByText("About 8.89 min, at the pace of the last run."),
     ).toBeVisible();
   });
 
