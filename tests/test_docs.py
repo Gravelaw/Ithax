@@ -32,7 +32,7 @@ FILE_SUFFIXES = (".md", ".py", ".sh", ".json", ".toml", ".yml")
 STATUS = ROOT / "docs" / "STATUS.md"
 SKILLS = ROOT / ".claude" / "skills"
 SKILL_LINE = re.compile(r"^- `([a-z-]+)`: ", re.MULTILINE)
-MILESTONE_ROW = re.compile(r"^\| (M\d+) ", re.MULTILINE)
+MILESTONE_ROW = re.compile(r"^\| (M\d+[a-z]?) ", re.MULTILINE)
 
 
 def named_paths(text: str) -> list[str]:
