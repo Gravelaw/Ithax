@@ -306,7 +306,8 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 | Spec 5's research notes, small engine cases and council report exist, and this spec is detailed (B9, F3); the owner reviews it during development | M17 | agent; owner reviews |
 | Each adapter passes its benchmarks and ships with a template | M23 (agent, system dynamics), M25 (physical, multibody) | agent |
 | A chained model, system model feeding process model, runs from one file | M23 | agent |
-| A design study optimizes a process model and a physical system model with the same interface | M26 (with M20's Pareto search) | agent |
+| A design study optimizes a process model and a system dynamics model with the same interface | M26 (with M20's Pareto search) | agent |
+| The same study interface optimizes a physical system model | M25, which is built after M26 | agent |
 | A surrogate trained on the development machine loads on the low tier, gives the same predictions to 1e-9 of the output range on the same library versions, and its held-out RMSE on fresh runs is at most 2.5 × its stated error | M26 | agent, on a container capped to the low tier; the owner's check on a low-tier machine is listed, not gated |
 | Each calculator reproduces its published worked example, NIOSH within 2% | M24 | agent |
 | The learning curve and absenteeism settings pass their benchmarks | M24 | agent |
@@ -321,7 +322,7 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 2026-12-17, version 0.13, replan (spec drift):
 
 - #234's item 6 is no longer Proposed: the judge decided it on #430 on 2026-12-06 (studies as an experiment's `study` object and one run; surrogates as `surrogates/<id>.json` with their routes; calculators stateless at `POST /v1/calculators/{kind}`), and the record is `docs/decisions/2026-12-06-studies-surrogates-calculators.md`. The warning, "People in models" (d), "Reliability and maintenance", "Design studies", "Surrogate models" and "Service and MCP" say so, and "Service and MCP" lists the routes and tools. The 2026-11-18 entry below is history.
-- The warning names this version, where it said 0.3. The two M26 acceptance rows no longer wait on #234; the surrogate row is checked by the agent on a capped container, with the owner's low-tier check listed and not gated.
+- The warning names this version, where it said 0.3. The two M26 acceptance rows no longer wait on #234; the study row is split, since M26 is built before M25 (replan of 2026-12-17): a process model and a system dynamics model at M26, a physical model at M25; the surrogate row is checked by the agent on a capped container, with the owner's low-tier check listed and not gated.
 
 2026-12-15, version 0.12, M23 (#444):
 
