@@ -102,7 +102,7 @@ Guide rule 6 and spec 0 principle 5 need a known answer per engine and a publish
 
 | Area | Benchmark | Known answer | Note |
 | --- | --- | --- | --- |
-| Lot sizing | Wagner–Whitin, 12 periods (demands 10, 62, 12, 130, 154, 129, 88, 52, 124, 160, 238, 41; setup 54; holding 0.40) | 501.20 | The example in Silver, Pyke and Peterson (attribution from memory; check the edition before citing). Reproduced today three ways: my dynamic programme, stockpyl, and Ithax's HiGHS adapter |
+| Lot sizing | Wagner–Whitin, 12 periods (demands 10, 62, 12, 130, 154, 129, 88, 52, 124, 160, 238, 41; setup 54; holding 0.40) | 501.20 | Published source unverified: the author recalled it as an example in Silver, Pyke and Peterson, and did not check any edition, so it must not be cited until it is. The number was reproduced today three ways: my dynamic programme, stockpyl, and Ithax's HiGHS adapter |
 | EOQ | Snyder and Shen, "Fundamentals of Supply Chain Theory", Example 3.1 | Q* = 304.05, cost 68.41 | stockpyl reproduced it today |
 | MEIO | Snyder and Shen, Example 6.5 (guaranteed-service tree) | cost 8.2779 | stockpyl reproduced it today. Graves and Willems 2000 is the source paper [gw2000] |
 | Single-echelon policy by simulation | (R, Q) with Poisson demand | In Ithax today (`templates/inventory_reorder_point`, `benchmarks/store_periodic`) | |
@@ -205,7 +205,7 @@ Two temptations to refuse:
 | --- | --- | --- | --- |
 | Aggregate planning, lot sizing, blending, small network flow | **In reach now** | 3 to 5 templates with benchmarks; no engine or format change | "Plan production over 12 months", "where to hold stock", in Learn and Build mode |
 | Facility location | **In reach now** | 1 template, OR-Library benchmark | Network design for a handful of sites |
-| Inventory calculators (EOQ, newsvendor, (r, Q), safety stock, Wagner–Whitin) | **One milestone**, shared with M24's calculators | stockpyl wrapper; each with its textbook example | The answers a small business asks for first |
+| Inventory calculators (EOQ, newsvendor, (r, Q), safety stock, Wagner–Whitin) | **One milestone**, shared with M24's calculators | stockpyl wrapper; each needs a published formula and a published worked example, named and checked before it is accepted (verified today: EOQ and guaranteed service, section 3; lot sizing's source is unverified; none named for the newsvendor, (r, Q) or safety stock) | The answers a small business asks for first |
 | MEIO on tree networks | Same milestone | stockpyl guaranteed-service DP; Example 6.5 | Safety stock placement across a small chain |
 | Detailed scheduling | **One to two milestones** | CP-SAT adapter, `scheduling` domain, benchmarks (FT, LA, Taillard, Brandimarte, PSPLIB), Gantt view, MCP tool, 2 templates | The "low-level production" the owner asked about: job shop, flow shop, flexible job shop, setups, calendars, due dates |
 | Medium master planning | **One milestone** | Sparse sets, lags, tables from data files; maybe linopy in Phase 3a | Models of 10⁵ to 10⁶ variables built from a spreadsheet |
@@ -261,7 +261,7 @@ Ithax's honest position is different. It answers a question with a model the use
 - The 54.999999 that the HiGHS adapter reported for FT06 was not investigated. Spec 2 says a value near a whole number is reported as that number (#76); a makespan one part in 10⁸ short was not. Worth a look before a scheduling template ships on HiGHS.
 - frePPLe's licence: the repository README says MIT; older documentation says AGPL. The README was read directly today. Its Community and Enterprise feature split was not found.
 - stockpyl's warnings on Python 3.13 were seen at import; whether they break Ithax's warnings-as-errors rule was not tested.
-- The Silver, Pyke and Peterson attribution of the lot-sizing example is from memory. The number itself was reproduced three ways.
+- The lot-sizing example has no verified published source (unverified recollection: Silver, Pyke and Peterson). The number itself was reproduced three ways.
 - Milestone sizes are estimates.
 
 ## Sources
