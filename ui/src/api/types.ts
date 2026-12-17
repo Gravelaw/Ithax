@@ -324,9 +324,9 @@ export interface DataColumn {
 /** An imported file as `GET .../data` lists it. */
 export interface DataFile {
   name: string;
-  format: "csv" | "xlsx";
+  format: "csv" | "xlsx" | "parquet";
   sheet: string | null;
-  /** A CSV's encoding and delimiter as it was read; `null` for an Excel file. */
+  /** A CSV's encoding and delimiter as it was read; `null` for an Excel or Parquet file. */
   encoding: string | null;
   delimiter: string | null;
   size: number;
@@ -348,7 +348,7 @@ export interface ReadAs {
 
 /** `POST .../data`: the file as listed, with its first 10 records. */
 export interface ImportedFile extends DataFile {
-  /** A workbook's worksheets in order, so another can be chosen; `null` for a CSV. */
+  /** A workbook's worksheets in order, so another can be chosen; `null` for a CSV or Parquet. */
   sheets: string[] | null;
   preview: (number | string | null)[][];
 }

@@ -50,7 +50,7 @@ Values in the drawings are examples. Numbers taken from the specs are marked as 
 | --- | --- |
 | Home: recent projects, template gallery, Learn or Build entry (Build mode form as in spec 4) | `02-home.svg`, `02b-build-form.svg`, `02c-new-project.svg` |
 | Canvas: drag blocks from a palette, connect them, edit properties in a side panel; validation errors appear on the offending block; for an `optimization` model, a table view and a diagram view | `01-canvas.svg`, `01c-canvas-states.svg`, `09-optimization.svg` |
-| Data: import CSV or Excel, map columns, fit a distribution to a column | `03-data.svg` ("map columns" is the column picker plus "Use for", which maps a column to a block setting) |
+| Data: import CSV, Excel or Parquet, map columns, fit a distribution to a column | `03-data.svg` ("map columns" is the column picker plus "Use for", which maps a column to a block setting) |
 | Experiment: run length, replications, scenarios, optimization setup | `04-experiment.svg` |
 | Run monitor: progress, live key numbers, cancel | `05-run-monitor.svg` |
 | Results: plain-language findings first, then charts and tables; export to CSV and PDF; the footer | `06-results.svg` |
