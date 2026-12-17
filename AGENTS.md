@@ -21,9 +21,11 @@ A `@codex review` comment or an orchestrator message names a section of this fil
 - P1 covers anything under "Treat as P1", a wrong answer a user sees, and a model file or a `/v1` field that stops loading.
 - P2 covers any other correctness defect, whether against a spec rule, a class below, or neither.
 - Skip nits, naming and refactoring suggestions.
-- Each changed spec that carries a version line (`docs/decisions/2026-12-06-parallel-m21-m22-m23.md`):
-  - its version is the next free one after main's;
-  - its dated line under "Changes in this version" follows that spec's existing format and order.
+- Each changed spec (guide rule 6; `docs/decisions/2026-12-17-replan-process-rules.md`):
+  - its dated line goes under "Unreleased", at the head of "Changes in this version", in that spec's existing format;
+  - its version number changes only in a milestone's closing PR, which gives the unreleased lines their version;
+  - a statement the change replaces is deleted in the same diff.
+  - M21's and M23's PRs opened before 2026-12-17 keep the numbered line they hold.
 
 ### Merge heads
 
@@ -32,7 +34,7 @@ A head that merges `main` is reviewed for what the merge changed beyond its two 
 - lines dropped from either side;
 - a paragraph left beside its replacement;
 - shared tests and inventories that lost one side;
-- a spec version or change-log line that was not renumbered.
+- a change-log line that left "Unreleased", or a version number changed outside a closing PR.
 
 ### Treat as P1
 
@@ -41,6 +43,7 @@ A head that merges `main` is reviewed for what the merge changed beyond its two 
   - A child that starts a new session needs its own stop (#316).
 - Any file, request body or setting whose content makes a code path raise instead of returning an issue object (spec 1 "Issues").
 - A write outside the project folder or the run folder.
+- Any file, request body, setting or run folder whose content ends the service's process, or takes time or memory that no limit bounds: a native decoder's abort, a file that decodes to far more than its size, a scan the input's size does not explain. No `except` catches the first two ("Time and memory" below).
 
 ### Classes that recurred
 
@@ -83,6 +86,14 @@ Each class was found in review, most more than once. Check every change that rea
 - A tree whose depth the input sets (a system dynamics expression, where a flat sum of many terms is one level per term), walked by recursion or by a dataclass's `==` or `hash`, or keeping a copy of each subtree's text → walk it with a stack and write into one buffer → `test_every_walker_takes_a_long_flat_expression` (#458). The same holds for code generated from it: a run of operations in PySD's module is one `fold` call in `ithax.engines.system_dynamics.checked`, and a generated sum is balanced, so the module never nests deeper than the expression; whatever PySD's parser, CPython's compiler or the rewrite still cannot take (RecursionError, SyntaxError) is E411 through `checked.TooDeep`, never an engine error → `test_a_thousand_components_and_a_thousand_terms_run`, `test_the_deepest_nesting_runs_and_one_more_is_e404`, `test_a_model_too_deep_for_the_engine_stops_with_e411`, and the property `tests/properties/test_sd_runs_never_raise.py` (#486).
 - A name Ithax makes beside user ids → `ithax.engines.optimize.solver.generated_name`, and the solver refuses a constraint name used twice; a key written beside user ids in a result is a reserved id the loader refuses (`RESERVED_GOAL_IDS`, E521) (#377).
 - In a spec, a literal or key that could also be a user id (a reference field's literal `parent: "world"`, a stream key, a metric prefix) → reserve it under E112 or put it outside the id pattern (`@agents`). An adapter never writes a user id verbatim into an engine's input, where its keywords live (Modelica, XMILE, MJCF): it writes `c_<id>` (#241).
+
+**Time and memory**
+- An input is checked for the time and memory it costs, not only for its shape. Found in #486 (PySD nesting), #495 (chain order), #509 (agents), #539 (Parquet, three rounds) and by the code review of 2026-12-17 (a 4.9 KB `.xlsx` that holds a request for minutes, a 224 KB run table that takes 4.2 GB, a quadratic name check).
+  - A third-party decoder of a file from outside the service (openpyxl, pyarrow, PySD's parser; a data file, a run folder's table, a remote host's result, an archive) runs only in the decode worker: a short-lived child process with an address-space limit and a deadline, which hands back checked plain data. A signal death, a breached limit or a passed deadline is one refused request with an issue code, never an error of the service. A decoder imported into the service process for such a file is a finding.
+  - A reader counts what it scans, not only what it keeps: rows and cells, empty or not, against a limit; a table's rows and decoded bytes from its footer before it is read; a request body and a model file against a size limit.
+  - A check, an edit or a load whose time grows faster than its input (a set rebuilt per item, a list searched per item) → the scaling test of its loader entry point: load at n and at 4n, the ratio under about 6.
+  - A new file format needs its decoder note before code (guide "Decoders of outside files").
+  - The helper (the decode worker) and the checks (the scaling tests, the corpus of hostile files) are built in M23h (guide "Milestones"); until then a reviewer applies the rule by reading.
 
 **Model**
 - A validation group that one domain runs and another silently skips → a row of `ithax.model.validation.passes.PASSES`, applied to stepped models or exempt with its reason and spec line; a new group is a new row → `tests/model/test_validation_passes.py` (#456).
@@ -173,7 +184,7 @@ Read this with `CLAUDE.md`. It is drawn from M21 to M23, which ran in parallel o
 
 When the orchestrator says "merge main", make one push:
 1. `git fetch origin main && git merge origin/main`.
-2. For each spec the PR changes that carries a version line, take the next free version after main's. Move its change-log line to its place in the list and renumber that line's version.
+2. For each spec the PR changes, keep its change-log line under "Unreleased" and leave the version number as main has it (guide rule 6). A PR opened before 2026-12-17 with a numbered line takes the next free version after main's, as before.
 3. Resolve each conflict so both sides' changes survive, except in `docs/DECISIONS.md` and `docs/decisions/`: there, take main's file whole and put the branch's change in a new record (`pre-push` step 1). Keep additions from both sides (shared tests, inventories, change-log lines). Where both changed the same text, write one version carrying both changes, never the old text beside its replacement. If the PR changed a file outside its scope, raise it with the orchestrator rather than dropping the change in the merge.
 4. Run `bash scripts/check.sh; echo EXIT=$?` and `python scripts/decisions_append_only.py origin/main`, plus `cd ui && npm run check` when `ui/` changed.
 5. Report as below. Codex reviews the new head by itself. While Codex reports its usage limit, the orchestrator has a Claude review made of the new head ("Review requests", `docs/decisions/2026-12-13-claude-review-when-codex-is-limited.md`).

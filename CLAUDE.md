@@ -21,15 +21,17 @@ spec your issue names.
 ## Rules (the guide's session rules, short form)
 
 1. Read the guide sections, the spec for your milestone and `AGENTS.md` "Coding sessions" first.
-2. Two or three milestones per session, in order; the next starts only when the current
-   one's acceptance checks pass. Research notes before code (`docs/research/`).
+2. One milestone at a time, in the order of the guide's table; the next starts only when the
+   current one's stabilisation ticket is closed. Research notes before code
+   (`docs/research/`); a new file format needs its decoder note first.
 3. Tests before implementation. Acceptance rows tagged with the milestone are the gates;
    benchmarks are gates; rows marked "owner" are listed, not gated.
 4. Never guess silently (guide rule 5): a blocking question is filed as an "Owner decision"
    GitHub issue before the work; a reversible reading is a record in `docs/decisions/` and is
    listed in one line under "Readings".
 5. A decision that departs from a spec changes the spec in the same PR, with a dated line
-   under its "Changes in this version". Never write to the owner's Claude Docs.
+   under "Unreleased" in its "Changes in this version"; only a milestone's closing PR
+   changes a version number. Never write to the owner's Claude Docs.
 6. Wrap engines; never write a numerical solver. Calculators cite a formula and a published
    worked example.
 7. Work starts from a GitHub issue. PRs: one purpose, under about 400 changed lines of
