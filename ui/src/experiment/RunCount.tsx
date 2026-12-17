@@ -12,6 +12,7 @@ import {
   countText,
   estimateSeconds,
   finishedNewestFirst,
+  isSearchSummary,
   MANY_SCENARIOS,
   PACE_LOOKBACK,
   runCountOf,
@@ -22,6 +23,7 @@ import {
   secondsPerRun,
   suggestsSearch,
   type Timing,
+  timingChanged,
   timingOf,
 } from "./runCount";
 
@@ -59,9 +61,10 @@ function usePace(
       for (const run of finished.slice(0, PACE_LOOKBACK)) {
         const summary = await client.getSummary(run.run_id);
         if (!open || summary.kind !== "ok") return { ...NO_PACE, workers };
-        if ("search" in summary.data.summary) continue;
-        const perRun = secondsPerRun(run, summary.data.summary, workers ?? 1, { length, warmup });
-        return { workers, perRun, changed: perRun === null };
+        const found = summary.data.summary;
+        if (isSearchSummary(found)) continue;
+        const perRun = secondsPerRun(run, found, workers ?? 1, { length, warmup });
+        return { workers, perRun, changed: timingChanged(found, { length, warmup }) };
       }
       return { ...NO_PACE, workers };
     };

@@ -10,6 +10,7 @@ import {
   countText,
   estimateSeconds,
   finishedNewestFirst,
+  isSearchSummary,
   runCountOf,
   type SearchPlan,
   searchPlanOf,
@@ -18,6 +19,7 @@ import {
   searchText,
   secondsPerRun,
   suggestsSearch,
+  timingChanged,
   timingOf,
 } from "./runCount";
 
@@ -89,8 +91,14 @@ describe("searchPlanOf, from the rules of ithax.runs.search", () => {
       replications: 10,
       confirmation: "top_three",
       confirmed: 4,
+      selection: 0,
     });
     expect(count(model, experiment)).toBe(170);
+    // Review r635b: as many combinations as the budget still runs them all.
+    const full = { id: "e", search: { variables: ["tills"], budget: 5 } };
+    expect(searchPlanOf(model, full)).toMatchObject({ exhaustive: true, candidates: 5 });
+    const short = { id: "e", search: { variables: ["tills"], budget: 4 } };
+    expect(searchPlanOf(model, short)).toMatchObject({ exhaustive: false, candidates: 4 });
   });
 
   it("asks for at most the budget's candidates past it, with spec 1's defaults", () => {
@@ -118,8 +126,21 @@ describe("searchPlanOf, from the rules of ithax.runs.search", () => {
   it("confirms KN's choice with an indifference zone, no constraints and 2 to 500 settings", () => {
     const model = withParameters(integers);
     const experiment = { id: "e", search: { variables: ["tills"], indifference_zone: 1 } };
-    expect(searchPlanOf(model, experiment)).toMatchObject({ confirmation: "kn", confirmed: 2 });
-    expect(count(model, experiment)).toBe(5 * 10 + 2 * 30);
+    // Review r635b: at least the search stage, KN's first stage (every candidate again) and
+    // the baseline's confirmation, which is all when KN chooses the baseline: 50 + 50 + 30.
+    expect(searchPlanOf(model, experiment)).toMatchObject({
+      confirmation: "kn",
+      confirmed: 1,
+      selection: 50,
+    });
+    expect(count(model, experiment)).toBe(130);
+    // tills 1..2, 40 repeat runs, the baseline chosen: 2 × 10 + 2 × 10 + 40 = 80.
+    const two = withParameters({ tills: { value: 1, type: "integer", min: 1, max: 2 } });
+    const forty = { id: "e", replications: 40, search: { indifference_zone: 1 } };
+    expect(count(two, forty)).toBe(80);
+    // With every default: 50 × 10 twice, then 30.
+    const all = withParameters({ speed: { value: 1, type: "number", min: 0.5, max: 2 } });
+    expect(count(all, { id: "e", search: { indifference_zone: 1 } })).toBe(1030);
     // Constraints, a sketch or more than 500 settings keep the top three.
     const constrained = { ...model, constraints: [{ metric: "m", op: "<=", value: 1 }] };
     expect(searchPlanOf(constrained, experiment)?.confirmation).toBe("top_three");
@@ -195,6 +216,19 @@ describe("the pace of the last run", () => {
     expect(secondsPerRun(run, timed(), 4, { length: 360_000, warmup: 3_600 })).toBeNull();
     // A run from before the summary recorded its length cannot say.
     expect(secondsPerRun(run, lineSummary(), 4, HUNDRED_HOURS)).toBeNull();
+    // Review r635b: a search over listed scenarios writes `searches`.
+    expect(secondsPerRun(run, { ...timed(), searches: {} }, 4, HUNDRED_HOURS)).toBeNull();
+    expect(isSearchSummary({ ...timed(), searches: {} })).toBe(true);
+    expect(isSearchSummary(timed())).toBe(false);
+  });
+
+  it("says the length or warm-up changed only when the run recorded both and they differ", () => {
+    // Review r635b: a run from before the summary recorded them is not "changed".
+    expect(timingChanged(timed(), { length: 3_600_000, warmup: 0 })).toBe(true);
+    expect(timingChanged(timed(), { length: 360_000, warmup: 60 })).toBe(true);
+    expect(timingChanged(timed(), HUNDRED_HOURS)).toBe(false);
+    expect(timingChanged(lineSummary(), { length: 3_600_000, warmup: 0 })).toBe(false);
+    expect(timingChanged(timed(), { length: null, warmup: 0 })).toBe(false);
   });
 
   it("reads the experiment's length and warm-up in seconds", () => {
@@ -227,6 +261,7 @@ describe("the words", () => {
     replications: 10,
     confirmation: "top_three",
     confirmed: 4,
+    selection: 0,
     ...change,
   });
 
@@ -239,12 +274,11 @@ describe("the words", () => {
         "holds, in each of 2 scenarios = about 1,240 runs, up to 8 at a time",
     );
     const one = { ...count, scenarios: 1 };
-    expect(
-      searchText(one, plan({ combinations: null, confirmation: "kn", confirmed: 2 }), null),
-    ).toBe(
+    const kn = plan({ combinations: null, confirmation: "kn", confirmed: 1, selection: 500 });
+    expect(searchText(one, kn, null)).toBe(
       "A search of a continuous range, at most 50 candidates × 10 repeat runs, then KN runs " +
-        "more of the candidates as it needs, and the baseline and its choice × 30 repeat runs " +
-        "confirm = at least 560 runs",
+        "each candidate 10 times more, and more as it needs, and the baseline and its choice " +
+        "× 30 repeat runs confirm = at least 1,030 runs",
     );
     expect(searchText(one, plan({ confirmation: "front", confirmed: 21 }), null)).toBe(
       "A search of 121 combinations, at most 50 candidates × 10 repeat runs, then the " +

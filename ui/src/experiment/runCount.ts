@@ -80,8 +80,11 @@ export interface SearchPlan {
   /** Repeat runs a candidate at the search stage. */
   replications: number;
   confirmation: Confirmation;
-  /** Candidates confirmed first, the baseline included (at most, for a front). */
+  /** Candidates confirmed first, the baseline included (at most, for a front; at least,
+   * for KN, which may choose the baseline). */
   confirmed: number;
+  /** Runs KN's first stage adds: every candidate again × the search's repeat runs. */
+  selection: number;
 }
 
 /** The variables a search varies: those it lists, else every parameter with a range. */
@@ -122,9 +125,10 @@ function confirmationOf(
   return kn ? "kn" : "top_three";
 }
 
+/** Candidates besides the baseline confirmed first: KN's choice may be the baseline. */
 const OTHERS_CONFIRMED: Readonly<Record<Confirmation, number>> = {
   top_three: CONFIRM_GROUP,
-  kn: 1,
+  kn: 0,
   front: FRONT_CONFIRMED,
 };
 
@@ -141,19 +145,24 @@ export function searchPlanOf(model: Model, experiment: Experiment): SearchPlan |
   const exhaustive = combinations !== null && combinations <= budget;
   const candidates = exhaustive && combinations !== null ? combinations : budget;
   const confirmation = confirmationOf(model, search, candidates);
+  const replications = ran(model, whole(search.replications, 2, DEFAULT_SEARCH_REPLICATIONS));
   return {
     combinations,
     exhaustive,
     candidates,
-    replications: ran(model, whole(search.replications, 2, DEFAULT_SEARCH_REPLICATIONS)),
+    replications,
     confirmation,
     confirmed: 1 + Math.min(OTHERS_CONFIRMED[confirmation], candidates - 1),
+    // KN's first stage runs every candidate compared again, n0 = the search's replications
+    // each (`search.py` `select`, `ranking.run_kn`); later rounds are not known ahead.
+    selection: confirmation === "kn" ? candidates * replications : 0,
   };
 }
 
 /** The runs a search's plan gives across `count`'s scenarios, each searched on its own. */
 export function searchRuns(count: RunCount, plan: SearchPlan): number {
-  const each = plan.candidates * plan.replications + plan.confirmed * count.replications;
+  const each =
+    plan.candidates * plan.replications + plan.selection + plan.confirmed * count.replications;
   return count.scenarios * each;
 }
 
@@ -199,6 +208,22 @@ export function timingOf(experiment: Experiment): Timing {
   };
 }
 
+/** Whether a run's summary is of a search: one `search`, or one per scenario (`searches`). */
+export function isSearchSummary(summary: Summary): boolean {
+  return "search" in summary || "searches" in summary;
+}
+
+/**
+ * Whether a run's summary records a length and warm-up that differ from `timing`; `false`
+ * when it records neither (a run from before it did) or `timing` cannot be read.
+ */
+export function timingChanged(summary: Summary, timing: Timing): boolean {
+  const { length, warmup } = summary;
+  if (typeof length !== "number" || typeof warmup !== "number") return false;
+  if (timing.length === null || timing.warmup === null) return false;
+  return !same(length, timing.length) || !same(warmup, timing.warmup);
+}
+
 function same(value: unknown, now: number | null): boolean {
   return (
     typeof value === "number" &&
@@ -219,7 +244,7 @@ export function secondsPerRun(
   workers: number,
   timing: Timing,
 ): number | null {
-  if (run.started === null || run.ended === null || "search" in summary) return null;
+  if (run.started === null || run.ended === null || isSearchSummary(summary)) return null;
   if (!same(summary.length, timing.length) || !same(summary.warmup, timing.warmup)) return null;
   const seconds = (Date.parse(run.ended) - Date.parse(run.started)) / 1000;
   const replications = summary.replications;
@@ -281,7 +306,7 @@ function confirmText(count: RunCount, plan: SearchPlan): string {
   const each = `× ${plural(count.replications, "repeat run", "repeat runs")}`;
   const others = plan.confirmed - 1;
   if (plan.confirmation === "kn") {
-    return `then KN runs more of the candidates as it needs, and the baseline and its choice ${each} confirm`;
+    return `then KN runs each candidate ${plural(plan.replications, "time", "times")} more, and more as it needs, and the baseline and its choice ${each} confirm`;
   }
   if (plan.confirmation === "front") {
     return `then the baseline and up to ${plural(others, "candidate", "candidates")} of the front ${each} confirm`;

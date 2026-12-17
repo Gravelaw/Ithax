@@ -4,7 +4,7 @@
  * the Canvas's rules (one write at a time, drafts gone with the model shown, outside
  * changes reviewed).
  */
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Model, Project } from "../api/types";
@@ -527,7 +527,8 @@ describe("the run count (issue 111)", () => {
         aRun({ run_id: "SEARCH", started: "2026-11-09T10:00:00Z", ended: "2026-11-09T11:00:00Z" }),
       ])
       .answer(`GET /v1/runs/${RID}/summary`, eightHours())
-      .answer("GET /v1/runs/SEARCH/summary", eightHours({ search: {} }));
+      // Review r635b: a search over listed scenarios writes `searches`.
+      .answer("GET /v1/runs/SEARCH/summary", eightHours({ searches: {} }));
     const runs = await screen.findByRole("region", { name: "Runs" });
     expect(
       await within(runs).findByText("About 1.67 min, at the pace of the last run."),
@@ -543,6 +544,53 @@ describe("the run count (issue 111)", () => {
     ).toBeVisible();
   });
 
+  it("reads at most the 10 newest finished runs for a plain one", async () => {
+    const searches = (count: number) =>
+      Array.from({ length: count }, (_, at) =>
+        aRun({
+          run_id: `S${at}`,
+          started: `2026-11-${String(10 + at).padStart(2, "0")}T10:00:00Z`,
+          ended: `2026-11-${String(10 + at).padStart(2, "0")}T11:00:00Z`,
+        }),
+      );
+    const answer = (fake: FakeService, count: number) => {
+      fake
+        .answer("GET /v1/system", SYSTEM)
+        .answer(`GET /v1/projects/${PID}/runs`, [aRun(HUNDRED_SECONDS), ...searches(count)])
+        .answer(`GET /v1/runs/${RID}/summary`, eightHours());
+      for (let at = 0; at < count; at += 1) {
+        fake.answer(`GET /v1/runs/S${at}/summary`, eightHours({ search: {} }));
+      }
+    };
+    // Nine newer searches: the plain run is the tenth, and gives the pace.
+    const first = renderScreen();
+    answer(first.fake, 9);
+    const runs = await screen.findByRole("region", { name: "Runs" });
+    expect(await within(runs).findByText(/^About 1.67 min/)).toBeVisible();
+    cleanup();
+    // Ten newer searches: the plain run is the eleventh, and is not read.
+    const second = renderScreen();
+    answer(second.fake, 10);
+    const again = await screen.findByRole("region", { name: "Runs" });
+    await waitFor(() =>
+      expect(second.fake.requested("GET", `/v1/runs/S9/summary`)).toHaveLength(1),
+    );
+    expect(within(again).getByText("Run once to see how long a run takes here.")).toBeVisible();
+    expect(second.fake.requested("GET", `/v1/runs/${RID}/summary`)).toHaveLength(0);
+  });
+
+  it("does not say a run from before its summary recorded the length has another one", async () => {
+    // Review r635b: such a run gave "The run length or warm-up has changed".
+    const { fake } = renderScreen();
+    fake
+      .answer("GET /v1/system", SYSTEM)
+      .answer(`GET /v1/projects/${PID}/runs`, [aRun(HUNDRED_SECONDS)])
+      .answer(`GET /v1/runs/${RID}/summary`, { summary: lineSummary(), findings: [], issues: [] });
+    const runs = await screen.findByRole("region", { name: "Runs" });
+    await waitFor(() => expect(fake.requested("GET", `/v1/runs/${RID}/summary`)).toHaveLength(1));
+    expect(within(runs).getByText("Run once to see how long a run takes here.")).toBeVisible();
+  });
+
   it("reads the pace again for another experiment", async () => {
     const model = coffeeShop();
     model.experiments?.push({ id: "long", length: "8 h", warmup: "0 s", replications: 30 });
@@ -553,12 +601,15 @@ describe("the run count (issue 111)", () => {
       .answer(`GET /v1/runs/${RID}/summary`, eightHours());
     const runs = await screen.findByRole("region", { name: "Runs" });
     expect(await within(runs).findByText(/^About 1.67 min/)).toBeVisible();
+    // While the runs are read again, the last experiment's pace is not shown (review r635b).
+    const release = fake.hold(`GET /v1/projects/${PID}/runs`);
     await user.click(screen.getByRole("button", { name: "long" }));
-    expect(
-      await within(screen.getByRole("region", { name: "Runs" })).findByText(
-        "Run once to see how long a run takes here.",
-      ),
-    ).toBeVisible();
+    const shown = screen.getByRole("region", { name: "Runs" });
+    expect(within(shown).queryByText(/^About/)).toBeNull();
+    expect(within(shown).getByText("Run once to see how long a run takes here.")).toBeVisible();
+    release();
+    await waitFor(() => expect(fake.requested("GET", `/v1/projects/${PID}/runs`)).toHaveLength(2));
+    expect(within(shown).getByText("Run once to see how long a run takes here.")).toBeVisible();
   });
 
   it("says how sure a search's count and time are", async () => {
@@ -579,10 +630,10 @@ describe("the run count (issue 111)", () => {
       .answer(`GET /v1/projects/${PID}/runs`, [aRun(HUNDRED_SECONDS)])
       .answer(`GET /v1/runs/${RID}/summary`, eightHours());
     const runs = await screen.findByRole("region", { name: "Runs" });
-    // 5 × 10 + 2 × 30 = 110 runs at 100 × 4 ÷ 30 s each on 4 workers: 366.7 s.
-    expect(await within(runs).findByText(/= at least 110 runs, up to 4 at a time$/)).toBeVisible();
+    // 5 × 10, KN's 5 × 10, then 30: 130 runs at 100 × 4 ÷ 30 s each on 4 workers: 433.3 s.
+    expect(await within(runs).findByText(/= at least 130 runs, up to 4 at a time$/)).toBeVisible();
     expect(
-      await within(runs).findByText("At least about 6.11 min, at the pace of the last run."),
+      await within(runs).findByText("At least about 7.22 min, at the pace of the last run."),
     ).toBeVisible();
   });
 

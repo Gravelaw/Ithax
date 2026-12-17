@@ -73,19 +73,31 @@ page itself, are marked *(snippet, unverified)*.
 The Experiment screen shows, for the experiment chosen, before a run:
 
 - **The run count, in the precedent's form.** "2 scenarios × 30 repeat runs = 60 runs, up
-  to 8 at a time". "Up to N at a time" is `GET /v1/system`'s `workers` (the tier's cores,
-  at most the machine's), as the service runs them. With no scenarios it is one.
-- **For a search.** "N combinations of the parameters searched": the product of each
-  integer parameter's `max − min + 1`, or "a continuous range" when one is not whole. The
-  runs it takes are at most `budget` candidates × the search's repeat runs, plus the
-  confirmation.
+  to 8 at a time". "Up to N at a time" is the smaller of `GET /v1/system`'s `workers` (the
+  tier's cores, at most the machine's) and the runs, as the service runs them. With no scenarios it is one.
+- **For a search,** by the rules of `ithax.runs.search` (reviews of PR #635), each scenario
+  searched on its own:
+  - "N combinations of the parameters searched": the product of each integer parameter's
+    `max − min + 1`, or "a continuous range" when one is not whole.
+  - The search stage runs every combination when they number at most `budget`, otherwise
+    at most `budget` candidates, × the search's repeat runs (at most 5 a stage in a sketch).
+  - The confirmation runs the experiment's repeat runs of: the baseline and the best 3
+    ("about", as the next 3 are confirmed when none of them holds, fewer when fewer are
+    feasible); or, when KN applies (an indifference zone, no constraints, 2 to 500
+    candidates, not a sketch; "at least"), KN's first stage of every candidate again × the
+    search's repeat runs, then the baseline and KN's choice, the baseline alone when KN
+    chooses it; or, with several objectives, the baseline and up to 20 of the front ("up
+    to").
 - **An estimate, from this project's own pace, as Simio's textbook argues.**
-  - It comes from the last finished run of the same experiment with no search. Its time
-    per run is its duration × the workers ÷ its runs (its scenarios × replications, read
-    from its summary).
-  - The estimate is that time × the runs ÷ the workers, said "About 4 min, at the pace of
-    the last run".
-  - With no such run it says "Run once to see how long a run takes here", not a guess.
+  - It comes from the last finished run of the same experiment that was not a search (its
+    summary has neither `search` nor `searches`), among its 10 newest, run at the same
+    length and warm-up, which its summary records. Its time per run is its duration ×
+    min(workers, its runs) ÷ its runs (its scenarios × replications, read from its summary).
+  - The estimate is that time × the runs ÷ min(workers, the runs), said "About 4 min, at
+    the pace of the last run", or "At least about" and "Up to about" for a search as its
+    count says.
+  - With no such run it says "Run once to see how long a run takes here", not a guess;
+    when the run recorded another length or warm-up, it says that they changed.
 - **A search hint past the threshold B6 proposed.** When no search is set and the estimate
   is over the run time limit (`run_time_limit_s`), or there are more than 20 scenarios, it
   says so. For example: "That is more than the run time limit of 10 min: a search finds the
