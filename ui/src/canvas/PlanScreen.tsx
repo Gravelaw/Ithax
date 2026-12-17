@@ -37,13 +37,15 @@ import { BusyContext, lock, RevisionContext, useBusy, useDraft } from "./busy";
 import { hasExpression } from "./expression";
 import {
   addMemberPlan,
+  cellEdit,
+  gridsOf,
   NEW_CELL,
   removeMemberPlan,
   renameMemberPlan,
   type SetEntry,
   setEntries,
 } from "./members";
-import { pointer, shown } from "./model";
+import { pointer, readNumber, shown, valueAt } from "./model";
 import { own } from "./own";
 import { ProblemsList } from "./ProblemsList";
 import {
@@ -81,7 +83,7 @@ import {
   ReviewList,
   ReviewNotice,
 } from "./ReviewParts";
-import { type Change, changeKind } from "./review";
+import { type Change, changeKind, sameValue } from "./review";
 import { CommitInput, FieldIssues } from "./SettingFields";
 import { type CanvasSession, clientsOf, marksOf, type SessionState } from "./session";
 import { NOTICE_MS, runBlocked, SaveState, WAIT } from "./Toolbar";
@@ -423,11 +425,176 @@ function SetMembers({ ctx, entry }: { ctx: PlanContext; entry: SetEntry }) {
   );
 }
 
+/**
+ * An indexed plan's tables (issue 118): one grid per table, or, over three or more sets, one
+ * per combination of the leading sets' members; each cell one `set_path` (`members.ts`).
+ */
+function Tables({ ctx }: { ctx: PlanContext }) {
+  const tables = own(ctx.model, "tables");
+  const entries = Object.entries(isRecord(tables) ? tables : {});
+  if (entries.length === 0) return null;
+  return (
+    <section className="plan-section" aria-labelledby="tables-heading">
+      <h3 className="heading plan-heading" id="tables-heading">
+        <TableIcon aria-hidden="true" size={18} />
+        Tables <span className="muted small">the numbers for each member</span>
+      </h3>
+      {entries.map(([id, table]) => (
+        <TableGrids
+          key={id}
+          ctx={ctx}
+          id={id}
+          over={setsOf(table, "over")}
+          values={own(table, "values")}
+        />
+      ))}
+    </section>
+  );
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function TableGrids({
+  ctx,
+  id,
+  over,
+  values,
+}: {
+  ctx: PlanContext;
+  id: string;
+  over: string[];
+  values: unknown;
+}) {
+  const grids = gridsOf(ctx.model, over);
+  const cell = (keys: string[]) => {
+    const value = valueAt(values, keys);
+    const path = `/tables/${id}/values/${keys.join("/")}`;
+    return (
+      <Cell
+        ctx={ctx}
+        path={path}
+        label={`${id} ${keys.join(", ")}`}
+        value={value}
+        onCommit={(typed) => {
+          const number = readNumber(typed);
+          if (sameValue(valueAt(values, keys), number)) return;
+          ctx.edit(`set ${id} ${keys.join(", ")}`, () => [cellEdit(id, keys, number)]);
+        }}
+      />
+    );
+  };
+  return (
+    <div className="plan-grid">
+      <h4 className="subheading">
+        <span className="mono">{id}</span>{" "}
+        <span className="muted small">over {over.join(" × ")}</span>
+      </h4>
+      <FieldIssues issues={at(ctx.issues, `/tables/${id}`)} />
+      {grids.map((grid) => (
+        <div key={grid.prefix.join(",")} className="table-wrap">
+          <table className="plan-table">
+            <caption className={grid.prefix.length === 0 ? "visually-hidden" : undefined}>
+              {grid.prefix.length === 0
+                ? `${id} over ${over.join(" × ")}`
+                : `${id} for ${grid.prefix.map((member, at) => `${over[at]} ${member}`).join(", ")}`}
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col" className="mono">
+                  {over.at(grid.columns.length === 0 ? -1 : -2)}
+                </th>
+                {grid.columns.length === 0 ? (
+                  <th scope="col">Value</th>
+                ) : (
+                  grid.columns.map((column) => (
+                    <th key={column} scope="col" className="mono">
+                      {column}
+                    </th>
+                  ))
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {grid.rows.map((row) => (
+                <tr key={row}>
+                  <th scope="row" className="mono">
+                    {row}
+                  </th>
+                  {grid.columns.length === 0 ? (
+                    <td>{cell([...grid.prefix, row])}</td>
+                  ) : (
+                    grid.columns.map((column) => (
+                      <td key={column}>{cell([...grid.prefix, row, column])}</td>
+                    ))
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** "a", "a and b", "a, b and c". */
 function listed(names: readonly string[]): string {
   return names.length < 2
     ? (names[0] ?? "")
     : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+/**
+ * For an indexed decision, whether a bound is a number or a table over its sets (format 0.4,
+ * spec 1 "Indexed optimization"; issue 118). Choosing a table writes `{"$table": ...}`;
+ * choosing a number removes the table, leaving the bound empty to fill in.
+ */
+function BoundChoice({
+  ctx,
+  row,
+  bound,
+}: {
+  ctx: PlanContext;
+  row: Row<Variable>;
+  bound: "lower" | "upper";
+}) {
+  const over = setsOf(row.item, "over");
+  const busy = useBusy();
+  if (over.length === 0) return null;
+  const tables = own(ctx.model, "tables");
+  const eligible = Object.entries(isRecord(tables) ? tables : {})
+    .filter(([, table]) => {
+      const sets = setsOf(table, "over");
+      return sets.length > 0 && sets.every((set) => over.includes(set));
+    })
+    .map(([id]) => id);
+  const current = tableOf(row.item[bound]);
+  const id = text(row.item.id);
+  const path = `/variables/${row.index}/${bound}`;
+  return (
+    <select
+      aria-label={`${bound === "lower" ? "Lower" : "Upper"} bound of ${id} from`}
+      value={current ?? ""}
+      {...lock(ctx.readOnly, busy)}
+      onChange={(event) => {
+        const chosen = event.target.value;
+        ctx.edit(`set the ${bound} bound of ${id}`, () =>
+          chosen === ""
+            ? [{ edit: "remove_path", path }]
+            : [{ edit: "set_path", path, value: { $table: chosen } }],
+        );
+      }}
+    >
+      <option value="">A number</option>
+      {eligible.map((table) => (
+        <option key={table} value={table}>
+          Table {table}
+        </option>
+      ))}
+    </select>
+  );
 }
 
 function Decisions({ ctx }: { ctx: PlanContext }) {
@@ -508,17 +675,22 @@ function DecisionRow({ ctx, row }: { ctx: PlanContext; row: Row<Variable> }) {
         </td>
         {(["lower", "upper"] as const).map((bound) => (
           <td key={bound}>
-            <Cell
-              ctx={ctx}
-              path={`${base}/${bound}`}
-              label={`${bound === "lower" ? "Lower" : "Upper"} bound of ${id}`}
-              value={item[bound]}
-              onCommit={(value) =>
-                ctx.edit(`set the ${bound} bound of ${id}`, (model) =>
-                  fieldEdits(model, `${base}/${bound}`, value, true),
-                )
-              }
-            />
+            <BoundChoice ctx={ctx} row={row} bound={bound} />
+            {tableOf(item[bound]) === null ? (
+              <Cell
+                ctx={ctx}
+                path={`${base}/${bound}`}
+                label={`${bound === "lower" ? "Lower" : "Upper"} bound of ${id}`}
+                value={item[bound]}
+                onCommit={(value) =>
+                  ctx.edit(`set the ${bound} bound of ${id}`, (model) =>
+                    fieldEdits(model, `${base}/${bound}`, value, true),
+                  )
+                }
+              />
+            ) : (
+              <FieldIssues issues={at(ctx.issues, `${base}/${bound}`)} />
+            )}
           </td>
         ))}
         <td>
@@ -1203,6 +1375,7 @@ export function PlanScreen({
     view === "table" ? (
       <div className="plan-table-view">
         {indexed ? <Sets ctx={ctx} /> : null}
+        {indexed ? <Tables ctx={ctx} /> : null}
         <Decisions ctx={ctx} />
         <Goal ctx={ctx} />
         <Limits ctx={ctx} />
@@ -1292,9 +1465,9 @@ export function PlanScreen({
                 {indexed ? (
                   <p className="notice" data-testid="indexed-notice">
                     This plan is indexed: some decisions and limits repeat over sets, with numbers
-                    from tables. Each set's members are changed under Sets; change tables and terms
-                    in the model file or with an assistant. A run solves every repeat, and Results
-                    names each one, as in ship[north,city].
+                    from tables. Sets, tables and each decision's bounds are changed here; change
+                    terms in the model file or with an assistant. A run solves every repeat, and
+                    Results names each one, as in ship[north,city].
                   </p>
                 ) : null}
                 <ReviewList

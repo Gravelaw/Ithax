@@ -222,3 +222,40 @@ export function removeMemberPlan(model: Model, set: string, member: string): Mem
     (name) => (name === member ? null : name),
   );
 }
+
+/**
+ * One grid of a table's cells (issue 118): rows of `rows`, columns of `columns`, each cell at
+ * `prefix`, its row and its column. A table over one set is one grid of one column; over two
+ * sets, one grid, rows the first set and columns the second; over three or more, one grid for
+ * each combination of members of the sets before the last two, named by them.
+ */
+export interface Grid {
+  /** The members of the leading sets, in order; empty for one or two sets. */
+  prefix: string[];
+  rows: string[];
+  /** `[]` for a table over one set: its cells have no column. */
+  columns: string[];
+}
+
+/** The members a set lists, through its alias. */
+export function membersOf(model: Model, set: string): string[] {
+  return listed(model, set) ?? [];
+}
+
+export function gridsOf(model: Model, over: readonly string[]): Grid[] {
+  if (over.length === 0) return [];
+  const members = over.map((set) => membersOf(model, set));
+  if (over.length === 1) return [{ prefix: [], rows: members[0] ?? [], columns: [] }];
+  const rows = members.at(-2) ?? [];
+  const columns = members.at(-1) ?? [];
+  let prefixes: string[][] = [[]];
+  for (const list of members.slice(0, -2)) {
+    prefixes = prefixes.flatMap((prefix) => list.map((member) => [...prefix, member]));
+  }
+  return prefixes.map((prefix) => ({ prefix, rows, columns }));
+}
+
+/** The edit that sets one cell of table `table` at `keys`: one `set_path`, not the table. */
+export function cellEdit(table: string, keys: readonly string[], value: unknown): Edit {
+  return { edit: "set_path", path: pointer(["tables", table, "values", ...keys]), value };
+}

@@ -530,6 +530,46 @@ describe("an indexed plan (AKS-123)", () => {
     );
   });
 
+  it("edits a table's cell alone, and takes a bound from a table over the decision's sets", {
+    timeout: 15_000,
+  }, async () => {
+    const { fake, toolbar, user } = renderPlan(transport());
+    await settled(toolbar);
+    const tables = within(screen.getByRole("region", { name: /^Tables/ }));
+    expect(tables.getByRole("table", { name: "cost over depots × customers" })).toBeVisible();
+    await user.clear(tables.getByRole("textbox", { name: "cost north, city" }));
+    await user.type(tables.getByRole("textbox", { name: "cost north, city" }), "4.5{Enter}");
+    await waitFor(() =>
+      expect(lastEdits(fake)).toEqual([
+        { edit: "set_path", path: "/tables/cost/values/north/city", value: 4.5 },
+      ]),
+    );
+    await settled(toolbar);
+    // A bound from a table: every table over the decision's sets is offered.
+    const from = screen.getByRole("combobox", { name: "Upper bound of ship from" });
+    expect([...from.querySelectorAll("option")].map((option) => option.textContent)).toEqual([
+      "A number",
+      "Table supply",
+      "Table demand",
+      "Table cost",
+    ]);
+    await user.selectOptions(from, "cost");
+    await waitFor(() =>
+      expect(lastEdits(fake)).toEqual([
+        { edit: "set_path", path: "/variables/0/upper", value: { $table: "cost" } },
+      ]),
+    );
+    await settled(toolbar);
+    expect(screen.queryByRole("textbox", { name: "Upper bound of ship" })).toBeNull();
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Upper bound of ship from" }),
+      "",
+    );
+    await waitFor(() =>
+      expect(lastEdits(fake)).toEqual([{ edit: "remove_path", path: "/variables/0/upper" }]),
+    );
+  });
+
   it("opens a flat plan without the notice", async () => {
     const { toolbar } = renderPlan(mix());
     await settled(toolbar);

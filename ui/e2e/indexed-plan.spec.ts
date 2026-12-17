@@ -97,3 +97,93 @@ test("the shortest path, over a set and its alias with a table bound, still solv
   expect(body.summary.objective).toBeCloseTo(9, 6);
   expect(body.summary.variables["flow[source,y]"]).toBeCloseTo(1, 6);
 });
+
+test("a customer added and filled in is in the solution, and the same edits through the API give the same file", async ({
+  page,
+  service,
+}) => {
+  const template = read("templates", "transport_plan", "model.json");
+  const pid = await opened(page, service, template);
+  const sentEdits: unknown[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().endsWith(`/projects/${pid}/model/edits`)) {
+      sentEdits.push((request.postDataJSON() as { edits: unknown }).edits);
+    }
+  });
+  // Supply is 750 and demand 720, so a customer of 30 can be served in full.
+  await page.getByRole("textbox", { name: "New member of customers" }).fill("airport");
+  await page.getByRole("button", { name: "Add member" }).nth(1).click();
+  await expect(
+    page.getByText(/airport added to customers: demand and cost gained cells/),
+  ).toBeVisible();
+  await settled(page);
+  for (const [name, value] of [
+    ["demand airport", "30"],
+    ["cost north, airport", "2"],
+    ["cost centre, airport", "3"],
+    ["cost south, airport", "4"],
+  ]) {
+    await rename(page, name as string, value as string);
+  }
+  await expect(page.locator(".problems [role=status]")).toHaveText("No problems");
+  const started = await service.api("POST", `/v1/projects/${pid}/runs`, {});
+  const rid = (started.body as { run_id: string }).run_id;
+  await expect
+    .poll(
+      async () => ((await service.api("GET", `/v1/runs/${rid}`)).body as { state: string }).state,
+    )
+    .toBe("done");
+  const body = (await service.api("GET", `/v1/runs/${rid}/summary`)).body as {
+    summary: { status: string; variables: Record<string, number> };
+  };
+  expect(body.summary.status).toBe("optimal");
+  const served = Object.entries(body.summary.variables)
+    .filter(([name]) => name.endsWith(",airport]"))
+    .reduce((total, [, value]) => total + value, 0);
+  expect(served).toBeCloseTo(30, 6);
+
+  // One mechanism: the edits the view sent, made through the API on a fresh copy.
+  const again = (
+    (await service.api("POST", "/v1/projects", { name: "Again", domain: "optimization" })).body as {
+      id: string;
+    }
+  ).id;
+  await service.api("PUT", `/v1/projects/${again}/model`, template);
+  for (const edits of sentEdits) {
+    const answer = await service.api("POST", `/v1/projects/${again}/model/edits`, { edits });
+    expect(answer.status).toBe(200);
+  }
+  expect(JSON.stringify(await saved(service, again))).toBe(
+    JSON.stringify(await saved(service, pid)),
+  );
+});
+
+test("a table of 1,000 cells stays responsive: a cell is saved and checked within 3 s", async ({
+  page,
+  service,
+}) => {
+  const model = read("templates", "transport_plan", "model.json");
+  const depots = Array.from({ length: 25 }, (_, at) => `d${at}`);
+  const customers = Array.from({ length: 40 }, (_, at) => `c${at}`);
+  const sets = model.sets as Record<string, unknown>;
+  sets.depots = depots;
+  sets.customers = customers;
+  const tables = model.tables as Record<string, { values: unknown }>;
+  (tables.supply as { values: unknown }).values = Object.fromEntries(depots.map((d) => [d, 100]));
+  (tables.demand as { values: unknown }).values = Object.fromEntries(customers.map((c) => [c, 10]));
+  (tables.cost as { values: unknown }).values = Object.fromEntries(
+    depots.map((d, i) => [d, Object.fromEntries(customers.map((c, j) => [c, 1 + ((i + j) % 9)]))]),
+  );
+  await opened(page, service, model);
+  const grid = page.getByRole("table", { name: "cost over depots × customers" });
+  await expect(grid.getByRole("textbox")).toHaveCount(1000);
+  const cell = page.getByRole("textbox", { name: "cost d24, c39", exact: true });
+  const started = Date.now();
+  await cell.fill("42");
+  await page.locator("#plan-heading").click();
+  await settled(page);
+  await expect(cell).toHaveValue("42");
+  // Measured 2026-12-17 on the development container: 961 to 1,007 ms over three runs, from
+  // typing to saved and checked; the bound leaves room for a slower machine.
+  expect(Date.now() - started).toBeLessThan(3000);
+});

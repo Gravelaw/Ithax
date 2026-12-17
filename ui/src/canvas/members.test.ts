@@ -6,7 +6,15 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Edit, Model } from "../api/types";
-import { addMemberPlan, NEW_CELL, removeMemberPlan, renameMemberPlan, setEntries } from "./members";
+import {
+  addMemberPlan,
+  cellEdit,
+  gridsOf,
+  NEW_CELL,
+  removeMemberPlan,
+  renameMemberPlan,
+  setEntries,
+} from "./members";
 
 function transport(): Model {
   const file = join(__dirname, "..", "..", "..", "templates", "transport_plan", "model.json");
@@ -120,6 +128,32 @@ describe("a set's members", () => {
       s: { s: 0, x: 5, y: 0 },
       x: { s: 1, x: 0, y: 0 },
       y: { s: 0, x: 0, y: 0 },
+    });
+  });
+});
+
+describe("a table's grids", () => {
+  it("lays out one, two and three sets, the leading sets naming each grid", () => {
+    const model = {
+      ...transport(),
+      sets: { a: ["a1", "a2"], b: ["b1"], c: ["c1", "c2", "c3"], d: { alias: "c" } },
+    } as unknown as Model;
+    expect(gridsOf(model, ["c"])).toEqual([{ prefix: [], rows: ["c1", "c2", "c3"], columns: [] }]);
+    expect(gridsOf(model, ["a", "d"])).toEqual([
+      { prefix: [], rows: ["a1", "a2"], columns: ["c1", "c2", "c3"] },
+    ]);
+    expect(gridsOf(model, ["a", "b", "c"])).toEqual([
+      { prefix: ["a1"], rows: ["b1"], columns: ["c1", "c2", "c3"] },
+      { prefix: ["a2"], rows: ["b1"], columns: ["c1", "c2", "c3"] },
+    ]);
+    expect(gridsOf(model, [])).toEqual([]);
+  });
+
+  it("edits one cell with one set_path, its keys escaped", () => {
+    expect(cellEdit("cost", ["north", "a/b"], 7)).toEqual({
+      edit: "set_path",
+      path: "/tables/cost/values/north/a~1b",
+      value: 7,
     });
   });
 });
