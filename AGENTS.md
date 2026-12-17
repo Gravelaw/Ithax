@@ -31,6 +31,7 @@ A `@codex review` comment or an orchestrator message names a section of this fil
 
 A head that merges `main` is reviewed for what the merge changed beyond its two parents:
 - conflicts resolved by hand;
+- a conflict marker left in a file, a document included → `tests/test_conventions.py` (`test_no_tracked_file_holds_a_merge_conflict_marker`; #621);
 - lines dropped from either side;
 - a paragraph left beside its replacement;
 - shared tests and inventories that lost one side;
@@ -144,7 +145,8 @@ Each class was found in review, most more than once. Check every change that rea
 **Specs and records**
 - `docs/DECISIONS.md` gains a line, or a record in `docs/decisions/` is removed or changes anywhere but its end; a correction is a new record that names the one it supersedes → CI job `decisions` (`scripts/decisions_append_only.py`), `tests/test_decisions.py` (#189, #213, #244).
 - A checklist, plan or spec edit that drops part of an accepted decision, or leaves open a marker the decision answered → `tests/test_phase_1_review.py`, `tests/test_phase_2_milestones.py` (#208, #214).
-  - Map every owner-decision item, later-phase reading and open spec marker (a spec line saying "owner question", "deferred" or "Phase 1 review") to a row of `docs/research/phase-1-review.md` "Coverage"; a plan's items to rows of `docs/research/phase-2-milestones.md`.
+  - `tests/test_phase_2_milestones.py` checks the guide's Phase 2 rows for their names and order, for every code of the archived "What Phase 2 holds" and every "Phase 2 table" item of the Phase 1 review, for a catch-all, and for the parent issue of each row the replan of 2026-12-17 cut or added and of the Beta row. It does not check the rest of a row's text: a reviewer reads a plan edit that changes it against the row's parent issue (#621).
+  - Map every owner-decision item, later-phase reading and open spec marker (a spec line saying "owner question", "deferred" or "Phase 1 review") to a row of `docs/research/phase-1-review.md` "Coverage"; a plan's items to rows of the guide's "Milestones" table.
   - Name each item in a row, never through a catch-all ("and the rest").
   - Never let a milestone close by listing an accepted item.
 - A spec's time grid or reference graph with a gap (#241):

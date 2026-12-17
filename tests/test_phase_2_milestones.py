@@ -1,14 +1,16 @@
-"""The proposed Phase 2 milestone table (``docs/research/phase-2-milestones.md``) names
-every row of the Phase 1 review's "Later-phase parts of accepted readings" that goes to the
-"Phase 2 table" in a milestone row (review of pull request 214: two rows had no milestone,
-and a catch-all hid the rest)."""
+"""The build guide's Phase 2 milestone rows name every row of the Phase 1 review's
+"Later-phase parts of accepted readings" that goes to the "Phase 2 table", and every code of
+"What Phase 2 holds" (review of pull request 214: two rows had no milestone, and a catch-all
+hid the rest). The proposal the rows came from is archived
+(``docs/archive/phase-2-milestones.md``, 2026-12-17); the guide's table is the only plan."""
 
 import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 REVIEW = ROOT / "docs" / "research" / "phase-1-review.md"
-MILESTONES = ROOT / "docs" / "research" / "phase-2-milestones.md"
+MILESTONES = ROOT / "docs" / "archive" / "phase-2-milestones.md"
+GUIDE = ROOT / "docs" / "specs" / "build-guide.md"
 # A row added by the replan of 2026-12-17 takes a letter (M21a, M23h); the "Beta" row is the
 # checkpoint, not a milestone, and is not matched.
 MILESTONE_ROW = re.compile(r"^\| M\d+[a-z]? \|", re.MULTILINE)
@@ -31,9 +33,16 @@ def phase_2_items() -> list[str]:
     return items
 
 
+def milestone_number(row: str) -> int:
+    """The number of a milestone row's name: 21 for ``| M21a | ...``."""
+    return int(row.split("|")[1].strip()[1:].rstrip("abcdefghijklmnopqrstuvwxyz"))
+
+
 def milestone_rows() -> str:
-    text = MILESTONES.read_text("utf-8")
-    return "\n".join(line for line in text.splitlines() if MILESTONE_ROW.match(line))
+    """The guide's Phase 2 rows, M17 on."""
+    lines = GUIDE.read_text("utf-8").splitlines()
+    rows = [line for line in lines if MILESTONE_ROW.match(line)]
+    return "\n".join(row for row in rows if milestone_number(row) >= 17)
 
 
 def test_every_phase_2_table_row_has_a_milestone() -> None:
@@ -74,9 +83,6 @@ def test_no_milestone_closes_by_listing_or_a_catch_all() -> None:
         assert phrase not in rows, f'a milestone row says "{phrase}"; name each item instead'
 
 
-GUIDE = ROOT / "docs" / "specs" / "build-guide.md"
-
-
 #: Phase 2's milestones in build order: M17 to M23 as approved on 2026-11-16 and 2026-11-18,
 #: then the order the owner accepted on 2026-12-17
 #: (``docs/decisions/2026-12-17-replan-milestone-order.md``).
@@ -88,19 +94,44 @@ PHASE_2 = (
 PLANNING = "M30 M31 M32 M33 M34".split()
 
 
-def milestone_number(row: str) -> int:
-    """The number of a milestone row's name: 21 for ``| M21a | ...``."""
-    return int(row.split("|")[1].strip()[1:].rstrip("abcdefghijklmnopqrstuvwxyz"))
-
-
-def test_the_guide_holds_the_approved_phase_2_rows_unchanged() -> None:
+def test_the_guide_holds_the_phase_2_milestones_in_build_order() -> None:
     """The owner approved the table on 2026-11-16 (D18), #240's default split spec 5's row
-    on 2026-11-18, and the owner's replan of 2026-12-17 cut, split and reordered it; the
-    guide's Phase 2 rows are that table, so a change to one must be made to both."""
-    guide = [line for line in GUIDE.read_text("utf-8").splitlines() if MILESTONE_ROW.match(line)]
-    phase_2 = [line for line in guide if milestone_number(line) >= 17]
-    assert phase_2 == milestone_rows().splitlines()
-    assert [line.split("|")[1].strip() for line in phase_2] == PHASE_2 + PLANNING
+    on 2026-11-18, and the owner's replan of 2026-12-17 cut, split and reordered it. A row
+    added, dropped or moved changes ``PHASE_2`` here, with a decision record."""
+    names = [line.split("|")[1].strip() for line in milestone_rows().splitlines()]
+    assert names == PHASE_2 + PLANNING
+
+
+#: The parent issue of each row the replan of 2026-12-17 cut or added, and of the beta
+#: checkpoint (``docs/decisions/2026-12-17-replan-tracking.md``). These rows carry no code of
+#: "What Phase 2 holds", so nothing else here would notice one emptied or dropped.
+PARENTS = {
+    "M21": 551,
+    "M23h": 552,
+    "M23a": 538,
+    "M21a": 553,
+    "M21b": 554,
+    "M21c": 555,
+    "Beta": 556,
+    "M25a": 557,
+}
+
+
+def test_each_row_of_the_replan_names_its_parent_issue() -> None:
+    """Review of pull request 621: the Beta row, or what M21a holds, could be deleted from
+    the guide and every other test here still passed."""
+    lines = GUIDE.read_text("utf-8").splitlines()
+    rows = {line.split("|")[1].strip(): line for line in lines if line.startswith("| ")}
+    wrong = [
+        name
+        for name, issue in PARENTS.items()
+        if f"Parent issue: #{issue}." not in rows.get(name, "")
+    ]
+    assert not wrong, f"these rows of the guide must name their parent issue: {wrong}"
+
+
+def test_the_archived_proposal_says_where_the_plan_is() -> None:
+    assert "Archived on 2026-12-17" in MILESTONES.read_text("utf-8")
 
 
 def test_a_lettered_row_is_read_by_its_number() -> None:
