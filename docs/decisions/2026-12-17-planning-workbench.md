@@ -29,7 +29,7 @@ own machine, with a benchmarked engine. Five steps, as the note sizes them.
 
 | Step | Where | What |
 | --- | --- | --- |
-| Inventory calculators | M24 | EOQ, newsvendor, (r, Q), safety stock for a service level, Wagner–Whitin, and guaranteed-service placement on a tree, wrapped from stockpyl, each with its textbook example |
+| Inventory calculators | M24 | EOQ, newsvendor, (r, Q), safety stock for a service level, Wagner–Whitin, and guaranteed-service placement on a tree, wrapped from stockpyl. Each must cite a published formula and a published worked example, named in M24's research note before the calculator is accepted (guide rule 7). Verified so far: Snyder and Shen, Examples 3.1 (EOQ) and 6.5 (guaranteed service). Not verified: a published source for the 12-period lot-sizing example (501.20). None named yet: the newsvendor, (r, Q), safety stock |
 | Templates on today's engines | M30 | A production plan over periods, lot sizing, a two-echelon distribution plan, facility location; no engine or format change. The planning spec is detailed here |
 | Scheduling | M31 | A `scheduling` domain on a CP-SAT adapter, with a Gantt view |
 | Larger indexed models | M32 | A set of pairs, an ordered set with a lag, tables filled from a data file |
