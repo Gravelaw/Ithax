@@ -9,7 +9,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 REVIEW = ROOT / "docs" / "research" / "phase-1-review.md"
 MILESTONES = ROOT / "docs" / "research" / "phase-2-milestones.md"
-MILESTONE_ROW = re.compile(r"^\| M\d+ \|", re.MULTILINE)
+# A row added by the replan of 2026-12-17 takes a letter (M21a, M23h); the "Beta" row is the
+# checkpoint, not a milestone, and is not matched.
+MILESTONE_ROW = re.compile(r"^\| M\d+[a-z]? \|", re.MULTILINE)
 
 
 def section(text: str, heading: str) -> str:
@@ -75,11 +77,34 @@ def test_no_milestone_closes_by_listing_or_a_catch_all() -> None:
 GUIDE = ROOT / "docs" / "specs" / "build-guide.md"
 
 
+#: Phase 2's milestones in build order: M17 to M23 as approved on 2026-11-16 and 2026-11-18,
+#: then the order the owner accepted on 2026-12-17
+#: (``docs/decisions/2026-12-17-replan-milestone-order.md``).
+PHASE_2 = (
+    "M17 M18 M19 M20 M21 M22 M23 M23h M23a M21a M21b M21c M24 M26 M25 M25a M27 M28 M29"
+).split()
+#: The planning workbench, after M29 (owner decision, 2026-12-17,
+#: ``docs/decisions/2026-12-17-planning-workbench.md``).
+PLANNING = "M30 M31 M32 M33 M34".split()
+
+
+def milestone_number(row: str) -> int:
+    """The number of a milestone row's name: 21 for ``| M21a | ...``."""
+    return int(row.split("|")[1].strip()[1:].rstrip("abcdefghijklmnopqrstuvwxyz"))
+
+
 def test_the_guide_holds_the_approved_phase_2_rows_unchanged() -> None:
-    """The owner approved the table on 2026-11-16 (D18), and #240's default split spec 5's
-    row on 2026-11-18; the guide's M17 to M29 rows are that table, so a change to one must
-    be made to both."""
+    """The owner approved the table on 2026-11-16 (D18), #240's default split spec 5's row
+    on 2026-11-18, and the owner's replan of 2026-12-17 cut, split and reordered it; the
+    guide's Phase 2 rows are that table, so a change to one must be made to both."""
     guide = [line for line in GUIDE.read_text("utf-8").splitlines() if MILESTONE_ROW.match(line)]
-    phase_2 = [line for line in guide if int(line.split("|")[1].strip()[1:]) >= 17]
+    phase_2 = [line for line in guide if milestone_number(line) >= 17]
     assert phase_2 == milestone_rows().splitlines()
-    assert [line.split("|")[1].strip() for line in phase_2] == [f"M{n}" for n in range(17, 30)]
+    assert [line.split("|")[1].strip() for line in phase_2] == PHASE_2 + PLANNING
+
+
+def test_a_lettered_row_is_read_by_its_number() -> None:
+    assert milestone_number("| M21a | Run monitor | 3 | ... |") == 21
+    assert milestone_number("| M9 | Interface | 3 | ... |") == 9
+    assert MILESTONE_ROW.match("| M23h | Hardening | 1 | ... |")
+    assert not MILESTONE_ROW.match("| Beta | Beta checkpoint | 0 | ... |")
