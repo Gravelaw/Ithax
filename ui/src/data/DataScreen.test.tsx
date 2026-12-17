@@ -9,12 +9,13 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { ApiClient, type Uploader } from "../api/client";
 import type { ComponentType, DataFile, FitBody, Model, Project } from "../api/types";
 import { WAIT_MODEL } from "../canvas/ModelFrame";
 import { SettingsProvider } from "../settings/SettingsContext";
 import componentTypeFixture from "../test/component-types.json";
 import { coffeeShop, ModelService, PID } from "../test/fakeModel";
-import { errorBody, FakeService, issue, SETTINGS } from "../test/fakes";
+import { errorBody, FakeService, issue, ORIGIN, SETTINGS, TOKEN } from "../test/fakes";
 import {
   columnFits,
   DataScreen,
@@ -82,7 +83,9 @@ const FIT: FitBody = {
   histogram: { edges: [1, 2, 3], counts: [2, 1] },
 };
 
-function renderScreen(options: { files?: DataFile[]; model?: Model; strict?: boolean } = {}) {
+function renderScreen(
+  options: { files?: DataFile[]; model?: Model; strict?: boolean; upload?: Uploader } = {},
+) {
   const fake = new FakeService();
   const service = new ModelService(fake, { model: options.model ?? coffeeShop(), revision: 1 });
   let files = options.files ?? [];
@@ -134,7 +137,16 @@ function renderScreen(options: { files?: DataFile[]; model?: Model; strict?: boo
     })
     .on(`POST ${DATA}/times.csv/fit`, () => ({ status: 200, body: FIT }));
   const go = vi.fn();
-  const client = fake.client();
+  const client =
+    options.upload === undefined
+      ? fake.client()
+      : new ApiClient({
+          origin: ORIGIN,
+          token: TOKEN,
+          fetch: fake.fetch,
+          webSocket: fake.webSocket,
+          upload: options.upload,
+        });
   const toolbar = document.createElement("div");
   document.body.append(toolbar);
   const shown = (
@@ -154,7 +166,7 @@ async function settled(toolbar: HTMLElement) {
 const csv = () => new File(["day,minutes\nMon,1\nTue,3\n,2\n"], "times.csv", { type: "text/csv" });
 
 async function importFile(user: ReturnType<typeof userEvent.setup>) {
-  await user.upload(screen.getByLabelText("Import CSV or Excel"), csv());
+  await user.upload(screen.getByLabelText("Import CSV, Excel or Parquet"), csv());
   await screen.findByRole("heading", { name: "times.csv" });
 }
 
@@ -274,7 +286,7 @@ describe("files", () => {
       ]),
       400,
     );
-    await user.upload(screen.getByLabelText("Import CSV or Excel"), csv());
+    await user.upload(screen.getByLabelText("Import CSV, Excel or Parquet"), csv());
     expect(await screen.findByRole("alert")).toHaveTextContent("E189");
     expect(screen.getByText("Row 2 has a cell beyond the header.")).toBeVisible();
     expect(screen.getByText("No files imported yet.")).toBeVisible();
@@ -288,6 +300,65 @@ describe("files", () => {
     socket?.emit({ type: "data", file: "times.csv", change: "imported", client: "ui" });
     expect(await screen.findByRole("heading", { name: "times.csv" })).toBeVisible();
     expect(fake.requested("GET", DATA)).toHaveLength(2);
+  });
+
+  it("shows how much of the file is sent, then that it is read (issue 117)", async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let progress: (sent: number, total: number) => void = () => undefined;
+    // The screen's fake service, once it is drawn; the upload sends through it when released.
+    let service: FakeService | undefined;
+    const upload: Uploader = async (url, init, onProgress) => {
+      progress = onProgress;
+      await held;
+      return (service as FakeService).fetch(url, init);
+    };
+    const { fake, user } = renderScreen({ upload });
+    service = fake;
+    await screen.findByText("No files imported yet.");
+    await user.upload(screen.getByLabelText("Import CSV, Excel or Parquet"), csv());
+    const bar = await screen.findByRole("progressbar", { name: "Sending times.csv" });
+    expect(bar).toHaveAttribute("value", "0");
+    act(() => progress(13, 26));
+    expect(bar).toHaveAttribute("value", "13");
+    const share = screen.getByText("50%");
+    expect(share).toBeVisible();
+    // One status while it sends, as "Waiting for the service…" was; the share is not in it,
+    // nor inside it, or each step would be announced (review of PR 543).
+    const sending = screen
+      .getAllByRole("status")
+      .filter((status) => status.textContent?.startsWith("Sending"));
+    expect(sending.map((status) => status.textContent)).toEqual(["Sending times.csv"]);
+    expect(share.closest('[role="status"]')).toBeNull();
+    act(() => progress(26, 26));
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.getByText("Reading times.csv…")).toBeVisible();
+    release();
+    await screen.findByRole("heading", { name: "times.csv" });
+    expect(screen.queryByText("Reading times.csv…")).toBeNull();
+  });
+
+  it("says the service is waited for after an import or a re-read, not the file read (review of PR 543)", async () => {
+    const { fake, user } = renderScreen();
+    await screen.findByText("No files imported yet.");
+    const waitsAfter = async (unit: string) => {
+      // The next action, a unit change held by the service, says it waits for it.
+      const release = fake.hold(`PATCH ${DATA}/times.csv`);
+      await user.selectOptions(screen.getByRole("combobox", { name: "Unit of minutes" }), unit);
+      expect(await screen.findByText("Waiting for the service…")).toBeVisible();
+      expect(screen.queryByText(/^Reading times\.csv/)).toBeNull();
+      release();
+      await waitFor(() => expect(screen.queryByText("Waiting for the service…")).toBeNull());
+    };
+    await importFile(user);
+    await waitsAfter("min");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Encoding" }), "windows-1252");
+    // The re-read, then its units sent again: two imports, then nothing pending.
+    await waitFor(() => expect(fake.requested("POST", DATA)).toHaveLength(3));
+    await waitFor(() => expect(screen.queryByText(/^Reading times\.csv/)).toBeNull());
+    await waitsAfter("h");
   });
 
   it("reads a CSV again in a chosen encoding, keeping its delimiter, without its units", async () => {
@@ -311,7 +382,7 @@ describe("files", () => {
     const message =
       "The file is not UTF-8 text, so it cannot be read without choosing its encoding.";
     fake.answer(`POST ${DATA}`, errorBody("E189", message, [issue("E189", message, "/file")]), 400);
-    await user.upload(screen.getByLabelText("Import CSV or Excel"), csv());
+    await user.upload(screen.getByLabelText("Import CSV, Excel or Parquet"), csv());
     const choice = await screen.findByRole("group", { name: "Read times.csv as" });
     expect(within(choice).getByRole("combobox", { name: "Encoding" })).toHaveValue("");
     fake.on(`POST ${DATA}`, () => ({
@@ -352,14 +423,14 @@ describe("files", () => {
         errorBody("E189", message, [issue("E189", message, "/file")]),
         400,
       );
-      await user.upload(screen.getByLabelText("Import CSV or Excel"), csv());
+      await user.upload(screen.getByLabelText("Import CSV, Excel or Parquet"), csv());
       const choice = await screen.findByRole("group", { name: "Read times.csv as" });
       fake.on(`POST ${DATA}`, () => answer);
       await user.selectOptions(within(choice).getByRole("combobox", { name: "Encoding" }), "utf-8");
       await waitFor(() =>
         expect(screen.queryByRole("group", { name: "Read times.csv as" })).toBeNull(),
       );
-      expect(document.activeElement).toBe(screen.getByLabelText("Import CSV or Excel"));
+      expect(document.activeElement).toBe(screen.getByLabelText("Import CSV, Excel or Parquet"));
     },
   );
 
@@ -371,7 +442,7 @@ describe("files", () => {
     await importFile(user);
     const message = "The file is not UTF-8 text.";
     fake.answer(`POST ${DATA}`, errorBody("E189", message, [issue("E189", message, "/file")]), 400);
-    await user.upload(screen.getByLabelText("Import CSV or Excel"), csv());
+    await user.upload(screen.getByLabelText("Import CSV, Excel or Parquet"), csv());
     const choice = await screen.findByRole("group", { name: "Read times.csv as" });
     fake.answer(`POST ${DATA}`, errorBody("E186", "The project cannot be written.", []), 400);
     await user.selectOptions(within(choice).getByRole("combobox", { name: "Encoding" }), "utf-8");
@@ -379,7 +450,7 @@ describe("files", () => {
       expect(screen.queryByRole("group", { name: "Read times.csv as" })).toBeNull(),
     );
     expect(screen.getByRole("group", { name: "Read as" })).toBeVisible();
-    expect(document.activeElement).toBe(screen.getByLabelText("Import CSV or Excel"));
+    expect(document.activeElement).toBe(screen.getByLabelText("Import CSV, Excel or Parquet"));
   });
 
   it("drops the offer when the listed file's unit is changed", async () => {
@@ -390,7 +461,7 @@ describe("files", () => {
     await importFile(user);
     const message = "The file is not UTF-8 text.";
     fake.answer(`POST ${DATA}`, errorBody("E189", message, [issue("E189", message, "/file")]), 400);
-    await user.upload(screen.getByLabelText("Import CSV or Excel"), csv());
+    await user.upload(screen.getByLabelText("Import CSV, Excel or Parquet"), csv());
     await screen.findByRole("group", { name: "Read times.csv as" });
     await user.selectOptions(screen.getByRole("combobox", { name: "Unit of minutes" }), "min");
     await waitFor(() => expect(fake.requested("PATCH", `${DATA}/times.csv`)).toHaveLength(1));
@@ -403,13 +474,13 @@ describe("files", () => {
     const { fake, user } = renderScreen();
     await screen.findByText("No files imported yet.");
     fake.answer(`POST ${DATA}`, errorBody("E189", "No.", [issue("E189", "No.", "/file")]), 400);
-    await user.upload(screen.getByLabelText("Import CSV or Excel"), csv());
+    await user.upload(screen.getByLabelText("Import CSV, Excel or Parquet"), csv());
     await screen.findByRole("group", { name: "Read times.csv as" });
     fake.answer(`POST ${DATA}`, errorBody("E189", "No.", [issue("E189", "No.", "/file")]), 400);
     const workbook = new File(["PK"], "log.xlsx", {
       type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     });
-    await user.upload(screen.getByLabelText("Import CSV or Excel"), workbook);
+    await user.upload(screen.getByLabelText("Import CSV, Excel or Parquet"), workbook);
     await waitFor(() => expect(fake.requested("POST", DATA)).toHaveLength(2));
     await waitFor(() =>
       expect(screen.queryByRole("group", { name: "Read times.csv as" })).toBeNull(),
@@ -520,7 +591,7 @@ describe("files", () => {
     const message = "The file is not UTF-8 text.";
     fake.answer(`POST ${DATA}`, errorBody("E189", message, [issue("E189", message, "/file")]), 400);
     const decomposed = new File(["minutes\n1\n"], "zeita\u0308.csv", { type: "text/csv" });
-    await user.upload(screen.getByLabelText("Import CSV or Excel"), decomposed);
+    await user.upload(screen.getByLabelText("Import CSV, Excel or Parquet"), decomposed);
     const choice = await screen.findByRole("group", { name: "Read zeit\u00e4.csv as" });
     fake.on(`POST ${DATA}`, () => ({
       status: 200,
@@ -545,7 +616,7 @@ describe("files", () => {
     const message = "The file is not UTF-8 text.";
     fake.answer(`POST ${DATA}`, errorBody("E189", message, [issue("E189", message, "/file")]), 400);
     const other = new File(["minutes\n1\n"], "times.csv", { type: "text/csv" });
-    await user.upload(screen.getByLabelText("Import CSV or Excel"), other);
+    await user.upload(screen.getByLabelText("Import CSV, Excel or Parquet"), other);
     const choice = await screen.findByRole("group", { name: "Read times.csv as" });
     fake.on(`POST ${DATA}`, () => ({
       status: 200,
@@ -583,7 +654,7 @@ describe("files", () => {
           })
         : csv();
       if (size > 0) Object.defineProperty(picked, "size", { value: size });
-      await user.upload(screen.getByLabelText("Import CSV or Excel"), picked);
+      await user.upload(screen.getByLabelText("Import CSV, Excel or Parquet"), picked);
       expect(await screen.findByRole("alert")).toHaveTextContent(code);
       expect(screen.queryByRole("group", { name: /^Read .+ as$/ })).toBeNull();
     },
@@ -602,6 +673,27 @@ describe("files", () => {
       screen.getByText("To read times.csv another way, import it again in this window first."),
     ).toBeVisible();
     expect(fake.requested("POST", DATA)).toHaveLength(0);
+  });
+
+  it("offers no encoding and no worksheet for a Parquet file (issue 117)", async () => {
+    renderScreen({
+      files: [
+        {
+          ...entry("log.parquet"),
+          format: "parquet",
+          sheet: null,
+          encoding: null,
+          delimiter: null,
+        },
+      ],
+    });
+    await screen.findByRole("heading", { name: "log.parquet" });
+    expect(screen.queryByRole("group", { name: "Read as" })).toBeNull();
+    expect(screen.queryByText(/worksheet/)).toBeNull();
+    expect(screen.getByLabelText("Import CSV, Excel or Parquet")).toHaveAttribute(
+      "accept",
+      expect.stringContaining(".parquet"),
+    );
   });
 
   it("offers no encoding for an Excel file", async () => {
@@ -631,7 +723,7 @@ describe("files", () => {
       body: workbook(((body as FormData).get("sheet") as string | null) ?? "Log"),
     }));
     const file = new File(["PK"], "log.xlsx");
-    await user.upload(screen.getByLabelText("Import CSV or Excel"), file);
+    await user.upload(screen.getByLabelText("Import CSV, Excel or Parquet"), file);
     const choice = await screen.findByRole("group", { name: "Read from" });
     const sheet = within(choice).getByRole("combobox", { name: "Worksheet" });
     expect(sheet).toHaveValue("Log");
@@ -665,7 +757,10 @@ describe("files", () => {
       status: 200,
       body: { ...workbook, sheets: ["Log", "Summary"], preview: [["Mon", 1]] },
     }));
-    await user.upload(screen.getByLabelText("Import CSV or Excel"), new File(["PK"], "log.xlsx"));
+    await user.upload(
+      screen.getByLabelText("Import CSV, Excel or Parquet"),
+      new File(["PK"], "log.xlsx"),
+    );
     expect(await screen.findByRole("combobox", { name: "Worksheet" })).toHaveValue("Log");
     expect(screen.getByRole("cell", { name: "Mon" })).toBeVisible();
     const socket = fake.sockets.find((item) => item.url.endsWith("/events"));
@@ -705,7 +800,10 @@ describe("files", () => {
       status: 200,
       body: { ...workbook, sheets: ["Log", "Week 2"], preview: [["Mon", 1]] },
     }));
-    await user.upload(screen.getByLabelText("Import CSV or Excel"), new File(["PK"], "log.xlsx"));
+    await user.upload(
+      screen.getByLabelText("Import CSV, Excel or Parquet"),
+      new File(["PK"], "log.xlsx"),
+    );
     expect(await screen.findByRole("combobox", { name: "Worksheet" })).toHaveValue("Log");
     const again = { ...workbook, sheet: "Week 2", imported: "2026-11-09T10:00:00.000Z" };
     fake.on(`GET ${DATA}`, () => ({ status: 200, body: [again] }));
@@ -764,7 +862,10 @@ describe("files", () => {
       },
       400,
     );
-    await user.upload(screen.getByLabelText("Import CSV or Excel"), new File(["PK"], "log.xlsx"));
+    await user.upload(
+      screen.getByLabelText("Import CSV, Excel or Parquet"),
+      new File(["PK"], "log.xlsx"),
+    );
     const choice = await screen.findByRole("group", { name: "Read log.xlsx from" });
     const sheet = within(choice).getByRole("combobox", { name: "Worksheet" });
     expect(sheet).toHaveValue("");
@@ -794,7 +895,10 @@ describe("files", () => {
     await screen.findByText("No files imported yet.");
     const message = "The file is not a workbook.";
     fake.answer(`POST ${DATA}`, errorBody("E189", message, [issue("E189", message, "/file")]), 400);
-    await user.upload(screen.getByLabelText("Import CSV or Excel"), new File(["PK"], "log.xlsx"));
+    await user.upload(
+      screen.getByLabelText("Import CSV, Excel or Parquet"),
+      new File(["PK"], "log.xlsx"),
+    );
     await screen.findByText(message);
     expect(screen.queryByRole("group", { name: /^Read log\.xlsx/ })).toBeNull();
   });
