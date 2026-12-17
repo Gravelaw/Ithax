@@ -581,6 +581,55 @@ def test_an_edit_batch_with_meaning_errors_is_saved_with_them(client: TestClient
     assert on_disk(client, pid)[1] == 2
 
 
+EPIDEMIC = Path(__file__).resolve().parents[2] / "templates" / "epidemic_agents" / "model.json"
+
+
+@pytest.mark.parametrize(
+    ("model", "first", "value"),
+    [
+        # a quantity parameter that is a time, as the till's mean service time
+        (
+            "shop",
+            [
+                {"edit": "set_parameter", "id": "service", "type": "quantity", "value": "5 min"},
+                {
+                    "edit": "set_setting",
+                    "id": "till",
+                    "path": "/service/mean",
+                    "value": {"$param": "service"},
+                },
+            ],
+            90,
+        ),
+        # a rate parameter, with the unit 1/h, as an agent transition's rate
+        (
+            "epidemic",
+            [{"edit": "set_parameter", "id": "beta", "unit": "1/h", "value": "0.02 1/h"}],
+            90,
+        ),
+    ],
+)
+def test_a_parameter_value_of_the_wrong_kind_is_saved_with_e123(
+    client: TestClient, model: str, first: list[Json], value: object
+) -> None:
+    """A ``set_parameter`` that applies is saved, as every edit that applies is, and its
+    value's meaning error comes back with the write (spec 3 "Model edits"; #524). The
+    model is not refused, as a ``PUT`` of the same file is not."""
+    seed = shop() if model == "shop" else json.loads(EPIDEMIC.read_text(encoding="utf-8"))
+    pid = seeded(client, seed)
+    before = edit(client, pid, *first).json()["issues"]
+    assert [issue for issue in before if issue["severity"] == "error"] == []
+    ident = first[0]["id"]
+    response = edit(client, pid, {"edit": "set_parameter", "id": ident, "value": value})
+    assert response.status_code == 200
+    errors = [issue for issue in response.json()["issues"] if issue["severity"] == "error"]
+    assert [(issue["code"], issue["path"]) for issue in errors] == [
+        ("E123", f"/parameters/{ident}/value")
+    ]
+    saved, revision = on_disk(client, pid)
+    assert saved["parameters"][ident]["value"] == value and revision == 3
+
+
 # --- POST .../model/edits: E180, E181, E184, E186 ------------------------------------
 
 
