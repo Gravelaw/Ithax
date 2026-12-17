@@ -431,6 +431,31 @@ export function adopt(baseline: Model, item: Change): Model {
   return putItem(baseline, item.ref, item.after);
 }
 
+/**
+ * Takes a rename the user's own write builds on into the baseline (judge's decision B): its
+ * group's items as shown, then the rename applied to every other item of the baseline that
+ * names the old block, so the baseline never names a block it no longer has (issue 515).
+ * Those items keep what the baseline held otherwise: an outside change to them, beyond the
+ * rename, stays marked, and only Accept takes it in (ruling 1).
+ */
+export function adoptRename(baseline: Model, mark: Change, types: RenameTypes | null): Model {
+  const adopted = adopt(baseline, mark);
+  const renamed = mark.renamed;
+  if (renamed === undefined || types === null) return adopted;
+  const copy = structuredClone(adopted);
+  for (const key of Object.keys(LISTS)) {
+    const items = own(copy, key);
+    if (!Array.isArray(items)) continue;
+    const ref: ItemRef = { kind: "list", key, id: "" };
+    setOwn(
+      copy,
+      key,
+      items.map((item) => renamedItem(ref, item, renamed.from, renamed.to, types)),
+    );
+  }
+  return copy;
+}
+
 /** The item `ref` names in `model`, or `undefined` when it is not there. */
 function itemAt(model: Model, ref: ItemRef): unknown {
   const value = own(model, ref.key);

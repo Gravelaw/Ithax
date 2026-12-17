@@ -298,22 +298,12 @@ const BASELINE: Run = { blocksToo: false, baselineToo: true };
 const BLOCKS: Run = { blocksToo: true, baselineToo: true };
 /**
  * The seeds known to fail, each with its issue; every other seed is asserted strictly.
- * Issue 515: B's take-in of a rename leaves the baseline naming a missing block when an
- * item naming the block is in neither rename's group, and Reject all then writes that
- * baseline (with its notice). Issue 512: outside additions and removals of blocks.
+ * Issue 512: outside additions and removals of blocks.
  */
 const KNOWN: Readonly<Record<"main" | "baseline" | "blocks", Readonly<Record<number, string>>>> = {
-  main: { 19: "issue 515", 96: "issue 515" },
-  baseline: Object.fromEntries(
-    [3, 13, 19, 53, 64, 72, 96, 100, 118, 140].map((seed) => [seed, "issue 515"]),
-  ),
-  blocks: {
-    ...Object.fromEntries(
-      [13, 19, 53, 64, 72, 99, 100, 129, 140].map((seed) => [seed, "issue 515"]),
-    ),
-    20: "issue 515",
-    14: "issue 512",
-  },
+  main: {},
+  baseline: {},
+  blocks: { 14: "issue 512" },
 };
 const RUNS = { main: MAIN, baseline: BASELINE, blocks: BLOCKS } as const;
 const KNOWN_ROWS = (Object.keys(KNOWN) as (keyof typeof KNOWN)[]).flatMap((name) =>

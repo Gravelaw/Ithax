@@ -35,6 +35,7 @@ import { record } from "./own";
 import {
   absorb,
   adopt,
+  adoptRename,
   brokenBaselineText,
   type Change,
   changeSubject,
@@ -408,7 +409,12 @@ export class CanvasSession {
         this.state.baseline === null || write.reject
           ? []
           : renamesBuiltOn(this.state.baseline, before, result.data.model, this.state.types);
-      const baseline = this.state.baseline && taken.reduce(adopt, this.state.baseline);
+      const baseline =
+        this.state.baseline &&
+        taken.reduce(
+          (model, mark) => adoptRename(model, mark, this.state.types),
+          this.state.baseline,
+        );
       const kept =
         baseline === null
           ? null

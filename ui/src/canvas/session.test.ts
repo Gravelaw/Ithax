@@ -835,7 +835,7 @@ describe("the review of an outside change (AKS-137)", () => {
     });
   });
 
-  it("writes a baseline naming a missing block by Reject all exactly, and says so (seed 96, issue 515)", async () => {
+  it("renames the baseline's other items when B takes a rename in (seed 96, issue 515)", async () => {
     const { fake, service, session } = await opened();
     session.setTypes(TYPES);
     const step = async (change: (model: Model) => void) => {
@@ -849,15 +849,38 @@ describe("the review of an outside change (AKS-137)", () => {
     await session.reject("list:connections:till.out");
     await vi.advanceTimersByTimeAsync(0);
     await step(renamed("till", "r2"));
-    // Builds on r1, so B takes arrivals → r1 in; r1.out → r2.in is in neither rename's group.
+    // Builds on r1, so B takes arrivals → r1 in; r1.out → r2.in is in neither rename's group,
+    // so the baseline's arrivals.out → till.in is renamed r1.out → till.in, not left naming
+    // arrivals, and stays marked for the rename of till.
     await write(session, [{ edit: "set_label", id: "r1", label: "In" }], "mine");
+    const baseline = structuredClone(session.getState().baseline) as Model;
+    expect(baseline.connections).toContainEqual({ from: "r1.out", to: "till.in" });
+    expect(baseline.connections?.map((item) => item.from)).not.toContain("arrivals.out");
+    expect(session.marks().map((mark) => mark.key)).toEqual(["rename:components:till"]);
+    await session.rejectAll();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(service.model).toEqual(baseline);
+    expect(session.marks()).toEqual([]);
+    expect(session.getState().reviewNotice?.text).not.toMatch(/names blocks it does not have/);
+  });
+
+  it("writes a baseline naming a missing block by Reject all exactly, and says so", async () => {
+    const { fake, service, session } = await opened();
+    session.setTypes(TYPES);
+    // An outside write names a block no model has; accepting it puts it in the baseline.
+    outside(fake, service, (model) => {
+      model.connections?.push({ from: "exit.out", to: "ghost.in" });
+      model.meta = { name: "Elsewhere" };
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.accept("list:connections:exit.out")).toBe(true);
     const baseline = structuredClone(session.getState().baseline);
     await session.rejectAll();
     await vi.advanceTimersByTimeAsync(0);
     expect(service.model).toEqual(baseline);
     expect(session.marks()).toEqual([]);
     expect(session.getState().reviewNotice?.text).toBe(
-      "Reject all restored the model as it was, and it names blocks it does not have: connection arrivals.out names arrivals.",
+      "Reject all restored the model as it was, and it names blocks it does not have: connection exit.out names ghost.",
     );
   });
 
@@ -955,17 +978,15 @@ describe("the review of an outside change (AKS-137)", () => {
     });
 
     it("lets an Accept through when the baseline already names the missing block", async () => {
-      // Seed 96's path (issue 515) leaves the baseline naming arrivals, which is gone.
-      const { fake, service, session } = await reviewing(renamed("arrivals", "r1"), (model) => {
-        model.connections = model.connections?.filter((item) => item.from !== "till.out");
+      // An accepted outside connection to a block no model has leaves the baseline naming it.
+      const { fake, service, session } = await reviewing((model) => {
+        model.connections?.push({ from: "exit.out", to: "ghost.in" });
+        model.components = model.components?.filter((item) => item.id !== "queue_9");
+        model.parameters = { ...model.parameters, extra: { value: 1, type: "integer" } };
       });
-      await session.reject("list:connections:till.out");
-      await vi.advanceTimersByTimeAsync(0);
-      outside(fake, service, renamed("till", "r2"));
-      await vi.advanceTimersByTimeAsync(0);
-      await write(session, [{ edit: "set_label", id: "r1", label: "In" }], "mine");
+      expect(session.accept("list:connections:exit.out")).toBe(true);
       const baseline = session.getState().baseline as Model;
-      expect(baseline.connections?.map((item) => item.from)).toContain("arrivals.out");
+      expect(baseline.connections).toContainEqual({ from: "exit.out", to: "ghost.in" });
       session.dismissReviewNotice();
       outside(fake, service, relabel);
       await vi.advanceTimersByTimeAsync(0);

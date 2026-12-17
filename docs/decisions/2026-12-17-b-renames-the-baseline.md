@@ -1,0 +1,44 @@
+# Decision B renames the baseline's other items too
+
+## Status
+
+Accepted, 2026-12-17, M21 (#515). A reading of the judge's ruling 1 on #515; the owner or
+the judge may reverse it.
+
+## Context
+
+Under the judge's decision B on pull request 505 (2026-12-14), a write of the user's own
+that builds on a marked outside rename takes the rename into the review's baseline. The
+rename's group holds only the items the rename alone explains. An item that names the
+renamed block but changed in another way too (renamed by two renames, or also changed or
+removed by an outside write) stayed in the baseline under the old name, so the baseline
+named a block it no longer had, and Reject all wrote it.
+
+The judge rejected two fixes: (b′) B declines to take the rename in; (b″) B also takes in
+the other items naming the block. Ruling 1: B takes in no more than the rename.
+
+## Decision
+
+When B takes a rename in, it then applies that rename, and only that rename, to every other
+item of the baseline that names the old block: a connection's ends, a setting that names a
+block, an objective's or constraint's metric, as the review's rename detection reads them
+(`renamedItem` in `ui/src/canvas/review.ts`). The item keeps what the baseline held in every
+other respect, so an outside change to it beyond the rename stays marked and comes in only
+by Accept. This takes in the rename and nothing else, which is how this record reads ruling
+1; it is not (b″), which would take in the outside version of those items.
+
+Example (seed 53): outside renames `exit` → `r4` and `till` → `r3`, then the user labels
+`r4`. The baseline's `till.out → exit.in` becomes `till.out → r4.in`, not the model's
+`r3.out → r4.in`; it stays marked under the rename of `till`.
+
+## Consequences
+
+- Every seed of `ui/src/canvas/reviewSequences.test.ts` that #515 listed passes; their
+  `it.fails` rows are removed.
+- Reject all's notice that the baseline names a missing block remains for a baseline that
+  took in an accepted outside change naming a block no model has.
+- Spec 3 "Canvas behaviour", External edits, says so, with a dated line.
+
+## Dependencies added
+
+None.
