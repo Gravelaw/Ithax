@@ -327,7 +327,7 @@ export class ApiClient {
   }
 
   /**
-   * `POST .../data`: imports a CSV or Excel file under `name`, with the time unit of any
+   * `POST .../data`: imports a CSV, Excel or Parquet file under `name`, with the time unit of any
    * number column in `units` (`null` for plain numbers), and a CSV read with `readAs`'s
    * encoding and delimiter where given (issue 260; the service finds one left out).
    */
