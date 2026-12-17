@@ -12,6 +12,7 @@ import { WAIT_MODEL } from "../canvas/ModelFrame";
 import { SettingsProvider } from "../settings/SettingsContext";
 import { coffeeShop, ModelService, PID } from "../test/fakeModel";
 import { errorBody, FakeService, issue, SETTINGS } from "../test/fakes";
+import { aRun, lineSummary, RID } from "../test/runs";
 import { ExperimentScreen } from "./ExperimentScreen";
 
 const PROJECT: Project = {
@@ -503,5 +504,54 @@ describe("other models and states", () => {
       </SettingsProvider>,
     );
     expect(await screen.findByText("The project cannot be read.")).toBeVisible();
+  });
+});
+
+describe("the run count (issue 111)", () => {
+  const SYSTEM = { cores: 8, memory: 16 * 1024 ** 3, graphics: [], tier: "mid", workers: 4 };
+
+  it("says the runs asked for and asks for a first run before saying how long", async () => {
+    const { fake } = renderScreen();
+    fake.answer("GET /v1/system", SYSTEM).answer(`GET /v1/projects/${PID}/runs`, []);
+    const runs = await screen.findByRole("region", { name: "Runs" });
+    expect(
+      await within(runs).findByText("1 scenario × 30 repeat runs = 30 runs, up to 4 at a time"),
+    ).toBeVisible();
+    expect(within(runs).getByText("Run once to see how long a run takes here.")).toBeVisible();
+  });
+
+  it("estimates from the last finished run, and points to a search past the limit", async () => {
+    const { fake, service, toolbar, user } = renderScreen();
+    // 30 runs on 4 workers in 100 s: 100 × 4 ÷ 30 s a run; 30 runs again take 100 s.
+    fake
+      .answer("GET /v1/system", SYSTEM)
+      .answer(`GET /v1/projects/${PID}/runs`, [
+        aRun({ started: "2026-11-08T10:00:00Z", ended: "2026-11-08T10:01:40Z" }),
+      ])
+      .answer(`GET /v1/runs/${RID}/summary`, { summary: lineSummary(), findings: [], issues: [] });
+    const runs = await screen.findByRole("region", { name: "Runs" });
+    expect(
+      await within(runs).findByText("About 1.67 min, at the pace of the last run."),
+    ).toBeVisible();
+    expect(within(runs).queryByText(/a search finds the best setting/)).toBeNull();
+
+    // 300 repeat runs take 1,000 s, past the 600 s limit.
+    await user.clear(screen.getByLabelText(/Repeat runs/));
+    await user.type(screen.getByLabelText(/Repeat runs/), "300{Enter}");
+    await settled(toolbar);
+    expect(service.model.experiments?.[0]?.replications).toBe(300);
+    expect(await within(runs).findByText(/About 16.7 min/)).toBeVisible();
+    expect(
+      within(runs).getByText(
+        "That is more than the run time limit of 10 min: a search finds the best setting with fewer runs.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("says nothing of the workers or the pace when the service cannot say", async () => {
+    renderScreen();
+    const runs = await screen.findByRole("region", { name: "Runs" });
+    expect(await within(runs).findByText("1 scenario × 30 repeat runs = 30 runs")).toBeVisible();
+    expect(within(runs).getByText("Run once to see how long a run takes here.")).toBeVisible();
   });
 });
