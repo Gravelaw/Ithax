@@ -44,15 +44,15 @@ per domain and a read-only outline for a domain without one, and asks eight ques
 
 ## Consequences
 
-- Spec 3 version 1.34: "Screens", the new "Domains the interface opens", "Canvas
+- Spec 3 version 1.38: "Screens", the new "Domains the interface opens", "Canvas
   behaviour" (Notations, Views, Positions, the general Add, Connect, Delete, Rename and
   References, "System dynamics models", "Agent models", "A domain the Canvas cannot
   draw"), the stepped fields of the Experiment screen, `/time_unit` in "Model edits",
   "Performance targets", "Design before building", "Research before building" and the
   acceptance rows tagged M23a. What is not built is marked "planned for M23a".
-- Spec 1 version 1.46: the `ui` keys the Canvas writes (informative), and the type-name
+- Spec 1 version 1.48: the `ui` keys the Canvas writes (informative), and the type-name
   clash in "Engine contract".
-- Spec 4 version 1.17 and spec 5 version 0.13: the gallery from M23a, the "Canvas style"
+- Spec 4 version 1.18 and spec 5 version 0.14: the gallery from M23a, the "Canvas style"
   column, and the M29 walkthrough row.
 - `docs/design/canvas-redesign.md` holds the design, the survey and the phased plan.
 - Nothing changes for a `process` or `optimization` model. No model format version
@@ -67,7 +67,7 @@ per domain and a read-only outline for a domain without one, and asks eight ques
   `/states` whole; Run on an empty stepped model is held back by the interface.
 - Left for their own decisions: a drawing of a chain; the `physical` and `multibody`
   notations (M25); block diagrams and fault trees (M24); grouping and sub-models.
-- The version numbers above are re-sequenced when the pull request merges.
+- The version numbers above are the next free ones after `main` at 0a36b80.
 
 ## Dependencies added
 

@@ -189,7 +189,7 @@ export function BuildForm({
           />
           <span>
             <span>Yes, import a file</span>
-            <span className="small muted">Opens the Data screen (CSV or Excel)</span>
+            <span className="small muted">Opens the Data screen (CSV, Excel or Parquet)</span>
           </span>
         </label>
         <label className="choice">
