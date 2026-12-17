@@ -2,7 +2,7 @@
 
 Nov 5, 2026 · @Akshay
 
-> Version 0.5 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 0.6 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 ## Purpose
 
@@ -119,7 +119,7 @@ What this means for people who use the product (not legal advice; a lawyer confi
 - **Scripts, assistants and other programs** that talk to the service through its API or MCP server are separate programs and are not covered by AGPL.
 - **A company may build a private interface** against the API.
 - **Section 13 applies only to someone who modifies the product** and lets others use the modified version over a network. Running the unmodified product on a shared workstation, or turning on remote access for your own team, creates no obligation.
-- **Engines keep their own licences.** Phase 1 engines are MIT or BSD per PyPI metadata (read 2026-11-05). Later engines are recorded in `DECISIONS.md` before adoption, and a licence that forbids wrapping is a reason not to adopt (see the engine licence rule in spec 1). Engines run as separate processes that exchange files, so GPL-2.0-only engines such as CalculiX can be used; engine code is never copied or linked into Ithax, and the licences page cites each engine and its authors. Further legal review is deferred (owner decision F4, 2026-11-13).
+- **Engines keep their own licences.** Phase 1 engines are MIT or BSD per PyPI metadata (read 2026-11-05). Later engines are recorded in a decision record under `docs/decisions/` before adoption, and a licence that forbids wrapping is a reason not to adopt (see the engine licence rule in spec 1). Engines run as separate processes that exchange files, so GPL-2.0-only engines such as CalculiX can be used; engine code is never copied or linked into Ithax, and the licences page cites each engine and its authors. Further legal review is deferred (owner decision F4, 2026-11-13).
 
 No outside pull requests or contributors are taken until Phase 4 is complete (C9). To set before then:
 
@@ -166,7 +166,7 @@ Ten risks could sink the project; each has a response built into the plan. The l
 | AI-written code that the owner cannot review in depth | Small specs with acceptance tests; engines do the numerical work |
 | Around thirty engines and tools across three phases, each with its own input format and failure modes | One engine contract in spec 1; each adapter built, benchmarked and released alone; an engine that cannot pass its benchmarks is dropped from the catalogue, not worked around |
 | A single maintainer: the project stalls if the owner is unavailable | Small milestones that each leave a working product; the repository, not a person, holds the specs, decisions and session summaries |
-| An engine upgrade changes results | Benchmarks and recorded seeds are rerun on every upgrade; engine versions are written to every manifest; a changed answer is a DECISIONS entry |
+| An engine upgrade changes results | Benchmarks and recorded seeds are rerun on every upgrade; engine versions are written to every manifest; a changed answer is a decision record under `docs/decisions/` |
 | Template problems are not free to redistribute | Templates use textbook-style problems written for this project or sources whose licence permits reuse, recorded per template |
 | Users act on a coarse or wrong result | Fidelity label and the estimate caveat on every results page and export; findings state their evidence |
 | An unsigned package is blocked or distrusted | The Linux package and the AppImage, also under WSL 2 on Windows (#207), document the warning and the checksum; code signing is decided before the native Windows build after Phase 3 (B5, #207) |
@@ -175,8 +175,8 @@ Ten risks could sink the project; each has a response built into the plan. The l
 Open items:
 
 - [ ] Settle the low and mid tier numbers after the Phase 3 engine work (B3); low- and mid-tier optimization is Phase 3a (F6).
-- [ ] Confirm the Phase 3 annex order.
-- [ ] Research open-source engines for injection moulding, acoustics, lubrication and precipitation in alloys (the materials, casting, welding and additive manufacturing pass is summarised in spec 7).
+- [x] Confirm the Phase 3 annex order: Phase 3 follows spec 6's placeholder milestones and backlog (owner decision #315, `docs/decisions/2026-12-04-phase-3-milestones.md`).
+- [x] Research open-source engines for injection moulding, acoustics, lubrication and precipitation in alloys: done in the research session for specs 6 and 7 (#121); spec 6 "Annexes" and "Deferred domains" and spec 7 hold what it found.
 - [ ] Confirm which OpenRadioss successor to build on: press reports (itsfoss.com, 5 Oct 2026, read by the council) say Siemens removed the upstream repository in October 2026 and a fork, OpenCourant, carries the code under AGPL-3.0; not confirmed from a Siemens or Altair statement or from the repositories themselves. Check for any closed-source component (a `hm_reader` binary was reported) before bundling.
 - [x] Agree the success measures: the six of B2. Their numeric targets are set after Phase 3 (#206).
 
@@ -184,6 +184,7 @@ The background for this brief is in the research brief, "Low-Code Simulation, Mo
 
 ## Changes in this version
 
+- 2026-12-17, stale sentences (replan, spec drift): "Licence and community" and "Risks and open items" send a new record to `docs/decisions/`, since `docs/DECISIONS.md` is frozen (#244); the open items for the Phase 3 order and the engine research are ticked (#315, #121). Version 0.6.
 - 2026-12-04, owner decision #315 (#121): Phase 3's order points to spec 6's placeholder milestones and backlog, in place of the annex letter order (`docs/decisions/2026-12-04-phase-3-milestones.md`).
 
 2026-11-05, version 0.2, spec review council:
