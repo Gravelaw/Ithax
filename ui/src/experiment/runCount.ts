@@ -160,27 +160,98 @@ export function searchPlanOf(model: Model, experiment: Experiment): SearchPlan |
   };
 }
 
-/** The runs a search's plan gives across `count`'s scenarios, each searched on its own. */
-export function searchRuns(count: RunCount, plan: SearchPlan): number {
-  const each =
-    plan.candidates * plan.replications + plan.selection + plan.confirmed * count.replications;
-  return count.scenarios * each;
+/** A search's stages, as `search.py` names its evaluations' folders. */
+export type Stage = "search" | "selection" | "confirmation";
+
+/** The runs a search plans by stage across `count`'s scenarios, each searched on its own:
+ * `ithax.runs.search.planned_replications` for each scenario. */
+export function stagePlan(count: RunCount, plan: SearchPlan): Record<Stage, number> {
+  return {
+    search: count.scenarios * plan.candidates * plan.replications,
+    selection: count.scenarios * plan.selection,
+    confirmation: count.scenarios * plan.confirmed * count.replications,
+  };
 }
 
-export type Qualifier = "about" | "up to";
+/** The runs a search plans in all. */
+export function searchRuns(count: RunCount, plan: SearchPlan): number {
+  const stages = stagePlan(count, plan);
+  return stages.search + stages.selection + stages.confirmation;
+}
+
+export type Qualifier = "planned" | "up to";
 
 /**
- * The one rule for how a search's count is said (reviews of pull request 635, rule 8): "up to" only
- * for a figure no run of the service passes, a front's (every candidate at most once at
- * the search stage, at most 20 of the front confirmed); "about" for the plan of every other
- * search, which the service can pass (the next three confirmed, KN's later rounds) or fall
- * short of (Optuna stopping after 10 × `budget` asks, a candidate whose objective is
- * undefined, KN choosing the baseline). No figure is said "at least": no path has a floor
- * above the baseline's confirmation alone. `tests/fixtures/run_counts.json` holds the
- * service's runs for the reviewers' cases, and the tests hold each figure to its word.
+ * The one rule for how a search's count is said (reviews of pull request 635, rule 8;
+ * `docs/decisions/2026-12-17-the-run-count-is-the-plan.md`): an adaptive search cannot be
+ * forecast, so the screen shows its plan, the service's own (`planned_replications`), and
+ * names each stage that can change it (`caveatsOf`). "Up to" only for a front, whose plan
+ * no run passes; every other search's figure is "Planned:".
  */
 export function searchQualifier(plan: SearchPlan): Qualifier {
-  return plan.confirmation === "front" ? "up to" : "about";
+  return plan.confirmation === "front" ? "up to" : "planned";
+}
+
+/** A stage that can make a search's runs differ from its plan, and what it says. */
+export interface Caveat {
+  text: string;
+  /** The stages it can add runs to, and those it can run fewer of. */
+  more: readonly Stage[];
+  fewer: readonly Stage[];
+}
+
+/** KN's cap on a setting's repeat runs (`ithax.runs.ranking`: at least 1,000, or 10 × n0). */
+export const KN_REPLICATION_CAP = 1000;
+
+/**
+ * The stages that can make a search's runs differ from its plan, from a fixed list (none
+ * for a front, whose figure is "up to"): KN's later rounds and its choice of the baseline,
+ * further confirmation groups, Optuna stopping when settings repeat, and settings left out
+ * for an undefined objective or a broken constraint.
+ */
+export function caveatsOf(plan: SearchPlan): Caveat[] {
+  if (plan.confirmation === "front") return [];
+  const found: Caveat[] = [];
+  if (plan.confirmation === "kn") {
+    const cap = Math.max(KN_REPLICATION_CAP, 10 * plan.replications);
+    found.push(
+      {
+        text: `KN can run more, up to ${plural(cap, "repeat run", "repeat runs")} a setting`,
+        more: ["selection"],
+        fewer: [],
+      },
+      {
+        text: "KN confirms only the baseline when it chooses it",
+        more: [],
+        fewer: ["confirmation"],
+      },
+    );
+  }
+  found.push({
+    text: `the confirmation can add groups of ${CONFIRM_GROUP}`,
+    more: ["confirmation"],
+    fewer: [],
+  });
+  if (!plan.exhaustive) {
+    found.push({
+      text: "Optuna can stop sooner when settings repeat",
+      more: [],
+      fewer: ["search", "selection", "confirmation"],
+    });
+  }
+  found.push({
+    text: "settings with no value for the objective, or that break a constraint, are not run again",
+    more: [],
+    fewer: ["selection", "confirmation"],
+  });
+  return found;
+}
+
+/** The caveats as one sentence, or "" for none. */
+export function caveatText(caveats: readonly Caveat[]): string {
+  if (caveats.length === 0) return "";
+  const text = caveats.map((caveat) => caveat.text).join("; ");
+  return `${text[0]?.toUpperCase()}${text.slice(1)}.`;
 }
 
 /** The finished runs of `experimentId` with both times, the newest end first. */
@@ -305,26 +376,29 @@ function stageText(plan: SearchPlan): string {
   return `${range}, at most ${plural(plan.candidates, "candidate", "candidates")} ${each}`;
 }
 
-/** What the confirmation runs, and what can add to it. */
+/** What the first confirmation runs. */
 function confirmText(count: RunCount, plan: SearchPlan): string {
   const each = `× ${plural(count.replications, "repeat run", "repeat runs")}`;
   const others = plan.confirmed - 1;
   if (plan.confirmation === "kn") {
-    return `then KN runs each candidate ${plural(plan.replications, "time", "times")} more, and more as it needs, and the baseline and its choice ${each} confirm`;
+    return `then KN runs each candidate ${plural(plan.replications, "time", "times")} more, and the baseline and its choice ${each} confirm`;
   }
   if (plan.confirmation === "front") {
     return `then the baseline and up to ${plural(others, "candidate", "candidates")} of the front ${each} confirm`;
   }
   if (others === 0) return `then the baseline ${each} confirms`;
-  return `then the baseline and the best ${others} ${each} confirm, and the next ${CONFIRM_GROUP} when none of them holds`;
+  return `then the baseline and the best ${others} ${each} confirm`;
 }
 
-/** "A search of every one of the 5 combinations × 10 repeat runs, then ... = about 170 runs". */
-export function searchText(count: RunCount, plan: SearchPlan, workers: number | null): string {
+/** "A search of every one of the 5 combinations × 10 repeat runs, then ...": its plan. */
+export function searchText(count: RunCount, plan: SearchPlan): string {
   const scenarios = count.scenarios === 1 ? "" : `, in each of ${count.scenarios} scenarios`;
+  return `A search of ${stageText(plan)}, ${confirmText(count, plan)}${scenarios}`;
+}
+
+/** "Planned: 170 runs, up to 4 at a time", or "Up to 200 runs ..." for a front. */
+export function planText(count: RunCount, plan: SearchPlan, workers: number | null): string {
   const total = searchRuns(count, plan);
-  const text =
-    `A search of ${stageText(plan)}, ${confirmText(count, plan)}${scenarios}` +
-    ` = ${searchQualifier(plan)} ${plural(total, "run", "runs")}`;
-  return atATime(text, workers, total);
+  const lead = searchQualifier(plan) === "up to" ? "Up to" : "Planned:";
+  return atATime(`${lead} ${plural(total, "run", "runs")}`, workers, total);
 }

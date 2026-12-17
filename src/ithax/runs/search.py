@@ -99,11 +99,13 @@ __all__ = [
     "Evaluate",
     "Evaluation",
     "Method",
+    "PlannedRuns",
     "SearchResult",
     "candidate_model",
     "combination_count",
     "combinations",
     "optimizer_record",
+    "planned_replications",
     "run_search",
     "search_method",
     "search_of",
@@ -260,6 +262,58 @@ def search_method(model: Model, search: Search) -> Method:
     if count is not None and count <= search.budget:
         return "exhaustive"
     return "pymoo" if len(search.objectives) > 1 else "optuna"
+
+
+@dataclass(frozen=True)
+class PlannedRuns:
+    """The replications a search of one scenario plans, by stage (#111; reviews of PR #635):
+    the search stage, KN's first stage, and the first confirmation. The interface's run
+    count (``ui/src/experiment/runCount.ts``) and the progress bar are both this plan; a run
+    can take more (KN's later rounds, further confirmation groups) or fewer (Optuna stopping
+    when settings repeat, KN choosing the baseline, candidates infeasible or without a value
+    for the objective)."""
+
+    search: int
+    selection: int
+    confirmation: int
+
+    @property
+    def total(self) -> int:
+        return self.search + self.selection + self.confirmation
+
+
+def _indifference_zone(search: Search) -> float | None:
+    """The search's indifference zone as a float (a real quantity), or ``None``."""
+    zone = search.indifference_zone
+    return None if zone is None else float(_number(zone))
+
+
+def _plans_kn(model: Model, search: Search, candidates: int) -> bool:
+    """Whether the search plans KN (``_Searcher.select``): no sketch, and the rule of
+    ``ranking.selection_reason`` with every candidate compared."""
+    delta = _indifference_zone(search)
+    if is_sketch(model) or len(search.objectives) > 1:
+        return False
+    return selection_reason(delta, bool(model.constraints), candidates) is None
+
+
+def planned_replications(model: Model, experiment_id: str) -> PlannedRuns:
+    """What a search of experiment ``experiment_id`` of ``model`` (as it is run: a sketch's
+    replications already cut) plans in one scenario: every combination when they fit the
+    budget, otherwise ``budget`` candidates, times ``search.replications``; KN's first stage,
+    every candidate again, when KN applies; then the experiment's ``replications`` for the
+    baseline and the best ``CONFIRM_GROUP``, the baseline and KN's choice, or the baseline
+    and at most ``pareto.CONFIRM_LIMIT`` of a front."""
+    _, experiment, search = search_of(model, experiment_id)
+    count = combination_count(model, search)
+    exhaustive = search_method(model, search) == "exhaustive" and count is not None
+    candidates = count if exhaustive and count is not None else search.budget
+    stage = candidates * search.replications
+    kn = _plans_kn(model, search, candidates)
+    others = pareto.CONFIRM_LIMIT if len(search.objectives) > 1 else CONFIRM_GROUP
+    others = 1 if kn else others
+    confirmed = 1 + min(others, candidates - 1)
+    return PlannedRuns(stage, stage if kn else 0, confirmed * experiment.replications)
 
 
 def optimizer_record(method: Method) -> dict[str, str | None]:
@@ -519,12 +573,7 @@ class _Searcher:
         self.codecs = setting_codecs(self.parameters)
         self.judge = _Judge(model, self.search, self.experiment.confidence)
         self.method = search_method(model, self.search)
-        count = combination_count(model, self.search)
-        planned = count if count is not None and self.method == "exhaustive" else 0
-        planned = planned or self.search.budget
-        total = planned * self.search.replications + (1 + CONFIRM_GROUP) * (
-            self.experiment.replications
-        )
+        total = planned_replications(model, experiment_id).total
         self.progress = _Progress(on_progress, float(total))
         self.candidates: list[Candidate] = []
         #: The candidate KN selected, once it has (#108).
@@ -798,8 +847,7 @@ class _Searcher:
             for item in self.candidates
             if self.judge.objective_mean(item.search.metrics) is not None
         ]
-        zone = self.search.indifference_zone
-        delta = None if zone is None else float(_number(zone))
+        delta = _indifference_zone(self.search)
         confidence = self.experiment.confidence
         # A sketch's reason comes first, whatever else applies: KN never runs in a sketch,
         # and its statement says Standard fidelity is needed (#253; review of #382).

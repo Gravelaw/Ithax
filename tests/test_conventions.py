@@ -919,7 +919,7 @@ FLOAT_ALLOWED = {
     ): REAL_FLOAT,
     ("search.py", "__init__"): "the planned replication count, a sum of small counts",
     ("search.py", "_run_range"): "a replication count",
-    ("search.py", "select"): "an indifference zone, a real quantity",
+    ("search.py", "_indifference_zone"): "an indifference zone, a real quantity",
     ("pareto.py", "tell"): "a violation rank, at most the population's size",
     ("pareto.py", "_key"): "a numpy float pymoo holds",
     ("pareto.py", "ask"): "a numpy float pymoo holds",

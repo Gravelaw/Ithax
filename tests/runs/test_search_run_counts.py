@@ -1,13 +1,16 @@
-"""The runs an experiment takes, as the service runs them, for the interface's run count
-(#111; reviews of PR #635, rule 8: the interface's count and the service's must not drift).
+"""The runs an experiment plans and takes, as the service plans and runs them, for the
+interface's run count (#111; reviews of PR #635, rule 8: the interface's count and the
+service's must not drift; `docs/decisions/2026-12-17-the-run-count-is-the-plan.md`).
 
 Each case is a model file run through the experiment manager with ``SearchAdapter``, whose
-``translate`` is counted: one evaluation's replications (its one scenario) at a time, so a
-search's stages (search, KN, confirmation) all count. ``tests/fixtures/run_counts.json``
-holds each case's model and the runs the service took; the interface's test
-(``ui/src/experiment/runCount.test.ts``) reads the same file and checks that its figure for
-each case keeps its word ("up to" no fewer, "about" within a factor of two, a plain count
-exactly). This test fails when the file is stale; ``ITHAX_WRITE_FIXTURES=1`` writes it.
+``translate`` is counted by stage, from the evaluation's folder (``search-``, ``select-``
+for KN, ``confirm-``; the run's own folder for a plain experiment).
+``tests/fixtures/run_counts.json`` holds each case's model, the plan
+(``search.planned_replications`` for each scenario searched, or scenarios x replications)
+and the runs taken, by stage. The interface's test (``ui/src/experiment/runCount.test.ts``)
+reads the same file: its plan must equal the service's in every case, a front's "up to" no
+fewer than the runs, and its caveats must name every stage whose runs differ from the plan.
+This test fails when the file is stale; ``ITHAX_WRITE_FIXTURES=1`` writes it.
 """
 
 import copy
@@ -22,7 +25,9 @@ from ithax.files import atomic_write
 from ithax.model.loading import load_document
 from ithax.model.migration import FORMAT_VERSION
 from ithax.model.model import Model
+from ithax.runs.fidelity import sketched
 from ithax.runs.manager import run_experiment
+from ithax.runs.search import planned_replications
 from ithax.strict_json import encode_json, read_json
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -30,16 +35,30 @@ FIXTURE = ROOT / "tests" / "fixtures" / "run_counts.json"
 EXAMPLE = ROOT / "examples" / "coffee_shop.json"
 
 
+#: A search's stages, and a plain experiment's one.
+STAGES = ("search", "selection", "confirmation", "plain")
+#: The folder of each stage's evaluations (``search.py``).
+FOLDERS = {"search-": "search", "select-": "selection", "confirm-": "confirmation"}
+
+
+def stage_of(workdir: Path) -> str:
+    for start, stage in FOLDERS.items():
+        if start in workdir.name:
+            return stage
+    return "plain"
+
+
 class Counting(SearchAdapter):
-    """``SearchAdapter`` that adds up the replications of every evaluation it translates."""
+    """``SearchAdapter`` that adds up the replications of every evaluation it translates,
+    by stage."""
 
     def __init__(self) -> None:
         super().__init__()
-        self.runs = 0
+        self.runs = dict.fromkeys(STAGES, 0)
 
     def translate(self, model: Model, experiment_id: str | None, workdir: Path) -> None:
         [experiment] = [item for item in model.experiments if item.id == experiment_id]
-        self.runs += experiment.replications * len(experiment.scenarios)
+        self.runs[stage_of(workdir)] += experiment.replications * len(experiment.scenarios)
         super().translate(model, experiment_id, workdir)
 
 
@@ -91,9 +110,16 @@ def mixed() -> dict[str, Any]:
     return found
 
 
+def bigger_mixed() -> dict[str, Any]:
+    """The same two settings with a budget of 30: Optuna runs 2 of the 30 planned."""
+    found = mixed()
+    found["experiments"][0]["search"]["budget"] = 30
+    return found
+
+
 KN: dict[str, Any] = {"indifference_zone": "1 s"}
 
-#: The reviewers' cases (reviews r635a to r635c).
+#: The reviewers' cases (reviews r635a to r635d).
 CASES: dict[str, dict[str, Any]] = {
     "plain": shop("bowl"),
     "top three": constrained(shop("bowl", budget=10)),
@@ -108,15 +134,43 @@ CASES: dict[str, dict[str, Any]] = {
     "kn optuna": shop("bowl", high=60, budget=20, **KN),
     "optuna stops early": mixed(),
     "nan candidate": shop("nan", budget=50, **KN),
+    # Review r635d's large cases, kept fast: candidates inside the zone run KN to its cap
+    # (two of them), more confirmation groups, and Optuna short of a larger budget.
+    "kn to its cap": shop("flat", high=2, budget=50, indifference_zone="0.01 s"),
+    "late, many groups": constrained(shop("late", high=15, budget=15)),
+    "optuna far short": bigger_mixed(),
 }
 
 
-def service_runs(found: dict[str, Any], workdir: Path) -> int:
-    loaded = load_document(copy.deepcopy(found))
-    assert loaded.errors == (), [issue.as_dict() for issue in loaded.errors]
-    assert loaded.model is not None
+def loaded(found: dict[str, Any]) -> Model:
+    result = load_document(copy.deepcopy(found))
+    assert result.errors == (), [issue.as_dict() for issue in result.errors]
+    assert result.model is not None
+    return result.model
+
+
+def plan(model: Model) -> dict[str, int]:
+    """The service's plan by stage: ``planned_replications`` for each scenario searched,
+    on the model as it is run (a sketch's replications cut)."""
+    run = sketched(model, "base")
+    [experiment] = [item for item in run.experiments if item.id == "base"]
+    planned = dict.fromkeys(STAGES, 0)
+    if experiment.search is None:
+        planned["plain"] = experiment.replications * len(experiment.scenarios)
+        return planned
+    each = planned_replications(run, "base")
+    scenarios = len(experiment.scenarios)
+    planned.update(
+        search=scenarios * each.search,
+        selection=scenarios * each.selection,
+        confirmation=scenarios * each.confirmation,
+    )
+    return planned
+
+
+def service_runs(model: Model, workdir: Path) -> dict[str, int]:
     adapter = Counting()
-    outcome = run_experiment(adapter, loaded.model, "base", workdir)
+    outcome = run_experiment(adapter, model, "base", workdir)
     assert outcome.state == "done", outcome
     return adapter.runs
 
@@ -124,10 +178,18 @@ def service_runs(found: dict[str, Any], workdir: Path) -> int:
 def counted(workdir: Path) -> list[dict[str, Any]]:
     cases = []
     for name, found in CASES.items():
-        folder = workdir / name.replace(" ", "-")
+        folder = workdir / name.replace(" ", "-").replace(",", "")
         folder.mkdir()
-        runs = service_runs(found, folder)
-        cases.append({"case": name, "model": found, "experiment": "base", "runs": runs})
+        model = loaded(found)
+        cases.append(
+            {
+                "case": name,
+                "model": found,
+                "experiment": "base",
+                "plan": plan(model),
+                "runs": service_runs(model, folder),
+            }
+        )
     return cases
 
 
@@ -142,5 +204,23 @@ def test_the_run_counts_fixture_is_what_the_service_runs(tmp_path: Path) -> None
 
 
 def test_the_cases_are_the_reviewers_list() -> None:
-    assert len(CASES) == 13
+    assert len(CASES) == 16
     assert all(name in CASES for name in ("kn optuna", "optuna stops early", "nan candidate"))
+
+
+def test_the_progress_bar_counts_the_same_plan(tmp_path: Path) -> None:
+    """The progress of a search is weighed against ``planned_replications``: a KN search's
+    total holds KN's first stage, so its first evaluation is 50 of 160 replications."""
+    model = loaded(CASES["kn default"])
+    assert planned_replications(model, "base").total == 160
+    fractions: list[float] = []
+    outcome = run_experiment(
+        Counting(),
+        model,
+        "base",
+        tmp_path,
+        on_progress=lambda progress: fractions.append(progress.fraction),
+    )
+    assert outcome.state == "done"
+    assert fractions and max(fractions) < 1
+    assert any(abs(fraction - 10 / 160) < 1e-9 for fraction in fractions)

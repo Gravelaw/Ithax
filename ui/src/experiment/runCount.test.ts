@@ -8,17 +8,23 @@ import type { Experiment, Model, Summary } from "../api/types";
 import { coffeeShop } from "../test/fakeModel";
 import { aRun, lineSummary } from "../test/runs";
 import {
+  type Caveat,
+  caveatsOf,
+  caveatText,
   countText,
   estimateSeconds,
   finishedNewestFirst,
   isSearchSummary,
+  planText,
   runCountOf,
   type SearchPlan,
+  type Stage,
   searchPlanOf,
   searchQualifier,
   searchRuns,
   searchText,
   secondsPerRun,
+  stagePlan,
   suggestsSearch,
   timingChanged,
   timingOf,
@@ -110,7 +116,7 @@ describe("searchPlanOf, from the rules of ithax.runs.search", () => {
     expect(count(model, { id: "e", search: {} })).toBe(620);
   });
 
-  it("says a continuous range when a variable is not an integer: about 620 runs", () => {
+  it("says a continuous range when a variable is not an integer: 620 runs planned", () => {
     // Review r635a: a continuous search with the defaults showed 530, and runs 620.
     const model = withParameters({ speed: { value: 1, type: "number", min: 0.5, max: 2 } });
     expect(searchPlanOf(model, { id: "e", search: {} })?.combinations).toBeNull();
@@ -269,25 +275,44 @@ describe("the words", () => {
     ...change,
   });
 
-  it("says what a search runs, and how sure the count is", () => {
+  it("says a search's plan, and the stages that can change it", () => {
     const count = { scenarios: 2, replications: 30, runs: 60 };
     // In each scenario: 50 × 10 + 4 × 30 = 620; two scenarios: 1,240.
-    expect(searchText(count, plan({}), 8)).toBe(
+    expect(searchText(count, plan({}))).toBe(
       "A search of 121 combinations, at most 50 candidates × 10 repeat runs, then the " +
-        "baseline and the best 3 × 30 repeat runs confirm, and the next 3 when none of them " +
-        "holds, in each of 2 scenarios = about 1,240 runs, up to 8 at a time",
+        "baseline and the best 3 × 30 repeat runs confirm, in each of 2 scenarios",
+    );
+    expect(planText(count, plan({}), 8)).toBe("Planned: 1,240 runs, up to 8 at a time");
+    expect(caveatText(caveatsOf(plan({})))).toBe(
+      "The confirmation can add groups of 3; Optuna can stop sooner when settings repeat; " +
+        "settings with no value for the objective, or that break a constraint, are not run again.",
     );
     const one = { ...count, scenarios: 1 };
     const kn = plan({ combinations: null, confirmation: "kn", confirmed: 2, selection: 500 });
-    expect(searchText(one, kn, null)).toBe(
+    expect(searchText(one, kn)).toBe(
       "A search of a continuous range, at most 50 candidates × 10 repeat runs, then KN runs " +
-        "each candidate 10 times more, and more as it needs, and the baseline and its choice " +
-        "× 30 repeat runs confirm = about 1,060 runs",
+        "each candidate 10 times more, and the baseline and its choice × 30 repeat runs confirm",
     );
-    expect(searchText(one, plan({ confirmation: "front", confirmed: 21 }), null)).toBe(
+    expect(planText(one, kn, null)).toBe("Planned: 1,060 runs");
+    expect(caveatsOf(kn).map((caveat) => caveat.text)).toEqual([
+      "KN can run more, up to 1,000 repeat runs a setting",
+      "KN confirms only the baseline when it chooses it",
+      "the confirmation can add groups of 3",
+      "Optuna can stop sooner when settings repeat",
+      "settings with no value for the objective, or that break a constraint, are not run again",
+    ]);
+    // KN's cap is 10 × the search's repeat runs past 100 of them (ranking.KN_REPLICATION_CAP).
+    expect(caveatsOf({ ...kn, replications: 150 })[0]?.text).toBe(
+      "KN can run more, up to 1,500 repeat runs a setting",
+    );
+    const front = plan({ confirmation: "front", confirmed: 21 });
+    expect(searchText(one, front)).toBe(
       "A search of 121 combinations, at most 50 candidates × 10 repeat runs, then the " +
-        "baseline and up to 20 candidates of the front × 30 repeat runs confirm = up to 1,130 runs",
+        "baseline and up to 20 candidates of the front × 30 repeat runs confirm",
     );
+    expect(planText(one, front, null)).toBe("Up to 1,130 runs");
+    expect(caveatsOf(front)).toEqual([]);
+    expect(caveatText([])).toBe("");
     // Every combination of one, confirmed alone: 2 + 2 runs, all at once on 8 workers.
     const single = plan({
       combinations: 1,
@@ -296,11 +321,16 @@ describe("the words", () => {
       replications: 2,
       confirmed: 1,
     });
-    expect(searchText({ scenarios: 1, replications: 2, runs: 2 }, single, 8)).toBe(
+    const two = { scenarios: 1, replications: 2, runs: 2 };
+    expect(searchText(two, single)).toBe(
       "A search of every one of the 1 combination × 2 repeat runs, then the baseline × 2 " +
-        "repeat runs confirms = about 4 runs, up to 4 at a time",
+        "repeat runs confirms",
     );
-    expect(searchQualifier(plan({}))).toBe("about");
+    expect(planText(two, single, 8)).toBe("Planned: 4 runs, up to 4 at a time");
+    expect(caveatsOf(single).map((caveat) => caveat.text)).not.toContain(
+      "Optuna can stop sooner when settings repeat",
+    );
+    expect(searchQualifier(plan({}))).toBe("planned");
   });
 });
 
@@ -319,38 +349,54 @@ describe("suggestsSearch", () => {
   });
 });
 
-describe("the service's runs for the reviewers' cases (tests/fixtures/run_counts.json)", () => {
-  // Reviews r635a to r635c, rule 8: the Python test writes what the service runs for each
-  // case, and fails when this file is stale; here each figure keeps its word.
+describe("the service's plan and runs for the reviewers' cases (tests/fixtures/run_counts.json)", () => {
+  // Reviews r635a to r635d, rule 8: the Python test writes the service's plan
+  // (`planned_replications`) and its runs by stage for each case, and fails when this file
+  // is stale. Here the interface's plan must equal the service's, a front's "up to" no
+  // fewer than its runs, and the caveats must name every stage whose runs differ.
+  type Stages = Record<Stage | "plain", number>;
   const cases = runCounts.cases as unknown as {
     case: string;
     model: Model;
     experiment: string;
-    runs: number;
+    plan: Stages;
+    runs: Stages;
   }[];
   const shown = (model: Model, id: string) => {
     const experiment = model.experiments?.find((item) => item.id === id) as Experiment;
     const count = runCountOf(model, experiment);
     const plan = searchPlanOf(model, experiment);
-    return plan === null
-      ? { runs: count.runs, word: "exact" }
-      : { runs: searchRuns(count, plan), word: searchQualifier(plan) };
+    if (plan === null) {
+      const stages = { search: 0, selection: 0, confirmation: 0, plain: count.runs };
+      return { stages, plan, caveats: [] as Caveat[] };
+    }
+    return { stages: { ...stagePlan(count, plan), plain: 0 }, plan, caveats: caveatsOf(plan) };
   };
+  const STAGES: readonly Stage[] = ["search", "selection", "confirmation"];
 
-  it.each(cases)("$case: the figure keeps its word", ({ model, experiment, runs }) => {
+  it.each(cases)("$case: the plan is the service's", ({ model, experiment, plan }) => {
+    expect(shown(model, experiment).stages).toEqual(plan);
+  });
+
+  it.each(cases)("$case: the words cover the runs", ({ model, experiment, plan, runs }) => {
     const figure = shown(model, experiment);
-    expect(["exact", "up to", "about"]).toContain(figure.word);
-    if (figure.word === "exact") expect(figure.runs).toBe(runs);
-    // "up to": no run of the service passes it.
-    if (figure.word === "up to") expect(runs).toBeLessThanOrEqual(figure.runs);
-    // "about": the plan, within a factor of two of what the service runs.
-    if (figure.word === "about") {
-      expect(runs).toBeGreaterThanOrEqual(figure.runs / 2);
-      expect(runs).toBeLessThanOrEqual(figure.runs * 2);
+    if (figure.plan === null) {
+      expect(runs).toEqual(plan);
+      return;
+    }
+    if (searchQualifier(figure.plan) === "up to") {
+      for (const stage of STAGES) expect(runs[stage]).toBeLessThanOrEqual(plan[stage]);
+      return;
+    }
+    const more = new Set(figure.caveats.flatMap((caveat) => caveat.more));
+    const fewer = new Set(figure.caveats.flatMap((caveat) => caveat.fewer));
+    for (const stage of STAGES) {
+      if (runs[stage] > plan[stage]) expect(more.has(stage), `more ${stage}`).toBe(true);
+      if (runs[stage] < plan[stage]) expect(fewer.has(stage), `fewer ${stage}`).toBe(true);
     }
   });
 
-  it("holds the reviewers' cases, with services both short of and past the plan", () => {
+  it("holds the reviewers' cases, with runs both short of and past the plan", () => {
     expect(cases.map((item) => item.case)).toEqual([
       "plain",
       "top three",
@@ -365,9 +411,13 @@ describe("the service's runs for the reviewers' cases (tests/fixtures/run_counts
       "kn optuna",
       "optuna stops early",
       "nan candidate",
+      "kn to its cap",
+      "late, many groups",
+      "optuna far short",
     ]);
-    const about = cases.filter((item) => shown(item.model, item.experiment).word === "about");
-    const off = about.map((item) => item.runs - shown(item.model, item.experiment).runs);
+    const total = (stages: Stages) =>
+      stages.search + stages.selection + stages.confirmation + stages.plain;
+    const off = cases.map((item) => total(item.runs) - total(item.plan));
     expect(off.some((difference) => difference < 0)).toBe(true);
     expect(off.some((difference) => difference > 0)).toBe(true);
   });

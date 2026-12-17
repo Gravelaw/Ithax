@@ -75,30 +75,34 @@ The Experiment screen shows, for the experiment chosen, before a run:
 - **The run count, in the precedent's form.** "2 scenarios × 30 repeat runs = 60 runs, up
   to 8 at a time". "Up to N at a time" is the smaller of `GET /v1/system`'s `workers` (the
   tier's cores, at most the machine's) and the runs, as the service runs them. With no scenarios it is one.
-- **For a search,** by the rules of `ithax.runs.search` (reviews of PR #635), each scenario
-  searched on its own:
+- **For a search, its plan, not a forecast** (four reviews of PR #635;
+  `docs/decisions/2026-12-17-the-run-count-is-the-plan.md`). A search is adaptive, so the
+  screen shows "Planned: N runs", the plan of `ithax.runs.search.planned_replications`
+  (which the progress bar also uses) for each scenario searched:
   - "N combinations of the parameters searched": the product of each integer parameter's
     `max − min + 1`, or "a continuous range" when one is not whole.
-  - The search stage runs every combination when they number at most `budget`, otherwise
-    at most `budget` candidates, × the search's repeat runs (at most 5 a stage in a sketch).
-  - The confirmation runs the experiment's repeat runs of: the baseline and the best 3
-    ("about", as the next 3 are confirmed when none of them holds, fewer when fewer are
-    feasible); or, when KN applies (an indifference zone, no constraints, 2 to 500
-    candidates, not a sketch; "about"), KN's first stage of every candidate again × the
-    search's repeat runs, then the baseline and KN's choice; or, with several objectives,
-    the baseline and up to 20 of the front ("up to").
-  - One rule for the words: "up to" only for a figure no run of the service passes (a
-    front's); "about" for every other search's plan, which the service can pass or fall
-    short of (Optuna stopping after 10 × `budget` asks, an undefined objective, KN choosing
-    the baseline); never "at least". `tests/fixtures/run_counts.json` records the
-    service's runs for the reviewers' cases, and the tests hold each figure to its word.
+  - The search stage: every combination when they number at most `budget`, otherwise
+    `budget` candidates, × the search's repeat runs (at most 5 a stage in a sketch).
+  - KN's first stage, every candidate again × the search's repeat runs, when KN applies (an
+    indifference zone, no constraints, 2 to 500 candidates, not a sketch).
+  - The first confirmation × the experiment's repeat runs: the baseline and the best 3, the
+    baseline and KN's choice, or the baseline and up to 20 of a front, which is said "Up to
+    N runs" since no run passes it.
+  - One sentence names each stage that can change a search's runs, from a fixed list: KN's
+    later rounds (up to 1,000 repeat runs a setting), KN confirming the baseline alone,
+    further confirmation groups of 3, Optuna stopping when settings repeat, and settings
+    with no value for the objective or breaking a constraint not run again.
+  - `tests/fixtures/run_counts.json` records the service's plan and runs, by stage, for the
+    reviewers' cases: the screen's plan must equal the service's, and each stage whose runs
+    differ must be named by a caveat.
 - **An estimate, from this project's own pace, as Simio's textbook argues.**
   - It comes from the last finished run of the same experiment that was not a search (its
     summary has neither `search` nor `searches`), among its 10 newest, run at the same
     length and warm-up, which its summary records. Its time per run is its duration ×
     min(workers, its runs) ÷ its runs (its scenarios × replications, read from its summary).
   - The estimate is that time × the runs ÷ min(workers, the runs), said "About 4 min, at
-    the pace of the last run", or "Up to about" for a search whose count is "up to".
+    the pace of the last run", "for the planned runs" for a search, "Up to about" for a
+    front.
   - With no such run it says "Run once to see how long a run takes here", not a guess;
     when the run recorded another length or warm-up, it says that they changed.
 - **A search hint past the threshold B6 proposed.** When no search is set and the estimate

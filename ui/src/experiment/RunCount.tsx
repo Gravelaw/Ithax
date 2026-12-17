@@ -9,12 +9,16 @@ import type { Experiment, Model } from "../api/types";
 import { quantity } from "../results/display";
 import { useSettings } from "../settings/SettingsContext";
 import {
+  caveatsOf,
+  caveatText,
   countText,
   estimateSeconds,
   finishedNewestFirst,
   isSearchSummary,
   MANY_SCENARIOS,
   PACE_LOOKBACK,
+  planText,
+  type Qualifier,
   runCountOf,
   searchPlanOf,
   searchQualifier,
@@ -78,12 +82,18 @@ function usePace(
   return pace;
 }
 
-/** What the estimate says, or why there is none. */
-function estimateText(estimate: number | null, changed: boolean, qualifier: string): string {
+/** What the estimate says, for a plain experiment, a search's plan or a front's most, or
+ * why there is none. */
+function estimateText(
+  estimate: number | null,
+  changed: boolean,
+  qualifier: Qualifier | null,
+): string {
   if (estimate !== null) {
-    const lead =
-      qualifier === "about" ? "About" : `${qualifier[0]?.toUpperCase()}${qualifier.slice(1)} about`;
-    return `${lead} ${quantity(estimate, "s")}, at the pace of the last run.`;
+    const time = quantity(estimate, "s");
+    if (qualifier === null) return `About ${time}, at the pace of the last run.`;
+    const lead = qualifier === "up to" ? "Up to about" : "About";
+    return `${lead} ${time} for the planned runs, at the pace of the last run.`;
   }
   return changed
     ? "The run length or warm-up has changed since the last run: run once to see how long a run takes now."
@@ -119,9 +129,19 @@ export function RunCount({
       <h3 className="heading" id="run-count-heading">
         Runs
       </h3>
-      <p>{plan === null ? countText(count, workers) : searchText(count, plan, workers)}</p>
+      {plan === null ? (
+        <p>{countText(count, workers)}</p>
+      ) : (
+        <>
+          <p>{searchText(count, plan)}</p>
+          <p>{planText(count, plan, workers)}</p>
+          {caveatsOf(plan).length > 0 ? (
+            <p className="muted">{caveatText(caveatsOf(plan))}</p>
+          ) : null}
+        </>
+      )}
       <p className="muted">
-        {estimateText(estimate, changed, plan === null ? "about" : searchQualifier(plan))}
+        {estimateText(estimate, changed, plan === null ? null : searchQualifier(plan))}
       </p>
       {hint ? (
         <p className="hint">

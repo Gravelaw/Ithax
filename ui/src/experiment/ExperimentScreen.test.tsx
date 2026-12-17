@@ -612,7 +612,7 @@ describe("the run count (issue 111)", () => {
     expect(within(shown).getByText("Run once to see how long a run takes here.")).toBeVisible();
   });
 
-  it("says how sure a search's count and time are", async () => {
+  it("says a search's plan, what can change it, and its time", async () => {
     const model = coffeeShop();
     model.parameters = { tills: { value: 1, type: "integer", min: 1, max: 5 } };
     model.experiments = [
@@ -631,9 +631,14 @@ describe("the run count (issue 111)", () => {
       .answer(`GET /v1/runs/${RID}/summary`, eightHours());
     const runs = await screen.findByRole("region", { name: "Runs" });
     // 5 × 10, KN's 5 × 10, then 2 × 30: 160 runs at 100 × 4 ÷ 30 s each on 4 workers: 533.3 s.
-    expect(await within(runs).findByText(/= about 160 runs, up to 4 at a time$/)).toBeVisible();
+    expect(await within(runs).findByText("Planned: 160 runs, up to 4 at a time")).toBeVisible();
     expect(
-      await within(runs).findByText("About 8.89 min, at the pace of the last run."),
+      within(runs).getByText(/^KN can run more, up to 1,000 repeat runs a setting; /),
+    ).toBeVisible();
+    expect(
+      await within(runs).findByText(
+        "About 8.89 min for the planned runs, at the pace of the last run.",
+      ),
     ).toBeVisible();
   });
 

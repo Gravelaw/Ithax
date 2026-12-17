@@ -78,7 +78,18 @@
         ]
       },
       "experiment": "base",
-      "runs": 30
+      "plan": {
+        "search": 0,
+        "selection": 0,
+        "confirmation": 0,
+        "plain": 30
+      },
+      "runs": {
+        "search": 0,
+        "selection": 0,
+        "confirmation": 0,
+        "plain": 30
+      }
     },
     {
       "case": "top three",
@@ -170,7 +181,18 @@
         ]
       },
       "experiment": "base",
-      "runs": 170
+      "plan": {
+        "search": 50,
+        "selection": 0,
+        "confirmation": 120,
+        "plain": 0
+      },
+      "runs": {
+        "search": 50,
+        "selection": 0,
+        "confirmation": 120,
+        "plain": 0
+      }
     },
     {
       "case": "sketch",
@@ -262,7 +284,18 @@
         ]
       },
       "experiment": "base",
-      "runs": 45
+      "plan": {
+        "search": 25,
+        "selection": 0,
+        "confirmation": 20,
+        "plain": 0
+      },
+      "runs": {
+        "search": 25,
+        "selection": 0,
+        "confirmation": 20,
+        "plain": 0
+      }
     },
     {
       "case": "two scenarios",
@@ -364,7 +397,18 @@
         ]
       },
       "experiment": "base",
-      "runs": 340
+      "plan": {
+        "search": 100,
+        "selection": 0,
+        "confirmation": 240,
+        "plain": 0
+      },
+      "runs": {
+        "search": 100,
+        "selection": 0,
+        "confirmation": 240,
+        "plain": 0
+      }
     },
     {
       "case": "pareto",
@@ -456,7 +500,18 @@
         ]
       },
       "experiment": "base",
-      "runs": 200
+      "plan": {
+        "search": 50,
+        "selection": 0,
+        "confirmation": 150,
+        "plain": 0
+      },
+      "runs": {
+        "search": 50,
+        "selection": 0,
+        "confirmation": 150,
+        "plain": 0
+      }
     },
     {
       "case": "late",
@@ -548,7 +603,18 @@
         ]
       },
       "experiment": "base",
-      "runs": 360
+      "plan": {
+        "search": 90,
+        "selection": 0,
+        "confirmation": 120,
+        "plain": 0
+      },
+      "runs": {
+        "search": 90,
+        "selection": 0,
+        "confirmation": 270,
+        "plain": 0
+      }
     },
     {
       "case": "kn default",
@@ -633,7 +699,18 @@
         ]
       },
       "experiment": "base",
-      "runs": 160
+      "plan": {
+        "search": 50,
+        "selection": 50,
+        "confirmation": 60,
+        "plain": 0
+      },
+      "runs": {
+        "search": 50,
+        "selection": 50,
+        "confirmation": 60,
+        "plain": 0
+      }
     },
     {
       "case": "kn baseline best",
@@ -718,7 +795,18 @@
         ]
       },
       "experiment": "base",
-      "runs": 130
+      "plan": {
+        "search": 50,
+        "selection": 50,
+        "confirmation": 60,
+        "plain": 0
+      },
+      "runs": {
+        "search": 50,
+        "selection": 50,
+        "confirmation": 30,
+        "plain": 0
+      }
     },
     {
       "case": "kn three scenarios",
@@ -817,7 +905,18 @@
         ]
       },
       "experiment": "base",
-      "runs": 480
+      "plan": {
+        "search": 150,
+        "selection": 150,
+        "confirmation": 180,
+        "plain": 0
+      },
+      "runs": {
+        "search": 150,
+        "selection": 150,
+        "confirmation": 180,
+        "plain": 0
+      }
     },
     {
       "case": "kn exhaustive",
@@ -902,7 +1001,18 @@
         ]
       },
       "experiment": "base",
-      "runs": 100
+      "plan": {
+        "search": 20,
+        "selection": 20,
+        "confirmation": 60,
+        "plain": 0
+      },
+      "runs": {
+        "search": 20,
+        "selection": 20,
+        "confirmation": 60,
+        "plain": 0
+      }
     },
     {
       "case": "kn optuna",
@@ -987,7 +1097,18 @@
         ]
       },
       "experiment": "base",
-      "runs": 460
+      "plan": {
+        "search": 200,
+        "selection": 200,
+        "confirmation": 60,
+        "plain": 0
+      },
+      "runs": {
+        "search": 200,
+        "selection": 200,
+        "confirmation": 60,
+        "plain": 0
+      }
     },
     {
       "case": "optuna stops early",
@@ -1083,7 +1204,18 @@
         ]
       },
       "experiment": "base",
-      "runs": 80
+      "plan": {
+        "search": 30,
+        "selection": 0,
+        "confirmation": 90,
+        "plain": 0
+      },
+      "runs": {
+        "search": 20,
+        "selection": 0,
+        "confirmation": 60,
+        "plain": 0
+      }
     },
     {
       "case": "nan candidate",
@@ -1168,7 +1300,324 @@
         ]
       },
       "experiment": "base",
-      "runs": 120
+      "plan": {
+        "search": 50,
+        "selection": 50,
+        "confirmation": 60,
+        "plain": 0
+      },
+      "runs": {
+        "search": 50,
+        "selection": 40,
+        "confirmation": 30,
+        "plain": 0
+      }
+    },
+    {
+      "case": "kn to its cap",
+      "model": {
+        "format_version": "0.18",
+        "meta": {
+          "name": "flat"
+        },
+        "domain": "process",
+        "parameters": {
+          "tills": {
+            "value": 1,
+            "type": "integer",
+            "min": 1,
+            "max": 2
+          }
+        },
+        "components": [
+          {
+            "id": "arrivals",
+            "type": "source",
+            "params": {
+              "interarrival": {
+                "dist": "exponential",
+                "mean": "2 min"
+              }
+            }
+          },
+          {
+            "id": "till",
+            "type": "server",
+            "params": {
+              "capacity": {
+                "$param": "tills"
+              },
+              "service": {
+                "dist": "exponential",
+                "mean": "1.5 min"
+              }
+            }
+          },
+          {
+            "id": "exit",
+            "type": "sink",
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": "arrivals.out",
+            "to": "till.in"
+          },
+          {
+            "from": "till.out",
+            "to": "exit.in"
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "210 h",
+            "warmup": "10 h",
+            "replications": 30,
+            "seed": 12345,
+            "search": {
+              "objective": "wait",
+              "budget": 50,
+              "indifference_zone": "0.01 s"
+            }
+          }
+        ],
+        "run": {
+          "target": "local",
+          "fidelity": "standard"
+        },
+        "objectives": [
+          {
+            "id": "wait",
+            "metric": "till.wait.mean",
+            "sense": "minimize"
+          }
+        ]
+      },
+      "experiment": "base",
+      "plan": {
+        "search": 20,
+        "selection": 20,
+        "confirmation": 60,
+        "plain": 0
+      },
+      "runs": {
+        "search": 20,
+        "selection": 2000,
+        "confirmation": 60,
+        "plain": 0
+      }
+    },
+    {
+      "case": "late, many groups",
+      "model": {
+        "format_version": "0.18",
+        "meta": {
+          "name": "late"
+        },
+        "domain": "process",
+        "parameters": {
+          "tills": {
+            "value": 1,
+            "type": "integer",
+            "min": 1,
+            "max": 15
+          }
+        },
+        "components": [
+          {
+            "id": "arrivals",
+            "type": "source",
+            "params": {
+              "interarrival": {
+                "dist": "exponential",
+                "mean": "2 min"
+              }
+            }
+          },
+          {
+            "id": "till",
+            "type": "server",
+            "params": {
+              "capacity": {
+                "$param": "tills"
+              },
+              "service": {
+                "dist": "exponential",
+                "mean": "1.5 min"
+              }
+            }
+          },
+          {
+            "id": "exit",
+            "type": "sink",
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": "arrivals.out",
+            "to": "till.in"
+          },
+          {
+            "from": "till.out",
+            "to": "exit.in"
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "210 h",
+            "warmup": "10 h",
+            "replications": 30,
+            "seed": 12345,
+            "search": {
+              "objective": "wait",
+              "budget": 15
+            }
+          }
+        ],
+        "run": {
+          "target": "local",
+          "fidelity": "standard"
+        },
+        "objectives": [
+          {
+            "id": "wait",
+            "metric": "till.wait.mean",
+            "sense": "minimize"
+          }
+        ],
+        "constraints": [
+          {
+            "id": "busy",
+            "metric": "till.utilization",
+            "op": ">=",
+            "value": 0.2
+          }
+        ]
+      },
+      "experiment": "base",
+      "plan": {
+        "search": 150,
+        "selection": 0,
+        "confirmation": 120,
+        "plain": 0
+      },
+      "runs": {
+        "search": 150,
+        "selection": 0,
+        "confirmation": 450,
+        "plain": 0
+      }
+    },
+    {
+      "case": "optuna far short",
+      "model": {
+        "format_version": "0.18",
+        "meta": {
+          "name": "mixed"
+        },
+        "domain": "process",
+        "parameters": {
+          "tills": {
+            "value": 1,
+            "type": "integer",
+            "min": 1,
+            "max": 2
+          },
+          "rate": {
+            "value": 1,
+            "type": "number",
+            "min": 1,
+            "max": 1
+          },
+          "delay": {
+            "value": "2 min",
+            "type": "quantity",
+            "min": "2 min",
+            "max": "2 min"
+          }
+        },
+        "components": [
+          {
+            "id": "arrivals",
+            "type": "source",
+            "params": {
+              "interarrival": {
+                "dist": "exponential",
+                "mean": "2 min"
+              }
+            }
+          },
+          {
+            "id": "till",
+            "type": "server",
+            "params": {
+              "capacity": {
+                "$param": "tills"
+              },
+              "service": {
+                "dist": "exponential",
+                "mean": "1.5 min"
+              }
+            }
+          },
+          {
+            "id": "exit",
+            "type": "sink",
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": "arrivals.out",
+            "to": "till.in"
+          },
+          {
+            "from": "till.out",
+            "to": "exit.in"
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "210 h",
+            "warmup": "10 h",
+            "replications": 30,
+            "seed": 12345,
+            "search": {
+              "objective": "wait",
+              "budget": 30
+            }
+          }
+        ],
+        "run": {
+          "target": "local",
+          "fidelity": "standard"
+        },
+        "objectives": [
+          {
+            "id": "wait",
+            "metric": "till.wait.mean",
+            "sense": "minimize"
+          }
+        ]
+      },
+      "experiment": "base",
+      "plan": {
+        "search": 300,
+        "selection": 0,
+        "confirmation": 120,
+        "plain": 0
+      },
+      "runs": {
+        "search": 20,
+        "selection": 0,
+        "confirmation": 60,
+        "plain": 0
+      }
     }
   ]
 }
