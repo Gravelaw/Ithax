@@ -16,10 +16,11 @@ defects in a day that the tests had not found.
 ## Decision
 
 - **A pre-release at every close.** When a milestone's closing PR has merged, the
-  orchestrating session tags that merge commit `v0.2.0-alpha.<n>`, counting from 1 at M21's
-  close, and publishes the AppImage of that commit's CI run as a GitHub pre-release. It is
+  orchestrating session tags that merge commit `v0.2.0-alpha.<n>` and publishes the AppImage of that commit's CI run as a GitHub pre-release. It is
   not announced. The compatibility promise binds released versions only, and an alpha or a
-  beta is not one.
+  beta is not one. The count starts at 1 with the first milestone close that merges after
+  #550 (the PR that carries this record), whichever milestone that is. If M23's close
+  (#549) merges before #550, it is outside the count and is tagged `v0.2.0-alpha.M23`.
 - **One walkthrough per alpha.** An agent walks the milestone's new feature in that build
   and files what it finds.
 - **The beta checkpoint, `v0.2.0-beta.1`,** comes after M21c: the stepped domains are drawn,

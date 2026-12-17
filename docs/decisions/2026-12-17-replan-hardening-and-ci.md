@@ -46,7 +46,9 @@ before code (which process decodes, what bounds memory and time, what a native e
 which corpus tests it), and a third-party decoder of an outside file runs only in the decode
 worker. `AGENTS.md` carries the class and the P1 line; the `pre-push` skill carries the
 check. #539 is the one exception, by the owner's order
-(`docs/decisions/2026-12-17-replan-milestone-order.md`, item 2); M23h moves it.
+(`docs/decisions/2026-12-17-replan-milestone-order.md`, item 2): it merges in M21 with pyarrow
+in its own bounded child (`ithax.model.bounded_child.run_child`), which is not a finding, and
+M23h generalises that helper into the decode worker.
 
 **The gate, in M23h:** coverage on one Python; `checks` split into parallel jobs (lint and
 types; unit; runs and service; statistical) with combined coverage; the repeated lint run

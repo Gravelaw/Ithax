@@ -22,11 +22,11 @@ Retrospective P8 and its evidence item 5: a review round costs 7 to 25 minutes, 
    - paths: `ithax.service.paths.canonical`;
    - file writes: `ithax.files.atomic_write`;
    - loops and waits: a cancellation check and a time limit;
-   - time and memory: a third-party decoder of an outside file runs in the decode worker, a reader counts what it scans, and a new file format has its decoder note (guide "Decoders of outside files").
+   - time and memory: a third-party decoder of an outside file runs in the decode worker (until M23h builds it, only #539's Parquet child, `ithax.model.bounded_child.run_child`), a reader counts what it scans, and a new file format has its decoder note (guide "Decoders of outside files").
 4. Check the rest of the change:
    - New behaviour has a test.
    - A fix has a fixture or benchmark that fails before it and passes after.
-   - A departure from a spec changes the spec in the same PR, with a dated line under "Unreleased" and the replaced statement deleted (guide rule 6). The version number is not changed.
+   - A departure from a spec changes the spec in the same PR, with a dated line under "Unreleased" and the replaced statement deleted (guide rule 6). The version number is not changed, except in a milestone's closing PR, and except in a PR opened before #550 merged, which keeps its numbered line and takes the next free version at merge.
    - A new dependency has its licence in a decision record under `docs/decisions/`, and `uv lock` was run.
 5. Run `bash scripts/check.sh; echo EXIT=$?`, plus `pytest -m benchmark`.
    - Also run `cd ui && npm run check` when `ui/` changed.

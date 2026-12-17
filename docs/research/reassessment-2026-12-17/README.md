@@ -11,8 +11,9 @@ which was chosen.
   plan, the quick wins).
 - `product-and-ux.md`: the product and its use (findings 1 to 17, the redesigns).
 
-The fourth input, the Canvas design for #538, becomes `docs/research/spec-3-canvas-notations.md`
-and spec 3's text at step 0 of M23a.
+The fourth input, the Canvas design for #538, is `docs/design/canvas-redesign.md`, added with
+`docs/decisions/2026-12-17-canvas-notations.md` and spec 3's text by the replan's Canvas spec
+PR (#620); that is step 0 of M23a.
 
 The reviews name files in the agents' working folder (`/tmp/claude-0/...`: probe scripts,
 screenshots, timings). Those files are not in the repository.

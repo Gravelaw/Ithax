@@ -33,4 +33,4 @@ These steps come from the build guide's rules 8 to 10 and its "Session procedure
    - the open blocking questions, at most ten, each with a one-line recommendation and its default date;
    - the number of readings since the last digest, with a link to the summary.
 8. **Merge.** Open the closing PR (`M<n>: ...`) and follow the `pre-push` skill. The milestone closes when the closing PR merges.
-9. **Pre-release.** The orchestrating session tags the merge commit `v0.2.0-alpha.<n>`, publishes that commit's AppImage as a GitHub pre-release, closes the milestone on GitHub, and has one agent walkthrough of the new feature made in that build (guide "Milestones", "Pre-release tags").
+9. **Pre-release.** The orchestrating session tags the merge commit `v0.2.0-alpha.<n>` (n counts from 1 at the first close after #550 merged), publishes that commit's AppImage as a GitHub pre-release, closes the milestone on GitHub, and has one agent walkthrough of the new feature made in that build (guide "Milestones", "Pre-release tags").

@@ -11,7 +11,7 @@ milestone").
 
 The plan review of 2026-12-17 (`docs/research/reassessment-2026-12-17/plan-and-specs.md`,
 F2) found that M21 is not a milestone: about 30 unrelated items, no acceptance row tagged
-M21 in any spec, 37 merged PRs titled `M21:` between 2026-12-06 and 2026-12-15, and seven
+M21 in any spec, 39 merged PRs titled `M21:` between 2026-12-06 and 2026-12-15 (`gh api -X GET search/issues -f q='repo:Gravelaw/Ithax is:pr is:merged in:title "M21:"'`, titles that start with `M21:`, read 2026-12-17), and seven
 features, five bugs and three follow-ups still open. Its PRs share `docs/specs/3-desktop-app.md`,
 so each merge sent the others back through merge and review
 (`docs/decisions/2026-12-13-coding-session-practice.md`).
@@ -23,7 +23,7 @@ so each merge sent the others back through merge and review
   the walkthrough's #413 to #427. #516 (a flaky e2e test) goes to M21's stabilisation
   ticket; #524 is M23's (#547).
 - **M21a, Run monitor, results and the remote target in the app:** #116 (decided by #545),
-  #269 (with #548 pending), #270, and the remote host in Settings with the target beside Run
+  #269 (decided by #548 on 2026-12-17: option A, a `convergence` table the service computes; its record lands in M21a's first PR, as #545's does), #270, and the remote host in Settings with the target beside Run
   (plan review F3; M22's summary left it to "M21's screen" and no issue tracked it).
 - **M21b, editing indexed models and the review follow-ups:** #118 at option A of #546 (a
   set's members, a table's cells, an indexed decision's bounds and type), and #506, #507 and

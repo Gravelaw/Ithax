@@ -26,9 +26,12 @@ F6, F7, F10, F12, F13 and "Process improvements") found:
 
 1. **One spec version per milestone.** A PR adds its dated line under "Unreleased", at the
    head of the spec's "Changes in this version". Only a milestone's closing PR raises the
-   version and gives those lines their number. The first PR that touches a spec after
-   2026-12-17 adds the "Unreleased" line. M21's and M23's PRs opened before that day keep
-   the numbered lines they hold, and those milestones close with their last per-PR number.
+   version and gives those lines their number. One transition rule: a PR opened before
+   #550 (the PR that carries this record) merges keeps the earlier practice, a numbered line
+   renumbered at merge to the next free version after `main`'s. That covers #539, #543, the
+   PRs for #111, #511, #512 and #515, and the replan's spec PRs (#620, #622 and the two
+   that follow them). From the first PR opened after #550 merges, the new rule applies, and
+   the first such PR that touches a spec adds the "Unreleased" line.
    The guide takes a version line of its own, 2.0.
 2. **Replace, do not append.** A PR that changes a statement deletes the old one in the
    same diff.
@@ -45,7 +48,11 @@ F6, F7, F10, F12, F13 and "Process improvements") found:
    "MCP and API only until #n". The feature template carries the line.
 7. **A documents-only PR** that changes no rule, spec behaviour, milestone or decision is
    ready on green CI and one review, with at most two rounds; a later finding becomes a
-   follow-up issue (default applied).
+   follow-up issue (default applied). It keeps three of the merge-readiness checks (P19):
+   every check run green for the head SHA, one review (Codex's or Claude's) that refers to
+   that head SHA, and no unresolved thread. It drops a second reviewer and any round past
+   the second: a third-round finding is filed as an issue and its thread resolved with the
+   issue's number.
 8. **The owner samples the judge:** one verdict in five is linked in each digest (default
    applied).
 9. **Wording corrected:** the guide names `docs/decisions/` where it named `DECISIONS.md`,

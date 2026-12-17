@@ -99,6 +99,34 @@ def test_the_guide_holds_the_phase_2_milestones_in_build_order() -> None:
     assert names == PHASE_2
 
 
+#: The parent issue of each row the replan of 2026-12-17 cut or added, and of the beta
+#: checkpoint (``docs/decisions/2026-12-17-replan-tracking.md``). These rows carry no code of
+#: "What Phase 2 holds", so nothing else here would notice one emptied or dropped.
+PARENTS = {
+    "M21": 551,
+    "M23h": 552,
+    "M23a": 538,
+    "M21a": 553,
+    "M21b": 554,
+    "M21c": 555,
+    "Beta": 556,
+    "M25a": 557,
+}
+
+
+def test_each_row_of_the_replan_names_its_parent_issue() -> None:
+    """Review of pull request 621: the Beta row, or what M21a holds, could be deleted from
+    the guide and every other test here still passed."""
+    lines = GUIDE.read_text("utf-8").splitlines()
+    rows = {line.split("|")[1].strip(): line for line in lines if line.startswith("| ")}
+    wrong = [
+        name
+        for name, issue in PARENTS.items()
+        if f"Parent issue: #{issue}." not in rows.get(name, "")
+    ]
+    assert not wrong, f"these rows of the guide must name their parent issue: {wrong}"
+
+
 def test_the_archived_proposal_says_where_the_plan_is() -> None:
     assert "Archived on 2026-12-17" in MILESTONES.read_text("utf-8")
 
