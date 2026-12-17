@@ -109,7 +109,7 @@ The owner may overturn any of them.
 
 | # | Question | Default applied | Source |
 | --- | --- | --- | --- |
-| 1 | v0.1.0 | Not tagged; #102's checks are asked for at the beta. #102 and #103 stay open, as the owner's | Plan review, decision 2, A |
+| 1 | v0.1.0 | Overturned by the owner on 2026-12-17: the orchestrating session tags `v0.1.0` at `release/0.1` a9944f7 (`2026-12-17-replan-releases.md`). #102's checks are still asked for at the beta | Plan review, decision 2, A, then the owner |
 | 2 | Decoder isolation before #539 merges | Not the reviewers' default: B, by the owner's order (item 2 above) | Plan review, decision 8 |
 | 3 | Review of a documents-only PR | Green CI and one review, two rounds at most | Plan review, decision 9, A |
 | 4 | Bug reports from outside at v0.2.0 | Closed until Phase 4, as C9 says; the trademark search and the lawyer's review are asked of the owner now | Plan review, decision 10, B |
@@ -125,7 +125,7 @@ The owner may overturn any of them.
 | 14 | A new block's starting state | Asked as an owner-decision issue for M21c, with "to fill in" (option a) as its default | Product review, finding 5 |
 | 15 | M21b before the beta | Moved before it (item 4 above) | Product review, finding 6 |
 | 16 | The domain plug-in, `SteppedAdapter` and paged tables | M25 and M25a (item 6 above) | Code review, "Recommended refactors" |
-| 17 | The pre-release version | `v0.2.0-alpha.<n>` at each close, `v0.2.0-beta.1` at the checkpoint | Plan review F4 |
+| 17 | The pre-release version | `v0.2.0-alpha.<n>` at each close, from `v0.2.0-alpha.1` at M23's close (79bf9af); `v0.2.0-beta.1` at the checkpoint | Plan review F4 |
 | 18 | Regression factor for the nightly performance run | 1.5 times the last recorded value | Plan review F12 |
 
 Defaults 7 to 13 touch spec 3, spec 1's `ui` note and `/v1`; the spec change of M23a's step 0

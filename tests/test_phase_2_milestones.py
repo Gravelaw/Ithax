@@ -83,6 +83,9 @@ GUIDE = ROOT / "docs" / "specs" / "build-guide.md"
 PHASE_2 = (
     "M17 M18 M19 M20 M21 M22 M23 M23h M23a M21a M21b M21c M24 M26 M25 M25a M27 M28 M29"
 ).split()
+#: The planning workbench, after M29 (owner decision, 2026-12-17,
+#: ``docs/decisions/2026-12-17-planning-workbench.md``).
+PLANNING = "M30 M31 M32 M33 M34".split()
 
 
 def milestone_number(row: str) -> int:
@@ -97,7 +100,7 @@ def test_the_guide_holds_the_approved_phase_2_rows_unchanged() -> None:
     guide = [line for line in GUIDE.read_text("utf-8").splitlines() if MILESTONE_ROW.match(line)]
     phase_2 = [line for line in guide if milestone_number(line) >= 17]
     assert phase_2 == milestone_rows().splitlines()
-    assert [line.split("|")[1].strip() for line in phase_2] == PHASE_2
+    assert [line.split("|")[1].strip() for line in phase_2] == PHASE_2 + PLANNING
 
 
 def test_a_lettered_row_is_read_by_its_number() -> None:
