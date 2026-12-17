@@ -1,6 +1,6 @@
 # Spec 5: Systems and Design Optimization
 
-> Version 0.12 · detailed from the spec 5 research session and its council (#104); the ten owner decisions' defaults applied on 2026-11-18 · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
+> Version 0.13 · detailed from the spec 5 research session and its council (#104); the ten owner decisions' defaults applied on 2026-11-18 · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
 
 Phase 2 adds four more ways of modelling and one layer above all engines: design optimization. That layer is what later lets a user optimize a machine across several kinds of physics.
 
@@ -27,6 +27,8 @@ Phase 2 adds four more ways of modelling and one layer above all engines: design
 | `physical` | Connected components that obey physical laws: masses, springs, circuits, heat flow | OpenModelica 1.27 builds an FMI 2.0 Co-Simulation FMU (a separate process); FMPy 0.3 (BSD-2-Clause) runs it in the run worker | process and in-process | Component diagram with physical connectors | Specified (#228, #236, #277) |
 | `multibody` | Rigid bodies and joints: linkages, pendulums | MuJoCo 4.0 (Apache-2.0), in place of Project Chrono (#231) | in-process | Bodies and joints; plots in Phase 2, the 3D preview with spec 6's viewer in Phase 3 | Specified (#231) |
 
+The "Canvas style" column names each domain's notation. How a notation is drawn and edited is spec 3 "Canvas behaviour": `system_dynamics` and `agent` there from M23a (#538); `physical` and `multibody` gain theirs with M25, and until then a model of either opens in the interface as the read-only outline, never as another domain's diagram.
+
 Each adapter follows the spec 1 contract (`capabilities`, `validate`, `translate`, `run`, `collect`) with its five methods unchanged. A model holds data only: no adapter takes Python, Modelica or XML text from a model file, and each writes its engine's input inside `engine/`. In-process engines may be imported because their licences are recorded in `docs/DECISIONS.md` (spec 1 "Engine licence rule", F4).
 
 **Names in an engine's input.** An adapter never writes a component id as an engine name. It writes `c_<id>` in the generated Modelica, XMILE or MJCF, and maps each name back to its id when it collects. A user's id therefore cannot collide with a name the engine gives a meaning: Modelica keywords (`der`, `end`, `model`, `connect`), XMILE built-ins, which XMILE matches without regard to case (`dt`, `starttime`, `stoptime`, function names), or MuJoCo's own body `world`. Each adapter's tests build a model whose ids are those words and check that it runs. Sources: `spec-5-mesa.md`, `spec-5-pysd.md`, `spec-5-fmpy.md`, `spec-5-openmodelica-fmu.md`, `spec-5-chrono.md`, `spec-5-mujoco.md`.
@@ -40,7 +42,7 @@ Additions the adapters need outside the five methods (Specified, #234 items 1 to
 
 ## Model file for the new domains
 
-Format 0.17, the next free minor format version after M19's and M20's (#234; #437), additive: a file of an older version loads unchanged, and a file of an older minor that names one of these domains is E100 at `domain`. Every rule of spec 1 holds unless this section says otherwise: identifiers, parameters and `$param`, quantities, unknown keys, `ui`, `run`.
+Format 0.17, the next free minor format version after M19's and M20's (#234; #437), additive: a file of an older version loads unchanged, and a file of an older minor that names one of these domains is E100 at `domain`. Every rule of spec 1 holds unless this section says otherwise: identifiers, parameters and `$param`, quantities, unknown keys, `ui`, `run`. The links of these domains stay where this section puts them, in settings and expressions; the Canvas draws them from there and stores no link of its own (spec 3 "Canvas behaviour", Single source).
 
 | Key | `agent` | `system_dynamics` | `physical` | `multibody` |
 | --- | --- | --- | --- | --- |
@@ -307,9 +309,13 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 | Every new adapter runs on the `remote` target; FMUs are built where the run is created | each adapter's milestone (M23, M25), after M22 | agent |
 | The bundled engines of spec 5 run under WSL 2, and OpenModelica installs there with the documented steps | M27 | agent or owner |
 | Every new feature has its `/v1` route and MCP tool with a parity test; new component types need no new tools | M28 | agent |
-| Agent walkthroughs in the student and business-analyst roles (C1) build and run one model of each new domain | M29 | agent |
+| Agent walkthroughs in the student and business-analyst roles (C1) build and run one model of each new domain: on the Canvas for a domain spec 3 gives a notation, and through an assistant for one shown read-only | M29 | agent |
 
 ## Changes in this version
+
+2026-12-17, version 0.13, the Canvas of the new domains (#538; `docs/decisions/2026-12-17-canvas-notations.md`):
+
+- "New engine adapters" points the "Canvas style" column to spec 3, and says a domain without a notation opens read-only; "Model file for the new domains" says the Canvas draws these domains' links from their settings and expressions and stores none; the M29 walkthrough row says where each domain's model is built.
 
 2026-12-15, version 0.12, M23 (#444):
 
