@@ -286,7 +286,7 @@ Notes.
 | Action | Pointer | Edits sent (one batch) |
 | --- | --- | --- |
 | Add a population | Drag from the palette | `add_component` `{type: "population", params: {}, ui}`. E122 shows for `count`, `states` and `initial` until filled |
-| Add a state | "Add state" on the container, or the State tool then a click inside it | `set_setting` `/states/-` with `state_<n>`, and `set_ui` adding `states.<name>` |
+| Add a state | "Add state" on the container, or the State tool then a click inside it | `set_setting` with `state_<n>`: at `/states` with the whole list for the first state, since a population added with `{}` holds no `states` and a path's parent must exist; at `/states/-` after. And `set_ui` with the whole `ui`, `states.<name>` added |
 | Add a transition | Drag from one state to another in the same population; or click one then the other | `add_component` `{type: "transition", params: {"population": "people", "from": "susceptible", "to": "infected"}}`. The side panel opens on `rate` |
 | Move a transition's end | Drag the end to another state; or the picker | `set_setting` `/from` or `/to` |
 | Set the contact state | Drag from a state to the transition's label; or the picker | `set_setting` `/contact` |
@@ -303,9 +303,11 @@ Notes.
 
 ### No format change is needed
 
-Everything above uses `add_component`, `remove_component`, `rename_component`, `set_setting`, `remove_setting`, `set_ui` and `set_label`, on format 0.18 as it is. Spec 1 gains one informative paragraph that records the `ui` keys the Canvas writes, so a second client (an assistant placing nodes) writes the same ones. `ui` keys are unchecked by design, so this is documentation, not a format minor.
+Everything on the canvas uses `add_component`, `remove_component`, `rename_component`, `set_setting`, `remove_setting`, `set_ui` and `set_label`, on format 0.18 as it is. `set_ui` replaces a component's `ui` whole, so the interface always sends the whole object. Spec 1 gains one informative paragraph that records the `ui` keys the Canvas writes, so a second client (an assistant placing nodes) writes the same ones. `ui` keys are unchecked by design, so this is documentation, not a format minor.
 
-Three additive `/v1` changes would each make something better. None is needed to close #538. The first is adopted for M23a, the second is planned for M28, and the third is answered by making a clash a load error (decisions 5, 4 and 8):
+One additive `/v1` change is needed, and the review of PR #620 found it: `set_experiment` takes `time_step` (and `remove_experiment_field` names it), from M23a. Today `set_experiment` refuses the field (E184), so the Experiment screen of step 5 could not set it. With it, a new experiment in a stepped domain takes only `length` from the defaults, with no `warmup` and no `replications`, which `system_dynamics` refuses (E100). The Parameters panel also gains a unit field, which needs no `/v1` change (`set_parameter` takes `unit`, #530).
+
+Three more additive `/v1` changes would each make something better. None is needed to close #538. The first is adopted for M23a, the second is planned for M28, and the third is answered by making a clash a load error (decisions 5, 4 and 8):
 
 1. `set_path` reaching `/time_unit` in a `system_dynamics` model. Without it, the time unit can only be shown, since no screen writes a whole model.
 2. An edit that renames an entry of a list setting and what names it (a state), so MCP and the interface share one renamer.
@@ -362,7 +364,7 @@ Two things do change for these domains, both by owner design choices already on 
   - Selection must not rebuild the graph. Selection stays React Flow's own state, as now.
   - Layout. Computed once per model for the nodes without a place; never on selection or pan. It is a pure function of the graph.
 - **`onlyRenderVisibleElements` stays on** for every notation. Container nodes work with it.
-- **Measured per notation.** `ui/perf/canvas.perf.ts` takes the model to write. Each drawn domain adds a 200-component model: for `system_dynamics`, 67 stocks in a line with 67 flows and 66 auxiliaries that each read two stocks; for `agent`, 10 populations of 5 states with 150 transitions. Same 12 selections, same measure. The numbers go in a research note. They are baselines until targets are set (#206), as M9's is.
+- **Measured per notation.** `ui/perf/canvas.perf.ts` takes the model to write. Each drawn domain adds a 200-component model: for `system_dynamics`, 67 stocks in a line with 67 flows and 66 auxiliaries that each read two stocks; for `agent`, 10 populations of 6 states with 190 transitions (states are not components, so 200 in all). Same 12 selections, same measure. The numbers go in a research note. They are baselines until targets are set (#206), as M9's is.
 - **The bundle.** Notations are split by route, so a process user does not load the stock-and-flow renderers. The interface's JavaScript was 1,283 kB at M9, and M21 already splits the charts.
 
 ## Accessibility
@@ -453,13 +455,15 @@ Acceptance checks, in the guide's style. Each is a row for spec 3's "Acceptance 
 **Step 5. Fields and screens.**
 - A setting of kind `expression` has a field that shows the service's issues for it (E403, E404, E405) and inserts a name chosen from a list of the model's stocks, flows, auxiliaries and parameters.
 - A reference setting the schema marks `nullable` offers "Outside the model" and writes `null`.
+- `set_experiment` takes `time_step`; a new experiment in a stepped domain starts with no `warmup` and no `replications` (a request test and a compat test).
 - The Experiment screen sets `time_step` and `record_interval` for a stepped domain, and does not offer `replications` or `warmup` for a deterministic one; each field shows the service's issue (E170, E401, E407).
+- The Parameters panel's unit field writes and clears a `quantity` parameter's `unit`.
 - "New empty project" offers every domain the registry draws.
 - Results shows a run of each spec 5 template: its key numbers and its time series.
 
 **Step 6. Stock-and-flow notation.**
 - The Drug infusion template opens as three stocks, two flows with pipes between the stocks they name, and the information links its expressions give.
-- From an empty `system_dynamics` project, the template's model is built by pointer; the saved model equals `templates/drug_infusion/model.json` except `ui` (`ui/e2e/stockflow.spec.ts`).
+- From an empty `system_dynamics` project, the template's model is built by pointer; the saved model equals `templates/drug_infusion/model.json` except `ui`, `format_version` and `meta.description` (`ui/e2e/stockflow.spec.ts`).
 - A flow from empty canvas to a stock saves `"from": null` and draws a cloud; dragging the end onto a stock saves that stock's id.
 - Renaming a stock on the canvas changes every flow and expression that names it, by one `rename_component`.
 - `benchmarks/spec_5/sir_system_dynamics/model.json`, which holds no `ui`, opens with no two nodes overlapping.
@@ -467,7 +471,7 @@ Acceptance checks, in the guide's style. Each is a row for spec 3's "Acceptance 
 
 **Step 7. Agents notation.**
 - The Epidemic among people template opens as one population holding three states, two transitions between them, and the contact line from `infected` to `infection`.
-- From an empty `agent` project, the template's model is built by pointer; the saved model equals `templates/epidemic_agents/model.json` except `ui` (`ui/e2e/agents.spec.ts`).
+- From an empty `agent` project, the template's model is built by pointer; the saved model equals `templates/epidemic_agents/model.json` except `ui`, `format_version` and `meta.description` (`ui/e2e/agents.spec.ts`).
 - Renaming a state is one undo step, and the model then validates with no new issue.
 - Removing a state removes the transitions from and to it, after the confirmation lists them.
 - A transition cannot be drawn between states of two populations.

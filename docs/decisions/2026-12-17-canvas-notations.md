@@ -56,8 +56,15 @@ per domain and a read-only outline for a domain without one, and asks eight ques
   column, and the M29 walkthrough row.
 - `docs/design/canvas-redesign.md` holds the design, the survey and the phased plan.
 - Nothing changes for a `process` or `optimization` model. No model format version
-  changes. The `/v1` changes are additive: `/time_unit` for `set_path` (M23a) and the
-  state rename edit (M28).
+  changes. The `/v1` changes are additive: `time_step` for `set_experiment` and
+  `remove_experiment_field`, with a new experiment of a stepped domain starting without
+  `warmup` or `replications` (M23a; review of PR #620), `/time_unit` for `set_path`
+  (M23a) and the state rename edit (M28).
+- From the review of PR #620: the Parameters panel gains a unit field (no `/v1` change;
+  `set_parameter` takes `unit`, #530); the two build-by-pointer rows compare the saved
+  model without `ui`, `format_version` and `meta.description`; `set_ui` replaces `ui`
+  whole, so the interface sends the whole object; the first state of a population writes
+  `/states` whole; Run on an empty stepped model is held back by the interface.
 - Left for their own decisions: a drawing of a chain; the `physical` and `multibody`
   notations (M25); block diagrams and fault trees (M24); grouping and sub-models.
 - The version numbers above are re-sequenced when the pull request merges.
