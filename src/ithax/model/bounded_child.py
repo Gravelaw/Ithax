@@ -114,6 +114,10 @@ def limit_self(memory_bytes: int, cpu_seconds: int) -> None:
         inherited = resource.getrlimit(kind)[1]
         if inherited != resource.RLIM_INFINITY:
             soft, hard = min(soft, inherited), min(hard, inherited)
+        if kind == resource.RLIMIT_CPU and soft >= hard > 1:
+            # A second under the hard limit, so the end is SIGXCPU, the time refusal, and not
+            # a bare SIGKILL (sixth review of PR #539).
+            soft = hard - 1
         resource.setrlimit(kind, (soft, hard))
     if sys.platform.startswith("linux"):
         parent = os.getppid()

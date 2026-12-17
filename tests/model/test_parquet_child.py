@@ -10,6 +10,7 @@ that reads through the child runs it as a real, fresh process.
 import io
 import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 import numpy
@@ -21,6 +22,7 @@ from hypothesis import strategies as st
 
 from ithax.model import data_files, parquet_child
 from ithax.model.data_files import UnreadableData, read_parquet_bounded, read_table
+from ithax.strict_json import json_text
 
 
 def parquet(table: pa.Table, **options: object) -> bytes:
@@ -314,8 +316,27 @@ def test_a_wide_file_s_preview_keeps_the_line_within_its_bound() -> None:
     read = read_parquet_bounded(parquet(table, compression="zstd"))
     assert (read.records, len(read.columns)) == (10, width)
     assert len(read.preview) == data_files.PREVIEW_CELLS // width
-    text = sum(len(str(cell).encode()) for row in read.preview for cell in row)
-    assert 0 < text <= data_files.PREVIEW_TEXT_BYTES
+    assert 0 < json_bytes(read.preview) <= data_files.PREVIEW_TEXT_BYTES
+
+
+def json_bytes(preview: Sequence[Sequence[data_files.Cell]]) -> int:
+    """What the preview's text takes in the child's line, as JSON writes it."""
+    return sum(
+        len(json_text(cell, compact=True).encode()) - 2
+        for row in preview
+        for cell in row
+        if isinstance(cell, str)
+    )
+
+
+def test_control_characters_keep_the_preview_within_its_bound() -> None:
+    # Review r539f: a control character is six bytes in JSON (\uXXXX), not four; such a
+    # preview took 11.44 MiB and a file whose names fit was refused as too wide.
+    width = 10_000
+    rows: list[list[data_files.Cell]] = [["\x01" * 300] * width] * 10
+    preview = parquet_child._preview(rows, width)
+    assert len(preview) == 10
+    assert 0 < json_bytes(preview) <= data_files.PREVIEW_TEXT_BYTES
 
 
 def test_a_narrow_preview_keeps_its_records_and_its_characters() -> None:

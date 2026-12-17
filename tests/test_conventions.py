@@ -1741,22 +1741,33 @@ def test_the_interface_offers_a_re_read_only_below_the_service_s_file_limit() ->
 # set in one place (fourth review of PR #539, rule 8): ``ithax.model.bounded_child``. Any other
 # module under ``src/ithax/model`` that starts a process or sets a resource limit is listed.
 CHILD_HELPER = "bounded_child.py"
-CHILD_MARKERS = re.compile(
-    r"\b(subprocess|create_subprocess_\w+|multiprocessing|ProcessPoolExecutor|Popen"
-    r"|resource\.setrlimit|RLIMIT_\w+"
-    r"|os\.(fork|forkpty|system|popen|posix_spawnp?|spawn\w*|exec\w*)"
-    r"|pty\.(fork|spawn)"
-    r"|from\s+(os|pty)\s+import\b.*\b(fork\w*|system|popen|posix_spawnp?|spawn\w*|exec\w*))\b"
+_STARTING = (
+    r"fork|forkpty|system|popen|posix_spawnp?"
+    r"|exec(l|le|lp|lpe|v|ve|vp|vpe)|spawn(l|le|lp|lpe|v|ve|vp|vpe)"
 )
+CHILD_MARKERS = re.compile(
+    r"\b(subprocess|create_subprocess_(exec|shell)|subprocess_(exec|shell)|multiprocessing"
+    r"|ProcessPoolExecutor|Popen|resource\.setrlimit|RLIMIT_\w+"
+    rf"|os\.({_STARTING})|pty\.(fork|spawn))\b"
+)
+#: A name imported from ``os`` or ``pty`` that starts a process.
+CHILD_IMPORTS = re.compile(rf"^({_STARTING}|spawn)$")
 
 
 def child_starters(source: str) -> list[int]:
-    """The lines of ``source`` that start a process or set a resource limit."""
-    return [
+    """The lines of ``source`` that start a process or set a resource limit: a use the
+    pattern names, or an import of such a name from ``os`` or ``pty``, on however many
+    lines it is written (sixth review of PR #539)."""
+    lines = {
         number
         for number, line in enumerate(source.splitlines(), start=1)
         if CHILD_MARKERS.search(line.split("#", 1)[0])
-    ]
+    }
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.ImportFrom) and node.module in ("os", "pty"):
+            if any(CHILD_IMPORTS.match(alias.name) for alias in node.names):
+                lines.add(node.lineno)
+    return sorted(lines)
 
 
 def test_only_the_bounded_child_helper_starts_a_decoding_process() -> None:
@@ -1793,4 +1804,8 @@ def test_child_starters_finds_each_form() -> None:
         "from os import execv, getpid",
     ):
         assert child_starters(f"{start}\n") == [1], start
+    assert child_starters("from os import (\n    getpid,\n    system,\n)\n") == [1]
+    assert child_starters("await loop.subprocess_exec(factory, *argv)\n") == [1]
+    assert child_starters("await loop.subprocess_shell(factory, command)\n") == [1]
     assert child_starters("os.getpid()\nos.environ\nfrom os import path\n") == []
+    assert child_starters("sys.executable\nsys.exec_prefix\nos.execute_later\n") == []

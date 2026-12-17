@@ -123,3 +123,12 @@ repro scripts kept with the session, not in the repository.
 - **Inherited limits, other platforms.** A hard limit inherited below the child's is kept
   rather than raised (raising it failed every import), and where there are no process groups
   (Windows) the child itself is ended.
+
+### Sixth review (r539f, 2026-12-17): the preview as JSON writes it, and SIGXCPU
+
+- The preview's text budget counts six bytes a character, a control character's `\uXXXX`
+  escape: at four, such a preview took 11.44 MiB, and a file whose names fit was refused as
+  too wide. The test now measures the text as the line writes it.
+- Under an inherited hard processor limit, the soft limit is a second below it, so the child
+  is ended by `SIGXCPU`, the time refusal, and not a bare `SIGKILL`, which read as "cannot
+  be read".

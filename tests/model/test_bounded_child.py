@@ -115,12 +115,10 @@ def test_an_inherited_hard_limit_below_the_child_s_is_kept(
     monkeypatch.setattr(resource, "setrlimit", lambda kind, limits: calls.append((kind, limits)))
     monkeypatch.setattr(resource, "getrlimit", lambda _kind: (0, 50))
     limit_self(2**31, 70)
-    assert calls == [(resource.RLIMIT_DATA, (50, 50)), (resource.RLIMIT_CPU, (50, 50))]
+    assert calls == [(resource.RLIMIT_DATA, (50, 50)), (resource.RLIMIT_CPU, (49, 50))]
 
 
 def test_an_inherited_hard_limit_does_not_stop_a_real_child() -> None:
-    import resource
-
     low = (
         "import resource\n"
         "resource.setrlimit(resource.RLIMIT_CPU, (100, 100))\n"
@@ -131,8 +129,22 @@ def test_an_inherited_hard_limit_does_not_stop_a_real_child() -> None:
     done = subprocess.run(
         [sys.executable, "-c", low], capture_output=True, text=True, timeout=30, check=True
     )
-    assert done.stdout.strip() == "(100, 100)"
-    assert resource.RLIMIT_DATA  # the data limit is set the same way
+    assert done.stdout.strip() == "(99, 100)"
+
+
+def test_under_an_inherited_processor_limit_the_child_ends_as_out_of_time() -> None:
+    # Review r539f: with soft equal to an inherited hard limit, Linux sent SIGKILL, read as
+    # "cannot be read"; a second under it, the child gets SIGXCPU, the time refusal.
+    busy = (
+        "import resource\n"
+        "resource.setrlimit(resource.RLIMIT_CPU, (2, 2))\n"
+        "from ithax.model.bounded_child import limit_self\n"
+        "limit_self(2**40, 1000)\n"
+        "while True:  # bound: RLIMIT_CPU ends it\n"
+        "    pass\n"
+    )
+    done = subprocess.run([sys.executable, "-c", busy], timeout=30, check=False)
+    assert done.returncode == -signal.SIGXCPU
 
 
 def test_the_processor_limit_is_every_thread_busy_for_the_wall_limit() -> None:

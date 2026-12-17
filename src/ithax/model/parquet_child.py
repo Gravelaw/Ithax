@@ -55,8 +55,9 @@ TOO_WIDE = {
     "message": "The file has too many columns, or names too long, to import.",
     "hint": "Import only the columns the model needs.",
 }
-#: The most a character of a preview cell takes in the line: four bytes of UTF-8.
-_CHARACTER_BYTES = 4
+#: The most a character of a preview cell takes in the line: a control character's JSON
+#: escape, ``\uXXXX`` (sixth review of PR #539; four bytes of UTF-8 otherwise).
+_CHARACTER_BYTES = 6
 
 
 def _cut(cell: Cell, characters: int) -> Cell:
