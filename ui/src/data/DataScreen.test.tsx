@@ -323,9 +323,15 @@ describe("files", () => {
     expect(bar).toHaveAttribute("value", "0");
     act(() => progress(13, 26));
     expect(bar).toHaveAttribute("value", "13");
-    expect(screen.getByText("50%")).toBeVisible();
-    // One status while it sends, as "Waiting for the service…" was; the share is not in it.
-    expect(screen.getByText(/^Sending times\.csv$/)).toHaveAttribute("role", "status");
+    const share = screen.getByText("50%");
+    expect(share).toBeVisible();
+    // One status while it sends, as "Waiting for the service…" was; the share is not in it,
+    // nor inside it, or each step would be announced (review of PR 543).
+    const sending = screen
+      .getAllByRole("status")
+      .filter((status) => status.textContent?.startsWith("Sending"));
+    expect(sending.map((status) => status.textContent)).toEqual(["Sending times.csv"]);
+    expect(share.closest('[role="status"]')).toBeNull();
     act(() => progress(26, 26));
     expect(screen.queryByRole("progressbar")).toBeNull();
     expect(screen.getByText("Reading times.csv…")).toBeVisible();
