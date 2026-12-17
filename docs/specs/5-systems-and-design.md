@@ -280,8 +280,7 @@ Expected values are closed forms computed by `docs/research/spec-5-trials/benchm
 Done on 2026-11-16 and 2026-11-17 (#104); each item has a note under `docs/research/spec-5-*.md` with Question, Finding, Sources, Decision and Tested. The CI trials (#228), the CVODE FMU's contents (#277), XMILE through PySD (#278) and the bundled and transitive licences (#279) are done. Still to do, each before its milestone:
 
 - **M19:** a published worked example of the age-replacement cost rate (#239).
-- **M24:** the calculators' home in a project (#234, item 6).
-- **M26:** where studies and surrogates live, and their routes (#234, item 6).
+- **M24 and M26:** nothing is left of #234's item 6. The calculators' home in a project, and where studies and surrogates live with their routes, were decided on #430 on 2026-12-06 (`docs/decisions/2026-12-06-studies-surrogates-calculators.md`).
 - **Phase 3:** MUMPS and METIS at OpenSim's own versions (#279); the legal checks of JuPedSim's GPL CGAL code and of HEART, RULA and REBA's tables, whose primary sources are not yet read (#237, #238); Project Chrono 10.0.0 with a body of physical inertia, if vehicles or contacts need it (#231).
 
 ## Owner decisions
@@ -321,7 +320,7 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 
 2026-12-17, version 0.13, replan (spec drift):
 
-- #234's item 6 is no longer Proposed: the judge decided it on #430 on 2026-12-06 (studies as an experiment's `study` object and one run; surrogates as `surrogates/<id>.json` with their routes; calculators stateless at `POST /v1/calculators/{kind}`), and the record is `docs/decisions/2026-12-06-studies-surrogates-calculators.md`. The warning, "People in models" (d), "Reliability and maintenance", "Design studies", "Surrogate models" and "Service and MCP" say so, and "Service and MCP" lists the routes and tools. The 2026-11-18 entry below is history.
+- #234's item 6 is no longer Proposed: the judge decided it on #430 on 2026-12-06 (studies as an experiment's `study` object and one run; surrogates as `surrogates/<id>.json` with their routes; calculators stateless at `POST /v1/calculators/{kind}`), and the record is `docs/decisions/2026-12-06-studies-surrogates-calculators.md`. The warning, "People in models" (d), "Reliability and maintenance", "Design studies", "Surrogate models" and "Service and MCP" say so, and "Service and MCP" lists the routes and tools; "Research before building" no longer lists the item as to do. The record is added by PR #550, which merges before this change. The 2026-11-18 entry below is history.
 - The warning names this version, where it said 0.3. The two M26 acceptance rows no longer wait on #234; the study row is split, since M26 is built before M25 (replan of 2026-12-17): a process model and a system dynamics model at M26, a physical model at M25; the surrogate row is checked by the agent on a capped container, with the owner's low-tier check listed and not gated.
 
 2026-12-15, version 0.12, M23 (#444):
