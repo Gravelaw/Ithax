@@ -84,7 +84,7 @@ Readings:
 ## Consequences
 
 - Spec 0 version 0.6: principle 7; the cognitive-load measure.
-- Spec 3 version 1.33: "Words, starting state and layout"; "The answer first"; the Run
+- Spec 3 version 1.34: "Words, starting state and layout"; "The answer first"; the Run
   monitor's times; the "Your numbers" sheet, date and time columns and "Connect an
   assistant" under "Screens"; ten acceptance rows.
 - Spec 4 version 1.17: "Learn and Build modes" (Run it, Before and after, The setting a
