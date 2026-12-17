@@ -314,3 +314,15 @@
 .screen-list .add-row {
   flex-direction: column;
 }
+
+/* A file being sent to the service: its progress and share (issue 117). */
+.sending {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.sending progress {
+  inline-size: 12rem;
+  accent-color: var(--color-accent);
+}
