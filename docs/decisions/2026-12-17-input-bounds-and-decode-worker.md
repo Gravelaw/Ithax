@@ -25,8 +25,14 @@ review measured, at `main` d1e7332:
 ## Decision
 
 1. **A decode worker.** Every third-party decoder of outside input runs in a short-lived
-   child process with an address-space limit and a deadline, in its own process group,
-   handing back checked plain data. Its death or a breached limit is one refused request
+   child process. The worker is `ithax.model.bounded_child.run_child` with its
+   `ChildLimits`, the helper PR #539 builds and measures for pyarrow
+   (`docs/decisions/2026-12-15-parquet-in-a-child-process.md`); M23h generalises it to
+   openpyxl, run tables and PySD and writes no second helper. It limits its data segment
+   (`RLIMIT_DATA`, not `RLIMIT_AS`, which #539 measured and rejected), has a wall limit and
+   a processor limit derived from it, runs in its own session, and hands back plain data
+   in a protocol the parent checks: one JSON line, then fixed-width float64 values, both
+   capped. Its death or a breached limit is one refused request
    with an existing issue code (E189, E185 or E190 by the caller), never the end of the
    service. Outside input is an uploaded file, a project folder from elsewhere with its
    run folders, and what a remote host sends back.
@@ -34,8 +40,7 @@ review measured, at `main` d1e7332:
    under the run's limits, for every target. The service reads only `manifest.json`,
    `summary.json` and bounded tables.
 3. **Scanned, not only kept.** The `.xlsx` reader counts every row and cell it is handed
-   against the import's limits, and refuses a row far wider than the header before
-   converting it.
+   against the import's limits, the cells beyond the header among them.
 4. **Run tables are read under a limit.** The footer is read first; a table over the row
    or size limit is refused (404, E185) before a row is decoded. Paging and a thinned time
    series come with M25a.
@@ -59,11 +64,20 @@ client can see; it is taken because that read could end the service.
 - Spec 1 version 1.46: "Division of labour" (where `translate` and `collect` run); "Run
   folder and results" (a run folder as outside input, footer first); a `data` column's
   decode; the E189 row; one acceptance row tagged M23h.
-- The proposed numbers: 2 GiB of address space above the start and a 60 s deadline for a
-  decode; 8 MiB for a model and its request, 1 MiB for other bodies; 2,000,000 rows and
+- The decode worker's numbers are #539's measured ones: a 4 GiB data segment with Arrow's
+  system allocator and 2 threads; 300 s of wall time; processor time of (threads + 1) ×
+  wall + 10 s; an answer line of at most 16 MiB and a whole answer of at most 16 MiB +
+  8 × `MAX_CELLS`; a preview of at most 100,000 cells and 8 MiB of text. M23h measures
+  openpyxl and PySD the same way and sets theirs.
+- The proposed numbers: 8 MiB for a model, its request and an edit batch, 1 MiB for other
+  bodies; 2,000,000 rows and
   256 MiB uncompressed for a run table; 1,000 events in a listener's queue; 8 MiB for
   `service.log`. M23h's research note replaces each with a measured one, in the spec.
-- PR #539 (Parquet import, #117) lands through the decode worker, or after it.
+- The order: PR #539 (Parquet import, #117) merges first, in M21, with pyarrow in its own
+  bounded child, `run_child`. M23h's decode worker is that helper, extended to openpyxl, a
+  run's tables and PySD; its limits start from #539's measured ones.
+- An `.xlsx` row is refused only for a cell beyond the header that holds a value, as now;
+  empty cells there are counted as scanned (review of PR #622).
 - Not in the specs, because they are code structure or process: the domain plug-in seam,
   the `SteppedAdapter` base, one JSON reader for duplicate keys, lazy imports at service
   start, the dependency audit job, the CI speed plan and the `ruff` target version. The
