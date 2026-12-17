@@ -509,6 +509,82 @@ describe("other models and states", () => {
 
 describe("the run count (issue 111)", () => {
   const SYSTEM = { cores: 8, memory: 16 * 1024 ** 3, graphics: [], tier: "mid", workers: 4 };
+  /** The summary of a run of the screen's experiment: 8 h, no warm-up. */
+  const eightHours = (change: Record<string, unknown> = {}) => ({
+    summary: { ...lineSummary(), length: 28_800, warmup: 0, ...change },
+    findings: [],
+    issues: [],
+  });
+  const HUNDRED_SECONDS = { started: "2026-11-08T10:00:00Z", ended: "2026-11-08T10:01:40Z" };
+
+  it("takes the pace from the last run that was not a search, at the same length", async () => {
+    // Review r635a: a newer search run was taken over an earlier plain run.
+    const { fake, toolbar, user } = renderScreen();
+    fake
+      .answer("GET /v1/system", SYSTEM)
+      .answer(`GET /v1/projects/${PID}/runs`, [
+        aRun(HUNDRED_SECONDS),
+        aRun({ run_id: "SEARCH", started: "2026-11-09T10:00:00Z", ended: "2026-11-09T11:00:00Z" }),
+      ])
+      .answer(`GET /v1/runs/${RID}/summary`, eightHours())
+      .answer("GET /v1/runs/SEARCH/summary", eightHours({ search: {} }));
+    const runs = await screen.findByRole("region", { name: "Runs" });
+    expect(
+      await within(runs).findByText("About 1.67 min, at the pace of the last run."),
+    ).toBeVisible();
+    // Review r635a: at 80 h the 8 h run's pace no longer says how long a run takes.
+    await user.clear(box("Run length"));
+    await user.type(box("Run length"), "80{Enter}");
+    await settled(toolbar);
+    expect(
+      await within(runs).findByText(
+        "The run length or warm-up has changed since the last run: run once to see how long a run takes now.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("reads the pace again for another experiment", async () => {
+    const model = coffeeShop();
+    model.experiments?.push({ id: "long", length: "8 h", warmup: "0 s", replications: 30 });
+    const { fake, user } = renderScreen(model);
+    fake
+      .answer("GET /v1/system", SYSTEM)
+      .answer(`GET /v1/projects/${PID}/runs`, [aRun(HUNDRED_SECONDS)])
+      .answer(`GET /v1/runs/${RID}/summary`, eightHours());
+    const runs = await screen.findByRole("region", { name: "Runs" });
+    expect(await within(runs).findByText(/^About 1.67 min/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "long" }));
+    expect(
+      await within(screen.getByRole("region", { name: "Runs" })).findByText(
+        "Run once to see how long a run takes here.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("says how sure a search's count and time are", async () => {
+    const model = coffeeShop();
+    model.parameters = { tills: { value: 1, type: "integer", min: 1, max: 5 } };
+    model.experiments = [
+      {
+        id: "base",
+        length: "8 h",
+        warmup: "0 s",
+        replications: 30,
+        search: { variables: ["tills"], indifference_zone: 1 },
+      },
+    ];
+    const { fake } = renderScreen(model);
+    fake
+      .answer("GET /v1/system", SYSTEM)
+      .answer(`GET /v1/projects/${PID}/runs`, [aRun(HUNDRED_SECONDS)])
+      .answer(`GET /v1/runs/${RID}/summary`, eightHours());
+    const runs = await screen.findByRole("region", { name: "Runs" });
+    // 5 × 10 + 2 × 30 = 110 runs at 100 × 4 ÷ 30 s each on 4 workers: 366.7 s.
+    expect(await within(runs).findByText(/= at least 110 runs, up to 4 at a time$/)).toBeVisible();
+    expect(
+      await within(runs).findByText("At least about 6.11 min, at the pace of the last run."),
+    ).toBeVisible();
+  });
 
   it("says the runs asked for and asks for a first run before saying how long", async () => {
     const { fake } = renderScreen();
@@ -528,7 +604,7 @@ describe("the run count (issue 111)", () => {
       .answer(`GET /v1/projects/${PID}/runs`, [
         aRun({ started: "2026-11-08T10:00:00Z", ended: "2026-11-08T10:01:40Z" }),
       ])
-      .answer(`GET /v1/runs/${RID}/summary`, { summary: lineSummary(), findings: [], issues: [] });
+      .answer(`GET /v1/runs/${RID}/summary`, eightHours());
     const runs = await screen.findByRole("region", { name: "Runs" });
     expect(
       await within(runs).findByText("About 1.67 min, at the pace of the last run."),

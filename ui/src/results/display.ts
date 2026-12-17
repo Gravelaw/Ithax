@@ -37,6 +37,19 @@ export function inUnit(si: number, unit: string): number | null {
   return Number.isFinite(shown) ? shown : null;
 }
 
+/**
+ * Seconds of a time as the model file writes it, a number and a Phase 1 time unit
+ * ("210 h", "0 s"), or `null` for anything else.
+ */
+export function timeSeconds(value: unknown): number | null {
+  if (typeof value !== "string") return null;
+  const found = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*([a-z]+)\s*$/.exec(value);
+  if (found === null) return null;
+  const size = own<number>(SECONDS, found[2] ?? "");
+  const seconds = size === undefined ? Number.NaN : Number(found[1]) * size;
+  return Number.isFinite(seconds) ? seconds : null;
+}
+
 const FRACTIONS = [".utilization", ".availability", ".scheduled_fraction"];
 
 /** Shown for a mean or half-width that `summary.json` gives as `null` (undefined). */

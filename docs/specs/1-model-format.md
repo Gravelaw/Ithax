@@ -1,6 +1,6 @@
 # Spec 1: Model Format and Engine Contract
 
-> Version 1.45 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.46 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 A model is one JSON file that passes a published schema. Every engine is a plugin that implements the same five functions. The interface, the engines and any AI assistant all work through these two contracts.
 
@@ -428,7 +428,7 @@ Results are stored in SI units with the unit named. The interface chooses displa
 ```json
 {"model": "Coffee shop", "experiment": "base", "fidelity": "standard",
  "fidelity_label": "Standard: 30 replications of 210 h, 95% confidence",
- "replications": 30, "confidence": 0.95,
+ "replications": 30, "confidence": 0.95, "length": 756000.0, "warmup": 36000.0,
  "scenarios": {
    "default": {
      "set": {},
@@ -447,6 +447,7 @@ Results are stored in SI units with the unit named. The interface chooses displa
 How the experiment manager fills `summary.json` for a process run (AKS-102, proposed default, owner to confirm):
 
 - **Metrics.** Each scenario's `metrics` holds every metric of the `replications` table, in its row order, as `{mean, half_width, unit, n}`: the mean and half-width across replications of spec 2 "Statistic definitions", the table's `unit`, and `n`, the number of replication values they are over (a NaN value is left out, spec 2). An undefined `mean` or `half_width` is `null`, since JSON has no NaN.
+- **Length.** `length` and `warmup` are the experiment's run length and warm-up in seconds, as the run used them, so the interface can tell whether a later experiment runs as long before it takes the run's pace for an estimate (spec 3 "Screens" 4; #111).
 - **Scenarios.** `scenarios` follows the experiment's scenario order. A scenario's `set` gives each parameter value in SI units: a `quantity` parameter as seconds.
 - **Differences.** `differences` holds the paired scenario differences of spec 2 "Between scenarios": one entry for each pair of scenarios, in the experiment's order (the first with the second, the first with the third and so on, then the second with the third), written `{"scenario": <later id>, "against": <earlier id>, "metrics": {<metric>: {mean, half_width, unit, n, separated}}}`. Each difference is `scenario` minus `against`; `separated` is `true` when the interval excludes zero. With one scenario, `differences` is empty.
 - **Warnings.** `warnings` holds issue objects: the warnings found when the model was loaded (W200 to W204 and W500; AKS-103, owner to confirm), then the adapter's `validate` warnings, then those `collect` returned, then the manager's W210.
@@ -671,3 +672,4 @@ Complete these and record the findings, with sources, in a short note in the rep
 - 2026-12-15, chain runs (#444; spec 5 "Combining engines"; M23): "Run folder and results" adds a member's `chain_inputs` and a chain run's `chain` record to `manifest.json`, a chain run's `error` codes, and that a chain run holds its `worker.lock` as a run does (review of PR #519). Version 1.43.
 - 2026-12-15, a chain member's cancel (#444; M23, review of PR #525): the E188 row adds cancelling a chain's member, which is refused naming its chain run. Version 1.44.
 - 2026-12-15, an empty chain (#445; M23, review of PR #529): W204 covers a `chain` with no `models`, as a new chain project starts; the Canvas sentence holds for a process model, since the interface does not open a chain. Version 1.45.
+- 2026-12-17, a run's length in its summary (#111, M21; review of PR #635): "Run folder and results" adds `length` and `warmup`, in seconds, to a run's `summary.json`, after `confidence`, so the Experiment screen's estimate is taken only from a run of the same length and warm-up. Version 1.46.

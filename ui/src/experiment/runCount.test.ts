@@ -1,30 +1,40 @@
 /**
  * The run count's arithmetic against hand-worked cases (issue 111; research note
- * `docs/research/m21-run-count.md`).
+ * `docs/research/m21-run-count.md`), the search's from the rules of `ithax.runs.search`.
  */
 import { describe, expect, it } from "vitest";
-import type { Model } from "../api/types";
+import type { Experiment, Model, Summary } from "../api/types";
 import { coffeeShop } from "../test/fakeModel";
 import { aRun, lineSummary } from "../test/runs";
 import {
   countText,
   estimateSeconds,
-  lastFinished,
+  finishedNewestFirst,
   runCountOf,
-  searchCountOf,
+  type SearchPlan,
+  searchPlanOf,
+  searchQualifier,
   searchRuns,
   searchText,
   secondsPerRun,
   suggestsSearch,
+  timingOf,
 } from "./runCount";
 
-function withParameters(parameters: Model["parameters"]): Model {
-  return { ...coffeeShop(), parameters };
+function withParameters(parameters: Model["parameters"], change: Partial<Model> = {}): Model {
+  return { ...coffeeShop(), parameters, ...change };
 }
+
+/** The line's summary as a run of `length` and `warmup` seconds records it. */
+function timed(summary: Summary = lineSummary(), length = 360_000, warmup = 0): Summary {
+  return { ...summary, length, warmup };
+}
+
+const HUNDRED_HOURS = { length: 360_000, warmup: 0 };
 
 describe("runCountOf", () => {
   it("counts scenarios times repeat runs, one scenario when none is listed", () => {
-    expect(runCountOf({ id: "base", replications: 30 })).toEqual({
+    expect(runCountOf(coffeeShop(), { id: "base", replications: 30 })).toEqual({
       scenarios: 1,
       replications: 30,
       runs: 30,
@@ -37,76 +47,171 @@ describe("runCountOf", () => {
         { id: "b", set: {} },
       ],
     };
-    expect(runCountOf(two).runs).toBe(10);
+    expect(runCountOf(coffeeShop(), two).runs).toBe(10);
   });
 
   it("takes spec 1's default of 30 when the value is absent or not a count", () => {
-    expect(runCountOf({ id: "base" }).replications).toBe(30);
-    expect(runCountOf({ id: "base", replications: "lots" }).replications).toBe(30);
-    expect(runCountOf({ id: "base", replications: 1 }).replications).toBe(30);
+    const model = coffeeShop();
+    expect(runCountOf(model, { id: "base" }).replications).toBe(30);
+    expect(runCountOf(model, { id: "base", replications: "lots" }).replications).toBe(30);
+    expect(runCountOf(model, { id: "base", replications: 1 }).replications).toBe(30);
+  });
+
+  it("counts the five repeat runs a sketch runs", () => {
+    const sketch = { ...coffeeShop(), run: { target: "local", fidelity: "sketch" } };
+    expect(runCountOf(sketch, { id: "base", replications: 30 }).runs).toBe(5);
+    expect(runCountOf(sketch, { id: "base", replications: 3 }).runs).toBe(3);
   });
 });
 
-describe("searchCountOf", () => {
+describe("searchPlanOf, from the rules of ithax.runs.search", () => {
+  const integers = {
+    tills: { value: 1, type: "integer" as const, min: 1, max: 5 },
+    cooks: { value: 2, type: "integer" as const, min: 0, max: 10 },
+  };
+  const count = (model: Model, experiment: Experiment) => {
+    const plan = searchPlanOf(model, experiment);
+    return plan === null ? null : searchRuns(runCountOf(model, experiment), plan);
+  };
+
   it("is null without a search", () => {
-    expect(searchCountOf(coffeeShop(), { id: "base" })).toBeNull();
+    expect(searchPlanOf(coffeeShop(), { id: "base" })).toBeNull();
   });
 
-  it("multiplies each integer variable's settings, with spec 1's defaults", () => {
-    const model = withParameters({
-      tills: { value: 1, type: "integer", min: 1, max: 5 },
-      cooks: { value: 2, type: "integer", min: 0, max: 10 },
-    });
-    expect(searchCountOf(model, { id: "e", search: { objective: "o" } })).toEqual({
-      combinations: 55,
-      budget: 50,
+  it("runs every combination when they fit the budget, then confirms the top three", () => {
+    // Review r635a: tills 1..5 is 5 candidates × 10, then the baseline and 3 × 30: 170.
+    const model = withParameters(integers);
+    const experiment = { id: "e", search: { variables: ["tills"] } };
+    expect(searchPlanOf(model, experiment)).toEqual({
+      combinations: 5,
+      exhaustive: true,
+      candidates: 5,
       replications: 10,
+      confirmation: "top_three",
+      confirmed: 4,
     });
-    const listed = { id: "e", search: { variables: ["tills"], budget: 8, replications: 4 } };
-    expect(searchCountOf(model, listed)).toEqual({ combinations: 5, budget: 8, replications: 4 });
+    expect(count(model, experiment)).toBe(170);
   });
 
-  it("says a continuous range when a variable is not an integer", () => {
-    const model = withParameters({
-      tills: { value: 1, type: "integer", min: 1, max: 5 },
-      speed: { value: 1, type: "number", min: 0.5, max: 2 },
-    });
-    expect(searchCountOf(model, { id: "e", search: {} })?.combinations).toBeNull();
+  it("asks for at most the budget's candidates past it, with spec 1's defaults", () => {
+    // 55 combinations, over the budget of 50: 50 × 10 + 4 × 30 = 620.
+    const model = withParameters(integers);
+    const plan = searchPlanOf(model, { id: "e", search: { objective: "o" } });
+    expect(plan).toMatchObject({ combinations: 55, exhaustive: false, candidates: 50 });
+    expect(count(model, { id: "e", search: {} })).toBe(620);
+  });
+
+  it("says a continuous range when a variable is not an integer: at least 620 runs", () => {
+    // Review r635a: a continuous search with the defaults showed 530, and runs 620.
+    const model = withParameters({ speed: { value: 1, type: "number", min: 0.5, max: 2 } });
+    expect(searchPlanOf(model, { id: "e", search: {} })?.combinations).toBeNull();
+    expect(count(model, { id: "e", search: {} })).toBe(620);
+  });
+
+  it("confirms only the baseline of a single combination", () => {
+    const model = withParameters({ tills: { value: 1, type: "integer", min: 1, max: 1 } });
+    const experiment = { id: "e", replications: 2, search: { replications: 2 } };
+    expect(searchPlanOf(model, experiment)?.confirmed).toBe(1);
+    expect(count(model, experiment)).toBe(4);
+  });
+
+  it("confirms KN's choice with an indifference zone, no constraints and 2 to 500 settings", () => {
+    const model = withParameters(integers);
+    const experiment = { id: "e", search: { variables: ["tills"], indifference_zone: 1 } };
+    expect(searchPlanOf(model, experiment)).toMatchObject({ confirmation: "kn", confirmed: 2 });
+    expect(count(model, experiment)).toBe(5 * 10 + 2 * 30);
+    // Constraints, a sketch or more than 500 settings keep the top three.
+    const constrained = { ...model, constraints: [{ metric: "m", op: "<=", value: 1 }] };
+    expect(searchPlanOf(constrained, experiment)?.confirmation).toBe("top_three");
+    const sketch = { ...model, run: { target: "local", fidelity: "sketch" } };
+    expect(searchPlanOf(sketch, experiment)?.confirmation).toBe("top_three");
+    const wide = { id: "e", search: { indifference_zone: 1, budget: 501 } };
+    expect(
+      searchPlanOf(withParameters({ x: integers.tills, y: { ...integers.cooks, max: 200 } }), wide),
+    ).toMatchObject({ candidates: 501, confirmation: "top_three" });
+  });
+
+  it("confirms the baseline and up to 20 of a front of several objectives", () => {
+    const model = withParameters(integers);
+    const experiment = { id: "e", search: { objectives: ["a", "b"] } };
+    expect(searchPlanOf(model, experiment)).toMatchObject({ confirmation: "front", confirmed: 21 });
+    expect(count(model, experiment)).toBe(50 * 10 + 21 * 30);
+  });
+
+  it("runs a sketch's search with five repeat runs a stage", () => {
+    const model = withParameters(integers, { run: { target: "local", fidelity: "sketch" } });
+    // 5 candidates × 5, then 4 × 5.
+    expect(count(model, { id: "e", search: { variables: ["tills"] } })).toBe(45);
+  });
+
+  it("searches each scenario on its own", () => {
+    const model = withParameters(integers);
+    const experiment = {
+      id: "e",
+      scenarios: [
+        { id: "a", set: {} },
+        { id: "b", set: {} },
+      ],
+      search: { variables: ["tills"] },
+    };
+    expect(count(model, experiment)).toBe(2 * 170);
   });
 });
 
 describe("the pace of the last run", () => {
-  it("takes the newest finished run of the same experiment", () => {
+  it("takes the finished runs of the same experiment, the newest first", () => {
     const runs = [
       aRun({ run_id: "old", ended: "2026-11-08T10:00:00Z" }),
       aRun({ run_id: "new", ended: "2026-11-09T10:00:00Z" }),
       aRun({ run_id: "other", experiment_id: "peak", ended: "2026-11-10T10:00:00Z" }),
       aRun({ run_id: "failed", state: "failed", ended: "2026-11-11T10:00:00Z" }),
     ];
-    expect(lastFinished(runs, "base")?.run_id).toBe("new");
-    expect(lastFinished(runs, "none")).toBeNull();
+    expect(finishedNewestFirst(runs, "base").map((run) => run.run_id)).toEqual(["new", "old"]);
+    expect(finishedNewestFirst(runs, "none")).toEqual([]);
   });
 
-  it("is its duration times the workers over its runs", () => {
+  it("is its duration times the workers it could use over its runs", () => {
     // 30 runs on 4 workers in 60 s: each run took 60 × 4 ÷ 30 = 8 s.
     const run = aRun({ started: "2026-11-08T10:00:00Z", ended: "2026-11-08T10:01:00Z" });
-    expect(secondsPerRun(run, lineSummary(), 4)).toBe(8);
-    // 60 runs at 8 s on 4 workers: 120 s.
+    expect(secondsPerRun(run, timed(), 4, HUNDRED_HOURS)).toBe(8);
+    // Two runs on 4 workers in 60 s ran at once: each took 60 s, not 120 s.
+    const two = { ...timed(), replications: 2 };
+    expect(secondsPerRun(run, two, 4, HUNDRED_HOURS)).toBe(60);
+    // Two scenarios of 30: 60 runs on 4 workers in 60 s: 4 s each.
+    const scenarios = { default: {}, peak: {} };
+    expect(secondsPerRun(run, { ...timed(), scenarios }, 4, HUNDRED_HOURS)).toBe(4);
+    // 60 runs at 8 s on 4 workers: 120 s; fewer runs than workers all run at once.
     expect(estimateSeconds(8, 60, 4)).toBe(120);
-    // Fewer runs than workers: they all run at once.
     expect(estimateSeconds(8, 2, 4)).toBe(8);
   });
 
-  it("is not read from a search's run", () => {
+  it("is not read from a search's run, another length or warm-up, or what cannot be read", () => {
     const run = aRun();
-    expect(secondsPerRun(run, { ...lineSummary(), search: {} }, 4)).toBeNull();
-    expect(secondsPerRun(aRun({ ended: null }), lineSummary(), 4)).toBeNull();
-    expect(secondsPerRun(run, { replications: "x" }, 4)).toBeNull();
+    expect(secondsPerRun(run, { ...timed(), search: {} }, 4, HUNDRED_HOURS)).toBeNull();
+    expect(secondsPerRun(aRun({ ended: null }), timed(), 4, HUNDRED_HOURS)).toBeNull();
+    expect(secondsPerRun(run, { replications: "x" }, 4, HUNDRED_HOURS)).toBeNull();
+    // Review r635a: a run of 100 h said how long one of 1,000 h takes.
+    expect(secondsPerRun(run, timed(), 4, { length: 3_600_000, warmup: 0 })).toBeNull();
+    expect(secondsPerRun(run, timed(), 4, { length: 360_000, warmup: 3_600 })).toBeNull();
+    // A run from before the summary recorded its length cannot say.
+    expect(secondsPerRun(run, lineSummary(), 4, HUNDRED_HOURS)).toBeNull();
+  });
+
+  it("reads the experiment's length and warm-up in seconds", () => {
+    expect(timingOf({ id: "e", length: "100 h", warmup: "30 min" })).toEqual({
+      length: 360_000,
+      warmup: 1_800,
+    });
+    expect(timingOf({ id: "e", length: "2 d" })).toEqual({ length: 172_800, warmup: 0 });
+    expect(timingOf({ id: "e", length: "long", warmup: 5 })).toEqual({
+      length: null,
+      warmup: null,
+    });
   });
 });
 
 describe("the words", () => {
-  it("says the count, and the workers when they are known", () => {
+  it("says the count, and the workers when they are known, at most the runs", () => {
     const count = { scenarios: 2, replications: 30, runs: 60 };
     expect(countText(count, 8)).toBe("2 scenarios × 30 repeat runs = 60 runs, up to 8 at a time");
     expect(countText({ scenarios: 1, replications: 2, runs: 2 }, 8)).toBe(
@@ -115,20 +220,49 @@ describe("the words", () => {
     expect(countText(count, null)).toBe("2 scenarios × 30 repeat runs = 60 runs");
   });
 
-  it("says a search's runs at most, with the confirmation", () => {
+  const plan = (change: Partial<SearchPlan>): SearchPlan => ({
+    combinations: 121,
+    exhaustive: false,
+    candidates: 50,
+    replications: 10,
+    confirmation: "top_three",
+    confirmed: 4,
+    ...change,
+  });
+
+  it("says what a search runs, and how sure the count is", () => {
     const count = { scenarios: 2, replications: 30, runs: 60 };
-    const search = { combinations: 121, budget: 50, replications: 10 };
-    // In each scenario: 50 × 10 + 30 = 530; two scenarios: 1,060.
-    expect(searchRuns(count, search)).toBe(1060);
-    expect(searchText(count, search, 8)).toBe(
-      "A search over 121 combinations of the parameters searched: at most 50 candidates × " +
-        "10 repeat runs, then 30 repeat runs to confirm the best in each of 2 scenarios = " +
-        "at most 1,060 runs, up to 8 at a time",
+    // In each scenario: 50 × 10 + 4 × 30 = 620; two scenarios: 1,240.
+    expect(searchText(count, plan({}), 8)).toBe(
+      "A search of 121 combinations, at most 50 candidates × 10 repeat runs, then the " +
+        "baseline and the best 3 × 30 repeat runs confirm, and the next 3 when none of them " +
+        "holds, in each of 2 scenarios = about 1,240 runs, up to 8 at a time",
     );
-    expect(searchText({ ...count, scenarios: 1 }, { ...search, combinations: null }, null)).toBe(
-      "A search over a continuous range of the parameters searched: at most 50 candidates × " +
-        "10 repeat runs, then 30 repeat runs to confirm the best = at most 530 runs",
+    const one = { ...count, scenarios: 1 };
+    expect(
+      searchText(one, plan({ combinations: null, confirmation: "kn", confirmed: 2 }), null),
+    ).toBe(
+      "A search of a continuous range, at most 50 candidates × 10 repeat runs, then KN runs " +
+        "more of the candidates as it needs, and the baseline and its choice × 30 repeat runs " +
+        "confirm = at least 560 runs",
     );
+    expect(searchText(one, plan({ confirmation: "front", confirmed: 21 }), null)).toBe(
+      "A search of 121 combinations, at most 50 candidates × 10 repeat runs, then the " +
+        "baseline and up to 20 candidates of the front × 30 repeat runs confirm = up to 1,130 runs",
+    );
+    // Every combination of one, confirmed alone: 2 + 2 runs, all at once on 8 workers.
+    const single = plan({
+      combinations: 1,
+      exhaustive: true,
+      candidates: 1,
+      replications: 2,
+      confirmed: 1,
+    });
+    expect(searchText({ scenarios: 1, replications: 2, runs: 2 }, single, 8)).toBe(
+      "A search of every one of the 1 combination × 2 repeat runs, then the baseline × 2 " +
+        "repeat runs confirms = about 4 runs, up to 4 at a time",
+    );
+    expect(searchQualifier(plan({}))).toBe("about");
   });
 });
 

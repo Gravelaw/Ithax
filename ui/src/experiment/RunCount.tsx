@@ -11,39 +11,59 @@ import { useSettings } from "../settings/SettingsContext";
 import {
   countText,
   estimateSeconds,
-  lastFinished,
+  finishedNewestFirst,
   MANY_SCENARIOS,
+  PACE_LOOKBACK,
   runCountOf,
-  searchCountOf,
+  searchPlanOf,
+  searchQualifier,
   searchRuns,
   searchText,
   secondsPerRun,
   suggestsSearch,
+  type Timing,
+  timingOf,
 } from "./runCount";
 
 interface Pace {
   workers: number | null;
   /** Seconds per run here, from the last finished run, or `null` with none to read. */
   perRun: number | null;
+  /** Whether that run was taken at another run length or warm-up than the experiment's. */
+  changed: boolean;
 }
 
-/** The workers and the pace for `experimentId`, read when the experiment shown changes. */
-function usePace(client: ApiClient, projectId: string | null, experimentId: string): Pace {
-  const [pace, setPace] = useState<Pace>({ workers: null, perRun: null });
+const NO_PACE: Pace = { workers: null, perRun: null, changed: false };
+
+/**
+ * The workers and the pace for `experimentId`: the last finished run of it that was not a
+ * search, read again when the experiment shown or its length or warm-up changes.
+ */
+function usePace(
+  client: ApiClient,
+  projectId: string | null,
+  experimentId: string,
+  timing: Timing,
+): Pace {
+  const [pace, setPace] = useState<Pace>(NO_PACE);
+  const { length, warmup } = timing;
   useEffect(() => {
     let open = true;
-    setPace({ workers: null, perRun: null });
+    setPace(NO_PACE);
     const read = async (): Promise<Pace> => {
       const system = await client.getSystem();
       const workers = system.kind === "ok" ? system.data.workers : null;
-      if (projectId === null) return { workers, perRun: null };
+      if (projectId === null) return { ...NO_PACE, workers };
       const runs = await client.listRuns(projectId);
-      const run = runs.kind === "ok" ? lastFinished(runs.data, experimentId) : null;
-      if (run === null) return { workers, perRun: null };
-      const summary = await client.getSummary(run.run_id);
-      const perRun =
-        summary.kind === "ok" ? secondsPerRun(run, summary.data.summary, workers ?? 1) : null;
-      return { workers, perRun };
+      const finished = runs.kind === "ok" ? finishedNewestFirst(runs.data, experimentId) : [];
+      for (const run of finished.slice(0, PACE_LOOKBACK)) {
+        const summary = await client.getSummary(run.run_id);
+        if (!open || summary.kind !== "ok") return { ...NO_PACE, workers };
+        if ("search" in summary.data.summary) continue;
+        const perRun = secondsPerRun(run, summary.data.summary, workers ?? 1, { length, warmup });
+        return { workers, perRun, changed: perRun === null };
+      }
+      return { ...NO_PACE, workers };
     };
     void read().then((found) => {
       if (open) setPace(found);
@@ -51,8 +71,20 @@ function usePace(client: ApiClient, projectId: string | null, experimentId: stri
     return () => {
       open = false;
     };
-  }, [client, projectId, experimentId]);
+  }, [client, projectId, experimentId, length, warmup]);
   return pace;
+}
+
+/** What the estimate says, or why there is none. */
+function estimateText(estimate: number | null, changed: boolean, qualifier: string): string {
+  if (estimate !== null) {
+    const lead =
+      qualifier === "about" ? "About" : `${qualifier[0]?.toUpperCase()}${qualifier.slice(1)} about`;
+    return `${lead} ${quantity(estimate, "s")}, at the pace of the last run.`;
+  }
+  return changed
+    ? "The run length or warm-up has changed since the last run: run once to see how long a run takes now."
+    : "Run once to see how long a run takes here.";
 }
 
 export function RunCount({
@@ -67,23 +99,26 @@ export function RunCount({
   experiment: Experiment;
 }) {
   const { settings } = useSettings();
-  const { workers, perRun } = usePace(client, projectId, experiment.id);
-  const count = runCountOf(experiment);
-  const search = searchCountOf(model, experiment);
-  const runs = search === null ? count.runs : searchRuns(count, search);
+  const { workers, perRun, changed } = usePace(
+    client,
+    projectId,
+    experiment.id,
+    timingOf(experiment),
+  );
+  const count = runCountOf(model, experiment);
+  const plan = searchPlanOf(model, experiment);
+  const runs = plan === null ? count.runs : searchRuns(count, plan);
   const estimate = perRun === null ? null : estimateSeconds(perRun, runs, workers ?? 1);
   const limit = settings.run_time_limit_s;
-  const hint = suggestsSearch(count, search !== null, estimate, limit);
+  const hint = suggestsSearch(count, plan !== null, estimate, limit);
   return (
     <section className="run-count" aria-labelledby="run-count-heading">
       <h3 className="heading" id="run-count-heading">
         Runs
       </h3>
-      <p>{search === null ? countText(count, workers) : searchText(count, search, workers)}</p>
+      <p>{plan === null ? countText(count, workers) : searchText(count, plan, workers)}</p>
       <p className="muted">
-        {estimate === null
-          ? "Run once to see how long a run takes here."
-          : `${search === null ? "About" : "At most about"} ${quantity(estimate, "s")}, at the pace of the last run.`}
+        {estimateText(estimate, changed, plan === null ? "about" : searchQualifier(plan))}
       </p>
       {hint ? (
         <p className="hint">

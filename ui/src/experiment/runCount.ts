@@ -2,12 +2,15 @@
  * How many runs an experiment asks for, and how long they may take here, before it is run
  * (issue 111; research note `docs/research/m21-run-count.md`, spec 3 "Experiment").
  *
- * The count is the experiment's scenarios (one when it lists none) times its repeat runs.
- * The time is not guessed: it is read from the last finished run of the same experiment,
- * as that run's time per run on this machine times the runs asked for, over the workers.
+ * The count is the experiment's scenarios (one when it lists none) times its repeat runs;
+ * a search's follows the rules of `src/ithax/runs/search.py`. The time is not guessed: it
+ * is read from the last finished run of the same experiment that was not a search, taken at
+ * the same run length and warm-up, as its time per run on this machine times the runs asked
+ * for, over the workers.
  */
 import type { Experiment, Model, Run, Summary } from "../api/types";
 import { own } from "../canvas/own";
+import { timeSeconds } from "../results/display";
 import { scenariosOf, searchable } from "./experiment";
 
 /** Spec 1's defaults: an experiment's `replications`, a search's `budget` and `replications`. */
@@ -16,6 +19,18 @@ export const DEFAULT_BUDGET = 50;
 export const DEFAULT_SEARCH_REPLICATIONS = 10;
 /** Past this many scenarios a search is suggested (owner decision B6's threshold). */
 export const MANY_SCENARIOS = 20;
+/** A sketch runs at most this many repeat runs a stage (`ithax.runs.fidelity`). */
+export const SKETCH_REPLICATIONS = 5;
+/**
+ * The search's rules (`ithax.runs.search`, `ithax.runs.ranking`, `ithax.runs.pareto`): the
+ * candidates besides the baseline in a confirmation group, the most settings KN compares,
+ * and the most of a Pareto front confirmed.
+ */
+export const CONFIRM_GROUP = 3;
+export const MAX_COMPARED = 500;
+export const FRONT_CONFIRMED = 20;
+/** How many of the newest finished runs are read for a pace before giving up. */
+export const PACE_LOOKBACK = 10;
 
 /** `value` as an object's fields, or `null` when it is not a plain object. */
 function fields(value: unknown): Record<string, unknown> | null {
@@ -29,6 +44,15 @@ function whole(value: unknown, low: number, fallback: number): number {
   return typeof value === "number" && Number.isInteger(value) && value >= low ? value : fallback;
 }
 
+function isSketch(model: Model): boolean {
+  return fields(model.run)?.fidelity === "sketch";
+}
+
+/** The repeat runs a stage runs: as asked, or at most five in a sketch. */
+function ran(model: Model, replications: number): number {
+  return isSketch(model) ? Math.min(SKETCH_REPLICATIONS, replications) : replications;
+}
+
 export interface RunCount {
   scenarios: number;
   replications: number;
@@ -36,17 +60,28 @@ export interface RunCount {
 }
 
 /** The runs a plain experiment asks for: scenarios (at least one) × repeat runs. */
-export function runCountOf(experiment: Experiment): RunCount {
+export function runCountOf(model: Model, experiment: Experiment): RunCount {
   const scenarios = Math.max(1, scenariosOf(experiment).length);
-  const replications = whole(own(experiment, "replications"), 2, DEFAULT_REPLICATIONS);
+  const asked = whole(own(experiment, "replications"), 2, DEFAULT_REPLICATIONS);
+  const replications = ran(model, asked);
   return { scenarios, replications, runs: scenarios * replications };
 }
 
-export interface SearchCount {
+/** How a search confirms: the top three (then the next three), KN's choice, or a front. */
+export type Confirmation = "top_three" | "kn" | "front";
+
+export interface SearchPlan {
   /** The settings the parameters searched can take, or `null` for a continuous range. */
   combinations: number | null;
-  budget: number;
+  /** Every combination is run (they fit the budget); otherwise at most `candidates`. */
+  exhaustive: boolean;
+  /** Candidates at the search stage, the baseline included. */
+  candidates: number;
+  /** Repeat runs a candidate at the search stage. */
   replications: number;
+  confirmation: Confirmation;
+  /** Candidates confirmed first, the baseline included (at most, for a front). */
+  confirmed: number;
 }
 
 /** The variables a search varies: those it lists, else every parameter with a range. */
@@ -69,8 +104,32 @@ function settingsOf(model: Model, name: string): number | null {
   return max - min + 1;
 }
 
-/** What a search set on the experiment covers, or `null` when it has none. */
-export function searchCountOf(model: Model, experiment: Experiment): SearchCount | null {
+/** How a search of `candidates` confirms (`search.py` `select`, `ranking.selection_reason`). */
+function confirmationOf(
+  model: Model,
+  search: Record<string, unknown>,
+  candidates: number,
+): Confirmation {
+  const objectives = search.objectives;
+  if (Array.isArray(objectives) && objectives.length > 1) return "front";
+  const constrained = Array.isArray(model.constraints) && model.constraints.length > 0;
+  const kn =
+    search.indifference_zone !== undefined &&
+    !constrained &&
+    !isSketch(model) &&
+    candidates >= 2 &&
+    candidates <= MAX_COMPARED;
+  return kn ? "kn" : "top_three";
+}
+
+const OTHERS_CONFIRMED: Readonly<Record<Confirmation, number>> = {
+  top_three: CONFIRM_GROUP,
+  kn: 1,
+  front: FRONT_CONFIRMED,
+};
+
+/** What a search set on the experiment runs, or `null` when it has none. */
+export function searchPlanOf(model: Model, experiment: Experiment): SearchPlan | null {
   const search = fields(own(experiment, "search"));
   if (search === null) return null;
   let combinations: number | null = 1;
@@ -78,31 +137,90 @@ export function searchCountOf(model: Model, experiment: Experiment): SearchCount
     const settings = settingsOf(model, name);
     combinations = settings === null || combinations === null ? null : combinations * settings;
   }
+  const budget = whole(search.budget, 1, DEFAULT_BUDGET);
+  const exhaustive = combinations !== null && combinations <= budget;
+  const candidates = exhaustive && combinations !== null ? combinations : budget;
+  const confirmation = confirmationOf(model, search, candidates);
   return {
     combinations,
-    budget: whole(search.budget, 1, DEFAULT_BUDGET),
-    replications: whole(search.replications, 2, DEFAULT_SEARCH_REPLICATIONS),
+    exhaustive,
+    candidates,
+    replications: ran(model, whole(search.replications, 2, DEFAULT_SEARCH_REPLICATIONS)),
+    confirmation,
+    confirmed: 1 + Math.min(OTHERS_CONFIRMED[confirmation], candidates - 1),
   };
 }
 
-/** The last finished run of `experimentId`, newest by its end, among `runs`. */
-export function lastFinished(runs: readonly Run[], experimentId: string): Run | null {
-  let found: Run | null = null;
-  for (const run of runs) {
-    if (run.state !== "done" || run.experiment_id !== experimentId) continue;
-    if (run.started === null || run.ended === null) continue;
-    if (found === null || (found.ended ?? "") < run.ended) found = run;
-  }
-  return found;
+/** The runs a search's plan gives across `count`'s scenarios, each searched on its own. */
+export function searchRuns(count: RunCount, plan: SearchPlan): number {
+  const each = plan.candidates * plan.replications + plan.confirmed * count.replications;
+  return count.scenarios * each;
+}
+
+export type Qualifier = "about" | "at least" | "up to";
+
+const QUALIFIERS: Readonly<Record<Confirmation, Qualifier>> = {
+  top_three: "about",
+  kn: "at least",
+  front: "up to",
+};
+
+/** How sure a search's count is: about (the top three), at least (KN), up to (a front). */
+export function searchQualifier(plan: SearchPlan): Qualifier {
+  return QUALIFIERS[plan.confirmation];
+}
+
+/** The finished runs of `experimentId` with both times, the newest end first. */
+export function finishedNewestFirst(runs: readonly Run[], experimentId: string): Run[] {
+  const ended = (run: Run) => run.ended ?? "";
+  return runs
+    .filter(
+      (run) =>
+        run.state === "done" &&
+        run.experiment_id === experimentId &&
+        run.started !== null &&
+        run.ended !== null,
+    )
+    .sort((a, b) => (ended(a) < ended(b) ? 1 : ended(a) > ended(b) ? -1 : 0));
+}
+
+/** The run's length and warm-up as the experiment has them now, in seconds. */
+export interface Timing {
+  length: number | null;
+  warmup: number | null;
+}
+
+/** The experiment's length and warm-up in seconds; a warm-up left out is 0 s (spec 1). */
+export function timingOf(experiment: Experiment): Timing {
+  const warmup = own(experiment, "warmup");
+  return {
+    length: timeSeconds(own(experiment, "length")),
+    warmup: warmup === undefined ? 0 : timeSeconds(warmup),
+  };
+}
+
+function same(value: unknown, now: number | null): boolean {
+  return (
+    typeof value === "number" &&
+    now !== null &&
+    Math.abs(value - now) <= 1e-9 * Math.max(1, Math.abs(now))
+  );
 }
 
 /**
- * Seconds per run on this machine from a finished run and its summary: its duration ×
- * `workers` ÷ its runs. `null` for a search's run, whose runs are not its summary's
- * scenarios × replications, or when a time or a count cannot be read.
+ * Seconds per run on this machine from a finished run and its summary: its duration × the
+ * workers it could use ÷ its runs. `null` for a search's run (whose runs are not its
+ * summary's scenarios × replications), for a run of another length or warm-up than
+ * `timing`, or when a time or a count cannot be read.
  */
-export function secondsPerRun(run: Run, summary: Summary, workers: number): number | null {
+export function secondsPerRun(
+  run: Run,
+  summary: Summary,
+  workers: number,
+  timing: Timing,
+): number | null {
   if (run.started === null || run.ended === null || "search" in summary) return null;
+  if (!same(summary.length, timing.length) || !same(summary.warmup, timing.warmup)) return null;
   const seconds = (Date.parse(run.ended) - Date.parse(run.started)) / 1000;
   const replications = summary.replications;
   const scenarios = fields(summary.scenarios);
@@ -132,32 +250,52 @@ function plural(count: number, one: string, many: string): string {
   return `${count.toLocaleString("en")} ${count === 1 ? one : many}`;
 }
 
+function atATime(text: string, workers: number | null, runs: number): string {
+  return workers === null ? text : `${text}, up to ${Math.min(workers, runs)} at a time`;
+}
+
 /** "2 scenarios × 30 repeat runs = 60 runs, up to 8 at a time". */
 export function countText(count: RunCount, workers: number | null): string {
   const text =
     `${plural(count.scenarios, "scenario", "scenarios")} × ` +
     `${plural(count.replications, "repeat run", "repeat runs")} = ` +
     plural(count.runs, "run", "runs");
-  return workers === null ? text : `${text}, up to ${Math.min(workers, count.runs)} at a time`;
+  return atATime(text, workers, count.runs);
 }
 
-/** The most runs a search takes: in each scenario, its candidates' runs, then the confirmation. */
-export function searchRuns(count: RunCount, search: SearchCount): number {
-  return count.scenarios * (search.budget * search.replications + count.replications);
-}
-
-/** "A search over 121 combinations ...: at most 50 candidates × 10 repeat runs, then ...". */
-export function searchText(count: RunCount, search: SearchCount, workers: number | null): string {
+/** What the search stage runs: every combination, or at most the budget's candidates. */
+function stageText(plan: SearchPlan): string {
+  const each = `× ${plural(plan.replications, "repeat run", "repeat runs")}`;
+  if (plan.exhaustive && plan.combinations !== null) {
+    return `every one of the ${plural(plan.combinations, "combination", "combinations")} ${each}`;
+  }
   const range =
-    search.combinations === null
-      ? "a continuous range of the parameters searched"
-      : `${plural(search.combinations, "combination", "combinations")} of the parameters searched`;
-  const each = count.scenarios === 1 ? "" : ` in each of ${count.scenarios} scenarios`;
-  const total = searchRuns(count, search);
+    plan.combinations === null
+      ? "a continuous range"
+      : plural(plan.combinations, "combination", "combinations");
+  return `${range}, at most ${plural(plan.candidates, "candidate", "candidates")} ${each}`;
+}
+
+/** What the confirmation runs, and what can add to it. */
+function confirmText(count: RunCount, plan: SearchPlan): string {
+  const each = `× ${plural(count.replications, "repeat run", "repeat runs")}`;
+  const others = plan.confirmed - 1;
+  if (plan.confirmation === "kn") {
+    return `then KN runs more of the candidates as it needs, and the baseline and its choice ${each} confirm`;
+  }
+  if (plan.confirmation === "front") {
+    return `then the baseline and up to ${plural(others, "candidate", "candidates")} of the front ${each} confirm`;
+  }
+  if (others === 0) return `then the baseline ${each} confirms`;
+  return `then the baseline and the best ${others} ${each} confirm, and the next ${CONFIRM_GROUP} when none of them holds`;
+}
+
+/** "A search of every one of the 5 combinations × 10 repeat runs, then ... = about 170 runs". */
+export function searchText(count: RunCount, plan: SearchPlan, workers: number | null): string {
+  const scenarios = count.scenarios === 1 ? "" : `, in each of ${count.scenarios} scenarios`;
+  const total = searchRuns(count, plan);
   const text =
-    `A search over ${range}: at most ${plural(search.budget, "candidate", "candidates")} × ` +
-    `${plural(search.replications, "repeat run", "repeat runs")}, then ` +
-    `${plural(count.replications, "repeat run", "repeat runs")} to confirm the best${each}` +
-    ` = at most ${plural(total, "run", "runs")}`;
-  return workers === null ? text : `${text}, up to ${Math.min(workers, total)} at a time`;
+    `A search of ${stageText(plan)}, ${confirmText(count, plan)}${scenarios}` +
+    ` = ${searchQualifier(plan)} ${plural(total, "run", "runs")}`;
+  return atATime(text, workers, total);
 }
