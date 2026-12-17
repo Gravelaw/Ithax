@@ -90,7 +90,8 @@
         "selection": 0,
         "confirmation": 0,
         "plain": 30
-      }
+      },
+      "taken": []
     },
     {
       "case": "top three",
@@ -198,7 +199,8 @@
         "selection": 0,
         "confirmation": 120,
         "plain": 0
-      }
+      },
+      "taken": []
     },
     {
       "case": "sketch",
@@ -306,7 +308,8 @@
         "selection": 0,
         "confirmation": 20,
         "plain": 0
-      }
+      },
+      "taken": []
     },
     {
       "case": "two scenarios",
@@ -424,7 +427,8 @@
         "selection": 0,
         "confirmation": 240,
         "plain": 0
-      }
+      },
+      "taken": []
     },
     {
       "case": "pareto",
@@ -528,7 +532,8 @@
         "selection": 0,
         "confirmation": 150,
         "plain": 0
-      }
+      },
+      "taken": []
     },
     {
       "case": "late",
@@ -636,7 +641,11 @@
         "selection": 0,
         "confirmation": 270,
         "plain": 0
-      }
+      },
+      "taken": [
+        "constraint_fewer",
+        "groups_more"
+      ]
     },
     {
       "case": "kn default",
@@ -738,7 +747,8 @@
         "selection": 50,
         "confirmation": 60,
         "plain": 0
-      }
+      },
+      "taken": []
     },
     {
       "case": "kn baseline best",
@@ -840,7 +850,10 @@
         "selection": 50,
         "confirmation": 30,
         "plain": 0
-      }
+      },
+      "taken": [
+        "baseline_only"
+      ]
     },
     {
       "case": "kn three scenarios",
@@ -956,7 +969,8 @@
         "selection": 150,
         "confirmation": 180,
         "plain": 0
-      }
+      },
+      "taken": []
     },
     {
       "case": "kn exhaustive",
@@ -1057,7 +1071,8 @@
         "selection": 20,
         "confirmation": 60,
         "plain": 0
-      }
+      },
+      "taken": []
     },
     {
       "case": "kn optuna",
@@ -1160,7 +1175,8 @@
         "selection": 200,
         "confirmation": 60,
         "plain": 0
-      }
+      },
+      "taken": []
     },
     {
       "case": "optuna stops early",
@@ -1271,7 +1287,10 @@
         "selection": 0,
         "confirmation": 60,
         "plain": 0
-      }
+      },
+      "taken": [
+        "optuna_short"
+      ]
     },
     {
       "case": "nan candidate",
@@ -1373,7 +1392,11 @@
         "selection": 40,
         "confirmation": 30,
         "plain": 0
-      }
+      },
+      "taken": [
+        "baseline_only",
+        "undefined_fewer"
+      ]
     },
     {
       "case": "kn to its cap",
@@ -1474,7 +1497,10 @@
         "selection": 2000,
         "confirmation": 60,
         "plain": 0
-      }
+      },
+      "taken": [
+        "kn_more"
+      ]
     },
     {
       "case": "late, many groups",
@@ -1582,7 +1608,11 @@
         "selection": 0,
         "confirmation": 450,
         "plain": 0
-      }
+      },
+      "taken": [
+        "constraint_fewer",
+        "groups_more"
+      ]
     },
     {
       "case": "optuna far short",
@@ -1694,7 +1724,10 @@
         "selection": 0,
         "confirmation": 60,
         "plain": 0
-      }
+      },
+      "taken": [
+        "optuna_short"
+      ]
     },
     {
       "case": "system dynamics",
@@ -1784,7 +1817,8 @@
         "selection": 0,
         "confirmation": 0,
         "plain": 1
-      }
+      },
+      "taken": []
     },
     {
       "case": "kn after optuna stops short",
@@ -1898,7 +1932,11 @@
         "selection": 20,
         "confirmation": 60,
         "plain": 0
-      }
+      },
+      "taken": [
+        "kn_if_short",
+        "optuna_short"
+      ]
     },
     {
       "case": "kn after an undefined objective",
@@ -2000,7 +2038,11 @@
         "selection": 1000,
         "confirmation": 2,
         "plain": 0
-      }
+      },
+      "taken": [
+        "kn_if_short",
+        "undefined_fewer"
+      ]
     },
     {
       "case": "kn with constraints",
@@ -2109,7 +2151,8 @@
         "selection": 0,
         "confirmation": 120,
         "plain": 0
-      }
+      },
+      "taken": []
     },
     {
       "case": "kn in a sketch",
@@ -2209,7 +2252,8 @@
         "selection": 0,
         "confirmation": 20,
         "plain": 0
-      }
+      },
+      "taken": []
     },
     {
       "case": "kn with one candidate",
@@ -2300,15 +2344,14 @@
         "confirmation": 30,
         "plain": 0
       },
-      "departures": [
-        "undefined_fewer"
-      ],
+      "departures": [],
       "runs": {
         "search": 10,
         "selection": 0,
         "confirmation": 30,
         "plain": 0
-      }
+      },
+      "taken": []
     },
     {
       "case": "few feasible",
@@ -2416,7 +2459,10 @@
         "selection": 0,
         "confirmation": 60,
         "plain": 0
-      }
+      },
+      "taken": [
+        "constraint_fewer"
+      ]
     },
     {
       "case": "budget 500",
@@ -2519,7 +2565,8 @@
         "selection": 1000,
         "confirmation": 4,
         "plain": 0
-      }
+      },
+      "taken": []
     },
     {
       "case": "budget 501",
@@ -2621,7 +2668,8 @@
         "selection": 0,
         "confirmation": 8,
         "plain": 0
-      }
+      },
+      "taken": []
     },
     {
       "case": "budget 501 with constraints",
@@ -2731,7 +2779,10 @@
         "selection": 0,
         "confirmation": 8,
         "plain": 0
-      }
+      },
+      "taken": [
+        "constraint_fewer"
+      ]
     },
     {
       "case": "budget 501 in a sketch",
@@ -2832,7 +2883,113 @@
         "selection": 0,
         "confirmation": 8,
         "plain": 0
-      }
+      },
+      "taken": []
+    },
+    {
+      "case": "budget 1",
+      "model": {
+        "format_version": "0.18",
+        "meta": {
+          "name": "bowl"
+        },
+        "domain": "process",
+        "parameters": {
+          "tills": {
+            "value": 1,
+            "type": "integer",
+            "min": 1,
+            "max": 5
+          }
+        },
+        "components": [
+          {
+            "id": "arrivals",
+            "type": "source",
+            "params": {
+              "interarrival": {
+                "dist": "exponential",
+                "mean": "2 min"
+              }
+            }
+          },
+          {
+            "id": "till",
+            "type": "server",
+            "params": {
+              "capacity": {
+                "$param": "tills"
+              },
+              "service": {
+                "dist": "exponential",
+                "mean": "1.5 min"
+              }
+            }
+          },
+          {
+            "id": "exit",
+            "type": "sink",
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": "arrivals.out",
+            "to": "till.in"
+          },
+          {
+            "from": "till.out",
+            "to": "exit.in"
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "210 h",
+            "warmup": "10 h",
+            "replications": 30,
+            "seed": 12345,
+            "search": {
+              "objective": "wait",
+              "budget": 1
+            }
+          }
+        ],
+        "run": {
+          "target": "local",
+          "fidelity": "standard"
+        },
+        "objectives": [
+          {
+            "id": "wait",
+            "metric": "till.wait.mean",
+            "sense": "minimize"
+          }
+        ],
+        "constraints": [
+          {
+            "id": "busy",
+            "metric": "till.utilization",
+            "op": ">=",
+            "value": 0.2
+          }
+        ]
+      },
+      "experiment": "base",
+      "plan": {
+        "search": 10,
+        "selection": 0,
+        "confirmation": 30,
+        "plain": 0
+      },
+      "departures": [],
+      "runs": {
+        "search": 10,
+        "selection": 0,
+        "confirmation": 30,
+        "plain": 0
+      },
+      "taken": []
     }
   ]
 }

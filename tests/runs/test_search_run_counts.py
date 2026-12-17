@@ -28,6 +28,7 @@ from ithax.engines.system_dynamics.adapter import PysdAdapter
 from ithax.files import atomic_write
 from ithax.model.catalogue import DETERMINISTIC_DOMAINS
 from ithax.model.loading import load_document
+from ithax.model.loading._common import _REPLICATIONS, _SEARCH_BUDGET, _SEARCH_REPLICATIONS
 from ithax.model.migration import FORMAT_VERSION
 from ithax.model.model import Model
 from ithax.runs.fidelity import SKETCH_REPLICATIONS, sketched
@@ -197,6 +198,8 @@ CASES: dict[str, dict[str, Any]] = {
     # KN's rule at more than 500 candidates: not with constraints, not in a sketch.
     "budget 501 with constraints": lean(constrained(shop("bowl", high=501, budget=501, **KN))),
     "budget 501 in a sketch": lean(sketch(shop("bowl", high=501, budget=501, **KN))),
+    # Review r635g: one candidate, the baseline, can depart in no way but KN's.
+    "budget 1": constrained(shop("bowl", budget=1)),
 }
 
 
@@ -205,6 +208,48 @@ def loaded(found: dict[str, Any]) -> Model:
     assert result.errors == (), [issue.as_dict() for issue in result.errors]
     assert result.model is not None
     return result.model
+
+
+def taken(summary: dict[str, Any], model: Model) -> list[str]:
+    """The departures a run took, read from its search's own result (review r635g): KN's
+    later rounds, KN confirming the baseline alone, KN run though planned out, further
+    confirmation groups, Optuna stopping short, and candidates left out as undefined or as
+    infeasible."""
+    if "search" not in summary and "searches" not in summary:
+        return []
+    run = sketched(model, "base")
+    [experiment] = [item for item in run.experiments if item.id == "base"]
+    each = planned_replications(run, "base")
+    assert experiment.search is not None
+    planned = each.search // experiment.search.replications
+    confirmed_first = each.confirmation // experiment.replications
+    searches = [summary["search"]] if "search" in summary else list(summary["searches"].values())
+    found: set[str] = set()
+    for search in searches:
+        found |= _taken_in(search, model, each.selection > 0, planned, confirmed_first)
+    return sorted(found)
+
+
+def _taken_in(
+    search: dict[str, Any], model: Model, kn_planned: bool, planned: int, confirmed_first: int
+) -> set[str]:
+    candidates = search["candidates"]
+    selection = search.get("selection") or {}
+    objectives = {objective.id: objective.metric for objective in model.objectives}
+    metric = objectives[model.experiments[0].search.objective]  # type: ignore[union-attr]
+    undefined = [c for c in candidates if c["metrics"].get(metric, {}).get("mean") is None]
+    rounds = sum(1 for c in candidates for e in c["evaluations"] if e["stage"] == "selection")
+    confirmed = sum(1 for c in candidates if c["confirmed"])
+    found = {
+        "kn_more": rounds > selection.get("compared", rounds),
+        "baseline_only": kn_planned and selection.get("procedure") == "kn" and confirmed == 1,
+        "kn_if_short": rounds > 0 and not kn_planned,
+        "groups_more": confirmed > confirmed_first,
+        "optuna_short": len(candidates) < planned,
+        "undefined_fewer": bool(undefined),
+        "constraint_fewer": any(not c["feasible"] and c not in undefined for c in candidates),
+    }
+    return {key for key, happened in found.items() if happened}
 
 
 def plan(model: Model) -> tuple[dict[str, int], list[str]]:
@@ -227,13 +272,14 @@ def plan(model: Model) -> tuple[dict[str, int], list[str]]:
     return planned, sorted(each.departures)
 
 
-def service_runs(model: Model, workdir: Path) -> dict[str, int]:
+def service_runs(model: Model, workdir: Path) -> tuple[dict[str, int], list[str]]:
+    """The runs the service took by stage, and the departures it took."""
     adapter: Counting | CountingPysd = (
         CountingPysd() if model.domain == "system_dynamics" else Counting()
     )
     outcome = run_experiment(adapter, model, "base", workdir)
-    assert outcome.state == "done", outcome
-    return adapter.runs
+    assert outcome.state == "done" and outcome.summary is not None, outcome
+    return adapter.runs, taken(outcome.summary, model)
 
 
 def counted(name: str, workdir: Path) -> dict[str, Any]:
@@ -242,13 +288,15 @@ def counted(name: str, workdir: Path) -> dict[str, Any]:
     found = CASES[name]
     model = loaded(found)
     planned, departures = plan(model)
+    runs, took = service_runs(model, workdir)
     return {
         "case": name,
         "model": found,
         "experiment": "base",
         "plan": planned,
         "departures": departures,
-        "runs": service_runs(model, workdir),
+        "runs": runs,
+        "taken": took,
     }
 
 
@@ -315,19 +363,47 @@ def ui_constant(name: str) -> str:
     return text[text.index("=", start) + 1 : text.index(";", start)]
 
 
+STRING = re.compile(r'"((?:[^"\\]|\\.)*)"')
+
+
+def strings_of(literal: str) -> list[str]:
+    """The string literals of an array literal, failing when an entry is not one (review
+    r635g: a pattern that skipped "agent-based" let the copy drift)."""
+    body = literal[literal.index("[") + 1 : literal.rindex("]")]
+    entries = [entry.strip() for entry in body.split(",") if entry.strip()]
+    strings = STRING.findall(body)
+    assert len(strings) == len(entries), entries
+    return strings
+
+
+def ui_strings(name: str) -> list[str]:
+    return strings_of(ui_constant(name))
+
+
+def ui_number(name: str) -> int:
+    return int(ui_constant(name).replace("_", "").strip())
+
+
 def test_the_interface_mirrors_the_search_s_rules() -> None:
     """Review r635f: every rule the interface copies from the service is held equal here,
     so that a change on one side fails until the other follows."""
-    assert re.findall(r'"([a-z_]+)"', ui_constant("DETERMINISTIC_DOMAINS")) == list(
-        DETERMINISTIC_DOMAINS
-    )
-    assert tuple(re.findall(r'"([a-z_]+)"', ui_constant("DEPARTURES"))) == DEPARTURES
+    assert ui_strings("DETERMINISTIC_DOMAINS") == list(DETERMINISTIC_DOMAINS)
+    assert tuple(ui_strings("DEPARTURES")) == DEPARTURES
     numbers = {
         "CONFIRM_GROUP": CONFIRM_GROUP,
         "MAX_COMPARED": MAX_COMPARED,
         "FRONT_CONFIRMED": CONFIRM_LIMIT,
         "KN_REPLICATION_CAP": KN_REPLICATION_CAP,
         "SKETCH_REPLICATIONS": SKETCH_REPLICATIONS,
+        "DEFAULT_REPLICATIONS": _REPLICATIONS,
+        "DEFAULT_BUDGET": _SEARCH_BUDGET,
+        "DEFAULT_SEARCH_REPLICATIONS": _SEARCH_REPLICATIONS,
     }
     for name, value in numbers.items():
-        assert int(ui_constant(name).replace("_", "").strip()) == value, name
+        assert ui_number(name) == value, name
+
+
+def test_the_sync_reads_every_entry_of_an_array() -> None:
+    assert strings_of('["agent-based", "Sd2"]') == ["agent-based", "Sd2"]
+    with pytest.raises(AssertionError):
+        strings_of('["a", agent_based, "b"]')

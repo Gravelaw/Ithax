@@ -89,6 +89,22 @@ candidates, every combination run or not, and an undefined objective and a broke
 are two departures. Every constant the interface mirrors (the deterministic domains, the
 departures, the confirmation group, KN's limits, the front's, the sketch's) is held equal by a
 test.
+
+### Review r635g (2026-12-17)
+
+- With one candidate, the baseline, which is always run and confirmed, Optuna stopping
+  short, an undefined objective and a broken constraint change nothing: those three
+  departures need more than one candidate, on both sides.
+- The fixture records, for each case, the departures the run took, read from the search's
+  own result (KN's later rounds, KN confirming the baseline alone, KN run though planned
+  out, further groups, Optuna stopping short, candidates left out as undefined or
+  infeasible). Each stage whose runs differ from the plan must be explained by a departure
+  taken, of the right direction, and every departure taken must be among those planned; the
+  catch-all of an undefined objective no longer covers every fewer.
+- KN run though planned out confirms the baseline and its choice, not the best three: that
+  departure can also make the confirmation fewer.
+- The sync test reads every entry of a mirrored array, failing on one it cannot parse, and
+  holds the defaults (replications, budget, search replications) equal too.
 ## Consequences
 
 - The figure on the screen is exact about what it says (the plan), and the sentence under it

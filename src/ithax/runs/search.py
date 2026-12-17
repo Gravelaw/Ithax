@@ -301,7 +301,8 @@ def _indifference_zone(search: Search) -> float | None:
 #: The ways a search's runs can depart from its plan, by stage and direction (#111; reviews
 #: r635d to r635f of PR #635): KN's later rounds (selection, more); KN choosing the baseline,
 #: confirmed alone (confirmation, fewer); KN run though planned out, as the candidates
-#: compared fall to ``ranking.MAX_COMPARED`` or fewer (selection, more); further confirmation
+#: compared fall to ``ranking.MAX_COMPARED`` or fewer (selection more, confirmation fewer:
+#: the baseline and KN's choice, not the best three); further confirmation
 #: groups (confirmation, more); Optuna stopping when settings repeat (every stage, fewer);
 #: candidates with an undefined objective left out (selection and confirmation, fewer); and
 #: candidates breaking a constraint left out (confirmation, fewer).
@@ -344,9 +345,10 @@ def _departures(
         "baseline_only": kn,
         "kn_if_short": _kn_rule(model, search) and candidates > MAX_COMPARED,
         "groups_more": candidates > confirmed,
-        "optuna_short": not exhaustive,
-        "undefined_fewer": True,
-        "constraint_fewer": bool(model.constraints),
+        # One candidate, the baseline, is always run and confirmed (review r635g).
+        "optuna_short": not exhaustive and candidates > 1,
+        "undefined_fewer": candidates > 1,
+        "constraint_fewer": bool(model.constraints) and candidates > 1,
     }
     return frozenset(key for key, applies in found.items() if applies)
 

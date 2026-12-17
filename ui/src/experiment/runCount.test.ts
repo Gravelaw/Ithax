@@ -384,6 +384,7 @@ describe("the service's plan and runs for the reviewers' cases (tests/fixtures/r
     plan: Stages;
     departures: string[];
     runs: Stages;
+    taken: string[];
   }[];
   const shown = (model: Model, id: string) => {
     const experiment = model.experiments?.find((item) => item.id === id) as Experiment;
@@ -401,23 +402,31 @@ describe("the service's plan and runs for the reviewers' cases (tests/fixtures/r
     expect(shown(model, experiment).stages).toEqual(plan);
   });
 
-  it.each(cases)("$case: the words cover the runs", ({ model, experiment, plan, runs }) => {
-    const figure = shown(model, experiment);
-    if (figure.plan === null) {
-      expect(runs).toEqual(plan);
-      return;
-    }
-    if (searchQualifier(figure.plan) === "up to") {
-      for (const stage of STAGES) expect(runs[stage]).toBeLessThanOrEqual(plan[stage]);
-      return;
-    }
-    const more = new Set(figure.caveats.flatMap((caveat) => caveat.more));
-    const fewer = new Set(figure.caveats.flatMap((caveat) => caveat.fewer));
-    for (const stage of STAGES) {
-      if (runs[stage] > plan[stage]) expect(more.has(stage), `more ${stage}`).toBe(true);
-      if (runs[stage] < plan[stage]) expect(fewer.has(stage), `fewer ${stage}`).toBe(true);
-    }
-  });
+  it.each(cases)(
+    "$case: the departures taken explain the runs",
+    ({ model, experiment, plan, runs, taken, departures }) => {
+      // Review r635g: each stage's difference from the plan is explained by a departure the run
+      // took (read from the search's own result), of the right direction, and every departure
+      // taken was among those planned.
+      const figure = shown(model, experiment);
+      if (figure.plan === null) {
+        expect(runs).toEqual(plan);
+        return;
+      }
+      if (searchQualifier(figure.plan) === "up to") {
+        for (const stage of STAGES) expect(runs[stage]).toBeLessThanOrEqual(plan[stage]);
+        return;
+      }
+      for (const key of taken) expect(departures, key).toContain(key);
+      const caveats = figure.caveats.filter((caveat) => taken.includes(caveat.key));
+      const more = new Set(caveats.flatMap((caveat) => caveat.more));
+      const fewer = new Set(caveats.flatMap((caveat) => caveat.fewer));
+      for (const stage of STAGES) {
+        if (runs[stage] > plan[stage]) expect(more.has(stage), `more ${stage}`).toBe(true);
+        if (runs[stage] < plan[stage]) expect(fewer.has(stage), `fewer ${stage}`).toBe(true);
+      }
+    },
+  );
 
   it.each(cases)("$case: the departures are the service's", ({ model, experiment, departures }) => {
     // Review r635f, rule 8: the service decides which departures can apply; the interface's
@@ -455,6 +464,7 @@ describe("the service's plan and runs for the reviewers' cases (tests/fixtures/r
       "budget 501",
       "budget 501 with constraints",
       "budget 501 in a sketch",
+      "budget 1",
     ]);
     const total = (stages: Stages) =>
       stages.search + stages.selection + stages.confirmation + stages.plain;

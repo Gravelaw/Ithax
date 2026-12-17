@@ -250,9 +250,10 @@ export function departuresOf(plan: SearchPlan): Departure[] {
     baseline_only: kn,
     kn_if_short: plan.knRule && plan.candidates > MAX_COMPARED,
     groups_more: plan.candidates > plan.confirmed,
-    optuna_short: !plan.exhaustive,
-    undefined_fewer: true,
-    constraint_fewer: plan.constrained,
+    // One candidate, the baseline, is always run and confirmed (review r635g).
+    optuna_short: !plan.exhaustive && plan.candidates > 1,
+    undefined_fewer: plan.candidates > 1,
+    constraint_fewer: plan.constrained && plan.candidates > 1,
   };
   return DEPARTURES.filter((key) => applies[key]);
 }
@@ -274,7 +275,8 @@ function caveatOf(key: Departure, plan: SearchPlan): Caveat {
     kn_if_short: {
       text: `KN can run if the search compares ${MAX_COMPARED} settings or fewer`,
       more: ["selection"],
-      fewer: [],
+      // KN then confirms the baseline and its choice, not the best three.
+      fewer: ["confirmation"],
     },
     groups_more: {
       text: `the confirmation can add groups of ${CONFIRM_GROUP}`,
