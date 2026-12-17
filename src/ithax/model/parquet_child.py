@@ -36,6 +36,7 @@ from ithax.model.data_files import (
     PREVIEW_CHARACTERS,
     PREVIEW_TEXT_BYTES,
     Cell,
+    Table,
     UnreadableData,
     read_parquet_here,
 )
@@ -50,7 +51,8 @@ NEEDS_MEMORY = {
 }
 
 
-#: The refusal of a file whose column names alone pass the answer's line.
+#: The refusal of a file whose column names alone pass the answer's line, the one way the line
+#: can be too long (``_answer_line``).
 TOO_WIDE = {
     "message": "The file has too many columns, or names too long, to import.",
     "hint": "Import only the columns the model needs.",
@@ -67,15 +69,38 @@ def _cut(cell: Cell, characters: int) -> Cell:
     return cell
 
 
-def _preview(rows: Sequence[Sequence[Cell]], width: int) -> list[list[Cell]]:
-    """The first records of the preview whose cells number at most ``PREVIEW_CELLS``, their
-    text cut so that it takes at most ``PREVIEW_TEXT_BYTES`` (fifth review of PR #539: a
-    wide file's preview passed the line's bound)."""
-    kept = rows[: PREVIEW_CELLS // max(width, 1)]
-    texts = sum(isinstance(cell, str) for row in kept for cell in row)
-    characters = PREVIEW_TEXT_BYTES // (_CHARACTER_BYTES * max(texts, 1))
-    characters = max(1, min(PREVIEW_CHARACTERS, characters))
-    return [[_cut(cell, characters) for cell in row] for row in kept]
+def _preview(rows: Sequence[Sequence[Cell]], room: int) -> list[list[Cell]]:
+    """``rows`` with their text cut so that it takes at most ``room`` bytes of JSON, or no
+    records when there is no room for a character a cell."""
+    texts = sum(isinstance(cell, str) for row in rows for cell in row)
+    if room < 0 or not texts:
+        return [list(row) for row in rows] if room >= 0 else []
+    characters = min(PREVIEW_CHARACTERS, room // (_CHARACTER_BYTES * texts))
+    if characters < 1:
+        return []
+    return [[_cut(cell, characters) for cell in row] for row in rows]
+
+
+def _answer_line(table: Table) -> bytes | None:
+    """The child's JSON line for ``table``, within ``ANSWER_LINE_BYTES`` (fifth to seventh
+    reviews of PR #539), worked out here only: the column names, which are never cut (and
+    ``None`` when they alone pass the bound); then the first records of the preview
+    whose cells number at most ``PREVIEW_CELLS``, their text cut to fit the smaller of
+    ``PREVIEW_TEXT_BYTES`` and what the line leaves once the names and the preview's other
+    values are written."""
+    head = {
+        "records": table.records,
+        "columns": [
+            {"name": column.name, "type": column.type, "numbers": len(column.values)}
+            for column in table.columns
+        ],
+    }
+    if len(_line({**head, "preview": []})) > ANSWER_LINE_BYTES:
+        return None
+    kept = table.preview[: PREVIEW_CELLS // max(len(table.columns), 1)]
+    untexted = [["" if isinstance(cell, str) else cell for cell in row] for row in kept]
+    room = ANSWER_LINE_BYTES - len(_line({**head, "preview": untexted}))
+    return _line({**head, "preview": _preview(kept, min(PREVIEW_TEXT_BYTES, room))})
 
 
 def main(
@@ -99,13 +124,8 @@ def main(
     except OUT_OF_MEMORY:
         sink.write(_line({"refused": NEEDS_MEMORY}))
         return 0
-    columns = [
-        {"name": column.name, "type": column.type, "numbers": len(column.values)}
-        for column in table.columns
-    ]
-    preview = _preview(table.preview, len(table.columns))
-    line = _line({"records": table.records, "columns": columns, "preview": preview})
-    if len(line) > ANSWER_LINE_BYTES:
+    line = _answer_line(table)
+    if line is None:
         sink.write(_line({"refused": TOO_WIDE}))
         return 0
     sink.write(line)

@@ -132,3 +132,15 @@ repro scripts kept with the session, not in the repository.
 - Under an inherited hard processor limit, the soft limit is a second below it, so the child
   is ended by `SIGXCPU`, the time refusal, and not a bare `SIGKILL`, which read as "cannot
   be read".
+
+### Seventh review (r539g, 2026-12-17): the preview has what the names leave
+
+The preview's fixed 8 MiB budget did not allow for the column names: 10,000 control-character
+names (11.57 MiB of JSON) with control-character cells made a 19 MiB line, and the file was
+refused as too wide while the same names with ASCII cells were not. This was the second
+finding of the line's bound in the PR, so the line is now worked out in one place,
+`parquet_child._answer_line`: the names are never cut, and only names that alone pass 16 MiB
+are refused as too wide; the preview's text gets the smaller of 8 MiB and what the line
+leaves once the names and the preview's other values are written, and no records when that
+leaves no room for a character a cell. A property over generated names and cells, under a
+small bound, holds that the line is refused only for its names and otherwise fits.

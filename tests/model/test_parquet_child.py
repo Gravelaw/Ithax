@@ -334,28 +334,96 @@ def test_control_characters_keep_the_preview_within_its_bound() -> None:
     # preview took 11.44 MiB and a file whose names fit was refused as too wide.
     width = 10_000
     rows: list[list[data_files.Cell]] = [["\x01" * 300] * width] * 10
-    preview = parquet_child._preview(rows, width)
+    preview = parquet_child._preview(rows, data_files.PREVIEW_TEXT_BYTES)
     assert len(preview) == 10
     assert 0 < json_bytes(preview) <= data_files.PREVIEW_TEXT_BYTES
 
 
 def test_a_narrow_preview_keeps_its_records_and_its_characters() -> None:
     rows: list[list[data_files.Cell]] = [["x" * 300, 1.5, None]] * 10
-    preview = parquet_child._preview(rows, 3)
+    preview = parquet_child._preview(rows, data_files.PREVIEW_TEXT_BYTES)
     assert len(preview) == 10
     assert preview[0] == ["x" * (data_files.PREVIEW_CHARACTERS - 1) + "…", 1.5, None]
-    assert parquet_child._preview([["abc"]], 1) == [["abc"]]
+    assert parquet_child._preview([["abc"]], 100) == [["abc"]]
+    assert parquet_child._preview([[1.5, None]], 0) == [[1.5, None]]
+    # No room for a character a text cell, or none for the other values: no records.
+    assert parquet_child._preview([["abc"]], 5) == []
+    assert parquet_child._preview([[1.5]], -1) == []
 
 
-def test_column_names_too_many_for_the_line_are_refused_by_name(
+def wide(count: int, cell: str) -> data_files.Table:
+    """A table of ``count`` text columns whose 200-character names are control characters
+    (six bytes each in JSON), and 10 records of ``cell``."""
+    names = [f"{i:06d}" + "\x01" * (data_files.MAX_COLUMN_NAME - 6) for i in range(count)]
+    columns = tuple(data_files.ColumnValues(name, "text", numpy.empty(0)) for name in names)
+    return data_files.Table("parquet", None, columns, 10, ((cell,) * count,) * 10)
+
+
+@pytest.mark.parametrize("cell", ["\x01" * 300, "x" * 300])
+def test_names_that_fit_are_never_refused_whatever_the_cells_hold(cell: str) -> None:
+    # Review r539g: names of 11.57 MiB left the fixed 8 MiB preview budget no room, and the
+    # file was refused as too wide for control-character cells, not for ASCII ones; the
+    # preview now has what the names leave.
+    table = wide(10_000, cell)
+    line = parquet_child._answer_line(table)
+    assert line is not None and len(line) <= data_files.ANSWER_LINE_BYTES
+    read = data_files._child_table(line)
+    assert len(read.columns) == 10_000
+    assert read.preview and all(str(cell).endswith("…") for cell in read.preview[0])
+
+
+@settings(max_examples=200, deadline=None)
+@given(
+    st.lists(st.text(max_size=12), min_size=1, max_size=12, unique=True),
+    st.lists(
+        st.one_of(st.text(max_size=40), st.floats(allow_nan=False, allow_infinity=False)),
+        min_size=1,
+        max_size=40,
+    ),
+    st.integers(100, 1500),
+)
+def test_the_answer_line_is_refused_only_for_its_names_and_kept_within_its_bound(
+    names: list[str], cells: list[data_files.Cell], bound: int
+) -> None:
+    # Reviews r539e to r539g, rule 8: whatever the names and cells (control characters
+    # included), the line passes its bound only when the names alone do, the one refusal.
+    width = len(names)
+    rows = tuple(
+        tuple(cells[(row * width + column) % len(cells)] for column in range(width))
+        for row in range(10)
+    )
+    columns = tuple(data_files.ColumnValues(name, "text", numpy.empty(0)) for name in names)
+    table = data_files.Table("parquet", None, columns, 10, rows)
+    head = {
+        "records": 10,
+        "columns": [{"name": name, "type": "text", "numbers": 0} for name in names],
+        "preview": [],
+    }
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr(parquet_child, "ANSWER_LINE_BYTES", bound)
+        patched.setattr(parquet_child, "PREVIEW_TEXT_BYTES", bound // 2)
+        line = parquet_child._answer_line(table)
+        names_alone = len(parquet_child._line(head))
+    if names_alone > bound:
+        assert line is None
+    else:
+        assert line is not None and len(line) <= bound
+
+
+def test_names_that_alone_pass_the_line_are_the_one_refusal_as_too_wide(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    name = "n" * data_files.MAX_COLUMN_NAME
-    columns = tuple(
-        data_files.ColumnValues(f"{name}{i}", "text", numpy.empty(0)) for i in range(100_000)
-    )
-    table = data_files.Table("parquet", None, columns, 0, ())
-    monkeypatch.setattr(parquet_child, "read_parquet_here", lambda *_args: table)
+    # At the boundary: the most columns whose names fit, and one more.
+    fits, over = 1, 20_000  # names that fit, and names that do not
+    assert parquet_child._answer_line(wide(over, "")) is None
+    while over - fits > 1:  # bound: the gap halves each turn
+        middle = (fits + over) // 2
+        if parquet_child._answer_line(wide(middle, "")) is None:
+            over = middle
+        else:
+            fits = middle
+    assert parquet_child._answer_line(wide(fits, "\x01" * 300)) is not None
+    monkeypatch.setattr(parquet_child, "read_parquet_here", lambda *_args: wide(fits + 1, ""))
     with pytest.raises(UnreadableData) as caught:
         data_files._child_table(run_child(b"PAR1"))
     assert caught.value.message == parquet_child.TOO_WIDE["message"]

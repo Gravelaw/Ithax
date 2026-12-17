@@ -1802,6 +1802,7 @@ def test_child_starters_finds_each_form() -> None:
         "await asyncio.create_subprocess_shell(command)",
         "from os import system",
         "from os import execv, getpid",
+        "from pty import fork",
     ):
         assert child_starters(f"{start}\n") == [1], start
     assert child_starters("from os import (\n    getpid,\n    system,\n)\n") == [1]
