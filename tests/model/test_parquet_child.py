@@ -12,6 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import numpy
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
@@ -143,6 +144,10 @@ def test_a_child_that_cannot_start_is_e189(monkeypatch: pytest.MonkeyPatch) -> N
         b'{"records": 1,'
         b' "columns": [{"name": "x", "type": "blob", "numbers": 0}], "preview": []}\n',
         b'{"records": 1, "columns": [{"name": "x", "type": "number"}], "preview": []}\n',
+        # A line past its bound, however valid (review r539e).
+        b'{"records": 0, "columns": [], "preview": []'
+        + b" " * data_files.ANSWER_LINE_BYTES
+        + b"}\n",
     ],
 )
 def test_an_answer_outside_the_protocol_is_e189(answer: bytes) -> None:
@@ -232,34 +237,64 @@ def test_any_bytes_changed_in_a_valid_file_read_as_a_table_or_e189(
         assert unreadable.message and unreadable.hint
 
 
-def test_running_out_of_memory_while_decoding_is_never_another_refusal(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # Review r539d: pyarrow's ArrowMemoryError was read as "cannot be read as Parquet" or
-    # "a date or time out of range".
-    raw = parquet(pa.table({"x": pa.array([1.0, 2.0]), "day": pa.array(["a", "b"])}))
+def out_of_memory(*_args: object, **_kwargs: object) -> object:
+    raise pa.ArrowMemoryError("realloc failed")
 
-    def failing(*_args: object, **_kwargs: object) -> object:
+
+class FailingColumn:
+    """A decoded column whose values cannot be made: out of memory."""
+
+    type = pa.float64()
+    nbytes = 16
+    to_pylist = staticmethod(out_of_memory)
+
+
+class FailingBatch:
+    columns = (FailingColumn(), FailingColumn())
+
+
+def batch_out_of_memory(*_args: object, **_kwargs: object) -> object:
+    yield FailingBatch()
+
+
+def decoding_out_of_memory(*_args: object, **_kwargs: object) -> object:
+    """Batches whose decoding runs out of memory at the first ``next``."""
+    raise pa.ArrowMemoryError("realloc failed")
+    yield  # a generator: it raises when its first batch is decoded
+
+
+class FailingFooter:
+    """A file whose footer sizes cannot be read: out of memory."""
+
+    @property
+    def metadata(self) -> object:
         raise pa.ArrowMemoryError("realloc failed")
 
-    class Column:
-        """A decoded column whose values cannot be made: out of memory."""
 
-        type = pa.float64()
-        nbytes = 16
-        to_pylist = staticmethod(failing)
-
-    class Batch:
-        columns = (Column(), Column())
-
-    def batches(*_args: object, **_kwargs: object) -> object:
-        yield Batch()
-
-    for replacement in (failing, batches):
-        with monkeypatch.context() as patched:
-            patched.setattr(pq.ParquetFile, "iter_batches", replacement)
-            with pytest.raises(MemoryError):
-                data_files.read_parquet_here(raw)
+@pytest.mark.parametrize(
+    "where", ["opening", "footer", "making cells", "decoding a batch", "starting batches"]
+)
+def test_running_out_of_memory_while_decoding_is_never_another_refusal(
+    monkeypatch: pytest.MonkeyPatch, where: str
+) -> None:
+    # Reviews r539d and r539e: pyarrow's ArrowMemoryError was read as "cannot be read as
+    # Parquet" or "a date or time out of range"; each handler is reached here.
+    raw = parquet(pa.table({"x": pa.array([1.0, 2.0]), "day": pa.array(["a", "b"])}))
+    if where == "footer":
+        with pytest.raises(MemoryError):
+            data_files._DecodeBudget(FailingFooter(), 2**20)
+        return
+    if where == "opening":
+        monkeypatch.setattr(pq, "ParquetFile", out_of_memory)
+    else:
+        replacement = {
+            "making cells": batch_out_of_memory,
+            "decoding a batch": decoding_out_of_memory,
+            "starting batches": out_of_memory,
+        }[where]
+        monkeypatch.setattr(pq.ParquetFile, "iter_batches", replacement)
+    with pytest.raises(MemoryError):
+        data_files.read_parquet_here(raw)
 
 
 def test_a_preview_cell_is_cut_in_the_child() -> None:
@@ -268,6 +303,41 @@ def test_a_preview_cell_is_cut_in_the_child() -> None:
     preview = data_files._child_table(answer).preview
     assert preview[0][0] == "x" * (data_files.PREVIEW_CHARACTERS - 1) + "…"
     assert preview[1][0] == "short"
+
+
+def test_a_wide_file_s_preview_keeps_the_line_within_its_bound() -> None:
+    # Review r539e: 10 records of 20,000 columns of 200-character text made a 121 MB line,
+    # and an honest file was refused; the preview is now bounded as a whole.
+    width = 20_000
+    cell = "数" * 200
+    table = pa.table({f"c{i}": pa.array([cell] * 10) for i in range(width)})
+    read = read_parquet_bounded(parquet(table, compression="zstd"))
+    assert (read.records, len(read.columns)) == (10, width)
+    assert len(read.preview) == data_files.PREVIEW_CELLS // width
+    text = sum(len(str(cell).encode()) for row in read.preview for cell in row)
+    assert 0 < text <= data_files.PREVIEW_TEXT_BYTES
+
+
+def test_a_narrow_preview_keeps_its_records_and_its_characters() -> None:
+    rows: list[list[data_files.Cell]] = [["x" * 300, 1.5, None]] * 10
+    preview = parquet_child._preview(rows, 3)
+    assert len(preview) == 10
+    assert preview[0] == ["x" * (data_files.PREVIEW_CHARACTERS - 1) + "…", 1.5, None]
+    assert parquet_child._preview([["abc"]], 1) == [["abc"]]
+
+
+def test_column_names_too_many_for_the_line_are_refused_by_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    name = "n" * data_files.MAX_COLUMN_NAME
+    columns = tuple(
+        data_files.ColumnValues(f"{name}{i}", "text", numpy.empty(0)) for i in range(100_000)
+    )
+    table = data_files.Table("parquet", None, columns, 0, ())
+    monkeypatch.setattr(parquet_child, "read_parquet_here", lambda *_args: table)
+    with pytest.raises(UnreadableData) as caught:
+        data_files._child_table(run_child(b"PAR1"))
+    assert caught.value.message == parquet_child.TOO_WIDE["message"]
 
 
 def test_an_honest_file_loads_however_many_threads_the_machine_offers(

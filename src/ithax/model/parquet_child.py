@@ -5,12 +5,14 @@
 ``S`` s where the platform has ``resource``, and on Linux its life to its parent's; Windows
 has no such limits here, and its packaging is deferred, owner decision B4), then reads the
 file's bytes on standard input with ``data_files.read_parquet_here``, what they decode to
-capped at ``M`` bytes. It writes one JSON line, its preview's text cut to
-``PREVIEW_CHARACTERS`` characters, then each number column's values as little-endian float64:
+capped at ``M`` bytes. It writes one JSON line, its preview bounded (``_preview``: at most
+``PREVIEW_CELLS`` cells, text cut to ``PREVIEW_CHARACTERS`` characters or fewer), then each
+number column's values as little-endian float64:
 
 - ``{"records": n, "columns": [{"name", "type", "numbers": count}, ...], "preview": [...]}``
   for a table, the values of each column in order after the line;
-- ``{"refused": {"message", "hint"}}`` for E189, a ``MemoryError`` included.
+- ``{"refused": {"message", "hint"}}`` for E189: a ``MemoryError``, and a line that would
+  pass ``ANSWER_LINE_BYTES`` (column names too many to send), included.
 
 It exits 0 with either. Anything else (pyarrow's C++ aborting on a damaged file, the memory
 limit reached outside Python, a kill) leaves another exit, which the service reads as E189
@@ -28,8 +30,12 @@ import numpy
 
 from ithax.model.bounded_child import limit_self
 from ithax.model.data_files import (
+    ANSWER_LINE_BYTES,
     OUT_OF_MEMORY,
+    PREVIEW_CELLS,
     PREVIEW_CHARACTERS,
+    PREVIEW_TEXT_BYTES,
+    Cell,
     UnreadableData,
     read_parquet_here,
 )
@@ -44,11 +50,31 @@ NEEDS_MEMORY = {
 }
 
 
-def _cut(cell: object) -> object:
-    """A preview cell, its text cut to ``PREVIEW_CHARACTERS`` characters."""
-    if isinstance(cell, str) and len(cell) > PREVIEW_CHARACTERS:
-        return cell[: PREVIEW_CHARACTERS - 1] + "…"
+#: The refusal of a file whose column names alone pass the answer's line.
+TOO_WIDE = {
+    "message": "The file has too many columns, or names too long, to import.",
+    "hint": "Import only the columns the model needs.",
+}
+#: The most a character of a preview cell takes in the line: four bytes of UTF-8.
+_CHARACTER_BYTES = 4
+
+
+def _cut(cell: Cell, characters: int) -> Cell:
+    """A preview cell, its text cut to ``characters`` characters (the last one "…")."""
+    if isinstance(cell, str) and len(cell) > characters:
+        return cell[: characters - 1] + "…"
     return cell
+
+
+def _preview(rows: Sequence[Sequence[Cell]], width: int) -> list[list[Cell]]:
+    """The first records of the preview whose cells number at most ``PREVIEW_CELLS``, their
+    text cut so that it takes at most ``PREVIEW_TEXT_BYTES`` (fifth review of PR #539: a
+    wide file's preview passed the line's bound)."""
+    kept = rows[: PREVIEW_CELLS // max(width, 1)]
+    texts = sum(isinstance(cell, str) for row in kept for cell in row)
+    characters = PREVIEW_TEXT_BYTES // (_CHARACTER_BYTES * max(texts, 1))
+    characters = max(1, min(PREVIEW_CHARACTERS, characters))
+    return [[_cut(cell, characters) for cell in row] for row in kept]
 
 
 def main(
@@ -76,8 +102,12 @@ def main(
         {"name": column.name, "type": column.type, "numbers": len(column.values)}
         for column in table.columns
     ]
-    preview = [[_cut(cell) for cell in row] for row in table.preview]
-    sink.write(_line({"records": table.records, "columns": columns, "preview": preview}))
+    preview = _preview(table.preview, len(table.columns))
+    line = _line({"records": table.records, "columns": columns, "preview": preview})
+    if len(line) > ANSWER_LINE_BYTES:
+        sink.write(_line({"refused": TOO_WIDE}))
+        return 0
+    sink.write(line)
     for column in table.columns:
         sink.write(numpy.asarray(column.values, dtype="<f8").tobytes())
     return 0

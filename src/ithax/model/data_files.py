@@ -39,7 +39,6 @@ import csv
 import dataclasses
 import io
 import logging
-import math
 import re
 import sys
 import unicodedata
@@ -701,9 +700,13 @@ OUT_OF_MEMORY: tuple[type[BaseException], ...] = (MemoryError, pa.ArrowMemoryErr
 #: are measured in `docs/decisions/2026-12-15-parquet-in-a-child-process.md`.
 PARQUET_MEMORY_BYTES = 4 * 2**30
 PARQUET_SECONDS = 300.0
-#: A preview text cell is cut to this many characters in the child, so the answer's line is
-#: small whatever the file's cells hold.
+#: The child's preview, so its answer's line is small whatever the file holds (fourth and
+#: fifth reviews of PR #539): at most ``PREVIEW_CELLS`` cells (fewer records for a wide
+#: file), each text cut to ``PREVIEW_CHARACTERS`` characters, or fewer so that its text
+#: takes at most ``PREVIEW_TEXT_BYTES``.
+PREVIEW_CELLS = 100_000
 PREVIEW_CHARACTERS = 200
+PREVIEW_TEXT_BYTES = 8 * 2**20
 #: The most the child's JSON line may take: names, types and the cut preview.
 ANSWER_LINE_BYTES = 16 * 2**20
 
@@ -715,7 +718,6 @@ def parquet_limits(
     float64 values."""
     return ChildLimits(
         memory_bytes=memory_bytes,
-        cpu_seconds=math.ceil(seconds) + 10,
         wall_seconds=seconds,
         answer_bytes=ANSWER_LINE_BYTES + 8 * MAX_CELLS,
     )
@@ -758,6 +760,7 @@ def _child_table(answer: bytes) -> Table:
     values as little-endian float64), or its refusal raised; E189 for anything else."""
     head, _, rest = answer.partition(b"\n")
     try:
+        assert len(head) <= ANSWER_LINE_BYTES
         found = read_json(head)
         if isinstance(found, dict) and set(found) == {"refused"}:
             refusal = found["refused"]

@@ -94,3 +94,32 @@ The limits above refused honest files, and one answer was unbounded. They are re
   an over-long answer, a flood of standard error, the wall time and a failed start; the
   processor limit ending a busy child; the protocol's trailing bytes and unknown column
   type; an honest file read with 16 threads requested; the preview cut.
+
+### Fifth review (r539e, 2026-12-17): the preview, processor time and the allocator
+
+Measured on this machine (4 cores), each file read through the child with a 4 GiB data limit;
+repro scripts kept with the session, not in the repository.
+
+- **The preview.** Ten records of 20,000 columns of 200-character CJK text (a 62 MB file)
+  made a JSON line far past its 16 MiB bound and was refused as "cannot be read as Parquet".
+  The child's preview now holds at most 100,000 cells (fewer records for a wide file), its
+  text cut to 200 characters or fewer so that it takes at most 8 MiB; the service refuses a
+  line past 16 MiB, and column names too many for it are a refusal of their own. The file
+  loads in 4.5 s.
+- **Processor time.** Two decoding threads and the Python thread use more processor time than
+  wall time: distinct text of 10 columns × 1,000,000 records took 64.4 s of wall time and
+  95.0 s of processor time (the reviewer measured 143 s and 168 s on theirs). The processor
+  limit is now (2 threads + 1) × the 300 s wall limit + 10 s = 910 s, so the parent's wall
+  limit ends the child first, and the processor limit is reached only when the parent is
+  gone; a child it ends is the time refusal all the same.
+- **The allocator.** mimalloc under the data limit read the distinct text in 44.5 s against
+  the system allocator's 64.4 s (0.27 million page faults against 21 million), and timestamps
+  and floats in the same time. But its reservations count against `RLIMIT_DATA`: the
+  near-limit text file (peak 2.7 GiB resident) loads with the system allocator at a 2.75 GiB
+  data limit or more, and with mimalloc only between 3.5 GiB and 4 GiB. At 4 GiB mimalloc
+  would leave under 0.5 GiB of margin, against at least 1.2 GiB. The system allocator stays:
+  the 300 s wall limit covers the slower page faults, and the memory margin is what refused
+  honest files twice before.
+- **Inherited limits, other platforms.** A hard limit inherited below the child's is kept
+  rather than raised (raising it failed every import), and where there are no process groups
+  (Windows) the child itself is ended.

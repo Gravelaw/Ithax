@@ -1741,7 +1741,13 @@ def test_the_interface_offers_a_re_read_only_below_the_service_s_file_limit() ->
 # set in one place (fourth review of PR #539, rule 8): ``ithax.model.bounded_child``. Any other
 # module under ``src/ithax/model`` that starts a process or sets a resource limit is listed.
 CHILD_HELPER = "bounded_child.py"
-CHILD_MARKERS = re.compile(r"\b(subprocess|resource\.setrlimit|RLIMIT_\w+|os\.fork|Popen)\b")
+CHILD_MARKERS = re.compile(
+    r"\b(subprocess|create_subprocess_\w+|multiprocessing|ProcessPoolExecutor|Popen"
+    r"|resource\.setrlimit|RLIMIT_\w+"
+    r"|os\.(fork|forkpty|system|popen|posix_spawnp?|spawn\w*|exec\w*)"
+    r"|pty\.(fork|spawn)"
+    r"|from\s+(os|pty)\s+import\b.*\b(fork\w*|system|popen|posix_spawnp?|spawn\w*|exec\w*))\b"
+)
 
 
 def child_starters(source: str) -> list[int]:
@@ -1769,3 +1775,22 @@ def test_child_starters_finds_each_form() -> None:
     assert child_starters("x = 1\nresource.setrlimit(resource.RLIMIT_AS, (1, 1))\n") == [2]
     assert child_starters("# subprocess in a comment\nos.fork()\n") == [2]
     assert child_starters("run_child(module, [], data, limits)\n") == []
+    # Review r539e: every other way to start a process.
+    for start in (
+        "import multiprocessing",
+        "from concurrent.futures import ProcessPoolExecutor",
+        "os.posix_spawn(path, argv, env)",
+        "os.posix_spawnp(path, argv, env)",
+        "os.system(command)",
+        "os.popen(command)",
+        "os.spawnv(os.P_WAIT, path, argv)",
+        "os.execv(path, argv)",
+        "os.forkpty()",
+        "pty.spawn(argv)",
+        "await asyncio.create_subprocess_exec(*argv)",
+        "await asyncio.create_subprocess_shell(command)",
+        "from os import system",
+        "from os import execv, getpid",
+    ):
+        assert child_starters(f"{start}\n") == [1], start
+    assert child_starters("os.getpid()\nos.environ\nfrom os import path\n") == []

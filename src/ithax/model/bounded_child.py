@@ -14,7 +14,10 @@ answer, with every resource bounded in one place:
   Arrow and pins Arrow's threads (``CHILD_ENVIRONMENT``);
 - **time**: the parent ends the child after ``wall_seconds``, and the child limits its own
   processor time (``RLIMIT_CPU``) so it cannot run on if the parent is killed; on Linux it
-  also dies with its parent (``PR_SET_PDEATHSIG``);
+  also dies with its parent (``PR_SET_PDEATHSIG``). Its threads (``CHILD_THREADS`` and the
+  Python thread) use more processor time than wall time, so the processor limit is theirs
+  times the wall limit, and is reached only when the parent is gone; a child it ends is
+  ``ChildFailed("time")`` all the same (fifth review of PR #539);
 - **answer**: the parent reads at most ``answer_bytes`` of standard output and
   ``error_bytes`` of standard error; more ends the child.
 
@@ -26,6 +29,7 @@ from __future__ import annotations
 
 import contextlib
 import ctypes
+import math
 import os
 import signal
 import subprocess
@@ -35,15 +39,27 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import IO, Literal
 
-__all__ = ["CHILD_ENVIRONMENT", "ChildFailed", "ChildLimits", "limit_self", "run_child"]
+__all__ = [
+    "CHILD_ENVIRONMENT",
+    "CHILD_THREADS",
+    "ChildFailed",
+    "ChildLimits",
+    "limit_self",
+    "run_child",
+]
 
+#: The threads the child's decoders may use beside its Python thread.
+CHILD_THREADS = 2
 #: The child's environment beside the parent's: Arrow's system allocator, which reserves no
-#: address space ahead of use, and two threads for Arrow and for OpenMP-based libraries.
+#: address space ahead of use, and ``CHILD_THREADS`` threads for Arrow and for OpenMP-based
+#: libraries.
 CHILD_ENVIRONMENT: Mapping[str, str] = {
     "ARROW_DEFAULT_MEMORY_POOL": "system",
-    "OMP_NUM_THREADS": "2",
-    "ARROW_IO_THREADS": "2",
+    "OMP_NUM_THREADS": str(CHILD_THREADS),
+    "ARROW_IO_THREADS": str(CHILD_THREADS),
 }
+#: Processor time the child has beyond its threads' share of the wall limit: its start.
+_CPU_GRACE_S = 10
 
 #: How long the parent waits for its reader threads once the child has ended or been ended.
 _DRAIN_S = 5.0
@@ -52,14 +68,18 @@ _CHUNK = 1 << 16
 
 @dataclass(frozen=True)
 class ChildLimits:
-    """The bounds of one child: its data segment, its processor and wall time, and the most
-    of its standard output and standard error the parent reads."""
+    """The bounds of one child: its data segment, its wall time (and from it its processor
+    time), and the most of its standard output and standard error the parent reads."""
 
     memory_bytes: int
-    cpu_seconds: int
     wall_seconds: float
     answer_bytes: int
     error_bytes: int = 1 << 16
+
+    @property
+    def cpu_seconds(self) -> int:
+        """The child's processor time: each of its threads busy for the whole wall limit."""
+        return math.ceil(self.wall_seconds * (CHILD_THREADS + 1)) + _CPU_GRACE_S
 
     def arguments(self) -> list[str]:
         """What the child is told, for ``limit_self``."""
@@ -81,13 +101,20 @@ class ChildFailed(Exception):
 
 def limit_self(memory_bytes: int, cpu_seconds: int) -> None:
     """In the child, first: limits its data segment and processor time where the platform
-    has ``resource``, and on Linux ends it with its parent."""
+    has ``resource``, never above a hard limit it inherited, and on Linux ends it with its
+    parent."""
     try:
         import resource
     except ImportError:  # pragma: no cover - Windows has no resource module (B4)
         return
-    resource.setrlimit(resource.RLIMIT_DATA, (memory_bytes, memory_bytes))
-    resource.setrlimit(resource.RLIMIT_CPU, (cpu_seconds, cpu_seconds + 1))
+    for kind, soft, hard in (
+        (resource.RLIMIT_DATA, memory_bytes, memory_bytes),
+        (resource.RLIMIT_CPU, cpu_seconds, cpu_seconds + 1),
+    ):
+        inherited = resource.getrlimit(kind)[1]
+        if inherited != resource.RLIM_INFINITY:
+            soft, hard = min(soft, inherited), min(hard, inherited)
+        resource.setrlimit(kind, (soft, hard))
     if sys.platform.startswith("linux"):
         parent = os.getppid()
         with contextlib.suppress(OSError, AttributeError):
@@ -111,9 +138,18 @@ def _read(stream: IO[bytes], cap: int, into: bytearray, over: Callable[[], None]
 
 
 def _end(child: subprocess.Popen[bytes]) -> None:
-    """Ends the child and anything it started (its own session)."""
+    """Ends the child and anything it started (its own session); where the platform has no
+    process groups (Windows), the child itself."""
+    killpg = getattr(os, "killpg", None)
     with contextlib.suppress(ProcessLookupError, PermissionError):
-        os.killpg(child.pid, signal.SIGKILL)
+        if killpg is None:
+            child.kill()
+        else:
+            killpg(child.pid, signal.SIGKILL)
+
+
+#: The status of a child its processor limit ended: the signal ``RLIMIT_CPU`` sends first.
+_OUT_OF_CPU = -getattr(signal, "SIGXCPU", 0) or None
 
 
 def _write(stream: IO[bytes], data: bytes) -> None:
@@ -171,7 +207,7 @@ def run_child(module: str, arguments: Sequence[str], data: bytes, limits: ChildL
             with contextlib.suppress(OSError):
                 stream.close()
     details = bytes(errors[-2000:]).decode("utf-8", "replace")
-    if timed_out:
+    if timed_out or child.returncode == _OUT_OF_CPU:
         raise ChildFailed("time", details)
     if over.is_set():
         raise ChildFailed("answer", details)

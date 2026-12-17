@@ -1,6 +1,8 @@
 """The bounded child (fourth review of PR #539): every way it can fail to answer is
 ``ChildFailed``, and its own limits hold without the parent."""
 
+import os
+import signal
 import subprocess
 import sys
 import time
@@ -9,9 +11,16 @@ from pathlib import Path
 import pytest
 
 from ithax.model import bounded_child
-from ithax.model.bounded_child import ChildFailed, ChildLimits, limit_self, run_child
+from ithax.model.bounded_child import (
+    CHILD_THREADS,
+    ChildFailed,
+    ChildLimits,
+    limit_self,
+    run_child,
+)
+from processes import kill_quietly, process_alive
 
-LIMITS = ChildLimits(memory_bytes=2**31, cpu_seconds=30, wall_seconds=20.0, answer_bytes=1000)
+LIMITS = ChildLimits(memory_bytes=2**31, wall_seconds=20.0, answer_bytes=1000)
 
 
 def fake(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: str) -> None:
@@ -36,6 +45,8 @@ def test_an_answer_is_read_whole_within_its_bound(
         ("head -c 200000 /dev/zero >&2", "answer"),  # more than error_bytes
         ("printf 'answer'; exit 3", "exit"),
         ("kill -9 $$", "exit"),
+        # Ended by its processor limit, as when the parent is gone (review r539e).
+        ("kill -XCPU $$", "time"),
     ],
 )
 def test_any_other_end_is_child_failed(
@@ -53,7 +64,7 @@ def test_a_child_past_its_wall_time_is_ended(
     fake(tmp_path, monkeypatch, "sleep 30")
     started = time.monotonic()
     with pytest.raises(ChildFailed) as caught:
-        run_child("any", [], b"", ChildLimits(2**31, 30, 0.5, 1000))
+        run_child("any", [], b"", ChildLimits(2**31, 0.5, 1000))
     assert caught.value.reason == "time"
     assert time.monotonic() - started < 10
 
@@ -84,9 +95,93 @@ def test_the_child_limits_its_data_segment_not_its_address_space(
 
     calls: list[tuple[int, tuple[int, int]]] = []
     monkeypatch.setattr(resource, "setrlimit", lambda kind, limits: calls.append((kind, limits)))
+    monkeypatch.setattr(resource, "getrlimit", lambda _kind: (0, resource.RLIM_INFINITY))
     limit_self(2**31, 70)
     assert calls == [
         (resource.RLIMIT_DATA, (2**31, 2**31)),
         (resource.RLIMIT_CPU, (70, 71)),
     ]
     assert bounded_child.CHILD_ENVIRONMENT["ARROW_DEFAULT_MEMORY_POOL"] == "system"
+
+
+def test_an_inherited_hard_limit_below_the_child_s_is_kept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Review r539e: a hard limit below 4 GiB or the processor time made setrlimit raise,
+    # and every import failed.
+    import resource
+
+    calls: list[tuple[int, tuple[int, int]]] = []
+    monkeypatch.setattr(resource, "setrlimit", lambda kind, limits: calls.append((kind, limits)))
+    monkeypatch.setattr(resource, "getrlimit", lambda _kind: (0, 50))
+    limit_self(2**31, 70)
+    assert calls == [(resource.RLIMIT_DATA, (50, 50)), (resource.RLIMIT_CPU, (50, 50))]
+
+
+def test_an_inherited_hard_limit_does_not_stop_a_real_child() -> None:
+    import resource
+
+    low = (
+        "import resource\n"
+        "resource.setrlimit(resource.RLIMIT_CPU, (100, 100))\n"
+        "from ithax.model.bounded_child import limit_self\n"
+        "limit_self(2**40, 1000)\n"
+        "print(resource.getrlimit(resource.RLIMIT_CPU))\n"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", low], capture_output=True, text=True, timeout=30, check=True
+    )
+    assert done.stdout.strip() == "(100, 100)"
+    assert resource.RLIMIT_DATA  # the data limit is set the same way
+
+
+def test_the_processor_limit_is_every_thread_busy_for_the_wall_limit() -> None:
+    # Review r539e: two decoding threads used more processor than wall time, and the
+    # processor limit ended honest files first.
+    assert ChildLimits(2**31, 300.0, 1000).cpu_seconds == 300 * (CHILD_THREADS + 1) + 10
+
+
+def test_without_process_groups_the_child_itself_is_ended(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Review r539e: without os.killpg (Windows) the wall limit raised AttributeError.
+    monkeypatch.delattr(os, "killpg")
+    fake(tmp_path, monkeypatch, "exec sleep 30")
+    started = time.monotonic()
+    with pytest.raises(ChildFailed) as caught:
+        run_child("any", [], b"", ChildLimits(2**31, 0.5, 1000))
+    assert caught.value.reason == "time"
+    assert time.monotonic() - started < 10
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="PR_SET_PDEATHSIG is Linux's")
+def test_the_child_dies_with_its_parent() -> None:
+    # Review r539e: the child must not outlive a killed service.
+    child = (
+        "from ithax.model.bounded_child import limit_self\n"
+        "limit_self(2**31, 100)\n"
+        "print('ready', flush=True)\n"
+        "import time\n"
+        "time.sleep(60)\n"  # nothing but its parent's end ends it sooner
+    )
+    parent = (
+        "import subprocess, sys\n"
+        f"child = subprocess.Popen([sys.executable, '-c', {child!r}])\n"
+        "print(child.pid, flush=True)\n"
+        "child.wait()\n"
+    )
+    with subprocess.Popen(
+        [sys.executable, "-c", parent], stdout=subprocess.PIPE, text=True
+    ) as started:
+        assert started.stdout is not None
+        pid = int(started.stdout.readline())
+        assert started.stdout.readline().strip() == "ready"
+        started.send_signal(signal.SIGKILL)
+        started.wait(timeout=10)
+    try:
+        deadline = time.monotonic() + 10
+        while process_alive(pid):  # bound: the deadline
+            assert time.monotonic() < deadline, "the child outlived its parent"
+            time.sleep(0.02)  # sleep: polling for the child's end, with a deadline
+    finally:
+        kill_quietly(pid, signal.SIGKILL)
