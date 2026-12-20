@@ -279,6 +279,8 @@ def test_the_summary_is_the_best_confirmation_with_the_search_object(tmp_path: P
         "fidelity_label",
         "replications",
         "confidence",
+        "length",
+        "warmup",
         "scenarios",
         "differences",
         "warnings",
