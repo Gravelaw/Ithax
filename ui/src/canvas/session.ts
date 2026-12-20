@@ -36,8 +36,11 @@ import { movesIn, type Point } from "./model";
 import { record } from "./own";
 import {
   absorb,
+  addedBlock,
   adopt,
+  adoptAll,
   brokenBaselineText,
+  builtOn,
   type Change,
   changeSubject,
   changesBetween,
@@ -45,7 +48,6 @@ import {
   type Rejecting,
   type RenameTypes,
   refusedText,
-  renamesBuiltOn,
   replayedBaseline,
   restore,
   reviewChanges,
@@ -417,13 +419,14 @@ export class CanvasSession {
           if (edit.edit === "rename_component") renamed[edit.id] = edit.new_id;
         }
       }
-      // The user's own change goes into the baseline; a rename it builds on first (B). An
-      // undo or a redo restores the baseline its step recorded instead.
+      // The user's own change goes into the baseline; a rename (B) or an added block
+      // (issue 512) it builds on first. An undo or a redo restores the baseline its step
+      // recorded instead.
       const taken =
         this.state.baseline === null || rejecting || replayed !== undefined
           ? []
-          : renamesBuiltOn(this.state.baseline, before, result.data.model, this.state.types);
-      const baseline = this.state.baseline && taken.reduce(adopt, this.state.baseline);
+          : builtOn(this.state.baseline, before, result.data.model, this.state.types);
+      const baseline = this.state.baseline && adoptAll(this.state.baseline, taken);
       const kept =
         replayed === undefined
           ? this.keptBaseline(rejecting, baseline, before, result.data.model)
@@ -433,6 +436,7 @@ export class CanvasSession {
         after: kept ?? result.data.model,
       });
       const renames = taken.flatMap((mark) => mark.renamed ?? []);
+      const added = taken.flatMap((mark) => addedBlock(mark) ?? []);
       // The model and the end of the wait in one change, so the screen never draws the
       // new model while still refusing changes, nor the reverse.
       this.set({
@@ -443,7 +447,7 @@ export class CanvasSession {
         revision: result.data.revision,
         baseline: kept,
         ...this.refusalGone(),
-        ...(renames.length === 0 ? {} : this.reviewNotice(takenInText(renames))),
+        ...(taken.length === 0 ? {} : this.reviewNotice(takenInText(renames, added))),
         writers: this.keptWriters(result.data.revision),
       });
     } else if (result.kind === "refused" && result.error.code === "E181") {
