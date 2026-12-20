@@ -23,6 +23,7 @@
  *
  * Every lookup by a name the model holds reads own properties only (`own.ts`).
  */
+
 import type { Model } from "../api/types";
 import { placeWords, pointer, settingPlaceWords, shown } from "./model";
 import { hasOwn, own, record, setOwn } from "./own";
@@ -296,31 +297,43 @@ function explainedBy(item: Change, from: string, to: string, types: RenameTypes)
   return renameExplains(item.ref, item.before, item.after, from, to, types);
 }
 
-/** The blocks renamed from `before` to `after`: each removed block that, renamed, is one
- * and only one added block, and that no other removed block matches. */
+/**
+ * The blocks renamed from `before` to `after`: each removed block that, renamed, is one
+ * and only one added block, and that no other removed block matches. A block read through
+ * the renames already found matches too, so a chain of renames (a server renamed, then the
+ * pool it names) is found before any is taken in (review r641b); each pass finds at least
+ * one more rename, or the search ends.
+ */
 function renames(changes: readonly Change[], types: RenameTypes): [Change, Change][] {
   const blocks = changes.filter(
     (item) => item.ref.kind === "list" && item.ref.key === "components",
   );
   const removed = blocks.filter((item) => item.after === undefined);
   const added = blocks.filter((item) => item.before === undefined);
-  const becomes = (gone: Change, made: Change) =>
-    renameExplains(
-      gone.ref,
-      gone.before,
-      made.after,
-      (gone.ref as { id: string }).id,
-      (made.ref as { id: string }).id,
-      types,
-    );
+  const id = (item: Change) => (item.ref as { id: string }).id;
   const pairs: [Change, Change][] = [];
-  for (const gone of removed) {
-    const matches = added.filter((made) => becomes(gone, made));
-    const [made] = matches;
-    if (matches.length !== 1 || made === undefined) continue;
-    if (removed.every((other) => other === gone || !becomes(other, made))) pairs.push([gone, made]);
+  // bound: each pass pairs at least one more removed block, or returns.
+  for (;;) {
+    const known = pairs.map(([gone, made]) => [id(gone), id(made)] as const);
+    const through = (gone: Change) =>
+      known.reduce(
+        (value, [from, to]) => renamedItem(gone.ref, value, from, to, types),
+        gone.before,
+      );
+    const becomes = (gone: Change, made: Change) =>
+      renameExplains(gone.ref, through(gone), made.after, id(gone), id(made), types);
+    const open = removed.filter((gone) => !pairs.some(([paired]) => paired === gone));
+    const free = added.filter((made) => !pairs.some(([, paired]) => paired === made));
+    const more: [Change, Change][] = [];
+    for (const gone of open) {
+      const matches = free.filter((made) => becomes(gone, made));
+      const [made] = matches;
+      if (matches.length !== 1 || made === undefined) continue;
+      if (open.every((other) => other === gone || !becomes(other, made))) more.push([gone, made]);
+    }
+    if (more.length === 0) return pairs;
+    pairs.push(...more);
   }
-  return pairs;
 }
 
 /**
@@ -447,7 +460,24 @@ export function adoptRename(
   const adopted = adopt(baseline, mark);
   const renamed = mark.renamed;
   if (renamed === undefined || types === null) return adopted;
-  const copy = structuredClone(adopted);
+  return renamedModel(adopted, renamed.from, renamed.to, types, shown);
+}
+
+/**
+ * `model` with every item that names the block `from` naming `to`, as the service's
+ * `rename_component` renames it (`renamedItem`), each expression kept as written where the
+ * model shown keeps it so (`keptExpressions`). Its limit (review r641b): where the model
+ * shown has no such item, or its expression changed since, the rename is applied by text,
+ * which for an expression that does not parse differs from the service's.
+ */
+export function renamedModel(
+  model: Model,
+  from: string,
+  to: string,
+  types: RenameTypes,
+  shown: Model,
+): Model {
+  const copy = structuredClone(model);
   for (const key of Object.keys(LISTS)) {
     const items = own(copy, key);
     if (!Array.isArray(items)) continue;
@@ -456,12 +486,7 @@ export function adoptRename(
       copy,
       key,
       items.map((item) =>
-        keptExpressions(
-          renamedItem(ref, item, renamed.from, renamed.to, types),
-          item,
-          shown,
-          types,
-        ),
+        keptExpressions(renamedItem(ref, item, from, to, types), item, shown, types),
       ),
     );
   }
@@ -765,6 +790,40 @@ function supplied(mark: Change, after: Model): string | null {
   const id = addedBlock(mark);
   const kept = (after.components ?? []).some((item) => item.id === id);
   return id !== null && kept ? id : null;
+}
+
+/**
+ * `baseline` with each marked rename or addition taken in that supplies a block it names but
+ * lacks, and did not lack before (`already`), until none is left. An undo or a redo restores
+ * the baseline item by item (issue 511), so it can take back a block that an item accepted
+ * since still names (review r641b, chains seed 507).
+ */
+export function suppliedIn(
+  baseline: Model,
+  shown: Model,
+  types: RenameTypes | null,
+  already: ReadonlySet<string>,
+): Model {
+  if (types === null) return baseline;
+  let current = baseline;
+  // bound: each pass takes in at least one mark, and a mark taken in is no longer one.
+  for (;;) {
+    const missing = new Set(missingBlocks(current, types).map(({ block }) => block));
+    const marks = reviewChanges(current, shown, types).filter((mark) => {
+      const block = supplied(mark, shown);
+      return block !== null && missing.has(block) && !already.has(block);
+    });
+    if (marks.length === 0) return current;
+    current = adoptAll(
+      current,
+      [
+        ...marks.filter((mark) => mark.renamed !== undefined),
+        ...marks.filter((mark) => mark.renamed === undefined),
+      ],
+      types,
+      shown,
+    );
+  }
 }
 
 /** The id of the block `mark` adds, or `null` for any other mark (a rename included). */

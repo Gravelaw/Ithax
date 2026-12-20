@@ -47,10 +47,12 @@ import {
   type Rejecting,
   type RenameTypes,
   refusedText,
+  renamedModel,
   replayedBaseline,
   restore,
   reviewChanges,
   sameValue,
+  suppliedIn,
   takenInText,
   touchedBy,
 } from "./review";
@@ -430,7 +432,10 @@ export class CanvasSession {
       const kept =
         replayed === undefined
           ? this.keptBaseline(rejecting, baseline, before, result.data.model)
-          : this.replayed(history === "undo", replayed, before, result.data.model);
+          : this.suppliedAfterReplay(
+              this.replayed(history === "undo", replayed, before, result.data.model),
+              result.data.model,
+            );
       this.record(history, write, before, result.data.model, moved, {
         before: this.state.baseline ?? before,
         after: kept ?? result.data.model,
@@ -649,12 +654,41 @@ export class CanvasSession {
     // (owner-delegated), 2026-12-20); any other item is adopted as shown.
     const next = adoptAll(baseline, [item], this.state.types, model);
     const refused = this.refused(next, [model, baseline], item, true);
+    if (refused === null) this.renameSteps(item);
     this.set(
       refused === null
         ? { baseline: settle(next, model), ...this.refusalGone() }
         : this.reviewNotice(refused, true),
     );
     return true;
+  }
+
+  /** A replayed baseline with what it names but no longer has taken in (`suppliedIn`). */
+  private suppliedAfterReplay(kept: Model | null, shown: Model): Model | null {
+    if (kept === null) return null;
+    const { baseline, types } = this.state;
+    const already = new Set(missingBlocks(baseline ?? shown, types).map(({ block }) => block));
+    return suppliedIn(kept, shown, types, already);
+  }
+
+  /**
+   * After an Accept takes a rename in, the baselines the undo and redo steps recorded take
+   * it too: an Accept is no step, so no undo takes it back, and a step's baselines must name
+   * the blocks the baseline now has (review r641b; issue 511's `replayedBaseline`).
+   */
+  private renameSteps(item: Change): void {
+    const { types } = this.state;
+    const renamed = item.renamed;
+    if (renamed === undefined || types === null) return;
+    const shown = this.state.model;
+    if (shown === null) return;
+    const rename = (model: Model) => renamedModel(model, renamed.from, renamed.to, types, shown);
+    for (const step of [...this.undoStack, ...this.redoStack]) {
+      step.baselines = {
+        before: rename(step.baselines.before),
+        after: rename(step.baselines.after),
+      };
+    }
   }
 
   /** Takes the model shown as the baseline: no marks remain. */

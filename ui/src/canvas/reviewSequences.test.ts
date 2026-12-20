@@ -14,7 +14,12 @@
  *      block it changed, or an item naming it (judge's decision, option B limited to the
  *      rename);
  * (v) a refused Accept or Reject (judge's decisions C and its extension to Accept) changes
- *     no model, baseline or revision, and Reject all then succeeds.
+ *     no model, baseline or revision, and Reject all then succeeds;
+ * (vi) a block an outside write renamed, alone or through renames since, is never marked
+ *      as a removal while its new name is marked as an addition: the review reads the
+ *      rename as a rename (review r641b).
+ *
+ * Undo and redo are drawn too, and every invariant holds after them (review r641b).
  *
  * Outside additions and removals of connections are drawn with the renames. Outside
  * additions and removals of blocks are drawn in a third run: there an item Accept or Reject
@@ -153,6 +158,12 @@ async function run(seed: number, { blocksToo, baselineToo, chains = false }: Run
   session.start();
   await vi.advanceTimersByTimeAsync(0);
   const log: string[] = [];
+  /** Each block an outside write renamed, by its old name, with its name now. */
+  const renamedTo = new Map<string, string>();
+  const rename = (from: string, to: string) => {
+    for (const [old, now] of renamedTo) if (now === from) renamedTo.set(old, to);
+    renamedTo.set(from, to);
+  };
   let fresh = 0;
   const name = (stem: string) => {
     fresh += 1;
@@ -220,7 +231,19 @@ async function run(seed: number, { blocksToo, baselineToo, chains = false }: Run
       "till";
     if (choice < 0.15) {
       const to = name("r");
+      rename(block, to);
       await outside(`rename ${block} to ${to}`, (model) => renameIn(model, block, to));
+      // The chains run then renames, half the time, the block the renamed one names (its
+      // pool or target), so a rename is seen only through another (review r641b).
+      const params = service.model.components?.find((item) => item.id === to)?.params ?? {};
+      const named = [params.pool, params.target].find(
+        (value): value is string => typeof value === "string" && blocks().includes(value),
+      );
+      if (chains && named !== undefined && random() < 0.5) {
+        const next = name("r");
+        rename(named, next);
+        await outside(`rename ${named} to ${next}`, (model) => renameIn(model, named, next));
+      }
     } else if (choice < 0.23) {
       // Between blocks the model has, so no item depends on another the review can split.
       const from = pick(random, ids) ?? "arrivals";
@@ -317,8 +340,58 @@ async function run(seed: number, { blocksToo, baselineToo, chains = false }: Run
           await rejectAll("(v) ");
         }
       }
+    } else if (choice < 0.94 && session.getState().undoLabel !== null) {
+      // Undo and redo, so the invariants hold after a take-in or an Accept is followed by one
+      // (review r641b).
+      log.push("undo");
+      await session.undo();
+      await vi.advanceTimersByTimeAsync(0);
+    } else if (choice < 0.97 && session.getState().redoLabel !== null) {
+      log.push("redo");
+      await session.redo();
+      await vi.advanceTimersByTimeAsync(0);
     } else {
       await rejectAll("");
+    }
+    // A name back in the model, or a new name gone from it, is no longer a rename to check.
+    for (const [old, now] of renamedTo) {
+      if (blocks().includes(old) || !blocks().includes(now)) renamedTo.delete(old);
+    }
+    const keys = new Set(session.marks().map((mark) => mark.key));
+    // Checked only where the rename alone explains the change and nothing else could match:
+    // the baseline's old block, renamed through the renames the harness made, is the block
+    // shown; and it is the only marked removal, and the new one the only marked addition,
+    // of its type (spec 3: a block also changed otherwise, or one of two alike, stays a
+    // removal and an addition).
+    const base = session.getState().baseline?.components ?? [];
+    const shown = service.model.components ?? [];
+    const marked = (list: typeof shown, type: string) =>
+      list.filter((item) => item.type === type && keys.has(`list:components:${item.id}`));
+    const through = (params: Record<string, unknown>) =>
+      Object.fromEntries(
+        Object.entries(params).map(([key, value]) => [
+          key,
+          typeof value === "string" ? (renamedTo.get(value) ?? value) : value,
+        ]),
+      );
+    for (const [old, now] of renamedTo) {
+      const was = base.find((item) => item.id === old);
+      const is = shown.find((item) => item.id === now);
+      if (was === undefined || is === undefined || was.type !== is.type) continue;
+      if (!isDeepStrictEqual(through(was.params), is.params)) continue;
+      const unique = (type: string) =>
+        marked(base, type).length <= 1 && marked(shown, type).length <= 1;
+      if (!unique(was.type)) continue;
+      // A block it names that was renamed must be unique too, or the chain is ambiguous.
+      const named = Object.values(was.params).flatMap((value) => {
+        const block = typeof value === "string" && renamedTo.has(value) ? value : undefined;
+        return base.filter((item) => item.id === block);
+      });
+      if (!named.every((item) => unique(item.type))) continue;
+      if (keys.has(`list:components:${old}`) && keys.has(`list:components:${now}`))
+        throw new Error(
+          `(vi) the rename of ${old} to ${now} is marked as a removal and an addition`,
+        );
     }
     const { model, baseline } = session.getState();
     const loose = dangling(model as Model);

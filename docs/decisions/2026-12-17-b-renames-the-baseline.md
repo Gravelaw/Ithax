@@ -46,6 +46,16 @@ undo step, the `missingBlocks` refusal still runs on the result, and the Accept 
 that is not a rename is unchanged. This supersedes the third ruling of 2026-12-14 for a
 rename's own Accept only; that record is not edited.
 
+The ruling's example of a refusal that remains (a group naming a block whose addition is
+still marked) cannot occur, since a group holds only items the rename explains. One that can
+(review r641b): with a server renamed and then the pool it names, the server's group holds
+the pool's new name, so its Accept is refused until the pool's rename is accepted. Review
+r641b also changed how the rename is read: a block is read through the other renames found,
+so a chain of renames is found as renames; an Accept of a rename renames the baselines the
+undo and redo steps recorded; and an undo or redo that leaves the baseline naming a block it
+lacks takes in the marked addition or rename that supplies it (chains seed 507, which failed
+on main too).
+
 ## Consequences
 
 - Every seed of `ui/src/canvas/reviewSequences.test.ts` that #515 listed passes; their
@@ -58,7 +68,11 @@ rename's own Accept only; that record is not edited.
   taken in too (chains seeds 3210, 5764, 7269, 11026 and 18409, kept in the asserted
   seeds). An expression the model shown keeps as written stays as written, since the
   service leaves an expression it cannot parse as it is; a table test checks the result
-  against every case of `tests/fixtures/rename_cases.json`.
+  against every case of `tests/fixtures/rename_cases.json`. Its limit (review r641b): where
+  the model shown has no counterpart, or the outside write changed its expression, the
+  rename is applied by text, which for an expression that does not parse differs from the
+  service's. Two session tests pin that behaviour; a port of the service's parse, in its
+  own pull request after #641, replaces the rule and flips them.
 
 - `accept` in `ui/src/canvas/session.ts` adopts through `adoptAll`, as the take-in does; the
   session tests "Accept of a rename brings its references along" check the ruling's cases and
