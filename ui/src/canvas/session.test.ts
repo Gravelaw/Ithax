@@ -1194,6 +1194,20 @@ describe("the review of an outside change (AKS-137)", () => {
       expect(session.getState().model?.components?.some((item) => item.id === "n3")).toBe(false);
     });
 
+    it("marks an added block again when the write that took it in is undone (issues 511, 512)", async () => {
+      const added = (id: string) => (model: Model) => {
+        model.components?.push({ id, type: "queue", params: {} });
+      };
+      const { session } = await reviewing(added("n2"), relabel);
+      const before = session.marks();
+      await write(session, [{ edit: "connect", from: "exit.out", to: "n2.in" }], "mine");
+      expect(session.marks().map((mark) => mark.key)).not.toContain("list:components:n2");
+      await session.undo();
+      expect(session.marks()).toEqual(before);
+      await session.redo();
+      expect(session.marks().map((mark) => mark.key)).not.toContain("list:components:n2");
+    });
+
     it("names each added block and rename the user's own write takes in", async () => {
       const { session } = await reviewing(renamed("till", "r1"), (model) => {
         model.components?.push({ id: "n2", type: "queue", params: {} });
