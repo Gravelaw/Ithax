@@ -38,6 +38,7 @@ import {
   absorb,
   addedBlock,
   adopt,
+  adoptAll,
   brokenBaselineText,
   builtOn,
   type Change,
@@ -425,7 +426,7 @@ export class CanvasSession {
         this.state.baseline === null || rejecting || replayed !== undefined
           ? []
           : builtOn(this.state.baseline, before, result.data.model, this.state.types);
-      const baseline = this.state.baseline && taken.reduce(adopt, this.state.baseline);
+      const baseline = this.state.baseline && adoptAll(this.state.baseline, taken);
       const kept =
         replayed === undefined
           ? this.keptBaseline(rejecting, baseline, before, result.data.model)

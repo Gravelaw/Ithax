@@ -4,7 +4,7 @@ import type { Edit, Model } from "../api/types";
 import componentTypes from "../test/component-types.json";
 import { coffeeShop, ModelService, PID } from "../test/fakeModel";
 import { FakeService } from "../test/fakes";
-import type { RenameTypes } from "./review";
+import { missingBlocks, type RenameTypes } from "./review";
 import { CanvasSession, clientsOf, MOVE_BURST_MS, RETRY_MS, VALIDATE_MS } from "./session";
 
 /** The process types the schema serves, which the review reads a rename from. */
@@ -1287,6 +1287,28 @@ describe("the review of an outside change (AKS-137)", () => {
         await session.undo();
         await session.redo();
         expect(session.getState().reviewNotice?.seq ?? 0).toBeLessThanOrEqual(notice?.seq ?? 0);
+      });
+
+      it("takes in the rename whose new name a block taken in names (review r640b)", async () => {
+        const { fake, service, session } = await reviewing(block("p1", "resource_pool"));
+        session.acceptAll();
+        for (const change of [
+          renamed("p1", "p2"),
+          block("s9", "server", { capacity: 1, pool: "p2" }),
+          relabel,
+        ]) {
+          outside(fake, service, change);
+          await vi.advanceTimersByTimeAsync(0);
+        }
+        await write(session, [{ edit: "connect", from: "exit.out", to: "s9.in" }], "mine");
+        const baseline = session.getState().baseline;
+        expect(baseline && missingBlocks(baseline, TYPES)).toEqual([]);
+        expect(ids(baseline)).toEqual(expect.arrayContaining(["p2", "s9"]));
+        expect(session.marks().map((mark) => mark.key)).toEqual(["top:meta"]);
+        expect(session.getState().reviewNotice?.text).toBe(
+          "Your change builds on the renamed block, so the rename p1 → p2 was accepted. To take it back, rename the block. " +
+            "Your change builds on the added block s9, so its addition was accepted. To take it back, remove the block.",
+        );
       });
     });
 

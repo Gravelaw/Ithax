@@ -30,19 +30,21 @@ n2, so its addition was accepted. To take it back, remove the block." Nothing el
 outside write changed is taken in, so the judge's ruling 1 on #515 (B takes in no more than
 the rename) holds for additions too.
 
-Added after review r640a (2026-12-20): taking in one added block can leave the baseline
-naming another: a server added from outside with a pool added from outside names the pool in
-its `pool` setting. The take-in is therefore closed: the marked additions of the blocks that
-an item taken in names (its settings, or a rename taken in) are taken in too, repeated until
-it adds nothing. An added block that the user's own write removes is not taken in, since the
-removal ends its mark, and no take-in notice names it.
+Added after reviews r640a and r640b (2026-12-20): taking in one marked item can leave the
+baseline naming a block it lacks: a server added from outside names an added pool, or a
+pool's new name under a marked rename, in its `pool` setting. The take-in is therefore one
+fixpoint over renames and additions together, closed by the general check: while the
+baseline, with the marks taken in and the write absorbed, names a block that it did not
+already lack and that a marked rename (its new name) or a marked addition supplies, that
+mark is taken in too, renames before additions. An added block that the user's own write
+removes is not taken in, since the removal ends its mark, and no take-in notice names it.
 
 ## Consequences
 
 - Spec 3 "Canvas behaviour", External edits, names this second exception, with a dated line.
 - Seed 14 of the blocks run passes, and its `it.fails` row is removed.
 - The session tests check the take-in and the notice's words.
-- A fourth run of the review sequences adds blocks that name each other (review r640a).
+- A fourth run of the review sequences adds blocks that name each other (reviews r640a and r640b).
 
 ## Dependencies added
 

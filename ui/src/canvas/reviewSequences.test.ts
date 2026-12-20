@@ -21,8 +21,9 @@
  * could leave a connection naming a block the outside write added or removed (issue 512),
  * which the refusals and the take-in of an added block the user's own write builds on now
  * prevent. A fourth run makes every outside step but a rename an addition of blocks that name
- * each other (a server and its pool, a failure and its server): the take-in brings the blocks
- * an added block names too (review r640a).
+ * each other (a server and its pool, a failure and its server), favours those blocks in its
+ * renames and connects, and lets a server name a pool the model has: the take-in brings what
+ * an item taken in names, an added block or a rename's new name (reviews r640a and r640b).
  *
  * The enumerated cases of the earlier reviews each missed the next one; these sequences
  * reach them without naming them. Seeds are fixed, so a failure names its sequence.
@@ -166,7 +167,7 @@ async function run(seed: number, { blocksToo, baselineToo, chains = false }: Run
   };
 
   try {
-    for (let step = 0; step < STEPS; step += 1) {
+    for (let step = 0; step < (chains ? 2 * STEPS : STEPS); step += 1) {
       await stepOnce();
     }
   } catch (error) {
@@ -187,7 +188,15 @@ async function run(seed: number, { blocksToo, baselineToo, chains = false }: Run
         ? 0.3
         : drawn;
     const ids = blocks();
-    const block = pick(random, ids) ?? "till";
+    // The chains run favours a pool or a server it added, so that one is renamed, then named
+    // by a server added after, then connected to (review r640b).
+    const favoured = (service.model.components ?? []).filter(
+      (item) => item.type === "resource_pool" || /^n\d+s$/.test(item.id),
+    );
+    const block =
+      (chains && random() < 0.5 ? pick(random, favoured)?.id : undefined) ??
+      pick(random, ids) ??
+      "till";
     if (choice < 0.15) {
       const to = name("r");
       await outside(`rename ${block} to ${to}`, (model) => renameIn(model, block, to));
@@ -201,14 +210,24 @@ async function run(seed: number, { blocksToo, baselineToo, chains = false }: Run
     } else if (choice < 0.26) {
       // Only the chains run draws the shape, so the other runs keep their sequences: a
       // server and the pool it names, or a failure naming that server too (review r640a).
+      // Half its servers name a pool the model has, which may be marked as renamed or added
+      // (review r640b).
       const shape = chains ? 0.5 + random() / 2 : 0;
+      const pools = (service.model.components ?? []).filter((i) => i.type === "resource_pool");
+      const reused = chains && random() < 0.5 ? pick(random, pools)?.id : undefined;
       const id = name("n");
       const added =
         shape < 0.5
           ? [{ id, type: "queue", params: {} }]
           : [
-              { id: `${id}p`, type: "resource_pool", params: { capacity: 1 } },
-              { id: `${id}s`, type: "server", params: { capacity: 1, pool: `${id}p` } },
+              ...(reused === undefined
+                ? [{ id: `${id}p`, type: "resource_pool", params: { capacity: 1 } }]
+                : []),
+              {
+                id: `${id}s`,
+                type: "server",
+                params: { capacity: 1, pool: reused ?? `${id}p` },
+              },
               ...(shape < 0.75
                 ? []
                 : [{ id: `${id}f`, type: "failure", params: { target: `${id}s` } }]),
@@ -318,6 +337,8 @@ async function failures(options: Run, seeds = SEEDS): Promise<string[]> {
 }
 
 const SEEDS = Array.from({ length: SEQUENCES }, (_, index) => index + 1);
+/** The chains run is cheap and its cases are rare, so it runs four times the seeds (r640b). */
+const CHAIN_SEEDS = Array.from({ length: 4 * SEQUENCES }, (_, index) => index + 1);
 const MAIN: Run = { blocksToo: false, baselineToo: false };
 const BASELINE: Run = { blocksToo: false, baselineToo: true };
 const BLOCKS: Run = { blocksToo: true, baselineToo: true };
@@ -341,7 +362,12 @@ const KNOWN: Readonly<
     ),
     20: "issue 515",
   },
-  chains: Object.fromEntries([19, 53, 64, 118].map((seed) => [seed, "issue 515"])),
+  chains: Object.fromEntries(
+    [
+      10, 29, 55, 56, 66, 118, 140, 154, 176, 183, 211, 246, 328, 401, 414, 441, 447, 490, 514, 573,
+      599,
+    ].map((seed) => [seed, "issue 515"]),
+  ),
 };
 const RUNS = { main: MAIN, baseline: BASELINE, blocks: BLOCKS, chains: CHAINS } as const;
 const KNOWN_ROWS = (Object.keys(KNOWN) as (keyof typeof KNOWN)[]).flatMap((name) =>
@@ -353,12 +379,14 @@ describe("the review under random sequences (fifth review of pull request 505)",
     ["main", "(i), (ii) for the model, (iii), (iv) and (v)"],
     ["baseline", "(ii) for the baseline too"],
     ["blocks", "all of them, with outside additions and removals of blocks"],
-    ["chains", "all of them, with outside additions of blocks that name each other"],
+    ["chains", "all of them, with blocks that name each other (4× the seeds, 2× the steps)"],
   ] as const)(
     `%s: keeps %s over ${SEQUENCES} sequences of ${STEPS} steps but the known seeds`,
     async (name, _what) => {
       const known = KNOWN[name];
-      const seeds = SEEDS.filter((seed) => known[seed] === undefined);
+      const seeds = (name === "chains" ? CHAIN_SEEDS : SEEDS).filter(
+        (seed) => known[seed] === undefined,
+      );
       expect(await failures(RUNS[name], seeds)).toEqual([]);
     },
   );

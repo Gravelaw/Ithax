@@ -431,6 +431,15 @@ export function adopt(baseline: Model, item: Change): Model {
   return putItem(baseline, item.ref, item.after);
 }
 
+/**
+ * The baseline with `marks` taken in, in order: the one way both the take-in's closure
+ * (`builtOn`) and the session adopt what a write takes in, so the closure checks the
+ * baseline the session will hold.
+ */
+export function adoptAll(baseline: Model, marks: readonly Change[]): Model {
+  return marks.reduce(adopt, baseline);
+}
+
 /** The item `ref` names in `model`, or `undefined` when it is not there. */
 function itemAt(model: Model, ref: ItemRef): unknown {
   const value = own(model, ref.key);
@@ -668,61 +677,14 @@ function namesBlock(item: Change, id: string, types: RenameTypes): boolean {
 }
 
 /**
- * The marked renames the user's own write builds on: it changes the renamed block, or an
- * item naming it (judge's decision B, limited to the rename; only Accept takes the rest).
+ * The block a marked item supplies when taken in: a rename's new name, or the id of a block
+ * an outside write added that `after` still has (one the write removes needs no take-in).
  */
-export function renamesBuiltOn(
-  baseline: Model,
-  before: Model,
-  after: Model,
-  types: RenameTypes | null,
-): Change[] {
-  if (types === null) return [];
-  const written = changesBetween(before, after);
-  return reviewChanges(baseline, before, types).filter((mark) => {
-    const to = mark.renamed?.to;
-    return to !== undefined && written.some((item) => namesBlock(item, to, types));
-  });
-}
-
-/**
- * The marked additions of a block the user's own write builds on: it connects to the added
- * block, names it in a setting or changes it (issue 512). Taking the addition in with the
- * write keeps the baseline from naming a block it does not have, as decision B does for a
- * rename; nothing else the outside write changed is taken in. The take-in is closed: an
- * added block taken in brings the added blocks its settings name (a server its pool, a
- * failure its server), and so on, as does a rename taken in (review r640a). An added block
- * the write removes is not taken in: the removal itself ends its mark.
- */
-export function additionsBuiltOn(
-  baseline: Model,
-  before: Model,
-  after: Model,
-  types: RenameTypes | null,
-): Change[] {
-  if (types === null) return [];
-  const kept = new Set((after.components ?? []).map((item) => item.id));
-  const open = reviewChanges(baseline, before, types).filter((mark) => {
-    const id = addedBlock(mark);
-    return id !== null && kept.has(id);
-  });
-  const naming: Change[] = [
-    ...changesBetween(before, after),
-    ...renamesBuiltOn(baseline, before, after, types),
-  ];
-  const taken = new Set<Change>();
-  // bound: each pass takes in at least one of `open`'s marks, or ends.
-  for (let grew = true; grew; ) {
-    grew = false;
-    for (const mark of open) {
-      const id = addedBlock(mark) ?? "";
-      if (taken.has(mark) || !naming.some((item) => namesBlock(item, id, types))) continue;
-      taken.add(mark);
-      naming.push(mark);
-      grew = true;
-    }
-  }
-  return open.filter((mark) => taken.has(mark));
+function supplied(mark: Change, after: Model): string | null {
+  if (mark.renamed !== undefined) return mark.renamed.to;
+  const id = addedBlock(mark);
+  const kept = (after.components ?? []).some((item) => item.id === id);
+  return id !== null && kept ? id : null;
 }
 
 /** The id of the block `mark` adds, or `null` for any other mark (a rename included). */
@@ -736,17 +698,48 @@ export function addedBlock(mark: Change): string | null {
     : null;
 }
 
-/** What the user's own write takes in before itself: the renames, then the additions. */
+/**
+ * What the user's own write takes in before itself: the marked renames and block additions
+ * it builds on, renames first. It builds on a mark when it changes the block the mark
+ * supplies or an item naming it (judge's decision B, limited to the rename; issue 512 for an
+ * added block). The take-in is then closed by the general check (review r640b): while the
+ * baseline, with the marks taken in and the write absorbed, names a block that it did not
+ * name missing before and that a marked rename or addition supplies, that mark is taken in
+ * too: a server's pool, a failure's server, a block's new name. Only Accept takes the rest.
+ */
 export function builtOn(
   baseline: Model,
   before: Model,
   after: Model,
   types: RenameTypes | null,
 ): Change[] {
-  return [
-    ...renamesBuiltOn(baseline, before, after, types),
-    ...additionsBuiltOn(baseline, before, after, types),
+  if (types === null) return [];
+  const marks = reviewChanges(baseline, before, types).filter(
+    (mark) => supplied(mark, after) !== null,
+  );
+  const written = changesBetween(before, after);
+  const taken = new Set(
+    marks.filter((mark) => {
+      const block = supplied(mark, after) ?? "";
+      return written.some((item) => namesBlock(item, block, types));
+    }),
+  );
+  const ordered = () => [
+    ...marks.filter((mark) => taken.has(mark) && mark.renamed !== undefined),
+    ...marks.filter((mark) => taken.has(mark) && mark.renamed === undefined),
   ];
+  const already = new Set(missingBlocks(baseline, types).map(({ block }) => block));
+  // bound: each pass takes in at least one more of `marks`, or ends.
+  for (;;) {
+    const kept = absorb(adoptAll(baseline, ordered()), before, after);
+    const missing = new Set(missingBlocks(kept, types).map(({ block }) => block));
+    const more = marks.filter((mark) => {
+      const block = supplied(mark, after) ?? "";
+      return !taken.has(mark) && missing.has(block) && !already.has(block);
+    });
+    if (more.length === 0) return ordered();
+    for (const mark of more) taken.add(mark);
+  }
 }
 
 export interface FieldChange {
