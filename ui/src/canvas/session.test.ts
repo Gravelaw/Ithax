@@ -1228,6 +1228,68 @@ describe("the review of an outside change (AKS-137)", () => {
       );
     });
 
+    describe("the take-in of an added block (review r640a)", () => {
+      const block = (id: string, type: string, params: Record<string, unknown> = {}) =>
+        ((model: Model) => {
+          model.components?.push({ id, type, params });
+        }) as (model: Model) => void;
+      const pool = block("p9", "resource_pool", { capacity: 1 });
+      const server = block("s9", "server", { capacity: 1, pool: "p9" });
+      const failure = block("f9", "failure", { target: "s9" });
+      const ids = (model: Model | null | undefined) =>
+        (model?.components ?? []).map((item) => item.id);
+
+      it("takes in the blocks an added block names: a server and its pool", async () => {
+        const { session } = await reviewing(pool, server, relabel);
+        await write(session, [{ edit: "connect", from: "exit.out", to: "s9.in" }], "mine");
+        expect(ids(session.getState().baseline)).toEqual(expect.arrayContaining(["p9", "s9"]));
+        expect(session.marks().map((mark) => mark.key)).toEqual(["top:meta"]);
+        expect(session.getState().reviewNotice?.text).toBe(
+          "Your change builds on the added blocks p9 and s9, so their additions were accepted. To take them back, remove the blocks.",
+        );
+      });
+
+      it("takes in a chain: a failure, the server it targets and that server's pool", async () => {
+        const { session } = await reviewing(pool, server, failure);
+        await write(session, [{ edit: "set_label", id: "f9", label: "Breaks" }], "mine");
+        // Nothing is left to review, so there is no baseline apart from the model.
+        expect(session.getState().baseline).toBeNull();
+        expect(ids(session.getState().model)).toEqual(expect.arrayContaining(["p9", "s9", "f9"]));
+        expect(session.marks()).toEqual([]);
+        expect(session.getState().reviewNotice?.text).toBe(
+          "Your change builds on the added blocks p9, s9 and f9, so their additions were accepted. To take them back, remove the blocks.",
+        );
+      });
+
+      it("takes in no outside change to a block the baseline has", async () => {
+        const { session } = await reviewing((model) => {
+          const till = model.components?.find((item) => item.id === "till");
+          if (till) till.params.capacity = 3;
+        });
+        await write(session, [{ edit: "connect", from: "exit.out", to: "till.in" }], "mine");
+        expect(session.marks().map((mark) => mark.key)).toEqual(["list:components:till"]);
+        expect(session.getState().reviewNotice).toBeNull();
+      });
+
+      it("says nothing of a take-in when the user's own write removes the added block", async () => {
+        const { session } = await reviewing(block("n2", "queue"), relabel);
+        await write(session, [{ edit: "remove_component", id: "n2" }], "mine");
+        expect(ids(session.getState().baseline)).not.toContain("n2");
+        expect(session.marks().map((mark) => mark.key)).toEqual(["top:meta"]);
+        expect(session.getState().reviewNotice).toBeNull();
+      });
+
+      it("shows no new take-in notice when the write is undone or redone", async () => {
+        const { session } = await reviewing(block("n2", "queue"));
+        await write(session, [{ edit: "connect", from: "exit.out", to: "n2.in" }], "mine");
+        const notice = session.getState().reviewNotice;
+        expect(notice?.text).toMatch(/^Your change builds on the added block n2/);
+        await session.undo();
+        await session.redo();
+        expect(session.getState().reviewNotice?.seq ?? 0).toBeLessThanOrEqual(notice?.seq ?? 0);
+      });
+    });
+
     it("refuses an Accept with its own words when no marked rename explains it", async () => {
       const { session } = await reviewing(renamed("exit", "r1"), renamed("till", "r2"));
       const marks = session.marks();

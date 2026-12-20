@@ -689,7 +689,10 @@ export function renamesBuiltOn(
  * The marked additions of a block the user's own write builds on: it connects to the added
  * block, names it in a setting or changes it (issue 512). Taking the addition in with the
  * write keeps the baseline from naming a block it does not have, as decision B does for a
- * rename; nothing else the outside write changed is taken in.
+ * rename; nothing else the outside write changed is taken in. The take-in is closed: an
+ * added block taken in brings the added blocks its settings name (a server its pool, a
+ * failure its server), and so on, as does a rename taken in (review r640a). An added block
+ * the write removes is not taken in: the removal itself ends its mark.
  */
 export function additionsBuiltOn(
   baseline: Model,
@@ -698,11 +701,28 @@ export function additionsBuiltOn(
   types: RenameTypes | null,
 ): Change[] {
   if (types === null) return [];
-  const written = changesBetween(before, after);
-  return reviewChanges(baseline, before, types).filter((mark) => {
+  const kept = new Set((after.components ?? []).map((item) => item.id));
+  const open = reviewChanges(baseline, before, types).filter((mark) => {
     const id = addedBlock(mark);
-    return id !== null && written.some((item) => namesBlock(item, id, types));
+    return id !== null && kept.has(id);
   });
+  const naming: Change[] = [
+    ...changesBetween(before, after),
+    ...renamesBuiltOn(baseline, before, after, types),
+  ];
+  const taken = new Set<Change>();
+  // bound: each pass takes in at least one of `open`'s marks, or ends.
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const mark of open) {
+      const id = addedBlock(mark) ?? "";
+      if (taken.has(mark) || !naming.some((item) => namesBlock(item, id, types))) continue;
+      taken.add(mark);
+      naming.push(mark);
+      grew = true;
+    }
+  }
+  return open.filter((mark) => taken.has(mark));
 }
 
 /** The id of the block `mark` adds, or `null` for any other mark (a rename included). */

@@ -20,7 +20,9 @@
  * additions and removals of blocks are drawn in a third run: there an item Accept or Reject
  * could leave a connection naming a block the outside write added or removed (issue 512),
  * which the refusals and the take-in of an added block the user's own write builds on now
- * prevent.
+ * prevent. A fourth run makes every outside step but a rename an addition of blocks that name
+ * each other (a server and its pool, a failure and its server): the take-in brings the blocks
+ * an added block names too (review r640a).
  *
  * The enumerated cases of the earlier reviews each missed the next one; these sequences
  * reach them without naming them. Seeds are fixed, so a failure names its sequence.
@@ -114,9 +116,11 @@ function markedKeys(session: CanvasSession): string[] {
 interface Run {
   blocksToo: boolean;
   baselineToo: boolean;
+  /** Every outside step but a rename adds blocks that name each other (review r640a). */
+  chains?: boolean;
 }
 
-async function run(seed: number, { blocksToo, baselineToo }: Run): Promise<void> {
+async function run(seed: number, { blocksToo, baselineToo, chains = false }: Run): Promise<void> {
   const random = generator(seed);
   const fake = new FakeService();
   // An objective on the whole model's metric, `model.<measure>`, which names no block.
@@ -174,7 +178,14 @@ async function run(seed: number, { blocksToo, baselineToo }: Run): Promise<void>
   async function stepOnce() {
     const drawn = random();
     // Without blocks, an outside block addition or removal is an outside disconnect instead.
-    const choice = !blocksToo && drawn >= 0.23 && drawn < 0.29 ? 0.3 : drawn;
+    // With chains, every outside step but a rename is an outside addition of a chain.
+    const choice = chains
+      ? drawn >= 0.15 && drawn < 0.31
+        ? 0.24
+        : drawn
+      : !blocksToo && drawn >= 0.23 && drawn < 0.29
+        ? 0.3
+        : drawn;
     const ids = blocks();
     const block = pick(random, ids) ?? "till";
     if (choice < 0.15) {
@@ -188,9 +199,22 @@ async function run(seed: number, { blocksToo, baselineToo }: Run): Promise<void>
         model.connections.push({ from: `${from}.out`, to: `${block}.in` });
       });
     } else if (choice < 0.26) {
+      // Only the chains run draws the shape, so the other runs keep their sequences: a
+      // server and the pool it names, or a failure naming that server too (review r640a).
+      const shape = chains ? 0.5 + random() / 2 : 0;
       const id = name("n");
-      await outside(`add ${id}`, (model) => {
-        model.components = [...(model.components ?? []), { id, type: "queue", params: {} }];
+      const added =
+        shape < 0.5
+          ? [{ id, type: "queue", params: {} }]
+          : [
+              { id: `${id}p`, type: "resource_pool", params: { capacity: 1 } },
+              { id: `${id}s`, type: "server", params: { capacity: 1, pool: `${id}p` } },
+              ...(shape < 0.75
+                ? []
+                : [{ id: `${id}f`, type: "failure", params: { target: `${id}s` } }]),
+            ];
+      await outside(`add ${added.map((item) => item.id).join(", ")}`, (model) => {
+        model.components = [...(model.components ?? []), ...added];
       });
     } else if (choice < 0.29) {
       // A block no setting names, so the outside write itself leaves nothing dangling.
@@ -297,13 +321,16 @@ const SEEDS = Array.from({ length: SEQUENCES }, (_, index) => index + 1);
 const MAIN: Run = { blocksToo: false, baselineToo: false };
 const BASELINE: Run = { blocksToo: false, baselineToo: true };
 const BLOCKS: Run = { blocksToo: true, baselineToo: true };
+const CHAINS: Run = { blocksToo: true, baselineToo: true, chains: true };
 /**
  * The seeds known to fail, each with its issue; every other seed is asserted strictly.
  * Issue 515: B's take-in of a rename leaves the baseline naming a missing block when an
  * item naming the block is in neither rename's group, and Reject all then writes that
  * baseline (with its notice).
  */
-const KNOWN: Readonly<Record<"main" | "baseline" | "blocks", Readonly<Record<number, string>>>> = {
+const KNOWN: Readonly<
+  Record<"main" | "baseline" | "blocks" | "chains", Readonly<Record<number, string>>>
+> = {
   main: { 19: "issue 515", 96: "issue 515" },
   baseline: Object.fromEntries(
     [3, 13, 19, 53, 64, 72, 96, 100, 118, 140].map((seed) => [seed, "issue 515"]),
@@ -314,8 +341,9 @@ const KNOWN: Readonly<Record<"main" | "baseline" | "blocks", Readonly<Record<num
     ),
     20: "issue 515",
   },
+  chains: Object.fromEntries([19, 53, 64, 118].map((seed) => [seed, "issue 515"])),
 };
-const RUNS = { main: MAIN, baseline: BASELINE, blocks: BLOCKS } as const;
+const RUNS = { main: MAIN, baseline: BASELINE, blocks: BLOCKS, chains: CHAINS } as const;
 const KNOWN_ROWS = (Object.keys(KNOWN) as (keyof typeof KNOWN)[]).flatMap((name) =>
   Object.entries(KNOWN[name]).map(([seed, issue]) => [name, Number(seed), issue] as const),
 );
@@ -325,6 +353,7 @@ describe("the review under random sequences (fifth review of pull request 505)",
     ["main", "(i), (ii) for the model, (iii), (iv) and (v)"],
     ["baseline", "(ii) for the baseline too"],
     ["blocks", "all of them, with outside additions and removals of blocks"],
+    ["chains", "all of them, with outside additions of blocks that name each other"],
   ] as const)(
     `%s: keeps %s over ${SEQUENCES} sequences of ${STEPS} steps but the known seeds`,
     async (name, _what) => {
