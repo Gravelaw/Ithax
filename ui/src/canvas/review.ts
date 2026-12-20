@@ -440,6 +440,46 @@ function itemAt(model: Model, ref: ItemRef): unknown {
   return at < 0 ? undefined : (value as unknown[])[at];
 }
 
+/** The place of the item `ref` names in its list in `model`, for `putItem`. */
+function indexIn(model: Model, ref: ItemRef): number | undefined {
+  if (ref.kind !== "list") return undefined;
+  const at = listFind(own(model, ref.key), own<string>(LISTS, ref.key) ?? "id", ref.id);
+  return at < 0 ? undefined : at;
+}
+
+/** The items that differ between the two models of any pair, once each. */
+export function touchedBy(...pairs: readonly (readonly [Model, Model])[]): ItemRef[] {
+  const found = new Map<string, ItemRef>();
+  for (const [before, after] of pairs) {
+    for (const item of changesBetween(before, after)) found.set(item.key, item.ref);
+  }
+  return [...found.values()];
+}
+
+/**
+ * The baseline after an undo or a redo of one step (reviews of pull request 639): it is
+ * restored, never inferred. Each item the step touched, in its model or its baseline, goes
+ * to what the baseline held at the end of the step the undo or redo returns to, when the
+ * baseline still holds what it held at the other end; an item the user decided again since
+ * (an Accept, which is no step) keeps that decision. So undo then redo of any step returns
+ * the baseline and the marks exactly, and no undo moves an outside change into the
+ * baseline.
+ */
+export function replayedBaseline(
+  current: Model,
+  from: Model,
+  to: Model,
+  touched: readonly ItemRef[],
+): Model {
+  return touched.reduce(
+    (baseline, ref) =>
+      sameValue(itemAt(current, ref), itemAt(from, ref))
+        ? putItem(baseline, ref, itemAt(to, ref), indexIn(to, ref))
+        : baseline,
+    current,
+  );
+}
+
 /** The key `ref`, with the block name `from` written `to` where the key holds it: a
  * component's id, or a connection's `from` end (`<id>.<port>`). */
 function keyRenamed(ref: ItemRef, from: string, to: string): ItemRef {

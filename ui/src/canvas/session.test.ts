@@ -728,6 +728,108 @@ describe("the review of an outside change (AKS-137)", () => {
       await session.undo();
       expect(session.marks().map((item) => item.key)).toEqual(["list:components:till"]);
     });
+
+    // Review r639a: the review marks are restored on undo and redo, never inferred.
+    const keys = (session: CanvasSession) => session.marks().map((item) => item.key);
+    const capacityEdit = (value: number): Edit => ({
+      edit: "set_setting",
+      id: "till",
+      path: "/capacity",
+      value,
+    });
+
+    it("keeps an item accepted between an undo and a redo of its Reject", async () => {
+      const { fake, service, session } = await opened();
+      outside(fake, service, (model) => {
+        capacity()(model);
+        model.meta = { name: "Cafe" };
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      await session.reject("list:components:till");
+      await session.undo();
+      expect(session.accept("list:components:till")).toBe(true);
+      await session.redo();
+      await session.undo();
+      expect(keys(session)).toEqual(["top:meta"]);
+    });
+
+    it("keeps an outside change marked when the user's own edit of it is undone", async () => {
+      const { fake, service, session } = await opened();
+      outside(fake, service, (model) => {
+        capacity()(model);
+        model.meta = { name: "Cafe" };
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      await write(session, [capacityEdit(3)]);
+      await session.reject("top:meta");
+      await session.undo();
+      await session.undo();
+      expect(service.component("till")?.params.capacity).toBe(2);
+      expect(keys(session).sort()).toEqual(["list:components:till", "top:meta"]);
+    });
+
+    /** A small seeded generator, so a failing sequence can be run again. */
+    function random(seed: number): () => number {
+      let state = seed >>> 0;
+      return () => {
+        state = (state + 0x6d2b79f5) >>> 0;
+        let t = state;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    /** What undo and redo must give back exactly: the model, the baseline and the marks. */
+    function review(session: CanvasSession): string {
+      const { model, baseline } = session.getState();
+      const marks = session.marks().map(({ key, before, after }) => ({ key, before, after }));
+      return JSON.stringify({ model, baseline: baseline ?? model, marks });
+    }
+
+    it("returns the exact marks and baseline on undo then redo, in random sequences", async () => {
+      for (let seed = 1; seed <= 40; seed += 1) {
+        vi.useFakeTimers();
+        const { fake, service, session } = await opened();
+        const next = random(seed);
+        const pick = <T>(items: readonly T[]): T | undefined =>
+          items[Math.floor(next() * items.length)];
+        for (let turn = 0; turn < 12; turn += 1) {
+          const choice = Math.floor(next() * 7);
+          if (choice === 0) {
+            const value = 1 + Math.floor(next() * 4);
+            const name = pick(["Cafe", "Bar", "Shop"]) ?? "Cafe";
+            outside(fake, service, (model) => {
+              if (next() < 0.5) capacity(value)(model);
+              else model.meta = { name };
+            });
+            await vi.advanceTimersByTimeAsync(0);
+          } else if (choice === 1) {
+            const item = pick(session.marks());
+            if (item) session.accept(item.key);
+          } else if (choice === 2) {
+            const item = pick(session.marks());
+            if (item) await session.reject(item.key);
+          } else if (choice === 3) {
+            await write(session, [capacityEdit(1 + Math.floor(next() * 4))]);
+          } else if (choice === 4) {
+            await write(session, [label("till", pick(["T", "U", "V"]) ?? "T")]);
+          } else if (choice === 5 && session.getState().undoLabel !== null) {
+            const was = review(session);
+            await session.undo();
+            await session.redo();
+            expect(review(session), `seed ${seed}, turn ${turn}: undo then redo`).toBe(was);
+          } else if (choice === 6 && session.getState().redoLabel !== null) {
+            const was = review(session);
+            await session.redo();
+            await session.undo();
+            expect(review(session), `seed ${seed}, turn ${turn}: redo then undo`).toBe(was);
+          }
+        }
+        session.stop();
+        vi.useRealTimers();
+      }
+    });
   });
 
   // What the baseline takes in after a write (reviews of PR #505): each kind of item, crossed
