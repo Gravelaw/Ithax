@@ -31,6 +31,21 @@ Example (seed 53): outside renames `exit` → `r4` and `till` → `r3`, then the
 `r4`. The baseline's `till.out → exit.in` becomes `till.out → r4.in`, not the model's
 `r3.out → r4.in`; it stays marked under the rename of `till`.
 
+### Judge decision (owner-delegated), 2026-12-20: Accept of a rename adopts the same way
+
+Review r641a (finding 5) found that Accept of a rename still adopted only the rename's
+group, so it was refused where B's take-in of the same rename went through: with `exit`
+renamed to `r4` and `till` to `r3`, accepting the rename of `exit` was refused because the
+baseline's `till.out → exit.in` still named `exit`. The judge ruled option (a), posted on
+#515: Accept of a rename adopts through `adoptRename`, the same helper as B's take-in. It
+takes the group as shown and applies that one rename to every other baseline item that names
+the old block, as the service's `rename_component` renamed them, an expression the service
+left as written staying as written. Anything else an outside write changed in those items
+stays marked and comes in only by its own Accept. Accept still writes nothing and adds no
+undo step, the `missingBlocks` refusal still runs on the result, and the Accept of any item
+that is not a rename is unchanged. This supersedes the third ruling of 2026-12-14 for a
+rename's own Accept only; that record is not edited.
+
 ## Consequences
 
 - Every seed of `ui/src/canvas/reviewSequences.test.ts` that #515 listed passes; their
@@ -44,6 +59,10 @@ Example (seed 53): outside renames `exit` → `r4` and `till` → `r3`, then the
   seeds). An expression the model shown keeps as written stays as written, since the
   service leaves an expression it cannot parse as it is; a table test checks the result
   against every case of `tests/fixtures/rename_cases.json`.
+
+- `accept` in `ui/src/canvas/session.ts` adopts through `adoptAll`, as the take-in does; the
+  session tests "Accept of a rename brings its references along" check the ruling's cases and
+  every case of `tests/fixtures/rename_cases.json` through Accept.
 
 ## Dependencies added
 

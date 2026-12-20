@@ -4,7 +4,7 @@ import type { Edit, Model } from "../api/types";
 import componentTypes from "../test/component-types.json";
 import { coffeeShop, ModelService, PID } from "../test/fakeModel";
 import { FakeService } from "../test/fakes";
-import { missingBlocks, type RenameTypes } from "./review";
+import { adopt, changesBetween, missingBlocks, type RenameTypes } from "./review";
 import { CanvasSession, clientsOf, MOVE_BURST_MS, RETRY_MS, VALIDATE_MS } from "./session";
 
 /** The process types the schema serves, which the review reads a rename from. */
@@ -1380,43 +1380,56 @@ describe("the review of an outside change (AKS-137)", () => {
       });
     });
 
+    // A connection to a block whose addition is still marked: its Accept alone would leave the
+    // baseline naming a block it lacks, so it is refused (a rename's Accept no longer is when
+    // another rename names its block: judge's decision (owner-delegated), 2026-12-20).
+    const connectedToAdded = (model: Model) => {
+      model.components?.push({ id: "n2", type: "queue", params: {} });
+      model.connections = [
+        ...(model.connections ?? []).filter((item) => item.from !== "exit.out"),
+        { from: "exit.out", to: "n2.in" },
+      ];
+    };
+
     it("refuses an Accept with its own words when no marked rename explains it", async () => {
-      const { session } = await reviewing(renamed("exit", "r1"), renamed("till", "r2"));
+      const { session } = await reviewing(connectedToAdded);
       const marks = session.marks();
-      expect(session.accept("rename:components:exit")).toBe(true);
+      expect(session.accept("list:connections:exit.out")).toBe(true);
       expect(session.marks()).toEqual(marks);
       expect(session.getState().reviewNotice?.text).toBe(
-        "This change names exit, which is not in the model. Accept all, or reject all.",
+        "This change names n2, which is not in the model. Accept all, or reject all.",
       );
     });
 
     it("drops a refusal's notice with the next success, and a dismissal on every screen", async () => {
-      const { session } = await reviewing(renamed("exit", "r1"), renamed("till", "r2"), relabel);
-      session.accept("rename:components:exit");
+      const { session } = await reviewing(connectedToAdded, relabel);
+      session.accept("list:connections:exit.out");
       expect(session.getState().reviewNotice?.refusal).toBe(true);
       expect(session.accept("top:meta")).toBe(true);
       expect(session.getState().reviewNotice).toBeNull();
-      session.accept("rename:components:exit");
+      session.accept("list:connections:exit.out");
       await write(session, [{ edit: "set_label", id: "arrivals", label: "In" }], "mine");
       expect(session.getState().reviewNotice).toBeNull();
-      session.accept("rename:components:exit");
+      session.accept("list:connections:exit.out");
       session.dismissReviewNotice();
       expect(session.getState().reviewNotice).toBeNull();
     });
 
     it("drops a refusal's notice when an outside change changes the marks", async () => {
-      const { fake, service, session } = await reviewing(
-        renamed("exit", "r1"),
-        renamed("till", "r2"),
-      );
-      session.accept("rename:components:exit");
+      const { fake, service, session } = await reviewing(connectedToAdded);
+      session.accept("list:connections:exit.out");
       expect(session.getState().reviewNotice?.refusal).toBe(true);
-      outside(fake, service, renamed("r2", "till"));
+      // The other client points the connection at a block the baseline has.
+      outside(fake, service, (model) => {
+        model.connections = [
+          ...(model.connections ?? []).filter((item) => item.from !== "exit.out"),
+          { from: "exit.out", to: "till.in" },
+        ];
+      });
       await vi.advanceTimersByTimeAsync(0);
-      expect(session.marks().map((mark) => mark.key)).toEqual(["rename:components:exit"]);
       expect(session.getState().reviewNotice).toBeNull();
-      session.accept("rename:components:exit");
-      expect(session.marks()).toEqual([]);
+      expect(session.accept("list:connections:exit.out")).toBe(true);
+      expect(session.marks().map((mark) => mark.key)).toEqual(["list:components:n2"]);
     });
 
     it("lets an Accept through when the baseline already names the missing block", async () => {
@@ -1452,6 +1465,158 @@ describe("the review of an outside change (AKS-137)", () => {
     expect(session.accept("rename:components:till")).toBe(true);
     expect(session.marks()).toEqual([]);
     expect(fake.requests.slice(writes).filter((request) => request.method !== "GET")).toEqual([]);
+  });
+
+  // Judge's decision (owner-delegated), 2026-12-20, on review r641a's finding 5: Accept of a
+  // rename adopts through adoptRename, as B's take-in does.
+  describe("Accept of a rename brings its references along", () => {
+    const ends = (model: Model | null | undefined) =>
+      (model?.connections ?? []).map((item) => `${item.from}>${item.to}`);
+    async function twoRenames(extra?: (model: Model) => void) {
+      const parts = await opened();
+      parts.session.setTypes(TYPES);
+      for (const change of [renamed("exit", "r4"), renamed("till", "r3"), extra]) {
+        if (change === undefined) continue;
+        outside(parts.fake, parts.service, change);
+        await vi.advanceTimersByTimeAsync(0);
+      }
+      return parts;
+    }
+
+    it.each(["accept", "reject"] as const)(
+      "takes exit → r4 in while till → r3 stays marked, which can then be %sed",
+      async (then) => {
+        const { fake, service, session } = await twoRenames();
+        const writes = fake.requests.filter((request) => request.method !== "GET").length;
+        expect(session.accept("rename:components:exit")).toBe(true);
+        expect(fake.requests.filter((request) => request.method !== "GET").length).toBe(writes);
+        expect(session.getState().undoLabel).toBeNull();
+        expect(session.getState().reviewNotice).toBeNull();
+        expect(ends(session.getState().baseline)).toContain("till.out>r4.in");
+        expect(session.marks().map((mark) => mark.key)).toEqual(["rename:components:till"]);
+        if (then === "accept") {
+          expect(session.accept("rename:components:till")).toBe(true);
+        } else {
+          fake.on(`POST /v1/projects/${PID}/model/edits`, () => {
+            renamed("r3", "till")(service.model);
+            service.revision += 1;
+            return {
+              status: 200,
+              body: {
+                model: structuredClone(service.model),
+                revision: service.revision,
+                issues: [],
+              },
+            };
+          });
+          await session.reject("rename:components:till");
+          await vi.advanceTimersByTimeAsync(0);
+          expect(ends(service.model)).toContain("till.out>r4.in");
+        }
+        expect(session.marks()).toEqual([]);
+      },
+    );
+
+    it("leaves Reject all a baseline naming no missing block", async () => {
+      const { service, session } = await twoRenames();
+      session.accept("rename:components:exit");
+      expect(session.marks().map((mark) => mark.key)).toEqual(["rename:components:till"]);
+      await session.rejectAll();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(missingBlocks(service.model, TYPES)).toEqual([]);
+      expect(session.getState().reviewNotice?.text ?? "").not.toMatch(
+        /names blocks it does not have/,
+      );
+    });
+
+    it("keeps another outside change to a referring item marked, and its Reject restores it", async () => {
+      const { fake, service, session } = await twoRenames((model) => {
+        model.connections = model.connections?.filter((item) => item.from !== "r3.out");
+      });
+      expect(session.accept("rename:components:exit")).toBe(true);
+      expect(ends(session.getState().baseline)).toContain("till.out>r4.in");
+      expect(session.marks().map((mark) => mark.key)).toEqual([
+        "rename:components:till",
+        "list:connections:till.out",
+      ]);
+      // Its Reject names till, which is now r3: the rename's Reject goes first.
+      fake.on(`POST /v1/projects/${PID}/model/edits`, () => {
+        renamed("r3", "till")(service.model);
+        service.revision += 1;
+        return {
+          status: 200,
+          body: { model: structuredClone(service.model), revision: service.revision, issues: [] },
+        };
+      });
+      await session.reject("rename:components:till");
+      await vi.advanceTimersByTimeAsync(0);
+      await session.reject("list:connections:till.out");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(ends(service.model)).toContain("till.out>r4.in");
+      expect(session.marks()).toEqual([]);
+    });
+
+    it("gives back the same marks across an undo and a redo (issue 511)", async () => {
+      const { session } = await twoRenames();
+      await write(session, [label("r3", "Till")], "mine");
+      expect(session.accept("rename:components:exit")).toBe(true);
+      const marks = session.marks();
+      const baseline = session.getState().baseline;
+      await session.undo();
+      await session.redo();
+      expect(session.marks()).toEqual(marks);
+      expect(session.getState().baseline).toEqual(baseline);
+      expect(missingBlocks(session.getState().baseline as Model, TYPES)).toEqual([]);
+    });
+
+    // Every case of the fixture both sides read, through Accept: each other block the rename
+    // changes also gets an outside label, so it is not in the rename's group and the Accept
+    // must rename it itself, an expression that does not parse left as written.
+    it.each(CASES.map((item) => [item.name, item] as const))(
+      "follows the service's rename: %s",
+      async (_name, item) => {
+        const fake = new FakeService();
+        const service = new ModelService(fake, { model: item.before, revision: 3 });
+        const session = new CanvasSession(fake.client(), PID, { undoLimit: 100 });
+        session.setTypes(CASE_TYPES);
+        session.start();
+        await vi.advanceTimersByTimeAsync(0);
+        const old = (item as { old?: string }).old ?? "";
+        const made = (item as { new?: string }).new ?? "";
+        const was = new Map((item.before.components ?? []).map((c) => [c.id, c]));
+        const referring = (item.after.components ?? []).filter(
+          (c) => c.id !== made && JSON.stringify(was.get(c.id)) !== JSON.stringify(c),
+        );
+        outside(fake, service, (model) => {
+          Object.assign(model, structuredClone(item.after));
+          for (const c of model.components ?? []) {
+            if (referring.some((other) => other.id === c.id)) c.label = "outside";
+          }
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(session.accept(`rename:components:${old}`)).toBe(true);
+        expect(
+          session
+            .marks()
+            .map((mark) => mark.key)
+            .sort(),
+        ).toEqual(referring.map((c) => `list:components:${c.id}`).sort());
+        // The baseline is the service's renamed model, the outside labels apart.
+        const baseline = session.getState().baseline ?? (session.getState().model as Model);
+        expect(changesBetween(baseline, item.after)).toEqual([]);
+      },
+    );
+
+    it("adopts an item as shown, as before, when there are no types", async () => {
+      const { fake, service, session } = await opened();
+      outside(fake, service, renamed("exit", "r4"));
+      await vi.advanceTimersByTimeAsync(0);
+      const baseline = session.getState().baseline as Model;
+      const mark = session.marks().find((item) => item.key === "list:components:r4");
+      if (mark === undefined) throw new Error("no addition of r4");
+      expect(session.accept(mark.key)).toBe(true);
+      expect(session.getState().baseline).toEqual(adopt(baseline, mark));
+    });
   });
 
   it("rejects a rename that an expression refers to through the service's rename (issue 498)", async () => {

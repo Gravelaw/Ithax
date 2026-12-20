@@ -37,7 +37,6 @@ import { record } from "./own";
 import {
   absorb,
   addedBlock,
-  adopt,
   adoptAll,
   brokenBaselineText,
   builtOn,
@@ -646,7 +645,9 @@ export class CanvasSession {
     const marks = this.marks();
     const item = marks.find((mark) => mark.key === key);
     if (baseline === null || model === null || item === undefined) return true;
-    const next = adopt(baseline, item);
+    // A rename brings its references along, as B's take-in does (judge's decision
+    // (owner-delegated), 2026-12-20); any other item is adopted as shown.
+    const next = adoptAll(baseline, [item], this.state.types, model);
     const refused = this.refused(next, [model, baseline], item, true);
     this.set(
       refused === null
