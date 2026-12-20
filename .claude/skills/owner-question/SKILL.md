@@ -25,4 +25,6 @@ The build guide's rule 5 and its "Questions before a milestone" procedure (owner
    - **Source:** the spec section or the issue.
 4. List it under "Awaiting owner" in the session summary, with its default and date (at most ten items).
    - Build only what does not depend on it.
+   - Give it the GitHub milestone of the work it blocks.
 5. If the date passes unanswered, record it in `docs/decisions/` as "default applied" and go ahead.
+6. When it is answered, by the owner or the owner's delegated judge, the verdict becomes a record under `docs/decisions/`, the spec changes in the same PR, and the issue is closed with the record's path (guide rule 5).

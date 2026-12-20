@@ -9,4 +9,6 @@ labels: ["type:feature"]
 
 **Done when:**
 
+**In the interface:** <the screen and control, or "MCP and API only until #n">
+
 **Source:**
