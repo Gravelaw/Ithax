@@ -116,6 +116,8 @@ def test_a_process_summary_has_the_spec_1_layout() -> None:
         "fidelity_label",
         "replications",
         "confidence",
+        "length",
+        "warmup",
         "scenarios",
         "differences",
         "warnings",
@@ -126,6 +128,8 @@ def test_a_process_summary_has_the_spec_1_layout() -> None:
     assert summary["fidelity_label"] == "Standard: 3 replications of 210 h, 95% confidence"
     assert summary["replications"] == 3
     assert summary["confidence"] == 0.95
+    # The run's length and warm-up in seconds, for the next estimate (#111).
+    assert (summary["length"], summary["warmup"]) == (210 * 3600.0, 10 * 3600.0)
     assert list(summary["scenarios"]) == ["default"]
     default = summary["scenarios"]["default"]
     assert list(default) == ["set", "metrics"]

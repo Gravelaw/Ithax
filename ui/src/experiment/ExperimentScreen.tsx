@@ -49,6 +49,7 @@ import {
   setFieldPlan,
   typedValue,
 } from "./experiment";
+import { RunCount } from "./RunCount";
 
 /** The issues at `path` or inside it. */
 export function issuesAt(issues: readonly Issue[], path: string): Issue[] {
@@ -95,6 +96,7 @@ export function ExperimentScreen({
             readOnly={state.failing}
             writes={writes}
             types={types}
+            reader={{ client, projectId: project?.id ?? null }}
           />
         )
       }
@@ -109,7 +111,17 @@ interface Parts {
   writes: ModelWrites;
 }
 
-function Experiments({ types, ...parts }: Parts & { types: Record<string, ComponentType> }) {
+/** What the run count reads besides the model: the service and the project shown. */
+interface Reader {
+  client: ApiClient;
+  projectId: string | null;
+}
+
+function Experiments({
+  types,
+  reader,
+  ...parts
+}: Parts & { types: Record<string, ComponentType>; reader: Reader }) {
   const { model, writes, readOnly } = parts;
   const busy = useBusy();
   const experiments = experimentsOf(model);
@@ -181,7 +193,7 @@ function Experiments({ types, ...parts }: Parts & { types: Record<string, Compon
           <p className="muted">No experiments yet. Add one to set how the model is run.</p>
         </section>
       ) : (
-        <ExperimentForm {...parts} experiment={experiment} />
+        <ExperimentForm {...parts} experiment={experiment} reader={reader} />
       )}
       <Optimization {...parts} experiment={experiment} types={types} />
     </div>
@@ -237,8 +249,10 @@ function ExperimentForm({
   readOnly,
   writes,
   experiment,
+  reader,
 }: Parts & {
   experiment: Experiment;
+  reader: Reader;
 }) {
   const at = experimentPointer(model, experiment.id) ?? "";
   const scenarios = scenariosOf(experiment);
@@ -277,6 +291,7 @@ function ExperimentForm({
         experiment={experiment}
         scenarios={scenarios}
       />
+      <RunCount {...reader} model={model} experiment={experiment} />
     </section>
   );
 }
