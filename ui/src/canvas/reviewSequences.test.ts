@@ -320,6 +320,8 @@ async function run(seed: number, { blocksToo, baselineToo, chains = false }: Run
     } else {
       await rejectAll("");
     }
+    // A name brought back (a Reject, an undo, Reject all) is no longer renamed away (r640d).
+    for (const id of blocks()) renamedAway.delete(id);
     const { model, baseline } = session.getState();
     const loose = named(model as Model);
     if (loose.length > 0) missing("(ii) names a missing block", loose);
