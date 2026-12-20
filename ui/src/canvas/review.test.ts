@@ -459,7 +459,7 @@ describe("adoptRename follows the service's rename (tests/fixtures/rename_cases.
         { key: `list:components:${item.new}`, ref: ref(item.new), before: undefined, after: made },
       ],
     };
-    const adopted = adoptRename(item.before, mark, CASE_TYPES, item.after);
+    const adopted = adoptRename(item.before, mark, CASE_TYPES);
     expect(changesBetween(adopted, item.after)).toEqual([]);
   });
 });

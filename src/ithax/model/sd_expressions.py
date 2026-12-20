@@ -17,6 +17,10 @@ raises, whatever the text. Nesting deeper than ``MAX_DEPTH`` is a syntax problem
 recursive descent is bounded. ``names`` and ``parameters`` list what a tree refers to, for
 E403 and E150. ``find_loop`` finds a loop in a dependency graph, for E405. ``render`` writes
 a tree as an XMILE 1.0 equation.
+
+The interface ports ``renamed`` and the grammar it parses (``ui/src/canvas/sdExpression.ts``,
+#642); ``tests/fixtures/sd_rename_cases.json`` holds the cases both must agree on, so a
+change to the grammar here needs its case there.
 """
 
 from __future__ import annotations

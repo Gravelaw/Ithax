@@ -27,6 +27,7 @@
 import type { Model } from "../api/types";
 import { placeWords, pointer, settingPlaceWords, shown } from "./model";
 import { hasOwn, own, record, setOwn } from "./own";
+import { renamedExpression } from "./sdExpression";
 
 /** Where an item lives in the model. */
 export type ItemRef =
@@ -167,14 +168,6 @@ export type RenameTypes = Readonly<
     { readonly settings: readonly { name: string; kind: string; refers_to?: readonly string[] }[] }
   >
 >;
-
-/** An identifier in an expression: not part of a number, a `$parameter` or a longer name. */
-const IDENTIFIER = /(?<![A-Za-z0-9_.$])[A-Za-z_][A-Za-z0-9_]*/g;
-
-/** `text`, an expression, with each whole name `from` written `to` (`$from` is a parameter). */
-function renamedExpression(text: string, from: string, to: string): string {
-  return text.replace(IDENTIFIER, (name) => (name === from ? to : name));
-}
 
 /** `value`, a connection's end or a metric, renamed when it names `from`'s port or measure. */
 function renamedPrefix(value: unknown, from: string, to: string): unknown {
@@ -451,32 +444,19 @@ export function adopt(baseline: Model, item: Change): Model {
  * Those items keep what the baseline held otherwise: an outside change to them, beyond the
  * rename, stays marked, and only Accept takes it in (ruling 1).
  */
-export function adoptRename(
-  baseline: Model,
-  mark: Change,
-  types: RenameTypes | null,
-  shown: Model,
-): Model {
+export function adoptRename(baseline: Model, mark: Change, types: RenameTypes | null): Model {
   const adopted = adopt(baseline, mark);
   const renamed = mark.renamed;
   if (renamed === undefined || types === null) return adopted;
-  return renamedModel(adopted, renamed.from, renamed.to, types, shown);
+  return renamedModel(adopted, renamed.from, renamed.to, types);
 }
 
 /**
  * `model` with every item that names the block `from` naming `to`, as the service's
- * `rename_component` renames it (`renamedItem`), each expression kept as written where the
- * model shown keeps it so (`keptExpressions`). Its limit (review r641b): where the model
- * shown has no such item, or its expression changed since, the rename is applied by text,
- * which for an expression that does not parse differs from the service's.
+ * `rename_component` renames it (`renamedItem`): an expression through the service's own
+ * parse (`sdExpression.ts`), so one that does not parse stays as written (issue 642).
  */
-export function renamedModel(
-  model: Model,
-  from: string,
-  to: string,
-  types: RenameTypes,
-  shown: Model,
-): Model {
+export function renamedModel(model: Model, from: string, to: string, types: RenameTypes): Model {
   const copy = structuredClone(model);
   for (const key of Object.keys(LISTS)) {
     const items = own(copy, key);
@@ -485,42 +465,10 @@ export function renamedModel(
     setOwn(
       copy,
       key,
-      items.map((item) =>
-        keptExpressions(renamedItem(ref, item, from, to, types), item, shown, types),
-      ),
+      items.map((item) => renamedItem(ref, item, from, to, types)),
     );
   }
   return copy;
-}
-
-/**
- * `renamed`, a component the interface renamed from `item`, with each expression setting
- * kept as `item` wrote it where the model shown keeps it so: the service leaves an
- * expression it cannot parse as it is (`sd_expressions.renamed`), and the interface does
- * not parse, so the model shown, which the service renamed, says which it did (review r641a).
- */
-function keptExpressions(
-  renamed: unknown,
-  item: unknown,
-  shown: Model,
-  types: RenameTypes,
-): unknown {
-  if (!isPlain(renamed) || !isPlain(item)) return renamed;
-  const type = own(item, "type");
-  const described = typeof type === "string" ? own<RenameTypes[string]>(types, type) : undefined;
-  const params = own(item, "params");
-  const after = own(renamed, "params");
-  if (described === undefined || !isPlain(params) || !isPlain(after)) return renamed;
-  const shownItem = (shown.components ?? []).find((other) => other.id === own(renamed, "id"));
-  const shownParams = isPlain(shownItem) ? own(shownItem, "params") : undefined;
-  if (!isPlain(shownParams)) return renamed;
-  const kept: Plain = { ...after };
-  for (const spec of described.settings) {
-    if (spec.kind !== "expression" || !hasOwn(params, spec.name)) continue;
-    if (sameValue(own(shownParams, spec.name), own(params, spec.name)))
-      setOwn(kept, spec.name, own(params, spec.name));
-  }
-  return { ...renamed, params: kept };
 }
 
 /**
@@ -532,9 +480,8 @@ export function adoptAll(
   baseline: Model,
   marks: readonly Change[],
   types: RenameTypes | null,
-  shown: Model,
 ): Model {
-  return marks.reduce((model, mark) => adoptRename(model, mark, types, shown), baseline);
+  return marks.reduce((model, mark) => adoptRename(model, mark, types), baseline);
 }
 
 /** The item `ref` names in `model`, or `undefined` when it is not there. */
@@ -821,7 +768,6 @@ export function suppliedIn(
         ...marks.filter((mark) => mark.renamed === undefined),
       ],
       types,
-      shown,
     );
   }
 }
@@ -885,7 +831,7 @@ export function builtOn(
       ...next.filter((mark) => mark.renamed !== undefined),
       ...next.filter((mark) => mark.renamed === undefined),
     ];
-    current = adoptAll(current, ordered, types, before);
+    current = adoptAll(current, ordered, types);
     taken.push(...ordered);
   }
 }

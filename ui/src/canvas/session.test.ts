@@ -1126,7 +1126,7 @@ describe("the review of an outside change (AKS-137)", () => {
     ["Accept", "removes it"],
     ["Accept", "edits it again"],
   ] as const)(
-    "renames by text an expression that does not parse, through %s, when the outside write also %s (review r641b: the model-shown rule's limit)",
+    "keeps an expression that does not parse as written, through %s, when the outside write also %s (issue 642)",
     async (how, then) => {
       const { fake, service, session } = await opened();
       session.setTypes(TYPES);
@@ -1150,14 +1150,12 @@ describe("the review of an outside change (AKS-137)", () => {
       await vi.advanceTimersByTimeAsync(0);
       if (how === "Accept") expect(session.accept("rename:components:a")).toBe(true);
       else await write(session, [{ edit: "set_label", id: "c", label: "Constant" }], "mine");
-      // The model shown has no counterpart that kept "a +", so the rename is applied by text:
-      // the service would have left it as written. This changes with the port of the
-      // service's parse (the parser PR after #641).
-      expect(x()?.params.equation).toBe("c +");
+      // Read by the service's own parse: "a +" does not parse, so the rename leaves it.
+      expect(x()?.params.equation).toBe("a +");
       expect(session.marks().map((mark) => mark.key)).toEqual(["list:components:x"]);
       await session.reject("list:components:x");
       await vi.advanceTimersByTimeAsync(0);
-      expect(service.model.components?.find((c) => c.id === "x")?.params.equation).toBe("c +");
+      expect(service.model.components?.find((c) => c.id === "x")?.params.equation).toBe("a +");
     },
   );
 

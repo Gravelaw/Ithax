@@ -1,0 +1,284 @@
+{
+  "cases": [
+    {
+      "name": "a name",
+      "text": "a + 1",
+      "old": "a",
+      "new": "c",
+      "renamed": "c + 1"
+    },
+    {
+      "name": "every use, spliced in place",
+      "text": "a*a +  a",
+      "old": "a",
+      "new": "c",
+      "renamed": "c*c +  c"
+    },
+    {
+      "name": "a longer name that starts with the old one is not it",
+      "text": "ab + a_b + ba + a",
+      "old": "a",
+      "new": "c",
+      "renamed": "ab + a_b + ba + c"
+    },
+    {
+      "name": "a parameter of the same name is not the block",
+      "text": "$a + a",
+      "old": "a",
+      "new": "c",
+      "renamed": "$a + c"
+    },
+    {
+      "name": "time is not a block",
+      "text": "time + a",
+      "old": "time",
+      "new": "c",
+      "renamed": "time + a"
+    },
+    {
+      "name": "a function's name is not a block",
+      "text": "min(a, max(a, 2))",
+      "old": "min",
+      "new": "c",
+      "renamed": "min(a, max(a, 2))"
+    },
+    {
+      "name": "inside a call and its arguments",
+      "text": "min(a, max(a, 2))",
+      "old": "a",
+      "new": "c",
+      "renamed": "min(c, max(c, 2))"
+    },
+    {
+      "name": "inside if_then_else's comparison",
+      "text": "if_then_else(a >= 2, a, 0)",
+      "old": "a",
+      "new": "c",
+      "renamed": "if_then_else(c >= 2, c, 0)"
+    },
+    {
+      "name": "a power binds to the right",
+      "text": "a ^ -a ^ 2",
+      "old": "a",
+      "new": "c",
+      "renamed": "c ^ -c ^ 2"
+    },
+    {
+      "name": "a number with an exponent",
+      "text": "1.5e3 * a",
+      "old": "a",
+      "new": "c",
+      "renamed": "1.5e3 * c"
+    },
+    {
+      "name": "an incomplete sum does not parse",
+      "text": "a +",
+      "old": "a",
+      "new": "c",
+      "renamed": "a +"
+    },
+    {
+      "name": "an unknown function does not parse",
+      "text": "foo(a)",
+      "old": "a",
+      "new": "c",
+      "renamed": "foo(a)"
+    },
+    {
+      "name": "a wrong number of arguments does not parse",
+      "text": "min(a)",
+      "old": "a",
+      "new": "c",
+      "renamed": "min(a)"
+    },
+    {
+      "name": "a comparison outside if_then_else does not parse",
+      "text": "a < 2",
+      "old": "a",
+      "new": "c",
+      "renamed": "a < 2"
+    },
+    {
+      "name": "if_then_else without a comparison does not parse",
+      "text": "if_then_else(a, 1, 2)",
+      "old": "a",
+      "new": "c",
+      "renamed": "if_then_else(a, 1, 2)"
+    },
+    {
+      "name": "an upper-case letter does not parse",
+      "text": "A + a",
+      "old": "a",
+      "new": "c",
+      "renamed": "A + a"
+    },
+    {
+      "name": "a leading zero does not parse",
+      "text": "01 + a",
+      "old": "a",
+      "new": "c",
+      "renamed": "01 + a"
+    },
+    {
+      "name": "a number too large does not parse",
+      "text": "1e999 + a",
+      "old": "a",
+      "new": "c",
+      "renamed": "1e999 + a"
+    },
+    {
+      "name": "an unclosed bracket does not parse",
+      "text": "(a + 1",
+      "old": "a",
+      "new": "c",
+      "renamed": "(a + 1"
+    },
+    {
+      "name": "32 levels parse",
+      "text": "((((((((((((((((((((((((((((((((a))))))))))))))))))))))))))))))))",
+      "old": "a",
+      "new": "c",
+      "renamed": "((((((((((((((((((((((((((((((((c))))))))))))))))))))))))))))))))"
+    },
+    {
+      "name": "33 levels do not parse",
+      "text": "(((((((((((((((((((((((((((((((((a)))))))))))))))))))))))))))))))))",
+      "old": "a",
+      "new": "c",
+      "renamed": "(((((((((((((((((((((((((((((((((a)))))))))))))))))))))))))))))))))"
+    },
+    {
+      "name": "an empty text does not parse",
+      "text": "",
+      "old": "a",
+      "new": "c",
+      "renamed": ""
+    },
+    {
+      "name": "Python's spaces: NEL and the separators U+001C to U+001F",
+      "text": "a+\u001c a\u001f",
+      "old": "a",
+      "new": "c",
+      "renamed": "c+\u001c c\u001f"
+    },
+    {
+      "name": "a no-break space is a space",
+      "text": "a + a",
+      "old": "a",
+      "new": "c",
+      "renamed": "c + c"
+    },
+    {
+      "name": "a byte order mark is not a space",
+      "text": "﻿a + a",
+      "old": "a",
+      "new": "c",
+      "renamed": "﻿a + a"
+    },
+    {
+      "name": "a name followed by a bracket that is not a function",
+      "text": "a(1)",
+      "old": "a",
+      "new": "c",
+      "renamed": "a(1)"
+    },
+    {
+      "name": "time called as a function does not parse",
+      "text": "time(a)",
+      "old": "a",
+      "new": "c",
+      "renamed": "time(a)"
+    },
+    {
+      "name": "a renamed block named in a parameter-like word",
+      "text": "$aa + aa",
+      "old": "aa",
+      "new": "cc",
+      "renamed": "$aa + cc"
+    },
+    {
+      "name": "division and subtraction",
+      "text": "a / 2 - a",
+      "old": "a",
+      "new": "c",
+      "renamed": "c / 2 - c"
+    },
+    {
+      "name": "exp, ln and abs",
+      "text": "exp(a) + ln(a) + abs(-a)",
+      "old": "a",
+      "new": "c",
+      "renamed": "exp(c) + ln(c) + abs(-c)"
+    },
+    {
+      "name": "each comparison: ==",
+      "text": "if_then_else(a == 1, a, 2)",
+      "old": "a",
+      "new": "c",
+      "renamed": "if_then_else(c == 1, c, 2)"
+    },
+    {
+      "name": "each comparison: !=",
+      "text": "if_then_else(a != a, 1, a)",
+      "old": "a",
+      "new": "c",
+      "renamed": "if_then_else(c != c, 1, c)"
+    },
+    {
+      "name": "each comparison: <=",
+      "text": "if_then_else(a <= 1, 1, 2)",
+      "old": "a",
+      "new": "c",
+      "renamed": "if_then_else(c <= 1, 1, 2)"
+    },
+    {
+      "name": "each comparison: >",
+      "text": "if_then_else(a > 1, 1, 2)",
+      "old": "a",
+      "new": "c",
+      "renamed": "if_then_else(c > 1, 1, 2)"
+    },
+    {
+      "name": "each comparison: <",
+      "text": "if_then_else(a < 1, 1, 2)",
+      "old": "a",
+      "new": "c",
+      "renamed": "if_then_else(c < 1, 1, 2)"
+    },
+    {
+      "name": "a character no token starts with does not parse",
+      "text": "a % 2",
+      "old": "a",
+      "new": "c",
+      "renamed": "a % 2"
+    },
+    {
+      "name": "a trailing comma does not parse",
+      "text": "min(a, 2,)",
+      "old": "a",
+      "new": "c",
+      "renamed": "min(a, 2,)"
+    },
+    {
+      "name": "a call with no argument does not parse",
+      "text": "exp()",
+      "old": "a",
+      "new": "c",
+      "renamed": "exp()"
+    },
+    {
+      "name": "a decimal needs digits after its point",
+      "text": "1. + a",
+      "old": "a",
+      "new": "c",
+      "renamed": "1. + a"
+    },
+    {
+      "name": "an exponent with a sign",
+      "text": "2e-3 * a + 2E+3",
+      "old": "a",
+      "new": "c",
+      "renamed": "2e-3 * c + 2E+3"
+    }
+  ]
+}

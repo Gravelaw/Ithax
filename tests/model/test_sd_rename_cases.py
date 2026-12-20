@@ -1,0 +1,37 @@
+"""The shared fixture of renames inside system dynamics expressions (review r641b).
+
+``tests/fixtures/sd_rename_cases.json`` holds ``{name, text, old, new, renamed}`` cases.
+Here ``ithax.model.sd_expressions.renamed`` must give each ``renamed``; the interface's
+port (``ui/src/canvas/sdExpression.ts``) reads the same file and must give the same, so
+the review's rename of a baseline (``adoptRename``) cannot drift from the service's
+``rename_component`` unseen.
+"""
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from ithax.model.sd_expressions import renamed
+from ithax.strict_json import read_json
+
+FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "sd_rename_cases.json"
+
+
+def cases() -> list[dict[str, Any]]:
+    loaded = read_json(FIXTURE.read_bytes())
+    assert isinstance(loaded, dict)
+    found: list[dict[str, Any]] = loaded["cases"]
+    return found
+
+
+@pytest.mark.parametrize("case", cases(), ids=lambda case: str(case["name"]))
+def test_the_service_renames_each_case_as_written(case: dict[str, Any]) -> None:
+    assert renamed(case["text"], case["old"], case["new"]) == case["renamed"]
+
+
+def test_the_cases_cover_texts_that_parse_and_texts_that_do_not() -> None:
+    changed = [case for case in cases() if case["renamed"] != case["text"]]
+    kept = [case for case in cases() if case["renamed"] == case["text"]]
+    assert len(changed) >= 10
+    assert len(kept) >= 10
