@@ -1091,6 +1091,35 @@ describe("the review of an outside change (AKS-137)", () => {
     });
   });
 
+  it("keeps an expression the service's rename left as written when B takes the rename in (review r641a)", async () => {
+    const { fake, service, session } = await opened();
+    session.setTypes(TYPES);
+    const equation = (id: string) =>
+      (session.getState().baseline?.components ?? []).find((item) => item.id === id)?.params
+        .equation;
+    outside(fake, service, (model) => {
+      model.components?.push(
+        { id: "a", type: "auxiliary", params: { equation: "1" } },
+        { id: "x", type: "auxiliary", params: { equation: "a +" } },
+        { id: "y", type: "auxiliary", params: { equation: "a + 1" } },
+      );
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    session.acceptAll();
+    // The service renames the expression it parses and leaves the one it cannot as written.
+    outside(fake, service, (model) => {
+      renamed("a", "c")(model);
+      const y = model.components?.find((item) => item.id === "y");
+      if (y) y.params.equation = "c + 1";
+      model.meta = { name: "Elsewhere" };
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    await write(session, [{ edit: "set_label", id: "c", label: "Constant" }], "mine");
+    expect(session.marks().map((mark) => mark.key)).toEqual(["top:meta"]);
+    expect(equation("x")).toBe("a +");
+    expect(equation("y")).toBe("c + 1");
+  });
+
   it("renames the baseline's other items when B takes a rename in (seed 96, issue 515)", async () => {
     const { fake, service, session } = await opened();
     session.setTypes(TYPES);
@@ -1401,8 +1430,13 @@ describe("the review of an outside change (AKS-137)", () => {
       const baseline = session.getState().baseline as Model;
       expect(baseline.connections).toContainEqual({ from: "exit.out", to: "ghost.in" });
       session.dismissReviewNotice();
-      outside(fake, service, relabel);
+      // Only the baseline names ghost now: the model shown drops the connection (review r641a).
+      outside(fake, service, (model) => {
+        relabel(model);
+        model.connections = model.connections?.filter((item) => item.from !== "exit.out");
+      });
       await vi.advanceTimersByTimeAsync(0);
+      expect(missingBlocks(session.getState().model as Model, TYPES)).toEqual([]);
       expect(session.accept("top:meta")).toBe(true);
       expect(session.getState().reviewNotice).toBeNull();
       expect(session.marks().map((mark) => mark.key)).not.toContain("top:meta");

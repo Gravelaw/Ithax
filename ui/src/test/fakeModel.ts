@@ -116,6 +116,13 @@ function apply(model: Model, edit: Edit): string | null {
           if (other.params[key] === edit.id) other.params[key] = edit.new_id;
         }
       }
+      // An objective's or constraint's metric, `<id>.`, as the service renames it.
+      for (const list of [model.objectives, model.constraints]) {
+        for (const goal of Array.isArray(list) ? (list as { metric?: unknown }[]) : []) {
+          if (typeof goal.metric === "string" && goal.metric.startsWith(`${edit.id}.`))
+            goal.metric = edit.new_id + goal.metric.slice(edit.id.length);
+        }
+      }
       return null;
     }
     case "set_setting": {

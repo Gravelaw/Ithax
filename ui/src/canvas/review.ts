@@ -438,7 +438,12 @@ export function adopt(baseline: Model, item: Change): Model {
  * Those items keep what the baseline held otherwise: an outside change to them, beyond the
  * rename, stays marked, and only Accept takes it in (ruling 1).
  */
-export function adoptRename(baseline: Model, mark: Change, types: RenameTypes | null): Model {
+export function adoptRename(
+  baseline: Model,
+  mark: Change,
+  types: RenameTypes | null,
+  shown: Model,
+): Model {
   const adopted = adopt(baseline, mark);
   const renamed = mark.renamed;
   if (renamed === undefined || types === null) return adopted;
@@ -450,10 +455,47 @@ export function adoptRename(baseline: Model, mark: Change, types: RenameTypes | 
     setOwn(
       copy,
       key,
-      items.map((item) => renamedItem(ref, item, renamed.from, renamed.to, types)),
+      items.map((item) =>
+        keptExpressions(
+          renamedItem(ref, item, renamed.from, renamed.to, types),
+          item,
+          shown,
+          types,
+        ),
+      ),
     );
   }
   return copy;
+}
+
+/**
+ * `renamed`, a component the interface renamed from `item`, with each expression setting
+ * kept as `item` wrote it where the model shown keeps it so: the service leaves an
+ * expression it cannot parse as it is (`sd_expressions.renamed`), and the interface does
+ * not parse, so the model shown, which the service renamed, says which it did (review r641a).
+ */
+function keptExpressions(
+  renamed: unknown,
+  item: unknown,
+  shown: Model,
+  types: RenameTypes,
+): unknown {
+  if (!isPlain(renamed) || !isPlain(item)) return renamed;
+  const type = own(item, "type");
+  const described = typeof type === "string" ? own<RenameTypes[string]>(types, type) : undefined;
+  const params = own(item, "params");
+  const after = own(renamed, "params");
+  if (described === undefined || !isPlain(params) || !isPlain(after)) return renamed;
+  const shownItem = (shown.components ?? []).find((other) => other.id === own(renamed, "id"));
+  const shownParams = isPlain(shownItem) ? own(shownItem, "params") : undefined;
+  if (!isPlain(shownParams)) return renamed;
+  const kept: Plain = { ...after };
+  for (const spec of described.settings) {
+    if (spec.kind !== "expression" || !hasOwn(params, spec.name)) continue;
+    if (sameValue(own(shownParams, spec.name), own(params, spec.name)))
+      setOwn(kept, spec.name, own(params, spec.name));
+  }
+  return { ...renamed, params: kept };
 }
 
 /**
@@ -465,8 +507,9 @@ export function adoptAll(
   baseline: Model,
   marks: readonly Change[],
   types: RenameTypes | null,
+  shown: Model,
 ): Model {
-  return marks.reduce((model, mark) => adoptRename(model, mark, types), baseline);
+  return marks.reduce((model, mark) => adoptRename(model, mark, types, shown), baseline);
 }
 
 /** The item `ref` names in `model`, or `undefined` when it is not there. */
@@ -751,35 +794,40 @@ export function builtOn(
   types: RenameTypes | null,
 ): Change[] {
   if (types === null) return [];
-  const marks = reviewChanges(baseline, before, types).filter(
-    (mark) => supplied(mark, after) !== null,
-  );
   const written = changesBetween(before, after);
-  // A rename is built on by an item naming its block as it was or is (decision B); an added
-  // block only by an item the write leaves naming it, so a disconnect from it takes nothing
-  // in (review r640c).
-  const taken = new Set(
-    marks.filter((mark) => {
-      const block = supplied(mark, after) ?? "";
-      const builds = mark.renamed === undefined ? namesNow : namesBlock;
-      return written.some((item) => builds(item, block, types));
-    }),
-  );
-  const ordered = () => [
-    ...marks.filter((mark) => taken.has(mark) && mark.renamed !== undefined),
-    ...marks.filter((mark) => taken.has(mark) && mark.renamed === undefined),
-  ];
   const already = new Set(missingBlocks(baseline, types).map(({ block }) => block));
-  // bound: each pass takes in at least one more of `marks`, or ends.
+  const taken: Change[] = [];
+  let current = baseline;
+  // Each pass compares the baseline adopted so far with the model shown again, so a mark
+  // that shows only once another is taken in (a rename seen through another, review r641a)
+  // is judged too. bound: each pass takes in at least one mark, and a mark taken in is no
+  // longer a mark, or the loop ends.
   for (;;) {
-    const kept = absorb(adoptAll(baseline, ordered(), types), before, after);
+    const marks = reviewChanges(current, before, types).filter(
+      (mark) => supplied(mark, after) !== null,
+    );
+    // A rename is built on by an item naming its block as it was or is (decision B); an
+    // added block only by an item the write leaves naming it, so a disconnect from it takes
+    // nothing in (review r640c).
+    const builds = marks.filter((mark) => {
+      const block = supplied(mark, after) ?? "";
+      const naming = mark.renamed === undefined ? namesNow : namesBlock;
+      return written.some((item) => naming(item, block, types));
+    });
+    const kept = absorb(current, before, after);
     const missing = new Set(missingBlocks(kept, types).map(({ block }) => block));
     const more = marks.filter((mark) => {
       const block = supplied(mark, after) ?? "";
-      return !taken.has(mark) && missing.has(block) && !already.has(block);
+      return !builds.includes(mark) && missing.has(block) && !already.has(block);
     });
-    if (more.length === 0) return ordered();
-    for (const mark of more) taken.add(mark);
+    const next = [...builds, ...more];
+    if (next.length === 0) return taken;
+    const ordered = [
+      ...next.filter((mark) => mark.renamed !== undefined),
+      ...next.filter((mark) => mark.renamed === undefined),
+    ];
+    current = adoptAll(current, ordered, types, before);
+    taken.push(...ordered);
   }
 }
 

@@ -427,7 +427,7 @@ export class CanvasSession {
           ? []
           : builtOn(this.state.baseline, before, result.data.model, this.state.types);
       const baseline =
-        this.state.baseline && adoptAll(this.state.baseline, taken, this.state.types);
+        this.state.baseline && adoptAll(this.state.baseline, taken, this.state.types, before);
       const kept =
         replayed === undefined
           ? this.keptBaseline(rejecting, baseline, before, result.data.model)
@@ -437,7 +437,11 @@ export class CanvasSession {
         after: kept ?? result.data.model,
       });
       const renames = taken.flatMap((mark) => mark.renamed ?? []);
-      const added = taken.flatMap((mark) => addedBlock(mark) ?? []);
+      // Named in the model's own order, not the order the take-in found them.
+      const order = (before.components ?? []).map((item) => item.id);
+      const added = taken
+        .flatMap((mark) => addedBlock(mark) ?? [])
+        .sort((a, b) => order.indexOf(a) - order.indexOf(b));
       // The model and the end of the wait in one change, so the screen never draws the
       // new model while still refusing changes, nor the reverse.
       this.set({

@@ -38,6 +38,12 @@ Example (seed 53): outside renames `exit` → `r4` and `till` → `r3`, then the
 - Reject all's notice that the baseline names a missing block remains for a baseline that
   took in an accepted outside change naming a block no model has.
 - Spec 3 "Canvas behaviour", External edits, says so, with a dated line.
+- Review r641a: the take-in is one loop that compares the baseline adopted so far with the
+  model shown on each pass, so a rename that shows only once another mark is taken in is
+  taken in too (chains seeds 3210, 5764, 7269, 11026 and 18409, kept in the asserted
+  seeds). An expression the model shown keeps as written stays as written, since the
+  service leaves an expression it cannot parse as it is; a table test checks the result
+  against every case of `tests/fixtures/rename_cases.json`.
 
 ## Dependencies added
 

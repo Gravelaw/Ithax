@@ -79,6 +79,16 @@ function renameIn(model: Model, from: string, to: string): void {
       if (other.params[key] === from) other.params[key] = to;
     }
   }
+  for (const goal of metricHolders(model)) {
+    if (goal.metric?.startsWith(`${from}.`)) goal.metric = to + goal.metric.slice(from.length);
+  }
+}
+
+/** The model's objectives and constraints, each with its `metric`. */
+function metricHolders(model: Model): { metric?: string }[] {
+  return [model.objectives, model.constraints].flatMap((list) =>
+    Array.isArray(list) ? (list as { metric?: string }[]) : [],
+  );
 }
 
 /** Every name of a missing block the model holds, in an end or a naming setting. */
@@ -130,7 +140,13 @@ async function run(seed: number, { blocksToo, baselineToo, chains = false }: Run
   const random = generator(seed);
   const fake = new FakeService();
   // An objective on the whole model's metric, `model.<measure>`, which names no block.
-  const start = { ...coffeeShop(), objectives: [{ id: "w", metric: "model.wip.mean" }] };
+  // The chains run also has a constraint on a block's metric, which a rename takes along
+  // (review r641a).
+  const start = {
+    ...coffeeShop(),
+    objectives: [{ id: "w", metric: "model.wip.mean" }],
+    ...(chains ? { constraints: [{ id: "busy", metric: "till.utilization", max: 0.9 }] } : {}),
+  };
   const service = new ModelService(fake, { model: start, revision: 3 });
   const session = new CanvasSession(fake.client(), PID, { undoLimit: 100 });
   session.setTypes(TYPES);
@@ -242,9 +258,12 @@ async function run(seed: number, { blocksToo, baselineToo, chains = false }: Run
       });
     } else if (choice < 0.29) {
       // A block no setting names, so the outside write itself leaves nothing dangling.
-      const named = (service.model.components ?? []).flatMap((item) =>
-        ["pool", "target"].map((key) => item.params[key]),
-      );
+      const named = [
+        ...(service.model.components ?? []).flatMap((item) =>
+          ["pool", "target"].map((key) => item.params[key]),
+        ),
+        ...metricHolders(service.model).map((goal) => goal.metric?.split(".")[0]),
+      ];
       const gone = pick(
         random,
         ids.filter((id) => !named.includes(id)),
@@ -342,8 +361,19 @@ async function failures(options: Run, seeds = SEEDS): Promise<string[]> {
 }
 
 const SEEDS = Array.from({ length: SEQUENCES }, (_, index) => index + 1);
-/** The chains run is cheap and its cases are rare, so it runs four times the seeds (r640b). */
-const CHAIN_SEEDS = Array.from({ length: 4 * SEQUENCES }, (_, index) => index + 1);
+/**
+ * The chains run is cheap and its cases are rare, so it runs four times the seeds (r640b),
+ * and the seeds past them that found a bug, so CI keeps reaching each case: a rename seen
+ * only once another mark is taken in (review r641a; 3210, 7269 and 11026 failed on main).
+ */
+const CHAIN_SEEDS = [
+  ...Array.from({ length: 4 * SEQUENCES }, (_, index) => index + 1),
+  3210,
+  5764,
+  7269,
+  11026,
+  18409,
+];
 const MAIN: Run = { blocksToo: false, baselineToo: false };
 const BASELINE: Run = { blocksToo: false, baselineToo: true };
 const BLOCKS: Run = { blocksToo: true, baselineToo: true };
@@ -355,7 +385,7 @@ describe("the review under random sequences (fifth review of pull request 505)",
     ["main", "(i), (ii) for the model, (iii), (iv) and (v)", SEQUENCES, STEPS],
     ["baseline", "(ii) for the baseline too", SEQUENCES, STEPS],
     ["blocks", "all of them, with outside additions and removals of blocks", SEQUENCES, STEPS],
-    ["chains", "all of them, with blocks that name each other", 4 * SEQUENCES, 2 * STEPS],
+    ["chains", "all of them, with blocks that name each other", CHAIN_SEEDS.length, 2 * STEPS],
   ] as const)(
     "%s: keeps %s over %i sequences of %i steps",
     async (name, _what, _sequences, _steps) => {
