@@ -456,28 +456,49 @@ export function touchedBy(...pairs: readonly (readonly [Model, Model])[]): ItemR
   return [...found.values()];
 }
 
+/** An undo or redo of one step: the baseline it lands on, and the step's baselines at the
+ * end it leaves (`from`) and the end it reaches (`to`), as the step records them from then. */
+export interface Replay {
+  baseline: Model;
+  from: Model;
+  to: Model;
+}
+
 /**
  * The baseline after an undo or a redo of one step (reviews of pull request 639): it is
  * restored, never inferred. Each item the step touched, in its model or its baseline, goes
  * to what the baseline held at the end of the step the undo or redo returns to, when the
- * baseline still holds what it held at the other end; an item the user decided again since
- * (an Accept, which is no step) keeps that decision. So undo then redo of any step returns
- * the baseline and the marks exactly, and no undo moves an outside change into the
- * baseline.
+ * baseline still holds what it held at the end it leaves. An item the user decided again
+ * since (an Accept, which is no step) makes the replay a new write for that item: the
+ * baseline takes it in where the replay lands (`landing`), as `absorb` would, and the step
+ * records that item's baselines afresh at both ends. So undo then redo of any step returns
+ * the baseline and the marks exactly, and no undo or redo moves an outside change into the
+ * baseline or marks the user's own value.
  */
 export function replayedBaseline(
   current: Model,
   from: Model,
   to: Model,
   touched: readonly ItemRef[],
-): Model {
-  return touched.reduce(
-    (baseline, ref) =>
-      sameValue(itemAt(current, ref), itemAt(from, ref))
-        ? putItem(baseline, ref, itemAt(to, ref), indexIn(to, ref))
-        : baseline,
-    current,
-  );
+  landing: Model,
+): Replay {
+  let replay: Replay = { baseline: current, from, to };
+  for (const ref of touched) {
+    if (sameValue(itemAt(current, ref), itemAt(from, ref))) {
+      replay = {
+        ...replay,
+        baseline: putItem(replay.baseline, ref, itemAt(to, ref), indexIn(to, ref)),
+      };
+      continue;
+    }
+    const landed = itemAt(landing, ref);
+    replay = {
+      baseline: putItem(replay.baseline, ref, landed, indexIn(landing, ref)),
+      from: putItem(replay.from, ref, itemAt(current, ref), indexIn(current, ref)),
+      to: putItem(replay.to, ref, landed, indexIn(landing, ref)),
+    };
+  }
+  return replay;
 }
 
 /** The key `ref`, with the block name `from` written `to` where the key holds it: a

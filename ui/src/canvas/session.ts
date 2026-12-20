@@ -471,14 +471,19 @@ export class CanvasSession {
   }
 
   /** The baseline after the undo (or redo) of `step`, from `before` to `after`: restored
-   * item by item from the baselines the step recorded (`replayedBaseline`; issue 511). */
+   * item by item from the baselines the step recorded, which it records afresh for an item
+   * decided since (`replayedBaseline`; issue 511). */
   private replayed(undo: boolean, step: Step, before: Model, after: Model): Model | null {
     const { baselines } = step;
     const [from, to] = undo
       ? [baselines.after, baselines.before]
       : [baselines.before, baselines.after];
     const touched = touchedBy([step.before, step.after], [baselines.before, baselines.after]);
-    return settle(replayedBaseline(this.state.baseline ?? before, from, to, touched), after);
+    const replay = replayedBaseline(this.state.baseline ?? before, from, to, touched, after);
+    step.baselines = undo
+      ? { before: replay.to, after: replay.from }
+      : { before: replay.from, after: replay.to };
+    return settle(replay.baseline, after);
   }
 
   private record(
