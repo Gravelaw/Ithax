@@ -44,7 +44,11 @@ removes is not taken in, since the removal ends its mark, and no take-in notice 
 - Spec 3 "Canvas behaviour", External edits, names this second exception, with a dated line.
 - Seed 14 of the blocks run passes, and its `it.fails` row is removed.
 - The session tests check the take-in and the notice's words.
-- A fourth run of the review sequences adds blocks that name each other (reviews r640a and r640b).
+- A fourth run of the review sequences adds blocks that name each other (reviews r640a and r640b);
+  each known seed's row asserts #515's shape, every missing name one an outside rename took
+  away, not only that the seed fails (review r640c).
+- A disconnect from an added block takes nothing in: the write builds on an added block only
+  where it leaves an item naming it (review r640c).
 
 ## Dependencies added
 

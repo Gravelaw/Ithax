@@ -1289,6 +1289,22 @@ describe("the review of an outside change (AKS-137)", () => {
         expect(session.getState().reviewNotice?.seq ?? 0).toBeLessThanOrEqual(notice?.seq ?? 0);
       });
 
+      it("takes in no added block the user's own write disconnects from (review r640c)", async () => {
+        const { session } = await reviewing((model) => {
+          model.components?.push({ id: "n2", type: "queue", params: {} });
+          model.connections = [
+            ...(model.connections ?? []).filter((item) => item.to !== "exit.in"),
+            { from: "n2.out", to: "exit.in" },
+          ];
+        }, relabel);
+        await write(session, [{ edit: "disconnect", from: "n2.out" }], "mine");
+        expect(ids(session.getState().baseline)).not.toContain("n2");
+        expect(session.marks().map((mark) => mark.key)).toContain("list:components:n2");
+        expect(session.getState().reviewNotice).toBeNull();
+        await session.rejectAll();
+        expect(ids(session.getState().model)).not.toContain("n2");
+      });
+
       it("takes in the rename whose new name a block taken in names (review r640b)", async () => {
         const { fake, service, session } = await reviewing(block("p1", "resource_pool"));
         session.acceptAll();

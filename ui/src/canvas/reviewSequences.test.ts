@@ -83,13 +83,32 @@ function renameIn(model: Model, from: string, to: string): void {
 
 /** Every name of a missing block the model holds, in an end or a naming setting. */
 function dangling(model: Model): string[] {
+  return named(model).map(({ text }) => text);
+}
+
+/**
+ * A failure of (ii), with the missing blocks and the names outside renames took away, so a
+ * known seed is checked for why it fails, not only that it does (review r640c).
+ */
+class Missing extends Error {
+  constructor(
+    message: string,
+    readonly blocks: readonly string[],
+    readonly renamedAway: ReadonlySet<string>,
+  ) {
+    super(message);
+  }
+}
+
+/** Each name of a missing block the model holds, with the words (ii) reports it in. */
+function named(model: Model): { text: string; block: string }[] {
   const ids = new Set((model.components ?? []).map((item) => item.id));
-  const found: string[] = [];
+  const found: { text: string; block: string }[] = [];
+  const add = (text: string, block: string) => {
+    if (!ids.has(block)) found.push({ text, block });
+  };
   for (const link of model.connections ?? []) {
-    for (const end of [link.from, link.to]) {
-      const block = end.split(".")[0] ?? "";
-      if (!ids.has(block)) found.push(`connection end ${end}`);
-    }
+    for (const end of [link.from, link.to]) add(`connection end ${end}`, end.split(".")[0] ?? "");
   }
   const goals = [model.objectives, model.constraints].flatMap((list) =>
     Array.isArray(list) ? (list as { metric?: string }[]) : [],
@@ -97,12 +116,12 @@ function dangling(model: Model): string[] {
   for (const item of goals) {
     const block = String(item.metric ?? "").split(".")[0] ?? "";
     // `model.<measure>` is the whole process model's metric (spec 2), not a block's.
-    if (block !== "model" && !ids.has(block)) found.push(`metric ${item.metric}`);
+    if (block !== "model") add(`metric ${item.metric}`, block);
   }
   for (const item of model.components ?? []) {
     for (const key of ["pool", "target"]) {
       const named = item.params[key];
-      if (typeof named === "string" && !ids.has(named)) found.push(`${item.id}.${key} ${named}`);
+      if (typeof named === "string") add(`${item.id}.${key} ${named}`, named);
     }
   }
   return found;
@@ -132,6 +151,7 @@ async function run(seed: number, { blocksToo, baselineToo, chains = false }: Run
   session.start();
   await vi.advanceTimersByTimeAsync(0);
   const log: string[] = [];
+  const renamedAway = new Set<string>();
   let fresh = 0;
   const name = (stem: string) => {
     fresh += 1;
@@ -171,7 +191,10 @@ async function run(seed: number, { blocksToo, baselineToo, chains = false }: Run
       await stepOnce();
     }
   } catch (error) {
-    throw new Error(`${(error as Error).message}\n  after: ${log.join(" → ")}`);
+    const after = `\n  after: ${log.join(" → ")}`;
+    if (!(error instanceof Missing)) throw new Error(`${(error as Error).message}${after}`);
+    error.message += after;
+    throw error;
   } finally {
     session.stop();
   }
@@ -199,6 +222,7 @@ async function run(seed: number, { blocksToo, baselineToo, chains = false }: Run
       "till";
     if (choice < 0.15) {
       const to = name("r");
+      renamedAway.add(block);
       await outside(`rename ${block} to ${to}`, (model) => renameIn(model, block, to));
     } else if (choice < 0.23) {
       // Between blocks the model has, so no item depends on another the review can split.
@@ -297,11 +321,16 @@ async function run(seed: number, { blocksToo, baselineToo, chains = false }: Run
       await rejectAll("");
     }
     const { model, baseline } = session.getState();
-    const loose = dangling(model as Model);
-    if (loose.length > 0) throw new Error(`(ii) names a missing block: ${loose.join(", ")}`);
-    const based = baseline === null ? [] : dangling(baseline);
-    if (baselineToo && based.length > 0)
-      throw new Error(`(ii) the baseline names a missing block: ${based}`);
+    const loose = named(model as Model);
+    if (loose.length > 0) missing("(ii) names a missing block", loose);
+    const based = baseline === null ? [] : named(baseline);
+    if (baselineToo && based.length > 0) missing("(ii) the baseline names a missing block", based);
+  }
+
+  function missing(what: string, found: { text: string; block: string }[]): never {
+    const words = found.map(({ text }) => text).join(", ");
+    const blocks = found.map(({ block }) => block);
+    throw new Missing(`${what}: ${words}`, blocks, new Set(renamedAway));
   }
 
   async function rejectAll(why: string) {
@@ -376,13 +405,13 @@ const KNOWN_ROWS = (Object.keys(KNOWN) as (keyof typeof KNOWN)[]).flatMap((name)
 
 describe("the review under random sequences (fifth review of pull request 505)", () => {
   it.each([
-    ["main", "(i), (ii) for the model, (iii), (iv) and (v)"],
-    ["baseline", "(ii) for the baseline too"],
-    ["blocks", "all of them, with outside additions and removals of blocks"],
-    ["chains", "all of them, with blocks that name each other (4× the seeds, 2× the steps)"],
+    ["main", "(i), (ii) for the model, (iii), (iv) and (v)", SEQUENCES, STEPS],
+    ["baseline", "(ii) for the baseline too", SEQUENCES, STEPS],
+    ["blocks", "all of them, with outside additions and removals of blocks", SEQUENCES, STEPS],
+    ["chains", "all of them, with blocks that name each other", 4 * SEQUENCES, 2 * STEPS],
   ] as const)(
-    `%s: keeps %s over ${SEQUENCES} sequences of ${STEPS} steps but the known seeds`,
-    async (name, _what) => {
+    "%s: keeps %s over %i sequences of %i steps but the known seeds",
+    async (name, _what, _sequences, _steps) => {
       const known = KNOWN[name];
       const seeds = (name === "chains" ? CHAIN_SEEDS : SEEDS).filter(
         (seed) => known[seed] === undefined,
@@ -391,7 +420,15 @@ describe("the review under random sequences (fifth review of pull request 505)",
     },
   );
 
-  it.fails.each(KNOWN_ROWS)("%s: seed %i fails (%s)", async (name, seed) => {
-    await run(seed, RUNS[name]);
+  // Issue 515's shape: every missing name is one an outside rename took away. A seed that
+  // fails for another reason, or passes, fails its row (review r640c).
+  it.each(KNOWN_ROWS)("%s: seed %i fails only on a name renamed away (%s)", async (name, seed) => {
+    const error = await run(seed, RUNS[name]).then(
+      () => undefined,
+      (thrown: unknown) => thrown,
+    );
+    expect(error).toBeInstanceOf(Missing);
+    const { blocks, renamedAway } = error as Missing;
+    expect(blocks.filter((block) => !renamedAway.has(block))).toEqual([]);
   });
 });

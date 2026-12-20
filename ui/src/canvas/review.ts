@@ -676,6 +676,14 @@ function namesBlock(item: Change, id: string, types: RenameTypes): boolean {
   );
 }
 
+/** Whether `item`, as the write left it, is the block `id` or names it; a removal names none. */
+function namesNow(item: Change, id: string, types: RenameTypes): boolean {
+  const { after } = item;
+  if (after === undefined) return false;
+  if (keyRenamed(item.ref, id, NO_BLOCK) !== item.ref) return true;
+  return !sameValue(renamedItem(item.ref, after, id, NO_BLOCK, types), after);
+}
+
 /**
  * The block a marked item supplies when taken in: a rename's new name, or the id of a block
  * an outside write added that `after` still has (one the write removes needs no take-in).
@@ -718,10 +726,14 @@ export function builtOn(
     (mark) => supplied(mark, after) !== null,
   );
   const written = changesBetween(before, after);
+  // A rename is built on by an item naming its block as it was or is (decision B); an added
+  // block only by an item the write leaves naming it, so a disconnect from it takes nothing
+  // in (review r640c).
   const taken = new Set(
     marks.filter((mark) => {
       const block = supplied(mark, after) ?? "";
-      return written.some((item) => namesBlock(item, block, types));
+      const builds = mark.renamed === undefined ? namesNow : namesBlock;
+      return written.some((item) => builds(item, block, types));
     }),
   );
   const ordered = () => [
