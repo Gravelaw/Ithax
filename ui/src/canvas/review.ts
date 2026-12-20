@@ -456,6 +456,19 @@ export function adoptRename(baseline: Model, mark: Change, types: RenameTypes | 
   return copy;
 }
 
+/**
+ * The baseline with `marks` taken in, in order: the one way both the take-in's closure
+ * (`builtOn`) and the session adopt what a write takes in, so the closure checks the
+ * baseline the session will hold.
+ */
+export function adoptAll(
+  baseline: Model,
+  marks: readonly Change[],
+  types: RenameTypes | null,
+): Model {
+  return marks.reduce((model, mark) => adoptRename(model, mark, types), baseline);
+}
+
 /** The item `ref` names in `model`, or `undefined` when it is not there. */
 function itemAt(model: Model, ref: ItemRef): unknown {
   const value = own(model, ref.key);
@@ -634,7 +647,28 @@ export function brokenBaselineText(missing: readonly { block: string; by: string
 }
 
 /** The notice for the renames taken in with the user's own write (judge's decision B). */
-export function takenInText(renames: readonly { from: string; to: string }[]): string {
+export function takenInText(
+  renames: readonly { from: string; to: string }[],
+  added: readonly string[] = [],
+): string {
+  const blocks = added.length === 1 ? "block" : "blocks";
+  const addedText =
+    added.length === 0
+      ? ""
+      : `Your change builds on the added ${blocks} ${listed(added)}, so ${added.length === 1 ? "its addition was" : "their additions were"} accepted. To take ${added.length === 1 ? "it" : "them"} back, remove the ${blocks}.`;
+  if (renames.length === 0) return addedText;
+  const renamed = renamesTakenText(renames);
+  return addedText === "" ? renamed : `${renamed} ${addedText}`;
+}
+
+/** "a", "a and b", "a, b and c". */
+function listed(names: readonly string[]): string {
+  return names.length === 1
+    ? (names[0] ?? "")
+    : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+function renamesTakenText(renames: readonly { from: string; to: string }[]): string {
   const each = renames.map(({ from, to }) => `${from} → ${to}`);
   if (each.length === 1)
     return `Your change builds on the renamed block, so the rename ${each[0]} was accepted. To take it back, rename the block.`;
@@ -671,22 +705,82 @@ function namesBlock(item: Change, id: string, types: RenameTypes): boolean {
   );
 }
 
+/** Whether `item`, as the write left it, is the block `id` or names it; a removal names none. */
+function namesNow(item: Change, id: string, types: RenameTypes): boolean {
+  const { after } = item;
+  if (after === undefined) return false;
+  if (keyRenamed(item.ref, id, NO_BLOCK) !== item.ref) return true;
+  return !sameValue(renamedItem(item.ref, after, id, NO_BLOCK, types), after);
+}
+
 /**
- * The marked renames the user's own write builds on: it changes the renamed block, or an
- * item naming it (judge's decision B, limited to the rename; only Accept takes the rest).
+ * The block a marked item supplies when taken in: a rename's new name, or the id of a block
+ * an outside write added that `after` still has (one the write removes needs no take-in).
  */
-export function renamesBuiltOn(
+function supplied(mark: Change, after: Model): string | null {
+  if (mark.renamed !== undefined) return mark.renamed.to;
+  const id = addedBlock(mark);
+  const kept = (after.components ?? []).some((item) => item.id === id);
+  return id !== null && kept ? id : null;
+}
+
+/** The id of the block `mark` adds, or `null` for any other mark (a rename included). */
+export function addedBlock(mark: Change): string | null {
+  const { ref } = mark;
+  return ref.kind === "list" &&
+    ref.key === "components" &&
+    mark.before === undefined &&
+    mark.renamed === undefined
+    ? ref.id
+    : null;
+}
+
+/**
+ * What the user's own write takes in before itself: the marked renames and block additions
+ * it builds on, renames first. It builds on a mark when it changes the block the mark
+ * supplies or an item naming it (judge's decision B, limited to the rename; issue 512 for an
+ * added block). The take-in is then closed by the general check (review r640b): while the
+ * baseline, with the marks taken in and the write absorbed, names a block that it did not
+ * name missing before and that a marked rename or addition supplies, that mark is taken in
+ * too: a server's pool, a failure's server, a block's new name. Only Accept takes the rest.
+ */
+export function builtOn(
   baseline: Model,
   before: Model,
   after: Model,
   types: RenameTypes | null,
 ): Change[] {
   if (types === null) return [];
+  const marks = reviewChanges(baseline, before, types).filter(
+    (mark) => supplied(mark, after) !== null,
+  );
   const written = changesBetween(before, after);
-  return reviewChanges(baseline, before, types).filter((mark) => {
-    const to = mark.renamed?.to;
-    return to !== undefined && written.some((item) => namesBlock(item, to, types));
-  });
+  // A rename is built on by an item naming its block as it was or is (decision B); an added
+  // block only by an item the write leaves naming it, so a disconnect from it takes nothing
+  // in (review r640c).
+  const taken = new Set(
+    marks.filter((mark) => {
+      const block = supplied(mark, after) ?? "";
+      const builds = mark.renamed === undefined ? namesNow : namesBlock;
+      return written.some((item) => builds(item, block, types));
+    }),
+  );
+  const ordered = () => [
+    ...marks.filter((mark) => taken.has(mark) && mark.renamed !== undefined),
+    ...marks.filter((mark) => taken.has(mark) && mark.renamed === undefined),
+  ];
+  const already = new Set(missingBlocks(baseline, types).map(({ block }) => block));
+  // bound: each pass takes in at least one more of `marks`, or ends.
+  for (;;) {
+    const kept = absorb(adoptAll(baseline, ordered(), types), before, after);
+    const missing = new Set(missingBlocks(kept, types).map(({ block }) => block));
+    const more = marks.filter((mark) => {
+      const block = supplied(mark, after) ?? "";
+      return !taken.has(mark) && missing.has(block) && !already.has(block);
+    });
+    if (more.length === 0) return ordered();
+    for (const mark of more) taken.add(mark);
+  }
 }
 
 export interface FieldChange {
