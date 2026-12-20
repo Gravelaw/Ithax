@@ -662,6 +662,262 @@ describe("the review of an outside change (AKS-137)", () => {
     expect(session.marks().map((mark) => mark.key)).toEqual(["list:connections:exit.out"]);
   });
 
+  describe("undo of a Reject marks the outside change again (issue 511)", () => {
+    it("after a Reject of one item, and redo rejects it again", async () => {
+      const { fake, service, session } = await opened();
+      outside(fake, service, (model) => {
+        capacity()(model);
+        model.components?.push({ id: "queue_1", type: "queue", params: {} });
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      const before = session.marks().map((item) => item.key);
+      await session.reject("list:components:till");
+      expect(session.marks().map((item) => item.key)).toEqual(["list:components:queue_1"]);
+      await session.undo();
+      expect(service.component("till")?.params.capacity).toBe(2);
+      expect(session.marks().map((item) => item.key)).toEqual(before);
+      await session.redo();
+      expect(session.marks().map((item) => item.key)).toEqual(["list:components:queue_1"]);
+      await session.undo();
+      expect(session.marks().map((item) => item.key)).toEqual(before);
+    });
+
+    it("after a Reject of the last item, when nothing was left marked", async () => {
+      const { fake, service, session } = await opened();
+      outside(fake, service, capacity());
+      await vi.advanceTimersByTimeAsync(0);
+      await session.reject("list:components:till");
+      expect(session.getState().baseline).toBeNull();
+      await session.undo();
+      expect(session.marks().map((item) => item.key)).toEqual(["list:components:till"]);
+    });
+
+    it("after a Reject of a rename, with the connection it rewrote", async () => {
+      const { fake, service, session } = await opened();
+      session.setTypes(TYPES);
+      outside(fake, service, (model) => {
+        renamed("till", "counter")(model);
+        model.connections?.push({ from: "exit.out", to: "counter.in" });
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      const before = session.marks();
+      await session.reject("rename:components:till");
+      await session.undo();
+      expect(service.component("counter")).toBeDefined();
+      expect(session.marks()).toEqual(before);
+      // Redo takes the rename back again; the connection it rewrote stays an outside change.
+      await session.redo();
+      expect(session.marks().map((mark) => mark.key)).toEqual(["list:connections:exit.out"]);
+    });
+
+    it("after Reject all, keeping an item accepted since", async () => {
+      const { fake, service, session } = await opened();
+      outside(fake, service, (model) => {
+        capacity()(model);
+        model.meta = { name: "Cafe" };
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      const before = session.marks().map((item) => item.key);
+      await session.rejectAll();
+      expect(session.marks()).toEqual([]);
+      await session.undo();
+      expect(session.marks().map((item) => item.key)).toEqual(before);
+      // An Accept after a Reject of the other item stays accepted when the Reject is undone.
+      await session.reject("list:components:till");
+      expect(session.accept("top:meta")).toBe(true);
+      await session.undo();
+      expect(session.marks().map((item) => item.key)).toEqual(["list:components:till"]);
+    });
+
+    // Review r639a: the review marks are restored on undo and redo, never inferred.
+    const keys = (session: CanvasSession) => session.marks().map((item) => item.key);
+    const capacityEdit = (value: number): Edit => ({
+      edit: "set_setting",
+      id: "till",
+      path: "/capacity",
+      value,
+    });
+
+    it("keeps an item accepted between an undo and a redo of its Reject", async () => {
+      const { fake, service, session } = await opened();
+      outside(fake, service, (model) => {
+        capacity()(model);
+        model.meta = { name: "Cafe" };
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      await session.reject("list:components:till");
+      await session.undo();
+      expect(session.accept("list:components:till")).toBe(true);
+      // Review r639b: the redo is then the user's own write of till, never marked.
+      await session.redo();
+      expect(keys(session)).toEqual(["top:meta"]);
+      await session.undo();
+      expect(keys(session)).toEqual(["top:meta"]);
+      await session.redo();
+      expect(keys(session)).toEqual(["top:meta"]);
+    });
+
+    it("keeps an item accepted between two undos and a redo two steps deep", async () => {
+      const { fake, service, session } = await opened();
+      outside(fake, service, (model) => {
+        capacity()(model);
+        model.meta = { name: "Cafe" };
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      await session.reject("list:components:till");
+      await session.reject("top:meta");
+      await session.undo();
+      await session.undo();
+      expect(keys(session).sort()).toEqual(["list:components:till", "top:meta"]);
+      expect(session.accept("list:components:till")).toBe(true);
+      await session.redo();
+      expect(keys(session)).toEqual(["top:meta"]);
+    });
+
+    it("leaves an outside change marked when an own label is undone", async () => {
+      const { fake, service, session } = await opened();
+      outside(fake, service, (model) => {
+        model.meta = { name: "Cafe" };
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      await write(session, [label("till", "T")]);
+      await session.undo();
+      expect(keys(session)).toEqual(["top:meta"]);
+    });
+
+    it("marks again a block changed from outside when a burst of its moves is undone", async () => {
+      const { fake, service, session } = await opened();
+      outside(fake, service, (model) => {
+        const exit = model.components?.find((item) => item.id === "exit");
+        if (exit) exit.label = "Out";
+        model.meta = { name: "Cafe" };
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      const before = keys(session).sort();
+      expect(before).toEqual(["list:components:exit", "top:meta"]);
+      // Two moves within the burst are one step, whose baseline is the burst's last.
+      await session.move(new Map([["exit", { x: 488, y: 0 }]]), true);
+      await vi.advanceTimersByTimeAsync(MOVE_BURST_MS - 100);
+      await session.move(new Map([["exit", { x: 496, y: 0 }]]), true);
+      expect(keys(session)).toEqual(["top:meta"]);
+      await session.undo();
+      expect(keys(session).sort()).toEqual(before);
+    });
+
+    it("marks an outside rename again when the write that took it in is undone", async () => {
+      const { fake, service, session } = await opened();
+      session.setTypes(TYPES);
+      outside(fake, service, renamed("till", "counter"));
+      await vi.advanceTimersByTimeAsync(0);
+      const before = session.marks();
+      expect(before.map((mark) => mark.key)).toEqual(["rename:components:till"]);
+      await write(session, [label("counter", "C")], "mine");
+      expect(session.marks()).toEqual([]);
+      await session.undo();
+      expect(session.marks()).toEqual(before);
+    });
+
+    it("keeps an outside change marked when the user's own edit of it is undone", async () => {
+      const { fake, service, session } = await opened();
+      outside(fake, service, (model) => {
+        capacity()(model);
+        model.meta = { name: "Cafe" };
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      await write(session, [capacityEdit(3)]);
+      await session.reject("top:meta");
+      await session.undo();
+      await session.undo();
+      expect(service.component("till")?.params.capacity).toBe(2);
+      expect(keys(session).sort()).toEqual(["list:components:till", "top:meta"]);
+    });
+
+    /** A small seeded generator, so a failing sequence can be run again. */
+    function random(seed: number): () => number {
+      let state = seed >>> 0;
+      return () => {
+        state = (state + 0x6d2b79f5) >>> 0;
+        let t = state;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    /** What undo and redo must give back exactly: the model, the baseline and the marks. */
+    function review(session: CanvasSession): string {
+      const { model, baseline } = session.getState();
+      const marks = session.marks().map(({ key, before, after }) => ({ key, before, after }));
+      return JSON.stringify({ model, baseline: baseline ?? model, marks });
+    }
+
+    it("restores the exact state on undo, in random sequences", async () => {
+      // Reviews r639a and r639b: an action then undo gives back the model, baseline and
+      // marks from before the action exactly; undo then redo, and redo then undo, round
+      // trip; and an Accept may come between an undo and its redo, steps deep.
+      for (let seed = 1; seed <= 40; seed += 1) {
+        vi.useFakeTimers();
+        const { fake, service, session } = await opened();
+        const next = random(seed);
+        const pick = <T>(items: readonly T[]): T | undefined =>
+          items[Math.floor(next() * items.length)];
+        const where = (turn: number, what: string) => `seed ${seed}, turn ${turn}: ${what}`;
+        for (let turn = 0; turn < 16; turn += 1) {
+          const choice = Math.floor(next() * 9);
+          if (choice === 0) {
+            const value = 1 + Math.floor(next() * 4);
+            const name = pick(["Cafe", "Bar", "Shop"]) ?? "Cafe";
+            const text = pick(["Out", "Door", "Gate"]) ?? "Out";
+            const which = next();
+            outside(fake, service, (model) => {
+              if (which < 0.34) capacity(value)(model);
+              else if (which < 0.67) model.meta = { name };
+              else {
+                const exit = model.components?.find((item) => item.id === "exit");
+                if (exit) exit.label = text;
+              }
+            });
+            await vi.advanceTimersByTimeAsync(0);
+          } else if (choice === 1 || choice === 2) {
+            const item = pick(session.marks());
+            if (item) session.accept(item.key);
+          } else if (choice === 3 || choice === 4) {
+            // A write or a Reject, and half the time its undo at once.
+            const was = review(session);
+            const item = pick(session.marks());
+            if (choice === 3 && item) await session.reject(item.key);
+            else
+              await write(session, [
+                next() < 0.5
+                  ? capacityEdit(1 + Math.floor(next() * 4))
+                  : label(pick(["till", "exit"]) ?? "till", pick(["T", "U", "V"]) ?? "T"),
+              ]);
+            if (next() < 0.5 && session.getState().undoLabel !== null) {
+              await session.undo();
+              expect(review(session), where(turn, "an action then undo")).toBe(was);
+            }
+          } else if (choice === 5 && session.getState().undoLabel !== null) {
+            await session.undo();
+          } else if (choice === 6 && session.getState().redoLabel !== null) {
+            await session.redo();
+          } else if (choice === 7 && session.getState().undoLabel !== null) {
+            const was = review(session);
+            await session.undo();
+            await session.redo();
+            expect(review(session), where(turn, "undo then redo")).toBe(was);
+          } else if (choice === 8 && session.getState().redoLabel !== null) {
+            const was = review(session);
+            await session.redo();
+            await session.undo();
+            expect(review(session), where(turn, "redo then undo")).toBe(was);
+          }
+        }
+        session.stop();
+        vi.useRealTimers();
+      }
+    });
+  });
+
   // What the baseline takes in after a write (reviews of PR #505): each kind of item, crossed
   // with each kind of Reject. Own and accepted items follow the write, so they are never
   // marked; an outside change not accepted stays marked until it is rejected or accepted.

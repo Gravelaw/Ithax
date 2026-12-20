@@ -26,7 +26,9 @@
  *   comparison of the baseline with the model shown (`review.ts`, AKS-137). Accept puts
  *   the item as shown into the baseline and writes nothing; Reject writes the model shown
  *   with the item as in the baseline, Reject all writes the baseline, each a whole model
- *   like undo and one undo step. All are changes like any other: refused while busy.
+ *   like undo and one undo step. Each step records the baseline at both ends, and undo
+ *   and redo restore it item by item (`replayedBaseline`; issue 511), so no undo moves an
+ *   outside change into the baseline. All are changes like any other: refused while busy.
  */
 import type { ApiClient, ApiResult, EventSocket } from "../api/client";
 import type { Edit, Issue, Model, ModelWriteBody, ProjectEvent, StartedRun } from "../api/types";
@@ -44,10 +46,12 @@ import {
   type RenameTypes,
   refusedText,
   renamesBuiltOn,
+  replayedBaseline,
   restore,
   reviewChanges,
   sameValue,
   takenInText,
+  touchedBy,
 } from "./review";
 
 export const RETRY_MS = 2000;
@@ -62,6 +66,10 @@ export interface Step {
   after: Model;
   /** For a move: the blocks it moved, so a following move of them can join it. */
   moved?: string;
+  /** The baseline at each end of the step (the model where nothing was marked), so that its
+   * undo and redo restore the review marks rather than infer them (issue 511; reviews of
+   * pull request 639, `replayedBaseline`). */
+  baselines: { before: Model; after: Model };
 }
 
 /** What one user action writes: edits, or a whole model; `reject` for a Reject (`absorb`). */
@@ -396,26 +404,34 @@ export class CanvasSession {
     }
     const done = { saving: false, busy: false, failing: false };
     if (result.kind === "ok") {
-      this.record(history, write.label, before, result.data.model, moved);
+      const replayed =
+        history === "undo"
+          ? this.undoStack.at(-1)
+          : history === "redo"
+            ? this.redoStack.at(-1)
+            : undefined;
+      const rejecting = replayed === undefined ? write.reject : undefined;
       const renamed = record<string>();
       if (write.kind === "edits") {
         for (const edit of write.edits) {
           if (edit.edit === "rename_component") renamed[edit.id] = edit.new_id;
         }
       }
-      // The user's own change goes into the baseline; a rename it builds on first (B).
+      // The user's own change goes into the baseline; a rename it builds on first (B). An
+      // undo or a redo restores the baseline its step recorded instead.
       const taken =
-        this.state.baseline === null || write.reject
+        this.state.baseline === null || rejecting || replayed !== undefined
           ? []
           : renamesBuiltOn(this.state.baseline, before, result.data.model, this.state.types);
       const baseline = this.state.baseline && taken.reduce(adopt, this.state.baseline);
       const kept =
-        baseline === null
-          ? null
-          : settle(
-              absorb(baseline, before, result.data.model, write.reject ?? false),
-              result.data.model,
-            );
+        replayed === undefined
+          ? this.keptBaseline(rejecting, baseline, before, result.data.model)
+          : this.replayed(history === "undo", replayed, before, result.data.model);
+      this.record(history, write, before, result.data.model, moved, {
+        before: this.state.baseline ?? before,
+        after: kept ?? result.data.model,
+      });
       const renames = taken.flatMap((mark) => mark.renamed ?? []);
       // The model and the end of the wait in one change, so the screen never draws the
       // new model while still refusing changes, nor the reverse.
@@ -442,20 +458,50 @@ export class CanvasSession {
     return result;
   }
 
-  private record(
-    history: History,
-    label: string,
+  /** The baseline after a new write: it takes in what the write changed (`absorb`). */
+  private keptBaseline(
+    rejecting: Exclude<Rejecting, false> | undefined,
+    baseline: Model | null,
     before: Model,
     after: Model,
-    moved?: string,
+  ): Model | null {
+    return baseline === null
+      ? null
+      : settle(absorb(baseline, before, after, rejecting ?? false), after);
+  }
+
+  /** The baseline after the undo (or redo) of `step`, from `before` to `after`: restored
+   * item by item from the baselines the step recorded, which it records afresh for an item
+   * decided since (`replayedBaseline`; issue 511). */
+  private replayed(undo: boolean, step: Step, before: Model, after: Model): Model | null {
+    const { baselines } = step;
+    const [from, to] = undo
+      ? [baselines.after, baselines.before]
+      : [baselines.before, baselines.after];
+    const touched = touchedBy([step.before, step.after], [baselines.before, baselines.after]);
+    const replay = replayedBaseline(this.state.baseline ?? before, from, to, touched, after);
+    step.baselines = undo
+      ? { before: replay.to, after: replay.from }
+      : { before: replay.from, after: replay.to };
+    return settle(replay.baseline, after);
+  }
+
+  private record(
+    history: History,
+    write: Write,
+    before: Model,
+    after: Model,
+    moved: string | undefined,
+    baselines: Step["baselines"],
   ): void {
     const top = this.undoStack.at(-1);
     if (history === "merge" && top !== undefined && top.moved === moved) {
-      // The burst's step keeps the model from before its first move.
+      // The burst's step keeps the model and baseline from before its first move.
       top.after = after;
+      top.baselines.after = baselines.after;
       this.redoStack = [];
     } else if (history === "do" || history === "merge") {
-      const step: Step = { label, before, after };
+      const step: Step = { label: write.label, before, after, baselines };
       if (moved !== undefined) step.moved = moved;
       this.undoStack.push(step);
       this.redoStack = [];
