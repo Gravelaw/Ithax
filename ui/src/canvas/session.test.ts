@@ -844,18 +844,37 @@ describe("the review of an outside change (AKS-137)", () => {
       };
     }
 
-    /** What undo and redo must give back exactly: the model, the baseline and the marks. */
+    /**
+     * The baseline with its lists in id order: an undo restores the baseline's items, not their
+     * list order (`docs/decisions/2026-12-20-undo-restores-items-not-list-order.md`).
+     */
+    function byId(model: Model | null): Model | null {
+      if (model === null) return null;
+      const key = (item: { id?: string; from?: string }) => item.id ?? item.from ?? "";
+      const sorted = <T extends { id?: string; from?: string }>(list: T[] | undefined) =>
+        list && [...list].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
+      return {
+        ...model,
+        components: sorted(model.components),
+        connections: sorted(model.connections),
+      };
+    }
+
+    /**
+     * What undo and redo must give back: the model and the marks exactly, and the baseline's
+     * items (review r645a; a Reject puts its item back at its place in the model's list).
+     */
     function review(session: CanvasSession): string {
       const { model, baseline } = session.getState();
       const marks = session.marks().map(({ key, before, after }) => ({ key, before, after }));
-      return JSON.stringify({ model, baseline: baseline ?? model, marks });
+      return JSON.stringify({ model, baseline: byId(baseline ?? model), marks });
     }
 
     it("restores the exact state on undo, in random sequences", async () => {
       // Reviews r639a and r639b: an action then undo gives back the model, baseline and
       // marks from before the action exactly; undo then redo, and redo then undo, round
       // trip; and an Accept may come between an undo and its redo, steps deep.
-      for (let seed = 1; seed <= 40; seed += 1) {
+      for (let seed = 1; seed <= 200; seed += 1) {
         vi.useFakeTimers();
         const { fake, service, session } = await opened();
         const next = random(seed);
@@ -863,7 +882,7 @@ describe("the review of an outside change (AKS-137)", () => {
           items[Math.floor(next() * items.length)];
         const where = (turn: number, what: string) => `seed ${seed}, turn ${turn}: ${what}`;
         for (let turn = 0; turn < 16; turn += 1) {
-          const choice = Math.floor(next() * 9);
+          const choice = Math.floor(next() * 10);
           if (choice === 0) {
             const value = 1 + Math.floor(next() * 4);
             const name = pick(["Cafe", "Bar", "Shop"]) ?? "Cafe";
@@ -886,12 +905,22 @@ describe("the review of an outside change (AKS-137)", () => {
             const was = review(session);
             const item = pick(session.marks());
             if (choice === 3 && item) await session.reject(item.key);
-            else
+            else {
+              // The user's own edits: a setting, a label, and a connect or a disconnect, so a
+              // step changes connections in the baseline too (review r645a).
+              const kind = next();
+              const from = pick(["arrivals", "till", "exit"]) ?? "till";
+              const to = pick(["arrivals", "till", "exit"]) ?? "exit";
               await write(session, [
-                next() < 0.5
+                kind < 0.3
                   ? capacityEdit(1 + Math.floor(next() * 4))
-                  : label(pick(["till", "exit"]) ?? "till", pick(["T", "U", "V"]) ?? "T"),
+                  : kind < 0.6
+                    ? label(pick(["till", "exit"]) ?? "till", pick(["T", "U", "V"]) ?? "T")
+                    : kind < 0.8
+                      ? { edit: "connect", from: `${from}.out`, to: `${to}.in` }
+                      : { edit: "disconnect", from: `${from}.out` },
               ]);
+            }
             if (next() < 0.5 && session.getState().undoLabel !== null) {
               await session.undo();
               expect(review(session), where(turn, "an action then undo")).toBe(was);
@@ -910,6 +939,16 @@ describe("the review of an outside change (AKS-137)", () => {
             await session.redo();
             await session.undo();
             expect(review(session), where(turn, "redo then undo")).toBe(was);
+          } else if (choice === 9) {
+            const ends = ["arrivals", "till", "exit"];
+            const from = pick(ends) ?? "till";
+            const to = pick(ends) ?? "exit";
+            const drop = next() < 0.5;
+            outside(fake, service, (model) => {
+              const kept = (model.connections ?? []).filter((item) => item.from !== `${from}.out`);
+              model.connections = drop ? kept : [...kept, { from: `${from}.out`, to: `${to}.in` }];
+            });
+            await vi.advanceTimersByTimeAsync(0);
           }
         }
         session.stop();

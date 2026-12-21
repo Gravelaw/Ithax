@@ -246,11 +246,17 @@ async function run(seed: number, { blocksToo, baselineToo, chains = false }: Run
       }
     } else if (choice < 0.23) {
       // Between blocks the model has, so no item depends on another the review can split.
+      // Only when both blocks exist: with every block removed, the fallback names would make
+      // the outside write itself name missing blocks (blocks seed 6749, M21 stabilisation).
       const from = pick(random, ids) ?? "arrivals";
-      await outside(`connect ${from}.out to ${block}.in`, (model) => {
-        model.connections = (model.connections ?? []).filter((item) => item.from !== `${from}.out`);
-        model.connections.push({ from: `${from}.out`, to: `${block}.in` });
-      });
+      if (ids.includes(from) && ids.includes(block)) {
+        await outside(`connect ${from}.out to ${block}.in`, (model) => {
+          model.connections = (model.connections ?? []).filter(
+            (item) => item.from !== `${from}.out`,
+          );
+          model.connections.push({ from: `${from}.out`, to: `${block}.in` });
+        });
+      }
     } else if (choice < 0.26) {
       // Only the chains run draws the shape, so the other runs keep their sequences: a
       // server and the pool it names, or a failure naming that server too (review r640a).
