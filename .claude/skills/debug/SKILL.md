@@ -5,7 +5,7 @@ description: Hand a bug to a dedicated debug agent. Use when a failure survives 
 
 # Debug
 
-1. Check headroom: `curl -s http://127.0.0.1:8787/health` must say `healthy`; if not, run `headroom install start` or tell the orchestrator.
+1. Check headroom with `headroom doctor` (the proxy row must pass); if not, run `headroom install start` or tell the orchestrator.
 2. Write the smallest command that reproduces the failure, with its full output.
 3. Pick the agent by where the failure is:
    - `src/`, `tests/`, `scripts/*.py`: `debug-python`.

@@ -6,7 +6,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
 - **Ithax**
   - Done before GitHub milestones: M0 to M20 and M22 (`docs/STATUS.md`)
   - **Phase 2: Spec 5 domains, the app's gaps and the beta**
-    - **M21 Data import and the walkthrough fixes** (open; 2 open, 11 closed)
+    - **M21 Data import and the walkthrough fixes** (open; 2 open, 9 closed issues)
       - Chores (1 open, 2 closed)
         - [ ] #558 Tag a pre-release at each milestone close, from M23's
         - [x] #559 tests/compat/models has no 0.3 folder
@@ -21,12 +21,12 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #512 Accept or Reject of one item can leave a connection naming a block an outside write added or removed
         - [x] #515 B take-in leaves the baseline naming a missing block when an item spans two rename groups
         - [x] #516 e2e canvas.spec.ts:177 (renamed branch route) failed once and passed on re-run
-    - **M23 Spec 5: system dynamics, agents and chaining** (closed; 0 open, 3 closed)
+    - **M23 Spec 5: system dynamics, agents and chaining** (closed; 0 open, 2 closed issues)
       - Chores (0 open, 1 closed)
         - [x] #544 M23: Stabilisation (fix-only)
       - Features (0 open, 1 closed)
         - [x] #285 M23: Spec 5 system dynamics, agents and chaining
-    - **M23h Hardening: bounds on outside input, and a faster gate** (open; 25 open, 0 closed)
+    - **M23h Hardening: bounds on outside input, and a faster gate** (open; 25 open, 0 closed issues)
       - Chores (13 open, 0 closed)
         - [ ] #565 Run an adapter's translate and collect in the run worker, not in the service
         - [ ] #566 The review class "time and memory an input costs": a scaling test per loader, and the quadratic name check
@@ -56,7 +56,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #637 test_cancel_stops_a_running_adapter_within_a_second fails under machine load
       - Research (1 open, 0 closed)
         - [ ] #560 Research: the decode worker (which process, what limits, what a native error does)
-    - **M23a Canvas for every model domain** (open; 14 open, 0 closed)
+    - **M23a Canvas for every model domain** (open; 14 open, 0 closed issues)
       - Chores (3 open, 0 closed)
         - [ ] #582 Canvas step 3: GraphView and the process notation, by moving
         - [ ] #583 Canvas step 4: the plan notation, and one frame for both domains
@@ -74,7 +74,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Research (2 open, 0 closed)
         - [ ] #579 Canvas step 0: decisions, spec 3 text, wireframes and the research note
         - [ ] #590 Decide whether an edit answers with the whole model; cache the last load
-    - **M21a Run monitor, results and the remote target in the app** (open; 9 open, 0 closed)
+    - **M21a Run monitor, results and the remote target in the app** (open; 9 open, 0 closed issues)
       - Decisions and change requests (2 open, 0 closed)
         - [ ] #545 Owner decision: which live numbers the Run monitor shows during a run (#116, D4)
         - [ ] #548 Owner decision: where the interval-shrinkage chart gets its numbers (#269)
@@ -86,7 +86,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #591 The remote target cannot be set or chosen in the app
         - [ ] #592 Run monitor and Results: elapsed and remaining time, a running mark, and which run is shown
         - [ ] #593 Results page: one comparison table, quiet trivial numbers, consistent units
-    - **M21b Editing indexed models, and the review follow-ups** (open; 6 open, 0 closed)
+    - **M21b Editing indexed models, and the review follow-ups** (open; 6 open, 0 closed issues)
       - Decisions and change requests (1 open, 0 closed)
         - [ ] #546 Owner decision: how much of an indexed model the Table and Diagram views edit (#118, D14)
       - Features (5 open, 0 closed)
@@ -95,7 +95,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #507 M21 follow-up: show a rename combined with another edit of the same block as a rename
         - [ ] #508 M21 follow-up: show a parameter's rename in the review as one change
         - [ ] #554 M21b: Editing indexed models, and the review follow-ups (parent)
-    - **M21c First use: the answer, the words and the starting state** (open; 7 open, 0 closed)
+    - **M21c First use: the answer, the words and the starting state** (open; 7 open, 0 closed issues)
       - Decisions and change requests (1 open, 0 closed)
         - [ ] #600 Owner decision: how a new block, decision or search starts before it is filled in (product review, finding 5)
       - Features (6 open, 0 closed)
@@ -105,7 +105,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #597 A new block or decision starts broken, and the defaults mislead
         - [ ] #598 Lessons are read, not done
         - [ ] #599 Build mode does not help a business user build
-    - **Beta checkpoint v0.2.0-beta.1** (open; 7 open, 0 closed)
+    - **Beta checkpoint v0.2.0-beta.1** (open; 7 open, 0 closed issues)
       - Chores (4 open, 0 closed)
         - [ ] #102 Before v0.1.0: owner checks
         - [ ] #103 Release v0.1.0
@@ -116,31 +116,31 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Research (2 open, 0 closed)
         - [ ] #127 Measure and optimize on low- and mid-tier hardware
         - [ ] #602 Spike: the AppImage under WSL 2, and a WebGL page in its window
-    - **M24 Spec 5: reliability, calculators and workforce** (open; 2 open, 0 closed)
+    - **M24 Spec 5: reliability, calculators and workforce** (open; 2 open, 0 closed issues)
       - Features (2 open, 0 closed)
         - [ ] #286 M24: Spec 5 reliability, calculators and workforce
         - [ ] #630 M24: inventory calculators on stockpyl
-    - **M26 Spec 5: design studies and surrogates** (open; 3 open, 0 closed)
+    - **M26 Spec 5: design studies and surrogates** (open; 3 open, 0 closed issues)
       - Chores (1 open, 0 closed)
         - [ ] #317 Spec 5 design-studies trial: stop its multiprocessing pool's workers when the driver stops
       - Features (2 open, 0 closed)
         - [ ] #288 M26: Spec 5 design studies and surrogates
         - [ ] #607 Setting up a search is a hunt across screens
-    - **M25 Spec 5: physical models** (open; 3 open, 0 closed)
+    - **M25 Spec 5: physical models** (open; 3 open, 0 closed issues)
       - Chores (2 open, 0 closed)
         - [ ] #604 A Domain object per domain, so that a new domain is a package and not edits to the model layer
         - [ ] #605 A SteppedAdapter base for the stepped engines
       - Features (1 open, 0 closed)
         - [ ] #287 M25: Spec 5 physical and multibody models
-    - **M25a Spec 5: multibody models** (open; 2 open, 0 closed)
+    - **M25a Spec 5: multibody models** (open; 2 open, 0 closed issues)
       - Features (2 open, 0 closed)
         - [ ] #557 M25a: Spec 5 multibody models (parent)
         - [ ] #606 Read a run's tables by page, stream CSV, and downsample a time series for charts
-    - **M27 Windows through WSL 2** (open; 2 open, 0 closed)
+    - **M27 Windows through WSL 2** (open; 2 open, 0 closed issues)
       - Features (2 open, 0 closed)
         - [ ] #106 Windows through WSL 2: a documented install that reaches a first template result
         - [ ] #271 M21: The desktop shell's capabilities, plugins and folder picker
-    - **M28 MCP hardening** (open; 5 open, 0 closed)
+    - **M28 MCP hardening** (open; 5 open, 0 closed issues)
       - Chores (1 open, 0 closed)
         - [ ] #275 M28: MCP parity for every Phase 2 feature, every route typed, and a trial with a different assistant
       - Features (4 open, 0 closed)
@@ -148,7 +148,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #274 M28: MCP over Streamable HTTP as well as stdio
         - [ ] #608 The assistant route is invisible from the app
         - [ ] #609 A service edit that renames an entry of a list setting and what names it (an agent state)
-    - **M29 Phase 2 release** (open; 9 open, 0 closed)
+    - **M29 Phase 2 release** (open; 9 open, 0 closed issues)
       - Chores (1 open, 0 closed)
         - [ ] #276 M29: Phase 2 release
       - Features (5 open, 0 closed)
@@ -162,21 +162,21 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #615 Accessibility: 200% text on the Canvas, page titles, and a keyboard-only walkthrough
         - [ ] #631 A job shop's makespan is reported as 54.999999 where the optimum is 55 (HiGHS)
   - **Planning workbench**
-    - **M30 Planning: templates on today's engines** (open; 2 open, 0 closed)
+    - **M30 Planning: templates on today's engines** (open; 2 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #624 M30: Planning templates on today's engines
       - Research (1 open, 0 closed)
         - [ ] #629 Detail the planning spec: research notes, council and owner decisions
-    - **M31 Planning: scheduling** (open; 1 open, 0 closed)
+    - **M31 Planning: scheduling** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #625 M31: Scheduling: a `scheduling` domain on CP-SAT, with a Gantt view
-    - **M32 Planning: larger indexed models** (open; 1 open, 0 closed)
+    - **M32 Planning: larger indexed models** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #626 M32: Larger indexed models: sets of pairs, lags and tables from data files
-    - **M33 Planning: routing** (open; 1 open, 0 closed)
+    - **M33 Planning: routing** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #627 M33: Routing: a `routing` domain on PyVRP, with a route plot
-    - **M34 Planning: forecasting** (open; 1 open, 0 closed)
+    - **M34 Planning: forecasting** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #628 M34: Forecasting: statistical forecasts on statsforecast
   - **Backlog** (19 open issues with no milestone)

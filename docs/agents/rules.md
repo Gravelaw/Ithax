@@ -2,7 +2,7 @@
 
 This is the full rule set that `AGENTS.md` (the short form) points to.
 Two readers:
-- **Codex** reviews pull requests by "Code Review Rules".
+- **Reviewers** (a fresh Claude agent, owner decision 2026-12-21; Codex when available) review pull requests by "Code Review Rules".
 - **Coding sessions** follow "Coding sessions".
 
 ## Code Review Rules
@@ -202,8 +202,9 @@ Send one message per push, with every number copied from command output:
 
 ### Review requests
 
+- From 2026-12-21 the second review is a fresh Claude agent's (owner decision, `docs/decisions/2026-12-21-summaries-on-github.md`); it ends with a PR comment `Claude review: <head SHA>` and its findings. The bullets below hold while Codex also reviews.
 - Codex reviews each push on its own and reads this file.
-- A manual request is just `@codex review`. For a merge head, write `@codex review: merge head, AGENTS.md "Merge heads"`.
+- A manual request is just `@codex review`. For a merge head, write `@codex review: merge head, docs/agents/rules.md "Merge heads"`.
 - Only the orchestrator posts a manual request.
 - While Codex reports its usage limit, post no request.
 - For a head pushed in that time, the orchestrator has a fresh Claude agent review the PR by "Code Review Rules". That agent ends with a PR comment `Claude review: <head SHA>, no open findings` (`docs/decisions/2026-12-13-claude-review-when-codex-is-limited.md`).

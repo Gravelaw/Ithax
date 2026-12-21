@@ -1,7 +1,7 @@
 # AGENTS.md
 
 Ithax is a low-code simulation and optimization app: Python engine service (`src/ithax`), React and TypeScript interface (`ui/`), Tauri and Rust desktop shell (`desktop/`).
-Codex reviews pull requests by "Code Review Rules" in `docs/agents/rules.md`, which also holds the full session rules.
+A fresh Claude agent reviews each PR by "Code Review Rules" in `docs/agents/rules.md`, which also holds the full session rules.
 
 ## Environment
 - Development runs locally on the owner's Windows PC, in `D:\Research\Ithax`.

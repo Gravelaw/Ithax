@@ -38,9 +38,9 @@ jobs:
         env:
           BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
         run: |
-          light='^(docs/|[^/]+\.md$|LICENSE|(.*/)?mockups/|\.github/ISSUE_TEMPLATE/|\.github/pull_request_template\.md$|\.claude/agents/|\.claude/skills/)'
+          light='^(docs/|[^/]+\.md$|LICENSE$|(.*/)?mockups/|\.github/ISSUE_TEMPLATE/|\.github/pull_request_template\.md$|\.claude/agents/|\.claude/skills/)'
           heavy='^docs/(specs|design)/'
-          if ! files=$(git diff --name-only "$BASE...HEAD" 2>/dev/null) || [[ -z "$files" ]]; then
+          if ! files=$(git diff --name-only --no-renames "$BASE...HEAD" 2>/dev/null) || [[ -z "$files" ]]; then
             echo "code=true" >> "$GITHUB_OUTPUT"; echo "no usable diff: full run"; exit 0
           fi
           code=false
@@ -49,7 +49,8 @@ jobs:
           done <<< "$files"
           echo "code=$code" >> "$GITHUB_OUTPUT"
 
-  # The light job for a change with no code: the tests that read documents and agent files.
+  # The light job for a change with no code: lint (ruff covers the research trials' Python) and
+  # the tests that read documents, research notes, decisions and agent files.
   docs:
     needs: changes
     if: needs.changes.outputs.code == 'false'
@@ -66,9 +67,12 @@ jobs:
       - run: |
           uv sync --locked --extra dev --python "$(command -v python)"
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - run: ruff format --check . && ruff check .
       - run: >-
           python -m pytest -q -n auto tests/test_docs.py tests/test_hooks.py
           tests/test_conventions.py tests/test_decisions.py tests/test_research_trials.py
+          tests/test_phase_1_review.py tests/test_phase_2_milestones.py tests/test_workflows.py
+          tests/test_decisions_append_only.py
 
   checks:
     needs: changes
