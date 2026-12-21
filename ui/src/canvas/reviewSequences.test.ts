@@ -14,7 +14,12 @@
  *      block it changed, or an item naming it (judge's decision, option B limited to the
  *      rename);
  * (v) a refused Accept or Reject (judge's decisions C and its extension to Accept) changes
- *     no model, baseline or revision, and Reject all then succeeds.
+ *     no model, baseline or revision, and Reject all then succeeds;
+ * (vi) a block an outside write renamed, alone or through renames since, is never marked
+ *      as a removal while its new name is marked as an addition: the review reads the
+ *      rename as a rename (review r641b).
+ *
+ * Undo and redo are drawn too, and every invariant holds after them (review r641b).
  *
  * Outside additions and removals of connections are drawn with the renames. Outside
  * additions and removals of blocks are drawn in a third run: there an item Accept or Reject
@@ -79,25 +84,21 @@ function renameIn(model: Model, from: string, to: string): void {
       if (other.params[key] === from) other.params[key] = to;
     }
   }
+  for (const goal of metricHolders(model)) {
+    if (goal.metric?.startsWith(`${from}.`)) goal.metric = to + goal.metric.slice(from.length);
+  }
+}
+
+/** The model's objectives and constraints, each with its `metric`. */
+function metricHolders(model: Model): { metric?: string }[] {
+  return [model.objectives, model.constraints].flatMap((list) =>
+    Array.isArray(list) ? (list as { metric?: string }[]) : [],
+  );
 }
 
 /** Every name of a missing block the model holds, in an end or a naming setting. */
 function dangling(model: Model): string[] {
   return named(model).map(({ text }) => text);
-}
-
-/**
- * A failure of (ii), with the missing blocks and the names outside renames took away, so a
- * known seed is checked for why it fails, not only that it does (review r640c).
- */
-class Missing extends Error {
-  constructor(
-    message: string,
-    readonly blocks: readonly string[],
-    readonly renamedAway: ReadonlySet<string>,
-  ) {
-    super(message);
-  }
 }
 
 /** Each name of a missing block the model holds, with the words (ii) reports it in. */
@@ -144,14 +145,25 @@ async function run(seed: number, { blocksToo, baselineToo, chains = false }: Run
   const random = generator(seed);
   const fake = new FakeService();
   // An objective on the whole model's metric, `model.<measure>`, which names no block.
-  const start = { ...coffeeShop(), objectives: [{ id: "w", metric: "model.wip.mean" }] };
+  // The chains run also has a constraint on a block's metric, which a rename takes along
+  // (review r641a).
+  const start = {
+    ...coffeeShop(),
+    objectives: [{ id: "w", metric: "model.wip.mean" }],
+    ...(chains ? { constraints: [{ id: "busy", metric: "till.utilization", max: 0.9 }] } : {}),
+  };
   const service = new ModelService(fake, { model: start, revision: 3 });
   const session = new CanvasSession(fake.client(), PID, { undoLimit: 100 });
   session.setTypes(TYPES);
   session.start();
   await vi.advanceTimersByTimeAsync(0);
   const log: string[] = [];
-  const renamedAway = new Set<string>();
+  /** Each block an outside write renamed, by its old name, with its name now. */
+  const renamedTo = new Map<string, string>();
+  const rename = (from: string, to: string) => {
+    for (const [old, now] of renamedTo) if (now === from) renamedTo.set(old, to);
+    renamedTo.set(from, to);
+  };
   let fresh = 0;
   const name = (stem: string) => {
     fresh += 1;
@@ -191,10 +203,7 @@ async function run(seed: number, { blocksToo, baselineToo, chains = false }: Run
       await stepOnce();
     }
   } catch (error) {
-    const after = `\n  after: ${log.join(" → ")}`;
-    if (!(error instanceof Missing)) throw new Error(`${(error as Error).message}${after}`);
-    error.message += after;
-    throw error;
+    throw new Error(`${(error as Error).message}\n  after: ${log.join(" → ")}`);
   } finally {
     session.stop();
   }
@@ -222,8 +231,19 @@ async function run(seed: number, { blocksToo, baselineToo, chains = false }: Run
       "till";
     if (choice < 0.15) {
       const to = name("r");
-      renamedAway.add(block);
+      rename(block, to);
       await outside(`rename ${block} to ${to}`, (model) => renameIn(model, block, to));
+      // The chains run then renames, half the time, the block the renamed one names (its
+      // pool or target), so a rename is seen only through another (review r641b).
+      const params = service.model.components?.find((item) => item.id === to)?.params ?? {};
+      const named = [params.pool, params.target].find(
+        (value): value is string => typeof value === "string" && blocks().includes(value),
+      );
+      if (chains && named !== undefined && random() < 0.5) {
+        const next = name("r");
+        rename(named, next);
+        await outside(`rename ${named} to ${next}`, (model) => renameIn(model, named, next));
+      }
     } else if (choice < 0.23) {
       // Between blocks the model has, so no item depends on another the review can split.
       const from = pick(random, ids) ?? "arrivals";
@@ -261,9 +281,12 @@ async function run(seed: number, { blocksToo, baselineToo, chains = false }: Run
       });
     } else if (choice < 0.29) {
       // A block no setting names, so the outside write itself leaves nothing dangling.
-      const named = (service.model.components ?? []).flatMap((item) =>
-        ["pool", "target"].map((key) => item.params[key]),
-      );
+      const named = [
+        ...(service.model.components ?? []).flatMap((item) =>
+          ["pool", "target"].map((key) => item.params[key]),
+        ),
+        ...metricHolders(service.model).map((goal) => goal.metric?.split(".")[0]),
+      ];
       const gone = pick(
         random,
         ids.filter((id) => !named.includes(id)),
@@ -317,22 +340,68 @@ async function run(seed: number, { blocksToo, baselineToo, chains = false }: Run
           await rejectAll("(v) ");
         }
       }
+    } else if (choice < 0.94 && session.getState().undoLabel !== null) {
+      // Undo and redo, so the invariants hold after a take-in or an Accept is followed by one
+      // (review r641b).
+      log.push("undo");
+      await session.undo();
+      await vi.advanceTimersByTimeAsync(0);
+    } else if (choice < 0.97 && session.getState().redoLabel !== null) {
+      log.push("redo");
+      await session.redo();
+      await vi.advanceTimersByTimeAsync(0);
     } else {
       await rejectAll("");
     }
-    // A name brought back (a Reject, an undo, Reject all) is no longer renamed away (r640d).
-    for (const id of blocks()) renamedAway.delete(id);
+    // A name back in the model, or a new name gone from it, is no longer a rename to check.
+    for (const [old, now] of renamedTo) {
+      if (blocks().includes(old) || !blocks().includes(now)) renamedTo.delete(old);
+    }
+    const keys = new Set(session.marks().map((mark) => mark.key));
+    // Checked only where the rename alone explains the change and nothing else could match:
+    // the baseline's old block, renamed through the renames the harness made, is the block
+    // shown; and it is the only marked removal, and the new one the only marked addition,
+    // of its type (spec 3: a block also changed otherwise, or one of two alike, stays a
+    // removal and an addition).
+    const base = session.getState().baseline?.components ?? [];
+    const shown = service.model.components ?? [];
+    const marked = (list: typeof shown, type: string) =>
+      list.filter((item) => item.type === type && keys.has(`list:components:${item.id}`));
+    const through = (params: Record<string, unknown>) =>
+      Object.fromEntries(
+        Object.entries(params).map(([key, value]) => [
+          key,
+          typeof value === "string" ? (renamedTo.get(value) ?? value) : value,
+        ]),
+      );
+    for (const [old, now] of renamedTo) {
+      const was = base.find((item) => item.id === old);
+      const is = shown.find((item) => item.id === now);
+      if (was === undefined || is === undefined || was.type !== is.type) continue;
+      if (!isDeepStrictEqual(through(was.params), is.params)) continue;
+      const unique = (type: string) =>
+        marked(base, type).length <= 1 && marked(shown, type).length <= 1;
+      if (!unique(was.type)) continue;
+      // A block it names that was renamed must be unique too, or the chain is ambiguous.
+      const named = Object.values(was.params).flatMap((value) => {
+        const block = typeof value === "string" && renamedTo.has(value) ? value : undefined;
+        return base.filter((item) => item.id === block);
+      });
+      if (!named.every((item) => unique(item.type))) continue;
+      // A named block whose new name the baseline already has (accepted as an addition) makes
+      // the change more than the rename (review r641c).
+      if (named.some((item) => base.some((other) => other.id === renamedTo.get(item.id)))) continue;
+      if (keys.has(`list:components:${old}`) && keys.has(`list:components:${now}`))
+        throw new Error(
+          `(vi) the rename of ${old} to ${now} is marked as a removal and an addition`,
+        );
+    }
     const { model, baseline } = session.getState();
-    const loose = named(model as Model);
-    if (loose.length > 0) missing("(ii) names a missing block", loose);
-    const based = baseline === null ? [] : named(baseline);
-    if (baselineToo && based.length > 0) missing("(ii) the baseline names a missing block", based);
-  }
-
-  function missing(what: string, found: { text: string; block: string }[]): never {
-    const words = found.map(({ text }) => text).join(", ");
-    const blocks = found.map(({ block }) => block);
-    throw new Missing(`${what}: ${words}`, blocks, new Set(renamedAway));
+    const loose = dangling(model as Model);
+    if (loose.length > 0) throw new Error(`(ii) names a missing block: ${loose.join(", ")}`);
+    const based = baseline === null ? [] : dangling(baseline);
+    if (baselineToo && based.length > 0)
+      throw new Error(`(ii) the baseline names a missing block: ${based.join(", ")}`);
   }
 
   async function rejectAll(why: string) {
@@ -368,69 +437,37 @@ async function failures(options: Run, seeds = SEEDS): Promise<string[]> {
 }
 
 const SEEDS = Array.from({ length: SEQUENCES }, (_, index) => index + 1);
-/** The chains run is cheap and its cases are rare, so it runs four times the seeds (r640b). */
-const CHAIN_SEEDS = Array.from({ length: 4 * SEQUENCES }, (_, index) => index + 1);
+/**
+ * The chains run is cheap and its cases are rare, so it runs four times the seeds (r640b),
+ * and the seeds past them that found a bug, so CI keeps reaching each case: a rename seen
+ * only once another mark is taken in (review r641a; 3210, 7269 and 11026 failed on main),
+ * and an undo past a rename's Accept (review r641c, 11268).
+ */
+const CHAIN_SEEDS = [
+  ...Array.from({ length: 4 * SEQUENCES }, (_, index) => index + 1),
+  3210,
+  5764,
+  7269,
+  11026,
+  18409,
+  11268,
+];
 const MAIN: Run = { blocksToo: false, baselineToo: false };
 const BASELINE: Run = { blocksToo: false, baselineToo: true };
 const BLOCKS: Run = { blocksToo: true, baselineToo: true };
 const CHAINS: Run = { blocksToo: true, baselineToo: true, chains: true };
-/**
- * The seeds known to fail, each with its issue; every other seed is asserted strictly.
- * Issue 515: B's take-in of a rename leaves the baseline naming a missing block when an
- * item naming the block is in neither rename's group, and Reject all then writes that
- * baseline (with its notice).
- */
-const KNOWN: Readonly<
-  Record<"main" | "baseline" | "blocks" | "chains", Readonly<Record<number, string>>>
-> = {
-  main: { 19: "issue 515", 96: "issue 515" },
-  baseline: Object.fromEntries(
-    [3, 13, 19, 53, 64, 72, 96, 100, 118, 140].map((seed) => [seed, "issue 515"]),
-  ),
-  blocks: {
-    ...Object.fromEntries(
-      [13, 19, 53, 64, 72, 99, 100, 129, 140].map((seed) => [seed, "issue 515"]),
-    ),
-    20: "issue 515",
-  },
-  chains: Object.fromEntries(
-    [
-      10, 29, 55, 56, 66, 118, 140, 154, 176, 183, 211, 246, 328, 401, 414, 441, 447, 490, 514, 573,
-      599,
-    ].map((seed) => [seed, "issue 515"]),
-  ),
-};
 const RUNS = { main: MAIN, baseline: BASELINE, blocks: BLOCKS, chains: CHAINS } as const;
-const KNOWN_ROWS = (Object.keys(KNOWN) as (keyof typeof KNOWN)[]).flatMap((name) =>
-  Object.entries(KNOWN[name]).map(([seed, issue]) => [name, Number(seed), issue] as const),
-);
 
 describe("the review under random sequences (fifth review of pull request 505)", () => {
   it.each([
     ["main", "(i), (ii) for the model, (iii), (iv) and (v)", SEQUENCES, STEPS],
     ["baseline", "(ii) for the baseline too", SEQUENCES, STEPS],
     ["blocks", "all of them, with outside additions and removals of blocks", SEQUENCES, STEPS],
-    ["chains", "all of them, with blocks that name each other", 4 * SEQUENCES, 2 * STEPS],
+    ["chains", "all of them, with blocks that name each other", CHAIN_SEEDS.length, 2 * STEPS],
   ] as const)(
-    "%s: keeps %s over %i sequences of %i steps but the known seeds",
+    "%s: keeps %s over %i sequences of %i steps",
     async (name, _what, _sequences, _steps) => {
-      const known = KNOWN[name];
-      const seeds = (name === "chains" ? CHAIN_SEEDS : SEEDS).filter(
-        (seed) => known[seed] === undefined,
-      );
-      expect(await failures(RUNS[name], seeds)).toEqual([]);
+      expect(await failures(RUNS[name], name === "chains" ? CHAIN_SEEDS : SEEDS)).toEqual([]);
     },
   );
-
-  // Issue 515's shape: every missing name is one an outside rename took away. A seed that
-  // fails for another reason, or passes, fails its row (review r640c).
-  it.each(KNOWN_ROWS)("%s: seed %i fails only on a name renamed away (%s)", async (name, seed) => {
-    const error = await run(seed, RUNS[name]).then(
-      () => undefined,
-      (thrown: unknown) => thrown,
-    );
-    expect(error).toBeInstanceOf(Missing);
-    const { blocks, renamedAway } = error as Missing;
-    expect(blocks.filter((block) => !renamedAway.has(block))).toEqual([]);
-  });
 });
