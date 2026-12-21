@@ -192,7 +192,7 @@ When the orchestrator says "merge main", make one push:
 2. For each spec the PR changes, keep its change-log line under "Unreleased" and leave the version number as main has it (guide rule 6). A PR opened before #550 merged keeps its numbered line and takes the next free version after main's, as before (guide rule 6, the transition).
 3. Resolve each conflict so both sides' changes survive, except in `docs/DECISIONS.md` and `docs/decisions/`: there, take main's file whole and put the branch's change in a new record (`pre-push` step 1). Keep additions from both sides (shared tests, inventories, change-log lines). Where both changed the same text, write one version carrying both changes, never the old text beside its replacement. If the PR changed a file outside its scope, raise it with the orchestrator rather than dropping the change in the merge.
 4. Run `bash scripts/check.sh; echo EXIT=$?` and `python scripts/decisions_append_only.py origin/main`, plus `cd ui && npm run check` when `ui/` changed.
-5. Report as below. Codex reviews the new head by itself. While Codex reports its usage limit, the orchestrator has a Claude review made of the new head ("Review requests", `docs/decisions/2026-12-13-claude-review-when-codex-is-limited.md`).
+5. Report as below. The orchestrator has a fresh Claude agent review the new head ("Review requests", `docs/decisions/2026-12-21-summaries-on-github.md`).
 
 ### Reporting to the orchestrator
 

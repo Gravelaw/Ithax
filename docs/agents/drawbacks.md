@@ -13,7 +13,7 @@ The cloud session transcripts themselves could not be read from this machine.
 | 5 | Engine-first, user-last. | The 2026-12-17 product review found first-use problems (#595 to #599). | Every 4 milestones, tester agents run a journey map and file issues. |
 | 6 | Slow CI on every change. | `checks` job 16 to 30 minutes (#540), run for documentation-only PRs too; jobs once stopped for billing (M9). | Path filter: documentation-only changes run the light `docs` job. |
 | 7 | Flaky tests under load. | #633, #634, #637. | `debug-python` agent; repeat 20 times under `-n auto`; never widen a bound. |
-| 8 | Review capacity was a bottleneck. | Codex usage limits; a separate rule for Claude reviews when Codex is limited. | A second review by a fresh agent with `docs/agents/rules.md` "Code Review Rules" whenever Codex is unavailable. |
+| 8 | Review capacity was a bottleneck. | Codex usage limits; a separate rule for Claude reviews when Codex is limited. | A second review by a fresh agent with `docs/agents/rules.md` "Code Review Rules" on every PR head (owner decision 2026-12-21). |
 | 9 | Backlog and branch sprawl. | 121 open issues; 19 remote branches, including WIP backup branches. | Close or merge issues at each milestone close; list stale branches for the owner (agents never delete branches). |
 | 10 | Close checks skipped. | M22 and M23: `pytest -m perf` and `pytest -m package` not run at the close. | Run both in WSL before a milestone's closing PR. |
 | 11 | Cloud containers could not test the Windows path. | Windows deferred to M27; scripts assume `.venv/bin`. | Develop locally; run Python checks in WSL 2 (`AGENTS.md` "Environment"). |
