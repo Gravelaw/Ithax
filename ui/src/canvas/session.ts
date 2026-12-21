@@ -428,7 +428,7 @@ export class CanvasSession {
           ? []
           : builtOn(this.state.baseline, before, result.data.model, this.state.types);
       const baseline =
-        this.state.baseline && adoptAll(this.state.baseline, taken, this.state.types, before);
+        this.state.baseline && adoptAll(this.state.baseline, taken, this.state.types);
       const kept =
         replayed === undefined
           ? this.keptBaseline(rejecting, baseline, before, result.data.model)
@@ -652,7 +652,7 @@ export class CanvasSession {
     if (baseline === null || model === null || item === undefined) return true;
     // A rename brings its references along, as B's take-in does (judge's decision
     // (owner-delegated), 2026-12-20); any other item is adopted as shown.
-    const next = adoptAll(baseline, [item], this.state.types, model);
+    const next = adoptAll(baseline, [item], this.state.types);
     const refused = this.refused(next, [model, baseline], item, true);
     if (refused === null) this.renameSteps(item);
     this.set(
@@ -680,9 +680,7 @@ export class CanvasSession {
     const { types } = this.state;
     const renamed = item.renamed;
     if (renamed === undefined || types === null) return;
-    const shown = this.state.model;
-    if (shown === null) return;
-    const rename = (model: Model) => renamedModel(model, renamed.from, renamed.to, types, shown);
+    const rename = (model: Model) => renamedModel(model, renamed.from, renamed.to, types);
     for (const step of [...this.undoStack, ...this.redoStack]) {
       step.baselines = {
         before: rename(step.baselines.before),

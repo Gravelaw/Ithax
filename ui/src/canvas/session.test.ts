@@ -1126,7 +1126,7 @@ describe("the review of an outside change (AKS-137)", () => {
     ["Accept", "removes it"],
     ["Accept", "edits it again"],
   ] as const)(
-    "renames by text an expression that does not parse, through %s, when the outside write also %s (review r641b: the model-shown rule's limit)",
+    "keeps an expression that does not parse as written, through %s, when the outside write also %s (issue 642)",
     async (how, then) => {
       const { fake, service, session } = await opened();
       session.setTypes(TYPES);
@@ -1150,16 +1150,43 @@ describe("the review of an outside change (AKS-137)", () => {
       await vi.advanceTimersByTimeAsync(0);
       if (how === "Accept") expect(session.accept("rename:components:a")).toBe(true);
       else await write(session, [{ edit: "set_label", id: "c", label: "Constant" }], "mine");
-      // The model shown has no counterpart that kept "a +", so the rename is applied by text:
-      // the service would have left it as written. This changes with the port of the
-      // service's parse (the parser PR after #641).
-      expect(x()?.params.equation).toBe("c +");
+      // Read by the service's own parse: "a +" does not parse, so the rename leaves it.
+      expect(x()?.params.equation).toBe("a +");
       expect(session.marks().map((mark) => mark.key)).toEqual(["list:components:x"]);
       await session.reject("list:components:x");
       await vi.advanceTimersByTimeAsync(0);
-      expect(service.model.components?.find((c) => c.id === "x")?.params.equation).toBe("c +");
+      expect(service.model.components?.find((c) => c.id === "x")?.params.equation).toBe("a +");
     },
   );
+
+  it("does not count an expression the outside write left unrenamed as the rename's (review r643a)", async () => {
+    // The service renames "a * 0.1" to "c * 0.1"; an outside write that kept "a * 0.1"
+    // changed it beyond the rename, so f is its own change, before and after the Accept.
+    const { fake, service, session } = await opened();
+    session.setTypes(TYPES);
+    outside(fake, service, (model) => {
+      model.components?.push(
+        { id: "a", type: "stock", params: { initial: "1" } },
+        { id: "b", type: "stock", params: { initial: "0" } },
+        { id: "f", type: "flow", params: { from: "a", to: "b", rate: "a * 0.1" } },
+      );
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    session.acceptAll();
+    outside(fake, service, (model) => {
+      renamed("a", "c")(model);
+      const f = model.components?.find((item) => item.id === "f");
+      if (f) f.params.from = "c";
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    const rename = session.marks().find((mark) => mark.key === "rename:components:a");
+    expect(rename?.parts?.map((part) => part.key)).not.toContain("list:components:f");
+    expect(session.marks().map((mark) => mark.key)).toContain("list:components:f");
+    expect(session.accept("rename:components:a")).toBe(true);
+    expect(session.marks().map((mark) => mark.key)).toEqual(["list:components:f"]);
+    const f = session.getState().baseline?.components?.find((item) => item.id === "f");
+    expect(f?.params).toEqual({ from: "c", to: "b", rate: "c * 0.1" });
+  });
 
   it("finds a chain of renames, a server's then its pool's, before taking them in (review r641b)", async () => {
     const { fake, service, session } = await opened();
