@@ -247,10 +247,11 @@ export function renamedItem(
 }
 
 /**
- * Whether `before`, the item `ref` holds, becomes `after` by the rename alone. An
- * expression setting may also stay exactly as written: the service leaves an expression it
- * cannot parse as it is (`sd_expressions.renamed`), and the interface does not parse. Taking
- * that as explained is safe, since the service's rename back leaves it as it is too.
+ * Whether `before`, the item `ref` holds, becomes `after` by the rename alone: exactly what
+ * the service's `rename_component` writes (`renamedItem`), an expression through the
+ * service's own parse (review r643a). An expression the rename would rewrite but the
+ * model shows unrenamed was changed by the outside write too, so the rename does not
+ * explain it.
  */
 function renameExplains(
   ref: ItemRef,
@@ -260,29 +261,7 @@ function renameExplains(
   to: string,
   types: RenameTypes,
 ): boolean {
-  const renamed = renamedItem(ref, before, from, to, types);
-  if (sameValue(renamed, after)) return true;
-  if (ref.kind !== "list" || ref.key !== "components") return false;
-  if (!isPlain(renamed) || !isPlain(before) || !isPlain(after)) return false;
-  const type = own(before, "type");
-  const described = typeof type === "string" ? own<RenameTypes[string]>(types, type) : undefined;
-  const was = own(before, "params");
-  const now = own(after, "params");
-  const params = own(renamed, "params");
-  if (described === undefined || !isPlain(was) || !isPlain(now) || !isPlain(params)) return false;
-  const kept: Plain = { ...params };
-  for (const spec of described.settings) {
-    if (
-      spec.kind === "expression" &&
-      hasOwn(was, spec.name) &&
-      sameValue(own(was, spec.name), own(now, spec.name))
-    ) {
-      setOwn(kept, spec.name, own(was, spec.name));
-    }
-  }
-  const copy: Plain = { ...renamed };
-  setOwn(copy, "params", kept);
-  return sameValue(copy, after);
+  return sameValue(renamedItem(ref, before, from, to, types), after);
 }
 
 /** Whether `item`, as it was, becomes as it is by the rename alone. */

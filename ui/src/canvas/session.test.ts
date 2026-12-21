@@ -1159,6 +1159,35 @@ describe("the review of an outside change (AKS-137)", () => {
     },
   );
 
+  it("does not count an expression the outside write left unrenamed as the rename's (review r643a)", async () => {
+    // The service renames "a * 0.1" to "c * 0.1"; an outside write that kept "a * 0.1"
+    // changed it beyond the rename, so f is its own change, before and after the Accept.
+    const { fake, service, session } = await opened();
+    session.setTypes(TYPES);
+    outside(fake, service, (model) => {
+      model.components?.push(
+        { id: "a", type: "stock", params: { initial: "1" } },
+        { id: "b", type: "stock", params: { initial: "0" } },
+        { id: "f", type: "flow", params: { from: "a", to: "b", rate: "a * 0.1" } },
+      );
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    session.acceptAll();
+    outside(fake, service, (model) => {
+      renamed("a", "c")(model);
+      const f = model.components?.find((item) => item.id === "f");
+      if (f) f.params.from = "c";
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    const rename = session.marks().find((mark) => mark.key === "rename:components:a");
+    expect(rename?.parts?.map((part) => part.key)).not.toContain("list:components:f");
+    expect(session.marks().map((mark) => mark.key)).toContain("list:components:f");
+    expect(session.accept("rename:components:a")).toBe(true);
+    expect(session.marks().map((mark) => mark.key)).toEqual(["list:components:f"]);
+    const f = session.getState().baseline?.components?.find((item) => item.id === "f");
+    expect(f?.params).toEqual({ from: "c", to: "b", rate: "c * 0.1" });
+  });
+
   it("finds a chain of renames, a server's then its pool's, before taking them in (review r641b)", async () => {
     const { fake, service, session } = await opened();
     session.setTypes(TYPES);

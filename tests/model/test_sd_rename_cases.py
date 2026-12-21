@@ -7,6 +7,7 @@ the review's rename of a baseline (``adoptRename``) cannot drift from the servic
 ``rename_component`` unseen.
 """
 
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,9 @@ from ithax.model.sd_expressions import renamed
 from ithax.strict_json import read_json
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "sd_rename_cases.json"
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "sd_rename_cases.py"
+sys.path.insert(0, str(SCRIPT.parent))
+import sd_rename_cases  # noqa: E402
 
 
 def cases() -> list[dict[str, Any]]:
@@ -35,3 +39,9 @@ def test_the_cases_cover_texts_that_parse_and_texts_that_do_not() -> None:
     kept = [case for case in cases() if case["renamed"] == case["text"]]
     assert len(changed) >= 10
     assert len(kept) >= 10
+
+
+def test_the_fixture_is_what_the_script_writes_now() -> None:
+    """The file is the script's output, so a change to the grammar or the cases fails here
+    until ``scripts/sd_rename_cases.py`` writes it again (and the port then agrees)."""
+    assert read_json(FIXTURE.read_bytes()) == sd_rename_cases.cases()
