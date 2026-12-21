@@ -11,6 +11,7 @@ import { coffeeShop } from "../test/fakeModel";
 import {
   absorb,
   adopt,
+  adoptRename,
   type Change,
   changeKind,
   changesBetween,
@@ -434,5 +435,31 @@ describe("a changed field's name (issue 264)", () => {
     const goal = { sense: "minimize", linear: { wood_a: 3 } };
     expect(fieldName("/linear/wood_a", goal)).toBe("wood_a of linear");
     expect(fieldName("", goal)).toBe("value");
+  });
+});
+
+// What `adoptRename` does to the baseline's other items must be exactly the service's
+// `rename_component` (review r641a): from each case's model before, with a rename mark
+// holding only the block's own rename, it gives the model the service wrote, item for item.
+// Ends, metrics, settings that name the block and expressions, those that do not parse
+// left as written, all follow the fixture.
+describe("adoptRename follows the service's rename (tests/fixtures/rename_cases.json)", () => {
+  it.each(CASES.map((item) => [item.name, item] as const))("%s", (_name, item) => {
+    const old = item.before.components?.find((component) => component.id === item.old);
+    const made = item.after.components?.find((component) => component.id === item.new);
+    const ref = (id: string) => ({ kind: "list", key: "components", id }) as const;
+    const mark: Change = {
+      key: `rename:components:${item.old}`,
+      ref: ref(item.old),
+      before: old,
+      after: made,
+      renamed: { from: item.old, to: item.new },
+      parts: [
+        { key: `list:components:${item.old}`, ref: ref(item.old), before: old, after: undefined },
+        { key: `list:components:${item.new}`, ref: ref(item.new), before: undefined, after: made },
+      ],
+    };
+    const adopted = adoptRename(item.before, mark, CASE_TYPES);
+    expect(changesBetween(adopted, item.after)).toEqual([]);
   });
 });
