@@ -20,7 +20,8 @@ spec your issue names.
 
 ## Rules (the guide's session rules, short form)
 
-1. Read the guide sections, the spec for your milestone and `AGENTS.md` "Coding sessions" first.
+1. Read the guide sections, the spec for your milestone, `AGENTS.md`, and
+   "Coding sessions" in `docs/agents/rules.md` first.
 2. One milestone at a time, in the order of the guide's table; the next starts only when the
    current one's stabilisation ticket is closed. Research notes before code
    (`docs/research/`); a new file format needs its decoder note first.
@@ -41,8 +42,9 @@ spec your issue names.
    helper and add a check that catches the next one (guide "Review findings").
 9. A count or CI result in the record is copied from a named command's output; a CI result
    with its run ID and head SHA.
-10. End with a summary (`docs/sessions/<yyyy-mm-dd>-M<n>.md`: Built, Checks passing, Not
-    verified, Decisions logged, Awaiting owner, Readings, Left) and update `docs/STATUS.md`.
+10. End with a summary (in the closing PR and the GitHub milestone, not `docs/sessions/`: Built, Checks passing, Not
+    verified, Decisions logged, Awaiting owner, Readings, Left), update `docs/STATUS.md`, and run
+    `python scripts/knowledge_tree.py` for `docs/TREE.md`.
     A milestone closes after a fix-only stabilisation ticket (guide "Milestones").
 
 ## Rules the tools enforce (do not work around them)
@@ -78,6 +80,7 @@ spec your issue names.
 - `review-reply`: answer and resolve a review finding.
 - `owner-question`: file a blocking question as an "Owner decision" issue.
 - `close-milestone`: the checks, the session summary and `docs/STATUS.md`.
+- `debug`: hand a bug that survived two fix attempts to the matching debug agent.
 
 ## Where things are
 
@@ -87,8 +90,10 @@ spec your issue names.
 - `ui/`: the interface (React, React Flow; its own `npm run check`). `desktop/`: the Tauri
   shell. `packaging/linux/`: the Linux package.
 - `benchmarks/<case>/`, `examples/`, `templates/`: data with known answers.
-- `AGENTS.md`: the rules automated review follows; its "Coding sessions" section holds the
-  working practice, merging main and the report format.
+- `AGENTS.md`: the short rules (environment, commands, milestones, debugging, CI).
+  `docs/agents/rules.md`: the rules automated review follows, and "Coding sessions" with
+  the working practice, merging main and the report format.
+- `.claude/agents/`: debug agents per language, `architect` and `tester`.
 - `docs/research/`, `docs/design/`, `docs/sessions/`, `docs/specs/`, `docs/retrospective/`; `docs/archive/` holds
   what a later plan replaced.
 

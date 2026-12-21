@@ -1,6 +1,6 @@
 ---
 name: pre-push
-description: Check a branch before its first push or before reporting a PR ready. Runs the fast checks, then walks the review classes in AGENTS.md against the diff from main. Use it before every first push of a branch and before reporting a PR ready.
+description: Check a branch before its first push or before reporting a PR ready. Runs the fast checks, then walks the review classes in docs/agents/rules.md against the diff from main. Use it before every first push of a branch and before reporting a PR ready.
 ---
 
 # Before the first push
@@ -16,7 +16,7 @@ Retrospective P8 and its evidence item 5: a review round costs 7 to 25 minutes, 
      log gained a line, or a record at main was removed or had a line changed. CI runs it as
      the job `decisions`.
 2. Run `bash scripts/fast.sh` and judge it by its exit code.
-3. Read `git diff origin/main...HEAD` against each heading of `AGENTS.md` "Code Review Rules". For each class the change could reach, name the shared helper it uses, or fix it:
+3. Read `git diff origin/main...HEAD` against each heading of `docs/agents/rules.md` "Code Review Rules". For each class the change could reach, name the shared helper it uses, or fix it:
    - numbers: `ithax.strict_json.real_in` and `whole_in`;
    - JSON: `read_json`;
    - paths: `ithax.service.paths.canonical`;

@@ -19,7 +19,7 @@ These steps come from the build guide's rules 8 to 10 and its "Session procedure
    - `cd ui && npm run check && npm run build && npm run e2e`.
    - `taskset -c 0-3 pytest -m perf`, and `pytest -m package` after `python scripts/package_linux.py`.
    - The CI result of the last merged PR: its run ID and head SHA.
-4. **Summary.** Write `docs/sessions/<yyyy-mm-dd>-M<n>.md` with these headings, in order:
+4. **Summary.** Write it as the closing PR's body, and copy it into the GitHub milestone's description (`gh api -X PATCH repos/Gravelaw/Ithax/milestones/<n> -f description=...`), with these headings, in order. `docs/sessions/` is frozen at M23:
    - Built.
    - Checks passing.
    - Not verified: what was not run or not checked, or "Nothing".
@@ -28,7 +28,7 @@ These steps come from the build guide's rules 8 to 10 and its "Session procedure
    - Readings: the reversible readings, one line each.
    - Left.
 5. **Spec versions.** For each spec the milestone changed, raise its version once and give the lines under "Unreleased" that version (rule 6).
-6. **Status.** Update the milestone's row in `docs/STATUS.md`: the date, what passes (with counts), the spec versions, and a pointer to the summary. Move the next milestone to "In progress".
+6. **Status and tree.** Update the milestone's row in `docs/STATUS.md` in one line: the date, what passes (with counts), the spec versions, and the closing PR. Move the next milestone to "In progress". Run `python scripts/knowledge_tree.py` and commit `docs/TREE.md`.
 7. **Digest.** Send the orchestrating session (or the owner) the digest:
    - the open blocking questions, at most ten, each with a one-line recommendation and its default date;
    - the number of readings since the last digest, with a link to the summary.

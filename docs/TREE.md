@@ -1,0 +1,205 @@
+# Ithax project tree
+
+Generated on 2026-12-21 by `python scripts/knowledge_tree.py` from GitHub (Gravelaw/Ithax);
+do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-guide.md`.
+
+- **Ithax**
+  - Done before GitHub milestones: M0 to M20 and M22 (`docs/STATUS.md`)
+  - **Phase 2: Spec 5 domains, the app's gaps and the beta**
+    - **M21 Data import and the walkthrough fixes** (open; 2 open, 9 closed issues)
+      - Chores (1 open, 2 closed)
+        - [ ] #558 Tag a pre-release at each milestone close, from M23's
+        - [x] #559 tests/compat/models has no 0.3 folder
+        - [x] #644 M21: Stabilisation (fix-only)
+      - Features (1 open, 3 closed)
+        - [ ] #551 M21: Data import and the walkthrough fixes (parent)
+        - [x] #111 Scenario count: estimate, parallel runs and a search hint
+        - [x] #117 Wider import formats with a progress bar
+        - [x] #642 M21: the review renames inside an expression as the service does (port of sd_expressions.renamed)
+      - Fixes and bugs (0 open, 4 closed)
+        - [x] #511 Undo of a Reject takes the rejected outside change into the baseline, so it is no longer marked
+        - [x] #512 Accept or Reject of one item can leave a connection naming a block an outside write added or removed
+        - [x] #515 B take-in leaves the baseline naming a missing block when an item spans two rename groups
+        - [x] #516 e2e canvas.spec.ts:177 (renamed branch route) failed once and passed on re-run
+    - **M23 Spec 5: system dynamics, agents and chaining** (closed; 0 open, 2 closed issues)
+      - Chores (0 open, 1 closed)
+        - [x] #544 M23: Stabilisation (fix-only)
+      - Features (0 open, 1 closed)
+        - [x] #285 M23: Spec 5 system dynamics, agents and chaining
+    - **M23h Hardening: bounds on outside input, and a faster gate** (open; 25 open, 0 closed issues)
+      - Chores (13 open, 0 closed)
+        - [ ] #565 Run an adapter's translate and collect in the run worker, not in the service
+        - [ ] #566 The review class "time and memory an input costs": a scaling test per loader, and the quadratic name check
+        - [ ] #567 A corpus of hostile files in the property tests: byte-flipped Parquet and XLSX
+        - [ ] #568 One never-raises harness that every new kind of document registers with
+        - [ ] #570 Three JSON readers with different rules for duplicate keys
+        - [ ] #571 Small code-health fixes: log rotation, a lazy scipy.stats import, ruff's target version
+        - [ ] #572 A weekly dependency audit, and a monthly dependency update PR
+        - [ ] #573 CI: coverage on one Python, checks split into parallel jobs, no repeated lint run
+        - [ ] #574 CI: cut the cost of the statistical tests and the remote target tests
+        - [ ] #575 CI: e2e workers, the Rust cache, a prebuilt shell for the package job, and path filters
+        - [ ] #576 A nightly performance and package run that fails on a regression
+        - [ ] #577 Specs: fix the drift the plan review lists (specs 0, 1, 3, 4 and 5)
+        - [ ] #578 Specs 1 to 4: one sentence per line, and two checks against contradictions
+      - Features (3 open, 0 closed)
+        - [ ] #552 M23h: Hardening: bounds on outside input, and a faster gate (parent)
+        - [ ] #561 Decode worker: every third-party decoder of an outside file runs in a bounded child process
+        - [ ] #638 Decode workers are ended when the service stops, on every platform
+      - Fixes and bugs (8 open, 0 closed)
+        - [ ] #337 The service does not clean up on SIGHUP
+        - [ ] #562 A 4.9 KB .xlsx holds an import request for about 15 minutes of CPU
+        - [ ] #563 A 224 KB run table takes 4.2 GB in the service; a 1 MB one ends it
+        - [ ] #564 No size limit on request bodies or on model.json
+        - [ ] #569 Two lock registries grow for ever, and a listener's event queue has no bound
+        - [ ] #633 test_every_stop_ends_the_worker_and_leaves_no_process fails under load (exit 137 for "silent input" and "deadline")
+        - [ ] #634 Hypothesis deadline flake in test_read_back_never_raises under load
+        - [ ] #637 test_cancel_stops_a_running_adapter_within_a_second fails under machine load
+      - Research (1 open, 0 closed)
+        - [ ] #560 Research: the decode worker (which process, what limits, what a native error does)
+    - **M23a Canvas for every model domain** (open; 14 open, 0 closed issues)
+      - Chores (3 open, 0 closed)
+        - [ ] #582 Canvas step 3: GraphView and the process notation, by moving
+        - [ ] #583 Canvas step 4: the plan notation, and one frame for both domains
+        - [ ] #589 One request-ordering primitive for the interface's screens
+      - Features (9 open, 0 closed)
+        - [ ] #538 The interface cannot draw system dynamics or agent models
+        - [ ] #580 Canvas step 1: the notation registry and its contract test
+        - [ ] #581 Canvas step 2: the read-only Outline for a domain with no notation
+        - [ ] #584 Canvas step 5: expression fields, "Outside the model", and the stepped experiment fields
+        - [ ] #585 Canvas step 6: the stock-and-flow notation
+        - [ ] #586 Canvas step 7: the agents notation
+        - [ ] #587 Canvas step 8: the gallery, the two lessons, and the performance and accessibility records
+        - [ ] #588 Canvas step 9: a read-only drawing of a chain
+        - [ ] #636 Show the run count beside the Canvas toolbar's Run button
+      - Research (2 open, 0 closed)
+        - [ ] #579 Canvas step 0: decisions, spec 3 text, wireframes and the research note
+        - [ ] #590 Decide whether an edit answers with the whole model; cache the last load
+    - **M21a Run monitor, results and the remote target in the app** (open; 9 open, 0 closed issues)
+      - Decisions and change requests (2 open, 0 closed)
+        - [ ] #545 Owner decision: which live numbers the Run monitor shows during a run (#116, D4)
+        - [ ] #548 Owner decision: where the interval-shrinkage chart gets its numbers (#269)
+      - Features (7 open, 0 closed)
+        - [ ] #116 Live key numbers on the Run monitor
+        - [ ] #269 M21: The dot strip, the interval-shrinkage chart and the canvas overlay
+        - [ ] #270 M21: Embedded fonts and charts in the PDF report
+        - [ ] #553 M21a: Run monitor, results and the remote target in the app (parent)
+        - [ ] #591 The remote target cannot be set or chosen in the app
+        - [ ] #592 Run monitor and Results: elapsed and remaining time, a running mark, and which run is shown
+        - [ ] #593 Results page: one comparison table, quiet trivial numbers, consistent units
+    - **M21b Editing indexed models, and the review follow-ups** (open; 6 open, 0 closed issues)
+      - Decisions and change requests (1 open, 0 closed)
+        - [ ] #546 Owner decision: how much of an indexed model the Table and Diagram views edit (#118, D14)
+      - Features (5 open, 0 closed)
+        - [ ] #118 Edit indexed optimization models in the Table and Diagram views
+        - [ ] #506 M21 follow-up: a renames field on the model event, for the review of an outside rename
+        - [ ] #507 M21 follow-up: show a rename combined with another edit of the same block as a rename
+        - [ ] #508 M21 follow-up: show a parameter's rename in the review as one change
+        - [ ] #554 M21b: Editing indexed models, and the review follow-ups (parent)
+    - **M21c First use: the answer, the words and the starting state** (open; 7 open, 0 closed issues)
+      - Decisions and change requests (1 open, 0 closed)
+        - [ ] #600 Owner decision: how a new block, decision or search starts before it is filled in (product review, finding 5)
+      - Features (6 open, 0 closed)
+        - [ ] #555 M21c: First use: the answer, the words and the starting state (parent)
+        - [ ] #595 The Results headline often misses the point of the model
+        - [ ] #596 Error and guidance text speaks the file format
+        - [ ] #597 A new block or decision starts broken, and the defaults mislead
+        - [ ] #598 Lessons are read, not done
+        - [ ] #599 Build mode does not help a business user build
+    - **Beta checkpoint v0.2.0-beta.1** (open; 7 open, 0 closed issues)
+      - Chores (4 open, 0 closed)
+        - [ ] #102 Before v0.1.0: owner checks
+        - [ ] #103 Release v0.1.0
+        - [ ] #601 Rewrite the walkthrough and tester scripts: roles, an unscripted task and a pass rule
+        - [ ] #603 Scan the bundled licences at build time
+      - Features (1 open, 0 closed)
+        - [ ] #556 Beta checkpoint: v0.2.0-beta.1 (stabilisation ticket and tag)
+      - Research (2 open, 0 closed)
+        - [ ] #127 Measure and optimize on low- and mid-tier hardware
+        - [ ] #602 Spike: the AppImage under WSL 2, and a WebGL page in its window
+    - **M24 Spec 5: reliability, calculators and workforce** (open; 2 open, 0 closed issues)
+      - Features (2 open, 0 closed)
+        - [ ] #286 M24: Spec 5 reliability, calculators and workforce
+        - [ ] #630 M24: inventory calculators on stockpyl
+    - **M26 Spec 5: design studies and surrogates** (open; 3 open, 0 closed issues)
+      - Chores (1 open, 0 closed)
+        - [ ] #317 Spec 5 design-studies trial: stop its multiprocessing pool's workers when the driver stops
+      - Features (2 open, 0 closed)
+        - [ ] #288 M26: Spec 5 design studies and surrogates
+        - [ ] #607 Setting up a search is a hunt across screens
+    - **M25 Spec 5: physical models** (open; 3 open, 0 closed issues)
+      - Chores (2 open, 0 closed)
+        - [ ] #604 A Domain object per domain, so that a new domain is a package and not edits to the model layer
+        - [ ] #605 A SteppedAdapter base for the stepped engines
+      - Features (1 open, 0 closed)
+        - [ ] #287 M25: Spec 5 physical and multibody models
+    - **M25a Spec 5: multibody models** (open; 2 open, 0 closed issues)
+      - Features (2 open, 0 closed)
+        - [ ] #557 M25a: Spec 5 multibody models (parent)
+        - [ ] #606 Read a run's tables by page, stream CSV, and downsample a time series for charts
+    - **M27 Windows through WSL 2** (open; 2 open, 0 closed issues)
+      - Features (2 open, 0 closed)
+        - [ ] #106 Windows through WSL 2: a documented install that reaches a first template result
+        - [ ] #271 M21: The desktop shell's capabilities, plugins and folder picker
+    - **M28 MCP hardening** (open; 5 open, 0 closed issues)
+      - Chores (1 open, 0 closed)
+        - [ ] #275 M28: MCP parity for every Phase 2 feature, every route typed, and a trial with a different assistant
+      - Features (4 open, 0 closed)
+        - [ ] #119 Data import through the assistant
+        - [ ] #274 M28: MCP over Streamable HTTP as well as stdio
+        - [ ] #608 The assistant route is invisible from the app
+        - [ ] #609 A service edit that renames an entry of a list setting and what names it (an agent state)
+    - **M29 Phase 2 release** (open; 9 open, 0 closed issues)
+      - Chores (1 open, 0 closed)
+        - [ ] #276 M29: Phase 2 release
+      - Features (5 open, 0 closed)
+        - [ ] #610 Data import stops at one use: no timestamps, no decimal comma, no word on a bad cell
+        - [ ] #611 There is no help: no glossary, no description of a block
+        - [ ] #612 Names must be identifiers everywhere
+        - [ ] #613 Home and projects: a dead Learn card, no fresh copy of a lesson, paths by UUID, no reason on a disabled rail item
+        - [ ] #618 Edit an indexed plan's terms in the Table view, then weigh Diagram editing (after #118)
+      - Fixes and bugs (3 open, 0 closed)
+        - [ ] #614 Layout and visual defects at 1280 wide
+        - [ ] #615 Accessibility: 200% text on the Canvas, page titles, and a keyboard-only walkthrough
+        - [ ] #631 A job shop's makespan is reported as 54.999999 where the optimum is 55 (HiGHS)
+  - **Planning workbench**
+    - **M30 Planning: templates on today's engines** (open; 2 open, 0 closed issues)
+      - Features (1 open, 0 closed)
+        - [ ] #624 M30: Planning templates on today's engines
+      - Research (1 open, 0 closed)
+        - [ ] #629 Detail the planning spec: research notes, council and owner decisions
+    - **M31 Planning: scheduling** (open; 1 open, 0 closed issues)
+      - Features (1 open, 0 closed)
+        - [ ] #625 M31: Scheduling: a `scheduling` domain on CP-SAT, with a Gantt view
+    - **M32 Planning: larger indexed models** (open; 1 open, 0 closed issues)
+      - Features (1 open, 0 closed)
+        - [ ] #626 M32: Larger indexed models: sets of pairs, lags and tables from data files
+    - **M33 Planning: routing** (open; 1 open, 0 closed issues)
+      - Features (1 open, 0 closed)
+        - [ ] #627 M33: Routing: a `routing` domain on PyVRP, with a route plot
+    - **M34 Planning: forecasting** (open; 1 open, 0 closed issues)
+      - Features (1 open, 0 closed)
+        - [ ] #628 M34: Forecasting: statistical forecasts on statsforecast
+  - **Backlog** (19 open issues with no milestone)
+    - Chores (4 open, 0 closed)
+      - [ ] #125 Hardware table after the engine work
+      - [ ] #126 Three outside testers' time to a first result
+      - [ ] #131 Open contributions: licence or-later choice, sign-off and governance
+      - [ ] #322 Phase 3 follow-ups from the spec 6 and 7 research (tracking)
+    - Features (12 open, 0 closed)
+      - [ ] #65 Phase 2: spec 5 (systems, people, design studies) and the SSH target
+      - [ ] #66 Phase 3: physics platform (specs 6 and 7)
+      - [ ] #67 Phase 3a: performance and engine optimization
+      - [ ] #68 Phase 4: cluster target, release and community
+      - [ ] #123 3D and field import formats
+      - [ ] #124 Probabilistic calendars and multitasking
+      - [ ] #128 Slurm cluster run target
+      - [ ] #129 More multi-objective methods
+      - [ ] #130 Graphics detection on Windows and macOS
+      - [ ] #191 Carry validation warnings in the run response, as part of the Phase 3 API review
+      - [ ] #273 M23â€“M26: Spec 5's models (parent of the four milestones' issues)
+      - [ ] #616 Process constructs left by M19: an assign block, preemptive priority, per-class metrics
+    - Fixes and bugs (1 open, 0 closed)
+      - [ ] #617 The memory limit is not enforced on a remote run
+    - Research (2 open, 0 closed)
+      - [ ] #121 Specs 6 and 7 research and agent council
+      - [ ] #122 Structures engine trial: CalculiX and code_aster
