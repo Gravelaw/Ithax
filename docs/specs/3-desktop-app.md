@@ -1,6 +1,6 @@
 # Spec 3: Desktop Application
 
-> Version 1.43 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.44 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 The app is two programs: an engine service that does all the work, and an interface that talks to it only through an API. That split is what lets a Windows interface drive Linux engines.
 
@@ -471,11 +471,6 @@ Complete these and record the findings, with sources, in a short note in the rep
 
 ## Changes in this version
 
-Unreleased:
-
-- 2026-12-20, the review renames inside an expression as the service does (#642, M21; review r641b): "Canvas behaviour", External edits, says an expression is read by the service's own parse, both where a rename explains a change and where the rename is applied to the baseline's other items, so one that does not parse stays as written and one the outside write left unrenamed is its own change (review r643a); the limit stated for keeping an expression as the model shown keeps it, and the reading that an expression left as written is always explained, are deleted; "Canvas behaviour" says the interface parses an expression only to rename inside it.
-- 2026-12-21, an undo restores items, not list order (#644, M21 stabilisation; review r640a): "Canvas behaviour", External edits, says an undo or redo restores each item's value in the baseline, not the list's order, so a later Reject all may write the connections in another order; a clarification, with no change of behaviour.
-
 2026-11-05, version 0.3, spec review council:
 
 - C18 (PRD-2, ARCH-9, ARCH-19, TEST-8): Phase 1 native on Windows as proposed default; packaging; tier testing; performance targets measured per protocol.
@@ -620,3 +615,5 @@ Unreleased:
 - 2026-12-17, B renames the baseline's other items (#515, M21): "Canvas behaviour", External edits: when the user's own write takes a rename in (judge's decision B), the rename is applied to every other item of the baseline naming the old block, so the baseline no longer names a block it lost; Reject all's notice of a baseline naming a missing block is no longer reached through B, only through a baseline that names one otherwise (an accepted outside change, or a model opened naming one); a rename the take-in reveals only once another mark is taken in is taken in too, and an expression the service's rename leaves as written is kept as written (review r641a). Version 1.43.
 - 2026-12-20, Accept of a rename brings its references along (#515, M21; judge's decision (owner-delegated) on review r641a's finding 5): "Canvas behaviour", External edits, says Accept of a rename takes in its group and applies only that rename to every other baseline item naming the old block, as the user's own write's take-in does (`adoptRename`), so accepting one of two renames that name each other's block is no longer refused; the Accept of any other item still never rewrites a name. Version 1.43.
 - 2026-12-20, review r641b (#515, M21): "Canvas behaviour", External edits, states the limit of keeping an expression as the model shown keeps it (applied by text where the model shown has no counterpart or changed it), a block is read through the other renames found so a chain of renames is found as renames, an Accept of a rename renames the baselines the undo and redo steps recorded, and an undo or redo that leaves the baseline naming a block it lacks takes in the marked addition or rename that supplies it. Version 1.43.
+- 2026-12-20, the review renames inside an expression as the service does (#642, M21; review r641b): "Canvas behaviour", External edits, says an expression is read by the service's own parse, both where a rename explains a change and where the rename is applied to the baseline's other items, so one that does not parse stays as written and one the outside write left unrenamed is its own change (review r643a); the limit stated for keeping an expression as the model shown keeps it, and the reading that an expression left as written is always explained, are deleted; "Canvas behaviour" says the interface parses an expression only to rename inside it. Version 1.44.
+- 2026-12-21, an undo restores items, not list order (#644, M21 stabilisation; review r640a): "Canvas behaviour", External edits, says an undo or redo restores each item's value in the baseline, not the list's order, so a later Reject all may write the connections in another order; a clarification, with no change of behaviour. Version 1.44.
