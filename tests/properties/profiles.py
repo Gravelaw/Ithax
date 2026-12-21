@@ -8,7 +8,9 @@ P6; #99), loaded by ``conftest.py`` before any test module is imported.
 - ``nightly``: 20,000 examples per test, for the scheduled fuzz run
   (``.github/workflows/fuzz.yml``; #248), each failure printed with the
   ``@reproduce_failure`` line that replays it.
-- otherwise Hypothesis's default: 100 random examples per test.
+- otherwise ``local``: Hypothesis's default, 100 random examples per test, but with no
+  deadline, so `scripts/check.sh` run by hand on a loaded machine does not fail a test on
+  time alone (M21 stabilisation).
 
 A test that sets its own example count does so only through ``examples``: a literal
 ``@settings(max_examples=...)`` would override the long profiles too, and the nightly run
@@ -24,11 +26,12 @@ from hypothesis import settings
 LONG_PROFILES = ("thorough", "nightly")
 
 settings.register_profile("ci", derandomize=True, deadline=None)
+settings.register_profile("local", deadline=None)
 settings.register_profile("thorough", max_examples=2000, deadline=None)
 settings.register_profile("nightly", max_examples=20_000, deadline=None, print_blob=True)
 
-#: The profile in use: ``HYPOTHESIS_PROFILE`` when set, else ``ci`` under CI.
-PROFILE = os.environ.get("HYPOTHESIS_PROFILE") or ("ci" if os.environ.get("CI") else "default")
+#: The profile in use: ``HYPOTHESIS_PROFILE`` when set, else ``ci`` under CI, else ``local``.
+PROFILE = os.environ.get("HYPOTHESIS_PROFILE") or ("ci" if os.environ.get("CI") else "local")
 settings.load_profile(PROFILE)
 
 
