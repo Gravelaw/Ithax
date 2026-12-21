@@ -29,9 +29,28 @@ def cases() -> list[dict[str, Any]]:
     return found
 
 
-@pytest.mark.parametrize("case", cases(), ids=lambda case: str(case["name"]))
-def test_the_service_renames_each_case_as_written(case: dict[str, Any]) -> None:
+GENERATED = "generated: "
+
+
+@pytest.mark.parametrize(
+    "case",
+    [case for case in cases() if not str(case["name"]).startswith(GENERATED)],
+    ids=lambda case: str(case["name"]),
+)
+def test_the_service_renames_each_named_case_as_written(case: dict[str, Any]) -> None:
     assert renamed(case["text"], case["old"], case["new"]) == case["renamed"]
+
+
+def test_the_service_renames_each_generated_text_as_written() -> None:
+    """The generated batch in one test, which reports the first mismatches (review r643b)."""
+    batch = [case for case in cases() if str(case["name"]).startswith(GENERATED)]
+    assert len(batch) > 2000
+    wrong = [
+        case["text"]
+        for case in batch
+        if renamed(case["text"], case["old"], case["new"]) != case["renamed"]
+    ]
+    assert wrong[:5] == [], f"{len(wrong)} generated texts differ"
 
 
 def test_the_cases_cover_texts_that_parse_and_texts_that_do_not() -> None:

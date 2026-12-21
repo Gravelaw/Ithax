@@ -19,8 +19,9 @@ E403 and E150. ``find_loop`` finds a loop in a dependency graph, for E405. ``ren
 a tree as an XMILE 1.0 equation.
 
 The interface ports ``renamed`` and the grammar it parses (``ui/src/canvas/sdExpression.ts``,
-#642); ``tests/fixtures/sd_rename_cases.json`` holds the cases both must agree on, so a
-change to the grammar here needs its case there.
+#642); ``tests/fixtures/sd_rename_cases.json`` holds the cases both must agree on. It is
+written by ``scripts/sd_rename_cases.py``, so a change to the grammar here needs its case
+added there and the file written again.
 """
 
 from __future__ import annotations
