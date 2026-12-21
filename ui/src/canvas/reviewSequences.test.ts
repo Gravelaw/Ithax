@@ -388,6 +388,9 @@ async function run(seed: number, { blocksToo, baselineToo, chains = false }: Run
         return base.filter((item) => item.id === block);
       });
       if (!named.every((item) => unique(item.type))) continue;
+      // A named block whose new name the baseline already has (accepted as an addition) makes
+      // the change more than the rename (review r641c).
+      if (named.some((item) => base.some((other) => other.id === renamedTo.get(item.id)))) continue;
       if (keys.has(`list:components:${old}`) && keys.has(`list:components:${now}`))
         throw new Error(
           `(vi) the rename of ${old} to ${now} is marked as a removal and an addition`,
@@ -437,7 +440,8 @@ const SEEDS = Array.from({ length: SEQUENCES }, (_, index) => index + 1);
 /**
  * The chains run is cheap and its cases are rare, so it runs four times the seeds (r640b),
  * and the seeds past them that found a bug, so CI keeps reaching each case: a rename seen
- * only once another mark is taken in (review r641a; 3210, 7269 and 11026 failed on main).
+ * only once another mark is taken in (review r641a; 3210, 7269 and 11026 failed on main),
+ * and an undo past a rename's Accept (review r641c, 11268).
  */
 const CHAIN_SEEDS = [
   ...Array.from({ length: 4 * SEQUENCES }, (_, index) => index + 1),
@@ -446,6 +450,7 @@ const CHAIN_SEEDS = [
   7269,
   11026,
   18409,
+  11268,
 ];
 const MAIN: Run = { blocksToo: false, baselineToo: false };
 const BASELINE: Run = { blocksToo: false, baselineToo: true };
