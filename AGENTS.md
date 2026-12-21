@@ -11,6 +11,7 @@ Codex reviews pull requests by "Code Review Rules" in `docs/agents/rules.md`, wh
 - Every Claude Code session runs through the headroom proxy at `http://127.0.0.1:8787`; check it with `headroom doctor` first.
 
 ## Commands
+- Project tree (phases, milestones, sub-milestones, backlog) without the GitHub API: read `docs/TREE.md`; refresh it with `python scripts/knowledge_tree.py`.
 - Install: `uv sync --locked --extra dev`; a dependency change also needs `uv lock`.
 - Fast loop: `bash scripts/fast.sh`; full gate before every push: `bash scripts/check.sh; echo EXIT=$?`.
 - Subsets: `pytest tests/<area> -n auto`, `pytest -m benchmark`, `pytest -m template`.
@@ -23,10 +24,10 @@ Codex reviews pull requests by "Code Review Rules" in `docs/agents/rules.md`, wh
 - Work on one milestone at a time, in the order of `docs/STATUS.md`; start the next only after the current one closes.
 - A milestone uses at most 3 parallel agents, and no two agents edit the same file.
 - Every piece of work has a GitHub issue in its milestone and appears on the GitHub project roadmap.
-- After every 4 closed milestones, tester agents (`.claude/agents/tester.md`) walk the journey map in `docs/release/` before the next milestone starts.
+- After every 4 closed milestones, tester agents (`.claude/agents/tester.md`) walk the journey map in `docs/release/`, and a fix sub-milestone (`M<n>f`) closes what they file before the next milestone.
 - A feature is done only when a user can reach it in the interface, not only through `/v1` or MCP.
 - Each PR needs all CI checks green and a second review before merge.
-- Each milestone closes with a summary in `docs/sessions/` and its row in `docs/STATUS.md`.
+- Each milestone closes with its summary in the closing PR and GitHub milestone, a `docs/STATUS.md` row, and a fresh `docs/TREE.md`.
 - Licence questions, release tags and branch deletions go to the owner; agents never do them.
 
 ## Working rules
