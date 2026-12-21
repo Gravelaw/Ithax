@@ -14,6 +14,7 @@ def test_no_profile_sets_a_deadline(name: str) -> None:
 
 
 def test_the_loaded_profile_sets_no_deadline() -> None:
-    if PROFILE in {"ci", "local", *LONG_PROFILES}:
-        assert settings.default is not None
-        assert settings.default.deadline is None
+    if PROFILE not in {"ci", "local", *LONG_PROFILES}:
+        pytest.skip(f"HYPOTHESIS_PROFILE names {PROFILE}, a profile profiles.py does not set")
+    assert settings.default is not None
+    assert settings.default.deadline is None

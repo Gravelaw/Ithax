@@ -844,8 +844,10 @@ describe("the review of an outside change (AKS-137)", () => {
       };
     }
 
-    /** What undo and redo must give back exactly: the model, the baseline and the marks. */
-    /** `model` with its lists in id order: list order is not a change (spec 3 External edits). */
+    /**
+     * The baseline with its lists in id order: an undo restores the baseline's items, not their
+     * list order (`docs/decisions/2026-12-20-undo-restores-items-not-list-order.md`).
+     */
     function byId(model: Model | null): Model | null {
       if (model === null) return null;
       const key = (item: { id?: string; from?: string }) => item.id ?? item.from ?? "";
@@ -858,10 +860,14 @@ describe("the review of an outside change (AKS-137)", () => {
       };
     }
 
+    /**
+     * What undo and redo must give back: the model and the marks exactly, and the baseline's
+     * items (review r645a; a Reject puts its item back at its place in the model's list).
+     */
     function review(session: CanvasSession): string {
       const { model, baseline } = session.getState();
       const marks = session.marks().map(({ key, before, after }) => ({ key, before, after }));
-      return JSON.stringify({ model: byId(model), baseline: byId(baseline ?? model), marks });
+      return JSON.stringify({ model, baseline: byId(baseline ?? model), marks });
     }
 
     it("restores the exact state on undo, in random sequences", async () => {
@@ -899,12 +905,22 @@ describe("the review of an outside change (AKS-137)", () => {
             const was = review(session);
             const item = pick(session.marks());
             if (choice === 3 && item) await session.reject(item.key);
-            else
+            else {
+              // The user's own edits: a setting, a label, and a connect or a disconnect, so a
+              // step changes connections in the baseline too (review r645a).
+              const kind = next();
+              const from = pick(["arrivals", "till", "exit"]) ?? "till";
+              const to = pick(["arrivals", "till", "exit"]) ?? "exit";
               await write(session, [
-                next() < 0.5
+                kind < 0.3
                   ? capacityEdit(1 + Math.floor(next() * 4))
-                  : label(pick(["till", "exit"]) ?? "till", pick(["T", "U", "V"]) ?? "T"),
+                  : kind < 0.6
+                    ? label(pick(["till", "exit"]) ?? "till", pick(["T", "U", "V"]) ?? "T")
+                    : kind < 0.8
+                      ? { edit: "connect", from: `${from}.out`, to: `${to}.in` }
+                      : { edit: "disconnect", from: `${from}.out` },
               ]);
+            }
             if (next() < 0.5 && session.getState().undoLabel !== null) {
               await session.undo();
               expect(review(session), where(turn, "an action then undo")).toBe(was);

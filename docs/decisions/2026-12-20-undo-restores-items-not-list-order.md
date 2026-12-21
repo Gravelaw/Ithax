@@ -35,12 +35,15 @@ them.
 
 ## Consequences
 
-- The undo property test in `ui/src/canvas/session.test.ts` now also draws outside
-  connections and disconnections, runs 200 seeds, and compares the model and the baseline
-  with their lists in id order, as the review compares them.
-- No code or spec changes. If the owner wants undo to restore list order too, the replay
-  in `replayedBaseline` would have to record each list's order, and this record would be
-  superseded.
+- The undo property test in `ui/src/canvas/session.test.ts` draws outside connections and
+  disconnections and the user's own connect and disconnect writes, runs 200 seeds, and
+  compares the model and the marks exactly and the baseline with its lists in id order
+  (review r645a). Compared exactly, the baseline fails at seed 43, turn 7, as this reading
+  expects.
+- No code change. Spec 3 "Canvas behaviour", External edits, states the reading in one
+  sentence, with a line under "Unreleased" (review r645a). If the owner wants undo to
+  restore list order too, the replay in `replayedBaseline` would have to record each list's
+  order, and this record would be superseded.
 
 ## Dependencies added
 

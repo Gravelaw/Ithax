@@ -313,13 +313,10 @@ async function run(seed: number, { blocksToo, baselineToo, chains = false }: Run
         });
       }
     } else if (choice < 0.43) {
-      // The service refuses a connection to a block the model lacks; so does the harness.
       const from = pick(random, ids) ?? "arrivals";
-      if (ids.includes(from) && ids.includes(block)) {
-        await own(`connect ${from}.out to ${block}.in`, [
-          { edit: "connect", from: `${from}.out`, to: `${block}.in` },
-        ]);
-      }
+      await own(`connect ${from}.out to ${block}.in`, [
+        { edit: "connect", from: `${from}.out`, to: `${block}.in` },
+      ]);
     } else if (choice < 0.51) {
       const link = pick(random, service.model.connections ?? []);
       if (link) await own(`disconnect ${link.from}`, [{ edit: "disconnect", from: link.from }]);
