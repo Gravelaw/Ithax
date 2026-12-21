@@ -22,7 +22,57 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Path filter (owner request, 2026-12-21; AGENTS.md "CI"). `code` is false when every changed
+  # file is documentation, research, mockups, a root Markdown file, the licence or agent prompts.
+  # docs/specs and docs/design stay code: tests read them. Then only the light `docs` job runs.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: filter
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+        run: |
+          light='^(docs/|[^/]+\.md$|LICENSE|(.*/)?mockups/|\.github/ISSUE_TEMPLATE/|\.github/pull_request_template\.md$|\.claude/agents/|\.claude/skills/)'
+          heavy='^docs/(specs|design)/'
+          if ! files=$(git diff --name-only "$BASE...HEAD" 2>/dev/null) || [[ -z "$files" ]]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"; echo "no usable diff: full run"; exit 0
+          fi
+          code=false
+          while IFS= read -r f; do
+            if [[ ! "$f" =~ $light || "$f" =~ $heavy ]]; then code=true; echo "code: $f"; fi
+          done <<< "$files"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+  # The light job for a change with no code: the tests that read documents and agent files.
+  docs:
+    needs: changes
+    if: needs.changes.outputs.code == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          enable-cache: true
+      - run: |
+          uv sync --locked --extra dev --python "$(command -v python)"
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - run: >-
+          python -m pytest -q -n auto tests/test_docs.py tests/test_hooks.py
+          tests/test_conventions.py tests/test_decisions.py tests/test_research_trials.py
+
   checks:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     # The whole suite runs here, the remote stage included when the runner has sshd. Measured
     # on 2026-12-15 (#540): 15m47s to 29m50s by runner that finished (8442676's rerun 28m29s),
@@ -57,6 +107,8 @@ jobs:
   # service started through the launcher with the built interface. scripts/check.sh stays
   # the Python gate.
   interface:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -106,6 +158,8 @@ jobs:
   # shell started and driven to Home through tauri-driver (pytest marker desktop, which
   # scripts/check.sh leaves out).
   desktop:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -161,6 +215,8 @@ jobs:
   # driven to Home under Xvfb (pytest marker package, which scripts/check.sh leaves out).
   # The AppImage (#88) the same, and mounted with FUSE (fuse3) on the runner itself.
   package:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -213,6 +269,8 @@ jobs:
   # `remote`): the tests marked `remote` start a private sshd on 127.0.0.1 as the runner's
   # user (tests/runs/test_remote_sshd.py). scripts/check.sh leaves the marker out.
   remote:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -255,14 +313,26 @@ jobs:
   # as a failure here, so a red or missing job can never be merged past.
   all-green:
     if: always()
-    needs: [checks, interface, desktop, package, decisions, remote]
+    needs: [changes, docs, checks, interface, desktop, package, decisions, remote]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          CODE: ${{ needs.changes.outputs.code }}
+          CHANGES: ${{ needs.changes.result }}
+          DOCS: ${{ needs.docs.result }}
+          DECISIONS: ${{ needs.decisions.result }}
+          HEAVY: ${{ needs.checks.result }} ${{ needs.interface.result }} ${{ needs.desktop.result }} ${{ needs.package.result }} ${{ needs.remote.result }}
         run: |
-          echo "needs: $RESULTS"
-          for result in $RESULTS; do
-            [[ "$result" == "success" ]] || { echo "::error::a required job did not succeed"; exit 1; }
-          done
+          echo "code=$CODE changes=$CHANGES docs=$DOCS decisions=$DECISIONS heavy=$HEAVY"
+          fail() { echo "::error::$1"; exit 1; }
+          [[ "$CHANGES" == "success" && "$DECISIONS" == "success" ]] || fail "changes or decisions did not succeed"
+          if [[ "$CODE" == "true" ]]; then
+            for result in $HEAVY; do
+              [[ "$result" == "success" ]] || fail "a required code job did not succeed"
+            done
+          elif [[ "$CODE" == "false" ]]; then
+            [[ "$DOCS" == "success" ]] || fail "the docs job did not succeed"
+          else
+            fail "the path filter gave no answer"
+          fi

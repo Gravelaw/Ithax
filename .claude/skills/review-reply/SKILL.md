@@ -8,12 +8,12 @@ description: Answer a review finding on a pull request, from Codex or a person. 
 The build guide's "Review findings" procedure (owner decision F2; retrospective P7).
 
 1. Verify the finding against the code at the PR's head. Write the failing case first: a test, fixture or probe that shows the defect, or the spec section or invariant that makes it unreachable.
-2. Classify the finding against the classes in `AGENTS.md` "Code Review Rules".
+2. Classify the finding against the classes in `docs/agents/rules.md` "Code Review Rules".
    - If it is the second finding of one class in this PR, stop patching sites one at a time:
      - find every site of the class in the repository;
      - fix them all through one shared helper;
      - add a check that catches the next one (a lint rule, a conventions test or a property test);
-     - add a bullet to `AGENTS.md`.
+     - add a bullet to `docs/agents/rules.md`.
 3. Fix it with its test, then follow the `pre-push` skill before pushing.
 4. Reply on the thread in exactly one of these forms, with the GitHub footer:
    - *Fixed in `<sha>`*
