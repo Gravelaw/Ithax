@@ -10,16 +10,21 @@ the file name is checked by ``file_name_problem``.
 import io
 import time
 import zipfile
+from collections.abc import Iterable, Iterator, Sequence
 from datetime import datetime
 
 import numpy
 import openpyxl
 import pytest
+from openpyxl.worksheet._read_only import ReadOnlyWorksheet
 
 from ithax.model import data_files
 from ithax.model.data_files import (
+    MAX_CELLS,
     MAX_NAME_BYTES,
+    MAX_RECORDS,
     PREVIEW_RECORDS,
+    Cell,
     UnknownSheet,
     UnreadableData,
     file_format,
@@ -629,9 +634,37 @@ def test_a_damaged_first_worksheet_names_the_others() -> None:
 
 # --- what an .xlsx scan costs (#562; spec 3 "Service rules", What an input may cost) -------
 
-#: The issue's bound for reading or refusing a hostile workbook, in processor seconds: the
-#: issue counts processor time, and wall time grows with a parallel run's load (#562).
-SCAN_SECONDS = 1.0
+
+class Scan:
+    """What a read took: the rows and cells openpyxl handed over, and the cells converted.
+    Counted, not timed: coverage's tracing alone takes a read of a million rows past a
+    second on a CI runner (run 51102837811)."""
+
+    def __init__(self) -> None:
+        self.rows = self.cells = self.converted = 0
+
+    def counted(self, rows: Iterable[Sequence[object]]) -> Iterator[Sequence[object]]:
+        for row in rows:
+            self.rows += 1
+            self.cells += len(row)
+            yield row
+
+
+@pytest.fixture
+def scan(monkeypatch: pytest.MonkeyPatch) -> Scan:
+    taken = Scan()
+    walk, convert = ReadOnlyWorksheet.iter_rows, data_files._excel_cell
+
+    def iter_rows(sheet: ReadOnlyWorksheet, **options: bool) -> Iterator[Sequence[object]]:
+        return taken.counted(walk(sheet, **options))
+
+    def excel_cell(value: object) -> Cell:
+        taken.converted += 1
+        return convert(value)
+
+    monkeypatch.setattr(ReadOnlyWorksheet, "iter_rows", iter_rows)
+    monkeypatch.setattr(data_files, "_excel_cell", excel_cell)
+    return taken
 
 
 def far_cell(cell: str, *header: object) -> bytes:
@@ -647,34 +680,31 @@ def far_cell(cell: str, *header: object) -> bytes:
     return out.getvalue()
 
 
-def timed_refusal(raw: bytes) -> UnreadableData:
-    started = time.process_time()
-    problem = refused(raw, "xlsx")
-    assert time.process_time() - started < SCAN_SECONDS
-    return problem
-
-
-def test_the_review_s_far_cell_workbook_is_refused_in_under_a_second() -> None:
+def test_the_review_s_far_cell_workbook_is_refused_in_under_a_second(scan: Scan) -> None:
     raw = far_cell("XFD1048576", "a", "b")
     assert len(raw) < 6_000
-    problem = timed_refusal(raw)
+    started = time.process_time()
+    problem = refused(raw, "xlsx")
+    assert time.process_time() - started < 1.0  # the issue's bound; about 0.06 s traced
     assert "empty ones included" in problem.message
+    assert scan.cells <= MAX_CELLS + 16_384 and scan.converted <= 16_384
 
 
-def test_a_row_number_beyond_excel_s_is_refused_for_its_rows() -> None:
+def test_a_row_number_beyond_excel_s_is_refused_for_its_rows(scan: Scan) -> None:
     """openpyxl takes any row number the XML gives; the rows before it are scanned."""
     far = b"9999999"
     change = {b":B1048576": b":B" + far, b'r="1048576"': b'r="' + far + b'"'}
     raw = edited(far_cell("B1048576", "a"), SHEET, change | {b'r="B1048576"': b'r="B' + far + b'"'})
-    problem = timed_refusal(raw)
+    problem = refused(raw, "xlsx")
     assert "rows" in problem.message and "empty ones included" in problem.message
+    assert scan.rows == MAX_RECORDS + 2  # the header, the limit and the row that passes it
+    assert scan.converted <= 2
 
 
-def test_a_far_cell_in_the_last_row_within_the_header_is_scanned_in_under_a_second() -> None:
-    started = time.process_time()
+def test_the_empty_rows_before_a_far_cell_are_not_converted(scan: Scan) -> None:
     table = read_table(far_cell("B1048576", "a", "b"), "xlsx")
-    assert time.process_time() - started < SCAN_SECONDS
     assert table.records == 1
+    assert scan.rows == MAX_RECORDS and scan.converted <= 4
 
 
 def test_empty_rows_count_against_the_record_limit(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -713,21 +743,30 @@ def test_rows_before_the_header_are_counted(monkeypatch: pytest.MonkeyPatch) -> 
     assert "rows" in refused(out.getvalue(), "xlsx").message
 
 
-def test_a_header_of_16384_names_is_read_within_the_bound() -> None:
-    names = [f"c{number}" for number in range(16_384)]
-    workbook = openpyxl.Workbook()
-    sheet = workbook.active
-    assert sheet is not None
-    sheet.append(names)
-    sheet.append(list(range(16_384)))
-    out = io.BytesIO()
-    workbook.save(out)
-    started = time.process_time()
-    table = read_table(out.getvalue(), "xlsx")
-    assert time.process_time() - started < SCAN_SECONDS
+def test_a_header_of_16384_names_is_read(scan: Scan) -> None:
+    names = tuple(f"c{number}" for number in range(16_384))
+    table = read_table(xlsx(names, tuple(range(16_384))), "xlsx")
     assert len(table.columns) == 16_384 and table.records == 1
+    assert scan.converted <= 16_384 + 1
 
 
-def test_a_header_of_16384_names_and_a_far_cell_is_refused_in_under_a_second() -> None:
+def test_a_header_of_16384_names_and_a_far_cell_is_refused_for_its_cells(scan: Scan) -> None:
     names = [f"c{number}" for number in range(16_384)]
-    timed_refusal(far_cell("A1048576", *names))
+    assert "cells" in refused(far_cell("A1048576", *names), "xlsx").message
+    assert scan.cells <= MAX_CELLS + 16_384 and scan.converted <= 1
+
+
+def test_a_header_s_names_are_checked_in_time_that_grows_with_their_number() -> None:
+    """Four times the names take about four times as long; comparing each with every one
+    before it takes sixteen."""
+
+    def seconds(count: int) -> float:
+        names = [f"c{number}" for number in range(count)]
+        taken = []
+        for _ in range(5):
+            started = time.process_time()
+            data_files._header(names)
+            taken.append(time.process_time() - started)
+        return min(taken)
+
+    assert seconds(16_384) < 8 * seconds(4_096)
