@@ -502,7 +502,7 @@ def test_a_real_client_that_stops_reading_gets_1013_when_it_reads_again() -> Non
             serving = asyncio.ensure_future(server.serve(sockets=[sock]))
             try:
                 async with connect(
-                    f"ws://127.0.0.1:{port}/events", max_queue=1, proxy=None
+                    f"ws://127.0.0.1:{port}/events", max_queue=1, proxy=None, compression=None
                 ) as client:
                     await client.send("hello")
                     async with asyncio.timeout(30):
