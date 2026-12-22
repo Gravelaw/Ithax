@@ -1,0 +1,282 @@
+[
+ {
+  "case": "noop python",
+  "bytes": 1,
+  "limit": "none, 300 s",
+  "wall_s": 0.01,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 34.5,
+  "stderr_tail": ""
+ },
+ {
+  "case": "noop python",
+  "bytes": 1,
+  "limit": "2 GiB data, 60 s",
+  "wall_s": 0.01,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 34.8,
+  "stderr_tail": ""
+ },
+ {
+  "case": "import pyarrow only",
+  "bytes": 1,
+  "limit": "none, 300 s",
+  "wall_s": 0.09,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 64.2,
+  "stderr_tail": ""
+ },
+ {
+  "case": "import pyarrow only",
+  "bytes": 1,
+  "limit": "2 GiB data, 60 s",
+  "wall_s": 0.09,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 64.3,
+  "stderr_tail": ""
+ },
+ {
+  "case": "import openpyxl only",
+  "bytes": 1,
+  "limit": "none, 300 s",
+  "wall_s": 0.13,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 42.6,
+  "stderr_tail": ""
+ },
+ {
+  "case": "import openpyxl only",
+  "bytes": 1,
+  "limit": "2 GiB data, 60 s",
+  "wall_s": 0.14,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 42.8,
+  "stderr_tail": ""
+ },
+ {
+  "case": "import pysd only",
+  "bytes": 1,
+  "limit": "none, 300 s",
+  "wall_s": 0.45,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 129.7,
+  "stderr_tail": ""
+ },
+ {
+  "case": "import pysd only",
+  "bytes": 1,
+  "limit": "2 GiB data, 60 s",
+  "wall_s": 0.43,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 129.7,
+  "stderr_tail": ""
+ },
+ {
+  "case": "xlsx honest 1000x2",
+  "bytes": 17617,
+  "limit": "none, 300 s",
+  "wall_s": 0.14,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 44.2,
+  "stderr_tail": ""
+ },
+ {
+  "case": "xlsx honest 1000x2",
+  "bytes": 17617,
+  "limit": "2 GiB data, 60 s",
+  "wall_s": 0.14,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 44.2,
+  "stderr_tail": ""
+ },
+ {
+  "case": "xlsx far cell row 20000",
+  "bytes": 4847,
+  "limit": "none, 300 s",
+  "wall_s": 3.85,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 43.7,
+  "stderr_tail": ""
+ },
+ {
+  "case": "xlsx far cell row 20000",
+  "bytes": 4847,
+  "limit": "2 GiB data, 60 s",
+  "wall_s": 3.87,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 43.8,
+  "stderr_tail": ""
+ },
+ {
+  "case": "xlsx far cell row 100000",
+  "bytes": 4849,
+  "limit": "none, 300 s",
+  "wall_s": 18.42,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 43.7,
+  "stderr_tail": ""
+ },
+ {
+  "case": "xlsx far cell row 100000",
+  "bytes": 4849,
+  "limit": "2 GiB data, 60 s",
+  "wall_s": 17.85,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 43.7,
+  "stderr_tail": ""
+ },
+ {
+  "case": "parquet honest 1000x2",
+  "bytes": 11219,
+  "limit": "none, 300 s",
+  "wall_s": 0.24,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 119.1,
+  "stderr_tail": ""
+ },
+ {
+  "case": "parquet honest 1000x2",
+  "bytes": 11219,
+  "limit": "2 GiB data, 60 s",
+  "wall_s": 0.23,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 119.1,
+  "stderr_tail": ""
+ },
+ {
+  "case": "parquet aborting footer",
+  "bytes": 725,
+  "limit": "none, 300 s",
+  "wall_s": 0.23,
+  "exit": 1,
+  "timed_out": false,
+  "peak_rss_mib": 118.5,
+  "stderr_tail": "OSError: Unencoded byte array data bytes does not support BOOLEAN"
+ },
+ {
+  "case": "parquet aborting footer",
+  "bytes": 725,
+  "limit": "2 GiB data, 60 s",
+  "wall_s": 0.23,
+  "exit": 1,
+  "timed_out": false,
+  "peak_rss_mib": 118.2,
+  "stderr_tail": "OSError: Unencoded byte array data bytes does not support BOOLEAN"
+ },
+ {
+  "case": "parquet 8M repeated rows (zstd) read",
+  "bytes": 74053,
+  "limit": "none, 300 s",
+  "wall_s": 2.62,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 2826.3,
+  "stderr_tail": ""
+ },
+ {
+  "case": "parquet 8M repeated rows (zstd) read",
+  "bytes": 74053,
+  "limit": "2 GiB data, 60 s",
+  "wall_s": 1.5,
+  "exit": 1,
+  "timed_out": false,
+  "peak_rss_mib": 1974.8,
+  "stderr_tail": "MemoryError"
+ },
+ {
+  "case": "parquet 8M repeated rows footer only",
+  "bytes": 74053,
+  "limit": "none, 300 s",
+  "wall_s": 0.08,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 514.9,
+  "stderr_tail": ""
+ },
+ {
+  "case": "parquet 8M repeated rows footer only",
+  "bytes": 74053,
+  "limit": "2 GiB data, 60 s",
+  "wall_s": 0.08,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 515.1,
+  "stderr_tail": ""
+ },
+ {
+  "case": "xmile honest",
+  "bytes": 356,
+  "limit": "none, 300 s",
+  "wall_s": 0.79,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 514.9,
+  "stderr_tail": ""
+ },
+ {
+  "case": "xmile honest",
+  "bytes": 356,
+  "limit": "2 GiB data, 60 s",
+  "wall_s": 0.61,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 515.1,
+  "stderr_tail": ""
+ },
+ {
+  "case": "xmile nested parens 5000",
+  "bytes": 10354,
+  "limit": "none, 300 s",
+  "wall_s": 0.63,
+  "exit": 1,
+  "timed_out": false,
+  "peak_rss_mib": 514.9,
+  "stderr_tail": "RecursionError: maximum recursion depth exceeded"
+ },
+ {
+  "case": "xmile nested parens 5000",
+  "bytes": 10354,
+  "limit": "2 GiB data, 60 s",
+  "wall_s": 0.62,
+  "exit": 1,
+  "timed_out": false,
+  "peak_rss_mib": 515.3,
+  "stderr_tail": "RecursionError: maximum recursion depth exceeded"
+ },
+ {
+  "case": "xmile long sum 200000 terms",
+  "bytes": 400352,
+  "limit": "none, 300 s",
+  "wall_s": 38.14,
+  "exit": 1,
+  "timed_out": false,
+  "peak_rss_mib": 1717.6,
+  "stderr_tail": "RecursionError: maximum recursion depth exceeded during compilation"
+ },
+ {
+  "case": "xmile long sum 200000 terms",
+  "bytes": 400352,
+  "limit": "2 GiB data, 60 s",
+  "wall_s": 37.64,
+  "exit": 1,
+  "timed_out": false,
+  "peak_rss_mib": 1731.0,
+  "stderr_tail": "RecursionError: maximum recursion depth exceeded during compilation"
+ }
+]
