@@ -8,6 +8,7 @@ workflow that runs on a schedule, each long tool (``pytest``, ``mutmut run``) is
 reports a failure also runs when the job was cancelled.
 """
 
+import ast
 import os
 import re
 import subprocess
@@ -229,3 +230,102 @@ def test_outside_the_lane_finds_each_way_of_naming_a_document() -> None:
         "tests/test_c.py: .claude/skills/",
         "tests/test_d.py: AGENTS.md",
     ]
+
+
+def benchmark_key() -> list[str]:
+    """The path patterns whose files the benchmark cache key hashes (#574)."""
+    (listed,) = re.findall(r"BENCHMARK_KEY=.*hashFiles\(([^)]*)\)", CHECKS.read_text("utf-8"))
+    return re.findall(r"'([^']+)'", listed)
+
+
+def hashed(path: str, patterns: list[str]) -> bool:
+    """Whether a pattern matches ``path``: ``**`` crosses folders and ``*`` does not."""
+    for pattern in patterns:
+        parts = re.split(r"(\*\*|\*)", pattern)
+        glob = {"**": ".*", "*": "[^/]*"}
+        if re.fullmatch("".join(glob.get(part, re.escape(part)) for part in parts), path):
+            return True
+    return False
+
+
+def imported(source: str) -> set[str]:
+    """Every module ``source`` may import, at any depth: ``from a import b`` gives a, a.b."""
+    names: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            names.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            names.add(node.module)
+            names.update(f"{node.module}.{alias.name}" for alias in node.names)
+    return names
+
+
+def direct_inputs(name: str, sources: dict[str, str]) -> set[str]:
+    """The files of ``sources`` that ``name`` imports, and, for a test, ``<folder>/x`` for
+    each folder it may read (``... / "examples"``)."""
+    found = set()
+    for module in imported(sources[name]):
+        for base in ("src", "tests", Path(name).parent.as_posix()):
+            stem = f"{base}/{module.replace('.', '/')}"
+            found |= {f"{stem}.py", f"{stem}/__init__.py"} & sources.keys()
+    if name.startswith("tests/"):
+        found |= {f"{folder}/x" for folder in re.findall(r'/ "([a-z_]+)[/"]', sources[name])}
+    return found
+
+
+def unhashed_inputs(root: Path, patterns: list[str]) -> list[str]:
+    """Each input, direct or through imports, of a file that holds a benchmark test and that
+    ``patterns`` leave out: a pull request changing only that input would skip the benchmark
+    (review of PR #660)."""
+    sources = {
+        path.relative_to(root).as_posix(): path.read_text("utf-8")
+        for top in ("src", "tests")
+        for path in (root / top).rglob("*.py")
+    }
+    marked = re.compile(r"^\s*(?:@|pytestmark\b.*)pytest\.mark\.benchmark\b", re.MULTILINE)
+    waiting = [name for name in sorted(sources) if marked.search(sources[name])]
+    assert waiting
+    seen: set[str] = set()
+    while waiting:  # bound: each file is taken once
+        name = waiting.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        if name in sources:
+            waiting += direct_inputs(name, sources)
+    return [
+        name
+        for name in sorted(seen)
+        if not hashed(name, patterns) and (name in sources or (root / name).parent.is_dir())
+    ]
+
+
+def test_the_benchmark_key_hashes_every_input_of_the_benchmarks() -> None:
+    patterns = benchmark_key()
+    assert unhashed_inputs(ROOT, patterns) == []
+    # How the shard is chosen decides whether a benchmark runs at all.
+    assert hashed("scripts/check.sh", patterns)
+
+
+def test_unhashed_inputs_finds_a_package_a_helper_and_a_folder(tmp_path: Path) -> None:
+    files = {
+        "src/ithax/findings/__init__.py": "",
+        "src/ithax/findings/rules.py": "from ithax.model import units\n",
+        "src/ithax/model/__init__.py": "",
+        "src/ithax/model/units.py": "",
+        "examples/a.json": "",
+        "tests/runs/helper.py": "def f():\n    from ithax.findings import rules\n",
+        "tests/runs/test_a.py": (
+            'import helper\nX = ROOT / "examples"\n\n@pytest.mark.benchmark\ndef test_x(): ...\n'
+        ),
+        "tests/runs/test_b.py": 'from absent import x\nY = ROOT / "nowhere"\n',
+    }
+    for name, source in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(source, encoding="utf-8")
+    assert unhashed_inputs(tmp_path, ["src/ithax/model/**", "tests/*.py", "tests/runs/**"]) == [
+        "examples/x",
+        "src/ithax/findings/__init__.py",
+        "src/ithax/findings/rules.py",
+    ]
+    assert unhashed_inputs(tmp_path, ["src/**", "examples/**", "tests/runs/*"]) == []

@@ -28,9 +28,14 @@ more than one worker and cached Rust builds, with no test removed.
   lets files measured in different folders combine.
 - Inside `check.sh`, `ITHAX_CHECK_SH=1` skips the test that reruns `fast.sh --lint`.
 - On a pull request, the statistical shard leaves out the benchmarks when a push to `main`
-  passed them with the same inputs: a GitHub cache entry, keyed on a hash of the top-level
-  modules, `src/ithax/engines`, `runs`, `model`, the SCIP driver, `benchmarks/`, `examples/`,
-  the test folders that hold benchmarks, the top-level tests, `pyproject.toml` and `uv.lock`.
+  passed them with the same inputs: a GitHub cache entry, keyed on a hash of
+  all of `src/`, `benchmarks/`, `examples/`, `templates/`, the test folders that hold
+  benchmarks, the top-level tests, `scripts/check.sh`, `pyproject.toml` and `uv.lock`. #574
+  named only the engine, runs and model code, but a benchmark in `tests/runs/test_sketch.py`
+  also imports `ithax.findings` (review of #660), so all of `src/` is hashed: a change to the
+  service alone reruns the benchmarks, which costs minutes.
+  `tests/test_workflows.py` follows the imports of every benchmark file and fails on an input
+  the key leaves out.
   Every push to `main` runs them all and records the pass. The templates always run. This
   adds no nightly run: every merge to `main` runs everything.
 - The remote target tests answer a host check that passed from a per-worker table after its
@@ -51,8 +56,9 @@ more than one worker and cached Rust builds, with no test removed.
 - Not done here, and left on #574: `sir_agents` on four workers and drawing the agent engine's
   per-step randoms as one array. Both change the agent engine (`src/ithax/engines/agent`), not
   CI, and its run is a memory-gated serial loop; each needs its own PR.
-- A benchmark whose inputs live outside the hashed paths would be skipped on a PR that changes
-  them; `main` still runs it on the merge.
+- The check follows imports and the top-level folders a test names; an input read in another
+  way (an environment variable, a path built from parts) is not seen by it. `main` still runs
+  every benchmark on the merge.
 
 ## Dependencies added
 
