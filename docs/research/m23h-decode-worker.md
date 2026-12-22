@@ -87,15 +87,15 @@ Result files, in `docs/research/m23h-trials/`:
   Parquet import already runs in `parquet_child` under `run_child` (#539). PySD's parser runs
   in the system dynamics adapter's `translate`, also in the driving process.
 - **Memory is the risk for pyarrow; the import's 4 GiB is not a bound for the other reads.**
-  A 74 KB file decodes to 2.8 GiB and a 217 KB file to 2.6 GiB, both under 4 GiB, so the
+  A 74 KB file decodes to 2.8 GiB and a 217 KB file to 2.5 GiB, both under 4 GiB, so the
   memory limit alone lets them through. The import refuses them by `_DecodeBudget` (512 MiB
   decoded), which counts what is actually decoded and so also catches #539's understating
-  footer: its stated sizes change nothing here, the decode is the same 2.6 GiB. A run table
+  footer: its stated sizes change nothing here, the decode is the same 2.5 GiB. A run table
   needs the same: the footer first (0.08 s, 72 MiB for the 8M-row file) for the row count,
   then a decoded-byte budget while reading, under the child's memory limit.
 - **Run-table limits, measured.** A run table read to rows costs about 0.3 KiB of peak RSS a
-  row beyond the first million (432 MiB at 1M rows, 746 MiB at 2M, 1.35 GiB at 4M). The proposed
-  2,000,000 rows keeps a read under 0.75 GiB and 2 s here; 256 MiB of uncompressed size stated
+  row beyond the first million (432 MiB at 1M rows, 746 MiB at 2M, 1.32 GiB at 4M). The proposed
+  2,000,000 rows keeps a read under 0.75 GiB and 2.5 s here; 256 MiB of uncompressed size stated
   in the footer is about 11M rows of three 8-byte columns, so the row limit binds first for run tables and the
   byte limit for wide or text tables.
 - **openpyxl's risk is time, not memory.** The far-cell workbook stays at 44 MiB while its
@@ -126,24 +126,27 @@ Result files, in `docs/research/m23h-trials/`:
   test that no module the service process imports imports `openpyxl`, `pyarrow.parquet` or
   `pysd` outside those children. PySD gets no child of its own: its parse is part of
   `translate`, which runs in the run's child under the run's limits (decision, item 2).
-- **Limits** (named constants; the first two rows are #539's, unchanged):
+- **Limits** (named constants; the first row is #539's, unchanged):
 
   | Kind | Memory (`RLIMIT_DATA`) | Deadline | Counted inside the child |
   |---|---|---|---|
   | Parquet import | 4 GiB | 300 s | `_DecodeBudget`, 512 MiB decoded |
   | `.xlsx` import | 1 GiB | 60 s | scanned rows and cells, empty or not (#562) |
-  | run table, snapshot, remote result | 1 GiB | 30 s | footer first: at most 2,000,000 rows and 256 MiB stated uncompressed (#563), then a 512 MiB decoded-byte budget |
+  | run table, snapshot, remote result | 4 GiB | 60 s | footer first: at most 2,000,000 rows and 256 MiB stated uncompressed (#563), then a 512 MiB decoded-byte budget |
   | `translate` (PySD's parse) | the run's | the run's | before PySD, in Ithax's loader: an expression of at most 1,000 terms (E404) |
 
-  The 1 GiB rows are 2.5 to 7 times what the measured honest work needs (44 MiB for
-  `.xlsx`, 746 MiB for a 2M-row table) and well under the import's 4 GiB, which pyarrow's
-  allocator needs for a 512 MiB decode. The 1,000-term limit is half the largest sum PySD
+  The run-table row takes the import's 4 GiB because its 512 MiB decoded-byte budget needs
+  it: #539 measured a 510 MiB decode at 2.7 GiB resident, so a smaller memory limit would end
+  a wide or text table before the budget refuses it with a message. The `.xlsx` row's 1 GiB is
+  23 times the measured 44 MiB; its risk is time, which the scan count bounds. The 1,000-term limit is half the largest sum PySD
   parsed (2,000 terms, 3 s); a term is a number, a name or a call between operators, counted
   by `sd_expressions.parse`.
 - **Ends, with existing codes only** (decision: no new code). Any end but a complete answer
   within the protocol is one refusal by its caller's own code: E189 for an import, 404 with
-  E185 for a run table, a snapshot or a remote result the service will not read, and E190 for
-  `translate` or `collect` in the run's child. A refusal names the deadline when it was the
+  E185 for a run table, a snapshot or a remote result the service will not read, E189 at the
+  column for a `data` column decoded when a run is created, and E190 for `translate` or
+  `collect` in the run's child, or E192 when that child is stopped at the run's limit
+  (spec 1 "Division of labour"). A refusal names the deadline when it was the
   deadline, and the memory limit only when the child reported it from Python; a native end is
   "cannot be read".
 - **The answer.** As `parquet_child`: one JSON line of plain values (counts, names, kinds, a
