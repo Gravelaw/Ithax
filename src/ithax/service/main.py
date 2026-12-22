@@ -74,6 +74,7 @@ from ithax.service.paths import canonical
 from ithax.service.projects_store import utc_now
 from ithax.service_protocol import (
     LOCAL_ADDRESS,
+    SERVICE_LOCK,
     STARTUP_WAIT_S,
 )
 
@@ -88,10 +89,6 @@ __all__ = [
     "main",
     "raise_again",
 ]
-
-
-#: The lock a running service holds in its configuration folder (AKS-110).
-SERVICE_LOCK = "service.lock"
 
 
 #: How long a stopped service waits for open connections and requests (#158).

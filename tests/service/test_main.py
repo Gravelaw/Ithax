@@ -249,14 +249,13 @@ def test_python_dash_m_ithax_service_runs_as_a_process(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows has no SIGTERM to send to a process")
-@pytest.mark.parametrize(
-    "stop", [signal.SIGTERM, signal.SIGINT, signal.SIGHUP], ids=["SIGTERM", "SIGINT", "SIGHUP"]
-)
-def test_a_service_stopped_by_a_signal_removes_its_file(tmp_path: Path, stop: int) -> None:
+@pytest.mark.parametrize("name", ["SIGTERM", "SIGINT", "SIGHUP"])
+def test_a_service_stopped_by_a_signal_removes_its_file(tmp_path: Path, name: str) -> None:
     """Spec 3 "Discovery": the file is removed when the service exits. uvicorn raises a
     caught signal again once it has shut down, which ended the process before the file was
     removed (M7 "Left"); the service still ends by that signal, so its status says so.
     SIGHUP, which a closed terminal sends, stops it the same way (#337)."""
+    stop = getattr(signal, name)  # by name: Windows has no SIGHUP to import (PR #663)
     config_dir = tmp_path / "config"
     with default_sighup():  # the service is not started under nohup's ignored SIGHUP
         process = subprocess.Popen(

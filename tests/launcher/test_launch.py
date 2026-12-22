@@ -20,6 +20,7 @@ import httpx2
 import pytest
 
 import ithax.launcher.launch as launcher
+from ithax.file_lock import RunLock, is_held, take_lock
 from ithax.launcher.launch import (
     LOG_FILE,
     MAX_LOG_BYTES,
@@ -32,6 +33,7 @@ from ithax.launcher.launch import (
     wait_until_ready,
 )
 from ithax.service.discovery import SERVICE_FILE, ServiceInfo, read_service_file, write_service_file
+from ithax.service_protocol import SERVICE_LOCK
 
 
 def stop(info: ServiceInfo, config_dir: Path) -> None:
@@ -235,6 +237,66 @@ def test_a_log_that_cannot_be_rotated_is_appended_to(
     monkeypatch.setattr(os, "replace", refused)
     rotate_log(log)
     assert log.stat().st_size == MAX_LOG_BYTES + 1
+
+
+def test_a_held_service_lock_leaves_the_log_in_place(tmp_path: Path) -> None:
+    """Finding 1 of the review of PR #663: a service that is starting, or running without
+    answering, writes to this file, so it is not moved from under it."""
+    log = tmp_path / LOG_FILE
+    log.write_bytes(b"x" * (MAX_LOG_BYTES + 1))
+    lock = take_lock(tmp_path / SERVICE_LOCK)
+    try:
+        rotate_log(log)
+    finally:
+        lock.release()
+    assert log.stat().st_size == MAX_LOG_BYTES + 1
+    assert not (tmp_path / PREVIOUS_LOG_FILE).exists()
+    rotate_log(log)
+    assert not log.exists()
+    assert not is_held(tmp_path / SERVICE_LOCK)  # free again for the service
+
+
+def test_a_second_launcher_rotating_at_the_same_moment_keeps_the_old_log(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Finding 1: the other launcher rotates, and its service writes a first line, between
+    this one's look at the size and its rename; the old log must not be replaced by that."""
+    old = b"x" * (MAX_LOG_BYTES + 1)
+    log = tmp_path / LOG_FILE
+    log.write_bytes(old)
+    replace = os.replace
+    others = [True]
+
+    def raced(source: Path, target: Path) -> None:
+        if others:
+            others.clear()
+            rotate_log(log)
+            if not log.exists():
+                log.write_bytes(b"new")
+        replace(source, target)
+
+    monkeypatch.setattr(os, "replace", raced)
+    rotate_log(log)
+    assert (tmp_path / PREVIOUS_LOG_FILE).read_bytes() == old
+
+
+def test_a_log_rotated_while_the_lock_was_awaited_is_not_rotated_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The size is looked at again once the lock is held."""
+    old = b"x" * (MAX_LOG_BYTES + 1)
+    log = tmp_path / LOG_FILE
+    log.write_bytes(old)
+
+    def after_another(path: Path) -> RunLock:
+        log.rename(tmp_path / PREVIOUS_LOG_FILE)
+        log.write_bytes(b"new")
+        return take_lock(path)
+
+    monkeypatch.setattr(launcher, "take_lock", after_another)
+    rotate_log(log)
+    assert log.read_bytes() == b"new"
+    assert (tmp_path / PREVIOUS_LOG_FILE).read_bytes() == old
 
 
 def test_the_launcher_rotates_the_log_before_it_starts_a_service(

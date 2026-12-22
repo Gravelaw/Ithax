@@ -173,12 +173,9 @@ def served_after_restart(tmp_path: Path, run: HeldRun) -> dict[str, Any]:
 # --- a stop signal --------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "number",
-    [signal.SIGTERM, signal.SIGINT, signal.SIGHUP],
-    ids=["SIGTERM", "SIGINT", "SIGHUP"],
-)
-def test_a_service_stopped_by_a_signal_interrupts_its_run(tmp_path: Path, number: int) -> None:
+@pytest.mark.parametrize("name", ["SIGTERM", "SIGINT", "SIGHUP"])
+def test_a_service_stopped_by_a_signal_interrupts_its_run(tmp_path: Path, name: str) -> None:
+    number = getattr(signal, name)  # by name: Windows has no SIGHUP to import (PR #663)
     # Without a run: test_main.py, test_a_service_stopped_by_a_signal_removes_its_file.
     with service(tmp_path) as running:
         run = held_run(running)
