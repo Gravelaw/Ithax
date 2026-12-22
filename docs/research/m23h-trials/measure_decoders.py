@@ -3,7 +3,7 @@
 Run in WSL from the Ithax venv: python docs/research/m23h-trials/measure_decoders.py <out.json> [case ...]
 (docs/research/m23h-decode-worker.md). A case filter reruns only the cases whose name holds it.
 Each case runs `python -I -c <decode>` as a child with the file on stdin and no limits, so the
-numbers show what a decode costs unbounded (then a second pass under a 2 GiB RLIMIT_DATA, 60 s).
+numbers show what a decode costs unbounded (then a second pass under RLIMIT_DATA: 4 GiB and 300 s for Parquet, #539's import limits; 2 GiB and 60 s otherwise).
 """
 
 import io
@@ -85,6 +85,53 @@ def repeated(rows):
     return subprocess.run([sys.executable, "-c", code], capture_output=True, check=True).stdout
 
 
+def built(body):
+    """Bytes a child builds and writes, so this process stays small."""
+    code = (
+        "import io,sys,pyarrow as pa,pyarrow.parquet as pq\nb=io.BytesIO()\n"
+        + body
+        + "\nsys.stdout.buffer.write(b.getvalue())"
+    )
+    return subprocess.run([sys.executable, "-c", code], capture_output=True, check=True).stdout
+
+
+def run_table(rows):
+    # a run table's shape: time, replication, a value
+    return built(
+        f"n={rows}\npq.write_table(pa.table({{'time':pa.array(range(n),pa.float64()),'replication':pa.array([1]*n,pa.int64()),'value':pa.array(range(n),pa.float64())}}),b,compression='zstd')"
+    )
+
+
+def dictionary(rows):
+    # #539's round: one 1 KB string, dictionary-encoded, expanded once per record when read
+    return built(
+        f"pq.write_table(pa.table({{'s':pa.array(['x'*1024]*{rows}).dictionary_encode()}}),b,compression='zstd')"
+    )
+
+
+def varint(value):
+    out = bytearray()
+    while True:
+        byte, value = value & 0x7F, value >> 7
+        out.append(byte | (0x80 if value else 0))
+        if not value:
+            return bytes(out)
+
+
+def understating(raw):
+    # tests/model/test_parquet_child.py: every column chunk's stated uncompressed size made smallest
+    metadata = pq.ParquetFile(io.BytesIO(raw)).metadata
+    length = int.from_bytes(raw[-8:-4], "little")
+    start = len(raw) - 8 - length
+    footer = bytearray(raw[start:-8])
+    for g in range(metadata.num_row_groups):
+        for i in range(metadata.num_columns):
+            encoded = varint(metadata.row_group(g).column(i).total_uncompressed_size * 2)
+            at = footer.find(encoded)
+            footer[at : at + len(encoded)] = b"\x80" * (len(encoded) - 1) + b"\x01"
+    return raw[:start] + bytes(footer) + raw[-8:]
+
+
 XMILE_HEAD = '<?xml version="1.0" encoding="utf-8"?><xmile version="1.0" xmlns="http://docs.oasis-open.org/xmile/ns/XMILE/v1.0"><header><vendor>x</vendor><product version="1">x</product></header><sim_specs><start>0</start><stop>1</stop><dt>1</dt></sim_specs><model><variables>'
 
 
@@ -110,6 +157,14 @@ FILES = {
     "xmile honest": (SD, None),
     "xmile nested parens 5000": (SD, None),
     "xmile long sum 200000 terms": (SD, None),
+    "parquet run table 1M rows read to rows": (PQ, None),
+    "parquet run table 2M rows read to rows": (PQ, None),
+    "parquet run table 4M rows read to rows": (PQ, None),
+    "parquet dictionary 2M x 1 KB string (round)": (PQ, None),
+    "parquet understating footer, dictionary 2M (round)": (PQ, None),
+    "xmile long sum 2000 terms": (SD, None),
+    "xmile long sum 10000 terms": (SD, None),
+    "xmile long sum 50000 terms": (SD, None),
 }
 
 
@@ -127,6 +182,16 @@ def data(name):
         "xmile honest": lambda: xmile("b*2"),
         "xmile nested parens 5000": lambda: xmile("(" * 5000 + "b" + ")" * 5000),
         "xmile long sum 200000 terms": lambda: xmile("+".join(["b"] * 200000)),
+        "parquet run table 1M rows read to rows": lambda: run_table(1_000_000),
+        "parquet run table 2M rows read to rows": lambda: run_table(2_000_000),
+        "parquet run table 4M rows read to rows": lambda: run_table(4_000_000),
+        "parquet dictionary 2M x 1 KB string (round)": lambda: dictionary(2_000_000),
+        "parquet understating footer, dictionary 2M (round)": lambda: understating(
+            dictionary(2_000_000)
+        ),
+        "xmile long sum 2000 terms": lambda: xmile("+".join(["b"] * 2000)),
+        "xmile long sum 10000 terms": lambda: xmile("+".join(["b"] * 10000)),
+        "xmile long sum 50000 terms": lambda: xmile("+".join(["b"] * 50000)),
     }[name]()
 
 
@@ -193,12 +258,14 @@ for name, (code, raw) in FILES.items():
     if only and not any(o in name for o in only):
         continue
     raw = raw if raw is not None else data(name)
-    for limit, wall in ((None, 300), (2 << 30, 60)):
+    # the bounded pass: Parquet at #539's import limits (4 GiB, 300 s), the rest at 2 GiB, 60 s
+    bounded = (4 << 30, 300) if name.startswith("parquet") else (2 << 30, 60)
+    for limit, wall in ((None, 300), bounded):
         el, rc, timed, rss, err = run(code, raw, limit, wall)
         r = {
             "case": name,
             "bytes": len(raw),
-            "limit": "2 GiB data, 60 s" if limit else "none, 300 s",
+            "limit": f"{limit >> 30} GiB data, {wall} s" if limit else "none, 300 s",
             "wall_s": round(el, 2),
             "exit": rc,
             "timed_out": timed,
