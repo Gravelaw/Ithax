@@ -8,7 +8,9 @@ Until the desktop shell exists (M11) this is how the interface reaches the servi
 2. when nothing answers, also when the file is left from a service that has gone, start
    ``python -m ithax.service`` detached from the launcher (a new session on Linux and macOS,
    a new process group without a console on Windows), its output appended to
-   ``service.log`` in the configuration folder;
+   ``service.log`` in the configuration folder. A ``service.log`` larger than
+   ``MAX_LOG_BYTES`` is first renamed ``service.log.1``, replacing an earlier one
+   (``rotate_log``; #571), so the two hold little more than twice the limit;
 3. wait up to ``READY_WAIT_S`` for ``service.json`` to name a service that answers;
 4. open ``http://127.0.0.1:<port>/v1/ui/#token=<token>`` in the default browser, or with
    ``--print-url`` print it, for scripts and tests.
@@ -22,6 +24,8 @@ never sends to the service (``ui/src/api/token.ts``).
 from __future__ import annotations
 
 import argparse
+import contextlib
+import os
 import subprocess
 import sys
 import time
@@ -40,10 +44,13 @@ from ithax.service_protocol import (
 
 __all__ = [
     "LOG_FILE",
+    "MAX_LOG_BYTES",
+    "PREVIOUS_LOG_FILE",
     "READY_WAIT_S",
     "detach_options",
     "interface_url",
     "main",
+    "rotate_log",
     "running_service",
     "service_command",
     "start_service",
@@ -52,6 +59,10 @@ __all__ = [
 
 #: The service's output, appended, in the configuration folder.
 LOG_FILE = "service.log"
+#: The log before the last rotation, beside ``LOG_FILE``.
+PREVIOUS_LOG_FILE = LOG_FILE + ".1"
+#: The size past which a start rotates the log (spec 3 "Launcher"; proposed).
+MAX_LOG_BYTES = 8 * 2**20
 
 #: How long the launcher waits for a service it started to answer: six times spec 3's
 #: proposed "ready within 5 seconds", for a slow first start on the low tier.
@@ -102,6 +113,16 @@ def detach_options(platform: str) -> dict[str, Any]:
 #: reports as a ``ResourceWarning`` ("subprocess ... is still running"); the service is
 #: reaped by whoever outlives this process (#99, retrospective P20).
 DETACHED: list[subprocess.Popen[bytes]] = []
+
+
+def rotate_log(log: Path) -> None:
+    """Rename ``log`` to ``PREVIOUS_LOG_FILE`` beside it, replacing an earlier one, when it
+    is larger than ``MAX_LOG_BYTES``. A log that cannot be looked at or moved is kept and
+    appended to: rotation never stops a service from starting."""
+    with contextlib.suppress(OSError):
+        if log.stat().st_size > MAX_LOG_BYTES:
+            # A move of the file as it is, not a write: nothing to flush.
+            os.replace(log, log.with_name(PREVIOUS_LOG_FILE))  # noqa: TID251
 
 
 def start_service(command: Sequence[str], log: Path) -> subprocess.Popen[bytes]:
@@ -178,6 +199,7 @@ def main(
     if info is None:
         config_dir.mkdir(parents=True, exist_ok=True)
         log = config_dir / LOG_FILE
+        rotate_log(log)
         command = service_command(
             config_dir,
             None if arguments.data_dir is None else canonical(arguments.data_dir),

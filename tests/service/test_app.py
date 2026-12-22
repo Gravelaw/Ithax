@@ -5,6 +5,10 @@ this checks the routes AKS-110 to AKS-113 and AKS-119 add and that FastAPI adds 
 own.
 """
 
+import subprocess
+import sys
+from pathlib import Path
+
 from fastapi import FastAPI
 from starlette.websockets import WebSocket
 
@@ -110,3 +114,24 @@ def test_two_apps_do_not_share_state(config: ServiceConfig, tmp_path: object) ->
     second = create_app(config)
     assert first.state.service is not second.state.service
     assert first.title == "Ithax engine service"
+
+
+def test_building_the_service_does_not_import_scipy_stats(tmp_path: Path) -> None:
+    """#571: the service's own modules import scipy.stats where a fit or an estimate runs,
+    not at every start. The installed adapters are left out: Pyomo imports scipy.stats
+    when it loads, until an adapter can declare its capabilities without its engine."""
+    code = (
+        "import sys\n"
+        "from pathlib import Path\n"
+        "from ithax.service.app import create_app\n"
+        "from ithax.service.config import ServiceConfig\n"
+        f"root = Path({str(tmp_path)!r})\n"
+        "config = ServiceConfig(config_dir=root / 'c', data_dir=root / 'd', port=1, token='t',"
+        " adapters={})\n"
+        "create_app(config)\n"
+        "print('scipy.stats' in sys.modules)\n"
+    )
+    found = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=120
+    )
+    assert found.stdout.strip() == "False"

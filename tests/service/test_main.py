@@ -39,6 +39,7 @@ from ithax.service.main import (
     main,
     raise_again,
 )
+from signals import default_sighup
 
 
 def wait_for(condition: object, timeout_s: float = 20.0) -> None:
@@ -248,26 +249,30 @@ def test_python_dash_m_ithax_service_runs_as_a_process(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows has no SIGTERM to send to a process")
-@pytest.mark.parametrize("stop", [signal.SIGTERM, signal.SIGINT], ids=["SIGTERM", "SIGINT"])
+@pytest.mark.parametrize(
+    "stop", [signal.SIGTERM, signal.SIGINT, signal.SIGHUP], ids=["SIGTERM", "SIGINT", "SIGHUP"]
+)
 def test_a_service_stopped_by_a_signal_removes_its_file(tmp_path: Path, stop: int) -> None:
     """Spec 3 "Discovery": the file is removed when the service exits. uvicorn raises a
     caught signal again once it has shut down, which ended the process before the file was
-    removed (M7 "Left"); the service still ends by that signal, so its status says so."""
+    removed (M7 "Left"); the service still ends by that signal, so its status says so.
+    SIGHUP, which a closed terminal sends, stops it the same way (#337)."""
     config_dir = tmp_path / "config"
-    process = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "ithax.service",
-            "--config-dir",
-            str(config_dir),
-            "--data-dir",
-            str(tmp_path / "data"),
-        ],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
+    with default_sighup():  # the service is not started under nohup's ignored SIGHUP
+        process = subprocess.Popen(
+            [
+                sys.executable,
+                "-m",
+                "ithax.service",
+                "--config-dir",
+                str(config_dir),
+                "--data-dir",
+                str(tmp_path / "data"),
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
     try:
         wait_for(lambda: read_service_file(config_dir) is not None or process.poll() is not None)
         info = read_service_file(config_dir)
@@ -293,6 +298,37 @@ def test_the_server_keeps_a_caught_signal_for_main(monkeypatch: pytest.MonkeyPat
         server.handle_exit(signal.SIGTERM, None)
     assert server.caught_signals == [signal.SIGTERM]
     assert server.should_exit
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no SIGHUP")
+def test_the_server_takes_sighup_over_while_serving_and_gives_it_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#337: SIGHUP is caught as SIGTERM is, and kept for ``main``; the handler before
+    serving is put back after, so ``raise_again`` ends the process by SIGHUP."""
+    monkeypatch.setattr(faulthandler, "dump_traceback_later", lambda *args, **options: None)
+    server = SignalServer(uvicorn.Config(app=lambda: None))
+    with default_sighup():
+        with server.capture_signals():
+            assert signal.getsignal(signal.SIGHUP) == server.handle_exit
+            server.handle_exit(signal.SIGHUP, None)
+        assert signal.getsignal(signal.SIGHUP) == signal.SIG_DFL
+    assert server.caught_signals == [signal.SIGHUP]
+    assert server.should_exit
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no SIGHUP")
+def test_an_ignored_sighup_stays_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A service started under ``nohup`` was asked to outlive its terminal: SIGHUP stays
+    ignored while it serves."""
+    server = SignalServer(uvicorn.Config(app=lambda: None))
+    previous = signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    try:
+        with server.capture_signals():
+            assert signal.getsignal(signal.SIGHUP) == signal.SIG_IGN
+    finally:
+        signal.signal(signal.SIGHUP, previous)
+    assert server.caught_signals == []
 
 
 def test_main_raises_a_caught_signal_again_after_cleaning_up(

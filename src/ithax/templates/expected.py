@@ -22,8 +22,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from scipy.stats import t
-
 from ithax.strict_json import real_in
 
 __all__ = [
@@ -240,6 +238,9 @@ def judge(row: ExpectedRow, estimates: Mapping[str, Estimate]) -> Judgement:
         return Judgement(row, four_figures(mean) == four_figures(row.value), mean, None)
     if estimate.half_width is None or estimate.confidence is None or estimate.n < 2:
         return Judgement(row, False, mean, None, "the run gives no standard error")
+    # Imported where it is used: scipy.stats costs every service start otherwise (#571).
+    from scipy.stats import t
+
     quantile = float(t.ppf(1 - (1 - estimate.confidence) / 2, estimate.n - 1))
     se = estimate.half_width / quantile
     return Judgement(row, abs(mean - row.value) <= SE_LIMIT * se, mean, se)

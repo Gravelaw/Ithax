@@ -13,11 +13,12 @@ when given, and otherwise ``idle_timeout_minutes`` in ``settings.json``, read on
 start (default 30; a value that cannot be used is logged as W220 and the default used;
 spec 3 "Lifetime", owner decision B5, AKS-141).
 
-A signal that stops the service (``SIGTERM``, ``SIGINT``) is caught by uvicorn, which shuts
-down gracefully and then raises the signal again; raised there, it ended the process before
-``service.json`` was removed (M7 "Left"). ``SignalServer`` keeps the caught signals instead,
-and ``main`` raises them again once the file is removed and the lock released, so the exit
-status still says how the service was stopped (AKS-119).
+A signal that stops the service (``SIGTERM``, ``SIGINT``, and ``SIGHUP`` unless it is
+ignored, #337) is caught by uvicorn, which shuts down gracefully and then raises the signal
+again; raised there, it ended the process before ``service.json`` was removed (M7 "Left").
+``SignalServer`` keeps the caught signals instead, and ``main`` raises them again once the
+file is removed and the lock released, so the exit status still says how the service was
+stopped (AKS-119).
 
 The graceful shutdown is bounded (#158): uvicorn waits at most ``GRACEFUL_SHUTDOWN_S`` for
 open connections and requests, then cancels them and logs how many, so no client keeps a
@@ -42,6 +43,7 @@ import os
 import signal
 import socket
 import sys
+import threading
 import time
 from collections.abc import Iterator, Sequence
 from pathlib import Path
@@ -119,13 +121,33 @@ class SignalServer(uvicorn.Server):
 
     @contextlib.contextmanager
     def capture_signals(self) -> Iterator[None]:
-        with super().capture_signals():
+        with super().capture_signals(), self._capture_sighup():
             try:
                 yield
             finally:
                 # uvicorn raises what it captured once this block ends; take it over.
                 self.caught_signals.extend(self._captured_signals)
                 self._captured_signals.clear()
+
+    @contextlib.contextmanager
+    def _capture_sighup(self) -> Iterator[None]:
+        """SIGHUP, which uvicorn does not handle, handled as SIGTERM is while serving (#337);
+        its handler before is put back after. Left as it is off the main thread, where no
+        handler can be set, on a system without it, and when it is ignored (``nohup``: the
+        service was asked to outlive its terminal)."""
+        sighup = getattr(signal, "SIGHUP", None)
+        if (
+            sighup is None
+            or threading.current_thread() is not threading.main_thread()
+            or signal.getsignal(sighup) == signal.SIG_IGN
+        ):
+            yield
+            return
+        previous = signal.signal(sighup, self.handle_exit)
+        try:
+            yield
+        finally:
+            signal.signal(sighup, previous)
 
 
 def raise_again(signals: Sequence[int]) -> None:
