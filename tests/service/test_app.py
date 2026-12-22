@@ -116,10 +116,9 @@ def test_two_apps_do_not_share_state(config: ServiceConfig, tmp_path: object) ->
     assert first.title == "Ithax engine service"
 
 
-def test_building_the_service_does_not_import_scipy_stats(tmp_path: Path) -> None:
-    """#571: the service's own modules import scipy.stats where a fit or an estimate runs,
-    not at every start. The installed adapters are left out: Pyomo imports scipy.stats
-    when it loads, until an adapter can declare its capabilities without its engine."""
+def test_building_the_service_does_not_import_the_fit(tmp_path: Path) -> None:
+    """#571: the fit, and the scipy.stats it needs, is imported where a fit runs, not at
+    every start. Other layers still import scipy.stats as they load (#658)."""
     code = (
         "import sys\n"
         "from pathlib import Path\n"
@@ -129,7 +128,7 @@ def test_building_the_service_does_not_import_scipy_stats(tmp_path: Path) -> Non
         "config = ServiceConfig(config_dir=root / 'c', data_dir=root / 'd', port=1, token='t',"
         " adapters={})\n"
         "create_app(config)\n"
-        "print('scipy.stats' in sys.modules)\n"
+        "print('ithax.model.fit' in sys.modules)\n"
     )
     found = subprocess.run(
         [sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=120

@@ -26,6 +26,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from scipy.stats import t
+
 from ithax.engines.adapter import Table
 
 __all__ = [
@@ -44,9 +46,6 @@ def t_quantile(confidence: float, n: int) -> float:
     from ``scipy.stats.t.ppf``. ``n`` below 2 raises ``ValueError``."""
     if n < 2:
         raise ValueError(f"{n} values; a t quantile needs 2")
-    # Imported where it is used: scipy.stats costs every service start otherwise (#571).
-    from scipy.stats import t
-
     return float(t.ppf(1 - (1 - confidence) / 2, n - 1))
 
 

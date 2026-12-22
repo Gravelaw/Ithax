@@ -406,8 +406,8 @@ class DataStore:
             if values.kind == "unreadable":  # the bytes read as imported: a changed reader
                 raise changed
             raise _unusable("/column", _sentence(values.message), values.hint)
-        # Imported here, where the fit runs: scipy.stats costs every service start half a
-        # second otherwise (#571).
+        # Imported where the fit runs, so this module does not bring scipy.stats into every
+        # service start (#571; the other layers' imports of it are #658).
         from ithax.model.fit import SCORE, fit_column, histogram
 
         candidates = fit_column(values, declared.unit)
