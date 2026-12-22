@@ -8,22 +8,28 @@ the file name is checked by ``file_name_problem``.
 """
 
 import io
+import re
 import time
 import zipfile
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from datetime import datetime
 
 import numpy
 import openpyxl
 import pytest
+from openpyxl.chart import BarChart
 from openpyxl.worksheet._read_only import ReadOnlyWorksheet
+from openpyxl.xml.constants import SHARED_STRINGS, SHEET_MAIN_NS
 
 from ithax.model import data_files
 from ithax.model.data_files import (
     MAX_CELLS,
     MAX_NAME_BYTES,
     MAX_RECORDS,
+    PREVIEW_CELLS,
+    PREVIEW_CHARACTERS,
     PREVIEW_RECORDS,
+    PREVIEW_TEXT_BYTES,
     Cell,
     UnknownSheet,
     UnreadableData,
@@ -326,6 +332,7 @@ def edited(raw: bytes, member: str, change: dict[bytes, bytes]) -> bytes:
 
 
 SHEET = "xl/worksheets/sheet1.xml"
+RELATIONSHIPS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 
 
 @pytest.mark.parametrize(
@@ -770,3 +777,115 @@ def test_a_header_s_names_are_checked_in_time_that_grows_with_their_number() -> 
         return min(taken)
 
     assert seconds(16_384) < 8 * seconds(4_096)
+
+
+def shared_string(text: str, *rows: int) -> bytes:
+    """A workbook whose header names ``rows[0]`` columns and whose later rows have the given
+    numbers of cells, every one the one shared string ``text`` (review of PR #661)."""
+    header = "".join(f'<c t="inlineStr"><is><t>c{n}</t></is></c>' for n in range(rows[0]))
+    cells = "".join("<row>" + '<c t="s"><v>0</v></c>' * count + "</row>" for count in rows[1:])
+    data = f"<sheetData><row>{header}</row>{cells}</sheetData>".encode()
+    raw = replaced(xlsx(("a",)), SHEET, rb"<dimension [^>]*>", b"")
+    raw = replaced(raw, SHEET, rb"<sheetData>.*</sheetData>", data)
+    part = f'<Override PartName="/xl/sharedStrings.xml" ContentType="{SHARED_STRINGS}"/></Types>'
+    raw = replaced(raw, "[Content_Types].xml", rb"</Types>$", part.encode())
+    out = io.BytesIO(raw)
+    with zipfile.ZipFile(out, "a", zipfile.ZIP_DEFLATED) as archive:
+        strings = f'<sst xmlns="{SHEET_MAIN_NS}"><si><t>{text}</t></si></sst>'
+        archive.writestr("xl/sharedStrings.xml", strings)
+    return out.getvalue()
+
+
+def replaced(raw: bytes, member: str, pattern: bytes, new: bytes) -> bytes:
+    source = zipfile.ZipFile(io.BytesIO(raw))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as target:
+        for name in source.namelist():
+            data = source.read(name)
+            if name == member:
+                data, count = re.subn(pattern, lambda _: new, data.strip(), flags=re.DOTALL)
+                assert count == 1
+            target.writestr(name, data)
+    return out.getvalue()
+
+
+def test_a_cell_s_text_is_at_most_excel_s_length(scan: Scan) -> None:
+    longest = shared_string("x" * 32_767, 1, 1)
+    assert read_table(longest, "xlsx").columns[0].type == "text"
+    scan.converted = 0
+    problem = refused(shared_string("9" * 200_000 + "x", 1, *[1] * 200), "xlsx")
+    assert "32767 characters" in problem.message
+    assert scan.converted == 1  # the header's: refused before the text is matched
+
+
+def test_a_shared_string_counts_for_every_cell_that_names_it(
+    monkeypatch: pytest.MonkeyPatch, scan: Scan
+) -> None:
+    """A file holds the string once, so neither its size nor its cells bound the work."""
+    raw = shared_string("x" * 10_000, 1, *[1] * 100)
+    assert data_files._unpacked_size(raw) < 100_000
+    assert read_table(raw, "xlsx").records == 100
+    monkeypatch.setattr(data_files, "MAX_UNPACKED_BYTES", 100_000)
+    scan.converted = 0
+    assert "characters of text" in refused(raw, "xlsx").message
+    assert scan.converted <= 10
+
+
+def test_a_workbook_s_preview_is_cut_as_a_parquet_file_s() -> None:
+    preview = read_table(shared_string("y" * 32_767, 100, *[100] * 10), "xlsx").preview
+    assert len(preview) == PREVIEW_RECORDS
+    assert preview[0][0] == "y" * (PREVIEW_CHARACTERS - 1) + "…"
+    full = read_table(shared_string("y" * 32_767, 1000, *[1000] * 10), "xlsx").preview
+    assert sum(len(str(cell)) for row in full for cell in row) <= PREVIEW_TEXT_BYTES
+    wide = read_table(shared_string("y", 16_384, *[16_384] * 10), "xlsx").preview
+    assert len(wide) == PREVIEW_CELLS // 16_384
+
+
+def test_a_text_that_is_nearly_a_number_is_matched_without_backtracking() -> None:
+    """Going back through the digits took 49 ns a character, and a workbook may hold 512
+    million (review of PR #661); one pass over them takes about as long as a plain scan."""
+    text = "9" * 1_000_000 + "x"
+
+    def seconds(match: Callable[[], object]) -> float:
+        taken = []
+        for _ in range(5):
+            started = time.process_time()
+            assert match()
+            taken.append(time.process_time() - started)
+        return min(taken)
+
+    scan = seconds(lambda: re.fullmatch("[0-9]*x", text))
+    assert seconds(lambda: data_files._text_cell(text) == text) < 10 * scan
+
+
+def many_sheets(count: int) -> bytes:
+    """A workbook of ``count`` sheets that are all one part of the file."""
+    sheets = "".join(f'<sheet name="s{n}" sheetId="{n}" r:id="rId1"/>' for n in range(1, count + 1))
+    names = f'<sheets xmlns:r="{RELATIONSHIPS}">{sheets}</sheets>'
+    return replaced(xlsx(("a",), (1,)), "xl/workbook.xml", rb"<sheets>.*</sheets>", names.encode())
+
+
+def test_worksheets_that_share_one_part_are_refused_before_one_is_parsed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """openpyxl parses a sheet's part to find its size as it opens the workbook, once for each
+    sheet that names it: 100 sheets of one 830 KB part took 28.7 s (review of PR #661)."""
+    assert read_table(many_sheets(1), "xlsx").records == 1
+    sizes: list[object] = []
+    monkeypatch.setattr(ReadOnlyWorksheet, "_get_size", sizes.append)
+    assert "same part" in refused(many_sheets(2), "xlsx").message
+    assert not sizes
+
+
+def test_a_workbook_with_a_chart_sheet_is_read_without_its_charts() -> None:
+    workbook = openpyxl.Workbook()
+    chart = workbook.create_chartsheet("Chart", 0)
+    chart.add_chart(BarChart())
+    sheet = workbook["Sheet"]
+    sheet.append(["a"])
+    sheet.append([1])
+    sheet.print_area = "A1:A2"
+    out = io.BytesIO()
+    workbook.save(out)
+    table = read_table(out.getvalue(), "xlsx")
+    assert table.sheets == ("Sheet",) and table.records == 1

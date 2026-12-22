@@ -28,7 +28,9 @@ The rules, in brief (spec 3 has them in full):
 - **Records**: a row whose cells are all empty is skipped; a shorter row has empty cells
   at its end; a non-empty cell beyond the header is refused. At most ``MAX_RECORDS``
   records and ``MAX_CELLS`` cells; in a workbook the same limits bound the rows and cells
-  scanned, empty ones included (#562).
+  the reader hands over, empty ones included, a cell holds at most ``MAX_CELL_TEXT``
+  characters, and the cells' text, a shared string once for every cell that names it, at
+  most ``MAX_UNPACKED_BYTES`` characters (#562).
 - **Cells**: a number is finite (in a CSV, text in spec 1's number grammar once stripped,
   the same in an Excel text cell); empty is empty or only spaces; anything else is text,
   an Excel date written in ISO 8601 and a boolean as ``TRUE`` or ``FALSE``.
@@ -78,6 +80,7 @@ __all__ = [
     "Table",
     "UnknownSheet",
     "UnreadableData",
+    "cut_preview",
     "decode_text",
     "file_format",
     "file_name_problem",
@@ -103,6 +106,8 @@ MAX_UNPACKED_BYTES = 512 * 2**20
 #: The most records (rows after the header) and cells a file may hold.
 MAX_RECORDS = 1_048_576
 MAX_CELLS = 10_000_000
+#: The most characters a workbook's cell may hold: Excel's own limit.
+MAX_CELL_TEXT = 32_767
 #: The longest file name and column name.
 MAX_NAME_LENGTH = 100
 #: The most UTF-8 bytes a file name may take: a file system takes 255, and a name leaves
@@ -113,7 +118,9 @@ MAX_COLUMN_NAME = 200
 PREVIEW_RECORDS = 10
 
 # Spec 1's number grammar (the JSON number), as in a quantity.
-_NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
+# Possessive (``*+``, ``++``): a long text of digits that is no number is given up at once, not
+# after going back through every digit (#562).
+_NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*+)(?:\.[0-9]++)?(?:[eE][+-]?[0-9]++)?")
 # Besides letters, marks and numbers of any script, the characters a file name may hold (#260).
 _NAME_MARKS = frozenset(" ._-")
 # The Unicode categories a name's own characters come from: letters, marks, numbers.
@@ -494,6 +501,37 @@ def _csv_rows(reader: Iterable[list[str]]) -> Iterator[list[str]]:
         yield row
 
 
+#: A Parquet file's or a workbook's preview, small whatever the file holds (fourth and
+#: fifth reviews of PR #539): at most ``PREVIEW_CELLS`` cells (fewer records for a wide
+#: file), each text cut to ``PREVIEW_CHARACTERS`` characters, or fewer so that its text
+#: takes at most ``PREVIEW_TEXT_BYTES``.
+PREVIEW_CELLS = 100_000
+PREVIEW_CHARACTERS = 200
+PREVIEW_TEXT_BYTES = 8 * 2**20
+#: The most a character of a preview cell takes in the line: a control character's JSON
+#: escape, ``\uXXXX`` (sixth review of PR #539; four bytes of UTF-8 otherwise).
+_CHARACTER_BYTES = 6
+
+
+def _cut(cell: Cell, characters: int) -> Cell:
+    """A preview cell, its text cut to ``characters`` characters (the last one "…")."""
+    if isinstance(cell, str) and len(cell) > characters:
+        return cell[: characters - 1] + "…"
+    return cell
+
+
+def cut_preview(rows: Sequence[Sequence[Cell]], room: int) -> list[list[Cell]]:
+    """``rows`` with their text cut so that it takes at most ``room`` bytes of JSON, or no
+    records when there is no room for a character a cell."""
+    texts = sum(isinstance(cell, str) for row in rows for cell in row)
+    if room < 0 or not texts:
+        return [list(row) for row in rows] if room >= 0 else []
+    characters = min(PREVIEW_CHARACTERS, room // (_CHARACTER_BYTES * texts))
+    if characters < 1:
+        return []
+    return [[_cut(cell, characters) for cell in row] for row in rows]
+
+
 # --- Excel -------------------------------------------------------------------------------
 
 
@@ -516,10 +554,28 @@ class _Workbook(Protocol):
 
 
 def _open_workbook(raw: bytes) -> _Workbook:
-    """The workbook in ``raw``, opened read-only with saved values (openpyxl)."""
-    import openpyxl  # imported here: only an Excel import needs it
+    """The workbook in ``raw``, opened read-only with saved values (openpyxl). Opening parses
+    each worksheet's part up to its size, so worksheets that share a part are refused before
+    one is parsed; chart sheets and links to other workbooks, which an import does not use
+    and which can repeat a part the same way, are left unread (review of PR #661)."""
+    from openpyxl.reader.excel import ExcelReader  # imported here: only an Excel import needs it
 
-    workbook: _Workbook = openpyxl.load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
+    reader = ExcelReader(io.BytesIO(raw), read_only=True, data_only=True, keep_links=False)
+    read_worksheets = reader.read_worksheets
+
+    def read_distinct_worksheets() -> None:
+        parts = [part.target for _, part in reader.parser.find_sheets()]
+        if len(set(parts)) != len(parts):
+            raise UnreadableData(
+                "Two worksheets of the workbook are the same part of the file.",
+                "Open it in Excel and save it again, or save the sheet as CSV UTF-8.",
+            )
+        read_worksheets()
+
+    reader.read_worksheets = read_distinct_worksheets
+    reader.read_chartsheet = lambda sheet, part: None
+    reader.read()
+    workbook: _Workbook = reader.wb
     return workbook
 
 
@@ -643,20 +699,41 @@ def _overscanned(rows: bool) -> UnreadableData:
     )
 
 
-def _excel_row(row: Sequence[object], width: int) -> list[Cell]:
-    """The cells of ``row`` under the header's ``width`` columns, converted; beyond them only
-    the first that holds a value, so ``_Builder.add`` refuses the row for it, while empty
-    ones (a styled cell far right) are passed over unconverted (#562)."""
-    cells = [_excel_cell(cell) for cell in row[:width]]
-    beyond = row[width:]
-    if beyond.count(None) != len(beyond):
-        value = next(
-            (cell for cell in map(_excel_cell, beyond) if cell is not None),
-            None,
-        )
-        if value is not None:
-            cells += [None] * (width - len(cells)) + [value]
-    return cells
+class _Cells:
+    """Converts a workbook's cells, its text counted before it is looked at: the file holds a
+    shared string once, however many cells name it (review of PR #661)."""
+
+    def __init__(self) -> None:
+        self.characters = 0
+
+    def cell(self, value: object) -> Cell:
+        if isinstance(value, str):
+            self.characters += len(value)
+            if len(value) > MAX_CELL_TEXT:
+                raise UnreadableData(
+                    f"A cell holds more than {MAX_CELL_TEXT} characters, the most Excel takes.",
+                    "Shorten the text, or import only the columns the model needs.",
+                )
+            if self.characters > MAX_UNPACKED_BYTES:
+                raise UnreadableData(
+                    f"The cells hold more than {MAX_UNPACKED_BYTES} characters of text.",
+                    "Import a smaller workbook, such as one sheet with only the columns the "
+                    "model needs.",
+                )
+        return _excel_cell(value)
+
+    def row(self, row: Sequence[object], width: int) -> list[Cell]:
+        """The cells of ``row`` under the header's ``width`` columns; beyond them only the
+        first that holds a value, so ``_Builder.add`` refuses the row for it, while empty
+        ones (a styled cell far right) are passed over unconverted (#562)."""
+        cells = [self.cell(cell) for cell in row[:width]]
+        beyond = row[width:]
+        if beyond.count(None) != len(beyond):
+            held = (cell for cell in map(self.cell, beyond) if cell is not None)
+            value = next(held, None)
+            if value is not None:
+                cells += [None] * (width - len(cells)) + [value]
+        return cells
 
 
 def _read_xlsx(raw: bytes, name: str | None = None) -> Table:
@@ -667,6 +744,8 @@ def _read_xlsx(raw: bytes, name: str | None = None) -> Table:
         )
     try:
         workbook = _open_workbook(raw)
+    except UnreadableData:
+        raise
     except Exception:  # openpyxl raises many kinds on untrusted bytes (research note)
         _log.info("An Excel file could not be opened.", exc_info=True)
         raise _unopenable() from None
@@ -676,15 +755,18 @@ def _read_xlsx(raw: bytes, name: str | None = None) -> Table:
         _, header = next(rows, (0, None))
         if header is None:
             raise _no_header()
+        texts = _Cells()
         cells = list(header)
-        while cells and _excel_cell(cells[-1]) is None:
+        while cells and texts.cell(cells[-1]) is None:
             cells.pop()
         builder = _Builder(_header(cells))
         width = len(builder.names)
         for line, row in rows:
-            builder.add(_excel_row(row, width), line)
+            builder.add(texts.row(row, width), line)
         table = builder.table("xlsx", str(sheet.title))
-        return dataclasses.replace(table, sheets=_titles(workbook))
+        kept = cut_preview(table.preview[: PREVIEW_CELLS // width], PREVIEW_TEXT_BYTES)
+        preview = tuple(tuple(row) for row in kept)
+        return dataclasses.replace(table, sheets=_titles(workbook), preview=preview)
     except UnreadableData as refused:
         raise _with_sheets(refused, workbook) from None
     except Exception:  # an exception while the rows are read (research note)
@@ -753,13 +835,6 @@ OUT_OF_MEMORY: tuple[type[BaseException], ...] = (MemoryError, pa.ArrowMemoryErr
 #: are measured in `docs/decisions/2026-12-15-parquet-in-a-child-process.md`.
 PARQUET_MEMORY_BYTES = 4 * 2**30
 PARQUET_SECONDS = 300.0
-#: The child's preview, so its answer's line is small whatever the file holds (fourth and
-#: fifth reviews of PR #539): at most ``PREVIEW_CELLS`` cells (fewer records for a wide
-#: file), each text cut to ``PREVIEW_CHARACTERS`` characters, or fewer so that its text
-#: takes at most ``PREVIEW_TEXT_BYTES``.
-PREVIEW_CELLS = 100_000
-PREVIEW_CHARACTERS = 200
-PREVIEW_TEXT_BYTES = 8 * 2**20
 #: The most the child's JSON line may take: names, types and the cut preview.
 ANSWER_LINE_BYTES = 16 * 2**20
 
