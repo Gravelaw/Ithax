@@ -8,6 +8,7 @@ the file name is checked by ``file_name_problem``.
 """
 
 import io
+import time
 import zipfile
 from datetime import datetime
 
@@ -624,3 +625,109 @@ def test_a_damaged_first_worksheet_names_the_others() -> None:
     assert caught.value.sheets == ("Arrivals", "Repairs")
     assert "'Arrivals', 'Repairs'" in caught.value.message
     assert read_table(raw, "xlsx", sheet="Repairs").records == 3
+
+
+# --- what an .xlsx scan costs (#562; spec 3 "Service rules", What an input may cost) -------
+
+#: The issue's bound for reading or refusing a hostile workbook, in processor seconds: the
+#: issue counts processor time, and wall time grows with a parallel run's load (#562).
+SCAN_SECONDS = 1.0
+
+
+def far_cell(cell: str, *header: object) -> bytes:
+    """A workbook of ``header`` and one value at ``cell``: openpyxl's reader hands over a
+    full-width empty row for every row before it (the review's 4.9 KB file, #562)."""
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    assert sheet is not None
+    sheet.append(list(header))
+    sheet[cell] = 1
+    out = io.BytesIO()
+    workbook.save(out)
+    return out.getvalue()
+
+
+def timed_refusal(raw: bytes) -> UnreadableData:
+    started = time.process_time()
+    problem = refused(raw, "xlsx")
+    assert time.process_time() - started < SCAN_SECONDS
+    return problem
+
+
+def test_the_review_s_far_cell_workbook_is_refused_in_under_a_second() -> None:
+    raw = far_cell("XFD1048576", "a", "b")
+    assert len(raw) < 6_000
+    problem = timed_refusal(raw)
+    assert "empty ones included" in problem.message
+
+
+def test_a_row_number_beyond_excel_s_is_refused_for_its_rows() -> None:
+    """openpyxl takes any row number the XML gives; the rows before it are scanned."""
+    far = b"9999999"
+    change = {b":B1048576": b":B" + far, b'r="1048576"': b'r="' + far + b'"'}
+    raw = edited(far_cell("B1048576", "a"), SHEET, change | {b'r="B1048576"': b'r="B' + far + b'"'})
+    problem = timed_refusal(raw)
+    assert "rows" in problem.message and "empty ones included" in problem.message
+
+
+def test_a_far_cell_in_the_last_row_within_the_header_is_scanned_in_under_a_second() -> None:
+    started = time.process_time()
+    table = read_table(far_cell("B1048576", "a", "b"), "xlsx")
+    assert time.process_time() - started < SCAN_SECONDS
+    assert table.records == 1
+
+
+def test_empty_rows_count_against_the_record_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(data_files, "MAX_RECORDS", 5)
+    assert read_table(xlsx(("a",), (1,), (None,), (None,), (None,), (2,)), "xlsx").records == 2
+    assert "rows" in refused(far_cell("A8", "a"), "xlsx").message
+
+
+def test_empty_cells_beyond_the_header_count_and_are_passed_over(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A styled but empty cell far right makes every row that wide: counted, not refused."""
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    assert sheet is not None
+    for row in (("a",), (1,), (2,), (" ",)):
+        sheet.append(list(row))
+    sheet["Z1"].font = openpyxl.styles.Font(bold=True)
+    sheet["Z3"] = "   "
+    out = io.BytesIO()
+    workbook.save(out)
+    table = read_table(out.getvalue(), "xlsx")
+    assert table.records == 2 and list(table.columns[0].values) == [1.0, 2.0]
+    monkeypatch.setattr(data_files, "MAX_CELLS", 3 * 26 - 1)
+    assert "cells" in refused(out.getvalue(), "xlsx").message
+
+
+def test_rows_before_the_header_are_counted(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(data_files, "MAX_RECORDS", 5)
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    assert sheet is not None
+    sheet["A9"] = "a"
+    out = io.BytesIO()
+    workbook.save(out)
+    assert "rows" in refused(out.getvalue(), "xlsx").message
+
+
+def test_a_header_of_16384_names_is_read_within_the_bound() -> None:
+    names = [f"c{number}" for number in range(16_384)]
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    assert sheet is not None
+    sheet.append(names)
+    sheet.append(list(range(16_384)))
+    out = io.BytesIO()
+    workbook.save(out)
+    started = time.process_time()
+    table = read_table(out.getvalue(), "xlsx")
+    assert time.process_time() - started < SCAN_SECONDS
+    assert len(table.columns) == 16_384 and table.records == 1
+
+
+def test_a_header_of_16384_names_and_a_far_cell_is_refused_in_under_a_second() -> None:
+    names = [f"c{number}" for number in range(16_384)]
+    timed_refusal(far_cell("A1048576", *names))

@@ -27,7 +27,8 @@ The rules, in brief (spec 3 has them in full):
   characters, unlike the others. Trailing empty header cells of a workbook are not columns.
 - **Records**: a row whose cells are all empty is skipped; a shorter row has empty cells
   at its end; a non-empty cell beyond the header is refused. At most ``MAX_RECORDS``
-  records and ``MAX_CELLS`` cells.
+  records and ``MAX_CELLS`` cells; in a workbook the same limits bound the rows and cells
+  scanned, empty ones included (#562).
 - **Cells**: a number is finite (in a CSV, text in spec 1's number grammar once stripped,
   the same in an Excel text cell); empty is empty or only spaces; anything else is text,
   an Excel date written in ISO 8601 and a boolean as ``TRUE`` or ``FALSE``.
@@ -356,6 +357,7 @@ _SCHEMA_NAMES = _HeaderWords(
 
 def _header(cells: Sequence[object], words: _HeaderWords = _FIRST_ROW) -> list[str]:
     names: list[str] = []
+    seen: set[str] = set()  # a set: 16,384 names compared in a list take seconds (#562)
     for number, cell in enumerate(cells, start=1):
         if is_number(cell):
             raise _number_header(number, words)
@@ -370,8 +372,9 @@ def _header(cells: Sequence[object], words: _HeaderWords = _FIRST_ROW) -> list[s
                 f"{MAX_COLUMN_NAME} are taken.",
                 words.shorten,
             )
-        if name in names:
+        if name in seen:
             raise UnreadableData(words.twice[0].format(name=name), words.twice[1])
+        seen.add(name)
         names.append(name)
     if not names:
         raise _no_header(words)
@@ -607,6 +610,55 @@ def _with_sheets(refused: UnreadableData, workbook: _Workbook) -> UnreadableData
     )
 
 
+def _blank(row: Sequence[object]) -> bool:
+    """Whether every cell openpyxl handed over in ``row`` is missing, counted at C speed: an
+    empty row is passed over without a cell of it converted (#562)."""
+    return row.count(None) == len(row)
+
+
+def _scanned(rows: Iterable[Sequence[object]]) -> Iterator[Sequence[object]]:
+    """``rows`` as openpyxl hands them over, each counted with its cells, empty or not,
+    before it is used (#562; spec 3 "Service rules", What an input may cost): a worksheet of
+    more than ``MAX_RECORDS`` rows after its header, or of more than ``MAX_CELLS`` cells, is
+    refused once the limit is passed, not after the whole sheet is walked. A far cell makes
+    the reader hand over a full-width empty row for every row before it."""
+    scanned_rows = 0
+    scanned_cells = 0
+    for row in rows:
+        scanned_rows += 1
+        scanned_cells += len(row)
+        if scanned_rows > MAX_RECORDS + 1:
+            raise UnreadableData(
+                f"The worksheet has more than {MAX_RECORDS + 1} rows, empty ones included.",
+                "Delete the empty rows below the data, or copy only the data to a new "
+                "worksheet, and import it again.",
+            )
+        if scanned_cells > MAX_CELLS:
+            raise UnreadableData(
+                f"The worksheet has more than {MAX_CELLS} cells, empty ones included: a "
+                "cell far below or to the right of the data makes every row that long.",
+                "Delete the rows and columns beyond the data, or copy only the data to a new "
+                "worksheet, and import it again.",
+            )
+        yield row
+
+
+def _excel_row(row: Sequence[object], width: int) -> list[Cell]:
+    """The cells of ``row`` under the header's ``width`` columns, converted; beyond them only
+    the first that holds a value, so ``_Builder.add`` refuses the row for it, while empty
+    ones (a styled cell far right) are passed over unconverted (#562)."""
+    cells = [_excel_cell(cell) for cell in row[:width]]
+    beyond = row[width:]
+    if beyond.count(None) != len(beyond):
+        value = next(
+            (cell for cell in map(_excel_cell, beyond) if cell is not None),
+            None,
+        )
+        if value is not None:
+            cells += [None] * (width - len(cells)) + [value]
+    return cells
+
+
 def _read_xlsx(raw: bytes, name: str | None = None) -> Table:
     if _unpacked_size(raw) > MAX_UNPACKED_BYTES:
         raise UnreadableData(
@@ -620,16 +672,18 @@ def _read_xlsx(raw: bytes, name: str | None = None) -> Table:
         raise _unopenable() from None
     try:
         sheet = _worksheet(workbook, name)
-        rows = iter(sheet.iter_rows(values_only=True))
-        header = next((row for row in rows if any(cell is not None for cell in row)), None)
+        rows = _scanned(sheet.iter_rows(values_only=True))
+        header = next((row for row in rows if not _blank(row)), None)
         if header is None:
             raise _no_header()
         cells = list(header)
         while cells and _excel_cell(cells[-1]) is None:
             cells.pop()
         builder = _Builder(_header(cells))
+        width = len(builder.names)
         for line, row in enumerate(rows, start=2):
-            builder.add([_excel_cell(cell) for cell in row], line)
+            if not _blank(row):
+                builder.add(_excel_row(row, width), line)
         table = builder.table("xlsx", str(sheet.title))
         return dataclasses.replace(table, sheets=_titles(workbook))
     except UnreadableData as refused:
