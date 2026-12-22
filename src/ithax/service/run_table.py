@@ -6,7 +6,8 @@ kilobytes can decode to gigabytes. ``read_run_table`` checks the file's footer b
 decodes a row: the columns against spec 1's layout, the rows against ``MAX_TABLE_ROWS`` and
 the stated uncompressed size against ``MAX_TABLE_BYTES``. A footer can understate what is
 decoded (a text held once in a dictionary is written in every row that names it), so each
-batch is counted against the same size before a cell of it is made.
+batch is counted against the same size before a cell of it is made: by Arrow's own lengths
+first, a text over ``MAX_TEXT_BYTES`` refused, and only then by what each text takes written.
 """
 
 from __future__ import annotations
@@ -25,7 +26,14 @@ import pyarrow.parquet as pq
 
 from ithax.strict_json import json_text
 
-__all__ = ["LAYOUT", "MAX_TABLE_BYTES", "MAX_TABLE_ROWS", "UnreadableTable", "read_run_table"]
+__all__ = [
+    "LAYOUT",
+    "MAX_TABLE_BYTES",
+    "MAX_TABLE_ROWS",
+    "MAX_TEXT_BYTES",
+    "UnreadableTable",
+    "read_run_table",
+]
 
 _log = logging.getLogger(__name__)
 
@@ -33,6 +41,9 @@ _log = logging.getLogger(__name__)
 #: the footer's count and again as they are decoded (spec 3 ``GET .../tables/{name}``).
 MAX_TABLE_ROWS = 2_000_000
 MAX_TABLE_BYTES = 256 * 2**20
+#: The longest text a cell may hold, in UTF-8. A run writes scenario ids, metric names and units,
+#: far shorter; as Python text one long value takes several times its size (review of PR #664).
+MAX_TEXT_BYTES = 4096
 
 _Kind: TypeAlias = Literal["text", "whole", "real"]
 _REPLICATIONS: dict[str, _Kind] = {
@@ -132,17 +143,14 @@ def _batches(
         columns: list[tuple[list[_Cell], list[int | None]] | list[_Cell]] = []
         for column in batch.columns:
             if pa.types.is_dictionary(column.type):
-                held, places, taken = _texts(column, size)
+                held, places, taken = _texts(column, size, MAX_TABLE_BYTES - used)
                 used += taken
                 columns.append((held, places))
             else:
                 used += column.nbytes
                 columns.append(column.to_pylist())
         if rows > MAX_TABLE_ROWS or used > MAX_TABLE_BYTES:
-            raise UnreadableTable(
-                f"The table's rows decode to more than {MAX_TABLE_BYTES} bytes or "
-                f"{MAX_TABLE_ROWS} rows, the most that are read."
-            )
+            raise _decodes_to_more()
         cells = [_named(*column) if isinstance(column, tuple) else column for column in columns]
         yield [
             dict(zip(batch.schema.names, map(_cell, row), strict=True))
@@ -150,14 +158,31 @@ def _batches(
         ]
 
 
+def _decodes_to_more() -> UnreadableTable:
+    return UnreadableTable(
+        f"The table's rows decode to more than {MAX_TABLE_BYTES} bytes or {MAX_TABLE_ROWS} "
+        "rows, the most that are read."
+    )
+
+
 def _texts(
-    column: pa.DictionaryArray, size: Callable[[str], int]
+    column: pa.DictionaryArray, size: Callable[[str], int], room: int
 ) -> tuple[list[_Cell], list[int | None], int]:
     """The values ``column`` names, each once, the place of each row's value among them, and
-    the bytes the rows take written. Only the values this batch names are looked at: the
-    dictionary is the whole row group's, and walking it for every batch would not end soon."""
+    the bytes the rows take written. Arrow gives the lengths before a value is made as Python
+    text: one over ``MAX_TEXT_BYTES``, or rows whose values take more than ``room``, is
+    refused. Only the values this batch names are looked at: the dictionary is the whole row
+    group's, and walking it for every batch would not end soon."""
     named = column.indices.dictionary_encode()
-    held = pc.take(column.dictionary, named.dictionary).to_pylist()
+    values = pc.take(column.dictionary, named.dictionary)
+    lengths = pc.binary_length(values)
+    if (pc.max(lengths).as_py() or 0) > MAX_TEXT_BYTES:
+        raise UnreadableTable(
+            f"The table holds a text of more than {MAX_TEXT_BYTES} bytes, the longest that is read."
+        )
+    if (pc.sum(pc.take(lengths, named.indices)).as_py() or 0) > room:
+        raise _decodes_to_more()
+    held = values.to_pylist()
     places = named.indices.to_pylist()
     sizes = [0 if text is None else size(text) for text in held]
     return held, places, sum(sizes[place] for place in places if place is not None)

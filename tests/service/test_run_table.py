@@ -85,16 +85,27 @@ def test_a_table_past_the_stated_size_is_refused_from_its_footer(
 
 @pytest.mark.parametrize("form", ["json", "csv"])
 @pytest.mark.parametrize("character", ["x", "\x01", '"'])
-def test_a_text_repeated_in_every_row_counts_once_a_row_as_it_is_written(
+def test_a_text_repeated_in_every_row_counts_once_a_row(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, form: str, character: str
 ) -> None:
-    """A dictionary holds the text once, so the footer states a few kilobytes; a control
-    character is six bytes of JSON."""
+    """A dictionary holds the text once, so the footer states a few kilobytes."""
     monkeypatch.setattr(run_table, "MAX_TABLE_BYTES", 1_000_000)
     texts = pa.array([character * 1000] * 2000)
     path = written(tmp_path, replications(2000, metric=texts), compression="zstd")
     footer = pq.read_metadata(path).row_group(0)
     assert sum(footer.column(i).total_uncompressed_size for i in range(5)) < 20_000
+    assert "decode" in refusal(path, form=form)
+
+
+@pytest.mark.parametrize(("form", "character"), [("json", "\x01"), ("csv", '"')])
+def test_a_text_counts_as_it_is_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, form: str, character: str
+) -> None:
+    """A control character is six bytes of JSON, a quote two of CSV."""
+    monkeypatch.setattr(run_table, "MAX_TABLE_BYTES", 3_000_000)
+    plain = written(tmp_path, replications(2000, metric=pa.array(["x" * 1000] * 2000)))
+    assert read_run_table(plain, NAME, form)
+    path = written(tmp_path, replications(2000, metric=pa.array([character * 1000] * 2000)))
     assert "decode" in refusal(path, form=form)
 
 
@@ -170,24 +181,29 @@ def test_a_table_of_no_rows_is_an_empty_list_or_a_header(tmp_path: Path) -> None
     assert read_run_table(path, NAME, "csv") == b"scenario,replication,metric,value,unit\r\n"
 
 
-#: Reads argv[1] as a table and prints the outcome and the process's peak memory in MiB.
+#: Reads argv[1] as a table in the form argv[2]; prints the outcome and the MiB its peak grew.
+#: ``VmHWM``, not ``ru_maxrss``: a child starts with its parent's ``ru_maxrss``, so under a
+#: large pytest process nothing would seem to grow.
 _MEASURED = """
-import resource, sys
+import sys
 from pathlib import Path
 from ithax.service.run_table import UnreadableTable, read_run_table
-before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+def peak():
+    lines = Path("/proc/self/status").read_text().splitlines()
+    return next(int(line.split()[1]) for line in lines if line.startswith("VmHWM"))
+before = peak()
 try:
-    print("read", len(read_run_table(Path(sys.argv[1]), "replications", "json")))
+    print("read", len(read_run_table(Path(sys.argv[1]), "replications", sys.argv[2])))
 except UnreadableTable as refused:
     print("refused", refused)
-print((resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - before) // 1024)
+print((peak() - before) // 1024)
 """
 
 
-def measured(path: Path) -> tuple[str, int]:
+def measured(path: Path, form: str = "json") -> tuple[str, int]:
     """What a process of its own made of the table at ``path``, and the MiB its peak grew."""
     child = subprocess.run(
-        [sys.executable, "-c", _MEASURED, str(path)],
+        [sys.executable, "-c", _MEASURED, str(path), form],
         capture_output=True,
         text=True,
         timeout=60,
@@ -197,7 +213,7 @@ def measured(path: Path) -> tuple[str, int]:
     return outcome, int(grown)
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="the resource module is POSIX only")
+@pytest.mark.skipif(sys.platform != "linux", reason="the peak is read from /proc")
 def test_the_review_s_table_is_refused_without_growing_the_process(tmp_path: Path) -> None:
     """8,000,000 repeated rows in a zstd file, which took 4.2 GB (#563)."""
     rows = 8_000_000
@@ -220,13 +236,59 @@ def test_the_review_s_table_is_refused_without_growing_the_process(tmp_path: Pat
     assert grown < 100
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="the resource module is POSIX only")
-def test_a_long_text_in_every_row_is_written_within_a_few_times_the_limit(tmp_path: Path) -> None:
-    """A file of under 2 KB whose 250 rows name one text of 1 MB, four bytes a character in
-    memory for its one emoji: as one JSON text a batch it took 2 GB (#563)."""
-    texts = pa.array(["x" * 1_000_000 + "\N{GRINNING FACE}"] * 250)
-    path = written(tmp_path, replications(250, metric=texts), compression="zstd")
-    assert path.stat().st_size < 5_000
-    outcome, grown = measured(path)
+@pytest.mark.skipif(sys.platform != "linux", reason="the peak is read from /proc")
+@pytest.mark.parametrize("form", ["json", "csv"])
+@pytest.mark.parametrize("text", ["\x01" * 100_000_000 + "\U0001f600", "x" * 250_000_000])
+def test_one_long_text_in_one_row_is_refused_before_it_is_made(
+    tmp_path: Path, text: str, form: str
+) -> None:
+    """Review of PR #664: a file of a few kilobytes with a truthful footer took 4 GiB, its
+    text's size counted by writing it. Arrow holds the decoded text: twice, while it reads."""
+    table = replications(1, metric=pa.array([text]))
+    path = written(tmp_path, table, compression="zstd", use_dictionary=False)
+    assert path.stat().st_size < 10_000
+    outcome, grown = measured(path, form)
+    assert outcome.startswith("refused") and "4096 bytes" in outcome
+    assert grown < 4 * run_table.MAX_TABLE_BYTES // 2**20
+
+
+def short_text_size(text: str) -> int:
+    """``_json_size`` that fails when a long text was made to count it."""
+    assert len(text) < 100, "a long text was made before it was refused"
+    return len(text)
+
+
+@pytest.mark.parametrize("kind", [pa.string(), pa.large_string()], ids=str)
+def test_the_longest_text_is_4096_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: pa.DataType
+) -> None:
+    longest = "é" * 2048
+    path = written(tmp_path, replications(1, metric=pa.array([longest], kind)))
+    assert json.loads(read_run_table(path, NAME, "json"))[0]["metric"] == longest
+    path = written(tmp_path, replications(1, metric=pa.array([longest + "a"], kind)))
+    monkeypatch.setattr(run_table, "_json_size", short_text_size)
+    assert "4096 bytes" in refusal(path)
+
+
+def test_texts_past_the_size_limit_are_refused_before_one_is_made(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(run_table, "MAX_TABLE_BYTES", 100_000)
+    monkeypatch.setattr(run_table, "_json_size", short_text_size)
+    path = written(tmp_path, replications(1000, metric=pa.array(["m" * 1000] * 1000)))
+    assert "decode" in refusal(path)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="the peak is read from /proc")
+@pytest.mark.parametrize("form", ["json", "csv"])
+def test_the_largest_table_read_grows_the_process_a_few_times_the_limit(
+    tmp_path: Path, form: str
+) -> None:
+    """The longest text in as many rows as the limit takes, four bytes a character in memory
+    for its one emoji."""
+    texts = pa.array(["x" * 4000 + "\N{GRINNING FACE}"] * 65_000)
+    path = written(tmp_path, replications(65_000, metric=texts), compression="zstd")
+    assert path.stat().st_size < 100_000
+    outcome, grown = measured(path, form)
     assert outcome.startswith("read")
     assert grown < 4 * run_table.MAX_TABLE_BYTES // 2**20

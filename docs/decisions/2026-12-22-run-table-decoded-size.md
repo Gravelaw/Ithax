@@ -19,17 +19,23 @@ decoded, for the decode worker (#561).
   number is simpler to state. #561 may raise it with the worker.
 - A text counts once for every row that has it, at its size as written: a control character
   is six bytes of JSON.
+- A text of more than 4,096 bytes is refused (review of PR #664). Arrow gives its length
+  before it is made as Python text, where one long value takes several times its size. A run
+  writes scenario ids, metric names and units; an identifier has at most 64 characters.
 
 ## Consequences
 
-Measured in WSL 2 (Python 3.13, pyarrow 26.0.1), peak resident memory of a process that reads
-one table, about 270 MiB of it there before the read:
+Measured in WSL 2 (Python 3.13, pyarrow 26.0.1): the growth of the peak resident memory
+(`VmHWM`) of a process that reads one table.
 
 | Table | JSON | CSV |
 |---|---|---|
-| An honest `timeseries` of 2,000,000 rows (19 MB) | 388 MiB, 7 s | under 271 MiB, 7 s |
-| 250 rows naming one 1 MB text with an emoji (1,775 B) | 774 MiB, 3 s | 335 MiB, 4 s |
+| 8,000,000 repeated rows (149 KB), refused by its footer | 2 MiB | |
+| 2,000,000 rows as a run writes them (16 MB), read | 269 MiB | 161 MiB |
+| 65,000 rows naming one text of 4,004 bytes (43 KB), read | 286 MiB | 282 MiB |
+| One row, one text of 250 MB (9 KB), refused | 972 MiB | 972 MiB |
 
+The last is Arrow decoding a page that its footer states truly; no Python text is made.
 The largest honest table is therefore still read. A column chunk whose pages hold more than
 the footer states, and an abort in pyarrow's C++, are bounded only by the worker (#561).
 
