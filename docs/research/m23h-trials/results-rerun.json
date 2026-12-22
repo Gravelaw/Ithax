@@ -1,0 +1,102 @@
+[
+ {
+  "case": "parquet 8M repeated rows (zstd) read",
+  "bytes": 74053,
+  "limit": "none, 300 s",
+  "wall_s": 2.75,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 2799.3,
+  "stderr_tail": ""
+ },
+ {
+  "case": "parquet 8M repeated rows (zstd) read",
+  "bytes": 74053,
+  "limit": "2 GiB data, 60 s",
+  "wall_s": 1.55,
+  "exit": 1,
+  "timed_out": false,
+  "peak_rss_mib": 1985.1,
+  "stderr_tail": "MemoryError"
+ },
+ {
+  "case": "parquet 8M repeated rows footer only",
+  "bytes": 74053,
+  "limit": "none, 300 s",
+  "wall_s": 0.09,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 66.7,
+  "stderr_tail": ""
+ },
+ {
+  "case": "parquet 8M repeated rows footer only",
+  "bytes": 74053,
+  "limit": "2 GiB data, 60 s",
+  "wall_s": 0.09,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 66.7,
+  "stderr_tail": ""
+ },
+ {
+  "case": "xmile honest",
+  "bytes": 356,
+  "limit": "none, 300 s",
+  "wall_s": 0.95,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 178.5,
+  "stderr_tail": ""
+ },
+ {
+  "case": "xmile honest",
+  "bytes": 356,
+  "limit": "2 GiB data, 60 s",
+  "wall_s": 0.96,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 178.9,
+  "stderr_tail": ""
+ },
+ {
+  "case": "xmile nested parens 5000",
+  "bytes": 10354,
+  "limit": "none, 300 s",
+  "wall_s": 0.77,
+  "exit": 1,
+  "timed_out": false,
+  "peak_rss_mib": 174.5,
+  "stderr_tail": "RecursionError: maximum recursion depth exceeded"
+ },
+ {
+  "case": "xmile nested parens 5000",
+  "bytes": 10354,
+  "limit": "2 GiB data, 60 s",
+  "wall_s": 0.69,
+  "exit": 1,
+  "timed_out": false,
+  "peak_rss_mib": 174.5,
+  "stderr_tail": "RecursionError: maximum recursion depth exceeded"
+ },
+ {
+  "case": "xmile long sum 200000 terms",
+  "bytes": 400352,
+  "limit": "none, 300 s",
+  "wall_s": 38.96,
+  "exit": 1,
+  "timed_out": false,
+  "peak_rss_mib": 1745.1,
+  "stderr_tail": "RecursionError: maximum recursion depth exceeded during compilation"
+ },
+ {
+  "case": "xmile long sum 200000 terms",
+  "bytes": 400352,
+  "limit": "2 GiB data, 60 s",
+  "wall_s": 40.0,
+  "exit": 1,
+  "timed_out": false,
+  "peak_rss_mib": 1736.6,
+  "stderr_tail": "RecursionError: maximum recursion depth exceeded during compilation"
+ }
+]

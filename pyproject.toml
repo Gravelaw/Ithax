@@ -154,6 +154,7 @@ known-third-party = ["mcp"]
 "docs/research/spec-5-trials/**" = ["ANN", "TID251", "E501"]
 "docs/research/spec-6-trials/**" = ["ANN", "TID251", "E501"]
 "docs/research/spec-7-trials/**" = ["ANN", "TID251", "E501"]
+"docs/research/m23h-trials/**" = ["ANN", "TID251", "E501"]
 
 [tool.mypy]
 python_version = "3.12"
