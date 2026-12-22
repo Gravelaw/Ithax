@@ -8,7 +8,7 @@ A fresh Claude agent reviews each PR by "Code Review Rules" in `docs/agents/rule
 - Run Python checks in WSL 2 (`wsl -d ithax-ci-ubuntu24`, folder `/mnt/d/Research/Ithax`), because the engine uses POSIX signals and process groups.
 - In WSL, use the venv outside the repo: `export UV_PROJECT_ENVIRONMENT=/root/.venvs/ithax PATH=/root/.venvs/ithax/bin:$PATH`.
 - Keep the clone on LF line endings (`git config core.autocrlf false`), so the bash scripts run in WSL.
-- Every Claude Code session runs through the headroom proxy at `http://127.0.0.1:8787`; check it with `headroom doctor` first.
+- Start every agent, reviewers included, as a terminal Claude Code session through headroom, on the owner's chosen model and effort: `headroom wrap claude -- --bg --worktree <name> -n <name> --model <model> --effort <level> --permission-mode auto [--agent <.claude/agents name>] "<prompt>"`; first run `headroom doctor --port 8787` and check that its `proxy` and `claude` rows pass.
 
 ## Commands
 - Project tree (phases, milestones, sub-milestones, backlog) without the GitHub API: read `docs/TREE.md`; refresh it with `python scripts/knowledge_tree.py`.
@@ -22,7 +22,7 @@ A fresh Claude agent reviews each PR by "Code Review Rules" in `docs/agents/rule
 
 ## Milestones
 - Work on one milestone at a time, in the order of `docs/STATUS.md`; start the next only after the current one closes.
-- A milestone uses at most 3 parallel agents, and no two agents edit the same file.
+- Each milestone starts new agent sessions and never reuses a closed milestone's; at most 3 run in parallel, and no two edit the same file.
 - Every piece of work has a GitHub issue in its milestone and appears on the GitHub project roadmap.
 - After every 4 closed milestones, tester agents (`.claude/agents/tester.md`) walk the journey map in `docs/release/`, and a fix sub-milestone (`M<n>f`) closes what they file before the next milestone.
 - A feature is done only when a user can reach it in the interface, not only through `/v1` or MCP.
