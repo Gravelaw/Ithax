@@ -32,3 +32,7 @@ one table, about 270 MiB of it there before the read:
 
 The largest honest table is therefore still read. A column chunk whose pages hold more than
 the footer states, and an abort in pyarrow's C++, are bounded only by the worker (#561).
+
+## Dependencies added
+
+None.
