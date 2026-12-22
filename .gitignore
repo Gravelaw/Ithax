@@ -9,6 +9,7 @@ dist/
 .ruff_cache/
 /runs/
 .coverage
+.coverage.*
 ui/node_modules/
 ui/dist/
 ui/test-results/
