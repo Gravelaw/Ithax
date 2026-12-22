@@ -13,6 +13,6 @@ description: Hand a bug to a dedicated debug agent. Use when a failure survives 
    - `desktop/src-tauri/`: `debug-rust`.
    - A wrong number from an engine, a solver status, a tolerance or a seeded value: `debug-solvers`.
    - A failure that crosses layers (service and UI, engine and runs) or needs a design change: `architect`.
-4. Start the agent with: the issue number, the reproduction, what was tried, and the files in scope.
+4. Start the agent with the command in `AGENTS.md` "Environment" and `--agent <name>`, and give it: the issue number, the reproduction, what was tried, and the files in scope.
 5. Apply the agent's fix only with its failing-then-passing test, then run `bash scripts/check.sh` (WSL) or `npm run check`.
 6. If the same class of bug appears twice, add it to "Code Review Rules" in `docs/agents/rules.md`.
