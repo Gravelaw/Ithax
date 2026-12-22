@@ -66,7 +66,9 @@ SLOW = "slow"
 
 #: How long a slow listener's close waits for the client to read again: uvicorn sends the
 #: close frame only once the client has taken what was sent before it. After it the
-#: connection is dropped.
+#: listener is removed without the frame; the socket and its unsent bytes stay until the
+#: client leaves or reads them, or the service ends, since uvicorn's close of the transport
+#: waits for those bytes (second review of PR #657).
 CLOSE_WAIT_S = 10.0
 
 
@@ -195,7 +197,7 @@ async def attend(
         for task in tasks:
             task.cancel()
     await asyncio.wait({work})  # ends: at its cancel, so no send is under way at the close
-    # The client may leave, or the server drop it, while the close waits.
+    # The client may leave while the close waits.
     with contextlib.suppress(TimeoutError, WebSocketDisconnect, RuntimeError):
         async with asyncio.timeout(CLOSE_WAIT_S):
             await websocket.close(code=TRY_AGAIN_LATER, reason=SLOW)

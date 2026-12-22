@@ -49,13 +49,17 @@ from ithax.model.edits import apply_edits, check_edits, first_unstorable
 from ithax.model.issues import Issue, pointer
 from ithax.model.loading import LoadResult, load_document, load_text
 from ithax.model.model import Model
+from ithax.model.model_file import (
+    MAX_MODEL_BYTES,
+    ModelFileTooLarge,
+    read_model_file,
+    too_large_to_write,
+)
 from ithax.model.schema import schema_pass
-from ithax.service.body_limit import MAX_MODEL_BYTES
 from ithax.service.commit import CommitFailed, Planned, replace_in_order
 from ithax.service.errors import MALFORMED, PROJECT_FOLDER, ServiceError, malformed
 from ithax.service.events import ProjectEvents
 from ithax.service.lock_table import LockTable
-from ithax.service.model_file import ModelFileTooLarge, read_model_file, too_large_to_write
 from ithax.service.projects_store import (
     MODEL_FILE,
     PROJECT_FILE,
@@ -221,7 +225,7 @@ class ModelStore:
     @staticmethod
     def _raw(folder: Path) -> bytes:
         """The bytes of ``folder``'s ``model.json``; E186 for one over the size limit, which
-        is not read whole (``ithax.service.model_file``, #564)."""
+        is not read whole (``ithax.model.model_file``, #564)."""
         try:
             return read_model_file(folder / MODEL_FILE)
         except ModelFileTooLarge:

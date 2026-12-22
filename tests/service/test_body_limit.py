@@ -8,6 +8,7 @@ an edit batch as large as the model limit is taken, and a project folder whose
 
 import asyncio
 import json
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ from typing import Any
 import pytest
 from starlette.testclient import TestClient
 
+from ithax.runs import chain
 from ithax.service import run_service
 from ithax.service.app import route_table
 from ithax.service.body_limit import MAX_BODY_BYTES, MAX_MODEL_BYTES, limit_of
@@ -293,24 +295,31 @@ def test_a_run_folder_s_model_json_over_the_limit_is_not_parsed(
     assert (refused.value.status, refused.value.code) == (404, "E185")
 
 
-#: The service's calls that may name ``MODEL_FILE`` in a path: the bounded reader, the writes
-#: of bytes already checked by ``too_large_to_write``, and a look at its time.
+#: The calls of the service and of ``ithax.runs`` that may name a ``model.json`` in a path:
+#: the bounded reader, the writes of bytes already checked by ``ithax.model.model_file``,
+#: and a look at its time.
 _MODEL_FILE_USES = (
     "read_model_file(folder / MODEL_FILE)",
     "atomic_write(folder / MODEL_FILE, data)",
     "Planned(folder / MODEL_FILE, data)",
     "(folder / MODEL_FILE).stat()",
+    "(folder / MODEL_FILE).write_bytes(model_file)",
+    "read_model_file(folder / _MODEL_FILE)",
+    "read_model_file(run.folder / _MODEL_FILE)",
+    "(folder / _MODEL_FILE).write_bytes(chain_file)",
 )
 
 
-def test_the_service_reads_and_writes_model_json_only_within_its_limit() -> None:
-    """Three findings of the review of PR #657 were one class: a place that read or wrote a
-    ``model.json`` beside the limit. A new place fails here until it goes through
-    ``ithax.service.model_file``."""
+def test_a_model_json_is_read_and_written_only_within_its_limit() -> None:
+    """Findings of both reviews of PR #657 were one class: a place that read or wrote a
+    ``model.json`` beside the limit. A new place in the service or in ``ithax.runs`` fails
+    here until it goes through ``ithax.model.model_file``."""
     seen = 0
-    for path in sorted(Path(run_service.__file__).parent.rglob("*.py")):
+    places = [*Path(run_service.__file__).parent.rglob("*.py")]
+    places += Path(chain.__file__).parent.rglob("*.py")
+    for path in sorted(places):
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-            if "/ MODEL_FILE" in line or '/ "model.json"' in line:
+            if re.search(r'/ (_?MODEL_FILE\b|"model\.json")', line):
                 seen += 1
                 assert any(use in line for use in _MODEL_FILE_USES), f"{path.name}:{number}: {line}"
     assert seen >= len(_MODEL_FILE_USES)

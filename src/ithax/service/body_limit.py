@@ -14,7 +14,7 @@ from what the middleware kept. The limits are ``limit_of``'s:
   limit and refuses with E189 (``ithax.service.data``);
 - ``MAX_BODY_BYTES`` for every other body, none of which carries model content.
 
-``MAX_MODEL_BYTES`` is also the most a ``model.json`` may hold (``ithax.service.model_file``).
+``MAX_MODEL_BYTES`` is also the most a ``model.json`` may hold (``ithax.model.model_file``).
 The middleware sits inside ``Hardening``, so a body is read only for a request that has
 passed the host and token rules.
 """
@@ -28,12 +28,11 @@ from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from ithax.model.issues import Issue
+from ithax.model.model_file import MAX_MODEL_BYTES
 from ithax.service.errors import MALFORMED, error_response
 
 __all__ = ["MAX_BODY_BYTES", "MAX_MODEL_BYTES", "BodyLimit", "limit_of", "too_large"]
 
-#: The most a model's body, an edit batch's body or a ``model.json`` may hold (proposed).
-MAX_MODEL_BYTES = 8 * 2**20
 #: The most any other request body may hold (proposed).
 MAX_BODY_BYTES = 2**20
 

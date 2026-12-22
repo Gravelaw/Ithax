@@ -34,9 +34,9 @@ from typing import Any, Literal
 
 from ithax.files import atomic_write
 from ithax.model.migration import FORMAT_VERSION
+from ithax.model.model_file import too_large_to_write
 from ithax.service.commit import RECORD, CommitFailed, replay
 from ithax.service.errors import NOT_FOUND, PROJECT_FOLDER, ServiceError
-from ithax.service.model_file import too_large_to_write
 from ithax.service.paths import canonical, same_folder
 from ithax.strict_json import MAX_WHOLE, encode_json, read_json_file, whole_in
 

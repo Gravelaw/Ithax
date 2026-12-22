@@ -64,6 +64,7 @@ from ithax.model.data import read_data_index
 from ithax.model.issues import Issue
 from ithax.model.loading import build_document, load_text
 from ithax.model.model import Model
+from ithax.model.model_file import read_model_file
 from ithax.model.validation import meaning_pass
 from ithax.runs.chain import ChainRun
 from ithax.runs.ids import RUN_ID_PATTERN
@@ -93,7 +94,6 @@ from ithax.service.errors import (
 from ithax.service.events import ProjectEvents
 from ithax.service.finding_settings import read_finding_settings
 from ithax.service.lifetime import Lifetime
-from ithax.service.model_file import read_model_file
 from ithax.service.model_store import ModelStore
 from ithax.service.projects_store import ProjectRegistry
 from ithax.service.run_feed import RunFeed
