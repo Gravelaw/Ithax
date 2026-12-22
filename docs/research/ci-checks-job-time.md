@@ -145,3 +145,34 @@ builds compete with every other test for the same 4 cores.
 - Use `sysmon` when CI moves to Python 3.14, where it measures branches.
 
 Each other option is its own issue if the orchestrating session wants it.
+
+## After the split into shards (#573, #574, #575; 2026-12-22)
+
+`checks` became `lint`, three shards per Python and `coverage`
+(`docs/decisions/2026-12-22-ci-checks-in-shards.md`). Job times are `completedAt` less
+`startedAt` from `gh run view <run> --json jobs`.
+
+Before, the last six successful runs on `main`:
+
+| Run | Head | checks (3.12) | checks (3.13) | interface | desktop | package |
+|---|---|---|---|---|---|---|
+| 50629723906 | b237eb2b | 1,067 s | 1,355 s | 486 s | 383 s | 554 s |
+| 50651455497 | f06b6c9a | 1,415 s | 1,804 s | 498 s | 373 s | 668 s |
+| 50714819129 | e3943992 | 1,950 s | 1,778 s | 428 s | 352 s | 687 s |
+| 50739894025 | 3843932d | 1,026 s | 978 s | 517 s | 456 s | 590 s |
+| 50860957131 | d9d5a395 | 1,107 s | 1,272 s | 486 s | 935 s | 587 s |
+| 50861112487 | 788926bb | 1,132 s | 1,782 s | 434 s | 373 s | 545 s |
+
+After, the pull request's run 51099405120 (head 051e18c8), with empty caches and every
+benchmark run:
+
+| Job | 3.12 | 3.13 (unit and service under coverage) |
+|---|---|---|
+| unit | 126 s | 283 s |
+| service | 374 s | 535 s |
+| statistical | 637 s | 425 s |
+
+`lint` took 33 s, `interface` 287 s (its 58 e2e tests 3.2 minutes, on three workers) and
+`desktop` 397 s. The slowest shard ended 10m44s after `changes` did. `unit` failed on one test in
+that run (a heading missing from the decision record), having run all 5,232 tests; `coverage`
+was therefore skipped. This is one run, and the spread between runners above applies to it too.

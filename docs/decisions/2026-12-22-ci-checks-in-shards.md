@@ -23,8 +23,8 @@ more than one worker and cached Rust builds, with no test removed.
 - `checks` is a matrix of Python 3.12 and 3.13 by the three shards. Coverage is measured on
   3.13 only, in `unit` and `service`; the job `coverage` combines the two files, gates at 99%
   as before and prints coverage by package (`scripts/coverage_packages.py`). The statistical
-  tests run without coverage: what they reach, the unit and service tests reach too (measured
-  in this PR; see `docs/research/ci-checks-job-time.md`). `[tool.coverage.run] relative_files`
+  tests run without coverage, so the unit and service tests alone have to hold the 99%.
+  `[tool.coverage.run] relative_files`
   lets files measured in different folders combine.
 - Inside `check.sh`, `ITHAX_CHECK_SH=1` skips the test that reruns `fast.sh --lint`.
 - On a pull request, the statistical shard leaves out the benchmarks when a push to `main`
@@ -44,11 +44,6 @@ more than one worker and cached Rust builds, with no test removed.
   the `docs` lane are unchanged. `tests/test_workflows.py` fails when a test outside the
   `docs` lane reads a path a docs-only change may change.
 
-New actions, pinned to a major version as the others are (docs/DECISIONS.md, 2026-11-06 · M0):
-`Swatinem/rust-cache@v2` (MIT, github.com/Swatinem/rust-cache; the tag checked with
-`git ls-remote` on 2026-12-22), and `actions/cache@v4` with its `restore` and `save` parts and
-`actions/download-artifact@v4` (MIT, github.com/actions).
-
 ## Consequences
 
 - A red shard names the part of the suite that failed; coverage by package names the package
@@ -58,3 +53,11 @@ New actions, pinned to a major version as the others are (docs/DECISIONS.md, 202
   CI, and its run is a memory-gated serial loop; each needs its own PR.
 - A benchmark whose inputs live outside the hashed paths would be skipped on a PR that changes
   them; `main` still runs it on the merge.
+
+## Dependencies added
+
+New GitHub actions, for CI only, pinned to a major version as the others are
+(docs/DECISIONS.md, 2026-11-06 · M0): `Swatinem/rust-cache@v2` (MIT,
+github.com/Swatinem/rust-cache; the tag checked with `git ls-remote` on 2026-12-22), and
+`actions/cache@v4` with its `restore` and `save` parts and `actions/download-artifact@v4` (MIT,
+github.com/actions). No Python or npm dependency.
