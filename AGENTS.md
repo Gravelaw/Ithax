@@ -8,7 +8,7 @@ A fresh Claude agent reviews each PR by "Code Review Rules" in `docs/agents/rule
 - Run Python checks in WSL 2 (`wsl -d ithax-ci-ubuntu24`, folder `/mnt/d/Research/Ithax`), because the engine uses POSIX signals and process groups.
 - In WSL, use the venv outside the repo: `export UV_PROJECT_ENVIRONMENT=/root/.venvs/ithax PATH=/root/.venvs/ithax/bin:$PATH`.
 - Keep the clone on LF line endings (`git config core.autocrlf false`), so the bash scripts run in WSL.
-- Start every agent, reviewers included, as a terminal Claude Code session through headroom, on the owner's chosen model and effort: `headroom wrap claude -- --bg --worktree <name> -n <name> --model <model> --effort <level> --permission-mode auto [--agent <.claude/agents name>] "<prompt>"`; first run `headroom doctor` and check that its `proxy` and `claude` rows pass (port 8787).
+- Start every agent, reviewers included, as a terminal Claude Code session through headroom, on the owner's chosen model and effort: `headroom wrap claude -- --bg --worktree <name> -n <name> --model <model> --effort <level> --permission-mode auto [--agent <.claude/agents name>] "<prompt>"`; first run `headroom doctor --port 8787` and check that its `proxy` and `claude` rows pass.
 
 ## Commands
 - Project tree (phases, milestones, sub-milestones, backlog) without the GitHub API: read `docs/TREE.md`; refresh it with `python scripts/knowledge_tree.py`.
