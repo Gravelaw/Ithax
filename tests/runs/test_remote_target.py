@@ -19,6 +19,7 @@ from test_local_target import coffee_shop, file_bytes, log_text
 import ithax
 from ithax.engines.adapter import EngineAdapter
 from ithax.files import atomic_write
+from ithax.model.issues import Issue
 from ithax.runs import remote
 from ithax.runs.limits import Limits
 from ithax.runs.remote import RemoteHost, RemoteRun, RemoteTarget, Ssh, host_problem
@@ -51,6 +52,45 @@ def remote_target(
 def host_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
     """The "host" knows the dummy adapter (``remote_site/sitecustomize.py``)."""
     monkeypatch.setenv("ITHAX_TEST_ADAPTER", "DummyAdapter")
+
+
+#: The answers of checks that passed, by everything the answer depends on (#574).
+CHECKED: dict[tuple[object, ...], tuple[Issue | None, int]] = {}
+
+
+@pytest.fixture
+def real_check() -> None:
+    """Asked for by a test that counts or breaks the check's own processes and threads."""
+
+
+@pytest.fixture(autouse=True)
+def checked_once(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A host is checked once per worker (#574): a check that passed is answered from
+    ``CHECKED`` afterwards, so each run starts two Python processes fewer. A check that
+    refuses always runs, so every refusal is still the stand-in ssh's own answer."""
+    if "real_check" in request.fixturenames:
+        return
+    check = RemoteTarget.check
+
+    def cached(
+        self: RemoteTarget, adapter: EngineAdapter, *, requested: bool = False
+    ) -> tuple[Issue | None, int]:
+        key = (
+            self.host.destination,
+            self.ssh.program,
+            os.environ.get("ITHAX_TEST_ADAPTER"),
+            os.environ.get("ITHAX_TEST_VERSION"),
+            adapter.name,
+            adapter.version,
+        )
+        if key not in CHECKED:
+            answer = check(self, adapter, requested=requested)
+            if answer[0] is not None:
+                return answer
+            CHECKED[key] = answer
+        return CHECKED[key]
+
+    monkeypatch.setattr(RemoteTarget, "check", cached)
 
 
 def remote_document(**changes: Any) -> bytes:
@@ -562,6 +602,9 @@ def test_a_stall_in_any_phase_cannot_hold_up_a_stop(
     process holding its output open past the kill (``fake_ssh.py``)."""
     destination, host_adapter, stalled = PHASES[phase]
     monkeypatch.setenv("ITHAX_TEST_ADAPTER", "DummyAdapter")
+    # A short removal limit, through the constant the bound reads (#574): the stop still
+    # has to come within the bound, and a stalled removal still runs into its limit.
+    monkeypatch.setattr(remote, "REMOVE_WHEN_STOPPED_S", 1.0)
     proxy = f"ithax-test-proxy-{os.getpid()}-{phase}-{stop}"
     monkeypatch.setenv("ITHAX_TEST_PROXY", proxy)
     adapter = BigInput() if host_adapter == "BigInput" else DummyAdapter()
@@ -607,6 +650,7 @@ THREAD_STARTS = 7
 
 
 @pytest.mark.parametrize("failing", range(1, THREAD_STARTS + 1))
+@pytest.mark.usefixtures("real_check")
 def test_a_thread_that_cannot_start_leaves_no_ssh_no_writer_and_no_host_folder(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failing: int
 ) -> None:

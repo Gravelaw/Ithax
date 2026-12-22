@@ -122,7 +122,8 @@ def test_no_base_or_a_base_without_the_file_passes(
 def test_ci_runs_the_check_and_all_green_needs_it() -> None:
     workflow = (ROOT / ".github" / "workflows" / "checks.yml").read_text(encoding="utf-8")
     assert 'python scripts/decisions_append_only.py "$BASE"' in workflow
-    needs = "needs: [changes, docs, checks, interface, desktop, package, decisions, remote]"
+    jobs = "changes, docs, lint, checks, coverage, interface, desktop, package, decisions, remote"
+    needs = f"needs: [{jobs}]"
     assert needs in workflow
     # A pull request is compared with the branch it goes into, a push with its "before".
     assert "format('origin/{0}', github.base_ref) || github.event.before" in workflow
