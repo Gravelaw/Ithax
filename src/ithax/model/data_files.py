@@ -610,37 +610,37 @@ def _with_sheets(refused: UnreadableData, workbook: _Workbook) -> UnreadableData
     )
 
 
-def _blank(row: Sequence[object]) -> bool:
-    """Whether every cell openpyxl handed over in ``row`` is missing, counted at C speed: an
-    empty row is passed over without a cell of it converted (#562)."""
-    return row.count(None) == len(row)
-
-
-def _scanned(rows: Iterable[Sequence[object]]) -> Iterator[Sequence[object]]:
-    """``rows`` as openpyxl hands them over, each counted with its cells, empty or not,
-    before it is used (#562; spec 3 "Service rules", What an input may cost): a worksheet of
-    more than ``MAX_RECORDS`` rows after its header, or of more than ``MAX_CELLS`` cells, is
-    refused once the limit is passed, not after the whole sheet is walked. A far cell makes
-    the reader hand over a full-width empty row for every row before it."""
-    scanned_rows = 0
+def _scanned(rows: Iterable[Sequence[object]]) -> Iterator[tuple[int, Sequence[object]]]:
+    """The rows of ``rows`` that hold a cell, each with its number, counted from 1. Every row
+    openpyxl hands over is counted with its cells, empty or not, before it is used (#562;
+    spec 3 "Service rules", What an input may cost): a worksheet of more than
+    ``MAX_RECORDS`` rows after its header, or of more than ``MAX_CELLS`` cells, is refused
+    once the limit is passed, not after the whole sheet is walked. A far cell makes the
+    reader hand over a full-width empty row for every row before it, so an all-empty row
+    is passed over at C speed, without a cell of it converted."""
+    most_rows = MAX_RECORDS + 1
     scanned_cells = 0
-    for row in rows:
-        scanned_rows += 1
+    for number, row in enumerate(rows, start=1):
         scanned_cells += len(row)
-        if scanned_rows > MAX_RECORDS + 1:
-            raise UnreadableData(
-                f"The worksheet has more than {MAX_RECORDS + 1} rows, empty ones included.",
-                "Delete the empty rows below the data, or copy only the data to a new "
-                "worksheet, and import it again.",
-            )
-        if scanned_cells > MAX_CELLS:
-            raise UnreadableData(
-                f"The worksheet has more than {MAX_CELLS} cells, empty ones included: a "
-                "cell far below or to the right of the data makes every row that long.",
-                "Delete the rows and columns beyond the data, or copy only the data to a new "
-                "worksheet, and import it again.",
-            )
-        yield row
+        if number > most_rows or scanned_cells > MAX_CELLS:
+            raise _overscanned(number > most_rows)
+        if row.count(None) != len(row):
+            yield number, row
+
+
+def _overscanned(rows: bool) -> UnreadableData:
+    if rows:
+        return UnreadableData(
+            f"The worksheet has more than {MAX_RECORDS + 1} rows, empty ones included.",
+            "Delete the empty rows below the data, or copy only the data to a new "
+            "worksheet, and import it again.",
+        )
+    return UnreadableData(
+        f"The worksheet has more than {MAX_CELLS} cells, empty ones included: a cell far "
+        "below or to the right of the data makes every row that long.",
+        "Delete the rows and columns beyond the data, or copy only the data to a new "
+        "worksheet, and import it again.",
+    )
 
 
 def _excel_row(row: Sequence[object], width: int) -> list[Cell]:
@@ -673,7 +673,7 @@ def _read_xlsx(raw: bytes, name: str | None = None) -> Table:
     try:
         sheet = _worksheet(workbook, name)
         rows = _scanned(sheet.iter_rows(values_only=True))
-        header = next((row for row in rows if not _blank(row)), None)
+        _, header = next(rows, (0, None))
         if header is None:
             raise _no_header()
         cells = list(header)
@@ -681,9 +681,8 @@ def _read_xlsx(raw: bytes, name: str | None = None) -> Table:
             cells.pop()
         builder = _Builder(_header(cells))
         width = len(builder.names)
-        for line, row in enumerate(rows, start=2):
-            if not _blank(row):
-                builder.add(_excel_row(row, width), line)
+        for line, row in rows:
+            builder.add(_excel_row(row, width), line)
         table = builder.table("xlsx", str(sheet.title))
         return dataclasses.replace(table, sheets=_titles(workbook))
     except UnreadableData as refused:
