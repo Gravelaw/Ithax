@@ -14,14 +14,26 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
+import uvicorn
 from fastapi import FastAPI
 from starlette.testclient import TestClient
-from starlette.websockets import WebSocketDisconnect
+from starlette.websockets import WebSocket, WebSocketDisconnect
+from websockets.asyncio.client import connect
+from websockets.exceptions import ConnectionClosed
 
+from ithax.service import events as events_module
 from ithax.service import runs
 from ithax.service.app import create_app
 from ithax.service.config import ServiceConfig
-from ithax.service.events import MAX_QUEUED_EVENTS, SLOW, TRY_AGAIN_LATER, ProjectEvents, forward
+from ithax.service.events import (
+    MAX_QUEUED_EVENTS,
+    SLOW,
+    TRY_AGAIN_LATER,
+    Listener,
+    ProjectEvents,
+    forward,
+)
+from ithax.service.main import bind_local
 from ithax.service.run_feed import RunFeed
 from ithax.service.state import ServiceState
 from service.service_support import AUTH, BASE_URL, TOKEN, WS_URL
@@ -390,7 +402,8 @@ def test_a_listener_that_stops_reading_is_closed_with_1013_once_1000_events_wait
     assert queued == MAX_QUEUED_EVENTS
     assert slow
     assert socket.closed == (TRY_AGAIN_LATER, SLOW) == (1013, "slow")
-    assert socket.sent == []
+    # This socket takes every send at once, so what was queued goes out before the close.
+    assert [event["revision"] for event in socket.sent] == list(range(1, MAX_QUEUED_EVENTS + 1))
 
 
 def test_a_listener_that_keeps_up_is_never_closed() -> None:
@@ -423,3 +436,91 @@ def test_a_run_listener_that_falls_behind_is_closed_the_same_way() -> None:
 
     asyncio.run(scenario())
     assert socket.closed == (1013, "slow")
+
+
+class _Stuck(_Socket):
+    """A socket whose client has stopped reading: a send never ends, nor, when
+    ``close_blocks``, does the close."""
+
+    def __init__(self, close_blocks: bool) -> None:
+        super().__init__()
+        self.close_blocks = close_blocks
+
+    async def send_json(self, data: Json) -> None:
+        await asyncio.Event().wait()  # ends: the sender's cancel
+
+    async def close(self, code: int, reason: str) -> None:
+        if self.close_blocks:
+            await asyncio.Event().wait()  # ends: the close's time limit
+        await super().close(code, reason)
+
+
+@pytest.mark.parametrize("close_blocks", [False, True], ids=["close sent", "close blocks"])
+def test_a_listener_blocked_in_a_send_is_closed_and_its_handler_ends(
+    monkeypatch: pytest.MonkeyPatch, close_blocks: bool
+) -> None:
+    """Finding 4 of the review of PR #657: the handler waits in a send, not in ``next``."""
+    monkeypatch.setattr(events_module, "CLOSE_WAIT_S", 0.05)
+    events = ProjectEvents()
+    socket = _Stuck(close_blocks)
+
+    async def scenario() -> None:
+        with events.listen("p") as listener:
+            following = asyncio.ensure_future(forward(socket, listener, 0))  # type: ignore[arg-type]
+            events.model_written("p", 1, "ui")
+            for _ in range(5):
+                await asyncio.sleep(0)  # sleep: lets the handler reach its send
+            for revision in range(2, MAX_QUEUED_EVENTS + 3):
+                events.model_written("p", revision, "ui")
+            await asyncio.wait_for(following, 5)
+
+    asyncio.run(scenario())
+    assert socket.closed == (None if close_blocks else (1013, "slow"))
+    assert events.listeners("p") == 0
+
+
+def test_a_real_client_that_stops_reading_gets_1013_when_it_reads_again() -> None:
+    """The acceptance row against uvicorn as ``service/main.py`` configures it: the client's
+    buffers fill, the handler blocks in a send, and the close still reaches the client."""
+    events = ProjectEvents()
+    app = FastAPI()
+    held: list[Listener] = []
+
+    @app.websocket("/events")
+    async def stream(websocket: WebSocket) -> None:
+        await websocket.accept()
+        with events.listen("p") as listener:
+            held.append(listener)
+            await forward(websocket, listener, 0)
+
+    async def scenario() -> tuple[int, str]:
+        with bind_local() as sock:
+            port = sock.getsockname()[1]
+            server = uvicorn.Server(
+                uvicorn.Config(app, ws="websockets-sansio", log_level="warning", lifespan="off")
+            )
+            serving = asyncio.ensure_future(server.serve(sockets=[sock]))
+            try:
+                async with connect(
+                    f"ws://127.0.0.1:{port}/events", max_queue=1, proxy=None
+                ) as client:
+                    await client.send("hello")
+                    async with asyncio.timeout(30):
+                        while not held:  # bound: the timeout around it
+                            await asyncio.sleep(0.01)  # sleep: polls for the listener
+                        text = "x" * 100_000
+                        while not held[0].slow:  # bound: the timeout around it
+                            for _ in range(50):
+                                events.run_changed("p", text, "running")
+                            await asyncio.sleep(0)  # sleep: lets the server send
+                        with pytest.raises(ConnectionClosed) as closed:
+                            while True:  # bound: the server's close, or the timeout
+                                await client.recv()
+                    assert closed.value.rcvd is not None
+                    return closed.value.rcvd.code, closed.value.rcvd.reason
+            finally:
+                server.should_exit = True
+                await serving
+
+    assert asyncio.run(scenario()) == (1013, "slow")
+    assert events.listeners("p") == 0

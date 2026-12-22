@@ -6,6 +6,7 @@ an edit batch as large as the model limit is taken, and a project folder whose
 ``model.json`` is over the limit is refused with E186.
 """
 
+import asyncio
 import json
 from collections.abc import Iterator
 from pathlib import Path
@@ -14,11 +15,13 @@ from typing import Any
 import pytest
 from starlette.testclient import TestClient
 
+from ithax.service import run_service
 from ithax.service.app import route_table
 from ithax.service.body_limit import MAX_BODY_BYTES, MAX_MODEL_BYTES, limit_of
+from ithax.service.errors import ServiceError
 from ithax.service.model_store import ModelStore
 from ithax.service.projects_store import MODEL_FILE
-from service.service_support import assert_error
+from service.service_support import PORT, TOKEN, assert_error
 from service.test_models import folder, new_project, put, shop
 
 MiB = 2**20
@@ -189,3 +192,125 @@ def test_the_upload_keeps_its_own_limit(client: TestClient) -> None:
         f"/v1/projects/{pid}/data", files={"file": ("big.csv", rows, "text/csv")}
     )
     assert response.status_code == 200, response.json()
+
+
+# --- the review of PR #657 ---------------------------------------------------------------
+
+
+def _compact() -> bytes:
+    """A model file under the limit whose indented form is over it."""
+    model = shop()
+    model["components"][0]["ui"] = WIDE_UI
+    raw = json.dumps(model, separators=(",", ":")).encode()
+    assert len(raw) <= MAX_MODEL_BYTES
+    return raw
+
+
+def test_a_compact_model_json_under_the_limit_is_read_validated_and_run(
+    client: TestClient,
+) -> None:
+    """Finding 1: a file is judged by its own size, never by its size once indented."""
+    pid = new_project(client)
+    (folder(client, pid) / MODEL_FILE).write_bytes(_compact())
+    response = client.get(f"/v1/projects/{pid}/model")
+    assert response.status_code == 200, response.json()
+    codes = [i["code"] for i in client.post(f"/v1/projects/{pid}/validate").json()["issues"]]
+    assert "E100" not in codes
+    app: Any = client.app
+    assert app.state.service.models.model_file(pid) == _compact()  # what a run copies
+
+
+@pytest.mark.parametrize("sent", [b"", b'{"experiment_id": "no'], ids=["nothing", "a part"])
+def test_a_request_cut_off_in_its_body_starts_no_run(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, sent: bytes
+) -> None:
+    """Finding 2: the route sees the disconnect, not a complete request with less body."""
+    pid = new_project(client)
+    app: Any = client.app
+    started: list[object] = []
+    monkeypatch.setattr(app.state.service.runs, "submit", lambda *args: started.append(args))
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": f"/v1/projects/{pid}/runs",
+        "raw_path": b"",
+        "query_string": b"",
+        "headers": [
+            (b"host", f"127.0.0.1:{PORT}".encode()),
+            (b"authorization", f"Bearer {TOKEN}".encode()),
+            (b"content-type", b"application/json"),
+            (b"content-length", b"40"),
+        ],
+    }
+    messages = [{"type": "http.disconnect"}]
+    if sent:
+        messages.insert(0, {"type": "http.request", "body": sent, "more_body": True})  # type: ignore[dict-item]
+
+    async def receive() -> Any:
+        return messages.pop(0) if messages else {"type": "http.disconnect"}
+
+    async def send(_message: Any) -> None:
+        return None
+
+    asyncio.run(app(scope, receive, send))
+    assert started == []
+
+
+def test_a_project_whose_model_json_would_be_too_large_is_not_created(
+    client: TestClient, tmp_path: Path
+) -> None:
+    """Finding 3: creation refuses what it could not read back, before it makes a folder."""
+    where = tmp_path / "large"
+    name = "x" * (MAX_MODEL_BYTES - 4096)
+    body = json.dumps({"name": name, "path": str(where)})
+    assert len(body) <= MAX_MODEL_BYTES
+    # The default model holds the name, so its file is just under the limit: created.
+    assert client.post("/v1/projects", content=body, headers=JSON).status_code == 200
+    where = tmp_path / "larger"
+    body = json.dumps({"name": "x" * (MAX_MODEL_BYTES - 200), "path": str(where)})
+    assert len(body) <= MAX_MODEL_BYTES
+    before = len(client.get("/v1/projects").json())
+    response = client.post("/v1/projects", content=body, headers=JSON)
+    assert response.status_code == 400
+    assert_error(response.json(), "E100")
+    assert "8 MiB" in response.json()["issues"][0]["message"]
+    assert not where.exists()
+    assert len(client.get("/v1/projects").json()) == before
+
+
+def test_a_run_folder_s_model_json_over_the_limit_is_not_parsed(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Finding 5: the limit holds for a run folder's ``model.json`` too (404, E185)."""
+    app: Any = client.app
+    _oversized(tmp_path)
+    monkeypatch.setattr(run_service, "build_document", _never)
+    with pytest.raises(ServiceError) as refused:
+        app.state.service.runs._run_model("r", tmp_path, {})
+    assert (refused.value.status, refused.value.code) == (404, "E185")
+
+
+#: The service's calls that may name ``MODEL_FILE`` in a path: the bounded reader, the writes
+#: of bytes already checked by ``too_large_to_write``, and a look at its time.
+_MODEL_FILE_USES = (
+    "read_model_file(folder / MODEL_FILE)",
+    "atomic_write(folder / MODEL_FILE, data)",
+    "Planned(folder / MODEL_FILE, data)",
+    "(folder / MODEL_FILE).stat()",
+)
+
+
+def test_the_service_reads_and_writes_model_json_only_within_its_limit() -> None:
+    """Three findings of the review of PR #657 were one class: a place that read or wrote a
+    ``model.json`` beside the limit. A new place fails here until it goes through
+    ``ithax.service.model_file``."""
+    seen = 0
+    for path in sorted(Path(run_service.__file__).parent.rglob("*.py")):
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if "/ MODEL_FILE" in line or '/ "model.json"' in line:
+                seen += 1
+                assert any(use in line for use in _MODEL_FILE_USES), f"{path.name}:{number}: {line}"
+    assert seen >= len(_MODEL_FILE_USES)

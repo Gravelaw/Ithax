@@ -14,7 +14,7 @@ from what the middleware kept. The limits are ``limit_of``'s:
   limit and refuses with E189 (``ithax.service.data``);
 - ``MAX_BODY_BYTES`` for every other body, none of which carries model content.
 
-``MAX_MODEL_BYTES`` is also the most a ``model.json`` may hold (``ithax.service.model_store``).
+``MAX_MODEL_BYTES`` is also the most a ``model.json`` may hold (``ithax.service.model_file``).
 The middleware sits inside ``Hardening``, so a body is read only for a request that has
 passed the host and token rules.
 """
@@ -22,6 +22,7 @@ passed the host and token rules.
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -87,36 +88,44 @@ class BodyLimit:
             await self.app(scope, receive, send)
             return
         declared = _declared(Headers(scope=scope))
-        body = None if declared is not None and declared > limit else await _read(receive, limit)
-        if body is None:
+        read = None if declared is not None and declared > limit else await _read(receive, limit)
+        if read is None:
             issue = too_large(limit)
             await error_response(400, MALFORMED, issue.message, [issue])(scope, receive, send)
             return
-        await self.app(scope, _replay(body, receive), send)
+        await self.app(scope, _replay(read, receive), send)
 
 
-async def _read(receive: Receive, limit: int) -> list[Message] | None:
-    """The body's messages, ``None`` as soon as they hold more than ``limit`` bytes. A
-    disconnect ends the reading; it is passed on, so the route sees it."""
-    messages: list[Message] = []
-    size = 0
+@dataclass(frozen=True)
+class _Read:
+    """What came of a body: its bytes, and the disconnect that cut it off, if one did."""
+
+    body: bytes
+    cut_off: Message | None
+
+
+async def _read(receive: Receive, limit: int) -> _Read | None:
+    """The body, ``None`` as soon as it holds more than ``limit`` bytes."""
+    body = bytearray()
     while True:  # bound: the body's last message, a disconnect, or the limit
         message = await receive()  # ends: the server's next message of this request
-        messages.append(message)
         if message["type"] != "http.request":
-            return messages
-        size += len(message.get("body", b""))
-        if size > limit:
+            return _Read(bytes(body), message)
+        body += message.get("body", b"")
+        if len(body) > limit:
             return None
         if not message.get("more_body", False):
-            return messages
+            return _Read(bytes(body), None)
 
 
-def _replay(messages: list[Message], receive: Receive) -> Receive:
-    """A ``receive`` that gives the read body back as one message, then the server's."""
-    body = b"".join(m.get("body", b"") for m in messages if m["type"] == "http.request")
-    pending: list[Message] = [{"type": "http.request", "body": body, "more_body": False}]
-    pending += [m for m in messages if m["type"] != "http.request"]
+def _replay(read: _Read, receive: Receive) -> Receive:
+    """A ``receive`` that gives the read body back as one message, then the server's. A body
+    cut off by the client's leaving stays unfinished, with the disconnect after it, so the
+    route never takes a part of a request for the whole (review of PR #657)."""
+    more = read.cut_off is not None
+    pending: list[Message] = [{"type": "http.request", "body": read.body, "more_body": more}]
+    if read.cut_off is not None:
+        pending.append(read.cut_off)
 
     async def replayed() -> Message:
         if pending:

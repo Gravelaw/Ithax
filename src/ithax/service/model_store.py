@@ -55,6 +55,7 @@ from ithax.service.commit import CommitFailed, Planned, replace_in_order
 from ithax.service.errors import MALFORMED, PROJECT_FOLDER, ServiceError, malformed
 from ithax.service.events import ProjectEvents
 from ithax.service.lock_table import LockTable
+from ithax.service.model_file import ModelFileTooLarge, read_model_file, too_large_to_write
 from ithax.service.projects_store import (
     MODEL_FILE,
     PROJECT_FILE,
@@ -73,6 +74,7 @@ __all__ = [
     "Written",
     "admit",
     "base_revision",
+    "writable",
 ]
 
 _log = logging.getLogger(__name__)
@@ -115,10 +117,9 @@ def admit(document: object) -> bytes | Issue:
     E100 issue: the model nests deeper than ``MAX_DEPTH`` (#290), or a value stops it from
     being written (a number JSON cannot hold, or text that is not valid Unicode). Such a
     file cannot be read unambiguously, so spec 1 makes it a schema-pass issue; the issue
-    never quotes the value. It is E100 too when the bytes would be more than
-    ``MAX_MODEL_BYTES`` (#564). Every saved model passes here, so a model the store accepts
-    is one it can read back (review of PR #302: an edit can land deeper than its request;
-    a compact body can grow past the limit once indented)."""
+    never quotes the value. Every saved model passes here, so a model the store accepts is
+    one it can read back (review of PR #302: an edit can land deeper than its request). The
+    size is not judged here, since a file being read passes here too: ``writable``."""
     if too_deep(document):
         return Issue(
             code="E100",
@@ -143,16 +144,14 @@ def admit(document: object) -> bytes | Issue:
             hint="Write numbers a 64-bit float can hold (below about 1.8e308) and text "
             "that is valid Unicode.",
         )
-    if len(data) > MAX_MODEL_BYTES:
-        return Issue(
-            code="E100",
-            component=None,
-            path="",
-            message=f"The model cannot be stored: as {MODEL_FILE} it would hold more than "
-            f"{MAX_MODEL_BYTES // 2**20} MiB.",
-            hint="Make the model smaller, such as by moving a large table into a data file.",
-        )
     return data
+
+
+def writable(document: object) -> bytes | Issue:
+    """``admit`` for a model about to be saved: E100 too when its bytes would be more than a
+    ``model.json`` may hold (#564)."""
+    data = admit(document)
+    return data if isinstance(data, Issue) else too_large_to_write(data) or data
 
 
 def _folder_error(message: str, issues: Sequence[Issue] = ()) -> ServiceError:
@@ -221,22 +220,20 @@ class ModelStore:
 
     @staticmethod
     def _raw(folder: Path) -> bytes:
-        """The bytes of ``folder``'s ``model.json``, read no further than one byte past
-        ``MAX_MODEL_BYTES``; E186 for a larger file, which is not read (#564)."""
+        """The bytes of ``folder``'s ``model.json``; E186 for one over the size limit, which
+        is not read whole (``ithax.service.model_file``, #564)."""
         try:
-            with (folder / MODEL_FILE).open("rb") as file:
-                raw = file.read(MAX_MODEL_BYTES + 1)
-        except OSError:
-            raise _folder_error(
-                f"The {MODEL_FILE} in '{folder}' is missing or cannot be read."
-            ) from None
-        if len(raw) > MAX_MODEL_BYTES:
+            return read_model_file(folder / MODEL_FILE)
+        except ModelFileTooLarge:
             raise _folder_error(
                 f"The {MODEL_FILE} in '{folder}' is larger than {MAX_MODEL_BYTES // 2**20} "
                 "MiB, the most a model file may hold, so it was not read; write a smaller "
                 "model to replace it."
-            )
-        return raw
+            ) from None
+        except OSError:
+            raise _folder_error(
+                f"The {MODEL_FILE} in '{folder}' is missing or cannot be read."
+            ) from None
 
     @staticmethod
     def _parse(raw: bytes) -> object:
@@ -408,7 +405,7 @@ class ModelStore:
                 schema,
             )
         model = self._parse(body)
-        admitted = admit(model)
+        admitted = writable(model)
         if isinstance(admitted, Issue):
             raise ServiceError(
                 400,
@@ -453,7 +450,7 @@ class ModelStore:
             outcome = apply_edits(current, edits, self._component_types(current["domain"]))
             if outcome.model is None:
                 raise ServiceError(400, EDIT_REJECTED, outcome.issues[0].message, outcome.issues)
-            admitted = admit(outcome.model)
+            admitted = writable(outcome.model)
             if isinstance(admitted, Issue):
                 issue = Issue(
                     code=EDIT_REJECTED,

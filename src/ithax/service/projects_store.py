@@ -36,6 +36,7 @@ from ithax.files import atomic_write
 from ithax.model.migration import FORMAT_VERSION
 from ithax.service.commit import RECORD, CommitFailed, replay
 from ithax.service.errors import NOT_FOUND, PROJECT_FOLDER, ServiceError
+from ithax.service.model_file import too_large_to_write
 from ithax.service.paths import canonical, same_folder
 from ithax.strict_json import MAX_WHOLE, encode_json, read_json_file, whole_in
 
@@ -396,19 +397,24 @@ class ProjectRegistry:
     ) -> dict[str, Any]:
         """Create a project named ``name`` in ``path`` (absolute; missing or empty) or
         under the data folder, and register it. Its model is ``model`` (a template's,
-        AKS-122) or, when ``None``, the default model of ``domain``."""
+        AKS-122) or, when ``None``, the default model of ``domain``; E100 when its file
+        would be over the size limit (#564), before the folder is made."""
         pid = self._new_id()
         folder = self.data_dir / "projects" / pid if path is None else canonical(path)
         if folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
             raise _folder_error(
                 f"'{folder}' is not an empty folder, so a project cannot be created there."
             )
+        data = encode_json(default_model(name, domain) if model is None else model)
+        too_large = too_large_to_write(data)
+        if too_large is not None:
+            raise ServiceError(400, too_large.code, too_large.message, [too_large])
         record = ProjectRecord(pid, name, utc_now(), LAYOUT_VERSION, 0)
         try:
             folder.mkdir(parents=True, exist_ok=True)
             (folder / "data").mkdir()
             (folder / "runs").mkdir()
-            write_json(folder / MODEL_FILE, default_model(name, domain) if model is None else model)
+            atomic_write(folder / MODEL_FILE, data)
             write_json(folder / PROJECT_FILE, asdict(record))
         except OSError:
             _log.warning("Creating the project folder %s failed.", folder, exc_info=True)

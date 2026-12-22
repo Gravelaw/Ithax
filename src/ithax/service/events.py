@@ -24,11 +24,11 @@ closed with 1008 and that code as the reason, after the token (AKS-111, owner to
 What the client sends after its token is read and ignored, so that its leaving is seen.
 
 A listener's queue holds at most ``MAX_QUEUED_EVENTS`` (#569). An event published while
-that many wait is not queued: the listener is marked slow, and ``received``, which both
-WebSocket streams read their events through, closes its socket with 1013 and the reason
-``slow``. A client that connects again gets the current state first, as every connection
-does, so it misses only the events between; the service's memory does not grow with what
-a client does not read.
+that many wait is not queued: the listener is marked slow, and ``attend``, which both
+WebSocket streams run under, closes its socket with 1013 and the reason ``slow``, also when
+the handler is waiting in a send the client does not read (review of PR #657). A client that
+connects again gets the current state first, as every connection does, so it misses only the
+events between; the service's memory does not grow with what a client does not read.
 """
 
 from __future__ import annotations
@@ -36,21 +36,21 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import threading
-from collections.abc import AsyncGenerator, Iterator, Mapping
+from collections.abc import Coroutine, Iterator, Mapping
 from typing import Any
 
-from starlette.websockets import WebSocket
+from starlette.websockets import WebSocket, WebSocketDisconnect
 
 __all__ = [
+    "CLOSE_WAIT_S",
     "MAX_QUEUED_EVENTS",
     "SLOW",
     "TRY_AGAIN_LATER",
     "Event",
     "Listener",
     "ProjectEvents",
-    "SlowListener",
+    "attend",
     "forward",
-    "received",
     "until_closed",
 ]
 
@@ -64,8 +64,10 @@ TRY_AGAIN_LATER = 1013
 SLOW = "slow"
 
 
-class SlowListener(Exception):
-    """The listener fell ``MAX_QUEUED_EVENTS`` behind and is closed."""
+#: How long a slow listener's close waits for the client to read again: uvicorn sends the
+#: close frame only once the client has taken what was sent before it. After it the
+#: connection is dropped.
+CLOSE_WAIT_S = 10.0
 
 
 class Listener:
@@ -75,7 +77,7 @@ class Listener:
     def __init__(self, loop: asyncio.AbstractEventLoop) -> None:
         self.loop = loop
         self._queue: asyncio.Queue[Event] = asyncio.Queue(MAX_QUEUED_EVENTS)
-        self.slow = False
+        self._fell_behind = asyncio.Event()
 
     def deliver(self, event: Event) -> None:
         """Queue ``event`` from any thread; dropped when the listener's loop has closed."""
@@ -90,13 +92,20 @@ class Listener:
         try:
             self._queue.put_nowait(event)
         except asyncio.QueueFull:
-            self.slow = True
+            self._fell_behind.set()
 
     async def next(self) -> Event:
-        """The next event; ``SlowListener`` once the listener has fallen behind."""
-        if self.slow:
-            raise SlowListener
+        """The next event."""
         return await self._queue.get()  # ends: the next event, or the caller's cancel
+
+    @property
+    def slow(self) -> bool:
+        """Whether an event found the queue full."""
+        return self._fell_behind.is_set()
+
+    async def fell_behind(self) -> None:
+        """Returns once the listener is ``slow``."""
+        await self._fell_behind.wait()  # ends: the queue found full, or the caller's cancel
 
 
 class ProjectEvents:
@@ -156,37 +165,51 @@ async def until_closed(websocket: WebSocket) -> None:
         pass
 
 
-async def received(websocket: WebSocket, listener: Listener) -> AsyncGenerator[Event, None]:
-    """``listener``'s events until the client leaves; a listener that falls behind has its
-    socket closed with 1013 and ``slow``, and the events end. Read it inside
-    ``contextlib.aclosing``, so a caller that stops early stops reading the socket."""
+def _seen(task: asyncio.Future[Any]) -> None:
+    """Takes a task's exception, so one that ends beside another is not logged as lost."""
+    if not task.cancelled():
+        task.exception()
+
+
+async def attend(
+    websocket: WebSocket, listener: Listener, sending: Coroutine[Any, Any, None]
+) -> None:
+    """Run ``sending``, which sends ``listener``'s events, until it returns, the client
+    leaves or the listener falls behind, whichever is first; then stop it wherever it waits.
+    A listener that fell behind has its socket closed with 1013 and ``slow``."""
+    work = asyncio.ensure_future(sending)
     leaving = asyncio.ensure_future(until_closed(websocket))
+    behind = asyncio.ensure_future(listener.fell_behind())
+    tasks = (work, leaving, behind)
+    for task in tasks:
+        task.add_done_callback(_seen)
     try:
-        while True:  # bound: the socket closing, or the listener falling behind
-            getting = asyncio.ensure_future(listener.next())
-            # ends: an event, or the socket closing (``leaving``)
-            await asyncio.wait({leaving, getting}, return_when=asyncio.FIRST_COMPLETED)
-            if leaving.done():
-                getting.cancel()
-                return
-            try:
-                event = getting.result()
-            except SlowListener:
-                await websocket.close(code=TRY_AGAIN_LATER, reason=SLOW)
-                return
-            yield event
+        # ends: the last event sent, the socket closing, or the queue found full
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        if leaving.done():
+            return
+        if work.done():
+            work.result()
+            return
     finally:
-        leaving.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await leaving
+        for task in tasks:
+            task.cancel()
+    await asyncio.wait({work})  # ends: at its cancel, so no send is under way at the close
+    # The client may leave, or the server drop it, while the close waits.
+    with contextlib.suppress(TimeoutError, WebSocketDisconnect, RuntimeError):
+        async with asyncio.timeout(CLOSE_WAIT_S):
+            await websocket.close(code=TRY_AGAIN_LATER, reason=SLOW)
 
 
 async def forward(websocket: WebSocket, listener: Listener, revision: int) -> None:
-    """Send ``listener``'s events until the client leaves, leaving out a ``model`` event
-    the first message already covered (a write between listening and reading the
-    revision)."""
-    async with contextlib.aclosing(received(websocket, listener)) as events:
-        async for event in events:
-            if event["type"] == "model" and event["revision"] <= revision:
-                continue
-            await websocket.send_json(dict(event))
+    """Send ``listener``'s events until the client leaves or falls behind, leaving out a
+    ``model`` event the first message already covered (a write between listening and reading
+    the revision)."""
+
+    async def sending() -> None:
+        while True:  # bound: ``attend`` stops it
+            event = await listener.next()
+            if event["type"] != "model" or event["revision"] > revision:
+                await websocket.send_json(dict(event))
+
+    await attend(websocket, listener, sending())
