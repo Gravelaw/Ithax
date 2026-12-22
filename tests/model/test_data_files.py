@@ -877,6 +877,62 @@ def test_worksheets_that_share_one_part_are_refused_before_one_is_parsed(
     assert not sizes
 
 
+def absent_sheets(sheets: int, entries: int) -> bytes:
+    """A workbook of ``sheets`` sheets whose parts are not among its ``entries`` empty ones."""
+    listed = "".join(f'<sheet name="s{n}" sheetId="{n + 1}" r:id="r{n}"/>' for n in range(sheets))
+    parts = "".join(
+        f'<Relationship Id="r{n}" Type="{RELATIONSHIPS}/worksheet" Target="/xl/z/a{n}.xml"/>'
+        for n in range(sheets)
+    )
+    names = f'<sheets xmlns:r="{RELATIONSHIPS}">{listed}</sheets>'
+    raw = replaced(xlsx(("a",)), "xl/workbook.xml", rb"<sheets>.*</sheets>", names.encode())
+    end = f"{parts}</Relationships>".encode()
+    raw = replaced(raw, "xl/_rels/workbook.xml.rels", rb"</Relationships>$", end)
+    out = io.BytesIO(raw)
+    with zipfile.ZipFile(out, "a") as archive:
+        for n in range(entries):
+            archive.writestr(f"xl/z/{n}.xml", b"")
+    return out.getvalue()
+
+
+def test_opening_a_workbook_takes_time_that_grows_with_its_sheets_and_parts() -> None:
+    """Four times both take about four times as long; openpyxl looked each sheet's part up in a
+    list of them all, which takes sixteen (second review of PR #661)."""
+
+    def seconds(sheets: int, entries: int) -> float:
+        raw = absent_sheets(sheets, entries)
+        taken = []
+        for _ in range(3):
+            started = time.process_time()
+            assert "no worksheet" in refused(raw, "xlsx").message
+            taken.append(time.process_time() - started)
+        return min(taken)
+
+    small, large = seconds(2_500, 10_000), seconds(10_000, 40_000)
+    assert large < 8 * small, (small, large)  # between the four and the sixteen
+
+
+def test_a_sheet_s_part_is_never_searched_for_in_a_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Names(list[str]):
+        def __contains__(self, name: object) -> bool:
+            raise AssertionError(f"{name} was searched for in the list of parts")
+
+    names = zipfile.ZipFile.namelist
+    monkeypatch.setattr(zipfile.ZipFile, "namelist", lambda archive: Names(names(archive)))
+    assert read_table(xlsx(("a",), (1,), sheets=("b",)), "xlsx").records == 1
+
+
+def test_a_workbook_of_too_many_sheets_is_refused_before_one_is_parsed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    raw = xlsx(("a",), (1,), sheets=("b", "c"))
+    monkeypatch.setattr(data_files, "MAX_SHEETS", 3)
+    assert read_table(raw, "xlsx").records == 1
+    monkeypatch.setattr(data_files, "MAX_SHEETS", 2)
+    monkeypatch.setattr(ReadOnlyWorksheet, "_get_size", None)
+    assert "3 sheets; at most 2" in refused(raw, "xlsx").message
+
+
 def test_a_workbook_with_a_chart_sheet_is_read_without_its_charts() -> None:
     workbook = openpyxl.Workbook()
     chart = workbook.create_chartsheet("Chart", 0)

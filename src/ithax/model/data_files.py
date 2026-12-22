@@ -108,6 +108,8 @@ MAX_RECORDS = 1_048_576
 MAX_CELLS = 10_000_000
 #: The most characters a workbook's cell may hold: Excel's own limit.
 MAX_CELL_TEXT = 32_767
+#: The most sheets a workbook may have: each is opened, however little it holds.
+MAX_SHEETS = 10_000
 #: The longest file name and column name.
 MAX_NAME_LENGTH = 100
 #: The most UTF-8 bytes a file name may take: a file system takes 255, and a name leaves
@@ -561,10 +563,17 @@ def _open_workbook(raw: bytes) -> _Workbook:
     from openpyxl.reader.excel import ExcelReader  # imported here: only an Excel import needs it
 
     reader = ExcelReader(io.BytesIO(raw), read_only=True, data_only=True, keep_links=False)
+    # openpyxl looks each sheet's part up here; in its list that took sheets times parts.
+    reader.valid_files = frozenset(reader.valid_files)
     read_worksheets = reader.read_worksheets
 
     def read_distinct_worksheets() -> None:
         parts = [part.target for _, part in reader.parser.find_sheets()]
+        if len(parts) > MAX_SHEETS:
+            raise UnreadableData(
+                f"The workbook has {len(parts)} sheets; at most {MAX_SHEETS} are taken.",
+                "Copy the sheet with the data to a new workbook and import that.",
+            )
         if len(set(parts)) != len(parts):
             raise UnreadableData(
                 "Two worksheets of the workbook are the same part of the file.",
