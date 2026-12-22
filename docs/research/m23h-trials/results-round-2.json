@@ -1,0 +1,242 @@
+[
+ {
+  "case": "parquet honest 1000x2",
+  "bytes": 11219,
+  "limit": "none, 300 s",
+  "wall_s": 0.3,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 119.1,
+  "stderr_tail": ""
+ },
+ {
+  "case": "parquet honest 1000x2",
+  "bytes": 11219,
+  "limit": "4 GiB data, 300 s",
+  "wall_s": 0.28,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 119.0,
+  "stderr_tail": ""
+ },
+ {
+  "case": "parquet aborting footer",
+  "bytes": 725,
+  "limit": "none, 300 s",
+  "wall_s": 0.29,
+  "exit": 1,
+  "timed_out": false,
+  "peak_rss_mib": 118.3,
+  "stderr_tail": "OSError: Unencoded byte array data bytes does not support BOOLEAN"
+ },
+ {
+  "case": "parquet aborting footer",
+  "bytes": 725,
+  "limit": "4 GiB data, 300 s",
+  "wall_s": 0.26,
+  "exit": 1,
+  "timed_out": false,
+  "peak_rss_mib": 118.7,
+  "stderr_tail": "OSError: Unencoded byte array data bytes does not support BOOLEAN"
+ },
+ {
+  "case": "parquet 8M repeated rows (zstd) read",
+  "bytes": 74053,
+  "limit": "none, 300 s",
+  "wall_s": 2.73,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 2821.4,
+  "stderr_tail": ""
+ },
+ {
+  "case": "parquet 8M repeated rows (zstd) read",
+  "bytes": 74053,
+  "limit": "4 GiB data, 300 s",
+  "wall_s": 2.29,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 2828.0,
+  "stderr_tail": ""
+ },
+ {
+  "case": "parquet 8M repeated rows footer only",
+  "bytes": 74053,
+  "limit": "none, 300 s",
+  "wall_s": 0.08,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 72.3,
+  "stderr_tail": ""
+ },
+ {
+  "case": "parquet 8M repeated rows footer only",
+  "bytes": 74053,
+  "limit": "4 GiB data, 300 s",
+  "wall_s": 0.09,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 72.6,
+  "stderr_tail": ""
+ },
+ {
+  "case": "parquet run table 1M rows read to rows",
+  "bytes": 2259621,
+  "limit": "none, 300 s",
+  "wall_s": 0.52,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 432.4,
+  "stderr_tail": ""
+ },
+ {
+  "case": "parquet run table 1M rows read to rows",
+  "bytes": 2259621,
+  "limit": "4 GiB data, 300 s",
+  "wall_s": 0.54,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 432.4,
+  "stderr_tail": ""
+ },
+ {
+  "case": "parquet run table 2M rows read to rows",
+  "bytes": 4816378,
+  "limit": "none, 300 s",
+  "wall_s": 300.04,
+  "exit": -9,
+  "timed_out": true,
+  "peak_rss_mib": 754.4,
+  "stderr_tail": ""
+ },
+ {
+  "case": "parquet run table 2M rows read to rows",
+  "bytes": 4816378,
+  "limit": "4 GiB data, 300 s",
+  "wall_s": 2.47,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 749.7,
+  "stderr_tail": ""
+ },
+ {
+  "case": "parquet run table 4M rows read to rows",
+  "bytes": 10146579,
+  "limit": "none, 300 s",
+  "wall_s": 4.15,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 1348.2,
+  "stderr_tail": ""
+ },
+ {
+  "case": "parquet run table 4M rows read to rows",
+  "bytes": 10146579,
+  "limit": "4 GiB data, 300 s",
+  "wall_s": 3.11,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 1357.8,
+  "stderr_tail": ""
+ },
+ {
+  "case": "parquet dictionary 2M x 1 KB string (round)",
+  "bytes": 216884,
+  "limit": "none, 300 s",
+  "wall_s": 10.7,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 2608.7,
+  "stderr_tail": ""
+ },
+ {
+  "case": "parquet dictionary 2M x 1 KB string (round)",
+  "bytes": 216884,
+  "limit": "4 GiB data, 300 s",
+  "wall_s": 12.04,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 2608.5,
+  "stderr_tail": ""
+ },
+ {
+  "case": "parquet understating footer, dictionary 2M (round)",
+  "bytes": 216884,
+  "limit": "none, 300 s",
+  "wall_s": 11.45,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 2608.5,
+  "stderr_tail": ""
+ },
+ {
+  "case": "parquet understating footer, dictionary 2M (round)",
+  "bytes": 216884,
+  "limit": "4 GiB data, 300 s",
+  "wall_s": 9.7,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 2609.4,
+  "stderr_tail": ""
+ },
+ {
+  "case": "xmile long sum 2000 terms",
+  "bytes": 4352,
+  "limit": "none, 300 s",
+  "wall_s": 2.97,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 190.9,
+  "stderr_tail": ""
+ },
+ {
+  "case": "xmile long sum 2000 terms",
+  "bytes": 4352,
+  "limit": "2 GiB data, 60 s",
+  "wall_s": 3.03,
+  "exit": 0,
+  "timed_out": false,
+  "peak_rss_mib": 190.9,
+  "stderr_tail": ""
+ },
+ {
+  "case": "xmile long sum 10000 terms",
+  "bytes": 20352,
+  "limit": "none, 300 s",
+  "wall_s": 6.3,
+  "exit": 1,
+  "timed_out": false,
+  "peak_rss_mib": 234.4,
+  "stderr_tail": "RecursionError: maximum recursion depth exceeded during compilation"
+ },
+ {
+  "case": "xmile long sum 10000 terms",
+  "bytes": 20352,
+  "limit": "2 GiB data, 60 s",
+  "wall_s": 5.81,
+  "exit": 1,
+  "timed_out": false,
+  "peak_rss_mib": 234.1,
+  "stderr_tail": "RecursionError: maximum recursion depth exceeded during compilation"
+ },
+ {
+  "case": "xmile long sum 50000 terms",
+  "bytes": 100352,
+  "limit": "none, 300 s",
+  "wall_s": 22.42,
+  "exit": 1,
+  "timed_out": false,
+  "peak_rss_mib": 557.4,
+  "stderr_tail": "RecursionError: maximum recursion depth exceeded during compilation"
+ },
+ {
+  "case": "xmile long sum 50000 terms",
+  "bytes": 100352,
+  "limit": "2 GiB data, 60 s",
+  "wall_s": 17.4,
+  "exit": 1,
+  "timed_out": false,
+  "peak_rss_mib": 562.8,
+  "stderr_tail": "RecursionError: maximum recursion depth exceeded during compilation"
+ }
+]
