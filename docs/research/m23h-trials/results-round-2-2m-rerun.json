@@ -1,0 +1,4 @@
+[
+ {"case": "parquet run table 2M rows read to rows", "bytes": 4816378, "limit": "none, 300 s", "wall_s": 1.91, "exit": 0, "timed_out": false, "peak_rss_mib": 746.2, "stderr_tail": ""},
+ {"case": "parquet run table 2M rows read to rows", "bytes": 4816378, "limit": "4 GiB data, 300 s", "wall_s": 2.39, "exit": 0, "timed_out": false, "peak_rss_mib": 749.9, "stderr_tail": ""}
+]

@@ -25,10 +25,10 @@ jobs:
           TITLE: ${{ github.event.pull_request.title }}
         run: |
           # Guide "Conventions", Commits row; GitHub issues replaced Linear on 2026-11-13 (#100).
-          pattern='^(M[0-9]+|specs|docs): [^ ]'
+          pattern='^(M[0-9]+[a-z]?|specs|docs): [^ ]'
           if [[ "$TITLE" =~ $pattern ]]; then
             echo "PR title OK: $TITLE"
           else
-            echo "::error::PR title must start with 'M<n>: ', 'specs: ' or 'docs: ' followed by an imperative summary. Got: $TITLE"
+            echo "::error::PR title must start with 'M<n>: ' (or 'M<n><letter>: ', such as 'M23h: '), 'specs: ' or 'docs: ' followed by an imperative summary. Got: $TITLE"
             exit 1
           fi
