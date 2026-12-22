@@ -10,7 +10,7 @@ Until the desktop shell exists (M11) this is how the interface reaches the servi
    a new process group without a console on Windows), its output appended to
    ``service.log`` in the configuration folder. A ``service.log`` larger than
    ``MAX_LOG_BYTES`` is first renamed ``service.log.1``, replacing an earlier one
-   (``rotate_log``; #571), unless ``service.lock`` is held;
+   (``rotate_log``; #571), unless a service holds ``service.lock``;
 3. wait up to ``READY_WAIT_S`` for ``service.json`` to name a service that answers;
 4. open ``http://127.0.0.1:<port>/v1/ui/#token=<token>`` in the default browser, or with
    ``--print-url`` print it, for scripts and tests.
@@ -34,7 +34,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, TextIO
 
-from ithax.file_lock import take_lock
+from ithax.file_lock import RunLock, take_lock
 from ithax.service_protocol import (
     SERVICE_LOCK,
     ServiceInfo,
@@ -49,6 +49,7 @@ __all__ = [
     "MAX_LOG_BYTES",
     "PREVIOUS_LOG_FILE",
     "READY_WAIT_S",
+    "ROTATION_WAIT_S",
     "detach_options",
     "interface_url",
     "main",
@@ -65,12 +66,16 @@ LOG_FILE = "service.log"
 PREVIOUS_LOG_FILE = LOG_FILE + ".1"
 #: The size past which a start rotates the log (spec 3 "Launcher"; proposed).
 MAX_LOG_BYTES = 8 * 2**20
+#: How long a start with a log to rotate waits for ``service.lock`` (proposed): another
+#: launcher holds it only while it looks at the log's size and renames it.
+ROTATION_WAIT_S = 0.5
 
 #: How long the launcher waits for a service it started to answer: six times spec 3's
 #: proposed "ready within 5 seconds", for a slow first start on the low tier.
 READY_WAIT_S = 30.0
 
 _POLL_S = 0.1
+_LOCK_POLL_S = 0.02
 
 # Windows process creation flags (``subprocess`` defines them only on Windows).
 _DETACHED_PROCESS = 0x00000008
@@ -117,17 +122,31 @@ def detach_options(platform: str) -> dict[str, Any]:
 DETACHED: list[subprocess.Popen[bytes]] = []
 
 
+def _lock_soon(path: Path) -> RunLock:
+    """The lock on ``path``, tried again for ``ROTATION_WAIT_S`` while another holds it;
+    ``BlockingIOError`` after that."""
+    deadline = time.monotonic() + ROTATION_WAIT_S
+    while True:  # bound: deadline, ROTATION_WAIT_S
+        try:
+            return take_lock(path)
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                raise
+        time.sleep(_LOCK_POLL_S)
+
+
 def rotate_log(log: Path) -> None:
     """Rename ``log`` to ``PREVIOUS_LOG_FILE`` beside it, replacing an earlier one, when it
     is larger than ``MAX_LOG_BYTES``. Only while holding the service lock, which is free
-    again on return: a service that holds it, or another launcher at the same moment, may be
-    writing or moving this file, which is then kept and appended to (review of PR #663). So
-    is a log that cannot be looked at or moved: rotation never stops a service from
-    starting."""
+    again on return, since a service that holds it may be writing this file (review of PR
+    #663). Another launcher holds it only for its own rotation, which this waits for, so
+    that the file opened next is the new one; a lock still held after ``ROTATION_WAIT_S`` is
+    a service's, and the log is appended to. So is a log that cannot be looked at or moved:
+    rotation never stops a service from starting."""
     with contextlib.suppress(OSError):  # a held lock is one: ``BlockingIOError``
         if log.stat().st_size <= MAX_LOG_BYTES:
             return
-        lock = take_lock(log.with_name(SERVICE_LOCK))
+        lock = _lock_soon(log.with_name(SERVICE_LOCK))
         try:
             if log.stat().st_size > MAX_LOG_BYTES:  # another launcher may have moved it
                 # A move of the file as it is, not a write: nothing to flush.

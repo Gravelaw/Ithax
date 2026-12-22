@@ -280,6 +280,31 @@ def test_a_second_launcher_rotating_at_the_same_moment_keeps_the_old_log(
     assert (tmp_path / PREVIOUS_LOG_FILE).read_bytes() == old
 
 
+def test_a_launcher_waits_for_another_s_rotation_and_opens_the_new_log(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Second review of PR #663: the other launcher holds the lock and has not renamed the
+    log yet; this one's service must not write to the file about to be renamed."""
+    old = b"x" * (MAX_LOG_BYTES + 1)
+    log = tmp_path / LOG_FILE
+    log.write_bytes(old)
+    lock = take_lock(tmp_path / SERVICE_LOCK)
+
+    def the_other_finishes(_seconds: float) -> None:
+        log.rename(tmp_path / PREVIOUS_LOG_FILE)
+        lock.release()
+
+    monkeypatch.setattr(time, "sleep", the_other_finishes)
+    try:
+        rotate_log(log)
+    finally:
+        lock.release()  # a second release does nothing
+    with log.open("ab") as output:  # as ``start_service`` opens it
+        output.write(b"new")
+    assert log.read_bytes() == b"new"
+    assert (tmp_path / PREVIOUS_LOG_FILE).read_bytes() == old
+
+
 def test_a_log_rotated_while_the_lock_was_awaited_is_not_rotated_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -306,8 +331,10 @@ def test_the_launcher_rotates_the_log_before_it_starts_a_service(
     config_dir.mkdir()
     (config_dir / LOG_FILE).write_bytes(b"old\n" * (MAX_LOG_BYTES // 4 + 1))
     monkeypatch.setattr(launcher, "service_command", lambda *_a: fake_command("print('new')"))
+    monkeypatch.setattr(launcher, "READY_WAIT_S", 0.5)  # the fake never answers
     run = Run([*folders, "--print-url"])
     assert run.status == 1
+    launcher.DETACHED[-1].wait(30)  # its line is in the log once it has ended
     assert (config_dir / PREVIOUS_LOG_FILE).read_bytes().startswith(b"old\n")
     assert (config_dir / LOG_FILE).read_text(encoding="utf-8").strip() == "new"
 
