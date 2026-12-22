@@ -108,10 +108,10 @@ The sections below are binding. Where they differ from the summary above, these 
   - The limits are set on Linux and macOS; the parent-death signal is Linux only. A native Windows build sets the same limits by that system's means when it is built; under WSL 2 the Linux rule holds.
 - **What an input may cost** (planned for M23h; `docs/decisions/2026-12-17-input-bounds-and-decode-worker.md`). An input is bounded in the time and memory it costs, not only in its shape. Besides the limits each route gives:
   - every request body has a size limit, checked from `Content-Length` and while it is read, as the data upload's is: 64 MiB plus 64 KiB for `POST .../data`, 8 MiB for `PUT .../model` and for `POST /v1/projects` with a model, 8 MiB too for `POST .../edits`, whose batch may set as much as a model holds (an indexed plan's tables, or a large `set_path`; MCP's `edit_model` goes through it), and 1 MiB for every other body, none of which carries model content (proposed). A larger body is 400 with E184, and for the upload E189 as now;
-  - a `model.json` is at most 8 MiB (proposed), whoever wrote it: a larger file in a project folder is E186 and is not read, as a `model.json` that is not JSON is;
+  - a `model.json` is at most 8 MiB (proposed), whoever wrote it: a larger file in a project folder is E186 and is not read, as a `model.json` that is not JSON is; a write whose file would be larger once written (indented, as the service writes it) is refused before it is saved, E100 for `PUT .../model` and E180 for an edit batch;
   - loading and validating a model takes time that grows no faster than its size times a small factor: a test loads each kind of large model at a size n and at 4n and fails when the time grows more than about sixfold;
   - the limits of a data import count what is scanned, not only what is kept (`POST .../data`, below), and a run table is read under a row and size limit (`GET .../tables/{name}`, below).
-- **Bounded queues and registries** (planned for M23h). A listener of a WebSocket stream has a queue of at most 1,000 events (proposed). A listener that falls that far behind is closed with code 1013 and the reason `slow`; when it connects again it gets the state and the latest progress first, as every connection does, so it misses only events between. The service's tables of locks hold an entry for a project or a folder only while that project is registered: removing a project from the list, or a folder that can no longer be used, drops its locks once no request holds them, so a service that opens many projects does not grow without limit.
+- **Bounded queues and registries** (M23h, #569). A listener of a WebSocket stream (the project events and a run's events) has a queue of at most 1,000 events (proposed). A listener that falls that far behind is closed with code 1013 and the reason `slow`; when it connects again it gets the state and the latest progress first, as every connection does, so it misses only events between. The service's tables of locks (a project's writes, a folder's commits) hold an entry for a project or a folder only while a request holds or waits for its lock, so removing a project from the list, or a folder that can no longer be used, leaves no lock behind, and a service that opens many projects does not grow without limit.
 
 ### Endpoints
 
@@ -470,6 +470,10 @@ Complete these and record the findings, with sources, in a short note in the rep
 | All Phase 1 templates run on a machine or virtual machine capped to the low tier | M10 | agent on a capped container, owner confirms | `tests/perf/test_templates.py` under `taskset -c 0-3` in a memory control group capped at 8 GiB: the ten templates and their exercises, 20 runs, every one done, 37.2 s in all, the slowest (the "How many machines?" exercise's search) 8.1 s; `docs/research/performance.md` (AKS-125). The owner's confirmation on the low tier is awaited (AKS-82) |
 
 ## Changes in this version
+
+Unreleased:
+
+- 2026-12-22, M23h (#564, #569): "What an input may cost": the body limits are checked by one middleware after the token rules, and a model write whose `model.json` would be over 8 MiB once written is E100 (`PUT`) or E180 (edits); "Bounded queues and registries" names the run event stream beside the project events, and a lock table keeps an entry only while a request holds or waits for its lock.
 
 2026-11-05, version 0.3, spec review council:
 

@@ -466,18 +466,12 @@ def test_an_import_is_saved_while_the_project_s_writes_are_held(
 ) -> None:
     """So no model write or run creation sees half an import."""
     pid = project(client)
-    lock = state_of(client).models._lock_for(pid)
+    locks = state_of(client).models.locks
     held: list[bool] = []
     real = os.replace
 
     def replace(source: Any, target: Any) -> None:
-        outcome: list[bool] = []
-        probe = threading.Thread(target=lambda: outcome.append(lock.acquire(blocking=False)))
-        probe.start()
-        probe.join()
-        if outcome[0]:
-            lock.release()
-        held.append(not outcome[0])
+        held.append(locks.is_held(pid))
         real(source, target)
 
     monkeypatch.setattr(os, "replace", replace)
@@ -782,20 +776,14 @@ def test_a_run_reads_the_data_while_the_project_s_writes_are_held(
     upload(client, pid, "log.csv", b"up_h,down_min\n1.5,20\n", {"up_h": "h", "down_min": "min"})
     client.put(f"/v1/projects/{pid}/model", content=json.dumps(breakdown()))
     state = state_of(client)
-    lock = state.models._lock_for(pid)
+    locks = state.models.locks
     held: list[bool] = []
     from ithax.runs import snapshots, targets
 
     real = snapshots.read_columns
 
     def read_columns(*args: Any, **kwargs: Any) -> Any:
-        outcome: list[bool] = []
-        probe = threading.Thread(target=lambda: outcome.append(lock.acquire(blocking=False)))
-        probe.start()
-        probe.join()
-        if outcome[0]:
-            lock.release()
-        held.append(not outcome[0])
+        held.append(locks.is_held(pid))
         return real(*args, **kwargs)
 
     monkeypatch.setattr(targets, "read_columns", read_columns)
@@ -860,18 +848,12 @@ def test_validation_hashes_the_data_files_while_the_project_s_writes_are_held(
     pid = project(client)
     upload(client, pid, "log.csv", b"up_h,down_min\n1.5,20\n", {"up_h": "h", "down_min": "min"})
     client.put(f"/v1/projects/{pid}/model", content=json.dumps(breakdown()))
-    lock = state_of(client).models._lock_for(pid)
+    locks = state_of(client).models.locks
     held: list[bool] = []
     real = DataIndex.current_sha256
 
     def current_sha256(self: DataIndex, name: str) -> str | None:
-        outcome: list[bool] = []
-        probe = threading.Thread(target=lambda: outcome.append(lock.acquire(blocking=False)))
-        probe.start()
-        probe.join()
-        if outcome[0]:
-            lock.release()
-        held.append(not outcome[0])
+        held.append(locks.is_held(pid))
         return real(self, name)
 
     monkeypatch.setattr(DataIndex, "current_sha256", current_sha256)

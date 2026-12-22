@@ -18,9 +18,11 @@ from fastapi import FastAPI
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from ithax.service import runs
 from ithax.service.app import create_app
 from ithax.service.config import ServiceConfig
-from ithax.service.events import ProjectEvents
+from ithax.service.events import MAX_QUEUED_EVENTS, SLOW, TRY_AGAIN_LATER, ProjectEvents, forward
+from ithax.service.run_feed import RunFeed
 from ithax.service.state import ServiceState
 from service.service_support import AUTH, BASE_URL, TOKEN, WS_URL
 
@@ -342,3 +344,82 @@ def test_data_events_go_only_to_the_project_s_listeners(client: TestClient) -> N
             == 200
         )
         assert socket.receive_json()["type"] == "model"
+
+
+# --- a listener that falls behind (#569) ---------------------------------------------------
+
+
+class _Socket:
+    """A WebSocket whose client sends nothing and never leaves, recording its close."""
+
+    def __init__(self) -> None:
+        self.closed: tuple[int, str] | None = None
+        self.sent: list[Json] = []
+
+    async def receive(self) -> Json:
+        await asyncio.Event().wait()  # ends: the reader's cancel
+        raise AssertionError("unreachable")
+
+    async def send_json(self, data: Json) -> None:
+        self.sent.append(data)
+
+    async def close(self, code: int, reason: str) -> None:
+        self.closed = (code, reason)
+
+
+def test_a_listener_that_stops_reading_is_closed_with_1013_once_1000_events_wait() -> None:
+    """Acceptance row (M23h): the queue stops at 1,000 events, so the service's memory does
+    not grow with the events sent after, and the socket is closed with 1013 and ``slow``."""
+    events = ProjectEvents()
+    socket = _Socket()
+
+    async def scenario() -> tuple[int, bool]:
+        with events.listen("p") as listener:
+            for revision in range(1, MAX_QUEUED_EVENTS + 1):
+                events.model_written("p", revision, "ui")
+            await asyncio.sleep(0)  # sleep: lets the loop run the queued deliveries
+            assert not listener.slow
+            for revision in range(MAX_QUEUED_EVENTS + 1, 3 * MAX_QUEUED_EVENTS):
+                events.model_written("p", revision, "ui")
+            await asyncio.sleep(0)  # sleep: lets the loop run the queued deliveries
+            queued = listener._queue.qsize()
+            await forward(socket, listener, 0)  # type: ignore[arg-type]
+            return queued, listener.slow
+
+    queued, slow = asyncio.run(scenario())
+    assert queued == MAX_QUEUED_EVENTS
+    assert slow
+    assert socket.closed == (TRY_AGAIN_LATER, SLOW) == (1013, "slow")
+    assert socket.sent == []
+
+
+def test_a_listener_that_keeps_up_is_never_closed() -> None:
+    events = ProjectEvents()
+    socket = _Socket()
+
+    async def scenario() -> None:
+        with events.listen("p") as listener:
+            for revision in range(1, 3 * MAX_QUEUED_EVENTS):
+                events.model_written("p", revision, "ui")
+                await asyncio.sleep(0)  # sleep: lets the loop run the delivery
+                assert (await listener.next())["revision"] == revision
+            assert not listener.slow
+
+    asyncio.run(scenario())
+    assert socket.closed is None
+
+
+def test_a_run_listener_that_falls_behind_is_closed_the_same_way() -> None:
+    feed = RunFeed()
+    feed.begin("r")
+    socket = _Socket()
+
+    async def scenario() -> None:
+        with feed.listen("r") as (_snapshot, listener):
+            for step in range(MAX_QUEUED_EVENTS + 1):
+                feed.progress("r", step / (MAX_QUEUED_EVENTS + 1), "")
+            await asyncio.sleep(0)  # sleep: lets the loop run the queued deliveries
+            await runs._follow(socket, listener)  # type: ignore[arg-type]
+
+    asyncio.run(scenario())
+    assert socket.closed == (1013, "slow")

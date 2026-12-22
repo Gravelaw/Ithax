@@ -50,9 +50,11 @@ from ithax.model.issues import Issue, pointer
 from ithax.model.loading import LoadResult, load_document, load_text
 from ithax.model.model import Model
 from ithax.model.schema import schema_pass
+from ithax.service.body_limit import MAX_MODEL_BYTES
 from ithax.service.commit import CommitFailed, Planned, replace_in_order
 from ithax.service.errors import MALFORMED, PROJECT_FOLDER, ServiceError, malformed
 from ithax.service.events import ProjectEvents
+from ithax.service.lock_table import LockTable
 from ithax.service.projects_store import (
     MODEL_FILE,
     PROJECT_FILE,
@@ -113,8 +115,10 @@ def admit(document: object) -> bytes | Issue:
     E100 issue: the model nests deeper than ``MAX_DEPTH`` (#290), or a value stops it from
     being written (a number JSON cannot hold, or text that is not valid Unicode). Such a
     file cannot be read unambiguously, so spec 1 makes it a schema-pass issue; the issue
-    never quotes the value. Every saved model passes here, so a model the store accepts is
-    one it can read back (review of PR #302: an edit can land deeper than its request)."""
+    never quotes the value. It is E100 too when the bytes would be more than
+    ``MAX_MODEL_BYTES`` (#564). Every saved model passes here, so a model the store accepts
+    is one it can read back (review of PR #302: an edit can land deeper than its request;
+    a compact body can grow past the limit once indented)."""
     if too_deep(document):
         return Issue(
             code="E100",
@@ -126,7 +130,7 @@ def admit(document: object) -> bytes | Issue:
             "counting the top-level object as level 1.",
         )
     try:
-        return encode_json(document)
+        data = encode_json(document)
     except ValueError:
         place = first_unstorable(document) or ""
         where = f"at '{place}'" if place else "in the model"
@@ -139,6 +143,16 @@ def admit(document: object) -> bytes | Issue:
             hint="Write numbers a 64-bit float can hold (below about 1.8e308) and text "
             "that is valid Unicode.",
         )
+    if len(data) > MAX_MODEL_BYTES:
+        return Issue(
+            code="E100",
+            component=None,
+            path="",
+            message=f"The model cannot be stored: as {MODEL_FILE} it would hold more than "
+            f"{MAX_MODEL_BYTES // 2**20} MiB.",
+            hint="Make the model smaller, such as by moving a large table into a data file.",
+        )
+    return data
 
 
 def _folder_error(message: str, issues: Sequence[Issue] = ()) -> ServiceError:
@@ -173,20 +187,16 @@ class ModelStore:
         self.adapters = adapters
         self.events = events
         self.data_index = data_index
-        self._guard = threading.Lock()
-        self._locks: dict[str, threading.RLock] = {}
+        #: Each project's write lock, re-entrant, kept only while in use (#569).
+        self.locks: LockTable[str] = LockTable(threading.RLock)
 
     # --- reading ---------------------------------------------------------------------
-
-    def _lock_for(self, pid: str) -> threading.RLock:
-        with self._guard:
-            return self._locks.setdefault(pid, threading.RLock())
 
     @contextmanager
     def locked(self, pid: str) -> Iterator[None]:
         """Holds project ``pid``'s write lock: no write of its model or data is under way
         meanwhile. Re-entrant, so a holder may call the store's own methods."""
-        with self._lock_for(pid):
+        with self.locks.held(pid):
             yield
 
     @contextlib.contextmanager
@@ -211,12 +221,22 @@ class ModelStore:
 
     @staticmethod
     def _raw(folder: Path) -> bytes:
+        """The bytes of ``folder``'s ``model.json``, read no further than one byte past
+        ``MAX_MODEL_BYTES``; E186 for a larger file, which is not read (#564)."""
         try:
-            return (folder / MODEL_FILE).read_bytes()
+            with (folder / MODEL_FILE).open("rb") as file:
+                raw = file.read(MAX_MODEL_BYTES + 1)
         except OSError:
             raise _folder_error(
                 f"The {MODEL_FILE} in '{folder}' is missing or cannot be read."
             ) from None
+        if len(raw) > MAX_MODEL_BYTES:
+            raise _folder_error(
+                f"The {MODEL_FILE} in '{folder}' is larger than {MAX_MODEL_BYTES // 2**20} "
+                "MiB, the most a model file may hold, so it was not read; write a smaller "
+                "model to replace it."
+            )
+        return raw
 
     @staticmethod
     def _parse(raw: bytes) -> object:
