@@ -405,6 +405,8 @@ class DataStore:
         if isinstance(values, ColumnProblem):  # one reader for every caller (#484)
             if values.kind == "unreadable":  # the bytes read as imported: a changed reader
                 raise changed
+            if values.kind == "stopped":  # the reader's process, not the file (#561)
+                raise _unusable("/file", _sentence(values.message), values.hint)
             raise _unusable("/column", _sentence(values.message), values.hint)
         # Imported where the fit runs, so this module does not bring scipy.stats into every
         # service start (#571; the other layers' imports of it are #658).
