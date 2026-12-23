@@ -1,7 +1,8 @@
 """The child process that reads a run's table, for ``GET .../tables/{name}`` (#563, #561).
 
-``python -I -m ithax.service.run_table_child --path P --name T --form F --memory N --cpu S``
-limits itself first (``bounded_child.limit_self``), then writes a JSON line and, for a table
+``python -I -m ithax.service.run_table_child --memory N --cpu S`` limits itself first
+(``bounded_child.limit_self``), reads what is asked on standard input, the JSON object
+``{"path", "name", "form"}``, then writes a JSON line and, for a table
 that is read, its text: ``{"bytes": n}`` and the ``n`` bytes of ``table_text``, or
 ``{"refused": message}``. Any other end is ``run_table.read_run_table``'s refusal.
 
@@ -38,7 +39,7 @@ from ithax.service.run_table import (
     CellKind,
     UnreadableTable,
 )
-from ithax.strict_json import json_text
+from ithax.strict_json import json_text, read_json
 
 __all__ = ["main", "table_text"]
 
@@ -204,20 +205,22 @@ def _csv(names: list[str], batches: Iterator[list[dict[str, _Cell]]]) -> bytes:
 
 
 def main(
-    argv: Sequence[str], sink: BinaryIO, limit: Callable[[int, int], None] = limit_self
+    argv: Sequence[str],
+    source: BinaryIO,
+    sink: BinaryIO,
+    limit: Callable[[int, int], None] = limit_self,
 ) -> int:
     parser = argparse.ArgumentParser(prog="python -m ithax.service.run_table_child")
-    parser.add_argument("--path", type=Path, required=True)
-    parser.add_argument("--name", choices=tuple(LAYOUT), required=True)
-    parser.add_argument("--form", choices=("json", "csv"), required=True)
     parser.add_argument("--memory", type=int, required=True)
     parser.add_argument("--cpu", type=int, required=True)
     options = parser.parse_args(argv)
     limit(options.memory, options.cpu)
+    asked = read_json(source.read())
+    assert isinstance(asked, dict)
     text = b""
     head: dict[str, object]
     try:
-        text = table_text(options.path, options.name, options.form)
+        text = table_text(Path(asked["path"]), asked["name"], asked["form"])
         head = {"bytes": len(text)}
     except UnreadableTable as refused:
         head = {"refused": str(refused)}
@@ -227,4 +230,4 @@ def main(
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:], sys.stdout.buffer))
+    sys.exit(main(sys.argv[1:], sys.stdin.buffer, sys.stdout.buffer))

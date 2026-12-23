@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Literal, TypeAlias
 
 from ithax.model.bounded_child import ChildFailed, ChildLimits, run_child
-from ithax.strict_json import is_whole, read_json
+from ithax.strict_json import is_whole, json_text, read_json
 
 __all__ = [
     "LAYOUT",
@@ -64,7 +64,7 @@ _ROW_BYTES = 160
 #: The child's bounds, measured in `docs/decisions/2026-12-23-run-tables-in-a-child.md`.
 TABLE_LIMITS = ChildLimits(
     memory_bytes=4 * 2**30,
-    wall_seconds=60.0,
+    wall_seconds=300.0,
     answer_bytes=MAX_TABLE_BYTES + _ROW_BYTES * MAX_TABLE_ROWS,
 )
 
@@ -77,9 +77,10 @@ def read_run_table(path: Path, name: str, form: str, limits: ChildLimits = TABLE
     """The table ``name`` in the Parquet file ``path`` as UTF-8 text, a JSON array for the
     ``form`` ``json`` or ``csv`` (``run_table_child.table_text``), read in a child process
     within ``limits``. ``UnreadableTable`` for anything else, any end of the child included."""
-    arguments = [f"--path={path}", "--name", name, "--form", form]
+    # On standard input: a path is text the user supplies, never an argument (PR #676).
+    asked = json_text({"path": str(path), "name": name, "form": form}, ascii_only=True)
     try:
-        answer = run_child("ithax.service.run_table_child", arguments, b"", limits)
+        answer = run_child("ithax.service.run_table_child", [], asked.encode(), limits)
     except ChildFailed as failed:
         _log.info("The table reader gave no answer (%s): %s", failed.reason, failed.details)
         if failed.reason == "time":

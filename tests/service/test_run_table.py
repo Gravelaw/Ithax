@@ -3,6 +3,7 @@ decoded outside the service). Each read here is a real, fresh process; what it t
 refuses is ``test_run_table_child.py``'s."""
 
 import json
+import os
 import subprocess
 import sys
 from dataclasses import replace
@@ -52,6 +53,21 @@ def test_a_table_is_the_same_text_from_the_child_as_read_here(tmp_path: Path, fo
     assert read_run_table(path, NAME, form) == table_text(path, NAME, form)
 
 
+def test_a_path_that_looks_like_an_option_or_is_not_unicode_is_read_or_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    folder = Path("--memory=1")
+    folder.mkdir()
+    assert read_run_table(written(folder, replications(1)), NAME, "json")
+    odd = tmp_path / os.fsdecode(b"\xff")
+    odd.mkdir()
+    path = odd / "table.parquet"
+    path.write_bytes(written(tmp_path, replications(1)).read_bytes())
+    with pytest.raises(UnreadableTable):
+        read_run_table(path, NAME, "json")
+
+
 def test_a_refusal_says_what_the_child_said(tmp_path: Path) -> None:
     path = written(tmp_path, replications(1, metric=pa.array(["x" * 5000])))
     with pytest.raises(UnreadableTable, match="more than 4096 bytes"):
@@ -96,8 +112,11 @@ def test_each_way_the_child_can_end_is_one_refusal_and_the_next_read_works(
             patched.setattr(sys, "executable", "/nonexistent/python")
         with pytest.raises(UnreadableTable) as caught:
             read_run_table(path, NAME, "json", limits)
-    words = {"time": "more than 0.001 s", "memory": "memory"}.get(ended, "cannot be read")
-    assert words in str(caught.value)
+    said = str(caught.value)
+    if ended == "time":
+        assert "more than 0.001 s" in said
+    else:  # where a memory limit is met decides which: in Python, or not
+        assert "cannot be read" in said or (ended == "memory" and "more memory" in said)
     assert len(json.loads(read_run_table(path, NAME, "json"))) == 100
 
 
