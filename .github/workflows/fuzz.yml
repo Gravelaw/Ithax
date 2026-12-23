@@ -55,7 +55,9 @@ jobs:
       # Stopped cleanly before the job's limit, so the report below still runs (review of
       # PR #331): `timeout` sends SIGINT, which pytest ends on, after 20 minutes, and
       # SIGKILL 2 minutes later. A test still running after 10 minutes has every thread's
-      # stack written to the log (`faulthandler_timeout`), which names a hung test.
+      # stack written to the log (`faulthandler_timeout`), which names a hung test. The log
+      # of a run that passes names its slowest tests (`--durations`), so one that nears the
+      # limit shows before it fails (#667).
       - name: Run the property tests at length
         timeout-minutes: 25
         env:
@@ -63,7 +65,7 @@ jobs:
         run: |
           set -o pipefail
           timeout --signal=INT --kill-after=2m 20m \
-            pytest tests/properties -n 4 -o faulthandler_timeout=600 2>&1 | tee "$RUNNER_TEMP/fuzz.log"
+            pytest tests/properties -n 4 -o faulthandler_timeout=600 --durations=10 2>&1 | tee "$RUNNER_TEMP/fuzz.log"
       - if: always()
         uses: actions/cache/save@v4
         with:
