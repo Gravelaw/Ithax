@@ -85,7 +85,9 @@ Result files, in `docs/research/m23h-trials/`:
   process, agent and system dynamics adapters, called from `runs/manager.py` and
   `runs/targets.py`, in the driving process), and, writing only, in the process runner.
   Parquet import already runs in `parquet_child` under `run_child` (#539). PySD's parser runs
-  in the system dynamics adapter's `translate`, also in the driving process.
+  in the system dynamics adapter's `run`, so already in the run's worker. (Corrected
+  2026-12-23, #565: this note said `translate`, in the driving process; `translate` only
+  writes the XMILE file, and `run` loads it with PySD.)
 - **Memory is the risk for pyarrow; the import's 4 GiB is not a bound for the other reads.**
   A 74 KB file decodes to 2.8 GiB and a 217 KB file to 2.5 GiB, both under 4 GiB, so the
   memory limit alone lets them through. The import refuses them by `_DecodeBudget` (512 MiB
@@ -125,7 +127,7 @@ Result files, in `docs/research/m23h-trials/`:
   (snapshots and a remote host's results go through the same table reader), and a conventions
   test that no module the service process imports imports `openpyxl`, `pyarrow.parquet` or
   `pysd` outside those children. PySD gets no child of its own: its parse is part of
-  `translate`, which runs in the run's child under the run's limits (decision, item 2).
+  `run` (corrected 2026-12-23), which runs in the run's child under the run's limits (decision, item 2).
 - **Limits** (named constants; the first row is #539's, unchanged):
 
   | Kind | Memory (`RLIMIT_DATA`) | Deadline | Counted inside the child |
@@ -133,7 +135,7 @@ Result files, in `docs/research/m23h-trials/`:
   | Parquet import | 4 GiB | 300 s | `_DecodeBudget`, 512 MiB decoded |
   | `.xlsx` import | 1 GiB | 60 s | scanned rows and cells, empty or not (#562) |
   | run table, snapshot, remote result | 4 GiB | 60 s | footer first: at most 2,000,000 rows and 256 MiB stated uncompressed (#563), then a 512 MiB decoded-byte budget |
-  | `translate` (PySD's parse) | the run's | the run's | before PySD, in Ithax's loader: an expression of at most 1,000 terms (E404) |
+  | `run` (PySD's parse; corrected 2026-12-23) | the run's | the run's | before PySD, in Ithax's loader: an expression of at most 1,000 terms (E404) |
 
   The run-table row takes the import's 4 GiB because its 512 MiB decoded-byte budget needs
   it: #539 measured a 510 MiB decode at 2.7 GiB resident, so a smaller memory limit would end
