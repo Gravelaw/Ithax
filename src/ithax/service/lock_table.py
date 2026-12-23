@@ -16,11 +16,8 @@ import threading
 from collections.abc import Callable, Hashable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
-from typing import Generic, TypeVar
 
 __all__ = ["LockTable"]
-
-K = TypeVar("K", bound=Hashable)
 
 
 @dataclass
@@ -30,7 +27,7 @@ class _Entry:
     holders: int = 0  # holding (a re-entrant lock's nested holds count)
 
 
-class LockTable(Generic[K]):
+class LockTable[K: Hashable]:
     """Locks by key, made by ``make`` (``threading.Lock`` or ``threading.RLock``), each
     kept only while a caller holds or waits for it; safe from any thread."""
 
