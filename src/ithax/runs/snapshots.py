@@ -37,7 +37,6 @@ __all__ = [
     "DATA_FOLDER",
     "ColumnSnapshot",
     "read_columns",
-    "read_snapshot",
     "snapshot_name",
     "with_columns",
     "write_snapshots",
@@ -255,12 +254,3 @@ def write_snapshots(folder: Path, columns: Sequence[ColumnSnapshot]) -> None:
             }
         )
         pq.write_table(table, target / snapshot_name(column.component, column.setting))
-
-
-def read_snapshot(path: Path) -> tuple[Values, str | None]:
-    """The values and the declared unit (``None`` for plain numbers) of a snapshot."""
-    table = pq.read_table(path)
-    values = numpy.asarray(table.column("value").to_numpy(), dtype=numpy.float64)
-    units = set(table.column("unit").to_pylist())
-    unit = units.pop() if units else _NO_UNIT
-    return values, None if unit == _NO_UNIT else str(unit)

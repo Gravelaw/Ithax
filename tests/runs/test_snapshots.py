@@ -37,11 +37,19 @@ from ithax.model.streams import generator_for
 from ithax.model.units import Dimension
 from ithax.runs import snapshots
 from ithax.runs.manifest import read_manifest
-from ithax.runs.snapshots import DATA_FOLDER, read_snapshot, snapshot_name
+from ithax.runs.snapshots import DATA_FOLDER, snapshot_name
 from ithax.runs.targets import LocalTarget, RunRefused
 
 ROOT = Path(__file__).resolve().parents[2]
 SAMPLES = 20_000
+
+
+def read_snapshot(path: Path) -> tuple[Any, str | None]:
+    """The values and the declared unit (``None`` for plain numbers) of a snapshot. Only the
+    tests read one back: the product samples the values it copied (#561)."""
+    table = pq.read_table(path)
+    (unit,) = set(table.column("unit").to_pylist())
+    return table.column("value").to_numpy(), None if unit == "1" else unit
 
 
 def shop(service: Any) -> dict[str, Any]:
