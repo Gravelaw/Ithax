@@ -1,0 +1,236 @@
+name: nightly
+
+# The nightly run on main (#576, #574; guide "Performance measurement protocol"): the
+# performance checks, the package tests and every benchmark. scripts/nightly_numbers.py
+# compares each number of the first two with its recorded value, the median of its last seven
+# nights, and fails above 1.5 times it (docs/decisions/2026-12-22-nightly-numbers.md). It never
+# gates a PR: checks.yml's all-green does not need it.
+#
+# The recorded numbers live in the Actions cache, as fuzz.yml's examples do, and each run's
+# are kept 90 days as the artifact `nightly-<job>`. A number over the limit is not added,
+# so the run fails until the cause is fixed. When the new value is right, run this
+# workflow by hand on main with `accept` set: the numbers that failed start again from what
+# it measures.
+#
+# A failure opens the issue "Nightly: a performance, package or benchmark run failed", or
+# comments on it while it is open.
+
+on:
+  schedule:
+    - cron: "41 4 * * *"
+  workflow_dispatch:
+    inputs:
+      accept:
+        description: Start the numbers that failed again from what this run measures
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  ACCEPT: ${{ inputs.accept && '--accept' || '' }}
+
+jobs:
+  perf:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          enable-cache: true
+      - run: |
+          uv sync --locked --extra dev --python "$(command -v python)"
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Build the interface and install its browser
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
+          npx playwright install --with-deps chromium
+      - uses: actions/cache/restore@v4
+        with:
+          path: nightly-perf.json
+          key: nightly-nights-perf-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: nightly-nights-perf-
+      - name: Run the performance checks
+        timeout-minutes: 30
+        run: |
+          timeout --signal=INT --kill-after=2m 25m \
+            taskset -c 0-3 pytest -m perf --junitxml="$RUNNER_TEMP/perf.xml"
+      - name: Compare the numbers with the last ones
+        if: always()
+        run: |
+          python scripts/nightly_numbers.py "$RUNNER_TEMP/perf.xml" --name perf \
+            --report report-perf.md --numbers nightly-perf.json --reference $ACCEPT
+      - if: always()
+        run: cat report-perf.md >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: nightly-perf.json
+          key: nightly-nights-perf-${{ github.run_id }}-${{ github.run_attempt }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-perf
+          path: |
+            report-perf.md
+            nightly-perf.json
+          retention-days: 90
+
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
+            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev \
+            webkit2gtk-driver xvfb fuse3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          enable-cache: true
+      - run: |
+          uv sync --locked --extra dev --python "$(command -v python)"
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            ui/package-lock.json
+            desktop/package-lock.json
+      - name: Restore tauri-driver
+        id: tauri-driver
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/tauri-driver
+          key: tauri-driver-2.1.0-${{ runner.os }}
+      - if: steps.tauri-driver.outputs.cache-hit != 'true'
+        run: cargo install tauri-driver --version 2.1.0 --locked
+      # The whole build, the interface and the shell included, as a release makes it.
+      - run: python scripts/package_linux.py
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/cache/restore@v4
+        with:
+          path: nightly-package.json
+          key: nightly-nights-package-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: nightly-nights-package-
+      - name: Run the package tests
+        timeout-minutes: 25
+        run: |
+          timeout --signal=INT --kill-after=2m 20m \
+            pytest -m package --junitxml="$RUNNER_TEMP/package.xml"
+      - name: Compare the numbers with the last ones
+        if: always()
+        run: |
+          python scripts/nightly_numbers.py "$RUNNER_TEMP/package.xml" --name package \
+            --report report-package.md --numbers nightly-package.json $ACCEPT
+      - if: always()
+        run: cat report-package.md >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: nightly-package.json
+          key: nightly-nights-package-${{ github.run_id }}-${{ github.run_attempt }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-package
+          path: |
+            report-package.md
+            nightly-package.json
+          retention-days: 90
+
+  # Every benchmark and template, with no cache looked at (#574). Their known answers are the
+  # gate; their times are not compared.
+  benchmarks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          enable-cache: true
+      - run: |
+          uv sync --locked --extra dev --python "$(command -v python)"
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - name: Run the benchmarks and templates
+        timeout-minutes: 30
+        env:
+          PYTEST_ADDOPTS: --junitxml=${{ runner.temp }}/benchmarks.xml
+        run: timeout --signal=INT --kill-after=2m 25m bash scripts/check.sh shard statistical
+      - name: Report the result
+        if: always()
+        run: |
+          python scripts/nightly_numbers.py "$RUNNER_TEMP/benchmarks.xml" --name benchmarks \
+            --report report-benchmarks.md
+      - if: always()
+        run: cat report-benchmarks.md >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-benchmarks
+          path: report-benchmarks.md
+          retention-days: 90
+
+  # One issue for the three. It also runs when a job was cancelled at its limit; a run by hand
+  # on another branch files nothing.
+  report:
+    needs: [perf, package, benchmarks]
+    if: always() && github.ref == 'refs/heads/main' && (needs.perf.result != 'success' || needs.package.result != 'success' || needs.benchmarks.result != 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    env:
+      ISSUE_TITLE: "Nightly: a performance, package or benchmark run failed"
+    steps:
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: nightly-*
+          merge-multiple: true
+      - name: Open or update the nightly issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESULTS: perf ${{ needs.perf.result }}, package ${{ needs.package.result }}, benchmarks ${{ needs.benchmarks.result }}
+        run: |
+          set -euo pipefail
+          printf 'The nightly run did not pass: %s\n\nJobs: %s.\n\n' "$RUN_URL" "$RESULTS" > body.md
+          for name in perf package benchmarks; do
+            if [ -f "report-$name.md" ]; then cat "report-$name.md" >> body.md; echo >> body.md; fi
+          done
+          number=$(gh api -X GET search/issues \
+            -f "q=repo:$GITHUB_REPOSITORY is:issue is:open in:title \"$ISSUE_TITLE\"" \
+            --jq "[.items[] | select(.title == env.ISSUE_TITLE)][0].number // empty")
+          if [ -n "$number" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$number/comments" -F "body=@body.md"
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues" -f "title=$ISSUE_TITLE" -F "body=@body.md"
+          fi
