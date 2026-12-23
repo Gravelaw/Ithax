@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import os
+import sys
 import threading
 import time
 from collections.abc import Iterator
@@ -848,6 +849,30 @@ def test_a_fit_whose_file_no_longer_reads_is_e189(
     monkeypatch.setattr(data_module, "read_table", unreadable)
     response = client.post(f"/v1/projects/{pid}/data/a.csv/fit", json={"column": "x"})
     refusal(response, 400, "E189", "/file")
+
+
+def test_a_reader_that_is_stopped_is_one_e189_and_the_service_goes_on(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#561: the import and the fit of a workbook are read in a child process; its end is a
+    refusal at ``/file`` that says so, not that the file changed, and the next request works."""
+    pid = project(client)
+    workbook = openpyxl.Workbook()
+    assert workbook.active is not None
+    for row in (["x"], [1], [2], [4]):
+        workbook.active.append(row)
+    out = io.BytesIO()
+    workbook.save(out)
+    upload(client, pid, "a.xlsx", out.getvalue(), {"x": "s"})
+    with monkeypatch.context() as patched:
+        patched.setattr(sys, "executable", "/nonexistent/python")
+        fitted = client.post(f"/v1/projects/{pid}/data/a.xlsx/fit", json={"column": "x"})
+        refusal(fitted, 400, "E189", "/file")
+        assert "changed" not in fitted.text
+        files = {"file": ("b.xlsx", out.getvalue())}
+        refusal(client.post(f"/v1/projects/{pid}/data", files=files), 400, "E189", "/file")
+    again = client.post(f"/v1/projects/{pid}/data/a.xlsx/fit", json={"column": "x"})
+    assert again.status_code == 200
 
 
 def test_validation_hashes_the_data_files_while_the_project_s_writes_are_held(

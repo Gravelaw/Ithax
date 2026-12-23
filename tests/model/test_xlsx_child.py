@@ -1,0 +1,196 @@
+"""Reading an ``.xlsx`` file in the bounded child process (#561; spec 3 "Service rules",
+Outside files are decoded outside the service).
+
+openpyxl never runs in the service's process: ``read_table`` starts ``ithax.model.data_child``,
+as it does for Parquet, and any end of the child but its answer is E189. Each test that reads
+through ``read_table`` or ``read_bounded`` runs a real, fresh process.
+"""
+
+import io
+import subprocess
+import sys
+from pathlib import Path
+
+import openpyxl
+import pytest
+
+from ithax.model import data_child, data_files
+from ithax.model.data import ColumnProblem, DataColumn, DataFile, read_column
+from ithax.model.data_files import (
+    StoppedReader,
+    UnknownSheet,
+    UnreadableData,
+    read_bounded,
+    read_here,
+    read_table,
+)
+
+
+def xlsx(*rows: tuple[object, ...], title: str = "Arrivals", other: str | None = None) -> bytes:
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    assert sheet is not None
+    sheet.title = title
+    for row in rows:
+        sheet.append(list(row))
+    if other is not None:
+        workbook.create_sheet(other).append(["other"])
+    out = io.BytesIO()
+    workbook.save(out)
+    return out.getvalue()
+
+
+ROWS = (("minutes", "day", "blank"), (1.5, "Mon", None), (-0.0, "Tue", None), (1e308, None, None))
+
+
+def answer(raw: bytes, sheet: str | None = None) -> bytes:
+    """``data_child.main`` in this process, its limits not applied."""
+    sink = io.BytesIO()
+    options = data_files.reader_arguments("xlsx", sheet, 2**29)
+    argv = [*options, "--memory", "123", "--cpu", "45"]
+    assert data_child.main(argv, io.BytesIO(raw), sink, lambda _memory, _cpu: None) == 0
+    return sink.getvalue()
+
+
+def test_a_workbook_is_the_same_table_from_the_child_as_read_here() -> None:
+    raw = xlsx(*ROWS, other="Räumé, 'b'")
+    read, here = read_table(raw, "xlsx"), read_here(raw, "xlsx")
+    assert read == here
+    assert [list(column.values) for column in read.columns] == [[1.5, -0.0, 1e308], [], []]
+    assert (read.sheet, read.sheets) == ("Arrivals", ("Arrivals", "Räumé, 'b'"))
+
+
+def test_openpyxl_is_never_imported_in_the_reading_process(tmp_path: Path) -> None:
+    file = tmp_path / "a.xlsx"
+    file.write_bytes(xlsx(*ROWS))
+    script = (
+        "import sys; from pathlib import Path; from ithax.model.data_files import read_table; "
+        "assert read_table(Path(sys.argv[1]).read_bytes(), 'xlsx').records == 3; "
+        "assert not any(name.split('.')[0] == 'openpyxl' for name in sys.modules)"
+    )
+    done = subprocess.run(
+        [sys.executable, "-I", "-c", script, str(file)],
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr.decode()
+
+
+@pytest.mark.parametrize("name", ["--decoded=1", "-x", "Räumé 数", "a\tb", 'say "x"', "\0", ""])
+def test_a_worksheet_s_name_reaches_the_child_as_it_is(name: str) -> None:
+    # On a command line a name could read as an option, and a NUL cannot be sent at all.
+    with pytest.raises(UnknownSheet) as caught:
+        read_table(xlsx(*ROWS), "xlsx", sheet=name)
+    assert caught.value.sheets == ("Arrivals",)
+
+
+def test_a_worksheet_whose_name_looks_like_an_option_is_read() -> None:
+    raw = xlsx(("other",), title="Notes", other="--decoded=1")
+    assert read_table(raw, "xlsx", sheet="--decoded=1").sheet == "--decoded=1"
+
+
+def test_a_refusal_keeps_its_kind_its_words_and_its_worksheets() -> None:
+    raw = xlsx(("a", 2), title="Notes", other="Data")
+    with pytest.raises(UnreadableData) as here:
+        read_here(raw, "xlsx")
+    with pytest.raises(UnreadableData) as caught:
+        read_table(raw, "xlsx")
+    assert type(caught.value) is UnreadableData
+    assert caught.value.message == here.value.message
+    assert caught.value.hint == here.value.hint
+    assert caught.value.sheets == ("Notes", "Data")
+
+
+def test_a_workbook_with_a_warning_for_every_cell_is_read() -> None:
+    """openpyxl warns once for each date out of range; 2,000 of them are 479 KB of standard
+    error, past the 64 KiB the parent reads, which ends the child."""
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    assert sheet is not None
+    sheet.append(["day"])
+    for row in range(2000):
+        sheet.cell(row + 2, 1, 1e7 + row).number_format = "yyyy-mm-dd"
+    out = io.BytesIO()
+    workbook.save(out)
+    assert read_table(out.getvalue(), "xlsx").records == 2000
+
+
+@pytest.mark.parametrize("ended", ["memory", "time", "signal", "start"])
+def test_each_way_the_child_can_end_is_one_e189_and_the_next_read_works(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, ended: str
+) -> None:
+    raw = xlsx(*ROWS)
+    options: dict[str, float] = {}
+    with monkeypatch.context() as patched:
+        if ended == "memory":
+            options = {"memory_bytes": 32 * 2**20}  # too little to load the reader
+        elif ended == "time":
+            options = {"seconds": 0.001}
+        elif ended == "signal":
+            script = tmp_path / "child"
+            script.write_text("#!/bin/sh\nkill -ABRT $$\n")
+            script.chmod(0o755)
+            patched.setattr(sys, "executable", str(script))
+        else:
+            patched.setattr(sys, "executable", "/nonexistent/python")
+        with pytest.raises(StoppedReader) as caught:
+            read_bounded(raw, "xlsx", **options)  # type: ignore[arg-type]
+    words = {"time": "more than 0.001 s", "memory": "more memory"}.get(ended, "cannot be read as")
+    assert words in caught.value.message and caught.value.hint
+    assert read_table(raw, "xlsx").records == 3
+
+
+@pytest.mark.parametrize("where", ["_open_workbook", "_worksheet"])
+def test_running_out_of_memory_is_never_said_to_be_a_damaged_workbook(
+    monkeypatch: pytest.MonkeyPatch, where: str
+) -> None:
+    def exhausted(*_args: object) -> object:
+        raise MemoryError
+
+    monkeypatch.setattr(data_files, where, exhausted)
+    with pytest.raises(StoppedReader) as caught:
+        data_files._child_table(answer(xlsx(*ROWS)), "xlsx")
+    assert "more memory" in caught.value.message
+
+
+@pytest.mark.parametrize("asked", [None, "Nope"])
+def test_worksheet_names_too_long_to_send_are_one_refusal(
+    monkeypatch: pytest.MonkeyPatch, asked: str | None
+) -> None:
+    workbook = openpyxl.load_workbook(io.BytesIO(xlsx(*ROWS)))
+    for number in range(20):
+        workbook.create_sheet(f"{number:031d}")
+    out = io.BytesIO()
+    workbook.save(out)
+    raw = out.getvalue()
+    monkeypatch.setattr(data_child, "ANSWER_LINE_BYTES", 500)
+    line = answer(raw, asked)
+    with pytest.raises(UnreadableData) as caught:
+        data_files._child_table(line, "xlsx")
+    assert caught.value.message == data_child.TOO_WIDE.message
+    assert caught.value.sheets == ()
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        b'{"records": 0, "columns": [], "preview": [], "sheet": 1, "sheets": []}\n',
+        b'{"records": 0, "columns": [], "preview": [], "sheet": "a", "sheets": [1]}\n',
+        b'{"refused": {"message": "m", "hint": "h", "kind": "other", "sheets": []}}\n',
+        b'{"refused": {"message": 1, "hint": "h", "kind": "content", "sheets": []}}\n',
+        b'{"refused": 1}\n',
+    ],
+)
+def test_an_answer_outside_the_protocol_is_e189(line: bytes) -> None:
+    with pytest.raises(StoppedReader) as caught:
+        data_files._child_table(line, "xlsx")
+    assert "cannot be read as an Excel workbook" in caught.value.message
+
+
+def test_a_stopped_reader_is_its_own_problem_of_a_column(monkeypatch: pytest.MonkeyPatch) -> None:
+    entry = DataFile("a.xlsx", (DataColumn("minutes"),), "0" * 64, format="xlsx", sheet="Arrivals")
+    assert not isinstance(read_column(entry, xlsx(*ROWS), "minutes"), ColumnProblem)
+    monkeypatch.setattr(sys, "executable", "/nonexistent/python")
+    found = read_column(entry, xlsx(*ROWS), "minutes")
+    assert isinstance(found, ColumnProblem) and found.kind == "stopped"

@@ -8,7 +8,8 @@ the first row names the columns, each later row is a record, and each column has
 (``number``, ``text`` or ``empty``), its numbers in row order (float64) and the first
 records as a preview. Every problem with the content raises ``UnreadableData`` (spec 1
 E189) with a message and a hint; an exception from the CSV reader or from openpyxl never
-leaves this module, and its text is never shown (guide "Conventions", Errors).
+leaves this module, and its text is never shown (guide "Conventions", Errors). A workbook
+and a Parquet file are read in a child process (``read_bounded``; #561), a CSV in this one.
 
 The rules, in brief (spec 3 has them in full):
 
@@ -47,7 +48,7 @@ import sys
 import unicodedata
 import zipfile
 from array import array
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
 from decimal import Decimal
@@ -59,7 +60,7 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from ithax.model.bounded_child import ChildFailed, ChildLimits, run_child
-from ithax.strict_json import is_number, is_unicode, is_whole, read_json, real_in
+from ithax.strict_json import is_number, is_unicode, is_whole, json_text, read_json, real_in
 
 __all__ = [
     "COLUMN_TYPES",
@@ -77,6 +78,7 @@ __all__ = [
     "Cell",
     "ColumnType",
     "ColumnValues",
+    "StoppedReader",
     "Table",
     "UnknownSheet",
     "UnreadableData",
@@ -85,6 +87,8 @@ __all__ = [
     "file_format",
     "file_name_problem",
     "normal_file_name",
+    "read_bounded",
+    "read_here",
     "read_table",
 ]
 
@@ -150,6 +154,11 @@ class UnreadableData(Exception):
 class UnknownSheet(UnreadableData):
     """A worksheet asked for by name that the workbook does not have: the request's fault,
     so the service gives it as E184 at ``/sheet`` (#260)."""
+
+
+class StoppedReader(UnreadableData):
+    """The process that read the file gave no table and no refusal of its content: it was
+    stopped at its time or memory limit, ended by a signal, or did not answer as agreed."""
 
 
 @dataclass(frozen=True)
@@ -263,9 +272,129 @@ def read_table(
         )
     if format == "csv":
         return _read_csv(raw, encoding, delimiter)
-    if format == "parquet":
-        return read_parquet_bounded(raw)
-    return _read_xlsx(raw, sheet)
+    return read_bounded(raw, format, sheet)
+
+
+# --- the process that reads a workbook or a Parquet file -----------------------------------
+
+
+#: The bounds of the child process that reads a workbook or a Parquet file
+#: (``ithax.model.data_child``, run by ``bounded_child.run_child``): nothing in either is
+#: decoded in the service's own process. Measured for Parquet in
+#: `docs/decisions/2026-12-15-parquet-in-a-child-process.md` and for a workbook in
+#: `docs/decisions/2026-12-23-xlsx-in-the-data-child.md`.
+READER_MEMORY_BYTES = 4 * 2**30
+READER_SECONDS = 300.0
+#: The most the child's JSON line may take: names, types and the cut preview.
+ANSWER_LINE_BYTES = 16 * 2**20
+
+
+def reader_arguments(format: str, sheet: str | None, decoded_bytes: int) -> list[str]:
+    """What ``ithax.model.data_child`` is told besides its limits; the worksheet's name as
+    JSON, which can neither read as an option nor hold a NUL."""
+    named = json_text(sheet, ascii_only=True)
+    return ["--format", format, "--sheet", named, "--decoded", str(decoded_bytes)]
+
+
+def read_bounded(
+    raw: bytes,
+    format: str,
+    sheet: str | None = None,
+    *,
+    memory_bytes: int = READER_MEMORY_BYTES,
+    seconds: float = READER_SECONDS,
+    decoded_bytes: int | None = None,
+) -> Table:
+    """``raw`` read as ``xlsx`` or ``parquet`` in a child process within its limits; what a
+    Parquet file decodes to is capped at ``decoded_bytes`` (``MAX_UNPACKED_BYTES`` by
+    default). A damaged file can abort the decoder, or make it take gigabytes or minutes: any
+    end of the child but its answer is ``StoppedReader``, and the service goes on."""
+    decoded = MAX_UNPACKED_BYTES if decoded_bytes is None else decoded_bytes
+    # The answer is its line, then at most ``MAX_CELLS`` float64 values.
+    limits = ChildLimits(memory_bytes, seconds, ANSWER_LINE_BYTES + 8 * MAX_CELLS)
+    arguments = reader_arguments(format, sheet, decoded)
+    try:
+        answer = run_child("ithax.model.data_child", arguments, raw, limits)
+    except ChildFailed as failed:
+        _log.info("The %s reader gave no answer (%s): %s", format, failed.reason, failed.details)
+        if failed.reason == "time":
+            raise StoppedReader(
+                f"The file took more than {seconds:g} s to read.",
+                "Import a smaller file, such as only the rows and columns the model needs.",
+            ) from None
+        raise _stopped(format) from None
+    return _child_table(answer, format)
+
+
+def _stopped(format: str) -> StoppedReader:
+    words = _unopenable() if format == "xlsx" else _parquet_unreadable()
+    return StoppedReader(words.message, words.hint)
+
+
+def _child_table(answer: bytes, format: str) -> Table:
+    """The table the child wrote (``data_child``: a JSON line, then each number column's
+    values as little-endian float64), or its refusal raised; ``StoppedReader`` for anything
+    else."""
+    head, _, rest = answer.partition(b"\n")
+    try:
+        assert len(head) <= ANSWER_LINE_BYTES
+        found = read_json(head)
+        assert isinstance(found, dict)
+        if set(found) == {"refused"}:
+            raise _refusal(found["refused"])
+        records = found["records"]
+        assert is_whole(records) and records >= 0
+        columns: list[ColumnValues] = []
+        at = 0
+        for column in found["columns"]:
+            count = column["numbers"]
+            assert column["type"] in COLUMN_TYPES and is_whole(count) and count >= 0
+            values = numpy.frombuffer(rest, dtype="<f8", count=count, offset=at).astype(
+                numpy.float64
+            )
+            at += 8 * count
+            columns.append(ColumnValues(str(column["name"]), column["type"], values))
+        assert at == len(rest)
+        preview = tuple(tuple(row) for row in found["preview"])
+        sheet = found.get("sheet")
+        assert sheet is None or isinstance(sheet, str)
+        sheets = _names(found.get("sheets", []))
+    except UnreadableData:
+        raise
+    except Exception:  # an answer that is not the child's protocol
+        _log.warning("The %s reader's answer could not be read.", format, exc_info=True)
+        raise _stopped(format) from None
+    return Table(format, sheet, tuple(columns), records, preview, sheets=sheets)
+
+
+def _names(found: object) -> tuple[str, ...]:
+    assert isinstance(found, list) and all(isinstance(name, str) for name in found)
+    return tuple(found)
+
+
+#: What a refusal the child sends is, by its ``kind``.
+_REFUSALS: Mapping[str, type[UnreadableData]] = {
+    "content": UnreadableData,
+    "sheet": UnknownSheet,
+    "stopped": StoppedReader,
+}
+
+
+def _refusal(found: Mapping[str, object]) -> UnreadableData:
+    message, hint, kind = found["message"], found["hint"], found["kind"]
+    assert isinstance(message, str) and isinstance(hint, str) and isinstance(kind, str)
+    return _REFUSALS[kind](message, hint, _names(found["sheets"]))
+
+
+def read_here(
+    raw: bytes, format: str, sheet: str | None = None, decoded_bytes: int | None = None
+) -> Table:
+    """``raw`` read as ``xlsx`` or ``parquet`` in this process: what ``ithax.model.data_child``
+    runs, and never the service itself (``read_bounded``). ``MemoryError`` when the process's
+    memory limit is reached."""
+    if format == "xlsx":
+        return _read_xlsx(raw, sheet)
+    return read_parquet_here(raw, decoded_bytes)
 
 
 # --- building the table ------------------------------------------------------------------
@@ -753,7 +882,7 @@ def _read_xlsx(raw: bytes, name: str | None = None) -> Table:
         )
     try:
         workbook = _open_workbook(raw)
-    except UnreadableData:
+    except (UnreadableData, MemoryError):  # the memory limit is the child's own refusal
         raise
     except Exception:  # openpyxl raises many kinds on untrusted bytes (research note)
         _log.info("An Excel file could not be opened.", exc_info=True)
@@ -773,11 +902,11 @@ def _read_xlsx(raw: bytes, name: str | None = None) -> Table:
         for line, row in rows:
             builder.add(texts.row(row, width), line)
         table = builder.table("xlsx", str(sheet.title))
-        kept = cut_preview(table.preview[: PREVIEW_CELLS // width], PREVIEW_TEXT_BYTES)
-        preview = tuple(tuple(row) for row in kept)
-        return dataclasses.replace(table, sheets=_titles(workbook), preview=preview)
+        return dataclasses.replace(table, sheets=_titles(workbook))
     except UnreadableData as refused:
         raise _with_sheets(refused, workbook) from None
+    except MemoryError:
+        raise
     except Exception:  # an exception while the rows are read (research note)
         _log.info("An Excel file could not be read.", exc_info=True)
         raise _with_sheets(_unopenable(), workbook) from None
@@ -838,96 +967,9 @@ def _text(kind: pa.DataType) -> bool:
 OUT_OF_MEMORY: tuple[type[BaseException], ...] = (MemoryError, pa.ArrowMemoryError)
 
 
-#: The child process that reads a Parquet file (third and fourth reviews of PR #539;
-#: ``ithax.model.bounded_child``): nothing in a file a user supplies is decoded in the
-#: service's own process. Its data segment, its time and its answer are bounded; the numbers
-#: are measured in `docs/decisions/2026-12-15-parquet-in-a-child-process.md`.
-PARQUET_MEMORY_BYTES = 4 * 2**30
-PARQUET_SECONDS = 300.0
-#: The most the child's JSON line may take: names, types and the cut preview.
-ANSWER_LINE_BYTES = 16 * 2**20
-
-
-def parquet_limits(
-    seconds: float = PARQUET_SECONDS, memory_bytes: int = PARQUET_MEMORY_BYTES
-) -> ChildLimits:
-    """The bounds of the Parquet child: its answer is its line, then at most ``MAX_CELLS``
-    float64 values."""
-    return ChildLimits(
-        memory_bytes=memory_bytes,
-        wall_seconds=seconds,
-        answer_bytes=ANSWER_LINE_BYTES + 8 * MAX_CELLS,
-    )
-
-
-def read_parquet_bounded(
-    raw: bytes,
-    *,
-    memory_bytes: int = PARQUET_MEMORY_BYTES,
-    seconds: float = PARQUET_SECONDS,
-    decoded_bytes: int | None = None,
-) -> Table:
-    """``raw`` read as Parquet in a child process (``ithax.model.parquet_child``, run by
-    ``bounded_child.run_child`` within ``parquet_limits``), with what the data decodes to
-    capped at ``decoded_bytes`` (``MAX_UNPACKED_BYTES`` by default). The decoder is
-    pyarrow's C++, which a damaged file can abort or a footer that understates its sizes can
-    lead to decode gigabytes; any end of the child but its answer is E189, and the service
-    goes on."""
-    decoded = str(MAX_UNPACKED_BYTES if decoded_bytes is None else decoded_bytes)
-    try:
-        answer = run_child(
-            "ithax.model.parquet_child",
-            ["--decoded", decoded],
-            raw,
-            parquet_limits(seconds, memory_bytes),
-        )
-    except ChildFailed as failed:
-        _log.info("The Parquet reader gave no answer (%s): %s", failed.reason, failed.details)
-        if failed.reason == "time":
-            raise UnreadableData(
-                f"The file took more than {seconds:g} s to read.",
-                "Import a smaller file, such as only the rows and columns the model needs.",
-            ) from None
-        raise _parquet_unreadable() from None
-    return _child_table(answer)
-
-
-def _child_table(answer: bytes) -> Table:
-    """The table the child wrote (``parquet_child``: a JSON line, then each number column's
-    values as little-endian float64), or its refusal raised; E189 for anything else."""
-    head, _, rest = answer.partition(b"\n")
-    try:
-        assert len(head) <= ANSWER_LINE_BYTES
-        found = read_json(head)
-        if isinstance(found, dict) and set(found) == {"refused"}:
-            refusal = found["refused"]
-            raise UnreadableData(str(refusal["message"]), str(refusal["hint"]))
-        assert isinstance(found, dict)
-        records = found["records"]
-        assert is_whole(records) and records >= 0
-        columns: list[ColumnValues] = []
-        at = 0
-        for column in found["columns"]:
-            count = column["numbers"]
-            assert column["type"] in COLUMN_TYPES and is_whole(count) and count >= 0
-            values = numpy.frombuffer(rest, dtype="<f8", count=count, offset=at).astype(
-                numpy.float64
-            )
-            at += 8 * count
-            columns.append(ColumnValues(str(column["name"]), column["type"], values))
-        assert at == len(rest)
-        preview = tuple(tuple(row) for row in found["preview"])
-    except UnreadableData:
-        raise
-    except Exception:  # an answer that is not the child's protocol
-        _log.warning("The Parquet reader's answer could not be read.", exc_info=True)
-        raise _parquet_unreadable() from None
-    return Table("parquet", None, tuple(columns), records, preview)
-
-
 def read_parquet_here(raw: bytes, decoded_bytes: int | None = None) -> Table:
-    """``raw`` read as Parquet in this process: what ``ithax.model.parquet_child`` runs,
-    and never the service itself (``read_parquet_bounded``)."""
+    """``raw`` read as Parquet in this process: what ``read_here`` runs for the
+    child, and never the service itself."""
     try:
         schema = pq.ParquetFile(io.BytesIO(raw)).schema_arrow
         # Text is read as a dictionary, so a value repeated in many records is held once
