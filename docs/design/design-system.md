@@ -262,7 +262,7 @@ Places are fixed and sizes are the user's. No pane docks elsewhere or floats. Th
 | Experiment: search pane | 22 rem | 18 rem | 34 rem | Yes |
 
 - **Divider:** drawn 1 px, takes the pointer over 8 px, turns `accent` on hover, focus and drag. Drag resizes with no transition; past half the smallest size it collapses; a double-click restores the default; Escape during a drag puts it back.
-- **Without dragging:** the header of each pane that collapses has Collapse and a size menu (Narrow, Standard, Wide). The divider follows the ARIA window splitter pattern: arrows 1 rem, Shift with an arrow 4 rem, Home and End the limits, Enter collapses and restores.
+- **Without dragging:** each pane's header has a size menu (Narrow, Standard, Wide), and Collapse where the table says the pane collapses. The divider follows the ARIA window splitter pattern: arrows 1 rem, Shift with an arrow 4 rem, Home and End the limits, Enter collapses and restores.
 - **Remembered** per user in `settings.json`, in `rem`, never in the model. This needs one optional settings key, added to spec 3 by the milestone that builds it. Settings has "Reset layout".
 
 ## Controls
