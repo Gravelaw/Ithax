@@ -9,6 +9,8 @@ rename: the two walkers cannot drift apart unseen.
 """
 
 import ast
+import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -21,14 +23,19 @@ from ithax.service.engines import describe_setting
 from ithax.strict_json import read_json
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "rename_cases.json"
-WALKER = Path(references.__code__.co_filename)
+#: The module's own file, not the function's: mutmut wraps the function in one of its own (#675).
+WALKER = Path(str(sys.modules[references.__module__].__file__))
+#: The changed copies mutmut keeps of each function, beside the function as it was written.
+MUTANT = re.compile(r"__mutmut_\d+$")
 
 
 def component_forms() -> set[str]:
     """Every ``how`` the walker gives a component's name: the fourth argument of each
     ``Reference("component", ...)`` it builds, read from its source."""
     forms: set[str] = set()
-    for node in ast.walk(ast.parse(WALKER.read_text(encoding="utf-8"))):
+    tree = ast.parse(WALKER.read_text(encoding="utf-8"))
+    tree.body = [part for part in tree.body if not MUTANT.search(getattr(part, "name", ""))]
+    for node in ast.walk(tree):
         if not (isinstance(node, ast.Call) and getattr(node.func, "id", None) == "Reference"):
             continue
         if len(node.args) < 4:
