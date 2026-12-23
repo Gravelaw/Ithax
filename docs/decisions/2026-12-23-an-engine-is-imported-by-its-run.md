@@ -21,8 +21,11 @@ excepted, since Ithax never imports it.
 
 For an engine that is installed but does not import:
 
-- a run is created and then fails with E190, and `log.txt` holds the import error; it was refused
-  with E102 before;
+- a run is created and then fails with E190. For Pyomo, SimPy and Mesa that is new: discovery left
+  the engine out, so the run was refused with E102. PySD and `highspy` were imported late before,
+  and their runs failed with E190 already;
+- `log.txt` holds the import error, except for `highspy`, which Pyomo imports: there it says that
+  HiGHS ended with the termination condition "unavailable";
 - `/v1/engines` lists the engine, since its capabilities are read without it;
 - a remote host with such an engine passes the host check, and the run there fails with E190.
 
