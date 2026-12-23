@@ -3,7 +3,7 @@ limits of a float, NaN and infinity, and strings that have caused findings befor
 surrogate, ``constructor``, path fragments)."""
 
 import copy
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from typing import Any
 
 from hypothesis import strategies as st
@@ -54,3 +54,27 @@ def with_changes(document: object, changes: Sequence[tuple[Place, object]]) -> A
         except (KeyError, IndexError, TypeError):
             continue
     return changed
+
+
+#: What each place of a valid document is set to: each JSON kind, a text that is no number and
+#: one that is empty, a number below every range and one that is not whole.
+FIXED_VALUES: tuple[object, ...] = (None, "", "x", -1, 0.5, [], {})
+
+
+def without(document: object, path: Place) -> Any:
+    """A copy of ``document`` with the key or list item at ``path`` taken out."""
+    changed: Any = copy.deepcopy(document)
+    target = changed
+    for key in path[:-1]:
+        target = target[key]
+    del target[path[-1]]
+    return changed
+
+
+def each_single_change(document: object) -> Iterator[tuple[str, Any]]:
+    """``document`` with one place removed, or set to one of ``FIXED_VALUES``: every place and
+    value in turn, never by chance; each with what was done to it."""
+    for path in all_paths(document):
+        yield f"{path} removed", without(document, path)
+        for value in FIXED_VALUES:
+            yield f"{path} set to {value!r}", with_changes(document, [(path, value)])

@@ -27,7 +27,7 @@ from ithax.model.data_files import (
     read_parquet_here,
     read_table,
 )
-from properties.documents import DIGEST, as_json, check
+from properties.documents import DIGEST, as_json, check, data_index_names
 from properties.profiles import examples
 from properties.strategies import HOSTILE_STRINGS, JSON_VALUES
 
@@ -144,4 +144,5 @@ def test_any_entry_options_read_as_an_entry_or_an_empty_index(change: dict[str, 
         "columns": [{"name": "x", "type": "number", "unit": None, "largest": 1.0}],
         **change,
     }
-    check("data index", as_json({"index_version": 1, "files": [entry]}))
+    names = data_index_names(as_json({"index_version": 1, "files": [entry]}))
+    assert names in ([], ["a.csv"])

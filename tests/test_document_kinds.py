@@ -1,6 +1,6 @@
 """Every loader is in the never-raises harness (#568): each function in ``src`` that decodes a
 document (JSON, CSV, Parquet, a workbook, an archive, SQLite) is a reader of one of
-``properties.documents.KINDS``, or is in ``NOT_FROM_OUTSIDE`` with its reason.
+``properties.documents.KINDS``, or is in ``EXEMPT`` with its reason.
 
 A use of a decoder is found by its name, called or handed on. A loader that decodes by hand
 (``bytes.decode`` and its own parser) is not found: give it a kind all the same."""
@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from properties.documents import KINDS, NOT_FROM_OUTSIDE
+from properties.documents import EXEMPT, KINDS
 
 SRC = Path(__file__).resolve().parents[1] / "src"
 
@@ -93,8 +93,8 @@ def _found() -> set[str]:
 
 def test_every_loader_is_in_the_never_raises_harness() -> None:
     readers = {reader for kind in KINDS.values() for reader in kind.readers}
-    assert not readers & set(NOT_FROM_OUTSIDE)
-    listed = readers | set(NOT_FROM_OUTSIDE)
+    assert not readers & set(EXEMPT)
+    listed = readers | set(EXEMPT)
     found = _found()
     assert not found - listed, (
         f"add a DocumentKind to tests/properties/documents.py for: {sorted(found - listed)}"
@@ -103,7 +103,7 @@ def test_every_loader_is_in_the_never_raises_harness() -> None:
 
 
 def test_each_exemption_has_its_reason() -> None:
-    assert all(reason.strip() for reason in NOT_FROM_OUTSIDE.values())
+    assert all(reason.strip() for reason in EXEMPT.values())
 
 
 @pytest.mark.parametrize(
