@@ -322,7 +322,8 @@ def test_ssh_gone_after_the_check_or_a_stuck_host_fails_the_run(
     assert run.execute() == "failed" and manifest(run)["error"]["code"] == "E190"
     assert "ssh could not be started" in log_text(run)
     monkeypatch.setattr(remote, "REMOVE_TIMEOUT_S", 0.5)
-    run = remote_target(tmp_path / "b", DummyAdapter(), "stuck").create(remote_document(), "base")
+    target = remote_target(tmp_path / "b", DummyAdapter(), "stuck", kill_grace_s=0.5)
+    run = target.create(remote_document(), "base")
     assert run.execute() == "failed"
     assert "was not removed" in log_text(run)
 
@@ -670,6 +671,8 @@ def test_a_thread_that_cannot_start_leaves_no_ssh_no_writer_and_no_host_folder(
     """The review of #481: the n-th thread of a remote run cannot start ("can't start new
     thread"). The check or the run fails, and nothing is left: no ssh, no writer, no reader,
     no host folder."""
+    # The check runs each time here, on a host whose one engine is the dummy (#574).
+    monkeypatch.setenv("ITHAX_TEST_ONLY_DUMMY", "1")
     original = remote._thread
     calls = []
 

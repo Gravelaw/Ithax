@@ -2,7 +2,7 @@
 and on the private sshd's host in the ``remote`` tests: with ``ITHAX_TEST_ADAPTER`` set to
 the name of a class in ``dummy_adapters``, the installed adapters also hold that class as
 ``dummy``, so the host's ``check`` and worker know it. ``ITHAX_TEST_VERSION`` replaces the
-host's Ithax version.
+host's Ithax version. With ``ITHAX_TEST_ONLY_DUMMY`` the host has no other engine.
 
 The real adapters are loaded only when something other than ``dummy`` is asked for: a host
 starts three or four processes a run, and importing every engine in each was most of the
@@ -17,8 +17,11 @@ if os.environ.get("ITHAX_TEST_ADAPTER") or os.environ.get("ITHAX_TEST_VERSION"):
     from ithax.engines import registry
     from ithax.engines.adapter import EngineAdapter
 
-    _real = registry.installed_adapters
+    _discover = registry.installed_adapters
     _name = os.environ.get("ITHAX_TEST_ADAPTER")
+
+    def _real() -> Mapping[str, EngineAdapter]:
+        return {} if os.environ.get("ITHAX_TEST_ONLY_DUMMY") else _discover()
 
     class _Installed(Mapping[str, EngineAdapter]):
         """The installed adapters and the test's ``dummy``, each loaded when asked for."""

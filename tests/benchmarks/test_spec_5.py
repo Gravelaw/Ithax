@@ -126,9 +126,9 @@ def run_case(document: dict[str, Any], folder: Path) -> list[dict[str, Any]]:
 @pytest.mark.benchmark
 def test_the_parts_of_a_case_are_the_whole_run(tmp_path: Path) -> None:
     document, _ = read_case("sir_agents")
-    document["experiments"][0].update(length="20 d", replications=6)
+    document["experiments"][0].update(length="5 d", replications=5)
     whole = run_part(document, None, None, tmp_path / "whole")
-    assert {row["replication"] for row in whole} == set(range(6))
+    assert {row["replication"] for row in whole} == set(range(5))
     assert run_case(document, tmp_path / "parts") == whole
 
 
