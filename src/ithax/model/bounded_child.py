@@ -19,10 +19,13 @@ answer, with every resource bounded in one place:
   times the wall limit, and is reached only when the parent is gone; a child it ends is
   ``ChildFailed("time")`` all the same (fifth review of PR #539);
 - **answer**: the parent reads at most ``answer_bytes`` of standard output and
-  ``error_bytes`` of standard error; more ends the child.
+  ``error_bytes`` of standard error; more ends the child;
+- **life**: a child runs in a session of its own, so the service ends the ones still running
+  itself when it stops, on every platform (``end_children``; #638).
 
 Any end but a complete answer and exit status 0 is ``ChildFailed``, which the caller turns
-into its own refusal.
+into its own refusal; an end by the service's stop is ``ChildrenEnded``, which no reader
+catches, since it says nothing of what was read.
 """
 
 from __future__ import annotations
@@ -35,6 +38,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import IO, Literal
@@ -44,6 +48,9 @@ __all__ = [
     "CHILD_THREADS",
     "ChildFailed",
     "ChildLimits",
+    "ChildrenEnded",
+    "allow_children",
+    "end_children",
     "limit_self",
     "run_child",
 ]
@@ -99,6 +106,12 @@ class ChildFailed(Exception):
         self.details = details
 
 
+class ChildrenEnded(Exception):
+    """The child was ended, or not started, because the service is stopping
+    (``end_children``). Not a ``ChildFailed``: a caller takes that for the fault of what the
+    child read, and this says nothing of it (second review of PR #685)."""
+
+
 def limit_self(memory_bytes: int, cpu_seconds: int) -> None:
     """In the child, first: limits its data segment and processor time where the platform
     has ``resource``, never above a hard limit it inherited, and on Linux ends it with its
@@ -152,6 +165,43 @@ def _end(child: subprocess.Popen[bytes]) -> None:
             killpg(child.pid, signal.SIGKILL)
 
 
+#: The children running now, for ``end_children``; held under ``_starting``, and so is a
+#: child's start, so none is missed between its start and its entry here.
+_running: set[subprocess.Popen[bytes]] = set()
+_starting = threading.Lock()
+#: Set by ``end_children``: this process starts no more children. A request's thread outlives
+#: the serving, so it could start one after the last look (review of PR #685).
+_ended = threading.Event()
+#: How long ``end_children`` waits between two looks at what still runs.
+_LOOK_S = 0.05
+
+
+def allow_children() -> None:
+    """Lets children start again after ``end_children``: for a service that starts serving."""
+    with _starting:
+        _ended.clear()
+
+
+def end_children(wait_s: float) -> bool:
+    """Ends every child running, each with its session, and lets no other start (``run_child``
+    raises ``ChildrenEnded``) until ``allow_children``; returns once their readers have
+    let go of them, at most ``wait_s`` later: whether all have. For the service's stop (#638):
+    a child in a session of its own outlives its parent wherever there is no parent-death
+    signal. Each reader gets ``ChildrenEnded``."""
+    deadline = time.monotonic() + wait_s
+    with _starting:
+        _ended.set()
+    while True:  # bound: deadline, wait_s
+        with _starting:
+            left = list(_running)
+        for child in left:
+            if child.returncode is None:
+                _end(child)
+        if not left or time.monotonic() >= deadline:
+            return not left
+        time.sleep(_LOOK_S)
+
+
 #: The status of a child its processor limit ended: the signal ``RLIMIT_CPU`` sends first.
 _OUT_OF_CPU = -getattr(signal, "SIGXCPU", 0) or None
 
@@ -165,19 +215,37 @@ def _write(stream: IO[bytes], data: bytes) -> None:
 
 def run_child(module: str, arguments: Sequence[str], data: bytes, limits: ChildLimits) -> bytes:
     """The answer of ``python -I -m module *arguments *limits`` given ``data`` on standard
-    input, within ``limits``; ``ChildFailed`` for anything else."""
+    input, within ``limits``; ``ChildFailed`` for anything else, and ``ChildrenEnded`` when
+    the service's stop ended the child or let none start."""
     command = [sys.executable, "-I", "-m", module, *arguments, *limits.arguments()]
     try:
-        child = subprocess.Popen(
-            command,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            env={**os.environ, **CHILD_ENVIRONMENT},
-            start_new_session=True,
-        )
+        with _starting:
+            if _ended.is_set():
+                raise ChildrenEnded
+            child = subprocess.Popen(
+                command,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env={**os.environ, **CHILD_ENVIRONMENT},
+                start_new_session=True,
+            )
+            _running.add(child)
     except OSError as failed:
         raise ChildFailed("start", str(failed)) from None
+    try:
+        return _answer(child, data, limits)
+    except ChildFailed:
+        if _ended.is_set():
+            raise ChildrenEnded from None
+        raise
+    finally:
+        with _starting:
+            _running.discard(child)
+
+
+def _answer(child: subprocess.Popen[bytes], data: bytes, limits: ChildLimits) -> bytes:
+    """What ``child`` answers to ``data``; it has ended when this returns or raises."""
     assert child.stdin and child.stdout and child.stderr
     answer, errors = bytearray(), bytearray()
     over = threading.Event()
