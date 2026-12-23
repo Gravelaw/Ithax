@@ -115,8 +115,8 @@ def test_each_way_the_child_can_end_is_one_refusal_and_the_next_read_works(
     said = str(caught.value)
     if ended == "time":
         assert "more than 0.001 s" in said
-    else:  # where a memory limit is met decides which: in Python, or not
-        assert "cannot be read" in said or (ended == "memory" and "more memory" in said)
+    else:  # named, or as one of two causes
+        assert "more memory" in said
     assert len(json.loads(read_run_table(path, NAME, "json"))) == 100
 
 

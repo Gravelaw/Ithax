@@ -69,6 +69,14 @@ TABLE_LIMITS = ChildLimits(
 )
 
 
+#: A read that failed for a cause that is not known: a damaged file and too little memory can
+#: look the same, so it says both (reviews of PR #676).
+CANNOT_READ = (
+    "The table's file cannot be read: it is damaged, or it needs more memory than Ithax allows. "
+    "Run the model again, with fewer replications if that does not help."
+)
+
+
 class UnreadableTable(Exception):
     """A table that cannot be read or is over a limit; its text is for the user."""
 
@@ -87,7 +95,7 @@ def read_run_table(path: Path, name: str, form: str, limits: ChildLimits = TABLE
             raise UnreadableTable(
                 f"The table took more than {limits.wall_seconds:g} s to read."
             ) from None
-        raise UnreadableTable("The table's file cannot be read.") from None
+        raise UnreadableTable(CANNOT_READ) from None
     line, _, text = answer.partition(b"\n")
     try:
         head = read_json(line)
@@ -96,7 +104,7 @@ def read_run_table(path: Path, name: str, form: str, limits: ChildLimits = TABLE
         assert isinstance(refused, str) or (is_whole(head["bytes"]) and head["bytes"] == len(text))
     except Exception:  # an answer that is not the child's protocol
         _log.warning("The table reader's answer could not be read.", exc_info=True)
-        raise UnreadableTable("The table's file cannot be read.") from None
+        raise UnreadableTable(CANNOT_READ) from None
     if refused is not None:
         raise UnreadableTable(refused)
     return text

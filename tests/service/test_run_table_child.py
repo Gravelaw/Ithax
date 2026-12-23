@@ -20,7 +20,7 @@ import pytest
 from ithax.engines import stepped
 from ithax.engines.process import runner
 from ithax.service import run_table, run_table_child
-from ithax.service.run_table import UnreadableTable
+from ithax.service.run_table import CANNOT_READ, UnreadableTable
 from ithax.service.run_table_child import table_text
 
 NAME = "replications"
@@ -155,7 +155,7 @@ def test_any_exception_pyarrow_raises_is_a_table_that_cannot_be_read(
 
     path = written(tmp_path, replications(1))
     monkeypatch.setattr(pq, "ParquetFile", broken)
-    assert refusal(path) == "The table's file cannot be read."
+    assert refusal(path) == CANNOT_READ
 
 
 def test_rows_across_batches_and_row_groups_keep_their_values_and_order(
@@ -190,7 +190,7 @@ def test_a_table_of_no_rows_is_an_empty_list_or_a_header(tmp_path: Path) -> None
 _MEASURED = """
 import sys
 from pathlib import Path
-from ithax.service.run_table import UnreadableTable
+from ithax.service.run_table import CANNOT_READ, UnreadableTable
 from ithax.service.run_table_child import table_text
 def peak():
     lines = Path("/proc/self/status").read_text().splitlines()

@@ -32,6 +32,7 @@ import pyarrow.parquet as pq
 
 from ithax.model.bounded_child import limit_self
 from ithax.service.run_table import (
+    CANNOT_READ,
     LAYOUT,
     MAX_TABLE_BYTES,
     MAX_TABLE_ROWS,
@@ -71,7 +72,7 @@ def table_text(path: Path, name: str, form: str) -> bytes:
     except (MemoryError, pa.ArrowMemoryError):
         raise UnreadableTable("The table needs more memory to read than is allowed.") from None
     except Exception:  # pyarrow raises many kinds on untrusted bytes
-        raise UnreadableTable("The table's file cannot be read.") from None
+        raise UnreadableTable(CANNOT_READ) from None
 
 
 def _check_footer(parquet: pq.ParquetFile, layout: Mapping[str, CellKind]) -> None:
