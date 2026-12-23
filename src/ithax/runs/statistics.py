@@ -6,7 +6,7 @@ for the ``process`` domain":
 
 - **Across replications.** The mean of the replication values, and the half-width
   t(1 - (1 - confidence)/2, n - 1) x s / √n, where s is their sample standard deviation
-  (n - 1 denominator) and t comes from ``scipy.stats.t.ppf``; no table is hard-coded.
+  (n - 1 denominator) and t comes from ``scipy.special.stdtrit``; no table is hard-coded.
   This is the Student t confidence interval for a mean of independent values, as in any
   statistics text (for example NIST/SEMATECH e-Handbook of Statistical Methods, section
   7.2.2.1). A NaN value is left out; n counts the values that remain. With n = 1 the
@@ -26,7 +26,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from scipy.stats import t
+from scipy.special import stdtrit
 
 from ithax.engines.adapter import Table
 
@@ -43,10 +43,12 @@ __all__ = [
 
 def t_quantile(confidence: float, n: int) -> float:
     """t(1 - (1 - confidence)/2, n - 1), the two-sided Student t quantile for ``n`` values,
-    from ``scipy.stats.t.ppf``. ``n`` below 2 raises ``ValueError``."""
+    from ``scipy.special.stdtrit``, which ``scipy.stats.t.ppf`` calls: the same value bit for
+    bit, without ``scipy.stats``' import, which every run's worker would pay (#565, #658).
+    ``n`` below 2 raises ``ValueError``."""
     if n < 2:
         raise ValueError(f"{n} values; a t quantile needs 2")
-    return float(t.ppf(1 - (1 - confidence) / 2, n - 1))
+    return float(stdtrit(n - 1, 1 - (1 - confidence) / 2))
 
 
 @dataclass(frozen=True)

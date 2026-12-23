@@ -493,6 +493,8 @@ class _HostRun:
 class RemoteRun(LocalRun):
     """A run whose ``run`` step goes to the remote host; otherwise a ``LocalRun``."""
 
+    _runs_here = False
+
     def __init__(self, remote: RemoteTarget, workers: int, local: LocalRunArguments) -> None:
         self._remote = remote
         self._workers = workers

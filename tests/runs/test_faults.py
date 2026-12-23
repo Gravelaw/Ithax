@@ -36,8 +36,7 @@ from test_local_target import coffee_shop, file_bytes
 from test_search import searching
 
 from ithax.engines.adapter import EngineAdapter
-from ithax.runs import groups
-from ithax.runs import tables as tables_module
+from ithax.runs import groups, targets
 from ithax.runs.lock import LOCK_FILE
 from ithax.runs.manifest import read_run_manifest
 from ithax.runs.states import FINAL_STATES
@@ -272,20 +271,22 @@ def test_a_cancel_while_the_results_are_written_waits_and_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, search: bool
 ) -> None:
     run = created(tmp_path, DummyAdapter(), search=search)
-    write_tables = tables_module.write_tables
+    # A search writes its results here; any other run's worker has, and they are placed.
+    name = "write_tables" if search else "place_results"
+    write = getattr(targets, name)
     answers: list[bool] = []
 
-    def cancel_while_writing(tables: Any, folder: Path) -> None:
+    def cancel_while_writing(*arguments: Any) -> None:
         canceller = threading.Thread(target=lambda: answers.append(run.cancel()))
         canceller.start()
         canceller.join(timeout=0.5)  # sleep: the cancel must wait for the write to end
         assert canceller.is_alive()
-        write_tables(tables, folder)
-        monkeypatch.setattr("ithax.runs.targets.write_tables", write_tables)
+        write(*arguments)
+        monkeypatch.setattr(targets, name, write)
         threads.append(canceller)
 
     threads: list[threading.Thread] = []
-    monkeypatch.setattr("ithax.runs.targets.write_tables", cancel_while_writing)
+    monkeypatch.setattr(targets, name, cancel_while_writing)
     thread = in_thread(run)
     manifest = ended(run, thread)
     threads[0].join(timeout=WAIT_S)

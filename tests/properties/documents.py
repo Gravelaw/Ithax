@@ -3,12 +3,16 @@
 "Raises instead of returning an issue" came back with every new loader, since each got its
 property after its code. Here a loader is one ``DocumentKind``: how it is read, what a refusal
 looks like, and valid documents. ``test_documents_never_raise.py`` then gives every kind any
-bytes, any JSON and its valid documents with hostile values, repeated parts and changed bytes.
+bytes, any JSON and its valid documents with hostile values, repeated parts and changed bytes,
+and each valid JSON document with every place removed and set to each fixed value in turn.
 
 ``tests/test_document_kinds.py`` finds each function in ``src`` that decodes a document and
-fails for one that is neither in a kind's ``readers`` nor in ``NOT_FROM_OUTSIDE`` with its reason.
+fails for one that is neither in a kind's ``readers`` nor in ``EXEMPT`` with its reason.
 So a new loader needs an entry here: a ``_read`` function that writes the content where the
 loader looks, asserts the answer's form, and lets any exception but the loader's own refusal out.
+Its valid documents hold every field the loader reads, since a field they lack never gets a
+hostile value: ``test_documents_never_raise.py`` fails for a field that is asked for and in none
+of them, unless ``MAY_LACK`` names it with its reason.
 """
 
 import asyncio
@@ -22,6 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
+from unittest import mock
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -32,6 +37,7 @@ from ithax.mcp.client import ServiceClient, ServiceUnavailable
 from ithax.model.data import INDEX_FILE, read_data_index
 from ithax.model.data_child import _answer_line
 from ithax.model.data_files import UnreadableData, _child_table, read_table
+from ithax.model.issues import Issue
 from ithax.model.loading import LoadResult, load_document, load_text
 from ithax.model.validation import InstalledEngine
 from ithax.runs import remote_host
@@ -39,6 +45,7 @@ from ithax.runs.chain import ChainRun
 from ithax.runs.manager import run_experiment
 from ithax.runs.manifest import MANIFEST_FILE, read_run_manifest
 from ithax.runs.remote import RemoteHost, RemoteRun, _compare
+from ithax.runs.reports import Report, UnreadableReport, decode, encode
 from ithax.runs.tables import SUMMARY_FILE
 from ithax.runs.targets import MODEL_FILE
 from ithax.runs.worker import EXIT_ISSUE
@@ -58,7 +65,7 @@ from ithax.service.projects_store import (
 )
 from ithax.service.run_service import RunService, _is_chain
 from ithax.service.run_table import LAYOUT, UnreadableTable, read_run_table
-from ithax.service.settings_store import SettingsStore
+from ithax.service.settings_store import INTERFACE_DEFAULTS, SettingsStore
 from ithax.service_protocol import SERVICE_FILE, ServiceInfo, read_service_file
 from ithax.templates.package import load_package
 
@@ -221,7 +228,16 @@ SETTINGS = {
     "tier": "low",
     "max_concurrent_runs": 2,
     "run_time_limit_s": 60.0,
-    "finding_thresholds": {"bottleneck_utilization": 0.9},
+    "run_memory_limit_bytes": 2**30,
+    "idle_timeout_minutes": 20,
+    "finding_thresholds": {
+        "bottleneck_utilization": 0.9,
+        "idle_utilization": 0.2,
+        "relative_half_width": 0.1,
+        "min_time_s": 60,
+        "min_rate_per_s": 0.001,
+    },
+    "interface": dict(INTERFACE_DEFAULTS),
     "remote": {"destination": "user@host", "python": "python3", "folder": "runs"},
 }
 
@@ -284,11 +300,13 @@ def _commit_record(folder: Path, raw: bytes) -> bool:
         return False
 
 
-def _data_index(folder: Path, raw: bytes) -> bool:
-    (folder / INDEX_FILE).write_bytes(raw)
-    files = read_data_index(folder).files
+def data_index_names(raw: bytes) -> list[str]:
+    """The files the data index ``raw`` lists; none when it cannot be read."""
+    with tempfile.TemporaryDirectory() as folder:
+        (Path(folder) / INDEX_FILE).write_bytes(raw)
+        files = read_data_index(Path(folder)).files
     assert all(name == entry.name for name, entry in files.items())
-    return list(files) != []
+    return list(files)
 
 
 DATA_INDEX = {
@@ -402,6 +420,17 @@ def _run_table(folder: Path, raw: bytes) -> bool:
     return True
 
 
+def _table_readers_answer(raw: bytes) -> bool:
+    """What the child process that reads a run's table answers."""
+    with mock.patch("ithax.service.run_table.run_child", return_value=raw):
+        try:
+            read_run_table(Path("table.parquet"), "replications", "json")
+        except UnreadableTable as refused:
+            assert str(refused)
+            return False
+    return True
+
+
 def _replications() -> tuple[bytes, ...]:
     values = {"text": pa.array(["a"]), "whole": pa.array([1]), "real": pa.array([0.5])}
     out = io.BytesIO()
@@ -468,6 +497,24 @@ def _units(raw: bytes) -> bool:
 # --- what another process sends ---------------------------------------------------------
 
 
+def _report(raw: bytes) -> bool:
+    """A message of a run's child process."""
+    try:
+        assert isinstance(decode(raw), Report)
+    except UnreadableReport as unreadable:
+        assert str(unreadable)
+        return False
+    return True
+
+
+def _reports() -> tuple[bytes, ...]:
+    issue = Issue("E196", "loop", "/components/1", "Items circle.", "Give a block a time.")
+    return (
+        encode(Report("progress", 0.5, "half")),
+        encode(Report("issue", text="Traceback", step="run", issue=issue)),
+    )
+
+
 def _token_message(raw: bytes) -> bool:
     """The first message of a WebSocket, which holds the token."""
     closed: list[int] = []
@@ -508,11 +555,15 @@ class _Response(io.BytesIO):
     status = 200
 
 
+HOST_CORES = 4
+
+
 def _hosts_check(raw: bytes) -> bool:
     """A remote host's answer to ``check``."""
     adapter = installed_adapters()["simpy"]
     issue, workers = _compare(RemoteHost("host"), 0, raw, adapter)
     assert workers >= 1 and (issue is None or issue.code == "E172")
+    assert workers == HOST_CORES or raw not in _hosts_checks()  # the document has what is read
     return issue is None
 
 
@@ -523,7 +574,7 @@ def _hosts_checks() -> tuple[bytes, ...]:
     answer = {
         "product_version": ithax.__version__,
         "engines": {adapter.name: adapter.version},
-        "cpu_count": 4,
+        "cores": HOST_CORES,
     }
     return (as_json(answer),)
 
@@ -581,8 +632,9 @@ def _sent_run(scratch: Path, raw: bytes) -> bool:
 TEMPLATE = "coffee_shop"
 
 
-def _template_file(name: str) -> DocumentKind:
-    """The template package's file ``name``, with the other files as they are."""
+def _template_file(name: str, *more: bytes) -> DocumentKind:
+    """The template package's file ``name``, with the other files as they are; ``more`` are
+    valid documents beside the package's own."""
 
     def reading(root: Path, raw: bytes) -> bool:
         folder = root / TEMPLATE
@@ -599,10 +651,19 @@ def _template_file(name: str) -> DocumentKind:
     }
     return DocumentKind(
         _in_folder(reading),
-        lambda: (_file("templates", TEMPLATE, name),),
+        lambda: (_file("templates", TEMPLATE, name), *more),
         readers.get(name, ()),
         examples=30,
     )
+
+
+def _template_with_a_new_parameter() -> bytes:
+    """``template.json`` with an exercise that gives every field of a parameter."""
+    template = json.loads(_file("templates", TEMPLATE, "template.json"))
+    new = {"edit": "set_parameter", "id": "pause", "type": "quantity", "unit": "min"}
+    bounds = {"value": "5 min", "min": "1 min", "max": "10 min"}
+    template["exercise"]["edits"].append({**new, **bounds})
+    return as_json(template)
 
 
 def _licences(folder: Path, raw: bytes) -> bool:
@@ -680,7 +741,9 @@ KINDS: dict[str, DocumentKind] = {
         (f"{_SERVICE}.commit:_renames",),
     ),
     "data index": DocumentKind(
-        _in_folder(_data_index), _always(DATA_INDEX), ("ithax.model.data:read_data_index",)
+        lambda raw: data_index_names(raw) != [],
+        _always(DATA_INDEX),
+        ("ithax.model.data:read_data_index",),
     ),
     "manifest.json": DocumentKind(
         _in_folder(_manifest), _always(MANIFEST), ("ithax.runs.manifest:read_run_manifest",)
@@ -699,8 +762,18 @@ KINDS: dict[str, DocumentKind] = {
     "member's summary.json": DocumentKind(
         _in_folder(_members_results), _ran(SUMMARY_FILE), ("ithax.runs.chain:ChainRun._keep",)
     ),
+    # Each read starts the bounded child process, as the data files' do.
     "run table": DocumentKind(
-        _in_folder(_run_table), _replications, (f"{_SERVICE}.run_table:read_run_table",)
+        _in_folder(_run_table),
+        _replications,
+        (f"{_SERVICE}.run_table_child:table_text",),
+        examples=10,
+        at_most=100,
+    ),
+    "table reader's answer": DocumentKind(
+        _table_readers_answer,
+        lambda: (b'{"bytes":2}\n[]',),
+        (f"{_SERVICE}.run_table:read_run_table",),
     ),
     "csv file": DocumentKind(
         _data_file("csv"),
@@ -735,6 +808,7 @@ KINDS: dict[str, DocumentKind] = {
     "service's answer": DocumentKind(
         _services_answer, _always({"version": "0"}), ("ithax.mcp.client:ServiceClient._send",)
     ),
+    "run's child's report": DocumentKind(_report, _reports, ("ithax.runs.reports:decode",)),
     "remote host's check": DocumentKind(
         _hosts_check, _hosts_checks, ("ithax.runs.remote:_compare",)
     ),
@@ -749,10 +823,22 @@ KINDS: dict[str, DocumentKind] = {
         _always({"distributions": {}, "python": {}, "crates": []}),
         (f"{_SERVICE}.licences:licence_record",),
     ),
-    "template.json": _template_file("template.json"),
+    "template.json": _template_file("template.json", _template_with_a_new_parameter()),
     "template's model.json": _template_file(MODEL_FILE),
     "expected.json": _template_file("expected.json"),
     "lesson.md": _template_file("lesson.md"),
+}
+
+
+#: The fields a reader asks for that no valid document of the kind has, each with its reason.
+#: ``*`` stands for every field.
+_FINDINGS = "read by the finding rules only, whose any exception is E185 (RunService.summary)"
+MAY_LACK: dict[str, dict[str, str]] = {
+    "summary.json": {"search": _FINDINGS, "searches": _FINDINGS},
+    "model that ran": {
+        "*": "each block type has fields of its own; the schema refuses a value of another kind "
+        "before the loader reads it, and test_loading_never_raises.py tries models"
+    },
 }
 
 
@@ -763,29 +849,50 @@ def check(kind: str, content: bytes) -> bool:
 
 
 _WORKER = (
-    "a file this run's own steps wrote; the worker makes any exception a failed run "
-    "(ithax.runs.worker.run_worker)"
+    "a file this run's own steps wrote, read in the run's worker, which makes any exception a "
+    "failed run (ithax.runs.run_child._run, ithax.runs.worker.child_main and main)"
 )
-#: The functions that decode only what the product itself has just written or ships, by reason.
-NOT_FROM_OUTSIDE: dict[str, str] = {
+_COLLECT = (
+    "what an engine wrote. A plain local run reads it in the run's worker "
+    "(ithax.runs.run_child._run); a remote run and a search read it "
+    "in the service (ithax.runs.targets.LocalRun._drive, _execute_search), and a remote "
+    "run's files come from the host. An exception there is E190; a decoder that ends the "
+    "process ends the service, until #565 moves these reads into a child too"
+)
+_REQUEST = "the parent's request line; the child's exit is the refusal"
+#: The functions that do not take a document from outside, or whose caller takes any exception
+#: as the refusal, by reason.
+EXEMPT: dict[str, str] = {
     **dict.fromkeys(
         (
             "ithax.engines.agent.adapter:MesaAdapter.run",
-            "ithax.engines.agent.adapter:MesaAdapter.collect",
-            "ithax.engines.nonlinear.adapter:ScipAdapter.collect",
-            "ithax.engines.optimize.adapter:HighsAdapter.collect",
-            "ithax.engines.optimize.translate:read_input",
-            "ithax.engines.process.adapter:ProcessAdapter.collect",
-            "ithax.engines.process.translate:read_input",
             "ithax.engines.system_dynamics.adapter:PysdAdapter.run",
-            "ithax.engines.system_dynamics.adapter:PysdAdapter.collect",
-            "ithax.runs.snapshots:read_snapshot",
-            "ithax.runs.worker:_engine_name",
-            "ithax_scip_driver.__main__:main",
         ),
         _WORKER,
     ),
-    "ithax.model.data_child:main": "the parent's request line; the child's exit is the refusal",
+    **dict.fromkeys(
+        (
+            "ithax.engines.agent.adapter:MesaAdapter.collect",
+            "ithax.engines.nonlinear.adapter:ScipAdapter.collect",
+            "ithax.engines.optimize.adapter:HighsAdapter.collect",
+            "ithax.engines.process.adapter:ProcessAdapter.collect",
+            "ithax.engines.system_dynamics.adapter:PysdAdapter.collect",
+        ),
+        _COLLECT,
+    ),
+    **dict.fromkeys(
+        (
+            "ithax.engines.optimize.translate:read_input",
+            "ithax.engines.process.translate:read_input",
+        ),
+        "the engine's input this product wrote; read by the adapter's run in the worker, whose "
+        "exception is a failed run",
+    ),
+    "ithax.runs.worker:_engine_name": "main gives EXIT_USAGE for a manifest it cannot read",
+    "ithax_scip_driver.__main__:main": "the input ScipAdapter.translate wrote; a driver "
+    "that fails is a failed run",
+    "ithax.model.data_child:main": _REQUEST,
+    "ithax.service.run_table_child:main": _REQUEST,
     "ithax.model.schema:_schema": "schema.json, shipped in the package",
     "ithax.runs.chain:ChainRun.__init__": "the chain file, already loaded as a model",
     "ithax.runs.chain:member_document": "a deep copy: it decodes its own encoding",

@@ -7,6 +7,7 @@ each column in row order, the record count and a preview. Every problem with the
 the file name is checked by ``file_name_problem``.
 """
 
+import contextlib
 import io
 import re
 import time
@@ -18,6 +19,8 @@ import numpy
 import openpyxl
 import pytest
 from openpyxl.chart import BarChart
+from openpyxl.packaging.relationship import Relationship
+from openpyxl.reader.workbook import WorkbookParser
 from openpyxl.worksheet._read_only import ReadOnlyWorksheet
 from openpyxl.xml.constants import SHARED_STRINGS, SHEET_MAIN_NS
 
@@ -771,20 +774,44 @@ def test_a_header_of_16384_names_and_a_far_cell_is_refused_for_its_cells(scan: S
     assert scan.cells <= MAX_CELLS + 16_384 and scan.converted <= 1
 
 
-def test_a_header_s_names_are_checked_in_time_that_grows_with_their_number() -> None:
-    """Four times the names take about four times as long; comparing each with every one
-    before it takes sixteen."""
+class Work:
+    """How often the texts made by ``text`` are hashed or compared. Searching a list compares
+    each entry, and making a set hashes each, so a check that does either once an item takes
+    steps that grow with the square of the items. Counted, not timed: a ratio of times failed
+    on a busy GitHub runner (PR #678). A set copied from a set hashes nothing, so that one
+    form is not seen."""
 
-    def seconds(count: int) -> float:
-        names = [f"c{number}" for number in range(count)]
-        taken = []
-        for _ in range(5):
-            started = time.process_time()
-            data_files._header(names)
-            taken.append(time.process_time() - started)
-        return min(taken)
+    def __init__(self) -> None:
+        self.steps = 0
 
-    assert seconds(16_384) < 8 * seconds(4_096)
+    def text(self, value: str) -> str:
+        work = self
+
+        class Text(str):
+            def __hash__(self) -> int:
+                work.steps += 1
+                return str.__hash__(self)
+
+            def __eq__(self, other: object) -> bool:
+                work.steps += 1
+                return str.__eq__(self, other)
+
+            def __str__(self) -> str:
+                return self
+
+            def strip(self, _characters: str | None = None, /) -> str:
+                return self
+
+        return Text(value)
+
+
+def test_checking_a_header_s_names_takes_steps_that_grow_with_their_number() -> None:
+    """16,384 names compared each with every one before it took seconds (#562)."""
+    work = Work()
+    names = [work.text(f"c{number}") for number in range(1_000)]
+    read = data_files._header(names)
+    assert 0 < work.steps <= 4 * 1_000  # two a name; a list or set of them all, 499,500
+    assert read == names
 
 
 def shared_string(text: str, *rows: int) -> bytes:
@@ -904,31 +931,33 @@ def absent_sheets(sheets: int, entries: int) -> bytes:
     return out.getvalue()
 
 
-def test_opening_a_workbook_takes_time_that_grows_with_its_sheets_and_parts() -> None:
-    """Four times both take about four times as long; openpyxl looked each sheet's part up in a
-    list of them all, which takes sixteen (second review of PR #661)."""
+def test_opening_a_workbook_takes_steps_that_grow_with_its_sheets_and_parts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """openpyxl looked each sheet's part up in a list of them all, so 10,000 sheets and 40,000
+    parts took sixteen times as long as a quarter of both (second review of PR #661)."""
+    work = Work()
+    names, find_sheets = zipfile.ZipFile.namelist, WorkbookParser.find_sheets
 
-    def seconds(sheets: int, entries: int) -> float:
-        raw = absent_sheets(sheets, entries)
-        taken = []
-        for _ in range(3):
-            started = time.process_time()
-            assert "no worksheet" in refused(raw, "xlsx").message
-            taken.append(time.process_time() - started)
-        return min(taken)
+    def counted_sheets(parser: WorkbookParser) -> Iterator[tuple[object, Relationship]]:
+        for sheet, part in find_sheets(parser):
+            part.target = work.text(part.target)
+            yield sheet, part
 
-    small, large = seconds(2_500, 10_000), seconds(10_000, 40_000)
-    assert large < 8 * small, (small, large)  # between the four and the sixteen
-
-
-def test_a_sheet_s_part_is_never_searched_for_in_a_list(monkeypatch: pytest.MonkeyPatch) -> None:
-    class Names(list[str]):
-        def __contains__(self, name: object) -> bool:
-            raise AssertionError(f"{name} was searched for in the list of parts")
-
-    names = zipfile.ZipFile.namelist
-    monkeypatch.setattr(zipfile.ZipFile, "namelist", lambda archive: Names(names(archive)))
-    assert read_table(xlsx(("a",), (1,), sheets=("b",)), "xlsx").records == 1
+    monkeypatch.setattr(
+        zipfile.ZipFile, "namelist", lambda archive: [work.text(name) for name in names(archive)]
+    )
+    monkeypatch.setattr(WorkbookParser, "find_sheets", counted_sheets)
+    for raw in (
+        absent_sheets(200, 200),
+        xlsx(("a",), (1,), sheets=tuple(f"s{number}" for number in range(199))),
+    ):
+        work.steps = 0
+        with contextlib.suppress(UnreadableData):  # the first has no worksheet to read
+            read_table(raw, "xlsx")
+        # A few for each of 200 sheets and some 200 parts; each sheet with every one before
+        # it is 19,900, and with every part 40,000.
+        assert 400 <= work.steps <= 5 * 400, work.steps
 
 
 def test_a_workbook_of_too_many_sheets_is_refused_before_one_is_parsed(

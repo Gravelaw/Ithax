@@ -1845,3 +1845,49 @@ def test_child_starters_finds_each_form() -> None:
     assert child_starters("await loop.subprocess_shell(factory, command)\n") == [1]
     assert child_starters("os.getpid()\nos.environ\nfrom os import path\n") == []
     assert child_starters("sys.executable\nsys.exec_prefix\nos.execute_later\n") == []
+
+
+# The service never reads from, or writes to, a run's child directly: a child can stop
+# half-way through a message, and the service would wait with it, past the run's limits and
+# its cancel (review of PR #680, rule 8). ``ithax.runs.channel`` holds every such call.
+CHANNEL = "channel.py"
+PIPE_CALLS = {"Pipe", "recv", "recv_bytes", "recv_bytes_into", "send_bytes"}
+
+
+def pipe_calls(source: str) -> list[int]:
+    """The lines of ``source`` that make a pipe, or read or write one: a call of a name in
+    ``PIPE_CALLS``, or of ``send`` on anything (``channel.send`` is called as a function)."""
+    return sorted(
+        node.lineno
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Call)
+        and (
+            (isinstance(node.func, ast.Attribute) and node.func.attr in {*PIPE_CALLS, "send"})
+            or (isinstance(node.func, ast.Name) and node.func.id in PIPE_CALLS)
+        )
+    )
+
+
+def test_a_run_s_child_is_read_and_written_only_through_its_channel() -> None:
+    package = Path(__file__).resolve().parents[1] / "src" / "ithax"
+    found = {
+        f"{path.relative_to(package).as_posix()}:{line}"
+        for folder in ("runs", "service")
+        for path in sorted((package / folder).rglob("*.py"))
+        if path.name != CHANNEL
+        for line in pipe_calls(path.read_text(encoding="utf-8"))
+    }
+    assert not found, f"use ithax.runs.channel.ChildLink: {sorted(found)}"
+
+
+def test_pipe_calls_finds_each_form() -> None:
+    for call in (
+        "context.Pipe(duplex=False)",
+        "Pipe()",
+        "connection.recv()",
+        "connection.recv_bytes(10)",
+        "connection.send((1,))",
+        "connection.send_bytes(data)",
+    ):
+        assert pipe_calls(f"x = 1\n{call}\n") == [2], call
+    assert pipe_calls("send(connection, report)\nlink.give(task)\nlink.take(0.1)\n") == []
