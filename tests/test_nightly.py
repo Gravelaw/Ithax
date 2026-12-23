@@ -5,6 +5,7 @@ tests and every benchmark on a schedule, and files an issue when one fails."""
 import json
 import re
 import sys
+from itertools import product
 from pathlib import Path
 from xml.sax.saxutils import quoteattr
 
@@ -160,6 +161,49 @@ def test_a_slowdown_fails_on_the_trials_numbers() -> None:
         if nightly_numbers.over_limit(name, min(each) * 1.75, [max(each)] * 7)
     ]
     assert len(always) == 95
+
+
+def three_machines(footing: bool) -> dict[str, list[float]]:
+    """Each number of three runs of one commit, the times of ``perf`` on one footing by the
+    reference loop of each run, or as they were measured."""
+    runs = json.loads((ROOT / "tests" / "nightly_three_machines.json").read_text("utf-8"))
+    found: dict[str, list[float]] = {**runs["perf"], **runs["package"]}
+    if not footing:
+        for name in runs["perf"].keys() & {
+            name for name in found if nightly_numbers.unit_named(name) in nightly_numbers.TIMES
+        }:
+            found[name] = [
+                number * loop / nightly_numbers.REFERENCE_S
+                for number, loop in zip(found[name], runs["reference_s"], strict=True)
+            ]
+    return found
+
+
+def false_alarms(numbers: dict[str, list[float]]) -> set[str]:
+    """The numbers over the limit on one machine after three nights on any of them."""
+    return {
+        name
+        for name, each in numbers.items()
+        for nights in product(each, repeat=3)
+        for now in each
+        if nightly_numbers.over_limit(name, now, nights)
+    }
+
+
+def test_machines_half_again_as_fast_raise_no_alarm_on_one_footing() -> None:
+    """The reference loop took 0.083 s, 0.126 s and 0.101 s in these runs."""
+    assert false_alarms(three_machines(footing=True)) == set()
+    assert len(false_alarms(three_machines(footing=False))) == 23
+
+
+def test_twice_as_slow_fails_on_each_of_the_three_machines() -> None:
+    compared = {k: v for k, v in three_machines(True).items() if nightly_numbers.compared(k)}
+    caught = [
+        name
+        for name, each in compared.items()
+        if all(nightly_numbers.over_limit(name, 2 * now, each) for now in each)
+    ]
+    assert (len(caught), len(compared)) == (98, 104)
 
 
 def test_the_numbers_not_compared_are_the_ones_that_differed_more_than_the_limit() -> None:

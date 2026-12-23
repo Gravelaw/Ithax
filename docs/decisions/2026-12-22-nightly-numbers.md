@@ -59,6 +59,23 @@ Run 51132262460, attempts 1 and 2, both on `306b4ab`; the numbers are in
   times, the canvas times 2 to 2.3 and the style sheet's compressed size 2; three `package`
   tests of under 0.3 s need a second.
 
+### Three more runs, with the reference loop
+
+Run 51362306899, attempts 1 to 3, all on `2cf8b594`; the numbers are in
+`tests/nightly_three_machines.json`. The loop took 0.0830 s, 0.1258 s and 0.1007 s, so the
+machines differed by 1.5 times.
+
+- `perf`, as measured: the 41 compared times spread by up to 1.72, and 23 of them would have
+  failed on some order of these machines. On one footing they spread by up to 1.44 (the canvas's
+  `open_ms`), and none fails in any order. Sizes and memory peaks spread by at most 1.02.
+- `package`: the twelve compared tests spread by at most 1.27. The two that are not compared
+  spread by 1.17 and 1.34 this time.
+- 98 of the 104 compared numbers fail on each of the three machines once they are twice as slow,
+  and 95 at 1.75 times. Just over 1.5 times is caught on every machine for 28 only: a smaller
+  slowdown than about 1.75 times can pass on a night with a fast machine.
+- 1.44 is close to the limit, so a false alarm is still possible. A run by hand tells one from a
+  slowdown.
+
 ## Consequences
 
 - The guide says "its last recorded value". The recorded value is read here as the median, and
@@ -74,7 +91,9 @@ Run 51132262460, attempts 1 and 2, both on `306b4ab`; the numbers are in
 
 - The first trial (run 51132262460, on `306b4ab`) passed `package` and `benchmarks` and failed
   `perf`: the service's idle memory after a run was 298.1 MiB, over its 300 MB (286.1 MiB)
-  target, and 298.2 MiB in the second attempt. The nightly run fails on this until the service or the target changes.
+  target, and 298.2 MiB in the second attempt. It was
+  296.4, 296.0 and 292.3 MiB in run 51362306899. The nightly run fails on this until the service or the target changes.
+  Issue #658 has it.
 
 ## Dependencies added
 

@@ -23,8 +23,6 @@ on:
         description: Record the numbers measured now, even those over the limit
         type: boolean
         default: false
-  push:
-    branches: [m23h-nightly]
 
 permissions:
   contents: read

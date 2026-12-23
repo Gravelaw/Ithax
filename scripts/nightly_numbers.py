@@ -21,7 +21,8 @@ benchmarks on ``main``, each with ``--junitxml``. This script reads that file an
 
 Usage: ``python scripts/nightly_numbers.py <junit.xml> --name perf --report report.md
 [--numbers numbers.json] [--reference] [--accept]``. Without ``--numbers`` only the tests are
-judged. The exit status is 1 when a test failed, a number is over the limit or there is no usable result.
+judged. The exit status is 1 when a test failed, a number is over the limit or there is no
+usable result.
 """
 
 import argparse
