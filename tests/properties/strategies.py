@@ -2,6 +2,10 @@
 limits of a float, NaN and infinity, and strings that have caused findings before (a lone
 surrogate, ``constructor``, path fragments)."""
 
+import copy
+from collections.abc import Sequence
+from typing import Any
+
 from hypothesis import strategies as st
 
 EXTREME_NUMBERS = st.one_of(
@@ -18,3 +22,35 @@ JSON_VALUES = st.recursive(
     lambda inner: st.lists(inner, max_size=4) | st.dictionaries(HOSTILE_STRINGS, inner, max_size=4),
     max_leaves=25,
 )
+
+#: A place in a JSON document: the keys and indexes that lead to it.
+Place = tuple[str | int, ...]
+
+
+def all_paths(value: object, path: Place = ()) -> list[Place]:
+    """Every place in ``value``, objects and arrays included, so a whole list can be replaced,
+    as well as each leaf; not the document itself."""
+    inner: list[Place] = []
+    if isinstance(value, dict):
+        inner = [p for key, item in value.items() for p in all_paths(item, (*path, key))]
+    elif isinstance(value, list):
+        inner = [p for at, item in enumerate(value) for p in all_paths(item, (*path, at))]
+    return [path, *inner] if path else inner
+
+
+def with_changes(document: object, changes: Sequence[tuple[Place, object]]) -> Any:
+    """A copy of ``document`` with the value at each place replaced, in order. A change whose
+    place an earlier one removed is left out; the empty place is the whole document."""
+    changed: Any = copy.deepcopy(document)
+    for path, value in changes:
+        if not path:
+            changed = value
+            continue
+        target = changed
+        try:
+            for key in path[:-1]:
+                target = target[key]
+            target[path[-1]] = value
+        except (KeyError, IndexError, TypeError):
+            continue
+    return changed

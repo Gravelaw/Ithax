@@ -1,0 +1,796 @@
+"""Every kind of document the product reads, in one list, for the never-raises property (#568).
+
+"Raises instead of returning an issue" came back with every new loader, since each got its
+property after its code. Here a loader is one ``DocumentKind``: how it is read, what a refusal
+looks like, and valid documents. ``test_documents_never_raise.py`` then gives every kind any
+bytes, any JSON and its valid documents with hostile values, repeated parts and changed bytes.
+
+``tests/test_document_kinds.py`` finds each function in ``src`` that decodes a document and
+fails for one that is neither in a kind's ``readers`` nor in ``NOT_FROM_OUTSIDE`` with its reason.
+So a new loader needs an entry here: a ``_read`` function that writes the content where the
+loader looks, asserts the answer's form, and lets any exception but the loader's own refusal out.
+"""
+
+import asyncio
+import functools
+import io
+import json
+import tarfile
+import tempfile
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, cast
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+from starlette.websockets import WebSocketDisconnect
+
+from ithax.engines.registry import installed_adapters
+from ithax.mcp.client import ServiceClient, ServiceUnavailable
+from ithax.model.data import INDEX_FILE, read_data_index
+from ithax.model.data_child import _answer_line
+from ithax.model.data_files import UnreadableData, _child_table, read_table
+from ithax.model.loading import LoadResult, load_document, load_text
+from ithax.model.validation import InstalledEngine
+from ithax.runs import remote_host
+from ithax.runs.chain import ChainRun
+from ithax.runs.manager import run_experiment
+from ithax.runs.manifest import MANIFEST_FILE, read_run_manifest
+from ithax.runs.remote import RemoteHost, RemoteRun, _compare
+from ithax.runs.tables import SUMMARY_FILE
+from ithax.runs.targets import MODEL_FILE
+from ithax.runs.worker import EXIT_ISSUE
+from ithax.service.auth import authenticate_websocket
+from ithax.service.commit import RECORD, CommitFailed, replay
+from ithax.service.data_store import parse_units
+from ithax.service.errors import ServiceError
+from ithax.service.hardware import SETTINGS_FILE, TIERS, Hardware, active_tier
+from ithax.service.licences import licence_record
+from ithax.service.model_store import ModelStore
+from ithax.service.projects_store import (
+    NOTES_FILE,
+    PROJECT_FILE,
+    PROJECTS_FILE,
+    ProjectRegistry,
+    read_project,
+)
+from ithax.service.run_service import RunService, _is_chain
+from ithax.service.run_table import LAYOUT, UnreadableTable, read_run_table
+from ithax.service.settings_store import SettingsStore
+from ithax.service_protocol import SERVICE_FILE, ServiceInfo, read_service_file
+from ithax.templates.package import load_package
+
+ROOT = Path(__file__).resolve().parents[2]
+HARDWARE = Hardware(cores=4, memory=8 * 1024**3, graphics=())
+DIGEST = "0" * 64
+PID = "3f2b8c1e-5d47-4a90-8b6e-1c2d3e4f5a6b"
+TOKEN = "a-token"
+
+
+@dataclass(frozen=True)
+class DocumentKind:
+    """One kind of document: ``read`` takes any content and gives whether it was accepted; it
+    asserts the form of the answer or refusal, and raises for anything else. ``valid`` gives
+    documents it accepts. ``readers`` are the functions of ``src`` that decode it."""
+
+    read: Callable[[bytes], bool]
+    valid: Callable[[], tuple[bytes, ...]]
+    readers: tuple[str, ...] = ()
+    #: Examples in a short run, and at most in a long one (``profiles.examples``): fewer for a
+    #: kind whose read starts a process.
+    examples: int = 60
+    at_most: int = 1000
+
+
+def as_json(value: object) -> bytes:
+    """``value`` as JSON text; ``NaN``, infinities and lone surrogates are written too."""
+    return json.dumps(value).encode("ascii")
+
+
+def _in_folder(read: Callable[[Path, bytes], bool]) -> Callable[[bytes], bool]:
+    """``read`` with a new, empty folder for the content."""
+
+    def reading(raw: bytes) -> bool:
+        with tempfile.TemporaryDirectory() as folder:
+            return read(Path(folder), raw)
+
+    return reading
+
+
+def _refused(error: ServiceError, *codes: str) -> bool:
+    assert error.code in codes and error.message, error
+    return False
+
+
+# --- models -----------------------------------------------------------------------------
+
+
+def model_or_issue(result: LoadResult) -> bool:
+    """The loader's answer: a model, or at least one issue, each with its code."""
+    assert result.model is not None or result.issues
+    assert all(issue.code and issue.message for issue in result.issues)
+    return result.model is not None
+
+
+#: The agent engine is named, so the meaning pass's agent checks run (review of PR #500).
+AGENT_ENGINES = (InstalledEngine("mesa", ("agent",)),)
+
+
+def agent_model_or_issue(document: object) -> bool:
+    return model_or_issue(load_document(document, engines=AGENT_ENGINES))
+
+
+#: An agent model (spec 5 "Agent-based models"; #439).
+AGENT: dict[str, Any] = {
+    "format_version": "0.17",
+    "meta": {"name": "SIR"},
+    "domain": "agent",
+    "parameters": {"beta": {"type": "quantity", "unit": "1/d", "value": "0.5 1/d"}},
+    "components": [
+        {
+            "id": "people",
+            "type": "population",
+            "params": {
+                "count": 100,
+                "states": ["susceptible", "infected", "recovered"],
+                "initial": {"susceptible": 95, "infected": 5},
+            },
+        },
+        {
+            "id": "infection",
+            "type": "transition",
+            "params": {
+                "population": "people",
+                "from": "susceptible",
+                "to": "infected",
+                "rate": {"$param": "beta"},
+                "contact": "infected",
+            },
+        },
+    ],
+    "experiments": [{"id": "base", "length": "10 d", "time_step": "0.1 d", "replications": 3}],
+}
+SYSTEM_DYNAMICS: dict[str, Any] = {
+    "format_version": "0.17",
+    "meta": {"name": "Tank"},
+    "domain": "system_dynamics",
+    "time_unit": "s",
+    "parameters": {"gain": {"type": "number", "value": 2.0}},
+    "components": [
+        {"id": "level", "type": "stock", "params": {"initial": "1"}},
+        {
+            "id": "fill",
+            "type": "flow",
+            "params": {"from": None, "to": "level", "rate": "max(1, level) * $gain"},
+        },
+    ],
+    "experiments": [{"id": "base", "length": "2 s", "time_step": "1 s"}],
+}
+
+
+def _file(*parts: str) -> bytes:
+    return ROOT.joinpath(*parts).read_bytes()
+
+
+def _models() -> tuple[bytes, ...]:
+    return (
+        _file("examples", "coffee_shop.json"),
+        _file("benchmarks", "product_mix", MODEL_FILE),
+        _file("tests", "compat", "models", "0.18", "chain_of_two_cafes.json"),
+        as_json(SYSTEM_DYNAMICS),
+    )
+
+
+def _stored_model(folder: Path, raw: bytes) -> bool:
+    (folder / MODEL_FILE).write_bytes(raw)
+    try:
+        ModelStore._stored(folder)
+    except ServiceError as error:
+        return _refused(error, "E186")
+    return True
+
+
+def _asked_for_a_chain(raw: bytes) -> bool:
+    assert _is_chain(raw) in (True, False)
+    return True
+
+
+# --- files in the configuration folder --------------------------------------------------
+
+
+def _settings(folder: Path, raw: bytes) -> bool:
+    (folder / SETTINGS_FILE).write_bytes(raw)
+    body = SettingsStore(folder, HARDWARE).read()
+    assert set(body) == {"settings", "issues"}
+    json.dumps(body, allow_nan=False)
+    assert active_tier(folder, HARDWARE) in [tier.name for tier in TIERS]
+    return not body["issues"]
+
+
+def _settings_body(folder: Path, raw: bytes) -> bool:
+    try:
+        assert set(SettingsStore(folder, HARDWARE).write(raw)) == {"settings", "issues"}
+    except ServiceError as error:
+        return _refused(error, "E184")
+    return True
+
+
+SETTINGS = {
+    "tier": "low",
+    "max_concurrent_runs": 2,
+    "run_time_limit_s": 60.0,
+    "finding_thresholds": {"bottleneck_utilization": 0.9},
+    "remote": {"destination": "user@host", "python": "python3", "folder": "runs"},
+}
+
+
+def _listed(folder: Path) -> list[dict[str, Any]]:
+    config = folder / "config"
+    listed = ProjectRegistry(config, folder / "data").entries()
+    json.dumps(listed, allow_nan=False)
+    return listed
+
+
+def _projects(folder: Path, raw: bytes) -> bool:
+    (folder / "config").mkdir()
+    (folder / "config" / PROJECTS_FILE).write_bytes(raw)
+    _listed(folder)
+    return (folder / "config" / PROJECTS_FILE).exists()  # one that cannot be read is moved
+
+
+def _notes(folder: Path, raw: bytes) -> bool:
+    (folder / "config").mkdir()
+    (folder / "config" / PROJECTS_FILE).write_bytes(as_json({PID: str(folder / "project")}))
+    (folder / "config" / NOTES_FILE).write_bytes(raw)
+    (entry,) = _listed(folder)
+    return entry["opened"] is not None
+
+
+def _service_file(folder: Path, raw: bytes) -> bool:
+    (folder / SERVICE_FILE).write_bytes(raw)
+    found = read_service_file(folder)
+    assert found is None or isinstance(found, ServiceInfo)
+    return found is not None
+
+
+# --- files in a project folder ----------------------------------------------------------
+
+
+def _project(folder: Path, raw: bytes) -> bool:
+    (folder / PROJECT_FILE).write_bytes(raw)
+    found = read_project(folder)
+    assert found is None or found.model_revision >= 0
+    return found is not None
+
+
+PROJECT = {
+    "id": PID,
+    "name": "Shop",
+    "created": "2026-12-23T00:00:00.000Z",
+    "layout_version": 1,
+    "model_revision": 3,
+}
+
+
+def _commit_record(folder: Path, raw: bytes) -> bool:
+    (folder / "new.tmp").write_bytes(b"{}")
+    (folder / RECORD).write_bytes(raw)
+    try:
+        return replay(folder)
+    except CommitFailed as failed:
+        assert failed.pending
+        return False
+
+
+def _data_index(folder: Path, raw: bytes) -> bool:
+    (folder / INDEX_FILE).write_bytes(raw)
+    files = read_data_index(folder).files
+    assert all(name == entry.name for name, entry in files.items())
+    return list(files) != []
+
+
+DATA_INDEX = {
+    "index_version": 1,
+    "files": [
+        {
+            "name": "a.csv",
+            "format": "csv",
+            "sheet": None,
+            "size": 4,
+            "sha256": DIGEST,
+            "imported": "",
+            "rows": 1,
+            "columns": [{"name": "x", "type": "number", "unit": None, "largest": 1.0}],
+            "encoding": "utf-8",
+            "delimiter": ",",
+        }
+    ],
+}
+
+
+# --- files in a run folder --------------------------------------------------------------
+
+
+@functools.cache
+def finished_run() -> dict[str, bytes]:
+    """``model.json`` and ``summary.json`` of one short run of the example."""
+    document = json.loads(_file("examples", "coffee_shop.json"))
+    document["experiments"][0].update(length="1 h", warmup="0 s", replications=2)
+    model = load_document(document).model
+    assert model is not None
+    with tempfile.TemporaryDirectory() as folder:
+        name = document["experiments"][0]["id"]
+        done = run_experiment(installed_adapters()["simpy"], model, name, Path(folder))
+    assert done.state == "done"
+    return {MODEL_FILE: as_json(document), SUMMARY_FILE: as_json(done.summary)}
+
+
+def _manifest(folder: Path, raw: bytes) -> bool:
+    run = folder / "r-1"
+    run.mkdir()
+    (run / MANIFEST_FILE).write_bytes(raw)
+    read = read_run_manifest(run)
+    assert read is None or read["run_id"] == "r-1"
+    return read is not None
+
+
+MANIFEST = {
+    "run_id": "r-1",
+    "state": "done",
+    "created": "2026-12-23T00:00:00.000Z",
+    "project_id": PID,
+    "experiment_id": "base",
+    "started": None,
+    "ended": None,
+    "fraction": 1.0,
+    "seed": 1,
+}
+
+
+def _run_service(folder: Path, model: bytes) -> Any:
+    """What ``RunService`` needs to read the results in ``folder``: a run found there."""
+    (folder / MODEL_FILE).write_bytes(model)
+    service: Any = SimpleNamespace(adapters=installed_adapters(), config_dir=folder)
+    service._done = lambda rid: (folder, {"seed": 1})
+    service._run_model = functools.partial(RunService._run_model, service)
+    return service
+
+
+def _summary(folder: Path, raw: bytes) -> bool:
+    (folder / SUMMARY_FILE).write_bytes(raw)
+    try:
+        body = RunService.summary(_run_service(folder, finished_run()[MODEL_FILE]), "r-1")
+    except ServiceError as error:
+        return _refused(error, "E185")
+    json.dumps(body, allow_nan=False)
+    return True
+
+
+def _model_that_ran(folder: Path, raw: bytes) -> bool:
+    try:
+        _run_service(folder, raw)._run_model("r-1", folder, {"seed": 1})
+    except ServiceError as error:
+        return _refused(error, "E185")
+    return True
+
+
+def _members_results(folder: Path, raw: bytes) -> bool:
+    """A chain member's ``summary.json``, kept for the links from it."""
+    (folder / MODEL_FILE).write_bytes(b"{}")
+    (folder / SUMMARY_FILE).write_bytes(raw)
+    chain = SimpleNamespace(
+        _chain=SimpleNamespace(links=[SimpleNamespace(source="first")]),
+        _fail=lambda issue: "failed",
+    )
+    values: dict[str, dict[str, Any]] = {}
+    run = SimpleNamespace(folder=folder, run_id="r-1")
+    failed = ChainRun._keep(cast(Any, chain), "first", cast(Any, run), values)
+    assert failed in (None, "failed")
+    return failed is None
+
+
+def _run_table(folder: Path, raw: bytes) -> bool:
+    path = folder / "table.parquet"
+    path.write_bytes(raw)
+    try:
+        json.loads(read_run_table(path, "replications", "json"))
+    except UnreadableTable as refused:
+        assert str(refused)
+        return False
+    return True
+
+
+def _replications() -> tuple[bytes, ...]:
+    values = {"text": pa.array(["a"]), "whole": pa.array([1]), "real": pa.array([0.5])}
+    out = io.BytesIO()
+    table = pa.table({name: values[kind] for name, kind in LAYOUT["replications"].items()})
+    pq.write_table(table, out)
+    return (out.getvalue(),)
+
+
+# --- imported data ----------------------------------------------------------------------
+
+
+def _data_file(format: str) -> Callable[[bytes], bool]:
+    def reading(raw: bytes) -> bool:
+        try:
+            read_table(raw, format)
+        except UnreadableData as unreadable:
+            assert unreadable.message and unreadable.hint
+            return False
+        return True
+
+    return reading
+
+
+def _childs_answer(raw: bytes) -> bool:
+    try:
+        _child_table(raw, "parquet")
+    except UnreadableData as unreadable:
+        assert unreadable.message and unreadable.hint
+        return False
+    return True
+
+
+def _childs_answers() -> tuple[bytes, ...]:
+    line = _answer_line(read_table(b"x\n1\n", "csv"))
+    assert line is not None
+    return (line + b"\x00" * 8,)
+
+
+def _parquet() -> tuple[bytes, ...]:
+    out = io.BytesIO()
+    pq.write_table(pa.table({"x": [1, 2], "y": ["a", None]}), out)
+    return (out.getvalue(),)
+
+
+def _workbooks() -> tuple[bytes, ...]:
+    import openpyxl
+
+    workbook = openpyxl.Workbook()
+    for row in (("minutes",), (10,), (20,)):
+        workbook.active.append(list(row))
+    out = io.BytesIO()
+    workbook.save(out)
+    return (out.getvalue(),)
+
+
+def _units(raw: bytes) -> bool:
+    try:
+        parse_units(raw.decode("utf-8", "surrogateescape"))
+    except ServiceError as error:
+        return _refused(error, "E184")
+    return True
+
+
+# --- what another process sends ---------------------------------------------------------
+
+
+def _token_message(raw: bytes) -> bool:
+    """The first message of a WebSocket, which holds the token."""
+    closed: list[int] = []
+
+    async def nothing() -> None: ...
+
+    async def text() -> str:
+        return raw.decode("utf-8", "surrogateescape")
+
+    async def close(code: int, reason: str) -> None:
+        closed.append(code)
+
+    socket = SimpleNamespace(accept=nothing, receive_text=text, close=close)
+    try:
+        given = asyncio.run(authenticate_websocket(cast(Any, socket), TOKEN, 5.0))
+    except WebSocketDisconnect:
+        given = False
+    assert given or closed == [1008]
+    return given
+
+
+def _services_answer(raw: bytes) -> bool:
+    """The body of the service's answer to the MCP server."""
+    client = SimpleNamespace(
+        request_timeout_s=1.0,
+        _opener=SimpleNamespace(open=lambda request, timeout: _Response(raw)),
+    )
+    info = ServiceInfo(port=8765, token=TOKEN, pid=1, started="")
+    try:
+        ServiceClient._send(cast(Any, client), info, "GET", "/v1/system", None)
+    except ServiceUnavailable as unavailable:
+        assert str(unavailable)
+        return False
+    return True
+
+
+class _Response(io.BytesIO):
+    status = 200
+
+
+def _hosts_check(raw: bytes) -> bool:
+    """A remote host's answer to ``check``."""
+    adapter = installed_adapters()["simpy"]
+    issue, workers = _compare(RemoteHost("host"), 0, raw, adapter)
+    assert workers >= 1 and (issue is None or issue.code == "E172")
+    return issue is None
+
+
+def _hosts_checks() -> tuple[bytes, ...]:
+    import ithax
+
+    adapter = installed_adapters()["simpy"]
+    answer = {
+        "product_version": ithax.__version__,
+        "engines": {adapter.name: adapter.version},
+        "cpu_count": 4,
+    }
+    return (as_json(answer),)
+
+
+def _hosts_line(raw: bytes) -> bool:
+    """A line a remote run writes, and the outcome its issue gives."""
+    told: list[float] = []
+    run = SimpleNamespace(
+        _on_report=lambda fraction, message: told.append(fraction),
+        _adapter=SimpleNamespace(name="simpy"),
+        _cancel=SimpleNamespace(is_set=lambda: False),
+        _target=SimpleNamespace(limits=None, host=RemoteHost("host")),
+    )
+    issue = RemoteRun._read_line(cast(Any, run), raw)
+    if issue is not None:
+        outcome = RemoteRun._outcome(cast(Any, run), EXIT_ISSUE, issue, None, "")
+        assert outcome is not None and isinstance(outcome[0].code, str)
+    return bool(told) or issue is not None
+
+
+HOSTS_LINES = (
+    {"type": "progress", "fraction": 0.5, "message": "half"},
+    {
+        "type": "issue",
+        "issue": {"code": "E409", "component": None, "path": "", "message": "m", "hint": "h"},
+    },
+)
+
+
+def framed_run() -> bytes:
+    """A framed archive of a run the helper would start: ``manifest.json`` and ``engine/``."""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:", format=tarfile.PAX_FORMAT) as archive:
+        for name, content in (("manifest.json", b"{}"), ("engine/input.json", b"[1, 2]")):
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            archive.addfile(info, io.BytesIO(content))
+    data = buffer.getvalue()
+    return str(len(data)).encode("ascii") + b"\n" + data
+
+
+def _sent_run(scratch: Path, raw: bytes) -> bool:
+    folder = scratch / "host" / "RUN" / "1"
+    problem = remote_host._receive(io.BytesIO(raw), folder)
+    if problem is None:
+        assert remote_host.layout_problem(folder) is None
+        return True
+    assert isinstance(problem, str) and problem
+    assert not folder.exists()  # a refused run leaves nothing
+    return False
+
+
+# --- files of the package ---------------------------------------------------------------
+
+TEMPLATE = "coffee_shop"
+
+
+def _template_file(name: str) -> DocumentKind:
+    """The template package's file ``name``, with the other files as they are."""
+
+    def reading(root: Path, raw: bytes) -> bool:
+        folder = root / TEMPLATE
+        folder.mkdir()
+        for path in (ROOT / "templates" / TEMPLATE).iterdir():
+            (folder / path.name).write_bytes(raw if path.name == name else path.read_bytes())
+        result = load_package(folder)
+        assert result.package is not None or result.issues
+        return result.package is not None
+
+    readers = {
+        "template.json": ("ithax.templates.package:_Loader.json",),
+        MODEL_FILE: ("ithax.templates.package:_Loader.model",),
+    }
+    return DocumentKind(
+        _in_folder(reading),
+        lambda: (_file("templates", TEMPLATE, name),),
+        readers.get(name, ()),
+        examples=30,
+    )
+
+
+def _licences(folder: Path, raw: bytes) -> bool:
+    (folder / "licences.json").write_bytes(raw)
+    found = licence_record(folder / "licences.json")
+    assert isinstance(found, dict)
+    return found != {}
+
+
+# --- the list ---------------------------------------------------------------------------
+
+
+def _always(*documents: object) -> Callable[[], tuple[bytes, ...]]:
+    return lambda: tuple(as_json(document) for document in documents)
+
+
+def _ran(name: str) -> Callable[[], tuple[bytes, ...]]:
+    return lambda: (finished_run()[name],)
+
+
+_SERVICE = "ithax.service"
+KINDS: dict[str, DocumentKind] = {
+    "model text": DocumentKind(
+        lambda raw: model_or_issue(load_text(raw)),
+        _models,
+        ("ithax.model.loading:load_text",),
+        examples=100,
+    ),
+    "agent model": DocumentKind(
+        lambda raw: model_or_issue(load_text(raw, engines=AGENT_ENGINES)), _always(AGENT)
+    ),
+    "stored model": DocumentKind(
+        _in_folder(_stored_model), _models, (f"{_SERVICE}.model_store:ModelStore._parse",)
+    ),
+    "model asked about": DocumentKind(
+        _asked_for_a_chain, _models, (f"{_SERVICE}.run_service:_is_chain",)
+    ),
+    "settings.json": DocumentKind(
+        _in_folder(_settings),
+        _always(SETTINGS),
+        (
+            f"{_SERVICE}.settings_store:_stored",
+            f"{_SERVICE}.run_settings:read_run_settings",
+            f"{_SERVICE}.finding_settings:read_finding_settings",
+            f"{_SERVICE}.idle_settings:read_idle_settings",
+            f"{_SERVICE}.hardware:active_tier",
+        ),
+    ),
+    "settings body": DocumentKind(
+        _in_folder(_settings_body),
+        _always(SETTINGS),
+        (f"{_SERVICE}.settings_store:SettingsStore.write",),
+    ),
+    "projects.json": DocumentKind(
+        _in_folder(_projects),
+        _always({PID: "/nowhere/project"}),
+        (f"{_SERVICE}.projects_store:ProjectRegistry._load",),
+    ),
+    "project-notes.json": DocumentKind(
+        _in_folder(_notes),
+        _always({PID: {"opened": "2026-12-23", "template": "coffee_shop", "lesson_step": 2}}),
+        (f"{_SERVICE}.projects_store:ProjectRegistry._notes",),
+    ),
+    "service.json": DocumentKind(
+        _in_folder(_service_file),
+        _always({"port": 8765, "token": TOKEN, "pid": 1, "started": "2026-12-23"}),
+        ("ithax.service_protocol:read_service_file",),
+    ),
+    "project.json": DocumentKind(
+        _in_folder(_project), _always(PROJECT), (f"{_SERVICE}.projects_store:read_project",)
+    ),
+    "commit record": DocumentKind(
+        _in_folder(_commit_record),
+        _always({"renames": [["new.tmp", MODEL_FILE]]}),
+        (f"{_SERVICE}.commit:_renames",),
+    ),
+    "data index": DocumentKind(
+        _in_folder(_data_index), _always(DATA_INDEX), ("ithax.model.data:read_data_index",)
+    ),
+    "manifest.json": DocumentKind(
+        _in_folder(_manifest), _always(MANIFEST), ("ithax.runs.manifest:read_run_manifest",)
+    ),
+    "summary.json": DocumentKind(
+        _in_folder(_summary),
+        _ran(SUMMARY_FILE),
+        (f"{_SERVICE}.run_service:RunService.summary",),
+        examples=30,
+    ),
+    "model that ran": DocumentKind(
+        _in_folder(_model_that_ran),
+        _ran(MODEL_FILE),
+        (f"{_SERVICE}.run_service:RunService._run_model",),
+    ),
+    "member's summary.json": DocumentKind(
+        _in_folder(_members_results), _ran(SUMMARY_FILE), ("ithax.runs.chain:ChainRun._keep",)
+    ),
+    "run table": DocumentKind(
+        _in_folder(_run_table), _replications, (f"{_SERVICE}.run_table:read_run_table",)
+    ),
+    "csv file": DocumentKind(
+        _data_file("csv"),
+        lambda: (b"x,y\n1,a\n2,b\n",),
+        ("ithax.model.data_files:_read_csv",),
+        examples=100,
+    ),
+    # Each read starts the bounded child process, about half a second.
+    "parquet file": DocumentKind(
+        _data_file("parquet"),
+        _parquet,
+        ("ithax.model.data_files:read_parquet_here",),
+        examples=10,
+        at_most=100,
+    ),
+    "xlsx file": DocumentKind(
+        _data_file("xlsx"),
+        _workbooks,
+        ("ithax.model.data_files:_open_workbook", "ithax.model.data_files:_unpacked_size"),
+        examples=10,
+        at_most=100,
+    ),
+    "decoder's answer": DocumentKind(
+        _childs_answer, _childs_answers, ("ithax.model.data_files:_child_table",)
+    ),
+    "units part": DocumentKind(
+        _units, _always({"x": "min", "y": None}), (f"{_SERVICE}.data_store:parse_units",)
+    ),
+    "token message": DocumentKind(
+        _token_message, _always({"token": TOKEN}), (f"{_SERVICE}.auth:authenticate_websocket",)
+    ),
+    "service's answer": DocumentKind(
+        _services_answer, _always({"version": "0"}), ("ithax.mcp.client:ServiceClient._send",)
+    ),
+    "remote host's check": DocumentKind(
+        _hosts_check, _hosts_checks, ("ithax.runs.remote:_compare",)
+    ),
+    "remote run's line": DocumentKind(
+        _hosts_line, _always(*HOSTS_LINES), ("ithax.runs.remote:RemoteRun._read_line",)
+    ),
+    "run sent to a host": DocumentKind(
+        _in_folder(_sent_run), lambda: (framed_run(),), ("ithax.runs.remote_host:unpack",)
+    ),
+    "licences.json": DocumentKind(
+        _in_folder(_licences),
+        _always({"distributions": {}, "python": {}, "crates": []}),
+        (f"{_SERVICE}.licences:licence_record",),
+    ),
+    "template.json": _template_file("template.json"),
+    "template's model.json": _template_file(MODEL_FILE),
+    "expected.json": _template_file("expected.json"),
+    "lesson.md": _template_file("lesson.md"),
+}
+
+
+def check(kind: str, content: bytes) -> bool:
+    """Reads ``content`` as ``kind``; whether it was accepted. For a property with inputs of
+    its own, so that every loader's answer is judged in one place."""
+    return KINDS[kind].read(content)
+
+
+_WORKER = (
+    "a file this run's own steps wrote; the worker makes any exception a failed run "
+    "(ithax.runs.worker.run_worker)"
+)
+#: The functions that decode only what the product itself has just written or ships, by reason.
+NOT_FROM_OUTSIDE: dict[str, str] = {
+    **dict.fromkeys(
+        (
+            "ithax.engines.agent.adapter:MesaAdapter.run",
+            "ithax.engines.agent.adapter:MesaAdapter.collect",
+            "ithax.engines.nonlinear.adapter:ScipAdapter.collect",
+            "ithax.engines.optimize.adapter:HighsAdapter.collect",
+            "ithax.engines.optimize.translate:read_input",
+            "ithax.engines.process.adapter:ProcessAdapter.collect",
+            "ithax.engines.process.translate:read_input",
+            "ithax.engines.system_dynamics.adapter:PysdAdapter.run",
+            "ithax.engines.system_dynamics.adapter:PysdAdapter.collect",
+            "ithax.runs.snapshots:read_snapshot",
+            "ithax.runs.worker:_engine_name",
+            "ithax_scip_driver.__main__:main",
+        ),
+        _WORKER,
+    ),
+    "ithax.model.data_child:main": "the parent's request line; the child's exit is the refusal",
+    "ithax.model.schema:_schema": "schema.json, shipped in the package",
+    "ithax.runs.chain:ChainRun.__init__": "the chain file, already loaded as a model",
+    "ithax.runs.chain:member_document": "a deep copy: it decodes its own encoding",
+    "ithax.runs.manifest:read_manifest": "a manifest this process holds and writes",
+    "ithax.runs.remote_host:pack": "writes an archive",
+    "ithax.service.export:archive_project": "writes an archive",
+    "ithax.runs.index:_connected": "a cache; RunIndex._use rebuilds one SQLite cannot read",
+}

@@ -5,7 +5,6 @@ that ended in a traceback). The bytes are a valid framed run with bytes flipped,
 inserted."""
 
 import io
-import tarfile
 import tempfile
 from pathlib import Path
 
@@ -13,22 +12,10 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from ithax.runs import remote_host
+from properties.documents import check, framed_run
 from properties.profiles import examples
 
-
-def valid_run() -> bytes:
-    """A framed archive of a run the helper would start: ``manifest.json`` and ``engine/``."""
-    buffer = io.BytesIO()
-    with tarfile.open(fileobj=buffer, mode="w:", format=tarfile.PAX_FORMAT) as archive:
-        for name, content in (("manifest.json", b"{}"), ("engine/input.json", b"[1, 2]")):
-            info = tarfile.TarInfo(name)
-            info.size = len(content)
-            archive.addfile(info, io.BytesIO(content))
-    data = buffer.getvalue()
-    return str(len(data)).encode("ascii") + b"\n" + data
-
-
-VALID = valid_run()
+VALID = framed_run()
 
 #: One change to the bytes: flip one byte, cut the end off, or insert bytes.
 CHANGES = st.one_of(
@@ -54,14 +41,7 @@ def changed(changes: list[tuple[str, int, int]]) -> bytes:
 @settings(max_examples=examples(150), deadline=None)
 @given(st.lists(CHANGES, min_size=1, max_size=4))
 def test_receiving_any_bytes_never_raises(changes: list[tuple[str, int, int]]) -> None:
-    with tempfile.TemporaryDirectory() as scratch:
-        folder = Path(scratch) / "host" / "RUN" / "1"
-        problem = remote_host._receive(io.BytesIO(changed(changes)), folder)
-        if problem is None:
-            assert remote_host.layout_problem(folder) is None
-        else:
-            assert isinstance(problem, str) and problem
-            assert not folder.exists()
+    check("run sent to a host", changed(changes))
 
 
 def test_the_valid_run_is_received() -> None:

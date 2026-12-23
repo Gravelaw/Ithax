@@ -1,7 +1,8 @@
 """Property: no document makes the model loader raise; it returns a model or an issue.
 
 Covers the input-robustness findings of Phase 1 (docs/retrospective/
-phase-1-engineering-review.md, W2; proposed-agent-setup.md, P6; #99).
+phase-1-engineering-review.md, W2; proposed-agent-setup.md, P6; #99). The answer is judged by
+the harness every loader shares (``documents.py``, #568); here are the models' own cases.
 """
 
 import copy
@@ -12,52 +13,39 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from ithax.model.loading import load_document, load_text
-from ithax.model.validation import InstalledEngine
+from properties.documents import AGENT, agent_model_or_issue, check, model_or_issue
 from properties.profiles import examples
-from properties.strategies import JSON_VALUES
+from properties.strategies import JSON_VALUES, Place, all_paths, with_changes
 
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = json.loads((ROOT / "examples" / "coffee_shop.json").read_text(encoding="utf-8"))
 
 
-def _leaf_paths(value: object, path: tuple[object, ...] = ()) -> list[tuple[object, ...]]:
-    if isinstance(value, dict):
-        return [p for k, v in value.items() for p in _leaf_paths(v, (*path, k))] or [path]
-    if isinstance(value, list):
-        return [p for i, v in enumerate(value) for p in _leaf_paths(v, (*path, i))] or [path]
-    return [path]
-
-
-LEAVES = _leaf_paths(EXAMPLE)
+#: Every place in the example: each leaf, and each object and array.
+PLACES = all_paths(EXAMPLE)
 
 
 @given(JSON_VALUES)
 def test_any_document_gives_a_model_or_an_issue(document: object) -> None:
-    result = load_document(document)
-    assert result.model is not None or result.issues
+    model_or_issue(load_document(document))
 
 
 # No deadline: a valid model reaches the engine discovery and the meaning pass, and the first
 # such call took 920 ms when this test was tried on 2026-11-09.
 @settings(max_examples=examples(300), deadline=None)
-@given(st.sampled_from(LEAVES), JSON_VALUES)
+@given(st.sampled_from(PLACES), JSON_VALUES)
 def test_the_example_with_one_hostile_leaf_gives_a_model_or_an_issue(
-    path: tuple[object, ...], value: object
+    path: Place, value: object
 ) -> None:
-    document = copy.deepcopy(EXAMPLE)
-    target: object = document
-    for key in path[:-1]:
-        target = target[key]  # type: ignore[index]
-    if path:
-        target[path[-1]] = value  # type: ignore[index]
-    result = load_document(document)
-    assert result.model is not None or result.issues
+    model_or_issue(load_document(with_changes(EXAMPLE, [(path, value)])))
 
 
 @given(st.binary(max_size=200) | st.text(max_size=200))
 def test_any_bytes_or_text_gives_a_model_or_an_issue(text: bytes | str) -> None:
-    result = load_text(text)
-    assert result.model is not None or result.issues
+    if isinstance(text, bytes):
+        check("model text", text)
+    else:
+        model_or_issue(load_text(text))
 
 
 PRODUCT_MIX = json.loads(
@@ -94,27 +82,17 @@ CHAIN = json.loads(
     (ROOT / "tests" / "compat" / "models" / "0.18" / "chain_of_two_cafes.json").read_text("utf-8")
 )
 CHAIN["links"][0]["unit"] = "min"  # so the link's ``unit`` is a leaf too
-CHAIN_LEAVES = _leaf_paths(CHAIN)
+CHAIN_PLACES = all_paths(CHAIN)
 
 
 # Review of PR #495: a link ``unit`` of [] raised TypeError, and a link to an unknown member
 # raised IndexError when no member loaded (two leaves at once). Up to three hostile leaves.
 @settings(max_examples=examples(300), deadline=None)
-@given(st.lists(st.tuples(st.sampled_from(CHAIN_LEAVES), JSON_VALUES), min_size=1, max_size=3))
+@given(st.lists(st.tuples(st.sampled_from(CHAIN_PLACES), JSON_VALUES), min_size=1, max_size=3))
 def test_a_chain_with_hostile_leaves_gives_a_model_or_an_issue(
-    changes: list[tuple[tuple[object, ...], object]],
+    changes: list[tuple[Place, object]],
 ) -> None:
-    document = copy.deepcopy(CHAIN)
-    for path, value in changes:
-        target: object = document
-        try:
-            for key in path[:-1]:
-                target = target[key]  # type: ignore[index]
-            target[path[-1]] = value  # type: ignore[index]
-        except (KeyError, IndexError, TypeError):
-            continue  # an earlier change replaced this leaf's parent
-    result = load_document(document)
-    assert result.model is not None or result.issues
+    model_or_issue(load_document(with_changes(CHAIN, changes)))
 
 
 ENDS = ["first", "second", "zz"]
@@ -147,72 +125,16 @@ def test_a_chain_with_hostile_members_and_links_gives_a_model_or_an_issue(
         }
         for source, target in ends
     ]
-    result = load_document(document)
-    assert result.model is not None or result.issues
+    model_or_issue(load_document(document))
 
 
-#: An agent model (spec 5 "Agent-based models"; #439), loaded with an agent engine so the
-#: meaning pass's agent checks run (review of PR #500: ``states: []`` raised IndexError).
-AGENT = {
-    "format_version": "0.17",
-    "meta": {"name": "SIR"},
-    "domain": "agent",
-    "parameters": {"beta": {"type": "quantity", "unit": "1/d", "value": "0.5 1/d"}},
-    "components": [
-        {
-            "id": "people",
-            "type": "population",
-            "params": {
-                "count": 100,
-                "states": ["susceptible", "infected", "recovered"],
-                "initial": {"susceptible": 95, "infected": 5},
-            },
-        },
-        {
-            "id": "infection",
-            "type": "transition",
-            "params": {
-                "population": "people",
-                "from": "susceptible",
-                "to": "infected",
-                "rate": {"$param": "beta"},
-                "contact": "infected",
-            },
-        },
-    ],
-    "experiments": [{"id": "base", "length": "10 d", "time_step": "0.1 d", "replications": 3}],
-}
-AGENT_ENGINES = (InstalledEngine("mesa", ("agent",)),)
-
-
-def _all_paths(value: object, path: tuple[object, ...] = ()) -> list[tuple[object, ...]]:
-    """Every place in ``value``, objects and arrays included, so a whole list (``states``)
-    can be replaced, as well as each leaf."""
-    inner: list[tuple[object, ...]] = []
-    if isinstance(value, dict):
-        inner = [p for k, v in value.items() for p in _all_paths(v, (*path, k))]
-    elif isinstance(value, list):
-        inner = [p for i, v in enumerate(value) for p in _all_paths(v, (*path, i))]
-    return [path, *inner] if path else inner
-
-
-AGENT_PATHS = _all_paths(AGENT)
+AGENT_PATHS = all_paths(AGENT)
 
 
 @settings(max_examples=examples(300), deadline=None)
 @given(st.lists(st.tuples(st.sampled_from(AGENT_PATHS), JSON_VALUES), min_size=1, max_size=2))
 @example([(("components", 0, "params", "states"), [])])
 def test_an_agent_model_with_hostile_places_gives_a_model_or_an_issue(
-    changes: list[tuple[tuple[object, ...], object]],
+    changes: list[tuple[Place, object]],
 ) -> None:
-    document = copy.deepcopy(AGENT)
-    for path, value in changes:
-        target: object = document
-        try:
-            for key in path[:-1]:
-                target = target[key]  # type: ignore[index]
-            target[path[-1]] = value  # type: ignore[index]
-        except (KeyError, IndexError, TypeError):
-            continue  # an earlier change replaced this place's parent
-    result = load_document(document, engines=AGENT_ENGINES)
-    assert result.model is not None or result.issues
+    agent_model_or_issue(with_changes(AGENT, changes))
