@@ -316,9 +316,7 @@ REFUSED = {
     ("template.json", "unknown keys"),
 }
 CASES = [
-    pytest.param(kind, what, id=f"{kind}: {what}")
-    for kind, ways in GROWN.items()
-    for what in ways
+    pytest.param(kind, what, id=f"{kind}: {what}") for kind, ways in GROWN.items() for what in ways
 ]
 
 
