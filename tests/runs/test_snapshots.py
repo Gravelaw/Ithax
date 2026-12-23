@@ -29,7 +29,7 @@ from ithax.model.data import (
     new_entry,
     read_data_index,
 )
-from ithax.model.data_files import UnreadableData, read_table
+from ithax.model.data_files import FailedReader, StoppedReader, UnreadableData, read_table
 from ithax.model.distributions import sampler_for
 from ithax.model.loading import load_text
 from ithax.model.model import Distribution
@@ -391,6 +391,26 @@ def test_a_column_that_no_longer_reads_as_numbers_is_e162(
     assert [(issue.code, issue.path) for issue in problem.issues] == [
         ("E162", "/components/1/params/service/data/column")
     ]
+
+
+@pytest.mark.parametrize("ended", [StoppedReader, FailedReader])
+def test_a_reader_that_was_stopped_or_failed_is_e189_at_the_column(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ended: type[UnreadableData]
+) -> None:
+    """Spec 1 "Distributions": the run is refused and nothing is created (#561)."""
+    data = imported(tmp_path, "times.csv", minutes_column(), {"minutes": "min"})
+
+    def stopped(_raw: bytes, _form: str, **_options: str | None) -> Any:
+        raise ended("The file took more than 300 s to read.", "hint")
+
+    monkeypatch.setattr(data_module, "read_table", stopped)
+    problem = refused(target(tmp_path, data), shop(data_ref("times.csv", "minutes")))
+    assert [(issue.code, issue.path) for issue in problem.issues] == [
+        ("E189", "/components/1/params/service/data/column")
+    ]
+    assert "the file took more than 300 s" in problem.issues[0].message
+    runs = tmp_path / "runs"
+    assert not runs.exists() or not list(runs.iterdir())
 
 
 def test_values_that_overflow_in_seconds_are_refused_even_when_the_index_says_otherwise(

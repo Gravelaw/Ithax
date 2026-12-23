@@ -110,7 +110,7 @@
       "note": "LICENSE in .dist-info (#401)"
     },
     "annotated-doc": {
-      "version": "0.0.5",
+      "version": "0.0.6",
       "licence": "MIT"
     },
     "annotated-types": {
@@ -181,7 +181,7 @@
       "note": "PyPI metadata License: 'MIT'"
     },
     "fastapi": {
-      "version": "0.162.2",
+      "version": "0.162.7",
       "licence": "MIT"
     },
     "flexcache": {

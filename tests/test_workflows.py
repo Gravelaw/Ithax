@@ -260,7 +260,7 @@ def test_the_plugins_load_in_a_tree_without_the_workflows(tmp_path: Path) -> Non
     where the lane check stopped pytest before it collected anything."""
     tests = tmp_path / "tests"
     tests.mkdir()
-    for name in ("lane_files.py", "xdist_routes.py"):
+    for name in ("lane_files.py", "mutation_tree.py", "xdist_routes.py"):
         (tests / name).write_text((ROOT / "tests" / name).read_text("utf-8"), encoding="utf-8")
     (tests / "test_docs.py").write_text("def test_a(): pass\n", encoding="utf-8")
     (tmp_path / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")

@@ -36,8 +36,16 @@ from ithax.model.data_files import (
     file_format,
     file_name_problem,
     normal_file_name,
-    read_table,
 )
+
+
+def read_table(raw: bytes, form: str, **options: str | None) -> data_files.Table:
+    """``data_files.read_table``, a workbook read in this process: these tests are of what the
+    reader takes, and change its limits or count its work. ``test_xlsx_child.py`` reads
+    through the child process the product starts (#561)."""
+    if form == "xlsx":
+        return data_files.read_here(raw, form, options.get("sheet"))
+    return data_files.read_table(raw, form, **options)
 
 
 def csv(text: str) -> bytes:
@@ -841,6 +849,7 @@ def test_a_shared_string_counts_for_every_cell_that_names_it(
 
 
 def test_a_workbook_s_preview_is_cut_as_a_parquet_file_s() -> None:
+    read_table = data_files.read_table  # the child cuts it
     preview = read_table(shared_string("y" * 32_767, 100, *[100] * 10), "xlsx").preview
     assert len(preview) == PREVIEW_RECORDS
     assert preview[0][0] == "y" * (PREVIEW_CHARACTERS - 1) + "…"

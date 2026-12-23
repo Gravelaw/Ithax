@@ -38,6 +38,8 @@ from ithax.model.data_files import (
     FORMATS,
     ColumnType,
     ColumnValues,
+    FailedReader,
+    StoppedReader,
     Table,
     UnknownSheet,
     UnreadableData,
@@ -273,9 +275,11 @@ def new_entry(
 
 #: Why a column cannot be read from a file's bytes now (``read_column``): ``options``, an
 #: encoding or delimiter the index records that is not one of the lists; ``unreadable``,
-#: bytes the reader refuses; ``absent``, no column of that name; ``not_numbers``, a column
-#: that does not hold numbers. The caller gives each its code and place.
-ColumnProblemKind = Literal["options", "unreadable", "absent", "not_numbers"]
+#: bytes the reader refuses; ``stopped``, the reader's process stopped at a limit or by a
+#: signal (#561), or a decoder that failed on them (#684); ``absent``, no column
+#: of that name; ``not_numbers``, a column that does not hold numbers. The caller gives each
+#: its code and place.
+ColumnProblemKind = Literal["options", "unreadable", "stopped", "absent", "not_numbers"]
 
 
 @dataclass(frozen=True)
@@ -314,7 +318,10 @@ def read_column(entry: DataFile, raw: bytes, name: str) -> Values | ColumnProble
             "Import the file again, choosing one of its worksheets.",
         )
     except UnreadableData as unreadable:
-        return ColumnProblem("unreadable", _end(unreadable.message), unreadable.hint)
+        kind: ColumnProblemKind = (
+            "stopped" if isinstance(unreadable, (StoppedReader, FailedReader)) else "unreadable"
+        )
+        return ColumnProblem(kind, _end(unreadable.message), unreadable.hint)
     found = next((column for column in table.columns if column.name == name), None)
     again = "Import the file again, then use the column."
     if found is None:

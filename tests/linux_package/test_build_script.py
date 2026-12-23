@@ -69,6 +69,22 @@ def test_the_lock_pins_every_run_time_dependency_within_its_range() -> None:
         assert requirement.specifier.contains(pin.version), (line, pin.version)
 
 
+def test_the_lock_has_the_versions_and_files_of_uv_lock() -> None:
+    """#674: the package shipped fastapi 0.162.2 while the tests ran 0.162.7."""
+    packages = tomllib.loads((ROOT / "uv.lock").read_text("utf-8"))["package"]
+    tested = {
+        build.normalise(package["name"]): (
+            package.get("version"),
+            {wheel["hash"].removeprefix("sha256:") for wheel in package.get("wheels", [])},
+        )
+        for package in packages
+    }
+    for pin in build.read_lock((PACKAGING / "requirements.lock").read_text("utf-8")):
+        version, hashes = tested[build.normalise(pin.name)]
+        assert pin.version == version, pin.name
+        assert pin.sha256 in hashes, pin.name
+
+
 def test_the_lock_and_the_licence_record_name_the_same_distributions() -> None:
     locked = {
         build.normalise(pin.name): pin.version
