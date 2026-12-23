@@ -11,6 +11,8 @@ replication in this process, Python 3.13 on the M19 session's machine pinned to 
 """
 
 import time
+from collections.abc import Callable
+from typing import Any
 
 import pytest
 
@@ -51,7 +53,9 @@ def loop_input() -> dict[str, object]:
     return engine_input(model, "e")
 
 
-def test_a_step_at_one_instant_stays_within_its_budget() -> None:
+def test_a_step_at_one_instant_stays_within_its_budget(
+    perf_record: Callable[[dict[str, Any]], None],
+) -> None:
     engine = loop_input()
     started = time.perf_counter()
     with pytest.raises(RunIssue) as raised:
@@ -59,5 +63,11 @@ def test_a_step_at_one_instant_stays_within_its_budget() -> None:
     elapsed = time.perf_counter() - started
     assert raised.value.issue.code == "E196"
     per_step_us = elapsed / INSTANT_STEP_LIMIT * 1e6
-    print(f"time to E196 {elapsed:.2f} s, {per_step_us:.2f} µs a step")
+    perf_record(
+        {
+            "check": "steps at one instant, to E196",
+            "wall_s": round(elapsed, 2),
+            "per_step_us": round(per_step_us, 2),
+        }
+    )
     assert per_step_us < BUDGET_US

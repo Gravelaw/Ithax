@@ -269,8 +269,7 @@ def test_the_export_holds_the_project_write_lock(
     real_files = export._files
 
     def files(folder: Path, root: Path, ended: set[str]) -> Any:
-        lock = state.models._lock_for(pid)
-        held.append(lock._is_owned())  # type: ignore[attr-defined]
+        held.append(state.models.locks.is_held(pid))
         return real_files(folder, root, ended)
 
     monkeypatch.setattr(export, "_files", files)
