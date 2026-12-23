@@ -19,8 +19,9 @@ ISSUE = Issue("E196", "loop", "/components/1", "Items circle.", "Give a block a 
     "report",
     [
         Report("progress", 0.25, "Replication 1"),
+        Report("run", text="search-000"),
         Report("finished"),
-        Report("error", text="Traceback é", step="collect"),
+        Report("error", text="Traceback é", step="collect", place="search-001"),
         Report("issue", text="Traceback", step="run", issue=ISSUE),
     ],
     ids=lambda report: report.kind,
@@ -60,7 +61,7 @@ def test_a_pickle_is_refused_and_never_loaded(tmp_path: Path) -> None:
     assert list(tmp_path.iterdir()) == []
 
 
-GOOD = {"kind": "progress", "fraction": 0.5, "text": "", "step": "", "issue": None}
+GOOD = {"kind": "progress", "fraction": 0.5, "text": "", "step": "", "issue": None, "place": ""}
 
 
 @pytest.mark.parametrize(
@@ -72,6 +73,7 @@ GOOD = {"kind": "progress", "fraction": 0.5, "text": "", "step": "", "issue": No
         {"fraction": "0.5"},
         {"text": 3},
         {"step": None},
+        {"place": 3},
         {"kind": "issue"},
         {"issue": ISSUE.as_dict()},
         {"kind": "issue", "issue": {"code": "E196"}},
@@ -95,4 +97,15 @@ def test_a_message_that_is_not_an_object_or_too_long_is_refused() -> None:
     theirs.send_bytes(b" " * 40_000)
     with pytest.MonkeyPatch.context() as patch, pytest.raises(UnreadableReport):
         patch.setattr(reports, "MAX_REPORT_BYTES", 39_999)
+        receive(ours)
+
+
+def test_a_child_that_ended_with_a_message_unread_has_ended_not_misreported() -> None:
+    """A driver stopped before it reads the service's answer: Linux resets the connection
+    then, where a pipe with nothing unread just ends."""
+    ours, theirs = multiprocessing.Pipe()
+    ours.send(("stopped",))
+    theirs.close()
+    assert ours.poll(5)
+    with pytest.raises(EOFError):
         receive(ours)

@@ -1,12 +1,16 @@
 """A search experiment on the ``local`` run target (spec 1 "Division of labour" and "How the
 ``local`` target runs a run"; spec 2 "Simulation-based optimization"; AKS-109): each
-candidate evaluation is translated and collected here and run in a spawned worker of its
-own, in its own subfolder of ``engine/``, and the run has the states and events of any run.
+candidate evaluation is translated and collected in the search's driver and run in a spawned
+worker of its own, in its own subfolder of ``engine/``, and the run has the states and events
+of any run.
 
 Each evaluation starts a worker (about a second), so the searches are small.
 """
 
 import json
+import multiprocessing
+import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -17,18 +21,33 @@ import pytest
 from dummy_adapters import (
     SEARCH_INPUT,
     SEARCH_OUTPUT,
+    STEP_RECORD,
+    TERM_IGNORED,
     CollectFailingAdapter,
+    DummyAdapter,
     SearchAdapter,
+    SearchBreakingAdapter,
+    SearchCollectAbortingAdapter,
+    SearchCollectStubbornAdapter,
+    SearchCollectWaitingAdapter,
     SearchFailingAdapter,
+    SearchPidAdapter,
     SearchSlowAdapter,
+    SearchTermIgnoringAdapter,
+    SearchTranslateWaitingAdapter,
     TranslateFailingAdapter,
 )
+from test_local_target import cancel_in_step, coffee_shop, target, wait_for
 from test_search import searching
 
 from ithax.engines.adapter import EngineAdapter
 from ithax.runs import targets
+from ithax.runs.drive_child import Relay
 from ithax.runs.manifest import MANIFEST_KEYS, read_manifest
+from ithax.runs.reports import Report, UnreadableReport, send
+from ithax.runs.run_child import HELD_RESULTS
 from ithax.runs.targets import LocalRun, LocalTarget
+from processes import process_ended
 
 
 def file_bytes(document: dict[str, Any]) -> bytes:
@@ -114,14 +133,8 @@ def test_a_failing_translate_or_collect_in_a_search_is_e190(tmp_path: Path) -> N
     assert "collect raised in search-000" in log_text(run)
 
 
-def test_an_error_in_the_search_itself_is_e190(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def broken(*arguments: Any) -> None:
-        raise RuntimeError("search detail 77")
-
-    monkeypatch.setattr(targets, "run_experiment_search", broken)
-    run = created(tmp_path, SearchAdapter(), small())
+def test_an_error_in_the_search_itself_is_e190(tmp_path: Path) -> None:
+    run = created(tmp_path, SearchBreakingAdapter(), small())
     assert run.execute() == "failed"
     assert read_manifest(run.folder)["error"]["code"] == "E190"
     assert "the search raised" in log_text(run) and "search detail 77" in log_text(run)
@@ -148,19 +161,129 @@ def test_a_cancel_while_a_candidate_runs_ends_the_search_cancelled(tmp_path: Pat
 def test_a_cancel_during_a_candidates_translate_starts_no_worker_for_it(
     tmp_path: Path,
 ) -> None:
-    adapter = SearchAdapter()
-    run = created(tmp_path, adapter, small())
-    adapter.on_translate = run.cancel
-    assert run.execute() == "cancelled"
+    run = created(tmp_path, SearchTranslateWaitingAdapter(), small())
+    cancel_in_step(run, "search-000", "translate")
+    assert run.state == "cancelled"
     assert "worker started" not in log_text(run)
 
 
 def test_a_cancel_during_a_candidates_collect_runs_no_further_candidate(
     tmp_path: Path,
 ) -> None:
-    adapter = SearchAdapter()
-    run = created(tmp_path, adapter, small())
-    adapter.on_collect = run.cancel
-    assert run.execute() == "cancelled"
+    run = created(tmp_path, SearchCollectWaitingAdapter(), small())
+    cancel_in_step(run, "search-000", "collect")
+    assert run.state == "cancelled"
     assert sorted(path.name for path in run.engine_folder.iterdir()) == ["search-000"]
     assert not (run.folder / "summary.json").exists()
+
+
+def test_a_search_has_one_driver_and_reads_no_candidate_here(tmp_path: Path) -> None:
+    """#565: every candidate's ``translate`` and ``collect`` run in the search's one driver,
+    and its ``run`` in a worker of its own."""
+    run = created(tmp_path, SearchPidAdapter(), small())
+    assert run.execute() == "done", log_text(run)
+    pids = {
+        json.loads(record.read_text(encoding="utf-8"))
+        for record in run.engine_folder.glob("*/" + STEP_RECORD.format("*"))
+    }
+    assert len(pids) == 1 and os.getpid() not in pids
+    log = log_text(run)
+    assert log.count("driver started") == 1 and log.count("worker started") == 4
+    assert f"driver started, process {pids.pop()}" in log
+
+
+def test_a_candidate_whose_collect_aborts_fails_only_its_search(tmp_path: Path) -> None:
+    run = created(tmp_path, SearchCollectAbortingAdapter(), small())
+    assert run.execute() == "failed"
+    assert read_manifest(run.folder)["error"]["code"] == "E190"
+    assert "the driver ended without reporting, exit status -6" in log_text(run)
+    assert not (run.folder / "summary.json").exists()
+
+
+@pytest.mark.parametrize("name", ["..", "", "a/b", "nowhere", "/tmp"])
+def test_a_driver_can_only_ask_for_a_run_in_the_runs_own_folders(tmp_path: Path, name: str) -> None:
+    run = created(tmp_path, SearchAdapter(), small())
+    ours, theirs = multiprocessing.Pipe()
+    with pytest.raises(UnreadableReport):
+        run._serve(name, ours)
+    assert not theirs.poll()
+    run.cancel()
+
+
+def test_a_run_that_has_no_driver_answers_no_request(tmp_path: Path) -> None:
+    run = target(tmp_path, DummyAdapter()).create(file_bytes(coffee_shop()), "base")
+    ours, _theirs = multiprocessing.Pipe()
+    with pytest.raises(UnreadableReport):
+        run._serve("search-000", ours)
+    run.cancel()
+
+
+def test_a_driver_that_reads_no_progress_never_blocks_the_service() -> None:
+    """Progress is passed on to the driver, whose pipe holds little: what it does not take
+    is dropped."""
+    ours, theirs = multiprocessing.Pipe()
+    relay = Relay(ours, lambda fraction, message: None)
+    for _ in range(5000):
+        relay.forward(0.5, "\U0001f600" * 1000)
+    theirs.close()
+    with pytest.raises(UnreadableReport):
+        relay.read()
+
+
+def test_the_last_progress_of_a_candidate_is_recorded_while_it_runs(tmp_path: Path) -> None:
+    """A driver's answer is read each time round, not with the candidate's next report."""
+    ours, theirs = multiprocessing.Pipe()
+    recorded: list[tuple[float, str]] = []
+    relay = Relay(ours, lambda *report: recorded.append(report))
+    relay.forward(0.5, "Half")
+    assert theirs.recv() == ("progress", 0.5, "Half") and recorded == []
+    send(theirs, Report("progress", 0.1, "Search: Half"))
+    relay.read()
+    assert recorded == [(0.1, "Search: Half")]
+    relay.forward(0.6, "More")
+    send(theirs, Report("finished"))
+    with pytest.raises(UnreadableReport):
+        relay.read()
+
+
+def ended_by(run: LocalRun, how: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ends ``run`` by a cancel, its time limit or the service's stop."""
+    if how == "limit":
+        monkeypatch.setattr(targets, "limit_exceeded", lambda *_, **__: "time")
+    elif how == "cancel":
+        assert run.cancel()
+    else:
+        run.interrupt()
+
+
+STATES = {"cancel": "cancelled", "limit": "failed", "stop": "failed"}
+CODES = {"cancel": None, "limit": "E192", "stop": "E191"}
+
+
+@pytest.mark.parametrize("how", ["cancel", "limit", "stop"])
+@pytest.mark.parametrize("while_in", ["run", "collect"])
+def test_every_stop_ends_the_driver_and_the_worker_and_nothing_is_written_after(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, how: str, while_in: str
+) -> None:
+    """A search has two processes: a stop while a candidate runs ends both, and a driver that
+    ignores it (in ``collect``) is killed before it can write into the ended run."""
+    running = while_in == "run"
+    adapter = SearchTermIgnoringAdapter() if running else SearchCollectStubbornAdapter()
+    run = target(tmp_path, adapter, cancel_grace_s=0.3, limit_grace_s=0.3, kill_grace_s=0.3).create(
+        file_bytes(small()), "base"
+    )
+    thread = threading.Thread(target=run.execute)
+    thread.start()
+    begun = "search-001/" + TERM_IGNORED if running else "search-000/step-collect.json"
+    wait_for(lambda: (run.engine_folder / begun).exists())
+    ended_by(run, how, monkeypatch)
+    thread.join(timeout=30)
+    assert not thread.is_alive() and run.state == STATES[how]
+    manifest = read_manifest(run.folder)
+    assert manifest.get("error", {}).get("code") == CODES[how]
+    pids = [int(pid) for pid in re.findall(r"started, process (\d+)", log_text(run))]
+    assert len(pids) == (3 if running else 2)
+    assert all(process_ended(pid) for pid in pids)
+    assert "killed" in log_text(run)
+    names = {path.name for path in run.folder.rglob("*")}
+    assert not names & {"late", "summary.json", "tables", HELD_RESULTS, "worker.lock"}

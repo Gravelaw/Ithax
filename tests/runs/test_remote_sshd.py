@@ -24,7 +24,14 @@ from typing import Any
 
 import pyarrow.parquet as pq
 import pytest
-from dummy_adapters import RUN_RECORD, DummyAdapter, IssueAdapter, SlowAdapter
+from dummy_adapters import (
+    RUN_RECORD,
+    STEP_RECORD,
+    DummyAdapter,
+    IssueAdapter,
+    PidAdapter,
+    SlowAdapter,
+)
 from test_local_target import coffee_shop, file_bytes, log_text
 
 import ithax
@@ -125,13 +132,16 @@ def remote_file() -> bytes:
 def test_a_dummy_adapter_passes_through_all_five_methods_on_the_remote_target(
     ssh_config: Path, tmp_path: Path
 ) -> None:
-    adapter = DummyAdapter()
+    adapter = PidAdapter()
     run = target(ssh_config, tmp_path, adapter).create(remote_file(), "base")
     assert isinstance(run, RemoteRun)
     assert run.execute() == "done", log_text(run)
-    # validate, translate and collect here; run on the host, in a process of its own.
+    # validate here; translate and collect in the run's driver (#565); run on the host.
     here = {name for name, pid in adapter.calls if pid == os.getpid()}
-    assert {"capabilities", "validate", "translate", "collect"} <= here
+    assert here == {"capabilities", "validate"}
+    steps = [run.engine_folder / STEP_RECORD.format(step) for step in ("translate", "collect")]
+    [driver] = {json.loads(step.read_text(encoding="utf-8")) for step in steps}
+    assert driver != os.getpid()
     record = json.loads((run.engine_folder / RUN_RECORD).read_text(encoding="utf-8"))
     assert record["pid"] != os.getpid() and record["workers"] == (os.cpu_count() or 1)
     manifest = json.loads((run.folder / "manifest.json").read_text(encoding="utf-8"))

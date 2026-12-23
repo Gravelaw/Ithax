@@ -23,7 +23,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
-from ithax.engines.adapter import CancelToken, EngineAdapter, Progress, RunIssue
+from ithax.engines.adapter import CancelToken, EngineAdapter, Progress, Results, RunIssue
 from ithax.files import sync_folder
 from ithax.model.issues import Issue
 from ithax.model.model import Model
@@ -33,7 +33,14 @@ from ithax.runs.summary import build_summary
 from ithax.runs.tables import SUMMARY_FILE, TABLES_FOLDER, write_summary, write_tables
 from ithax.runs.worker import WatchedToken, parent_alive, release_interrupts
 
-__all__ = ["HELD_RESULTS", "RunTask", "discard_results", "place_results", "run_main"]
+__all__ = [
+    "HELD_RESULTS",
+    "RunTask",
+    "discard_results",
+    "hold_results",
+    "place_results",
+    "run_main",
+]
 
 #: The folder in the run folder where the worker leaves its results.
 HELD_RESULTS = ".results"
@@ -95,14 +102,18 @@ def _run(task: RunTask, token: CancelToken, connection: Connection) -> Report:
             results = adapter.collect(task.workdir)
             summary = build_summary(task.model, task.experiment_id, results, task.warnings)
             step = "writing the results"
-            held = task.folder / HELD_RESULTS
-            write_tables(results.tables, held)
-            write_summary(summary, held)
+            hold_results(task.folder, results, summary)
     except RunIssue as stopped:  # the model stopped the run: its own issue (#74)
         return Report("issue", text=traceback.format_exc(), step=step, issue=stopped.issue)
     except Exception:
         return Report("error", text=traceback.format_exc(), step=step)
     return Report("finished")
+
+
+def hold_results(folder: Path, results: Results, summary: Mapping[str, Any]) -> None:
+    """Writes a run's results into ``HELD_RESULTS``, for the service to put in place."""
+    write_tables(results.tables, folder / HELD_RESULTS)
+    write_summary(summary, folder / HELD_RESULTS)
 
 
 def place_results(folder: Path) -> None:

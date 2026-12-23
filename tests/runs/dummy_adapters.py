@@ -430,6 +430,50 @@ class SearchAdapter(DummyAdapter):
         return Results(tables=tables, warnings=[])
 
 
+class SearchTranslateWaitingAdapter(TranslateWaitingAdapter, SearchAdapter):
+    """Records each candidate's processes as ``PidAdapter`` and waits in its ``translate``."""
+
+
+class SearchCollectWaitingAdapter(CollectWaitingAdapter, SearchAdapter):
+    """The same, waiting in ``collect``."""
+
+
+class SearchPidAdapter(PidAdapter, SearchAdapter):
+    """Records the processes each candidate's ``translate`` and ``collect`` run in."""
+
+
+class _NoTables(dict[str, pa.Table]):
+    def get(self, *_: object) -> pa.Table:
+        raise RuntimeError("search detail 77")
+
+
+class SearchBreakingAdapter(SearchAdapter):
+    """``collect`` returns tables that raise when the search itself reads them."""
+
+    def collect(self, workdir: Path) -> Results:
+        return Results(tables=_NoTables(), warnings=[])
+
+
+class SearchCollectAbortingAdapter(SearchAdapter):
+    """``collect`` ends its process at the second candidate, as a decoder's abort does."""
+
+    def collect(self, workdir: Path) -> Results:
+        if workdir.name == "search-001":
+            os.abort()
+        return super().collect(workdir)
+
+
+class SearchCollectStubbornAdapter(SearchPidAdapter):
+    """``collect`` ignores cancel and SIGTERM and, 30 s later, writes in its workdir."""
+
+    def collect(self, workdir: Path) -> Results:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        self.began("collect", workdir)
+        time.sleep(30)  # sleep: simulated work that hangs until stopped
+        (workdir / "late").touch()
+        return super().collect(workdir)
+
+
 class SearchFailingAdapter(SearchAdapter):
     """``run`` raises at the third evaluation of a search (its folder ``search-002``)."""
 

@@ -15,7 +15,7 @@ from typing import Any
 
 import dummy_adapters
 import pytest
-from dummy_adapters import DummyAdapter, IssueAdapter, SlowAdapter
+from dummy_adapters import STEP_RECORD, DummyAdapter, IssueAdapter, PidAdapter, SlowAdapter
 from test_local_target import coffee_shop, file_bytes, log_text
 
 import ithax
@@ -207,9 +207,13 @@ def test_the_hosts_cores_are_the_runs_workers() -> None:
 
 
 def test_a_run_goes_to_the_host_and_its_results_come_back(tmp_path: Path) -> None:
-    run = remote_target(tmp_path, DummyAdapter()).create(remote_document(), "base")
+    run = remote_target(tmp_path, PidAdapter()).create(remote_document(), "base")
     assert isinstance(run, RemoteRun)
     assert run.execute() == "done"
+    # What came back is read by the run's driver, which also translated, never here (#565).
+    steps = [run.engine_folder / STEP_RECORD.format(step) for step in ("translate", "collect")]
+    [driver] = {json.loads(step.read_text(encoding="utf-8")) for step in steps}
+    assert driver != os.getpid() and f"driver started, process {driver}" in log_text(run)
     data = manifest(run)
     assert data["target"] == "remote" and data["host"] == "testhost" and data["fraction"] == 1
     assert (run.folder / "summary.json").is_file()
