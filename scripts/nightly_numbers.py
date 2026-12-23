@@ -14,7 +14,10 @@ benchmarks on ``main``, each with ``--junitxml``. This script reads that file an
 - writes the report, Markdown for the run's summary and the issue: failed tests, numbers over
   the limit, then every number beside its last value.
 
-Usage: ``python scripts/nightly_numbers.py <junit.xml> --name perf --report report.md
+With several files, runs of the same tests, a number is the lowest of them: a slow moment of
+the machine is in one, a slower program in all.
+
+Usage: ``python scripts/nightly_numbers.py <junit.xml>... --name perf --report report.md
 [--numbers numbers.json] [--accept]``. Without ``--numbers`` only the tests are judged. The
 exit status is 1 when a test failed, a number is over the limit or there is no usable result.
 """
@@ -25,7 +28,7 @@ import re
 import statistics
 import sys
 import xml.etree.ElementTree as ElementTree
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 
 #: A number over this many times its last recorded value fails (the guide's rule).
@@ -103,6 +106,18 @@ def read_results(path: Path) -> tuple[dict[str, float], list[str], int]:
     return numbers, failed, ran
 
 
+def read_runs(paths: Sequence[Path]) -> tuple[dict[str, float], list[str], int]:
+    """``read_results`` of several runs of the same tests: each number the lowest of them, a
+    test failed when it failed in any, and the fewest that ran."""
+    runs = [read_results(path) for path in paths]
+    lowest: dict[str, float] = {}
+    for numbers, _, _ in runs:
+        for name, number in numbers.items():
+            lowest[name] = min(number, lowest.get(name, number))
+    failed = list(dict.fromkeys(test for _, tests, _ in runs for test in tests))
+    return lowest, failed, min(ran for _, _, ran in runs)
+
+
 def over_limit(name: str, now: float, last: float) -> bool:
     """Whether ``now`` is over ``LIMIT`` times ``last``, by more than the unit's floor. The
     unit is the last one its field names: ``family_s norm`` is in seconds."""
@@ -149,14 +164,14 @@ def report(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
-    parser.add_argument("junit", type=Path)
+    parser.add_argument("junit", type=Path, nargs="+")
     parser.add_argument("--name", required=True)
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--numbers", type=Path)
     parser.add_argument("--accept", action="store_true")
     args = parser.parse_args(argv)
     try:
-        now, failed, ran = read_results(args.junit)
+        now, failed, ran = read_runs(args.junit)
     except (OSError, ElementTree.ParseError) as problem:
         text = (
             f"## {args.name}\n\nNo usable test results ({type(problem).__name__}): see the log.\n"

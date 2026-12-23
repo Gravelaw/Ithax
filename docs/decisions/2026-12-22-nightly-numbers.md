@@ -28,6 +28,11 @@ benchmark and template, `scripts/check.sh shard statistical`, on Python 3.13).
 - **Noise.** An increase below 0.02 s, 20 ms, 1 µs, 10 MiB or 10 kB never fails, whatever the
   ratio, nor one below 1 s in a test's own run time: the records are rounded to about these
   sizes, and 0.001 s to 0.002 s is no regression.
+- **The package tests run twice** and the lower of each number is compared. Their numbers are
+  whole test times: in two runs of `306b4ab` (51132262460, attempts 1 and 2) twelve of the
+  fourteen agreed within 21%, but the two in an offline container took 1.61 and 2.91 times as
+  long. No code had changed. The 120 `perf` numbers of the same runs were at most 1.07 times
+  the earlier ones, so those checks run once.
 - **A failure** of any job opens the issue "Nightly: a performance, package or benchmark run
   failed", or comments on it while it is open.
 
@@ -43,7 +48,7 @@ benchmark and template, `scripts/check.sh shard statistical`, on Python 3.13).
 
 - The first trial (run 51132262460, on `306b4ab`) passed `package` and `benchmarks` and failed
   `perf`: the service's idle memory after a run was 298.1 MiB, over its 300 MB (286.1 MiB)
-  target. The nightly run fails on this until the service or the target changes.
+  target, and 298.2 MiB in the second attempt. The nightly run fails on this until the service or the target changes.
 
 ## Dependencies added
 

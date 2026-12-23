@@ -135,15 +135,19 @@ jobs:
           path: nightly-package.json
           key: nightly-package-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: nightly-package-
+      # Twice, and the lower of each number is compared: between two runs of one commit the
+      # tests in an offline container took up to 2.9 times as long.
       - name: Run the package tests
         timeout-minutes: 25
         run: |
-          timeout --signal=INT --kill-after=2m 20m \
-            pytest -m package --junitxml="$RUNNER_TEMP/package.xml"
+          timeout --signal=INT --kill-after=1m 10m \
+            pytest -m package --junitxml="$RUNNER_TEMP/package-1.xml"
+          timeout --signal=INT --kill-after=1m 10m \
+            pytest -m package --junitxml="$RUNNER_TEMP/package-2.xml"
       - name: Compare the numbers with the last ones
         if: always()
         run: |
-          python scripts/nightly_numbers.py "$RUNNER_TEMP/package.xml" --name package \
+          python scripts/nightly_numbers.py "$RUNNER_TEMP"/package-[12].xml --name package \
             --report report-package.md --numbers nightly-package.json $ACCEPT
       - if: always()
         run: cat report-package.md >> "$GITHUB_STEP_SUMMARY"

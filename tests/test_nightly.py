@@ -119,6 +119,18 @@ def test_a_failed_test_fails_the_run_and_loses_no_number(tmp_path: Path) -> None
     assert "Recorded earlier, not measured now" in text and kept == {"fit: wall_s": 2.0}
 
 
+def test_the_lowest_of_two_runs_counts_and_a_failure_in_either_does(tmp_path: Path) -> None:
+    folders = [tmp_path / "1", tmp_path / "2"]
+    for folder in folders:
+        folder.mkdir()
+    slow = junit(folders[0], {"check": "fit", "wall_s": 9.0, "ready_s": 1.0})
+    runs = [slow, junit(folders[1], {"check": "fit", "wall_s": 2.0, "ready_s": 3.0})]
+    lowest = {"fit: wall_s": 2.0, "fit: ready_s": 1.0}
+    assert nightly_numbers.read_runs(runs) == (lowest, [], 1)
+    runs[1] = junit(folders[1], body='<failure message="m"/>')
+    assert nightly_numbers.read_runs(runs)[1:] == (["perf.test_a::test_x"], 1)
+
+
 def test_no_results_or_no_test_fails(tmp_path: Path) -> None:
     assert compare(tmp_path, tmp_path / "absent.xml")[0] == 1
     (tmp_path / "cut.xml").write_text("<testsuites><testsuite>", encoding="utf-8")
