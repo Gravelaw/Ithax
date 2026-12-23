@@ -31,7 +31,7 @@ Read on 2026-12-23 at commit 6eecff6. Paths are under `ui/src/` unless they star
 
 Three faults found on the way:
 
-1. **At 200% text the Data screen loses its middle column.** Data, Experiment and Home stack by `@media (max-width: 64rem)` (`canvas/screens.css:292`, `theme/global.css:590`). A media query's `rem` ignores the text-size setting, as `app/narrow.ts` itself explains, so at 1,280 px and 200% text the columns do not stack. A copy of the Data grid's rules in Chromium gave widths of 448, **0** and 640 px. This fails WCAG 1.4.4.
+1. **At 200% text the Data screen loses its middle column, and other screens share the cause.** Data, Experiment, Home and Settings stack by `@media (max-width: 64rem)` (`canvas/screens.css:292`, `theme/global.css:590`, `results/results.css:276`). A media query's `rem` ignores the text-size setting, as `app/narrow.ts` itself explains, so at 1,280 px and 200% text the columns do not stack. A copy of the Data grid's rules in Chromium gave widths of 448, **0** and 640 px. This fails WCAG 1.4.4.
 2. **The design promises controls that are not in the code:** the context menu with "Move to…", "Find block" (Ctrl+F) and the "Stop this run?" question. The Position fields still give moving a non-drag path.
 3. **In the desktop shell a file drop would never reach the page.** Tauri's own drop handler is on by default. On Linux it takes file drops and answers that they are dealt with. On a native Windows build the same default blocks HTML drag and drop completely, including today's palette.
 
@@ -120,7 +120,7 @@ Read on 2026-12-23.
 
 ## Decision
 
-Proposed; the owner has not confirmed it. It belongs in the M23a frame, so it is written once for every notation.
+**Later the same day:** the owner accepted the design, and `docs/decisions/2026-12-23-interface-feel.md` says what was taken. It is built in M23i, before M23a, as a component that the M23a frame takes as it is, so it is written once for every notation.
 
 **1. Fixed places, adjustable sizes.** Panes resize and collapse. None docks elsewhere or floats. The canvas always keeps at least 24rem.
 

@@ -107,7 +107,7 @@ Read on 2026-12-23.
 
 ## Decision
 
-All **proposals for the owner**; nothing was changed. They restyle and add states; they do not replace an approved colour, font or icon.
+**Later the same day:** the owner accepted the design, and `docs/decisions/2026-12-23-interface-feel.md` says what was taken. The text below is the proposal as researched. They restyle and add states; they do not replace an approved colour, font or icon.
 
 ### A. Six new colour tokens
 
@@ -125,7 +125,7 @@ Hand-picked beside the Wada tints, then computed with `scripts/contrast.py`. Con
 - **Rule:** on `hover` and `pressed`, muted text turns to `text`. `error` and `warning` text is not placed on them, nor on `selected` (4.22 to 4.38 on dark `hover` and `selected`). `tokens.json` gains only the pairs that are allowed, so CI keeps the rule.
 - **State is never the tint alone:** the tints differ from `surface` by 1.12 to 1.54:1. Selected keeps its marker; hover also has the pointer.
 - **Not added:** `surface-raised` (put pages on the existing `canvas`; cards on `surface` then separate by colour, 1.06 / 1.14, as well as shadow); `chart-band` (the series colour at 12%); `chart-grid` (it is `hairline`).
-- **Scrim and shadows** have alpha, which `tokens.json` does not hold, so they stay beside `--shadow` in `global.css`: scrim `rgb(27 32 35 / 0.4)` light, `rgb(0 0 0 / 0.55)` dark.
+- **Scrim and shadows** have alpha; `tokens.json` now holds them under `elevation`, apart from the colours: scrim `rgb(27 32 35 / 0.4)` light, `rgb(0 0 0 / 0.55)` dark.
 
 | Level | Light shadow | Dark | For | `z-index` |
 | --- | --- | --- | --- | --- |

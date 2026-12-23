@@ -27,8 +27,12 @@ existing features are in `docs/release/phase-2-walkthrough.md`; personas are in
 | 17 | Principal engineer | The same for 100 warehouses and 1,000 customers (OR-Library capa) | The model can be edited, the gap is stated plainly, and Results stays usable |
 
 Journeys 11 to 17 need data that is not in the repository. Their models and sources are in the
-project's files (`dataset-trials/`), because the textbook problems' terms are not cleared; the
-first walk is in `docs/research/spec-3-journeys-complex-data.md`.
+project's files (`dataset-trials/`), because the textbook problems' terms are not cleared. A
+tester without those files can rebuild them from the sources: Kaggle
+`donovanbangs/call-centre-queue-simulation` (11 and 12); the MathWorks example "Mixed-integer
+linear programming basics", after Westerberg, Bjorklund and Hultman 1977 (13); H. P. Williams,
+*Model Building in Mathematical Programming*, Food manufacture 1 and Factory planning 1 (14 and
+15); OR-Library `cap41` and `capa` (16 and 17). The first walk is in `docs/research/spec-3-journeys-complex-data.md`.
 
 For each journey record: steps taken, expected, actual, a screenshot path, pass or fail.
 File each failure as a GitHub issue (`type:bug` or `type:feature`) in the fix sub-milestone

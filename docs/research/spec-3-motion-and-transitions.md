@@ -111,7 +111,7 @@ Read on 2026-12-23.
 
 ## Decision
 
-All of this is a **proposal**; `design-system.md` and `tokens.json` are unchanged.
+**Later the same day:** the owner accepted the design, and `docs/decisions/2026-12-23-interface-feel.md` says what was taken. The text below is the proposal as researched. `design-system.md` and `tokens.json` now hold the tokens and win where they differ: a state changes tint by colour, not by `filter`.
 
 ### Tokens
 
