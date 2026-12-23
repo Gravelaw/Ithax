@@ -10,7 +10,8 @@ as ``ssh`` gives), ``dropping`` (``run`` only), ``nosend`` (``send`` fails), ``g
 (``send`` writes an archive without ``engine/``), ``deaf`` (``run`` never reads its input),
 ``slowsend`` (``send`` stalls) and ``deafstuck`` (``run`` as ``deaf``, ``remove`` as
 ``stuck``). A ``remove`` that stalls also leaves a process outside its group holding its
-output open, as an orphan would.
+output open, as an orphan would, named by
+``ITHAX_TEST_HOLDER``.
 
 The host side runs in a session of its own, as it would on another machine: killing this
 stand-in does not kill it; it ends on the end of its input. When ``ITHAX_TEST_PROXY`` is
@@ -61,8 +62,9 @@ def _act(arguments: list[str]) -> int:
         time.sleep(60)  # sleep: a host that never reads its input, until it is killed
         return 0
     if destination in ("stuck", "deafstuck") and action == "remove":
-        holder = "import time; time.sleep(10)  # ithax-test-pipe-holder"
-        subprocess.Popen([sys.executable, "-c", holder], start_new_session=True)
+        holder = "import time; time.sleep(10)"
+        name = os.environ.get("ITHAX_TEST_HOLDER", "ithax-test-pipe-holder")
+        subprocess.Popen([sys.executable, "-c", holder, name], start_new_session=True)
         time.sleep(30)  # sleep: a host that never answers, until the caller's timeout
         return 0
     if destination == "unreachable" or (destination in ("dropping", "stuck") and action == "run"):
