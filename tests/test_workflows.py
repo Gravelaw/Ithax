@@ -8,6 +8,7 @@ workflow that runs on a schedule, each long tool (``pytest``, ``mutmut run``) is
 reports a failure also runs when the job was cancelled.
 """
 
+import ast
 import os
 import re
 import subprocess
@@ -137,3 +138,194 @@ def test_the_mutmut_step_passes_only_a_run_finished_or_cut_short(
     assert (done.returncode == 0) is passes, done.stdout
     if not passes:
         assert done.returncode == status
+
+
+CHECKS = WORKFLOWS / "checks.yml"
+#: A path a test names: ``"docs" / "x"`` or ``"docs/x``, an agent folder, a root Markdown file.
+NAMED = re.compile(
+    r'"(docs)"\s*/\s*"([^"]+)"|(?<!")"(docs/[^"\s]+)"|"\.claude"\s*/\s*"([^"]+)"|ROOT\s*/\s*"([^"/]+\.md)"'
+)
+
+
+def _filter(name: str) -> re.Pattern[str]:
+    """The path filter's ``light`` or ``heavy`` pattern, as the job ``changes`` holds it."""
+    found = re.search(rf"^\s*{name}='([^']+)'$", CHECKS.read_text("utf-8"), re.MULTILINE)
+    assert found is not None, name
+    return re.compile(found.group(1))
+
+
+def docs_lane_tests() -> set[str]:
+    """The test files the job ``docs`` runs."""
+    text = CHECKS.read_text("utf-8")
+    job = text.split("\n  docs:\n", 1)[1].split("\n\n", 1)[0]
+    return set(re.findall(r"tests/[\w/]+\.py", job))
+
+
+def named_paths(source: str) -> list[str]:
+    paths = []
+    for match in NAMED.finditer(source):
+        docs, below, joined, agents, root = match.groups()
+        if docs:
+            paths.append(f"docs/{below}/")
+        elif joined:
+            paths.append(joined)
+        elif agents:
+            paths.append(f".claude/{agents}/")
+        else:
+            paths.append(root)
+    return paths
+
+
+def importers(files: dict[str, str], helper: str) -> set[str]:
+    """The files that import the helper module ``helper`` (a path in ``files``)."""
+    stem = Path(helper).stem
+    pattern = re.compile(rf"^\s*(?:import|from) {stem}\b", re.MULTILINE)
+    return {name for name, source in files.items() if pattern.search(source)}
+
+
+def outside_the_lane(files: dict[str, str], lane: set[str]) -> list[str]:
+    """Each test file outside ``lane`` that names a path a docs-only change may change, itself
+    or through a helper it imports: such a change runs the lane only, so that test would not
+    see it (#573)."""
+    light, heavy = _filter("light"), _filter("heavy")
+    found = []
+    for name, source in sorted(files.items()):
+        readers = {name} if Path(name).name.startswith("test_") else importers(files, name)
+        if readers <= lane:
+            continue
+        for path in named_paths(source):
+            if light.match(path) and not heavy.match(path):
+                found.append(f"{name}: {path}")
+    return found
+
+
+def test_every_test_that_reads_documents_runs_in_the_docs_lane() -> None:
+    lane = docs_lane_tests()
+    assert "tests/test_docs.py" in lane and "tests/test_decisions.py" in lane
+    assert all((ROOT / name).is_file() for name in lane), lane
+    files = {
+        path.relative_to(ROOT).as_posix(): path.read_text("utf-8")
+        for path in (ROOT / "tests").rglob("*.py")
+    }
+    assert outside_the_lane(files, lane) == []
+
+
+def test_outside_the_lane_finds_each_way_of_naming_a_document() -> None:
+    lane = {"tests/test_docs.py"}
+    files = {
+        "tests/test_docs.py": 'ROOT / "docs" / "research"\nimport helper_in\n',
+        "tests/helper_in.py": 'ROOT / "docs" / "research"',
+        "tests/helper_out.py": 'ROOT / "docs" / "decisions"',
+        "tests/test_f.py": "from helper_out import x\n",
+        "tests/test_a.py": 'ROOT / "docs" / "research" / "x.md"',
+        "tests/test_b.py": '"docs/decisions/x.md"',
+        "tests/test_c.py": 'ROOT / ".claude" / "skills"',
+        "tests/test_d.py": 'ROOT / "AGENTS.md"',
+        "tests/test_e.py": 'ROOT / "docs" / "specs" / "1.md", ROOT / ".claude" / "settings.json"',
+    }
+    assert outside_the_lane(files, lane) == [
+        "tests/helper_out.py: docs/decisions/",
+        "tests/test_a.py: docs/research/",
+        "tests/test_b.py: docs/decisions/x.md",
+        "tests/test_c.py: .claude/skills/",
+        "tests/test_d.py: AGENTS.md",
+    ]
+
+
+def benchmark_key() -> list[str]:
+    """The path patterns whose files the benchmark cache key hashes (#574)."""
+    (listed,) = re.findall(r"BENCHMARK_KEY=.*hashFiles\(([^)]*)\)", CHECKS.read_text("utf-8"))
+    return re.findall(r"'([^']+)'", listed)
+
+
+def hashed(path: str, patterns: list[str]) -> bool:
+    """Whether a pattern matches ``path``: ``**`` crosses folders and ``*`` does not."""
+    for pattern in patterns:
+        parts = re.split(r"(\*\*|\*)", pattern)
+        glob = {"**": ".*", "*": "[^/]*"}
+        if re.fullmatch("".join(glob.get(part, re.escape(part)) for part in parts), path):
+            return True
+    return False
+
+
+def imported(source: str) -> set[str]:
+    """Every module ``source`` may import, at any depth: ``from a import b`` gives a, a.b."""
+    names: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            names.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            names.add(node.module)
+            names.update(f"{node.module}.{alias.name}" for alias in node.names)
+    return names
+
+
+def direct_inputs(name: str, sources: dict[str, str]) -> set[str]:
+    """The files of ``sources`` that ``name`` imports, and, for a test, ``<folder>/x`` for
+    each folder it may read (``... / "examples"``)."""
+    found = set()
+    for module in imported(sources[name]):
+        for base in ("src", "tests", Path(name).parent.as_posix()):
+            stem = f"{base}/{module.replace('.', '/')}"
+            found |= {f"{stem}.py", f"{stem}/__init__.py"} & sources.keys()
+    if name.startswith("tests/"):
+        found |= {f"{folder}/x" for folder in re.findall(r'/ "([a-z_]+)[/"]', sources[name])}
+    return found
+
+
+def unhashed_inputs(root: Path, patterns: list[str]) -> list[str]:
+    """Each input, direct or through imports, of a file that holds a benchmark test and that
+    ``patterns`` leave out: a pull request changing only that input would skip the benchmark
+    (review of PR #660)."""
+    sources = {
+        path.relative_to(root).as_posix(): path.read_text("utf-8")
+        for top in ("src", "tests")
+        for path in (root / top).rglob("*.py")
+    }
+    marked = re.compile(r"^\s*(?:@|pytestmark\b.*)pytest\.mark\.benchmark\b", re.MULTILINE)
+    waiting = [name for name in sorted(sources) if marked.search(sources[name])]
+    assert waiting
+    seen: set[str] = set()
+    while waiting:  # bound: each file is taken once
+        name = waiting.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        if name in sources:
+            waiting += direct_inputs(name, sources)
+    return [
+        name
+        for name in sorted(seen)
+        if not hashed(name, patterns) and (name in sources or (root / name).parent.is_dir())
+    ]
+
+
+def test_the_benchmark_key_hashes_every_input_of_the_benchmarks() -> None:
+    patterns = benchmark_key()
+    assert unhashed_inputs(ROOT, patterns) == []
+    # How the shard is chosen decides whether a benchmark runs at all.
+    assert hashed("scripts/check.sh", patterns)
+
+
+def test_unhashed_inputs_finds_a_package_a_helper_and_a_folder(tmp_path: Path) -> None:
+    files = {
+        "src/ithax/findings/__init__.py": "",
+        "src/ithax/findings/rules.py": "from ithax.model import units\n",
+        "src/ithax/model/__init__.py": "",
+        "src/ithax/model/units.py": "",
+        "examples/a.json": "",
+        "tests/runs/helper.py": "def f():\n    from ithax.findings import rules\n",
+        "tests/runs/test_a.py": (
+            'import helper\nX = ROOT / "examples"\n\n@pytest.mark.benchmark\ndef test_x(): ...\n'
+        ),
+        "tests/runs/test_b.py": 'from absent import x\nY = ROOT / "nowhere"\n',
+    }
+    for name, source in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(source, encoding="utf-8")
+    assert unhashed_inputs(tmp_path, ["src/ithax/model/**", "tests/*.py", "tests/runs/**"]) == [
+        "examples/x",
+        "src/ithax/findings/__init__.py",
+        "src/ithax/findings/rules.py",
+    ]
+    assert unhashed_inputs(tmp_path, ["src/**", "examples/**", "tests/runs/*"]) == []
