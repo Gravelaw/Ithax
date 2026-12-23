@@ -26,6 +26,7 @@ import httpx2
 import pytest
 import uvicorn
 
+from ithax.model.bounded_child import ChildFailed, ChildLimits, allow_children, run_child
 from ithax.service.config import ServiceConfig, default_ui_dir
 from ithax.service.discovery import SERVICE_FILE, ServiceInfo, read_service_file
 from ithax.service.hardware import SETTINGS_FILE
@@ -42,6 +43,14 @@ from ithax.service.main import (
 )
 from processes import kill_quietly, process_alive, process_ended
 from signals import default_sighup
+
+
+@pytest.fixture(autouse=True)
+def children_allowed() -> Iterator[None]:
+    """A service stopped in this process refuses its later decode children (#638): not those
+    of the next test."""
+    yield
+    allow_children()
 
 
 def wait_for(condition: object, timeout_s: float = 20.0) -> None:
@@ -580,6 +589,22 @@ def test_a_stopped_service_leaves_no_decode_child(tmp_path: Path, signals: int) 
             kill_quietly(pid, signal.SIGKILL)
     assert process.returncode == -signal.SIGTERM
     assert not (config_dir / SERVICE_FILE).exists()
+
+
+def test_a_service_allows_children_while_it_serves_and_none_after(folders: list[str]) -> None:
+    def started() -> bool:
+        """Whether a child starts: no module of this name, so one that does ends at once."""
+        with pytest.raises(ChildFailed) as caught:
+            run_child("ithax.no_such_module", [], b"", ChildLimits(2**31, 20.0, 1000))
+        return caught.value.reason != "start"
+
+    for _ in range(2):  # a second service in one process allows them again
+        service = Started([*folders, "--idle-minutes", "0.05"])
+        wait_for(lambda: "Ithax service on" in service.output.getvalue())  # noqa: B023
+        assert started()
+        service.thread.join(30)
+        assert service.status == [0]
+        assert not started()
 
 
 def test_children_that_do_not_end_are_logged_and_do_not_hold_the_stop(

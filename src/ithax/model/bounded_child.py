@@ -47,6 +47,7 @@ __all__ = [
     "CHILD_THREADS",
     "ChildFailed",
     "ChildLimits",
+    "allow_children",
     "end_children",
     "limit_self",
     "run_child",
@@ -160,16 +161,28 @@ def _end(child: subprocess.Popen[bytes]) -> None:
 #: child's start, so none is missed between its start and its entry here.
 _running: set[subprocess.Popen[bytes]] = set()
 _starting = threading.Lock()
+#: Set by ``end_children``: this process starts no more children. A request's thread outlives
+#: the serving, so it could start one after the last look (review of PR #685).
+_ended = threading.Event()
 #: How long ``end_children`` waits between two looks at what still runs.
 _LOOK_S = 0.05
 
 
+def allow_children() -> None:
+    """Lets children start again after ``end_children``: for a service that starts serving."""
+    with _starting:
+        _ended.clear()
+
+
 def end_children(wait_s: float) -> bool:
-    """Ends every child running, each with its session, and one that starts meanwhile; returns
-    once their readers have let go of them, at most ``wait_s`` later: whether all have. For
-    the service's stop (#638): a child in a session of its own outlives its parent wherever
-    there is no parent-death signal. Each reader gets ``ChildFailed``."""
+    """Ends every child running, each with its session, and lets no other start (``run_child``
+    raises ``ChildFailed("start")``) until ``allow_children``; returns once their readers have
+    let go of them, at most ``wait_s`` later: whether all have. For the service's stop (#638):
+    a child in a session of its own outlives its parent wherever there is no parent-death
+    signal. Each reader gets ``ChildFailed``."""
     deadline = time.monotonic() + wait_s
+    with _starting:
+        _ended.set()
     while True:  # bound: deadline, wait_s
         with _starting:
             left = list(_running)
@@ -198,6 +211,8 @@ def run_child(module: str, arguments: Sequence[str], data: bytes, limits: ChildL
     command = [sys.executable, "-I", "-m", module, *arguments, *limits.arguments()]
     try:
         with _starting:
+            if _ended.is_set():
+                raise ChildFailed("start", "the service is stopping")
             child = subprocess.Popen(
                 command,
                 stdin=subprocess.PIPE,

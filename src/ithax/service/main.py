@@ -27,8 +27,8 @@ running ``DUMP_AFTER_S`` later writes every thread's traceback to its standard e
 the launcher keeps in ``service.log``.
 
 However it stops, the service then ends the decode children that still run, each with its
-session, and waits at most ``CHILDREN_WAIT_S`` for them (#638): only Linux ends a child with
-its parent.
+session, lets no other start, and waits at most ``CHILDREN_WAIT_S`` for them (#638): only
+Linux ends a child with its parent.
 
 Options: ``--config-dir`` and ``--data-dir`` replace the per-user folders; ``--ui-dir``
 names the built interface the service serves at ``/v1/ui/`` (default
@@ -57,7 +57,7 @@ from typing import TextIO
 
 import uvicorn
 
-from ithax.model.bounded_child import end_children
+from ithax.model.bounded_child import allow_children, end_children
 from ithax.runs.lock import RunLock, take_lock
 from ithax.service.app import create_app
 from ithax.service.config import (
@@ -284,6 +284,7 @@ def _serve(
     """Bind, write ``service.json``, serve until stopped or idle, remove the file; return
     the signals that stopped the service, if any."""
     servers: list[uvicorn.Server] = []
+    allow_children()  # a service stopped before in this process ended them
 
     def stop() -> None:
         for server in servers:
