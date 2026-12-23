@@ -3,6 +3,7 @@
 
 import dataclasses
 import json
+import re
 from collections.abc import Iterator
 from types import SimpleNamespace
 from typing import Any
@@ -11,7 +12,8 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from properties.documents import KINDS, MAY_LACK, as_json
+from properties.documents import KINDS, MAY_LACK, DocumentKind, as_json
+from properties.hostile_files import Packing
 from properties.last_input import keep
 from properties.profiles import examples
 from properties.strategies import JSON_VALUES, all_paths, each_single_change, with_changes
@@ -32,16 +34,15 @@ def _changed_documents(documents: list[Any]) -> st.SearchStrategy[bytes]:
     return st.integers(0, len(documents) - 1).flatmap(of)
 
 
-#: One change to the bytes: flip one byte, cut the end off, insert a byte, or repeat a part.
+#: One change to the bytes: flip one byte, cut the end off, insert a byte, repeat a part, or
+#: write another number for the next one written in digits.
+_CHANGE = ("flip", "cut", "insert", "repeat", "number")
 _BYTE_CHANGES = st.lists(
-    st.tuples(
-        st.sampled_from(["flip", "cut", "insert", "repeat"]),
-        st.floats(0, 1, exclude_max=True),
-        st.integers(1, 255),
-    ),
+    st.tuples(st.sampled_from(_CHANGE), st.floats(0, 1, exclude_max=True), st.integers(1, 255)),
     min_size=1,
     max_size=4,
 )
+_NUMBERS = (b"0", b"-1", b"1048577", b"2147483648", b"9" * 20, b"9" * 5000, b"1e999", b"")
 
 
 def _with_byte_changes(raw: bytes, changes: list[tuple[str, float, int]]) -> bytes:
@@ -56,7 +57,19 @@ def _with_byte_changes(raw: bytes, changes: list[tuple[str, float, int]]) -> byt
             data[place:place] = bytes([value])
         elif change == "repeat":
             data[place:place] = data[place : place + value]
+        elif change == "number" and (found := re.search(rb"[0-9]+", data[place:])):
+            start, end = found.span()
+            data[place + start : place + end] = _NUMBERS[value % len(_NUMBERS)]
     return bytes(data)
+
+
+def _with_changes_inside(
+    packing: Packing, raw: bytes, which: int, changes: list[tuple[str, float, int]]
+) -> bytes:
+    """``raw`` with one of its parts changed, closed again so that a reader looks at it."""
+    parts = packing.opened(raw)
+    name = list(parts)[which % len(parts)]
+    return packing.closed({**parts, name: _with_byte_changes(parts[name], changes)})
 
 
 def _json_documents(valid: tuple[bytes, ...]) -> list[Any]:
@@ -67,13 +80,24 @@ def _json_documents(valid: tuple[bytes, ...]) -> list[Any]:
         return []
 
 
-def contents(valid: tuple[bytes, ...]) -> st.SearchStrategy[bytes]:
-    """Any bytes, any JSON, and each of ``valid`` with hostile values or changed bytes."""
+def contents(kind: DocumentKind) -> st.SearchStrategy[bytes]:
+    """Any bytes, any JSON, and each valid document of ``kind`` with hostile values or changed
+    bytes; for a container, most often with changed bytes inside one of its parts."""
+    valid = kind.valid()
     kinds = [
         st.binary(max_size=200),
         JSON_VALUES.map(as_json),
         st.builds(_with_byte_changes, st.sampled_from(valid), _BYTE_CHANGES),
     ]
+    if kind.packing is not None:
+        inside = st.builds(
+            _with_changes_inside,
+            st.just(kind.packing),
+            st.sampled_from(valid),
+            st.integers(0, 255),
+            _BYTE_CHANGES,
+        )
+        return st.one_of(*kinds, inside, inside, inside, inside)
     documents = _json_documents(valid)
     if not documents:
         return st.one_of(kinds)
@@ -93,7 +117,7 @@ def test_no_content_makes_a_reader_raise(name: str) -> None:
     kind = KINDS[name]
 
     @settings(max_examples=examples(kind.examples, at_most=kind.at_most), deadline=None)
-    @given(contents(kind.valid()))
+    @given(contents(kind))
     def reads(raw: bytes) -> None:
         keep(raw)
         assert kind.read(raw) in (True, False)

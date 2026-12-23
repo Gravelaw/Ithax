@@ -23,6 +23,7 @@ from ithax.model.data_files import (
     file_name_problem,
     read_table,
 )
+from properties.hostile_files import index_out_of_range
 
 
 def parquet(table: pa.Table) -> bytes:
@@ -222,6 +223,14 @@ def test_bytes_that_are_not_parquet_are_e189(raw: bytes) -> None:
         assert "it is damaged, or it needs more memory" in said
     else:
         assert said == "The file cannot be read as Parquet."
+
+
+def test_a_record_that_names_a_value_its_dictionary_lacks_is_e189() -> None:
+    """#567: Arrow's ``take`` raises as the cells are counted."""
+    with pytest.raises(pa.ArrowInvalid, match="dictionary bounds"):
+        pq.read_table(io.BytesIO(index_out_of_range()))
+    said = refused(index_out_of_range(), here=True).message
+    assert "it is damaged, or it needs more memory" in said
 
 
 def test_a_file_whose_data_cannot_be_decoded_is_e189() -> None:
