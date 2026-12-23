@@ -58,6 +58,7 @@ from ithax.model.data import read_data_index
 from ithax.model.issues import Issue
 from ithax.model.loading import build_document, load_text
 from ithax.model.model import Model
+from ithax.model.model_file import read_model_file
 from ithax.model.validation import meaning_pass
 from ithax.runs.chain import ChainRun
 from ithax.runs.ids import RUN_ID_PATTERN
@@ -647,8 +648,8 @@ class RunService:
             "findings cannot be made."
         )
         try:
-            document = read_json_file(folder / MODEL_FILE)
-        except (OSError, ValueError):  # the strict reader's refusal is a ValueError
+            document = read_json(read_model_file(folder / MODEL_FILE))
+        except (OSError, ValueError):  # over the size limit, or the strict reader's refusal
             raise unreadable from None
         seed = manifest.get("seed")
         built = build_document(

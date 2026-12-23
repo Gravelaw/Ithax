@@ -276,8 +276,9 @@ def new_entry(
 #: Why a column cannot be read from a file's bytes now (``read_column``): ``options``, an
 #: encoding or delimiter the index records that is not one of the lists; ``unreadable``,
 #: bytes the reader refuses; ``stopped``, the reader's process stopped at a limit or by a
-#: signal (#561); ``absent``, no column of that name; ``not_numbers``, a column
-#: that does not hold numbers. The caller gives each its code and place.
+#: signal (#561), or a decoder that failed on them (#684); ``absent``, no column
+#: of that name; ``not_numbers``, a column that does not hold numbers. The caller gives each
+#: its code and place.
 ColumnProblemKind = Literal["options", "unreadable", "stopped", "absent", "not_numbers"]
 
 

@@ -1390,6 +1390,22 @@ def test_a_chain_runs_through_the_service_and_lists_its_members(client: TestClie
     assert state_of(client).runs.unfinished(pid) == []
 
 
+def test_the_summary_of_a_member_too_large_once_indented_is_served(client: TestClient) -> None:
+    """Second review of PR #657: a chain under the limit, one of whose members is over it
+    indented, runs, and no file the product wrote is refused as too large."""
+    chain = two_cafes()
+    chain["models"][0]["model"]["components"][0]["ui"] = {"points": [0] * 700_000}
+    pid = project(client, two_cafes())
+    raw = json.dumps(chain, separators=(",", ":"))
+    (folder_of(client, pid) / "model.json").write_text(raw, encoding="utf-8")
+    assert client.post(f"/v1/projects/{pid}/validate").json()["issues"] == []
+    ended = wait_state(client, start(client, pid, {}), *FINAL)
+    assert ended["state"] == "done", ended
+    for item in ended["chain"]["members"]:
+        summary = client.get(f"/v1/runs/{item['run_id']}/summary")
+        assert summary.status_code == 200, summary.text
+
+
 # --- a chain run in the service (review of #525) -------------------------------------------
 
 
