@@ -7,7 +7,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -15,10 +15,12 @@ import pytest
 from ithax.model import bounded_child
 from ithax.model.bounded_child import (
     CHILD_THREADS,
+    MOST_CHILDREN,
     ChildFailed,
     ChildLimits,
     ChildrenEnded,
     allow_children,
+    children_for,
     end_children,
     limit_self,
     run_child,
@@ -30,9 +32,11 @@ LIMITS = ChildLimits(memory_bytes=2**31, wall_seconds=20.0, answer_bytes=1000)
 
 @pytest.fixture(autouse=True)
 def children_allowed() -> Iterator[None]:
-    """``end_children`` refuses every later child of the process: not the next test's."""
+    """``end_children`` refuses every later child of the process: not the next test's. Nor is
+    a test here held to the count a service started in this process left."""
+    allow_children(MOST_CHILDREN)
     yield
-    allow_children()
+    allow_children(MOST_CHILDREN)
 
 
 def fake(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: str) -> None:
@@ -309,3 +313,159 @@ def test_the_child_dies_with_its_parent() -> None:
             time.sleep(0.02)  # sleep: polling for the child's end, with a deadline
     finally:
         kill_quietly(pid, signal.SIGKILL)
+
+
+class Gated:
+    """Children that start, then answer their module's name once ``release``d."""
+
+    def __init__(self, folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.folder = folder
+        self.ends: dict[str, bytes | Exception] = {}
+        self.readers: dict[str, threading.Thread] = {}
+        # $3 is the module: ``python -I -m <module>``.
+        body = f'touch {folder}/$3.started; read _ < {folder}/$3.gate; printf "$3"'
+        fake(folder, monkeypatch, body)
+
+    def read(self, name: str) -> None:
+        """Starts a thread that asks for the child ``name``."""
+        os.mkfifo(self.folder / f"{name}.gate")
+
+        def ask() -> None:
+            try:
+                self.ends[name] = run_child(name, [], b"", ChildLimits(2**31, 60.0, 1000))
+            except Exception as end:
+                self.ends[name] = end
+
+        self.readers[name] = threading.Thread(target=ask, daemon=True)
+        self.readers[name].start()
+
+    def started(self, name: str) -> bool:
+        return (self.folder / f"{name}.started").exists()
+
+    def release(self, name: str) -> bytes | Exception:
+        """Lets the child ``name`` answer; what its reader got."""
+        with (self.folder / f"{name}.gate").open("w"):  # opens once the child reads it
+            pass
+        return self.end(name)
+
+    def end(self, name: str) -> bytes | Exception:
+        self.readers[name].join(20)
+        return self.ends[name]
+
+
+def until(true: Callable[[], bool]) -> None:
+    deadline = time.monotonic() + 20
+    while not true():
+        assert time.monotonic() < deadline, "it did not come true"
+        time.sleep(0.01)  # sleep: between two looks
+
+
+@pytest.fixture
+def gated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Gated]:
+    yield Gated(tmp_path, monkeypatch)
+    end_children(10.0)
+
+
+def test_no_more_children_run_at_once_than_are_allowed_and_the_rest_take_turns(
+    gated: Gated,
+) -> None:
+    """#655: each child may take 4 GiB, so what a project folder asks for at once is bounded.
+    The turns go in the order they were asked for."""
+    allow_children(2)
+    for place, name in enumerate(("a", "b", "c", "d")):
+        gated.read(name)
+        if place < 2:
+            until(lambda: gated.started(name))  # noqa: B023
+        else:
+            until(lambda: len(bounded_child._line) == place - 1)  # noqa: B023
+    assert len(bounded_child._running) == 2
+    assert gated.release("b") == b"b"
+    until(lambda: gated.started("c"))
+    assert not gated.started("d") and len(bounded_child._line) == 1
+    assert gated.release("a") == b"a"
+    until(lambda: gated.started("d"))
+    assert [gated.release("d"), gated.release("c")] == [b"d", b"c"]
+    assert not bounded_child._running and not bounded_child._line
+
+
+def test_a_read_whose_turn_does_not_come_is_child_failed(
+    gated: Gated, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    allow_children(1)
+    gated.read("a")
+    until(lambda: gated.started("a"))
+    monkeypatch.setattr(bounded_child, "TURN_WAIT_S", 0.01)
+    with pytest.raises(ChildFailed) as caught:
+        run_child("late", [], b"", LIMITS)
+    assert caught.value.reason == "busy"
+    assert not gated.started("late") and not bounded_child._line
+    assert gated.release("a") == b"a"
+
+
+def test_a_read_past_the_longest_line_is_refused_at_once(
+    gated: Gated, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each read that waits holds one of the threads that serve requests."""
+    allow_children(1)
+    monkeypatch.setattr(bounded_child, "MOST_WAITING", 1)
+    for name in ("a", "b"):
+        gated.read(name)
+        until(lambda: gated.started("a"))
+    until(lambda: len(bounded_child._line) == 1)
+    with pytest.raises(ChildFailed) as caught:
+        run_child("late", [], b"", LIMITS)
+    assert caught.value.reason == "busy"
+    assert [gated.release("a"), gated.release("b")] == [b"a", b"b"]
+
+
+def test_a_stop_lets_go_of_the_reads_that_wait(gated: Gated) -> None:
+    """Even where another service in this process allows children again at once."""
+    allow_children(1)
+    gated.read("a")
+    until(lambda: gated.started("a"))
+    for place, name in enumerate(("b", "c"), start=1):
+        gated.read(name)
+        until(lambda: len(bounded_child._line) == place)  # noqa: B023
+    assert end_children(10.0)
+    allow_children()
+    for name in ("b", "c"):
+        assert isinstance(gated.end(name), ChildrenEnded)
+        assert not gated.started(name)
+    assert isinstance(gated.end("a"), ChildrenEnded | ChildFailed)
+
+
+@pytest.mark.parametrize("end", ["exit", "time", "start", "answer", "thread"])
+def test_every_end_of_a_child_gives_its_turn_to_the_next(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, end: str
+) -> None:
+    allow_children(1)
+    monkeypatch.setattr(bounded_child, "TURN_WAIT_S", 0.0)
+    bodies = {"exit": "exit 3", "time": "sleep 30", "answer": "head -c 5000 /dev/zero"}
+    started: list[subprocess.Popen[bytes]] = []
+    with monkeypatch.context() as patched:
+        fake(tmp_path, patched, bodies.get(end, "sleep 30"))
+        if end == "start":
+            patched.setattr(sys, "executable", "/nonexistent/python")
+        if end == "thread":  # the machine has no thread left to read the child's answer
+
+            def no_thread(_self: threading.Thread) -> None:
+                started.extend(bounded_child._running)
+                raise RuntimeError("can't start new thread")
+
+            patched.setattr(threading.Thread, "start", no_thread)
+        with pytest.raises(RuntimeError if end == "thread" else ChildFailed):
+            run_child("any", [], b"", ChildLimits(2**31, 0.5 if end == "time" else 20.0, 1000))
+    assert all(child.returncode is not None for child in started)
+    assert len(started) == (end == "thread")
+    fake(tmp_path, monkeypatch, "printf 'answer'")
+    assert run_child("any", [], b"", LIMITS) == b"answer"
+
+
+@pytest.mark.parametrize(
+    ("gib", "count"),
+    [(None, 1), (2, 1), (7.7, 1), (12, 1), (15.5, 2), (23.4, 3), (31.2, 4), (512, MOST_CHILDREN)],
+)
+def test_the_children_at_once_follow_the_machine_s_memory(gib: float | None, count: int) -> None:
+    """At most half of it for children of 4 GiB, and always one."""
+    memory = None if gib is None else int(gib * 2**30)
+    assert children_for(memory, 4 * 2**30) == count

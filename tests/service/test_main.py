@@ -28,17 +28,19 @@ import pyarrow.parquet as pq
 import pytest
 import uvicorn
 
+from ithax.model import bounded_child
 from ithax.model.bounded_child import (
     ChildFailed,
     ChildLimits,
     ChildrenEnded,
     allow_children,
+    children_for,
     run_child,
 )
 from ithax.runs.manifest import read_manifest
 from ithax.service.config import ServiceConfig, default_ui_dir
 from ithax.service.discovery import SERVICE_FILE, ServiceInfo, read_service_file
-from ithax.service.hardware import SETTINGS_FILE
+from ithax.service.hardware import SETTINGS_FILE, physical_memory
 from ithax.service.main import (
     CHILDREN_WAIT_S,
     DUMP_AFTER_S,
@@ -677,6 +679,8 @@ def test_a_service_allows_children_while_it_serves_and_none_after(folders: list[
         service = Started([*folders, "--idle-minutes", "0.05"])
         wait_for(lambda: "Ithax service on" in service.output.getvalue())  # noqa: B023
         assert started()
+        # As many at once as the machine's memory takes (#655).
+        assert bounded_child._allowed.most == children_for(physical_memory(), 4 * 2**30)
         service.thread.join(30)
         assert service.status == [0]
         assert not started()

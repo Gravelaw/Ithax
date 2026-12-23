@@ -19,8 +19,8 @@ import pytest
 from fastapi import FastAPI
 from starlette.testclient import TestClient
 
+from ithax.model import bounded_child, data_files
 from ithax.model import data as data_module
-from ithax.model import data_files
 from ithax.model.data import INDEX_FILE
 from ithax.model.data_files import FailedReader
 from ithax.runs.manifest import read_manifest
@@ -204,6 +204,17 @@ def test_an_uploaded_parquet_file_is_listed_and_fitted(client: TestClient) -> No
         content_type="application/octet-stream",
     )
     refusal(refused, 400, "E184", "/sheet")
+
+
+def test_a_file_whose_turn_to_be_read_does_not_come_is_e189(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#655: as many files as may be read at once are, and this one waited its time."""
+    pid = project(client)
+    monkeypatch.setattr(bounded_child._allowed, "most", 0)
+    monkeypatch.setattr(bounded_child, "TURN_WAIT_S", 0.0)
+    body = refusal(upload(client, pid, "a.parquet", b"PAR1 any PAR1"), 400, "E189", "/file")
+    assert "other files" in json.dumps(body)
 
 
 def test_a_parquet_file_that_cannot_be_read_is_e189(client: TestClient) -> None:
