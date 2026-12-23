@@ -493,6 +493,8 @@ class _HostRun:
 class RemoteRun(LocalRun):
     """A run whose ``run`` step goes to the remote host; otherwise a ``LocalRun``."""
 
+    _runs_here = False
+
     def __init__(self, remote: RemoteTarget, workers: int, local: LocalRunArguments) -> None:
         self._remote = remote
         self._workers = workers
@@ -564,6 +566,7 @@ class RemoteRun(LocalRun):
             if line is None:
                 return issue, exceeded
             issue = self._read_line(line) or issue
+            self._read_relay()
             clock = time.monotonic()
             if exceeded is None and stopped_at is None:
                 elapsed = clock - self._started_at
@@ -590,7 +593,7 @@ class RemoteRun(LocalRun):
         if data.get("type") == "progress":
             fraction, message = real_in(data.get("fraction"), 0.0, 1.0), data.get("message")
             if fraction is not None and isinstance(message, str):  # the review of #481
-                (self._on_report or self._record_progress)(fraction, message)
+                self._report_progress(fraction, message)
             return None
         issue = data.get("issue")
         return issue if data.get("type") == "issue" and isinstance(issue, dict) else None

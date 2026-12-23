@@ -9,22 +9,25 @@ It imports no engine: every process of a test's "host" imports this module, and 
 takes longer to import than the rest of the process to start (#574). An adapter built on an
 engine is in a module of its own (``highs_adapters.py``).
 
-Each method records where it ran: the parent instance keeps ``calls`` (method name and
-process id); ``run``, which runs in the worker process, writes ``run.json`` in its
-workdir instead, since the worker's instance is a different object.
+Each method records where it ran: an instance keeps ``calls`` (method name and process id).
+The worker's instance is a different object than the test's, so ``run`` writes ``run.json``
+in its workdir too, and ``PidAdapter`` a file for each of ``translate`` and ``collect``.
 """
 
 from __future__ import annotations
 
+import gc
 import json
 import math
 import os
 import signal
+import struct
 import subprocess
 import sys
 import threading
 import time
 from collections.abc import Callable
+from multiprocessing.connection import Connection
 from pathlib import Path
 
 import pyarrow as pa
@@ -172,15 +175,86 @@ class CrashingAdapter(DummyAdapter):
         os._exit(7)
 
 
+#: What a step of a ``StepWaitingAdapter`` writes in its workdir when it has begun, and what
+#: a test writes there to let it go on.
+STEP_RECORD = "step-{}.json"
+GO_ON = "go_on"
+
+
+class PidAdapter(DummyAdapter):
+    """Records the process each of ``translate`` and ``collect`` runs in, in its workdir: the
+    worker's instance is another object than the test's."""
+
+    def translate(self, model: Model, experiment_id: str | None, workdir: Path) -> None:
+        super().translate(model, experiment_id, workdir)
+        self.began("translate", workdir)
+
+    def collect(self, workdir: Path) -> Results:
+        self.began("collect", workdir)
+        return super().collect(workdir)
+
+    def began(self, step: str, workdir: Path) -> None:
+        record = workdir / STEP_RECORD.format(step)
+        assert not record.exists(), f"{step} was called twice"
+        atomic_write(record, json.dumps(os.getpid()).encode("utf-8"))
+
+
+class TranslateWaitingAdapter(PidAdapter):
+    """Waits in ``translate`` until the test writes ``GO_ON`` in the workdir (at most 30 s)."""
+
+    waits_in = "translate"
+
+    def began(self, step: str, workdir: Path) -> None:
+        super().began(step, workdir)
+        deadline = time.monotonic() + 30
+        while step == self.waits_in and not (workdir / GO_ON).exists():
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+
+
+class CollectWaitingAdapter(TranslateWaitingAdapter):
+    """Waits in ``collect`` instead."""
+
+    waits_in = "collect"
+
+
+class CollectAbortingAdapter(DummyAdapter):
+    """``collect`` ends its process as a decoder's abort in C++ does (#565)."""
+
+    def collect(self, workdir: Path) -> Results:
+        os.abort()
+
+
+class CutMessageAdapter(PidAdapter):
+    """In ``collect``, writes the first bytes of a message to the service and hangs."""
+
+    cut = b""
+
+    def collect(self, workdir: Path) -> Results:
+        [pipe] = [item for item in gc.get_objects() if isinstance(item, Connection)]
+        os.write(pipe.fileno(), self.cut)
+        self.began("collect", workdir)
+        time.sleep(60)  # sleep: simulated work that hangs until stopped
+        return super().collect(workdir)
+
+
+class CutHeaderAdapter(CutMessageAdapter):
+    cut = b"\0\0"
+
+
+class CutBodyAdapter(CutMessageAdapter):
+    cut = struct.pack("!i", 1000) + b"{"
+
+
 class TranslateFailingAdapter(DummyAdapter):
-    """``translate`` raises, in the process that drives the run."""
+    """``translate`` raises."""
 
     def translate(self, model: Model, experiment_id: str | None, workdir: Path) -> None:
         raise OSError("translate detail 815")
 
 
 class CollectFailingAdapter(DummyAdapter):
-    """``collect`` raises, in the process that drives the run."""
+    """``collect`` raises."""
 
     def collect(self, workdir: Path) -> Results:
         raise KeyError("collect detail 42")
@@ -378,6 +452,50 @@ class SearchAdapter(DummyAdapter):
                 }
             )
         return Results(tables=tables, warnings=[])
+
+
+class SearchTranslateWaitingAdapter(TranslateWaitingAdapter, SearchAdapter):
+    """Records each candidate's processes as ``PidAdapter`` and waits in its ``translate``."""
+
+
+class SearchCollectWaitingAdapter(CollectWaitingAdapter, SearchAdapter):
+    """The same, waiting in ``collect``."""
+
+
+class SearchPidAdapter(PidAdapter, SearchAdapter):
+    """Records the processes each candidate's ``translate`` and ``collect`` run in."""
+
+
+class _NoTables(dict[str, pa.Table]):
+    def get(self, *_: object) -> pa.Table:
+        raise RuntimeError("search detail 77")
+
+
+class SearchBreakingAdapter(SearchAdapter):
+    """``collect`` returns tables that raise when the search itself reads them."""
+
+    def collect(self, workdir: Path) -> Results:
+        return Results(tables=_NoTables(), warnings=[])
+
+
+class SearchCollectAbortingAdapter(SearchAdapter):
+    """``collect`` ends its process at the second candidate, as a decoder's abort does."""
+
+    def collect(self, workdir: Path) -> Results:
+        if workdir.name == "search-001":
+            os.abort()
+        return super().collect(workdir)
+
+
+class SearchCollectStubbornAdapter(SearchPidAdapter):
+    """``collect`` ignores cancel and SIGTERM and, 30 s later, writes in its workdir."""
+
+    def collect(self, workdir: Path) -> Results:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        self.began("collect", workdir)
+        time.sleep(30)  # sleep: simulated work that hangs until stopped
+        (workdir / "late").touch()
+        return super().collect(workdir)
 
 
 class SearchFailingAdapter(SearchAdapter):

@@ -1,0 +1,166 @@
+"""A whole run in its worker process (spec 1 "Division of labour"; #565).
+
+``translate`` and ``collect`` call an engine's own parser and read what an engine wrote, so
+they never run in the service's process. ``run_main`` is the body of a plain local run's
+worker: ``translate``, ``run``, ``collect``, then the summary and the tables, under the run's
+limits and in its process group, with no process more than ``run`` alone needs.
+
+The worker writes its results into ``HELD_RESULTS`` in the run folder and says it finished.
+The service then moves them into place (``place_results``), unless a cancel came first, in
+the finishing order of spec 1: ``tables/``, whole, then ``summary.json``, then the manifest.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import traceback
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from multiprocessing.connection import Connection
+from multiprocessing.reduction import ForkingPickler
+from pathlib import Path
+from types import MappingProxyType
+from typing import Any
+
+from ithax.engines.adapter import CancelToken, EngineAdapter, Progress, Results, RunIssue
+from ithax.files import sync_folder
+from ithax.model.issues import Issue
+from ithax.model.model import Model
+from ithax.runs.channel import receive_task, send
+from ithax.runs.groups import lead_group
+from ithax.runs.reports import Report
+from ithax.runs.summary import build_summary
+from ithax.runs.tables import SUMMARY_FILE, TABLES_FOLDER, write_summary, write_tables
+from ithax.runs.worker import WatchedToken, parent_alive, release_interrupts
+
+__all__ = [
+    "HELD_RESULTS",
+    "RunTask",
+    "child_steps",
+    "discard_results",
+    "hold_results",
+    "place_results",
+    "run_main",
+]
+
+#: The folder in the run folder where the worker leaves its results.
+HELD_RESULTS = ".results"
+
+
+def _read_only(items: dict[Any, Any]) -> Mapping[Any, Any]:
+    return MappingProxyType(items)
+
+
+def _reduced(view: Mapping[Any, Any]) -> tuple[Callable[..., Any], tuple[dict[Any, Any]]]:
+    return _read_only, (dict(view),)
+
+
+# A model's read-only mappings, on the way to a child only: Python pickles none itself.
+ForkingPickler.register(MappingProxyType, _reduced)
+
+
+@dataclass(frozen=True)
+class RunTask:
+    """What a run's worker is given: the adapter's class, the model as the run made it (its
+    ``data`` columns read), the experiment, the warnings the summary starts with, the run
+    folder, the adapter's workdir and its number of processes."""
+
+    adapter_class: Callable[[], EngineAdapter]
+    model: Model
+    experiment_id: str | None
+    warnings: tuple[Issue, ...]
+    folder: Path
+    workdir: Path
+    workers: int
+
+
+#: What a child does with its task: the steps of a run, and the report of how they ended.
+Steps = Callable[[RunTask, CancelToken, Connection], Report]
+
+
+def run_main(cancel: CancelToken, connection: Connection) -> None:
+    """The spawned worker's body: every step of the run (``child_steps``)."""
+    child_steps(_run, cancel, connection)
+
+
+def child_steps(steps: Steps, cancel: CancelToken, connection: Connection) -> None:
+    """The body of a child that is given a ``RunTask``; as ``ithax.runs.worker.child_main``, it
+    leads a process group (#316), a SIGINT ends it (#459), and it closes ``connection``. The
+    task comes through ``connection``: starting a process waits until the process has read its
+    arguments, which are therefore few and small, and reading the task imports the adapter's
+    engine."""
+    lead_group()
+    release_interrupts()
+    try:
+        try:
+            task: RunTask = receive_task(connection)
+        except Exception:
+            send(connection, Report("error", text=traceback.format_exc(), step="reading the task"))
+            return
+        _run_task(steps, task, WatchedToken(cancel, parent_alive), connection)
+    finally:
+        connection.close()
+
+
+def _run_task(steps: Steps, task: RunTask, token: CancelToken, connection: Connection) -> None:
+    """The run, and its end reported. Results nobody will put in place are removed: after a
+    cancel, or when the service has ended, which the token and a failed ``send`` both say."""
+    try:
+        send(connection, steps(task, token, connection))
+    except OSError:
+        discard_results(task.folder)
+        raise
+    if token.is_set():
+        discard_results(task.folder)
+
+
+def _run(task: RunTask, token: CancelToken, connection: Connection) -> Report:
+    """Every step in turn, none after a cancel; how it ended."""
+
+    def report(progress: Progress) -> None:
+        send(connection, Report("progress", progress.fraction, progress.message))
+
+    step = "translate"
+    try:
+        adapter = task.adapter_class()
+        adapter.translate(task.model, task.experiment_id, task.workdir)
+        if not token.is_set():
+            step = "run"
+            adapter.run(task.workdir, report, token, task.workers)
+        if not token.is_set():
+            step = "collect"
+            results = adapter.collect(task.workdir)
+            summary = build_summary(task.model, task.experiment_id, results, task.warnings)
+            step = "writing the results"
+            if not token.is_set():
+                hold_results(task.folder, results, summary)
+    except RunIssue as stopped:  # the model stopped the run: its own issue (#74)
+        return Report("issue", text=traceback.format_exc(), step=step, issue=stopped.issue)
+    except Exception:
+        return Report("error", text=traceback.format_exc(), step=step)
+    return Report("finished")
+
+
+def hold_results(folder: Path, results: Results, summary: Mapping[str, Any]) -> None:
+    """Writes a run's results into ``HELD_RESULTS``, for the service to put in place."""
+    write_tables(results.tables, folder / HELD_RESULTS)
+    write_summary(summary, folder / HELD_RESULTS)
+
+
+def place_results(folder: Path) -> None:
+    """Moves what the worker left in ``HELD_RESULTS`` into the run folder: ``tables/`` in one
+    rename (a run without tables has none), then ``summary.json``, both flushed to disk."""
+    held = folder / HELD_RESULTS
+    if (held / TABLES_FOLDER).is_dir():
+        # Moves of files already written and flushed, not writes.
+        os.replace(held / TABLES_FOLDER, folder / TABLES_FOLDER)  # noqa: TID251
+        sync_folder(folder)
+    os.replace(held / SUMMARY_FILE, folder / SUMMARY_FILE)  # noqa: TID251
+    sync_folder(folder)
+    discard_results(folder)
+
+
+def discard_results(folder: Path) -> None:
+    """Removes ``HELD_RESULTS``, if there is one; what cannot be removed is left there."""
+    shutil.rmtree(folder / HELD_RESULTS, ignore_errors=True)
