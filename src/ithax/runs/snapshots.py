@@ -141,12 +141,13 @@ def read_columns(
         assert column is not None and column.type == "number"  # validated against `data`
         values = read_column(entry, read[0], reference.column)
         if isinstance(values, ColumnProblem):
-            # An encoding or delimiter the index misnames is E189 (#260); any other is
-            # E162: the bytes hashed as imported, so only an edited index or a changed
-            # reader gets here (review of PR #484).
+            # An encoding or delimiter the index misnames is E189 (#260), and so is a reader
+            # that was stopped (#561; spec 1 "Distributions"); any other is E162: the bytes
+            # hashed as imported, so only an edited index or a changed reader gets here
+            # (review of PR #484).
             issues.append(
                 Issue(
-                    code="E189" if values.kind == "options" else "E162",
+                    code="E189" if values.kind in ("options", "stopped") else "E162",
                     component=component_id,
                     path=pointer(*at, "column"),
                     message=f"In {where}, {values.message}",

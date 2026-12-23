@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 import ithax
+from ithax.model.bounded_child import ChildrenEnded
 from ithax.model.issues import Issue, pointer
 from ithax.model.loading.chain import in_member
 from ithax.model.model import ChainLink, Model
@@ -273,6 +274,12 @@ class ChainRun:
         """``execute`` once the chain is ``running``."""
         try:
             return self._members()
+        except ChildrenEnded:
+            # The service's stop ended the child reading a member's data, before the member
+            # was created: the chain is interrupted, whether or not ``interrupt`` reached it
+            # (second review of PR #685).
+            self._interrupted = True
+            return self._stop()
         except Exception:
             # Not a member's error (a member ends on its own) but the chain's, such as a
             # full disk: the chain must still end, or it would stay ``running`` (AKS-112).

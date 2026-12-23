@@ -23,13 +23,24 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import httpx2
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 import uvicorn
 
+from ithax.model.bounded_child import (
+    ChildFailed,
+    ChildLimits,
+    ChildrenEnded,
+    allow_children,
+    run_child,
+)
+from ithax.runs.manifest import read_manifest
 from ithax.service.config import ServiceConfig, default_ui_dir
 from ithax.service.discovery import SERVICE_FILE, ServiceInfo, read_service_file
 from ithax.service.hardware import SETTINGS_FILE
 from ithax.service.main import (
+    CHILDREN_WAIT_S,
     DUMP_AFTER_S,
     GRACEFUL_SHUTDOWN_S,
     LOCAL_ADDRESS,
@@ -39,7 +50,16 @@ from ithax.service.main import (
     main,
     raise_again,
 )
+from processes import kill_quietly, process_alive, process_ended
 from signals import default_sighup
+
+
+@pytest.fixture(autouse=True)
+def children_allowed() -> Iterator[None]:
+    """A service stopped in this process refuses its later decode children (#638): not those
+    of the next test."""
+    yield
+    allow_children()
 
 
 def wait_for(condition: object, timeout_s: float = 20.0) -> None:
@@ -521,6 +541,161 @@ def test_a_request_that_never_ends_does_not_keep_a_stopped_service_alive(tmp_pat
     assert not (config_dir / SERVICE_FILE).exists()
     assert GRACEFUL_SHUTDOWN_S - 1 < took < GRACEFUL_SHUTDOWN_S + 15
     assert "timeout graceful shutdown exceeded" in stderr
+
+
+DECODING_SERVICE = Path(__file__).resolve().parent / "decoding_service.py"
+CHAIN = Path(__file__).resolve().parents[1] / "compat/models/0.18/chain_of_two_cafes.json"
+
+
+class Decoding:
+    """``decoding_service.py`` as a process, with a client of it. ``hang`` makes its later
+    decode children never answer, and ``stop`` stops it while one runs."""
+
+    def __init__(self, tmp_path: Path) -> None:
+        self.config_dir, self.marker = tmp_path / "config", tmp_path / "child"
+        folders = ["--config-dir", str(self.config_dir), "--data-dir", str(tmp_path / "data")]
+        self.process = subprocess.Popen(
+            [sys.executable, str(DECODING_SERVICE), *folders],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env={**os.environ, "ITHAX_TEST_CHILD_MARKER": str(self.marker)},
+        )
+        self.children: list[int] = []
+
+    def connect(self) -> httpx2.Client:
+        wait_for(lambda: self._info() is not None or self.process.poll() is not None)
+        info = self._info()
+        assert info is not None, self.process.communicate()
+        return httpx2.Client(
+            base_url=f"http://{LOCAL_ADDRESS}:{info.port}/v1",
+            headers={"Authorization": f"Bearer {info.token}"},
+            trust_env=False,
+            timeout=60,
+        )
+
+    def _info(self) -> ServiceInfo | None:
+        return read_service_file(self.config_dir)
+
+    def hang(self) -> None:
+        self.marker.with_name(self.marker.name + ".hang").touch()
+
+    def stop(self, signals: int) -> float:
+        """Sends ``signals`` SIGTERM once a child hangs; the seconds the stop took. The
+        service has ended by the signal, its file and the child's processes are gone."""
+        wait_for(self.marker.exists)
+        self.children = [int(pid) for pid in self.marker.read_text(encoding="utf-8").split()]
+        assert len(self.children) == 2 and all(process_alive(pid) for pid in self.children)
+        started = time.monotonic()
+        for _ in range(signals):
+            self.process.send_signal(signal.SIGTERM)
+            time.sleep(0.2)  # sleep: two signals sent at once are delivered as one
+        self.process.communicate(timeout=60)
+        took = time.monotonic() - started
+        wait_for(lambda: all(process_ended(pid) for pid in self.children), 5.0)
+        assert self.process.returncode == -signal.SIGTERM
+        assert self._info() is None
+        return took
+
+    def clean_up(self) -> None:
+        if self.process.poll() is None:  # pragma: no cover - only when the test fails
+            self.process.kill()
+        for pid in self.children:
+            kill_quietly(pid, signal.SIGKILL)
+
+
+@pytest.fixture
+def decoding(tmp_path: Path) -> Iterator[Decoding]:
+    service = Decoding(tmp_path)
+    yield service
+    service.clean_up()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the child is a shell script")
+@pytest.mark.parametrize("signals", [1, 2])
+def test_a_stopped_service_leaves_no_decode_child(decoding: Decoding, signals: int) -> None:
+    """Spec 3 "Acceptance tests" (#638): the service's own stop ends the child reading an
+    upload, and what the child started, without the parent-death signal. A second signal makes
+    uvicorn skip the application's own shutdown; the children are ended all the same."""
+    client = decoding.connect()
+    made = client.post("/projects", json={"name": "P"})
+    assert made.status_code == 200, made.text
+    decoding.hang()
+
+    def upload() -> None:
+        files = {"file": ("a.parquet", b"PAR1 any PAR1")}
+        with contextlib.closing(client), contextlib.suppress(httpx2.HTTPError):  # it stops
+            client.post(f"/projects/{made.json()['id']}/data", files=files)
+
+    sender = threading.Thread(target=upload, daemon=True)
+    sender.start()
+    decoding.stop(signals)
+    sender.join(10)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the child is a shell script")
+@pytest.mark.parametrize("signals", [1, 2])
+def test_a_stop_while_a_chain_s_member_reads_its_data_is_not_held_up(
+    decoding: Decoding, tmp_path: Path, signals: int
+) -> None:
+    """#687: the stop waited up to 30 s for the read before it ended the child. The chain is
+    interrupted (E191), and its file is not called a bad one (second review of PR #685)."""
+    chain = json.loads(CHAIN.read_text("utf-8"))
+    chain["models"][0]["model"]["components"][1]["params"]["service"] = {
+        "dist": "empirical",
+        "data": {"file": "times.parquet", "column": "minutes"},
+    }
+    table = io.BytesIO()
+    pq.write_table(pa.table({"minutes": [1.0, 2.0, 1.5]}), table)
+    with decoding.connect() as client:
+        pid = client.post("/projects", json={"name": "P"}).json()["id"]
+        files = {"file": ("times.parquet", table.getvalue())}
+        units = {"units": json.dumps({"minutes": "min"})}
+        sent = client.post(f"/projects/{pid}/data", files=files, data=units)
+        assert sent.status_code == 200, sent.text
+        put = client.put(f"/projects/{pid}/model", content=json.dumps(chain))
+        assert put.status_code == 200, put.text
+        decoding.hang()
+        made = client.post(f"/projects/{pid}/runs", json={})
+        assert made.status_code == 202, made.text
+    assert decoding.stop(signals) < GRACEFUL_SHUTDOWN_S + 10
+    [folder] = tmp_path.glob(f"data/**/runs/{made.json()['run_id']}")
+    manifest = read_manifest(folder)
+    if signals == 2 and manifest["state"] == "running":
+        return  # the process ended first; the next start marks it E191
+    assert (manifest["state"], manifest["error"]["code"]) == ("failed", "E191"), manifest
+
+
+def test_a_service_allows_children_while_it_serves_and_none_after(folders: list[str]) -> None:
+    def started() -> bool:
+        """Whether a child starts: no module of this name, so one that does ends at once."""
+        with pytest.raises((ChildFailed, ChildrenEnded)) as caught:
+            run_child("ithax.no_such_module", [], b"", ChildLimits(2**31, 20.0, 1000))
+        return isinstance(caught.value, ChildFailed)
+
+    for _ in range(2):  # a second service in one process allows them again
+        service = Started([*folders, "--idle-minutes", "0.05"])
+        wait_for(lambda: "Ithax service on" in service.output.getvalue())  # noqa: B023
+        assert started()
+        service.thread.join(30)
+        assert service.status == [0]
+        assert not started()
+
+
+def test_children_that_do_not_end_are_logged_and_do_not_hold_the_stop(
+    folders: list[str], monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    waits: list[float] = []
+
+    def never(wait_s: float) -> bool:
+        waits.append(wait_s)
+        return False
+
+    monkeypatch.setattr("ithax.service.main.end_children", never)
+    assert main([*folders, "--idle-minutes", "0.005"], out=io.StringIO()) == 0
+    # In the application's shutdown, and after it for a stop that skipped it.
+    assert waits == [CHILDREN_WAIT_S] * 2
+    assert "still ending" in caplog.text
 
 
 def test_the_service_bounds_uvicorn_s_graceful_shutdown(
