@@ -30,6 +30,7 @@ from ithax.service.config import ServiceConfig, default_ui_dir
 from ithax.service.discovery import SERVICE_FILE, ServiceInfo, read_service_file
 from ithax.service.hardware import SETTINGS_FILE
 from ithax.service.main import (
+    CHILDREN_WAIT_S,
     DUMP_AFTER_S,
     GRACEFUL_SHUTDOWN_S,
     LOCAL_ADDRESS,
@@ -39,6 +40,7 @@ from ithax.service.main import (
     main,
     raise_again,
 )
+from processes import kill_quietly, process_alive, process_ended
 from signals import default_sighup
 
 
@@ -521,6 +523,78 @@ def test_a_request_that_never_ends_does_not_keep_a_stopped_service_alive(tmp_pat
     assert not (config_dir / SERVICE_FILE).exists()
     assert GRACEFUL_SHUTDOWN_S - 1 < took < GRACEFUL_SHUTDOWN_S + 15
     assert "timeout graceful shutdown exceeded" in stderr
+
+
+DECODING_SERVICE = Path(__file__).resolve().parent / "decoding_service.py"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the child is a shell script")
+@pytest.mark.parametrize("signals", [1, 2])
+def test_a_stopped_service_leaves_no_decode_child(tmp_path: Path, signals: int) -> None:
+    """Spec 3 "Acceptance tests" (#638): the service's own stop ends the child reading an
+    upload, and what the child started, without the parent-death signal. A second signal makes
+    uvicorn skip the application's own shutdown; the children are ended all the same."""
+    config_dir, marker = tmp_path / "config", tmp_path / "child"
+    folders = ["--config-dir", str(config_dir), "--data-dir", str(tmp_path / "data")]
+    process = subprocess.Popen(
+        [sys.executable, str(DECODING_SERVICE), *folders],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env={**os.environ, "ITHAX_TEST_CHILD_MARKER": str(marker)},
+    )
+    children: list[int] = []
+    try:
+        wait_for(lambda: read_service_file(config_dir) is not None or process.poll() is not None)
+        info = read_service_file(config_dir)
+        assert info is not None, process.communicate()
+        client = httpx2.Client(
+            base_url=f"http://{LOCAL_ADDRESS}:{info.port}/v1",
+            headers={"Authorization": f"Bearer {info.token}"},
+            trust_env=False,
+            timeout=60,
+        )
+        made = client.post("/projects", json={"name": "P"})
+        assert made.status_code == 200, made.text
+
+        def upload() -> None:
+            files = {"file": ("a.parquet", b"PAR1 any PAR1")}
+            with contextlib.closing(client), contextlib.suppress(httpx2.HTTPError):  # it stops
+                client.post(f"/projects/{made.json()['id']}/data", files=files)
+
+        sender = threading.Thread(target=upload, daemon=True)
+        sender.start()
+        wait_for(marker.exists)
+        children = [int(pid) for pid in marker.read_text(encoding="utf-8").split()]
+        assert len(children) == 2 and all(process_alive(pid) for pid in children)
+        for _ in range(signals):
+            process.send_signal(signal.SIGTERM)
+            time.sleep(0.2)  # sleep: two signals sent at once are delivered as one
+        process.communicate(timeout=GRACEFUL_SHUTDOWN_S + 25)
+        wait_for(lambda: all(process_ended(pid) for pid in children), 5.0)
+        sender.join(10)
+    finally:
+        if process.poll() is None:  # pragma: no cover - only when the test fails
+            process.kill()
+        for pid in children:
+            kill_quietly(pid, signal.SIGKILL)
+    assert process.returncode == -signal.SIGTERM
+    assert not (config_dir / SERVICE_FILE).exists()
+
+
+def test_children_that_do_not_end_are_logged_and_do_not_hold_the_stop(
+    folders: list[str], monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    waits: list[float] = []
+
+    def never(wait_s: float) -> bool:
+        waits.append(wait_s)
+        return False
+
+    monkeypatch.setattr("ithax.service.main.end_children", never)
+    assert main([*folders, "--idle-minutes", "0.005"], out=io.StringIO()) == 0
+    assert waits == [CHILDREN_WAIT_S]
+    assert "still ending" in caplog.text
 
 
 def test_the_service_bounds_uvicorn_s_graceful_shutdown(
