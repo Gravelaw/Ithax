@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 import ithax
+from ithax.model.bounded_child import ChildrenEnded
 from ithax.model.issues import Issue, pointer
 from ithax.model.loading.chain import in_member
 from ithax.model.model import ChainLink, Model
@@ -48,6 +49,7 @@ from ithax.runs.manifest import (
     result_record,
     utc_text,
 )
+from ithax.runs.run_log import RunLog
 from ithax.runs.states import FINAL_STATES, JobState, check_move
 from ithax.runs.tables import SUMMARY_FILE
 from ithax.runs.targets import RunRefused
@@ -58,7 +60,6 @@ __all__ = ["CHAIN_ENGINE", "ChainRun", "ChainTarget", "MemberRun", "member_docum
 #: The engine name a chain run's manifest records: no adapter runs it.
 CHAIN_ENGINE = "chain"
 _MODEL_FILE = "model.json"
-_LOG_FILE = "log.txt"
 
 
 class MemberRun(Protocol):
@@ -273,6 +274,12 @@ class ChainRun:
         """``execute`` once the chain is ``running``."""
         try:
             return self._members()
+        except ChildrenEnded:
+            # The service's stop ended the child reading a member's data, before the member
+            # was created: the chain is interrupted, whether or not ``interrupt`` reached it
+            # (second review of PR #685).
+            self._interrupted = True
+            return self._stop()
         except Exception:
             # Not a member's error (a member ends on its own) but the chain's, such as a
             # full disk: the chain must still end, or it would stay ``running`` (AKS-112).
@@ -283,8 +290,7 @@ class ChainRun:
                 current, self._current = self._current, None
             if current is not None:
                 current.cancel()  # created but not yet run: it ends ``cancelled``
-            with (self.folder / _LOG_FILE).open("a", encoding="utf-8") as stream:
-                stream.write(f"{utc_text(self._now())} the chain run raised:\n{details}")
+            RunLog(self.folder).write(self._now(), f"the chain run raised:\n{details}")
             return self._fail(_chain_error())
 
     def _members(self) -> JobState:

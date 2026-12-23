@@ -8,8 +8,13 @@ does not allow for the process having gone.
 """
 
 import contextlib
+import errno
 import os
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
+
+import pytest
 
 
 def process_ended(pid: int) -> bool:
@@ -47,3 +52,20 @@ def processes_naming(text: str, *also: str) -> list[int]:
         if all(part.encode() in command for part in (text, *also)) and state != "Z":
             found.append(int(entry.name))
     return found
+
+
+def unreadable_processes(
+    monkeypatch: pytest.MonkeyPatch,
+    code: int = errno.EMFILE,
+    now: Callable[[], bool] = lambda: True,
+) -> None:
+    """While ``now()``, reading any file of a process in ``/proc`` fails with ``code`` (no
+    descriptor left, unless given); listing ``/proc`` still works."""
+    original = Path.read_text
+
+    def read_text(path: Path, *arguments: Any, **options: Any) -> str:
+        if path.parts[1:2] == ("proc",) and now():
+            raise OSError(code, os.strerror(code))
+        return original(path, *arguments, **options)
+
+    monkeypatch.setattr(Path, "read_text", read_text)

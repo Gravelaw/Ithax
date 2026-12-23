@@ -36,7 +36,10 @@ left half done). This test finds a call of a reader in ``ithax.service`` outside
 import ast
 import re
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
+
+import pytest
 
 import ithax
 
@@ -1891,3 +1894,94 @@ def test_pipe_calls_finds_each_form() -> None:
     ):
         assert pipe_calls(f"x = 1\n{call}\n") == [2], call
     assert pipe_calls("send(connection, report)\nlink.give(task)\nlink.take(0.1)\n") == []
+
+
+# A process that cannot be read has not ended, unless the error says so (three findings of
+# the class "a process left behind" in #686, rule 8). ``ithax.runs.proc`` holds every read of
+# ``/proc``; asking a group or a process by signal 0 is ``ithax.runs.groups``' fallback.
+# A line for a run's ``log.txt`` never decides the run: ``ithax.runs.run_log`` writes them all.
+PROC_READER = "runs/proc.py"
+SIGNAL_ZERO = "runs/groups.py"
+RUN_LOG = "runs/run_log.py"
+PROC_FILES = {"stat", "statm", "status", "cmdline"}
+
+
+def _documentation(tree: ast.Module) -> set[int]:
+    """The ids of the strings of ``tree`` that stand alone: docstrings."""
+    return {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)}
+
+
+def process_reads(source: str) -> list[int]:
+    """The lines of ``source`` that name ``/proc``, join a path with a file of a process in
+    it, or import ``psutil``."""
+    tree = ast.parse(source)
+    documentation = _documentation(tree)
+    found: list[int] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if re.match(r"/proc(/|$)", node.value) and id(node) not in documentation:
+                found.append(node.lineno)
+        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+            if isinstance(node.right, ast.Constant) and node.right.value in PROC_FILES:
+                found.append(node.lineno)
+        elif isinstance(node, ast.Import | ast.ImportFrom):
+            names = [getattr(node, "module", None), *(alias.name for alias in node.names)]
+            if "psutil" in names:
+                found.append(node.lineno)
+    return sorted(found)
+
+
+def signal_zero_calls(source: str) -> list[int]:
+    """The lines of ``source`` that ask whether a process or a group is there by signal 0."""
+    return sorted(
+        node.lineno
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Call)
+        and _called(node) in ("kill", "killpg")
+        and any(isinstance(given, ast.Constant) and given.value == 0 for given in node.args[1:])
+    )
+
+
+def run_log_names(source: str) -> list[int]:
+    """The lines of ``source`` that name ``log.txt`` as a file, not within a longer text."""
+    return sorted(
+        node.lineno
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Constant) and node.value == "log.txt"
+    )
+
+
+@pytest.mark.parametrize(
+    ("find", "helper"),
+    [(process_reads, PROC_READER), (signal_zero_calls, SIGNAL_ZERO), (run_log_names, RUN_LOG)],
+    ids=["/proc", "signal 0", "log.txt"],
+)
+def test_one_module_reads_processes_and_one_writes_a_run_s_log(
+    find: Callable[[str], list[int]], helper: str
+) -> None:
+    found = {
+        path.relative_to(SRC).as_posix(): lines
+        for path in sorted(SRC.rglob("*.py"))
+        if (lines := find(path.read_text(encoding="utf-8")))
+    }
+    assert found.pop(helper)  # it still finds what the helper does
+    assert not found, f"use ithax.{helper.removesuffix('.py').replace('/', '.')}: {found}"
+
+
+def test_the_process_and_log_checks_find_each_form() -> None:
+    for read in (
+        'Path("/proc").iterdir()',
+        'Path(f"/proc/{pid}/statm").read_text()',
+        'open("/proc/self/status")',
+        '(proc / str(pid) / "stat").read_text()',
+        "import psutil",
+        "from psutil import pid_exists",
+    ):
+        assert process_reads(f"x = 1\n{read}\n")[:1] == [2], read
+    assert (
+        process_reads('"""Read from ``/proc``."""\npath.stat()\nlog("/process", status="status")\n')
+        == []
+    )
+    assert signal_zero_calls("os.kill(pid, 0)\nos.killpg(group, 0)\nos.kill(0, 9)\n") == [1, 2]
+    assert run_log_names('(folder / "log.txt").open("a")\nLOG = "log.txt"\n') == [1, 2]
+    assert run_log_names('hint = "The details are in log.txt."\n') == []

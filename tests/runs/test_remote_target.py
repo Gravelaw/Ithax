@@ -17,13 +17,13 @@ from typing import Any
 import dummy_adapters
 import pytest
 from dummy_adapters import STEP_RECORD, DummyAdapter, IssueAdapter, PidAdapter, SlowAdapter
-from test_local_target import coffee_shop, file_bytes, log_text, wait_for
+from test_local_target import cancel_at, coffee_shop, file_bytes, log_text, wait_for
 
 import ithax
 from ithax.engines.adapter import EngineAdapter
 from ithax.files import atomic_write
 from ithax.model.issues import Issue
-from ithax.runs import remote
+from ithax.runs import remote, targets
 from ithax.runs.limits import Limits
 from ithax.runs.remote import RemoteHost, RemoteRun, RemoteTarget, Ssh, host_problem
 from ithax.runs.remote_host import MAX_WORKERS
@@ -697,6 +697,103 @@ def test_a_driver_lost_in_any_phase_of_the_host_s_run_ends_the_run(
     assert process_ended(int(found_pid[1]))
     assert nothing_left(str(tmp_path / "host" / run.run_id))
     assert no_threads_left()
+
+
+def test_a_cancel_after_ssh_has_ended_does_not_hide_the_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A CI failure of the test above (job 158892836091): the cancel came between the line
+    "remote worker ended" and the reading of what that end meant."""
+    run = remote_target(tmp_path, DummyAdapter(), "dropping").create(remote_document(), "base")
+    cancel_at(monkeypatch, run, "remote worker ended")
+    assert run.execute() == "failed"
+    assert manifest(run)["error"]["code"] == "E190"
+
+
+def _stalled_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase: str
+) -> tuple[LocalTarget, RemoteRun, threading.Thread, str]:
+    """A remote run whose host has stalled in ``phase``: its target, the run, the thread that
+    executes it and the name each ssh's proxy carries."""
+    destination, _, stalled = PHASES[phase]
+    monkeypatch.setattr(remote, "REMOVE_WHEN_STOPPED_S", 1.0)
+    proxy = f"ithax-test-proxy-{os.getpid()}-{tmp_path.name}"
+    monkeypatch.setenv("ITHAX_TEST_PROXY", proxy)
+    monkeypatch.setenv("ITHAX_TEST_HOLDER", f"ithax-test-holder-{os.getpid()}-{tmp_path.name}")
+    target = remote_target(tmp_path, DummyAdapter(), destination, kill_grace_s=0.5)
+    target.cancel_grace_s = 0.5
+    run = target.create(remote_document(), "base")
+    assert isinstance(run, RemoteRun)
+    ending = threading.Thread(target=run.execute)
+    ending.start()
+    wait_for(lambda: stalled in log_text(run) and processes_naming(proxy))
+    return target, run, ending, proxy
+
+
+def _assert_nothing_outlives(tmp_path: Path, run: RemoteRun, proxy: str) -> None:
+    """The run has ended: no ssh, proxy, reader, host process or lock is left. What the
+    stand-in host leaves holding ssh's output is ended here (``fake_ssh.py``)."""
+    left = processes_naming(str(tmp_path / "host" / run.run_id), "fake_ssh.py")
+    gone = gone_within(proxy, PROXY_ENDS_WITHIN_S)
+    for pid in (
+        *left,
+        *processes_naming(proxy),
+        *processes_naming(os.environ["ITHAX_TEST_HOLDER"]),
+    ):
+        kill_quietly(pid, signal.SIGKILL)
+    assert left == []  # ssh: reaped before the run ended
+    assert gone
+    assert nothing_left(str(tmp_path / "host" / run.run_id))
+    assert no_threads_left()
+    assert not (run.folder / "worker.lock").exists()
+
+
+@pytest.mark.parametrize("phase", ["follow", "download", "remove after a failure"])
+def test_a_look_at_the_driver_that_raises_leaves_no_ssh(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase: str
+) -> None:
+    """Second review of #686: ``/proc`` cannot be read while the host's run is followed, its
+    results are brought back or its folder is removed. The error ends the wait for ssh, and
+    ssh, its proxy and its readers end with it."""
+    _, run, ending, proxy = _stalled_run(tmp_path, monkeypatch, phase)
+    monkeypatch.setattr(targets, "process_tree_memory", _raises)
+    ending.join(30)
+    assert not ending.is_alive()
+    _assert_nothing_outlives(tmp_path, run, proxy)
+    assert manifest(run)["error"]["code"] == "E190"
+
+
+@pytest.mark.skipif(not Path("/dev/full").exists(), reason="needs /dev/full")
+@pytest.mark.parametrize("phase", ["follow", "download", "remove after a failure"])
+def test_a_log_that_cannot_be_written_ends_no_supervision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase: str
+) -> None:
+    """Second review of #686: ``log.txt`` is on a full disk when the driver passes the memory
+    limit. The run ends as it would have, only its log lines are lost."""
+    target, run, ending, proxy = _stalled_run(tmp_path, monkeypatch, phase)
+    log = run.folder / "log.txt"
+    log.rename(run.folder / "log-before.txt")
+    log.symlink_to("/dev/full")
+    target.limits = Limits(memory_bytes=1)
+    ending.join(30)
+    assert not ending.is_alive()
+    _assert_nothing_outlives(tmp_path, run, proxy)
+    already = phase == "remove after a failure"
+    assert manifest(run)["error"]["code"] == ("E190" if already else "E192")
+
+
+@pytest.mark.parametrize("raised", [OSError, KeyboardInterrupt])
+def test_whatever_ends_the_wait_for_ssh_kills_and_reaps_it(raised: type[BaseException]) -> None:
+    def stop() -> str | None:
+        raise raised("looking failed")
+
+    sleeper = [sys.executable, "-c", "import time; time.sleep(30)"]
+    process, _, readers = remote._start(sleeper, remote._collect)
+    with pytest.raises(raised, match="looking failed"):
+        remote._supervise(process, limit_s=20.0, stop=stop)
+    assert process.returncode == -signal.SIGKILL
+    remote._join_all(readers, 5.0)
+    assert not any(reader.is_alive() for reader in readers)
 
 
 #: Room for a loaded machine above a stop's bound: the stand-in ssh is a Python process

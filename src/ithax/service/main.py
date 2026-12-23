@@ -26,6 +26,11 @@ stopped service alive. The first stop signal also arms ``faulthandler``: a servi
 running ``DUMP_AFTER_S`` later writes every thread's traceback to its standard error, which
 the launcher keeps in ``service.log``.
 
+However it stops, once open requests have ended or been cancelled the service ends the decode
+children that still run, each with its session, lets no other start, and waits at most
+``CHILDREN_WAIT_S`` for them (#638): only Linux ends a child with its parent. That comes before
+the wait for its runs, since a chain reads its members' data in such a child (#687).
+
 Options: ``--config-dir`` and ``--data-dir`` replace the per-user folders; ``--ui-dir``
 names the built interface the service serves at ``/v1/ui/`` (default
 ``ithax.service.config.default_ui_dir``); ``--templates-dir`` the template packages it
@@ -38,6 +43,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import faulthandler
+import logging
 import math
 import os
 import signal
@@ -52,6 +58,7 @@ from typing import TextIO
 
 import uvicorn
 
+from ithax.model.bounded_child import allow_children, end_children
 from ithax.runs.lock import RunLock, take_lock
 from ithax.service.app import create_app
 from ithax.service.config import (
@@ -79,6 +86,7 @@ from ithax.service_protocol import (
 )
 
 __all__ = [
+    "CHILDREN_WAIT_S",
     "DUMP_AFTER_S",
     "GRACEFUL_SHUTDOWN_S",
     "LOCAL_ADDRESS",
@@ -98,7 +106,12 @@ GRACEFUL_SHUTDOWN_S = 5
 #: (#158): past the graceful shutdown, and before the 30 s a stopping test waits.
 DUMP_AFTER_S = 20.0
 
+#: How long a stopped service waits for the decode children it ended (#638).
+CHILDREN_WAIT_S = 5.0
+
 _POLL_S = 0.1
+
+_log = logging.getLogger(__name__)
 
 
 class SignalServer(uvicorn.Server):
@@ -261,6 +274,11 @@ def main(
     return 0
 
 
+def _end_children() -> None:
+    if not end_children(CHILDREN_WAIT_S):
+        _log.warning("Decode children were still ending when the service stopped.")
+
+
 def _serve(
     config_dir: Path,
     data_dir: Path,
@@ -272,6 +290,7 @@ def _serve(
     """Bind, write ``service.json``, serve until stopped or idle, remove the file; return
     the signals that stopped the service, if any."""
     servers: list[uvicorn.Server] = []
+    allow_children()  # a service stopped before in this process ended them
 
     def stop() -> None:
         for server in servers:
@@ -289,6 +308,7 @@ def _serve(
             idle_timeout_s=idle_timeout_s,
             idle_check_s=min(10.0, idle_timeout_s / 4),
             on_idle=stop,
+            on_stopping=_end_children,
         )
         server = SignalServer(
             uvicorn.Config(
@@ -308,6 +328,8 @@ def _serve(
         try:
             server.run(sockets=[sock])
         finally:
+            # Again: a second signal skips the application's own shutdown.
+            _end_children()
             remove_service_file(config_dir, info)
             # Stopped: nothing is left to show (#158).
             faulthandler.cancel_dump_traceback_later()

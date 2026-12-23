@@ -129,7 +129,8 @@ class ServiceConfig:
     interface's own, ``http://127.0.0.1:<port>`` and ``http://localhost:<port>`` (AKS-119;
     the desktop shell's is added at M11). ``idle_timeout_s`` is the lifetime's
     idle limit and ``idle_check_s`` how often it is checked; ``on_idle`` is called once
-    when it is reached (``None``: never checked). ``hardware`` is detected when ``None``;
+    when it is reached (``None``: never checked). ``on_stopping`` is called as the
+    application stops, before it waits for its runs (#687). ``hardware`` is detected when ``None``;
     ``adapters`` are the installed adapters when ``None``. ``clock`` measures idle time.
     """
 
@@ -144,6 +145,7 @@ class ServiceConfig:
     idle_timeout_s: float = DEFAULT_IDLE_TIMEOUT_S
     idle_check_s: float = 10.0
     on_idle: Callable[[], None] | None = None
+    on_stopping: Callable[[], None] | None = None
     websocket_auth_timeout_s: float = WEBSOCKET_AUTH_TIMEOUT_S
     hardware: Hardware | None = None
     adapters: Mapping[str, EngineAdapter] | None = None
