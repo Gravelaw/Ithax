@@ -173,8 +173,9 @@ def served_after_restart(tmp_path: Path, run: HeldRun) -> dict[str, Any]:
 # --- a stop signal --------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("number", [signal.SIGTERM, signal.SIGINT], ids=["SIGTERM", "SIGINT"])
-def test_a_service_stopped_by_a_signal_interrupts_its_run(tmp_path: Path, number: int) -> None:
+@pytest.mark.parametrize("name", ["SIGTERM", "SIGINT", "SIGHUP"])
+def test_a_service_stopped_by_a_signal_interrupts_its_run(tmp_path: Path, name: str) -> None:
+    number = getattr(signal, name)  # by name: Windows has no SIGHUP to import (PR #663)
     # Without a run: test_main.py, test_a_service_stopped_by_a_signal_removes_its_file.
     with service(tmp_path) as running:
         run = held_run(running)
@@ -195,17 +196,16 @@ def test_sigterm_sent_twice_still_interrupts_the_run_and_removes_the_file(tmp_pa
     interrupted(run)
 
 
-@pytest.mark.parametrize("number", [signal.SIGHUP, signal.SIGKILL], ids=["SIGHUP", "SIGKILL"])
 def test_a_service_ended_without_cleanup_leaves_a_run_the_next_start_recovers(
-    tmp_path: Path, number: int
+    tmp_path: Path,
 ) -> None:
-    # SIGHUP is not one of the signals uvicorn handles, so it ends the service as SIGKILL
-    # does: service.json and the run's lock are left, and the worker, which watches the
-    # process that started it, ends by itself.
+    # SIGKILL cannot be caught: service.json and the run's lock are left, and the worker,
+    # which watches the process that started it, ends by itself. (SIGHUP was here until
+    # #337 made it stop the service as SIGTERM does.)
     with service(tmp_path) as running:
         run = held_run(running)
-        running.process.send_signal(number)
-        assert running.ended() == -number
+        running.process.send_signal(signal.SIGKILL)
+        assert running.ended() == -signal.SIGKILL
     manifest = left_loadable(run)
     assert manifest["state"] == "running"
     found = served_after_restart(tmp_path, run)

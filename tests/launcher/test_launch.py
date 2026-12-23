@@ -20,15 +20,20 @@ import httpx2
 import pytest
 
 import ithax.launcher.launch as launcher
+from ithax.file_lock import RunLock, is_held, take_lock
 from ithax.launcher.launch import (
     LOG_FILE,
+    MAX_LOG_BYTES,
+    PREVIOUS_LOG_FILE,
     detach_options,
     interface_url,
     main,
+    rotate_log,
     service_command,
     wait_until_ready,
 )
 from ithax.service.discovery import SERVICE_FILE, ServiceInfo, read_service_file, write_service_file
+from ithax.service_protocol import SERVICE_LOCK
 
 
 def stop(info: ServiceInfo, config_dir: Path) -> None:
@@ -190,6 +195,148 @@ def test_a_service_that_fails_to_start_is_reported_with_its_log(
     assert str(log) in run.err.getvalue()
     assert "broken" in log.read_text(encoding="utf-8")
     assert run.out.getvalue() == ""
+
+
+def test_the_log_limit_is_spec_3_s() -> None:
+    assert MAX_LOG_BYTES == 8 * 2**20
+    assert PREVIOUS_LOG_FILE == "service.log.1"
+
+
+def test_a_log_over_the_limit_is_rotated_and_the_earlier_one_replaced(tmp_path: Path) -> None:
+    """Acceptance row (M23h): ``service.log`` over the limit becomes ``service.log.1``,
+    replacing an earlier one, and a new ``service.log`` is started."""
+    log = tmp_path / LOG_FILE
+    log.write_bytes(b"x" * (MAX_LOG_BYTES + 1))
+    (tmp_path / PREVIOUS_LOG_FILE).write_bytes(b"older")
+    rotate_log(log)
+    assert not log.exists()
+    assert (tmp_path / PREVIOUS_LOG_FILE).read_bytes() == b"x" * (MAX_LOG_BYTES + 1)
+
+
+def test_a_log_within_the_limit_or_missing_is_kept(tmp_path: Path) -> None:
+    log = tmp_path / LOG_FILE
+    rotate_log(log)
+    assert not log.exists() and not (tmp_path / PREVIOUS_LOG_FILE).exists()
+    log.write_bytes(b"x" * MAX_LOG_BYTES)
+    rotate_log(log)
+    assert log.stat().st_size == MAX_LOG_BYTES
+    assert not (tmp_path / PREVIOUS_LOG_FILE).exists()
+
+
+def test_a_log_that_cannot_be_rotated_is_appended_to(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Rotation is housekeeping: a failure keeps the old log rather than the service from
+    starting."""
+    log = tmp_path / LOG_FILE
+    log.write_bytes(b"x" * (MAX_LOG_BYTES + 1))
+
+    def refused(*_args: object) -> None:
+        raise PermissionError
+
+    monkeypatch.setattr(os, "replace", refused)
+    rotate_log(log)
+    assert log.stat().st_size == MAX_LOG_BYTES + 1
+
+
+def test_a_held_service_lock_leaves_the_log_in_place(tmp_path: Path) -> None:
+    """Finding 1 of the review of PR #663: a service that is starting, or running without
+    answering, writes to this file, so it is not moved from under it."""
+    log = tmp_path / LOG_FILE
+    log.write_bytes(b"x" * (MAX_LOG_BYTES + 1))
+    lock = take_lock(tmp_path / SERVICE_LOCK)
+    try:
+        rotate_log(log)
+    finally:
+        lock.release()
+    assert log.stat().st_size == MAX_LOG_BYTES + 1
+    assert not (tmp_path / PREVIOUS_LOG_FILE).exists()
+    rotate_log(log)
+    assert not log.exists()
+    assert not is_held(tmp_path / SERVICE_LOCK)  # free again for the service
+
+
+def test_a_second_launcher_rotating_at_the_same_moment_keeps_the_old_log(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Finding 1: the other launcher rotates, and its service writes a first line, between
+    this one's look at the size and its rename; the old log must not be replaced by that."""
+    old = b"x" * (MAX_LOG_BYTES + 1)
+    log = tmp_path / LOG_FILE
+    log.write_bytes(old)
+    replace = os.replace
+    others = [True]
+
+    def raced(source: Path, target: Path) -> None:
+        if others:
+            others.clear()
+            rotate_log(log)
+            if not log.exists():
+                log.write_bytes(b"new")
+        replace(source, target)
+
+    monkeypatch.setattr(os, "replace", raced)
+    rotate_log(log)
+    assert (tmp_path / PREVIOUS_LOG_FILE).read_bytes() == old
+
+
+def test_a_launcher_waits_for_another_s_rotation_and_opens_the_new_log(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Second review of PR #663: the other launcher holds the lock and has not renamed the
+    log yet; this one's service must not write to the file about to be renamed."""
+    old = b"x" * (MAX_LOG_BYTES + 1)
+    log = tmp_path / LOG_FILE
+    log.write_bytes(old)
+    lock = take_lock(tmp_path / SERVICE_LOCK)
+
+    def the_other_finishes(_seconds: float) -> None:
+        log.rename(tmp_path / PREVIOUS_LOG_FILE)
+        lock.release()
+
+    monkeypatch.setattr(time, "sleep", the_other_finishes)
+    try:
+        rotate_log(log)
+    finally:
+        lock.release()  # a second release does nothing
+    with log.open("ab") as output:  # as ``start_service`` opens it
+        output.write(b"new")
+    assert log.read_bytes() == b"new"
+    assert (tmp_path / PREVIOUS_LOG_FILE).read_bytes() == old
+
+
+def test_a_log_rotated_while_the_lock_was_awaited_is_not_rotated_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The size is looked at again once the lock is held."""
+    old = b"x" * (MAX_LOG_BYTES + 1)
+    log = tmp_path / LOG_FILE
+    log.write_bytes(old)
+
+    def after_another(path: Path) -> RunLock:
+        log.rename(tmp_path / PREVIOUS_LOG_FILE)
+        log.write_bytes(b"new")
+        return take_lock(path)
+
+    monkeypatch.setattr(launcher, "take_lock", after_another)
+    rotate_log(log)
+    assert log.read_bytes() == b"new"
+    assert (tmp_path / PREVIOUS_LOG_FILE).read_bytes() == old
+
+
+def test_the_launcher_rotates_the_log_before_it_starts_a_service(
+    folders: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config_dir = tmp_path / "config"
+    config_dir.mkdir()
+    (config_dir / LOG_FILE).write_bytes(b"old\n" * (MAX_LOG_BYTES // 4 + 1))
+    monkeypatch.setattr(launcher, "service_command", lambda *_a: fake_command("print('new')"))
+    monkeypatch.setattr(launcher, "READY_WAIT_S", 0.5)  # the fake never answers
+    run = Run([*folders, "--print-url"])
+    assert run.status == 1
+    launcher.DETACHED[-1].wait(30)  # its line is in the log once it has ended
+    assert (config_dir / PREVIOUS_LOG_FILE).read_bytes().startswith(b"old\n")
+    assert (config_dir / LOG_FILE).read_text(encoding="utf-8").strip() == "new"
 
 
 @pytest.mark.parametrize("code", ["exit(0)", "import time; time.sleep(60)"], ids=["exits", "hangs"])

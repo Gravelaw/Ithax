@@ -106,7 +106,7 @@ addopts = "-ra --strict-markers -p xdist_routes -p signal_guard -m 'not benchmar
 filterwarnings = ["error"]
 
 [tool.ruff]
-target-version = "py311"
+target-version = "py312"
 line-length = 100
 src = ["src", "tests"]
 # Specs and the guide are prose; ruff must not reformat code blocks inside them.
@@ -114,6 +114,9 @@ extend-exclude = ["docs/specs", "CLAUDE.md"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "ANN", "RUF", "C90", "S102", "S307", "PLW0603", "TID251"]
+# PEP 695 aliases and type parameters (py312): the rewrite turns each alias into a
+# TypeAliasType at run time, so it is its own change, not part of the target's (#571).
+ignore = ["UP040", "UP047"]
 
 # Power of Ten rule 4 in spirit, and NPR 7150.2D SWE-220's cap for safety-critical code.
 # No function exceeded it on 2026-11-09 (docs/retrospective/proposed-agent-setup.md, P21).
