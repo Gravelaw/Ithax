@@ -63,7 +63,6 @@ from ithax.model.data_files import (
     normal_file_name,
     read_table,
 )
-from ithax.model.fit import SCORE, fit_column, histogram
 from ithax.model.issues import Issue, pointer
 from ithax.service.commit import CommitFailed, Planned, replace_in_order
 from ithax.service.errors import MALFORMED, NOT_FOUND, PROJECT_FOLDER, ServiceError, malformed
@@ -409,6 +408,10 @@ class DataStore:
             if values.kind == "stopped":  # the reader's process, not the file (#561)
                 raise _unusable("/file", _sentence(values.message), values.hint)
             raise _unusable("/column", _sentence(values.message), values.hint)
+        # Imported where the fit runs, so this module does not bring scipy.stats into every
+        # service start (#571; the other layers' imports of it are #658).
+        from ithax.model.fit import SCORE, fit_column, histogram
+
         candidates = fit_column(values, declared.unit)
         return {
             "file": name,

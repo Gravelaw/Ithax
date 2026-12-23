@@ -6,12 +6,14 @@ against a real sshd is ``test_remote_sshd.py`` (marker ``remote``)."""
 
 import json
 import os
+import signal
 import sys
 import threading
 import time
 from pathlib import Path
 from typing import Any
 
+import dummy_adapters
 import pytest
 from dummy_adapters import DummyAdapter, IssueAdapter, SlowAdapter
 from test_local_target import coffee_shop, file_bytes, log_text
@@ -25,7 +27,7 @@ from ithax.runs.limits import Limits
 from ithax.runs.remote import RemoteHost, RemoteRun, RemoteTarget, Ssh, host_problem
 from ithax.runs.remote_host import MAX_WORKERS
 from ithax.runs.targets import LocalTarget, RunRefused
-from processes import processes_naming
+from processes import kill_quietly, processes_naming
 
 FAKE_SSH = Path(__file__).resolve().parent / "fake_ssh.py"
 
@@ -66,8 +68,9 @@ def real_check() -> None:
 @pytest.fixture(autouse=True)
 def checked_once(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     """A host is checked once per worker (#574): a check that passed is answered from
-    ``CHECKED`` afterwards, so each run starts two Python processes fewer. A check that
-    refuses always runs, so every refusal is still the stand-in ssh's own answer."""
+    ``CHECKED`` afterwards, so each run starts two Python processes fewer. The answer
+    depends on the host adapter's name and version, not on which dummy class it is. A check
+    that refuses always runs, so every refusal is still the stand-in ssh's own answer."""
     if "real_check" in request.fixturenames:
         return
     check = RemoteTarget.check
@@ -75,10 +78,12 @@ def checked_once(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
     def cached(
         self: RemoteTarget, adapter: EngineAdapter, *, requested: bool = False
     ) -> tuple[Issue | None, int]:
+        on_host = getattr(dummy_adapters, os.environ["ITHAX_TEST_ADAPTER"])
         key = (
             self.host.destination,
             self.ssh.program,
-            os.environ.get("ITHAX_TEST_ADAPTER"),
+            on_host.name,
+            on_host.version,
             os.environ.get("ITHAX_TEST_VERSION"),
             adapter.name,
             adapter.version,
@@ -317,7 +322,8 @@ def test_ssh_gone_after_the_check_or_a_stuck_host_fails_the_run(
     assert run.execute() == "failed" and manifest(run)["error"]["code"] == "E190"
     assert "ssh could not be started" in log_text(run)
     monkeypatch.setattr(remote, "REMOVE_TIMEOUT_S", 0.5)
-    run = remote_target(tmp_path / "b", DummyAdapter(), "stuck").create(remote_document(), "base")
+    target = remote_target(tmp_path / "b", DummyAdapter(), "stuck", kill_grace_s=0.5)
+    run = target.create(remote_document(), "base")
     assert run.execute() == "failed"
     assert "was not removed" in log_text(run)
 
@@ -607,6 +613,8 @@ def test_a_stall_in_any_phase_cannot_hold_up_a_stop(
     monkeypatch.setattr(remote, "REMOVE_WHEN_STOPPED_S", 1.0)
     proxy = f"ithax-test-proxy-{os.getpid()}-{phase}-{stop}"
     monkeypatch.setenv("ITHAX_TEST_PROXY", proxy)
+    holder = f"ithax-test-holder-{os.getpid()}-{phase}-{stop}"
+    monkeypatch.setenv("ITHAX_TEST_HOLDER", holder)
     adapter = BigInput() if host_adapter == "BigInput" else DummyAdapter()
     target = remote_target(tmp_path, adapter, destination, cancel_grace_s=0.5, kill_grace_s=0.5)
     run = target.create(remote_document(), "base")
@@ -627,6 +635,12 @@ def test_a_stall_in_any_phase_cannot_hold_up_a_stop(
     took = time.monotonic() - asked
     assert took < run.stop_bound_s() + STOP_MARGIN_S, (took, log_text(run))
     assert gone_within(proxy, PROXY_ENDS_WITHIN_S)  # the review of #481: no orphaned proxy
+    # The process holding the output outlived the stop, which did not wait for it: ended here
+    # rather than waited out, 10 s a test (#574).
+    held = processes_naming(holder)
+    assert bool(held) == phase.startswith("remove")
+    for pid in held:
+        kill_quietly(pid, signal.SIGKILL)
     found = manifest(run)
     if phase == "remove after a failure":
         assert (found["state"], found["error"]["code"]) == ("failed", "E190")
@@ -657,6 +671,8 @@ def test_a_thread_that_cannot_start_leaves_no_ssh_no_writer_and_no_host_folder(
     """The review of #481: the n-th thread of a remote run cannot start ("can't start new
     thread"). The check or the run fails, and nothing is left: no ssh, no writer, no reader,
     no host folder."""
+    # The check runs each time here, on a host whose one engine is the dummy (#574).
+    monkeypatch.setenv("ITHAX_TEST_ONLY_DUMMY", "1")
     original = remote._thread
     calls = []
 
