@@ -40,8 +40,9 @@ from typing import TextIO
 
 from ithax.engines.adapter import CancelToken, EngineAdapter, Progress, RunIssue
 from ithax.engines.registry import installed_adapters
+from ithax.runs.channel import send
 from ithax.runs.groups import lead_group
-from ithax.runs.reports import Report, send
+from ithax.runs.reports import Report
 from ithax.strict_json import json_text, read_json_object_file
 
 __all__ = [

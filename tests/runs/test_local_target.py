@@ -45,6 +45,7 @@ from ithax.engines.adapter import EngineAdapter
 from ithax.model.issues import Issue
 from ithax.model.streams import generator_info
 from ithax.runs import targets
+from ithax.runs.channel import ChildLink
 from ithax.runs.ids import RUN_ID_PATTERN
 from ithax.runs.limits import Limits
 from ithax.runs.lock import LOCK_FILE, take_lock
@@ -482,6 +483,37 @@ def test_cancel_during_collect_ends_cancelled_without_results(tmp_path: Path) ->
     assert not (run.folder / "tables").exists()
 
 
+@pytest.mark.parametrize("ending", ["cancelled", "failed"])
+def test_no_results_are_held_once_a_run_is_final(tmp_path: Path, ending: str) -> None:
+    """Review of #680, P2-2: a service killed just after the run became final left them."""
+    held: list[bool] = []
+
+    def note(run: LocalRun, state: str) -> None:
+        if state == ending:
+            held.append((run.folder / HELD_RESULTS).exists())
+
+    local = target(tmp_path, CollectWaitingAdapter(), on_state=note)
+    if ending == "failed":
+        local.limits = Limits(time_s=3)
+        local.limit_grace_s = 0.2
+    run = local.create(file_bytes(coffee_shop()), "base")
+    (run.folder / HELD_RESULTS).mkdir()
+    if ending == "cancelled":
+        cancel_in_step(run, "collect")
+    else:
+        run.execute()
+    assert run.state == ending and held == [False]
+
+
+def test_a_restart_removes_results_left_in_a_final_run(tmp_path: Path) -> None:
+    """The same finding: the worker outlived the service and the first restart."""
+    run = target(tmp_path, DummyAdapter()).create(file_bytes(coffee_shop()), "base")
+    run.cancel()
+    (run.folder / HELD_RESULTS).mkdir()
+    assert recover_interrupted(tmp_path / "runs") == []
+    assert not (run.folder / HELD_RESULTS).exists() and run.state == "cancelled"
+
+
 def test_terminating_a_worker_also_ends_the_processes_it_started(tmp_path: Path) -> None:
     # Codex review of PR #24: a forced stop must not leave the worker's children running.
     local = target(tmp_path, SpawningStubbornAdapter(), cancel_grace_s=0.2)
@@ -588,10 +620,10 @@ def test_a_worker_that_ends_without_reporting_is_e190(
 def test_a_report_that_cannot_be_read_stops_the_worker_and_is_e190(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def refuse(connection: object) -> None:
+    def refuse(link: object, timeout_s: float) -> None:
         raise UnreadableReport("report detail 616")
 
-    monkeypatch.setattr(targets, "receive_report", refuse)
+    monkeypatch.setattr(ChildLink, "take", refuse)
     run = target(tmp_path, SlowAdapter()).create(file_bytes(coffee_shop()), "base")
     assert run.execute() == "failed"
     assert_e190(run, "report detail 616")

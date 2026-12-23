@@ -27,8 +27,9 @@ from ithax.engines.adapter import CancelToken, EngineAdapter, Progress, RunIssue
 from ithax.files import sync_folder
 from ithax.model.issues import Issue
 from ithax.model.model import Model
+from ithax.runs.channel import receive_task, send
 from ithax.runs.groups import lead_group
-from ithax.runs.reports import Report, send
+from ithax.runs.reports import Report
 from ithax.runs.summary import build_summary
 from ithax.runs.tables import SUMMARY_FILE, TABLES_FOLDER, write_summary, write_tables
 from ithax.runs.worker import WatchedToken, parent_alive, release_interrupts
@@ -66,15 +67,34 @@ class RunTask:
     workers: int
 
 
-def run_main(task: RunTask, cancel: CancelToken, connection: Connection) -> None:
+def run_main(cancel: CancelToken, connection: Connection) -> None:
     """The spawned worker's body; as ``ithax.runs.worker.child_main``, it leads a process
-    group (#316), a SIGINT ends it (#459), and it closes ``connection``."""
+    group (#316), a SIGINT ends it (#459), and it closes ``connection``. Its ``RunTask`` comes
+    through ``connection``: starting a process waits until the process has read its arguments,
+    which are therefore few and small, and reading the task imports the adapter's engine."""
     lead_group()
     release_interrupts()
     try:
-        send(connection, _run(task, WatchedToken(cancel, parent_alive), connection))
+        try:
+            task: RunTask = receive_task(connection)
+        except Exception:
+            send(connection, Report("error", text=traceback.format_exc(), step="reading the task"))
+            return
+        _run_task(task, WatchedToken(cancel, parent_alive), connection)
     finally:
         connection.close()
+
+
+def _run_task(task: RunTask, token: CancelToken, connection: Connection) -> None:
+    """The run, and its end reported. Results nobody will put in place are removed: after a
+    cancel, or when the service has ended, which the token and a failed ``send`` both say."""
+    try:
+        send(connection, _run(task, token, connection))
+    except OSError:
+        discard_results(task.folder)
+        raise
+    if token.is_set():
+        discard_results(task.folder)
 
 
 def _run(task: RunTask, token: CancelToken, connection: Connection) -> Report:
@@ -95,9 +115,9 @@ def _run(task: RunTask, token: CancelToken, connection: Connection) -> Report:
             results = adapter.collect(task.workdir)
             summary = build_summary(task.model, task.experiment_id, results, task.warnings)
             step = "writing the results"
-            held = task.folder / HELD_RESULTS
-            write_tables(results.tables, held)
-            write_summary(summary, held)
+            if not token.is_set():
+                write_tables(results.tables, task.folder / HELD_RESULTS)
+                write_summary(summary, task.folder / HELD_RESULTS)
     except RunIssue as stopped:  # the model stopped the run: its own issue (#74)
         return Report("issue", text=traceback.format_exc(), step=step, issue=stopped.issue)
     except Exception:

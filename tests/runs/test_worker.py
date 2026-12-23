@@ -18,7 +18,7 @@ from dummy_adapters import DummyAdapter, FailingAdapter, IssueAdapter
 from ithax.engines.process.adapter import REPLICATIONS_FILE, TIMESERIES_FILE, ProcessAdapter
 from ithax.model.loading import load_text
 from ithax.runs import worker
-from ithax.runs.reports import receive
+from ithax.runs.reports import decode
 from ithax.runs.targets import LocalTarget
 from ithax.runs.worker import (
     CANCEL_FILE,
@@ -105,7 +105,7 @@ def received(connection: Any) -> list[tuple[Any, ...]]:
     messages = []
     while connection.poll():
         try:
-            report = receive(connection)
+            report = decode(connection.recv_bytes())
         except EOFError:  # child_main closed its end
             break
         fields = {
