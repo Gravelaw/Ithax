@@ -6,9 +6,11 @@ as it does for Parquet, and any end of the child but its answer is E189. Each te
 through ``read_table`` or ``read_bounded`` runs a real, fresh process.
 """
 
+import errno
 import io
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import openpyxl
@@ -40,15 +42,28 @@ def xlsx(*rows: tuple[object, ...], title: str = "Arrivals", other: str | None =
     return out.getvalue()
 
 
+def replaced_title(raw: bytes, title: str) -> bytes:
+    """The workbook ``raw`` with its worksheet ``Arrivals`` named ``title``, of any length."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(raw)) as old, zipfile.ZipFile(out, "w") as new:
+        for item in old.infolist():
+            held = old.read(item)
+            if item.filename == "xl/workbook.xml":
+                assert held.count(b"Arrivals") == 1
+                held = held.replace(b"Arrivals", title.encode())
+            new.writestr(item, held)
+    return out.getvalue()
+
+
 ROWS = (("minutes", "day", "blank"), (1.5, "Mon", None), (-0.0, "Tue", None), (1e308, None, None))
 
 
 def answer(raw: bytes, sheet: str | None = None) -> bytes:
     """``data_child.main`` in this process, its limits not applied."""
     sink = io.BytesIO()
-    options = data_files.reader_arguments("xlsx", sheet, 2**29)
-    argv = [*options, "--memory", "123", "--cpu", "45"]
-    assert data_child.main(argv, io.BytesIO(raw), sink, lambda _memory, _cpu: None) == 0
+    request = data_files.reader_request(raw, "xlsx", sheet, 2**29)
+    argv = ["--memory", "123", "--cpu", "45"]
+    assert data_child.main(argv, io.BytesIO(request), sink, lambda _memory, _cpu: None) == 0
     return sink.getvalue()
 
 
@@ -88,6 +103,19 @@ def test_a_worksheet_s_name_reaches_the_child_as_it_is(name: str) -> None:
 def test_a_worksheet_whose_name_looks_like_an_option_is_read() -> None:
     raw = xlsx(("other",), title="Notes", other="--decoded=1")
     assert read_table(raw, "xlsx", sheet="--decoded=1").sheet == "--decoded=1"
+
+
+@pytest.mark.parametrize("name", ["T" * 140_000, "\N{GRINNING FACE}" * 11_000], ids=["T", "face"])
+def test_a_worksheet_s_name_of_any_length_is_read_again(name: str) -> None:
+    """Review of PR #676: the import named no worksheet and recorded its long name, which was
+    then too long for a process argument, so every fit and run called the file damaged."""
+    raw = replaced_title(xlsx(*ROWS, title="Arrivals"), name)
+    assert read_table(raw, "xlsx").sheet == name
+    entry = DataFile("a.xlsx", (DataColumn("minutes"),), "0" * 64, format="xlsx", sheet=name)
+    found = read_column(entry, raw, "minutes")
+    assert not isinstance(found, ColumnProblem) and len(found) == 3
+    with pytest.raises(UnknownSheet):
+        read_table(xlsx(*ROWS), "xlsx", sheet=name)
 
 
 def test_a_refusal_keeps_its_kind_its_words_and_its_worksheets() -> None:
@@ -136,22 +164,52 @@ def test_each_way_the_child_can_end_is_one_e189_and_the_next_read_works(
             patched.setattr(sys, "executable", "/nonexistent/python")
         with pytest.raises(StoppedReader) as caught:
             read_bounded(raw, "xlsx", **options)  # type: ignore[arg-type]
-    words = {"time": "more than 0.001 s", "memory": "more memory"}.get(ended, "cannot be read as")
+    words = "more than 0.001 s" if ended == "time" else "cannot be read as"
+    if ended == "memory" and "more memory" in caught.value.message:
+        words = "more memory"  # where the limit is met decides which: in Python, or not
     assert words in caught.value.message and caught.value.hint
     assert read_table(raw, "xlsx").records == 3
 
 
+def chained() -> Exception:
+    """A decoder's own exception, raised while it dealt with running out of memory."""
+    error = ValueError("a kind of its own")
+    error.__context__ = MemoryError()
+    return error
+
+
 @pytest.mark.parametrize("where", ["_open_workbook", "_worksheet"])
+@pytest.mark.parametrize(
+    "error",
+    [MemoryError(), OSError(errno.ENOMEM, "Cannot allocate memory"), chained()],
+    ids=["memory", "enomem", "chained"],
+)
 def test_running_out_of_memory_is_never_said_to_be_a_damaged_workbook(
-    monkeypatch: pytest.MonkeyPatch, where: str
+    monkeypatch: pytest.MonkeyPatch, where: str, error: Exception
 ) -> None:
+    """A workbook read under a tight limit raised ``ENOMEM`` as a module was loaded (CI run
+    51370926524)."""
+
     def exhausted(*_args: object) -> object:
-        raise MemoryError
+        raise error
 
     monkeypatch.setattr(data_files, where, exhausted)
     with pytest.raises(StoppedReader) as caught:
         data_files._child_table(answer(xlsx(*ROWS)), "xlsx")
     assert "more memory" in caught.value.message
+
+
+@pytest.mark.parametrize("where", ["_open_workbook", "_worksheet"])
+@pytest.mark.parametrize("error", [ImportError("no room"), SystemError("no exception set")])
+def test_an_error_of_the_reader_itself_ends_it_and_is_not_the_file_s(
+    monkeypatch: pytest.MonkeyPatch, where: str, error: Exception
+) -> None:
+    def broken(*_args: object) -> object:
+        raise error
+
+    monkeypatch.setattr(data_files, where, broken)
+    with pytest.raises(type(error)):  # the child exits with a status: StoppedReader
+        answer(xlsx(*ROWS))
 
 
 @pytest.mark.parametrize("asked", [None, "Nope"])

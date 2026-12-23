@@ -20,7 +20,10 @@ the largest honest file.
   the import's limits needs more than the proposal, and imports today.
 - **A stopped reader is told apart from a refused file.** A run's `data` column whose reader
   was stopped is E189 at `column`, as spec 1 says and Parquet did not do (it was E162); a fit
-  says the reader was stopped, not that the file changed.
+  says the reader was stopped, not that the file changed. Running out of memory also shows as
+  `ENOMEM` or `SystemError` from a library, which is never said to be a damaged file.
+- **The worksheet's name goes on standard input**, with the format, ahead of the file: as an
+  argument, a name of 128 KiB or more kept the child from starting (review of PR #676).
 - **The child writes no warnings.** openpyxl gives one for each odd cell, and 2,000 dates out of
   range are 479 KB, past the 64 KiB of standard error at which the parent ends a child.
 

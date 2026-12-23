@@ -1,15 +1,16 @@
 """The child process that reads a workbook or a Parquet file the user supplies (third review
 of PR #539; openpyxl since #561).
 
-``python -I -m ithax.model.data_child --format F --sheet J --decoded M --memory N --cpu S``
-limits itself first (``bounded_child.limit_self``: its data segment to ``N`` bytes and its
-processor time to ``S`` s where the platform has ``resource``, and on Linux its life to its
-parent's; Windows has no such limits here, and its packaging is deferred, owner decision B4),
-then reads the file's bytes on standard input with ``data_files.read_here``: as ``xlsx`` from
-the worksheet ``J`` names (JSON; ``null`` for the first), or as ``parquet``, what it decodes to
-capped at ``M`` bytes. It writes one JSON line, its preview bounded (``cut_preview``: at most
-``PREVIEW_CELLS`` cells, text cut to ``PREVIEW_CHARACTERS`` characters or fewer), then each
-number column's values as little-endian float64:
+``python -I -m ithax.model.data_child --memory N --cpu S`` limits itself first
+(``bounded_child.limit_self``: its data segment to ``N`` bytes and its processor time to
+``S`` s where the platform has ``resource``, and on Linux its life to its parent's; Windows
+has no such limits here, and its packaging is deferred, owner decision B4), then reads its
+standard input: a JSON line, ``{"format", "sheet", "decoded"}`` (``data_files.reader_request``),
+and the file's bytes. ``data_files.read_here`` reads them as ``xlsx``, from the worksheet named
+(``null`` for the first), or as ``parquet``, what it decodes to capped at ``decoded`` bytes. It
+writes one JSON line, its preview bounded (``cut_preview``: at most ``PREVIEW_CELLS`` cells,
+text cut to ``PREVIEW_CHARACTERS`` characters or fewer), then each number column's values as
+little-endian float64:
 
 - ``{"records": n, "columns": [{"name", "type", "numbers": count}, ...], "preview": [...],
   "sheet": name or null, "sheets": [...]}`` for a table, the values of each column in order
@@ -112,20 +113,17 @@ def main(
     limit: Callable[[int, int], None] = limit_self,
 ) -> int:
     parser = argparse.ArgumentParser(prog="python -m ithax.model.data_child")
-    parser.add_argument("--format", choices=("xlsx", "parquet"), required=True)
-    parser.add_argument("--sheet", required=True)
-    parser.add_argument("--decoded", type=int, required=True)
     parser.add_argument("--memory", type=int, required=True)
     parser.add_argument("--cpu", type=int, required=True)
     options = parser.parse_args(argv)
     limit(options.memory, options.cpu)
-    sheet = read_json(options.sheet.encode())
-    assert sheet is None or isinstance(sheet, str)
+    asked = read_json(source.readline())
+    assert isinstance(asked, dict)
     raw = source.read()
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            table = read_here(raw, options.format, sheet, options.decoded)
+            table = read_here(raw, asked["format"], asked["sheet"], asked["decoded"])
         line = _answer_line(table)
     except UnreadableData as refused:
         sink.write(_refusal(refused))

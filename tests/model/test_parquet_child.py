@@ -189,13 +189,13 @@ def run_child(raw: bytes, *argv: str) -> bytes:
     """``data_child.main`` in this process, its limits recorded, not applied."""
     limits: list[tuple[int, int]] = []
     sink = io.BytesIO()
-    options = data_files.reader_arguments("parquet", None, 2**29)
-    options += ["--memory", "123", "--cpu", "45", *argv]
+    options = ["--memory", "123", "--cpu", "45", *argv]
+    request = data_files.reader_request(raw, "parquet", None, 2**29)
 
     def record(memory: int, cpu: int) -> None:
         limits.append((memory, cpu))
 
-    assert data_child.main(options, io.BytesIO(raw), sink, record) == 0
+    assert data_child.main(options, io.BytesIO(request), sink, record) == 0
     assert limits == [(123, 45)]
     return sink.getvalue()
 
