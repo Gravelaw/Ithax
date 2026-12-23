@@ -10,7 +10,8 @@ routers' and nothing leaves the machine.
 
 The lifespan also starts the runs (``RunService.start``: E191 for orphaned runs, every
 project's run index) and stops them when the service stops (``RunService.stop``: E191 for
-unfinished runs; AKS-112).
+unfinished runs; AKS-112), after ``config.on_stopping``, which ends what a run could be
+waiting for (#687).
 
 When ``config.on_idle`` is set, the app's lifespan watches the lifetime and calls it once
 the service has been idle for ``config.idle_timeout_s`` (spec 3 "Lifetime"), counted from
@@ -141,6 +142,8 @@ def create_app(config: ServiceConfig) -> FastAPI:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
+            if config.on_stopping is not None:
+                await run_in_threadpool(config.on_stopping)
             await run_in_threadpool(state.runs.stop)
 
     app = FastAPI(

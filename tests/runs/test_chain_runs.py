@@ -5,13 +5,24 @@ are set from the upstream summary, and its manifest records ``chain_inputs``.
 """
 
 import copy
+import io
 import json
+import os
+import sys
+import threading
+import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
 from ithax.model import model_file
+from ithax.model.bounded_child import allow_children, end_children
+from ithax.model.data import INDEX_FILE, index_bytes, new_entry, read_data_index
+from ithax.model.data_files import read_table
 from ithax.model.loading import load_text
 from ithax.runs.chain import CHAIN_ENGINE, ChainRun, ChainTarget, MemberRun, member_document
 from ithax.runs.manifest import read_manifest
@@ -245,3 +256,58 @@ def test_a_chain_file_sent_to_a_target_directly_is_e102(tmp_path: Path) -> None:
     [issue] = refused.value.issues
     assert (issue.code, issue.path) == ("E102", "/domain")
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.fixture
+def children_allowed() -> Iterator[None]:
+    yield
+    allow_children()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the child is a shell script")
+@pytest.mark.parametrize("ended", ["while it reads", "before it reads"])
+def test_a_chain_whose_member_s_read_the_stop_ends_is_interrupted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, children_allowed: None, ended: str
+) -> None:
+    """Second review of PR #685: the service's stop ends the child that reads a member's
+    Parquet file, or refuses it, and the chain said that the good file was a bad one (E162)."""
+    out = io.BytesIO()
+    pq.write_table(pa.table({"minutes": [1.0, 2.0, 1.5]}), out)
+    raw, folder = out.getvalue(), tmp_path / "data"
+    folder.mkdir()
+    (folder / "times.parquet").write_bytes(raw)
+    entry = new_entry(
+        "times.parquet", raw, read_table(raw, "parquet"), {"minutes": "min"}, "2026-12-23T10:00:00Z"
+    )
+    (folder / INDEX_FILE).write_bytes(index_bytes([entry]))
+    data = read_data_index(folder)
+    document = json.loads(chain_file())
+    document["models"][0]["model"]["components"][1]["params"]["service"] = {
+        "dist": "empirical",
+        "data": {"file": "times.parquet", "column": "minutes"},
+    }
+    content = encode_json(document)
+    loaded = load_text(content, data=data)
+    assert loaded.model is not None, [issue.as_dict() for issue in loaded.issues]
+    run = ChainRun(LocalTarget(tmp_path / "runs", data=data), content, loaded.model, now=now)
+
+    child, started = tmp_path / "child", tmp_path / "started"
+    child.write_text(f"#!/bin/sh\ntouch {started}\nexec sleep 60\n", encoding="utf-8")
+    child.chmod(0o755)
+    monkeypatch.setattr(sys, "executable", str(child))
+    if ended == "before it reads":
+        assert end_children(0.0)
+    states: list[str] = []
+    executing = threading.Thread(target=lambda: states.append(run.execute()))
+    executing.start()
+    if ended == "while it reads":
+        deadline = time.monotonic() + 20
+        while not started.exists():
+            assert time.monotonic() < deadline, "the read did not start"
+            time.sleep(0.02)  # sleep: between two looks for the child
+        assert end_children(10.0)
+    executing.join(20)
+    assert states == ["failed"]
+    error = read_manifest(run.folder)["error"]
+    assert error["code"] == "E191", error
+    assert started.exists() == (ended == "while it reads")
