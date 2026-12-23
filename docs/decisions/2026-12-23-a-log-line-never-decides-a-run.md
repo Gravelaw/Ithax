@@ -14,7 +14,8 @@ E190, or the run goes on without the line.
 
 ## Decision
 
-The run goes on. `LocalRun.log` drops a line it cannot write, counts it, and the next line it
+The run goes on. `ithax.runs.run_log.RunLog`, which writes every line of a run's `log.txt` (a
+run's, a chain's and a restart's), drops a line it cannot write, counts it, and the next line it
 can write is preceded by "<n> earlier line(s) could not be written here". The state, the error
 and the results are in `manifest.json`, `summary.json` and `tables/`, whose write errors still
 fail the run, so a full disk is not hidden.

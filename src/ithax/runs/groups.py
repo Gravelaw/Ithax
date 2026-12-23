@@ -13,8 +13,8 @@ behind after a stop is P1).
 
 Members are read from ``/proc`` by process group, leaving out zombies, which an init that
 never reaps (a container's) would otherwise keep in the group. Where ``/proc`` is missing
-(macOS) or cannot be listed (no descriptor left; second review of #686),
-``os.killpg(group, 0)`` tells whether any member is left. Without process groups
+(macOS), or it or a process in it cannot be read (no descriptor left; second and third
+reviews of #686), ``os.killpg(group, 0)`` tells whether any member is left. Without process groups
 (Windows), there is nothing to do here.
 """
 
@@ -26,6 +26,8 @@ import signal
 import time
 from collections.abc import Callable
 from pathlib import Path
+
+from ithax.runs.proc import PROC, read_processes
 
 __all__ = ["adopt_group", "end_group", "group_members", "lead_group"]
 
@@ -48,30 +50,19 @@ def adopt_group(pid: int) -> None:
             os.setpgid(pid, pid)
 
 
-def group_members(group: int, proc: Path = Path("/proc")) -> list[int]:
-    """The live processes of process group ``group``: zombies are left out. When ``proc``
-    cannot be listed, ``[group]`` while any member is left, else empty."""
+def group_members(group: int, proc: Path = PROC) -> list[int]:
+    """The live processes of process group ``group``: zombies are left out. When none is
+    found but not every process in ``proc`` could be read, ``[group]`` while any member is
+    left, else empty."""
+    processes, whole = read_processes(proc)
+    members = [found.pid for found in processes if found.group == group and found.state != "Z"]
+    if members or whole:
+        return members
     try:
-        entries = list(proc.iterdir())
-    except OSError:
-        try:
-            os.killpg(group, 0)
-        except (ProcessLookupError, PermissionError):
-            return []
-        return [group]
-    members: list[int] = []
-    for entry in entries:
-        if not entry.name.isdigit():
-            continue
-        try:
-            stat = (entry / "stat").read_text(encoding="ascii", errors="replace")
-        except OSError:  # it ended while being read
-            continue
-        # "pid (comm) state ppid pgrp ...": comm may hold spaces and parentheses.
-        state, _parent, pgrp = stat[stat.rindex(")") + 2 :].split()[:3]
-        if int(pgrp) == group and state != "Z":
-            members.append(int(entry.name))
-    return members
+        os.killpg(group, 0)
+    except (ProcessLookupError, PermissionError):  # none left, or none that can be signalled
+        return []
+    return [group]
 
 
 def _signal(group: int, signum: int) -> None:

@@ -94,6 +94,7 @@ from ithax.runs.manifest import (
 )
 from ithax.runs.reports import Report, UnreadableReport
 from ithax.runs.run_child import RunTask, discard_results, place_results, run_main
+from ithax.runs.run_log import RunLog
 from ithax.runs.search import optimizer_record, search_method
 from ithax.runs.snapshots import ColumnSnapshot, read_columns, with_columns, write_snapshots
 from ithax.runs.states import FINAL_STATES, JobState, check_move
@@ -106,7 +107,6 @@ __all__ = [
     "CANCEL_GRACE_S",
     "KILL_GRACE_S",
     "LIMIT_GRACE_S",
-    "LOG_FILE",
     "MODEL_FILE",
     "LocalRun",
     "LocalRunArguments",
@@ -124,7 +124,6 @@ __all__ = [
 ]
 
 MODEL_FILE = "model.json"
-LOG_FILE = "log.txt"
 ENGINE_FOLDER = "engine"
 
 #: How long a cancelled worker may take to stop before it is terminated.
@@ -528,7 +527,6 @@ class LocalRun:
         self._interrupted = False
         self._started_at = 0.0
         self._memory_noted = False
-        self._log_lines_lost = 0
         # While a driver's ``run`` runs, its progress goes through the driver. Held only then:
         # it refers back to the run, and that cycle would leave the run, and its spawn Event,
         # for the cycle collector, which on Python 3.12 can finalize the Event inside the
@@ -556,6 +554,7 @@ class LocalRun:
             break
         self.run_id = run_id
         self.folder = folder
+        self._log = RunLog(folder)
         self.engine_folder = folder / ENGINE_FOLDER
         self._lock: RunLock | None = take_lock(folder / LOCK_FILE)
         (folder / MODEL_FILE).write_bytes(model_file)
@@ -607,19 +606,8 @@ class LocalRun:
         return self._model
 
     def log(self, text: str) -> None:
-        """Appends a line, stamped with the UTC time, to ``log.txt``. A line that cannot be
-        written (a full disk, no descriptor left) is dropped and counted in the next one that
-        can: the log tells of the run and never decides it, least of all whether its processes
-        are stopped (second review of #686)."""
-        stamp, lost = utc_text(now()), self._log_lines_lost
-        note = f"{stamp} {lost} earlier line(s) could not be written here\n" if lost else ""
-        try:
-            with (self.folder / LOG_FILE).open("a", encoding="utf-8") as stream:
-                stream.write(f"{note}{stamp} {text}\n")
-        except OSError:
-            self._log_lines_lost += 1
-        else:
-            self._log_lines_lost = 0
+        """Appends a line, stamped with the UTC time, to ``log.txt`` (``RunLog``)."""
+        self._log.write(now(), text)
 
     def move(self, state: JobState, **fields: object) -> None:
         """Moves the run to ``state`` and writes the manifest; a move spec 1 does not allow
@@ -881,8 +869,11 @@ class LocalRun:
             # Whatever ended the worker, nothing its engine started outlives it (#316).
             end_group(pid, self._target.limit_grace_s, self._target.kill_grace_s, self.log)
         exit_code = worker.exitcode
+        # Before the log says that it ended: a cancel from then on is too late to turn a
+        # failure into ``cancelled``.
+        failure = self._failure(role, report, exceeded, exit_code)
         self.log(f"{role} ended, exit status {exit_code}")
-        return self._failure(role, report, exceeded, exit_code)
+        return failure
 
     def _watched(
         self, worker: BaseProcess, pid: int, link: ChildLink, role: Role
@@ -997,9 +988,7 @@ class LocalRun:
         started (found through ``/proc``; on Windows and macOS only the worker itself)."""
         worker.join(grace_s)
         if worker.is_alive():
-            started: list[int] = []
-            with contextlib.suppress(OSError):  # /proc unreadable: the worker still ends
-                started = descendant_ids(pid)  # read first: they lose their parent below
+            started = self._started_by(worker, pid)  # read first: they lose their parent below
             worker.terminate()
             worker.join(self._target.kill_grace_s)
             if worker.is_alive():
@@ -1015,6 +1004,21 @@ class LocalRun:
                 with contextlib.suppress(OSError):  # it may have ended already
                     os.kill(child, _KILL)
             self.log(f"worker terminated, with {len(started)} process(es) it started")
+
+    def _started_by(self, worker: BaseProcess, pid: int) -> set[int]:
+        """Every process ``worker`` started. While not all can be read (no descriptor left)
+        it looks again, for the kill grace, and then the log says so."""
+        ends = time.monotonic() + self._target.kill_grace_s
+        started: set[int] = set()
+        while True:  # bound: ends, the kill grace
+            found, whole = descendant_ids(pid)
+            started.update(found)
+            if whole:
+                return started
+            if time.monotonic() >= ends or not worker.is_alive():
+                self.log("not every process the worker started could be read; some may be left")
+                return started
+            worker.join(POLL_S)
 
 
 def recover_interrupted(runs_root: Path) -> list[str]:
@@ -1044,8 +1048,7 @@ def recover_interrupted(runs_root: Path) -> list[str]:
         check_move(manifest["state"], "failed")
         manifest.update(state="failed", ended=utc_text(now()), error=_interrupted().as_dict())
         write_manifest(folder, manifest)
-        with (folder / LOG_FILE).open("a", encoding="utf-8") as stream:
-            stream.write(f"{utc_text(now())} state failed: E191, the run's process is gone\n")
+        RunLog(folder).write(now(), "state failed: E191, the run's process is gone")
         lock_path.unlink(missing_ok=True)
         marked.append(folder.name)
     return marked

@@ -52,9 +52,10 @@ from ithax.runs.lock import LOCK_FILE, take_lock
 from ithax.runs.manifest import MANIFEST_KEYS, new_manifest, read_manifest, write_manifest
 from ithax.runs.reports import UnreadableReport
 from ithax.runs.run_child import HELD_RESULTS
+from ithax.runs.run_log import RunLog
 from ithax.runs.states import StateError
 from ithax.runs.targets import LocalRun, LocalTarget, RunRefused, recover_interrupted
-from processes import process_ended
+from processes import process_ended, unreadable_processes
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
 
@@ -396,6 +397,18 @@ def wait_for(condition: Any, timeout: float = 60.0) -> None:
     while not condition():
         assert time.monotonic() < deadline, "timed out"
         time.sleep(0.02)
+
+
+def cancel_at(monkeypatch: pytest.MonkeyPatch, run: LocalRun, line: str) -> None:
+    """Cancels ``run`` just after it logs a line that starts with ``line``."""
+    original = run.log
+
+    def log(text: str) -> None:
+        original(text)
+        if text.startswith(line):
+            assert run.cancel()
+
+    monkeypatch.setattr(run, "log", log)
 
 
 def cancel_in_step(run: LocalRun, workdir: str, step: str) -> None:
@@ -803,22 +816,45 @@ def test_stopping_a_worker_that_outlives_sigkill_still_ends_in_time(tmp_path: Pa
     run.cancel()
 
 
-def _unreadable(*_: object, **__: object) -> Any:
-    raise OSError("too many open files")
-
-
 def test_a_worker_is_stopped_when_what_it_started_cannot_be_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Second review of #686: an error on the way to a kill must not stand in for the kill."""
-    monkeypatch.setattr(targets, "descendant_ids", _unreadable)
+    """Second review of #686: an error on the way to a kill must not stand in for the kill;
+    third: the log says that something may be left."""
+    unreadable_processes(monkeypatch)
     run = target(tmp_path, DummyAdapter(), kill_grace_s=0.01).create(
         file_bytes(coffee_shop()), "base"
     )
     worker = _UnkillableWorker()
-    run._stop(worker, 2**22 + 12345, 0.01)  # type: ignore[arg-type]
+    run._stop(worker, os.getpid(), 0.01)  # type: ignore[arg-type]
     assert worker.signals == ["terminate", "kill"]
+    assert "not every process the worker started could be read" in log_text(run)
     run.cancel()
+
+
+def test_what_a_worker_started_is_looked_for_again_when_it_cannot_be_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Third review of #686: a process in a session of its own is out of the group's reach, so
+    a look that could not read it is not the last."""
+    run = target(tmp_path, DummyAdapter(), kill_grace_s=30.0).create(
+        file_bytes(coffee_shop()), "base"
+    )
+    looks = iter([([], False), ([7], False), ([8], True)])
+    monkeypatch.setattr(targets, "descendant_ids", lambda pid: next(looks))
+    assert run._started_by(_UnkillableWorker(), 1) == {7, 8}  # type: ignore[arg-type]
+    assert "could be read" not in log_text(run)
+    run.cancel()
+
+
+def test_a_cancel_after_the_worker_has_ended_does_not_hide_its_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Whether the run failed is decided before the log says that the worker ended."""
+    run = target(tmp_path, CrashingAdapter()).create(file_bytes(coffee_shop()), "base")
+    cancel_at(monkeypatch, run, "worker ended")
+    assert run.execute() == "failed"
+    assert error_of(run)["code"] == "E190"
 
 
 def test_a_step_that_raises_as_a_worker_starts_leaves_no_worker(
@@ -854,3 +890,42 @@ def test_log_lines_that_could_not_be_written_are_counted_in_the_next(tmp_path: P
     lines = [line.split(" ", 1)[1] for line in log_text(run).splitlines()]
     assert lines[-3:] == ["2 earlier line(s) could not be written here", "written", "and again"]
     run.cancel()
+
+
+def test_a_line_lost_while_another_is_written_is_counted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Third review of #686: ``cancel`` logs from another thread than the run's. The main
+    thread's write is held until the other's has failed, or cannot start (the log's lock)."""
+    log = RunLog(tmp_path)
+    failed = threading.Event()
+    original = Path.open
+
+    def opened(path: Path, *arguments: Any, **options: Any) -> Any:
+        if threading.current_thread() is other:
+            raise OSError("no space left")
+        other.start()
+        failed.wait(0.5)
+        return original(path, *arguments, **options)
+
+    def lose() -> None:
+        log.write(targets.now(), "lost")
+        failed.set()
+
+    other = threading.Thread(target=lose)
+    with monkeypatch.context() as patched:
+        patched.setattr(Path, "open", opened)
+        log.write(targets.now(), "written")
+        other.join(10)
+    log.write(targets.now(), "after")
+    assert "1 earlier line(s)" in (tmp_path / "log.txt").read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(not Path("/dev/full").exists(), reason="needs /dev/full")
+def test_recovery_goes_on_when_a_run_s_log_cannot_be_written(tmp_path: Path) -> None:
+    """Third review of #686: the run's lock goes, and the runs after it are recovered."""
+    first = orphan(tmp_path, "20261106T000001-AAAAAA", "running")
+    second = orphan(tmp_path, "20261106T000002-AAAAAA", "queued")
+    (first / "log.txt").symlink_to("/dev/full")
+    assert recover_interrupted(tmp_path) == [first.name, second.name]
+    assert not (first / LOCK_FILE).exists()

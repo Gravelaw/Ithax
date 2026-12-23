@@ -17,7 +17,7 @@ from typing import Any
 import dummy_adapters
 import pytest
 from dummy_adapters import STEP_RECORD, DummyAdapter, IssueAdapter, PidAdapter, SlowAdapter
-from test_local_target import coffee_shop, file_bytes, log_text, wait_for
+from test_local_target import cancel_at, coffee_shop, file_bytes, log_text, wait_for
 
 import ithax
 from ithax.engines.adapter import EngineAdapter
@@ -697,6 +697,17 @@ def test_a_driver_lost_in_any_phase_of_the_host_s_run_ends_the_run(
     assert process_ended(int(found_pid[1]))
     assert nothing_left(str(tmp_path / "host" / run.run_id))
     assert no_threads_left()
+
+
+def test_a_cancel_after_ssh_has_ended_does_not_hide_the_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A CI failure of the test above (job 158892836091): the cancel came between the line
+    "remote worker ended" and the reading of what that end meant."""
+    run = remote_target(tmp_path, DummyAdapter(), "dropping").create(remote_document(), "base")
+    cancel_at(monkeypatch, run, "remote worker ended")
+    assert run.execute() == "failed"
+    assert manifest(run)["error"]["code"] == "E190"
 
 
 def _stalled_run(

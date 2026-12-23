@@ -23,7 +23,7 @@ from test_local_target import coffee_shop, file_bytes, log_text, target
 from ithax.engines.adapter import EngineAdapter
 from ithax.runs import groups, targets
 from ithax.runs.limits import Limits, limit_exceeded
-from processes import process_alive
+from processes import kill_quietly, process_alive, unreadable_processes
 
 pytestmark = pytest.mark.skipif(not hasattr(os, "killpg"), reason="POSIX process groups")
 
@@ -178,3 +178,32 @@ def test_a_group_is_seen_when_proc_cannot_be_listed(monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setattr(Path, "iterdir", unreadable)
     assert groups.group_members(os.getpgrp()) == [os.getpgrp()]
+
+
+@pytest.mark.parametrize("when", ["at every look", "after SIGTERM only"])
+def test_a_group_is_stopped_when_its_processes_cannot_be_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    """Third review of #686: ``/proc`` lists, but no descriptor is left to read a process. A
+    live member is not taken as ended, so SIGTERM, and SIGKILL for the child that ignores it,
+    still go to the group."""
+    signals: list[int] = []
+    send = groups._signal
+
+    def signalled(group: int, signum: int) -> None:
+        signals.append(signum)
+        send(group, signum)
+
+    monkeypatch.setattr(groups, "_signal", signalled)
+    unreadable_processes(monkeypatch, now=lambda: when == "at every look" or bool(signals))
+    run = target(tmp_path, GroupLeavingAdapter(), kill_grace_s=2.0, limit_grace_s=0.3).create(
+        file_bytes(coffee_shop()), "base"
+    )
+    assert run.execute() == "done"
+    pids = engine_pids(run.folder)
+    monkeypatch.undo()
+    gone = ended(pids, within_s=1.0)
+    for pid in pids:
+        kill_quietly(pid, signal.SIGKILL)
+    assert gone
+    assert signals == [signal.SIGTERM, signal.SIGKILL]

@@ -566,8 +566,9 @@ class RemoteRun(LocalRun):
             self._cancel.set()  # the run stops; _HostRun ends ssh and the host's worker
             raise
         status = host.end()
-        self.log(f"remote worker ended, exit status {status}")
+        # Before the log says that it ended, as for a worker here (``_in_worker_with``).
         failure = self._outcome(status, issue, exceeded, connection.error_text())
+        self.log(f"remote worker ended, exit status {status}")
         if failure is None and status == EXIT_DONE and not self._cancel.is_set():
             failure, host.sent = self._fetch(host.folder, workdir)
         return failure
