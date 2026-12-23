@@ -259,7 +259,7 @@ forbidden_modules = ["pyscipopt"]
 source_paths = ["src/"]
 only_mutate = ["src/ithax/model/*", "src/ithax/strict_json.py"]
 pytest_add_cli_args_test_selection = ["tests/model/", "tests/properties/", "tests/compat/", "tests/test_strict_json.py"]
-also_copy = ["benchmarks/", "examples/", "templates/"]
+also_copy = ["benchmarks/", "examples/", "scripts/", "templates/"]
 
 [tool.uv]
 # pymoo declares matplotlib for its plots; Ithax never draws with it, so it is never
