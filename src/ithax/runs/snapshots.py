@@ -37,7 +37,6 @@ __all__ = [
     "DATA_FOLDER",
     "ColumnSnapshot",
     "read_columns",
-    "read_snapshot",
     "snapshot_name",
     "with_columns",
     "write_snapshots",
@@ -141,12 +140,13 @@ def read_columns(
         assert column is not None and column.type == "number"  # validated against `data`
         values = read_column(entry, read[0], reference.column)
         if isinstance(values, ColumnProblem):
-            # An encoding or delimiter the index misnames is E189 (#260); any other is
-            # E162: the bytes hashed as imported, so only an edited index or a changed
-            # reader gets here (review of PR #484).
+            # An encoding or delimiter the index misnames is E189 (#260), and so is a reader
+            # that was stopped (#561; spec 1 "Distributions"); any other is E162: the bytes
+            # hashed as imported, so only an edited index or a changed reader gets here
+            # (review of PR #484).
             issues.append(
                 Issue(
-                    code="E189" if values.kind == "options" else "E162",
+                    code="E189" if values.kind in ("options", "stopped") else "E162",
                     component=component_id,
                     path=pointer(*at, "column"),
                     message=f"In {where}, {values.message}",
@@ -254,12 +254,3 @@ def write_snapshots(folder: Path, columns: Sequence[ColumnSnapshot]) -> None:
             }
         )
         pq.write_table(table, target / snapshot_name(column.component, column.setting))
-
-
-def read_snapshot(path: Path) -> tuple[Values, str | None]:
-    """The values and the declared unit (``None`` for plain numbers) of a snapshot."""
-    table = pq.read_table(path)
-    values = numpy.asarray(table.column("value").to_numpy(), dtype=numpy.float64)
-    units = set(table.column("unit").to_pylist())
-    unit = units.pop() if units else _NO_UNIT
-    return values, None if unit == _NO_UNIT else str(unit)

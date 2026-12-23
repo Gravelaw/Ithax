@@ -44,18 +44,12 @@ project that cannot be read) or E184, 409 with E188 (not allowed in the run's st
 from __future__ import annotations
 
 import contextlib
-import csv
-import io
 import logging
-import math
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-
-import pyarrow as pa
-import pyarrow.parquet as pq
 
 from ithax.engines.adapter import EngineAdapter
 from ithax.engines.registry import installed_engines
@@ -64,6 +58,7 @@ from ithax.model.data import read_data_index
 from ithax.model.issues import Issue
 from ithax.model.loading import build_document, load_text
 from ithax.model.model import Model
+from ithax.model.model_file import read_model_file
 from ithax.model.validation import meaning_pass
 from ithax.runs.chain import ChainRun
 from ithax.runs.ids import RUN_ID_PATTERN
@@ -97,6 +92,7 @@ from ithax.service.model_store import ModelStore
 from ithax.service.projects_store import ProjectRegistry
 from ithax.service.run_feed import RunFeed
 from ithax.service.run_settings import RunSettings
+from ithax.service.run_table import UnreadableTable, read_run_table
 from ithax.strict_json import read_json, read_json_file
 
 __all__ = ["STOP_WAIT_S", "TABLE_FORMATS", "RunService", "Table"]
@@ -113,11 +109,10 @@ TABLE_FORMATS = ("json", "csv")
 
 @dataclass(frozen=True)
 class Table:
-    """A table as the API returns it: JSON rows, or CSV text."""
+    """A table as the API returns it: the UTF-8 bytes of its JSON or CSV text."""
 
     format: str
-    rows: list[dict[str, Any]] | None = None
-    text: str | None = None
+    content: bytes
 
 
 #: A run the service drives: an ordinary run, or a chain run (spec 5 "Combining engines").
@@ -254,27 +249,6 @@ class _MemberTarget:
 
     def result_record(self, model_file: bytes, experiment_id: str | None) -> dict[str, Any] | None:
         return self._reuse_record(model_file, experiment_id)
-
-
-def _cell(value: object) -> object:
-    """A table cell for JSON: a float that is not finite (a NaN mean) is ``None``; a value
-    of a kind JSON has no word for (only in a table changed outside the product) is its
-    text."""
-    if isinstance(value, float) and not math.isfinite(value):
-        return None
-    if value is None or isinstance(value, str | int | float):
-        return value
-    return str(value)
-
-
-def _csv_cell(value: object) -> str:
-    """A table cell for CSV: an empty field for no value or a float that is not finite; a
-    float as the shortest text that reads back to it."""
-    if value is None or (isinstance(value, float) and not math.isfinite(value)):
-        return ""
-    if isinstance(value, float):
-        return repr(value)
-    return str(value)
 
 
 class RunService:
@@ -674,8 +648,8 @@ class RunService:
             "findings cannot be made."
         )
         try:
-            document = read_json_file(folder / MODEL_FILE)
-        except (OSError, ValueError):  # the strict reader's refusal is a ValueError
+            document = read_json(read_model_file(folder / MODEL_FILE))
+        except (OSError, ValueError):  # over the size limit, or the strict reader's refusal
             raise unreadable from None
         seed = manifest.get("seed")
         built = build_document(
@@ -748,20 +722,10 @@ class RunService:
             )
         folder, _ = self._done(rid)
         try:
-            table = pq.read_table(folder / TABLES_FOLDER / f"{name}.parquet")
-        except (OSError, pa.ArrowException):
-            raise _not_found(f"The run '{rid}' has no readable table '{name}'.") from None
-        rows = table.to_pylist()
-        if chosen == "json":
-            return Table(
-                "json", rows=[{key: _cell(value) for key, value in row.items()} for row in rows]
-            )
-        out = io.StringIO()
-        writer = csv.writer(out)
-        writer.writerow(table.column_names)
-        for row in rows:
-            writer.writerow([_csv_cell(row[column]) for column in table.column_names])
-        return Table("csv", text=out.getvalue())
+            content = read_run_table(folder / TABLES_FOLDER / f"{name}.parquet", name, chosen)
+        except UnreadableTable as refused:
+            raise _not_found(f"The run '{rid}' has no readable table '{name}'. {refused}") from None
+        return Table(chosen, content)
 
 
 class _Checked(RemoteTarget):

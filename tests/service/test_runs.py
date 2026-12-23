@@ -19,6 +19,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
+import numpy
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
@@ -29,6 +30,7 @@ from starlette.websockets import WebSocketDisconnect
 from ithax.engines.adapter import EngineAdapter
 from ithax.engines.optimize.adapter import HighsAdapter
 from ithax.engines.process.adapter import ProcessAdapter
+from ithax.model.bounded_child import ChildrenEnded, allow_children, end_children
 from ithax.runs.index import RunIndex
 from ithax.runs.lock import LOCK_FILE, RunLock, take_lock
 from ithax.runs.manifest import MANIFEST_FILE, read_manifest, write_manifest
@@ -38,6 +40,7 @@ from ithax.service.config import ServiceConfig
 from ithax.service.errors import ServiceError
 from ithax.service.hardware import SETTINGS_FILE, tier_workers
 from ithax.service.projects_store import PROJECT_FILE
+from ithax.service.run_table import MAX_TABLE_ROWS, NO_TABLE
 from ithax.service.state import ServiceState
 from service.run_adapters import GO_FILE, RUN_RECORD, WAITING, GatedAdapter
 from service.service_support import AUTH, BASE_URL, TOKEN, WS_URL, assert_error
@@ -281,6 +284,9 @@ def test_an_optimization_model_runs_without_a_body_and_has_no_tables(
         response = client.get(f"/v1/runs/{rid}/tables/{name}")
         assert response.status_code == 404
         assert_error(response.json(), "E185")
+        assert response.json()["error"]["message"].endswith(
+            NO_TABLE
+        )  # not damaged (review of PR #678)
 
 
 def test_an_experiment_id_for_an_optimization_model_is_400(client: TestClient) -> None:
@@ -656,6 +662,19 @@ def test_another_table_name_is_404(client: TestClient, done_run: str, name: str)
     response = client.get(f"/v1/runs/{done_run}/tables/{name}")
     assert response.status_code == 404
     assert_error(response.json(), "E185")
+
+
+def test_a_table_the_service_s_stop_keeps_from_being_read_is_not_called_unreadable(
+    client: TestClient, done_run: str
+) -> None:
+    """#638: ``ChildrenEnded`` says nothing of the table, so it is no 404 with E185."""
+    try:
+        assert end_children(0.0)
+        with pytest.raises(ChildrenEnded):
+            client.get(f"/v1/runs/{done_run}/tables/replications")
+    finally:
+        allow_children()
+    assert client.get(f"/v1/runs/{done_run}/tables/replications").status_code == 200
 
 
 def test_a_table_file_that_cannot_be_read_is_404(client: TestClient, done_run: str) -> None:
@@ -1136,14 +1155,30 @@ def test_a_run_folder_the_index_lacks_is_found_and_added(client: TestClient) -> 
     assert [run["run_id"] for run in client.get(f"/v1/projects/{pid}/runs").json()] == [rid]
 
 
-def test_a_table_cell_json_has_no_word_for_is_sent_as_text(
+def test_a_table_of_another_layout_or_past_a_limit_is_404_and_the_run_stays_done(
     client: TestClient, done_run: str
 ) -> None:
+    """Spec 1 "Run folder and results": a refused table leaves the run as it is (#563)."""
     pid = get_run(client, done_run)["project_id"]
-    table = pa.table({"when": pa.array([0], pa.timestamp("s")), "unit": ["s"]})
-    pq.write_table(table, run_folder(client, pid, done_run) / "tables" / "timeseries.parquet")
-    rows = client.get(f"/v1/runs/{done_run}/tables/timeseries").json()
-    assert rows == [{"when": "1970-01-01 00:00:00", "unit": "s"}]
+    path = run_folder(client, pid, done_run) / "tables" / "timeseries.parquet"
+    pq.write_table(pa.table({"when": pa.array([0], pa.timestamp("s")), "unit": ["s"]}), path)
+    response = client.get(f"/v1/runs/{done_run}/tables/timeseries")
+    assert response.status_code == 404
+    assert_error(response.json(), "E185")
+    replications = path.with_name("replications.parquet")
+    columns = pq.read_table(replications).slice(0, 1).to_pydict()
+    zeros = pa.array(numpy.zeros(MAX_TABLE_ROWS + 1, numpy.int32))
+    long = {name: pa.DictionaryArray.from_arrays(zeros, cell) for name, cell in columns.items()}
+    long["replication"] = zeros
+    long["value"] = zeros.cast(pa.float64())
+    pq.write_table(pa.table(long), replications)
+    for query in ("", "?format=csv"):
+        response = client.get(f"/v1/runs/{done_run}/tables/replications{query}")
+        assert response.status_code == 404
+        assert_error(response.json(), "E185")
+        assert f"{MAX_TABLE_ROWS + 1} rows" in response.json()["error"]["message"]
+    assert get_run(client, done_run)["state"] == "done"
+    assert client.get(f"/v1/runs/{done_run}/summary").status_code == 200
 
 
 #: Values json.loads takes but no response may carry (review of PR #36).
@@ -1377,6 +1412,22 @@ def test_a_chain_runs_through_the_service_and_lists_its_members(client: TestClie
         member = get_run(client, item["run_id"])
         assert (member["state"], member["chain"]) == ("done", None)
     assert state_of(client).runs.unfinished(pid) == []
+
+
+def test_the_summary_of_a_member_too_large_once_indented_is_served(client: TestClient) -> None:
+    """Second review of PR #657: a chain under the limit, one of whose members is over it
+    indented, runs, and no file the product wrote is refused as too large."""
+    chain = two_cafes()
+    chain["models"][0]["model"]["components"][0]["ui"] = {"points": [0] * 700_000}
+    pid = project(client, two_cafes())
+    raw = json.dumps(chain, separators=(",", ":"))
+    (folder_of(client, pid) / "model.json").write_text(raw, encoding="utf-8")
+    assert client.post(f"/v1/projects/{pid}/validate").json()["issues"] == []
+    ended = wait_state(client, start(client, pid, {}), *FINAL)
+    assert ended["state"] == "done", ended
+    for item in ended["chain"]["members"]:
+        summary = client.get(f"/v1/runs/{item['run_id']}/summary")
+        assert summary.status_code == 200, summary.text
 
 
 # --- a chain run in the service (review of #525) -------------------------------------------

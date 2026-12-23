@@ -1,0 +1,29 @@
+# One pull request a month that updates the dependencies, alone (#572): Python (uv.lock), the
+# interface's and the shell's npm packages and the shell's crates, in one group. Its checks run
+# every benchmark, since uv.lock is in the benchmarks' cache key. How it is finished, and what
+# Dependabot cannot do: docs/decisions/2026-12-23-dependency-audit-and-updates.md.
+version: 2
+
+multi-ecosystem-groups:
+  dependencies:
+    schedule:
+      interval: monthly
+
+updates:
+  - package-ecosystem: uv
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: dependencies
+    ignore:
+      # Mesa 4 is an upgrade of its own, after a trial of the agent benchmark
+      # (docs/decisions/2026-12-06-mesa-dependency.md).
+      - dependency-name: mesa
+        versions: [">=4"]
+  - package-ecosystem: npm
+    directories: [/ui, /desktop]
+    patterns: ["*"]
+    multi-ecosystem-group: dependencies
+  - package-ecosystem: cargo
+    directory: /desktop/src-tauri
+    patterns: ["*"]
+    multi-ecosystem-group: dependencies

@@ -17,11 +17,11 @@ A flow's ``from`` and ``to`` naming no stock are E124 (``setting_issues``).
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 
 from ithax.model.exact import to_float
 from ithax.model.issues import Issue
-from ithax.model.model import Component, Model
+from ithax.model.model import Component, Model, ParameterValue
 from ithax.model.references import Reference, model_references
 from ithax.model.sd_expressions import Expr, SyntaxProblem, find_loop, parse
 from ithax.model.units import Quantity
@@ -61,9 +61,11 @@ def system_dynamics_issues(model: Model) -> list[Issue]:
         if ref.how == "expression":
             named.setdefault(model.components[int(ref.path[1])].id, []).append(ref)
     issues: list[Issue] = []
+    beyond = _beyond_floats(model)
     for component_id in trees:
         index, component = places[component_id]
-        issues += _name_issues(model, index, component, named.get(component_id, []))
+        refs = named.get(component_id, [])
+        issues += _name_issues(model, index, component, refs, places, beyond)
     if issues:
         return issues  # a loop through an unknown name is not worth reporting
     kinds = {component.id: component.type for component in model.components}
@@ -88,12 +90,18 @@ def system_dynamics_issues(model: Model) -> list[Issue]:
 
 
 def _name_issues(
-    model: Model, index: int, component: Component, refs: Sequence[Reference]
+    model: Model,
+    index: int,
+    component: Component,
+    refs: Sequence[Reference],
+    known: Collection[str],
+    beyond: Mapping[str, str],
 ) -> list[Issue]:
+    """``component``'s E403, E150, E152 and E123. ``known`` (the components' ids) and ``beyond``
+    (``_beyond_floats``) are the model's, made once for all its components (#566)."""
     setting = EXPRESSION_SETTINGS[component.type]
     at = ("components", index, "params", setting)
     where = f"The '{setting}' of {_quote(component.id)}"
-    known = {item.id for item in model.components}
     issues = [
         _issue(
             "E403",
@@ -132,37 +140,49 @@ def _name_issues(
                     component.id,
                 )
             )
-        else:
-            issues += _beyond_floats(model, at, where, name, component.id)
+        elif name in beyond:
+            issues.append(_beyond_issue(at, where, name, beyond[name], component.id))
     return issues
 
 
-def _beyond_floats(
-    model: Model, at: tuple[str | int, ...], where: str, name: str, component: str
-) -> list[Issue]:
-    """E123 for a parameter an expression names whose value, or a scenario's value for it,
-    no float holds: the engine computes in floats (review of PR #486; checked through
-    ``ithax.model.exact``)."""
-    cases = [("its 'value'", model.parameters[name].value)] + [
-        (f"scenario {_quote(scenario.id)} of {_quote(experiment.id)}", scenario.set[name])
-        for experiment in model.experiments
-        for scenario in experiment.scenarios
-        if name in scenario.set
-    ]
-    for case, value in cases:
-        if not isinstance(value, Quantity) and to_float(value) is None:
-            return [
-                _issue(
-                    "E123",
-                    at,
-                    f"{where} refers to the parameter {_quote(name)}, which in {case} is "
-                    "beyond the largest number a float holds (about 1.8e308); an expression "
-                    "is computed in floats.",
-                    f"Give {_quote(name)} a value below 1.8e308.",
-                    component,
-                )
-            ]
-    return []
+def _beyond_issue(
+    at: tuple[str | int, ...], where: str, name: str, case: str, component: str
+) -> Issue:
+    return _issue(
+        "E123",
+        at,
+        f"{where} refers to the parameter {_quote(name)}, which in {case} is "
+        "beyond the largest number a float holds (about 1.8e308); an expression "
+        "is computed in floats.",
+        f"Give {_quote(name)} a value below 1.8e308.",
+        component,
+    )
+
+
+def _beyond_floats(model: Model) -> dict[str, str]:
+    """The parameters whose value, or a scenario's value for them, no float holds, each with
+    the first place that gives one: the engine computes in floats (E123; review of PR #486;
+    checked through ``ithax.model.exact``)."""
+    found: dict[str, str] = {}
+
+    def check(
+        name: str, value: ParameterValue, scenario: str | None, experiment: str | None
+    ) -> None:
+        if name in found or isinstance(value, Quantity) or to_float(value) is not None:
+            return
+        found[name] = (
+            "its 'value'"
+            if scenario is None or experiment is None
+            else f"scenario {_quote(scenario)} of {_quote(experiment)}"
+        )
+
+    for name, parameter in model.parameters.items():
+        check(name, parameter.value, None, None)
+    for experiment in model.experiments:
+        for scenario in experiment.scenarios:
+            for name, value in scenario.set.items():
+                check(name, value, scenario.id, experiment.id)
+    return found
 
 
 def _reachable(graph: Mapping[str, Sequence[str]], starts: Sequence[str]) -> set[str]:

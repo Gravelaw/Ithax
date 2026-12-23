@@ -1,20 +1,14 @@
 """Property: a file the product reads back gives defaults, issues or ``None``, never an
 exception, whatever it holds (P6; #99). Covers ``settings.json`` (read by the service for
-``GET /v1/settings``) and a run's ``manifest.json``."""
+``GET /v1/settings``) and a run's ``manifest.json``, through the shared harness (#568)."""
 
 import json
-import tempfile
-from pathlib import Path
 
 from hypothesis import given
 from hypothesis import strategies as st
 
-from ithax.runs.manifest import MANIFEST_FILE, read_run_manifest
-from ithax.service.hardware import SETTINGS_FILE, Hardware
-from ithax.service.settings_store import SettingsStore
+from properties.documents import check
 from properties.strategies import JSON_VALUES
-
-HARDWARE = Hardware(cores=4, memory=8 * 1024**3, graphics=())
 
 
 def _contents() -> st.SearchStrategy[bytes]:
@@ -28,18 +22,9 @@ def _contents() -> st.SearchStrategy[bytes]:
 
 @given(_contents())
 def test_any_settings_file_reads_as_settings(raw: bytes) -> None:
-    with tempfile.TemporaryDirectory() as folder:
-        config_dir = Path(folder)
-        (config_dir / SETTINGS_FILE).write_bytes(raw)
-        body = SettingsStore(config_dir, HARDWARE).read()
-    assert set(body) == {"settings", "issues"}
+    check("settings.json", raw)
 
 
 @given(_contents())
 def test_any_manifest_reads_as_a_run_or_none(raw: bytes) -> None:
-    with tempfile.TemporaryDirectory() as folder:
-        run = Path(folder) / "r-1"
-        run.mkdir()
-        (run / MANIFEST_FILE).write_bytes(raw)
-        read = read_run_manifest(run)
-    assert read is None or read["run_id"] == "r-1"
+    check("manifest.json", raw)

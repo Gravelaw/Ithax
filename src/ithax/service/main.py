@@ -13,17 +13,23 @@ when given, and otherwise ``idle_timeout_minutes`` in ``settings.json``, read on
 start (default 30; a value that cannot be used is logged as W220 and the default used;
 spec 3 "Lifetime", owner decision B5, AKS-141).
 
-A signal that stops the service (``SIGTERM``, ``SIGINT``) is caught by uvicorn, which shuts
-down gracefully and then raises the signal again; raised there, it ended the process before
-``service.json`` was removed (M7 "Left"). ``SignalServer`` keeps the caught signals instead,
-and ``main`` raises them again once the file is removed and the lock released, so the exit
-status still says how the service was stopped (AKS-119).
+A signal that stops the service (``SIGTERM``, ``SIGINT``, and ``SIGHUP`` unless it is
+ignored, #337) is caught by uvicorn, which shuts down gracefully and then raises the signal
+again; raised there, it ended the process before ``service.json`` was removed (M7 "Left").
+``SignalServer`` keeps the caught signals instead, and ``main`` raises them again once the
+file is removed and the lock released, so the exit status still says how the service was
+stopped (AKS-119).
 
 The graceful shutdown is bounded (#158): uvicorn waits at most ``GRACEFUL_SHUTDOWN_S`` for
 open connections and requests, then cancels them and logs how many, so no client keeps a
 stopped service alive. The first stop signal also arms ``faulthandler``: a service still
 running ``DUMP_AFTER_S`` later writes every thread's traceback to its standard error, which
 the launcher keeps in ``service.log``.
+
+However it stops, once open requests have ended or been cancelled the service ends the decode
+children that still run, each with its session, lets no other start, and waits at most
+``CHILDREN_WAIT_S`` for them (#638): only Linux ends a child with its parent. That comes before
+the wait for its runs, since a chain reads its members' data in such a child (#687).
 
 Options: ``--config-dir`` and ``--data-dir`` replace the per-user folders; ``--ui-dir``
 names the built interface the service serves at ``/v1/ui/`` (default
@@ -37,11 +43,13 @@ from __future__ import annotations
 import argparse
 import contextlib
 import faulthandler
+import logging
 import math
 import os
 import signal
 import socket
 import sys
+import threading
 import time
 from collections.abc import Iterator, Sequence
 from pathlib import Path
@@ -50,6 +58,7 @@ from typing import TextIO
 
 import uvicorn
 
+from ithax.model.bounded_child import allow_children, end_children
 from ithax.runs.lock import RunLock, take_lock
 from ithax.service.app import create_app
 from ithax.service.config import (
@@ -72,10 +81,12 @@ from ithax.service.paths import canonical
 from ithax.service.projects_store import utc_now
 from ithax.service_protocol import (
     LOCAL_ADDRESS,
+    SERVICE_LOCK,
     STARTUP_WAIT_S,
 )
 
 __all__ = [
+    "CHILDREN_WAIT_S",
     "DUMP_AFTER_S",
     "GRACEFUL_SHUTDOWN_S",
     "LOCAL_ADDRESS",
@@ -88,10 +99,6 @@ __all__ = [
 ]
 
 
-#: The lock a running service holds in its configuration folder (AKS-110).
-SERVICE_LOCK = "service.lock"
-
-
 #: How long a stopped service waits for open connections and requests (#158).
 GRACEFUL_SHUTDOWN_S = 5
 
@@ -99,7 +106,12 @@ GRACEFUL_SHUTDOWN_S = 5
 #: (#158): past the graceful shutdown, and before the 30 s a stopping test waits.
 DUMP_AFTER_S = 20.0
 
+#: How long a stopped service waits for the decode children it ended (#638).
+CHILDREN_WAIT_S = 5.0
+
 _POLL_S = 0.1
+
+_log = logging.getLogger(__name__)
 
 
 class SignalServer(uvicorn.Server):
@@ -119,13 +131,33 @@ class SignalServer(uvicorn.Server):
 
     @contextlib.contextmanager
     def capture_signals(self) -> Iterator[None]:
-        with super().capture_signals():
+        with super().capture_signals(), self._capture_sighup():
             try:
                 yield
             finally:
                 # uvicorn raises what it captured once this block ends; take it over.
                 self.caught_signals.extend(self._captured_signals)
                 self._captured_signals.clear()
+
+    @contextlib.contextmanager
+    def _capture_sighup(self) -> Iterator[None]:
+        """SIGHUP, which uvicorn does not handle, handled as SIGTERM is while serving (#337);
+        its handler before is put back after. Left as it is off the main thread, where no
+        handler can be set, on a system without it, and when it is ignored (``nohup``: the
+        service was asked to outlive its terminal)."""
+        sighup = getattr(signal, "SIGHUP", None)
+        if (
+            sighup is None
+            or threading.current_thread() is not threading.main_thread()
+            or signal.getsignal(sighup) == signal.SIG_IGN
+        ):
+            yield
+            return
+        previous = signal.signal(sighup, self.handle_exit)
+        try:
+            yield
+        finally:
+            signal.signal(sighup, previous)
 
 
 def raise_again(signals: Sequence[int]) -> None:
@@ -242,6 +274,11 @@ def main(
     return 0
 
 
+def _end_children() -> None:
+    if not end_children(CHILDREN_WAIT_S):
+        _log.warning("Decode children were still ending when the service stopped.")
+
+
 def _serve(
     config_dir: Path,
     data_dir: Path,
@@ -253,6 +290,7 @@ def _serve(
     """Bind, write ``service.json``, serve until stopped or idle, remove the file; return
     the signals that stopped the service, if any."""
     servers: list[uvicorn.Server] = []
+    allow_children()  # a service stopped before in this process ended them
 
     def stop() -> None:
         for server in servers:
@@ -270,6 +308,7 @@ def _serve(
             idle_timeout_s=idle_timeout_s,
             idle_check_s=min(10.0, idle_timeout_s / 4),
             on_idle=stop,
+            on_stopping=_end_children,
         )
         server = SignalServer(
             uvicorn.Config(
@@ -289,6 +328,8 @@ def _serve(
         try:
             server.run(sockets=[sock])
         finally:
+            # Again: a second signal skips the application's own shutdown.
+            _end_children()
             remove_service_file(config_dir, info)
             # Stopped: nothing is left to show (#158).
             faulthandler.cancel_dump_traceback_later()

@@ -24,9 +24,10 @@ can stop part-way and run again. It raises ``CommitFailed`` (``pending``) when t
 cannot be read or the renames fail, so a folder is never used with a change half done. The
 projects store calls it on every use of a project folder (``ithax.service.projects_store``).
 
-Every commit and every replay holds its folder's lock (``_lock_of``, one per resolved
-folder path) for the whole of it, from writing or reading the record to removing it, so a
-replay never removes a record that a later commit wrote (second review of PR #182). The
+Every commit and every replay holds its folder's lock (``_held``, one per resolved folder
+path, kept only while in use: ``ithax.service.lock_table``, #569) for the whole of it, from
+writing or reading the record to removing it, so a replay never removes a record that a
+later commit wrote (second review of PR #182). The
 service is the only writer of a project folder (the interface and the MCP server go through
 it), so a lock in the process is enough.
 
@@ -43,10 +44,12 @@ import logging
 import os
 import threading
 from collections.abc import Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
 
 from ithax.files import atomic_write, sync_folder, temporary_path, write_synced
+from ithax.service.lock_table import LockTable
 from ithax.strict_json import encode_json, read_json_object_file
 
 __all__ = ["FILE_ERRORS", "RECORD", "CommitFailed", "Planned", "replace_in_order", "replay"]
@@ -61,8 +64,7 @@ _log = logging.getLogger(__name__)
 FILE_ERRORS: tuple[type[Exception], ...] = (OSError, ValueError, RuntimeError)
 
 # One lock per folder (by resolved path), held for a whole commit or replay.
-_locks: dict[str, threading.Lock] = {}
-_locks_guard = threading.Lock()
+_LOCKS: LockTable[str] = LockTable(threading.Lock)
 
 
 @dataclass(frozen=True)
@@ -83,11 +85,9 @@ class CommitFailed(Exception):
         self.pending = pending
 
 
-def _lock_of(folder: Path) -> threading.Lock:
-    """The lock of ``folder``, the same for every name of it."""
-    key = str(folder.resolve())
-    with _locks_guard:
-        return _locks.setdefault(key, threading.Lock())
+def _held(folder: Path) -> AbstractContextManager[None]:
+    """A hold of ``folder``'s lock, the same for every name of it."""
+    return _LOCKS.held(str(folder.resolve()))
 
 
 def replace_in_order(files: Sequence[Planned]) -> None:
@@ -95,11 +95,11 @@ def replace_in_order(files: Sequence[Planned]) -> None:
     folder = _one_folder(files)
     temporaries = [temporary_path(planned.path) for planned in files]
     try:
-        lock = _lock_of(folder)
+        hold = _held(folder)
     except FILE_ERRORS:
         _log.warning("The folder %s cannot be found.", folder, exc_info=True)
         raise CommitFailed(pending=False) from None
-    with lock:
+    with hold:
         if not _recorded(folder, files, temporaries):
             raise CommitFailed(pending=False)
         _finish(folder, [(t.name, p.path.name) for p, t in zip(files, temporaries, strict=True)])
@@ -197,7 +197,7 @@ def replay(folder: Path) -> bool:
 
 def _replay(folder: Path) -> bool:
     """``replay`` without its guard: it may raise any of ``FILE_ERRORS``."""
-    with _lock_of(folder):
+    with _held(folder):
         record = folder / RECORD
         if not record.exists():
             return False
