@@ -5,15 +5,12 @@ overlong whole numbers, duplicate keys and nesting become E100 issues that name 
 from __future__ import annotations
 
 import sys
-from collections.abc import Mapping
-from typing import Any
 
 from ithax.model.issues import Issue, pointer
 from ithax.model.loading._common import (
     LoadResult,
-    Segment,
 )
-from ithax.strict_json import MAX_DEPTH
+from ithax.strict_json import MAX_DEPTH, RepeatedKeys
 
 
 class _Unreadable(Exception):
@@ -55,32 +52,16 @@ def _too_deep() -> LoadResult:
     )
 
 
-def _duplicate_key_issues(
-    document: object, duplicates: Mapping[int, tuple[dict[str, Any], list[str]]]
-) -> list[Issue]:
-    """E100 for each key written twice in one object that is in the document, in document
-    order (an object that a later duplicate key replaced is not in the document).
-
-    An explicit stack, so that a deeply nested file cannot exhaust the recursion limit.
-    """
-    issues: list[Issue] = []
-    stack: list[tuple[object, tuple[Segment, ...]]] = [(document, ())]
-    while stack:
-        value, at = stack.pop()
-        if isinstance(value, dict):
-            held, repeated = duplicates.get(id(value), (None, []))
-            for key in repeated if held is value else []:
-                issues.append(
-                    Issue(
-                        "E100",
-                        None,
-                        pointer(*at, key),
-                        f"The key '{key}' is written more than once in the same object, so "
-                        "it is not clear which value is meant.",
-                        f"Keep one '{key}' and remove the others.",
-                    )
-                )
-            stack.extend((item, (*at, key)) for key, item in reversed(list(value.items())))
-        elif isinstance(value, list):
-            stack.extend((item, (*at, index)) for index, item in reversed(list(enumerate(value))))
-    return issues
+def _repeated_key_issues(problem: RepeatedKeys) -> tuple[Issue, ...]:
+    """E100 for each key written twice in one object, in document order."""
+    return tuple(
+        Issue(
+            "E100",
+            None,
+            pointer(*place),
+            f"The key '{place[-1]}' is written more than once in the same object, so it is not "
+            "clear which value is meant.",
+            f"Keep one '{place[-1]}' and remove the others.",
+        )
+        for place in problem.places
+    )

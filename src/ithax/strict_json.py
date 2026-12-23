@@ -17,6 +17,12 @@ else, a ``bool`` included; they never raise, so a whole number too large for a f
 as ``10**400`` written out) is refused, not converted (review of PR #36). Each caller says
 what ``None`` means for its field: a default for a setting, an unreadable file otherwise.
 
+A key written twice in one object is refused only where a reader asks for it: Python keeps the
+last value, and ``read_json`` does too, unless ``unique_keys`` is true. The two readers of the
+model file, the loader (``ithax.model.loading``) and the store
+(``ithax.service.model_store``), ask through ``parse_json``, whose ``RepeatedKeys`` names each
+place (#570).
+
 The model file has its own admission (``ithax.service.model_store.admit``), built on
 ``encode_json``, since its issue names the place of the value.
 
@@ -30,6 +36,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, TypeGuard
 
@@ -38,6 +45,7 @@ __all__ = [
     "MAX_JSON_DEPTH",
     "MAX_WHOLE",
     "WRAPPING_DEPTH",
+    "RepeatedKeys",
     "UnreadableJSON",
     "encode_json",
     "floats_exactly",
@@ -46,6 +54,7 @@ __all__ = [
     "is_whole",
     "json_text",
     "nesting_depth",
+    "parse_json",
     "read_json",
     "read_json_file",
     "read_json_object_file",
@@ -103,6 +112,17 @@ class UnreadableJSON(ValueError):
     """A JSON file the product cannot read, or could not write back."""
 
 
+class RepeatedKeys(UnreadableJSON):
+    """A JSON text with a key written more than once in one object. ``places`` holds the path
+    of each, in document order, the key last. A key deeper than ``MAX_JSON_DEPTH`` has no
+    place, so ``places`` is empty when every one is; nor has one inside a value that a later
+    repeat of its key replaced."""
+
+    def __init__(self, places: tuple[tuple[str | int, ...], ...]) -> None:
+        super().__init__("a key is written more than once in the same object")
+        self.places = places
+
+
 def is_unicode(text: str) -> bool:
     """Whether ``text`` is valid Unicode: it encodes as strict UTF-8, so it holds no lone
     surrogate (a JSON escape such as ``"\\ud800"``, or a multipart charset such as UTF-7,
@@ -146,12 +166,88 @@ def json_text(value: object, *, ascii_only: bool = False, compact: bool = False)
     return json.dumps(value, ensure_ascii=ascii_only, allow_nan=False, separators=separators)
 
 
-def read_json(raw: bytes) -> object:
+#: The objects with a repeated key, by ``id``, each with those keys. The object is held so that
+#: its id cannot be another's while the text is parsed (a value that a later repeat of its key
+#: replaced would otherwise be freed).
+_Repeated = dict[int, tuple[dict[str, Any], tuple[str, ...]]]
+
+
+def _repeated_keys(pairs: list[tuple[str, Any]]) -> tuple[str, ...]:
+    """The keys that ``pairs`` holds more than once, in the order they are repeated."""
+    seen: set[str] = set()
+    repeated: dict[str, None] = {}
+    for key, _ in pairs:
+        if key in seen:
+            repeated[key] = None
+        seen.add(key)
+    return tuple(repeated)
+
+
+def _places(document: object, repeated: _Repeated) -> Iterator[tuple[str | int, ...]]:
+    """The path of each repeated key at most ``MAX_JSON_DEPTH`` levels deep. The stack holds
+    one iterator a level, so its size is the depth, not the width."""
+    path: list[str | int] = []
+    stack: list[Iterator[tuple[str | int, object]]] = [iter([("", document)])]
+    while stack:  # bound: each value of ``document`` is taken from its iterator once
+        entry = next(stack[-1], None)
+        if entry is None:
+            stack.pop()
+            if path:
+                path.pop()
+            continue
+        key, value = entry
+        if not isinstance(value, dict | list) or len(stack) > MAX_JSON_DEPTH:
+            continue
+        if len(stack) > 1:
+            path.append(key)
+        if isinstance(value, dict):
+            _, keys = repeated.get(id(value), (None, ()))
+            yield from ((*path, name) for name in keys)
+            stack.append(iter(value.items()))
+        else:
+            stack.append(iter(enumerate(value)))
+
+
+def parse_json(
+    text: str,
+    *,
+    unique_keys: bool = False,
+    parse_constant: Callable[[str], object] | None = None,
+    parse_int: Callable[[str], int] | None = None,
+) -> object:
+    """``text`` parsed as the standard reader parses it, for a reader that names what is wrong
+    itself: ``json.JSONDecodeError`` (a ``ValueError``) when it is not JSON, ``RecursionError``
+    when it nests past the parser's limit, and no other check but, with ``unique_keys``,
+    ``RepeatedKeys`` for a key written more than once in one object. Everything else reads
+    through ``read_json``."""
+    if not unique_keys:
+        return json.loads(text, parse_constant=parse_constant, parse_int=parse_int)
+    repeated: _Repeated = {}
+
+    def make_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        made = dict(pairs)
+        if len(made) != len(pairs):
+            repeated[id(made)] = (made, _repeated_keys(pairs))
+        return made
+
+    document = json.loads(
+        text, object_pairs_hook=make_object, parse_constant=parse_constant, parse_int=parse_int
+    )
+    # The object that holds a repeated key is in the document, or was replaced by a later repeat
+    # of its own key, whose object is: so any repeat at all refuses the text.
+    if repeated:
+        raise RepeatedKeys(tuple(_places(document, repeated)))
+    return document
+
+
+def read_json(raw: bytes, *, unique_keys: bool = False) -> object:
     """``raw`` (UTF-8, an optional byte order mark) as a JSON document that ``encode_json``
-    can write back, nested at most ``MAX_JSON_DEPTH`` levels; ``UnreadableJSON`` otherwise. The
-    ``RecursionError`` catch stays as a backstop for text nested past the parser's limit."""
+    can write back, nested at most ``MAX_JSON_DEPTH`` levels; ``UnreadableJSON`` otherwise. Of a
+    key written twice in one object the last value is kept, or with ``unique_keys`` the document
+    is refused. The ``RecursionError`` catch stays as a backstop for text nested past the
+    parser's limit."""
     try:
-        document = json.loads(raw.decode("utf-8-sig"))
+        document = parse_json(raw.decode("utf-8-sig"), unique_keys=unique_keys)
         encode_json(document)
     except (ValueError, RecursionError):
         raise UnreadableJSON("not a JSON document the product can write back") from None

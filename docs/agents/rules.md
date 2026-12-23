@@ -76,7 +76,8 @@ Each class was found in review, most more than once. Check every change that rea
 - A typed value sent as something it does not mean: a value past a finite number becomes `null`, a non-zero value becomes 0, or a sentinel is reachable by typing → `typedInBase`, `inSize` → `ui/src/results/units.test.ts` (#196).
 
 **Text, JSON and input**
-- Lone surrogates, `null` where an object belongs, duplicate keys, keys such as `constructor` → `ithax.strict_json.read_json`.
+- Lone surrogates, NaN and infinity, `null` where an object belongs, keys such as `constructor` → `ithax.strict_json.read_json`, which refuses the first two.
+- A key written twice in one object: `read_json` keeps the last value, unless it is given `unique_keys=True`, which refuses the text. A model file refuses it everywhere: the loader (E100 at each place) and the store (E186) read through `strict_json.parse_json(unique_keys=True)` → `test_a_stored_model_with_a_key_written_twice_is_e186_and_is_not_edited` (#570).
 - Multipart text (a file name, a part's value; UTF-7 decodes to a surrogate) → `ithax.service.form_text.form_text`. Any text is checked for Unicode only by `ithax.strict_json.is_unicode`; never catch `UnicodeEncodeError` by hand → conventions test (`test_text_is_checked_for_unicode_only_through_is_unicode`), `tests/properties/test_form_text_never_raises.py` (#480).
 - One rule, one place. The conventions test refuses a second copy of any of these:
   - a data file's name → `ithax.model.data_files.file_name_problem`, judged after NFC; the route caps only the form, and data paths are joined from the stored name;
