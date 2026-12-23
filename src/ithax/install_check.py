@@ -4,10 +4,11 @@
 The Linux package's ``install.sh`` runs it with the bundled Python before it links any
 command, so a package that is incomplete or does not run on the machine is reported at once.
 It checks that the Phase 1 engines load (``ithax.engines`` entry points), that every installed
-engine imports (SCIP excepted: Ithax never imports it), that the built interface's ``index.html`` is where the service will look for it, and that every template
-package there can be served, the same loader the service uses. The interface and templates
-folders are the service's defaults (``ithax.service.config``) unless ``--ui-dir`` and
-``--templates-dir`` name others. The exit status is 0 when nothing is wrong, else 1, with
+engine imports (SCIP excepted: Ithax never imports it), that the built interface's ``index.html``
+is where the service will look for it, and that every template package there can be served, the
+same loader the service uses. The interface and templates folders are the service's defaults
+(``ithax.service.config``) unless ``--ui-dir`` and ``--templates-dir`` name others.
+The exit status is 0 when nothing is wrong, else 1, with
 each problem on standard error. These are messages about the installation, not about a
 model, so they are plain text, as the launcher's are.
 """
