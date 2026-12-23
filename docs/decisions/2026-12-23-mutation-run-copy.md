@@ -24,11 +24,14 @@ found by running mutmut 3.8.1 on `250f98a`:
 - The second test reads the file of the module, leaving out the changed copies mutmut keeps in it.
 - The third is skipped under mutmut, and only there (`MUTANT_UNDER_TEST` is set).
 - `tests/mutation_tree.py` runs in every pull request. It records what each selected test opens
-  or imports in its own process, and fails the test when the copy would not hold the file.
+  or imports in its own process, and fails the test when the copy would not hold the file. Imports
+  are read from the `import` statements of the test's module, and of the modules under `tests/`
+  it imports, since a module that is already loaded opens no file (the review of #681).
 
 ## Consequences
 
-- A file that only a child process opens is not seen.
+- Not seen: a file only a child process opens, one only asked about (`Path.exists`), and a module
+  imported by a computed name or by a `conftest.py` when another test had imported it before.
 - A selected test that depends on a function not being wrapped still shows only in the weekly
   run. Running mutmut's first pass in the gate would find it, and takes some two and a half
   minutes on a loaded machine; that is left until it happens again.
