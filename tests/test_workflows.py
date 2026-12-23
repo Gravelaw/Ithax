@@ -255,6 +255,27 @@ def test_the_lane_check_fails_a_lane_test_at_import_and_at_run(tmp_path: Path) -
     assert "opened documents outside its list: ['ui/README.md']" in done.stdout
 
 
+def test_the_plugins_load_in_a_tree_without_the_workflows(tmp_path: Path) -> None:
+    """P2-1 of the review of PR #669: mutmut runs the tests in a copy without ``.github/``,
+    where the lane check stopped pytest before it collected anything."""
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    for name in ("lane_files.py", "xdist_routes.py"):
+        (tests / name).write_text((ROOT / "tests" / name).read_text("utf-8"), encoding="utf-8")
+    (tests / "test_docs.py").write_text("def test_a(): pass\n", encoding="utf-8")
+    (tmp_path / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+    done = subprocess.run(
+        [sys.executable, "-m", "pytest", "-p", "xdist_routes", "-p", "no:cacheprovider", "tests"],
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": str(tests)},
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert done.returncode == 0 and "1 passed" in done.stdout, done.stdout + done.stderr
+
+
 def benchmark_key() -> list[str]:
     """The path patterns whose files the benchmark cache key hashes (#574)."""
     (listed,) = re.findall(r"BENCHMARK_KEY=.*hashFiles\(([^)]*)\)", CHECKS.read_text("utf-8"))

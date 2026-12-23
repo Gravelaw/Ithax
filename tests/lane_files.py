@@ -68,7 +68,8 @@ def _in_lane(path: Path) -> bool:
     return path.is_relative_to(ROOT) and path.relative_to(ROOT).as_posix() in LANE
 
 
-LANE = docs_lane_tests()
+#: Empty in a copy of the tree without the workflows, such as the one mutmut runs the tests in.
+LANE = docs_lane_tests() if CHECKS.is_file() else set[str]()
 sys.addaudithook(_audit)
 
 

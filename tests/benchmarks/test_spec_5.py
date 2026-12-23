@@ -83,6 +83,25 @@ def test_the_pass_rules() -> None:
         passes("sig_figs_4", 1.0, 1.0, 1.0)
 
 
+def check_means(metrics: dict[str, Any], rows: list[dict[str, Any]]) -> None:
+    """The summary has every metric of the ``replications`` rows, no other, and their means."""
+    values: dict[str, list[float]] = {}
+    for row in rows:
+        values.setdefault(row["metric"], []).append(row["value"])
+    assert values and set(metrics) == set(values)
+    for metric, each in values.items():
+        assert metrics[metric]["mean"] == pytest.approx(statistics.fmean(each), rel=1e-12), metric
+
+
+def test_a_summary_without_a_metric_of_the_table_fails() -> None:
+    """P2-2 of the review of PR #669: a metric the summary left out was not noticed."""
+    rows = [{"metric": name, "value": value} for name in ("a", "b") for value in (1.0, 3.0)]
+    check_means({"a": {"mean": 2.0}, "b": {"mean": 2.0}}, rows)
+    for wrong in ({}, {"a": {"mean": 2.0}}, {"a": {"mean": 2.0}, "b": {"mean": 2.1}}):
+        with pytest.raises(AssertionError):
+            check_means(wrong, rows)
+
+
 def run_part(
     document: dict[str, Any], first: int | None, count: int | None, folder: Path
 ) -> list[dict[str, Any]]:
@@ -101,10 +120,7 @@ def run_part(
     assert outcome.state == "done" and outcome.summary is not None
     assert outcome.results is not None
     rows: list[dict[str, Any]] = outcome.results.tables["replications"].to_pylist()
-    metrics = outcome.summary["scenarios"]["default"]["metrics"]
-    for metric, found in metrics.items():
-        each = [row["value"] for row in rows if row["metric"] == metric]
-        assert found["mean"] == pytest.approx(statistics.fmean(each), rel=1e-12), metric
+    check_means(outcome.summary["scenarios"]["default"]["metrics"], rows)
     return rows
 
 
