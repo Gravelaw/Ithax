@@ -613,3 +613,24 @@ class SearchTermIgnoringAdapter(SearchAdapter):
             time.sleep(30)  # sleep: simulated work that hangs until stopped
             return
         super().run(workdir, on_progress, cancel, workers)
+
+
+#: What ``SearchGrowingAdapter``'s driver takes and keeps.
+GROWN_BYTES = 500 * 2**20
+
+
+class SearchGrowingAdapter(SearchTermIgnoringAdapter):
+    """Its driver takes ``GROWN_BYTES`` and keeps them once ``search-001``, which reports
+    nothing, runs: in a thread, since the driver itself waits for the candidate."""
+
+    def translate(self, model: Model, experiment_id: str | None, workdir: Path) -> None:
+        super().translate(model, experiment_id, workdir)
+        if workdir.name == "search-001":
+            threading.Thread(target=self.grow, args=(workdir,), daemon=True).start()
+
+    def grow(self, workdir: Path) -> None:
+        deadline = time.monotonic() + 60
+        while not (workdir / TERM_IGNORED).exists():
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+        self.kept = b"x" * GROWN_BYTES

@@ -6,6 +6,7 @@ against a real sshd is ``test_remote_sshd.py`` (marker ``remote``)."""
 
 import json
 import os
+import re
 import signal
 import sys
 import threading
@@ -16,7 +17,7 @@ from typing import Any
 import dummy_adapters
 import pytest
 from dummy_adapters import STEP_RECORD, DummyAdapter, IssueAdapter, PidAdapter, SlowAdapter
-from test_local_target import coffee_shop, file_bytes, log_text
+from test_local_target import coffee_shop, file_bytes, log_text, wait_for
 
 import ithax
 from ithax.engines.adapter import EngineAdapter
@@ -27,7 +28,7 @@ from ithax.runs.limits import Limits
 from ithax.runs.remote import RemoteHost, RemoteRun, RemoteTarget, Ssh, host_problem
 from ithax.runs.remote_host import MAX_WORKERS
 from ithax.runs.targets import LocalTarget, RunRefused
-from processes import kill_quietly, processes_naming
+from processes import kill_quietly, process_ended, processes_naming
 
 FAKE_SSH = Path(__file__).resolve().parent / "fake_ssh.py"
 
@@ -219,7 +220,8 @@ def test_a_run_goes_to_the_host_and_its_results_come_back(tmp_path: Path) -> Non
     assert (run.folder / "summary.json").is_file()
     assert (run.folder / "tables" / "replications.parquet").is_file()
     log = log_text(run)
-    assert "remote host testhost" in log and "memory limit is not enforced" in log
+    assert "remote host testhost" in log
+    assert "memory limit is not enforced on the host, only on the run's driver" in log
     assert "remote results received" in log
     assert list((tmp_path / "host").iterdir()) == [tmp_path / "host" / run.run_id]
     assert list((tmp_path / "host" / run.run_id).iterdir()) == []
@@ -655,6 +657,46 @@ def test_a_stall_in_any_phase_cannot_hold_up_a_stop(
     assert nothing_left(str(tmp_path / "host" / run.run_id))
     assert no_threads_left()
     assert not (run.folder / "worker.lock").exists()
+
+
+@pytest.mark.parametrize("how", ["grows", "dies"])
+@pytest.mark.parametrize("phase", ["follow", "download", "remove after a failure"])
+def test_a_driver_lost_in_any_phase_of_the_host_s_run_ends_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase: str, how: str
+) -> None:
+    """The driver waits while the host's run is followed, brought back and removed: its end
+    (E190), and its memory (E192), are seen in each (review of #686). A run that had already
+    failed keeps its own error."""
+    destination, _, stalled = PHASES[phase]
+    monkeypatch.setattr(remote, "REMOVE_WHEN_STOPPED_S", 1.0)
+    monkeypatch.setenv("ITHAX_TEST_HOLDER", f"ithax-test-holder-{os.getpid()}-{phase}-{how}")
+    target = remote_target(tmp_path, DummyAdapter(), destination, kill_grace_s=0.5)
+    target.cancel_grace_s = 0.5
+    run = target.create(remote_document(), "base")
+    assert isinstance(run, RemoteRun)
+    ending = threading.Thread(target=run.execute)
+    ending.start()
+    wait_for(lambda: stalled in log_text(run))
+    found_pid = re.search(r"driver started, process (\d+)", log_text(run))
+    assert found_pid is not None
+    asked = time.monotonic()
+    if how == "dies":
+        kill_quietly(int(found_pid[1]), signal.SIGKILL)
+    else:  # its memory is over the limit from now on
+        target.limits = Limits(memory_bytes=1)
+    ending.join(30)
+    assert not ending.is_alive()
+    took = time.monotonic() - asked
+    assert took < run.stop_bound_s() + STOP_MARGIN_S, (took, log_text(run))
+    for pid in processes_naming(os.environ["ITHAX_TEST_HOLDER"]):
+        kill_quietly(pid, signal.SIGKILL)
+    already = phase == "remove after a failure"
+    error = manifest(run)["error"]
+    assert error["code"] == ("E190" if how == "dies" or already else "E192")
+    assert ("the SSH connection failed" in log_text(run)) == already
+    assert process_ended(int(found_pid[1]))
+    assert nothing_left(str(tmp_path / "host" / run.run_id))
+    assert no_threads_left()
 
 
 #: Room for a loaded machine above a stop's bound: the stand-in ssh is a Python process

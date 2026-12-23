@@ -533,6 +533,10 @@ class LocalRun:
         # for the cycle collector, which on Python 3.12 can finalize the Event inside the
         # multiprocessing resource tracker and raise ReentrantCallError (#298).
         self._relay: Relay | None = None
+        #: The driver, why it was lost while a ``run`` went on, and when its memory is next read.
+        self._driver: BaseProcess | None = None
+        self._driver_failure: tuple[Issue, str] | None = None
+        self._next_driver_look = 0.0
         experiment = next((item for item in model.experiments if item.id == experiment_id), None)
         self._search = experiment is not None and experiment.search is not None
         # A search, and a remote run, has a driver (``ithax.runs.drive_child``), and why the
@@ -708,7 +712,8 @@ class LocalRun:
         failure = self._in_worker(
             lambda cancel, link: (drive_main, (self._search, cancel, link)), task, "driver"
         )
-        return self._run_failure or failure
+        self._driver = None
+        return self._run_failure or self._driver_failure or failure
 
     def _serve(self, name: str, driver: ChildLink) -> None:
         """Runs ``run`` in the folder ``name`` of ``engine/`` for the driver at the other end
@@ -765,8 +770,35 @@ class LocalRun:
         try:
             self._relay.read()
         except UnreadableReport:
-            if not self._cancel.is_set():
+            if not self._cancel.is_set() and not self._driver_lost():
                 raise  # otherwise the run is being stopped, its driver included
+
+    def _driver_lost(self) -> bool:
+        """Whether the driver ended (E190) or passed the memory limit (E192) while a ``run``
+        it asked for goes on: whatever follows that ``run`` asks this each time round, since
+        ``_watch`` of the driver waits for it. A lost driver is ended at once, having nothing
+        to finish, and the run's token is set, so the ``run`` is stopped as by a cancel."""
+        driver = self._driver
+        if self._driver_failure is not None or self._relay is None or driver is None:
+            return self._driver_failure is not None
+        if not driver.is_alive():
+            if self._cancel.is_set():
+                return False  # it ended as it was told to
+            self._driver_failure = self._failure("driver", None, None, driver.exitcode)
+        else:
+            clock = time.monotonic()
+            if clock < self._next_driver_look:
+                return False
+            self._next_driver_look = clock + MEMORY_POLL_S
+            limits, memory = self._target.limits, self._read_memory(driver)
+            if limit_exceeded(limits, elapsed_s=0.0, memory_bytes=memory) != "memory":
+                return False
+            self.log("memory limit exceeded by the driver; stopping the run")
+            self._driver_failure = limit_issue("memory", limits), "memory limit exceeded"
+        self._cancel.set()
+        assert driver.pid is not None  # it was started
+        self._stop(driver, driver.pid, 0.0)
+        return True
 
     def _record_progress(self, fraction: float, message: str) -> None:
         """Writes a progress fraction to the manifest (at most once a second) and tells
@@ -831,6 +863,8 @@ class LocalRun:
         pid = worker.pid
         assert pid is not None  # set by start()
         adopt_group(pid)
+        if role == "driver":
+            self._driver = worker
         self.log(f"{role} started, process {pid}")
         try:
             report, exceeded = self._watched(worker, pid, link)
@@ -861,6 +895,8 @@ class LocalRun:
     ) -> tuple[Issue, str] | None:
         """What the ended worker's last report and the exceeded limit mean: the issue and the
         details for ``log.txt``, or ``None`` when it finished or was cancelled."""
+        if self._driver_failure is not None:
+            return self._driver_failure  # why the run was stopped, whatever this process said
         if exceeded is not None:
             return limit_issue(exceeded, self._target.limits), f"{exceeded} limit exceeded"
         if report is not None and report.kind == "error":
@@ -916,12 +952,13 @@ class LocalRun:
             clock = time.monotonic()
             if clock >= next_memory:
                 next_memory = clock + MEMORY_POLL_S
-                memory = self._read_memory(pid)
+                memory = self._read_memory(worker)
             exceeded = limit_exceeded(
                 limits, elapsed_s=clock - self._started_at, memory_bytes=memory
             )
-            if exceeded is not None:
-                self.log(f"{exceeded} limit exceeded; stopping the worker")
+            if exceeded is not None or self._driver_lost():
+                if exceeded is not None:
+                    self.log(f"{exceeded} limit exceeded; stopping the worker")
                 self._cancel.set()
                 self._stop(worker, pid, self._target.limit_grace_s)
                 return report, exceeded
@@ -932,12 +969,13 @@ class LocalRun:
                 self._stop(worker, pid, 0.0)
         return report, None
 
-    def _read_memory(self, pid: int) -> int | None:
+    def _read_memory(self, process: BaseProcess) -> int | None:
         if self._target.limits.memory_bytes is None:
             reading = None
         else:
-            reading = process_tree_memory(pid)
-        if reading is None and not self._memory_noted:
+            assert process.pid is not None  # it was started
+            reading = process_tree_memory(process.pid)
+        if reading is None and process.is_alive() and not self._memory_noted:
             self._memory_noted = True
             self.log("the memory limit is not enforced: memory cannot be read here")
         return reading
