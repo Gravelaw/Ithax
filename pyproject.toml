@@ -62,7 +62,7 @@ dev = [
     "pytest-cov>=7.1",
     "types-jsonschema>=4.26.0.20261006",
     "httpx2>=2.16.0",
-    "import-linter>=2.17",
+    "import-linter>=2.18",
 ]
 
 # Spec 1 "Engine contract": adapters are discovered through this group; the entry-point name
@@ -239,7 +239,7 @@ layers = [
 ]
 # The loader looks up the installed engines lazily (E102) until they are passed in
 # (docs/decisions/2026-12-04-service-protocol-module.md).
-ignore_imports = ["ithax.model.loading -> ithax.engines.registry"]
+ignored_imports = ["ithax.model.loading -> ithax.engines.registry"]
 
 [[tool.importlinter.contracts]]
 name = "The MCP server and the launcher are clients: they reach the service only by its protocol"
