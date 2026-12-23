@@ -24,7 +24,7 @@ from typing import Any
 import pytest
 
 from ithax.model import indexed
-from ithax.model.edits import apply_edits
+from ithax.model.edits import EDIT_KINDS, apply_edits
 from ithax.model.model import Model
 from ithax.model.validation import system_dynamics
 from ithax.templates.package import installed_types
@@ -376,8 +376,12 @@ REFUSED = {
 WAITING = {
     ("model text", "repeated keys"): "load_text looks each repeated key up in a list of them all; "
     "#688 replaces that reader",
-    ("edits", "add"): "add_component walks every component for its id, so n of them take n²/2 "
-    "looks (33 s for 32,000 edits); to be fixed in a PR of its own (#566)",
+    ("edits", "rename_component"): "each rename walks every reference of the model; #717",
+    ("edits", "remove_parameter"): "each removal walks every reference of the model; #717",
+    ("edits", "refused by the schema"): "the edit to blame is found by a schema pass of the "
+    "whole model after each edit; #717",
+    ("edits", "remove_experiment, then set_path"): "a path that names an experiment by its "
+    "position first takes the removed ones out of the list; #717",
 }
 
 
@@ -414,32 +418,111 @@ def test_the_work_to_read_a_document_grows_as_its_size(kind: str, what: str) -> 
     assert found <= MOST_A_PAIR, f"{found:.2f} turns for each pair of {what}"
 
 
-EDITS: dict[str, Callable[[int], dict[str, Any]]] = {
-    "add": lambda n: {"edit": "add_component", "id": f"n{n}", "type": "sink", "params": {}},
-    "set": lambda n: {
-        "edit": "set_setting",
-        "id": "till",
-        "path": "/capacity",
-        "value": n + 1,
-    },
-    "parameter": lambda n: {"edit": "set_parameter", "id": f"p{n}", "type": "number", "value": n},
+def _search(budget: int) -> dict[str, Any]:
+    return {"objective": "wait", "variables": ["tills"], "budget": budget, "replications": 5}
+
+
+def _edited(count: int) -> Any:
+    """A model with ``count`` of each thing an edit names."""
+    model = json.loads(_servers(count))
+    model["parameters"] |= {
+        f"p{n}": {"type": "number", "value": 1.0, "min": 0.0} for n in range(count)
+    }
+    experiments = _numbered(model["experiments"][0], count, "e")
+    model["experiments"] += [{**item, "search": _search(1)} for item in experiments]
+    model["experiments"][0]["scenarios"] = _numbered({"set": {"tills": 2}}, count, "s")
+    return model
+
+
+def _add(ident: str) -> dict[str, Any]:
+    return {"edit": "add_component", "id": ident, "type": "sink", "params": {}}
+
+
+#: Each case: the edits made for the n-th of the things ``_edited`` holds. First one case for
+#: each kind, by its name, in ``EDIT_KINDS`` order; then mixtures and repeats.
+EDITS: dict[str, Callable[[int], list[dict[str, Any]]]] = {
+    "add_component": lambda n: [_add(f"n{n}")],
+    "remove_component": lambda n: [{"edit": "remove_component", "id": f"x{n}"}],
+    "rename_component": lambda n: [{"edit": "rename_component", "id": f"x{n}", "new_id": f"y{n}"}],
+    "set_setting": lambda n: [
+        {"edit": "set_setting", "id": f"x{n}", "path": "/capacity", "value": n + 1}
+    ],
+    "remove_setting": lambda n: [{"edit": "remove_setting", "id": f"x{n}", "path": "/capacity"}],
+    "connect": lambda n: [{"edit": "connect", "from": f"x{n}.out", "to": "exit.in"}],
+    "disconnect": lambda n: [{"edit": "disconnect", "from": f"x{n}.out"}],
+    "set_parameter": lambda n: [
+        {"edit": "set_parameter", "id": f"new{n}", "type": "number", "value": n}
+    ],
+    "remove_parameter_field": lambda n: [
+        {"edit": "remove_parameter_field", "id": f"p{n}", "field": "min"}
+    ],
+    "remove_parameter": lambda n: [{"edit": "remove_parameter", "id": f"p{n}"}],
+    "set_experiment": lambda n: [{"edit": "set_experiment", "id": f"new{n}", "seed": n}],
+    "remove_experiment_field": lambda n: [
+        {"edit": "remove_experiment_field", "id": f"e{n}", "field": "seed"}
+    ],
+    "remove_experiment": lambda n: [{"edit": "remove_experiment", "id": f"e{n}"}],
+    "set_scenario": lambda n: [
+        {"edit": "set_scenario", "experiment_id": "base", "id": f"new{n}", "set": {"tills": 3}}
+    ],
+    "remove_scenario": lambda n: [
+        {"edit": "remove_scenario", "experiment_id": "base", "id": f"s{n}"}
+    ],
+    "set_path": lambda n: [
+        {"edit": "set_path", "path": f"/experiments/{n}/search", "value": _search(n + 1)}
+    ],
+    "remove_path": lambda n: [{"edit": "remove_path", "path": f"/experiments/{n + 1}/search"}],
+    "set_ui": lambda n: [{"edit": "set_ui", "id": f"x{n}", "ui": {"x": n}}],
+    "set_label": lambda n: [{"edit": "set_label", "id": f"x{n}", "label": "Till"}],
+    "add and remove one id": lambda n: [_add("n"), {"edit": "remove_component", "id": "n"}],
+    "connect one end again": lambda n: [{"edit": "connect", "from": "till.out", "to": f"x{n}.in"}],
+    "remove, connect and add": lambda n: [
+        {"edit": "remove_component", "id": f"x{n}"},
+        _add(f"x{n}"),
+        {"edit": "connect", "from": "till.out", "to": f"x{n}.in"},
+    ],
+    "remove_experiment, then set_path": lambda n: [
+        {"edit": "remove_experiment", "id": f"e{n}"},
+        {"edit": "set_path", "path": "/experiments/0/search", "value": _search(n + 1)},
+    ],
 }
+#: Whose result the schema refuses, so that the edit to blame is looked for.
+REFUSED_EDITS = "refused by the schema"
+
+
+def test_every_kind_of_edit_has_a_scaling_case() -> None:
+    assert tuple(EDITS)[: len(EDIT_KINDS)] == EDIT_KINDS
+    for kind in EDIT_KINDS:
+        assert [edit["edit"] for edit in EDITS[kind](0)] == [kind]
+
+
+def edits_square_part(name: str) -> float:
+    types = installed_types("process")
+    refused = name == REFUSED_EDITS
+
+    def given(count: int) -> Any:
+        edits = [
+            edit for n in reversed(range(count)) for edit in EDITS["set_ui" if refused else name](n)
+        ]
+        if refused:
+            edits.append({"edit": "set_path", "path": "/meta/name", "value": 1})
+        return json.loads(json.dumps([_edited(count), edits]))
+
+    def apply(both: Any) -> None:
+        model, edits = both
+        outcome = apply_edits(model, edits, types)
+        assert (outcome.model is None) == refused, outcome.issues
+
+    return square_part(apply, given, 20)
 
 
 @pytest.mark.usefixtures("counted_texts")
-@pytest.mark.parametrize("name", [_case("edits", name, name) for name in EDITS])
+@pytest.mark.parametrize("name", [_case("edits", name, name) for name in (*EDITS, REFUSED_EDITS)])
 def test_the_work_to_apply_edits_grows_as_their_number(name: str) -> None:
-    model = _valid("model text")
-    types = installed_types("process")
-
-    def edits(count: int) -> Any:
-        return json.loads(json.dumps([EDITS[name](n) for n in range(count)]))
-
-    def edit(given: Any) -> None:
-        outcome = apply_edits(model, given, types)
-        assert outcome.model is not None, outcome.issues
-
-    assert square_part(edit, edits, 40) <= MOST_A_PAIR
+    """Each batch is of as many edits as the model it changes has things to name, the last
+    named first: a walk to the first is short."""
+    found = edits_square_part(name)
+    assert found <= MOST_A_PAIR, f"{found:.2f} turns for each pair of {name} edits"
 
 
 # --- the check itself: each quadratic form #566 found, put back alone --------------------------
