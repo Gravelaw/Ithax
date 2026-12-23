@@ -22,29 +22,55 @@ benchmark and template, `scripts/check.sh shard statistical`, on Python 3.13).
   benchmarks are judged by their known answers only.
 - **Where.** The Actions cache, as `fuzz.yml` keeps its examples, and each run's numbers for 90
   days as an artifact. A commit per night to `main` would start the whole CI each time.
-- **A number that failed is not recorded**, so the next night is compared with the value before
-  it and fails too, until the cause is fixed. Recording it would let a regression pass on its
-  second night. When the new value is right, the workflow is run by hand on `main` with `accept`.
+- **The recorded value is the median of a number's last seven nights**, and a number is compared
+  from its fourth night on. With the last night's value alone, one fast night fails every
+  normal night after it (the review of #668).
+- **A number over the limit is not added**, so the next night fails too, until the cause is
+  fixed. Adding it would let a regression pass once it filled the median. When the new value is
+  right, the workflow is run by hand on `main` with `accept`.
+- **Times of `perf` are put on one footing** (`--reference`): each is divided by the time of a
+  fixed loop of plain Python on the same machine, just after the checks. GitHub gives a job
+  machines of different speed, and a median cannot tell a slower program from a slower machine.
+- **Recorded and not compared:** the times of `fit_column`, and the two tests that reach a first
+  result in an offline container. The figures are below. The checks' own limits still hold.
 - **Noise.** An increase below 0.02 s, 20 ms, 1 µs, 10 MiB or 10 kB never fails, whatever the
   ratio, nor one below 1 s in a test's own run time: the records are rounded to about these
   sizes, and 0.001 s to 0.002 s is no regression.
-- **The package tests run twice** and the lower of each number is compared. Their numbers are
-  whole test times: in two runs of `306b4ab` (51132262460, attempts 1 and 2) twelve of the
-  fourteen agreed within 21%, but the two in an offline container took 1.61 and 2.91 times as
-  long. No code had changed. The 120 `perf` numbers of the same runs were at most 1.07 times
-  the earlier ones, so those checks run once.
 - **A failure** of any job opens the issue "Nightly: a performance, package or benchmark run
   failed", or comments on it while it is open.
 
+### The trial's numbers
+
+Run 51132262460, attempts 1 and 2, both on `306b4ab`; the numbers are in
+`tests/nightly_trial.json`, and `tests/test_nightly.py` runs the rule on them.
+
+- `perf`, as measured: the second machine was faster, by 1.2 to 1.3 times for most times. The
+  spread (the larger over the smaller) reached 2.53 for `fit_column`, 1,048,576 values,
+  `family_s weibull`, and 1.85 for its `whole_fit_s`. No other time spread more than 1.32, and
+  no size or memory peak more than 1.07.
+- Divided by the time of a step in `test_instant_steps.py`, which is nearly plain Python and
+  stands here for the reference loop, the 41 times other than `fit_column`'s were 0.79 to 1.01
+  of each other. `fit_column`'s still differed by up to 1.93, so no one factor fits it.
+- `package`: twelve of the fourteen tests spread by at most 1.20. The two in an offline
+  container spread by 1.61 and 2.91. The cause was not looked for.
+- With the rule above no normal night fails, in any order of the two. On a like machine a
+  slowdown just over 1.5 times fails; of the 104 compared numbers, 95 fail on either machine
+  once they are 1.75 times slower. One more needs up to 1.9
+  times, the canvas times 2 to 2.3 and the style sheet's compressed size 2; three `package`
+  tests of under 0.3 s need a second.
+
 ## Consequences
 
-- False alarms are likely at 1.5 times. `docs/research/ci-checks-job-time.md` measured a factor
-  of 1.63 between two attempts of one job on GitHub's runners. The guide's rule is kept as
-  written; the artifacts give the spread from which the owner can choose another (the median
-  of the last nights, or a larger factor).
-- A cost that grows by less than half each night is never reported, since each night is compared
-  with the one before; the artifacts show it.
-- The cache can be evicted. The next run then records every number as new and says so.
+- The guide says "its last recorded value". The recorded value is read here as the median, and
+  the times of `perf` as those on one footing. The guide's line is not changed: a rule is
+  changed once the owner approves (D18). Proposed: "fails when one is more than 1.5 times its
+  recorded value, the median of its last seven nights".
+- Two runs are few. The artifacts give the spread over more nights, from which a number can be
+  added to or taken off the ones not compared.
+- A cost that grows slowly is never reported, since the median
+  moves with it; the artifacts show it.
+- The cache can be evicted. The next three runs then record every number without
+  comparing it, and the first says it is new.
 
 - The first trial (run 51132262460, on `306b4ab`) passed `package` and `benchmarks` and failed
   `perf`: the service's idle memory after a run was 298.1 MiB, over its 300 MB (286.1 MiB)

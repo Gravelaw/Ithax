@@ -1,5 +1,5 @@
-"""The nightly run (#576): ``scripts/nightly_numbers.py`` compares each number with its last
-recorded value, and ``.github/workflows/nightly.yml`` runs the performance checks, the package
+"""The nightly run (#576): ``scripts/nightly_numbers.py`` compares each number with its recorded
+value, and ``.github/workflows/nightly.yml`` runs the performance checks, the package
 tests and every benchmark on a schedule, and files an issue when one fails."""
 
 import json
@@ -49,7 +49,9 @@ def junit(folder: Path, record: dict[str, object] | None = None, body: str = "")
     return path
 
 
-def compare(tmp_path: Path, results: Path, *options: str) -> tuple[int, str, dict[str, float]]:
+def compare(
+    tmp_path: Path, results: Path, *options: str
+) -> tuple[int, str, dict[str, list[float]]]:
     numbers, text = tmp_path / "numbers.json", tmp_path / "report.md"
     command = [str(results), "--name", "perf", "--report", str(text), "--numbers", str(numbers)]
     status = nightly_numbers.main([*command, *options])
@@ -75,19 +77,113 @@ def test_two_measurements_of_one_name_are_refused(tmp_path: Path) -> None:
         nightly_numbers.read_results(path)
 
 
-def test_the_first_run_records_and_a_number_over_the_limit_fails_until_accepted(
+def fit(tmp_path: Path, wall_s: float, *options: str) -> tuple[int, str, list[float]]:
+    """One night whose only number is ``wall_s``; the exit status, report and kept nights."""
+    status, text, kept = compare(
+        tmp_path, junit(tmp_path, {"check": "fit", "wall_s": wall_s}), *options
+    )
+    return status, text, kept["fit: wall_s"]
+
+
+def test_a_number_is_compared_from_its_fourth_night_and_fails_until_accepted(
     tmp_path: Path,
 ) -> None:
-    key = "fit: wall_s"
-    status, text, kept = compare(tmp_path, junit(tmp_path, {"check": "fit", "wall_s": 2.0}))
-    assert (status, kept) == (0, {key: 2.0}) and "| new |" in text
-    assert compare(tmp_path, junit(tmp_path, {"check": "fit", "wall_s": 3.0}))[0] == 0  # 1.5 times
-    for _ in range(2):  # the value before stays recorded, so the next night fails too
-        status, text, kept = compare(tmp_path, junit(tmp_path, {"check": "fit", "wall_s": 4.6}))
-        assert (status, kept) == (1, {key: 3.0})
-        assert "Over 1.5 times the last recorded value" in text and "| 3 | 4.6 | 1.53 |" in text
-    slow = junit(tmp_path, {"check": "fit", "wall_s": 4.6})
-    assert compare(tmp_path, slow, "--accept")[::2] == (0, {key: 4.6})
+    for night in range(3):  # three nights are recorded before anything is compared
+        status, text, kept = fit(tmp_path, 2.0)
+        assert (status, kept) == (0, [2.0] * (night + 1))
+    assert fit(tmp_path, 3.0)[0] == 0  # 1.5 times is not over
+    for _ in range(3):  # a number over the limit is not added, so each night fails
+        status, text, kept = fit(tmp_path, 3.2)
+        assert (status, kept) == (1, [2.0, 2.0, 2.0, 3.0])
+        assert "Over 1.5 times the recorded value" in text and "| 2 | 3.2 | 1.60 |" in text
+    status, _, kept = fit(tmp_path, 3.2, "--accept")
+    assert (status, kept) == (0, [3.2] * 3)
+    assert fit(tmp_path, 5.0)[0] == 1  # compared again from the next night
+
+
+def test_only_the_last_seven_nights_are_kept(tmp_path: Path) -> None:
+    for night in range(10):
+        kept = fit(tmp_path, 10.0 + night)[2]
+    assert kept == [13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0]
+
+
+def test_one_fast_night_does_not_fail_the_nights_after_it(tmp_path: Path) -> None:
+    """The review of #668: slow, fast, slow, slow failed from the third night on."""
+    for wall_s in (17.83, 9.643, 17.83, 17.0, 17.83, 9.643, 17.83):
+        assert fit(tmp_path, wall_s)[0] == 0
+
+
+#: The numbers of two runs of one commit on GitHub, on machines about 1.3 times apart.
+TRIAL = json.loads((ROOT / "tests" / "nightly_trial.json").read_text("utf-8"))
+#: Pure Python in the trial: it stands for the reference loop, which the trial did not have.
+PURE_PYTHON = "steps at one instant, to E196: per_step_us"
+
+
+def trial_nights() -> dict[str, tuple[float, float]]:
+    """Each number of the trial's two nights as the script compares it."""
+    perf = [{name: each[night] for name, each in TRIAL["perf"].items()} for night in (0, 1)]
+    loop = [nightly_numbers.REFERENCE_S * n[PURE_PYTHON] / perf[1][PURE_PYTHON] for n in perf]
+    first, second = map(nightly_numbers.on_one_footing, perf, loop)
+    found = {name: (first[name], second[name]) for name in first}
+    return found | {name: (one, two) for name, (one, two) in TRIAL["package"].items()}
+
+
+def recorded_nights(one: float, two: float) -> list[list[float]]:
+    """Every record of seven nights of the two kinds that has another median, or fewer."""
+    return [[one] * 7, [two] * 7, [one, two, one], [two, one, two]]
+
+
+def test_the_trials_normal_nights_pass_in_every_order() -> None:
+    flagged = {
+        name
+        for name, (one, two) in trial_nights().items()
+        for nights in recorded_nights(one, two)
+        for now in (one, two)
+        if nightly_numbers.over_limit(name, now, nights)
+    }
+    assert flagged == set()
+
+
+def test_a_slowdown_fails_on_the_trials_numbers() -> None:
+    """On the machine the record is from, just over 1.5 times fails. From one machine to the
+    other the least that always fails is higher, by how far the two differ."""
+    compared = {k: v for k, v in trial_nights().items() if nightly_numbers.compared(k)}
+    large = {  # half of it is more than its unit's noise
+        name: each
+        for name, each in compared.items()
+        if nightly_numbers.over_limit(name, min(each) * 1.51, [min(each)] * 7)
+    }
+    assert (len(trial_nights()), len(compared), len(large)) == (134, 104, 96)
+    always = [
+        name
+        for name, each in large.items()
+        if nightly_numbers.over_limit(name, min(each) * 1.75, [max(each)] * 7)
+    ]
+    assert len(always) == 95
+
+
+def test_the_numbers_not_compared_are_the_ones_that_differed_more_than_the_limit() -> None:
+    """Each rule covers a number of the trial that the limit would have failed."""
+    left_out = {k for k in trial_nights() if not nightly_numbers.compared(k)}
+    raw = {**TRIAL["perf"], **TRIAL["package"]}
+    for start, _ in nightly_numbers.NOT_COMPARED:
+        assert any(max(raw[k]) > 1.5 * min(raw[k]) for k in left_out if k.startswith(start)), start
+    assert not [k for k in raw if k not in left_out and max(raw[k]) > 1.5 * min(raw[k])]
+    assert nightly_numbers.compared(
+        "fit_column on a triangular column (values=1000): peak_rss_self_mib"
+    )
+
+
+def test_times_are_put_on_one_footing_and_sizes_are_not(tmp_path: Path) -> None:
+    numbers = {"c: wall_s": 2.0, "c: family_s norm": 4.0, "c: peak_mib": 8.0}
+    assert nightly_numbers.on_one_footing(numbers, 2 * nightly_numbers.REFERENCE_S) == {
+        "c: wall_s": 1.0,
+        "c: family_s norm": 2.0,
+        "c: peak_mib": 8.0,
+    }
+    results = junit(tmp_path, {"check": "fit", "wall_s": 2.0, "peak_mib": 8.0})
+    _, _, kept = compare(tmp_path, results, "--reference")
+    assert kept["fit: peak_mib"] == [8.0] and kept["fit: wall_s"][0] > 0
 
 
 @pytest.mark.parametrize(
@@ -109,26 +205,14 @@ def test_the_first_run_records_and_a_number_over_the_limit_fails_until_accepted(
 def test_the_limit_leaves_out_each_units_noise(
     name: str, last: float, now: float, over: bool
 ) -> None:
-    assert nightly_numbers.over_limit(name, now, last) is over
+    assert nightly_numbers.over_limit(name, now, [last] * 3) is over
 
 
 def test_a_failed_test_fails_the_run_and_loses_no_number(tmp_path: Path) -> None:
     compare(tmp_path, junit(tmp_path, {"check": "fit", "wall_s": 2.0}))
     status, text, kept = compare(tmp_path, junit(tmp_path, body='<failure message="m"/>'))
     assert status == 1 and "- `perf.test_a::test_x`" in text
-    assert "Recorded earlier, not measured now" in text and kept == {"fit: wall_s": 2.0}
-
-
-def test_the_lowest_of_two_runs_counts_and_a_failure_in_either_does(tmp_path: Path) -> None:
-    folders = [tmp_path / "1", tmp_path / "2"]
-    for folder in folders:
-        folder.mkdir()
-    slow = junit(folders[0], {"check": "fit", "wall_s": 9.0, "ready_s": 1.0})
-    runs = [slow, junit(folders[1], {"check": "fit", "wall_s": 2.0, "ready_s": 3.0})]
-    lowest = {"fit: wall_s": 2.0, "fit: ready_s": 1.0}
-    assert nightly_numbers.read_runs(runs) == (lowest, [], 1)
-    runs[1] = junit(folders[1], body='<failure message="m"/>')
-    assert nightly_numbers.read_runs(runs)[1:] == (["perf.test_a::test_x"], 1)
+    assert "Recorded earlier, not measured now" in text and kept == {"fit: wall_s": [2.0]}
 
 
 def test_no_results_or_no_test_fails(tmp_path: Path) -> None:
