@@ -24,11 +24,28 @@ memory.
   count is reasoned from those measurements; reads side by side were not timed.
 - **The next reads wait, in the order they came.** Refusing at once would refuse the two tables
   the Results screen asks for together on a small machine.
-- **A wait of at most 330 s.** A child is ended at 300 s and gone at most 20 s later, so the
-  first in line always gets its turn: a slow read delays a small one and never makes it fail
-  alone. A read behind several slow ones can still be refused.
+- **A wait of at most 330 s.** A child is ended at 300 s and gone at most 20 s later, so a
+  read that finds nobody waiting always gets its turn: one slow read delays a small one and
+  never makes it fail. The wait counts from joining the line, so a read behind several slow ones
+  can still be refused, even after it has become the first.
 - **At most 16 wait.** Each holds one of the 40 threads that serve every request; without a
   bound, waiting reads would stop the whole service from answering.
+- **No wait and no read of a data file in a hold** (review of PR #708). A run is checked and
+  created in the project's hold, and its files were decoded there, one child a column: another
+  project's slow read then stopped every request of this one, `GET .../model` among them, and
+  the requests that piled up could take all 40 threads. Now the checks in the hold only look the
+  columns up (`ithax.runs.column_reads`). If one is not there, nothing is created: the hold is
+  let go, the files are read, and every check is made again from the start in a new hold. A
+  column is kept under its file's name and SHA-256 and all it was read with, and the hash is
+  taken again of the bytes in that new hold, so a file imported again meanwhile is read again and
+  the run never mixes two states of the project. Bounding the wait made in a hold was the
+  alternative; it would still have held the project for the read itself.
+- **At most three such readings a start**: a further one is needed only when the model or a file
+  was changed while the files were read. After the third the run is refused with E189, so a start
+  always ends.
+- **One read a file, and one wait in vain a start.** A file is decoded once for all its columns,
+  and the first turn that does not come ends the reading: each column not read has that refusal.
+  A chain member's reuse check and its creation share what was read.
 - **A refusal is the caller's own**, E189 or 404 with E185, with words of its own: Ithax is
   still reading other files. Nothing was read, so it does not call the file damaged.
 - **A stop empties the line**, and every read in it raises `ChildrenEnded` at once, so a chain
@@ -47,9 +64,12 @@ memory.
 - On an 8 GB machine reads go one at a time.
 - A cancelled chain or a client that has left does not give up its place: as with a read that
   runs, its end is noticed after the read. The longest such delay is now 330 s and 300 s.
-- Creating a run reads its data columns while it holds the project and the service's run-start
-  lock, so its wait for a turn holds up that project's writes and other run starts, as the read
-  itself does.
+- While a run's start reads its files the project can be used and changed. The run is made from
+  the model and the data as they are when it is accepted, not as they were at the request.
+- Runs enter the queue in the order they are accepted, so one that waits for its data can come
+  after one asked for later.
+- A CSV is decoded in the service, not in a child, and now outside the hold too.
+- A start with data files makes its checks twice, and hashes the files twice.
 - The count bounds the children, not the answers the service holds while it sends them.
 
 ## Dependencies added

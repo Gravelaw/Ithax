@@ -300,5 +300,5 @@ def test_a_read_whose_turn_does_not_come_blames_no_file(monkeypatch: pytest.Monk
     monkeypatch.setattr(bounded_child, "TURN_WAIT_S", 0.0)
     entry = DataFile("a.xlsx", (DataColumn("minutes"),), "0" * 64, format="xlsx", sheet="Arrivals")
     found = read_column(entry, xlsx(*ROWS), "minutes")
-    assert isinstance(found, ColumnProblem) and found.kind == "stopped"
+    assert isinstance(found, ColumnProblem) and found.kind == "busy"
     assert "other files" in found.message and "damaged" not in found.message

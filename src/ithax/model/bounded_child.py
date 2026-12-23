@@ -80,7 +80,7 @@ _CPU_GRACE_S = 10
 #: The most children at once, whatever the machine's memory: each keeps up to three threads busy.
 MOST_CHILDREN = 4
 #: How long a read waits for its turn: more than the longest read takes to end or be ended, so
-#: the first in line always gets one.
+#: one that is first in line when it joins always gets one.
 TURN_WAIT_S = 330.0
 #: The most reads that wait: each holds one of the 40 threads that serve every request.
 MOST_WAITING = 16

@@ -785,7 +785,8 @@ def test_removing_a_file_the_model_names_is_allowed_and_validation_reports_it(
 def test_a_run_reads_the_data_while_the_project_s_writes_are_held(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """So an import cannot replace a file between the run's check and its copy."""
+    """So an import cannot replace a file between the run's check and its copy. The first
+    check finds the columns unread; the run is made by the second (#655)."""
     pid = project(client)
     upload(client, pid, "log.csv", b"up_h,down_min\n1.5,20\n", {"up_h": "h", "down_min": "min"})
     client.put(f"/v1/projects/{pid}/model", content=json.dumps(breakdown()))
@@ -803,7 +804,7 @@ def test_a_run_reads_the_data_while_the_project_s_writes_are_held(
     monkeypatch.setattr(targets, "read_columns", read_columns)
     started = client.post(f"/v1/projects/{pid}/runs", json={"experiment_id": "benchmark"})
     assert started.status_code == 202, started.text
-    assert held == [True]
+    assert held == [True, True]
     wait_until_final(client, started.json()["run_id"])
 
 

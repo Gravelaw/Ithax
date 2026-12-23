@@ -166,8 +166,12 @@ class FailedReader(UnreadableData):
 
 class StoppedReader(UnreadableData):
     """The process that read the file gave no table and no refusal of its content: it was
-    stopped at its time or memory limit, ended by a signal, did not answer as agreed, or never
-    had its turn to start (#655)."""
+    stopped at its time or memory limit, ended by a signal, or did not answer as agreed."""
+
+
+class BusyReader(UnreadableData):
+    """The file was not read: as many files as may be read at once are, and its turn did not
+    come (#655)."""
 
 
 @dataclass(frozen=True)
@@ -362,7 +366,7 @@ def read_bounded(
                 "Import a smaller file, such as only the rows and columns the model needs.",
             ) from None
         if failed.reason == "busy":  # nothing was read (#655)
-            raise StoppedReader(
+            raise BusyReader(
                 "The file was not read: Ithax is still reading other files.",
                 "Try again when they are done.",
             ) from None

@@ -76,6 +76,7 @@ from ithax.model.model import Model
 from ithax.model.units import in_unit
 from ithax.runs.cancel import RunCancel
 from ithax.runs.channel import ChildLink
+from ithax.runs.column_reads import ColumnReads
 from ithax.runs.fidelity import sketched
 from ithax.runs.groups import adopt_group, end_group
 from ithax.runs.ids import new_run_id
@@ -291,7 +292,9 @@ class LocalTarget:
     reports (AKS-112); they are called while the run's lock is held, so they must be quick
     and must not call back into the run. ``data`` is the column index of the project's
     ``data/`` folder (AKS-113; default: nothing imported, so every ``data`` reference is
-    E162).
+    E162). ``reads``, for a caller that creates runs in a hold, holds the data columns read for
+    this run: one not there is ``ColumnsUnread``, raised by every method that checks a run
+    before anything is created, for the caller to have read outside the hold (#655).
     """
 
     def __init__(
@@ -310,8 +313,10 @@ class LocalTarget:
         on_progress: ProgressHook | None = None,
         data: DataIndex = EMPTY_DATA_INDEX,
         remote: RemoteTarget | None = None,
+        reads: ColumnReads | None = None,
     ) -> None:
         self.runs_root = runs_root
+        self.reads = reads
         self.remote = remote
         self.data = data
         self.workers = workers
@@ -453,7 +458,7 @@ class LocalTarget:
         if any(issue.severity == "error" for issue in checked):
             raise RunRefused(checked)
         warnings = (*loaded.warnings, *checked)
-        columns, refused = read_columns(model, self.data)
+        columns, refused = read_columns(model, self.data, self.reads)
         if refused:
             raise RunRefused(refused)
         arguments = (
