@@ -65,8 +65,8 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: nightly-perf.json
-          key: nightly-perf-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: nightly-perf-
+          key: nightly-nights-perf-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: nightly-nights-perf-
       - name: Run the performance checks
         timeout-minutes: 30
         run: |
@@ -83,7 +83,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: nightly-perf.json
-          key: nightly-perf-${{ github.run_id }}-${{ github.run_attempt }}
+          key: nightly-nights-perf-${{ github.run_id }}-${{ github.run_attempt }}
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -135,8 +135,8 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: nightly-package.json
-          key: nightly-package-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: nightly-package-
+          key: nightly-nights-package-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: nightly-nights-package-
       - name: Run the package tests
         timeout-minutes: 25
         run: |
@@ -153,7 +153,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: nightly-package.json
-          key: nightly-package-${{ github.run_id }}-${{ github.run_attempt }}
+          key: nightly-nights-package-${{ github.run_id }}-${{ github.run_attempt }}
       - if: always()
         uses: actions/upload-artifact@v4
         with:
