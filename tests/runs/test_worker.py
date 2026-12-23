@@ -18,6 +18,7 @@ from dummy_adapters import DummyAdapter, FailingAdapter, IssueAdapter
 from ithax.engines.process.adapter import REPLICATIONS_FILE, TIMESERIES_FILE, ProcessAdapter
 from ithax.model.loading import load_text
 from ithax.runs import worker
+from ithax.runs.reports import receive
 from ithax.runs.targets import LocalTarget
 from ithax.runs.worker import (
     CANCEL_FILE,
@@ -104,9 +105,15 @@ def received(connection: Any) -> list[tuple[Any, ...]]:
     messages = []
     while connection.poll():
         try:
-            messages.append(connection.recv())
+            report = receive(connection)
         except EOFError:  # child_main closed its end
             break
+        fields = {
+            "progress": (report.fraction, report.text),
+            "error": (report.text,),
+            "finished": (),
+        }
+        messages.append((report.kind, *fields[report.kind]))
     return messages
 
 
@@ -116,9 +123,9 @@ def test_child_main_runs_the_adapter_and_reports(
     # In this process, not a worker's: the runner's own SIGINT must stay as it is (#482).
     monkeypatch.setattr(worker, "release_interrupts", lambda: None)
     (tmp_path / "dummy_input.json").write_text('{"experiment": "base"}', encoding="utf-8")
-    receive, send = multiprocessing.Pipe(duplex=False)
+    ours, send = multiprocessing.Pipe(duplex=False)
     child_main(DummyAdapter, str(tmp_path), threading.Event(), 3, send)
-    assert received(receive) == [
+    assert received(ours) == [
         ("progress", 0.5, "Replication 1 of 2"),
         ("progress", 1.0, "Replication 2 of 2"),
         ("finished",),
@@ -132,9 +139,9 @@ def test_child_main_reports_the_traceback_of_an_error(
     # In this process, not a worker's: the runner's own SIGINT must stay as it is (#482).
     monkeypatch.setattr(worker, "release_interrupts", lambda: None)
     (tmp_path / "dummy_input.json").write_text("{}", encoding="utf-8")
-    receive, send = multiprocessing.Pipe(duplex=False)
+    ours, send = multiprocessing.Pipe(duplex=False)
     child_main(FailingAdapter, str(tmp_path), threading.Event(), 1, send)
-    [(kind, details)] = received(receive)
+    [(kind, details)] = received(ours)
     assert kind == "error"
     assert "Traceback" in details and "secret engine detail 4711" in details
 

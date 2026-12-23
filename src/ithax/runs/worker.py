@@ -5,9 +5,9 @@ Two ways in, both platform-neutral (spec 3 "Architecture": no fork-only process 
 - ``child_main``: the function the ``local`` target starts with the ``spawn`` method. It
   creates the adapter's class with no arguments, calls ``run`` with the target's
   ``multiprocessing.Event`` as the token (``WatchedToken`` also reads as set once the
-  process that started it has ended), and sends what happens through a pipe:
-  ``("progress", fraction, message)`` for each report, then ``("finished",)`` or
-  ``("error", traceback)``.
+  process that started it has ended), and sends what happens through a pipe as
+  ``ithax.runs.reports`` messages: each progress report, then how it ended. A plain local
+  run's worker runs ``ithax.runs.run_child.run_main`` instead, every step of the run.
 - ``python -m ithax.runs.worker <workdir> [--workers N]``: the entry point the remote and
   cluster targets invoke. ``<workdir>`` is ``runs/<run_id>/engine/`` with the
   engine's input already translated. It reads the adapter's name from ``engine.name`` in
@@ -41,6 +41,7 @@ from typing import TextIO
 from ithax.engines.adapter import CancelToken, EngineAdapter, Progress, RunIssue
 from ithax.engines.registry import installed_adapters
 from ithax.runs.groups import lead_group
+from ithax.runs.reports import Report, send
 from ithax.strict_json import json_text, read_json_object_file
 
 __all__ = [
@@ -157,16 +158,17 @@ def child_main(
     try:
 
         def report(progress: Progress) -> None:
-            connection.send(("progress", progress.fraction, progress.message))
+            send(connection, Report("progress", progress.fraction, progress.message))
 
         try:
             adapter_class().run(Path(workdir), report, WatchedToken(cancel, parent_alive), workers)
         except RunIssue as stopped:  # the model stopped the run: its own issue (#74)
-            connection.send(("issue", stopped.issue.as_dict(), traceback.format_exc()))
+            details = traceback.format_exc()
+            send(connection, Report("issue", text=details, step="run", issue=stopped.issue))
         except Exception:
-            connection.send(("error", traceback.format_exc()))
+            send(connection, Report("error", text=traceback.format_exc(), step="run"))
         else:
-            connection.send(("finished",))
+            send(connection, Report("finished"))
     finally:
         connection.close()
 

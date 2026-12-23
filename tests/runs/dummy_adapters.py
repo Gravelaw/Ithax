@@ -5,9 +5,9 @@ the adapter's class with no arguments in its spawned worker process, so this mod
 be importable there: pytest puts ``tests/runs`` on ``sys.path``, and ``spawn`` passes
 ``sys.path`` to the child.
 
-Each method records where it ran: the parent instance keeps ``calls`` (method name and
-process id); ``run``, which runs in the worker process, writes ``run.json`` in its
-workdir instead, since the worker's instance is a different object.
+Each method records where it ran: an instance keeps ``calls`` (method name and process id).
+The worker's instance is a different object than the test's, so ``run`` writes ``run.json``
+in its workdir too, and ``PidAdapter`` a file for each of ``translate`` and ``collect``.
 """
 
 from __future__ import annotations
@@ -171,15 +171,65 @@ class CrashingAdapter(DummyAdapter):
         os._exit(7)
 
 
+#: What a step of a ``StepWaitingAdapter`` writes in its workdir when it has begun, and what
+#: a test writes there to let it go on.
+STEP_RECORD = "step-{}.json"
+GO_ON = "go_on"
+
+
+class PidAdapter(DummyAdapter):
+    """Records the process each of ``translate`` and ``collect`` runs in, in its workdir: the
+    worker's instance is another object than the test's."""
+
+    def translate(self, model: Model, experiment_id: str | None, workdir: Path) -> None:
+        super().translate(model, experiment_id, workdir)
+        self.began("translate", workdir)
+
+    def collect(self, workdir: Path) -> Results:
+        self.began("collect", workdir)
+        return super().collect(workdir)
+
+    def began(self, step: str, workdir: Path) -> None:
+        record = workdir / STEP_RECORD.format(step)
+        assert not record.exists(), f"{step} was called twice"
+        atomic_write(record, json.dumps(os.getpid()).encode("utf-8"))
+
+
+class TranslateWaitingAdapter(PidAdapter):
+    """Waits in ``translate`` until the test writes ``GO_ON`` in the workdir (at most 30 s)."""
+
+    waits_in = "translate"
+
+    def began(self, step: str, workdir: Path) -> None:
+        super().began(step, workdir)
+        deadline = time.monotonic() + 30
+        while step == self.waits_in and not (workdir / GO_ON).exists():
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+
+
+class CollectWaitingAdapter(TranslateWaitingAdapter):
+    """Waits in ``collect`` instead."""
+
+    waits_in = "collect"
+
+
+class CollectAbortingAdapter(DummyAdapter):
+    """``collect`` ends its process as a decoder's abort in C++ does (#565)."""
+
+    def collect(self, workdir: Path) -> Results:
+        os.abort()
+
+
 class TranslateFailingAdapter(DummyAdapter):
-    """``translate`` raises, in the process that drives the run."""
+    """``translate`` raises."""
 
     def translate(self, model: Model, experiment_id: str | None, workdir: Path) -> None:
         raise OSError("translate detail 815")
 
 
 class CollectFailingAdapter(DummyAdapter):
-    """``collect`` raises, in the process that drives the run."""
+    """``collect`` raises."""
 
     def collect(self, workdir: Path) -> Results:
         raise KeyError("collect detail 42")
