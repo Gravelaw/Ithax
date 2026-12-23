@@ -120,7 +120,7 @@ Read on 2026-12-23.
 
 ## Decision
 
-**Later the same day:** the owner accepted the design, and `docs/decisions/2026-12-23-interface-feel.md` says what was taken. It is built in M23i, before M23a, as a component that the M23a frame takes as it is, so it is written once for every notation.
+**Later the same day:** the owner accepted the design, and `docs/decisions/2026-12-23-interface-feel.md` says what was taken. It is built in M23i, before M23a, as a component that the M23a frame takes as it is, so it is written once for every notation. The text below is the proposal as researched; its milestone steps are replaced by M23i.
 
 **1. Fixed places, adjustable sizes.** Panes resize and collapse. None docks elsewhere or floats. The canvas always keeps at least 24rem.
 

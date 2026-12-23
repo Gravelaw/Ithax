@@ -7,7 +7,8 @@ tokens to be updated for fluidity, transitions, panes and charts, and then chose
 M23h" on the question "Build the new look and feel right after M23h?", whose text said that the
 design in #700 is accepted, that its milestone runs next with the five problems from the journey
 walks, and that M23a moves back one. Nothing is built yet.
-Amends `2026-12-17-replan-milestone-order.md`: M23i goes between M23h and M23a.
+Amends `2026-12-17-replan-milestone-order.md` and `2026-12-17-replan-canvas-milestone.md`: M23i goes
+between M23h and M23a.
 
 ## Context
 
