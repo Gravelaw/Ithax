@@ -188,6 +188,39 @@ def test_a_units_error_becomes_an_issue(value: object, expected: Dimension, code
     assert f"'{value}'" in issue.message
 
 
+# --- issues read back from outside -------------------------------------------------------
+
+FOUND = {"code": "E196", "component": "till", "path": "/x", "message": "m", "hint": "h"}
+
+
+@pytest.mark.parametrize("changes", [{}, {"component": None}, {"path": ""}, {"code": "W200"}])
+def test_an_issue_object_is_read_back(changes: dict[str, Any]) -> None:
+    issue = Issue(**{**FOUND, **changes})
+    assert Issue.from_found(issue.as_dict()) == issue
+
+
+@pytest.mark.parametrize("key", list(FOUND))
+def test_an_object_without_an_issues_key_is_not_one(key: str) -> None:
+    assert Issue.from_found({name: FOUND[name] for name in FOUND if name != key}) is None
+
+
+@pytest.mark.parametrize(
+    "found",
+    [
+        None,
+        [],
+        "E196",
+        *({**FOUND, key: 3} for key in FOUND),
+        *({**FOUND, "code": code} for code in ("", "X1", "E1", "E1000", "E196\n")),
+        {**FOUND, "path": "no slash"},
+        {**FOUND, "message": ""},
+        {**FOUND, "hint": ""},
+    ],
+)
+def test_what_is_not_an_issue_object_is_not_read_as_one(found: object) -> None:
+    assert Issue.from_found(found) is None
+
+
 # --- JSON Pointers ---------------------------------------------------------------------
 
 

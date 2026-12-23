@@ -8,6 +8,7 @@ as ``ssh`` gives), ``dropping`` (``run`` only), ``nosend`` (``send`` fails), ``g
 (``check`` answers with text that is not JSON), ``silent`` (``check`` never answers),
 ``stuck`` (``run`` fails as ``dropping``, and ``remove`` never answers), ``badsend``
 (``send`` writes an archive without ``engine/``), ``deaf`` (``run`` never reads its input),
+``badissue`` (``run`` answers with an issue line whose code is empty, status 4),
 ``slowsend`` (``send`` stalls) and ``deafstuck`` (``run`` as ``deaf``, ``remove`` as
 ``stuck``). A ``remove`` that stalls also leaves a process outside its group holding its
 output open, as an orphan would, named by
@@ -21,6 +22,7 @@ when it ends by itself, as ``ssh`` does, so only a kill of the whole group can l
 """
 
 import io
+import json
 import os
 import subprocess
 import sys
@@ -70,6 +72,11 @@ def _act(arguments: list[str]) -> int:
     if destination == "unreachable" or (destination in ("dropping", "stuck") and action == "run"):
         print(f"ssh: connect to host {destination} port 22: Connection refused", file=sys.stderr)
         return 255
+    if destination == "badissue" and action == "run":
+        issue = {"code": "", "component": None, "path": "", "message": "m", "hint": "h"}
+        print(json.dumps({"type": "issue", "issue": issue}))
+        print("what the host's worker said", file=sys.stderr)
+        return 4
     if destination == "badsend" and action == "send":
         # The real send runs (and removes the host's folder, as a host does); what reaches
         # this side is replaced by an archive without engine/.

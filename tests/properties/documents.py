@@ -538,9 +538,9 @@ def _hosts_line(raw: bytes) -> bool:
         _target=SimpleNamespace(limits=None, host=RemoteHost("host")),
     )
     issue = RemoteRun._read_line(cast(Any, run), raw)
-    if issue is not None:
-        outcome = RemoteRun._outcome(cast(Any, run), EXIT_ISSUE, issue, None, "")
-        assert outcome is not None and isinstance(outcome[0].code, str)
+    outcome = RemoteRun._outcome(cast(Any, run), EXIT_ISSUE, issue, None, "")
+    assert outcome is not None
+    assert outcome[0] == issue if issue is not None else outcome[0].code == "E190"
     return bool(told) or issue is not None
 
 
