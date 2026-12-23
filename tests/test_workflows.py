@@ -12,9 +12,12 @@ import ast
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
+
+from lane_files import CHECKS, docs_lane_tests, outside_the_list, path_filter
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -140,25 +143,10 @@ def test_the_mutmut_step_passes_only_a_run_finished_or_cut_short(
         assert done.returncode == status
 
 
-CHECKS = WORKFLOWS / "checks.yml"
 #: A path a test names: ``"docs" / "x"`` or ``"docs/x``, an agent folder, a root Markdown file.
 NAMED = re.compile(
     r'"(docs)"\s*/\s*"([^"]+)"|(?<!")"(docs/[^"\s]+)"|"\.claude"\s*/\s*"([^"]+)"|ROOT\s*/\s*"([^"/]+\.md)"'
 )
-
-
-def _filter(name: str) -> re.Pattern[str]:
-    """The path filter's ``light`` or ``heavy`` pattern, as the job ``changes`` holds it."""
-    found = re.search(rf"^\s*{name}='([^']+)'$", CHECKS.read_text("utf-8"), re.MULTILINE)
-    assert found is not None, name
-    return re.compile(found.group(1))
-
-
-def docs_lane_tests() -> set[str]:
-    """The test files the job ``docs`` runs."""
-    text = CHECKS.read_text("utf-8")
-    job = text.split("\n  docs:\n", 1)[1].split("\n\n", 1)[0]
-    return set(re.findall(r"tests/[\w/]+\.py", job))
 
 
 def named_paths(source: str) -> list[str]:
@@ -187,7 +175,7 @@ def outside_the_lane(files: dict[str, str], lane: set[str]) -> list[str]:
     """Each test file outside ``lane`` that names a path a docs-only change may change, itself
     or through a helper it imports: such a change runs the lane only, so that test would not
     see it (#573)."""
-    light, heavy = _filter("light"), _filter("heavy")
+    light, heavy = path_filter("light"), path_filter("heavy")
     found = []
     for name, source in sorted(files.items()):
         readers = {name} if Path(name).name.startswith("test_") else importers(files, name)
@@ -230,6 +218,41 @@ def test_outside_the_lane_finds_each_way_of_naming_a_document() -> None:
         "tests/test_c.py: .claude/skills/",
         "tests/test_d.py: AGENTS.md",
     ]
+
+
+def test_a_document_a_lane_test_opens_outside_the_list_is_found() -> None:
+    """The other direction (#573): ``tests/lane_files.py`` records what the lane opens."""
+    inside = ["docs/a/b.md", "docs/specs/1.md", "AGENTS.md", ".claude/skills/x/SKILL.md"]
+    opened = {str(ROOT / name) for name in [*inside, "ui/README.md", "src/ithax/files.py"]}
+    assert outside_the_list(opened | {"/elsewhere/x.md"}) == ["ui/README.md"]
+
+
+def test_the_lane_check_fails_a_lane_test_at_import_and_at_run(tmp_path: Path) -> None:
+    """A session of its own whose lane is two files: one opens a document outside the list
+    as it is imported, the other as it runs. A third file, outside the lane, may."""
+    read = f"open({str(ROOT / 'ui' / 'README.md')!r}).close()"
+    files = {
+        "test_at_import.py": f"{read}\ndef test_a(): pass\n",
+        "test_at_run.py": f"def test_b():\n    {read}\ndef test_c(): pass\n",
+        "test_other.py": f"def test_d():\n    {read}\n",
+        "conftest.py": "import lane_files as f\nf._in_lane = lambda p: p.stem != 'test_other'\n",
+        "pytest.ini": "[pytest]\n",
+    }
+    for name, source in files.items():
+        (tmp_path / name).write_text(source, encoding="utf-8")
+    done = subprocess.run(
+        [sys.executable, "-m", "pytest", "-p", "lane_files", "-p", "no:cacheprovider", "-rA", "."],
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": str(ROOT / "tests")},
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    states = re.findall(r"^(PASSED|FAILED) \S+::(\w+)", done.stdout, re.MULTILINE)
+    found = {name: state for state, name in states}
+    assert found == {"test_a": "FAILED", "test_b": "FAILED", "test_c": "PASSED", "test_d": "PASSED"}
+    assert "opened documents outside its list: ['ui/README.md']" in done.stdout
 
 
 def benchmark_key() -> list[str]:

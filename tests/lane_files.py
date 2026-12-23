@@ -1,0 +1,103 @@
+"""The docs lane (#573): the tests the job ``docs`` runs for a change to documents only, the
+fixed list of paths that counts as documents, and the check that the two agree.
+
+``.github/workflows/checks.yml`` holds both. This plugin records every file a lane test opens
+in its own process, while its module is imported and while it runs, and fails the test when
+it opened a Markdown document outside the list: a change to that document alone would run
+every job, although the lane is what reads it. Such a document is added to the list, or to
+``FULL_RUN`` with the reason. ``tests/xdist_routes.py`` loads the plugin.
+"""
+
+import os
+import re
+import sys
+from collections.abc import Generator
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+CHECKS = ROOT / ".github" / "workflows" / "checks.yml"
+#: Documents outside the list on purpose, by the start of their path, and why.
+FULL_RUN = {
+    "tests/decisions_fixtures/": "data of test_decisions_append_only.py, not documents",
+}
+
+#: The files opened by the hook being recorded; None while none is.
+_opened: list[set[str] | None] = [None]
+#: What each lane module opened outside the list while it was imported.
+_at_import: dict[Path, list[str]] = {}
+
+
+def path_filter(name: str) -> re.Pattern[str]:
+    """The path filter's ``light`` or ``heavy`` pattern, as the job ``changes`` holds it."""
+    found = re.search(rf"^\s*{name}='([^']+)'$", CHECKS.read_text("utf-8"), re.MULTILINE)
+    assert found is not None, name
+    return re.compile(found.group(1))
+
+
+def docs_lane_tests() -> set[str]:
+    """The test files the job ``docs`` runs."""
+    text = CHECKS.read_text("utf-8")
+    job = text.split("\n  docs:\n", 1)[1].split("\n\n", 1)[0]
+    return set(re.findall(r"tests/[\w/]+\.py", job))
+
+
+def outside_the_list(opened: set[str], root: Path = ROOT) -> list[str]:
+    """The Markdown documents of the repository in ``opened`` that the list leaves out."""
+    light = path_filter("light")
+    found = set()
+    for name in opened:
+        path = Path(os.path.abspath(name))
+        if path.suffix == ".md" and path.is_relative_to(root):
+            found.add(path.relative_to(root).as_posix())
+    return sorted(
+        path for path in found if not light.match(path) and not path.startswith(tuple(FULL_RUN))
+    )
+
+
+def _audit(event: str, arguments: tuple[object, ...]) -> None:
+    opened = _opened[0]
+    if opened is not None and event == "open" and isinstance(arguments[0], str):
+        opened.add(arguments[0])
+
+
+def _in_lane(path: Path) -> bool:
+    return path.is_relative_to(ROOT) and path.relative_to(ROOT).as_posix() in LANE
+
+
+LANE = docs_lane_tests()
+sys.addaudithook(_audit)
+
+
+def _recorded() -> Generator[None, object, tuple[object, list[str]]]:
+    """Run the wrapped hook; its result, and what it opened outside the list."""
+    opened: set[str] = set()
+    _opened[0] = opened
+    try:
+        result = yield
+    finally:
+        _opened[0] = None
+    return result, outside_the_list(opened)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_make_collect_report(collector: pytest.Collector) -> Generator[None, object, object]:
+    if not isinstance(collector, pytest.Module) or not _in_lane(collector.path):
+        return (yield)
+    result, _at_import[collector.path] = yield from _recorded()
+    return result
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_pyfunc_call(pyfuncitem: pytest.Function) -> Generator[None, object, object]:
+    if not _in_lane(pyfuncitem.path):
+        return (yield)
+    result, outside = yield from _recorded()
+    outside = sorted({*outside, *_at_import.get(pyfuncitem.path, [])})
+    if outside:
+        pytest.fail(
+            f"a test of the docs lane opened documents outside its list: {outside}. Add them to"
+            " `light` in .github/workflows/checks.yml, or to FULL_RUN in tests/lane_files.py"
+        )
+    return result
