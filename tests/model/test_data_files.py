@@ -763,20 +763,29 @@ def test_a_header_of_16384_names_and_a_far_cell_is_refused_for_its_cells(scan: S
     assert scan.cells <= MAX_CELLS + 16_384 and scan.converted <= 1
 
 
-def test_a_header_s_names_are_checked_in_time_that_grows_with_their_number() -> None:
-    """Four times the names take about four times as long; comparing each with every one
-    before it takes sixteen."""
+def test_a_header_s_names_are_not_compared_with_each_other() -> None:
+    """16,384 names compared each with every one before it took seconds (#562). Counted, not
+    timed: a ratio of times failed on a busy GitHub runner (PR #678)."""
+    compared: list[object] = []
 
-    def seconds(count: int) -> float:
-        names = [f"c{number}" for number in range(count)]
-        taken = []
-        for _ in range(5):
-            started = time.process_time()
-            data_files._header(names)
-            taken.append(time.process_time() - started)
-        return min(taken)
+    class Name(str):
+        __hash__ = str.__hash__
 
-    assert seconds(16_384) < 8 * seconds(4_096)
+        def __eq__(self, other: object) -> bool:
+            compared.append(other)
+            return str.__eq__(self, other)
+
+        def __str__(self) -> str:
+            return self
+
+        def strip(self, _characters: str | None = None, /) -> str:
+            return self
+
+    names = [Name(f"c{number}") for number in range(1_000)]
+    assert data_files._header(names) == names
+    compared.clear()
+    data_files._header(names)
+    assert len(compared) < 1_000  # each with every one before it: 499,500
 
 
 def shared_string(text: str, *rows: int) -> bytes:
@@ -895,24 +904,10 @@ def absent_sheets(sheets: int, entries: int) -> bytes:
     return out.getvalue()
 
 
-def test_opening_a_workbook_takes_time_that_grows_with_its_sheets_and_parts() -> None:
-    """Four times both take about four times as long; openpyxl looked each sheet's part up in a
-    list of them all, which takes sixteen (second review of PR #661)."""
-
-    def seconds(sheets: int, entries: int) -> float:
-        raw = absent_sheets(sheets, entries)
-        taken = []
-        for _ in range(3):
-            started = time.process_time()
-            assert "no worksheet" in refused(raw, "xlsx").message
-            taken.append(time.process_time() - started)
-        return min(taken)
-
-    small, large = seconds(2_500, 10_000), seconds(10_000, 40_000)
-    assert large < 8 * small, (small, large)  # between the four and the sixteen
-
-
 def test_a_sheet_s_part_is_never_searched_for_in_a_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    """openpyxl looked each sheet's part up in a list of them all, so 10,000 sheets and 40,000
+    parts took sixteen times as long as a quarter of both (second review of PR #661)."""
+
     class Names(list[str]):
         def __contains__(self, name: object) -> bool:
             raise AssertionError(f"{name} was searched for in the list of parts")
@@ -920,6 +915,7 @@ def test_a_sheet_s_part_is_never_searched_for_in_a_list(monkeypatch: pytest.Monk
     names = zipfile.ZipFile.namelist
     monkeypatch.setattr(zipfile.ZipFile, "namelist", lambda archive: Names(names(archive)))
     assert read_table(xlsx(("a",), (1,), sheets=("b",)), "xlsx").records == 1
+    assert "no worksheet" in refused(absent_sheets(3, 5), "xlsx").message
 
 
 def test_a_workbook_of_too_many_sheets_is_refused_before_one_is_parsed(
