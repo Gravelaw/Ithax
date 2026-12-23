@@ -13,6 +13,7 @@ import pytest
 from ithax import strict_json
 from ithax.strict_json import (
     MAX_JSON_DEPTH,
+    MAX_PLACES,
     RepeatedKeys,
     UnreadableJSON,
     encode_json,
@@ -235,7 +236,18 @@ def test_parse_json_names_each_place_of_a_repeated_key(
     with pytest.raises(RepeatedKeys) as caught:
         parse_json(text, unique_keys=True)
     assert list(caught.value.places) == places
+    assert caught.value.count == len(places)
     parse_json(text)  # without the option, as the standard reader
+
+
+def test_only_the_first_places_are_kept_and_every_repeated_key_is_counted() -> None:
+    """A place holds a reference a level, so all of them took 72 times the keys' number."""
+    count = MAX_PLACES + 50
+    text = '{"in": {' + ",".join(f'"a{n}": 0, "a{n}": 0' for n in range(count)) + "}}"
+    with pytest.raises(RepeatedKeys) as caught:
+        parse_json(text, unique_keys=True)
+    assert caught.value.places == tuple(("in", f"a{n}") for n in range(MAX_PLACES))
+    assert caught.value.count == count
 
 
 def test_finding_repeated_keys_looks_each_key_up_a_bounded_number_of_times() -> None:

@@ -18,10 +18,10 @@ as ``10**400`` written out) is refused, not converted (review of PR #36). Each c
 what ``None`` means for its field: a default for a setting, an unreadable file otherwise.
 
 A key written twice in one object is refused only where a reader asks for it: Python keeps the
-last value, and ``read_json`` does too, unless ``unique_keys`` is true. The two readers of the
-model file, the loader (``ithax.model.loading``) and the store
-(``ithax.service.model_store``), ask through ``parse_json``, whose ``RepeatedKeys`` names each
-place (#570).
+last value, and ``read_json`` does too, unless ``unique_keys`` is true. Every reader of a model
+file asks (#570; ``tests/test_conventions.py`` checks it): the loader (``ithax.model.loading``)
+and the store (``ithax.service.model_store``) through ``parse_json``, whose ``RepeatedKeys``
+names the first places and counts them all.
 
 The model file has its own admission (``ithax.service.model_store.admit``), built on
 ``encode_json``, since its issue names the place of the value.
@@ -37,12 +37,14 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Callable, Iterator
+from itertools import islice
 from pathlib import Path
 from typing import Any, TypeGuard
 
 __all__ = [
     "MAX_DEPTH",
     "MAX_JSON_DEPTH",
+    "MAX_PLACES",
     "MAX_WHOLE",
     "WRAPPING_DEPTH",
     "RepeatedKeys",
@@ -108,19 +110,26 @@ def too_deep(value: object, limit: int = MAX_DEPTH) -> bool:
     return nesting_depth(value, limit) > limit
 
 
+#: The most places ``RepeatedKeys`` holds: a file can repeat a key every few bytes, and a place
+#: is as long as the key is deep (review of PR #688).
+MAX_PLACES = 100
+
+
 class UnreadableJSON(ValueError):
     """A JSON file the product cannot read, or could not write back."""
 
 
 class RepeatedKeys(UnreadableJSON):
     """A JSON text with a key written more than once in one object. ``places`` holds the path
-    of each, in document order, the key last. A key deeper than ``MAX_JSON_DEPTH`` has no
-    place, so ``places`` is empty when every one is; nor has one inside a value that a later
-    repeat of its key replaced."""
+    of each of the first ``MAX_PLACES``, in document order, the key last. A key deeper than
+    ``MAX_JSON_DEPTH`` has no place, so ``places`` is empty when every one is; nor has one inside
+    a value that a later repeat of its key replaced. ``count`` counts every key that has a
+    place, once for each object that repeats it."""
 
-    def __init__(self, places: tuple[tuple[str | int, ...], ...]) -> None:
+    def __init__(self, places: tuple[tuple[str | int, ...], ...], count: int) -> None:
         super().__init__("a key is written more than once in the same object")
         self.places = places
+        self.count = count
 
 
 def is_unicode(text: str) -> bool:
@@ -236,7 +245,9 @@ def parse_json(
     # The object that holds a repeated key is in the document, or was replaced by a later repeat
     # of its own key, whose object is: so any repeat at all refuses the text.
     if repeated:
-        raise RepeatedKeys(tuple(_places(document, repeated)))
+        places = _places(document, repeated)
+        first = tuple(islice(places, MAX_PLACES))
+        raise RepeatedKeys(first, len(first) + sum(1 for _ in places))
     return document
 
 

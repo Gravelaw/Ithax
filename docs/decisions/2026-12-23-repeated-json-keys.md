@@ -1,4 +1,4 @@
-# A key written twice: one rule in `strict_json`, which both readers of a model file use
+# A key written twice: one rule in `strict_json`, which every reader of a model file uses
 
 ## Status
 
@@ -13,8 +13,14 @@ value, so for a `model.json` changed outside the service `POST .../validate` sai
 
 ## Decision
 
-- `strict_json.parse_json(unique_keys=True)` holds the rule and names each place. The loader and
-  the store both read a model file through it; `read_json` takes the same option.
+- `strict_json.parse_json(unique_keys=True)` holds the rule. The loader and the store read a
+  model file through it; `read_json` takes the same option, which the reader of a run folder's
+  `model.json` gives (404 with E185) and a chain's and a template's do too. A conventions test
+  makes a module that names the model file say at each read whether it takes such a key.
+- The issues name the first 100 repeated keys, while their places and names come to at most
+  65,536 characters, and one more counts the rest. A place holds every key above it, so naming
+  all of them cost the square of the file: 237 KB gave 381 MiB (review of PR #688). Cutting a
+  long path short was not taken: it would name a place the file does not have.
 - `read_json` keeps the last value by default. Its other callers read files the product wrote,
   which hold no repeated key, or a request, whose readers never refused one. Refusing it there
   would change `/v1`, which #570 does not ask for.
