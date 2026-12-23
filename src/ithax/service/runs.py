@@ -97,15 +97,11 @@ def get_summary(rid: str, state: State) -> dict[str, Any]:
 
 
 @router.get("/runs/{rid}/tables/{name}", response_model=None)
-def get_table(
-    rid: str, name: str, request: Request, state: State
-) -> list[dict[str, Any]] | Response:
+def get_table(rid: str, name: str, request: Request, state: State) -> Response:
     """Table rows, as JSON or CSV."""
     table = state.runs.table(rid, name, request.query_params.get("format"))
-    if table.rows is not None:
-        return table.rows
-    assert table.text is not None
-    return Response(content=table.text.encode("utf-8"), media_type="text/csv; charset=utf-8")
+    media = "application/json" if table.format == "json" else "text/csv; charset=utf-8"
+    return Response(content=table.content, media_type=media)
 
 
 async def _follow(websocket: WebSocket, listener: Listener) -> None:

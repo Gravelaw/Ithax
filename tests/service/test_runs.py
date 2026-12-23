@@ -33,6 +33,7 @@ from ithax.runs.index import RunIndex
 from ithax.runs.lock import LOCK_FILE, RunLock, take_lock
 from ithax.runs.manifest import MANIFEST_FILE, read_manifest, write_manifest
 from ithax.runs.targets import LocalTarget
+from ithax.service import run_table
 from ithax.service.app import create_app
 from ithax.service.config import ServiceConfig
 from ithax.service.errors import ServiceError
@@ -1136,14 +1137,24 @@ def test_a_run_folder_the_index_lacks_is_found_and_added(client: TestClient) -> 
     assert [run["run_id"] for run in client.get(f"/v1/projects/{pid}/runs").json()] == [rid]
 
 
-def test_a_table_cell_json_has_no_word_for_is_sent_as_text(
-    client: TestClient, done_run: str
+def test_a_table_of_another_layout_or_past_a_limit_is_404_and_the_run_stays_done(
+    client: TestClient, done_run: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Spec 1 "Run folder and results": a refused table leaves the run as it is (#563)."""
     pid = get_run(client, done_run)["project_id"]
-    table = pa.table({"when": pa.array([0], pa.timestamp("s")), "unit": ["s"]})
-    pq.write_table(table, run_folder(client, pid, done_run) / "tables" / "timeseries.parquet")
-    rows = client.get(f"/v1/runs/{done_run}/tables/timeseries").json()
-    assert rows == [{"when": "1970-01-01 00:00:00", "unit": "s"}]
+    path = run_folder(client, pid, done_run) / "tables" / "timeseries.parquet"
+    pq.write_table(pa.table({"when": pa.array([0], pa.timestamp("s")), "unit": ["s"]}), path)
+    response = client.get(f"/v1/runs/{done_run}/tables/timeseries")
+    assert response.status_code == 404
+    assert_error(response.json(), "E185")
+    monkeypatch.setattr(run_table, "MAX_TABLE_ROWS", 1)
+    for query in ("", "?format=csv"):
+        response = client.get(f"/v1/runs/{done_run}/tables/replications{query}")
+        assert response.status_code == 404
+        assert_error(response.json(), "E185")
+        assert "2 rows" in response.json()["error"]["message"]
+    assert get_run(client, done_run)["state"] == "done"
+    assert client.get(f"/v1/runs/{done_run}/summary").status_code == 200
 
 
 #: Values json.loads takes but no response may carry (review of PR #36).
