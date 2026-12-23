@@ -533,7 +533,8 @@ def test_a_worker_that_lingers_after_its_report_is_still_limited(tmp_path: Path)
     local = target(
         tmp_path,
         LingeringAdapter(),
-        limits=Limits(time_s=0.5, memory_bytes=None),
+        # Long enough for the worker to start, translate and report before the limit.
+        limits=Limits(time_s=2.0, memory_bytes=None),
         limit_grace_s=0.2,
     )
     run = local.create(file_bytes(coffee_shop()), "base")
