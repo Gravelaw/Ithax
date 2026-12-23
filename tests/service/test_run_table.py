@@ -6,6 +6,8 @@ import json
 import os
 import subprocess
 import sys
+import threading
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -13,6 +15,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from ithax.model.bounded_child import ChildrenEnded, allow_children, end_children
 from ithax.service import run_table
 from ithax.service.run_table import (
     NO_TABLE,
@@ -126,6 +129,40 @@ def test_each_way_the_child_can_end_is_one_refusal_and_the_next_read_works(
         assert said == NOT_STARTED and "damaged" not in said
     else:  # named, or as one of two causes
         assert "more memory" in said
+    assert len(json.loads(read_run_table(path, NAME, "json"))) == 100
+
+
+def test_a_read_the_service_s_stop_ends_is_not_a_damaged_table(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#638: the stop ends the child, or lets none start; neither says anything of the table."""
+    path = written(tmp_path, replications(100))
+    script, started = tmp_path / "child", tmp_path / "started"
+    script.write_text(f"#!/bin/sh\ntouch '{started}'\nexec sleep 60\n")
+    script.chmod(0o755)
+    ends: list[Exception] = []
+
+    def read() -> None:
+        try:
+            read_run_table(path, NAME, "json")
+        except Exception as end:
+            ends.append(end)
+
+    try:
+        with monkeypatch.context() as patched:
+            patched.setattr(sys, "executable", str(script))
+            reader = threading.Thread(target=read)
+            reader.start()
+            deadline = time.monotonic() + 20
+            while not started.exists():  # bound: deadline
+                assert time.monotonic() < deadline, "the child did not start"
+                time.sleep(0.02)  # sleep: between two looks at the folder
+            assert end_children(10.0)
+            reader.join(10)
+        read()  # after the stop: no child starts
+    finally:
+        allow_children()
+    assert [type(end) for end in ends] == [ChildrenEnded, ChildrenEnded]
     assert len(json.loads(read_run_table(path, NAME, "json"))) == 100
 
 

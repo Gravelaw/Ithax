@@ -92,7 +92,9 @@ class UnreadableTable(Exception):
 def read_run_table(path: Path, name: str, form: str, limits: ChildLimits = TABLE_LIMITS) -> bytes:
     """The table ``name`` in the Parquet file ``path`` as UTF-8 text, a JSON array for the
     ``form`` ``json`` or ``csv`` (``run_table_child.table_text``), read in a child process
-    within ``limits``. ``UnreadableTable`` for anything else, any end of the child included."""
+    within ``limits``. ``UnreadableTable`` for anything else, any end of the child included;
+    only ``ChildrenEnded``, the service's own stop, is left to raise: it says nothing of the
+    table (#638)."""
     # On standard input: a path is text the user supplies, never an argument (PR #676).
     asked = json_text({"path": str(path), "name": name, "form": form}, ascii_only=True)
     try:

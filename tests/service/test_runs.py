@@ -30,6 +30,7 @@ from starlette.websockets import WebSocketDisconnect
 from ithax.engines.adapter import EngineAdapter
 from ithax.engines.optimize.adapter import HighsAdapter
 from ithax.engines.process.adapter import ProcessAdapter
+from ithax.model.bounded_child import ChildrenEnded, allow_children, end_children
 from ithax.runs.index import RunIndex
 from ithax.runs.lock import LOCK_FILE, RunLock, take_lock
 from ithax.runs.manifest import MANIFEST_FILE, read_manifest, write_manifest
@@ -283,7 +284,9 @@ def test_an_optimization_model_runs_without_a_body_and_has_no_tables(
         response = client.get(f"/v1/runs/{rid}/tables/{name}")
         assert response.status_code == 404
         assert_error(response.json(), "E185")
-        assert response.json()["message"].endswith(NO_TABLE)  # not damaged (review of PR #678)
+        assert response.json()["error"]["message"].endswith(
+            NO_TABLE
+        )  # not damaged (review of PR #678)
 
 
 def test_an_experiment_id_for_an_optimization_model_is_400(client: TestClient) -> None:
@@ -659,6 +662,19 @@ def test_another_table_name_is_404(client: TestClient, done_run: str, name: str)
     response = client.get(f"/v1/runs/{done_run}/tables/{name}")
     assert response.status_code == 404
     assert_error(response.json(), "E185")
+
+
+def test_a_table_the_service_s_stop_keeps_from_being_read_is_not_called_unreadable(
+    client: TestClient, done_run: str
+) -> None:
+    """#638: ``ChildrenEnded`` says nothing of the table, so it is no 404 with E185."""
+    try:
+        assert end_children(0.0)
+        with pytest.raises(ChildrenEnded):
+            client.get(f"/v1/runs/{done_run}/tables/replications")
+    finally:
+        allow_children()
+    assert client.get(f"/v1/runs/{done_run}/tables/replications").status_code == 200
 
 
 def test_a_table_file_that_cannot_be_read_is_404(client: TestClient, done_run: str) -> None:
