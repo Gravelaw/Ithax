@@ -29,8 +29,9 @@ For an engine that is installed but does not import:
 - `/v1/engines` lists the engine, since its capabilities are read without it;
 - a remote host with such an engine passes the host check, and the run there fails with E190.
 
-A broken installation is rare, and its cause is now in the run's log. Going back costs the memory
-again: import the engine in the adapter's module.
+A broken installation is rare. Its cause is in the run's log, or for `highspy` in what
+`ithax.install_check` reports. Going back costs the memory again: import the engine in the
+adapter's module.
 
 ## Dependencies added
 
