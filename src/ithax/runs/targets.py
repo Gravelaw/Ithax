@@ -528,6 +528,7 @@ class LocalRun:
         self._interrupted = False
         self._started_at = 0.0
         self._memory_noted = False
+        self._log_lines_lost = 0
         # While a driver's ``run`` runs, its progress goes through the driver. Held only then:
         # it refers back to the run, and that cycle would leave the run, and its spawn Event,
         # for the cycle collector, which on Python 3.12 can finalize the Event inside the
@@ -606,9 +607,19 @@ class LocalRun:
         return self._model
 
     def log(self, text: str) -> None:
-        """Appends a line, stamped with the UTC time, to ``log.txt``."""
-        with (self.folder / LOG_FILE).open("a", encoding="utf-8") as stream:
-            stream.write(f"{utc_text(now())} {text}\n")
+        """Appends a line, stamped with the UTC time, to ``log.txt``. A line that cannot be
+        written (a full disk, no descriptor left) is dropped and counted in the next one that
+        can: the log tells of the run and never decides it, least of all whether its processes
+        are stopped (second review of #686)."""
+        stamp, lost = utc_text(now()), self._log_lines_lost
+        note = f"{stamp} {lost} earlier line(s) could not be written here\n" if lost else ""
+        try:
+            with (self.folder / LOG_FILE).open("a", encoding="utf-8") as stream:
+                stream.write(f"{note}{stamp} {text}\n")
+        except OSError:
+            self._log_lines_lost += 1
+        else:
+            self._log_lines_lost = 0
 
     def move(self, state: JobState, **fields: object) -> None:
         """Moves the run to ``state`` and writes the manifest; a move spec 1 does not allow
@@ -862,12 +873,10 @@ class LocalRun:
             )
         pid = worker.pid
         assert pid is not None  # set by start()
-        adopt_group(pid)
         if role == "driver":
             self._driver = worker
-        self.log(f"{role} started, process {pid}")
         try:
-            report, exceeded = self._watched(worker, pid, link)
+            report, exceeded = self._watched(worker, pid, link, role)
         finally:
             # Whatever ended the worker, nothing its engine started outlives it (#316).
             end_group(pid, self._target.limit_grace_s, self._target.kill_grace_s, self.log)
@@ -876,10 +885,13 @@ class LocalRun:
         return self._failure(role, report, exceeded, exit_code)
 
     def _watched(
-        self, worker: BaseProcess, pid: int, link: ChildLink
+        self, worker: BaseProcess, pid: int, link: ChildLink, role: Role
     ) -> tuple[Report | None, str | None]:
-        """``_watch``; on a failure to watch, the worker stopped first."""
+        """``_watch`` of a worker that has just started; on any failure from its start on, the
+        worker stopped first."""
         try:
+            adopt_group(pid)
+            self.log(f"{role} started, process {pid}")
             link.started()
             return self._watch(worker, pid, link)
         except BaseException:
@@ -985,7 +997,9 @@ class LocalRun:
         started (found through ``/proc``; on Windows and macOS only the worker itself)."""
         worker.join(grace_s)
         if worker.is_alive():
-            started = descendant_ids(pid)  # read first: they lose their parent below
+            started: list[int] = []
+            with contextlib.suppress(OSError):  # /proc unreadable: the worker still ends
+                started = descendant_ids(pid)  # read first: they lose their parent below
             worker.terminate()
             worker.join(self._target.kill_grace_s)
             if worker.is_alive():

@@ -800,3 +800,56 @@ def test_stopping_a_worker_that_outlives_sigkill_still_ends_in_time(tmp_path: Pa
     assert worker.joins == [0.01, 0.01, 0.01] and None not in worker.joins
     assert "did not end even when killed" in log_text(run)
     run.cancel()
+
+
+def _unreadable(*_: object, **__: object) -> Any:
+    raise OSError("too many open files")
+
+
+def test_a_worker_is_stopped_when_what_it_started_cannot_be_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Second review of #686: an error on the way to a kill must not stand in for the kill."""
+    monkeypatch.setattr(targets, "descendant_ids", _unreadable)
+    run = target(tmp_path, DummyAdapter(), kill_grace_s=0.01).create(
+        file_bytes(coffee_shop()), "base"
+    )
+    worker = _UnkillableWorker()
+    run._stop(worker, 2**22 + 12345, 0.01)  # type: ignore[arg-type]
+    assert worker.signals == ["terminate", "kill"]
+    run.cancel()
+
+
+def test_a_step_that_raises_as_a_worker_starts_leaves_no_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Whatever runs after the worker's start runs under its owner (second review of #686)."""
+    run = target(tmp_path, SlowAdapter()).create(file_bytes(coffee_shop()), "base")
+    original = run.log
+    started: list[int] = []
+
+    def log(text: str) -> None:
+        if text.startswith("worker started"):
+            started.append(int(text.rsplit(" ", 1)[1]))
+            raise RuntimeError("injected")
+        original(text)
+
+    monkeypatch.setattr(run, "log", log)
+    assert run.execute() == "failed"
+    assert process_ended(started[0])
+
+
+def test_log_lines_that_could_not_be_written_are_counted_in_the_next(tmp_path: Path) -> None:
+    run = target(tmp_path, DummyAdapter()).create(file_bytes(coffee_shop()), "base")
+    log = run.folder / "log.txt"
+    log.rename(run.folder / "kept.txt")
+    log.mkdir()  # opening it fails
+    run.log("lost")
+    run.log("lost too")
+    log.rmdir()
+    (run.folder / "kept.txt").rename(log)
+    run.log("written")
+    run.log("and again")
+    lines = [line.split(" ", 1)[1] for line in log_text(run).splitlines()]
+    assert lines[-3:] == ["2 earlier line(s) could not be written here", "written", "and again"]
+    run.cancel()

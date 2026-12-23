@@ -41,6 +41,7 @@ A head that merges `main` is reviewed for what the merge changed beyond its two 
 - A process, worker or lock left behind after a stop, cancel or failure.
   - Engines run in the worker's process group, which `ithax.runs.groups.end_group` stops whenever the worker ends, for any reason.
   - A child that starts a new session needs its own stop (#316).
+  - An exception while a child is watched (a log line, a read of `/proc`) kills and reaps the child before it goes on: the kill stands in the `finally` of the one place that waits, and nothing runs between a child's start and its owner (#686).
 - Any file, request body or setting whose content makes a code path raise instead of returning an issue object (spec 1 "Issues").
 - A write outside the project folder or the run folder.
 - Any file, request body, setting or run folder whose content ends the service's process, or takes time or memory that no limit bounds: a native decoder's abort, a file that decodes to far more than its size, a scan the input's size does not explain. No `except` catches the first two ("Time and memory" below).

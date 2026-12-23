@@ -12,7 +12,8 @@ if the SIGTERM step fails, and the wait after it is bounded: a member that outli
 behind after a stop is P1).
 
 Members are read from ``/proc`` by process group, leaving out zombies, which an init that
-never reaps (a container's) would otherwise keep in the group. Without ``/proc`` (macOS),
+never reaps (a container's) would otherwise keep in the group. Where ``/proc`` is missing
+(macOS) or cannot be listed (no descriptor left; second review of #686),
 ``os.killpg(group, 0)`` tells whether any member is left. Without process groups
 (Windows), there is nothing to do here.
 """
@@ -48,16 +49,18 @@ def adopt_group(pid: int) -> None:
 
 
 def group_members(group: int, proc: Path = Path("/proc")) -> list[int]:
-    """The live processes of process group ``group``: zombies are left out. Without
-    ``/proc``, ``[group]`` while any member is left, else empty."""
-    if not proc.is_dir():
+    """The live processes of process group ``group``: zombies are left out. When ``proc``
+    cannot be listed, ``[group]`` while any member is left, else empty."""
+    try:
+        entries = list(proc.iterdir())
+    except OSError:
         try:
             os.killpg(group, 0)
         except (ProcessLookupError, PermissionError):
             return []
         return [group]
     members: list[int] = []
-    for entry in proc.iterdir():
+    for entry in entries:
         if not entry.name.isdigit():
             continue
         try:

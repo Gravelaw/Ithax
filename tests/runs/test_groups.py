@@ -9,7 +9,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import pytest
 from dummy_adapters import (
@@ -167,3 +167,14 @@ def test_the_worker_leads_its_own_group() -> None:
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
     assert done.stdout.strip() == "True"
     groups.adopt_group(2**22 + 4321)  # no such process: ignored
+
+
+def test_a_group_is_seen_when_proc_cannot_be_listed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Second review of #686: with no descriptor left, ``/proc`` is there but unreadable; the
+    group is then asked itself, or nothing would be stopped."""
+
+    def unreadable(_: Path) -> Any:
+        raise OSError("too many open files")
+
+    monkeypatch.setattr(Path, "iterdir", unreadable)
+    assert groups.group_members(os.getpgrp()) == [os.getpgrp()]
