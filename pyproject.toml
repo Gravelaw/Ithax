@@ -40,7 +40,7 @@ dependencies = [
     "pyomo>=6.10.1",
     # System dynamics through XMILE (spec 5; #436). Pinned: the adapter filters exactly the
     # two warnings this version raises (docs/decisions/2026-12-06-pysd-dependency.md).
-    "pysd==3.14.3",
+    "pysd==3.15.0",
     # SCIP for nonlinear and mixed-integer nonlinear models (#348). Run only in a separate
     # process, never imported by ithax (the contract below;
     # docs/decisions/2026-12-04-pyscipopt-dependency.md).
