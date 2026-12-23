@@ -14,7 +14,13 @@ import pyarrow.parquet as pq
 import pytest
 
 from ithax.service import run_table
-from ithax.service.run_table import TABLE_LIMITS, UnreadableTable, read_run_table
+from ithax.service.run_table import (
+    NO_TABLE,
+    NOT_STARTED,
+    TABLE_LIMITS,
+    UnreadableTable,
+    read_run_table,
+)
 from ithax.service.run_table_child import table_text
 from service.test_run_table_child import NAME, replications, written
 
@@ -72,8 +78,9 @@ def test_a_refusal_says_what_the_child_said(tmp_path: Path) -> None:
     path = written(tmp_path, replications(1, metric=pa.array(["x" * 5000])))
     with pytest.raises(UnreadableTable, match="more than 4096 bytes"):
         read_run_table(path, NAME, "json")
-    with pytest.raises(UnreadableTable, match="cannot be read"):
+    with pytest.raises(UnreadableTable) as caught:
         read_run_table(tmp_path / "absent.parquet", NAME, "json")
+    assert str(caught.value) == NO_TABLE
 
 
 def test_the_reading_process_never_imports_pyarrow(tmp_path: Path) -> None:
@@ -115,6 +122,8 @@ def test_each_way_the_child_can_end_is_one_refusal_and_the_next_read_works(
     said = str(caught.value)
     if ended == "time":
         assert "more than 0.001 s" in said
+    elif ended == "start":  # nothing was read, so nothing is said of the file
+        assert said == NOT_STARTED and "damaged" not in said
     else:  # named, or as one of two causes
         assert "more memory" in said
     assert len(json.loads(read_run_table(path, NAME, "json"))) == 100

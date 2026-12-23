@@ -39,7 +39,7 @@ from ithax.service.config import ServiceConfig
 from ithax.service.errors import ServiceError
 from ithax.service.hardware import SETTINGS_FILE, tier_workers
 from ithax.service.projects_store import PROJECT_FILE
-from ithax.service.run_table import MAX_TABLE_ROWS
+from ithax.service.run_table import MAX_TABLE_ROWS, NO_TABLE
 from ithax.service.state import ServiceState
 from service.run_adapters import GO_FILE, RUN_RECORD, WAITING, GatedAdapter
 from service.service_support import AUTH, BASE_URL, TOKEN, WS_URL, assert_error
@@ -283,6 +283,7 @@ def test_an_optimization_model_runs_without_a_body_and_has_no_tables(
         response = client.get(f"/v1/runs/{rid}/tables/{name}")
         assert response.status_code == 404
         assert_error(response.json(), "E185")
+        assert response.json()["message"].endswith(NO_TABLE)  # not damaged (review of PR #678)
 
 
 def test_an_experiment_id_for_an_optimization_model_is_400(client: TestClient) -> None:

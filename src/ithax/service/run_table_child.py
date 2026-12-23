@@ -37,6 +37,7 @@ from ithax.service.run_table import (
     MAX_TABLE_BYTES,
     MAX_TABLE_ROWS,
     MAX_TEXT_BYTES,
+    NO_TABLE,
     CellKind,
     UnreadableTable,
 )
@@ -59,7 +60,7 @@ def table_text(path: Path, name: str, form: str) -> bytes:
     layout = LAYOUT[name]
     texts = [column for column, kind in layout.items() if kind == "text"]
     try:
-        with path.open("rb") as file:
+        with _opened(path) as file:
             footer = pq.ParquetFile(file)
             _check_footer(footer, layout)
             # Text is read as a dictionary, so a repeated value is held once until it is
@@ -73,6 +74,23 @@ def table_text(path: Path, name: str, form: str) -> bytes:
         raise UnreadableTable("The table needs more memory to read than is allowed.") from None
     except Exception:  # pyarrow raises many kinds on untrusted bytes
         raise UnreadableTable(CANNOT_READ) from None
+
+
+def _opened(path: Path) -> BinaryIO:
+    """``path`` open to be read. Why the system would not open it is known, and is said: only
+    here, since pyarrow raises ``OSError`` for a damaged file too."""
+    try:
+        return path.open("rb")
+    except FileNotFoundError:
+        raise UnreadableTable(NO_TABLE) from None
+    except PermissionError:
+        raise UnreadableTable(
+            "Ithax is not allowed to open the table's file. Check who may read the run's folder."
+        ) from None
+    except OSError as error:
+        raise UnreadableTable(
+            f"The system could not open the table's file: {error.strerror}."
+        ) from None
 
 
 def _check_footer(parquet: pq.ParquetFile, layout: Mapping[str, CellKind]) -> None:

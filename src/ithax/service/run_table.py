@@ -22,6 +22,8 @@ __all__ = [
     "MAX_TABLE_BYTES",
     "MAX_TABLE_ROWS",
     "MAX_TEXT_BYTES",
+    "NOT_STARTED",
+    "NO_TABLE",
     "TABLE_LIMITS",
     "CellKind",
     "UnreadableTable",
@@ -68,7 +70,13 @@ TABLE_LIMITS = ChildLimits(
     answer_bytes=MAX_TABLE_BYTES + _ROW_BYTES * MAX_TABLE_ROWS,
 )
 
-
+#: The refusals whose cause is known (review of PR #678): nothing is wrong with a table that
+#: was never written, or that no process began to read.
+NO_TABLE = "The run has no file for this table; an optimization run writes none."
+NOT_STARTED = (
+    "Ithax could not start the process that reads the table. Close other programs and try "
+    "again; if that does not help, restart Ithax."
+)
 #: A read that failed for a cause that is not known: a damaged file and too little memory can
 #: look the same, so it says both (reviews of PR #676).
 CANNOT_READ = (
@@ -95,7 +103,7 @@ def read_run_table(path: Path, name: str, form: str, limits: ChildLimits = TABLE
             raise UnreadableTable(
                 f"The table took more than {limits.wall_seconds:g} s to read."
             ) from None
-        raise UnreadableTable(CANNOT_READ) from None
+        raise UnreadableTable(NOT_STARTED if failed.reason == "start" else CANNOT_READ) from None
     line, _, text = answer.partition(b"\n")
     try:
         head = read_json(line)

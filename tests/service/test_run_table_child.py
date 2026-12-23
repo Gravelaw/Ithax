@@ -4,6 +4,7 @@ can be changed. ``test_run_table.py`` runs the child process itself; the route's
 in ``test_runs.py``."""
 
 import csv
+import errno
 import io
 import json
 import math
@@ -20,7 +21,7 @@ import pytest
 from ithax.engines import stepped
 from ithax.engines.process import runner
 from ithax.service import run_table, run_table_child
-from ithax.service.run_table import CANNOT_READ, UnreadableTable
+from ithax.service.run_table import CANNOT_READ, NO_TABLE, UnreadableTable
 from ithax.service.run_table_child import table_text
 
 NAME = "replications"
@@ -132,11 +133,51 @@ def test_another_layout_is_refused_from_its_footer(
     assert "layout" in refusal(written(tmp_path, table))
 
 
-def test_a_file_that_is_not_parquet_or_not_there_cannot_be_read(tmp_path: Path) -> None:
+def test_a_file_that_is_not_parquet_cannot_be_read(tmp_path: Path) -> None:
     path = tmp_path / "table.parquet"
-    assert "cannot be read" in refusal(path)
     path.write_text("x")
-    assert "cannot be read" in refusal(path)
+    assert refusal(path) == CANNOT_READ
+
+
+@pytest.mark.parametrize("name", ["table.parquet", "tables/table.parquet"])
+def test_a_table_the_run_does_not_have_is_not_called_damaged(tmp_path: Path, name: str) -> None:
+    """Review of PR #678: an optimization run has no tables, and nothing of it is damaged."""
+    assert refusal(tmp_path / name) == NO_TABLE
+
+
+@pytest.mark.parametrize(
+    ("error", "words"),
+    [
+        (PermissionError(errno.EACCES, "Permission denied"), "not allowed to open"),
+        (PermissionError(errno.EPERM, "Operation not permitted"), "not allowed to open"),
+        (OSError(errno.EIO, "Input/output error"), "could not open the table's file: Input/"),
+        (OSError(errno.ENOMEM, "Cannot allocate memory"), "could not open the table's file: C"),
+        (MemoryError(), "needs more memory"),
+    ],
+)
+def test_a_file_that_cannot_be_opened_is_refused_for_what_the_system_says(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception, words: str
+) -> None:
+    def unopened(*_: object, **__: object) -> None:
+        raise error
+
+    path = written(tmp_path, replications(1))
+    monkeypatch.setattr(Path, "open", unopened)
+    message = refusal(path)
+    assert words in message and "damaged" not in message
+
+
+def test_an_error_the_system_gives_while_the_table_is_read_may_be_damage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """pyarrow raises ``OSError`` for a damaged file too: only the opening's is the system's."""
+
+    def broken(*_: object, **__: object) -> None:
+        raise FileNotFoundError(errno.ENOENT, "pyarrow's own")
+
+    path = written(tmp_path, replications(1))
+    monkeypatch.setattr(pq, "ParquetFile", broken)
+    assert refusal(path) == CANNOT_READ
 
 
 def test_text_that_is_not_utf_8_cannot_be_read(tmp_path: Path) -> None:

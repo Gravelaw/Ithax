@@ -22,6 +22,9 @@ byte-flipped tables did, and one changed byte in a 1,540-byte table is enough.
 - **4 GiB and 300 s, not 60 s.** A table that is served took 47 s on a loaded machine; a
   60 s limit would refuse it on a slower one. 300 s is the limit of the other child.
 - **What is asked goes on standard input**: the file's path is text the user supplies.
+- **What is known is said.** A missing file, one the system will not open and a child that
+  could not start each have their own words; "damaged, or needs more memory" is for the ends
+  whose cause is not known (review of PR #678).
 - **`runs.snapshots.read_snapshot` is removed.** Only tests called it. No product code reads a
   snapshot back.
 
