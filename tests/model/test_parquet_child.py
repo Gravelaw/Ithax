@@ -32,6 +32,12 @@ def parquet(table: pa.Table, **options: object) -> bytes:
     return out.getvalue()
 
 
+#: What a file whose reader failed is told: memory cannot be ruled out (reviews of PR #676).
+FAILED = (
+    "The file cannot be read as Parquet: it is damaged, or it needs more memory than Ithax allows."
+)
+
+
 def read_parquet_bounded(raw: bytes, **options: Any) -> Table:
     return read_bounded(raw, "parquet", **options)
 
@@ -99,7 +105,7 @@ def test_a_footer_that_aborts_pyarrow_is_e189_and_the_service_goes_on() -> None:
     assert alone.returncode != 0
     with pytest.raises(UnreadableData) as caught:
         read_table(raw, "parquet")
-    assert caught.value.message == "The file cannot be read as Parquet."
+    assert caught.value.message == FAILED
 
 
 def test_a_footer_that_understates_its_sizes_is_counted_after_all() -> None:
@@ -119,7 +125,7 @@ def test_the_child_s_memory_limit_holds_and_its_end_is_e189() -> None:
     # A 64 MiB data segment is too little to load pyarrow: the child ends, the read is E189.
     with pytest.raises(UnreadableData) as caught:
         read_parquet_bounded(raw, memory_bytes=64 * 2**20)
-    assert caught.value.message == "The file cannot be read as Parquet."
+    assert caught.value.message == FAILED
 
 
 def test_the_child_s_time_limit_holds() -> None:
@@ -133,7 +139,7 @@ def test_a_child_that_cannot_start_is_e189(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(sys, "executable", "/nonexistent/python")
     with pytest.raises(UnreadableData) as caught:
         read_parquet_bounded(b"PAR1")
-    assert caught.value.message == "The file cannot be read as Parquet."
+    assert caught.value.message == FAILED
 
 
 @pytest.mark.parametrize(
@@ -164,7 +170,7 @@ def test_a_child_that_cannot_start_is_e189(monkeypatch: pytest.MonkeyPatch) -> N
 def test_an_answer_outside_the_protocol_is_e189(answer: bytes) -> None:
     with pytest.raises(UnreadableData) as caught:
         child_table(answer)
-    assert caught.value.message == "The file cannot be read as Parquet."
+    assert caught.value.message == FAILED
 
 
 def test_a_valid_answer_from_a_child_that_then_fails_is_e189(
@@ -179,7 +185,7 @@ def test_a_valid_answer_from_a_child_that_then_fails_is_e189(
     monkeypatch.setattr(sys, "executable", str(script))
     with pytest.raises(UnreadableData) as caught:
         read_parquet_bounded(b"PAR1")
-    assert caught.value.message == "The file cannot be read as Parquet."
+    assert caught.value.message == FAILED
     # The same answer with exit 0 is read: the test above fails for the exit alone.
     script.write_text(f"#!/bin/sh\ncat > /dev/null\ncat '{answer}'\n")
     assert read_parquet_bounded(b"PAR1").records == 1

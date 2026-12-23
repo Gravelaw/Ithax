@@ -281,15 +281,23 @@ def read_table(
 OUT_OF_MEMORY: tuple[type[BaseException], ...] = (MemoryError, pa.ArrowMemoryError)
 
 
+#: The ``code`` of an XML parser's exception for running out of memory, by its module: lxml's
+#: (libxml2 ``XML_ERR_NO_MEMORY``), which openpyxl uses when it is installed, and Expat's.
+_PARSER_NO_MEMORY: Mapping[str, int] = {"lxml.etree": 2, "xml.etree.ElementTree": 1}
+
+
 def _reader_first(error: Exception) -> None:
     """Raises when ``error``, from a decoder, is the reader's own end and not the file's fault;
     called before a file is said to be damaged (review of PR #676). ``MemoryError`` for running
-    out of memory: of that kind, or ``ENOMEM`` from the system, anywhere in its chain. A module
-    that could not be loaded, or an error inside Python itself, either of which too little
-    memory can cause, is raised as it is and ends the child."""
+    out of memory: of that kind, ``ENOMEM`` from the system, or an XML parser's own code for
+    it, anywhere in its chain. A module that could not be loaded, or an error inside Python
+    itself, either of which too little memory can cause, is raised as it is and ends the
+    child."""
     found: BaseException | None = error
     while found is not None:  # bound: the exception's chain
         no_room = isinstance(found, OSError) and found.errno == errno.ENOMEM
+        parser = _PARSER_NO_MEMORY.get(type(found).__module__)
+        no_room = no_room or (parser is not None and getattr(found, "code", None) == parser)
         if no_room or isinstance(found, OUT_OF_MEMORY):
             raise MemoryError from None
         if isinstance(found, ImportError | SystemError):
@@ -349,8 +357,21 @@ def read_bounded(
     return _child_table(answer, format)
 
 
+def _failed(format: str) -> UnreadableData:
+    """The refusal of a file whose decoder failed: a damaged file and too little memory can
+    look the same, so it says both (reviews of PR #676). A cause that is known has its own
+    words: ``_unopenable``, ``_not_parquet``, and the child's memory refusal."""
+    kind = "an Excel workbook (.xlsx)" if format == "xlsx" else "Parquet"
+    return UnreadableData(
+        f"The file cannot be read as {kind}: it is damaged, or it needs more memory than Ithax "
+        "allows.",
+        "Save the file again in the program it came from. If that does not help, import a "
+        "smaller file, such as only the rows and columns the model needs.",
+    )
+
+
 def _stopped(format: str) -> StoppedReader:
-    words = _unopenable() if format == "xlsx" else _parquet_unreadable()
+    words = _failed(format)
     return StoppedReader(words.message, words.hint)
 
 
@@ -910,7 +931,7 @@ def _read_xlsx(raw: bytes, name: str | None = None) -> Table:
     except Exception as error:  # openpyxl raises many kinds on untrusted bytes (research note)
         _reader_first(error)
         _log.info("An Excel file could not be opened.", exc_info=True)
-        raise _unopenable() from None
+        raise _failed("xlsx") from None
     try:
         sheet = _worksheet(workbook, name)
         rows = _scanned(sheet.iter_rows(values_only=True))
@@ -932,7 +953,7 @@ def _read_xlsx(raw: bytes, name: str | None = None) -> Table:
     except Exception as error:  # an exception while the rows are read (research note)
         _reader_first(error)
         _log.info("An Excel file could not be read.", exc_info=True)
-        raise _with_sheets(_unopenable(), workbook) from None
+        raise _with_sheets(_failed("xlsx"), workbook) from None
     finally:
         workbook.close()
 
@@ -940,7 +961,7 @@ def _read_xlsx(raw: bytes, name: str | None = None) -> Table:
 # --- Parquet -----------------------------------------------------------------------------
 
 
-def _parquet_unreadable() -> UnreadableData:
+def _not_parquet() -> UnreadableData:
     return UnreadableData(
         "The file cannot be read as Parquet.",
         "Save the table again as a Parquet file, or as CSV.",
@@ -988,6 +1009,8 @@ def _text(kind: pa.DataType) -> bool:
 def read_parquet_here(raw: bytes, decoded_bytes: int | None = None) -> Table:
     """``raw`` read as Parquet in this process: what ``read_here`` runs for the
     child, and never the service itself."""
+    if not (raw.startswith(b"PAR1") and raw.endswith(b"PAR1")):  # its mark, at both ends
+        raise _not_parquet()
     try:
         schema = pq.ParquetFile(io.BytesIO(raw)).schema_arrow
         # Text is read as a dictionary, so a value repeated in many records is held once
@@ -998,7 +1021,7 @@ def read_parquet_here(raw: bytes, decoded_bytes: int | None = None) -> Table:
     except Exception as error:  # pyarrow raises many kinds on untrusted bytes
         _reader_first(error)
         _log.info("A Parquet file could not be opened.", exc_info=True)
-        raise _parquet_unreadable() from None
+        raise _failed("parquet") from None
     names = _header(list(schema.names), _SCHEMA_NAMES)
     # The footer's counts, checked before any data is decoded.
     if records > MAX_RECORDS:
@@ -1067,7 +1090,7 @@ class _DecodeBudget:
         except Exception as error:  # a footer whose column chunks cannot be read
             _reader_first(error)
             _log.info("A Parquet footer could not be read.", exc_info=True)
-            raise _parquet_unreadable() from None
+            raise _failed("parquet") from None
         if stored > cap:
             raise _too_large()
         self.used = 0
@@ -1122,5 +1145,5 @@ def _parquet_batches(parquet: pq.ParquetFile) -> Iterator[pa.RecordBatch]:
         except Exception as error:  # an exception while the data is decoded
             _reader_first(error)
             _log.info("A Parquet file could not be read.", exc_info=True)
-            raise _parquet_unreadable() from None
+            raise _failed("parquet") from None
         yield batch

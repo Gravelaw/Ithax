@@ -207,7 +207,7 @@ def test_an_uploaded_parquet_file_is_listed_and_fitted(client: TestClient) -> No
 def test_a_parquet_file_that_cannot_be_read_is_e189(client: TestClient) -> None:
     pid = project(client)
     body = refusal(upload(client, pid, "a.parquet", b"PAR1 not parquet PAR1"), 400, "E189", "/file")
-    assert body["error"]["message"] == "The file cannot be read as Parquet."
+    assert body["error"]["message"].startswith("The file cannot be read as Parquet")
     assert "sheets" not in body
 
 

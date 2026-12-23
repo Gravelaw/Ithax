@@ -12,6 +12,7 @@ import subprocess
 import sys
 import zipfile
 from pathlib import Path
+from typing import Any, cast
 
 import openpyxl
 import pytest
@@ -164,9 +165,7 @@ def test_each_way_the_child_can_end_is_one_e189_and_the_next_read_works(
             patched.setattr(sys, "executable", "/nonexistent/python")
         with pytest.raises(StoppedReader) as caught:
             read_bounded(raw, "xlsx", **options)  # type: ignore[arg-type]
-    words = "more than 0.001 s" if ended == "time" else "cannot be read as"
-    if ended == "memory" and "more memory" in caught.value.message:
-        words = "more memory"  # where the limit is met decides which: in Python, or not
+    words = "more than 0.001 s" if ended == "time" else "more memory"  # named, or as one cause
     assert words in caught.value.message and caught.value.hint
     assert read_table(raw, "xlsx").records == 3
 
@@ -178,11 +177,51 @@ def chained() -> Exception:
     return error
 
 
+def parser_error(module: str, code: int) -> Exception:
+    """An XML parser's exception with ``code``, as lxml and Expat give theirs."""
+    error: Any = type("XMLError", (SyntaxError,), {"__module__": module})("unknown error")
+    error.code = code
+    return cast(Exception, error)
+
+
+#: Out of memory in each parser: lxml's on 4,194,304 cell styles at the real 4 GiB (PR #676).
+LXML, EXPAT = parser_error("lxml.etree", 2), parser_error("xml.etree.ElementTree", 1)
+
+
+def test_the_parsers_codes_for_out_of_memory_are_theirs() -> None:
+    from xml.etree.ElementTree import ParseError
+    from xml.parsers.expat import errors
+
+    assert ParseError.__module__ == "xml.etree.ElementTree"
+    assert errors.codes[errors.XML_ERROR_NO_MEMORY] == 1
+    etree = pytest.importorskip("lxml.etree")
+    assert etree.XMLSyntaxError.__module__ == "lxml.etree"
+    assert etree.ErrorTypes.ERR_NO_MEMORY == 2
+
+
+@pytest.mark.parametrize("code", [4, 73])
+def test_xml_that_is_damaged_says_both_causes(monkeypatch: pytest.MonkeyPatch, code: int) -> None:
+    def broken(*_args: object) -> object:
+        raise parser_error("lxml.etree", code)
+
+    monkeypatch.setattr(data_files, "_open_workbook", broken)
+    with pytest.raises(UnreadableData) as caught:
+        data_files._child_table(answer(xlsx(*ROWS)), "xlsx")
+    assert type(caught.value) is UnreadableData
+    assert "it is damaged, or it needs more memory" in caught.value.message
+
+
+def test_a_file_that_is_not_a_workbook_is_told_so_and_nothing_of_memory() -> None:
+    with pytest.raises(UnreadableData) as caught:
+        read_table(b"\xd0\xcf\x11\xe0 a workbook with a password", "xlsx")
+    assert "password" in caught.value.message and "memory" not in caught.value.message
+
+
 @pytest.mark.parametrize("where", ["_open_workbook", "_worksheet"])
 @pytest.mark.parametrize(
     "error",
-    [MemoryError(), OSError(errno.ENOMEM, "Cannot allocate memory"), chained()],
-    ids=["memory", "enomem", "chained"],
+    [MemoryError(), OSError(errno.ENOMEM, "Cannot allocate memory"), chained(), LXML, EXPAT],
+    ids=["memory", "enomem", "chained", "lxml", "expat"],
 )
 def test_running_out_of_memory_is_never_said_to_be_a_damaged_workbook(
     monkeypatch: pytest.MonkeyPatch, where: str, error: Exception

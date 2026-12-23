@@ -20,8 +20,12 @@ the largest honest file.
   the import's limits needs more than the proposal, and imports today.
 - **A stopped reader is told apart from a refused file.** A run's `data` column whose reader
   was stopped is E189 at `column`, as spec 1 says and Parquet did not do (it was E162); a fit
-  says the reader was stopped, not that the file changed. Running out of memory also shows as
-  `ENOMEM` or `SystemError` from a library, which is never said to be a damaged file.
+  says the reader was stopped, not that the file changed.
+- **A cause is named only when it is known.** Too much memory is named for `MemoryError`,
+  `ENOMEM` and the XML parsers' own code; a file that is no zip, or lacks Parquet's mark, is
+  another kind of file. Any other failure of a decoder says both: damaged, or more memory than
+  is allowed. A library reports running out of memory in too many ways to tell them apart
+  (reviews of PR #676).
 - **The worksheet's name goes on standard input**, with the format, ahead of the file: as an
   argument, a name of 128 KiB or more kept the child from starting (review of PR #676).
 - **The child writes no warnings.** openpyxl gives one for each odd cell, and 2,000 dates out of
