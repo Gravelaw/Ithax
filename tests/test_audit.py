@@ -67,6 +67,18 @@ def test_a_finding_or_a_tool_that_fails_is_reported_and_the_rest_still_run(tmp_p
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+def test_a_distribution_that_could_not_be_audited_fails_the_run(tmp_path: Path) -> None:
+    """The review of PR #673: pip-audit 2.10.1 exits 0 for a release PyPI no longer has, unless
+    it is given ``--strict``; the stand-in does the same."""
+    skipped = "gone-dist: Dependency not found on PyPI and could not be audited"
+    status, report, _ = audit(
+        tmp_path, uv=f"echo '{skipped}'; case \" $* \" in *' --strict '*) exit 1;; esac"
+    )
+    assert status == 1
+    assert f"requirements.lock: exit status 1\n\n```\n{skipped}\n```" in report
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
 def test_four_long_outputs_fit_in_an_issue(tmp_path: Path) -> None:
     long = "head -c 100000 /dev/zero | tr '\\0' x; exit 1"
     _, report, _ = audit(tmp_path, uv=long, npm=long, cargo=long)
