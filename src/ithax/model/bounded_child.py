@@ -24,7 +24,8 @@ answer, with every resource bounded in one place:
   itself when it stops, on every platform (``end_children``; #638).
 
 Any end but a complete answer and exit status 0 is ``ChildFailed``, which the caller turns
-into its own refusal.
+into its own refusal; an end by the service's stop is ``ChildrenEnded``, which no reader
+catches, since it says nothing of what was read.
 """
 
 from __future__ import annotations
@@ -47,6 +48,7 @@ __all__ = [
     "CHILD_THREADS",
     "ChildFailed",
     "ChildLimits",
+    "ChildrenEnded",
     "allow_children",
     "end_children",
     "limit_self",
@@ -102,6 +104,12 @@ class ChildFailed(Exception):
         super().__init__(reason)
         self.reason = reason
         self.details = details
+
+
+class ChildrenEnded(Exception):
+    """The child was ended, or not started, because the service is stopping
+    (``end_children``). Not a ``ChildFailed``: a caller takes that for the fault of what the
+    child read, and this says nothing of it (second review of PR #685)."""
 
 
 def limit_self(memory_bytes: int, cpu_seconds: int) -> None:
@@ -176,10 +184,10 @@ def allow_children() -> None:
 
 def end_children(wait_s: float) -> bool:
     """Ends every child running, each with its session, and lets no other start (``run_child``
-    raises ``ChildFailed("start")``) until ``allow_children``; returns once their readers have
+    raises ``ChildrenEnded``) until ``allow_children``; returns once their readers have
     let go of them, at most ``wait_s`` later: whether all have. For the service's stop (#638):
     a child in a session of its own outlives its parent wherever there is no parent-death
-    signal. Each reader gets ``ChildFailed``."""
+    signal. Each reader gets ``ChildrenEnded``."""
     deadline = time.monotonic() + wait_s
     with _starting:
         _ended.set()
@@ -207,12 +215,13 @@ def _write(stream: IO[bytes], data: bytes) -> None:
 
 def run_child(module: str, arguments: Sequence[str], data: bytes, limits: ChildLimits) -> bytes:
     """The answer of ``python -I -m module *arguments *limits`` given ``data`` on standard
-    input, within ``limits``; ``ChildFailed`` for anything else."""
+    input, within ``limits``; ``ChildFailed`` for anything else, and ``ChildrenEnded`` when
+    the service's stop ended the child or let none start."""
     command = [sys.executable, "-I", "-m", module, *arguments, *limits.arguments()]
     try:
         with _starting:
             if _ended.is_set():
-                raise ChildFailed("start", "the service is stopping")
+                raise ChildrenEnded
             child = subprocess.Popen(
                 command,
                 stdin=subprocess.PIPE,
@@ -226,6 +235,10 @@ def run_child(module: str, arguments: Sequence[str], data: bytes, limits: ChildL
         raise ChildFailed("start", str(failed)) from None
     try:
         return _answer(child, data, limits)
+    except ChildFailed:
+        if _ended.is_set():
+            raise ChildrenEnded from None
+        raise
     finally:
         with _starting:
             _running.discard(child)

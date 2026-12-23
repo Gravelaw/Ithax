@@ -17,6 +17,7 @@ from ithax.model.bounded_child import (
     CHILD_THREADS,
     ChildFailed,
     ChildLimits,
+    ChildrenEnded,
     allow_children,
     end_children,
     limit_self,
@@ -86,12 +87,12 @@ def test_the_children_running_are_ended_with_all_they_started(
     """#638: a stop of the service ends them itself. The child here is a shell script, which
     asks for no parent-death signal, as on macOS, and has a child of its own."""
     fake(tmp_path, monkeypatch, f"sleep 60 & echo $! > {tmp_path}/$$; wait")
-    reasons: list[str] = []
+    ended: list[ChildrenEnded] = []
 
     def read() -> None:
-        with pytest.raises(ChildFailed) as caught:
+        with pytest.raises(ChildrenEnded) as caught:
             run_child("any", [], b"", ChildLimits(2**31, 60.0, 1000))
-        reasons.append(caught.value.reason)
+        ended.append(caught.value)
 
     readers = [threading.Thread(target=read) for _ in range(2)]
     for reader in readers:
@@ -105,7 +106,7 @@ def test_the_children_running_are_ended_with_all_they_started(
     assert end_children(10.0)
     for reader in readers:
         reader.join(10)
-    assert reasons == ["exit", "exit"]
+    assert len(ended) == 2
     for pid in [*started, *map(int, started.values())]:
         assert wait_gone(pid)
 
@@ -119,6 +120,11 @@ def wait_gone(pid: int) -> bool:
     return True
 
 
+def test_a_stop_is_no_failure_of_the_child() -> None:
+    """Whoever reads a file takes ``ChildFailed`` for its fault (second review of PR #685)."""
+    assert not issubclass(ChildrenEnded, ChildFailed)
+
+
 def test_no_child_starts_once_they_are_ended_until_they_are_allowed_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -126,9 +132,8 @@ def test_no_child_starts_once_they_are_ended_until_they_are_allowed_again(
     for one (review of PR #685)."""
     assert end_children(0.0)
     fake(tmp_path, monkeypatch, f"touch {tmp_path}/started; printf 'answer'")
-    with pytest.raises(ChildFailed) as caught:
+    with pytest.raises(ChildrenEnded):
         run_child("any", [], b"", LIMITS)
-    assert caught.value.reason == "start"
     assert not (tmp_path / "started").exists()
     allow_children()
     assert run_child("any", [], b"", LIMITS) == b"answer"
@@ -140,16 +145,16 @@ def test_a_thread_that_reads_file_after_file_starts_no_more_once_they_are_ended(
 ) -> None:
     """A run's data columns are read one after the other, a failed one not ending the rest."""
     fake(tmp_path, monkeypatch, f"touch {tmp_path}/$$.pid; exec sleep 60")
-    reasons: list[str] = []
+    refused: list[ChildrenEnded] = []
     ended = threading.Event()
 
     def read() -> None:
         for wait in (False, True):
             if wait:
                 ended.wait(20)
-            with pytest.raises(ChildFailed) as caught:
+            with pytest.raises(ChildrenEnded) as caught:
                 run_child("any", [], b"", ChildLimits(2**31, 5.0, 1000))
-            reasons.append(caught.value.reason)
+            refused.append(caught.value)
 
     reader = threading.Thread(target=read)
     reader.start()
@@ -160,7 +165,7 @@ def test_a_thread_that_reads_file_after_file_starts_no_more_once_they_are_ended(
     assert end_children(10.0)
     ended.set()
     reader.join(20)
-    assert reasons == ["exit", "start"]
+    assert len(refused) == 2
     assert len(list(tmp_path.glob("*.pid"))) == 1
 
 

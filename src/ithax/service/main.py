@@ -26,9 +26,10 @@ stopped service alive. The first stop signal also arms ``faulthandler``: a servi
 running ``DUMP_AFTER_S`` later writes every thread's traceback to its standard error, which
 the launcher keeps in ``service.log``.
 
-However it stops, the service then ends the decode children that still run, each with its
-session, lets no other start, and waits at most ``CHILDREN_WAIT_S`` for them (#638): only
-Linux ends a child with its parent.
+However it stops, once open requests have ended or been cancelled the service ends the decode
+children that still run, each with its session, lets no other start, and waits at most
+``CHILDREN_WAIT_S`` for them (#638): only Linux ends a child with its parent. That comes before
+the wait for its runs, since a chain reads its members' data in such a child (#687).
 
 Options: ``--config-dir`` and ``--data-dir`` replace the per-user folders; ``--ui-dir``
 names the built interface the service serves at ``/v1/ui/`` (default
@@ -273,6 +274,11 @@ def main(
     return 0
 
 
+def _end_children() -> None:
+    if not end_children(CHILDREN_WAIT_S):
+        _log.warning("Decode children were still ending when the service stopped.")
+
+
 def _serve(
     config_dir: Path,
     data_dir: Path,
@@ -302,6 +308,7 @@ def _serve(
             idle_timeout_s=idle_timeout_s,
             idle_check_s=min(10.0, idle_timeout_s / 4),
             on_idle=stop,
+            on_stopping=_end_children,
         )
         server = SignalServer(
             uvicorn.Config(
@@ -321,9 +328,8 @@ def _serve(
         try:
             server.run(sockets=[sock])
         finally:
-            # Here and not in the application's shutdown, which a second signal skips.
-            if not end_children(CHILDREN_WAIT_S):
-                _log.warning("Decode children were still ending when the service stopped.")
+            # Again: a second signal skips the application's own shutdown.
+            _end_children()
             remove_service_file(config_dir, info)
             # Stopped: nothing is left to show (#158).
             faulthandler.cancel_dump_traceback_later()

@@ -1,8 +1,9 @@
 """``python tests/service/decoding_service.py [service options]``: the service of
-``python -m ithax.service``, whose decode child never answers (#638). The child is a shell
-script with a process of its own; it writes both ids to the file ``ITHAX_TEST_CHILD_MARKER``
-names. It asks for no parent-death signal, as no child does on macOS, so only the service's
-own stop can end it.
+``python -m ithax.service``, whose decode child never answers once the file
+``<ITHAX_TEST_CHILD_MARKER>.hang`` exists (#638); before that it is the real one. The hanging
+child is a shell script with a process of its own; it writes both ids to the file
+``ITHAX_TEST_CHILD_MARKER`` names. It asks for no parent-death signal, as no child does on
+macOS, so only the service's own stop can end it.
 
 Everything happens in the ``__main__`` block, so a run's worker, started with ``spawn``, does
 nothing here but import.
@@ -21,6 +22,7 @@ if __name__ == "__main__":
     script = marker.with_suffix(".sh")
     lines = [
         "#!/bin/sh",
+        f'[ -e "{marker}.hang" ] || exec "{sys.executable}" "$@"',
         "sleep 120 &",
         f'echo "$$ $!" > "{marker}.new"',
         f'mv "{marker}.new" "{marker}"',  # whole at once
