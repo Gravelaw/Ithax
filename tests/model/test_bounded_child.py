@@ -5,6 +5,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from ithax.model.bounded_child import (
     CHILD_THREADS,
     ChildFailed,
     ChildLimits,
+    end_children,
     limit_self,
     run_child,
 )
@@ -67,6 +69,66 @@ def test_a_child_past_its_wall_time_is_ended(
         run_child("any", [], b"", ChildLimits(2**31, 0.5, 1000))
     assert caught.value.reason == "time"
     assert time.monotonic() - started < 10
+
+
+def test_the_children_running_are_ended_with_all_they_started(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#638: a stop of the service ends them itself. The child here is a shell script, which
+    asks for no parent-death signal, as on macOS, and has a child of its own."""
+    fake(tmp_path, monkeypatch, f"sleep 60 & echo $! > {tmp_path}/$$; wait")
+    reasons: list[str] = []
+
+    def read() -> None:
+        with pytest.raises(ChildFailed) as caught:
+            run_child("any", [], b"", ChildLimits(2**31, 60.0, 1000))
+        reasons.append(caught.value.reason)
+
+    readers = [threading.Thread(target=read) for _ in range(2)]
+    for reader in readers:
+        reader.start()
+    deadline = time.monotonic() + 20
+    started: dict[int, str] = {}
+    while len(started) < 2 or not all(started.values()):
+        assert time.monotonic() < deadline, "the children did not start"
+        started = {int(f.name): f.read_text() for f in tmp_path.iterdir() if f.name.isdigit()}
+        time.sleep(0.02)  # sleep: between two looks at the folder
+    assert end_children(10.0)
+    for reader in readers:
+        reader.join(10)
+    assert reasons == ["exit", "exit"]
+    for pid in [*started, *map(int, started.values())]:
+        assert wait_gone(pid)
+
+
+def wait_gone(pid: int) -> bool:
+    deadline = time.monotonic() + 10
+    while process_alive(pid):
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.02)  # sleep: between two looks at the process
+    return True
+
+
+def test_ending_children_when_none_runs_returns_at_once_and_a_later_one_is_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert end_children(0.0)
+    fake(tmp_path, monkeypatch, "printf 'answer'")
+    assert run_child("any", [], b"", LIMITS) == b"answer"
+    assert not bounded_child._running
+
+
+def test_ending_children_waits_no_longer_than_it_is_told(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Stuck:
+        pid = 0
+        returncode = None
+
+    ended: list[object] = []
+    monkeypatch.setattr(bounded_child, "_running", {Stuck()})
+    monkeypatch.setattr(bounded_child, "_end", ended.append)
+    assert not end_children(0.2)
+    assert ended
 
 
 def test_a_child_that_cannot_start_is_child_failed(monkeypatch: pytest.MonkeyPatch) -> None:
