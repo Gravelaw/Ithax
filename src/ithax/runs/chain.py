@@ -400,7 +400,7 @@ class ChainRun:
             return self._stop()
         if run.state != "done":
             error = (read_run_manifest(run.folder) or {}).get("error")
-            issue = _issue_of(error) or _unreadable_error(run.run_id)
+            issue = Issue.from_found(error) or _unreadable_error(run.run_id)
             return self._fail(self._in_member(member, issue, "failed"))
         return None
 
@@ -465,27 +465,6 @@ def _unreadable_error(run_id: str) -> Issue:
         message=f"its run {run_id} failed and left no error that can be read",
         hint="The details are in log.txt in the member's run folder.",
     )
-
-
-def _issue_of(error: object) -> Issue | None:
-    """The issue a member's manifest records as its ``error``, or ``None`` when it is not
-    one (a manifest changed on disk)."""
-    if not isinstance(error, dict):
-        return None
-    code, path = error.get("code"), error.get("path")
-    message, hint, component = error.get("message"), error.get("hint"), error.get("component")
-    if not (
-        isinstance(code, str)
-        and isinstance(path, str)
-        and isinstance(message, str)
-        and isinstance(hint, str)
-        and (component is None or isinstance(component, str))
-    ):
-        return None
-    try:
-        return Issue(code=code, component=component, path=path, message=message, hint=hint)
-    except ValueError:  # not a spec 1 code, a pointer, or an empty message or hint
-        return None
 
 
 class _NoValue(Exception):
