@@ -2,20 +2,20 @@
 
 The service gives a child its work by pickle, as ``multiprocessing`` does; nothing comes back
 that way. A child runs an engine and reads what an engine wrote, so its answer is plain data
-the service checks: ``send`` writes a ``Report`` as JSON text of at most ``MAX_REPORT_BYTES``,
-and ``receive`` reads no more than that, with the strict reader, and refuses any other shape.
+the service checks: ``encode`` writes a ``Report`` as JSON text of at most
+``MAX_REPORT_BYTES``, and ``decode`` reads it with the strict reader and refuses any other
+shape. ``ithax.runs.channel`` carries them.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from multiprocessing.connection import Connection
 from typing import Literal
 
 from ithax.model.issues import Issue
-from ithax.strict_json import is_number, json_text, read_json
+from ithax.strict_json import json_text, read_json, real_in
 
-__all__ = ["MAX_REPORT_BYTES", "Kind", "Report", "UnreadableReport", "receive", "send"]
+__all__ = ["MAX_REPORT_BYTES", "Kind", "Report", "UnreadableReport", "decode", "encode"]
 
 #: The most one message may hold; a longer traceback is cut to its end.
 MAX_REPORT_BYTES = 2**20
@@ -47,8 +47,8 @@ class Report:
     place: str = ""
 
 
-def send(connection: Connection, report: Report) -> None:
-    """Sends ``report``; ``ValueError`` for a fraction JSON cannot hold."""
+def encode(report: Report) -> bytes:
+    """``report`` as a message; ``ValueError`` for a fraction JSON cannot hold."""
     issue = None if report.issue is None else report.issue.as_dict()
     document = {
         "kind": report.kind,
@@ -58,18 +58,14 @@ def send(connection: Connection, report: Report) -> None:
         "issue": issue,
         "place": report.place,
     }
-    connection.send_bytes(json_text(document, ascii_only=True).encode("ascii"))
+    return json_text(document, ascii_only=True).encode("ascii")
 
 
-def receive(connection: Connection) -> Report:
-    """The next message; ``EOFError`` when the child closed its end, ``UnreadableReport``
-    for one that is too long or not a report."""
+def decode(message: bytes) -> Report:
+    """The report ``message`` holds; ``UnreadableReport`` when it holds none."""
     try:
-        raw = connection.recv_bytes(MAX_REPORT_BYTES)  # ends: the caller polled first
-        found = read_json(raw)
-    except ConnectionResetError:  # it ended before it read all it was sent
-        raise EOFError from None
-    except (OSError, ValueError) as problem:
+        found = read_json(message)
+    except ValueError as problem:
         raise UnreadableReport(f"a report cannot be read: {problem}") from None
     return _checked(found)
 
@@ -78,16 +74,17 @@ def _checked(found: object) -> Report:
     if not isinstance(found, dict):
         raise UnreadableReport("a report is not an object")
     kind = next((item for item in _KINDS if item == found.get("kind")), None)
-    fraction, text, step = found.get("fraction"), found.get("text"), found.get("step")
-    if kind is None or not is_number(fraction):
-        raise UnreadableReport("a report has no kind or no fraction")
+    fraction = real_in(found.get("fraction"), 0.0, 1.0)
+    text, step = found.get("text"), found.get("step")
+    if kind is None or fraction is None:
+        raise UnreadableReport("a report has no kind, or no fraction from 0 to 1")
     place = found.get("place")
     if not (isinstance(text, str) and isinstance(step, str) and isinstance(place, str)):
         raise UnreadableReport("a report's text, step or place is not text")
     issue = None if found.get("issue") is None else _issue(found["issue"])
     if (kind == "issue") != (issue is not None):
         raise UnreadableReport("a report's issue does not fit its kind")
-    return Report(kind, float(fraction), text, step, issue, place)
+    return Report(kind, fraction, text, step, issue, place)
 
 
 def _issue(found: object) -> Issue:

@@ -16,15 +16,18 @@ in its workdir too, and ``PidAdapter`` a file for each of ``translate`` and ``co
 
 from __future__ import annotations
 
+import gc
 import json
 import math
 import os
 import signal
+import struct
 import subprocess
 import sys
 import threading
 import time
 from collections.abc import Callable
+from multiprocessing.connection import Connection
 from pathlib import Path
 
 import pyarrow as pa
@@ -220,6 +223,27 @@ class CollectAbortingAdapter(DummyAdapter):
 
     def collect(self, workdir: Path) -> Results:
         os.abort()
+
+
+class CutMessageAdapter(PidAdapter):
+    """In ``collect``, writes the first bytes of a message to the service and hangs."""
+
+    cut = b""
+
+    def collect(self, workdir: Path) -> Results:
+        [pipe] = [item for item in gc.get_objects() if isinstance(item, Connection)]
+        os.write(pipe.fileno(), self.cut)
+        self.began("collect", workdir)
+        time.sleep(60)  # sleep: simulated work that hangs until stopped
+        return super().collect(workdir)
+
+
+class CutHeaderAdapter(CutMessageAdapter):
+    cut = b"\0\0"
+
+
+class CutBodyAdapter(CutMessageAdapter):
+    cut = struct.pack("!i", 1000) + b"{"
 
 
 class TranslateFailingAdapter(DummyAdapter):

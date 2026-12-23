@@ -16,68 +16,56 @@ when it has ended. The service's messages are pickled tuples; the driver's are `
 from __future__ import annotations
 
 import traceback
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from multiprocessing.connection import Connection
 from pathlib import Path
 
 from ithax.engines.adapter import CancelToken, Progress, Results
 from ithax.model.model import Model
-from ithax.runs.groups import lead_group
-from ithax.runs.reports import Report, UnreadableReport, receive, send
-from ithax.runs.run_child import RunTask, hold_results
+from ithax.runs.channel import ChildLink, receive_task, send
+from ithax.runs.reports import Report, UnreadableReport
+from ithax.runs.run_child import RunTask, child_steps, hold_results
 from ithax.runs.scenario_search import run_experiment_search
 from ithax.runs.summary import build_summary
-from ithax.runs.worker import WatchedToken, parent_alive, release_interrupts
 
 __all__ = ["DONE", "PROGRESS", "STOPPED", "Relay", "drive_main"]
 
 PROGRESS = "progress"
 DONE = "done"
 STOPPED = "stopped"
-#: How many progress reports a driver may be behind before it is sent no more, and how long a
-#: message passed on may be: together less than a pipe holds (64 KiB on Linux).
-MAX_UNANSWERED = 50
-MAX_PASSED_ON = 200
+#: How many progress reports a driver may be behind before it is given no more.
+MAX_UNANSWERED = 100
 
 
 class Relay:
-    """The service's end of a ``run`` a driver asked for: passes its progress to the driver,
+    """The service's end of a ``run`` a driver asked for: gives its progress to the driver,
     which places it in the whole run and sends one report back for each, and gives those to
-    ``record``. A driver ``MAX_UNANSWERED`` behind is sent no more until it has caught up, so
-    sending never waits for it."""
+    ``record``. A driver ``MAX_UNANSWERED`` behind is given no more until it has caught up."""
 
-    def __init__(self, driver: Connection, record: Callable[[float, str], None]) -> None:
+    def __init__(self, driver: ChildLink, record: Callable[[float, str], None]) -> None:
         self._driver = driver
         self._record = record
         self._unanswered = 0
 
     def forward(self, fraction: float, message: str) -> None:
         if self._unanswered < MAX_UNANSWERED:
-            with _driver_there():
-                self._driver.send((PROGRESS, fraction, message[:MAX_PASSED_ON]))
+            self._driver.give((PROGRESS, fraction, message))
             self._unanswered += 1
-        self.read()
 
     def read(self) -> None:
-        """Records every report that has come back."""
-        while self._unanswered:  # bound: one report for each sent
-            with _driver_there():
-                if not self._driver.poll():
-                    return
-                mapped = receive(self._driver)
+        """Records every report that has come back; ``UnreadableReport`` when the driver has
+        ended or sent anything else."""
+        while self._unanswered:  # bound: one report for each given
+            try:
+                mapped = self._driver.take(0.0)
+            except EOFError:
+                raise UnreadableReport("the driver ended while a run it asked for ran") from None
+            if mapped is None:
+                return
             if mapped.kind != "progress":
                 raise UnreadableReport("a driver did not wait for the run it asked for")
             self._unanswered -= 1
             self._record(mapped.fraction, mapped.text)
-
-
-@contextmanager
-def _driver_there() -> Iterator[None]:
-    try:
-        yield
-    except (EOFError, OSError):
-        raise UnreadableReport("the driver ended while a run it asked for ran") from None
 
 
 class _Stopped(Exception):
@@ -92,15 +80,13 @@ class _StepFailed(Exception):
         self.report = Report("error", text=traceback.format_exc(), step=step, place=place)
 
 
-def drive_main(task: RunTask, search: bool, cancel: CancelToken, connection: Connection) -> None:
+def drive_main(search: bool, cancel: CancelToken, connection: Connection) -> None:
     """The spawned driver's body, as ``run_main`` is a worker's."""
-    lead_group()
-    release_interrupts()
-    drive = _Driver(task, WatchedToken(cancel, parent_alive), connection)
-    try:
-        send(connection, drive.whole(search))
-    finally:
-        connection.close()
+
+    def steps(task: RunTask, token: CancelToken, connection: Connection) -> Report:
+        return _Driver(task, token, connection).whole(search)
+
+    child_steps(steps, cancel, connection)
 
 
 class _Driver:
@@ -124,7 +110,7 @@ class _Driver:
         """Has the service run ``engine/<folder>`` (``""``: ``engine/``) and waits for it."""
         send(self.connection, Report("run", text=folder))
         while True:  # bound: the service answers when the run, which has limits, ends
-            answer = self.connection.recv()  # ends: with EOFError if the service has ended
+            answer = receive_task(self.connection)
             if answer[0] != PROGRESS:
                 break
             report(Progress(answer[1], answer[2]))
@@ -144,7 +130,8 @@ class _Driver:
             results = self.adapter.collect(task.workdir)
             summary = build_summary(task.model, task.experiment_id, results, task.warnings)
             step = "writing the results"
-            hold_results(task.folder, results, summary)
+            if not self.token.is_set():
+                hold_results(task.folder, results, summary)
         except _Stopped:
             pass
         except Exception:
@@ -166,7 +153,7 @@ class _Driver:
                 self.token.is_set,
             )
             step = "writing the results"
-            if found is not None:
+            if found is not None and not self.token.is_set():
                 hold_results(task.folder, found.results, found.summary)
         except _Stopped:
             pass

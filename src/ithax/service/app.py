@@ -1,7 +1,8 @@
 """The application factory (spec 3 "Architecture" and "Service rules").
 
 ``create_app(config)`` builds the one FastAPI application: the hardening middleware
-(``Host``, ``Origin``, token, lifetime), spec 3's error bodies, and one router per area.
+(``Host``, ``Origin``, token, lifetime), each request body's size limit
+(``ithax.service.body_limit``), spec 3's error bodies, and one router per area.
 A later area adds its router to ``ROUTERS``. The app has no ``/docs``, ``/redoc`` or
 ``/openapi.json`` and no telemetry (research note
 ``docs/research/spec-3-service-framework-check.md``), so its routes are exactly the
@@ -44,6 +45,7 @@ from ithax.service import (
     templates,
 )
 from ithax.service.auth import Hardening
+from ithax.service.body_limit import BodyLimit
 from ithax.service.config import ServiceConfig
 from ithax.service.data_store import DataStore
 from ithax.service.errors import AsciiJSONResponse, install_error_handlers
@@ -154,6 +156,9 @@ def create_app(config: ServiceConfig) -> FastAPI:
     )
     app.state.service = state
     install_error_handlers(app)
+    # Added first, so it runs inside Hardening: a body is read only once the request has
+    # passed the host and token rules (#564).
+    app.add_middleware(BodyLimit)
     app.add_middleware(
         Hardening,
         port=config.port,

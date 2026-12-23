@@ -13,6 +13,8 @@ import os
 import re
 import threading
 import time
+from collections.abc import Iterator
+from multiprocessing.connection import Connection
 from pathlib import Path
 from typing import Any
 
@@ -42,9 +44,10 @@ from test_search import searching
 
 from ithax.engines.adapter import EngineAdapter
 from ithax.runs import targets
-from ithax.runs.drive_child import Relay
+from ithax.runs.channel import ChildLink, receive_task, send
+from ithax.runs.drive_child import MAX_UNANSWERED, Relay
 from ithax.runs.manifest import MANIFEST_KEYS, read_manifest
-from ithax.runs.reports import Report, UnreadableReport, send
+from ithax.runs.reports import Report, UnreadableReport
 from ithax.runs.run_child import HELD_RESULTS
 from ithax.runs.targets import LocalRun, LocalTarget
 from processes import process_ended
@@ -200,50 +203,80 @@ def test_a_candidate_whose_collect_aborts_fails_only_its_search(tmp_path: Path) 
     assert not (run.folder / "summary.json").exists()
 
 
-@pytest.mark.parametrize("name", ["..", "", "a/b", "nowhere", "/tmp"])
-def test_a_driver_can_only_ask_for_a_run_in_the_runs_own_folders(tmp_path: Path, name: str) -> None:
-    run = created(tmp_path, SearchAdapter(), small())
-    ours, theirs = multiprocessing.Pipe()
-    with pytest.raises(UnreadableReport):
-        run._serve(name, ours)
-    assert not theirs.poll()
-    run.cancel()
-
-
-def test_a_run_that_has_no_driver_answers_no_request(tmp_path: Path) -> None:
-    run = target(tmp_path, DummyAdapter()).create(file_bytes(coffee_shop()), "base")
-    ours, _theirs = multiprocessing.Pipe()
-    with pytest.raises(UnreadableReport):
-        run._serve("search-000", ours)
-    run.cancel()
-
-
-def test_a_driver_that_reads_no_progress_never_blocks_the_service() -> None:
-    """Progress is passed on to the driver, whose pipe holds little: what it does not take
-    is dropped."""
-    ours, theirs = multiprocessing.Pipe()
-    relay = Relay(ours, lambda fraction, message: None)
-    for _ in range(5000):
-        relay.forward(0.5, "\U0001f600" * 1000)
+@pytest.fixture
+def driver() -> Iterator[tuple[ChildLink, Connection]]:
+    """A link to a driver, and the driver's end of it, held here."""
+    link = ChildLink(multiprocessing.get_context("spawn"))
+    theirs, link.theirs = link.theirs, multiprocessing.Pipe()[0]
+    link.started()
+    yield link, theirs
     theirs.close()
+    link.close(5)
+
+
+@pytest.mark.parametrize("name", ["..", "", "a/b", "nowhere", "/tmp"])
+def test_a_driver_can_only_ask_for_a_run_in_the_runs_own_folders(
+    tmp_path: Path, driver: tuple[ChildLink, Connection], name: str
+) -> None:
+    link, theirs = driver
+    run = created(tmp_path, SearchAdapter(), small())
     with pytest.raises(UnreadableReport):
+        run._serve(name, link)
+    assert not theirs.poll(0.1)
+    run.cancel()
+
+
+def test_a_run_that_has_no_driver_answers_no_request(
+    tmp_path: Path, driver: tuple[ChildLink, Connection]
+) -> None:
+    run = target(tmp_path, DummyAdapter()).create(file_bytes(coffee_shop()), "base")
+    with pytest.raises(UnreadableReport):
+        run._serve("search-000", driver[0])
+    run.cancel()
+
+
+def test_a_driver_that_falls_behind_is_given_no_more_progress(
+    driver: tuple[ChildLink, Connection],
+) -> None:
+    link, theirs = driver
+    relay = Relay(link, lambda fraction, message: None)
+    for number in range(MAX_UNANSWERED + 50):
+        relay.forward(0.5, str(number))
+    given = [receive_task(theirs)[2] for _ in range(MAX_UNANSWERED)]
+    assert given[-1] == str(MAX_UNANSWERED - 1) and not theirs.poll(0.1)
+    theirs.close()
+    wait_for(lambda: raises_unreadable(relay))
+
+
+def raises_unreadable(relay: Relay) -> bool:
+    """Whether ``relay`` has seen that its driver ended."""
+    try:
         relay.read()
+    except UnreadableReport:
+        return True
+    return False
 
 
-def test_the_last_progress_of_a_candidate_is_recorded_while_it_runs(tmp_path: Path) -> None:
+def test_a_candidate_s_last_progress_is_recorded_while_it_runs(
+    driver: tuple[ChildLink, Connection],
+) -> None:
     """A driver's answer is read each time round, not with the candidate's next report."""
-    ours, theirs = multiprocessing.Pipe()
+    link, theirs = driver
     recorded: list[tuple[float, str]] = []
-    relay = Relay(ours, lambda *report: recorded.append(report))
+    relay = Relay(link, lambda *report: recorded.append(report))
     relay.forward(0.5, "Half")
-    assert theirs.recv() == ("progress", 0.5, "Half") and recorded == []
+    assert receive_task(theirs) == ("progress", 0.5, "Half") and recorded == []
     send(theirs, Report("progress", 0.1, "Search: Half"))
-    relay.read()
+
+    def read() -> bool:
+        relay.read()
+        return bool(recorded)
+
+    wait_for(read)
     assert recorded == [(0.1, "Search: Half")]
     relay.forward(0.6, "More")
     send(theirs, Report("finished"))
-    with pytest.raises(UnreadableReport):
-        relay.read()
+    wait_for(lambda: raises_unreadable(relay))
 
 
 def ended_by(run: LocalRun, how: str, monkeypatch: pytest.MonkeyPatch) -> None:
