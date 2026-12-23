@@ -7,10 +7,13 @@ pytest's short summary, and each failing example Hypothesis printed, with the
 ``@reproduce_failure`` line that replays it, also from an exception group (several distinct
 failures in one test). When a failing test has no example in the output (an error, a hang
 stopped by the time limit, or output this script cannot read), it is named and the output's
-last lines are added, so a failure never goes unreported.
+last lines are added, so a failure never goes unreported. A worker that died (an abort in a C
+library, a kill for memory) is a finding too: it is reported with the test it was running and the
+input it was trying, which ``tests/properties/last_input.py`` kept in the ``--inputs`` folder;
+and a log with no closing line of pytest's is reported as a run that was killed (#566).
 
-Usage: ``python scripts/fuzz_report.py <pytest log> <run address>``; the report goes to
-standard output.
+Usage: ``python scripts/fuzz_report.py <pytest log> <run address> [--inputs <folder>]``; the
+report goes to standard output.
 """
 
 import argparse
@@ -35,6 +38,12 @@ HANG_START = re.compile(r"^\.*Timeout \(\d+:\d\d:\d\d\)!$")
 HANG_LINE = re.compile(r'^(?:(?:Current thread|Thread) 0x[0-9a-f]+ |  File "|  \.\.\.|$)')
 #: How many lines of one such dump the report shows.
 HANG_LINES = 80
+#: xdist's line for a worker that died, with the test it was running.
+CRASH = re.compile(r"^worker '(\w+)' crashed while running '(.+)'$")
+#: pytest's closing line, which a run that was killed does not have.
+CLOSING = re.compile(r"^(?:=+ )?(?:\d+ \w+|no tests ran).* in [\d.]+s\b")
+#: How many characters of a crashed worker's input the report shows.
+INPUT_CHARACTERS = 5_000
 #: How many of the log's last lines the report shows when it finds no failing example.
 TAIL_LINES = 60
 #: GitHub keeps at most 65,536 characters of an issue body or comment.
@@ -87,6 +96,28 @@ def hang_dumps(log: str) -> list[str]:
     return dumps
 
 
+def crashes(log: str) -> list[tuple[str, str]]:
+    """Each worker that died and the test it was running, in order."""
+    matches = (CRASH.match(line) for line in log.splitlines())
+    return [(match[1], match[2]) for match in matches if match]
+
+
+def crash_parts(log: str, inputs: Path | None) -> list[str]:
+    """The report of each worker that died, with the input it was trying when that was kept."""
+    parts: list[str] = []
+    for worker, test in crashes(log):
+        parts += [f"The worker `{worker}` died (aborted or killed) while running `{test}`."]
+        kept = None if inputs is None else inputs / f"{worker}.txt"
+        if kept is None or not kept.is_file():
+            parts += ["The input it was trying was not kept.", ""]
+            continue
+        text = kept.read_text(encoding="utf-8", errors="replace")
+        shown = text[:INPUT_CHARACTERS].replace("```", "` ` `")
+        cut = "" if len(shown) >= len(text) else f" (its first {INPUT_CHARACTERS} characters)"
+        parts += [f"The input it was trying{cut}:", "", "```", shown, "```", ""]
+    return parts
+
+
 def test_name(summary: str) -> str:
     """The test a ``FAILED`` or ``ERROR`` summary line names, as its section header does:
     the part of the node id after the last ``::``."""
@@ -94,12 +125,16 @@ def test_name(summary: str) -> str:
     return node.rsplit("::", 1)[-1]
 
 
-def report(log: str, run_url: str) -> str:
-    """The issue body for a failed fuzz run whose pytest output is ``log``."""
+def report(log: str, run_url: str, inputs: Path | None = None) -> str:
+    """The issue body for a failed fuzz run whose pytest output is ``log``; ``inputs`` holds
+    the input each worker was trying last."""
     parts = [f"The nightly fuzz run failed: {run_url}", ""]
     failed = failed_tests(log)
     if failed:
         parts += ["Failing tests:", "", "```", *failed, "```", ""]
+    parts += crash_parts(log, inputs)
+    if not any(CLOSING.match(line) for line in log.splitlines()):
+        parts += ["pytest was stopped or killed before its closing line.", ""]
     examples = failing_examples(log)
     for section, example in examples:
         parts += [f"Failing example in `{section}`:", "", "```", example, "```", ""]
@@ -140,9 +175,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("log", type=Path)
     parser.add_argument("run_url")
+    parser.add_argument("--inputs", type=Path)
     args = parser.parse_args(argv)
     log = args.log.read_text(encoding="utf-8", errors="replace")
-    sys.stdout.write(report(log, args.run_url))
+    sys.stdout.write(report(log, args.run_url, args.inputs))
     return 0
 
 

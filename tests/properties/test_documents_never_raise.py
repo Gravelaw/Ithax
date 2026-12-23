@@ -9,6 +9,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from properties.documents import KINDS, as_json
+from properties.last_input import keep
 from properties.profiles import examples
 from properties.strategies import JSON_VALUES, all_paths, with_changes
 
@@ -83,6 +84,7 @@ def test_no_content_makes_a_reader_raise(name: str) -> None:
     @settings(max_examples=examples(kind.examples, at_most=kind.at_most), deadline=None)
     @given(contents(kind.valid()))
     def reads(raw: bytes) -> None:
+        keep(raw)
         assert kind.read(raw) in (True, False)
 
     reads()
