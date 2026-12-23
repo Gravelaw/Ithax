@@ -270,6 +270,16 @@ def test_a_lost_connection_or_a_failed_transfer_is_e190(tmp_path: Path) -> None:
     assert not (run.folder / "received").exists()
 
 
+def test_an_issue_line_that_holds_no_issue_is_e190(tmp_path: Path) -> None:
+    """The host's own line, malformed, ends the run as any other unreadable answer does, with
+    the host's status and standard error in ``log.txt`` and no exception of ours (#568)."""
+    run = remote_target(tmp_path, DummyAdapter(), "badissue").create(remote_document(), "base")
+    assert run.execute() == "failed" and manifest(run)["error"]["code"] == "E190"
+    log = log_text(run)
+    assert "the remote worker ended with status 4:\nwhat the host's worker said" in log
+    assert "Traceback" not in log
+
+
 def test_cancel_stops_the_host_worker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ITHAX_TEST_ADAPTER", "SlowAdapter")
     run = remote_target(tmp_path, SlowAdapter(), on_progress=lambda run, *_: run.cancel())
@@ -310,10 +320,6 @@ def test_lines_that_are_not_reports_are_left_out(tmp_path: Path) -> None:
         assert run._read_line(text.encode()) is None
     assert run._read_line(b'{"type": "issue", "issue": 3}\n') is None
     assert run._read_line(b'{"type": "other", "issue": {}}\n') is None
-    assert not remote._is_issue({"code": "E196", "path": "", "message": "m", "hint": 3})
-    assert not remote._is_issue(
-        {"code": "E196", "component": 3, "path": "", "message": "m", "hint": "h"}
-    )
     assert manifest(run)["fraction"] == 0
     run.cancel()
 
@@ -473,6 +479,7 @@ ENDINGS: dict[str, tuple[str, str, dict[str, Any], str, str | None]] = {
     "send fails": ("DummyAdapter", "nosend", {}, "failed", "E190"),
     "results unusable": ("DummyAdapter", "badsend", {}, "failed", "E190"),
     "connection lost": ("DummyAdapter", "dropping", {}, "failed", "E190"),
+    "issue unreadable": ("DummyAdapter", "badissue", {}, "failed", "E190"),
     "engine error": ("FailingAdapter", "testhost", {}, "failed", "E190"),
     "run-time issue": ("IssueAdapter", "testhost", {}, "failed", "E196"),
     "hook raises": ("SlowAdapter", "testhost", {"on_progress": _raising}, "failed", "E190"),
