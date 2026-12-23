@@ -2,21 +2,41 @@
 and on the private sshd's host in the ``remote`` tests: with ``ITHAX_TEST_ADAPTER`` set to
 the name of a class in ``dummy_adapters``, the installed adapters also hold that class as
 ``dummy``, so the host's ``check`` and worker know it. ``ITHAX_TEST_VERSION`` replaces the
-host's Ithax version."""
+host's Ithax version.
+
+The real adapters are loaded only when something other than ``dummy`` is asked for: a host
+starts three or four processes a run, and importing every engine in each was most of the
+remote tests' time (#574)."""
 
 import os
 
 if os.environ.get("ITHAX_TEST_ADAPTER") or os.environ.get("ITHAX_TEST_VERSION"):
-    from types import MappingProxyType
-
-    import dummy_adapters
+    from collections.abc import Iterator, Mapping
 
     import ithax
     from ithax.engines import registry
+    from ithax.engines.adapter import EngineAdapter
 
-    _installed = dict(registry.load_adapters())
+    _real = registry.installed_adapters
     _name = os.environ.get("ITHAX_TEST_ADAPTER")
-    if _name:
-        _installed["dummy"] = getattr(dummy_adapters, _name)()
-    registry.installed_adapters = lambda: MappingProxyType(_installed)  # type: ignore[assignment]
+
+    class _Installed(Mapping[str, EngineAdapter]):
+        """The installed adapters and the test's ``dummy``, each loaded when asked for."""
+
+        def __getitem__(self, name: str) -> EngineAdapter:
+            if name == "dummy" and _name:
+                import dummy_adapters
+
+                adapter: EngineAdapter = getattr(dummy_adapters, _name)()
+                return adapter
+            return _real()[name]
+
+        def __iter__(self) -> Iterator[str]:
+            return iter(sorted({*_real(), *(["dummy"] if _name else [])}))
+
+        def __len__(self) -> int:
+            return len(list(iter(self)))
+
+    _installed = _Installed()
+    registry.installed_adapters = lambda: _installed  # type: ignore[assignment]
     ithax.__version__ = os.environ.get("ITHAX_TEST_VERSION") or ithax.__version__
