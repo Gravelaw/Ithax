@@ -84,10 +84,7 @@ def _checked(found: object) -> Report:
 
 
 def _issue(found: object) -> Issue:
-    fields = ("code", "path", "message", "hint")
-    if not isinstance(found, dict) or not all(isinstance(found.get(key), str) for key in fields):
+    issue = Issue.from_found(found)
+    if issue is None:
         raise UnreadableReport("a report's issue is not an issue")
-    component = found.get("component")
-    if not (component is None or isinstance(component, str)):
-        raise UnreadableReport("a report's issue names a component that is not text")
-    return Issue(component=component, **{key: found[key] for key in fields})
+    return issue
