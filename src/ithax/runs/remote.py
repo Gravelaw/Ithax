@@ -37,7 +37,7 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Any, TypeVar
+from typing import IO, TYPE_CHECKING, TypeVar
 
 import ithax
 from ithax.engines.adapter import EngineAdapter
@@ -551,11 +551,11 @@ class RemoteRun(LocalRun):
             failure, host.sent = self._fetch(host.folder, workdir)
         return failure
 
-    def _follow(self, connection: _Connection) -> tuple[dict[str, Any] | None, str | None]:
+    def _follow(self, connection: _Connection) -> tuple[Issue | None, str | None]:
         """Reads the connection's lines until it ends; the issue line's issue, if any, and
         the limit exceeded. A cancel or the limit closes its input, and after the grace
         ``ssh`` is ended."""
-        issue: dict[str, Any] | None = None
+        issue: Issue | None = None
         stopped_at: float | None = None
         exceeded: str | None = None
         while True:  # bound: the connection's end; a stop ends ssh after the grace
@@ -581,8 +581,9 @@ class RemoteRun(LocalRun):
             if stopped_at is not None and clock - stopped_at > self._target.cancel_grace_s:
                 _kill(connection.process)
 
-    def _read_line(self, line: bytes) -> dict[str, Any] | None:
-        """A progress line is reported; an issue line's issue is returned."""
+    def _read_line(self, line: bytes) -> Issue | None:
+        """A progress line is reported; an issue line's issue is returned. A line that holds
+        neither is left out."""
         try:
             data = read_json(line) if line.strip() else None
         except ValueError:
@@ -594,21 +595,17 @@ class RemoteRun(LocalRun):
             if fraction is not None and isinstance(message, str):  # the review of #481
                 (self._on_report or self._record_progress)(fraction, message)
             return None
-        issue = data.get("issue")
-        return issue if data.get("type") == "issue" and isinstance(issue, dict) else None
+        return Issue.from_found(data.get("issue")) if data.get("type") == "issue" else None
 
     def _outcome(
-        self, status: int | None, issue: dict[str, Any] | None, exceeded: str | None, errors: str
+        self, status: int | None, issue: Issue | None, exceeded: str | None, errors: str
     ) -> tuple[Issue, str] | None:
         """What the connection's end means: as ``LocalRun._failure`` for a local worker."""
         engine = self._adapter.name
         if exceeded is not None:
             return limit_issue(exceeded, self._target.limits), f"{exceeded} limit exceeded"
-        if status == EXIT_ISSUE and issue is not None and _is_issue(issue):
-            found = Issue(
-                **{key: issue[key] for key in ("code", "component", "path", "message", "hint")}
-            )
-            return found, f"run stopped with {found.code}:\n{errors}"
+        if status == EXIT_ISSUE and issue is not None:
+            return issue, f"run stopped with {issue.code}:\n{errors}"
         if status == EXIT_DONE or self._cancel.is_set():
             return None  # finished, or cancelled: whatever ended the connection
         if status == SSH_FAILED:
@@ -722,11 +719,3 @@ class RemoteRun(LocalRun):
                 self.log(f"the remote folder {folder} was not removed: {reason}")
         except Exception as problem:  # broad: the run's own outcome or error must stand
             self.log(f"the remote folder {folder} was not removed: {problem!r}")
-
-
-def _is_issue(found: dict[str, Any]) -> bool:
-    """Whether an issue line holds a spec 1 issue object's fields."""
-    text = ("code", "path", "message", "hint")
-    return all(isinstance(found.get(key), str) for key in text) and (
-        found.get("component") is None or isinstance(found.get("component"), str)
-    )

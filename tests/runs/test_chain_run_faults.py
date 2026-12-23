@@ -18,6 +18,7 @@ from test_chain_runs import cafe, chain_file, chain_run
 from test_snapshots import data_ref, imported, minutes_column, shop
 
 from ithax.model.data import DataIndex
+from ithax.model.issues import Issue
 from ithax.model.loading import load_text
 from ithax.runs import chain as chain_module
 from ithax.runs.chain import ChainRun, MemberRun
@@ -390,20 +391,20 @@ def test_unreadable_results_of_a_member_nothing_feeds_from_are_not_needed(
     [
         None,
         [],
-        {"code": "E190", "path": "", "message": "m"},
+        {"code": "E190", "component": None, "path": "", "message": "m"},
         {"code": "E190", "path": "", "message": "m", "hint": "h", "component": 3},
-        {"code": "X1", "path": "", "message": "m", "hint": "h"},
-        {"code": "E190", "path": "no slash", "message": "m", "hint": "h"},
-        {"code": "E190", "path": "", "message": "", "hint": "h"},
+        {"code": "X1", "component": None, "path": "", "message": "m", "hint": "h"},
+        {"code": "E190", "component": None, "path": "no slash", "message": "m", "hint": "h"},
+        {"code": "E190", "component": None, "path": "", "message": "", "hint": "h"},
     ],
 )
 def test_a_recorded_error_that_is_not_an_issue_is_not_taken(error: object) -> None:
-    assert chain_module._issue_of(error) is None
+    assert Issue.from_found(error) is None
 
 
 def test_a_recorded_issue_is_taken() -> None:
     error = {"code": "E192", "path": "/x", "message": "m", "hint": "h", "component": "till"}
-    issue = chain_module._issue_of(error)
+    issue = Issue.from_found(error)
     assert issue is not None
     assert (issue.code, issue.component, issue.path) == ("E192", "till", "/x")
 

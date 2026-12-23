@@ -85,15 +85,17 @@ def _repeated_key_issues(problem: RepeatedKeys) -> tuple[Issue, ...]:
 
 def _rest_issue(count: int, *, listed: bool) -> Issue:
     """E100 at the whole file for the ``count`` repeated keys that are not ``listed`` one by one,
-    or for every one when none is, since the first one's place is too long to show."""
+    or for every one when none is, since the first one's place is too long to show (the others'
+    may be short)."""
     if listed:
         keys = "1 more key is" if count == 1 else f"{count} more keys are"
         message = f"{keys} written more than once in the same object, and not listed here."
         hint = "Correct the keys listed, then check the file again to see the others."
     else:
         keys = "A key is" if count == 1 else f"{count} keys are"
+        place = "Its place" if count == 1 else "The place of the first"
         message = (
-            f"{keys} written more than once in the same object, at a place too long to show here."
+            f"{keys} written more than once in the same object. {place} is too long to show here."
         )
-        hint = "Write each key once in its object."
+        hint = "Write each key once in its object, then check the file again."
     return Issue("E100", None, "", message, hint)

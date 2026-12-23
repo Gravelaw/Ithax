@@ -68,6 +68,9 @@ GOOD = {"kind": "progress", "fraction": 0.5, "text": "", "step": "", "issue": No
         {"issue": ISSUE.as_dict()},
         {"kind": "issue", "issue": {"code": "E196"}},
         {"kind": "issue", "issue": {**ISSUE.as_dict(), "component": 3}},
+        {"kind": "issue", "issue": {**ISSUE.as_dict(), "code": ""}},
+        {"kind": "issue", "issue": {**ISSUE.as_dict(), "path": "components"}},
+        {"kind": "issue", "issue": {**ISSUE.as_dict(), "message": ""}},
     ],
     ids=str,
 )

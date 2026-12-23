@@ -72,3 +72,14 @@ def test_a_place_too_long_to_name_is_counted_with_the_file_as_its_place() -> Non
         assert found.path == ""
         assert words in found.message
         assert answer_size((found,)) < 1000
+
+
+def test_a_short_place_after_one_too_long_is_not_said_to_be_too_long() -> None:
+    """Review of #688: the message said that every place was too long to show."""
+    long = "K" * MAX_REPEATED_TEXT
+    (found,) = issues(f'{{"{long}": 1, "{long}": 2, "parameters": {{}}, "parameters": {{}}}}')
+    assert found.message == (
+        "2 keys are written more than once in the same object. "
+        "The place of the first is too long to show here."
+    )
+    assert "check the file again" in found.hint
