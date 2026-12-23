@@ -50,12 +50,11 @@ def test_a_run_in_a_reference_cycle_leaves_no_semaphore_to_the_collector(
     the run's worker event is gone by the time the run ends, whether it was cancelled
     before its worker started or ran one to the end, so the cycle holds none."""
     adapter = DummyAdapter()
-    run = target(tmp_path, adapter).create(file_bytes(coffee_shop()), "base")
-    if cancelled:
-        adapter.on_translate = run.cancel
-    else:
-        adapter.on_translate = lambda: None
-        adapter.held = run.cancel  # type: ignore[attr-defined]
+    hooks = {"on_state": lambda run, state: state == "running" and run.cancel()}
+    run = target(tmp_path, adapter, **(hooks if cancelled else {})).create(
+        file_bytes(coffee_shop()), "base"
+    )
+    adapter.on_translate = run.cancel  # the cycle; the worker's adapter is another object
     assert run.execute() == ("cancelled" if cancelled else "done")
     gc.set_debug(gc.DEBUG_SAVEALL)
     try:
