@@ -1,12 +1,16 @@
 """The agent hooks and the fast gate (#99; docs/retrospective/proposed-agent-setup.md, P2)."""
 
 import json
+import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import tomllib
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 HOOK = ROOT / "scripts" / "hooks" / "format_edited.py"
@@ -81,6 +85,10 @@ def test_the_hook_leaves_other_files_and_bad_events_alone(tmp_path: Path) -> Non
     assert run_hook("not json").returncode == 0
 
 
+@pytest.mark.skipif(
+    os.environ.get("ITHAX_CHECK_SH") == "1",
+    reason="check.sh runs fast.sh --lint itself before the tests (#573)",
+)
 def test_fast_sh_lint_mode_passes_on_the_repository() -> None:
     bash = shutil.which("bash")
     assert bash is not None
@@ -88,3 +96,111 @@ def test_fast_sh_lint_mode_passes_on_the_repository() -> None:
         [bash, str(FAST), "--lint"], cwd=ROOT, capture_output=True, text=True, check=False
     )
     assert finished.returncode == 0, finished.stdout[-2000:] + finished.stderr[-2000:]
+
+
+CHECK = ROOT / "scripts" / "check.sh"
+
+
+def check_dry(*stage: str) -> str:
+    """The commands ``check.sh`` would run for ``stage``, printed, not run (``ITHAX_CHECK_DRY``)."""
+    bash = shutil.which("bash")
+    assert bash is not None
+    finished = subprocess.run(
+        [bash, str(CHECK), *stage],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**os.environ, "ITHAX_CHECK_DRY": "1"},
+    )
+    assert finished.returncode == 0, finished.stdout + finished.stderr
+    return finished.stdout
+
+
+def pytest_line(printed: str) -> list[str]:
+    """The first pytest command of ``printed``, split into its words."""
+    line = next(line for line in printed.splitlines() if " -m pytest " in line)
+    return shlex.split(line)
+
+
+def marker_of(words: list[str]) -> str:
+    return words[words.index("-m", words.index("pytest")) + 1]
+
+
+def test_check_sh_shards_keep_every_exclusion_of_addopts() -> None:
+    """A shard's -m replaces the one in addopts too (#573)."""
+    with (ROOT / "pyproject.toml").open("rb") as handle:
+        addopts = tomllib.load(handle)["tool"]["pytest"]["ini_options"]["addopts"]
+    configured = excluded_markers(addopts.split("-m", 1)[1])
+    for shard in ("unit", "service", "statistical"):
+        expression = marker_of(pytest_line(check_dry("shard", shard)))
+        assert configured <= excluded_markers(expression), shard
+
+
+def test_the_shards_together_run_the_whole_suite_once() -> None:
+    """unit leaves out exactly the folders service runs, both leave out what statistical
+    runs, and statistical keeps every benchmark and template unless told they are verified."""
+    unit, service, statistical = (
+        pytest_line(check_dry("shard", name)) for name in ("unit", "service", "statistical")
+    )
+    folders = [word for word in service if word.startswith("tests/")]
+    ignored = [word.split("=", 1)[1] for word in unit if word.startswith("--ignore=")]
+    assert folders and sorted(folders) == sorted(ignored)
+    assert marker_of(unit) == marker_of(service)
+    assert marker_of(unit).startswith("not (benchmark or template) and ")
+    assert marker_of(statistical).startswith("(benchmark or template) and ")
+    assert marker_of(unit).split(" and ", 1)[1] == marker_of(statistical).split(" and ", 1)[1]
+    assert not any(word.startswith(("tests/", "--ignore")) for word in statistical)
+
+
+def test_verified_benchmarks_leave_only_the_templates(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ITHAX_BENCHMARKS_VERIFIED", "1")
+    printed = check_dry("shard", "statistical")
+    assert marker_of(pytest_line(printed)).startswith("template and not benchmark and ")
+    assert "benchmarks: SKIPPED" in printed
+
+
+def test_a_shard_measures_coverage_only_when_asked() -> None:
+    assert not any(w.startswith("--cov") for w in pytest_line(check_dry("shard", "unit")))
+    covered = pytest_line(check_dry("shard", "unit", "--cov"))
+    assert "--cov=ithax" in covered and "--cov-fail-under=99" not in " ".join(covered)
+
+
+def test_check_sh_without_a_stage_runs_everything() -> None:
+    printed = check_dry()
+    assert "scripts/fast.sh --lint" in printed and "lint_imports_command" in printed
+    assert "--cov-fail-under=99" in " ".join(pytest_line(printed))
+    assert "coverage_packages.py" in printed
+
+
+def test_an_unknown_stage_fails() -> None:
+    bash = shutil.which("bash")
+    assert bash is not None
+    finished = subprocess.run(
+        [bash, str(CHECK), "shard", "nowhere"], cwd=ROOT, capture_output=True, text=True
+    )
+    assert finished.returncode == 2 and "unknown" in finished.stderr
+
+
+sys.path.insert(0, str(ROOT / "scripts"))
+import coverage_packages  # noqa: E402
+
+
+def test_coverage_is_reported_by_package() -> None:
+    def summary(lines: int, of: int, branches: int, among: int) -> dict[str, dict[str, int]]:
+        counts = (lines, of, branches, among)
+        return {"summary": dict(zip(coverage_packages.COUNTS, counts, strict=True))}
+
+    files = {
+        "src/ithax/model/loading.py": summary(9, 10, 1, 2),
+        "src/ithax/model/validation/units.py": summary(10, 10, 2, 2),
+        "src/ithax/strict_json.py": summary(4, 4, 0, 0),
+        "elsewhere.py": summary(0, 1, 0, 0),
+    }
+    rows = coverage_packages.by_package(files)
+    assert sorted(rows) == ["(other)", "ithax", "ithax.model"]
+    assert rows["ithax.model"] == dict(zip(coverage_packages.COUNTS, (19, 20, 3, 4), strict=True))
+    assert coverage_packages.percent(rows["ithax.model"]) == pytest.approx(100 * 22 / 24)
+    assert coverage_packages.percent(dict.fromkeys(coverage_packages.COUNTS, 0)) == 100.0
+    text = coverage_packages.table(rows)
+    assert text.splitlines()[0].startswith("package") and "91.67%" in text

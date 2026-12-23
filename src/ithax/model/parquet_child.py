@@ -5,7 +5,7 @@
 ``S`` s where the platform has ``resource``, and on Linux its life to its parent's; Windows
 has no such limits here, and its packaging is deferred, owner decision B4), then reads the
 file's bytes on standard input with ``data_files.read_parquet_here``, what they decode to
-capped at ``M`` bytes. It writes one JSON line, its preview bounded (``_preview``: at most
+capped at ``M`` bytes. It writes one JSON line, its preview bounded (``cut_preview``: at most
 ``PREVIEW_CELLS`` cells, text cut to ``PREVIEW_CHARACTERS`` characters or fewer), then each
 number column's values as little-endian float64:
 
@@ -33,11 +33,10 @@ from ithax.model.data_files import (
     ANSWER_LINE_BYTES,
     OUT_OF_MEMORY,
     PREVIEW_CELLS,
-    PREVIEW_CHARACTERS,
     PREVIEW_TEXT_BYTES,
-    Cell,
     Table,
     UnreadableData,
+    cut_preview,
     read_parquet_here,
 )
 from ithax.strict_json import json_text
@@ -57,28 +56,6 @@ TOO_WIDE = {
     "message": "The file has too many columns, or names too long, to import.",
     "hint": "Import only the columns the model needs.",
 }
-#: The most a character of a preview cell takes in the line: a control character's JSON
-#: escape, ``\uXXXX`` (sixth review of PR #539; four bytes of UTF-8 otherwise).
-_CHARACTER_BYTES = 6
-
-
-def _cut(cell: Cell, characters: int) -> Cell:
-    """A preview cell, its text cut to ``characters`` characters (the last one "…")."""
-    if isinstance(cell, str) and len(cell) > characters:
-        return cell[: characters - 1] + "…"
-    return cell
-
-
-def _preview(rows: Sequence[Sequence[Cell]], room: int) -> list[list[Cell]]:
-    """``rows`` with their text cut so that it takes at most ``room`` bytes of JSON, or no
-    records when there is no room for a character a cell."""
-    texts = sum(isinstance(cell, str) for row in rows for cell in row)
-    if room < 0 or not texts:
-        return [list(row) for row in rows] if room >= 0 else []
-    characters = min(PREVIEW_CHARACTERS, room // (_CHARACTER_BYTES * texts))
-    if characters < 1:
-        return []
-    return [[_cut(cell, characters) for cell in row] for row in rows]
 
 
 def _answer_line(table: Table) -> bytes | None:
@@ -100,7 +77,7 @@ def _answer_line(table: Table) -> bytes | None:
     kept = table.preview[: PREVIEW_CELLS // max(len(table.columns), 1)]
     untexted = [["" if isinstance(cell, str) else cell for cell in row] for row in kept]
     room = ANSWER_LINE_BYTES - len(_line({**head, "preview": untexted}))
-    return _line({**head, "preview": _preview(kept, min(PREVIEW_TEXT_BYTES, room))})
+    return _line({**head, "preview": cut_preview(kept, min(PREVIEW_TEXT_BYTES, room))})
 
 
 def main(
