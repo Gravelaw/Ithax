@@ -12,6 +12,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from properties.documents import KINDS, MAY_LACK, as_json
+from properties.last_input import keep
 from properties.profiles import examples
 from properties.strategies import JSON_VALUES, all_paths, each_single_change, with_changes
 
@@ -94,6 +95,7 @@ def test_no_content_makes_a_reader_raise(name: str) -> None:
     @settings(max_examples=examples(kind.examples, at_most=kind.at_most), deadline=None)
     @given(contents(kind.valid()))
     def reads(raw: bytes) -> None:
+        keep(raw)
         assert kind.read(raw) in (True, False)
 
     reads()
@@ -109,8 +111,10 @@ def test_no_single_change_makes_a_reader_raise(name: str) -> None:
     kind = KINDS[name]
     for document in _json_documents(kind.valid()):
         for change, changed in each_single_change(document):
+            raw = as_json(changed)
+            keep(raw)
             try:
-                assert kind.read(as_json(changed)) in (True, False)
+                assert kind.read(raw) in (True, False)
             except Exception as error:
                 error.add_note(f"{name}: {change}")
                 raise
@@ -164,8 +168,8 @@ def fields_no_document_has(name: str, monkeypatch: pytest.MonkeyPatch) -> set[st
     documents = _json_documents(KINDS[name].valid())
     lacking: set[str] = set()
 
-    def loads(text: str) -> object:
-        found = json.loads(text)
+    def loads(text: str, **options: Any) -> object:
+        found = json.loads(text, **options)
         return _noting(found, lacking) if found in documents else found
 
     monkeypatch.setattr("ithax.strict_json.json", SimpleNamespace(loads=loads, dumps=json.dumps))

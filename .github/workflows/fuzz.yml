@@ -62,8 +62,11 @@ jobs:
         timeout-minutes: 25
         env:
           HYPOTHESIS_PROFILE: nightly
+          # The input each worker is trying, for one that dies (tests/properties/last_input.py).
+          FUZZ_INPUTS: ${{ runner.temp }}/fuzz-inputs
         run: |
           set -o pipefail
+          mkdir -p "$FUZZ_INPUTS"
           timeout --signal=INT --kill-after=2m 20m \
             pytest tests/properties -n 4 -o faulthandler_timeout=600 --durations=10 2>&1 | tee "$RUNNER_TEMP/fuzz.log"
       - if: always()
@@ -79,7 +82,7 @@ jobs:
         run: |
           set -euo pipefail
           touch "$RUNNER_TEMP/fuzz.log"
-          python scripts/fuzz_report.py "$RUNNER_TEMP/fuzz.log" "$RUN_URL" > "$RUNNER_TEMP/report.md"
+          python scripts/fuzz_report.py "$RUNNER_TEMP/fuzz.log" "$RUN_URL" --inputs "$RUNNER_TEMP/fuzz-inputs" > "$RUNNER_TEMP/report.md"
           number=$(gh api -X GET search/issues \
             -f "q=repo:$GITHUB_REPOSITORY is:issue is:open in:title \"$ISSUE_TITLE\"" \
             --jq "[.items[] | select(.title == env.ISSUE_TITLE)][0].number // empty")
