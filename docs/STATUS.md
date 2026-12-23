@@ -39,13 +39,14 @@ record").
 ## In progress and next
 
 One milestone at a time, in the build order of the guide's table as the owner accepted it on
-2026-12-17 (the replan, #550, merged as da615ff; `docs/decisions/2026-12-17-replan-milestone-order.md`). Each numbered row is a GitHub milestone of the same name, which holds all of its issues; a
+2026-12-17 (the replan, #550, merged as da615ff; `docs/decisions/2026-12-17-replan-milestone-order.md`), with M23i added on 2026-12-23. Each numbered row is a GitHub milestone of the same name, which holds all of its issues; a
 row here names the parent issue and the main ones, not every one. A milestone moves to the
 table above in its closing PR.
 
 | Milestone | State |
 | --- | --- |
 | M23h Hardening: bounds on outside input, and a faster gate | Next. Not started: the issues under #552, counted in its GitHub milestone (the decode worker #561, the `.xlsx` scan #562, the run table #563, size limits #564, the review class #566, the CI split #573, the nightly performance run #576). |
+| M23i Interface feel: panes, motion and charts | Planned, right after M23h (owner decision, 2026-12-23; `docs/decisions/2026-12-23-interface-feel.md`). Version 3 of the design system (#710 to #715) and what the journeys on harder data found (#693 to #697). Parent: #716. |
 | M23a Canvas for every model domain | Planned. Steps 0 to 9 under #538 (#579 to #588, with #589 and #590). Until it closes, the interface misdraws a `system_dynamics`, `agent` or `chain` model, and Home hides the two M23 templates (#537). |
 | M21a Run monitor, results and the remote target in the app | Planned. #116 (decided by #545), #269 (decided by #548, option A), #270, the remote target in the app (#591), and #592 and #593. Parent: #553. |
 | M21b Editing indexed models, and the review follow-ups | Planned. #118 at option A of #546; #506, #507, #508. Parent: #554. |
