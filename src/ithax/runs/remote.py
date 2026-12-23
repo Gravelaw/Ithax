@@ -13,7 +13,8 @@ removed with ``remove``.
 openssh.md``), run without prompts (``BatchMode``) and with strict host keys. A cancel, the
 time limit (E192, counted here) or a lost service closes the run connection's standard
 input, which the host reads as "stop": it creates ``CANCEL``, gives the worker the cancel
-grace and ends it. The memory limit is not enforced on a remote run, and ``log.txt`` says so.
+grace and ends it. The memory limit is not enforced on the host (#617), only
+on the run's driver here (``ithax.runs.drive_child``), and ``log.txt`` says so.
 An SSH failure (``ssh``'s status 255) or a transfer that fails is E190, with ``ssh``'s
 standard error in ``log.txt``.
 
@@ -502,7 +503,7 @@ class RemoteRun(LocalRun):
         super().__init__(*local)
         self.log(
             f"remote host {remote.host.destination}, {workers} worker(s); the memory limit "
-            "is not enforced on a remote run"
+            "is not enforced on the host, only on the run's driver on this machine"
         )
 
     def manifest_target(self) -> str:
@@ -571,6 +572,7 @@ class RemoteRun(LocalRun):
             if exceeded is None and stopped_at is None:
                 elapsed = clock - self._started_at
                 exceeded = limit_exceeded(self._target.limits, elapsed_s=elapsed, memory_bytes=None)
+            self._driver_lost()  # which sets the token when it is
             if stopped_at is None and (exceeded is not None or self._cancel.is_set()):
                 self.log(
                     "stopping the remote worker"
@@ -603,6 +605,8 @@ class RemoteRun(LocalRun):
     ) -> tuple[Issue, str] | None:
         """What the connection's end means: as ``LocalRun._failure`` for a local worker."""
         engine = self._adapter.name
+        if self._driver_failure is not None:
+            return self._driver_failure
         if exceeded is not None:
             return limit_issue(exceeded, self._target.limits), f"{exceeded} limit exceeded"
         if status == EXIT_ISSUE and issue is not None and _is_issue(issue):
@@ -671,7 +675,7 @@ class RemoteRun(LocalRun):
         elapsed = time.monotonic() - self._started_at
         if limit_exceeded(self._target.limits, elapsed_s=elapsed, memory_bytes=None):
             return "time"
-        return "cancel" if self._cancel.is_set() else None
+        return "cancel" if self._driver_lost() or self._cancel.is_set() else None
 
     def _stopping_for(self, budget_s: float) -> Callable[[], str | None]:
         """A ``stop`` for ``_supervise`` that names a reason once a cancel or the time limit

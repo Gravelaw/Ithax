@@ -11,6 +11,7 @@ import json
 import multiprocessing
 import os
 import re
+import signal
 import threading
 import time
 from collections.abc import Iterator
@@ -21,6 +22,7 @@ from typing import Any
 import pyarrow.parquet as pq
 import pytest
 from dummy_adapters import (
+    GROWN_BYTES,
     SEARCH_INPUT,
     SEARCH_OUTPUT,
     STEP_RECORD,
@@ -33,6 +35,7 @@ from dummy_adapters import (
     SearchCollectStubbornAdapter,
     SearchCollectWaitingAdapter,
     SearchFailingAdapter,
+    SearchGrowingAdapter,
     SearchPidAdapter,
     SearchSlowAdapter,
     SearchTermIgnoringAdapter,
@@ -46,11 +49,12 @@ from ithax.engines.adapter import EngineAdapter
 from ithax.runs import targets
 from ithax.runs.channel import ChildLink, receive_task, send
 from ithax.runs.drive_child import MAX_UNANSWERED, Relay
+from ithax.runs.limits import Limits
 from ithax.runs.manifest import MANIFEST_KEYS, read_manifest
 from ithax.runs.reports import Report, UnreadableReport
 from ithax.runs.run_child import HELD_RESULTS
 from ithax.runs.targets import LocalRun, LocalTarget
-from processes import process_ended
+from processes import kill_quietly, process_ended
 
 
 def file_bytes(document: dict[str, Any]) -> bytes:
@@ -314,9 +318,46 @@ def test_every_stop_ends_the_driver_and_the_worker_and_nothing_is_written_after(
     assert not thread.is_alive() and run.state == STATES[how]
     manifest = read_manifest(run.folder)
     assert manifest.get("error", {}).get("code") == CODES[how]
-    pids = [int(pid) for pid in re.findall(r"started, process (\d+)", log_text(run))]
+    pids = started_processes(run)
     assert len(pids) == (3 if running else 2)
     assert all(process_ended(pid) for pid in pids)
     assert "killed" in log_text(run)
     names = {path.name for path in run.folder.rglob("*")}
     assert not names & {"late", "summary.json", "tables", HELD_RESULTS, "worker.lock"}
+
+
+@pytest.mark.parametrize("how", ["grows", "dies"])
+def test_a_driver_lost_while_a_silent_candidate_runs_ends_both_at_once(
+    tmp_path: Path, how: str
+) -> None:
+    """The driver is watched while the candidate runs, not once it has ended: this candidate
+    reports nothing, ignores its stop and would run for 30 s (review of #686)."""
+    grows = how == "grows"
+    adapter = SearchGrowingAdapter() if grows else SearchTermIgnoringAdapter()
+    limits = Limits(memory_bytes=GROWN_BYTES if grows else None)
+    run = target(tmp_path, adapter, limits=limits, limit_grace_s=0.3, kill_grace_s=0.3).create(
+        file_bytes(small()), "base"
+    )
+    thread = threading.Thread(target=run.execute)
+    thread.start()
+    wait_for(lambda: (run.engine_folder / "search-001" / TERM_IGNORED).exists())
+    begun = time.monotonic()
+    if not grows:
+        kill_quietly(started_processes(run)[0], signal.SIGKILL)
+    thread.join(timeout=60)
+    assert not thread.is_alive() and time.monotonic() - begun < 15, log_text(run)
+    assert run.state == "failed"
+    assert read_manifest(run.folder)["error"]["code"] == ("E192" if grows else "E190")
+    said = "memory limit exceeded by the driver" if grows else "driver ended without reporting"
+    assert said in log_text(run)
+    if grows:  # an ended driver's memory is not one that cannot be read
+        assert "cannot be read" not in log_text(run)
+    pids = started_processes(run)
+    assert len(pids) == 3 and all(process_ended(pid) for pid in pids)
+    names = {path.name for path in run.folder.rglob("*")}
+    assert not names & {"summary.json", "tables", HELD_RESULTS, "worker.lock"}
+
+
+def started_processes(run: LocalRun) -> list[int]:
+    """The process ids in the run's log, the driver's first."""
+    return [int(pid) for pid in re.findall(r"started, process (\d+)", log_text(run))]
