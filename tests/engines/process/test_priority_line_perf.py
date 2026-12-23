@@ -6,6 +6,7 @@ and are served at 0 s each; draining them must take well under the cubic time (m
 Run with ``taskset -c 0-3 pytest -m perf``. Measured 2026-12-05 on the M19 session's
 machine: about 0.5 s."""
 
+import json
 import time
 
 import pytest
@@ -21,7 +22,9 @@ ITEMS = 40_000
 BUDGET_S = 5.0
 
 
-def test_a_long_priority_line_drains_quickly(make_context: ContextMaker) -> None:
+def test_a_long_priority_line_drains_quickly(
+    make_context: ContextMaker, request: pytest.FixtureRequest
+) -> None:
     context = make_context(0.0, 10.0)
     params = {
         "capacity": 1,
@@ -39,5 +42,8 @@ def test_a_long_priority_line_drains_quickly(make_context: ContextMaker) -> None
     elapsed = time.perf_counter() - started
     assert len(out.items) == ITEMS
     assert out.items[1].attributes["rank"] == 1.0  # after the first, served at once
-    print(f"drained {ITEMS} items in {elapsed:.2f} s")
+    # As ``perf_record`` (tests/perf/conftest.py) does, for the nightly run (#576).
+    measured = {"check": f"a priority line of {ITEMS} items drains", "wall_s": round(elapsed, 3)}
+    request.node.user_properties.append(("perf", json.dumps(measured)))
+    print(measured)
     assert elapsed < BUDGET_S
