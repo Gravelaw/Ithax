@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from dummy_adapters import IterationLimitedAdapter
+from highs_adapters import IterationLimitedAdapter
 
 from ithax.engines.optimize.adapter import HighsAdapter
 from ithax.engines.optimize.solver import solver_version

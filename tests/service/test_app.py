@@ -5,6 +5,10 @@ this checks the routes AKS-110 to AKS-113 and AKS-119 add and that FastAPI adds 
 own.
 """
 
+import subprocess
+import sys
+from pathlib import Path
+
 from fastapi import FastAPI
 from starlette.websockets import WebSocket
 
@@ -110,3 +114,23 @@ def test_two_apps_do_not_share_state(config: ServiceConfig, tmp_path: object) ->
     second = create_app(config)
     assert first.state.service is not second.state.service
     assert first.title == "Ithax engine service"
+
+
+def test_building_the_service_does_not_import_the_fit(tmp_path: Path) -> None:
+    """#571: the fit, and the scipy.stats it needs, is imported where a fit runs, not at
+    every start. Other layers still import scipy.stats as they load (#658)."""
+    code = (
+        "import sys\n"
+        "from pathlib import Path\n"
+        "from ithax.service.app import create_app\n"
+        "from ithax.service.config import ServiceConfig\n"
+        f"root = Path({str(tmp_path)!r})\n"
+        "config = ServiceConfig(config_dir=root / 'c', data_dir=root / 'd', port=1, token='t',"
+        " adapters={})\n"
+        "create_app(config)\n"
+        "print('ithax.model.fit' in sys.modules)\n"
+    )
+    found = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=120
+    )
+    assert found.stdout.strip() == "False"

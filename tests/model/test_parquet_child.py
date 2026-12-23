@@ -334,21 +334,21 @@ def test_control_characters_keep_the_preview_within_its_bound() -> None:
     # preview took 11.44 MiB and a file whose names fit was refused as too wide.
     width = 10_000
     rows: list[list[data_files.Cell]] = [["\x01" * 300] * width] * 10
-    preview = parquet_child._preview(rows, data_files.PREVIEW_TEXT_BYTES)
+    preview = data_files.cut_preview(rows, data_files.PREVIEW_TEXT_BYTES)
     assert len(preview) == 10
     assert 0 < json_bytes(preview) <= data_files.PREVIEW_TEXT_BYTES
 
 
 def test_a_narrow_preview_keeps_its_records_and_its_characters() -> None:
     rows: list[list[data_files.Cell]] = [["x" * 300, 1.5, None]] * 10
-    preview = parquet_child._preview(rows, data_files.PREVIEW_TEXT_BYTES)
+    preview = data_files.cut_preview(rows, data_files.PREVIEW_TEXT_BYTES)
     assert len(preview) == 10
     assert preview[0] == ["x" * (data_files.PREVIEW_CHARACTERS - 1) + "…", 1.5, None]
-    assert parquet_child._preview([["abc"]], 100) == [["abc"]]
-    assert parquet_child._preview([[1.5, None]], 0) == [[1.5, None]]
+    assert data_files.cut_preview([["abc"]], 100) == [["abc"]]
+    assert data_files.cut_preview([[1.5, None]], 0) == [[1.5, None]]
     # No room for a character a text cell, or none for the other values: no records.
-    assert parquet_child._preview([["abc"]], 5) == []
-    assert parquet_child._preview([[1.5]], -1) == []
+    assert data_files.cut_preview([["abc"]], 5) == []
+    assert data_files.cut_preview([[1.5]], -1) == []
 
 
 def wide(count: int, cell: str) -> data_files.Table:
