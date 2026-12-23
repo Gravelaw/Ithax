@@ -3,8 +3,8 @@
 
 The Linux package's ``install.sh`` runs it with the bundled Python before it links any
 command, so a package that is incomplete or does not run on the machine is reported at once.
-It checks that the Phase 1 engines load (``ithax.engines`` entry points) and import, that the built
-interface's ``index.html`` is where the service will look for it, and that every template
+It checks that the Phase 1 engines load (``ithax.engines`` entry points), that every installed
+engine imports (SCIP excepted: Ithax never imports it), that the built interface's ``index.html`` is where the service will look for it, and that every template
 package there can be served, the same loader the service uses. The interface and templates
 folders are the service's defaults (``ithax.service.config``) unless ``--ui-dir`` and
 ``--templates-dir`` name others. The exit status is 0 when nothing is wrong, else 1, with
@@ -76,6 +76,8 @@ def check(
     for name in PHASE_1_ENGINES:
         if name not in loaded:
             report.problems.append(f"The engine '{name}' is not installed or does not load.")
+    for name in sorted(found.keys() - loaded.keys() - set(PHASE_1_ENGINES)):
+        report.problems.append(f"The engine '{name}' is installed but does not load.")
     index = ui_dir / "index.html"
     if not index.is_file():
         report.problems.append(f"The interface is missing: {index}.")

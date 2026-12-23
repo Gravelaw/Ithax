@@ -44,14 +44,16 @@ def test_a_missing_engine_is_a_problem(ui_dir: Path) -> None:
     assert report.problems == ["The engine 'highs' is not installed or does not load."]
 
 
+@pytest.mark.parametrize("engine", sorted(ENGINE_MODULES))
 def test_an_engine_that_does_not_import_is_a_problem(
-    ui_dir: Path, monkeypatch: pytest.MonkeyPatch
+    ui_dir: Path, monkeypatch: pytest.MonkeyPatch, engine: str
 ) -> None:
     """#658: an adapter loads without its engine, so the check imports the engine itself."""
-    monkeypatch.setitem(sys.modules, "ithax.engines.optimize.solver", None)
+    monkeypatch.setitem(sys.modules, ENGINE_MODULES[engine][0], None)
     report = check(ui_dir, TEMPLATES)
-    assert report.problems[0] == "The engine 'highs' is not installed or does not load."
-    assert report.engines == [name for name in ENGINE_NAMES if name != "highs"]
+    missing = "not installed or does" if engine in PHASE_1_ENGINES else "installed but does"
+    assert f"The engine '{engine}' is {missing} not load." in report.problems
+    assert report.engines == [name for name in ENGINE_NAMES if name != engine]
 
 
 def test_every_engine_but_scip_is_imported_by_the_check() -> None:
