@@ -13,6 +13,11 @@ guard. Left out and logged, never fatal:
   text), whose ``capabilities()`` fails or does not return ``Capabilities``, or whose
   ``name`` differs from its entry-point name.
 
+A product adapter imports its engine where it runs, so loading one costs the service no
+engine (#658): an engine that is not installed is found here, by its missing metadata, and
+one that is installed but does not import fails its run (E190); ``ithax.install_check``
+imports each.
+
 ``installed_adapters`` runs discovery once per process. ``installed_engines`` turns
 adapters into the model layer's ``InstalledEngine`` records. Every Phase 1 domain has its
 adapter from M5, so a domain no installed adapter handles is E102 (the model layer's

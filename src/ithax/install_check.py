@@ -3,7 +3,7 @@
 
 The Linux package's ``install.sh`` runs it with the bundled Python before it links any
 command, so a package that is incomplete or does not run on the machine is reported at once.
-It checks that the Phase 1 engines load (``ithax.engines`` entry points), that the built
+It checks that the Phase 1 engines load (``ithax.engines`` entry points) and import, that the built
 interface's ``index.html`` is where the service will look for it, and that every template
 package there can be served, the same loader the service uses. The interface and templates
 folders are the service's defaults (``ithax.service.config``) unless ``--ui-dir`` and
@@ -15,7 +15,9 @@ model, so they are plain text, as the launcher's are.
 from __future__ import annotations
 
 import argparse
+import importlib
 import sys
+import warnings
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -27,10 +29,18 @@ from ithax.engines.registry import load_adapters
 from ithax.service.config import default_templates_dir, default_ui_dir
 from ithax.templates import load_package, package_folders
 
-__all__ = ["PHASE_1_ENGINES", "Report", "check", "main"]
+__all__ = ["ENGINE_MODULES", "PHASE_1_ENGINES", "Report", "check", "main"]
 
 #: The adapters every Phase 1 installation holds (spec 2): HiGHS and SimPy.
 PHASE_1_ENGINES = ("highs", "simpy")
+#: What each adapter imports only when it runs (#658), so an engine that does not import is
+#: found at installation. SCIP is left out: Ithax never imports it (spec 1 "Engine licence rule").
+ENGINE_MODULES = {
+    "highs": ("ithax.engines.optimize.solver", "highspy"),
+    "mesa": ("ithax.engines.agent.wellmixed",),
+    "pysd": ("pysd",),
+    "simpy": ("ithax.engines.process.runner",),
+}
 
 
 @dataclass
@@ -43,12 +53,25 @@ class Report:
     problems: list[str] = field(default_factory=list)
 
 
+def _imports(name: str) -> bool:
+    """Whether the engine of the adapter ``name`` imports."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # a library's own deprecations are not a problem
+            for module in ENGINE_MODULES.get(name, ()):
+                importlib.import_module(module)
+    except Exception:  # whatever a broken library raises as it loads
+        return False
+    return True
+
+
 def check(
     ui_dir: Path, templates_dir: Path, adapters: Mapping[str, EngineAdapter] | None = None
 ) -> Report:
     """Check the engines (``adapters``, by default those installed), the interface in
     ``ui_dir`` and the template packages in ``templates_dir``."""
-    loaded = load_adapters() if adapters is None else adapters
+    found = load_adapters() if adapters is None else adapters
+    loaded = {name: adapter for name, adapter in found.items() if _imports(name)}
     report = Report(engines=sorted(loaded))
     for name in PHASE_1_ENGINES:
         if name not in loaded:
