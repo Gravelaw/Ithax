@@ -13,9 +13,10 @@ benchmarks on ``main``, each with ``--junitxml``. This script reads that file an
   or slow night does not set it: more than ``LIMIT`` times it fails. A number is compared from
   its ``ENOUGH``-th night on. An increase smaller than its unit's ``FLOORS`` is timer or
   allocator noise and never fails, and the numbers of ``NOT_COMPARED`` are only recorded;
-- writes the numbers for the next run. A number that failed is not added, so the run fails
-  until the cause is fixed, or until a run by hand with ``--accept`` starts it again from its
-  new value. A number not measured this time keeps its nights and is listed;
+- writes the numbers for the next run. A number that failed is held: it is not added until it
+  is within ``BACK`` times its recorded value again, so a slowdown never becomes the recorded
+  value by itself. A run by hand with ``--accept`` starts every held number again from what it
+  measures. A number not measured this time keeps its nights and is listed;
 - writes the report, Markdown for the run's summary and the issue: failed tests, numbers over
   the limit, then every number beside its recorded value.
 
@@ -38,6 +39,8 @@ from pathlib import Path
 
 #: A number over this many times its recorded value fails (the guide's rule).
 LIMIT = 1.5
+#: A number that failed is held until it is at most this many times its recorded value.
+BACK = 1.25
 #: The recorded value is the median of this many nights, once there are ``ENOUGH``.
 NIGHTS = 7
 ENOUGH = 3
@@ -165,20 +168,46 @@ def compared(name: str) -> bool:
     return not any(name.startswith(start) and field.endswith(end) for start, end in NOT_COMPARED)
 
 
-def over_limit(name: str, now: float, nights: Sequence[float]) -> bool:
-    """Whether ``now`` is over ``LIMIT`` times the median of ``nights``, by more than noise."""
+def over_limit(name: str, now: float, nights: Sequence[float], limit: float = LIMIT) -> bool:
+    """Whether ``now`` is over ``limit`` times the median of ``nights``, by more than noise."""
     if len(nights) < ENOUGH or not compared(name):
         return False
     unit = unit_named(name)
     last = statistics.median(nights)
-    return now > LIMIT * last and now - last > (TEST_FLOOR if unit == TEST_UNIT else FLOORS[unit])
+    return now > limit * last and now - last > (TEST_FLOOR if unit == TEST_UNIT else FLOORS[unit])
+
+
+def next_nights(
+    now: Mapping[str, float], nights: dict[str, list[float]], held: set[str], accept: bool
+) -> None:
+    """Put ``now`` into the record: ``nights``, and ``held``, the numbers that failed."""
+    for key, number in now.items():
+        kept = nights.get(key, [])
+        if over_limit(key, number, kept):
+            held.add(key)
+        if key in held and accept:
+            nights[key] = [number] * ENOUGH
+        elif key in held and over_limit(key, number, kept, BACK):
+            continue
+        else:
+            nights[key] = [*kept, number][-NIGHTS:]
+        held.discard(key)
 
 
 def report(
-    name: str, now: Mapping[str, float], nights: Mapping[str, Sequence[float]], failed: list[str]
+    name: str,
+    now: Mapping[str, float],
+    nights: Mapping[str, Sequence[float]],
+    held: set[str],
+    failed: list[str],
 ) -> tuple[str, list[str]]:
     """The Markdown report and the numbers over the limit."""
     slow = [key for key in now if over_limit(key, now[key], nights.get(key, []))]
+    near = [
+        key
+        for key in sorted(held & now.keys())
+        if key not in slow and over_limit(key, now[key], nights[key], BACK)
+    ]
     last = {key: statistics.median(values) for key, values in nights.items()}
 
     def row(key: str) -> str:
@@ -194,6 +223,9 @@ def report(
         lines += ["Failed tests:", "", *(f"- `{test}`" for test in failed), ""]
     if slow:
         lines += [f"Over {LIMIT} times the recorded value:", "", *head, *map(row, slow), ""]
+    if near:
+        title = f"Held since it failed, and still over {BACK} times the recorded value:"
+        lines += [title, "", *head, *map(row, near), ""]
     if not failed and not slow:
         lines += ["All tests passed and no number is over the limit.", ""]
     missing = sorted(last.keys() - now.keys())
@@ -232,21 +264,20 @@ def main(argv: list[str] | None = None) -> int:
     if args.reference:
         now = on_one_footing(now, reference := reference_s())
         print(f"reference loop: {reference:.4f} s; times are given for {REFERENCE_S} s")
-    last: dict[str, list[float]] = {}
+    nights: dict[str, list[float]] = {}
+    held: set[str] = set()
     if args.numbers is not None and args.numbers.is_file():
-        last = json.loads(args.numbers.read_text(encoding="utf-8"))
-    text, slow = report(args.name, now, last, failed)
+        record = json.loads(args.numbers.read_text(encoding="utf-8"))
+        nights, held = record["nights"], set(record["held"])
+    text, slow = report(args.name, now, nights, held, failed)
     if ran == 0:
         text += "\nNo test ran.\n"
     args.report.write_text(text, encoding="utf-8")
     print(text)
     if args.numbers is not None:
-        for key, number in now.items():
-            if key in slow and args.accept:
-                last[key] = [number] * ENOUGH
-            elif key not in slow:
-                last[key] = [*last.get(key, []), number][-NIGHTS:]
-        args.numbers.write_text(json.dumps(last, indent=1, sort_keys=True) + "\n", "utf-8")
+        next_nights(now, nights, held, args.accept)
+        record = {"held": sorted(held), "nights": nights}
+        args.numbers.write_text(json.dumps(record, indent=1, sort_keys=True) + "\n", "utf-8")
     return 1 if failed or ran == 0 or (slow and not args.accept) else 0
 
 

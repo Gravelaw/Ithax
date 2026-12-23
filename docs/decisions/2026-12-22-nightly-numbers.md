@@ -25,9 +25,12 @@ benchmark and template, `scripts/check.sh shard statistical`, on Python 3.13).
 - **The recorded value is the median of a number's last seven nights**, and a number is compared
   from its fourth night on. With the last night's value alone, one fast night fails every
   normal night after it (the review of #668).
-- **A number over the limit is not added**, so the next night fails too, until the cause is
-  fixed. Adding it would let a regression pass once it filled the median. When the new value is
-  right, the workflow is run by hand on `main` with `accept`.
+- **A number over the limit is held.** It is not added to its nights, that night or later,
+  until it measures within 1.25 times its recorded value again. Adding it, or a later night just
+  under the limit, would let a regression pass once it filled the median (the second review of
+  #668). A held number fails each night it is over 1.5 times, and is listed when it is under.
+- **When the new value is right**, the workflow is run by hand on `main` with `accept`: every
+  held number starts again from what that run measures, over the limit then or not.
 - **Times of `perf` are put on one footing** (`--reference`): each is divided by the time of a
   fixed loop of plain Python on the same machine, just after the checks. GitHub gives a job
   machines of different speed, and a median cannot tell a slower program from a slower machine.

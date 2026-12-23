@@ -9,7 +9,8 @@ name: nightly
 # The recorded numbers live in the Actions cache, as fuzz.yml's examples do, and each run's
 # are kept 90 days as the artifact `nightly-<job>`. A number over the limit is not added,
 # so the run fails until the cause is fixed. When the new value is right, run this
-# workflow by hand on main with `accept` set: it records the numbers it measures.
+# workflow by hand on main with `accept` set: the numbers that failed start again from what
+# it measures.
 #
 # A failure opens the issue "Nightly: a performance, package or benchmark run failed", or
 # comments on it while it is open.
@@ -20,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       accept:
-        description: Record the numbers measured now, even those over the limit
+        description: Start the numbers that failed again from what this run measures
         type: boolean
         default: false
 

@@ -56,7 +56,7 @@ def compare(
     numbers, text = tmp_path / "numbers.json", tmp_path / "report.md"
     command = [str(results), "--name", "perf", "--report", str(text), "--numbers", str(numbers)]
     status = nightly_numbers.main([*command, *options])
-    kept = json.loads(numbers.read_text("utf-8")) if numbers.is_file() else {}
+    kept = json.loads(numbers.read_text("utf-8"))["nights"] if numbers.is_file() else {}
     return status, text.read_text("utf-8"), kept
 
 
@@ -100,6 +100,45 @@ def test_a_number_is_compared_from_its_fourth_night_and_fails_until_accepted(
     status, _, kept = fit(tmp_path, 3.2, "--accept")
     assert (status, kept) == (0, [3.2] * 3)
     assert fit(tmp_path, 5.0)[0] == 1  # compared again from the next night
+
+
+def test_accept_starts_a_held_number_again_though_it_is_under_the_limit(tmp_path: Path) -> None:
+    """The second review of #668: a number that had failed measured 1.45 times on the night of
+    ``--accept``, kept its old nights and failed again the night after."""
+    for _ in range(4):
+        fit(tmp_path, 10.0)
+    assert fit(tmp_path, 16.0)[0] == 1
+    assert fit(tmp_path, 14.5, "--accept")[::2] == (0, [14.5] * 3)
+    assert fit(tmp_path, 16.0)[::2] == (0, [14.5] * 3 + [16.0])
+
+
+def test_accept_leaves_a_number_that_did_not_fail(tmp_path: Path) -> None:
+    for _ in range(4):
+        fit(tmp_path, 10.0)
+    assert fit(tmp_path, 12.0, "--accept")[::2] == (0, [10.0] * 4 + [12.0])
+
+
+def test_a_slowdown_near_the_limit_is_not_taken_in_without_accept(tmp_path: Path) -> None:
+    """The second review of #668: the nights just under the limit moved the median until 16
+    passed. A held number's night is added only once it is near its recorded value again."""
+    for _ in range(7):
+        fit(tmp_path, 10.0)
+    nights = (16.0, 14.5, 16.0, 14.5, 14.5, 14.5, 16.0, 16.0)
+    assert [fit(tmp_path, night)[0] for night in nights] == [1, 0, 1, 0, 0, 0, 1, 1]
+    status, text, kept = fit(tmp_path, 14.5)
+    assert (status, kept) == (0, [10.0] * 7)
+    assert "Held since it failed" in text and "| 10 | 14.5 | 1.45 |" in text
+    status, text, kept = fit(tmp_path, 11.0)  # fixed: added, and held no longer
+    assert (status, kept) == (0, [10.0] * 6 + [11.0]) and "Held" not in text
+    assert fit(tmp_path, 14.5)[2] == [10.0] * 5 + [11.0, 14.5]
+
+
+def test_a_held_number_that_was_not_measured_stays_held(tmp_path: Path) -> None:
+    for _ in range(4):
+        fit(tmp_path, 10.0)
+    fit(tmp_path, 16.0)
+    compare(tmp_path, junit(tmp_path, body='<failure message="m"/>'), "--accept")
+    assert fit(tmp_path, 14.5)[2] == [10.0] * 4
 
 
 def test_only_the_last_seven_nights_are_kept(tmp_path: Path) -> None:
@@ -276,7 +315,7 @@ def test_without_a_numbers_file_only_the_tests_are_judged(tmp_path: Path) -> Non
 
 def test_a_long_report_is_cut(tmp_path: Path) -> None:
     now = {f"c: a{number}_s": 1.0 for number in range(2000)}
-    text, _ = nightly_numbers.report("perf", now, {}, [])
+    text, _ = nightly_numbers.report("perf", now, {}, set(), [])
     assert len(text) < nightly_numbers.MAX_REPORT + 100 and "(Cut;" in text
 
 
