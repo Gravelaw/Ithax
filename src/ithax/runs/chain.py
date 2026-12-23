@@ -37,6 +37,7 @@ import ithax
 from ithax.model.issues import Issue, pointer
 from ithax.model.loading.chain import in_member
 from ithax.model.model import ChainLink, Model
+from ithax.model.model_file import ModelFileTooLarge, member_file, read_model_file
 from ithax.runs.ids import new_run_id
 from ithax.runs.lock import LOCK_FILE, RunLock, take_lock
 from ithax.runs.manager import ExperimentChoiceError
@@ -313,7 +314,9 @@ class ChainRun:
             ]
         except _NoValue as missing:
             return self._fail(missing.issue)
-        model_file = encode_json(member_document(self._document, member, inputs))
+        model_file = member_file(member_document(self._document, member, inputs))
+        if isinstance(model_file, Issue):  # over the size limit (#564)
+            return self._fail(self._in_member(member, model_file, "was refused"))
         experiment = self._chain.member(member).experiment
         reused = None if feeding else self._finished(model_file, experiment)
         try:
@@ -352,8 +355,8 @@ class ChainRun:
             if result_record(manifest) != record:
                 continue
             try:
-                same = (folder / _MODEL_FILE).read_bytes() == model_file
-            except OSError:
+                same = read_model_file(folder / _MODEL_FILE) == model_file
+            except (OSError, ModelFileTooLarge):
                 continue
             if same:
                 return _Finished(manifest["run_id"], folder)
@@ -400,12 +403,13 @@ class ChainRun:
         """Keeps a done member's results for the links from it; ``failed`` when a member
         something feeds from has results that cannot be read."""
         try:
+            ran = read_model_file(run.folder / _MODEL_FILE)
             values[member] = {
                 "run_id": run.run_id,
-                "model_sha256": hashlib.sha256((run.folder / _MODEL_FILE).read_bytes()).hexdigest(),
+                "model_sha256": hashlib.sha256(ran).hexdigest(),
                 "summary": read_json_object_file(run.folder / SUMMARY_FILE),
             }
-        except (OSError, ValueError):  # UnreadableJSON is a ValueError
+        except (OSError, ValueError):  # UnreadableJSON and ModelFileTooLarge are
             if any(link.source == member for link in self._chain.links):
                 return self._fail(_no_value(member, run.run_id, "its results cannot be read", ""))
         return None

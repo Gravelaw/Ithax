@@ -49,10 +49,17 @@ from ithax.model.edits import apply_edits, check_edits, first_unstorable
 from ithax.model.issues import Issue, pointer
 from ithax.model.loading import LoadResult, load_document, load_text
 from ithax.model.model import Model
+from ithax.model.model_file import (
+    MAX_MODEL_BYTES,
+    ModelFileTooLarge,
+    read_model_file,
+    too_large_to_write,
+)
 from ithax.model.schema import schema_pass
 from ithax.service.commit import CommitFailed, Planned, replace_in_order
 from ithax.service.errors import MALFORMED, PROJECT_FOLDER, ServiceError, malformed
 from ithax.service.events import ProjectEvents
+from ithax.service.lock_table import LockTable
 from ithax.service.projects_store import (
     MODEL_FILE,
     PROJECT_FILE,
@@ -71,6 +78,7 @@ __all__ = [
     "Written",
     "admit",
     "base_revision",
+    "writable",
 ]
 
 _log = logging.getLogger(__name__)
@@ -114,7 +122,8 @@ def admit(document: object) -> bytes | Issue:
     being written (a number JSON cannot hold, or text that is not valid Unicode). Such a
     file cannot be read unambiguously, so spec 1 makes it a schema-pass issue; the issue
     never quotes the value. Every saved model passes here, so a model the store accepts is
-    one it can read back (review of PR #302: an edit can land deeper than its request)."""
+    one it can read back (review of PR #302: an edit can land deeper than its request). The
+    size is not judged here, since a file being read passes here too: ``writable``."""
     if too_deep(document):
         return Issue(
             code="E100",
@@ -126,7 +135,7 @@ def admit(document: object) -> bytes | Issue:
             "counting the top-level object as level 1.",
         )
     try:
-        return encode_json(document)
+        data = encode_json(document)
     except ValueError:
         place = first_unstorable(document) or ""
         where = f"at '{place}'" if place else "in the model"
@@ -139,6 +148,14 @@ def admit(document: object) -> bytes | Issue:
             hint="Write numbers a 64-bit float can hold (below about 1.8e308) and text "
             "that is valid Unicode.",
         )
+    return data
+
+
+def writable(document: object) -> bytes | Issue:
+    """``admit`` for a model about to be saved: E100 too when its bytes would be more than a
+    ``model.json`` may hold (#564)."""
+    data = admit(document)
+    return data if isinstance(data, Issue) else too_large_to_write(data) or data
 
 
 def _folder_error(message: str, issues: Sequence[Issue] = ()) -> ServiceError:
@@ -173,20 +190,16 @@ class ModelStore:
         self.adapters = adapters
         self.events = events
         self.data_index = data_index
-        self._guard = threading.Lock()
-        self._locks: dict[str, threading.RLock] = {}
+        #: Each project's write lock, re-entrant, kept only while in use (#569).
+        self.locks: LockTable[str] = LockTable(threading.RLock)
 
     # --- reading ---------------------------------------------------------------------
-
-    def _lock_for(self, pid: str) -> threading.RLock:
-        with self._guard:
-            return self._locks.setdefault(pid, threading.RLock())
 
     @contextmanager
     def locked(self, pid: str) -> Iterator[None]:
         """Holds project ``pid``'s write lock: no write of its model or data is under way
         meanwhile. Re-entrant, so a holder may call the store's own methods."""
-        with self._lock_for(pid):
+        with self.locks.held(pid):
             yield
 
     @contextlib.contextmanager
@@ -211,8 +224,16 @@ class ModelStore:
 
     @staticmethod
     def _raw(folder: Path) -> bytes:
+        """The bytes of ``folder``'s ``model.json``; E186 for one over the size limit, which
+        is not read whole (``ithax.model.model_file``, #564)."""
         try:
-            return (folder / MODEL_FILE).read_bytes()
+            return read_model_file(folder / MODEL_FILE)
+        except ModelFileTooLarge:
+            raise _folder_error(
+                f"The {MODEL_FILE} in '{folder}' is larger than {MAX_MODEL_BYTES // 2**20} "
+                "MiB, the most a model file may hold, so it was not read; write a smaller "
+                "model to replace it."
+            ) from None
         except OSError:
             raise _folder_error(
                 f"The {MODEL_FILE} in '{folder}' is missing or cannot be read."
@@ -388,7 +409,7 @@ class ModelStore:
                 schema,
             )
         model = self._parse(body)
-        admitted = admit(model)
+        admitted = writable(model)
         if isinstance(admitted, Issue):
             raise ServiceError(
                 400,
@@ -433,7 +454,7 @@ class ModelStore:
             outcome = apply_edits(current, edits, self._component_types(current["domain"]))
             if outcome.model is None:
                 raise ServiceError(400, EDIT_REJECTED, outcome.issues[0].message, outcome.issues)
-            admitted = admit(outcome.model)
+            admitted = writable(outcome.model)
             if isinstance(admitted, Issue):
                 issue = Issue(
                     code=EDIT_REJECTED,

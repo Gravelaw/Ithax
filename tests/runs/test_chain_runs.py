@@ -11,11 +11,12 @@ from typing import Any
 
 import pytest
 
+from ithax.model import model_file
 from ithax.model.loading import load_text
 from ithax.runs.chain import CHAIN_ENGINE, ChainRun, ChainTarget, MemberRun, member_document
 from ithax.runs.manifest import read_manifest
 from ithax.runs.targets import LocalRun, LocalTarget, RunRefused, now
-from ithax.strict_json import encode_json, read_json_object_file
+from ithax.strict_json import encode_json, json_text, read_json_object_file
 
 ROOT = Path(__file__).resolve().parents[2]
 COFFEE: dict[str, Any] = json.loads((ROOT / "examples" / "coffee_shop.json").read_text("utf-8"))
@@ -105,6 +106,46 @@ def test_a_value_its_member_refuses_fails_the_chain(tmp_path: Path) -> None:
     # Review of #519: at its place in the chain file, as loading reports a member's issue.
     assert error["path"] == "/models/1/model/parameters/service/value"
     assert set(error) == {"code", "severity", "component", "path", "message", "hint"}
+
+
+def test_a_member_over_the_size_limit_is_refused_before_it_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Second review of PR #657: a member is written compact when only that fits, and one
+    that does not fit either is E100 at its place, with no run made."""
+    raw = chain_file()
+    members = [item["model"] for item in json.loads(raw)["models"]]
+    compact = max(len(json_text(item, compact=True)) for item in members)
+    smallest = min(len(json_text(item, compact=True)) for item in members)
+    assert compact + 200 < min(len(encode_json(item)) for item in members)
+    monkeypatch.setattr(model_file, "MAX_MODEL_BYTES", compact + 200)
+    fits = chain_run(tmp_path / "fits", raw)
+    assert fits.execute() == "done"
+    for item in fits.manifest["chain"]["members"]:
+        written = (tmp_path / "fits" / item["run_id"] / "model.json").read_bytes()
+        assert len(written) <= compact + 200
+    monkeypatch.setattr(model_file, "MAX_MODEL_BYTES", smallest - 1)
+    refused = chain_run(tmp_path / "refused", raw)
+    assert refused.execute() == "failed"
+    error = refused.manifest["error"]
+    assert (error["code"], error["path"]) == ("E100", "/models/0/model")
+    assert error["message"].startswith("Member 'first' of the chain was refused: ")
+    assert [run.name for run in (tmp_path / "refused").iterdir()] == [refused.run_id]
+
+
+def test_a_run_whose_model_json_is_over_the_limit_is_not_reused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raw = chain_file()
+    first = chain_run(tmp_path, raw)
+    assert first.execute() == "done"
+    [old, _] = first.manifest["chain"]["members"]
+    path = tmp_path / old["run_id"] / "model.json"
+    monkeypatch.setattr(model_file, "MAX_MODEL_BYTES", 20_000)
+    path.write_bytes(path.read_bytes() + b" " * 20_000)
+    again = chain_run(tmp_path, raw)
+    assert again.execute() == "done"
+    assert again.manifest["chain"]["members"][0]["reused"] is False
 
 
 def test_a_cancelled_chain_runs_no_more_members(tmp_path: Path) -> None:

@@ -1,0 +1,66 @@
+name: audit
+
+# The weekly audit of the dependencies Ithax ships (#572): scripts/audit.sh runs pip-audit,
+# npm audit and cargo audit. It is not run on pull requests: a new advisory would fail a
+# change that has nothing to do with it. What it finds goes to one issue, opened or commented
+# on, as fuzz.yml does. Updates come in Dependabot's monthly pull request
+# (.github/dependabot.yml; docs/decisions/2026-12-23-dependency-audit-and-updates.md).
+
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      issues: write
+    env:
+      ISSUE_TITLE: "Dependency audit: the weekly run failed"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # Compiled once per version and kept, as tauri-driver is in checks.yml.
+      - name: Restore cargo-audit
+        id: cargo-audit
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-audit
+          key: cargo-audit-0.23.0-${{ runner.os }}
+      - if: steps.cargo-audit.outputs.cache-hit != 'true'
+        run: cargo install cargo-audit --version 0.23.0 --locked
+      - name: Audit
+        timeout-minutes: 8
+        run: |
+          set -o pipefail
+          bash scripts/audit.sh | tee "$RUNNER_TEMP/audit.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Open or update the audit issue
+        if: (failure() || cancelled()) && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          printf 'The weekly dependency audit did not pass: %s\n\n' "$RUN_URL" > body.md
+          cat "$RUNNER_TEMP/audit.md" >> body.md || echo "The audit did not start." >> body.md
+          number=$(gh api -X GET search/issues \
+            -f "q=repo:$GITHUB_REPOSITORY is:issue is:open in:title \"$ISSUE_TITLE\"" \
+            --jq "[.items[] | select(.title == env.ISSUE_TITLE)][0].number // empty")
+          if [ -n "$number" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$number/comments" -F "body=@body.md"
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues" -f "title=$ISSUE_TITLE" -F "body=@body.md"
+          fi
