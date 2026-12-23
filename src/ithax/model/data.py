@@ -38,6 +38,7 @@ from ithax.model.data_files import (
     FORMATS,
     ColumnType,
     ColumnValues,
+    FailedReader,
     StoppedReader,
     Table,
     UnknownSheet,
@@ -317,7 +318,7 @@ def read_column(entry: DataFile, raw: bytes, name: str) -> Values | ColumnProble
         )
     except UnreadableData as unreadable:
         kind: ColumnProblemKind = (
-            "stopped" if isinstance(unreadable, StoppedReader) else "unreadable"
+            "stopped" if isinstance(unreadable, (StoppedReader, FailedReader)) else "unreadable"
         )
         return ColumnProblem(kind, _end(unreadable.message), unreadable.hint)
     found = next((column for column in table.columns if column.name == name), None)

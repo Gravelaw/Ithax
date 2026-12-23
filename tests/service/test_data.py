@@ -20,7 +20,9 @@ from fastapi import FastAPI
 from starlette.testclient import TestClient
 
 from ithax.model import data_files
+from ithax.model import data as data_module
 from ithax.model.data import INDEX_FILE
+from ithax.model.data_files import FailedReader
 from ithax.runs.manifest import read_manifest
 from ithax.service import data as data_routes
 from ithax.service.app import create_app
@@ -873,6 +875,22 @@ def test_a_reader_that_is_stopped_is_one_e189_and_the_service_goes_on(
         refusal(client.post(f"/v1/projects/{pid}/data", files=files), 400, "E189", "/file")
     again = client.post(f"/v1/projects/{pid}/data/a.xlsx/fit", json={"column": "x"})
     assert again.status_code == 200
+
+
+def test_a_fit_whose_decoder_fails_on_unchanged_bytes_does_not_say_they_changed(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The hash was just confirmed, so the decoder ran out of memory (review of PR #676)."""
+
+    def failed(*_args: object, **_options: object) -> None:
+        raise FailedReader("The file cannot be read: it needs more memory.", "A hint.")
+
+    pid = project(client)
+    upload(client, pid, "a.csv", b"x\n1\n2\n4\n", {"x": "s"})
+    monkeypatch.setattr(data_module, "read_table", failed)
+    fitted = client.post(f"/v1/projects/{pid}/data/a.csv/fit", json={"column": "x"})
+    body = refusal(fitted, 400, "E189", "/file")
+    assert "more memory" in body["error"]["message"] and "changed" not in fitted.text
 
 
 def test_validation_hashes_the_data_files_while_the_project_s_writes_are_held(

@@ -29,7 +29,7 @@ from ithax.model.data import (
     new_entry,
     read_data_index,
 )
-from ithax.model.data_files import StoppedReader, UnreadableData, read_table
+from ithax.model.data_files import FailedReader, StoppedReader, UnreadableData, read_table
 from ithax.model.distributions import sampler_for
 from ithax.model.loading import load_text
 from ithax.model.model import Distribution
@@ -385,14 +385,15 @@ def test_a_column_that_no_longer_reads_as_numbers_is_e162(
     ]
 
 
-def test_a_reader_that_was_stopped_is_e189_at_the_column(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("ended", [StoppedReader, FailedReader])
+def test_a_reader_that_was_stopped_or_failed_is_e189_at_the_column(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ended: type[UnreadableData]
 ) -> None:
     """Spec 1 "Distributions": the run is refused and nothing is created (#561)."""
     data = imported(tmp_path, "times.csv", minutes_column(), {"minutes": "min"})
 
     def stopped(_raw: bytes, _form: str, **_options: str | None) -> Any:
-        raise StoppedReader("The file took more than 300 s to read.", "hint")
+        raise ended("The file took more than 300 s to read.", "hint")
 
     monkeypatch.setattr(data_module, "read_table", stopped)
     problem = refused(target(tmp_path, data), shop(data_ref("times.csv", "minutes")))

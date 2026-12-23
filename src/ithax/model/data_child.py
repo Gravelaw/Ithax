@@ -16,7 +16,8 @@ little-endian float64:
   "sheet": name or null, "sheets": [...]}`` for a table, the values of each column in order
   after the line;
 - ``{"refused": {"message", "hint", "kind", "sheets"}}`` for a refusal, its ``kind``
-  ``content``, ``sheet`` (a worksheet the workbook lacks) or ``stopped`` (a ``MemoryError``);
+  ``content``, ``sheet`` (a worksheet the workbook lacks), ``failed`` (the
+  decoder, for no known cause) or ``stopped`` (a ``MemoryError``);
   a line that would pass ``ANSWER_LINE_BYTES`` (names too many or too long to send) is one.
 
 It exits 0 with either. Anything else (pyarrow's C++ aborting on a damaged file, the memory
@@ -42,9 +43,9 @@ from ithax.model.data_files import (
     OUT_OF_MEMORY,
     PREVIEW_CELLS,
     PREVIEW_TEXT_BYTES,
+    REFUSALS,
     StoppedReader,
     Table,
-    UnknownSheet,
     UnreadableData,
     cut_preview,
     read_here,
@@ -92,13 +93,13 @@ def _answer_line(table: Table) -> bytes | None:
 
 def _refusal(refused: UnreadableData) -> bytes:
     """The child's line for ``refused``, or ``TOO_WIDE`` when its worksheet names pass it."""
-    unknown, stopped = isinstance(refused, UnknownSheet), isinstance(refused, StoppedReader)
+    kind = next(kind for kind, its in REFUSALS.items() if type(refused) is its)
     line = _line(
         {
             "refused": {
                 "message": refused.message,
                 "hint": refused.hint,
-                "kind": "sheet" if unknown else "stopped" if stopped else "content",
+                "kind": kind,
                 "sheets": list(refused.sheets),
             }
         }

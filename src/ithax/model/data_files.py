@@ -76,9 +76,11 @@ __all__ = [
     "MAX_RECORDS",
     "MAX_UNPACKED_BYTES",
     "PREVIEW_RECORDS",
+    "REFUSALS",
     "Cell",
     "ColumnType",
     "ColumnValues",
+    "FailedReader",
     "StoppedReader",
     "Table",
     "UnknownSheet",
@@ -155,6 +157,11 @@ class UnreadableData(Exception):
 class UnknownSheet(UnreadableData):
     """A worksheet asked for by name that the workbook does not have: the request's fault,
     so the service gives it as E184 at ``/sheet`` (#260)."""
+
+
+class FailedReader(UnreadableData):
+    """The file's decoder failed for a cause that is not known: the file is damaged, or the
+    decoder ran out of memory. Of bytes that were read once, it is the second (PR #676)."""
 
 
 class StoppedReader(UnreadableData):
@@ -357,12 +364,12 @@ def read_bounded(
     return _child_table(answer, format)
 
 
-def _failed(format: str) -> UnreadableData:
+def _failed(format: str) -> FailedReader:
     """The refusal of a file whose decoder failed: a damaged file and too little memory can
     look the same, so it says both (reviews of PR #676). A cause that is known has its own
     words: ``_unopenable``, ``_not_parquet``, and the child's memory refusal."""
     kind = "an Excel workbook (.xlsx)" if format == "xlsx" else "Parquet"
-    return UnreadableData(
+    return FailedReader(
         f"The file cannot be read as {kind}: it is damaged, or it needs more memory than Ithax "
         "allows.",
         "Save the file again in the program it came from. If that does not help, import a "
@@ -417,8 +424,9 @@ def _names(found: object) -> tuple[str, ...]:
 
 
 #: What a refusal the child sends is, by its ``kind``.
-_REFUSALS: Mapping[str, type[UnreadableData]] = {
+REFUSALS: Mapping[str, type[UnreadableData]] = {
     "content": UnreadableData,
+    "failed": FailedReader,
     "sheet": UnknownSheet,
     "stopped": StoppedReader,
 }
@@ -427,7 +435,7 @@ _REFUSALS: Mapping[str, type[UnreadableData]] = {
 def _refusal(found: Mapping[str, object]) -> UnreadableData:
     message, hint, kind = found["message"], found["hint"], found["kind"]
     assert isinstance(message, str) and isinstance(hint, str) and isinstance(kind, str)
-    return _REFUSALS[kind](message, hint, _names(found["sheets"]))
+    return REFUSALS[kind](message, hint, _names(found["sheets"]))
 
 
 def read_here(
@@ -840,7 +848,7 @@ def _with_sheets(refused: UnreadableData, workbook: _Workbook) -> UnreadableData
     (review of PR #489); the refusal as it is otherwise."""
     if isinstance(refused, UnknownSheet) or len(workbook.worksheets) < 2:
         return refused
-    return UnreadableData(
+    return type(refused)(
         f"{refused.message} The workbook's worksheets are {_listed(workbook)}; another can "
         "be read by naming it in 'sheet'.",
         refused.hint,

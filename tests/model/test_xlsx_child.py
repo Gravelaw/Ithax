@@ -20,6 +20,7 @@ import pytest
 from ithax.model import data_child, data_files
 from ithax.model.data import ColumnProblem, DataColumn, DataFile, read_column
 from ithax.model.data_files import (
+    FailedReader,
     StoppedReader,
     UnknownSheet,
     UnreadableData,
@@ -207,7 +208,7 @@ def test_xml_that_is_damaged_says_both_causes(monkeypatch: pytest.MonkeyPatch, c
     monkeypatch.setattr(data_files, "_open_workbook", broken)
     with pytest.raises(UnreadableData) as caught:
         data_files._child_table(answer(xlsx(*ROWS)), "xlsx")
-    assert type(caught.value) is UnreadableData
+    assert type(caught.value) is FailedReader  # kept across the process
     assert "it is damaged, or it needs more memory" in caught.value.message
 
 
