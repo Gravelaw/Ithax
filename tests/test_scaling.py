@@ -1,15 +1,19 @@
 """A document is read with work that grows as its size does (#566; ``docs/agents/rules.md``
 "Time and memory"). Each kind of the never-raises harness (``properties.documents.KINDS``) is
-read at n and at 4n, and so is a list of edits; the work may grow at most ``MOST`` times.
+read at n, 2n and 4n, and so is a list of edits. The part of the work that grows with the
+square of n is bounded by itself, at most ``MOST_A_PAIR`` turns for each pair of items, so the
+work each item takes alone, however large, cannot hide it (review of PR #691).
 
 Work is counted, not timed: each turn of a loop, call and resumed generator, through
-``sys.monitoring``. A count is the same on every machine and run, so the bound is close to 4 and
-catches a set rebuilt for each item, which a timing with room for noise finds only at sizes that
-take seconds. What is not counted is the work inside one call to C, such as ``x in a_list`` or
-``list.index``: a reviewer still looks for those.
+``sys.monitoring``. A count is the same on every machine and run. The texts of a JSON document
+are read as ``_Text``, whose comparisons and hashes are calls too, so a list of its texts
+searched for each item, or a set made of one, is counted. Other work inside one call to C, such
+as ``x in a_list`` for texts the reader made itself or a set copied from a set, is not: a
+reviewer still looks for those.
 """
 
 import copy
+import functools
 import gc
 import itertools
 import json
@@ -19,7 +23,10 @@ from typing import Any
 
 import pytest
 
+from ithax.model import indexed
 from ithax.model.edits import apply_edits
+from ithax.model.model import Model
+from ithax.model.validation import system_dynamics
 from ithax.templates.package import installed_types
 from properties.documents import (
     AGENT,
@@ -30,9 +37,9 @@ from properties.documents import (
     finished_run,
 )
 
-#: The most the work may grow when the input grows 4 times: a little over, since an id's
-#: number has more digits.
-MOST = 4.4
+#: The most turns for each pair of items. Work once for each pair, such as one set made for each
+#: item, is 1; what is linear gives 0.02 or less.
+MOST_A_PAIR = 0.1
 _TOOL = 4  # an id the debuggers, coverage and profilers do not take
 
 Grown = Callable[[int], bytes]
@@ -64,6 +71,49 @@ def work(read: Callable[[], object]) -> int:
         monitoring.free_tool_id(_TOOL)
         gc.enable()
     return turns
+
+
+def square_part(read: Callable[[Any], object], inputs: Callable[[int], Any], count: int) -> float:
+    """The turns ``read`` takes for each pair of items: with the work at n items a·n² + b·n + c,
+    the a, from the work at n, 2n and 4n (``b`` and ``c`` cancel)."""
+    given = [inputs(times * count) for times in (1, 2, 4)]
+    read(given[0])  # what is made once (caches, imports) is made here
+    once, twice, four = (work(functools.partial(read, one)) for one in given)
+    return (four - 3 * twice + 2 * once) / (6 * count**2)
+
+
+class _Text(str):
+    """A text whose comparisons and hashes are calls ``work`` sees; in a ``str``, C's own."""
+
+    __slots__ = ()
+
+    def __eq__(self, other: object) -> bool:
+        return str.__eq__(self, other)
+
+    def __hash__(self) -> int:
+        return str.__hash__(self)
+
+
+def _counted(value: Any) -> Any:
+    if isinstance(value, list):
+        return [_counted(item) for item in value]
+    return _Text(value) if type(value) is str else value
+
+
+@pytest.fixture
+def counted_texts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Has every reader get a JSON document's keys and texts as ``_Text``."""
+    loads = json.loads
+
+    def counted_loads(text: str, **options: Any) -> Any:
+        made = options.pop("object_pairs_hook", dict)
+
+        def make(pairs: list[tuple[str, Any]]) -> Any:
+            return made([(_Text(key), _counted(value)) for key, value in pairs])
+
+        return loads(text, object_pairs_hook=make, **options)
+
+    monkeypatch.setattr(json, "loads", counted_loads)
 
 
 def _valid(kind: str, at: int = 0) -> Any:
@@ -186,6 +236,11 @@ def _repeated_keys(count: int) -> bytes:
     return f'{{"parameters":{{{text}}}}}'.encode()
 
 
+def _tables_answer(count: int) -> bytes:
+    keys = {f"key{n}": [n] for n in range(count)}
+    return as_json({"bytes": 2, **keys}) + b"\n[]"
+
+
 # --- other documents ------------------------------------------------------------------------
 
 
@@ -280,6 +335,7 @@ GROWN: dict[str, dict[str, tuple[Grown, int]]] = {
     "member's summary.json": {"scenarios": (_summary, 20)},
     "csv file": {"rows": (_csv_rows, 300), "columns": (_csv_columns, 200)},
     "units part": {"columns": (_units, 100)},
+    "table reader's answer": {"unknown keys": (_tables_answer, 100)},
     "expected.json": {"rows": (_expected, 20)},
     "lesson.md": {"steps": (_lesson, 20)},
     **{
@@ -293,6 +349,7 @@ GROWN: dict[str, dict[str, tuple[Grown, int]]] = {
             "template.json",
             "token message",
             "service's answer",
+            "run's child's report",
             "remote host's check",
             "remote run's line",
             "licences.json",
@@ -304,7 +361,7 @@ _CHILD = "decoded in a child process with a time and memory limit, which this co
 NOT_COUNTED = {
     "parquet file": _CHILD,
     "xlsx file": _CHILD,
-    "run table": "decoded by pyarrow, within limits on its rows and bytes (run_table)",
+    "run table": _CHILD,
     "decoder's answer": "one line of at most ANSWER_LINE_BYTES, then arrays read whole",
     "run sent to a host": "an archive read by tarfile, within the helper's size limit",
 }
@@ -315,14 +372,22 @@ REFUSED = {
     ("service.json", "unknown keys"),
     ("template.json", "unknown keys"),
 }
-CASES = [
-    pytest.param(kind, what, id=f"{kind}: {what}") for kind, ways in GROWN.items() for what in ways
-]
+#: The cases known to fail, with what each waits for; strict, so that its fix takes it out.
+WAITING = {
+    ("model text", "repeated keys"): "load_text looks each repeated key up in a list of them all; "
+    "#688 replaces that reader",
+    ("edits", "add"): "add_component walks every component for its id, so n of them take n²/2 "
+    "looks (33 s for 32,000 edits); to be fixed in a PR of its own (#566)",
+}
 
 
-def growth(read: Callable[[Any], object], small: object, large: object) -> float:
-    read(small)  # what is made once (caches, imports) is made here
-    return work(lambda: read(large)) / work(lambda: read(small))
+def _case(kind: str, what: str, *values: str) -> Any:
+    why = WAITING.get((kind, what))
+    marks = [pytest.mark.xfail(strict=True, raises=AssertionError, reason=why)] if why else []
+    return pytest.param(*values, id=f"{kind}: {what}", marks=marks)
+
+
+CASES = [_case(kind, what, kind, what) for kind, ways in GROWN.items() for what in ways]
 
 
 def test_every_kind_of_document_has_a_scaling_case() -> None:
@@ -330,14 +395,23 @@ def test_every_kind_of_document_has_a_scaling_case() -> None:
     assert not set(GROWN) & set(NOT_COUNTED)
 
 
+def case_square_part(kind: str, what: str) -> float:
+    grown, count = GROWN[kind][what]
+    return square_part(KINDS[kind].read, grown, count)
+
+
+@pytest.mark.parametrize("kind", GROWN)
+def test_a_grown_document_is_read_to_its_end(kind: str) -> None:
+    """One refused early would show no growth."""
+    for what, (grown, count) in GROWN[kind].items():
+        assert KINDS[kind].read(grown(count)) == ((kind, what) not in REFUSED), what
+
+
+@pytest.mark.usefixtures("counted_texts")
 @pytest.mark.parametrize(("kind", "what"), CASES)
 def test_the_work_to_read_a_document_grows_as_its_size(kind: str, what: str) -> None:
-    grown, count = GROWN[kind][what]
-    small, large = grown(count), grown(4 * count)
-    # A document refused early would show no growth.
-    assert KINDS[kind].read(large) == ((kind, what) not in REFUSED)
-    found = growth(KINDS[kind].read, small, large)
-    assert found <= MOST, f"{found:.2f} times the work for {len(large) / len(small):.2f} the size"
+    found = case_square_part(kind, what)
+    assert found <= MOST_A_PAIR, f"{found:.2f} turns for each pair of {what}"
 
 
 EDITS: dict[str, Callable[[int], dict[str, Any]]] = {
@@ -352,26 +426,93 @@ EDITS: dict[str, Callable[[int], dict[str, Any]]] = {
 }
 
 
-@pytest.mark.parametrize("name", EDITS)
+@pytest.mark.usefixtures("counted_texts")
+@pytest.mark.parametrize("name", [_case("edits", name, name) for name in EDITS])
 def test_the_work_to_apply_edits_grows_as_their_number(name: str) -> None:
     model = _valid("model text")
     types = installed_types("process")
 
-    def edit(count: int) -> None:
-        outcome = apply_edits(model, [EDITS[name](n) for n in range(count)], types)
+    def edits(count: int) -> Any:
+        return json.loads(json.dumps([EDITS[name](n) for n in range(count)]))
+
+    def edit(given: Any) -> None:
+        outcome = apply_edits(model, given, types)
         assert outcome.model is not None, outcome.issues
 
-    assert growth(edit, 40, 160) <= MOST
+    assert square_part(edit, edits, 40) <= MOST_A_PAIR
 
 
-def test_work_that_grows_with_the_square_is_found() -> None:
-    def rebuilt_for_each(names: list[str]) -> bool:
-        return all(name in {other for other in names} for name in names)
+# --- the check itself: each quadratic form #566 found, put back alone --------------------------
 
-    def built_once(names: list[str]) -> bool:
-        known = {other for other in names}
-        return all(name in known for name in names)
 
-    small, large = [[f"n{n}" for n in range(count)] for count in (50, 200)]
-    assert growth(rebuilt_for_each, small, large) > 10
-    assert growth(built_once, small, large) <= MOST
+def _names_made_for_each_component(monkeypatch: pytest.MonkeyPatch) -> None:
+    fixed = system_dynamics._name_issues
+
+    def old(model: Model, index: int, component: Any, refs: Any, known: Any, beyond: Any) -> Any:
+        known = {item.id for item in model.components}
+        return fixed(model, index, component, refs, known, beyond)
+
+    monkeypatch.setattr(system_dynamics, "_name_issues", old)
+
+
+def _scenarios_read_for_each_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    fixed = system_dynamics._name_issues
+
+    def old(model: Model, index: int, component: Any, refs: Any, known: Any, beyond: Any) -> Any:
+        for ref in refs:
+            [
+                scenario.set[ref.target]
+                for experiment in model.experiments
+                for scenario in experiment.scenarios
+                if ref.target in scenario.set
+            ]
+        return fixed(model, index, component, refs, known, beyond)
+
+    monkeypatch.setattr(system_dynamics, "_name_issues", old)
+
+
+def _sets_mapped_for_each_constraint(monkeypatch: pytest.MonkeyPatch) -> None:
+    fixed = indexed._linear
+
+    def old(program: Any, linear: Any, terms: Any, bound: Any, constraint: Any, over: Any) -> Any:
+        over = {variable.id: variable.over for variable in reversed(program.variables)}
+        return fixed(program, linear, terms, bound, constraint, over)
+
+    monkeypatch.setattr(indexed, "_linear", old)
+
+
+@pytest.mark.parametrize(
+    ("put_back", "what"),
+    [
+        (_names_made_for_each_component, "auxiliaries and scenarios"),
+        (_scenarios_read_for_each_name, "auxiliaries and scenarios"),
+        (_sets_mapped_for_each_constraint, "variables and constraints"),
+    ],
+)
+def test_each_form_that_was_fixed_fails_alone(
+    put_back: Callable[[pytest.MonkeyPatch], None], what: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    put_back(monkeypatch)
+    assert case_square_part("model text", what) >= 0.9
+
+
+def test_work_that_grows_with_the_square_is_found_beside_much_that_does_not() -> None:
+    def names(count: int) -> list[str]:
+        return [_Text(f"n{n}") for n in range(count)]
+
+    def much(name: str) -> bool:
+        return sum(1 for _ in range(2_000)) > 0 and bool(name)
+
+    def set_for_each(given: list[str]) -> bool:
+        return all(much(name) and name in set(given) for name in given)
+
+    def list_searched(given: list[str]) -> bool:
+        return all(much(name) and name in given for name in given)
+
+    def built_once(given: list[str]) -> bool:
+        known = set(given)
+        return all(much(name) and name in known for name in given)
+
+    assert square_part(set_for_each, names, 50) >= 0.9
+    assert square_part(list_searched, names, 50) >= 0.4  # half the list, on average
+    assert square_part(built_once, names, 50) <= MOST_A_PAIR

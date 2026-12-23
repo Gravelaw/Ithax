@@ -3,8 +3,10 @@
 kill for memory ends the process first, and the input with it.
 
 With ``FUZZ_INPUTS`` set to a folder (``.github/workflows/fuzz.yml``), each worker writes the
-input to ``<folder>/<worker>.txt`` before it tries it, replacing the one before.
-``scripts/fuzz_report.py`` shows the file of a worker that crashed. Without it, nothing is done.
+input to ``<folder>/<worker>.txt`` before it tries it, replacing the one before: the test's id
+on the first line, then the input. ``scripts/fuzz_report.py`` shows the file of a worker that
+crashed when the id is the crashed test's: a test that keeps nothing leaves another's there.
+Without ``FUZZ_INPUTS``, nothing is done.
 """
 
 import functools
@@ -18,11 +20,13 @@ MAX_INPUT = 20_000
 
 
 def keep(value: object) -> None:
-    """Writes ``value`` as this worker's current input."""
+    """Writes ``value`` as this worker's current input, with the test that tries it."""
     folder = os.environ.get("FUZZ_INPUTS")
     if folder:
         worker = os.environ.get("PYTEST_XDIST_WORKER", "main")
-        text = repr(value)[:MAX_INPUT]
+        # pytest sets it to "<test id> (call)".
+        test = os.environ.get("PYTEST_CURRENT_TEST", "").rpartition(" (")[0]
+        text = f"{test}\n{repr(value)[:MAX_INPUT]}"
         # Not atomic_write: a process's own end loses nothing written, and this is each example.
         (Path(folder) / f"{worker}.txt").write_text(text, encoding="utf-8")
 

@@ -9,7 +9,8 @@ failures in one test). When a failing test has no example in the output (an erro
 stopped by the time limit, or output this script cannot read), it is named and the output's
 last lines are added, so a failure never goes unreported. A worker that died (an abort in a C
 library, a kill for memory) is a finding too: it is reported with the test it was running and the
-input it was trying, which ``tests/properties/last_input.py`` kept in the ``--inputs`` folder;
+input it was trying, when that test kept it (``tests/properties/last_input.py``) in the
+``--inputs`` folder;
 and a log with no closing line of pytest's is reported as a run that was killed (#566).
 
 Usage: ``python scripts/fuzz_report.py <pytest log> <run address> [--inputs <folder>]``; the
@@ -102,16 +103,25 @@ def crashes(log: str) -> list[tuple[str, str]]:
     return [(match[1], match[2]) for match in matches if match]
 
 
+def kept_input(worker: str, test: str, inputs: Path | None) -> str | None:
+    """The input ``worker`` kept last, if ``test`` is what kept it: a test that keeps none
+    leaves an earlier test's there (review of PR #691)."""
+    kept = None if inputs is None else inputs / f"{worker}.txt"
+    if kept is None or not kept.is_file():
+        return None
+    keeper, _, text = kept.read_text(encoding="utf-8", errors="replace").partition("\n")
+    return text if keeper == test else None
+
+
 def crash_parts(log: str, inputs: Path | None) -> list[str]:
     """The report of each worker that died, with the input it was trying when that was kept."""
     parts: list[str] = []
     for worker, test in crashes(log):
         parts += [f"The worker `{worker}` died (aborted or killed) while running `{test}`."]
-        kept = None if inputs is None else inputs / f"{worker}.txt"
-        if kept is None or not kept.is_file():
+        text = kept_input(worker, test, inputs)
+        if text is None:
             parts += ["The input it was trying was not kept.", ""]
             continue
-        text = kept.read_text(encoding="utf-8", errors="replace")
         shown = text[:INPUT_CHARACTERS].replace("```", "` ` `")
         cut = "" if len(shown) >= len(text) else f" (its first {INPUT_CHARACTERS} characters)"
         parts += [f"The input it was trying{cut}:", "", "```", shown, "```", ""]
