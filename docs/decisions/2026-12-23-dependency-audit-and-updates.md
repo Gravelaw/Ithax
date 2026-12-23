@@ -38,6 +38,11 @@ Dependabot cannot do three things, so a session does them on its branch:
 
 ## Consequences
 
+- The script's first run, on 2026-12-23, found nothing in the Python and npm packages and five
+  advisories in the shell's crates, each with a patched release: cookie 0.18.2
+  (RUSTSEC-2026-0594, fixed in 0.18.3), serde_json 1.0.154 (RUSTSEC-2026-0649, -0650 and -0659,
+  fixed in 1.0.157) and url 2.5.8 (RUSTSEC-2026-0592, fixed in 2.5.9). They are not upgraded
+  here, since an upgrade is a pull request of its own. Until then the weekly run fails.
 - On 2026-12-23 the package's lock was behind `uv.lock` for two distributions: fastapi 0.162.2
   against 0.162.7, and annotated-doc 0.0.5 against 0.0.6. The first monthly pull request brings
   them together. No test compares the two locks yet; one can be added then.
