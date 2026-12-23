@@ -41,6 +41,10 @@ benchmark and template, `scripts/check.sh shard statistical`, on Python 3.13).
   with the one before; the artifacts show it.
 - The cache can be evicted. The next run then records every number as new and says so.
 
+- The first trial (run 51132262460, on `306b4ab`) passed `package` and `benchmarks` and failed
+  `perf`: the service's idle memory after a run was 298.1 MiB, over its 300 MB (286.1 MiB)
+  target. The nightly run fails on this until the service or the target changes.
+
 ## Dependencies added
 
 None. The actions used are those of `checks.yml` and `fuzz.yml`.
