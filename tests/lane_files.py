@@ -22,6 +22,8 @@ CHECKS = ROOT / ".github" / "workflows" / "checks.yml"
 FULL_RUN = {
     "tests/decisions_fixtures/": "data of test_decisions_append_only.py, not documents",
 }
+#: Tests that open every tracked file, whatever it is, and so say nothing about the list.
+SCANS = frozenset({"test_no_tracked_file_holds_a_merge_conflict_marker"})
 
 #: The files opened by the hook being recorded; None while none is.
 _opened: list[set[str] | None] = [None]
@@ -91,7 +93,7 @@ def pytest_make_collect_report(collector: pytest.Collector) -> Generator[None, o
 
 @pytest.hookimpl(wrapper=True)
 def pytest_pyfunc_call(pyfuncitem: pytest.Function) -> Generator[None, object, object]:
-    if not _in_lane(pyfuncitem.path):
+    if not _in_lane(pyfuncitem.path) or pyfuncitem.name in SCANS:
         return (yield)
     result, outside = yield from _recorded()
     outside = sorted({*outside, *_at_import.get(pyfuncitem.path, [])})

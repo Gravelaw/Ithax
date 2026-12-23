@@ -17,6 +17,7 @@ change to one of those runs every job, which is right.
 module is imported and while it runs. The test fails when it opened a Markdown file of the
 repository that the list leaves out. Such a file is added to `light`, or to `FULL_RUN` in that
 module with the reason. `FULL_RUN` holds `tests/decisions_fixtures/`, which is a test's data.
+The one test that opens every tracked file, for merge conflict markers, is left out by name.
 
 Files other than Markdown are not judged. `docs/specs/` and `docs/design/` are in `light` and
 taken out again by `heavy` on purpose, so they pass.
