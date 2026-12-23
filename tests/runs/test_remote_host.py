@@ -338,9 +338,12 @@ def test_every_stop_ends_the_worker_and_leaves_no_process(tmp_path: Path, stop: 
     folder = tmp_path / "host"
     lease = "1" if stop == "silent input" else "600"
     deadline = "2" if stop == "deadline" else "600"
+    # A stop may come before the worker has started, which a loaded machine makes slow; the
+    # kill at the end of the grace has its own test.
+    grace = str(WORKER_START_S + CANCEL_GRACE_S)
     command = [sys.executable, "-m", "ithax.runs.remote_host", "run", str(folder)]
     helper = subprocess.Popen(
-        [*command, "--lease", lease, "--deadline", deadline],
+        [*command, "--lease", lease, "--deadline", deadline, "--grace", grace],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -356,7 +359,7 @@ def test_every_stop_ends_the_worker_and_leaves_no_process(tmp_path: Path, stop: 
             helper.stdin.close()
         elif stop.startswith("SIG"):
             helper.send_signal(getattr(signal, stop))
-        assert helper.wait(timeout=30) == EXIT_CANCELLED
+        assert helper.wait(timeout=30 + WORKER_START_S) == EXIT_CANCELLED
         errors = helper.stderr.read().decode()
     finally:
         helper.kill()

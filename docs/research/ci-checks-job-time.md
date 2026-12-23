@@ -176,3 +176,49 @@ benchmark run:
 `desktop` 397 s. The slowest shard ended 10m44s after `changes` did. `unit` failed on one test in
 that run (a heading missing from the decision record), having run all 5,232 tests; `coverage`
 was therefore skipped. This is one run, and the spread between runners above applies to it too.
+
+On `main`, #660's merge (run 51130743493, head e793607, success):
+
+| Job | 3.12 | 3.13 |
+|---|---|---|
+| unit | 212 s | 227 s |
+| service | 526 s | 349 s |
+| statistical | 369 s | 618 s |
+
+From the run's start to the end of `coverage` was 11m53s, under the 15 minutes #573 asks.
+
+## The remote target tests and `sir_agents` (#574; 2026-12-23)
+
+**Remote target tests.** Every process of the tests' stand-in host loaded every installed engine
+and the HiGHS solver before it did anything: `python -m ithax.runs.remote_host remove` took 2.3
+to 2.5 s with the test's `sitecustomize.py` and 0.6 s without. A run starts three or four such
+processes. Now an engine is loaded when it is asked for, and the start takes 0.3 to 0.5 s.
+
+The two versions side by side, `-n 2` each, on one WSL machine at a load of 9 to 11 on
+6 threads; the sum of the tests' own times from the JUnit files:
+
+| File | Before (e793607) | After |
+|---|---|---|
+| `test_remote_target.py` | 448 s | 181 s |
+| `test_remote_host.py` | 44 s | 48 s |
+
+Two shorter waits came after this measurement. With them, alone on the same machine at a load of
+8 to 10, `test_remote_target.py` took 102 s (`-n 3`), against the 120 s #574 asks. Its earlier
+figure of 363 s is from GitHub.
+
+**`sir_agents`.** Its 100 replications run in four processes of 25, split in the test by
+`first_replication`, as the adapter runs one scenario's replications in turn. A replication's
+streams depend on its number alone, and `test_the_parts_of_a_case_are_the_whole_run` compares
+the tables. It took 47 s at a load of 14, against 100 s alone in one process in the code review.
+
+**The agent engine's randoms as one array.** The engine has drawn each step's numbers in one
+call since #509, in the specified order. Measured on 1,000 agents and 2,000 steps (one seed, 14
+rounds in turn, processor time), with the same counts every time:
+
+| Draws | Best | Median |
+|---|---|---|
+| one array a step, read by element (as built) | 0.84 s | 0.87 s |
+| one draw at a time | 1.13 s | 1.18 s |
+| one array a step, read in lists of 2,000 | 0.86 s | 0.90 s |
+
+The array saves a quarter. Reading it in lists saves nothing, so the engine is unchanged.

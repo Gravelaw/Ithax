@@ -11,11 +11,19 @@ domain), judged by spec 5's pass rule for the case:
 - ``relative``: |estimate - known| <= ``tolerance`` * |known|;
 - ``three_se``: |estimate - known| <= ``tolerance`` standard errors of the mean across
   replications (spec 2's rule; the agent cases, #441).
+
+A case with many replications is run as ``PARTS`` experiments of consecutive replications,
+each in a process of its own (#574): a replication's streams depend on its number alone, so
+the pooled table is the one run's (``test_the_parts_of_a_case_are_the_whole_run``).
 """
 
 import json
 import math
 import statistics
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import replace
+from itertools import pairwise
+from multiprocessing import get_context
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +37,8 @@ from ithax.runs.manager import run_experiment
 ROOT = Path(__file__).resolve().parents[2]
 SPEC_5 = ROOT / "benchmarks" / "spec_5"
 CASES = sorted(path.parent.name for path in SPEC_5.glob("*/model.json"))
+#: The processes a case with at least this many replications is split over.
+PARTS = 4
 ROW_KEYS = {"metric", "value", "method", "tolerance", "source", "milestone"}
 
 
@@ -73,6 +83,71 @@ def test_the_pass_rules() -> None:
         passes("sig_figs_4", 1.0, 1.0, 1.0)
 
 
+def check_means(metrics: dict[str, Any], rows: list[dict[str, Any]]) -> None:
+    """The summary has every metric of the ``replications`` rows, no other, and their means."""
+    values: dict[str, list[float]] = {}
+    for row in rows:
+        values.setdefault(row["metric"], []).append(row["value"])
+    assert values and set(metrics) == set(values)
+    for metric, each in values.items():
+        assert metrics[metric]["mean"] == pytest.approx(statistics.fmean(each), rel=1e-12), metric
+
+
+def test_a_summary_without_a_metric_of_the_table_fails() -> None:
+    """P2-2 of the review of PR #669: a metric the summary left out was not noticed."""
+    rows = [{"metric": name, "value": value} for name in ("a", "b") for value in (1.0, 3.0)]
+    check_means({"a": {"mean": 2.0}, "b": {"mean": 2.0}}, rows)
+    for wrong in ({}, {"a": {"mean": 2.0}}, {"a": {"mean": 2.0}, "b": {"mean": 2.1}}):
+        with pytest.raises(AssertionError):
+            check_means(wrong, rows)
+
+
+def run_part(
+    document: dict[str, Any], first: int | None, count: int | None, folder: Path
+) -> list[dict[str, Any]]:
+    """Run ``base``, all of it or ``count`` replications from number ``first``, and return
+    its ``replications`` rows, once its summary's means are found to be theirs."""
+    result = load_document(document)
+    assert result.model is not None and not result.errors, [i.as_dict() for i in result.issues]
+    model = result.model
+    if first is not None and count is not None:
+        [base] = model.experiments
+        part = replace(base, first_replication=first, replications=count)
+        model = replace(model, experiments=(part,))
+    adapter = select_adapter(model.domain, model.run.engine).adapter
+    assert adapter is not None
+    outcome = run_experiment(adapter, model, "base", folder)
+    assert outcome.state == "done" and outcome.summary is not None
+    assert outcome.results is not None
+    rows: list[dict[str, Any]] = outcome.results.tables["replications"].to_pylist()
+    check_means(outcome.summary["scenarios"]["default"]["metrics"], rows)
+    return rows
+
+
+def run_case(document: dict[str, Any], folder: Path) -> list[dict[str, Any]]:
+    """The case's ``replications`` rows, run in ``PARTS`` processes when it has enough."""
+    [base] = document["experiments"]
+    count = base.get("replications", 1)
+    if count < PARTS:
+        return run_part(document, None, None, folder)
+    bounds = [count * part // PARTS for part in range(PARTS + 1)]
+    with ProcessPoolExecutor(PARTS, mp_context=get_context("spawn")) as pool:
+        parts = [
+            pool.submit(run_part, document, first, end - first, folder / str(first))
+            for first, end in pairwise(bounds)
+        ]
+        return [row for part in parts for row in part.result()]
+
+
+@pytest.mark.benchmark
+def test_the_parts_of_a_case_are_the_whole_run(tmp_path: Path) -> None:
+    document, _ = read_case("sir_agents")
+    document["experiments"][0].update(length="5 d", replications=5)
+    whole = run_part(document, None, None, tmp_path / "whole")
+    assert {row["replication"] for row in whole} == set(range(5))
+    assert run_case(document, tmp_path / "parts") == whole
+
+
 @pytest.mark.benchmark
 @pytest.mark.parametrize("case", CASES)
 def test_spec_5_benchmark(
@@ -83,19 +158,12 @@ def test_spec_5_benchmark(
     last_closed, active = build_progress
     if not is_due(milestone, last_closed, active):
         pytest.skip(f"{case} is a {milestone} case; {last_closed} is the last closed")
-    result = load_document(document)
-    assert result.model is not None and not result.errors, [i.as_dict() for i in result.issues]
-    adapter = select_adapter(result.model.domain, result.model.run.engine).adapter
-    assert adapter is not None
-    outcome = run_experiment(adapter, result.model, "base", tmp_path)
-    assert outcome.state == "done" and outcome.summary is not None
-    metrics = outcome.summary["scenarios"]["default"]["metrics"]
-    assert outcome.results is not None
-    table = outcome.results.tables["replications"].to_pylist()
+    table = run_case(document, tmp_path)
     failed = []
     for row in rows:
-        estimate = metrics[row["metric"]]["mean"]
         each = [item["value"] for item in table if item["metric"] == row["metric"]]
+        assert each, row["metric"]
+        estimate = statistics.fmean(each)
         error = statistics.stdev(each) / math.sqrt(len(each)) if len(each) > 1 else 0.0
         if not (
             isinstance(estimate, float)

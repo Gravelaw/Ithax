@@ -5,6 +5,10 @@ the adapter's class with no arguments in its spawned worker process, so this mod
 be importable there: pytest puts ``tests/runs`` on ``sys.path``, and ``spawn`` passes
 ``sys.path`` to the child.
 
+It imports no engine: every process of a test's "host" imports this module, and a solver
+takes longer to import than the rest of the process to start (#574). An adapter built on an
+engine is in a module of its own (``highs_adapters.py``).
+
 Each method records where it ran: an instance keeps ``calls`` (method name and process id).
 The worker's instance is a different object than the test's, so ``run`` writes ``run.json``
 in its workdir too, and ``PidAdapter`` a file for each of ``translate`` and ``collect``.
@@ -26,9 +30,6 @@ from pathlib import Path
 import pyarrow as pa
 
 from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results, RunIssue
-from ithax.engines.optimize.adapter import HighsAdapter
-from ithax.engines.optimize.solver import solve
-from ithax.engines.optimize.translate import read_input
 from ithax.files import atomic_write
 from ithax.model.catalogue import PROCESS_TYPES
 from ithax.model.issues import Issue
@@ -278,20 +279,6 @@ class TermIgnoringAdapter(DummyAdapter):
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         on_progress(Progress(0.1, "Ignoring cancel and SIGTERM"))
         time.sleep(30)  # sleep: simulated work that hangs until stopped
-
-
-class IterationLimitedAdapter(HighsAdapter):
-    """The HiGHS adapter with a simplex iteration limit of 0 and presolve off, so that
-    HiGHS really ends with ``iterationLimit`` in the worker (AKS-108)."""
-
-    def run(
-        self,
-        workdir: Path,
-        on_progress: Callable[[Progress], None],
-        cancel: CancelToken,
-        workers: int,
-    ) -> None:
-        solve(read_input(workdir), options={"simplex_iteration_limit": 0, "presolve": "off"})
 
 
 SEARCH_INPUT = "search_input.json"
