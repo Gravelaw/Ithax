@@ -81,6 +81,24 @@ class Issue:
             hint=problem.hint,
         )
 
+    @classmethod
+    def from_found(cls, found: object) -> Issue | None:
+        """The issue ``found`` holds, an object read from outside this process as ``as_dict``
+        wrote it (a remote host's line, a manifest on disk), or ``None`` when it is not a
+        spec 1 issue object: never an exception (#568). ``severity`` follows from the code."""
+        keys = ("code", "component", "path", "message", "hint")
+        if not isinstance(found, dict) or any(key not in found for key in keys):
+            return None
+        code, component, path, message, hint = (found[key] for key in keys)
+        if not all(isinstance(text, str) for text in (code, path, message, hint)):
+            return None
+        if component is not None and not isinstance(component, str):
+            return None
+        try:
+            return cls(code=code, component=component, path=path, message=message, hint=hint)
+        except ValueError:  # not a spec 1 code, a pointer, or an empty message or hint
+            return None
+
     def as_dict(self) -> dict[str, str | None]:
         """The issue as the JSON object of spec 1, keys in spec order."""
         return {
