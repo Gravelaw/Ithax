@@ -47,6 +47,7 @@ __all__ = [
     "PATH_FLAVOUR",
     "PROBE_TIMEOUT_S",
     "SERVICE_FILE",
+    "SERVICE_LOCK",
     "STARTUP_WAIT_S",
     "ServiceInfo",
     "canonical",
@@ -168,6 +169,11 @@ def probe(info: ServiceInfo, timeout_s: float = PROBE_TIMEOUT_S) -> bool:
 
 #: Spec 3 "Local only".
 LOCAL_ADDRESS = "127.0.0.1"
+
+
+#: The lock a running service holds in its configuration folder (AKS-110); the launcher
+#: holds it for a moment while it rotates the service's log.
+SERVICE_LOCK = "service.lock"
 
 
 #: How long a second start waits for a service that is still starting: twice spec 3's
