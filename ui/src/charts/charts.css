@@ -1,0 +1,4 @@
+/* A chart's table: the row lit with its mark in the chart (`RowLight`). */
+.data-table tbody tr[data-lit] > * {
+  background: var(--color-hover);
+}

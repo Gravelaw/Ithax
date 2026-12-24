@@ -232,6 +232,50 @@ test("the three-machine line shows its bottleneck and not-enough-runs findings b
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
 });
 
+test("a chart's row and its table's light together, and long names are whole (issue 713)", async ({
+  page,
+  service,
+}) => {
+  const long = "robotic_welding_cell_north";
+  const model = JSON.parse(
+    JSON.stringify(example("examples", "three_machine_line.json")).replaceAll('"weld', `"${long}`),
+  ) as { experiments: Record<string, unknown>[] };
+  Object.assign(model.experiments[0] ?? {}, { length: "30 h", warmup: "1 h", replications: 3 });
+  await openProject(page, service, "Three-machine line", model);
+  await run(page);
+  await done(page);
+  await page.getByRole("button", { name: "See the results" }).click();
+  const figure = page.locator(".result-chart").first();
+  const chart = figure.getByRole("img", { name: /^Busy share by component/ });
+  // The name is on two level lines, inside the drawing.
+  const drawn = chart.locator("svg text", { hasText: /^(robotic_welding_cell_|north)$/ });
+  await expect(drawn).toHaveCount(2);
+  for (const line of await drawn.all()) {
+    expect(await line.getAttribute("transform")).not.toMatch(/rotate|matrix\((?!1 0 0 1)/);
+  }
+  const box = await chart.boundingBox();
+  const name = await drawn.first().boundingBox();
+  if (box === null || name === null) throw new Error("the chart is not shown");
+  expect(name.x).toBeGreaterThanOrEqual(box.x);
+
+  // The keyboard's way to the numbers: the table.
+  await figure.getByRole("button", { name: /^Show as table/ }).press("Enter");
+  const row = figure.getByRole("row", { name: new RegExp(long) });
+  await expect(row).toBeVisible();
+  await expect(row).not.toHaveAttribute("data-lit");
+  // Pointing at the chart's second row of three says it in words and lights the table's.
+  await chart.hover({ position: { x: box.width / 2, y: name.y + name.height - box.y } });
+  await expect(chart).toContainText(/robotic_welding_cell_north: busy [\d.]+%, likely [\d.]+% to/);
+  await expect(row).toHaveAttribute("data-lit", "true");
+  // And the other way: the row pointed at stays, the others fade.
+  const faded = chart.locator('svg path[fill-opacity^="0.10"]');
+  await row.hover();
+  await expect(faded).toHaveCount(2);
+  await page.getByRole("heading", { name: "Results", exact: true }).first().hover();
+  await expect(faded).toHaveCount(0);
+  await expect(row).not.toHaveAttribute("data-lit");
+});
+
 test("a fresh load mid-run finds the run and shows its progress until it is done", async ({
   page,
   service,

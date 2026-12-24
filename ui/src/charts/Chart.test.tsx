@@ -5,25 +5,41 @@
 import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { Component, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
+import type { InterfacePreferences } from "../api/types";
 import { SettingsProvider } from "../settings/SettingsContext";
 import { FakeService, SETTINGS } from "../test/fakes";
 import { designTokens } from "../theme/tokens";
-import { Chart, useChartColours, useSeriesColours } from "./Chart";
+import { Chart, useChartLook } from "./Chart";
 import { histogramData, histogramOption } from "./histogram";
-
-const colours = { bars: "#000000", curve: "#000000", text: "#000000", grid: "#000000" };
+import { RowLight } from "./RowLight";
 
 /** A histogram whose axis names `column`, so the drawing shows which option it holds. */
-function option(column: string) {
+function draw(column: string) {
   return histogramOption(
     histogramData(
       { values: 10, histogram: { edges: [0, 1, 2], counts: [6, 4] } },
       { dist: "exponential", mean: 1 },
     ),
     { column, unit: "min", curveName: "Fitted" },
-    colours,
   );
 }
+
+const light = new RowLight();
+
+/** The settings a chart reads its colours and motion from; motion off, so it draws at once. */
+function wrapped(preferences: Partial<InterfacePreferences>) {
+  const initial = { ...SETTINGS, interface: { ...SETTINGS.interface, ...preferences } };
+  return ({ children }: { children: ReactNode }) => (
+    <SettingsProvider
+      client={new FakeService().client()}
+      initial={initial}
+      root={document.createElement("div")}
+    >
+      {children}
+    </SettingsProvider>
+  );
+}
+const inSettings = { wrapper: wrapped({ motion: "off" }) };
 
 /** Shows that a child failed, and hands the error to `onCatch`. */
 class Boundary extends Component<
@@ -44,27 +60,36 @@ class Boundary extends Component<
 
 describe("the chart", () => {
   it("draws its option as an SVG image with a name, and goes with its screen", async () => {
-    const { rerender, unmount } = render(<Chart option={option("gap")} label="Histogram" />);
+    const { rerender, unmount } = render(
+      <Chart draw={draw("gap")} label="Histogram" light={light} />,
+      inSettings,
+    );
     // The image and its name are there at once; ECharts draws once it has loaded (issue 267).
     const image = screen.getByRole("img", { name: "Histogram" });
-    await waitFor(() => expect(image).toHaveTextContent("gap (minutes)"));
+    await waitFor(() => expect(image).toHaveTextContent("gap"));
     expect(image.querySelector("svg")).not.toBeNull();
-    rerender(<Chart option={option("wait")} label="Histogram" />);
-    expect(image).toHaveTextContent("wait (minutes)");
+    rerender(<Chart draw={draw("wait")} label="Histogram" light={light} />);
+    expect(image).toHaveTextContent("wait");
     unmount();
     expect(screen.queryByRole("img", { name: "Histogram" })).toBeNull();
   });
 
   it("draws the latest option given while ECharts loaded", async () => {
-    const { rerender } = render(<Chart option={option("gap")} label="Histogram" />);
-    rerender(<Chart option={option("wait")} label="Histogram" />);
+    const { rerender } = render(
+      <Chart draw={draw("gap")} label="Histogram" light={light} />,
+      inSettings,
+    );
+    rerender(<Chart draw={draw("wait")} label="Histogram" light={light} />);
     const image = screen.getByRole("img", { name: "Histogram" });
-    await waitFor(() => expect(image).toHaveTextContent("wait (minutes)"));
-    expect(image).not.toHaveTextContent("gap (minutes)");
+    await waitFor(() => expect(image).toHaveTextContent("wait"));
+    expect(image).not.toHaveTextContent("gap");
   });
 
   it("draws nothing for a chart gone before ECharts loaded", async () => {
-    const { unmount } = render(<Chart option={option("gap")} label="Histogram" />);
+    const { unmount } = render(
+      <Chart draw={draw("gap")} label="Histogram" light={light} />,
+      inSettings,
+    );
     const image = screen.getByRole("img", { name: "Histogram" });
     unmount();
     // The load finishes after the chart went: it is not drawn into the detached element.
@@ -82,42 +107,21 @@ describe("the chart", () => {
     const refused = { xAxis: {}, yAxis: {}, series: [{ type: "bar", xAxisIndex: 5, data: [1] }] };
     render(
       <Boundary onCatch={(error) => caught.push(error)}>
-        <Chart option={refused} label="Refused" />
+        <Chart draw={() => refused} label="Refused" light={light} />
       </Boundary>,
+      inSettings,
     );
     expect(await screen.findByText("The chart failed.")).toBeVisible();
     expect(String(caught[0])).toMatch(/xAxis "5" not found/);
   });
 
   it("uses the colour-blind safe series colours when that setting is on", () => {
-    const wrapper =
-      (safe: boolean) =>
-      ({ children }: { children: ReactNode }) => (
-        <SettingsProvider
-          client={new FakeService().client()}
-          initial={{ ...SETTINGS, interface: { ...SETTINGS.interface, colour_blind_charts: safe } }}
-          root={document.createElement("div")}
-        >
-          {children}
-        </SettingsProvider>
-      );
-    const light = designTokens.themes.light;
-    const standard = renderHook(() => useChartColours(), { wrapper: wrapper(false) }).result
-      .current;
-    expect(standard.bars).toBe(light["chart-1"]);
-    expect(standard.curve).toBe(light["chart-2"]);
-    const safe = renderHook(() => useChartColours(), { wrapper: wrapper(true) }).result.current;
-    expect(safe.bars).toBe(light["chart-cb-1"]);
-    expect(safe.curve).toBe(light["chart-cb-2"]);
-    const series = renderHook(() => useSeriesColours(), { wrapper: wrapper(false) }).result.current;
-    expect(series.series).toEqual(
-      ["chart-1", "chart-2", "chart-3", "chart-4"].map((name) => light[name]),
-    );
-    const safeSeries = renderHook(() => useSeriesColours(), { wrapper: wrapper(true) }).result
-      .current;
-    expect(safeSeries.series).toEqual(
-      ["chart-cb-1", "chart-cb-2", "chart-cb-3", "chart-cb-4"].map((name) => light[name]),
-    );
-    expect(safeSeries.text).toBe(light["text-muted"]);
+    const { light: tokens } = designTokens.themes;
+    const look = (colour_blind_charts: boolean) =>
+      renderHook(() => useChartLook(), { wrapper: wrapped({ colour_blind_charts }) }).result
+        .current;
+    expect(look(false).series).toEqual([1, 2, 3, 4].map((index) => tokens[`chart-${index}`]));
+    expect(look(true).series).toEqual([1, 2, 3, 4].map((index) => tokens[`chart-cb-${index}`]));
+    expect(look(true).muted).toBe(tokens["text-muted"]);
   });
 });

@@ -4,10 +4,12 @@
  */
 import { init } from "echarts/core";
 import { describe, expect, it } from "vitest";
+import chartsSource from "../results/charts.ts?raw";
 import { contrast } from "../test/contrast";
 import { LOOK } from "../test/look";
 import { designTokens } from "../theme/tokens";
 import { chartTheme } from "./draw";
+import histogramSource from "./histogram.ts?raw";
 import { type Part, withUnit } from "./theme";
 
 type Drawn = {
@@ -148,5 +150,18 @@ describe("rows of options", () => {
       expect.closeTo((centre(3) + centre(4)) / 2, -0.5),
     ]);
     chart.dispose();
+  });
+});
+
+describe("a chart's own code", () => {
+  it.each([
+    ["results/charts.ts", chartsSource],
+    ["charts/histogram.ts", histogramSource],
+  ])("sets no look of its own (%s)", (_file, source) => {
+    const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+    expect(code).not.toMatch(
+      /\b(color|colour|lineStyle|itemStyle|textStyle|axisLabel|axisLine|splitLine|animation\w*|fontSize|grid|tooltip)\s*:/,
+    );
+    expect(code).not.toMatch(/#[0-9a-f]{6}\b/i);
   });
 });

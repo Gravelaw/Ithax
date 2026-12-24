@@ -10,7 +10,8 @@
  */
 import type { FitBody } from "../api/types";
 import { own } from "../canvas/own";
-import { unitWords } from "../results/display";
+import { counted } from "../components/counts";
+import { type Draw, withUnit } from "./theme";
 
 /** A field of a fitted distribution as a number in the column's unit: `"2.0 min"` → 2. */
 export function fieldNumber(value: unknown): number {
@@ -163,79 +164,41 @@ export function fieldsText(distribution: Readonly<Record<string, unknown>>, exac
     .join(", ");
 }
 
-export interface ChartColours {
-  bars: string;
-  curve: string;
-  text: string;
-  grid: string;
-}
-
-/** The ECharts option of the histogram: bars of the column and the candidate's curve. */
+/** The histogram: a bar per bin of the column, and the candidate's curve over them. */
 export function histogramOption(
   data: HistogramData,
   axis: { column: string; unit: string | null; curveName: string },
-  colours: ChartColours,
-): Record<string, unknown> {
-  const label = { color: colours.text };
-  return {
-    animation: false,
-    grid: { left: 48, right: 16, top: 16, bottom: 44 },
-    xAxis: {
-      type: "value",
-      min: data.low,
-      max: data.high,
-      scale: true,
-      name: axis.unit === null ? axis.column : `${axis.column} (${unitWords(axis.unit)})`,
-      nameLocation: "middle",
-      nameGap: 28,
-      nameTextStyle: label,
-      axisLabel: label,
-      axisLine: { lineStyle: { color: colours.grid } },
-      splitLine: { show: false },
-    },
-    yAxis: {
-      type: "value",
-      name: "Count",
-      nameTextStyle: label,
-      axisLabel: label,
-      splitLine: { lineStyle: { color: colours.grid, opacity: 0.4 } },
-    },
-    series: [
-      {
-        type: "custom",
-        name: "Your data",
-        data: data.bins.map((bin) => [bin.from, bin.to, bin.count]),
-        encode: { x: [0, 1], y: 2 },
-        renderItem: (
-          _params: unknown,
-          api: { value: (dimension: number) => number; coord: (point: number[]) => number[] },
-        ) => {
-          let from = api.value(0);
-          let to = api.value(1);
-          // A bin of no width (a constant column) is a bar 2% of the axis wide, centred on it.
-          if (to <= from) {
-            const half = (data.high - data.low) * 0.01;
-            from -= half;
-            to = from + 2 * half;
-          }
-          const [left = 0, top = 0] = api.coord([from, api.value(2)]);
-          const [right = 0, bottom = 0] = api.coord([to, 0]);
-          return {
-            type: "rect",
-            shape: { x: left, y: top, width: Math.max(right - left - 1, 1), height: bottom - top },
-            style: { fill: colours.bars, opacity: 0.45, stroke: colours.bars, lineWidth: 1 },
-          };
-        },
+): Draw {
+  const unit = axis.unit ?? "";
+  const bars = data.bins.map((bin, row) => ({
+    value: [(bin.from + bin.to) / 2, bin.from, bin.to, bin.count],
+    row,
+  }));
+  return (theme) =>
+    theme.chart({
+      tip: (row) => {
+        const bin = data.bins[row];
+        if (bin === undefined) return null;
+        const place = withUnit(`${rounded(bin.from)} to ${rounded(bin.to)}`, unit);
+        const lines = [{ text: `Your data: ${counted(bin.count)} values` }];
+        if (bin.fitted !== null) {
+          lines.push({ text: `${axis.curveName}: ${bin.fitted.toFixed(1)}` });
+        }
+        return { title: place, lines };
       },
-      {
-        type: "line",
-        name: axis.curveName,
-        data: data.curve,
-        showSymbol: false,
-        connectNulls: false,
-        lineStyle: { color: colours.curve, width: 2.5 },
-        itemStyle: { color: colours.curve },
-      },
-    ],
-  };
+      xAxis: theme.along({
+        name: axis.column,
+        unit,
+        min: data.low,
+        max: data.high,
+        ends: false,
+        pointer: false,
+      }),
+      yAxis: theme.up({ name: "Values" }),
+      series: [
+        // A bin of no width (a constant column) is a bar 2% of the axis wide, centred on it.
+        theme.columns("Your data", bars, (data.high - data.low) * 0.02),
+        ...theme.curve(axis.curveName, data.curve),
+      ],
+    });
 }
