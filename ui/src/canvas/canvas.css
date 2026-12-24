@@ -1,7 +1,9 @@
 /*
  * The Canvas screen (docs/design/design-system.md "Spacing and layout", "Block styles",
  * "Port styles", "Line styles"; docs/design/wireframes/01-canvas.svg). Colours are token
- * variables only; React Flow's own variables are set from them.
+ * variables only; React Flow's own variables are set from them. React Flow's styles are in
+ * the cascade layer `xyflow`, so every rule here and in `global.css` wins over them, whatever
+ * its specificity.
  */
 
 .main.main-canvas {
@@ -20,7 +22,10 @@
   min-height: 0;
 }
 
-.canvas-screen.placing .react-flow__pane {
+/* React Flow sets the pane's cursor on an overlay, `::before`; a line drawn in the pane
+   takes the pane's own. */
+.canvas-screen.placing .react-flow__pane,
+.canvas-screen.placing .react-flow__pane::before {
   cursor: crosshair;
 }
 
@@ -343,7 +348,9 @@
   stroke-width: 3;
 }
 
-.react-flow__edge:focus-visible {
+/* The box around blocks selected together takes the focus by itself; its border shows it. */
+.react-flow__edge:focus-visible,
+.react-flow__nodesselection-rect:focus-visible {
   outline: none;
 }
 

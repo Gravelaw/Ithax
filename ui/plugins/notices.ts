@@ -11,7 +11,8 @@
  * embeds). It also copies the product's own
  * licence, the repository's `LICENSE` (GNU AGPL version 3), as `LICENSE.txt`, which the
  * first-start notice and Settings, About point to. The same packages, with their authors,
- * go to `third-party.json`, which Help, "Open source licences" lists (#89).
+ * go to `third-party.json`, which Help, "Open source licences" lists (#89). A package that
+ * is published without its licence file ships the text kept in `licences/` (`KEPT_LICENCES`).
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, sep } from "node:path";
@@ -73,6 +74,15 @@ export function packageAuthors(
   return copyrightHolder(text) ?? "not given";
 }
 
+/**
+ * Licence texts kept here for packages whose npm archive leaves the file out, by package name.
+ * `react-compiler-runtime` (which `@xyflow/react` 13 brings) names "the LICENSE file in the
+ * root directory" of the React repository in its source; the text is that file.
+ */
+const KEPT_LICENCES: ReadonlyMap<string, string> = new Map([
+  ["react-compiler-runtime", join(import.meta.dirname, "licences", "react-compiler-runtime.txt")],
+]);
+
 const LICENCE_FILE = /^(licen[cs]e|copying)(\.(md|txt))?$/i;
 const NOTICE_FILE = /^notice(\.(md|txt))?$/i;
 
@@ -98,10 +108,12 @@ export function readPackage(root: string): BundledPackage {
     maintainers?: Person[];
   };
   const file = readdirSync(root).find((name) => LICENCE_FILE.test(name));
-  if (file === undefined) {
+  const licence =
+    file !== undefined ? join(root, file) : (KEPT_LICENCES.get(manifest.name) ?? null);
+  if (licence === null) {
     throw new Error(`${manifest.name} has no licence file to ship with the interface`);
   }
-  const parts = [readFileSync(join(root, file), "utf8").trim()];
+  const parts = [readFileSync(licence, "utf8").trim()];
   const notice = readdirSync(root).find((name) => NOTICE_FILE.test(name));
   if (notice !== undefined) parts.push(readFileSync(join(root, notice), "utf8").trim());
   // The licences of embedded subcomponents that the licence points to (ECharts embeds d3

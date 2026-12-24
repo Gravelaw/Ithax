@@ -48,6 +48,20 @@ describe("the notices plugin", () => {
     expect(readPackage(bare).license).toBe("UNKNOWN");
   });
 
+  it("ships the kept licence of a package published without one (#704)", () => {
+    const root = mkdtempSync(join(tmpdir(), "notices-"));
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({ name: "react-compiler-runtime", version: "1.0.0", license: "MIT" }),
+    );
+    const found = readPackage(root);
+    expect(found.text).toContain("MIT License");
+    expect(found.authors).toBe("Meta Platforms, Inc. and affiliates.");
+    // A licence the package does ship wins over the kept one.
+    writeFileSync(join(root, "LICENSE"), "Its own\n");
+    expect(readPackage(root).text).toBe("Its own");
+  });
+
   it("ships a package's NOTICE file after its licence (Apache-2.0, section 4(d))", () => {
     const root = mkdtempSync(join(tmpdir(), "notices-"));
     writeFileSync(

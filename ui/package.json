@@ -23,7 +23,7 @@
     "@fontsource-variable/bricolage-grotesque": "5.3.2",
     "@fontsource-variable/jetbrains-mono": "5.3.1",
     "@phosphor-icons/react": "2.1.10",
-    "@xyflow/react": "12.12.1",
+    "@xyflow/react": "13.1.0",
     "echarts": "6.1.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"

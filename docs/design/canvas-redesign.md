@@ -132,7 +132,7 @@ What this gives us: the process canvas's port-to-port wiring carries over, with 
 
 What this gives us: these are structured editors with computed layout. Offering only valid actions (OpenFTA's greyed gates) is the same rule as offering only valid link targets. A table view beside the diagram is common, as Ithax already does for optimization.
 
-**Node editors in general.** `docs/research/spec-3-node-editor-patterns.md` (M9) still holds: render only what is visible, memoise nodes, a minimap, find, errors on the node and in a list. Two additions from React Flow 12, which the interface already uses (`@xyflow/react` 12.12.1):
+**Node editors in general.** `docs/research/spec-3-node-editor-patterns.md` (M9) still holds: render only what is visible, memoise nodes, a minimap, find, errors on the node and in a list. Two additions from React Flow 12, which the interface already uses (`@xyflow/react` 13.1.0 since 2026-12-24, #704):
 
 - A node with `parentId` is positioned inside its parent and can be held there (`extent: "parent"`). That is the population container, and later grouping.
 - Custom edge components can draw a pipe, a valve or a label, and an edge can attach to a node's outline without a handle. That is the flow pipe and the transition arrow.

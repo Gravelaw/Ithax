@@ -26,7 +26,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #544 M23: Stabilisation (fix-only)
       - Features (0 open, 1 closed)
         - [x] #285 M23: Spec 5 system dynamics, agents and chaining
-    - **M23h Hardening: bounds on outside input, and a faster gate** (open; 2 open, 58 closed issues)
+    - **M23h Hardening: bounds on outside input, and a faster gate** (closed; 0 open, 60 closed issues)
       - Chores (0 open, 21 closed)
         - [x] #565 Run an adapter's translate and collect in the run worker, not in the service
         - [x] #566 The review class "time and memory an input costs": a scaling test per loader, and the quadratic name check
@@ -49,8 +49,8 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #655 Bound how many decode workers run at once
         - [x] #658 A service start does not load scipy.stats or the engines (left from #571)
         - [x] #674 Upgrade the desktop shell's crates with published advisories, and align the package's Python pins with the lock
-      - Features (1 open, 2 closed)
-        - [ ] #552 M23h: Hardening: bounds on outside input, and a faster gate (parent)
+      - Features (0 open, 3 closed)
+        - [x] #552 M23h: Hardening: bounds on outside input, and a faster gate (parent)
         - [x] #561 Decode worker: every third-party decoder of an outside file runs in a bounded child process
         - [x] #638 Decode workers are ended when the service stops, on every platform
       - Fixes and bugs (0 open, 17 closed)
@@ -71,8 +71,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #725 A data file's reader raises RuntimeError when a thread cannot start
         - [x] #726 The E121 hint lists the allowed keys in an order that changes between processes
         - [x] #727 An indexed variable's long id is written once for each member: 322 MB from a 115 KB file
-      - Other (1 open, 17 closed)
-        - [ ] #748 M23h stabilisation: fixes only, then the close
+      - Other (0 open, 18 closed)
         - [x] #667 Fuzz: a property test failed
         - [x] #670 GET /v1/licences parses every package's metadata about seven times per request
         - [x] #698 A thread that cannot start leaves the remote host's worker running
@@ -88,6 +87,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #739 The estimated time scales a run's start with its replications: up to 18 times too long
         - [x] #742 Loading a table over an empty set raises instead of giving an issue
         - [x] #743 One installed package with broken metadata makes the licences listing raise
+        - [x] #748 M23h stabilisation: fixes only, then the close
         - [x] #749 The count line says how many runs go at a time on this machine, also for a remote run
         - [x] #751 The Canvas screen fails on a connection without a 'from' or 'to' in a hand-edited model file
       - Research (0 open, 1 closed)
@@ -244,7 +244,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
     - **M34 Planning: forecasting** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #628 M34: Forecasting: statistical forecasts on statsforecast
-  - **Backlog** (20 open issues with no milestone)
+  - **Backlog** (21 open issues with no milestone)
     - Chores (5 open, 0 closed)
       - [ ] #125 Hardware table after the engine work
       - [ ] #126 Three outside testers' time to a first result
@@ -266,6 +266,8 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - [ ] #616 Process constructs left by M19: an assign block, preemptive priority, per-class metrics
     - Fixes and bugs (1 open, 0 closed)
       - [ ] #617 The memory limit is not enforced on a remote run
+    - Other (1 open, 0 closed)
+      - [ ] #770 Decide if an adapter's collect should check the footer of its engine/ files
     - Research (2 open, 0 closed)
       - [ ] #121 Specs 6 and 7 research and agent council
       - [ ] #122 Structures engine trial: CalculiX and code_aster
