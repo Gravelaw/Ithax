@@ -267,7 +267,8 @@ def test_the_bundled_console_scripts_run_from_where_the_package_was_unpacked(
         [bin_dir / "uvicorn", "--version"], env=environment, capture_output=True, text=True
     )
     assert done.returncode == 0, done.stderr
-    assert "uvicorn 0.54.0" in done.stdout
+    recorded = json.loads((ROOT / "packaging" / "linux" / "licences.json").read_text("utf-8"))
+    assert f"uvicorn {recorded['distributions']['uvicorn']['version']} " in done.stdout
     record = next(
         (folder / "python" / "lib" / "python3.13" / "site-packages").glob("ithax-*/RECORD")
     )

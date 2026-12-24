@@ -131,9 +131,10 @@ def test_an_unrecorded_or_changed_distribution_is_a_problem() -> None:
     installed["numpy"] = "9.9"
     installed["leftpad"] = "1.0"
     del installed["simpy"]
+    recorded = document["distributions"]["numpy"]["version"]
     assert build.check_licences(installed, document) == [
         "leftpad 1.0 is installed but not in licences.json",
-        "numpy is installed at 9.9; licences.json records 2.5.4",
+        f"numpy is installed at 9.9; licences.json records {recorded}",
         "simpy is in licences.json but not installed",
     ]
 

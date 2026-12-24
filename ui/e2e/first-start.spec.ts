@@ -3,6 +3,7 @@
  * the first-start notice shown once and remembered through `/v1/settings` (AKS-119).
  */
 import AxeBuilder from "@axe-core/playwright";
+import interfacePackage from "../package.json" with { type: "json" };
 import { expect, test } from "./fixtures";
 
 const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
@@ -55,8 +56,12 @@ test("the interface's files carry a policy that keeps the page to the service", 
   expect(policy).toContain("default-src 'self'");
   expect(policy).toContain(`connect-src 'self' ws://127.0.0.1:`);
   const notices = await (await fetch(`${service.origin}/v1/ui/THIRD-PARTY-NOTICES.txt`)).text();
-  for (const font of ["bricolage-grotesque", "atkinson-hyperlegible-next", "jetbrains-mono"]) {
-    expect(notices).toContain(`@fontsource-variable/${font} 5.3.0\nLicence: OFL-1.1`);
+  for (const font of [
+    "@fontsource-variable/bricolage-grotesque",
+    "@fontsource-variable/atkinson-hyperlegible-next",
+    "@fontsource-variable/jetbrains-mono",
+  ] as const) {
+    expect(notices).toContain(`${font} ${interfacePackage.dependencies[font]}\nLicence: OFL-1.1`);
   }
   expect(await (await fetch(`${service.origin}/v1/ui/LICENSE.txt`)).text()).toContain(
     "GNU AFFERO GENERAL PUBLIC LICENSE",
