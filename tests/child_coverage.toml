@@ -1,0 +1,9 @@
+# The coverage settings of the processes tests/child_coverage.py has measured. The first two are
+# pyproject.toml's, or the data could not be combined. "parallel" gives each process a data file
+# of its own; in pyproject.toml it would also make every report combine, and delete, the files
+# the shards left.
+[tool.coverage.run]
+branch = true
+relative_files = true
+source = ["ithax"]
+parallel = true

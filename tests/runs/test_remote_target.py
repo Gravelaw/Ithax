@@ -17,7 +17,14 @@ from typing import Any
 
 import dummy_adapters
 import pytest
-from dummy_adapters import STEP_RECORD, DummyAdapter, IssueAdapter, PidAdapter, SlowAdapter
+from dummy_adapters import (
+    STEP_RECORD,
+    CollectFailingAdapter,
+    DummyAdapter,
+    IssueAdapter,
+    PidAdapter,
+    SlowAdapter,
+)
 from test_local_target import cancel_at, coffee_shop, file_bytes, log_text, wait_for
 
 import ithax
@@ -222,6 +229,7 @@ def test_a_remote_run_records_how_many_replications_the_host_runs_at_once(tmp_pa
 # --- runs ----------------------------------------------------------------------------------
 
 
+@pytest.mark.measures_children
 def test_a_run_goes_to_the_host_and_its_results_come_back(tmp_path: Path) -> None:
     run = remote_target(tmp_path, PidAdapter()).create(remote_document(), "base")
     assert isinstance(run, RemoteRun)
@@ -240,6 +248,17 @@ def test_a_run_goes_to_the_host_and_its_results_come_back(tmp_path: Path) -> Non
     assert "remote results received" in log
     assert list((tmp_path / "host").iterdir()) == [tmp_path / "host" / run.run_id]
     assert list((tmp_path / "host" / run.run_id).iterdir()) == []
+
+
+@pytest.mark.measures_children
+def test_a_collect_that_fails_after_the_host_s_run_is_e190(tmp_path: Path) -> None:
+    run = remote_target(tmp_path, CollectFailingAdapter()).create(remote_document(), "base")
+    assert run.execute() == "failed"
+    error = manifest(run)["error"]
+    assert error["code"] == "E190" and "collect detail 42" not in error["message"]
+    log = log_text(run)
+    assert "collect raised" in log and "collect detail 42" in log
+    assert not (run.folder / "summary.json").exists()
 
 
 def test_the_request_can_choose_remote_for_a_local_file(tmp_path: Path) -> None:

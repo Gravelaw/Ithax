@@ -6,7 +6,8 @@
 #   bash scripts/check.sh shard <name> [--cov] one part of the suite: unit, service or statistical;
 #                                              --cov measures coverage into .coverage.<name>
 #   bash scripts/check.sh coverage             combines the shards' .coverage.* files, gates at 99%
-#                                              and reports coverage by package
+#                                              (not rounded: precision in pyproject.toml) and
+#                                              reports coverage by package
 # The shards together are the suite once: service is SERVICE_FOLDERS, unit is every other folder,
 # and statistical is the benchmark and template tests of every folder (tests/test_hooks.py).
 # With ITHAX_BENCHMARKS_VERIFIED=1, statistical leaves out the benchmarks (CI sets it on a pull

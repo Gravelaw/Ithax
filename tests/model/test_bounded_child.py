@@ -223,6 +223,25 @@ def test_a_thread_that_cannot_start_is_child_failed_and_leaves_no_child(
     assert not bounded_child._running
 
 
+def test_a_read_that_is_interrupted_leaves_no_child(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Whatever ends the wait, not only a failure of the child, ends the child, closes its
+    pipes (an open one is a ``ResourceWarning``) and gives its turn to the next."""
+    children: list[subprocess.Popen[bytes]] = []
+
+    def interrupted(child: subprocess.Popen[bytes], *_: object) -> bytes:
+        children.append(child)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(bounded_child, "_answer", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        run_child("ithax.model.data_child", [], b"", LIMITS)
+    [child] = children
+    assert child.returncode == -signal.SIGKILL
+    assert child.stdin and child.stdout and child.stderr
+    assert child.stdin.closed and child.stdout.closed and child.stderr.closed
+    assert not bounded_child._running
+
+
 def test_the_child_limits_its_own_processor_time() -> None:
     # Review r539d: a child whose parent is killed must not run on unbounded.
     busy = (

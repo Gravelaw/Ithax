@@ -94,6 +94,7 @@ markers = [
     "perf: performance measurement",
     "remote: needs an SSH host",
     "changes_signals: changes process-wide signal state on purpose (tests/signal_guard.py restores it)",
+    "measures_children: under --cov, the Python processes the test starts are measured too (tests/child_coverage.py)",
     "cluster: needs a Slurm queue",
     "desktop: drives the built desktop shell through tauri-driver",
     "package: installs the built Linux package in a clean container (after scripts/package_linux.py)",
@@ -219,6 +220,10 @@ branch = true
 relative_files = true
 
 [tool.coverage.report]
+# coverage rounds the total to this many decimals before it compares it with the gate: at 0,
+# its default, 98.57% passed a gate of 99% (#748). At 3 the rounding is less than one line
+# or branch of 100,000 (tests/test_hooks.py).
+precision = 3
 # `python -m ithax.runs.worker` runs its guarded line only as a script; main() itself is
 # tested in process, and the module is run as a real subprocess (tests/runs/test_worker.py).
 exclude_also = ['if __name__ == "__main__":']

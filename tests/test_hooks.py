@@ -11,6 +11,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
+from coverage import Coverage, CoverageData
 
 ROOT = Path(__file__).resolve().parent.parent
 HOOK = ROOT / "scripts" / "hooks" / "format_edited.py"
@@ -171,6 +172,75 @@ def test_check_sh_without_a_stage_runs_everything() -> None:
     assert "scripts/fast.sh --lint" in printed and "lint_imports_command" in printed
     assert "--cov-fail-under=99" in " ".join(pytest_line(printed))
     assert "coverage_packages.py" in printed
+
+
+def report_command(printed: str) -> list[str]:
+    """The arguments of the ``coverage report`` among the commands of ``printed``."""
+    (line,) = [line for line in printed.splitlines() if " -m coverage report " in line]
+    return shlex.split(line)[3:]
+
+
+@pytest.mark.parametrize(("missed", "status"), [(300, 0), (301, 2)])
+def test_the_gate_takes_no_total_under_99_percent(tmp_path: Path, missed: int, status: int) -> None:
+    """#748: 98.57% passed, rounded to 99. Here 300 of 30,000 lines missed are 99% and one
+    more is not, though 98.997% is 99.00% to two decimals. CI's job runs the same stage."""
+    module = tmp_path / "module.py"
+    module.write_text("x = 1\n" * 30_000, "utf-8")
+    data = CoverageData(str(tmp_path / ".coverage"))
+    data.add_lines({module.name: range(1, 30_001 - missed)})
+    data.write()
+    data.close()
+    command = [*report_command(check_dry("coverage")), f"--rcfile={ROOT / 'pyproject.toml'}"]
+    done = subprocess.run(
+        [sys.executable, "-m", "coverage", *command],
+        cwd=tmp_path,
+        env={**os.environ, "COVERAGE_FILE": str(tmp_path / ".coverage")},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == status, done.stdout + done.stderr
+
+
+def test_every_gate_reads_the_decimals_of_pyproject() -> None:
+    """pytest-cov, in the run without a stage, takes ``precision`` from there as coverage does,
+    unless an option gives another."""
+    assert Coverage(config_file=str(ROOT / "pyproject.toml")).get_option("report:precision") == 3
+    assert "--cov-precision" not in CHECK.read_text("utf-8")
+    assert "--precision" not in CHECK.read_text("utf-8")
+    checks = (ROOT / ".github" / "workflows" / "checks.yml").read_text("utf-8")
+    assert "run: bash scripts/check.sh coverage\n" in checks and "fail-under" not in checks
+
+
+@pytest.mark.parametrize("mark", ["@pytest.mark.measures_children", ""], ids=["marked", "not"])
+def test_the_children_of_a_marked_test_are_measured(tmp_path: Path, mark: str) -> None:
+    """``tests/child_coverage.py`` (#748): a line only a child runs counts as covered."""
+    (tmp_path / "test_it.py").write_text(
+        "import subprocess, sys, pytest\n"
+        f"{mark}\n"
+        "def test_a(tmp_path):\n"
+        "    code = 'import ithax.runs.exit_codes'\n"
+        "    subprocess.run([sys.executable, '-I', '-c', code], cwd=tmp_path, check=True)\n",
+        "utf-8",
+    )
+    data_file = tmp_path / ".coverage"
+    options = ["-p", "child_coverage", "-p", "no:cacheprovider", "-o", "markers=measures_children"]
+    options += ["--cov=ithax", "--cov-report=", f"--cov-config={ROOT / 'pyproject.toml'}"]
+    done = subprocess.run(
+        [sys.executable, "-m", "pytest", *options, "test_it.py"],
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": str(ROOT / "tests"), "COVERAGE_FILE": ".coverage"},
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    data = CoverageData(str(data_file))
+    data.read()
+    measured = [name for name in data.measured_files() if data.lines(name)]
+    data.close()
+    assert any(name.endswith("exit_codes.py") for name in measured) == bool(mark), measured
 
 
 def test_an_unknown_stage_fails() -> None:
