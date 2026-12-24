@@ -351,6 +351,23 @@ def test_the_benchmark_key_hashes_every_input_of_the_benchmarks() -> None:
     assert hashed("scripts/check.sh", patterns)
 
 
+def test_a_benchmark_is_skipped_only_for_the_exact_key_of_a_pass_on_main() -> None:
+    """Any doubt runs the benchmarks (#574): another Python or runner system, a change to this
+    workflow, a cache that is missing or matches in part; only a push records a pass."""
+    text = CHECKS.read_text("utf-8")
+    assert hashed(".github/workflows/checks.yml", benchmark_key())
+    (key,) = re.findall(r"BENCHMARK_KEY=(.*?)\$\{\{ hashFiles", text)
+    assert "$ImageOS" in key and "steps.python.outputs.python-version" in key
+    step = text.split("- name: Look for a pass of these benchmarks on main\n", 1)[1]
+    look = step.split("\n      - ", 1)[0]
+    assert "github.event_name == 'pull_request'" in look and "restore-keys" not in look
+    assert "ITHAX_BENCHMARKS_VERIFIED: ${{ steps.verified.outputs.cache-hit == 'true' " in text
+    saves = [part.split("\n      - ", 1)[0] for part in text.split("- name: ")[1:]]
+    recording = [part for part in saves if part.startswith(("Record the pass", "Save the record"))]
+    assert len(recording) == 2
+    assert all("&& github.event_name == 'push'" in part for part in recording)
+
+
 def test_unhashed_inputs_finds_a_package_a_helper_and_a_folder(tmp_path: Path) -> None:
     files = {
         "src/ithax/findings/__init__.py": "",

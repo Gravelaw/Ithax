@@ -77,7 +77,9 @@ shard() {
         measure=(--cov=ithax --cov-report=)
     fi
     echo "== tests, shard $name (pytest)"
-    run "$python" -m pytest -n auto "${measure[@]}" "${selection[@]}"
+    # Every part of a test that takes a second or more, so a run's log says what it cost (#574).
+    run "$python" -m pytest -n auto --durations=0 --durations-min=1.0 \
+        "${measure[@]}" "${selection[@]}"
 }
 
 by_package() {

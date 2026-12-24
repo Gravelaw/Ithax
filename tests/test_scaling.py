@@ -459,14 +459,7 @@ REFUSED = {
     ("template.json", "unknown keys"),
 }
 #: The cases known to fail, with what each waits for; strict, so that its fix takes it out.
-WAITING = {
-    ("edits", "rename_component"): "each rename walks every reference of the model; #717",
-    ("edits", "remove_parameter"): "each removal walks every reference of the model; #717",
-    ("edits", "refused by the schema"): "the edit to blame is found by a schema pass of the "
-    "whole model after each edit; #717",
-    ("edits", "remove_experiment, then set_path"): "a path that names an experiment by its "
-    "position first takes the removed ones out of the list; #717",
-}
+WAITING: dict[tuple[str, str], str] = {}
 
 
 def _case(kind: str, what: str, *values: str) -> Any:
@@ -510,8 +503,15 @@ def _edited(count: int) -> Any:
     """A model with ``count`` of each thing an edit names."""
     model = json.loads(_servers(count))
     model["parameters"] |= {
-        f"p{n}": {"type": "number", "value": 1.0, "min": 0.0} for n in range(count)
+        f"{letter}{n}": {"type": "number", "value": 1.0, "min": 0.0}
+        for n in range(count)
+        for letter in "pq"
     }
+    shifts = [{"start": "0 h", "end": "8 h", "capacity": {"$param": f"q{n}"}} for n in range(count)]
+    model["components"].append(
+        {"id": "rota", "type": "schedule", "params": {"target": "till", "shifts": shifts}}
+    )
+    model["objectives"] = _numbered({"metric": "exit.count", "sense": "minimize"}, count, "g")
     experiments = _numbered(model["experiments"][0], count, "e")
     model["experiments"] += [{**item, "search": _search(1)} for item in experiments]
     model["experiments"][0]["scenarios"] = _numbered({"set": {"tills": 2}}, count, "s")
@@ -569,9 +569,24 @@ EDITS: dict[str, Callable[[int], list[dict[str, Any]]]] = {
         {"edit": "remove_experiment", "id": f"e{n}"},
         {"edit": "set_path", "path": "/experiments/0/search", "value": _search(n + 1)},
     ],
+    "rename_component, then connect and measure it": lambda n: [
+        {"edit": "rename_component", "id": f"x{n}", "new_id": f"y{n}"},
+        {"edit": "connect", "from": "till.out", "to": f"y{n}.in"},
+        {"edit": "set_path", "path": f"/objectives/{n}/metric", "value": f"y{n}.throughput"},
+    ],
+    "use a parameter, then remove it": lambda n: [
+        {"edit": "set_setting", "id": f"x{n}", "path": "/capacity", "value": {"$param": f"p{n}"}},
+        {"edit": "set_setting", "id": f"x{n}", "path": "/capacity", "value": 1},
+        {"edit": "remove_parameter", "id": f"p{n}"},
+    ],
+    "replace a use in one list, then remove_parameter": lambda n: [
+        {"edit": "set_setting", "id": "rota", "path": f"/shifts/{n}/capacity", "value": 1},
+        {"edit": "remove_parameter", "id": f"q{n}"},
+    ],
+    "set_path into one search": lambda n: [
+        {"edit": "set_path", "path": "/experiments/1/search/variables/-", "value": f"p{n}"}
+    ],
 }
-#: Whose result the schema refuses, so that the edit to blame is looked for.
-REFUSED_EDITS = "refused by the schema"
 
 
 def test_every_kind_of_edit_has_a_scaling_case() -> None:
@@ -580,14 +595,12 @@ def test_every_kind_of_edit_has_a_scaling_case() -> None:
         assert [edit["edit"] for edit in EDITS[kind](0)] == [kind]
 
 
-def edits_square_part(name: str) -> float:
+def edits_square_part(name: str, refused: bool) -> float:
+    """``refused``: the schema refuses the batch's result, so the edit to blame is looked for."""
     types = installed_types("process")
-    refused = name == REFUSED_EDITS
 
     def given(count: int) -> Any:
-        edits = [
-            edit for n in reversed(range(count)) for edit in EDITS["set_ui" if refused else name](n)
-        ]
+        edits = [edit for n in reversed(range(count)) for edit in EDITS[name](n)]
         if refused:
             edits.append({"edit": "set_path", "path": "/meta/name", "value": 1})
         return json.loads(json.dumps([_edited(count), edits]))
@@ -601,11 +614,12 @@ def edits_square_part(name: str) -> float:
 
 
 @pytest.mark.usefixtures("counted_texts")
-@pytest.mark.parametrize("name", [_case("edits", name, name) for name in (*EDITS, REFUSED_EDITS)])
-def test_the_work_to_apply_edits_grows_as_their_number(name: str) -> None:
+@pytest.mark.parametrize("refused", [False, True], ids=["applied", "refused by the schema"])
+@pytest.mark.parametrize("name", [_case("edits", name, name) for name in EDITS])
+def test_the_work_to_apply_edits_grows_as_their_number(name: str, refused: bool) -> None:
     """Each batch is of as many edits as the model it changes has things to name, the last
     named first: a walk to the first is short."""
-    found = edits_square_part(name)
+    found = edits_square_part(name, refused)
     assert found <= MOST_A_PAIR, f"{found:.2f} turns for each pair of {name} edits"
 
 

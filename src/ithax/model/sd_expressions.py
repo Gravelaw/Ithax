@@ -67,8 +67,8 @@ FUNCTIONS: Mapping[str, int] = {
 RESERVED: tuple[str, ...] = ("time", *FUNCTIONS)
 COMPARISONS: tuple[str, ...] = ("<=", ">=", "==", "!=", "<", ">")
 #: The deepest nesting of parentheses, calls, unary minus and powers a text may have: PySD
-#: parses each at this depth with room to spare when nested bare (fourth review of PR #486:
-#: PySD 3.14.3 raised RecursionError from 40 nested calls or powers, and from 48 unary
+#: parses each at this depth with room to spare when nested bare (fourth review of PR #486;
+#: measured again with PySD 3.15.0, #706: it takes 36 nested calls, 37 powers and 42 unary
 #: minuses); operators at each level can reach E411 from about 20 levels (spec 5, E411).
 MAX_DEPTH = 32
 

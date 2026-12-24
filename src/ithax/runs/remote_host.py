@@ -54,15 +54,16 @@ import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, BinaryIO, TextIO
+from typing import TYPE_CHECKING, Any, BinaryIO, TextIO
 
 import ithax
-from ithax.engines.adapter import EngineAdapter
-from ithax.engines.registry import installed_adapters
 from ithax.files import remove_tree
+from ithax.runs.exit_codes import CANCEL_FILE, EXIT_DONE, EXIT_ERROR, EXIT_USAGE
 from ithax.runs.groups import end_group
-from ithax.runs.worker import CANCEL_FILE, EXIT_DONE, EXIT_ERROR, EXIT_USAGE
 from ithax.strict_json import json_text, real_in, whole_in
+
+if TYPE_CHECKING:
+    from ithax.engines.adapter import EngineAdapter
 
 __all__ = [
     "ARCHIVE_LIMIT",
@@ -168,6 +169,10 @@ _LENGTH_DIGITS = 12
 
 def check_line(adapters: Mapping[str, EngineAdapter] | None = None) -> str:
     """The ``check`` command's line: this host's Ithax version, engines and cores."""
+    # Only here: run, send and remove need no engine, and loading the model layer was most of
+    # their start, against a removal's 5 s (#574).
+    from ithax.engines.registry import installed_adapters
+
     found = installed_adapters() if adapters is None else adapters
     report = {
         "product_version": ithax.__version__,

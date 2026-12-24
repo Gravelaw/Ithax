@@ -8,16 +8,15 @@ Registered in ``pyproject.toml`` as entry point ``pysd`` in group ``ithax.engine
   scenario's parameter values written in, and ``input.json`` with the run's times.
 - ``run`` has PySD translate each file (PySD writes its Python beside it, inside
   ``workdir``) and run it with ``run(time_step=..., saveper=...)``. The step is never
-  passed through ``params``, which PySD 3.14.3 ignored in the trial (spec 5). The run is
+  passed through ``params``, which PySD 3.15.0 ignores (spec 5). The run is
   taken in chunks of at most ``CHUNK_STEPS`` steps, continued with
   ``initial_condition="current"``, so ``cancel`` is checked between chunks; the trial gave
   results equal to an unbroken run, bit for bit. Then it writes the ``replications`` and
   ``timeseries`` tables (``ithax.engines.stepped``); nothing when cancelled.
 - ``collect`` reads both tables, with the method for the label: "Euler, step 1/64 d".
 
-PySD 3.14.3 raises a chardet ``DeprecationWarning`` on import and a pandas
-``set_index(inplace=...)`` deprecation on each run; ``_known_warnings`` filters exactly
-these two, by message and module (spec 5, #278).
+PySD 3.15.0 raises a chardet ``DeprecationWarning`` on import; ``_known_warnings`` filters
+exactly this one, by message and module (spec 5, #278, #706).
 """
 
 from __future__ import annotations
@@ -67,11 +66,8 @@ TIMESERIES_FILE = Path("output") / "timeseries.parquet"
 #: The most steps PySD takes between two checks of ``cancel``: about 0.5 s in the trial,
 #: where 150,000 steps of four flows took 1.7 s.
 CHUNK_STEPS = 40_000
-#: The two warnings PySD 3.14.3 raises (spec 5 "System dynamics"): message, module.
-KNOWN_WARNINGS = (
-    ("chardet.universaldetector is deprecated", "pysd.py_backend.utils"),
-    ("The inplace keyword in DataFrame.set_index is deprecated", "pysd.py_backend.output"),
-)
+#: The one warning PySD 3.15.0 raises (spec 5 "System dynamics"): message, module.
+KNOWN_WARNINGS = (("chardet.universaldetector is deprecated", "pysd.py_backend.utils"),)
 
 
 @contextmanager
@@ -367,7 +363,7 @@ def too_deep_issue(scenario: str, name: str | None, engine_input: Mapping[str, A
         message=(
             f"The run of scenario {scenario!r} could not start: {where} is nested too deeply "
             "or is too long for the engine, PySD, or for Python (approximately, with PySD "
-            "3.14.3: products of sums nested about 20 levels, a chain of about 480 "
+            "3.15.0: products of sums nested about 20 levels, a chain of about 480 "
             "components that each need the next, or a sum of about 9,900 terms; the limits "
             "move with the Python version)."
         ),

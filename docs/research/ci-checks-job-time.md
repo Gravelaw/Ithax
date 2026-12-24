@@ -222,3 +222,52 @@ rounds in turn, processor time), with the same counts every time:
 | one array a step, read in lists of 2,000 | 0.86 s | 0.90 s |
 
 The array saves a quarter. Reading it in lists saves nothing, so the engine is unchanged.
+
+## What each part costs now (#574; 2026-12-24)
+
+**`main`.** Job times of three pushes to `main` (completed less started, from the Actions API):
+
+| Job | d183219, run 51533562211 | 3f868b2, run 51521869421 | 8594623, run 51506574883 |
+|---|---|---|---|
+| unit 3.12 / 3.13 | 178 / 264 s | 245 / 412 s | 252 / 408 s |
+| service 3.12 / 3.13 | 476 / 380 s | 518 / 441 s | 358 / 360 s |
+| statistical 3.12 / 3.13 | 433 / 594 s | 437 / 343 s | 427 / 347 s |
+
+Every push ran all 85 statistical tests.
+
+**The skip on a pull request works.** Of the 12 most recent `checks` runs on pull requests with
+a statistical shard that finished, two hit the cache (51528937919 and 51526640744): "24 passed" in 101 to 174 s, jobs of 122 to 192 s. The other ten found
+no pass with their key and ran "85 passed" in 319 to 641 s.
+
+The files a statistical run opens in the repository were recorded with an audit hook in every
+Python process (container, `-n 2`, "85 passed in 455.88s"). Beyond what collecting the tests
+opens, it read no data file that the key leaves out. The key itself had three gaps, closed now: the
+runner's system, the patch version of Python and `checks.yml`, which sets how the shard runs.
+
+**`sir_agents`.** In the container: 49.96 s in its four processes, 86.6 s in one, at a load of
+3 to 4 on 4 cores shared with other work. In the suite on GitHub, where its four processes share
+4 cores with the other tests, 144.78 s on 3.12 and 116.99 s on 3.13 (run 51553352504, head
+072ebea), against 164 s in the suite before.
+
+**Remote target tests.** `test_remote_target.py` has 96 items now against 49 when #574 was
+written (#686, #721 and #730 added tests of its new parts). In the same GitHub run its parts of
+1 s or more added up to 303 s on 3.12 and 231 s on 3.13, of which 186 s and 144 s in the
+functions that stood on 2026-12-17. The checked host and the short grace periods #574 asks for
+came with #660; what was left was the start of the host's Python processes. `run`, `send` and
+`remove` each loaded the model layer and the engines' interface, which only `check` uses. They no
+longer do (`ithax.runs.exit_codes`), here and on a real host:
+
+| In the container | Before | After |
+|---|---|---|
+| importing `ithax.runs.remote_host` | 0.365 s | 0.052 s |
+| one run through the stand-in `ssh` | 2.92 to 3.16 s | 2.06 to 2.15 s |
+| `test_remote_target.py`, `-n 2`, all 96 items | 225 s | 186 s |
+| the 63 items of the 2026-12-17 functions | 147 s | 124 s |
+
+#574's 120 s was set for the file's 49 items; at 96 the file is still over it.
+
+**The agent engine's randoms** are one array a step already ("as one array", above); there is
+nothing to change.
+
+The shards now print every test part of 1 s or more (`--durations`), so the next measurement is
+read from a run's log.

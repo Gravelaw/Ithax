@@ -39,8 +39,9 @@ dependencies = [
     "pymoo==0.6.2",
     "pyomo>=6.10.1",
     # System dynamics through XMILE (spec 5; #436). Pinned: the adapter filters exactly the
-    # two warnings this version raises (docs/decisions/2026-12-06-pysd-dependency.md).
-    "pysd==3.14.3",
+    # one warning this version raises, and rewrites the module it writes
+    # (docs/decisions/2026-12-24-pysd-3-15.md).
+    "pysd==3.15.0",
     # SCIP for nonlinear and mixed-integer nonlinear models (#348). Run only in a separate
     # process, never imported by ithax (the contract below;
     # docs/decisions/2026-12-04-pyscipopt-dependency.md).
@@ -163,7 +164,7 @@ known-third-party = ["mcp"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["src", "tests", "scripts/package_linux.py", "scripts/hooks", "scripts/decisions_append_only.py", "scripts/fuzz_report.py", "scripts/api_types.py", "scripts/mutation_report.py", "scripts/sd_rename_cases.py", "scripts/knowledge_tree.py", "scripts/coverage_packages.py"]
+files = ["src", "tests", "scripts/package_linux.py", "scripts/hooks", "scripts/decisions_append_only.py", "scripts/fuzz_report.py", "scripts/api_types.py", "scripts/mutation_report.py", "scripts/sd_rename_cases.py", "scripts/knowledge_tree.py", "scripts/coverage_packages.py", "scripts/run_estimates.py"]
 
 # pyarrow 26.0.1 ships no type information (no py.typed, no stubs); pyarrow-stubs follows
 # pyarrow 20. Its tables are typed as Any (docs/DECISIONS.md, AKS-97).
@@ -197,7 +198,7 @@ ignore_missing_imports = true
 module = ["mesa", "mesa.*"]
 ignore_missing_imports = true
 
-# PySD 3.14.3 ships no py.typed and has no stubs; only ithax.engines.system_dynamics
+# PySD 3.15.0 ships no py.typed and has no stubs; only ithax.engines.system_dynamics
 # imports it (docs/decisions/2026-12-06-pysd-dependency.md).
 [[tool.mypy.overrides]]
 module = ["pysd", "pysd.*"]
