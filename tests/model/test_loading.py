@@ -697,6 +697,21 @@ def test_unknown_setting() -> None:
     assert "'exit'" in issue.message
 
 
+def test_an_unknown_key_of_a_shift_or_piece_lists_the_keys_in_the_catalogues_order() -> None:
+    """The list came from a set, whose order changes from one process to the next (#726)."""
+    till = {"start": "0 h", "end": "8 h"}
+    period = {"period": "24 h", "pieces": [{**till, "rate": "1 1/h", "zz": 1}]}
+    shifts = {"target": "till", "shifts": [{**till, "capacity": 1, "zz": 1}]}
+    for kind, params, keys in (
+        ("schedule", shifts, "start, end, capacity"),
+        ("source", {"arrival_rate": period}, "start, end, rate"),
+    ):
+        document = with_component({"id": "added", "type": kind, "params": params})
+        issue = only_issue({**document, "format_version": "0.17"})
+        assert issue.code == "E121"
+        assert issue.hint == f"Remove 'zz'. The keys allowed here are: {keys}."
+
+
 def test_missing_required_setting() -> None:
     document = coffee()
     del document["components"][1]["params"]["service"]
