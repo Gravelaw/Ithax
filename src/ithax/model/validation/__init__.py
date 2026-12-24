@@ -64,7 +64,7 @@ from __future__ import annotations
 
 from ithax.model.catalogue import STEPPED_DOMAINS
 from ithax.model.data import EMPTY_DATA_INDEX, DataIndex
-from ithax.model.issues import Issue
+from ithax.model.issues import Issue, issue_limit
 from ithax.model.model import Model
 from ithax.model.validation._common import (
     IDENTIFIER_PATTERN,
@@ -178,9 +178,12 @@ def meaning_pass(model: Model, data: DataIndex = EMPTY_DATA_INDEX) -> list[Issue
     other row says why it does not apply.
     """
     stepped = model.domain in STEPPED_DOMAINS
-    return [
-        issue
-        for row in PASSES
-        if not stepped or row.stepped == APPLIED
-        for issue in row.check(model, data)
-    ]
+    with issue_limit() as listed:
+        return list(
+            listed(
+                issue
+                for row in PASSES
+                if not stepped or row.stepped == APPLIED
+                for issue in row.check(model, data)
+            )
+        )

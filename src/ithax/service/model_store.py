@@ -45,7 +45,7 @@ from ithax.engines.registry import installed_engines, select_adapter
 from ithax.model.catalogue import BlockType
 from ithax.model.data import DataIndex, read_data_index
 from ithax.model.edits import apply_edits, check_edits, first_unstorable
-from ithax.model.issues import Issue, pointer
+from ithax.model.issues import SCHEMA_CODES, Issue, issue_limit, pointer
 from ithax.model.loading import LoadResult, load_document, load_text
 from ithax.model.model import Model
 from ithax.model.model_file import (
@@ -86,8 +86,6 @@ _log = logging.getLogger(__name__)
 #: revision (409).
 EDIT_REJECTED = "E180"
 CONFLICT = "E181"
-
-_SCHEMA_CODES = ("E100", "E101")
 
 # A revision as the query parameter writes it (at most 18 digits, so it fits 64 bits).
 _WHOLE = re.compile(r"-?[0-9]{1,18}")
@@ -318,11 +316,11 @@ class ModelStore:
                 admitted = admit(self._parse(raw))
                 if isinstance(admitted, Issue):
                     return {"revision": record.model_revision, "issues": [admitted.as_dict()]}
-            # In the hold that read model.json, so the column index is of the same folder.
-            result = self._load(pid, raw)
-        issues = list(result.issues)
-        if result.model is not None:
-            issues.extend(self._adapter_issues(result.model))
+            with issue_limit() as listed:  # one list: loading's issues and the adapter's
+                # In the hold that read model.json, so the column index is of the same folder.
+                result = self._load(pid, raw)
+                adapter = [] if result.model is None else self._adapter_issues(result.model)
+                issues = listed((*result.issues, *adapter))
         return {"revision": record.model_revision, "issues": [issue.as_dict() for issue in issues]}
 
     def _adapter_issues(self, model: Model) -> list[Issue]:
@@ -330,7 +328,7 @@ class ModelStore:
         ``/models/<i>/model`` (review of PR #495: a chain has no adapter of its own)."""
         if model.chain is not None:
             return [
-                replace(issue, path=pointer("models", index, "model") + issue.path)
+                issue.moved(pointer("models", index, "model") + issue.path)
                 for index, member in enumerate(model.chain.members)
                 for issue in self._adapter_issues(member.model)
             ]
@@ -400,7 +398,7 @@ class ModelStore:
     def put(self, pid: str, body: bytes, base_revision: int | None, client: str) -> Written:
         """Save the model file ``body`` when it passes the schema pass and is admitted."""
         loaded = self._load(pid, body)
-        schema = [issue for issue in loaded.issues if issue.code in _SCHEMA_CODES]
+        schema = [issue for issue in loaded.issues if issue.code in SCHEMA_CODES]
         if schema:
             raise ServiceError(
                 400,

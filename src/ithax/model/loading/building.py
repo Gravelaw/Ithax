@@ -25,7 +25,7 @@ from ithax.model.catalogue import (
     SettingSpec,
 )
 from ithax.model.indexed import CoefficientTooLarge, expand
-from ithax.model.issues import Issue, pointer
+from ithax.model.issues import Issue, quoted
 from ithax.model.loading._common import (
     _CONFIDENCE,
     _DEFAULT_FIDELITY,
@@ -131,7 +131,7 @@ def _show(value: object) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, str):
-        return f"'{value}'"
+        return quoted(value)
     if isinstance(value, int) and value.bit_length() > 64:
         return "a very large whole number"
     if isinstance(value, int | float):
@@ -153,11 +153,13 @@ def _kind(value: object) -> str:
 def _missing_hint(noun: str, name: str, known: Collection[str], key: str) -> str:
     """The hint for a name that is not among ``known``, the ids of ``key``."""
     if not known:
-        return f"The model has no {key}; add a {noun} '{name}' to '{key}'."
+        return f"The model has no {key}; add a {noun} {quoted(name)} to '{key}'."
     listed = sorted(known)
     if len(listed) > _LISTED_NAMES:
-        return f"Correct the name to one of the {key}, or add a {noun} '{name}' to '{key}'."
-    return f"Correct the name to one of the {key}, {_words(listed)}, or add '{name}' to '{key}'."
+        return f"Correct the name to one of the {key}, or add a {noun} {quoted(name)} to '{key}'."
+    return (
+        f"Correct the name to one of the {key}, {_words(listed)}, or add {quoted(name)} to '{key}'."
+    )
 
 
 # A hint lists at most this many names.
@@ -165,10 +167,10 @@ _LISTED_NAMES = 12
 
 
 def _words(words: Sequence[str]) -> str:
-    quoted = [f"'{word}'" for word in words]
-    if len(quoted) == 1:
-        return quoted[0]
-    return ", ".join(quoted[:-1]) + " or " + quoted[-1]
+    shown = [quoted(word) for word in words]
+    if len(shown) == 1:
+        return shown[0]
+    return ", ".join(shown[:-1]) + " or " + shown[-1]
 
 
 def _param_ref(value: object) -> ParamRef | None:
@@ -205,14 +207,12 @@ class _Builder:
         hint: str,
         component: str | None = None,
     ) -> None:
-        self.issues.append(Issue(code, component, pointer(*at), message, hint))
+        self.issues.append(Issue.at(code, at, message, hint, component))
 
     def problem(
         self, error: QuantityError, where: str, at: Sequence[Segment], component: str | None
     ) -> None:
-        self.issues.append(
-            Issue.from_problem(error, where=where, path=pointer(*at), component=component)
-        )
+        self.issue(error.code, at, f"In {where}, {error.message}", error.hint, component)
 
     # --- values ---
 
@@ -357,7 +357,7 @@ class _Builder:
             kind = self.word(
                 raw["type"],
                 _PARAMETER_TYPES,
-                f"the 'type' of parameter '{parameter_id}'",
+                f"the 'type' of parameter {quoted(parameter_id)}",
                 (*at, "type"),
             )
             if kind is None:
@@ -371,7 +371,7 @@ class _Builder:
                     values[key] = self.parameter_value(
                         kind,
                         raw[key],
-                        f"the '{key}' of parameter '{parameter_id}'",
+                        f"the '{key}' of parameter {quoted(parameter_id)}",
                         (*at, key),
                         unit,
                     )
@@ -401,13 +401,14 @@ class _Builder:
             self.issue(
                 "E123",
                 at,
-                f"Parameter '{parameter_id}' has a 'unit', but its 'type' is '{kind}'; only a "
+                f"Parameter {quoted(parameter_id)} has a 'unit', but its 'type' is '{kind}'; only "
+                f"a "
                 "'quantity' parameter takes a unit.",
                 "Remove 'unit', or make the parameter a 'quantity'.",
             )
             return False
         unit = self.word(
-            raw["unit"], tuple(PHASE_1_UNITS), f"the 'unit' of parameter '{parameter_id}'", at
+            raw["unit"], tuple(PHASE_1_UNITS), f"the 'unit' of parameter {quoted(parameter_id)}", at
         )
         return False if unit is None else unit
 
@@ -439,7 +440,8 @@ class _Builder:
             self.issue(
                 "E120",
                 (*at, "type"),
-                f"The 'type' of component '{component_id}' is '{type_name}', which is not a "
+                f"The 'type' of component {quoted(component_id)} is {quoted(type_name)}, which is "
+                f"not a "
                 f"known component type of the '{self.document['domain']}' domain.",
                 f"Use one of: {', '.join(types)}."
                 if types
@@ -454,8 +456,8 @@ class _Builder:
                 self.issue(
                     "E121",
                     (*at, "params", key),
-                    f"Component '{component_id}' has an unknown setting '{key}'.",
-                    f"Remove '{key}' or correct its spelling. {_settings_text(block)}",
+                    f"Component {quoted(component_id)} has an unknown setting {quoted(key)}.",
+                    f"Remove {quoted(key)} or correct its spelling. {_settings_text(block)}",
                     component_id,
                 )
         settings: dict[str, SettingValue] = {}
@@ -474,9 +476,9 @@ class _Builder:
                     self.issue(
                         "E122",
                         setting_at,
-                        f"Component '{component_id}' is missing the required setting "
+                        f"Component {quoted(component_id)} is missing the required setting "
                         f"'{spec.name}'{_condition_text(spec)}.",
-                        f"Add '{spec.name}' to the 'params' of '{component_id}'.",
+                        f"Add '{spec.name}' to the 'params' of {quoted(component_id)}.",
                         component_id,
                     )
                 continue
@@ -486,7 +488,8 @@ class _Builder:
                     self.issue(
                         "E123",
                         (*at, "params", excluded),
-                        f"Component '{component_id}' has both '{spec.name}' and '{excluded}'; "
+                        f"Component {quoted(component_id)} has both '{spec.name}' and "
+                        f"'{excluded}'; "
                         f"'{excluded}' cannot be used with '{spec.name}'.",
                         f"Remove '{excluded}' or '{spec.name}'.",
                         component_id,
@@ -496,7 +499,7 @@ class _Builder:
             value = self.setting(
                 spec,
                 params[spec.name],
-                f"the '{spec.name}' setting of '{component_id}'",
+                f"the '{spec.name}' setting of {quoted(component_id)}",
                 setting_at,
                 component_id,
             )
@@ -588,7 +591,7 @@ class _Builder:
                 converted = self.setting(
                     spec.values,
                     item,
-                    f"the {spec.values.name} of '{key}' in {where}",
+                    f"the {spec.values.name} of {quoted(key)} in {where}",
                     (*at, key),
                     component,
                 )
@@ -604,8 +607,8 @@ class _Builder:
                 self.issue(
                     "E121",
                     (*at, key),
-                    f"In {where}, the key '{key}' is unknown.",
-                    f"Remove '{key}'. The keys allowed here are: {', '.join(known)}.",
+                    f"In {where}, the key {quoted(key)} is unknown.",
+                    f"Remove {quoted(key)}. The keys allowed here are: {', '.join(known)}.",
                     component,
                 )
         for field in spec.fields:
@@ -693,8 +696,9 @@ class _Builder:
                 self.issue(
                     "E160",
                     (*at, key),
-                    f"In {where}, the '{spec.name}' distribution has an unknown field '{key}'.",
-                    f"Remove '{key}'. The fields of '{spec.name}' are {_words(allowed)}.",
+                    f"In {where}, the '{spec.name}' distribution has an unknown field "
+                    f"{quoted(key)}.",
+                    f"Remove {quoted(key)}. The fields of '{spec.name}' are {_words(allowed)}.",
                     component,
                 )
         present = [form for form in spec.forms if any(field.name in value for field in form)]
@@ -853,7 +857,7 @@ class _Builder:
         before = len(self.issues)
 
         def where(key: str) -> str:
-            return f"the '{key}' of experiment '{experiment_id}'"
+            return f"the '{key}' of experiment {quoted(experiment_id)}"
 
         length = self.quantity(raw["length"], Dimension.TIME, where("length"), (*at, "length"))
         warmup: Quantity | None = Quantity(0.0, Dimension.TIME)
@@ -917,9 +921,10 @@ class _Builder:
                         self.issue(
                             "E150",
                             value_at,
-                            f"Scenario '{scenario_id}' of experiment '{experiment_id}' sets "
-                            f"'{parameter_id}', which is not a parameter.",
-                            f"Add a parameter '{parameter_id}' to 'parameters', or correct "
+                            f"Scenario {quoted(scenario_id)} of experiment "
+                            f"{quoted(experiment_id)} sets "
+                            f"{quoted(parameter_id)}, which is not a parameter.",
+                            f"Add a parameter {quoted(parameter_id)} to 'parameters', or correct "
                             "the name.",
                         )
                     # A parameter that failed to load has its own issue already.
@@ -927,8 +932,9 @@ class _Builder:
                 converted = self.parameter_value(
                     parameter.type,
                     value,
-                    f"the value of '{parameter_id}' in scenario '{scenario_id}' of experiment "
-                    f"'{experiment_id}'",
+                    f"the value of {quoted(parameter_id)} in scenario {quoted(scenario_id)} of "
+                    f"experiment "
+                    f"{quoted(experiment_id)}",
                     value_at,
                     parameter.unit,
                 )
@@ -945,7 +951,7 @@ class _Builder:
         search_at = (*at, "search")
 
         def where(key: str) -> str:
-            return f"the '{key}' of the search of experiment '{experiment_id}'"
+            return f"the '{key}' of the search of experiment {quoted(experiment_id)}"
 
         budget: int | float | None = _SEARCH_BUDGET
         if "budget" in raw:
@@ -998,7 +1004,7 @@ class _Builder:
         if "objectives" not in raw:
             return ()
         listed: list[str] = raw["objectives"]
-        name = f"The search of experiment '{experiment_id}'"
+        name = f"The search of experiment {quoted(experiment_id)}"
         problems: list[tuple[tuple[Segment, ...], str, str]] = []
         if "objective" in raw:
             problems.append(
@@ -1028,7 +1034,7 @@ class _Builder:
         problems += [
             (
                 (*at, "objectives", number),
-                f"{name} lists the objective '{item}' a second time.",
+                f"{name} lists the objective {quoted(item)} a second time.",
                 "List each objective once.",
             )
             for number, item in enumerate(listed)
@@ -1044,7 +1050,7 @@ class _Builder:
         sense = self.word(
             raw["sense"],
             _SENSES,
-            f"the 'sense' of objective '{raw['id']}'",
+            f"the 'sense' of objective {quoted(raw['id'])}",
             ("objectives", index, "sense"),
         )
         if sense is None:
@@ -1067,11 +1073,11 @@ class _Builder:
         constraint_id: str = raw["id"]
         at = ("constraints", index)
         op = self.word(
-            raw["op"], _METRIC_OPS, f"the 'op' of constraint '{constraint_id}'", (*at, "op")
+            raw["op"], _METRIC_OPS, f"the 'op' of constraint {quoted(constraint_id)}", (*at, "op")
         )
         # A plain number, a time quantity, or (format 0.3, #77) a rate quantity, by the unit
         # it is written in. Whether the kind fits the metric is a meaning-pass check.
-        where = f"the 'value' of constraint '{constraint_id}'"
+        where = f"the 'value' of constraint {quoted(constraint_id)}"
         value = self.metric_value(raw["value"], where, (*at, "value"))
         if op is None or value is None:
             return None
@@ -1096,8 +1102,9 @@ class _Builder:
                 self.issue(
                     "E177",
                     ("sets", name),
-                    f"The set '{name}' has no members.",
-                    f"Add at least one member to '{name}', or remove the set and what uses it.",
+                    f"The set {quoted(name)} has no members.",
+                    f"Add at least one member to {quoted(name)}, or remove the set and what uses "
+                    f"it.",
                 )
         raw_tables: dict[str, Any] = document.get("tables", {})
         tables: dict[str, Table] = {}
@@ -1125,12 +1132,15 @@ class _Builder:
         for position, raw in enumerate(document.get("constraints", [])):
             at = ("constraints", position)
             constraint_id: str = raw["id"]
-            owner = f"constraint '{constraint_id}'"
+            owner = f"constraint {quoted(constraint_id)}"
             over = self.index_sets(raw.get("for", []), sets, f"The 'for' of {owner}", (*at, "for"))
             linear = self.linear(raw.get("linear", {}), owner, at)
             terms = self.terms(raw.get("terms", []), owner, at, over, index)
             op = self.word(
-                raw["op"], _LINEAR_OPS, f"the 'op' of constraint '{constraint_id}'", (*at, "op")
+                raw["op"],
+                _LINEAR_OPS,
+                f"the 'op' of constraint {quoted(constraint_id)}",
+                (*at, "op"),
             )
             rhs = self.rhs(raw["rhs"], owner, at, over, index)
             expression = self.optional_expression(raw, owner, at)
@@ -1186,14 +1196,15 @@ class _Builder:
             where = (
                 "the objective"
                 if problem.constraint is None
-                else f"constraint '{declared.constraints[problem.constraint].id}'"
+                else f"constraint {quoted(declared.constraints[problem.constraint].id)}"
             )
             if problem.inexact:
                 self.issue(
                     "E197",
                     (*place, "terms", problem.term, "coefficient"),
                     f"The 'coefficient' of term {problem.term + 1} in {where}, added to the "
-                    f"other coefficients of '{problem.variable}', gives a whole number a float "
+                    f"other coefficients of {quoted(problem.variable)}, gives a whole number a "
+                    f"float "
                     "cannot hold exactly, and the solver works in floats.",
                     "Write coefficients whose sum is at most 2**53 (9,007,199,254,740,992) in "
                     "size, or one a float holds exactly.",
@@ -1203,7 +1214,7 @@ class _Builder:
                 "E123",
                 (*place, "terms", problem.term, "coefficient"),
                 f"The 'coefficient' of term {problem.term + 1} in {where}, added to the other "
-                f"coefficients of '{problem.variable}', gives a number too large to compute.",
+                f"coefficients of {quoted(problem.variable)}, gives a number too large to compute.",
                 "Write coefficients whose sum is a number of at most about 1.8e308.",
             )
             return None
@@ -1348,11 +1359,11 @@ class _Builder:
                 self.issue(
                     "E521",
                     (*here, "id"),
-                    f"The goal id '{item['id']}' is already used in 'trade_off'.",
+                    f"The goal id {quoted(item['id'])} is already used in 'trade_off'.",
                     "Give each goal its own id other than 'objective' and 'variables'.",
                 )
             seen.add(item["id"])
-            owner = f"goal '{item['id']}'"
+            owner = f"goal {quoted(item['id'])}"
             sense = self.word(item["sense"], _SENSES, f"the 'sense' of {owner}", (*here, "sense"))
             linear = self.linear(item["linear"], owner, here)
             if sense is not None and linear is not None:
@@ -1374,7 +1385,7 @@ class _Builder:
             self.issue(
                 "E176",
                 ("sets", name, "alias"),
-                f"The set '{name}' is an alias of '{target}', which is {what}.",
+                f"The set {quoted(name)} is an alias of {quoted(target)}, which is {what}.",
                 "An alias names a set that lists its members; name that set instead.",
             )
         members = {name: listed.get(aliases.get(name, name), ()) for name in raw}
@@ -1388,12 +1399,15 @@ class _Builder:
         at = ("variables", position)
         variable_id: str = raw["id"]
         kind = self.word(
-            raw["type"], _VARIABLE_TYPES, f"the 'type' of variable '{variable_id}'", (*at, "type")
+            raw["type"],
+            _VARIABLE_TYPES,
+            f"the 'type' of variable {quoted(variable_id)}",
+            (*at, "type"),
         )
         over = self.index_sets(
             raw.get("over", []),
             index.sets,
-            f"The 'over' of variable '{variable_id}'",
+            f"The 'over' of variable {quoted(variable_id)}",
             (*at, "over"),
         )
         # The first variable of an id is the one a term names (a repeat is E110).
@@ -1401,7 +1415,7 @@ class _Builder:
         bounds: dict[str, int | float | TableRef | None] = {}
         complete = True
         for key in ("lower", "upper"):
-            where = f"the '{key}' of variable '{variable_id}'"
+            where = f"the '{key}' of variable {quoted(variable_id)}"
             bounds[key] = (
                 self.bound(raw[key], where, (*at, key), over, index) if key in raw else None
             )
@@ -1428,7 +1442,7 @@ class _Builder:
                 self.issue(
                     "E176",
                     (*at, position),
-                    f"{where} names the set '{name}', which is not in 'sets'.",
+                    f"{where} names the set {quoted(name)}, which is not in 'sets'.",
                     _missing_hint("set", name, sets, "sets"),
                 )
                 complete = False
@@ -1436,8 +1450,10 @@ class _Builder:
                 self.issue(
                     "E178",
                     (*at, position),
-                    f"{where} names the set '{name}' twice, so its members cannot be told apart.",
-                    f"Name '{name}' once; a flow between members of one set is not supported yet.",
+                    f"{where} names the set {quoted(name)} twice, so its members cannot be told "
+                    f"apart.",
+                    f"Name {quoted(name)} once; a flow between members of one set is not "
+                    f"supported yet.",
                 )
                 complete = False
             seen.add(name)
@@ -1448,7 +1464,9 @@ class _Builder:
     ) -> Table | None:
         """A table: its ``over`` checked, then its ``values`` read against its sets."""
         at = ("tables", name)
-        over = self.index_sets(raw["over"], sets, f"The 'over' of table '{name}'", (*at, "over"))
+        over = self.index_sets(
+            raw["over"], sets, f"The 'over' of table {quoted(name)}", (*at, "over")
+        )
         if over is None:
             return None
         values: dict[tuple[str, ...], int | float] = {}
@@ -1470,18 +1488,18 @@ class _Builder:
     ) -> None:
         """One level of a table's nested ``values``: an object keyed by exactly the members
         of the next set, down to a plain number (E177 for the shape, E123 for a value)."""
-        label = f"'{at[-1]}'"
+        label = quoted(str(at[-1]))
         if len(members) == len(over):
             if isinstance(value, dict | list):
                 self.issue(
                     "E177",
                     at,
-                    f"In table '{name}', {label} must be a number, since the table is over "
+                    f"In table {quoted(name)}, {label} must be a number, since the table is over "
                     f"{len(over)} set(s), not {_kind(value)}.",
                     "Write one number here, or correct the table's 'over'.",
                 )
                 return
-            number = self.exact_number(value, f"table '{name}' at {label}", at)
+            number = self.exact_number(value, f"table {quoted(name)} at {label}", at)
             if number is not None:
                 values[members] = number
             return
@@ -1491,8 +1509,9 @@ class _Builder:
             self.issue(
                 "E177",
                 at,
-                f"In table '{name}', {label} must be an object keyed by the members of the set "
-                f"'{set_name}', not {_kind(value)}.",
+                f"In table {quoted(name)}, {label} must be an object keyed by the members of the "
+                f"set "
+                f"{quoted(set_name)}, not {_kind(value)}.",
                 f"Write an object with one key for each of {_words(expected)}.",
             )
             return
@@ -1501,17 +1520,19 @@ class _Builder:
                 self.issue(
                     "E177",
                     at,
-                    f"In table '{name}', {label} has no value for '{member}' of the set "
-                    f"'{set_name}'.",
-                    f"Add '{member}' to {label}.",
+                    f"In table {quoted(name)}, {label} has no value for {quoted(member)} of the "
+                    f"set "
+                    f"{quoted(set_name)}.",
+                    f"Add {quoted(member)} to {label}.",
                 )
         for key, item in value.items():
             if key not in expected:
                 self.issue(
                     "E177",
                     (*at, key),
-                    f"In table '{name}', '{key}' is not a member of the set '{set_name}'.",
-                    f"Remove '{key}', or add it to the set '{set_name}'.",
+                    f"In table {quoted(name)}, {quoted(key)} is not a member of the set "
+                    f"{quoted(set_name)}.",
+                    f"Remove {quoted(key)}, or add it to the set {quoted(set_name)}.",
                 )
             else:
                 self.table_values(name, item, over, sets, (*members, key), (*at, key), values)
@@ -1550,7 +1571,7 @@ class _Builder:
             self.issue(
                 "E176",
                 at,
-                f"{where} names the table '{ref.table}', which is not in 'tables'.",
+                f"{where} names the table {quoted(ref.table)}, which is not in 'tables'.",
                 _missing_hint("table", ref.table, index.table_names, "tables"),
             )
             return None
@@ -1579,7 +1600,8 @@ class _Builder:
                 self.issue(
                     "E175",
                     (*term_at, "variable"),
-                    f"The 'variable' of term {position + 1} in {owner} names '{variable}', which "
+                    f"The 'variable' of term {position + 1} in {owner} names {quoted(variable)}, "
+                    f"which "
                     "is not a variable in 'variables'.",
                     _missing_hint("variable", variable, index.variables, "variables"),
                 )
@@ -1622,19 +1644,19 @@ class _Builder:
         if not unbound:
             return True
         naming = (
-            f"neither the 'for' of {owner} nor the 'over' of '{variable}' names"
+            f"neither the 'for' of {owner} nor the 'over' of {quoted(variable)} names"
             if bound
-            else f"the 'over' of '{variable}' does not name"
+            else f"the 'over' of {quoted(variable)} does not name"
         )
         # Only a constraint has a 'for'; the objective's hint offers none (Reviewer A, #83).
-        sets_of = f"the 'over' of '{variable}'" + (
+        sets_of = f"the 'over' of {quoted(variable)}" + (
             "" if owner == OBJECTIVE else f" or the 'for' of {owner}"
         )
         self.issue(
             "E178",
             (*term_at, "coefficient"),
-            f"{where} is the table '{coefficient.table}', over the set "
-            f"'{unbound[0]}', which {naming}, so no member of it is chosen.",
+            f"{where} is the table {quoted(coefficient.table)}, over the set "
+            f"{quoted(unbound[0])}, which {naming}, so no member of it is chosen.",
             f"Use a table over sets that {sets_of} names.",
         )
         return False
@@ -1666,9 +1688,9 @@ class _Builder:
             self.issue(
                 "E178",
                 (*at, "index"),
-                f"{where} names {len(names)} sets, but '{variable}' is over {len(over)}: "
+                f"{where} names {len(names)} sets, but {quoted(variable)} is over {len(over)}: "
                 f"{', '.join(repr(name) for name in over)}.",
-                f"Name one set for each set of the 'over' of '{variable}', in its order.",
+                f"Name one set for each set of the 'over' of {quoted(variable)}, in its order.",
             )
             return False, None
         for name, place in zip(names, over, strict=True):
@@ -1676,9 +1698,10 @@ class _Builder:
                 self.issue(
                     "E178",
                     (*at, "index"),
-                    f"{where} puts the set '{name}' in the place of '{place}', and their "
+                    f"{where} puts the set {quoted(name)} in the place of {quoted(place)}, and "
+                    f"their "
                     "members differ.",
-                    f"Name '{place}' there, or an alias of it.",
+                    f"Name {quoted(place)} there, or an alias of it.",
                 )
                 return False, None
         return True, names
@@ -1700,8 +1723,8 @@ class _Builder:
             self.issue(
                 "E178",
                 at,
-                f"{where[0].upper() + where[1:]} is the table '{bound.table}', over the set "
-                f"'{unbound[0]}', which the variable's 'over' does not name, so no member of "
+                f"{where[0].upper() + where[1:]} is the table {quoted(bound.table)}, over the set "
+                f"{quoted(unbound[0])}, which the variable's 'over' does not name, so no member of "
                 "it is chosen.",
                 "Use a table over sets the variable's 'over' names.",
             )
@@ -1731,9 +1754,10 @@ class _Builder:
             self.issue(
                 "E178",
                 (*at, "rhs"),
-                f"{where} is the table '{rhs.table}', over the set '{unbound[0]}', which its "
+                f"{where} is the table {quoted(rhs.table)}, over the set {quoted(unbound[0])}, "
+                f"which its "
                 "'for' does not name, so no member of it is chosen.",
-                f"Add '{unbound[0]}' to the 'for' of {owner}, or use a table over its 'for'.",
+                f"Add {quoted(unbound[0])} to the 'for' of {owner}, or use a table over its 'for'.",
             )
             return None
         return rhs
@@ -1748,12 +1772,12 @@ class _Builder:
         for variable_id, value in raw.items():
             number = self.number(
                 value,
-                f"the coefficient of '{variable_id}' in {owner}",
+                f"the coefficient of {quoted(variable_id)} in {owner}",
                 (*at, "linear", variable_id),
             )
             number = self.exact(
                 number,
-                f"the coefficient of '{variable_id}' in {owner}",
+                f"the coefficient of {quoted(variable_id)} in {owner}",
                 at=(*at, "linear", variable_id),
             )
             if number is None:
@@ -1896,7 +1920,7 @@ class _Builder:
             self.issue(
                 "E170",
                 (*at, key),
-                f"In {where(key)}, '{text}' is written with an exponent too far beyond a "
+                f"In {where(key)}, {quoted(text)} is written with an exponent too far beyond a "
                 "float's range to be compared exactly with the time step.",
                 "Write the time with an exponent between -300 and 300, in a larger or "
                 "smaller unit if needed.",
