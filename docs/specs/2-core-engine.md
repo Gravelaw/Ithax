@@ -1,6 +1,6 @@
 # Spec 2: Core Engine for Process Simulation and Optimization
 
-> Version 1.22 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.23 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 Three engine adapters, all in Python: discrete-event simulation on SimPy, optimization on HiGHS and, from M20, nonlinear optimization on SCIP; Optuna and pymoo are search drivers inside the experiment manager, not adapters.
 The first two, with the experiment manager, made Phase 1 a complete product.
@@ -844,10 +844,6 @@ If a finding contradicts this spec, update the spec first.
 
 ## Changes in this version
 
-Unreleased:
-
-- 2026-12-24, stale sentences (#577, M23h; the plan review of 2026-12-17, "Spec fixes"; no behaviour changes): the opening and the warning name the SCIP adapter, pymoo and `assemble`; "Process block library", "Optimization", "Block reference", "Statistic definitions" (`availability` under `per_unit`), "Mathematical optimization" and "Simulation-based optimization" say what M18 to M20 built where they said it comes in Phase 2, and pymoo, not Optuna, for NSGA-II; the MSER-5 comparison and the Phase 2 research are named as done; a failed benchmark is recorded in a decision record.
-
 2026-11-05, version 0.3, spec review council:
 
 - C11 (ARCH-19, SIM-8, SIM-13, ARCH-16, TEST-5, SIM-5, SIM-2): summary aligned with binding text; benchmark milestones; 3 × standard error pass rule with fixed seeds and 100 replications.
@@ -993,3 +989,5 @@ Unreleased:
   Version 1.21.
 - 2026-12-17, an acceptance row that could not close (replan, spec drift): the one-minute row is checked by the agent's measurement; the owner's low-tier confirmation, pending since M3 (AKS-82), is listed on #102 and no longer gates the row.
   Version 1.22.
+- 2026-12-24, stale sentences (#577, M23h; the plan review of 2026-12-17, "Spec fixes"; no behaviour changes): the opening and the warning name the SCIP adapter, pymoo and `assemble`; "Process block library", "Optimization", "Block reference", "Statistic definitions" (`availability` under `per_unit`), "Mathematical optimization" and "Simulation-based optimization" say what M18 to M20 built where they said it comes in Phase 2, and pymoo, not Optuna, for NSGA-II; the MSER-5 comparison and the Phase 2 research are named as done; a failed benchmark is recorded in a decision record.
+  Version 1.23.

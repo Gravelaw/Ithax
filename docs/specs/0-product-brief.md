@@ -2,7 +2,7 @@
 
 Nov 5, 2026 · @Akshay
 
-> Version 0.7 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 0.8 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 ## Purpose
 
@@ -185,10 +185,7 @@ The background for this brief is in the research brief, "Low-Code Simulation, Mo
 
 ## Changes in this version
 
-Unreleased:
-
-- 2026-12-24, stale sentences (#577, M23h; the plan review of 2026-12-17, "Spec fixes"; no behaviour changes): "Releases" names the pre-releases at each milestone's close and the beta checkpoint, as the owner decided on 2026-12-17 (`docs/decisions/2026-12-17-replan-releases.md`).
-
+- 2026-12-24, stale sentences (#577, M23h; the plan review of 2026-12-17, "Spec fixes"; no behaviour changes): "Releases" names the pre-releases at each milestone's close and the beta checkpoint, as the owner decided on 2026-12-17 (`docs/decisions/2026-12-17-replan-releases.md`). Version 0.8.
 - 2026-12-17, the product review's redesigns (`docs/decisions/2026-12-17-ux-redesigns.md`): "Product principles" adds principle 7, answer first and in the user's words; "Success measures" says what the walkthroughs count for cognitive load, with the first informal reading. Version 0.7.
 - 2026-12-17, stale sentences (replan, spec drift): "Licence and community" and "Risks and open items" send a new record to `docs/decisions/`, since `docs/DECISIONS.md` is frozen (#244); the open items for the Phase 3 order and the engine research are ticked (#315, #121). Version 0.6.
 - 2026-12-04, owner decision #315 (#121): Phase 3's order points to spec 6's placeholder milestones and backlog, in place of the annex letter order (`docs/decisions/2026-12-04-phase-3-milestones.md`).

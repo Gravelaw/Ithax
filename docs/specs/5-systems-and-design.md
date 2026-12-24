@@ -1,10 +1,10 @@
 # Spec 5: Systems and Design Optimization
 
-> Version 0.14 · detailed from the spec 5 research session and its council (#104); the ten owner decisions' defaults applied on 2026-11-18 · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
+> Version 0.15 · detailed from the spec 5 research session and its council (#104); the ten owner decisions' defaults applied on 2026-11-18 · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
 
 Phase 2 adds four more ways of modelling and one layer above all engines: design optimization. That layer is what later lets a user optimize a machine across several kinds of physics.
 
-> **Warning: partly specified.** Version 0.14 is detailed from the research notes `docs/research/spec-5-*.md`, their trial runs (`docs/research/spec-5-trials/`) and the council's review (`docs/research/spec-5-council.md`). Each section says its state:
+> **Warning: partly specified.** Version 0.15 is detailed from the research notes `docs/research/spec-5-*.md`, their trial runs (`docs/research/spec-5-trials/`) and the council's review (`docs/research/spec-5-council.md`). Each section says its state:
 > - **Specified:** ready to build once its milestone starts.
 > - **Proposed:** detailed, with the defaults the research supports, but waiting on a decision. Do not build it until that decision is recorded. No section is in this state now: where studies, surrogates and calculators live, and their routes (#234, item 6), is decided (#430, judge decision of 2026-12-06, `docs/decisions/2026-12-06-studies-surrogates-calculators.md`).
 > - **Open:** not yet detailed, because an engine has not run or a source has not been read.
@@ -320,7 +320,7 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 
 ## Changes in this version
 
-Unreleased:
+2026-12-24, version 0.15, M23h closed (#748):
 
 - 2026-12-24, stale sentences (#577, M23h; the plan review of 2026-12-17, "Spec fixes"; no behaviour changes): the acceptance table gains the Evidence column that the guide's "Milestones" asks for, filled for M17, M19 and M23; the M19 row says that no published age-replacement example has been found, as "Reliability and maintenance" does; multibody is tagged M25a and the milestones follow the replan of 2026-12-17; `agent`, `system_dynamics` and chaining are marked built at M23, on PySD 3.15; licences are in decision records.
 - 2026-12-24, PySD 3.15.0 (#706, M23h; `docs/decisions/2026-12-24-pysd-3-15.md`): "System dynamics" (Warnings) names the one warning it raises, since a run no longer raises pandas's `set_index(inplace=...)` deprecation; E411 and "Engine" name 3.15.0, whose limits, measured again, are the same.
