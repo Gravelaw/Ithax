@@ -1,6 +1,7 @@
 """``ithax.files``: the one way the product replaces a file (#99, P5)."""
 
 import os
+import shutil
 import stat
 import threading
 from collections.abc import Iterator
@@ -8,11 +9,13 @@ from pathlib import Path
 
 import pytest
 
+from deep_folders import DEEP, deep_folder
 from ithax import files
 from ithax.files import (
     atomic_write,
     atomic_write_with,
     is_temporary,
+    remove_tree,
     temporary_path,
     write_synced,
 )
@@ -182,3 +185,44 @@ def test_is_temporary_knows_what_sqlite_writes_beside_a_temporary_database(
         names = sorted(path.name for path in tmp_path.iterdir())
         assert len(names) > len(databases), "SQLite wrote files beside its databases"
         assert [name for name in names if not is_temporary(name)] == []
+
+
+def test_a_folder_is_removed_whatever_its_depth_and_its_links_are_not_followed(
+    tmp_path: Path,
+) -> None:
+    """Review of #721: ``shutil.rmtree`` raises for such a folder on Python 3.12."""
+    kept = tmp_path / "kept"
+    kept.mkdir()
+    (kept / "theirs.txt").write_text("kept", encoding="utf-8")
+    deepest = deep_folder(tmp_path / "tree", DEEP)
+    (deepest / "file").write_bytes(b"x")
+    (deepest / "to a folder").symlink_to(kept)
+    (deepest / "to nothing").symlink_to(tmp_path / "missing")
+    assert remove_tree(tmp_path / "tree")
+    assert [path.name for path in tmp_path.iterdir()] == ["kept"]
+    assert (kept / "theirs.txt").exists()
+    assert remove_tree(tmp_path / "tree"), "nothing is left of a folder that was not there"
+    (tmp_path / "link").symlink_to(kept)
+    assert not remove_tree(tmp_path / "link")
+    assert (kept / "theirs.txt").exists()
+
+
+def test_what_cannot_be_removed_stays_and_nothing_is_raised(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def too_deep(*_: object, **__: object) -> None:
+        raise RecursionError
+
+    def refused(*_: object, **__: object) -> None:
+        raise PermissionError
+
+    (tmp_path / "tree" / "in").mkdir(parents=True)
+    (tmp_path / "tree" / "file").write_bytes(b"x")
+    with monkeypatch.context() as patched:
+        patched.setattr(shutil, "rmtree", too_deep)
+        patched.setattr(os, "rmdir", refused)
+        assert not remove_tree(tmp_path / "tree")
+        assert (tmp_path / "tree" / "in").is_dir()
+    monkeypatch.setattr(shutil, "rmtree", too_deep)
+    assert remove_tree(tmp_path / "tree")
+    assert list(tmp_path.iterdir()) == []

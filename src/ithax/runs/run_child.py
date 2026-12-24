@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import contextlib
 import os
-import shutil
 import traceback
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -25,7 +24,7 @@ from types import MappingProxyType
 from typing import Any
 
 from ithax.engines.adapter import CancelToken, EngineAdapter, Progress, Results, RunIssue
-from ithax.files import sync_folder
+from ithax.files import remove_tree, sync_folder
 from ithax.model.issues import Issue
 from ithax.model.model import Model
 from ithax.runs.channel import receive_task, send
@@ -171,13 +170,14 @@ def place_results(folder: Path) -> None:
 
 def discard_results(folder: Path) -> None:
     """Removes ``HELD_RESULTS``, if there is one; what cannot be removed is left there."""
-    shutil.rmtree(folder / HELD_RESULTS, ignore_errors=True)
+    remove_tree(folder / HELD_RESULTS)
 
 
 def discard_leftovers(folder: Path) -> None:
     """Removes whatever a run whose service ended had not put in place: ``HELD_RESULTS`` and
-    what came from a remote host. Only at a start: a live run may be reading the latter."""
+    what came from a remote host. Only at a start: a live run may be reading the latter.
+    What cannot be removed stays and never stops the start (review of #721)."""
     discard_results(folder)
-    shutil.rmtree(folder / RECEIVED_FOLDER, ignore_errors=True)
-    with contextlib.suppress(OSError):  # as ``rmtree`` above
+    remove_tree(folder / RECEIVED_FOLDER)
+    with contextlib.suppress(OSError):  # as ``remove_tree`` above
         (folder / RECEIVED_ARCHIVE).unlink(missing_ok=True)

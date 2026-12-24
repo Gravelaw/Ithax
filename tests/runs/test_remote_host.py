@@ -27,6 +27,7 @@ from ithax.runs.remote_host import (
     CANCEL_GRACE_S,
     EXIT_KILLED,
     MAX_HEADER_BYTES,
+    MAX_MEMBER_DEPTH,
     check_line,
     main,
     pack,
@@ -113,6 +114,8 @@ def test_unpacking_refuses_a_member_outside_the_folder(tmp_path: Path) -> None:
         ("a negative size in an extended header", "states a size|does not end after its last"),
         ("a member after a header that cannot be read", "does not end after its last member"),
         ("a header for every member", "a header for every member"),
+        ("folders nested too deep to be removed", f"nested deeper than {MAX_MEMBER_DEPTH} names"),
+        ("one name more than the limit", f"nested deeper than {MAX_MEMBER_DEPTH} names"),
         ("a header over the limit", f"headers take more than {MAX_HEADER_BYTES} bytes"),
         ("more members than the limit", f"headers take more than {MAX_HEADER_BYTES} bytes"),
     ],
@@ -124,6 +127,16 @@ def test_an_archive_that_costs_more_than_its_size_writes_nothing(
     with pytest.raises(tarfile.TarError, match=why):
         unpack(io.BytesIO(raw), tmp_path / "folder")
     assert not (tmp_path / "folder").exists()
+
+
+def test_what_pack_writes_is_unpacked_down_to_the_deepest_member_allowed(tmp_path: Path) -> None:
+    deepest = tmp_path.joinpath("run", *["name" * 20] * (MAX_MEMBER_DEPTH - 2))
+    deepest.mkdir(parents=True)
+    (deepest / "file.txt").write_text("42", encoding="utf-8")
+    raw = pack({"engine": tmp_path / "run"})
+    unpack(io.BytesIO(raw), tmp_path / "back")
+    back = tmp_path / "back" / "engine" / deepest.relative_to(tmp_path / "run")
+    assert (back / "file.txt").read_text(encoding="utf-8") == "42"
 
 
 def test_a_member_s_data_is_never_read_as_members_too(tmp_path: Path) -> None:
@@ -318,6 +331,14 @@ def test_send_writes_engine_and_removes_the_folder(tmp_path: Path) -> None:
     err = io.StringIO()
     assert main(["send", str(folder)], stdout=io.BytesIO(), stderr=err) == EXIT_USAGE
     assert "is not a folder" in err.getvalue()
+
+
+def test_send_fails_when_the_folder_stays(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The service then asks for the folder's removal itself."""
+    (tmp_path / "engine").mkdir()
+    monkeypatch.setattr(remote_host, "remove_tree", lambda _: False)
+    with pytest.raises(OSError, match="could not be removed"):
+        main(["send", str(tmp_path)], stdout=io.BytesIO())
 
 
 def test_remove_removes_a_run_folder_and_ignores_a_missing_one(tmp_path: Path) -> None:
@@ -666,6 +687,16 @@ MISSTATED = {
 }
 
 
+def nested(levels: int) -> bytes:
+    """The whole run with folders inside each other under ``engine/``, to a path of ``levels``
+    names, in as many members as let ``tarfile`` make them without a call too deep."""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:", format=tarfile.PAX_FORMAT) as archive:
+        for deep in [*range(300, levels, 300), levels]:
+            archive.addfile(member("engine" + "/d" * (deep - 1), tarfile.DIRTYPE))
+    return without_end(WHOLE) + buffer.getvalue()
+
+
 def headed_for_all() -> bytes:
     """The whole run after a header that speaks for every member (``XGLTYPE``)."""
     buffer = io.BytesIO()
@@ -697,6 +728,8 @@ MALFORMED.update(
         "a negative size in an extended header": framed(tar_with(member("engine/x", size="-1"))),
         "a member after a header that cannot be read": framed(unreadable_header()),
         "a header for every member": framed(headed_for_all()),
+        "folders nested too deep to be removed": framed(nested(1500)),
+        "one name more than the limit": framed(nested(MAX_MEMBER_DEPTH + 1)),
         "a header over the limit": framed(
             tar_with(member("engine/x", comment="c" * MAX_HEADER_BYTES))
         ),

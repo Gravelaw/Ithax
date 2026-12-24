@@ -43,6 +43,7 @@ from typing import IO, TYPE_CHECKING, BinaryIO, TypeVar
 
 import ithax
 from ithax.engines.adapter import EngineAdapter
+from ithax.files import remove_tree
 from ithax.model.issues import Issue
 from ithax.runs.limits import limit_exceeded
 from ithax.runs.remote_host import ARCHIVE_LIMIT, MAX_WORKERS, pack, unpack
@@ -726,7 +727,7 @@ class RemoteRun(LocalRun):
             failed = engine_error(self._adapter.name)
             return (failed, f"bringing the results back failed: {problem!r}"), sent
         finally:
-            with contextlib.suppress(OSError):  # as ``rmtree`` above
+            with contextlib.suppress(OSError):  # as ``remove_tree`` does
                 archive.unlink(missing_ok=True)
         self.log("remote results received")
         return None, True
@@ -750,7 +751,7 @@ class RemoteRun(LocalRun):
                 unpack(file, received, go_on)
             shutil.copytree(received / "engine", workdir, dirs_exist_ok=True, copy_function=move)
         finally:  # nothing of a failed transfer stays in the run folder
-            shutil.rmtree(received, ignore_errors=True)
+            remove_tree(received)
 
     def _download(self, command: list[str], archive: Path) -> tuple[int, bytes]:
         """Runs ``send`` into ``archive``, supervised like the run itself (the review of #481):

@@ -42,7 +42,6 @@ import functools
 import io
 import os
 import re
-import shutil
 import signal
 import subprocess
 import sys
@@ -57,6 +56,7 @@ from typing import Any, BinaryIO, TextIO
 import ithax
 from ithax.engines.adapter import EngineAdapter
 from ithax.engines.registry import installed_adapters
+from ithax.files import remove_tree
 from ithax.runs.groups import end_group
 from ithax.runs.worker import CANCEL_FILE, EXIT_USAGE
 from ithax.strict_json import json_text, real_in, whole_in
@@ -69,6 +69,7 @@ __all__ = [
     "LEASE_S",
     "MAX_DEADLINE_S",
     "MAX_HEADER_BYTES",
+    "MAX_MEMBER_DEPTH",
     "NUMBER_OPTIONS",
     "STOP_SIGNALS",
     "check_line",
@@ -87,6 +88,10 @@ ARCHIVE_LIMIT = 2**32
 #: ``tarfile`` holds in memory while the files' contents go to disk (#561). A member takes at
 #: least 512 bytes, so it also bounds how many there are: 10,922 as ``pack`` writes them.
 MAX_HEADER_BYTES = 16 * 2**20
+#: The most names in a member's path, ``engine`` and its own included: ``shutil`` and ``tarfile``
+#: walk what was unpacked by calling themselves once a level (review of #721). The product's
+#: engines write at most a few.
+MAX_MEMBER_DEPTH = 32
 #: How long a cancelled worker may take to stop before its group is ended (spec 1's
 #: cancel grace).
 CANCEL_GRACE_S = 5.0
@@ -188,8 +193,9 @@ def read_archive(stream: BinaryIO) -> bytes:
 def member_problem(member: tarfile.TarInfo) -> str | None:
     """Why a member of a run's archive is refused, or ``None``: only files and folders,
     under a relative name of printable text that names no ``..`` and decodes from UTF-8
-    (the review of #453). Stricter than ``tarfile``'s ``data`` filter, which would rewrite
-    an absolute name into the folder and take links, so nothing is ever rewritten."""
+    (the review of #453), of at most ``MAX_MEMBER_DEPTH`` names. Stricter than ``tarfile``'s
+    ``data`` filter, which would rewrite an absolute name into the folder and take links, so
+    nothing is ever rewritten."""
     name = member.name
     if not (member.isfile() or member.isdir()):
         return f"{name!r} is neither a file nor a folder"
@@ -199,6 +205,8 @@ def member_problem(member: tarfile.TarInfo) -> str | None:
         return f"{name!r} is not a plain relative name"
     if not name.isprintable() or any("\udc80" <= char <= "\udcff" for char in name):
         return f"{name!r} is not printable UTF-8 text"
+    if name.count("/") >= MAX_MEMBER_DEPTH:
+        return f"{name!r} is nested deeper than {MAX_MEMBER_DEPTH} names"
     return None
 
 
@@ -479,7 +487,7 @@ def _receive(stdin: BinaryIO, folder: Path) -> str | None:
         problem = f"{type(refused).__name__}: {refused}"
     finally:
         if made and problem is not None:
-            shutil.rmtree(folder, ignore_errors=True)
+            remove_tree(folder)
     return problem
 
 
@@ -510,12 +518,13 @@ def _send(arguments: argparse.Namespace, stdout: BinaryIO, err: TextIO) -> int:
         return EXIT_USAGE
     stdout.write(pack({"engine": folder / "engine"}))
     stdout.flush()
-    shutil.rmtree(folder)
+    if not remove_tree(folder):  # the service then asks for its removal
+        raise OSError(f"{folder} could not be removed")
     return 0
 
 
 def _remove(arguments: argparse.Namespace) -> int:
-    shutil.rmtree(_host_folder(arguments.folder), ignore_errors=True)
+    remove_tree(_host_folder(arguments.folder))
     return 0
 
 

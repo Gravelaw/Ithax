@@ -41,9 +41,14 @@ check keeps it so. What was left after #676, #678, #680 and #686:
      extended header can state another in more than one way (`GNU.sparse.realsize`, `size`), so
      the numbers are compared, not the keys. What is unpacked is then never larger than the
      archive. An archive that goes on after the last member `tarfile` could read is refused.
+   - A member's path may hold 32 names. Python 3.12's `rmtree`, and `copytree` on every release,
+     call themselves once a level, so a deeper tree raised `RecursionError`, stayed in the run
+     folder and stopped every later start. The product's engines write a few levels.
    - A cancel and the time limit are looked at before every read and every file. The files are
      moved into the engine's folder, not copied, so the results take the disk space twice, not
      three times. A start removes the archive and its folder if the service ended before that.
+   - A folder is removed only through `ithax.files.remove_tree` (ruff refuses `shutil.rmtree`),
+     which takes any depth and never raises: what cannot be removed stays, and the start goes on.
    - The answer to `check` is at most 1 MiB, a line is read in pieces of at most 1 MiB, and 100
      lines may wait: a host that sends faster waits.
 
@@ -54,7 +59,8 @@ The remote host unpacks what it is sent with the same function, so the same limi
 - An archive over a limit fails its run with E190, the reason in `log.txt`; an answer to `check`
   over its limit is E172. No new issue code.
 - An engine that leaves more than about 10,900 files in its folder cannot run on a remote host.
-  None does; the product's engines write a handful.
+  None does; the product's engines write a handful. The same holds for one that nests folders
+  deeper than 32 names.
 - Measured: 10,910 empty files unpack in 0.8 s. The worst archive tried, 1.7 million records in
   one 16 MiB header, takes 2.4 s and 409 MiB.
 - The research note also proposed at most 1,000 terms in a system dynamics expression. That is

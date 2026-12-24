@@ -41,6 +41,7 @@ from dummy_adapters import (
 )
 
 import ithax
+from deep_folders import DEEP, deep_folder
 from ithax.engines.adapter import EngineAdapter
 from ithax.model.issues import Issue
 from ithax.model.streams import generator_info
@@ -809,9 +810,34 @@ def test_a_start_removes_what_an_ended_service_left_of_a_runs_results(
         (folder / name / "engine").mkdir(parents=True)
         (folder / name / "engine" / "part.txt").write_text("part", encoding="utf-8")
     (folder / RECEIVED_ARCHIVE).write_bytes(b"part")
+    deep_folder(folder / RECEIVED_FOLDER / "deep", DEEP)  # more than ``rmtree`` takes on 3.12
     recover_interrupted(tmp_path)
     left = {path.name for path in folder.iterdir()} - {LOCK_FILE, "log.txt"}
     assert left == kept - {"log.txt"}
+
+
+def test_leftovers_that_cannot_be_removed_do_not_stop_a_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of #721: the run is failed all the same, and the runs after it are looked at."""
+
+    unlink = os.unlink
+
+    def refused(path: Any, **where: Any) -> None:
+        if Path(path).name in (RECEIVED_ARCHIVE, LOCK_FILE, "in", RECEIVED_FOLDER):
+            raise PermissionError
+        unlink(path, **where)
+
+    names = [f"20261106T00000{n}-AAAAAA" for n in range(2)]
+    for name in names:
+        folder = orphan(tmp_path, name, "running")
+        (folder / RECEIVED_FOLDER / "in").mkdir(parents=True)
+        (folder / RECEIVED_ARCHIVE).write_bytes(b"part")
+    for call in ("unlink", "rmdir"):
+        monkeypatch.setattr(os, call, refused)
+    assert recover_interrupted(tmp_path) == names
+    assert all((tmp_path / name / RECEIVED_FOLDER).is_dir() for name in names)
+    assert all((tmp_path / name / LOCK_FILE).is_file() for name in names)
 
 
 class _UnkillableWorker:

@@ -1060,6 +1060,7 @@ def recover_interrupted(runs_root: Path) -> list[str]:
         manifest.update(state="failed", ended=utc_text(now()), error=_interrupted().as_dict())
         write_manifest(folder, manifest)
         RunLog(folder).write(now(), "state failed: E191, the run's process is gone")
-        lock_path.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):  # what cannot be removed never stops the start
+            lock_path.unlink(missing_ok=True)
         marked.append(folder.name)
     return marked
