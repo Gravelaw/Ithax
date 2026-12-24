@@ -67,7 +67,8 @@ describe("fitting the view once", () => {
     const fit = vi.fn(() => new Promise<boolean>((resolve) => (apply = resolve)));
     const { result } = renderHook(() => useFitOnce(false, true, 1, fit));
     expect(result.current).toBe(false);
-    flush();
+    // In `act`, so that a state set too early is rendered before it is read.
+    act(() => flush());
     expect(fit).toHaveBeenCalledTimes(1);
     expect(result.current).toBe(false);
     await act(async () => apply(true));
