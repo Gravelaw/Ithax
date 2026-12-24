@@ -5,15 +5,18 @@ overlong whole numbers, duplicate keys and nesting become E100 issues that name 
 from __future__ import annotations
 
 import sys
-from collections.abc import Mapping
-from typing import Any
 
 from ithax.model.issues import Issue, pointer
 from ithax.model.loading._common import (
     LoadResult,
-    Segment,
 )
-from ithax.strict_json import MAX_DEPTH
+from ithax.strict_json import MAX_DEPTH, MAX_PLACES, RepeatedKeys
+
+#: The most repeated keys named, and the most characters their places and names may come to
+#: together (proposed; review of PR #688). Each place holds every key above it, so without the
+#: second a few hundred kilobytes under one long key gave an answer of hundreds of megabytes.
+MAX_REPEATED_LISTED = MAX_PLACES
+MAX_REPEATED_TEXT = 2**16
 
 
 class _Unreadable(Exception):
@@ -55,32 +58,44 @@ def _too_deep() -> LoadResult:
     )
 
 
-def _duplicate_key_issues(
-    document: object, duplicates: Mapping[int, tuple[dict[str, Any], list[str]]]
-) -> list[Issue]:
-    """E100 for each key written twice in one object that is in the document, in document
-    order (an object that a later duplicate key replaced is not in the document).
-
-    An explicit stack, so that a deeply nested file cannot exhaust the recursion limit.
-    """
+def _repeated_key_issues(problem: RepeatedKeys) -> tuple[Issue, ...]:
+    """E100 for each key written twice in one object, in document order, while they are within
+    ``MAX_REPEATED_LISTED`` and ``MAX_REPEATED_TEXT``; then one E100 that counts the rest."""
     issues: list[Issue] = []
-    stack: list[tuple[object, tuple[Segment, ...]]] = [(document, ())]
-    while stack:
-        value, at = stack.pop()
-        if isinstance(value, dict):
-            held, repeated = duplicates.get(id(value), (None, []))
-            for key in repeated if held is value else []:
-                issues.append(
-                    Issue(
-                        "E100",
-                        None,
-                        pointer(*at, key),
-                        f"The key '{key}' is written more than once in the same object, so "
-                        "it is not clear which value is meant.",
-                        f"Keep one '{key}' and remove the others.",
-                    )
-                )
-            stack.extend((item, (*at, key)) for key, item in reversed(list(value.items())))
-        elif isinstance(value, list):
-            stack.extend((item, (*at, index)) for index, item in reversed(list(enumerate(value))))
-    return issues
+    text = 0
+    for place in problem.places:
+        name = str(place[-1])
+        # Judged before the text is made: a place can be as long as the file.
+        text += sum(len(str(segment)) + 1 for segment in place) + 2 * len(name)
+        if text > MAX_REPEATED_TEXT:
+            break
+        issues.append(
+            Issue(
+                "E100",
+                None,
+                pointer(*place),
+                f"The key '{name}' is written more than once in the same object, so it is not "
+                "clear which value is meant.",
+                f"Keep one '{name}' and remove the others.",
+            )
+        )
+    rest = problem.count - len(issues)
+    return (*issues, _rest_issue(rest, listed=bool(issues))) if rest else tuple(issues)
+
+
+def _rest_issue(count: int, *, listed: bool) -> Issue:
+    """E100 at the whole file for the ``count`` repeated keys that are not ``listed`` one by one,
+    or for every one when none is, since the first one's place is too long to show (the others'
+    may be short)."""
+    if listed:
+        keys = "1 more key is" if count == 1 else f"{count} more keys are"
+        message = f"{keys} written more than once in the same object, and not listed here."
+        hint = "Correct the keys listed, then check the file again to see the others."
+    else:
+        keys = "A key is" if count == 1 else f"{count} keys are"
+        place = "Its place" if count == 1 else "The place of the first"
+        message = (
+            f"{keys} written more than once in the same object. {place} is too long to show here."
+        )
+        hint = "Write each key once in its object, then check the file again."
+    return Issue("E100", None, "", message, hint)

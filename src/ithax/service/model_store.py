@@ -31,7 +31,6 @@ folder or ``model.json`` that cannot be used), or 409 with E181 (a stale
 from __future__ import annotations
 
 import contextlib
-import json
 import logging
 import re
 import threading
@@ -69,7 +68,7 @@ from ithax.service.projects_store import (
     read_project,
     write_json,
 )
-from ithax.strict_json import MAX_DEPTH, MAX_WHOLE, too_deep
+from ithax.strict_json import MAX_DEPTH, MAX_WHOLE, parse_json, too_deep
 
 __all__ = [
     "CONFLICT",
@@ -241,13 +240,14 @@ class ModelStore:
 
     @staticmethod
     def _parse(raw: bytes) -> object:
-        """``raw`` as JSON; ``ValueError`` when it is not."""
+        """``raw`` as JSON; ``ValueError`` when it is not, or when it writes a key twice in one
+        object, which would leave out a value the file holds (#570)."""
         try:
             # The model file's own admission names the place of a value that read_json would
             # refuse outright (see ithax.strict_json; #99, P5).
-            document = json.loads(raw.decode("utf-8-sig"))  # noqa: TID251
-        except (UnicodeDecodeError, ValueError, RecursionError):
-            raise ValueError("not JSON") from None
+            document = parse_json(raw.decode("utf-8-sig"), unique_keys=True)
+        except (ValueError, RecursionError):
+            raise ValueError("not a JSON model file") from None
         return document  # its depth is checked by ``admit``, with the other admission rules
 
     @classmethod
