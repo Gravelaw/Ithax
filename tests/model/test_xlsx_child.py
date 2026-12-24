@@ -167,8 +167,12 @@ def test_each_way_the_child_can_end_is_one_e189_and_the_next_read_works(
             patched.setattr(sys, "executable", "/nonexistent/python")
         with pytest.raises(StoppedReader) as caught:
             read_bounded(raw, "xlsx", **options)  # type: ignore[arg-type]
-    words = "more than 0.001 s" if ended == "time" else "more memory"  # named, or as one cause
-    assert words in caught.value.message and caught.value.hint
+    said = caught.value.message + caught.value.hint
+    if ended == "start":  # nothing was read, so nothing is said of the file (#699)
+        assert "could not start the process that reads it" in said and "restart Ithax" in said
+        assert not any(word in said for word in ("damaged", "memory", "smaller file"))
+    else:  # named, or as one of two causes
+        assert ("more than 0.001 s" if ended == "time" else "more memory") in said
     assert read_table(raw, "xlsx").records == 3
 
 
@@ -302,6 +306,7 @@ def test_a_stopped_reader_is_its_own_problem_of_a_column(monkeypatch: pytest.Mon
     monkeypatch.setattr(sys, "executable", "/nonexistent/python")
     found = read_column(entry, xlsx(*ROWS), "minutes")
     assert isinstance(found, ColumnProblem) and found.kind == "stopped"
+    assert found.message.startswith("the file was not read: Ithax could not start")
 
 
 def test_a_read_whose_turn_does_not_come_blames_no_file(monkeypatch: pytest.MonkeyPatch) -> None:
