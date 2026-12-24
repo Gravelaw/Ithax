@@ -39,8 +39,9 @@ dependencies = [
     "pymoo==0.6.2",
     "pyomo>=6.10.1",
     # System dynamics through XMILE (spec 5; #436). Pinned: the adapter filters exactly the
-    # two warnings this version raises (docs/decisions/2026-12-06-pysd-dependency.md).
-    "pysd==3.14.3",
+    # one warning this version raises, and rewrites the module it writes
+    # (docs/decisions/2026-12-24-pysd-3-15.md).
+    "pysd==3.15.0",
     # SCIP for nonlinear and mixed-integer nonlinear models (#348). Run only in a separate
     # process, never imported by ithax (the contract below;
     # docs/decisions/2026-12-04-pyscipopt-dependency.md).
@@ -197,7 +198,7 @@ ignore_missing_imports = true
 module = ["mesa", "mesa.*"]
 ignore_missing_imports = true
 
-# PySD 3.14.3 ships no py.typed and has no stubs; only ithax.engines.system_dynamics
+# PySD 3.15.0 ships no py.typed and has no stubs; only ithax.engines.system_dynamics
 # imports it (docs/decisions/2026-12-06-pysd-dependency.md).
 [[tool.mypy.overrides]]
 module = ["pysd", "pysd.*"]
