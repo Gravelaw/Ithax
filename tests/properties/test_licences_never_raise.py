@@ -80,6 +80,7 @@ _LINES = st.lists(
         st.one_of(
             st.binary(max_size=20),
             st.sampled_from([b"", b"numpy; python_version ~= 'x'", b"x[y]; extra == 'z'", b"@"]),
+            st.sampled_from([b"(" * 1500 + b")" * 1500, b"a:" * 1500]),  # nested addresses
         ),
     ),
     max_size=5,

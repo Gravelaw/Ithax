@@ -175,8 +175,12 @@ def runtime_distributions(
 
 def _names(*fields: str | None) -> list[str]:
     """The people named in metadata fields of addresses (``Name <mail>``), without the
-    addresses; an address with no name is left out."""
-    named = getaddresses([field for field in fields if field])
+    addresses; an address with no name is left out. A field nested too deeply for Python's
+    reader of addresses names nobody (#743)."""
+    try:
+        named = getaddresses([field for field in fields if field])
+    except RecursionError:
+        return []
     return [name for name, _ in named if name]
 
 

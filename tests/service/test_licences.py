@@ -192,6 +192,9 @@ def test_authors_are_names_without_addresses() -> None:
     )
     assert named(Author_email="only@mail.org", Maintainer_email="Pallets <c@p.com>") == "Pallets"
     assert named(Author_email="only@mail.org") == NOT_GIVEN
+    # Nested deeper than Python's reader of addresses can go (#743).
+    for nested in ("(" * 1500 + ")" * 1500, "a:" * 1500):
+        assert named(Author_email=nested, Maintainer_email="Pallets <c@p.com>") == "Pallets"
     assert named() == NOT_GIVEN
 
 
