@@ -41,6 +41,7 @@ from dummy_adapters import (
 )
 
 import ithax
+from deep_folders import DEEP, deep_folder
 from ithax.engines.adapter import EngineAdapter
 from ithax.model.issues import Issue
 from ithax.model.streams import generator_info
@@ -51,7 +52,7 @@ from ithax.runs.limits import Limits
 from ithax.runs.lock import LOCK_FILE, take_lock
 from ithax.runs.manifest import MANIFEST_KEYS, new_manifest, read_manifest, write_manifest
 from ithax.runs.reports import UnreadableReport
-from ithax.runs.run_child import HELD_RESULTS
+from ithax.runs.run_child import HELD_RESULTS, RECEIVED_ARCHIVE, RECEIVED_FOLDER
 from ithax.runs.run_log import RunLog
 from ithax.runs.states import StateError
 from ithax.runs.targets import LocalRun, LocalTarget, RunRefused, recover_interrupted
@@ -795,6 +796,48 @@ def test_recovery_fails_runs_whose_process_is_gone_with_e191(tmp_path: Path) -> 
     live.cancel()
     assert recover_interrupted(runs) == ["20261106T000005-AAAAAA"]
     assert recover_interrupted(tmp_path / "nothing") == []
+
+
+@pytest.mark.parametrize("state", ["running", "cancelled"])
+def test_a_start_removes_what_an_ended_service_left_of_a_runs_results(
+    tmp_path: Path, state: str
+) -> None:
+    """Killed while a remote host's results came in, the service leaves up to 4 GiB of them
+    (review of #721); at the next start nothing of them stays, whatever the run's state."""
+    folder = orphan(tmp_path, "20261106T000001-AAAAAA", state)
+    kept = {path.name for path in folder.iterdir()} - {LOCK_FILE}
+    for name in (HELD_RESULTS, RECEIVED_FOLDER):
+        (folder / name / "engine").mkdir(parents=True)
+        (folder / name / "engine" / "part.txt").write_text("part", encoding="utf-8")
+    (folder / RECEIVED_ARCHIVE).write_bytes(b"part")
+    deep_folder(folder / RECEIVED_FOLDER / "deep", DEEP)  # more than ``rmtree`` takes on 3.12
+    recover_interrupted(tmp_path)
+    left = {path.name for path in folder.iterdir()} - {LOCK_FILE, "log.txt"}
+    assert left == kept - {"log.txt"}
+
+
+def test_leftovers_that_cannot_be_removed_do_not_stop_a_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of #721: the run is failed all the same, and the runs after it are looked at."""
+
+    unlink = os.unlink
+
+    def refused(path: Any, **where: Any) -> None:
+        if Path(path).name in (RECEIVED_ARCHIVE, LOCK_FILE, "in", RECEIVED_FOLDER):
+            raise PermissionError
+        unlink(path, **where)
+
+    names = [f"20261106T00000{n}-AAAAAA" for n in range(2)]
+    for name in names:
+        folder = orphan(tmp_path, name, "running")
+        (folder / RECEIVED_FOLDER / "in").mkdir(parents=True)
+        (folder / RECEIVED_ARCHIVE).write_bytes(b"part")
+    for call in ("unlink", "rmdir"):
+        monkeypatch.setattr(os, call, refused)
+    assert recover_interrupted(tmp_path) == names
+    assert all((tmp_path / name / RECEIVED_FOLDER).is_dir() for name in names)
+    assert all((tmp_path / name / LOCK_FILE).is_file() for name in names)
 
 
 class _UnkillableWorker:

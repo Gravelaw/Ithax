@@ -9,7 +9,8 @@ as ``ssh`` gives), ``dropping`` (``run`` only), ``nosend`` (``send`` fails), ``g
 ``stuck`` (``run`` fails as ``dropping``, and ``remove`` never answers), ``badsend``
 (``send`` writes an archive without ``engine/``), ``deaf`` (``run`` never reads its input),
 ``badissue`` (``run`` answers with an issue line whose code is empty, status 4),
-``slowsend`` (``send`` stalls) and ``deafstuck`` (``run`` as ``deaf``, ``remove`` as
+``slowsend`` (``send`` stalls), ``chatty`` (``check`` and ``send`` answer with 2 MiB) and
+``deafstuck`` (``run`` as ``deaf``, ``remove`` as
 ``stuck``). A ``remove`` that stalls also leaves a process outside its group holding its
 output open, as an orphan would, named by
 ``ITHAX_TEST_HOLDER``.
@@ -92,6 +93,9 @@ def _act(arguments: list[str]) -> int:
         return 1
     if destination == "garbled" and action == "check":
         print("Welcome to the host!")
+        return 0
+    if destination == "chatty" and action in ("check", "send"):
+        sys.stdout.buffer.write(b"x" * 2**21)
         return 0
     if destination == "silent" and action == "check":
         time.sleep(30)  # sleep: a host that never answers, until the caller's timeout

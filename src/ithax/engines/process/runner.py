@@ -32,7 +32,6 @@ from pathlib import Path
 from typing import Any, TypeAlias
 
 import pyarrow as pa
-import pyarrow.parquet as pq
 
 from ithax.engines.adapter import CancelToken, Progress, Table
 from ithax.engines.process.replication import Outcome, run_replication
@@ -246,5 +245,7 @@ def timeseries_table(engine_input: Mapping[str, Any], done: Mapping[Task, Outcom
 
 def write_table(table: Table, path: Path) -> None:
     """Writes ``table`` as Parquet, through a temporary file and a rename."""
+    import pyarrow.parquet as pq
+
     path.parent.mkdir(parents=True, exist_ok=True)
     atomic_write_with(path, partial(pq.write_table, table))

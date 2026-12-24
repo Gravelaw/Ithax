@@ -28,8 +28,6 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any
 
-import pyarrow.parquet as pq
-
 from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results, Table
 from ithax.engines.stepped import (
     REPLICATIONS_SCHEMA,
@@ -135,6 +133,8 @@ class MesaAdapter:
 
     def collect(self, workdir: Path) -> Results:
         """The two tables ``run`` wrote; ``FileNotFoundError`` when ``run`` did not finish."""
+        import pyarrow.parquet as pq
+
         replications = pq.read_table(workdir / REPLICATIONS_FILE, schema=REPLICATIONS_SCHEMA)
         timeseries = pq.read_table(workdir / TIMESERIES_FILE, schema=TIMESERIES_SCHEMA)
         return Results(tables={"replications": replications, "timeseries": timeseries}, warnings=[])
@@ -232,6 +232,8 @@ def _series(
 
 
 def _write_parquet(table: Table, target: Path) -> None:
+    import pyarrow.parquet as pq
+
     pq.write_table(table, target)
 
 
