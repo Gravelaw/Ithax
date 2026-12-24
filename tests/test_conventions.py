@@ -1373,7 +1373,7 @@ def own_reference_walks(source: str) -> list[str]:
 
 
 def test_the_edits_walk_references_only_through_the_walker() -> None:
-    for name in ("edits.py", "edit_index.py"):
+    for name in ("edits.py", "edit_index.py", "edit_parts.py"):
         found = own_reference_walks((SRC / "model" / name).read_text(encoding="utf-8"))
         assert not found, f"{name} walks references itself: {found}"
 
@@ -1753,6 +1753,7 @@ WALK_SCOPE = (
     SRC / "model" / "validation",
     SRC / "model" / "edits.py",
     SRC / "model" / "edit_index.py",
+    SRC / "model" / "edit_parts.py",
 )
 #: The parser's tree nodes for names: walking them by hand is a second walker.
 NAME_NODES = frozenset({"Name", "Param"})

@@ -1,16 +1,18 @@
 """Property: a batch of edits gives the model and the issues it gave when every edit found
-things by walking the model (#701).
+things by walking the model (#701, #717).
 
 ``Walks`` is that walk, kept here as the oracle: ``ithax.model.edit_index.Batch`` with every
-lookup, removal and connection done on the lists themselves, as the edits did before the
-indexes. Models hold repeated ids, entries that are not objects, ids and ends that are not
-text, and lists that are absent or of the wrong kind. The models are compared as JSON text,
-so the order of entries and keys counts.
+lookup, removal, connection and rename done on the model itself, as the edits did before the
+indexes; ``culprit`` is the walk that found the edit to blame, a schema pass after each one.
+Models hold repeated ids, entries that are not objects, ids and ends that are not text, and
+lists that are absent or of the wrong kind. The models are compared as JSON text, so the
+order of entries and keys counts.
 """
 
 import copy
 import json
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from typing import Any
 
 import pytest
@@ -18,9 +20,14 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 import ithax.model.edits as edits_module
-from ithax.model.catalogue import PROCESS_TYPES
-from ithax.model.edit_index import Batch, component_of
+from ithax.model.catalogue import PROCESS_TYPES, SYSTEM_DYNAMICS_TYPES
+from ithax.model.edit_index import WHOLE, Batch, component_of
+from ithax.model.edit_parts import SchemaProblems
 from ithax.model.edits import EDIT_KINDS, EditOutcome, apply_edits, check_edits
+from ithax.model.references import Reference, references
+from ithax.model.schema import known_keys, problem_count, schema_pass
+from ithax.model.sd_expressions import renamed
+from properties.documents import KINDS
 from properties.profiles import examples
 
 Json = dict[str, Any]
@@ -76,7 +83,41 @@ class Walks(Batch):
             or ident not in (component_of(item.get("from")), component_of(item.get("to")))
         ]
 
-    def forget_connections(self) -> None:
+    def rename_uses(self, old: str, new: str, types: Any) -> None:
+        uses = [
+            use
+            for use in references(self.model, types)
+            if (use.kind, use.target) == ("component", old)
+        ]
+        for use in uses:
+            *above, last = use.path
+            holder: Any = self.model
+            for step in above:
+                holder = holder[step]
+            if use.how == "expression":
+                holder[last] = renamed(holder[last], old, new)
+            elif use.how in ("end", "metric"):
+                holder[last] = new + holder[last][len(old) :]
+            else:
+                holder[last] = new
+
+    def first_use(self, parameter: str, types: Any) -> Reference | None:
+        uses = references(self.model, types)
+        return next(
+            (use for use in uses if (use.kind, use.target) == ("parameter", parameter)), None
+        )
+
+    def position(self, items: object, position: int) -> int | None:
+        return position if isinstance(items, list) and position < len(items) else None
+
+    @contextmanager
+    def changing(self, *_: object, gone: bool = False) -> Iterator[None]:
+        yield
+
+    def entered(self, *_: object) -> None:
+        pass
+
+    def left(self, *_: object) -> None:
         pass
 
     def settle(self) -> None:
@@ -84,6 +125,16 @@ class Walks(Batch):
 
     def settle_list(self, items: object) -> None:
         pass
+
+
+def culprit(model: Mapping[str, Any], edits: Sequence[Any], types: Any) -> int:
+    replay = copy.deepcopy(dict(model))
+    passing = -1
+    for index, edit in enumerate(edits):
+        edits_module._APPLY[edit["edit"]](Walks(replay), edit, types)
+        if not schema_pass(replay):
+            passing = index
+    return passing + 1
 
 
 def test_the_oracle_walks_for_every_operation() -> None:
@@ -103,6 +154,11 @@ SETS = st.dictionaries(PARAMETERS, st.integers(1, 3), max_size=2)
 SEARCHES = st.just({"objective": "wait", "variables": ["p"], "budget": 5, "replications": 5})
 
 
+def unshared(drawn: Any) -> Any:
+    """As read from JSON: no object is in it twice, as one ``st.just`` gives would be."""
+    return json.loads(json.dumps(drawn))
+
+
 def often(usual: st.SearchStrategy[Any], other: st.SearchStrategy[Any]) -> st.SearchStrategy[Any]:
     return st.integers(0, 7).flatmap(lambda drawn: other if drawn == 7 else usual)
 
@@ -111,16 +167,35 @@ def entries(item: st.SearchStrategy[Any], broken: bool, most: int = 6) -> st.Sea
     return st.lists(often(item, NOT_OBJECTS) if broken else item, max_size=most)
 
 
+USES = st.builds(lambda p: {"$param": p}, PARAMETERS)
+EXPRESSIONS = st.sampled_from(["a + $p", "b * (a - c)", "$q", "a + ", "max(b, $p) + b", 3])
+METRICS = st.builds("{}.{}".format, NAMES, st.sampled_from(["wait", "x.y"])) | st.just("a")
+GOALS = st.builds(
+    lambda ident, metric: {"id": ident, "metric": metric, "sense": "minimize"}, NAMES, METRICS
+)
+
+
 def components(ids: st.SearchStrategy[Any]) -> st.SearchStrategy[Any]:
+    """Servers, sinks and, for the names an expression holds, auxiliaries and flows."""
     server = st.fixed_dictionaries(
-        {"capacity": st.integers(1, 3) | st.builds(lambda p: {"$param": p}, PARAMETERS)},
-        optional={"pool": NAMES},
+        {"capacity": st.integers(1, 3) | USES}, optional={"pool": NAMES, "patience": USES}
     )
-    return st.builds(
-        lambda ident, kind, params: {"id": ident, "type": kind, "params": params},
-        ids,
-        st.sampled_from(["server", "sink"]),
-        server | st.just({}),
+    rota = st.fixed_dictionaries(
+        {"shifts": st.lists(st.builds(lambda use: {"capacity": use}, USES | st.just(2)))},
+        optional={"target": NAMES},
+    )
+    flow = st.fixed_dictionaries({"rate": EXPRESSIONS}, optional={"from": NAMES, "to": NAMES})
+    drawn = {
+        "server": server | st.just({}),
+        "sink": st.just({}),
+        "schedule": rota,
+        "auxiliary": st.builds(lambda text: {"equation": text}, EXPRESSIONS),
+        "flow": flow,
+    }
+    return st.sampled_from(["server", "server", "sink", *drawn]).flatmap(
+        lambda kind: st.builds(
+            lambda ident, params: {"id": ident, "type": kind, "params": params}, ids, drawn[kind]
+        )
     )
 
 
@@ -144,17 +219,20 @@ def models(broken: bool) -> st.SearchStrategy[Json]:
         ),
         "experiments": entries(experiment, broken, 4),
     }
+    goals = entries(GOALS, broken, 3)
     if broken:
         lists = {key: often(value, NOT_OBJECTS) for key, value in lists.items()}
     head = {
-        "format_version": st.just("0.17"),
+        "format_version": st.sampled_from(["0.17", "0.17", "0.9"]),
         "meta": st.just({"name": "Index"}),
         "domain": st.just("process"),
         "parameters": st.just({n: {"value": 1, "type": "integer", "max": 9} for n in "pq"}),
     }
     if broken:
-        return st.fixed_dictionaries(head, optional=lists)
-    return st.fixed_dictionaries({**head, **lists})
+        return st.fixed_dictionaries(
+            head, optional={**lists, "objectives": often(goals, NOT_OBJECTS)}
+        ).map(unshared)
+    return st.fixed_dictionaries({**head, **lists}, optional={"objectives": goals}).map(unshared)
 
 
 def _edit(kind: str, **fields: st.SearchStrategy[Any]) -> st.SearchStrategy[Json]:
@@ -162,17 +240,29 @@ def _edit(kind: str, **fields: st.SearchStrategy[Any]) -> st.SearchStrategy[Json
 
 
 SCENARIOS = st.lists(st.builds(lambda i, v: {"id": i, "set": v}, NAMES, SETS), max_size=3)
-SEARCH_PATHS = st.builds("/experiments/{}/search".format, st.integers(0, 3))
+SEARCH_PATHS = st.builds(
+    "/experiments/{}/search{}".format,
+    st.integers(0, 3),
+    st.sampled_from(["", "", "", "/variables", "/variables/0", "/variables/-", "/x", "/x/y"]),
+)
+OTHER_PATHS = st.sampled_from(
+    "/meta /meta/name /meta/x /meta/y /objectives /objectives/0 /objectives/- /constraints "
+    "/objectives/1/metric /objectives/0/id /objectives/0/x /run".split()
+)
+SETTINGS = st.sampled_from(
+    "/capacity /pool /target /rate /equation /x /y /capacity/$param /capacity/x /capacity/y "
+    "/shifts /shifts/0 /shifts/1 /shifts/- /shifts/0/capacity /patience /from /from/0".split()
+)
+VALUES = st.one_of(NAMES, USES, EXPRESSIONS, st.lists(USES | NAMES, max_size=2), PARAMETERS)
+ADDED = {"server": st.builds(lambda use: {"capacity": use}, USES), "sink": st.just({})}
 EDITS: dict[str, st.SearchStrategy[Json]] = {
-    "add_component": _edit(
-        "add_component", id=NAMES, type=st.sampled_from(["server", "sink"]), params=st.just({})
+    "add_component": st.sampled_from(list(ADDED)).flatmap(
+        lambda kind: _edit("add_component", id=NAMES, type=st.just(kind), params=ADDED[kind])
     ),
     "remove_component": _edit("remove_component", id=NAMES),
     "rename_component": _edit("rename_component", id=NAMES, new_id=NAMES),
-    "set_setting": _edit(
-        "set_setting", id=NAMES, path=st.sampled_from(["/capacity", "/pool"]), value=NAMES
-    ),
-    "remove_setting": _edit("remove_setting", id=NAMES, path=st.just("/pool")),
+    "set_setting": _edit("set_setting", id=NAMES, path=SETTINGS, value=VALUES),
+    "remove_setting": _edit("remove_setting", id=NAMES, path=SETTINGS),
     "connect": _edit("connect", **{"from": ENDS, "to": ENDS}),
     "disconnect": _edit("disconnect", **{"from": ENDS}),
     "set_parameter": _edit(
@@ -181,15 +271,21 @@ EDITS: dict[str, st.SearchStrategy[Json]] = {
     "remove_parameter_field": _edit("remove_parameter_field", id=PARAMETERS, field=st.just("max")),
     "remove_parameter": _edit("remove_parameter", id=PARAMETERS),
     "set_experiment": _edit("set_experiment", id=NAMES, seed=st.integers(0, 9))
-    | _edit("set_experiment", id=NAMES, scenarios=often(SCENARIOS, NOT_OBJECTS)),
+    | _edit("set_experiment", id=NAMES, scenarios=often(SCENARIOS, NOT_OBJECTS))
+    | _edit("set_experiment", id=NAMES, search=often(SEARCHES, NOT_OBJECTS)),
     "remove_experiment_field": _edit(
         "remove_experiment_field", id=NAMES, field=st.sampled_from(["scenarios", "seed"])
     ),
     "remove_experiment": _edit("remove_experiment", id=NAMES),
     "set_scenario": _edit("set_scenario", experiment_id=NAMES, id=NAMES, set=SETS),
     "remove_scenario": _edit("remove_scenario", experiment_id=NAMES, id=NAMES),
-    "set_path": _edit("set_path", path=SEARCH_PATHS, value=SEARCHES),
-    "remove_path": _edit("remove_path", path=SEARCH_PATHS),
+    "set_path": _edit("set_path", path=SEARCH_PATHS, value=SEARCHES | PARAMETERS)
+    | _edit(
+        "set_path",
+        path=OTHER_PATHS,
+        value=GOALS | METRICS | st.lists(GOALS) | st.just({"name": "N"}),
+    ),
+    "remove_path": _edit("remove_path", path=SEARCH_PATHS | OTHER_PATHS),
     "set_ui": _edit("set_ui", id=NAMES, ui=st.builds(lambda x: {"x": x}, st.integers(0, 9))),
     "set_label": _edit("set_label", id=NAMES, label=st.sampled_from(["Till", None])),
 }
@@ -208,13 +304,17 @@ def test_every_kind_of_edit_is_drawn() -> None:
     assert tuple(EDITS) == EDIT_KINDS
 
 
+#: The types of two domains together: the walk looks at the type and not at the domain.
+TYPES = {**PROCESS_TYPES, **SYSTEM_DYNAMICS_TYPES}
+
+
 def steps(batch: Batch, edits: list[Json]) -> tuple[str, list[tuple[int, str, str]]]:
     """The model after ``edits``, leaving out those refused, and what each refusal says. An
     edit refused after it changed something keeps the change, as within a batch."""
     refused = []
     for index, edit in enumerate(edits):
         try:
-            edits_module._APPLY[edit["edit"]](batch, edit, PROCESS_TYPES)
+            edits_module._APPLY[edit["edit"]](batch, edit, TYPES)
         except edits_module._Rejected as rejected:
             refused.append((index, rejected.message, rejected.hint))
     batch.settle()
@@ -253,6 +353,7 @@ CONNECTED_AFTER_ITS_REMOVAL = [
 ]
 NAMED_BY_POSITION = [
     {"edit": "remove_experiment", "id": "a"},
+    {"edit": "set_path", "path": "/experiments/1/search/x/y", "value": 1},
     {"edit": "set_path", "path": "/experiments/1/search", "value": {}},
     {"edit": "remove_experiment", "id": "a"},
     {"edit": "set_path", "path": "/experiments/1/search", "value": {}},
@@ -264,6 +365,61 @@ NEW_LIST = [
     {"edit": "set_scenario", "experiment_id": "a", "id": "a", "set": {}},
     {"edit": "remove_scenario", "experiment_id": "a", "id": "a"},
 ]
+
+
+#: ``p`` is used by a scenario, ``q`` by a search and ``r`` by nothing; ``a`` is named by nothing.
+USED: Json = {
+    "parameters": {name: {"value": 1, "type": "integer"} for name in "pqr"},
+    "components": [
+        {"id": "a", "type": "sink", "params": {}},
+        {"id": "b", "type": "server", "params": {"capacity": 1}},
+        {"id": "f", "type": "flow", "params": {"rate": "1"}},
+        {"id": "z", "type": "sink", "params": {}},
+    ],
+    "experiments": [
+        {"id": "e", "length": "8 h"},
+        {
+            "id": "x",
+            "scenarios": [{"id": "s", "set": {"p": 1}}],
+            "search": {"variables": ["q"]},
+        },
+    ],
+    "objectives": [{"id": "m", "metric": "b.wait"}, {"id": "n", "metric": "b.wait"}],
+}
+#: Each edit that takes a use away or brings one, with what it decides after it.
+CHANGED_USES = [
+    ({"edit": "set_scenario", "experiment_id": "x", "id": "s", "set": {"r": 1}}, "p"),
+    ({"edit": "set_scenario", "experiment_id": "e", "id": "s", "set": {"r": 1}}, "r"),
+    ({"edit": "remove_scenario", "experiment_id": "x", "id": "s"}, "p"),
+    ({"edit": "set_experiment", "id": "x", "scenarios": []}, "p"),
+    ({"edit": "remove_experiment_field", "id": "x", "field": "scenarios"}, "p"),
+    ({"edit": "remove_experiment_field", "id": "x", "field": "search"}, "q"),
+    ({"edit": "remove_experiment", "id": "x"}, "q"),
+    ({"edit": "set_path", "path": "/experiments/1/search/variables/0", "value": "r"}, "q"),
+    ({"edit": "set_path", "path": "/experiments/1/search/variables/-", "value": "r"}, "r"),
+    ({"edit": "remove_path", "path": "/experiments/1/search/variables/0"}, "q"),
+    ({"edit": "set_path", "path": "/objectives/1/metric", "value": "a.wait"}, "a"),
+    ({"edit": "set_path", "path": "/objectives/1", "value": {"metric": "a.wait"}}, "a"),
+    ({"edit": "set_path", "path": "/objectives", "value": [{"metric": "a.wait"}]}, "a"),
+    ({"edit": "set_setting", "id": "b", "path": "/pool", "value": "a"}, "a"),
+    ({"edit": "set_setting", "id": "f", "path": "/rate", "value": "2 * a + $r"}, "a"),
+    ({"edit": "set_setting", "id": "f", "path": "/rate", "value": "2 * a + $r"}, "r"),
+    ({"edit": "add_component", "id": "d", "type": "flow", "params": {"rate": "a + $r"}}, "a"),
+    ({"edit": "add_component", "id": "d", "type": "flow", "params": {"rate": "a + $r"}}, "r"),
+]
+
+
+@pytest.mark.parametrize(("change", "name"), CHANGED_USES)
+def test_an_edit_keeps_the_uses_right(change: Json, name: str) -> None:
+    """The uses are indexed before the change; what follows it reads them."""
+    after = (
+        {"edit": "remove_parameter", "id": name}
+        if name in USED["parameters"]
+        else {"edit": "rename_component", "id": name, "new_id": "c"}
+    )
+    edits = [{"edit": "rename_component", "id": "z", "new_id": "y"}, change, after]
+    walked = steps(Walks(copy.deepcopy(USED)), edits)
+    assert steps(Batch(copy.deepcopy(USED)), edits) == walked
 
 
 @example(TWICE, RENAMED_ENDS)
@@ -279,8 +435,136 @@ def test_each_edit_does_and_refuses_what_the_walk_did(model: Json, edits: list[J
     assert steps(Batch(copy.deepcopy(model)), edits) == walked
 
 
+#: What the schema refuses in a model, and an edit that puts it right.
+REPAIRS: list[tuple[Json, Json]] = [
+    (
+        {"components": [{"id": "a", "type": "sink", "params": {}, "ui": 1}]},
+        {"edit": "set_ui", "id": "a", "ui": {}},
+    ),
+    (
+        {"components": [{"id": "a", "type": "sink", "params": {}, "label": 1}]},
+        {"edit": "set_label", "id": "a", "label": "A"},
+    ),
+    (
+        {"components": [{"id": "a", "type": "sink", "params": {}, "label": 1}]},
+        {"edit": "set_label", "id": "a", "label": None},
+    ),
+    ({"parameters": {"p": {"value": 1}}}, {"edit": "set_parameter", "id": "p", "type": "number"}),
+    ({"parameters": {"p": {"value": 1}}}, {"edit": "remove_parameter", "id": "p"}),
+    (
+        {"format_version": "0.9", "parameters": {"p": {"value": 1, "type": "number", "unit": "s"}}},
+        {"edit": "remove_parameter_field", "id": "p", "field": "unit"},
+    ),
+    (
+        {"connections": [{"from": "a.out", "to": 1}]},
+        {"edit": "connect", "from": "a.out", "to": "b.in"},
+    ),
+]
+
+
+@pytest.mark.parametrize(("broken", "edit"), REPAIRS)
+def test_an_edit_that_puts_a_model_right_leaves_no_problem(broken: Json, edit: Json) -> None:
+    lists: Json = {"components": [], "connections": [], "experiments": []}
+    model = {"format_version": "0.17", "meta": {"name": "N"}, "domain": "process", **lists}
+    model |= copy.deepcopy(broken)
+    problems = SchemaProblems(model)
+    assert problems.count > 0
+    edits_module._APPLY[edit["edit"]](Batch(model, problems), edit, TYPES)
+    assert problems.count == 0
+
+
+@settings(max_examples=examples(300), deadline=None)
+@given(models(broken=True) | models(broken=False), BATCHES)
+def test_the_schemas_problems_are_counted_as_the_edits_change_them(
+    model: Json, edits: list[Json]
+) -> None:
+    problems = SchemaProblems(model)
+    batch = Batch(model, problems)
+    for edit in edits:
+        try:
+            edits_module._APPLY[edit["edit"]](batch, edit, TYPES)
+        except edits_module._Rejected:
+            pass
+        batch.settle()
+        assert problems.count == problem_count(model), edit
+        assert (problems.count == 0) == (schema_pass(model) == [])
+
+
+def _placed(value: object, at: tuple[str | int, ...] = ()) -> Iterator[tuple[str | int, ...]]:
+    yield at
+    entries = (
+        value.items()
+        if isinstance(value, dict)
+        else enumerate(value)
+        if isinstance(value, list)
+        else ()
+    )
+    for key, item in entries:
+        yield from _placed(item, (*at, key))
+
+
+#: A model of each domain, and an optimization model with every key the format gives one.
+FORMS: list[Json] = [
+    *(json.loads(raw) for raw in (*KINDS["model text"].valid(), *KINDS["agent model"].valid())),
+    {
+        "format_version": "0.18",
+        "meta": {"name": "Every key"},
+        "domain": "optimization",
+        "sets": {"s": ["a", "b"], "t": {"alias": "s"}},
+        "tables": {"cost": {"over": ["s"], "values": {"a": 1, "b": 2}}},
+        "variables": [{"id": "x", "type": "integer", "over": ["s"], "lower": {"table": "cost"}}],
+        "objective": {"sense": "minimize", "terms": [{"variable": "x", "coefficient": 1}]},
+        "constraints": [
+            {
+                "id": "k",
+                "for": ["s"],
+                "op": "<=",
+                "rhs": 1,
+                "terms": [{"variable": "x", "index": []}],
+            },
+            {"id": "n", "op": "<=", "rhs": 1, "expression": {"+": [1, 2]}},
+        ],
+        "solver": {"time_limit": 1},
+    },
+]
+KEYS = [*sorted(known_keys() - {"format_version", "domain"}), "x", "y"]
+ANYTHING = st.sampled_from(
+    [None, 1, 10**5000, "a", "2 1/h", [], ["a", 1], {}, {"alias": 1}, {"id": 1}]
+)
+
+
+@settings(max_examples=examples(400), deadline=None)
+@given(st.data())
+def test_a_change_at_any_place_changes_the_count_by_that_of_its_part(data: st.DataObject) -> None:
+    """Of any key the format names and any it does not, in a file of any minor."""
+    model = copy.deepcopy(data.draw(st.sampled_from(FORMS)))
+    model["format_version"] = data.draw(st.sampled_from(["0.18", "0.5", "0.1", "9.0", 1]))
+    problems = SchemaProblems(model)
+    batch = Batch(model, problems)
+    for _ in range(data.draw(st.integers(1, 6))):
+        places = [at for at in _placed(model) if at and at[0] not in ("format_version", "domain")]
+        *above, key = data.draw(st.sampled_from(places))
+        holder: Any = model
+        for step in above:
+            holder = holder[step]
+        value = copy.deepcopy(data.draw(ANYTHING | st.sampled_from(places).map(lambda at: at[-1])))
+        how = data.draw(st.sampled_from(["set", "add", "remove"]))
+        if how == "add":
+            key = len(holder) if isinstance(holder, list) else data.draw(st.sampled_from(KEYS))
+        gone = how == "remove" and isinstance(holder, list)
+        with batch.changing(WHOLE, model, *above, key, gone=gone):
+            if how == "remove":
+                del holder[key]
+            elif isinstance(holder, list) and key == len(holder):
+                holder.append(value)
+            else:
+                holder[key] = value
+        assert problems.count == problem_count(model), (*above, key)
+        assert (problems.count == 0) == (schema_pass(model) == [])
+
+
 def outcome(model: Mapping[str, Any], edits: list[Json]) -> tuple[str, EditOutcome]:
-    found = apply_edits(model, edits, PROCESS_TYPES)
+    found = apply_edits(model, edits, TYPES)
     return json.dumps(found.model), found
 
 
@@ -293,5 +577,6 @@ def test_a_batch_gives_the_model_or_the_issues_the_walk_gave(
     found = outcome(model, edits)
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(edits_module, "Batch", Walks)
+        patch.setattr(edits_module, "_schema_culprit", culprit)
         assert found == outcome(model, edits)
     assert json.dumps(model) == before
