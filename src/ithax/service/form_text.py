@@ -41,7 +41,7 @@ def _problem(value: str, max_length: int, controls: str) -> str | None:
     if not is_unicode(value):
         return "is not valid Unicode text"
     if len(value) > max_length:
-        return f"is longer than {max_length} characters"
+        return f"is longer than {max_length:,} characters"
     if any(unicodedata.category(char) == "Cc" and char not in controls for char in value):
         return "holds a control character"
     return None

@@ -205,7 +205,7 @@ def _run_scenario(
         done = 0
         total = len(engine_input["scenarios"])
         if index == 0:  # the first scenario starts: what came before is the run's start (#739)
-            on_progress(Progress(0.0, f"Scenario 1 of {total}, 0 of {records} records"))
+            on_progress(Progress(0.0, f"Scenario 1 of {total:,}, 0 of {records:,} records"))
         while done < records:  # bound: ``done`` rises by at least 1 to ``records``
             if cancel.is_set():
                 return None
@@ -218,7 +218,7 @@ def _run_scenario(
             on_progress(
                 Progress(
                     (index + done / records) / total,
-                    f"Scenario {index + 1} of {total}, {done} of {records} records",
+                    f"Scenario {index + 1:,} of {total:,}, {done:,} of {records:,} records",
                 )
             )
         return found
@@ -289,7 +289,7 @@ def _chunk(
         raise RunIssue(too_deep_issue(place.scenario, name, engine_input)) from stopped
     if len(frame) != place.upto - place.done + 1:
         raise RuntimeError(
-            f"PySD returned {len(frame)} records for records {place.done} to {place.upto} "
+            f"PySD returned {len(frame):,} records for records {place.done} to {place.upto} "
             f"of scenario {place.scenario!r}; expected {place.upto - place.done + 1}"
         )
     return np.asarray(frame[columns].to_numpy(), dtype=float)

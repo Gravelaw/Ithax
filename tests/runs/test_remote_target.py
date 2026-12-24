@@ -619,7 +619,7 @@ def test_a_check_that_answers_too_much_is_e172(tmp_path: Path) -> None:
     with pytest.raises(RunRefused) as refused:
         remote_target(tmp_path, DummyAdapter(), "chatty").create(remote_document(), "base")
     (issue,) = [issue for issue in refused.value.issues if issue.code == "E172"]
-    assert f"it sent more than {remote.MAX_ANSWER_BYTES} bytes" in issue.message
+    assert f"it sent more than {remote.MAX_ANSWER_BYTES:,} bytes" in issue.message
 
 
 def test_results_larger_than_the_limit_fail_the_run(
@@ -631,7 +631,7 @@ def test_results_larger_than_the_limit_fail_the_run(
     run = remote_target(tmp_path, DummyAdapter(), "chatty").create(remote_document(), "base")
     assert run.execute() == "failed"
     assert manifest(run)["error"]["code"] == "E190"
-    assert "it sent more than 1048576 bytes" in log_text(run)
+    assert "it sent more than 1,048,576 bytes" in log_text(run)
     assert not (run.folder / "received.tar").exists()
     assert not (run.folder / "received").exists()
     assert host_folder_gone(tmp_path, run), log_text(run)

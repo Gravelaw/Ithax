@@ -811,7 +811,7 @@ def test_a_cell_s_text_is_at_most_excel_s_length(scan: Scan) -> None:
     assert read_table(longest, "xlsx").columns[0].type == "text"
     scan.converted = 0
     problem = refused(shared_string("9" * 200_000 + "x", 1, *[1] * 200), "xlsx")
-    assert "32767 characters" in problem.message
+    assert "32,767 characters" in problem.message
     assert scan.converted == 1  # the header's: refused before the text is matched
 
 

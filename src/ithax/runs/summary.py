@@ -69,7 +69,7 @@ def fidelity_label(
     if deterministic:
         return f"{lead}{format_length(length)}"
     percent = f"{confidence * 100:g}"
-    return f"{lead}{replications} replications of {format_length(length)}, {percent}% confidence"
+    return f"{lead}{replications:,} replications of {format_length(length)}, {percent}% confidence"
 
 
 def _fidelity(model: Model) -> str:

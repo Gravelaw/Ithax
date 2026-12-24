@@ -4,8 +4,10 @@
  * optimization" for a solution). The file is the product's own, but it is read
  * defensively: a part of another shape is not shown, never guessed.
  */
+
 import type { Estimate, Run, Summary } from "../api/types";
 import { hasOwn, own } from "../canvas/own";
+import { counted } from "../components/counts";
 import { confidenceText } from "./display";
 
 /** Exactly the sentence spec 3 "Screens" 6 asks for. */
@@ -338,7 +340,7 @@ export function footerOf(summary: Summary, run: Run): string[] {
   const confidence = summary.confidence;
   const replicated =
     isNumber(replications) && isNumber(confidence)
-      ? `Replications: ${replications} · Confidence: ${confidenceText(confidence)}`
+      ? `Replications: ${counted(replications)} · Confidence: ${confidenceText(confidence)}`
       : "Replications and confidence: not replicated";
   const engine =
     run.engine === null

@@ -162,6 +162,9 @@ describe("reading a model for the canvas", () => {
     expect(countsText([warning, rest("E199", "error")])).toBe("At least 1 error, 1 warning");
     expect(countsText([warning, rest("W205", "warning")])).toBe("At least 2 warnings");
     expect(countsText([issue("/a"), rest("E100", "error")])).toBe("At least 2 errors");
+    // Issue 748: thousands are separated.
+    const many = Array.from({ length: 5872 }, () => issue("/a"));
+    expect(countsText([...many, rest("E199", "error")])).toBe("At least 5,873 errors");
     // Two keys the file lacks are both at the whole file, and nothing is left out.
     expect(countsText([rest("E100", "error"), rest("E100", "error")])).toBe("2 errors");
   });

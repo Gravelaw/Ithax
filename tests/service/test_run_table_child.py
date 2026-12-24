@@ -277,7 +277,7 @@ def test_the_review_s_table_is_refused_without_growing_the_process(tmp_path: Pat
     path = written(tmp_path, table, compression="zstd")
     assert path.stat().st_size < 1_000_000
     outcome, grown = measured(path)
-    assert outcome.startswith("refused") and "8000000 rows" in outcome
+    assert outcome.startswith("refused") and "8,000,000 rows" in outcome
     assert grown < 100
 
 
@@ -293,7 +293,7 @@ def test_one_long_text_in_one_row_is_refused_before_it_is_made(
     path = written(tmp_path, table, compression="zstd", use_dictionary=False)
     assert path.stat().st_size < 10_000
     outcome, grown = measured(path, form)
-    assert outcome.startswith("refused") and "4096 bytes" in outcome
+    assert outcome.startswith("refused") and "4,096 bytes" in outcome
     assert grown < 4 * run_table.MAX_TABLE_BYTES // 2**20
 
 
@@ -312,7 +312,7 @@ def test_the_longest_text_is_4096_bytes(
     assert json.loads(table_text(path, NAME, "json"))[0]["metric"] == longest
     path = written(tmp_path, replications(1, metric=pa.array([longest + "a"], kind)))
     monkeypatch.setattr(run_table_child, "_json_size", short_text_size)
-    assert "4096 bytes" in refusal(path)
+    assert "4,096 bytes" in refusal(path)
 
 
 def test_texts_past_the_size_limit_are_refused_before_one_is_made(

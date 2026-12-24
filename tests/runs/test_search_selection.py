@@ -261,7 +261,7 @@ def test_kn_at_its_cap_names_the_settings_left_and_claims_nothing(tmp_path: Path
     assert selection["in_contention"] == [0, 1, 2]
     assert selection["statement"] == (
         "No correct-selection guarantee: the selection procedure stopped at its limit of "
-        f"{KN_REPLICATION_CAP} replications per setting with 3 settings still in contention "
+        f"{KN_REPLICATION_CAP:,} replications per setting with 3 settings still in contention "
         "(candidates 0, 1, 2, numbered from 0, the starting values), so the best shown is "
         "from the usual confirmation of the best search averages, not a KN selection. A "
         "larger indifference zone lets it finish."

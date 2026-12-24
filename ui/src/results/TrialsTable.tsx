@@ -4,9 +4,11 @@
  * what is typed, and "Use trial N" puts that trial's settings into the model: one batch of
  * `set_parameter` edits, one undo step, which the notice it leaves can undo.
  */
+
 import { useId, useMemo, useState } from "react";
 import type { Edit, Model } from "../api/types";
 import { own } from "../canvas/own";
+import { counted } from "../components/counts";
 import { figures, meanText, metricWords, quantity, rangeText, UNDEFINED } from "./display";
 import type { Search, Trial } from "./summary";
 
@@ -198,8 +200,8 @@ export function TrialsTable({
         />
         <span role="status">
           {rows.length === search.trials.length
-            ? `${rows.length} trials`
-            : `${rows.length} of ${search.trials.length} trials`}
+            ? `${counted(rows.length)} trials`
+            : `${counted(rows.length)} of ${counted(search.trials.length)} trials`}
           {order.key === "trial" && order.ascending
             ? ""
             : `, sorted by ${sorted?.heading ?? ""}, ${order.ascending ? "least" : "most"} first`}

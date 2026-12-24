@@ -135,8 +135,8 @@ def test_unpacking_refuses_a_member_outside_the_folder(tmp_path: Path) -> None:
         ("a header for every member", "a header for every member"),
         ("folders nested too deep to be removed", f"nested deeper than {MAX_MEMBER_DEPTH} names"),
         ("one name more than the limit", f"nested deeper than {MAX_MEMBER_DEPTH} names"),
-        ("a header over the limit", f"headers take more than {MAX_HEADER_BYTES} bytes"),
-        ("more members than the limit", f"headers take more than {MAX_HEADER_BYTES} bytes"),
+        ("a header over the limit", f"headers take more than {MAX_HEADER_BYTES:,} bytes"),
+        ("more members than the limit", f"headers take more than {MAX_HEADER_BYTES:,} bytes"),
     ],
 )
 def test_an_archive_that_costs_more_than_its_size_writes_nothing(

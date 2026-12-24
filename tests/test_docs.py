@@ -1,7 +1,9 @@
 """Sync checks between the Build guide, CLAUDE.md, docs/STATUS.md, spec 1 and the test tree."""
 
 import re
+import sys
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -9,6 +11,9 @@ import pytest
 from ithax.model.migration import FORMAT_VERSION
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import reflow_specs  # noqa: E402
+
 CLAUDE_MD = ROOT / "CLAUDE.md"
 BUILD_GUIDE = ROOT / "docs" / "specs" / "build-guide.md"
 SPEC_1 = ROOT / "docs" / "specs" / "1-model-format.md"
@@ -270,7 +275,8 @@ LIST_ITEM = re.compile(r"\s*(?:- |\d+\. )")
 
 def repeated_openings(text: str) -> list[str]:
     """The paragraphs and list items of ``text`` that open, within their section, as an
-    earlier one does, and the paragraph lead-ins a section repeats."""
+    earlier one does, and the paragraph lead-ins a section repeats. ``text`` holds one
+    paragraph per line, as ``reflow_specs.join`` writes it."""
     found: list[str] = []
     openings: set[str] = set()
     lead_ins: set[str] = set()
@@ -301,7 +307,7 @@ def repeated_openings(text: str) -> list[str]:
 
 @pytest.mark.parametrize("spec", sorted(SPECS.glob("*.md")), ids=lambda path: path.name)
 def test_no_spec_section_keeps_a_replaced_paragraph(spec: Path) -> None:
-    assert repeated_openings(spec.read_text(encoding="utf-8")) == []
+    assert repeated_openings(reflow_specs.join(spec.read_text(encoding="utf-8"))) == []
 
 
 def test_the_replaced_paragraph_check_finds_both_kinds() -> None:
@@ -352,3 +358,261 @@ def test_the_version_hint_check_finds_a_spliced_hint() -> None:
     bad = 'set `format_version` to `"0. Format 0.13 adds a setting.12"` or use another type.'
     assert malformed_version_hints(good) == []
     assert malformed_version_hints(bad) == [bad[len(_VERSION_HINT) :][:60]]
+
+
+# Specs 1 to 4 go from one paragraph per line to one sentence per line, each in its own PR
+# (#578), so each is wholly in one of the two forms. Once a spec has the second, a new
+# paragraph written on one line fails here.
+@pytest.mark.parametrize("spec", sorted(SPECS.glob("[1-4]-*.md")), ids=lambda path: path.name)
+def test_specs_1_to_4_keep_one_form(spec: Path) -> None:
+    text = spec.read_text(encoding="utf-8")
+    joined, reflowed = reflow_specs.join(text), reflow_specs.reflow(text)
+    assert reflow_specs.join(reflowed) == joined
+    command = f"python scripts/reflow_specs.py {spec.relative_to(ROOT)}"
+    assert text in (joined, reflowed), f"run `{command}`"
+
+
+@pytest.mark.parametrize(
+    "expected",
+    [
+        ["One.", "Two!", "Three?", "Four"],
+        ["Is it e.g. This, i.e. That vs. Other?", "See No. 3.", "No.", "It is not."],
+        ["Version 0.4 ends at 1.5.", "pint reads 2."],
+        ["A `x. Y` b.", "(Two. Inside.)", "After [a. B](c.md) d."],
+        ['It says "No runs. Start one." and stops.', '"Done."', "Next."],
+        ["**Rows.** One.", "**Two.**", "Three."],
+        ["Counts to 1. 2.", "Then 3. - no. # none.", "#306 keeps."],
+        ["nothing ... A new one."],
+    ],
+)
+def test_a_sentence_ends_where_a_reader_sees_it_end(expected: list[str]) -> None:
+    assert reflow_specs.sentences(" ".join(expected)) == expected
+
+
+JOINED = """\
+# A title. Not split.
+
+One. Two.
+
+> - Item. More.
+>   1. Inner. More.
+
+- Item. More.
+
+  Its second paragraph. More.
+- **Rows.** First. Second.
+
+| a. B | c. D |
+| --- | --- |
+
+```text
+Code. Kept.
+as it is.
+```
+"""
+REFLOWED = """\
+# A title. Not split.
+
+One.
+Two.
+
+> - Item.
+>   More.
+>   1. Inner.
+>      More.
+
+- Item.
+  More.
+
+  Its second paragraph.
+  More.
+- **Rows.** First.
+  Second.
+
+| a. B | c. D |
+| --- | --- |
+
+```text
+Code. Kept.
+as it is.
+```
+"""
+
+
+def test_the_reflow_and_the_join_undo_each_other() -> None:
+    assert reflow_specs.reflow(JOINED) == REFLOWED
+    assert reflow_specs.reflow(REFLOWED) == REFLOWED
+    assert reflow_specs.join(REFLOWED) == JOINED
+    assert reflow_specs.join(JOINED) == JOINED
+
+
+# A replaced statement left beside its replacement, in two more forms (#578; the plan review of
+# 2026-12-17, F6). Both read what a spec says now, not its change log, and a whole paragraph,
+# since two sentences that contradict each other stand on two lines once a spec is reflowed.
+def paragraphs(text: str) -> list[str]:
+    """Each paragraph, list item and table row of ``text`` on one line, without the change log."""
+    return reflow_specs.join(text.split("\n## Changes in this version", 1)[0]).splitlines()
+
+
+# Both checks match a few exact forms and pass everything else: a contradiction they miss is
+# better than a correct sentence they refuse. Here a clause is one of these and nothing more:
+# "`x` is built at M22 (#433)", "`x` is still refused with E172", and spec 1's "A file naming
+# `x` still loads; starting it is refused ... until that target is built".
+SUBJECT = r"(?:The )?(`[^`]+`(?:(?:,|,? and|,? or) `[^`]+`)*)(?: targets?)?"
+BUILT = re.compile(rf"{SUBJECT} (?:is|are) built at M\d+(?: \(#\d+\))?(?:[.:].*)?")
+REFUSED = re.compile(
+    rf"(?:{SUBJECT}|starting it) (?:is|are) (?:still )?refused(?: with E\d+)?"
+    r"(?: and no run is created(?: \([^()]*\))?)?(?: until (?:it|that target) is built)?\.?"
+)
+FILE_NAMING = re.compile(rf"A file naming {SUBJECT} still loads")
+CONDITION = re.compile(r"\b(?:when|unless|if|while|where|without|with no)\b", re.IGNORECASE)
+
+
+def built_and_refused(text: str) -> list[str]:
+    """Each name in a code span that one paragraph of ``text`` says is built at a milestone and,
+    in a sentence without a condition, that it is refused."""
+    found: list[str] = []
+    for paragraph in paragraphs(text):
+        built: set[str] = set()
+        refused: set[str] = set()
+        for sentence in reflow_specs.sentences(LIST_ITEM.sub("", paragraph, count=1)):
+            named = ""
+            for clause in sentence.split("; "):
+                if match := BUILT.fullmatch(clause):
+                    built.update(CODE_SPAN.findall(match[1]))
+                match = REFUSED.fullmatch(clause)
+                if match and not CONDITION.search(sentence):
+                    refused.update(CODE_SPAN.findall(match[1] or named))
+                match = FILE_NAMING.fullmatch(clause)
+                named = match[1] if match else ""
+        found.extend(f"{name}: {paragraph[:OPENING]}" for name in sorted(built & refused))
+    return found
+
+
+@pytest.mark.parametrize("spec", sorted(SPECS.glob("*.md")), ids=lambda path: path.name)
+def test_no_spec_calls_one_target_both_built_and_refused(spec: Path) -> None:
+    assert built_and_refused(spec.read_text(encoding="utf-8")) == []
+
+
+@pytest.mark.parametrize("form", [reflow_specs.join, reflow_specs.reflow])
+def test_the_built_and_refused_check_finds_the_contradiction(form: Callable[[str], str]) -> None:
+    # Spec 1 "Run targets" as the plan review of 2026-12-17 found it, shortened.
+    wrong = (
+        "At M3 only `local` can run. A file naming `remote` or `cluster` still loads; starting "
+        "it is refused with E172 and no run is created (spec 3: `POST .../runs` returns 422) "
+        "until that target is built. The `remote` target is built at M22 (#433): see below; "
+        "`cluster` is still refused with E172.\n"
+    )
+    assert built_and_refused(form(wrong)) == [f"remote: {wrong[:OPENING]}"]
+    short = "- `remote` is refused. The `local` and `remote` targets are built at M22.\n"
+    assert built_and_refused(form(short)) == [f"remote: {short.strip()[:OPENING]}"]
+    apart = "`remote` is built at M22.\n\nElsewhere:\n\n`remote` is refused.\n"
+    assert built_and_refused(form(apart + "\n## Changes in this version\n\n" + wrong)) == []
+
+
+@pytest.mark.parametrize(
+    "right",
+    [
+        "`cluster` is refused with E172 until it is built at M31.",
+        "`cluster` is refused with E172 until it is built at M31. A file naming `cluster` still "
+        "loads; starting it is refused and no run is created.",
+        "`search` is built at M5. A `search` in an experiment that lists scenarios is refused "
+        "(E171).",
+        "`search` is built at M5. `search` is refused in an experiment that lists scenarios.",
+        "`search` is built at M5. An experiment whose `search` names no variable is refused.",
+        "The `remote` target is built at M22 (#433), and is refused with E172 when no host is set.",
+        "`remote` is built at M22. When no host is set, the check fails; `remote` is refused.",
+        "`remote` is built at M22. Before M22, `remote` is refused.",
+        "`remote` is built at M22; `cluster` is refused until it is built.",
+    ],
+)
+@pytest.mark.parametrize("form", [reflow_specs.join, reflow_specs.reflow])
+def test_the_built_and_refused_check_passes_correct_text(
+    form: Callable[[str], str], right: str
+) -> None:
+    assert built_and_refused(form(right + "\n")) == []
+
+
+# "Proposed (#n)", "Proposed, decided when M26 starts (#n" or ": #n", and "**Proposed** for its
+# home (#n", each where a label or "is" stands before it, and "(#n, proposed)". The issue is the
+# first one named. Any other "proposed" near an issue is not read.
+PROPOSED = re.compile(
+    r"(?:^\s*(?:- )?|[.:] |\(|\| |\*\*|\b(?:is|are) )"
+    r"(Proposed(?:(?:\*\*)? \(|, decided when M\d+ starts(?: \(|: )|\*\* for [^.,;:|#()]* \()"
+    r"(#\d+))|(\((#\d+), proposed\))"
+)
+RECORDS = ROOT / "docs" / "decisions"
+# Specs whose "Proposed" is a section's state, not an open question: with its decision made, a
+# section stays Proposed until its Phase 3 milestone starts (guide "Known gaps"; #121).
+PROPOSED_IS_A_STATE = frozenset({"6-physics-platform.md", "7-physics-catalogue.md"})
+
+
+def decided_issues() -> set[str]:
+    """The issues with a decision record: those a record's "Status" section names."""
+    found: set[str] = set()
+    for record in RECORDS.glob("2*.md"):
+        text = record.read_text(encoding="utf-8")
+        found.update(re.findall(r"#\d+", text.split("## Status", 1)[1].split("\n## ", 1)[0]))
+    return found
+
+
+def proposed_though_decided(text: str, decided: set[str]) -> list[str]:
+    """Each phrase of ``text`` that calls an issue of ``decided`` proposed."""
+    return [
+        match[1] or match[3]
+        for paragraph in paragraphs(text)
+        for match in PROPOSED.finditer(paragraph)
+        if (match[2] or match[4]) in decided
+    ]
+
+
+@pytest.mark.parametrize(
+    "name", sorted({path.name for path in SPECS.glob("[0-9]-*.md")} - PROPOSED_IS_A_STATE)
+)
+def test_no_spec_calls_a_decided_issue_proposed(name: str) -> None:
+    spec = SPECS / name
+    assert proposed_though_decided(spec.read_text(encoding="utf-8"), decided_issues()) == []
+
+
+@pytest.mark.parametrize("form", [reflow_specs.join, reflow_specs.reflow])
+def test_the_proposed_check_finds_each_form(form: Callable[[str], str]) -> None:
+    # The second line on is spec 5 as the plan review of 2026-12-17 found it, shortened; the
+    # last form is how spec 1 called the limit of #702 proposed.
+    text = (
+        "Proposed (#7). Proposed (#8).\n\n"
+        "Their home in a project is Proposed (#7, item 6):\n\n"
+        "M24. **Proposed** for the calculators' home and entry point (#7, item 6: where).\n\n"
+        "- **Proposed, decided when M26 starts (#7, item 6):** where a study lives.\n"
+        "- **Portable and safe** (Proposed, decided when M26 starts: #7, item 6). Saved.\n\n"
+        "All are bounded together (#7, proposed): their paths.\n"
+        "\n## Changes in this version\n\n- Proposed (#7).\n"
+    )
+    assert proposed_though_decided(form(text), {"#7"}) == [
+        "Proposed (#7",
+        "Proposed (#7",
+        "Proposed** for the calculators' home and entry point (#7",
+        "Proposed, decided when M26 starts (#7",
+        "Proposed, decided when M26 starts: #7",
+        "(#7, proposed)",
+    ]
+
+
+@pytest.mark.parametrize(
+    "right",
+    [
+        "An E100 for the first 100 (proposed), and the others are counted as #7 says.",
+        "It tries again for 0.5 seconds (proposed) and stops at the limit of #7.",
+        "The limit is no longer Proposed (#7).",
+        "The limit was proposed (#7) and is now decided.",
+        "Proposed (#8), which leaves the limit of #7 as it is.",
+        "Proposed values stand beside the decided one (#7).",
+        "It is proposed. See #7.",
+    ],
+)
+@pytest.mark.parametrize("form", [reflow_specs.join, reflow_specs.reflow])
+def test_the_proposed_check_passes_correct_text(form: Callable[[str], str], right: str) -> None:
+    assert proposed_though_decided(form(right + "\n"), {"#7"}) == []
+
+
+def test_the_decided_issues_are_read_from_the_records() -> None:
+    assert {"#313", "#702"} <= decided_issues()

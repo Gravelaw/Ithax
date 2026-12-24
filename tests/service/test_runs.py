@@ -1270,7 +1270,7 @@ def test_a_table_of_another_layout_or_past_a_limit_is_404_and_the_run_stays_done
         response = client.get(f"/v1/runs/{done_run}/tables/replications{query}")
         assert response.status_code == 404
         assert_error(response.json(), "E185")
-        assert f"{MAX_TABLE_ROWS + 1} rows" in response.json()["error"]["message"]
+        assert f"{MAX_TABLE_ROWS + 1:,} rows" in response.json()["error"]["message"]
     assert get_run(client, done_run)["state"] == "done"
     assert client.get(f"/v1/runs/{done_run}/summary").status_code == 200
 

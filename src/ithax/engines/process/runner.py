@@ -105,7 +105,9 @@ def run_task(scenario: int, replication: int) -> Outcome | None:
 def _message(scenario: int, finished: int, scenarios: int, replications: int) -> str:
     """Progress counts the scenario's finished replications from 1, whatever their stream
     numbers and the order workers finish them in (#79, #421)."""
-    return f"Scenario {scenario + 1} of {scenarios}, replication {finished} of {replications}"
+    return (
+        f"Scenario {scenario + 1:,} of {scenarios:,}, replication {finished:,} of {replications:,}"
+    )
 
 
 def run_all(

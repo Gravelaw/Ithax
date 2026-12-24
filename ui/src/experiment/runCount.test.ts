@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import runCounts from "../../../tests/fixtures/run_counts.json";
-import type { Experiment, Model, Summary } from "../api/types";
+import type { Engine, Experiment, Model, Summary } from "../api/types";
 import { coffeeShop } from "../test/fakeModel";
 import { aRun, lineSummary } from "../test/runs";
 import {
@@ -22,6 +22,7 @@ import {
   placeOf,
   planText,
   runCountOf,
+  runsTogether,
   type SearchPlan,
   type Stage,
   searchPlanOf,
@@ -299,14 +300,44 @@ describe("the pace of the last run", () => {
     // Issue 749: here the service's workers, on the host what the newest run there recorded.
     const there = { target: "remote", host: "me@big" };
     const older = replicating(16);
-    expect(atOnceAt(HERE, 4, [replicating(32)])).toBe(4);
-    expect(atOnceAt(HERE, null, [replicating(32)])).toBeNull();
-    expect(atOnceAt(there, 4, [replicating(32), older])).toBe(32);
+    expect(atOnceAt(HERE, 4, [replicating(32)], true)).toBe(4);
+    expect(atOnceAt(HERE, null, [replicating(32)], true)).toBeNull();
+    expect(atOnceAt(there, 4, [replicating(32), older], true)).toBe(32);
     // A search or a run from before issue 739 records nothing; the one before it may.
-    expect(atOnceAt(there, 4, [aRun({ replicating: null }), older])).toBe(16);
-    // An engine that runs its replications one after another records no number.
-    expect(atOnceAt(there, 4, [replicating(null), older])).toBeNull();
-    expect(atOnceAt(there, 4, [])).toBeNull();
+    expect(atOnceAt(there, 4, [aRun({ replicating: null }), older], true)).toBe(16);
+    expect(atOnceAt(there, 4, [], true)).toBeNull();
+  });
+
+  it("gives no number for an engine that runs its replications one after another", () => {
+    // Issue 748: what the newest run recorded, here as on the host, and with none the engine.
+    const there = { target: "remote", host: "me@big" };
+    expect(atOnceAt(there, 4, [replicating(null), replicating(16)], true)).toBeNull();
+    expect(atOnceAt(HERE, 4, [replicating(null), replicating(4)], true)).toBeNull();
+    expect(atOnceAt(HERE, 4, [replicating(4)], false)).toBe(4);
+    const older = aRun({ replicating: null });
+    for (const runs of [[], [older]]) {
+      expect(atOnceAt(HERE, 4, runs, true)).toBe(4);
+      expect(atOnceAt(HERE, 4, runs, false)).toBeNull();
+      expect(atOnceAt(HERE, 4, runs, null)).toBeNull();
+    }
+  });
+
+  it("knows from the engines listed whether a domain's runs go together", () => {
+    const engine = (domain: string, parallel_modes: string[]): Engine => ({
+      name: domain,
+      version: "1",
+      domains: [domain],
+      component_types: [],
+      hardware: [],
+      parallel_modes,
+      licence: "MIT",
+      invocation: "in-process",
+    });
+    const engines = [engine("process", ["replications"]), engine("agent", [])];
+    expect(runsTogether(engines, "process")).toBe(true);
+    expect(runsTogether(engines, "agent")).toBe(false);
+    expect(runsTogether(engines, "chain")).toBeNull();
+    expect(runsTogether([], undefined)).toBeNull();
   });
 
   it("counts a start for each candidate a search runs", () => {

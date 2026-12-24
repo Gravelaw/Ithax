@@ -33,7 +33,7 @@ def test_every_repeated_key_is_named_up_to_the_limit() -> None:
 
 
 @pytest.mark.parametrize(
-    ("more", "words"), [(1, "1 more error,"), (1234, "1234 more errors,")], ids=["one", "many"]
+    ("more", "words"), [(1, "1 more error,"), (1234, "1,234 more errors,")], ids=["one", "many"]
 )
 def test_the_keys_past_the_limit_are_counted_and_not_named(more: int, words: str) -> None:
     *named, rest = issues(repeated(MAX_PLACES + more))
@@ -58,7 +58,7 @@ def test_many_repeated_keys_under_long_keys_give_a_bounded_answer(levels: int) -
         assert peak < 20 * len(text) + 2 * MAX_ISSUE_TEXT  # the issues, and one being made
         sizes.append(answer_size(found))
         listed = len(found) - 1
-        assert f"{count - listed} more error" in found[-1].message
+        assert f"{count - listed:,} more error" in found[-1].message
     assert max(sizes) < MAX_ISSUE_TEXT + 1000 * MAX_PLACES
 
 

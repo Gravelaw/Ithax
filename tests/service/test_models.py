@@ -198,7 +198,7 @@ def test_a_stored_model_of_repeated_keys_gives_a_bounded_answer_on_every_route(
         assert response.status_code == status, response.text[:500]
         assert len(response.content) < 1.1 * MAX_ISSUE_TEXT
         listed = response.json()["issues"]
-        assert f"{1000 - len(listed) + 1} more errors" in listed[-1]["message"]
+        assert f"{1000 - len(listed) + 1:,} more errors" in listed[-1]["message"]
 
 
 @pytest.mark.parametrize("place", ["schema", "meaning"])

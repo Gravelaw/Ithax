@@ -25,6 +25,7 @@
  */
 
 import type { Model } from "../api/types";
+import { counted } from "../components/counts";
 import { components, placeWords, pointer, settingPlaceWords, shown } from "./model";
 import { hasOwn, own, record, setOwn } from "./own";
 import { renamedExpression } from "./sdExpression";
@@ -907,6 +908,6 @@ export function describeChange(item: Change, domain: unknown): string {
       (field) =>
         `${fieldName(field.path, item.after ?? item.before)}: ${valueText(field.before)} → ${valueText(field.after)}`,
     );
-  if (fields.length > 3) parts.push(`${fields.length - 3} more`);
+  if (fields.length > 3) parts.push(`${counted(fields.length - 3)} more`);
   return `${WORDS[kind]}: ${subject} (${parts.join("; ")})`;
 }

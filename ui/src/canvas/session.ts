@@ -30,8 +30,10 @@
  *   and redo restore it item by item (`replayedBaseline`; issue 511), so no undo moves an
  *   outside change into the baseline. All are changes like any other: refused while busy.
  */
+
 import type { ApiClient, ApiResult, EventSocket } from "../api/client";
 import type { Edit, Issue, Model, ModelWriteBody, ProjectEvent, StartedRun } from "../api/types";
+import { plural } from "../components/counts";
 import { components, movesIn, type Point } from "./model";
 import { record } from "./own";
 import {
@@ -324,7 +326,7 @@ export class CanvasSession {
     const now = this.now();
     const joins = burst && this.lastMove?.moved === moved && now - this.lastMove.at < MOVE_BURST_MS;
     this.lastMove = burst ? { moved, at: now } : null;
-    const label = ids.length === 1 ? `move ${ids[0]}` : `move ${ids.length} blocks`;
+    const label = ids.length === 1 ? `move ${ids[0]}` : `move ${plural(ids.length, "block")}`;
     return this.send(
       joins ? "merge" : "do",
       (model) => {

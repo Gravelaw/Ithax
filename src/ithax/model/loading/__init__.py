@@ -93,7 +93,7 @@ class ModelLoadError(Exception):
     def __init__(self, issues: Sequence[Issue]) -> None:
         self.issues = tuple(issues)
         summary = "; ".join(f"{issue.code} at '{issue.path}': {issue.message}" for issue in issues)
-        super().__init__(f"the model file has {len(self.issues)} issue(s): {summary}")
+        super().__init__(f"the model file has {len(self.issues):,} issue(s): {summary}")
 
 
 def load_model(

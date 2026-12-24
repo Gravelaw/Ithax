@@ -15,6 +15,7 @@
  * with Accept and Reject; the side panel lists the marks when nothing is selected. An
  * `optimization` model has the Table and Diagram views of `PlanScreen.tsx` instead.
  */
+
 import {
   ArrowUUpLeftIcon,
   ArrowUUpRightIcon,
@@ -42,6 +43,7 @@ import {
   useReactFlow,
   useViewport,
 } from "@xyflow/react";
+import { plural } from "../components/counts";
 import "@xyflow/react/dist/style.css";
 import "./canvas.css";
 import {
@@ -732,9 +734,7 @@ function ProcessCanvas({
         if (result?.kind !== "ok") return;
         if (plan.blocks.length > 0) {
           setNotice(
-            `Deleted ${plan.blocks.join(", ")} and ${plan.connections} connection${
-              plan.connections === 1 ? "" : "s"
-            }. Undo (Ctrl+Z).`,
+            `Deleted ${plan.blocks.join(", ")} and ${plural(plan.connections, "connection")}. Undo (Ctrl+Z).`,
           );
         }
         selectBlocks([]);
