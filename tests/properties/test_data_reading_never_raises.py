@@ -49,8 +49,9 @@ def test_any_csv_bytes_read_as_a_table_or_e189(
 
 
 # Each read starts the bounded child process (about half a second), so fewer examples and
-# no per-example deadline; an abort in pyarrow ends only the child.
-@settings(max_examples=examples(25, at_most=200), deadline=None)
+# no per-example deadline; an abort in pyarrow ends only the child. No more in a long run:
+# `test_documents_never_raise.py` tries any bytes and changed files at length (#567).
+@settings(max_examples=examples(25, at_most=25), deadline=None)
 @given(st.binary(max_size=300))
 def test_any_parquet_bytes_read_as_a_table_or_e189(raw: bytes) -> None:
     # Bytes that end in Parquet's magic reach the footer reader, not only its first check.

@@ -52,3 +52,12 @@ once is #655.
 ## Dependencies added
 
 None.
+
+**Added 2026-12-24: worksheets that share a relationships part (#567, review of PR #719)**
+
+Worksheets whose paths differ only in repeated slashes share one relationships part, which
+openpyxl parses once a sheet. With 20,000 relationships in it, 160 sheets (157 KB) take 19 s and
+2,500 (7.4 MB) 282 s here, both read, the child under 300 MiB. The time grows with the sheets, so
+somewhat more reach the 300 s and are E189 for their time. This is contained and not refused, as
+the repeated rows above are: a count for it would leave those rows, which cost as much from a
+smaller file. `tests/model/test_xlsx_child.py` holds the deadline for it.

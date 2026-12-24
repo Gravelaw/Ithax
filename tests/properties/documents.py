@@ -21,7 +21,6 @@ import contextlib
 import functools
 import io
 import json
-import logging
 import sys
 import tarfile
 import tempfile
@@ -40,7 +39,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from ithax.engines.registry import installed_adapters
 from ithax.mcp.client import ServiceClient, ServiceUnavailable
-from ithax.model.bounded_child import ChildLimits
+from ithax.model.bounded_child import ChildFailed, ChildLimits
 from ithax.model.data import INDEX_FILE, read_data_index
 from ithax.model.data_child import _answer_line
 from ithax.model.data_files import (
@@ -138,28 +137,39 @@ _END_S = 30.0
 _LIBRARIES_BYTES = 256 * hostile_files.MIB
 
 
+def _reader_raised(end: ChildFailed) -> bool:
+    """Whether a child that gave no answer ended by a fault of our reader: with a status of its
+    own (1 for an exception), or with more output than it may write. A decoder's abort is a
+    signal, a negative status, and one that takes too long is ended for its time. Told by the
+    end and never by the words of its standard error, which is cut to its last 2,000 bytes, so
+    a long traceback loses its first line (review of PR #719)."""
+    return end.reason != "time" and not end.details.startswith("status -")
+
+
 @contextlib.contextmanager
 def _child_read(reader: str, limits: ChildLimits) -> Iterator[None]:
     """The read in the block ends within its child's ``limits``: its time, and the largest
     child this process ever waited for within their memory. The child itself does not end by a
-    Python exception, which ``reader``, the module that starts it, takes for a refusal and
-    logs: a decoder's abort is expected, a reader that raises is a defect of ours."""
-    told: list[str] = []
-    handler = logging.Handler()
-    handler.emit = lambda record: told.append(record.getMessage())  # type: ignore[method-assign]
-    log = logging.getLogger(reader)
-    level = log.level
-    log.addHandler(handler)
-    log.setLevel(logging.INFO)
+    Python exception, which ``reader``, the module that starts it, takes for a refusal: a
+    decoder's abort is expected, a reader that raises is a defect of ours."""
+    ends: list[ChildFailed] = []
+    run_child = sys.modules[reader].run_child
+
+    def told(*asked: Any) -> bytes:
+        try:
+            return cast(bytes, run_child(*asked))
+        except ChildFailed as end:
+            ends.append(end)
+            raise
+
     started = time.monotonic()
     try:
-        yield
+        with mock.patch(f"{reader}.run_child", told):
+            yield
     finally:
         took = time.monotonic() - started
-        log.setLevel(level)
-        log.removeHandler(handler)
-        raised = [text for text in told if "gave no answer" in text and "Traceback" in text]
-        assert not raised, raised[0]
+        raised = [end for end in ends if _reader_raised(end)]
+        assert not raised, f"{raised[0].reason}: {raised[0].details}"
         assert took < limits.wall_seconds + _END_S
         assert _largest_child() < limits.memory_bytes + _LIBRARIES_BYTES
 
@@ -781,6 +791,10 @@ def _ran(name: str) -> Callable[[], tuple[bytes, ...]]:
     return lambda: (finished_run()[name],)
 
 
+#: The most examples of a kind whose every read starts a process, about 0.3 s: with 400 each,
+#: the three kinds and the corpus could take the nightly run past its 20 minutes on a slow
+#: runner (review of PR #719; `docs/decisions/2026-12-04-nightly-example-ceiling.md`).
+CHILD_READS = 100
 _SERVICE = "ithax.service"
 KINDS: dict[str, DocumentKind] = {
     "model text": DocumentKind(
@@ -865,7 +879,7 @@ KINDS: dict[str, DocumentKind] = {
         _replications,
         (f"{_SERVICE}.run_table_child:table_text",),
         examples=20,
-        at_most=400,
+        at_most=CHILD_READS,
         packing=hostile_files.PARQUET,
     ),
     "table reader's answer": DocumentKind(
@@ -885,7 +899,7 @@ KINDS: dict[str, DocumentKind] = {
         _parquet,
         ("ithax.model.data_files:read_parquet_here",),
         examples=20,
-        at_most=400,
+        at_most=CHILD_READS,
         packing=hostile_files.PARQUET,
     ),
     "xlsx file": DocumentKind(
@@ -893,7 +907,7 @@ KINDS: dict[str, DocumentKind] = {
         _workbooks,
         ("ithax.model.data_files:_open_workbook", "ithax.model.data_files:_unpacked_size"),
         examples=20,
-        at_most=400,
+        at_most=CHILD_READS,
         packing=hostile_files.XLSX,
     ),
     "decoder's answer": DocumentKind(

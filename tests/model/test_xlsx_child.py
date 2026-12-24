@@ -28,6 +28,7 @@ from ithax.model.data_files import (
     read_here,
     read_table,
 )
+from properties.hostile_files import shared_relationships
 
 
 def xlsx(*rows: tuple[object, ...], title: str = "Arrivals", other: str | None = None) -> bytes:
@@ -169,6 +170,15 @@ def test_each_way_the_child_can_end_is_one_e189_and_the_next_read_works(
     words = "more than 0.001 s" if ended == "time" else "more memory"  # named, or as one cause
     assert words in caught.value.message and caught.value.hint
     assert read_table(raw, "xlsx").records == 3
+
+
+def test_sheets_that_share_a_relationships_part_are_ended_at_the_deadline() -> None:
+    """The third review of PR #661 (#567): openpyxl parses the part once a sheet, about 0.12 s
+    for these, and no count sees it, so only the deadline bounds it (2,500 sheets take 282 s
+    of the 300 s; `docs/decisions/2026-12-23-xlsx-in-the-data-child.md`)."""
+    with pytest.raises(StoppedReader, match="took more than 2 s"):
+        read_bounded(shared_relationships(160), "xlsx", seconds=2)
+    assert read_table(xlsx(*ROWS), "xlsx").records == 3
 
 
 def chained() -> Exception:

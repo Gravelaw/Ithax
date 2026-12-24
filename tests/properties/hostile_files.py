@@ -18,7 +18,7 @@ from typing import Any
 import openpyxl
 import pyarrow as pa
 import pyarrow.parquet as pq
-from openpyxl.xml.constants import SHARED_STRINGS, SHEET_MAIN_NS
+from openpyxl.xml.constants import PKG_REL_NS, SHARED_STRINGS, SHEET_MAIN_NS
 
 MIB = 2**20
 
@@ -109,21 +109,29 @@ def varint(value: int) -> bytes:
             return bytes(out)
 
 
+def _stated_sizes(raw: bytes) -> list[tuple[int, int]]:
+    """The uncompressed and compressed size the footer states for each column chunk, in order."""
+    footer = pq.ParquetFile(io.BytesIO(raw)).metadata
+    groups = [footer.row_group(at) for at in range(footer.num_row_groups)]
+    chunks = [group.column(at) for group in groups for at in range(footer.num_columns)]
+    return [(chunk.total_uncompressed_size, chunk.total_compressed_size) for chunk in chunks]
+
+
 def understating(raw: bytes) -> bytes:
-    """``raw`` with every column chunk's ``total_uncompressed_size`` in its footer rewritten
-    as the smallest value of the same encoded length, as a hostile writer could."""
-    metadata = pq.ParquetFile(io.BytesIO(raw)).metadata
+    """``raw`` with the ``total_uncompressed_size`` of every column chunk in its footer made 1
+    byte, in as many bytes as before, as a hostile writer could."""
     parts = PARQUET.opened(raw)
-    footer = bytearray(parts["footer"])
-    for group in range(metadata.num_row_groups):
-        for index in range(metadata.num_columns):
-            size = metadata.row_group(group).column(index).total_uncompressed_size
-            encoded = varint(size * 2)  # zigzag of a positive i64
-            smallest = b"\x80" * (len(encoded) - 1) + b"\x01"
-            at = footer.find(encoded)
-            assert at >= 0
-            footer[at : at + len(encoded)] = smallest
-    return PARQUET.closed({**parts, "footer": bytes(footer)})
+    footer, at = bytearray(parts["footer"]), 0
+    for held, packed in _stated_sizes(raw):
+        # The two sizes are fields 6 and 7 of the chunk, each a type byte (0x16: the next
+        # field, an i64) and twice the number. Found together, after the last chunk's.
+        encoded = varint(2 * held)
+        at = footer.find(b"\x16" + encoded + b"\x16" + varint(2 * packed), at) + 1
+        assert at > 0
+        footer[at : at + len(encoded)] = b"\x82" + b"\x80" * (len(encoded) - 2) + b"\x00"
+    made = PARQUET.closed({**parts, "footer": bytes(footer)})
+    assert {held for held, _ in _stated_sizes(made)} == {1}
+    return made
 
 
 def one_value(value: str, rows: int) -> pa.DictionaryArray:
@@ -131,13 +139,9 @@ def one_value(value: str, rows: int) -> pa.DictionaryArray:
     return pa.DictionaryArray.from_arrays(pa.array([0] * rows, pa.int32()), pa.array([value]))
 
 
-LARGE_CELL = 150 * MIB
-
-
-def _large_cells() -> bytes:
-    """Four columns of one 150 MiB text each: 20 KB on the disk. The columns share one text in
-    memory while the file is made."""
-    size = LARGE_CELL
+def _large_cells(size: int) -> bytes:
+    """Four columns of one text of ``size`` bytes each: 20 KB on the disk for 150 MiB. The
+    columns share one text in memory while the file is made."""
     places = pa.array([0, size], pa.int32()).buffers()[1]
     text = pa.Array.from_buffers(pa.string(), 1, [None, places, pa.py_buffer(b"x" * size)])
     return parquet(pa.table({name: text for name in "abcd"}), **_IN_FULL)
@@ -224,12 +228,12 @@ def sheet_of(rows: str) -> bytes:
     return replaced(raw, SHEET, rb"<sheetData>.*</sheetData>", data)
 
 
-def repeated_row(times: int) -> bytes:
-    """A worksheet of ``times`` empty rows that all say they are row 1, written in pieces:
-    the text of 10,000,000 is 120 MB."""
-    members = _members(sheet_of("<row/>"))
+def repeated_row(times: int, row: bytes = b'<row r="1"/>', header: str = "") -> bytes:
+    """A worksheet of ``header`` and ``times`` times ``row``, which says it is row 1, written in
+    pieces: the text of 10,000,000 empty ones is 120 MB."""
+    members = _members(sheet_of(f"{header}<row/>"))
     before, _, after = members.pop(SHEET).partition(b"<row/>")
-    piece = b'<row r="1"/>' * 10_000
+    piece = row * 10_000
     out = io.BytesIO(_zipped(members))
     with (
         zipfile.ZipFile(out, "a", zipfile.ZIP_DEFLATED) as archive,
@@ -285,9 +289,37 @@ def many_sheets(count: int) -> bytes:
     return replaced(raw, "xl/workbook.xml", rb"<sheets>.*</sheets>", names.encode())
 
 
+def shared_relationships(sheets: int, count: int = 20_000) -> bytes:
+    """A workbook of ``sheets`` worksheets, each a part of its own, whose paths differ only in
+    how often a slash is repeated: openpyxl looks for the relationships of each in the same
+    part, of ``count``, and parses it once a sheet (third review of PR #661)."""
+    members = _members(workbook(("a",), (1,)))
+    sheet = members.pop(SHEET)
+    parts = [f"xl/z{'/' * at}a.xml" for at in range(1, sheets + 1)]
+    named = "".join(f'<sheet name="{at}" sheetId="{at + 1}" r:id="z{at}"/>' for at in range(sheets))
+    links = "".join(
+        f'<Relationship Id="z{at}" Type="{RELATIONSHIPS}/worksheet" Target="/{part}"/>'
+        for at, part in enumerate(parts)
+    )
+    held = "".join(
+        f'<Relationship Id="r{at}" Type="{RELATIONSHIPS}/hyperlink" Target="x"/>'
+        for at in range(count)
+    )
+    shared = f'<Relationships xmlns="{PKG_REL_NS}">{held}</Relationships>'.encode()
+    parts_held = {**dict.fromkeys(parts, sheet), "xl/z/_rels/a.xml.rels": shared}
+    raw = _zipped({**members, **parts_held})
+    names = f'<sheets xmlns:r="{RELATIONSHIPS}">{named}</sheets>'
+    raw = replaced(raw, "xl/workbook.xml", rb"<sheets>.*</sheets>", names.encode())
+    end = f"{links}</Relationships>".encode()
+    return replaced(raw, "xl/_rels/workbook.xml.rels", rb"</Relationships>$", end)
+
+
+_HEADER = '<row r="1"><c r="A1" t="inlineStr"><is><t>a</t></is></c></row>'
+
+
 def _one_row_and(rows: str) -> bytes:
     """A worksheet of a header and the XML ``rows``."""
-    return sheet_of(f'<row r="1"><c r="A1" t="inlineStr"><is><t>a</t></is></c></row>{rows}')
+    return sheet_of(_HEADER + rows)
 
 
 # --- the corpus -------------------------------------------------------------------------
@@ -317,8 +349,9 @@ CORPUS: dict[str, HostileFile] = {
         _DECODES,
     ),
     # Second round: one batch, one dictionary and one cell passed the count of batches; and a
-    # value Python cannot hold raised. The review's cell of 1.5 GiB is four of 150 MiB here,
-    # which take a third of the memory to make and are over the limit too.
+    # value Python cannot hold raised. The review's cell of 1.5 GiB is four of 400 MiB here,
+    # which take less memory to make. Only the footer's sizes stop them in time: decoded, they
+    # need more memory than the child has.
     "1,024 records of one 1 MiB text": HostileFile(
         "parquet file", lambda: parquet(pa.table({"note": one_value("x" * MIB, 1024)})), _DECODES
     ),
@@ -327,7 +360,7 @@ CORPUS: dict[str, HostileFile] = {
         lambda: parquet(pa.table({"note": one_value("x" * 4 * MIB, 1024)})),
         _DECODES,
     ),
-    "four cells of 150 MiB": HostileFile("parquet file", _large_cells, _DECODES),
+    "four cells of 400 MiB": HostileFile("parquet file", lambda: _large_cells(400 * MIB), _DECODES),
     "a date past year 9999": HostileFile(
         "parquet file", lambda: _dates(pa.date32(), 2**31 - 1), "Column 'when' holds a value"
     ),
@@ -337,7 +370,7 @@ CORPUS: dict[str, HostileFile] = {
     # Third round: a footer that aborts pyarrow, and footers that understate their sizes.
     "a footer that aborts pyarrow": HostileFile("parquet file", aborting, _DAMAGED),
     "four cells of 150 MiB, understated": HostileFile(
-        "parquet file", lambda: understating(_large_cells()), _DECODES
+        "parquet file", lambda: understating(_large_cells(150 * MIB)), _DECODES
     ),
     "1,024 texts of 1 MiB, understated": HostileFile(
         "parquet file", lambda: understating(_plain_texts()), _DECODES
@@ -393,6 +426,17 @@ CORPUS: dict[str, HostileFile] = {
     ),
     "one row of 200,000 cells that are all A2": HostileFile(
         "xlsx file", lambda: _one_row_and('<row r="2">' + '<c r="A2"/>' * 200_000 + "</row>"), None
+    ),
+    # The review of PR #661 (#567), at a twentieth of its 2,000,000.
+    "100,000 rows of one cell that are all row 1": HostileFile(
+        "xlsx file",
+        lambda: repeated_row(100_000, b'<row r="1"><c r="A1"><v>1</v></c></row>', _HEADER),
+        None,
+    ),
+    # The third review of PR #661 (#567), at a size read in about a second. 160 take 19 s;
+    # ``tests/model/test_xlsx_child.py`` ends such a workbook at a lowered deadline.
+    "10 sheets that share 20,000 relationships": HostileFile(
+        "xlsx file", lambda: shared_relationships(10), None
     ),
     "100,000 cell formats": HostileFile("xlsx file", lambda: cell_styles(100_000), None),
     "10,000,000 rows that are all row 1": HostileFile(
