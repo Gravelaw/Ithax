@@ -66,7 +66,7 @@ class Boundary extends Component<Props, State> {
           <span className="mono">{errorText(error)}</span>
         </p>
         <p className="hint">{this.props.hint}</p>
-        <button type="button" onClick={() => this.props.action.run()}>
+        <button type="button" className="secondary" onClick={() => this.props.action.run()}>
           {this.props.action.label}
         </button>
       </section>

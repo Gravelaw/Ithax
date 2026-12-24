@@ -1,0 +1,123 @@
+/*
+ * How every control answers the pointer (docs/design/design-system.md "States"): a hover
+ * and a pressed tint from the tokens, which change by colour at `--duration-press`. A
+ * control that is off does not answer. A selected one keeps its own tint and marker.
+ * `states.test.ts` fails when a button of the interface has no look here.
+ */
+
+:is(
+  .primary,
+  .secondary,
+  .danger,
+  .icon-button,
+  .rail-item,
+  .entry,
+  .project,
+  .choice,
+  .list-item,
+  .palette-item,
+  .problem-row,
+  .plan-card,
+  .zoom-level,
+  .review-count,
+  .link,
+  .sort,
+  .view-switch button,
+  select
+) {
+  transition:
+    background-color var(--duration-press) var(--ease-enter),
+    border-color var(--duration-press) var(--ease-enter),
+    color var(--duration-press) var(--ease-enter),
+    scale var(--duration-press) var(--ease-enter);
+}
+
+/* Quiet controls. Muted, error and warning text turns to `text`, where it would be too faint. */
+:is(
+  .secondary,
+  .icon-button,
+  .rail-item,
+  .entry,
+  .project,
+  .choice,
+  .list-item,
+  .palette-item,
+  .problem-row,
+  .plan-card,
+  .zoom-level,
+  .review-count,
+  .view-switch button,
+  select
+):hover:not(
+  :disabled,
+  [aria-disabled="true"],
+  [aria-current],
+  [aria-pressed="true"],
+  :has(:disabled)
+) {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+:is(
+  .secondary,
+  .icon-button,
+  .rail-item,
+  .entry,
+  .project,
+  .choice,
+  .list-item,
+  .palette-item,
+  .problem-row,
+  .plan-card,
+  .zoom-level,
+  .review-count,
+  .view-switch button,
+  select
+):active:not(:disabled, [aria-disabled="true"], :has(:disabled)) {
+  background: var(--color-pressed);
+  color: var(--color-text);
+}
+
+:is(.entry, .project, .choice, .list-item, .problem-row, .plan-card):is(:hover, :active):not(
+    :disabled,
+    [aria-disabled="true"],
+    [aria-current],
+    :has(:disabled)
+  )
+  :is(.muted, .hint, .small) {
+  color: var(--color-text);
+}
+
+/* The severity stays on the icon, a shape as well as a colour. */
+.problem-row.error svg {
+  color: var(--color-error);
+}
+
+.problem-row.warning svg {
+  color: var(--color-warning);
+}
+
+/* Filled buttons. */
+.primary:is(:hover, :active):not(:disabled, [aria-disabled="true"]) {
+  background: var(--color-accent-hover);
+}
+
+/* The error colour moved towards the text: darker in the light theme, lighter in the dark. */
+.danger:is(:hover, :active):not(:disabled, [aria-disabled="true"]) {
+  background: color-mix(in srgb, var(--color-error) 80%, var(--color-text));
+}
+
+:is(.primary, .secondary, .danger):active:not(:disabled, [aria-disabled="true"]) {
+  scale: var(--scale-press);
+}
+
+/* Words that act: the colour deepens, and the line under them thickens while pressed. */
+:is(.link, .sort, a):hover:not(:disabled, [aria-disabled="true"]) {
+  color: var(--color-accent-hover);
+}
+
+:is(.link, .sort, a):active:not(:disabled, [aria-disabled="true"]) {
+  color: var(--color-accent-hover);
+  text-decoration-thickness: 2px;
+}
