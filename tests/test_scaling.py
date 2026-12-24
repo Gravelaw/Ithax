@@ -158,6 +158,61 @@ def _scenarios(count: int) -> bytes:
     return as_json(model)
 
 
+def _branch(count: int, connected: bool, weights: str = "r") -> bytes:
+    model = _valid("model text")
+    routes = [f"r{n}" for n in range(count)]
+    branch = {
+        "rule": "probability",
+        "routes": routes,
+        "weights": {f"{weights}{n}": 1.0 for n in range(count)},
+    }
+    model["components"].append({"id": "fork", "type": "branch", "params": branch})
+    if connected:
+        model["connections"] += [{"from": f"fork.{route}", "to": "exit.in"} for route in routes]
+    return as_json(model)
+
+
+def _wrong_ports(count: int) -> bytes:
+    """Connections from a route the branch has not, and to a block the model has not."""
+    model = json.loads(_branch(count, True))
+    model["connections"] += [{"from": f"fork.w{n}", "to": f"no{n}.in"} for n in range(count)]
+    return as_json(model)
+
+
+def _wrong_parts(count: int) -> bytes:
+    model = {**_valid("model text"), "format_version": "0.12"}
+    parts = {f"p{n}": 1 for n in range(count)}
+    model["components"].append({"id": "join", "type": "assemble", "params": {"parts": parts}})
+    model["connections"] += [{"from": f"no{n}.out", "to": f"join.w{n}"} for n in range(count)]
+    return as_json(model)
+
+
+def _components(kind: str, params: dict[str, Any]) -> Grown:
+    """Many of one type, each with a value out of its range."""
+
+    def grown(count: int) -> bytes:
+        model = {**_valid("model text"), "format_version": "0.17"}
+        model["components"] += _numbered({"type": kind, "params": params}, count, "c")
+        return as_json(model)
+
+    return grown
+
+
+_SHIFT = {"start": "0 h", "end": "8 h", "capacity": -1}
+_PIECE = {"start": "0 h", "end": "8 h", "rate": "-1 1/h"}
+_schedules = _components("schedule", {"target": "till", "period": "24 h", "shifts": [_SHIFT]})
+_sources = _components("source", {"arrival_rate": {"period": "24 h", "pieces": [_PIECE]}})
+_stores = _components(
+    "store",
+    {
+        "initial": -1,
+        "reorder_point": 5,
+        "order_up_to": 3,
+        "lead_time": {"dist": "constant", "value": "1 d"},
+    },
+)
+
+
 def _program(count: int) -> bytes:
     """As many constraints as variables, each naming one."""
     model = _valid("model text", 1)
@@ -321,6 +376,17 @@ GROWN: dict[str, dict[str, tuple[Grown, int]]] = {
         "auxiliaries and scenarios": (_auxiliaries, 60),
         "one long expression": (_long_expression, 200),
         "repeated keys": (_repeated_keys, 200),
+        "a branch's connected routes": (functools.partial(_branch, connected=True), 60),
+        "a branch's open routes": (functools.partial(_branch, connected=False), 60),
+        "a branch's unknown weights": (
+            functools.partial(_branch, connected=False, weights="w"),
+            60,
+        ),
+        "connections from unknown routes": (_wrong_ports, 60),
+        "connections to unknown parts": (_wrong_parts, 60),
+        "schedules with a shift out of range": (_schedules, 40),
+        "sources with a piece out of range": (_sources, 40),
+        "stores with a level out of range": (_stores, 40),
     },
     "agent model": {"populations": (_populations, 40), "states": (_states, 100)},
     "stored model": {"servers in a line": (_servers, 40)},
@@ -365,9 +431,16 @@ NOT_COUNTED = {
     "decoder's answer": "one line of at most ANSWER_LINE_BYTES, then arrays read whole",
     "run sent to a host": "an archive read by tarfile, within the helper's size limit",
 }
-#: The grown documents a reader refuses, with an issue for each key or for the whole.
+#: The grown documents a reader refuses, with an issue for each thing grown or for the whole.
 REFUSED = {
     ("model text", "repeated keys"),
+    ("model text", "a branch's open routes"),
+    ("model text", "a branch's unknown weights"),
+    ("model text", "connections from unknown routes"),
+    ("model text", "connections to unknown parts"),
+    ("model text", "schedules with a shift out of range"),
+    ("model text", "sources with a piece out of range"),
+    ("model text", "stores with a level out of range"),
     ("settings body", "unknown keys"),
     ("service.json", "unknown keys"),
     ("template.json", "unknown keys"),

@@ -345,10 +345,11 @@ def range_issues(model: Model) -> list[Issue]:
     issues: list[Issue] = []
     for index, component in enumerate(model.components):
         slots, _, values = _setting_values(index, component)
-        issues += _slot_issues(model, slots)
+        # This component's alone: the checks below look through them (#717).
+        found = _slot_issues(model, slots)
         for spec, value, at, where in values:
             if spec.many and isinstance(value, tuple) and len(value) < spec.min_items:
-                issues.append(
+                found.append(
                     _issue(
                         "E123",
                         at,
@@ -360,14 +361,15 @@ def range_issues(model: Model) -> list[Issue]:
                 )
             # Only weights choose in proportion: an attribute's `matches` may all be 0 (#358).
             if spec.name == "weights" and isinstance(value, Mapping) and value:
-                issues += _all_zero(model, component.id, spec, value, at, where)
+                found += _all_zero(model, component.id, spec, value, at, where)
         if component.type == "schedule":
-            issues += _shift_issues(model, index, component, _flagged(issues, index, "shifts"))
+            found += _shift_issues(model, index, component, _flagged(found, index, "shifts"))
         if component.type == "source":
-            flagged = _flagged(issues, index, "arrival_rate", "pieces")
-            issues += _piece_issues(model, index, component, flagged)
+            flagged = _flagged(found, index, "arrival_rate", "pieces")
+            found += _piece_issues(model, index, component, flagged)
         if component.type == "store":
-            issues += _store_issues(model, index, component, issues)
+            found += _store_issues(model, index, component, found)
+        issues += found
     return issues
 
 
