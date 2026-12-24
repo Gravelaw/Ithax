@@ -24,7 +24,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from fractions import Fraction
 from functools import partial
-from importlib import metadata
+from importlib import import_module, metadata
 from pathlib import Path
 from typing import Any
 
@@ -111,6 +111,9 @@ class MesaAdapter:
         scenarios = engine_input["scenarios"]
         first, count = engine_input["first_replication"], engine_input["replications"]
         total, done = len(scenarios) * count, 0
+        # Loaded here, so the first replication's time does not hold Mesa's import (#739).
+        import_module("ithax.engines.agent.wellmixed")
+        on_progress(Progress(0.0, f"Scenario {scenarios[0]['id']}, replication 0 of {total}"))
         for scenario in scenarios:
             for replication in range(first, first + count):
                 found = _replication(engine_input, scenario, replication, cancel)

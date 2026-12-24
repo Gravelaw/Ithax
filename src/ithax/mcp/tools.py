@@ -528,11 +528,18 @@ def _run_model(client: ServiceClient, arguments: Mapping[str, Any]) -> Answer:
 
 
 def _get_run_status(client: ServiceClient, arguments: Mapping[str, Any]) -> Answer:
-    return client.request("GET", f"/v1/runs/{_segment(arguments['run_id'])}")
+    """The run without its ``host``: this machine's name, or a remote run's SSH destination,
+    is for the interface, not for an assistant (spec 4 "MCP tools", Results)."""
+    answer = client.request("GET", f"/v1/runs/{_segment(arguments['run_id'])}")
+    if not isinstance(answer.body, dict):
+        return answer
+    shown = {key: value for key, value in answer.body.items() if key != "host"}
+    return Answer(status=answer.status, body=shown)
 
 
 #: The most variables and constraints ``get_results`` gives of an optimization (#82, owner
-#: option A on #181): the one exception to "a tool's result is the response body".
+#: option A on #181): with ``get_run_status``'s ``host``, the exceptions to "a tool's result
+#: is the response body".
 SHOWN = 50
 
 
@@ -837,11 +844,13 @@ GET_RUN_STATUS = ToolSpec(
     name="get_run_status",
     summary=(
         "Read a run's state and progress (GET /v1/runs/{run_id}). Returns {run_id, "
-        "project_id, experiment_id, engine, state, fraction, message, created, started, "
-        "ended, error, chain}: engine is {name, version} of the engine that ran ('chain' "
-        "for a chain run, whose chain lists its members in order, each {id, experiment_id, "
-        "run_id, reused}, each member an ordinary run; chain is null for any other run); "
-        "state is "
+        "project_id, experiment_id, engine, target, state, fraction, message, created, "
+        "started, ended, replicating, error, chain}: engine is {name, version} of the engine "
+        "that ran ('chain' for a chain run, whose chain lists its members in order, each {id, "
+        "experiment_id, run_id, reused}, each member an ordinary run; chain is null for any "
+        "other run); target is local (this machine) or remote; "
+        "replicating is {started, ended, at_once}, when the first replication started, when the "
+        "last ended and how many can run at once (null: one after another), or null; state is "
         "queued, running, done, failed or cancelled; fraction goes from 0 to 1; error is "
         "null unless the run failed, and then an issue with its code (E190 "
         "the engine failed, E191 the service restarted, E192 the run exceeded its time or "
@@ -853,9 +862,10 @@ GET_RUN_STATUS = ToolSpec(
     example_arguments={"run_id": _EXAMPLE_RID},
     example_result=(
         f'{{"run_id": "{_EXAMPLE_RID}", "project_id": "{_EXAMPLE_PID}", "experiment_id": '
-        '"base", "engine": {"name": "simpy", "version": "4.1.2"}, "state": "running", '
-        '"fraction": 0.4, "message": "", "created": '
+        '"base", "engine": {"name": "simpy", "version": "4.1.2"}, "target": "local", '
+        '"state": "running", "fraction": 0.4, "message": "", "created": '
         '"2026-11-08T09:30:12.418Z", "started": "2026-11-08T09:30:12.420Z", "ended": null, '
+        '"replicating": {"started": "2026-11-08T09:30:13.902Z", "ended": null, "at_once": 4}, '
         '"error": null, "chain": null}'
     ),
     calls=_get_run_status,

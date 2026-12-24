@@ -32,7 +32,7 @@ def test_the_estimate_from_30_runs_for_100_is_in_its_recorded_band(
         run_estimates.measure(run_estimates.plain(document, count), "base", recorded["workers"])
         for count in (30, 100)
     )
-    ratio = run_estimates.estimate(pace, 30, 100, recorded["workers"]) / real
+    ratio = run_estimates.estimate(pace, 1, 100, recorded["workers"]) / real.seconds
     low, high = recorded["bands"]["30 to 100"]
     record = {"check": "estimate over real time, 30 to 100 runs", "ratio": round(ratio, 3)}
     perf_record(record)

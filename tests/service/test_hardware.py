@@ -235,6 +235,7 @@ def test_get_system_reports_hardware_tier_and_workers(client: TestClient) -> Non
         "graphics": ["intel"],
         "tier": "mid",
         "workers": 8,
+        "remote_host": None,
     }
 
 
@@ -257,6 +258,7 @@ def test_get_system_with_unknown_graphics_and_memory(tmp_path: Path) -> None:
             "graphics": None,
             "tier": "low",
             "workers": 2,
+            "remote_host": None,
         }
 
 

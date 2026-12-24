@@ -120,7 +120,8 @@ def test_main_writes_service_json_and_serves(first: ServiceInfo, tmp_path: Path)
     assert first.started.endswith("Z")
     response = get_system(first)
     assert response.status_code == 200
-    assert set(response.json()) == {"cores", "memory", "graphics", "tier", "workers"}
+    fields = {"cores", "memory", "graphics", "tier", "workers", "remote_host"}
+    assert set(response.json()) == fields
     assert (tmp_path / "config" / "settings.json").is_file()
 
 

@@ -33,10 +33,12 @@ from dummy_adapters import (
     LingeringAdapter,
     OneLookAdapter,
     PidAdapter,
+    SerialAdapter,
     SlowAdapter,
     SpawningStubbornAdapter,
     StubbornAdapter,
     TermIgnoringAdapter,
+    TimedAdapter,
     TranslateFailingAdapter,
     TranslateWaitingAdapter,
 )
@@ -162,6 +164,41 @@ def test_a_run_writes_the_full_run_folder(tmp_path: Path) -> None:
     for line in ("queued", "running", "done"):
         assert f"state {line}" in log
     assert run.execute() == "done"  # a finished run is not run again
+
+
+@pytest.mark.parametrize(
+    ("adapter", "workers", "at_once"),
+    [(TimedAdapter(), 1, 1), (TimedAdapter(), 4, 4), (SerialAdapter(), 4, None)],
+    ids=["one worker", "more workers than runs", "a serial engine"],
+)
+def test_the_manifest_says_when_the_replications_ran_and_how_many_at_once(
+    tmp_path: Path, adapter: DummyAdapter, workers: int, at_once: int | None
+) -> None:
+    """#739: from the engine's report of 0 to its report of 1."""
+    run = target(tmp_path, adapter, workers=workers).create(file_bytes(coffee_shop()), "base")
+    assert "replicating" not in read_manifest(run.folder)
+    assert run.execute() == "done"
+    manifest = read_manifest(run.folder)
+    times = manifest["replicating"]
+    assert times["at_once"] == at_once
+    assert manifest["started"] <= times["started"] <= times["ended"] <= manifest["ended"]
+
+
+def test_only_the_first_report_of_each_end_is_kept(tmp_path: Path) -> None:
+    run = target(tmp_path, DummyAdapter()).create(file_bytes(coffee_shop()), "base")
+    run._record_progress(1.0, "an engine that reports no start")
+    assert "replicating" not in run.manifest
+    run._record_progress(0.0, "")
+    began = run.manifest["replicating"]
+    assert began["ended"] is None
+    run._record_progress(0.0, "")
+    assert run.manifest["replicating"] == began
+    run._record_progress(1.0, "")
+    ended = run.manifest["replicating"]
+    assert ended == {**began, "ended": ended["ended"]} and ended["ended"] is not None
+    run._record_progress(1.0, "")
+    assert run.manifest["replicating"] == ended
+    run.cancel()
 
 
 def test_a_run_id_already_used_is_drawn_again(

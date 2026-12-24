@@ -174,6 +174,8 @@ def test_a_run_in_chunks_equals_one_run(tmp_path: Path, monkeypatch: pytest.Monk
     adapter.run(tmp_path / "chunks", progress.append, threading.Event(), 1)
     assert adapter.collect(tmp_path / "chunks").tables["timeseries"].equals(whole)
     assert len(progress) > 2 and progress[-1].fraction == 1.0
+    # 0 once, as the first scenario starts (spec 1 "Engine contract", #739).
+    assert [report.fraction for report in progress].count(0.0) == 1 and progress[0].fraction == 0
 
 
 def test_a_cancelled_run_writes_nothing(tmp_path: Path) -> None:

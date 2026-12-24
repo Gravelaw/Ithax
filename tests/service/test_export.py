@@ -20,7 +20,7 @@ from ithax.files import temporary_path
 from ithax.runs.index import INDEX_FILE
 from ithax.runs.manifest import MANIFEST_FILE
 from ithax.service import export
-from ithax.service.run_service import _engine
+from ithax.service.run_service import _engine, _replicating
 from service.service_support import assert_error
 from service.test_runs import (
     FINAL,
@@ -306,3 +306,31 @@ def test_a_run_shows_the_engine_that_ran(client: TestClient) -> None:
 )
 def test_the_engine_is_shown_only_in_its_declared_shape(value: object, shown: object) -> None:
     assert _engine(value) == shown
+
+
+@pytest.mark.parametrize(
+    ("change", "shown"),
+    [
+        ({}, True),
+        ({"ended": None}, True),
+        ({"started": None}, False),
+        ({"started": 1}, False),
+        ({"ended": 2}, False),
+        ({"at_once": 0}, False),
+        ({"at_once": 1.5}, False),
+        ({"at_once": True}, False),
+        ({"at_once": "4"}, False),
+        ({"at_once": None}, True),
+    ],
+)
+def test_the_replications_times_are_shown_only_in_their_declared_shape(
+    change: dict[str, object], shown: bool
+) -> None:
+    value = {"started": "2026-12-24T10:00:01.000Z", "ended": "2026-12-24T10:00:02.000Z"}
+    record = {**value, "at_once": 4, **change}
+    assert _replicating({**record, "other": 1}) == (record if shown else None)
+
+
+@pytest.mark.parametrize("value", [None, [], "2026", {}, {"started": "2026", "ended": None}])
+def test_a_run_without_the_replications_times_shows_none(value: object) -> None:
+    assert _replicating(value) is None

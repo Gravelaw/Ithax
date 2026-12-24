@@ -97,7 +97,7 @@ from ithax.service.projects_store import ProjectRegistry
 from ithax.service.run_feed import RunFeed
 from ithax.service.run_settings import RunSettings
 from ithax.service.run_table import UnreadableTable, read_run_table
-from ithax.strict_json import read_json, read_json_file
+from ithax.strict_json import MAX_WHOLE, read_json, read_json_file, whole_in
 
 __all__ = ["STOP_WAIT_S", "TABLE_FORMATS", "RunService", "Table"]
 
@@ -184,6 +184,25 @@ def _engine(value: object) -> dict[str, Any] | None:
         if isinstance(name, str) and (version is None or isinstance(version, str)):
             return {"name": name, "version": version}
     return None
+
+
+def _replicating(value: object) -> dict[str, Any] | None:
+    """The manifest's ``replicating`` as the run endpoints show it, ``{started, ended,
+    at_once}``; ``None`` for a run without it (one from before #739, a search, an optimization)
+    or for a record changed outside the product."""
+    if not isinstance(value, dict):
+        return None
+    started, ended, at_once = value.get("started"), value.get("ended"), value.get("at_once", 0)
+    if not isinstance(started, str) or not (ended is None or isinstance(ended, str)):
+        return None
+    if at_once is not None and whole_in(at_once, 1, MAX_WHOLE) is None:
+        return None
+    return {"started": started, "ended": ended, "at_once": at_once}
+
+
+def _text(value: object) -> str | None:
+    """A text field of the manifest, ``None`` for a record changed outside the product."""
+    return value if isinstance(value, str) else None
 
 
 def _chain(value: object) -> dict[str, Any] | None:
@@ -621,12 +640,15 @@ class RunService:
             "project_id": manifest.get("project_id"),
             "experiment_id": manifest.get("experiment_id"),
             "engine": _engine(manifest.get("engine")),
+            "target": _text(manifest.get("target")),
+            "host": _text(manifest.get("host")),
             "state": manifest["state"],
             "fraction": manifest.get("fraction"),
             "message": "",
             "created": manifest["created"],
             "started": manifest.get("started"),
             "ended": manifest.get("ended"),
+            "replicating": _replicating(manifest.get("replicating")),
             "error": manifest.get("error"),
             "chain": _chain(manifest.get("chain")),
         }

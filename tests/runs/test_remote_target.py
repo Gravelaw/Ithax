@@ -147,6 +147,7 @@ def refusal(target: LocalTarget, document: bytes, *, requested: str | None = Non
         target.create(document, "base", target=requested)
     [issue] = caught.value.issues
     assert issue.code == "E172"
+    assert "restart the engine service" in issue.hint  # it reads the host when it starts
     assert issue.path == ("/run/target" if requested is None else "/target")
     assert list((target.runs_root).glob("*")) == []
     return issue.message
@@ -197,14 +198,25 @@ def test_another_version_on_the_host_refuses_the_run(
 
 def test_the_hosts_cores_are_the_runs_workers() -> None:
     adapter = DummyAdapter()
-    host = RemoteHost("h")
     answer = {"product_version": ithax.__version__, "engines": {"dummy": "9.9.9"}}
     cases = ((8, 8), (0, 1), (2.5, 1), ("8", 1), (None, 1), (4096, MAX_WORKERS))
     for cores, workers in cases:
         found = json.dumps({**answer, "cores": cores}).encode()
-        assert remote._compare(host, 0, found, adapter) == (None, workers)
-    issue, _ = remote._compare(host, 1, b"", adapter)
+        assert remote._compare(0, found, adapter) == (None, workers)
+    issue, _ = remote._compare(1, b"", adapter)
     assert issue is not None and "did not answer" in issue.message
+
+
+def test_a_remote_run_records_how_many_replications_the_host_runs_at_once(tmp_path: Path) -> None:
+    """#739: the host's cores, not this machine's workers, nor the fewer runs asked for."""
+    remote_run = remote_target(tmp_path, DummyAdapter()).create(
+        remote_document(replications=2), "base"
+    )
+    assert isinstance(remote_run, RemoteRun)
+    remote_run._workers = 7
+    remote_run._record_progress(0.0, "")
+    assert manifest(remote_run)["replicating"]["at_once"] == 7
+    remote_run.cancel()
 
 
 # --- runs ----------------------------------------------------------------------------------
