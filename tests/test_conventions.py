@@ -1634,7 +1634,7 @@ DECODERS = (
     "pyarrow.ipc",
 )
 #: The modules that only a decode worker runs (``bounded_child.run_child``).
-CHILD_MODULES = {"service/run_table_child.py"}
+CHILD_MODULES = {"model/data_child.py", "service/run_table_child.py"}
 _RUN = "a run's worker or driver"
 #: (file, function) -> the process that calls it.
 DECODER_USERS = {

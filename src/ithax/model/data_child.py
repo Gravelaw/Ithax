@@ -36,6 +36,7 @@ from collections.abc import Callable, Sequence
 from typing import BinaryIO
 
 import numpy
+import pyarrow.parquet  # noqa: F401 - loaded before the limits, which are for the file's data
 
 from ithax.model.bounded_child import limit_self
 from ithax.model.data_files import (
