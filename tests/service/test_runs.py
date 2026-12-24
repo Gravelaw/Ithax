@@ -44,6 +44,7 @@ from ithax.service.hardware import SETTINGS_FILE, tier_workers
 from ithax.service.projects_store import PROJECT_FILE
 from ithax.service.run_table import BUSY, MAX_TABLE_ROWS, NO_TABLE
 from ithax.service.state import ServiceState
+from run_threads import refuse_run_threads
 from service.run_adapters import GO_FILE, RUN_RECORD, WAITING, GatedAdapter
 from service.service_support import AUTH, BASE_URL, TOKEN, WS_URL, assert_error
 
@@ -780,6 +781,26 @@ def test_max_concurrent_runs_from_the_settings_lets_two_run_at_once(
         for rid in rids:
             client.post(f"/v1/runs/{rid}/cancel")
             wait_state(client, rid, *FINAL)
+
+
+@pytest.mark.parametrize("chain", [False, True], ids=["run", "chain"])
+def test_a_run_whose_thread_cannot_start_fails_and_the_next_one_runs(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, chain: bool
+) -> None:
+    """#729: it stayed ``queued`` and kept its place, and stopping the service raised."""
+    refuse_run_threads(monkeypatch, 1)
+    pid = project(client, two_cafes() if chain else shop())
+    refused = start(client, pid, {} if chain else None)
+    run = get_run(client, refused)
+    assert (run["state"], run["error"]["code"], run["started"]) == ("failed", "E190", None)
+    assert "could not start" in run["error"]["message"]
+    state = state_of(client)
+    assert state.runs.queue.running == 0
+    assert not state.runs._active
+    after = start(client, project(client, shop()))
+    waiting(client, after)
+    release(client, get_run(client, after)["project_id"], after)
+    assert wait_state(client, after, *FINAL)["state"] == "done"
 
 
 def test_a_run_over_its_time_limit_fails_with_e192(run_config: ServiceConfig) -> None:

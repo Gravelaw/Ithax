@@ -37,6 +37,7 @@ from test_search import searching
 
 from failing_threads import NO_THREAD, fail_thread_start
 from ithax.engines.adapter import EngineAdapter
+from ithax.model.issues import Issue
 from ithax.runs import groups, targets
 from ithax.runs.drive_child import drive_main
 from ithax.runs.lock import LOCK_FILE
@@ -125,6 +126,21 @@ def e190(run: LocalRun, manifest: dict[str, Any], details: str) -> None:
     assert manifest["state"] == "failed"
     assert manifest["error"]["code"] == "E190"
     assert details in log_text(run)
+
+
+def test_a_run_refused_a_thread_fails_and_one_cancelled_first_does_not(tmp_path: Path) -> None:
+    """The run queue's refusal of a run whose thread could not start (#729)."""
+    issue = Issue(code="E190", component=None, path="", message="not started", hint="again")
+    run, cancelled = (created(tmp_path, DummyAdapter()) for _ in range(2))
+    run.refuse(issue, "why")
+    manifest = left_loadable(run)
+    e190(run, manifest, "why")
+    assert manifest["error"] == issue.as_dict()
+    assert manifest["started"] is None
+    assert run.execute() == "failed"
+    cancelled.cancel()
+    cancelled.refuse(issue, "why")
+    assert left_loadable(cancelled)["state"] == "cancelled"
 
 
 # --- a signal from outside ----------------------------------------------------------------
