@@ -389,6 +389,9 @@ export interface Run {
   created: string;
   started: string | null;
   ended: string | null;
+  /** When a plain experiment's first replication started and its last ended, and how many run
+   * at once (spec 1 "Manifest values"); `null` or absent for any other run. */
+  replicating?: { started: string; ended: string | null; at_once: number } | null;
   error: Issue | null;
   /** A chain run's members in order (spec 5 "Combining engines"), `null` for any other run. */
   chain?: { members: ChainMember[] } | null;

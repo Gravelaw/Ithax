@@ -97,7 +97,7 @@ from ithax.service.projects_store import ProjectRegistry
 from ithax.service.run_feed import RunFeed
 from ithax.service.run_settings import RunSettings
 from ithax.service.run_table import UnreadableTable, read_run_table
-from ithax.strict_json import read_json, read_json_file
+from ithax.strict_json import MAX_WHOLE, read_json, read_json_file, whole_in
 
 __all__ = ["STOP_WAIT_S", "TABLE_FORMATS", "RunService", "Table"]
 
@@ -184,6 +184,19 @@ def _engine(value: object) -> dict[str, Any] | None:
         if isinstance(name, str) and (version is None or isinstance(version, str)):
             return {"name": name, "version": version}
     return None
+
+
+def _replicating(value: object) -> dict[str, Any] | None:
+    """The manifest's ``replicating`` as the run endpoints show it, ``{started, ended,
+    at_once}``; ``None`` for a run without it (one from before #739, a search, an optimization)
+    or for a record changed outside the product."""
+    if not isinstance(value, dict):
+        return None
+    started, ended = value.get("started"), value.get("ended")
+    at_once = whole_in(value.get("at_once"), 1, MAX_WHOLE)
+    if not isinstance(started, str) or not (ended is None or isinstance(ended, str)):
+        return None
+    return None if at_once is None else {"started": started, "ended": ended, "at_once": at_once}
 
 
 def _chain(value: object) -> dict[str, Any] | None:
@@ -627,6 +640,7 @@ class RunService:
             "created": manifest["created"],
             "started": manifest.get("started"),
             "ended": manifest.get("ended"),
+            "replicating": _replicating(manifest.get("replicating")),
             "error": manifest.get("error"),
             "chain": _chain(manifest.get("chain")),
         }

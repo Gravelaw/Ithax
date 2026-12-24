@@ -75,6 +75,15 @@ def small(**changes: Any) -> dict[str, Any]:
     return searching("bowl", value=1, high=2, **changes)
 
 
+def test_a_search_has_no_one_time_for_its_replications(tmp_path: Path) -> None:
+    """It starts a run for each candidate (#739)."""
+    run = created(tmp_path, SearchAdapter(), small())
+    run._record_progress(0.0, "")
+    run._record_progress(1.0, "")
+    assert "replicating" not in run.manifest
+    run.cancel()
+
+
 def test_a_search_run_writes_the_full_run_folder(tmp_path: Path) -> None:
     run = created(tmp_path, SearchAdapter(), small())
     assert run.state == "queued"

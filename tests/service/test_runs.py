@@ -398,6 +398,7 @@ def test_the_runs_of_a_project_are_listed_in_the_order_accepted(client: TestClie
             "created",
             "started",
             "ended",
+            "replicating",
             "error",
             "chain",
         }

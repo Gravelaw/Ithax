@@ -15,8 +15,9 @@ events, and while workers run by the waiting loop, which then sets a stop event 
 workers check between batches of events, drops the pairs not started and waits for the
 running ones to stop. A cancelled run returns ``None``.
 
-Progress is reported after each pair, with the fraction done and a message naming the
-pair just finished: "Scenario 1 of 2, replication 12 of 30".
+Progress is reported as 0 when the first pair starts, once a worker is ready for it (spec 1
+"Engine contract"; #739), then after each pair, with the fraction done and a message naming
+the pair just finished: "Scenario 1 of 2, replication 12 of 30".
 """
 
 from __future__ import annotations
@@ -87,11 +88,13 @@ _worker_input: dict[str, Any] = {}
 _worker_stop: list[ProcessEvent] = []
 
 
-def init_worker(workdir: str, stop: ProcessEvent) -> None:
-    """Prepares a worker process: reads the engine input once and keeps the stop event."""
+def init_worker(workdir: str, stop: ProcessEvent, ready: ProcessEvent) -> None:
+    """Prepares a worker process: reads the engine input once, keeps the stop event and sets
+    ``ready``, since its first pair starts next."""
     _worker_input.clear()
     _worker_input.update(read_input(Path(workdir)))
     _worker_stop[:] = [stop]
+    ready.set()
 
 
 def run_task(scenario: int, replication: int) -> Outcome | None:
@@ -132,7 +135,13 @@ def run_all(
         message = _message(task[0], finished[task[0]], scenarios, replications)
         on_progress(Progress(fraction, message))
 
+    def begin() -> None:
+        on_progress(Progress(0.0, _message(0, 0, scenarios, replications)))
+
+    if cancel.is_set():  # no worker is started for a run cancelled already
+        return None
     if workers == 1:
+        begin()
         for task in tasks:
             outcome = run_replication(engine_input, *task, cancel.is_set)
             if outcome is None or cancel.is_set():
@@ -140,57 +149,61 @@ def run_all(
             record(task, outcome)
         return done
 
-    if cancel.is_set():  # no worker is started for a run cancelled already
-        return None
-    return _run_in_workers(workdir, tasks, record, cancel, workers, done)
+    return _run_in_workers(workdir, tasks, begin, record, cancel, workers, done)
 
 
 def _run_in_workers(
     workdir: Path,
     tasks: list[Task],
+    begin: Callable[[], None],
     record: Callable[[Task, Outcome], None],
     cancel: CancelToken,
     workers: int,
     done: dict[Task, Outcome],
 ) -> dict[Task, Outcome] | None:
-    """Every pair in up to ``workers`` spawned processes, each recorded as it finishes;
-    ``done``, or ``None`` when ``cancel`` was set."""
+    """Every pair in up to ``workers`` spawned processes, ``begin`` called when the
+    first starts and each recorded as it finishes; ``done``, or ``None`` when ``cancel`` was set."""
     context = multiprocessing.get_context("spawn")
-    stop = context.Event()
+    stop, ready = context.Event(), context.Event()
     try:
-        return _in_pool(context, stop, workdir, tasks, record, cancel, workers, done)
+        return _in_pool(context, stop, ready, workdir, tasks, begin, record, cancel, workers, done)
     except BaseException as error:
         # The traceback keeps each frame it passed with its locals, the pool and ``stop``
         # among them; a caller that keeps the error in a cycle would leave ``stop`` to the
         # cycle collector, which on Python 3.12 can finalize it inside the multiprocessing
         # resource tracker and raise ReentrantCallError (#298). The finished frames are
-        # cleared (their lines stay in the traceback) and this frame lets go of ``stop``.
+        # cleared (their lines stay in the traceback) and this frame lets go of both.
         traceback.clear_frames(error.__traceback__)
-        del stop
+        del stop, ready
         raise
 
 
 def _in_pool(
     context: SpawnContext,
     stop: ProcessEvent,
+    ready: ProcessEvent,
     workdir: Path,
     tasks: list[Task],
+    begin: Callable[[], None],
     record: Callable[[Task, Outcome], None],
     cancel: CancelToken,
     workers: int,
     done: dict[Task, Outcome],
 ) -> dict[Task, Outcome] | None:
-    """``_run_in_workers`` in a pool of ``context`` processes told to stop by ``stop``."""
+    """``_run_in_workers`` in a pool of ``context`` processes told to stop by ``stop``, the
+    first that is ready setting ``ready``."""
     pool = ProcessPoolExecutor(
         max_workers=min(workers, len(tasks)),
         mp_context=context,
         initializer=init_worker,
-        initargs=(str(workdir), stop),
+        initargs=(str(workdir), stop, ready),
     )
     futures = _submitted(pool, tasks)
     with pool:
         pending = set(futures)
         try:
+            if _first_ready(ready, pending, cancel):
+                begin()
             while pending:
                 if cancel.is_set():
                     _stop_all(stop, pending)
@@ -207,6 +220,17 @@ def _in_pool(
             _stop_all(stop, pending)
             raise
     return done
+
+
+def _first_ready(
+    ready: ProcessEvent, pending: set[Future[Outcome | None]], cancel: CancelToken
+) -> bool:
+    """Waits until a worker is ready; ``False`` when the run is cancelled, or a pair ended,
+    first: a pool whose workers cannot start ends every pair with its error."""
+    while not ready.wait(POLL_SECONDS):  # bound: a worker is ready, or the pool breaks
+        if cancel.is_set() or any(future.done() for future in pending):
+            return False
+    return True
 
 
 def _submitted(pool: ProcessPoolExecutor, tasks: list[Task]) -> dict[Future[Outcome | None], Task]:

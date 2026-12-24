@@ -544,6 +544,26 @@ describe("the run count (issue 111)", () => {
     ).toBeVisible();
   });
 
+  it("adds the last run's start once, however many runs are asked for", async () => {
+    // Issue 739: 10 s to start and end, and 30 runs, 4 at once, in 90 s, 8 rounds of 11.25 s: 60 runs take 15 rounds.
+    const { fake, toolbar, user } = renderScreen();
+    const replicating = {
+      started: "2026-11-08T10:00:08Z",
+      ended: "2026-11-08T10:01:38Z",
+      at_once: 4,
+    };
+    fake
+      .answer("GET /v1/system", SYSTEM)
+      .answer(`GET /v1/projects/${PID}/runs`, [aRun({ ...HUNDRED_SECONDS, replicating })])
+      .answer(`GET /v1/runs/${RID}/summary`, eightHours());
+    const runs = await screen.findByRole("region", { name: "Runs" });
+    expect(await within(runs).findByText(/^About 1.67 min/)).toBeVisible();
+    await user.clear(box("Repeat runs"));
+    await user.type(box("Repeat runs"), "60{Enter}");
+    await settled(toolbar);
+    expect(await within(runs).findByText(/^About 2.98 min/)).toBeVisible();
+  });
+
   it("reads at most the 10 newest finished runs for a plain one", async () => {
     const searches = (count: number) =>
       Array.from({ length: count }, (_, at) =>

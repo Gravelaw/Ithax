@@ -78,7 +78,7 @@ def test_the_coffee_shop_runs_end_to_end(tmp_path: Path) -> None:
     assert table.num_rows == 30 * 13
     assert set(table["scenario"].to_pylist()) == {"default"}
     assert sorted(set(table["replication"].to_pylist())) == list(range(30))
-    assert len(reports) == 30 and reports[-1].fraction == 1.0
+    assert len(reports) == 31 and (reports[0].fraction, reports[-1].fraction) == (0.0, 1.0)
 
     rows = table.to_pylist()
     means = {

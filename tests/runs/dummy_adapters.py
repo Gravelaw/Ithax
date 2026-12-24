@@ -27,6 +27,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from multiprocessing.connection import Connection
 from pathlib import Path
 
@@ -115,6 +116,23 @@ class DummyAdapter:
             }
         )
         return Results(tables={"replications": table}, warnings=[])
+
+
+class TimedAdapter(DummyAdapter):
+    """Reports 0 as its first replication starts, as the engines do (#739)."""
+
+    def work(
+        self, workdir: Path, on_progress: Callable[[Progress], None], cancel: CancelToken
+    ) -> None:
+        on_progress(Progress(0.0, "Replication 0 of 2"))
+        super().work(workdir, on_progress, cancel)
+
+
+class SerialAdapter(TimedAdapter):
+    """Runs its replications one after another, whatever the workers."""
+
+    def capabilities(self) -> Capabilities:
+        return replace(super().capabilities(), parallel_modes=())
 
 
 class SlowAdapter(DummyAdapter):

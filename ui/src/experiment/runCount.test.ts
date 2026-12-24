@@ -8,6 +8,7 @@ import type { Experiment, Model, Summary } from "../api/types";
 import { coffeeShop } from "../test/fakeModel";
 import { aRun, lineSummary } from "../test/runs";
 import {
+  batchesOf,
   type Caveat,
   caveatsOf,
   caveatText,
@@ -16,6 +17,7 @@ import {
   estimateSeconds,
   finishedNewestFirst,
   isSearchSummary,
+  paceOf,
   planText,
   runCountOf,
   type SearchPlan,
@@ -24,7 +26,6 @@ import {
   searchQualifier,
   searchRuns,
   searchText,
-  secondsPerRun,
   stagePlan,
   suggestsSearch,
   timingChanged,
@@ -201,33 +202,100 @@ describe("the pace of the last run", () => {
     expect(finishedNewestFirst(runs, "none")).toEqual([]);
   });
 
-  it("is its duration times the workers it could use over its runs", () => {
+  const MINUTE = { started: "2026-11-08T10:00:00Z", ended: "2026-11-08T10:01:00Z" };
+  /** A run of a minute whose replications ran from 10:00:10 to `ended`, `at_once` at a time. */
+  const replicating = (at_once: number, ended: string | null = "2026-11-08T10:00:50Z") =>
+    aRun({ ...MINUTE, replicating: { started: "2026-11-08T10:00:10Z", ended, at_once } });
+  const once = (runs: number) => [{ starts: 1, runs }];
+
+  it("is its replications' time over the rounds they ran in, beside its start", () => {
+    // Issue 739: 20 s to start and end, then 30 runs, 4 at once, in 40 s: 8 rounds of 5 s.
+    const pace = paceOf(replicating(4), timed(), 4, HUNDRED_HOURS);
+    expect(pace).toEqual({ start: 20, perRun: 5, serial: false });
+    if (pace === null) return;
+    expect(estimateSeconds(pace, once(30), 4)).toBe(60);
+    expect(estimateSeconds(pace, once(60), 4)).toBe(20 + 15 * 5);
+    // Two runs go at once, five take two rounds; on 8 workers 60 runs take eight.
+    expect(estimateSeconds(pace, once(2), 4)).toBe(25);
+    expect(estimateSeconds(pace, once(5), 4)).toBe(30);
+    expect(estimateSeconds(pace, once(60), 8)).toBe(60);
+    // Two runs, both at once, though 4 could: each took the 40 s.
+    const two = { ...timed(), replications: 2 };
+    expect(paceOf(replicating(4), two, 4, HUNDRED_HOURS)?.perRun).toBe(40);
+  });
+
+  it("divides nothing by the workers for an engine that runs one replication at a time", () => {
+    const pace = paceOf(replicating(1), timed(), 4, HUNDRED_HOURS);
+    expect(pace).toEqual({ start: 20, perRun: 40 / 30, serial: true });
+    if (pace === null) return;
+    expect(estimateSeconds(pace, once(60), 4)).toBeCloseTo(100);
+    // One run alone does not say whether more would go at once.
+    const single = { ...timed(), replications: 1 };
+    expect(paceOf(replicating(1), single, 4, HUNDRED_HOURS)?.serial).toBe(false);
+  });
+
+  it("counts a start for each candidate a search runs", () => {
+    const count = { scenarios: 2, replications: 30, runs: 60 };
+    expect(batchesOf(count, null)).toEqual([{ starts: 1, runs: 60 }]);
+    const plan: SearchPlan = {
+      combinations: 5,
+      exhaustive: true,
+      candidates: 5,
+      replications: 10,
+      confirmation: "kn",
+      confirmed: 2,
+      selection: 50,
+      constrained: false,
+      knRule: true,
+    };
+    const batches = batchesOf(count, plan);
+    expect(batches).toEqual([
+      { starts: 10, runs: 10 },
+      { starts: 10, runs: 10 },
+      { starts: 4, runs: 30 },
+    ]);
+    expect(batches.reduce((runs, batch) => runs + batch.starts * batch.runs, 0)).toBe(
+      searchRuns(count, plan),
+    );
+    // 24 starts of 2 s; 20 tens of 3 rounds and 4 thirties of 8, 1 s a round.
+    const pace = { start: 2, perRun: 1, serial: false };
+    expect(estimateSeconds(pace, batches, 4)).toBe(48 + 20 * 3 + 4 * 8);
+  });
+
+  it("scales the whole of a run that did not record its replications' times", () => {
     // 30 runs on 4 workers in 60 s: each run took 60 × 4 ÷ 30 = 8 s.
-    const run = aRun({ started: "2026-11-08T10:00:00Z", ended: "2026-11-08T10:01:00Z" });
-    expect(secondsPerRun(run, timed(), 4, HUNDRED_HOURS)).toBe(8);
+    const run = aRun(MINUTE);
+    const pace = { start: null, perRun: 8, serial: false };
+    expect(paceOf(run, timed(), 4, HUNDRED_HOURS)).toEqual(pace);
+    expect(paceOf({ ...run, replicating: null }, timed(), 4, HUNDRED_HOURS)).toEqual(pace);
+    // Times that do not end, end before they start, last longer than the run or are no times.
+    for (const ended of [null, "2026-11-08T10:00:05Z", "2026-11-08T10:05:00Z", "soon"]) {
+      expect(paceOf(replicating(4, ended), timed(), 4, HUNDRED_HOURS)).toEqual(pace);
+    }
     // Two runs on 4 workers in 60 s ran at once: each took 60 s, not 120 s.
     const two = { ...timed(), replications: 2 };
-    expect(secondsPerRun(run, two, 4, HUNDRED_HOURS)).toBe(60);
+    expect(paceOf(run, two, 4, HUNDRED_HOURS)?.perRun).toBe(60);
     // Two scenarios of 30: 60 runs on 4 workers in 60 s: 4 s each.
     const scenarios = { default: {}, peak: {} };
-    expect(secondsPerRun(run, { ...timed(), scenarios }, 4, HUNDRED_HOURS)).toBe(4);
+    expect(paceOf(run, { ...timed(), scenarios }, 4, HUNDRED_HOURS)?.perRun).toBe(4);
     // 60 runs at 8 s on 4 workers: 120 s; fewer runs than workers all run at once.
-    expect(estimateSeconds(8, 60, 4)).toBe(120);
-    expect(estimateSeconds(8, 2, 4)).toBe(8);
+    expect(estimateSeconds(pace, once(60), 4)).toBe(120);
+    expect(estimateSeconds(pace, once(2), 4)).toBe(8);
+    expect(estimateSeconds(pace, [{ starts: 3, runs: 20 }], 4)).toBe(120);
   });
 
   it("is not read from a search's run, another length or warm-up, or what cannot be read", () => {
     const run = aRun();
-    expect(secondsPerRun(run, { ...timed(), search: {} }, 4, HUNDRED_HOURS)).toBeNull();
-    expect(secondsPerRun(aRun({ ended: null }), timed(), 4, HUNDRED_HOURS)).toBeNull();
-    expect(secondsPerRun(run, { replications: "x" }, 4, HUNDRED_HOURS)).toBeNull();
+    expect(paceOf(run, { ...timed(), search: {} }, 4, HUNDRED_HOURS)).toBeNull();
+    expect(paceOf(aRun({ ended: null }), timed(), 4, HUNDRED_HOURS)).toBeNull();
+    expect(paceOf(run, { replications: "x" }, 4, HUNDRED_HOURS)).toBeNull();
     // Review r635a: a run of 100 h said how long one of 1,000 h takes.
-    expect(secondsPerRun(run, timed(), 4, { length: 3_600_000, warmup: 0 })).toBeNull();
-    expect(secondsPerRun(run, timed(), 4, { length: 360_000, warmup: 3_600 })).toBeNull();
+    expect(paceOf(run, timed(), 4, { length: 3_600_000, warmup: 0 })).toBeNull();
+    expect(paceOf(run, timed(), 4, { length: 360_000, warmup: 3_600 })).toBeNull();
     // A run from before the summary recorded its length cannot say.
-    expect(secondsPerRun(run, lineSummary(), 4, HUNDRED_HOURS)).toBeNull();
+    expect(paceOf(run, lineSummary(), 4, HUNDRED_HOURS)).toBeNull();
     // Review r635b: a search over listed scenarios writes `searches`.
-    expect(secondsPerRun(run, { ...timed(), searches: {} }, 4, HUNDRED_HOURS)).toBeNull();
+    expect(paceOf(run, { ...timed(), searches: {} }, 4, HUNDRED_HOURS)).toBeNull();
     expect(isSearchSummary({ ...timed(), searches: {} })).toBe(true);
     expect(isSearchSummary(timed())).toBe(false);
   });

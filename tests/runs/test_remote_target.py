@@ -207,6 +207,18 @@ def test_the_hosts_cores_are_the_runs_workers() -> None:
     assert issue is not None and "did not answer" in issue.message
 
 
+def test_a_remote_run_records_how_many_replications_the_host_runs_at_once(tmp_path: Path) -> None:
+    """#739: the host's cores, not this machine's workers."""
+    remote_run = remote_target(tmp_path, DummyAdapter()).create(
+        remote_document(replications=1000), "base"
+    )
+    assert isinstance(remote_run, RemoteRun)
+    remote_run._workers = 7
+    remote_run._record_progress(0.0, "")
+    assert manifest(remote_run)["replicating"]["at_once"] == 7
+    remote_run.cancel()
+
+
 # --- runs ----------------------------------------------------------------------------------
 
 

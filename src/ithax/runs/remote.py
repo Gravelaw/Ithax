@@ -608,6 +608,9 @@ class RemoteRun(LocalRun):
     def manifest_host(self) -> str:
         return self._remote.host.destination
 
+    def run_workers(self) -> int:
+        return self._workers
+
     def execute(self) -> JobState:
         """``LocalRun.execute``, once what earlier runs left on the host is removed: while the
         run is ``queued``, so that its time limit has not begun and a cancel ends it at once."""

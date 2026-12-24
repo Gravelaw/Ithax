@@ -5,8 +5,8 @@
  * The count is the experiment's scenarios (one when it lists none) times its repeat runs;
  * a search's follows the rules of `src/ithax/runs/search.py`. The time is not guessed: it
  * is read from the last finished run of the same experiment that was not a search, taken at
- * the same run length and warm-up, as its time per run on this machine times the runs asked
- * for, over the workers.
+ * the same run length and warm-up: the time it took to start, and its time per run on this
+ * machine times the runs asked for, over the workers (issue 739).
  */
 import type { Experiment, Model, Run, Summary } from "../api/types";
 import { own } from "../canvas/own";
@@ -368,17 +368,40 @@ function same(value: unknown, now: number | null): boolean {
 }
 
 /**
- * Seconds per run on this machine from a finished run and its summary: its duration × the
- * workers it could use ÷ its runs. `null` for a search's run (whose runs are not its
- * summary's scenarios × replications), for a run of another length or warm-up than
+ * How long a finished run took, split into what its replications took and the rest (issue 739):
+ * a run takes about 2 s to start and end, however many it runs.
+ */
+export interface RunPace {
+  /** Seconds before and after the replications, or `null` for a run that did not record when its first
+   * started: its estimates then scale the whole of it. */
+  start: number | null;
+  /** Seconds one replication takes. */
+  perRun: number;
+  /** Whether the engine runs its replications one after another, whatever the workers. */
+  serial: boolean;
+}
+
+/** The seconds from the first replication's start to the last one's end, and how many ran at
+ * once; `null` when the run does not say, or says a time longer than the run. */
+function replicated(run: Run, seconds: number): { seconds: number; atOnce: number } | null {
+  const found = run.replicating;
+  if (!found?.ended) return null;
+  const took = (Date.parse(found.ended) - Date.parse(found.started)) / 1000;
+  return took >= 0 && took <= seconds ? { seconds: took, atOnce: found.at_once } : null;
+}
+
+/**
+ * The pace on this machine from a finished run and its summary: the time of its replications ÷
+ * the rounds they ran in, beside its start. `null` for a search's run (whose runs are
+ * not its summary's scenarios × replications), for a run of another length or warm-up than
  * `timing`, or when a time or a count cannot be read.
  */
-export function secondsPerRun(
+export function paceOf(
   run: Run,
   summary: Summary,
   workers: number,
   timing: Timing,
-): number | null {
+): RunPace | null {
   if (run.started === null || run.ended === null || isSearchSummary(summary)) return null;
   if (!same(summary.length, timing.length) || !same(summary.warmup, timing.warmup)) return null;
   const seconds = (Date.parse(run.ended) - Date.parse(run.started)) / 1000;
@@ -387,12 +410,57 @@ export function secondsPerRun(
   if (!Number.isFinite(seconds) || seconds < 0) return null;
   if (typeof replications !== "number" || replications < 1 || scenarios === null) return null;
   const runs = Math.max(1, Object.keys(scenarios).length) * replications;
-  return (seconds * Math.max(1, Math.min(workers, runs))) / runs;
+  const found = replicated(run, seconds);
+  if (found === null) {
+    return { start: null, perRun: (seconds * atOnce(workers, runs)) / runs, serial: false };
+  }
+  return {
+    start: seconds - found.seconds,
+    perRun: found.seconds / rounds(runs, found.atOnce),
+    serial: found.atOnce === 1 && runs > 1,
+  };
 }
 
-/** Seconds `runs` take at `perRun` seconds each on `workers` workers. */
-export function estimateSeconds(perRun: number, runs: number, workers: number): number {
-  return (perRun * runs) / Math.max(1, Math.min(workers, runs));
+function atOnce(workers: number, runs: number): number {
+  return Math.max(1, Math.min(workers, runs));
+}
+
+/** The rounds `runs` take, `together` at a time: 5 runs 4 at a time take the time of two, not
+ * of 1.25, since a replication is not divided among the workers. */
+function rounds(runs: number, together: number): number {
+  return Math.ceil(runs / Math.max(1, together));
+}
+
+/** Runs the service starts together: `starts` times, each with `runs` runs. A plain experiment
+ * starts once; a search starts for each candidate of each stage. */
+export interface Batch {
+  starts: number;
+  runs: number;
+}
+
+/** What `count`, or the search `plan` over it, starts. */
+export function batchesOf(count: RunCount, plan: SearchPlan | null): Batch[] {
+  if (plan === null) return [{ starts: 1, runs: count.runs }];
+  const stages = stagePlan(count, plan);
+  return [
+    { starts: stages.search / plan.replications, runs: plan.replications },
+    { starts: stages.selection / plan.replications, runs: plan.replications },
+    { starts: stages.confirmation / count.replications, runs: count.replications },
+  ];
+}
+
+/** Seconds `batches` take at `pace` on `workers` workers. */
+export function estimateSeconds(pace: RunPace, batches: readonly Batch[], workers: number): number {
+  const { start, perRun, serial } = pace;
+  if (start === null) {
+    const runs = batches.reduce((total, batch) => total + batch.starts * batch.runs, 0);
+    return (perRun * runs) / atOnce(workers, runs);
+  }
+  return batches.reduce(
+    (total, { starts, runs }) =>
+      total + starts * (start + perRun * rounds(runs, serial ? 1 : workers)),
+    0,
+  );
 }
 
 /** Whether to point to a search: none set, and too long for the limit or too many scenarios. */

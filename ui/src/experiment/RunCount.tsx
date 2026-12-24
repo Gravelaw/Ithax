@@ -9,6 +9,7 @@ import type { Experiment, Model } from "../api/types";
 import { quantity } from "../results/display";
 import { useSettings } from "../settings/SettingsContext";
 import {
+  batchesOf,
   caveatsOf,
   caveatText,
   countText,
@@ -17,14 +18,14 @@ import {
   isSearchSummary,
   MANY_SCENARIOS,
   PACE_LOOKBACK,
+  paceOf,
   planText,
   type Qualifier,
+  type RunPace,
   runCountOf,
   searchPlanOf,
   searchQualifier,
-  searchRuns,
   searchText,
-  secondsPerRun,
   suggestsSearch,
   type Timing,
   timingChanged,
@@ -33,13 +34,13 @@ import {
 
 interface Pace {
   workers: number | null;
-  /** Seconds per run here, from the last finished run, or `null` with none to read. */
-  perRun: number | null;
+  /** The last finished run's pace here, or `null` with none to read. */
+  last: RunPace | null;
   /** Whether that run was taken at another run length or warm-up than the experiment's. */
   changed: boolean;
 }
 
-const NO_PACE: Pace = { workers: null, perRun: null, changed: false };
+const NO_PACE: Pace = { workers: null, last: null, changed: false };
 
 /**
  * The workers and the pace for `experimentId`: the last finished run of it that was not a
@@ -67,8 +68,8 @@ function usePace(
         if (!open || summary.kind !== "ok") return { ...NO_PACE, workers };
         const found = summary.data.summary;
         if (isSearchSummary(found)) continue;
-        const perRun = secondsPerRun(run, found, workers ?? 1, { length, warmup });
-        return { workers, perRun, changed: timingChanged(found, { length, warmup }) };
+        const last = paceOf(run, found, workers ?? 1, { length, warmup });
+        return { workers, last, changed: timingChanged(found, { length, warmup }) };
       }
       return { ...NO_PACE, workers };
     };
@@ -112,7 +113,7 @@ export function RunCount({
   experiment: Experiment;
 }) {
   const { settings } = useSettings();
-  const { workers, perRun, changed } = usePace(
+  const { workers, last, changed } = usePace(
     client,
     projectId,
     experiment.id,
@@ -120,8 +121,8 @@ export function RunCount({
   );
   const count = runCountOf(model, experiment);
   const plan = searchPlanOf(model, experiment);
-  const runs = plan === null ? count.runs : searchRuns(count, plan);
-  const estimate = perRun === null ? null : estimateSeconds(perRun, runs, workers ?? 1);
+  const estimate =
+    last === null ? null : estimateSeconds(last, batchesOf(count, plan), workers ?? 1);
   const limit = settings.run_time_limit_s;
   const hint = suggestsSearch(count, plan !== null, estimate, limit);
   return (

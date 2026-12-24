@@ -13,6 +13,7 @@ from ithax.strict_json import read_json
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import run_estimates
+from run_estimates import Timed
 
 
 @pytest.fixture
@@ -23,16 +24,25 @@ def recorded() -> dict[str, Any]:
 
 
 def test_the_estimate_against_hand_worked_cases() -> None:
-    # 30 runs on 4 workers in 60 s: 8 s a run; 60 runs take 120 s, and 2 at once take 8 s.
-    assert run_estimates.estimate(60, 30, 60, 4) == 120
-    assert run_estimates.estimate(60, 30, 2, 4) == 8
-    # Two runs on 4 workers ran at once: 60 s a run.
-    assert run_estimates.estimate(60, 2, 8, 4) == 120
+    # 20 s to start and end, then 30 runs, 4 at once, in 40 s: 8 rounds of 5 s.
+    last = Timed(60, 40, 30, 4)
+    assert run_estimates.estimate(last, 1, 30, 4) == 60
+    assert run_estimates.estimate(last, 1, 60, 4) == 20 + 15 * 5
+    assert run_estimates.estimate(last, 1, 2, 4) == 25
+    assert run_estimates.estimate(last, 1, 5, 4) == 30  # two rounds, not 1.25
+    # A search starts for each candidate.
+    assert run_estimates.estimate(last, 3, 60, 4) == 3 * 95
+    # Two runs, both at once though 4 could: 40 s each.
+    assert run_estimates.estimate(Timed(60, 40, 2, 4), 1, 8, 4) == 100
+    # An engine that runs one at a time, whatever the workers.
+    assert run_estimates.estimate(Timed(60, 40, 30, 1), 1, 60, 4) == pytest.approx(100)
 
 
 def test_a_run_is_never_compared_with_itself() -> None:
-    assert list(run_estimates.ratios({"4": [2.0]}, 4, 4, 4)) == []
-    assert list(run_estimates.ratios({"4": [2.0, 1.0]}, 4, 4, 4)) == [2.0, 0.5]
+    one = {"seconds": {"4": [2.0]}, "replicating": {"4": [1.0]}, "at_once": {"4": 4}}
+    assert list(run_estimates.ratios(one, 4, 4, 4)) == []
+    two = {"seconds": {"4": [2.0, 1.0]}, "replicating": {"4": [1.0, 0.5]}, "at_once": {"4": 4}}
+    assert list(run_estimates.ratios(two, 4, 4, 4)) == [2.0, 0.5]
 
 
 def test_the_recorded_bands_are_those_of_the_recorded_times(recorded: dict[str, Any]) -> None:
@@ -40,6 +50,12 @@ def test_the_recorded_bands_are_those_of_the_recorded_times(recorded: dict[str, 
     assert len(recorded["searches"]) == 1
     for search in recorded["searches"]:
         assert search["band"] == run_estimates.search_band(search, recorded["workers"])
+
+
+def test_every_estimate_is_within_a_factor_of_two(recorded: dict[str, Any]) -> None:
+    """#739; before it, an estimate for 100 runs was up to 17.57 times the real time."""
+    found = [*recorded["bands"].values(), *(search["band"] for search in recorded["searches"])]
+    assert all(0.5 <= low <= high <= 2 for low, high in found), found
 
 
 def test_every_template_with_an_experiment_is_recorded(recorded: dict[str, Any]) -> None:

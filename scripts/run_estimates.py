@@ -1,10 +1,11 @@
 """Compares the Experiment screen's estimated time with real runs, over the templates (#652).
 
 The screen says "About 4 min, at the pace of the last run" (spec 3 "Experiment";
-``ui/src/experiment/runCount.ts``): the last run's time for one replication, times the runs
-asked for, over the workers. This script runs each template that has an experiment
-at each of ``COUNTS`` replications, ``REPEATS`` times, through the local target as the service
-does, and takes each run's time from its manifest's ``started`` and ``ended``, as the screen
+``ui/src/experiment/runCount.ts``): the last run's start and end, and its time for one
+replication times the rounds the runs asked for take on the workers (#739). This script runs
+each template that has an experiment at each of ``COUNTS`` replications, ``REPEATS`` times,
+through the local target as the service does, and takes each run's time, and that of its
+replications, from its manifest's ``started``, ``ended`` and ``replicating``, as the screen
 does. For every pair of counts it then gives the estimate made from a run of the first over the
 real time of a run of the second: above 1 the screen says too long, below 1 too short. A pair's
 band is the smallest and the largest of these over the templates and the repeats.
@@ -23,12 +24,14 @@ from __future__ import annotations
 import argparse
 import copy
 import itertools
+import math
 import os
 import platform
 import statistics
 import sys
 import tempfile
 from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -53,21 +56,40 @@ REPEATS = 3
 WORKERS = 4
 
 
-def estimate(seconds: float, runs: int, asked: int, workers: int) -> float:
-    """``secondsPerRun`` then ``estimateSeconds`` of ``runCount.ts``: the time of ``asked``
-    runs, from a run of ``runs`` that took ``seconds``."""
-    per_run = seconds * min(workers, runs) / runs
-    return per_run * asked / min(workers, asked)
+@dataclass(frozen=True)
+class Timed:
+    """One finished run: its seconds, those from its first replication's start to the last
+    one's end, its runs and how many ran at once."""
+
+    seconds: float
+    replicating: float
+    runs: int
+    at_once: int
 
 
-def ratios(
-    times: Mapping[str, Sequence[float]], pace: int, asked: int, workers: int
-) -> Iterator[float]:
+def estimate(last: Timed, starts: int, asked: int, workers: int) -> float:
+    """``paceOf`` then ``estimateSeconds`` of ``runCount.ts``: the time of ``starts`` batches of
+    ``asked`` runs, from the run ``last``."""
+    per_run = last.replicating / math.ceil(last.runs / last.at_once)
+    serial = last.at_once == 1 and last.runs > 1
+    rounds = math.ceil(asked / (1 if serial else workers))
+    return starts * (last.seconds - last.replicating + per_run * rounds)
+
+
+def timed(item: Mapping[str, Any], runs: int) -> list[Timed]:
+    """The recorded runs of a template at ``runs`` replications."""
+    count = str(runs)
+    pairs = zip(item["seconds"][count], item["replicating"][count], strict=True)
+    return [Timed(*pair, runs, item["at_once"][count]) for pair in pairs]
+
+
+def ratios(item: Mapping[str, Any], pace: int, asked: int, workers: int) -> Iterator[float]:
     """Estimate over real time for each run at ``pace`` and each other run at ``asked``."""
-    for i, j in itertools.product(range(len(times[str(pace)])), range(len(times[str(asked)]))):
+    for (i, last), (j, real) in itertools.product(
+        enumerate(timed(item, pace)), enumerate(timed(item, asked))
+    ):
         if pace != asked or i != j:
-            made = estimate(times[str(pace)][i], pace, asked, workers)
-            yield made / times[str(asked)][j]
+            yield estimate(last, 1, asked, workers) / real.seconds
 
 
 def band(found: Sequence[float]) -> list[float]:
@@ -80,7 +102,7 @@ def bands(data: Mapping[str, Any]) -> dict[str, list[float]]:
     for item in data["templates"]:
         counts = [int(count) for count in item["seconds"]]
         for pace, asked in itertools.product(counts, counts):
-            each = ratios(item["seconds"], pace, asked, data["workers"])
+            each = ratios(item, pace, asked, data["workers"])
             found.setdefault(f"{pace} to {asked}", []).extend(each)
     return {pair: band(each) for pair, each in found.items()}
 
@@ -89,22 +111,37 @@ def search_band(search: Mapping[str, Any], workers: int) -> list[float]:
     """The same for a search's planned runs, from a plain run of its experiment."""
     return band(
         [
-            estimate(pace, search["pace_runs"], search["planned_runs"], workers) / real
-            for pace, real in itertools.product(search["pace_seconds"], search["seconds"])
+            sum(estimate(last, starts, runs, workers) for starts, runs in search["batches"]) / real
+            for last, real in itertools.product(
+                timed(search["pace"], search["pace_runs"]), search["seconds"]
+            )
         ]
     )
 
 
-def measure(document: Mapping[str, Any], experiment: str, workers: int) -> float:
-    """The seconds one run of ``experiment`` takes, as its manifest records them."""
+def measure(document: Mapping[str, Any], experiment: str, workers: int) -> Timed:
+    """One run of ``experiment``, timed as its manifest records it; a search, which has no one
+    start, as all replications."""
     with tempfile.TemporaryDirectory() as folder:
         target = LocalTarget(Path(folder) / "runs", workers=workers)
         run = target.create(encode_json(document), experiment)
         state = run.execute()
         if state != "done":
             raise RuntimeError(f"the run ended {state}: {run.manifest['error']}")
-        ended = datetime.fromisoformat(run.manifest["ended"])
-        return round((ended - datetime.fromisoformat(run.manifest["started"])).total_seconds(), 3)
+        manifest = run.manifest
+        found = next(item for item in run.model.experiments if item.id == experiment)
+    replicating = manifest.get("replicating") or {**manifest, "at_once": 1}
+    seconds, replicated = (
+        round(
+            (
+                datetime.fromisoformat(times["ended"]) - datetime.fromisoformat(times["started"])
+            ).total_seconds(),
+            3,
+        )
+        for times in (manifest, replicating)
+    )
+    runs = max(1, len(found.scenarios)) * found.replications
+    return Timed(seconds, replicated, runs, replicating["at_once"])
 
 
 def plain(document: Mapping[str, Any], replications: int | None) -> dict[str, Any]:
@@ -125,32 +162,57 @@ def documents() -> Iterator[tuple[str, dict[str, Any]]]:
             yield folder.name, document
 
 
+def recorded(runs: Mapping[int, Sequence[Timed]]) -> dict[str, dict[str, Any]]:
+    """What the fixture holds of runs, by their count of replications."""
+    return {
+        "seconds": {str(count): [run.seconds for run in each] for count, each in runs.items()},
+        "replicating": {
+            str(count): [run.replicating for run in each] for count, each in runs.items()
+        },
+        "at_once": {str(count): each[0].at_once for count, each in runs.items()},
+    }
+
+
 def measure_template(name: str, document: Mapping[str, Any], workers: int) -> dict[str, Any]:
     experiment = document["experiments"][0]["id"]
     one = document.get("domain") in DETERMINISTIC_DOMAINS
     counts = (1,) if one else COUNTS
-    seconds: dict[str, list[float]] = {str(count): [] for count in counts}
+    runs: dict[int, list[Timed]] = {count: [] for count in counts}
     # The counts in turn, so a slow minute of the machine falls on all of them.
     for _, count in itertools.product(range(REPEATS), counts):
-        changed = plain(document, None if one else count)
-        seconds[str(count)].append(measure(changed, experiment, workers))
-    print(f"{name}: {seconds}", flush=True)
-    return {"id": name, "domain": document.get("domain", "process"), "seconds": seconds}
+        runs[count].append(measure(plain(document, None if one else count), experiment, workers))
+    found = recorded(runs)
+    print(f"{name}: {found}", flush=True)
+    return {"id": name, "domain": document.get("domain", "process"), **found}
+
+
+def batches(document: Mapping[str, Any]) -> list[list[int]]:
+    """What the document's search plans, as ``batchesOf`` of ``runCount.ts`` gives it: how many
+    times each stage starts a run, and of how many replications."""
+    model = load_document(document).model
+    assert model is not None
+    experiment = model.experiments[0]
+    assert experiment.search is not None
+    plan = planned_replications(model, experiment.id)
+    each = experiment.search.replications
+    stages = (
+        (plan.search, each),
+        (plan.selection, each),
+        (plan.confirmation, experiment.replications),
+    )
+    return [[total // runs, runs] for total, runs in stages if total]
 
 
 def measure_search(name: str, document: dict[str, Any], workers: int) -> dict[str, Any]:
     """A template's search, beside a plain run at its own replications."""
-    experiment = document["experiments"][0]
-    model = load_document(document).model
-    assert model is not None
+    experiment = document["experiments"][0]["id"]
+    pace = [measure(plain(document, None), experiment, workers) for _ in range(REPEATS)]
     found = {
         "id": name,
-        "pace_runs": experiment["replications"],
-        "planned_runs": planned_replications(model, experiment["id"]).total,
-        "pace_seconds": [
-            measure(plain(document, None), experiment["id"], workers) for _ in range(REPEATS)
-        ],
-        "seconds": [measure(document, experiment["id"], workers) for _ in range(REPEATS)],
+        "pace_runs": pace[0].runs,
+        "batches": batches(document),
+        "pace": recorded({pace[0].runs: pace}),
+        "seconds": [measure(document, experiment, workers).seconds for _ in range(REPEATS)],
     }
     print(f"{name}, its search: {found}", flush=True)
     return found
