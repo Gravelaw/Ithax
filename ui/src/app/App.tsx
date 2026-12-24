@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
 import type { Project, SettingsBody } from "../api/types";
-import { CanvasScreen } from "../canvas/CanvasScreen";
+import { CanvasLoader } from "../canvas/CanvasLoader";
 import { ProjectSession, undoSteps } from "../canvas/useSession";
 import { ServiceProblem } from "../components/ServiceProblem";
 import { useCurrent } from "../components/useCurrent";
@@ -216,7 +216,7 @@ export function App({ client }: { client: ApiClient }) {
               />
             ) : null}
             {route.screen === "canvas" ? (
-              <CanvasScreen client={client} project={shownProject} toolbar={tools} onGo={go} />
+              <CanvasLoader client={client} project={shownProject} toolbar={tools} onGo={go} />
             ) : null}
             {route.screen === "data" ? (
               <DataScreen client={client} project={shownProject} toolbar={tools} onGo={go} />

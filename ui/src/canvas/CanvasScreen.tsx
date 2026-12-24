@@ -43,9 +43,6 @@ import {
   useReactFlow,
   useViewport,
 } from "@xyflow/react";
-import { plural } from "../components/counts";
-import "@xyflow/react/dist/style.css";
-import "./canvas.css";
 import {
   type DragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -61,6 +58,7 @@ import type { ApiClient, ApiResult } from "../api/client";
 import type { ComponentType, Edit, Issue, Model, Project, SchemaBody } from "../api/types";
 import { useNarrow } from "../app/narrow";
 import type { Route } from "../app/router";
+import { plural } from "../components/counts";
 import { LOST_CONTACT, ServiceProblem } from "../components/ServiceProblem";
 import { useMounted } from "../components/useMounted";
 import { useLessonFor } from "../learn/LearnContext";

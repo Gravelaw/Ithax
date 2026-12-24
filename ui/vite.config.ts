@@ -15,8 +15,9 @@ export default defineConfig({
     notices(licence),
     // What every screen loads at start, gzipped (issue 267,
     // docs/decisions/2026-12-15-chart-chunk-and-bundle-budget.md): 236,676 bytes when set,
-    // with about 5% to grow; ECharts loads the first time a chart is shown.
-    bundleBudget({ startGzipBytes: 248_500, lazy: ["echarts", "zrender"] }),
+    // with about 5% to grow; ECharts loads the first time a chart is shown, React Flow
+    // (`@xyflow/system` is its core) when the Canvas is first opened (issue 704).
+    bundleBudget({ startGzipBytes: 248_500, lazy: ["echarts", "zrender", "@xyflow/system"] }),
   ],
   build: {
     outDir: "dist",
