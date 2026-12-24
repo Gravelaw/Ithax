@@ -4,7 +4,13 @@ name: mutation
 # mutmut (BSD-3-Clause; docs/decisions/2026-12-04-mutation-testing.md) changes
 # src/ithax/model/ and src/ithax/strict_json.py one small edit at a time and runs the tests
 # that cover each change; a mutant the tests do not notice "survived". The surviving mutants
-# are published as the artifact `mutation-report`, kept 30 days, and in the run's summary.
+# are published as the artifact `mutation-report`, kept 30 days; its counts are in the run's
+# summary.
+#
+# The changes are tried in parts, one job each, and the last job puts together what arrived: a
+# lost, failed or cut part leaves its changes "not checked" in the report, and the others whole.
+# The parts and the limits on time and memory are in scripts/mutation_run.py (#769;
+# docs/decisions/2026-12-24-mutation-run-in-parts.md).
 #
 # It is a report, not a gate: it runs only on its schedule and by hand, checks.yml's
 # all-green does not need it, and no step fails on the score.
@@ -26,11 +32,14 @@ env:
   MUTMUT: mutmut==3.8.1
 
 jobs:
-  mutation:
+  part:
+    strategy:
+      fail-fast: false
+      matrix:
+        # The entries of PARTS in scripts/mutation_run.py (tests/test_mutation_report.py).
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     runs-on: ubuntu-latest
-    # A local run under load tried 5,982 of the 10,751 mutants in 50 minutes, and writing the
-    # report took 8 minutes; mutmut stops at 200 so the report is still written and published.
-    timeout-minutes: 240
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -43,44 +52,51 @@ jobs:
           uv sync --locked --extra dev --python "$(command -v python)"
           uv pip install --python .venv/bin/python "$MUTMUT"
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
-      # Stopped cleanly before the step's limit (review of PR #334): `timeout` sends mutmut
-      # itself SIGINT, on which it stops its workers and keeps the results it has, then
-      # SIGKILL 5 minutes later; a run cut short this way is not a failure, and the mutants
-      # it did not try are reported as "not checked". A run is cut short when `timeout`
-      # says so (124) or when it has used the whole 190 minutes (11400 s), whatever status
-      # it returned: run 47279855811 was cut at 190 minutes and returned 1 (#372). Any
-      # other non-zero status fails the step.
+      # Stopped cleanly after --minutes, below the step's limit (review of PR #334). A part cut
+      # short this way passes; one whose mutmut failed does not.
       - name: Run mutmut
-        timeout-minutes: 200
-        run: |
-          start=$(date +%s)
-          status=0
-          timeout --signal=INT --kill-after=5m 190m mutmut run --max-children 4 || status=$?
-          elapsed=$(( $(date +%s) - start ))
-          echo "mutmut: status $status after $elapsed s"
-          if [ "$status" -eq 0 ] || [ "$status" -eq 124 ] || [ "$elapsed" -ge 11400 ]; then
-            exit 0
-          fi
-          exit "$status"
-      # Runs whatever happened above. A results file mutmut cannot read makes
-      # `mutmut results` fail; that failure goes into the report instead of stopping it.
-      - name: Write the report
+        timeout-minutes: 320
+        run: >-
+          python scripts/mutation_run.py --part ${{ matrix.part }} --minutes 300
+          --cgroup /sys/fs/cgroup/mutation
+      # Both run whatever happened above.
+      - name: Record what the part found
         if: always()
-        run: |
-          status=0
-          mutmut results --all true > results.txt 2> results-errors.txt || status=$?
-          mutmut export-cicd-stats || true
-          python scripts/mutation_report.py results.txt --status "$status" \
-            --errors results-errors.txt > mutation-report.md
-          head -n 40 mutation-report.md >> "$GITHUB_STEP_SUMMARY"
+        timeout-minutes: 20
+        run: python scripts/mutation_report.py part --part ${{ matrix.part }}
       - if: always()
         uses: actions/upload-artifact@v4
+        with:
+          name: mutation-part-${{ matrix.part }}
+          path: mutation-part.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  report:
+    needs: part
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      # With no part at all this fails, and the report says that every part was lost.
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: mutation-part-*
+          path: parts
+      - run: |
+          mkdir -p parts
+          python scripts/mutation_report.py combine parts --summary "$GITHUB_STEP_SUMMARY" \
+            > mutation-report.md
+      - uses: actions/upload-artifact@v4
         with:
           name: mutation-report
           path: |
             mutation-report.md
-            results.txt
-            results-errors.txt
-            mutants/mutmut-cicd-stats.json
-          if-no-files-found: warn
+            parts/
+          if-no-files-found: error
           retention-days: 30
