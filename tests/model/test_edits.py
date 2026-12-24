@@ -734,6 +734,30 @@ def test_set_path_sets_values_under_the_keys_it_reaches() -> None:
     assert model["experiments"][0]["search"] == {"objective": "wait", "budget": 4}
 
 
+@pytest.mark.parametrize(
+    ("path", "why"),
+    [
+        ("/experiments/1/search/x/y", "'/experiments/1/search' does not exist"),
+        ("/experiments/2/search", "'/experiments/2' does not exist"),
+        ("/experiments/-/search", "'/experiments/-' does not exist"),
+    ],
+)
+def test_a_path_names_an_experiment_by_its_position_after_a_removal(path: str, why: str) -> None:
+    """The message shows the path as given, wherever the experiment stood before (#717)."""
+    model = shop()
+    base, *_ = model["experiments"]
+    three = [{**base, "id": name} for name in ("a", "b", "c")]
+    three[2].pop("search", None)
+    issue = rejected(
+        {**model, "experiments": three},
+        {"edit": "remove_experiment", "id": "a"},
+        {"edit": "set_path", "path": path, "value": 1},
+    )
+    assert issue["message"] == (
+        f"Edit 1 cannot be applied: The path '{path}' cannot be followed: {why}."
+    )
+
+
 def test_set_path_reaches_variables_and_objective_in_an_optimization_model() -> None:
     outcome = apply_edits(
         plan(),
