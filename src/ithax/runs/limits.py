@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
+from ithax.runs.proc import PROC, read_process, read_processes
+
 __all__ = [
     "DEFAULT_TIME_LIMIT_S",
     "PAGE_SIZE",
@@ -79,52 +81,38 @@ def limit_exceeded(
     return None
 
 
-def _parent_ids(proc: Path) -> dict[int, int]:
-    """Each process id under ``proc`` with its parent's id; processes that end while
-    being read are left out."""
-    parents: dict[int, int] = {}
-    for entry in proc.iterdir():
-        if not entry.name.isdigit():
-            continue
-        try:
-            stat = (entry / "stat").read_text(encoding="ascii", errors="replace")
-        except OSError:
-            continue
-        # "pid (comm) state ppid ...": comm may hold spaces and parentheses.
-        parents[int(entry.name)] = int(stat[stat.rindex(")") + 2 :].split()[1])
-    return parents
-
-
 def _resident(proc: Path, pid: int) -> int:
     """The resident memory of ``pid`` in bytes; 0 when it has ended."""
-    try:
-        statm = (proc / str(pid) / "statm").read_text(encoding="ascii")
-    except OSError:
-        return 0
-    return int(statm.split()[1]) * PAGE_SIZE
+    statm = read_process(proc, pid, "statm")
+    return 0 if statm is None else int(statm.split()[1]) * PAGE_SIZE
 
 
-def descendant_ids(pid: int, proc: Path = Path("/proc")) -> list[int]:
-    """Every process that ``pid`` started, directly or not, read from ``proc``; empty
-    without ``/proc`` (Windows, macOS) or when ``pid`` is not there."""
+def descendant_ids(pid: int, proc: Path = PROC) -> tuple[list[int], bool]:
+    """Every process that ``pid`` started, directly or not, read from ``proc``, and whether
+    that is all of them (``read_processes``); none, and all, without ``/proc`` (Windows,
+    macOS) or when ``pid`` is not there."""
     if not (proc / str(pid)).is_dir():
-        return []
+        return [], True
+    processes, whole = read_processes(proc)
     children: dict[int, list[int]] = {}
-    for child, parent in _parent_ids(proc).items():
-        children.setdefault(parent, []).append(child)
+    for process in processes:
+        children.setdefault(process.parent, []).append(process.pid)
     found: list[int] = []
     pending = list(children.get(pid, ()))
     while pending:
         current = pending.pop()
         found.append(current)
         pending.extend(children.get(current, ()))
-    return found
+    return found, whole
 
 
-def process_tree_memory(pid: int, proc: Path = Path("/proc")) -> int | None:
+def process_tree_memory(pid: int, proc: Path = PROC) -> int | None:
     """The resident memory in bytes of process ``pid`` and every process it started,
-    directly or not, read from ``proc``; ``None`` without ``/proc`` or when ``pid`` is
-    not there."""
+    directly or not, read from ``proc``; ``None`` without ``/proc``, when ``pid`` is not
+    there, or when the memory of one of them cannot be read."""
     if not (proc / str(pid)).is_dir():
         return None
-    return sum(_resident(proc, current) for current in [pid, *descendant_ids(pid, proc)])
+    try:
+        return sum(_resident(proc, current) for current in [pid, *descendant_ids(pid, proc)[0]])
+    except OSError:
+        return None

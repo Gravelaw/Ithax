@@ -583,8 +583,9 @@ def _hosts_line(raw: bytes) -> bool:
     """A line a remote run writes, and the outcome its issue gives."""
     told: list[float] = []
     run = SimpleNamespace(
-        _on_report=lambda fraction, message: told.append(fraction),
+        _report_progress=lambda fraction, message: told.append(fraction),
         _adapter=SimpleNamespace(name="simpy"),
+        _driver_failure=None,
         _cancel=SimpleNamespace(is_set=lambda: False),
         _target=SimpleNamespace(limits=None, host=RemoteHost("host")),
     )
@@ -856,11 +857,9 @@ _WORKER = (
     "failed run (ithax.runs.run_child._run, ithax.runs.worker.child_main and main)"
 )
 _COLLECT = (
-    "what an engine wrote. A plain local run reads it in the run's worker "
-    "(ithax.runs.run_child._run); a remote run and a search read it "
-    "in the service (ithax.runs.targets.LocalRun._drive, _execute_search), and a remote "
-    "run's files come from the host. An exception there is E190; a decoder that ends the "
-    "process ends the service, until #565 moves these reads into a child too"
+    "what an engine wrote. Every run reads it in a child process: a plain local run in its "
+    "worker (ithax.runs.run_child._run), a search and a remote run in their driver "
+    "(ithax.runs.drive_child). An exception there is E190, and so is a decoder that ends the child"
 )
 _REQUEST = "the parent's request line; the child's exit is the refusal"
 #: The functions that do not take a document from outside, or whose caller takes any exception

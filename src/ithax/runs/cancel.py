@@ -8,6 +8,7 @@ while the resource tracker is registering another semaphore, which raises
 ``ReentrantCallError`` as an unraisable exception. So the process event exists only for
 the duration of ``for_worker``: it is created there, set if the run was already cancelled,
 and released when the block ends, freed by reference count rather than by the collector.
+Blocks nest: a driver (``ithax.runs.drive_child``) lives while a worker it asked for runs.
 """
 
 from __future__ import annotations
@@ -27,17 +28,17 @@ class RunCancel:
     def __init__(self) -> None:
         self._flag = threading.Event()
         self._lock = threading.Lock()
-        self._shared: ProcessEvent | None = None
+        self._shared: list[ProcessEvent] = []
 
     def is_set(self) -> bool:
         return self._flag.is_set()
 
     def set(self) -> None:
-        """Sets the flag, and the event of the worker running now, if there is one."""
+        """Sets the flag, and the event of every worker running now."""
         with self._lock:
             self._flag.set()
-            if self._shared is not None:
-                self._shared.set()
+            for shared in self._shared:
+                shared.set()
 
     @contextmanager
     def for_worker(self) -> Iterator[ProcessEvent]:
@@ -47,9 +48,9 @@ class RunCancel:
         with self._lock:
             if self._flag.is_set():
                 shared.set()
-            self._shared = shared
+            self._shared.append(shared)
         try:
             yield shared
         finally:
             with self._lock:
-                self._shared = None
+                self._shared.remove(shared)
