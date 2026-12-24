@@ -17,7 +17,7 @@ from typing import Any, cast
 import openpyxl
 import pytest
 
-from ithax.model import data_child, data_files
+from ithax.model import bounded_child, data_child, data_files
 from ithax.model.data import ColumnProblem, DataColumn, DataFile, read_column
 from ithax.model.data_files import (
     FailedReader,
@@ -292,3 +292,13 @@ def test_a_stopped_reader_is_its_own_problem_of_a_column(monkeypatch: pytest.Mon
     monkeypatch.setattr(sys, "executable", "/nonexistent/python")
     found = read_column(entry, xlsx(*ROWS), "minutes")
     assert isinstance(found, ColumnProblem) and found.kind == "stopped"
+
+
+def test_a_read_whose_turn_does_not_come_blames_no_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    """#655: nothing was read, so nothing is said of the file."""
+    monkeypatch.setattr(bounded_child._allowed, "most", 0)
+    monkeypatch.setattr(bounded_child, "TURN_WAIT_S", 0.0)
+    entry = DataFile("a.xlsx", (DataColumn("minutes"),), "0" * 64, format="xlsx", sheet="Arrivals")
+    found = read_column(entry, xlsx(*ROWS), "minutes")
+    assert isinstance(found, ColumnProblem) and found.kind == "busy"
+    assert "other files" in found.message and "damaged" not in found.message

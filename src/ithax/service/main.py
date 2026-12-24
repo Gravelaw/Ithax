@@ -58,7 +58,8 @@ from typing import TextIO
 
 import uvicorn
 
-from ithax.model.bounded_child import allow_children, end_children
+from ithax.model.bounded_child import allow_children, children_for, end_children
+from ithax.model.data_files import READER_MEMORY_BYTES
 from ithax.runs.lock import RunLock, take_lock
 from ithax.service.app import create_app
 from ithax.service.config import (
@@ -76,9 +77,11 @@ from ithax.service.discovery import (
     remove_service_file,
     write_service_file,
 )
+from ithax.service.hardware import physical_memory
 from ithax.service.idle_settings import read_idle_settings
 from ithax.service.paths import canonical
 from ithax.service.projects_store import utc_now
+from ithax.service.run_table import TABLE_LIMITS
 from ithax.service_protocol import (
     LOCAL_ADDRESS,
     SERVICE_LOCK,
@@ -108,6 +111,9 @@ DUMP_AFTER_S = 20.0
 
 #: How long a stopped service waits for the decode children it ended (#638).
 CHILDREN_WAIT_S = 5.0
+
+#: The memory a decode child may take, the most of any kind: how many run at once (#655).
+CHILD_MEMORY_BYTES = max(READER_MEMORY_BYTES, TABLE_LIMITS.memory_bytes)
 
 _POLL_S = 0.1
 
@@ -290,7 +296,8 @@ def _serve(
     """Bind, write ``service.json``, serve until stopped or idle, remove the file; return
     the signals that stopped the service, if any."""
     servers: list[uvicorn.Server] = []
-    allow_children()  # a service stopped before in this process ended them
+    # A service stopped before in this process ended them.
+    allow_children(children_for(physical_memory(), CHILD_MEMORY_BYTES))
 
     def stop() -> None:
         for server in servers:

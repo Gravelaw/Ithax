@@ -15,7 +15,9 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from ithax.model import bounded_child
 from ithax.model.bounded_child import ChildrenEnded, allow_children, end_children
+from ithax.model.data_files import READER_SECONDS
 from ithax.service import run_table
 from ithax.service.run_table import (
     NO_TABLE,
@@ -130,6 +132,13 @@ def test_each_way_the_child_can_end_is_one_refusal_and_the_next_read_works(
     else:  # named, or as one of two causes
         assert "more memory" in said
     assert len(json.loads(read_run_table(path, NAME, "json"))) == 100
+
+
+def test_the_first_read_in_line_outwaits_any_read_that_runs() -> None:
+    """#655: a slow read ends, or is ended, before the next one gives up its turn."""
+    longest = max(TABLE_LIMITS.wall_seconds, READER_SECONDS)
+    # Past its wall limit: waits for the child, for each of its three threads and to let go.
+    assert longest + 5 * bounded_child._DRAIN_S < bounded_child.TURN_WAIT_S
 
 
 def test_a_read_the_service_s_stop_ends_is_not_a_damaged_table(

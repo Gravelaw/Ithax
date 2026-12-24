@@ -19,7 +19,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from ithax.model import model_file
+from ithax.model import bounded_child, model_file
 from ithax.model.bounded_child import allow_children, end_children
 from ithax.model.data import INDEX_FILE, index_bytes, new_entry, read_data_index
 from ithax.model.data_files import read_table
@@ -265,7 +265,7 @@ def children_allowed() -> Iterator[None]:
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the child is a shell script")
-@pytest.mark.parametrize("ended", ["while it reads", "before it reads"])
+@pytest.mark.parametrize("ended", ["while it reads", "before it reads", "while it waits"])
 def test_a_chain_whose_member_s_read_the_stop_ends_is_interrupted(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, children_allowed: None, ended: str
 ) -> None:
@@ -297,12 +297,14 @@ def test_a_chain_whose_member_s_read_the_stop_ends_is_interrupted(
     monkeypatch.setattr(sys, "executable", str(child))
     if ended == "before it reads":
         assert end_children(0.0)
+    if ended == "while it waits":  # its turn never comes (#655)
+        monkeypatch.setattr(bounded_child._allowed, "most", 0)
     states: list[str] = []
     executing = threading.Thread(target=lambda: states.append(run.execute()))
     executing.start()
-    if ended == "while it reads":
+    if ended != "before it reads":
         deadline = time.monotonic() + 20
-        while not started.exists():
+        while not (started.exists() or bounded_child._line):
             assert time.monotonic() < deadline, "the read did not start"
             time.sleep(0.02)  # sleep: between two looks for the child
         assert end_children(10.0)

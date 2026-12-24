@@ -6,7 +6,9 @@
 - **Starting.** ``submit`` reads the project's ``model.json`` bytes and its column index and
   creates the run with the ``local`` target (``ithax.runs.targets``), which copies the
   columns of its ``data`` references, all while it holds the model store's per-project
-  write lock, so it never meets a half-made model write or data import (AKS-113); the
+  write lock, so it never meets a half-made model write or data import (AKS-113). The data
+  files are decoded outside that hold, and the checks are then made again in a new one
+  (``_settled``; #655), so another project's slow read holds up nothing of this one; the
   manifest carries the project's id and the request's client. Submissions are taken one
   at a time, so the order in which runs are created is the order in which they enter the
   run queue (``ithax.runs.queue``) and the project's index (``ithax.runs.index``). A
@@ -61,6 +63,7 @@ from ithax.model.model import Model
 from ithax.model.model_file import read_model_file
 from ithax.model.validation import meaning_pass
 from ithax.runs.chain import ChainRun
+from ithax.runs.column_reads import CHANGING, ColumnReads, ColumnsUnread
 from ithax.runs.ids import RUN_ID_PATTERN
 from ithax.runs.index import RUNS_FOLDER, RunIndex
 from ithax.runs.manager import ExperimentChoiceError
@@ -102,6 +105,10 @@ _log = logging.getLogger(__name__)
 #: How long ``stop`` waits for interrupted runs to end: the cancel grace, the kill grace
 #: and room to spare (spec 1 "Cancel").
 STOP_WAIT_S = 30.0
+
+#: How often a run's start reads data files, in all its steps, before it is refused: again only
+#: when a file, or the model, was changed while they were read (#655).
+MOST_READS = 3
 
 #: Spec 3 ``GET .../tables/{name}``: ``?format=json`` (the default) or ``csv``.
 TABLE_FORMATS = ("json", "csv")
@@ -383,13 +390,39 @@ class RunService:
         """Creates a run of the project's model and puts it in the run queue; its
         ``run_id``."""
         folder = self._project(pid)
-        remote = self._checked_remote(pid, folder, experiment_id, target, client)
+        reads = ColumnReads()
+        remote = self._checked_remote(pid, folder, experiment_id, target, client, reads)
+        # The model and the column index are read in one hold (PR #182).
+        return self._settled(
+            pid,
+            reads,
+            lambda: self._submit(pid, folder, experiment_id, target, client, remote, reads),
+        )
+
+    def _settled[T](self, pid: str, reads: ColumnReads, step: Callable[[], T]) -> T:
+        """``step``, which checks or creates a run with ``reads``, in the project's hold. The
+        data files it finds unread are read outside the hold, and it is then made again from
+        the start in a new one, so it sees one state of the project (#655)."""
+        for _ in range(MOST_READS - reads.times):
+            try:
+                with self.models.settled(pid):
+                    return step()
+            except ColumnsUnread as unread:
+                files = unread.files
+            reads.read(files)
+            del files  # their bytes, before the hold is waited for
+        reads.end(CHANGING)
         with self.models.settled(pid):
-            # The model and the column index are read in this one hold (PR #182).
-            return self._submit(pid, folder, experiment_id, target, client, remote)
+            return step()
 
     def _checked_remote(
-        self, pid: str, folder: Path, experiment_id: str | None, target: str | None, client: str
+        self,
+        pid: str,
+        folder: Path,
+        experiment_id: str | None,
+        target: str | None,
+        client: str,
+        reads: ColumnReads,
     ) -> RemoteTarget | None:
         """The remote host for this run, its check (``ssh``, up to ``CHECK_TIMEOUT_S``)
         already made outside every hold, so a host that does not answer holds up neither
@@ -399,15 +432,24 @@ class RunService:
         if self.settings.remote is None:
             return None
         remote = _Checked(self.settings.remote)
-        with self.models.settled(pid):  # a short hold: the model and its columns are read
-            local = self._local_target(pid, folder, client, remote)
-            adapter = local.remote_adapter(self.models.model_file(pid), experiment_id, target)
+        adapter = self._settled(
+            pid,
+            reads,
+            lambda: self._local_target(pid, folder, client, remote, reads).remote_adapter(
+                self.models.model_file(pid), experiment_id, target
+            ),
+        )
         if adapter is not None:
             remote.check(adapter, requested=target is not None)
         return remote
 
     def _local_target(
-        self, pid: str, folder: Path, client: str, remote: RemoteTarget | None
+        self,
+        pid: str,
+        folder: Path,
+        client: str,
+        remote: RemoteTarget | None,
+        reads: ColumnReads,
     ) -> LocalTarget:
         return LocalTarget(
             folder / RUNS_FOLDER,
@@ -420,6 +462,7 @@ class RunService:
             on_progress=self._on_progress,
             data=read_data_index(folder / DATA_FOLDER),
             remote=remote,
+            reads=reads,
         )
 
     def _submit(
@@ -430,9 +473,10 @@ class RunService:
         target: str | None,
         client: str,
         remote: RemoteTarget | None,
+        reads: ColumnReads,
     ) -> str:
         model_file = self.models.model_file(pid)
-        local = self._local_target(pid, folder, client, remote)
+        local = self._local_target(pid, folder, client, remote, reads)
         with self._submitting:
             run: ServiceRun
             try:
@@ -511,7 +555,12 @@ class RunService:
         self, pid: str, folder: Path, local: LocalTarget, created: Callable[[LocalRun], None]
     ) -> _MemberTarget:
         """The project's target as a chain's members see it: each made, and a reuse checked,
-        with the project's data read in its hold, the host checked outside it (#493)."""
+        with the project's data read in its hold, the files decoded (#655) and the host
+        checked (#493) outside it."""
+        # What the last reuse check read, under its member's model file: that member's
+        # ``create``, which follows it, neither reads the files nor waits for a turn again. A
+        # reused member has no ``create``, and the next member's must not take its reads.
+        checked: dict[bytes, ColumnReads] = {}
 
         def create(
             member_file: bytes,
@@ -521,18 +570,31 @@ class RunService:
             # Each member's own host check (review of #525): ``_Checked`` keeps one answer
             # for one request, so the submit's would stand in for a later member's.
             remote = None if self.settings.remote is None else _Checked(self.settings.remote)
-            with self.models.settled(pid):  # the project's data as it is now (PR #182)
-                target = self._local_target(pid, folder, local.client, remote)
-                prepared = target.prepare(member_file, experiment, chain_inputs=inputs)
-            return target.start(prepared)  # the host's check reaches another machine
+            reads = checked.get(member_file) or ColumnReads()
+            checked.clear()
+            prepared = self._settled(  # the project's data as it is now (PR #182)
+                pid,
+                reads,
+                lambda: self._local_target(pid, folder, local.client, remote, reads).prepare(
+                    member_file, experiment, chain_inputs=inputs
+                ),
+            )
+            return local.start(prepared)  # the host's check reaches another machine
 
         def record(member_file: bytes, experiment: str | None) -> dict[str, Any] | None:
             # A remote member needs a remote target to be checked as one, or its reuse check
             # refuses it (E172) and it is never reused; ``result_record`` reaches no host.
             remote = None if self.settings.remote is None else _Checked(self.settings.remote)
-            with self.models.settled(pid):
-                target = self._local_target(pid, folder, local.client, remote)
-                return target.result_record(member_file, experiment)
+            reads = ColumnReads()
+            checked.clear()
+            checked[member_file] = reads
+            return self._settled(
+                pid,
+                reads,
+                lambda: self._local_target(pid, folder, local.client, remote, reads).result_record(
+                    member_file, experiment
+                ),
+            )
 
         return _MemberTarget(local.runs_root, create, record, created)
 

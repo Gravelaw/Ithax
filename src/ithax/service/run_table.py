@@ -18,6 +18,7 @@ from ithax.model.bounded_child import ChildFailed, ChildLimits, run_child
 from ithax.strict_json import is_whole, json_text, read_json
 
 __all__ = [
+    "BUSY",
     "LAYOUT",
     "MAX_TABLE_BYTES",
     "MAX_TABLE_ROWS",
@@ -77,6 +78,7 @@ NOT_STARTED = (
     "Ithax could not start the process that reads the table. Close other programs and try "
     "again; if that does not help, restart Ithax."
 )
+BUSY = "Ithax is still reading other files. Try again when they are done."
 #: A read that failed for a cause that is not known: a damaged file and too little memory can
 #: look the same, so it says both (reviews of PR #676).
 CANNOT_READ = (
@@ -105,7 +107,8 @@ def read_run_table(path: Path, name: str, form: str, limits: ChildLimits = TABLE
             raise UnreadableTable(
                 f"The table took more than {limits.wall_seconds:g} s to read."
             ) from None
-        raise UnreadableTable(NOT_STARTED if failed.reason == "start" else CANNOT_READ) from None
+        known = {"start": NOT_STARTED, "busy": BUSY}
+        raise UnreadableTable(known.get(failed.reason, CANNOT_READ)) from None
     line, _, text = answer.partition(b"\n")
     try:
         head = read_json(line)
