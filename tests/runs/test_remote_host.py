@@ -107,7 +107,6 @@ def test_unpacking_refuses_a_member_outside_the_folder(tmp_path: Path) -> None:
         ("a real size over what follows", "'engine/x' states a size that is not its own"),
         ("a real size below its data", "'engine/x' states a size that is not its own"),
         ("a negative real size", "'engine/x' states a size that is not its own"),
-        ("a next header inside the data", "'engine/long' states a size that is not its own"),
         ("a folder with a size", "'engine/d' states a size that is not its own"),
         ("a last member past the end", "unexpected end of data"),
         # Which one depends on the release of Python.
@@ -125,6 +124,20 @@ def test_an_archive_that_costs_more_than_its_size_writes_nothing(
     with pytest.raises(tarfile.TarError, match=why):
         unpack(io.BytesIO(raw), tmp_path / "folder")
     assert not (tmp_path / "folder").exists()
+
+
+def test_a_member_s_data_is_never_read_as_members_too(tmp_path: Path) -> None:
+    """Python's releases differ on where the header after such a member is; where it is put
+    inside the member's data, the archive is refused."""
+    folder = tmp_path / "folder"
+    try:
+        unpack(io.BytesIO(renamed_between()), folder)
+    except tarfile.TarError as refused:
+        assert "'engine/long' states a size that is not its own" in str(refused)
+        assert not folder.exists()
+    else:
+        assert (folder / "engine/long").stat().st_size == 1024
+        assert not (folder / "engine/inside").exists()
 
 
 def test_what_is_unpacked_is_asked_to_go_on_between_reads_and_members(tmp_path: Path) -> None:
@@ -524,6 +537,12 @@ def tar_of(*members: tuple[str, bytes | str | None]) -> bytes:
     return buffer.getvalue()
 
 
+def without_end(archive: bytes) -> bytes:
+    """``archive`` without the empty blocks after its last member, whose data is not empty."""
+    held = archive.rstrip(b"\0")
+    return held + bytes(-len(held) % tarfile.BLOCKSIZE)
+
+
 MANIFEST = ("manifest.json", b'{"engine": {"name": "simpy"}}')
 WHOLE = tar_of(MANIFEST, ("engine", None), ("engine/input.json", b"{}"))
 MALFORMED = {
@@ -597,9 +616,7 @@ def followed(info: tarfile.TarInfo, data: bytes = b"") -> bytes:
     info.size = len(data)
     after = tarfile.TarInfo("engine/after")
     after.size = 4096
-    first = tar_with(info, data).rstrip(b"\0")
-    first += bytes(-len(first) % 512)
-    return first + after.tobuf() + b"7" * 4096 + bytes(1024)
+    return without_end(tar_with(info, data)) + after.tobuf() + b"7" * 4096 + bytes(1024)
 
 
 def real_size(size: int, data: bytes = b"") -> bytes:
@@ -610,8 +627,9 @@ def real_size(size: int, data: bytes = b"") -> bytes:
 
 
 def renamed_between() -> bytes:
-    """A member whose extended header states its size with a long name after it: ``tarfile``
-    then looks for the next header inside the member's data."""
+    """A member whose extended header states its size with a long name after it: Python
+    3.13's ``tarfile`` then looks for the next header inside the member's data; 3.12's does
+    not."""
     header = tarfile.TarInfo("engine/x")
     header.size = 1024
     size = tarfile.TarInfo("size")
@@ -622,15 +640,13 @@ def renamed_between() -> bytes:
     longer.size = len(name)
     parts = [size.tobuf(), record.ljust(512, b"\0"), longer.tobuf(), name.ljust(512, b"\0")]
     inside = tarfile.TarInfo("engine/inside").tobuf()
-    return WHOLE[: -tarfile.RECORDSIZE] + b"".join(
-        [*parts, header.tobuf(), inside * 2, bytes(1024)]
-    )
+    return without_end(WHOLE) + b"".join([*parts, header.tobuf(), inside * 2, bytes(1024)])
 
 
 def folder_with_a_size() -> bytes:
     info = member("engine/d", tarfile.DIRTYPE)
     info.size = 512
-    return WHOLE[: -tarfile.RECORDSIZE] + info.tobuf() + bytes(1024)
+    return without_end(WHOLE) + info.tobuf() + bytes(1024)
 
 
 def unreadable_header() -> bytes:
@@ -646,7 +662,6 @@ MISSTATED = {
     "a real size over what follows": real_size(4096),
     "a real size below its data": real_size(1, b"8" * 1024),
     "a negative real size": real_size(-1),
-    "a next header inside the data": renamed_between(),
     "a folder with a size": folder_with_a_size(),
 }
 
@@ -686,8 +701,7 @@ MALFORMED.update(
             tar_with(member("engine/x", comment="c" * MAX_HEADER_BYTES))
         ),
         "more members than the limit": framed(
-            WHOLE[: -tarfile.RECORDSIZE]
-            + tarfile.TarInfo("engine/x").tobuf() * (MAX_HEADER_BYTES // 512)
+            without_end(WHOLE) + tarfile.TarInfo("engine/x").tobuf() * (MAX_HEADER_BYTES // 512)
         ),
     }
 )
