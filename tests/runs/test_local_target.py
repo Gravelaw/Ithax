@@ -31,6 +31,7 @@ from dummy_adapters import (
     DummyAdapter,
     FailingAdapter,
     LingeringAdapter,
+    OneLookAdapter,
     PidAdapter,
     SlowAdapter,
     SpawningStubbornAdapter,
@@ -424,17 +425,24 @@ def cancel_in_step(run: LocalRun, workdir: str, step: str) -> None:
     assert not thread.is_alive()
 
 
-def test_cancel_stops_a_running_adapter_within_a_second(tmp_path: Path) -> None:
-    run = target(tmp_path, SlowAdapter()).create(file_bytes(coffee_shop()), "base")
+def test_cancel_has_reached_a_running_adapter_when_it_returns(tmp_path: Path) -> None:
+    """The adapter looks at the token once, after ``cancel`` has returned, and must find it
+    set; it then ends by itself, not by the stop after the grace. A time limit on the cancel
+    measured the machine's load instead: 0.2 s alone, 2.5 s to 3.3 s with ten busy processes
+    on its core (#637)."""
+    no_stop = 3600.0  # a grace that does not end within the test
+    local = target(tmp_path, OneLookAdapter(), cancel_grace_s=no_stop)
+    run = local.create(file_bytes(coffee_shop()), "base")
     thread = execute_in_thread(run)
     wait_for(lambda: (run.engine_folder / RUN_RECORD).exists())  # run() has started
     wait_for(lambda: read_manifest(run.folder)["fraction"] == 0.25)  # progress written
-    cancelled_at = time.monotonic()
-    run.cancel()
+    assert run.cancel()
+    (run.engine_folder / GO_ON).touch()
     thread.join(timeout=30)
     assert not thread.is_alive()
-    assert time.monotonic() - cancelled_at < 1.5
-    assert run.state == "cancelled"
+    assert run.state == "cancelled", log_text(run)
+    assert "worker ended, exit status 0" in log_text(run)
+    assert "terminated" not in log_text(run)
     manifest = read_manifest(run.folder)
     assert manifest["state"] == "cancelled" and manifest["fraction"] == 0.25
     assert "error" not in manifest

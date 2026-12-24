@@ -14,6 +14,7 @@ service as anywhere else, so it is tested once, in ``tests/runs/test_faults.py``
 import json
 import os
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -26,12 +27,21 @@ from typing import Any
 import httpx2
 import pytest
 
-from ithax.runs.lock import LOCK_FILE
+from ithax.runs.lock import LOCK_FILE, is_held
 from ithax.runs.manifest import read_run_manifest
 from ithax.service.discovery import SERVICE_FILE, ServiceInfo, read_service_file
+from ithax.service.main import SERVICE_LOCK
 from ithax.service.projects_store import read_project
 from processes import process_ended
 from service.run_adapters import RUN_RECORD, WAITING
+from service.stop_points import (
+    CLOSE_VARIABLE,
+    HANG_VARIABLE,
+    LIMIT_VARIABLE,
+    POINTS,
+    READS_VARIABLE,
+    SIGNAL_VARIABLE,
+)
 from signals import default_sighup
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX signals")
@@ -194,6 +204,140 @@ def test_sigterm_sent_twice_still_interrupts_the_run_and_removes_the_file(tmp_pa
         assert running.ended() == -signal.SIGTERM
     assert not (tmp_path / "config" / SERVICE_FILE).exists()
     interrupted(run)
+
+
+#: The points a service passes before a test can signal it, and those after a stop began.
+STARTING = ("the file is written", "the runs start")
+STOPPING = tuple(point for point in POINTS if point not in STARTING)
+
+
+def nothing_left(tmp_path: Path) -> None:
+    """No file names the stopped service, and its lock can be taken."""
+    assert not (tmp_path / "config" / SERVICE_FILE).exists()
+    assert not is_held(tmp_path / "config" / SERVICE_LOCK)
+
+
+@pytest.mark.parametrize("name", ["SIGTERM", "SIGINT"])
+@pytest.mark.parametrize("point", STOPPING)
+def test_a_second_signal_at_any_point_of_the_stop_leaves_nothing_behind(
+    tmp_path: Path, point: str, name: str
+) -> None:
+    """#703: one that came once uvicorn had put the handlers back ended the process before
+    ``service.json`` was removed. The service sends itself the second at ``point``; its run
+    is interrupted, its worker gone, and its file and lock with it."""
+    number = getattr(signal, name)
+    with service(tmp_path, **{SIGNAL_VARIABLE: f"{point}={number}"}) as running:
+        run = held_run(running)
+        running.process.send_signal(number)
+        assert running.ended() == -number, running.stderr
+    nothing_left(tmp_path)
+    interrupted(run)
+
+
+@pytest.mark.parametrize("point", STARTING)
+def test_a_signal_while_the_service_starts_leaves_nothing_behind(
+    tmp_path: Path, point: str
+) -> None:
+    """#703: from the moment ``service.json`` is there, before uvicorn takes the signals."""
+    process = start(tmp_path, **{SIGNAL_VARIABLE: f"{point}={signal.SIGTERM.value}"})
+    _, stderr = process.communicate(timeout=TIMEOUT_S)
+    assert process.returncode == -signal.SIGTERM, stderr
+    nothing_left(tmp_path)
+
+
+def test_a_second_signal_ends_a_stop_that_hangs(tmp_path: Path) -> None:
+    """Closing the event loop waits without limit for a request's thread, so a signal must
+    end the process there, at once, and still leave nothing (#703)."""
+    marker = tmp_path / "closing"
+    with service(tmp_path, **{CLOSE_VARIABLE: str(marker)}) as running:
+        run = held_run(running)
+        running.process.send_signal(signal.SIGTERM)
+        wait_until(marker.exists)
+        assert running.process.poll() is None
+        running.process.send_signal(signal.SIGTERM)
+        assert running.process.wait(60) == -signal.SIGTERM  # the hang itself lasts 120 s
+    nothing_left(tmp_path)
+    interrupted(run)
+
+
+#: The requests that hold a thread each: AnyIO's default limit, which the service keeps.
+THREADS = 40
+
+
+def test_a_second_sigint_ends_a_service_whose_threads_are_all_blocked(tmp_path: Path) -> None:
+    """Review of PR #722: the second SIGINT skips the wait that cancels the open requests,
+    and the application's own stop then waited for a thread without limit, with the signals
+    still caught. The clients have gone; the second signal comes as uvicorn's stop begins."""
+    reads = tmp_path / "reads"
+    reads.mkdir()
+    second = f"the connections close={signal.SIGINT.value}"
+    with service(tmp_path, **{READS_VARIABLE: str(reads), SIGNAL_VARIABLE: second}) as running:
+        run = held_run(running)
+        info = running.info
+        request = (
+            f"GET /v1/projects/any/model HTTP/1.1\r\nHost: 127.0.0.1:{info.port}\r\n"
+            f"Authorization: Bearer {info.token}\r\n\r\n"
+        )
+        clients = []
+        for _ in range(THREADS + 5):
+            clients.append(socket.create_connection(("127.0.0.1", info.port), timeout=30))
+            clients[-1].sendall(request.encode())
+        wait_until(lambda: len(list(reads.iterdir())) == THREADS)
+        for client in clients:
+            client.close()
+        running.process.send_signal(signal.SIGINT)
+        _, stderr = running.process.communicate(timeout=60)
+        assert running.process.returncode == -signal.SIGINT, stderr
+    nothing_left(tmp_path)
+    interrupted(run)
+
+
+def test_a_second_sigint_does_not_skip_the_application_s_own_stop(tmp_path: Path) -> None:
+    """The runs have ended before the event loop closes (``SignalServer.shutdown``): uvicorn
+    leaves them to that close, where the next signal would cut their stop."""
+    marker = tmp_path / "closing"
+    second = f"the connections close={signal.SIGINT.value}"
+    with service(tmp_path, **{CLOSE_VARIABLE: str(marker), SIGNAL_VARIABLE: second}) as running:
+        run = held_run(running)
+        running.process.send_signal(signal.SIGINT)
+        wait_until(marker.exists)
+        assert not (tmp_path / "config" / SERVICE_FILE).exists()
+        running.process.send_signal(signal.SIGTERM)
+        assert running.process.wait(60) == -signal.SIGTERM
+    interrupted(run)
+
+
+@pytest.mark.parametrize("point", ["the runs start", "the runs stop"])
+def test_a_stop_that_waits_without_limit_ends_at_its_own(tmp_path: Path, point: str) -> None:
+    """Whatever the service waits for on its event loop while it catches the signals, one
+    signal is enough: ``STOP_LIMIT_S`` later it cleans up and ends."""
+    marker = tmp_path / "hanging"
+    hang = {HANG_VARIABLE: f"{point}={marker}", LIMIT_VARIABLE: "1"}
+    with service(tmp_path, **hang) as running:
+        if point == "the runs start":
+            wait_until(marker.exists)
+        running.process.send_signal(signal.SIGTERM)
+        _, stderr = running.process.communicate(timeout=60)
+        assert running.process.returncode == -signal.SIGTERM, stderr
+        assert "was still stopping after 1 s" in stderr
+    nothing_left(tmp_path)
+
+
+def test_a_signal_ends_a_service_whose_main_thread_hangs(tmp_path: Path) -> None:
+    """No timeout of the event loop reaches a call that holds its thread, so a signal that
+    comes ``LET_GO_AFTER_S`` after the first cleans up and ends the process itself."""
+    marker = tmp_path / "hanging"
+    hang = {HANG_VARIABLE: f"the file is written={marker}", LIMIT_VARIABLE: "1"}
+    with service(tmp_path, **hang) as running:
+        wait_until(marker.exists)
+
+        def ended_by_another() -> bool:
+            running.process.send_signal(signal.SIGTERM)
+            return running.process.poll() is not None
+
+        wait_until(ended_by_another, 60)
+        assert running.process.returncode == -signal.SIGTERM
+    nothing_left(tmp_path)
 
 
 def test_a_service_ended_without_cleanup_leaves_a_run_the_next_start_recovers(
