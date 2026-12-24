@@ -101,3 +101,7 @@ machines differed by 1.5 times.
 ## Dependencies added
 
 None. The actions used are those of `checks.yml` and `fuzz.yml`.
+
+2026-12-24: the owner approved the proposed wording. The guide (row M23h and "Performance measurement
+protocol") now names the median of the last seven recorded nights, so the first point of
+"Consequences" no longer holds (#683).

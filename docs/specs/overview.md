@@ -4,7 +4,7 @@ Nov 6, 2026 · @Akshay
 
 ## What is here
 
-Seven build specs, one per tab, plus a build guide for coding sessions. Each spec carries its own version and status line under its title; spec 0 is at 0.5, and specs 1 to 4 are at 1.7, 1.2, 1.2 and 1.1, after the review of Phase 1 that the owner approved on 2026-11-16 (#101); spec 5 is at 0.3, detailed by its research session and council (#104, #241) with the defaults of its owner decisions applied on 2026-11-18; specs 6 and 7 are at 0.3, detailed by their research session and council (#121), with ten owner decisions open. The repository copy is the source of truth (2026-11-09 B2); sessions never write to the Claude Docs. Specs 1 to 4 have a binding "Detailed specification" section each. Each ends with acceptance tests that an AI coding tool can be held to. Spec 0, the product brief, is a separate doc.
+Seven build specs, one per tab, plus a build guide for coding sessions. Each spec carries its own version and status line under its title. Specs 0 to 4 were revised by the review of Phase 1 that the owner approved on 2026-11-16 (#101); spec 5 was detailed by its research session and council (#104, #241), with the defaults of its owner decisions applied on 2026-11-18; specs 6 and 7 were detailed by their research session and council (#121), with their ten owner decisions made on 2026-12-04 (#306 to #315). The repository copy is the source of truth (2026-11-09 B2); sessions never write to the Claude Docs. Specs 1 to 4 have a binding "Detailed specification" section each. Each ends with acceptance tests that an AI coding tool can be held to. Spec 0, the product brief, is a separate doc.
 
 | Spec | Covers | Phase | Build after |
 | --- | --- | --- | --- |
@@ -57,6 +57,7 @@ You asked for all specs at once, so I made these calls. Each is easy to change n
 
 ## Changes in this version
 
+- 2026-12-24 (#577): "What is here" no longer repeats each spec's version, which its own title line holds, and says that the owner decisions of specs 6 and 7 are made.
 - 2026-12-03, specs 6 and 7 version 0.3 (#121): the version line; the limits on detail and on spec 7's engine assignments; the physics engine row; the domains once not researched.
 - 2026-11-18, spec 5 version 0.3 (#241): the version line; the design-study engine line, OpenMDAO replaced by the libraries of #233's default; spec 5 no longer structure only.
 - 2026-11-16, the review of Phase 1 (#101; the owner approved the checklist `docs/research/phase-1-review.md` on 2026-11-16): the spec versions after the review; "owner to confirm" dropped from the source-of-truth sentence (2026-11-09 B2); specs 1 to 4 closed as Phase 1a, Phase 3a named, and new items from specs 5 to 7 placed by F3; the Windows row as the owner decided on 2026-11-16 (#207); the stale prototype limit rewritten as built; F3's method for specs 5 to 7; C4 and #206 for the performance targets. This section is new; earlier changes to this page are in `docs/DECISIONS.md`.

@@ -23,6 +23,7 @@ licence to the package's metadata and lists no bundled library and no crate.
 
 from __future__ import annotations
 
+import csv
 import functools
 import os
 import platform
@@ -35,6 +36,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends
+from packaging.markers import UndefinedComparison, UndefinedEnvironmentName
 from packaging.requirements import InvalidRequirement, Requirement
 
 from ithax import __version__
@@ -53,7 +55,7 @@ PRODUCT = {
     "source": "https://github.com/Gravelaw/Ithax",
 }
 
-#: Shown for a licence or authors that neither the list nor the metadata gives.
+#: Shown for a version, a licence or authors that neither the list nor the metadata gives.
 NOT_GIVEN = "not given"
 
 
@@ -79,30 +81,42 @@ def _requirements(
     for line in distribution.requires or []:
         try:
             requirement = Requirement(line)
-        except InvalidRequirement:
+            marker = requirement.marker
+            applies = marker is None or any(
+                marker.evaluate({"extra": extra}) for extra in {"", *extras}
+            )
+        except (InvalidRequirement, UndefinedComparison, UndefinedEnvironmentName):
             continue
-        marker = requirement.marker
-        if marker is None or any(marker.evaluate({"extra": extra}) for extra in {"", *extras}):
+        if applies:
             yield requirement.name, frozenset(requirement.extras)
 
 
 class _ReadOnce(metadata.Distribution):
     """An installed distribution whose metadata is read and parsed at most once, where
-    ``importlib.metadata`` does both at each use of a name, a version or a field (#670)."""
+    ``importlib.metadata`` does both at each use of a name, a version or a field (#670), and
+    whose files are read whatever they hold: any program can install a package (#743)."""
 
     def __init__(self, installed: metadata.Distribution) -> None:
         self._installed = installed
 
     @functools.cached_property
     def metadata(self) -> PackageMetadata:
-        return self._installed.metadata
+        return super().metadata
 
     @property
     def files(self) -> list[PackagePath] | None:
-        return self._installed.files
+        """The files its record lists; none when the record cannot be read as one."""
+        try:
+            return super().files
+        except (OSError, TypeError, ValueError, csv.Error):
+            return None  # TypeError: a line with no name, or with more than three fields
 
     def read_text(self, filename: str) -> str | None:
-        return self._installed.read_text(filename)
+        """The file's text, with U+FFFD for each byte that is not UTF-8."""
+        try:
+            return self._installed.read_text(filename)
+        except UnicodeDecodeError as error:
+            return error.object.decode("utf-8", "replace")
 
     def locate_file(self, path: str | os.PathLike[str]) -> Any:  # noqa: ANN401 - as its base
         return self._installed.locate_file(path)
@@ -161,8 +175,12 @@ def runtime_distributions(
 
 def _names(*fields: str | None) -> list[str]:
     """The people named in metadata fields of addresses (``Name <mail>``), without the
-    addresses; an address with no name is left out."""
-    named = getaddresses([field for field in fields if field])
+    addresses; an address with no name is left out. A field nested too deeply for Python's
+    reader of addresses names nobody (#743)."""
+    try:
+        named = getaddresses([field for field in fields if field])
+    except RecursionError:
+        return []
     return [name for name, _ in named if name]
 
 
@@ -196,7 +214,7 @@ def _licence_holder(distribution: metadata.Distribution) -> str | None:
             continue
         try:
             text = Path(str(file.locate())).read_bytes().decode("utf-8", "replace")
-        except OSError:
+        except (OSError, ValueError):  # ValueError: a path that holds a NUL
             continue
         holder = copyright_holder(text)
         if holder is not None:
@@ -232,8 +250,9 @@ def authors(distribution: metadata.Distribution) -> str:
     return _licence_holder(distribution) or named or NOT_GIVEN
 
 
-def _licence(distribution: metadata.Distribution, recorded: Mapping[str, Any]) -> str:
-    entry = recorded.get(normalise(distribution.name))
+def _licence(name: str, distribution: metadata.Distribution, recorded: Mapping[str, Any]) -> str:
+    """The licence of the distribution found as ``name``, a normalised name."""
+    entry = recorded.get(name)
     if isinstance(entry, Mapping) and isinstance(entry.get("licence"), str):
         return str(entry["licence"])
     return _field(distribution, "License-Expression") or NOT_GIVEN
@@ -249,12 +268,13 @@ def _packages(record: Mapping[str, Any], installed: _Found) -> list[dict[str, st
     found = runtime_distributions([str(name) for name in recorded], installed)
     rows = [
         {
-            "name": distribution.name,
-            "version": distribution.version,
-            "licence": _licence(distribution, recorded),
+            # A package whose metadata gives no name is listed by the name it was found as.
+            "name": _field(distribution, "Name") or name,
+            "version": _field(distribution, "Version") or NOT_GIVEN,
+            "licence": _licence(name, distribution, recorded),
             "authors": authors(distribution),
         }
-        for distribution in found.values()
+        for name, distribution in found.items()
     ]
     return sorted(rows, key=lambda row: row["name"].lower())
 
@@ -268,7 +288,7 @@ def _engines(state: ServiceState, found: _Found) -> list[dict[str, str]]:
         rows.append(
             {
                 "name": name,
-                "version": adapter.version,
+                "version": adapter.version or NOT_GIVEN,
                 "licence": capabilities.licence,
                 "distribution": capabilities.distribution,
                 "authors": NOT_GIVEN if installed is None else authors(installed),
