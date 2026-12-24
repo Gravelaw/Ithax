@@ -13,7 +13,8 @@ removed with ``remove``.
 openssh.md``), run without prompts (``BatchMode``) and with strict host keys. A cancel, the
 time limit (E192, counted here) or a lost service closes the run connection's standard
 input, which the host reads as "stop": it creates ``CANCEL``, gives the worker the cancel
-grace and ends it. The memory limit is not enforced on a remote run, and ``log.txt`` says so.
+grace and ends it. The memory limit is not enforced on the host (#617), only
+on the run's driver here (``ithax.runs.drive_child``), and ``log.txt`` says so.
 An SSH failure (``ssh``'s status 255) or a transfer that fails is E190, with ``ssh``'s
 standard error in ``log.txt``.
 
@@ -177,11 +178,9 @@ class RemoteTarget:
         ``workers``)."""
         command = self.ssh.command(self.host, ["check"])
         try:
-            process, chunks, readers = _start(command, _collect)
+            status, reason, chunks = _run_to_end(command, limit_s=CHECK_TIMEOUT_S)
         except _NotStarted:
             return _unreachable(self.host, "ssh could not be started", requested=requested), 1
-        status, reason = _supervise(process, limit_s=CHECK_TIMEOUT_S)
-        _join_all(readers, KILL_WAIT_S)
         if reason is not None:
             return _unreachable(self.host, "it did not answer in time", requested=requested), 1
         if status == SSH_FAILED:
@@ -256,21 +255,43 @@ def _supervise(
 ) -> tuple[int | None, str | None]:
     """The one place an ``ssh`` child is waited for (the review of #481): it is looked at
     every ``POLL_S`` until it ends, ``stop`` names a reason (a cancel, the time limit) or
-    ``limit_s`` passes (``"timeout"``); then it is killed and reaped within
-    ``kill_wait_s``. Its status (``None`` if it outlived even that) and the reason it was
-    stopped, if any."""
+    ``limit_s`` passes (``"timeout"``). However the wait ends, an exception from ``stop``
+    included (second review of #686), a child that has not ended is killed and reaped within
+    ``kill_wait_s`` before anything goes on. Its status (``None`` if it outlived even that)
+    and the reason it was stopped, if any."""
     ends = time.monotonic() + limit_s
     reason: str | None = None
-    while process.poll() is None:  # bound: limit_s; a stop or the limit kills the child
-        reason = stop() or ("timeout" if time.monotonic() >= ends else None)
-        if reason is not None:
+    try:
+        while reason is None and process.poll() is None:  # bound: limit_s
+            reason = stop() or ("timeout" if time.monotonic() >= ends else None)
+            if reason is None:
+                with contextlib.suppress(subprocess.TimeoutExpired):  # the next look
+                    process.wait(min(POLL_S, max(ends - time.monotonic(), 0.0)))
+    finally:
+        if process.returncode is None:
             _kill(process)
             with contextlib.suppress(subprocess.TimeoutExpired):  # reported as no status
                 process.wait(kill_wait_s)
-            break
-        with contextlib.suppress(subprocess.TimeoutExpired):  # the next look
-            process.wait(min(POLL_S, max(ends - time.monotonic(), 0.0)))
     return process.returncode, reason
+
+
+def _run_to_end(
+    command: list[str],
+    *,
+    limit_s: float,
+    stop: Callable[[], str | None] = lambda: None,
+    kill_wait_s: float = KILL_WAIT_S,
+) -> tuple[int | None, str | None, dict[str, bytes]]:
+    """The one way an ``ssh`` child whose whole output is wanted runs: started, supervised
+    (``_supervise``) and its readers joined within ``kill_wait_s``, by any way out. Its
+    status, the reason it was stopped, if any, and its output (``"out"``) and standard error
+    (``"err"``)."""
+    process, chunks, readers = _start(command, _collect)
+    try:
+        status, reason = _supervise(process, limit_s=limit_s, stop=stop, kill_wait_s=kill_wait_s)
+    finally:
+        _join_all(readers, kill_wait_s)
+    return status, reason, chunks
 
 
 def _kill(process: subprocess.Popen[bytes]) -> None:
@@ -502,7 +523,7 @@ class RemoteRun(LocalRun):
         super().__init__(*local)
         self.log(
             f"remote host {remote.host.destination}, {workers} worker(s); the memory limit "
-            "is not enforced on a remote run"
+            "is not enforced on the host, only on the run's driver on this machine"
         )
 
     def manifest_target(self) -> str:
@@ -545,8 +566,9 @@ class RemoteRun(LocalRun):
             self._cancel.set()  # the run stops; _HostRun ends ssh and the host's worker
             raise
         status = host.end()
-        self.log(f"remote worker ended, exit status {status}")
+        # Before the log says that it ended, as for a worker here (``_in_worker_with``).
         failure = self._outcome(status, issue, exceeded, connection.error_text())
+        self.log(f"remote worker ended, exit status {status}")
         if failure is None and status == EXIT_DONE and not self._cancel.is_set():
             failure, host.sent = self._fetch(host.folder, workdir)
         return failure
@@ -566,10 +588,12 @@ class RemoteRun(LocalRun):
             if line is None:
                 return issue, exceeded
             issue = self._read_line(line) or issue
+            self._read_relay()
             clock = time.monotonic()
             if exceeded is None and stopped_at is None:
                 elapsed = clock - self._started_at
                 exceeded = limit_exceeded(self._target.limits, elapsed_s=elapsed, memory_bytes=None)
+            self._driver_lost()  # which sets the token when it is
             if stopped_at is None and (exceeded is not None or self._cancel.is_set()):
                 self.log(
                     "stopping the remote worker"
@@ -593,7 +617,7 @@ class RemoteRun(LocalRun):
         if data.get("type") == "progress":
             fraction, message = real_in(data.get("fraction"), 0.0, 1.0), data.get("message")
             if fraction is not None and isinstance(message, str):  # the review of #481
-                (self._on_report or self._record_progress)(fraction, message)
+                self._report_progress(fraction, message)
             return None
         return Issue.from_found(data.get("issue")) if data.get("type") == "issue" else None
 
@@ -602,6 +626,8 @@ class RemoteRun(LocalRun):
     ) -> tuple[Issue, str] | None:
         """What the connection's end means: as ``LocalRun._failure`` for a local worker."""
         engine = self._adapter.name
+        if self._driver_failure is not None:
+            return self._driver_failure
         if exceeded is not None:
             return limit_issue(exceeded, self._target.limits), f"{exceeded} limit exceeded"
         if status == EXIT_ISSUE and issue is not None:
@@ -644,16 +670,12 @@ class RemoteRun(LocalRun):
         output and standard error, or ``"cancel"`` or ``"time"`` when a cancel or the time
         limit stopped it, ssh then killed and reaped within the kill grace. A download
         longer than ``TRANSFER_TIMEOUT_S`` raises ``TimeoutError``."""
-        process, chunks, readers = _start(command, _collect)
-        try:
-            status, reason = _supervise(
-                process,
-                limit_s=TRANSFER_TIMEOUT_S,
-                stop=self._stop_reason,
-                kill_wait_s=self._target.kill_grace_s,
-            )
-        finally:
-            _join_all(readers, self._target.kill_grace_s)
+        status, reason, chunks = _run_to_end(
+            command,
+            limit_s=TRANSFER_TIMEOUT_S,
+            stop=self._stop_reason,
+            kill_wait_s=self._target.kill_grace_s,
+        )
         if reason == "timeout":
             raise TimeoutError(f"the download took more than {TRANSFER_TIMEOUT_S:g} s")
         if reason is not None:
@@ -667,7 +689,7 @@ class RemoteRun(LocalRun):
         elapsed = time.monotonic() - self._started_at
         if limit_exceeded(self._target.limits, elapsed_s=elapsed, memory_bytes=None):
             return "time"
-        return "cancel" if self._cancel.is_set() else None
+        return "cancel" if self._driver_lost() or self._cancel.is_set() else None
 
     def _stopping_for(self, budget_s: float) -> Callable[[], str | None]:
         """A ``stop`` for ``_supervise`` that names a reason once a cancel or the time limit
@@ -711,10 +733,8 @@ class RemoteRun(LocalRun):
         limit = REMOVE_WHEN_STOPPED_S if stopping else REMOVE_TIMEOUT_S
         stop = (lambda: None) if stopping else self._stopping_for(REMOVE_WHEN_STOPPED_S)
         try:
-            process, _chunks, readers = _start(command, _collect)
             grace = self._target.kill_grace_s
-            _status, reason = _supervise(process, limit_s=limit, stop=stop, kill_wait_s=grace)
-            _join_all(readers, grace)
+            _, reason, _ = _run_to_end(command, limit_s=limit, stop=stop, kill_wait_s=grace)
             if reason is not None:
                 self.log(f"the remote folder {folder} was not removed: {reason}")
         except Exception as problem:  # broad: the run's own outcome or error must stand

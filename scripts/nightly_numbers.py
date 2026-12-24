@@ -92,8 +92,11 @@ def measurements(name: str, value: object, unit: str | None) -> Iterator[tuple[s
     numbers = value if isinstance(value, list) else [value]
     if unit is None or not numbers:
         return
-    if all(isinstance(item, int | float) and not isinstance(item, bool) for item in numbers):
-        yield name, float(statistics.median(numbers))
+    real = [
+        item for item in numbers if isinstance(item, int | float) and not isinstance(item, bool)
+    ]
+    if len(real) == len(numbers):
+        yield name, float(statistics.median(real))
 
 
 def record_numbers(record: Mapping[str, object]) -> dict[str, float]:

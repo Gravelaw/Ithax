@@ -17,8 +17,9 @@ done ``summary.json`` and ``tables/``. ``worker.lock`` is held while the run is 
 Where each method runs: ``validate`` in the process that calls ``create`` and ``execute``;
 ``translate``, ``run`` and ``collect`` in one worker process started with ``spawn``
 (``ithax.runs.run_child``; #565), whose token is a ``multiprocessing.Event``; its results are
-moved into place here. A search and a remote run still translate and collect in this process
-and only ``run`` in a worker (``ithax.runs.worker.child_main``) or on the host. While a
+moved into place here. A search and a remote run have a driver, a child process that does
+all but ``run`` (``ithax.runs.drive_child``) and asks this process for each ``run``, in a
+worker (``ithax.runs.worker.child_main``) or on the host. While a
 worker runs, this process reads its reports, writes progress to the manifest at most once
 a second, and enforces the limits (``ithax.runs.limits``): E192 sets the token, gives the
 worker ``limit_grace_s`` to stop and then terminates it. A cancelled worker that has not
@@ -65,9 +66,9 @@ from multiprocessing.context import SpawnContext
 from multiprocessing.process import BaseProcess
 from multiprocessing.synchronize import Event as ProcessEvent
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
-from ithax.engines.adapter import EngineAdapter, Progress, Results
+from ithax.engines.adapter import EngineAdapter
 from ithax.engines.registry import installed_engines, select_adapter
 from ithax.model.data import EMPTY_DATA_INDEX, DataIndex
 from ithax.model.issues import Issue, pointer
@@ -76,12 +77,13 @@ from ithax.model.model import Model
 from ithax.model.units import in_unit
 from ithax.runs.cancel import RunCancel
 from ithax.runs.channel import ChildLink
+from ithax.runs.drive_child import DONE, STOPPED, Relay, drive_main
 from ithax.runs.fidelity import sketched
 from ithax.runs.groups import adopt_group, end_group
 from ithax.runs.ids import new_run_id
 from ithax.runs.limits import Limits, descendant_ids, limit_exceeded, process_tree_memory
 from ithax.runs.lock import LOCK_FILE, RunLock, is_held, take_lock
-from ithax.runs.manager import check_experiment, collect_summary
+from ithax.runs.manager import check_experiment
 from ithax.runs.manifest import (
     ManifestWriter,
     new_manifest,
@@ -92,11 +94,10 @@ from ithax.runs.manifest import (
 )
 from ithax.runs.reports import Report, UnreadableReport
 from ithax.runs.run_child import RunTask, discard_results, place_results, run_main
-from ithax.runs.scenario_search import run_experiment_search
+from ithax.runs.run_log import RunLog
 from ithax.runs.search import optimizer_record, search_method
 from ithax.runs.snapshots import ColumnSnapshot, read_columns, with_columns, write_snapshots
 from ithax.runs.states import FINAL_STATES, JobState, check_move
-from ithax.runs.tables import write_summary, write_tables
 from ithax.runs.worker import child_main, interrupts_held
 
 if TYPE_CHECKING:
@@ -106,7 +107,6 @@ __all__ = [
     "CANCEL_GRACE_S",
     "KILL_GRACE_S",
     "LIMIT_GRACE_S",
-    "LOG_FILE",
     "MODEL_FILE",
     "LocalRun",
     "LocalRunArguments",
@@ -124,7 +124,6 @@ __all__ = [
 ]
 
 MODEL_FILE = "model.json"
-LOG_FILE = "log.txt"
 ENGINE_FOLDER = "engine"
 
 #: How long a cancelled worker may take to stop before it is terminated.
@@ -147,6 +146,8 @@ _KILL = getattr(signal, "SIGKILL", signal.SIGTERM)
 StateHook = Callable[["LocalRun", JobState], None]
 #: Told of every progress report of a run: its fraction and message (AKS-112).
 ProgressHook = Callable[["LocalRun", float, str], None]
+#: What a child of the service is called in ``log.txt``.
+Role = Literal["worker", "driver"]
 #: What a worker runs, given its cancel event and its end of the pipe: a function a
 #: spawned process can import, and its arguments.
 WorkerBody = Callable[[ProcessEvent, Connection], tuple[Callable[..., None], tuple[Any, ...]]]
@@ -270,15 +271,6 @@ def limit_issue(which: str, limits: Limits) -> Issue:
     return Issue(
         code="E192", component=None, path="", message=message, hint=hint + "limit in Settings."
     )
-
-
-class _EvaluationFailed(Exception):
-    """A search's candidate evaluation failed: the issue and the details for ``log.txt``."""
-
-    def __init__(self, issue: Issue, details: str) -> None:
-        super().__init__(issue.code)
-        self.issue = issue
-        self.details = details
 
 
 class LocalTarget:
@@ -508,7 +500,7 @@ def _result_fields(
 class LocalRun:
     """One run on the local target: created ``queued``; ``execute`` runs it."""
 
-    #: Whether ``run`` runs on this machine, so that one worker does every step.
+    #: Whether ``run`` runs on this machine, so that one worker can do every step.
     _runs_here = True
 
     def __init__(
@@ -535,14 +527,21 @@ class LocalRun:
         self._interrupted = False
         self._started_at = 0.0
         self._memory_noted = False
-        # A search's evaluation reports through its own callback while its worker runs;
-        # otherwise reports go to _record_progress. Not a bound method of self stored on
-        # self: that cycle leaves the run, and its spawn Event, for the cycle collector,
-        # which on Python 3.12 can finalize the Event inside the multiprocessing resource
-        # tracker and raise ReentrantCallError (#298).
-        self._on_report: Callable[[float, str], None] | None = None
+        # While a driver's ``run`` runs, its progress goes through the driver. Held only then:
+        # it refers back to the run, and that cycle would leave the run, and its spawn Event,
+        # for the cycle collector, which on Python 3.12 can finalize the Event inside the
+        # multiprocessing resource tracker and raise ReentrantCallError (#298).
+        self._relay: Relay | None = None
+        #: The driver, why it was lost while a ``run`` went on, and when its memory is next read.
+        self._driver: BaseProcess | None = None
+        self._driver_failure: tuple[Issue, str] | None = None
+        self._next_driver_look = 0.0
         experiment = next((item for item in model.experiments if item.id == experiment_id), None)
         self._search = experiment is not None and experiment.search is not None
+        # A search, and a remote run, has a driver (``ithax.runs.drive_child``), and why the
+        # last ``run`` it asked for failed.
+        self._driven = self._search or not self._runs_here
+        self._run_failure: tuple[Issue, str] | None = None
         target.runs_root.mkdir(parents=True, exist_ok=True)
         while True:  # bound: a fresh run id each pass; ids repeat rarely
             created = now()
@@ -555,6 +554,7 @@ class LocalRun:
             break
         self.run_id = run_id
         self.folder = folder
+        self._log = RunLog(folder)
         self.engine_folder = folder / ENGINE_FOLDER
         self._lock: RunLock | None = take_lock(folder / LOCK_FILE)
         (folder / MODEL_FILE).write_bytes(model_file)
@@ -606,9 +606,8 @@ class LocalRun:
         return self._model
 
     def log(self, text: str) -> None:
-        """Appends a line, stamped with the UTC time, to ``log.txt``."""
-        with (self.folder / LOG_FILE).open("a", encoding="utf-8") as stream:
-            stream.write(f"{utc_text(now())} {text}\n")
+        """Appends a line, stamped with the UTC time, to ``log.txt`` (``RunLog``)."""
+        self._log.write(now(), text)
 
     def move(self, state: JobState, **fields: object) -> None:
         """Moves the run to ``state`` and writes the manifest; a move spec 1 does not allow
@@ -685,32 +684,6 @@ class LocalRun:
 
     def _drive(self) -> JobState:
         """``execute`` once the run is ``running``."""
-        if self._search:
-            return self._execute_search()
-        if self._runs_here:
-            return self._execute_in_worker()
-        engine = self._adapter.name
-        try:
-            self._adapter.translate(self._model, self._experiment_id, self.engine_folder)
-        except Exception:
-            return self._fail(engine_error(engine), "translate raised:\n" + traceback.format_exc())
-        if self._cancel.is_set():
-            return self._end_cancelled()
-        failure = self._run_worker(self.engine_folder)
-        if failure is not None:
-            return self._fail(*failure)
-        if self._cancel.is_set():
-            return self._end_cancelled()
-        try:
-            results, summary = collect_summary(
-                self._adapter, self._model, self._experiment_id, self.engine_folder, self._warnings
-            )
-        except Exception:
-            return self._fail(engine_error(engine), "collect raised:\n" + traceback.format_exc())
-        return self._finish(results, summary)
-
-    def _execute_in_worker(self) -> JobState:
-        """Every step of the run in one worker, whose results are then put in place."""
         task = RunTask(
             type(self._adapter),
             self._model,
@@ -721,25 +694,47 @@ class LocalRun:
             self._target.workers,
         )
         try:
-            failure = self._in_worker(lambda cancel, link: (run_main, (cancel, link)), task)
+            if self._driven:
+                failure = self._in_driver(task)
+            else:
+                failure = self._in_worker(lambda cancel, link: (run_main, (cancel, link)), task)
             if failure is not None:
                 discard_results(self.folder)  # before the run is final: a kill may come between
                 return self._fail(*failure)
-            return self._end_done(lambda: place_results(self.folder))
+            return self._end_done()
         finally:
             discard_results(self.folder)
 
-    def _finish(self, results: Results, summary: dict[str, Any]) -> JobState:
-        """``_end_done`` with results collected in this process."""
+    def _in_driver(self, task: RunTask) -> tuple[Issue, str] | None:
+        """Runs the driver of a search or a remote run; what ``_run_worker`` returns. A
+        ``run`` it asked for that failed says why, not the driver."""
+        failure = self._in_worker(
+            lambda cancel, link: (drive_main, (self._search, cancel, link)), task, "driver"
+        )
+        self._driver = None
+        return self._run_failure or self._driver_failure or failure
 
-        def write() -> None:
-            write_tables(results.tables, self.folder)
-            write_summary(summary, self.folder)
+    def _serve(self, name: str, driver: ChildLink) -> None:
+        """Runs ``run`` in the folder ``name`` of ``engine/`` for the driver at the other end
+        of ``driver``, passes its progress on and answers how it ended."""
+        folder = self.engine_folder / name
+        known = folder in self.engine_folder.iterdir() if self._search else not name
+        if not self._driven or self._relay is not None or not known or folder.is_symlink():
+            raise UnreadableReport(f"a child asked for a run in {name!r}")
+        failure = None
+        if not self._cancel.is_set():
+            if self._search:
+                self.log(f"evaluation {name}")
+            self._relay = Relay(driver, self._record_progress)
+            try:
+                failure = self._run_worker(folder)
+            finally:
+                self._relay = None
+        self._run_failure = failure
+        driver.give((STOPPED if failure or self._cancel.is_set() else DONE,))
 
-        return self._end_done(write)
-
-    def _end_done(self, put_results: Callable[[], None]) -> JobState:
-        """Has ``put_results`` write the tables and ``summary.json`` and moves the run to
+    def _end_done(self) -> JobState:
+        """Puts the tables and ``summary.json`` the child wrote in place and moves the run to
         ``done``, unless a cancel came first."""
         # Holding the mutex, a cancel() either came before this check or finds the run
         # final: a cancel accepted while collecting is never lost.
@@ -748,7 +743,7 @@ class LocalRun:
                 discard_results(self.folder)
                 return self._end_cancelled()
             try:
-                put_results()
+                place_results(self.folder)
             except Exception:
                 discard_results(self.folder)
                 return self._fail(
@@ -758,61 +753,51 @@ class LocalRun:
             self.move("done", fraction=1.0)
         return "done"
 
-    def _execute_search(self) -> JobState:
-        """The search: every candidate evaluation translated and collected here, and run
-        in a worker of its own."""
-        engine = self._adapter.name
-        assert self._experiment_id is not None  # a search belongs to an experiment
+    def _report_progress(self, fraction: float, message: str) -> None:
+        """A ``run``'s own progress: recorded, or passed to the driver that asked for it."""
+        if self._relay is None:
+            self._record_progress(fraction, message)
+        else:
+            self._relay.forward(fraction, message)
+            self._read_relay()
 
-        def evaluate(
-            model: Model, experiment_id: str, folder: Path, report: Callable[[Progress], None]
-        ) -> Results | None:
-            if self._cancel.is_set():
-                return None
-            folder.mkdir()
-            self.log(f"evaluation {folder.name}")
-            try:
-                self._adapter.translate(model, experiment_id, folder)
-            except Exception:
-                details = f"translate raised in {folder.name}:\n" + traceback.format_exc()
-                raise _EvaluationFailed(engine_error(engine), details) from None
-            if self._cancel.is_set():
-                return None
-            self._on_report = lambda fraction, message: report(Progress(fraction, message))
-            try:
-                failure = self._run_worker(folder)
-            finally:
-                self._on_report = None
-            if failure is not None:
-                raise _EvaluationFailed(*failure)
-            if self._cancel.is_set():
-                return None
-            try:
-                return self._adapter.collect(folder)
-            except Exception:
-                details = f"collect raised in {folder.name}:\n" + traceback.format_exc()
-                raise _EvaluationFailed(engine_error(engine), details) from None
-
-        def progress(report: Progress) -> None:
-            self._record_progress(report.fraction, report.message)
-
+    def _read_relay(self) -> None:
+        """Records what the driver made of the progress passed to it. Whatever follows a
+        ``run`` calls this each time round, so no report waits for the next one."""
+        if self._relay is None:
+            return
         try:
-            found = run_experiment_search(
-                self._model,
-                self._experiment_id,
-                self.engine_folder,
-                evaluate,
-                progress,
-                self._warnings,
-                self._cancel.is_set,
-            )
-            if found is None:
-                return self._end_cancelled()
-        except _EvaluationFailed as failed:
-            return self._fail(failed.issue, failed.details)
-        except Exception:
-            return self._fail(engine_error(engine), "the search raised:\n" + traceback.format_exc())
-        return self._finish(found.results, found.summary)
+            self._relay.read()
+        except UnreadableReport:
+            if not self._cancel.is_set() and not self._driver_lost():
+                raise  # otherwise the run is being stopped, its driver included
+
+    def _driver_lost(self) -> bool:
+        """Whether the driver ended (E190) or passed the memory limit (E192) while a ``run``
+        it asked for goes on: whatever follows that ``run`` asks this each time round, since
+        ``_watch`` of the driver waits for it. A lost driver is ended at once, having nothing
+        to finish, and the run's token is set, so the ``run`` is stopped as by a cancel."""
+        driver = self._driver
+        if self._driver_failure is not None or self._relay is None or driver is None:
+            return self._driver_failure is not None
+        if not driver.is_alive():
+            if self._cancel.is_set():
+                return False  # it ended as it was told to
+            self._driver_failure = self._failure("driver", None, None, driver.exitcode)
+        else:
+            clock = time.monotonic()
+            if clock < self._next_driver_look:
+                return False
+            self._next_driver_look = clock + MEMORY_POLL_S
+            limits, memory = self._target.limits, self._read_memory(driver)
+            if limit_exceeded(limits, elapsed_s=0.0, memory_bytes=memory) != "memory":
+                return False
+            self.log("memory limit exceeded by the driver; stopping the run")
+            self._driver_failure = limit_issue("memory", limits), "memory limit exceeded"
+        self._cancel.set()
+        assert driver.pid is not None  # it was started
+        self._stop(driver, driver.pid, 0.0)
+        return True
 
     def _record_progress(self, fraction: float, message: str) -> None:
         """Writes a progress fraction to the manifest (at most once a second) and tells
@@ -840,7 +825,9 @@ class LocalRun:
             lambda cancel, send: (child_main, (adapter, str(workdir), cancel, workers, send))
         )
 
-    def _in_worker(self, body: WorkerBody, task: RunTask | None = None) -> tuple[Issue, str] | None:
+    def _in_worker(
+        self, body: WorkerBody, task: RunTask | None = None, role: Role = "worker"
+    ) -> tuple[Issue, str] | None:
         """Runs ``body`` in a spawned worker, under the run's limits, to its end, and gives it
         ``task`` once it has started; what ``_run_worker`` returns."""
         context = multiprocessing.get_context("spawn")
@@ -849,7 +836,7 @@ class LocalRun:
             if task is not None:
                 link.give(task)
             with self._cancel.for_worker() as shared:
-                return self._in_worker_with(context, body(shared, link.theirs), link)
+                return self._in_worker_with(context, body(shared, link.theirs), link, role)
         finally:
             link.close(self._target.kill_grace_s)
 
@@ -858,6 +845,7 @@ class LocalRun:
         context: SpawnContext,
         body: tuple[Callable[..., None], tuple[Any, ...]],
         link: ChildLink,
+        role: Role,
     ) -> tuple[Issue, str] | None:
         """``_in_worker`` with the function to run and its arguments. ``start`` waits until
         the worker has read those, so they hold nothing large (``RunTask`` goes by ``link``)."""
@@ -869,26 +857,32 @@ class LocalRun:
         except Exception:  # no process, file or memory left to start one
             return (
                 engine_error(self._adapter.name),
-                "the worker could not be started:\n" + traceback.format_exc(),
+                f"the {role} could not be started:\n" + traceback.format_exc(),
             )
         pid = worker.pid
         assert pid is not None  # set by start()
-        adopt_group(pid)
-        self.log(f"worker started, process {pid}")
+        if role == "driver":
+            self._driver = worker
         try:
-            report, exceeded = self._watched(worker, pid, link)
+            report, exceeded = self._watched(worker, pid, link, role)
         finally:
             # Whatever ended the worker, nothing its engine started outlives it (#316).
             end_group(pid, self._target.limit_grace_s, self._target.kill_grace_s, self.log)
         exit_code = worker.exitcode
-        self.log(f"worker ended, exit status {exit_code}")
-        return self._failure(report, exceeded, exit_code)
+        # Before the log says that it ended: a cancel from then on is too late to turn a
+        # failure into ``cancelled``.
+        failure = self._failure(role, report, exceeded, exit_code)
+        self.log(f"{role} ended, exit status {exit_code}")
+        return failure
 
     def _watched(
-        self, worker: BaseProcess, pid: int, link: ChildLink
+        self, worker: BaseProcess, pid: int, link: ChildLink, role: Role
     ) -> tuple[Report | None, str | None]:
-        """``_watch``; on a failure to watch, the worker stopped first."""
+        """``_watch`` of a worker that has just started; on any failure from its start on, the
+        worker stopped first."""
         try:
+            adopt_group(pid)
+            self.log(f"{role} started, process {pid}")
             link.started()
             return self._watch(worker, pid, link)
         except BaseException:
@@ -900,14 +894,18 @@ class LocalRun:
             raise
 
     def _failure(
-        self, report: Report | None, exceeded: str | None, exit_code: int | None
+        self, role: Role, report: Report | None, exceeded: str | None, exit_code: int | None
     ) -> tuple[Issue, str] | None:
         """What the ended worker's last report and the exceeded limit mean: the issue and the
         details for ``log.txt``, or ``None`` when it finished or was cancelled."""
+        if self._driver_failure is not None:
+            return self._driver_failure  # why the run was stopped, whatever this process said
         if exceeded is not None:
             return limit_issue(exceeded, self._target.limits), f"{exceeded} limit exceeded"
         if report is not None and report.kind == "error":
-            return engine_error(self._adapter.name), f"{report.step} raised:\n" + report.text
+            where = f" in {report.place}" if report.place else ""
+            details = f"{report.step} raised{where}:\n" + report.text
+            return engine_error(self._adapter.name), details
         if report is not None and report.issue is not None:
             # The model stopped the run (#74): the adapter's own issue, not E190.
             details = f"{report.step} stopped with {report.issue.code}:\n" + report.text
@@ -915,7 +913,7 @@ class LocalRun:
         if report is None and not self._cancel.is_set():
             return (
                 engine_error(self._adapter.name),
-                f"the worker ended without reporting, exit status {exit_code}",
+                f"the {role} ended without reporting, exit status {exit_code}",
             )
         return None
 
@@ -948,18 +946,22 @@ class LocalRun:
                     reporting = False  # a worker being stopped may end within a message
                     continue
                 if message is not None and message.kind == "progress":
-                    (self._on_report or self._record_progress)(message.fraction, message.text)
+                    self._report_progress(message.fraction, message.text)
+                elif message is not None and message.kind == "run":
+                    self._serve(message.text, link)
                 elif message is not None:
                     report = message
+            self._read_relay()
             clock = time.monotonic()
             if clock >= next_memory:
                 next_memory = clock + MEMORY_POLL_S
-                memory = self._read_memory(pid)
+                memory = self._read_memory(worker)
             exceeded = limit_exceeded(
                 limits, elapsed_s=clock - self._started_at, memory_bytes=memory
             )
-            if exceeded is not None:
-                self.log(f"{exceeded} limit exceeded; stopping the worker")
+            if exceeded is not None or self._driver_lost():
+                if exceeded is not None:
+                    self.log(f"{exceeded} limit exceeded; stopping the worker")
                 self._cancel.set()
                 self._stop(worker, pid, self._target.limit_grace_s)
                 return report, exceeded
@@ -970,12 +972,13 @@ class LocalRun:
                 self._stop(worker, pid, 0.0)
         return report, None
 
-    def _read_memory(self, pid: int) -> int | None:
+    def _read_memory(self, process: BaseProcess) -> int | None:
         if self._target.limits.memory_bytes is None:
             reading = None
         else:
-            reading = process_tree_memory(pid)
-        if reading is None and not self._memory_noted:
+            assert process.pid is not None  # it was started
+            reading = process_tree_memory(process.pid)
+        if reading is None and process.is_alive() and not self._memory_noted:
             self._memory_noted = True
             self.log("the memory limit is not enforced: memory cannot be read here")
         return reading
@@ -985,7 +988,7 @@ class LocalRun:
         started (found through ``/proc``; on Windows and macOS only the worker itself)."""
         worker.join(grace_s)
         if worker.is_alive():
-            started = descendant_ids(pid)  # read first: they lose their parent below
+            started = self._started_by(worker, pid)  # read first: they lose their parent below
             worker.terminate()
             worker.join(self._target.kill_grace_s)
             if worker.is_alive():
@@ -1001,6 +1004,21 @@ class LocalRun:
                 with contextlib.suppress(OSError):  # it may have ended already
                     os.kill(child, _KILL)
             self.log(f"worker terminated, with {len(started)} process(es) it started")
+
+    def _started_by(self, worker: BaseProcess, pid: int) -> set[int]:
+        """Every process ``worker`` started. While not all can be read (no descriptor left)
+        it looks again, for the kill grace, and then the log says so."""
+        ends = time.monotonic() + self._target.kill_grace_s
+        started: set[int] = set()
+        while True:  # bound: ends, the kill grace
+            found, whole = descendant_ids(pid)
+            started.update(found)
+            if whole:
+                return started
+            if time.monotonic() >= ends or not worker.is_alive():
+                self.log("not every process the worker started could be read; some may be left")
+                return started
+            worker.join(POLL_S)
 
 
 def recover_interrupted(runs_root: Path) -> list[str]:
@@ -1030,8 +1048,7 @@ def recover_interrupted(runs_root: Path) -> list[str]:
         check_move(manifest["state"], "failed")
         manifest.update(state="failed", ended=utc_text(now()), error=_interrupted().as_dict())
         write_manifest(folder, manifest)
-        with (folder / LOG_FILE).open("a", encoding="utf-8") as stream:
-            stream.write(f"{utc_text(now())} state failed: E191, the run's process is gone\n")
+        RunLog(folder).write(now(), "state failed: E191, the run's process is gone")
         lock_path.unlink(missing_ok=True)
         marked.append(folder.name)
     return marked

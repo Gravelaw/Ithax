@@ -16,8 +16,9 @@ ISSUE = Issue("E196", "loop", "/components/1", "Items circle.", "Give a block a 
     "report",
     [
         Report("progress", 0.25, "Replication 1"),
+        Report("run", text="search-000"),
         Report("finished"),
-        Report("error", text="Traceback é", step="collect"),
+        Report("error", text="Traceback é", step="collect", place="search-001"),
         Report("issue", text="Traceback", step="run", issue=ISSUE),
     ],
     ids=lambda report: report.kind,
@@ -49,7 +50,7 @@ def test_a_pickle_is_refused_and_never_loaded(tmp_path: Path) -> None:
     assert list(tmp_path.iterdir()) == []
 
 
-GOOD = {"kind": "progress", "fraction": 0.5, "text": "", "step": "", "issue": None}
+GOOD = {"kind": "progress", "fraction": 0.5, "text": "", "step": "", "issue": None, "place": ""}
 
 
 @pytest.mark.parametrize(
@@ -64,6 +65,7 @@ GOOD = {"kind": "progress", "fraction": 0.5, "text": "", "step": "", "issue": No
         {"fraction": 1e300},
         {"text": 3},
         {"step": None},
+        {"place": 3},
         {"kind": "issue"},
         {"issue": ISSUE.as_dict()},
         {"kind": "issue", "issue": {"code": "E196"}},

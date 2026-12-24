@@ -2,7 +2,9 @@
 
 The design system for the Phase 1 interface: colour tokens, type, icons, spacing, layout, controls, block, port and line styles, motion, charts, and the light and dark themes. It serves spec 3 "Design before building" (fourth item). The canvas behaviour it styles is in `canvas-interactions.md`; the accessibility checks are in `accessibility.md`.
 
-Version 2, from the owner design review of 2026-11-06 (`docs/DECISIONS.md`, "Owner design review"). The owner found version 1 functional but plain, "like a traditional ERP interface", and approved the look shown in the review's preview (`preview/owner-review.html`, section "Proposed new look"). The research behind it is in `docs/research/spec-3-wada-palette.md`, `spec-3-engaging-design.md`, `spec-3-icons-and-type.md` and `spec-3-results-visualization.md`.
+Version 2, from the owner design review of 2026-11-06 (`docs/DECISIONS.md`, "Owner design review"). The owner found version 1 functional but plain, "like a traditional ERP interface", and approved the look shown in the review's preview (`preview/owner-review.html`, section "Proposed new look"). Version 3 (accepted by the owner on 2026-12-23, `docs/decisions/2026-12-23-interface-feel.md`) adds states, elevation, motion tokens, resizable panes and a chart theme. It keeps every colour, font, icon and shape of version 2. **Version 3 is not built yet (milestone M23i, #716):** what it adds is marked "v3".
+
+The research behind version 2 is in `docs/research/spec-3-wada-palette.md`, `spec-3-engaging-design.md`, `spec-3-icons-and-type.md` and `spec-3-results-visualization.md`.
 
 Principles, from spec 0, the interface study and the owner review:
 
@@ -21,8 +23,8 @@ The palette is drawn from Sanzo Wada's *A Dictionary of Color Combinations* (*Ha
 | --- | --- | --- | --- | --- | --- |
 | `canvas` | `#F9F3E5` | Ivory Buff tint | `#1B2023` | Slate Color with Black | Canvas background |
 | `canvas-grid` | `#BBB49D` | Ivory Buff with Warm Gray | `#4A5A5B` | Slate Color with Andover Green | Dot grid (decorative) |
-| `surface` | `#FDFAF4` | Ivory Buff tint | `#232B2F` | Slate Color with Black | Panels, blocks, dialogs, cards |
-| `surface-alt` | `#F7EEDC` | Ivory Buff tint | `#2B353A` | Slate Color with Black | Navigation rail highlight, table headers, hovered rows |
+| `surface` | `#FDFAF4` | Ivory Buff tint | `#232B2F` | Slate Color with Black | Panels, blocks, cards; dialogs until v3 (then `surface-overlay`) |
+| `surface-alt` | `#F7EEDC` | Ivory Buff tint | `#2B353A` | Slate Color with Black | Navigation rail highlight, table headers; hovered rows until v3 (then `hover`) |
 | `border` | `#CABD9E` | Ivory Buff with Warm Gray | `#3A4A4F` | Slate Color with Andover Green | Dividers (decorative) |
 | `border-strong` | `#6D7E77` | Andover Green | `#7D8A88` | Mineral Gray, derived | Outlines of inputs and blocks |
 | `text` | `#34454C` | Slate Color | `#D8D1AD` | Sulpher Yellow, softened | Body text |
@@ -37,6 +39,12 @@ The palette is drawn from Sanzo Wada's *A Dictionary of Color Combinations* (*Ha
 | `cat-flow` | `#00978D` | Benzol Green | `#69A9A5` | Venice Green, softened | Flow blocks |
 | `cat-work` | `#4F4086` | Violet | `#B2AFCD` | Grayish Lavender A, softened | Work blocks |
 | `cat-resource` | `#BB7125` | Raw Sienna | `#CBA786` | Pinkish Cinnamon, softened | Resource blocks and their reference lines |
+| `surface-overlay` (v3) | `#FFFEFB` | `surface`, lightened | `#2E393F` | `surface`, lightened | Menus, tooltips, dialogs |
+| `hover` (v3) | `#F2E8D3` | Ivory Buff tint | `#313D43` | Slate Color with Black | Hovered row, item or quiet button |
+| `pressed` (v3) | `#E9DCC1` | Ivory Buff tint | `#3B494F` | Slate Color with Black | The same while pressed |
+| `selected` (v3) | `#EAEDF0` | Deep Lyons Blue tint | `#313E4A` | Salvia Blue with Slate | Selected row, current item; always with the 3 px `accent` marker |
+| `accent-hover` (v3) | `#153468` | Deep Lyons Blue, darkened | `#ABBACC` | Salvia Blue, lightened | Primary button hovered or pressed |
+| `hairline` (v3) | `#E7DDC8` | `border`, lightened | `#354247` | `border`, darkened | Dividers inside a surface, chart gridlines (decorative) |
 | `chart-1` to `chart-4` | `#1C4286`, `#BB7125`, `#00978D`, `#8F5891` | Deep Lyons Blue, Raw Sienna, Benzol Green, Aconite Violet | `#96A8BE`, `#CBA786`, `#69A9A5`, `#B588AD` | Softened | Chart series, in order |
 | `chart-cb-1` to `chart-cb-4` | `#0072B2`, `#C35A00`, `#008061`, `#B5528F` | Okabe and Ito hues, darkened | `#56B4E9`, `#E69F00`, `#2CB38A`, `#D98CBA` | Okabe and Ito hues | Chart series, colour-blind safe option |
 
@@ -49,6 +57,24 @@ The block categories group spec 2's block reference by role: what moves items (f
 - **Colour-blind safe option** (owner review): Settings, Appearance, "Colour-blind safe charts". When on, charts use `chart-cb-1` to `chart-cb-4`, hues chosen by Okabe and Ito to stay distinct for the common forms of colour blindness. It is off by default; shapes and labels are always on, so charts never rely on colour alone either way.
 - **Every chart has a data table** beside it with the same numbers ("Show as table").
 - **The charts per screen** are listed in `docs/research/spec-3-results-visualization.md` "Decision": the Data histogram with the fitted curve, live key-number trends on the Run monitor, the search's best-so-far chart (one dot per candidate, filled when feasible, hollow when not), one dot per replication with the mean and its interval on Results, and the sortable table of all search candidates. Uncertainty is shown in plain words: "likely range of the average", not "95% confidence interval" (the term appears in the hover explanation). Built at M9 (AKS-138), each with "Show as table": on Results, the bars of every server's busy share and wait per scenario with their likely ranges, the average of the repeat runs over time of one `timeseries` metric, a search's trials (filled when within the limits, hollow when not) with a dashed line at the best found, and an optimization's decisions; the live trends and the search's live best-so-far wait for engines that report while they run (`metrics` and candidate events), and the step line for the objective's sense, which `summary.json` does not hold (`docs/DECISIONS.md`, AKS-138).
+
+### Chart theme (v3)
+
+One theme function gives every chart its frame, so no chart sets its own.
+
+| Part | Look |
+| --- | --- |
+| Grid and axis | `hairline`, on the value axis only, about four lines. No axis line. Units on the ticks, no rotated title |
+| Line | 2.5 px, never smoothed, its name in `text` at the line's end |
+| Band | The series colour at 12% with 1 px full-strength edges |
+| Average with its likely range | A dot on a rounded bar: the bar is the series colour at 30% with a full-strength edge, and the dot has a 2 px ring of `surface`, so that it stands out from the bar in every series colour (without the ring, some are under 3:1). Replaces the bar with a thin error mark, whose lower half is nearly invisible on the bar (1.00 to 1.82:1, where 3:1 is needed) |
+| Bar | Solid series colour, no gradient, 4 px corners at the value end |
+| Reference line | Dashed `text-muted`, always labelled |
+| Tooltip | `surface-overlay`, plain words: "till: busy 90%, likely 86% to 94%". Repeats the table, never the only copy |
+| Highlight | The pointed series stays, the others fade; a chart and its table row light up together |
+| Motion | First draw `duration-slow`, a change of data `duration-base`; none on resize or theme change |
+
+The likely range of the average and the spread of the runs are different things and never share a mark.
 
 ### Themes
 
@@ -65,7 +91,7 @@ Computed by `python scripts/contrast.py` from `tokens.json`, with the WCAG 2.2 f
 | Theme | Foreground | Background | Used for | Ratio | Needed | Criterion | Result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | light | `text` | `surface` | Body text on panels and blocks | 9.59:1 | 4.5:1 | 1.4.3 | pass |
-| light | `text` | `surface-alt` | Text on the nav rail, table headers, hovered rows | 8.66:1 | 4.5:1 | 1.4.3 | pass |
+| light | `text` | `surface-alt` | Text on the nav rail, table headers, hovered rows (until v3) | 8.66:1 | 4.5:1 | 1.4.3 | pass |
 | light | `text` | `canvas` | Text placed on the canvas (notices, empty-canvas hint) | 9.03:1 | 4.5:1 | 1.4.3 | pass |
 | light | `text-muted` | `surface` | Secondary text: block type line, hints, footer | 5.09:1 | 4.5:1 | 1.4.3 | pass |
 | light | `text-muted` | `surface-alt` | Secondary text on the nav rail and table headers | 4.60:1 | 4.5:1 | 1.4.3 | pass |
@@ -101,8 +127,17 @@ Computed by `python scripts/contrast.py` from `tokens.json`, with the WCAG 2.2 f
 | light | `chart-cb-2` | `surface` | Chart series 2, colour-blind safe option (Okabe and Ito hues) | 4.21:1 | 3.0:1 | 1.4.11 | pass |
 | light | `chart-cb-3` | `surface` | Chart series 3, colour-blind safe option (Okabe and Ito hues) | 4.73:1 | 3.0:1 | 1.4.11 | pass |
 | light | `chart-cb-4` | `surface` | Chart series 4, colour-blind safe option (Okabe and Ito hues) | 4.41:1 | 3.0:1 | 1.4.11 | pass |
+| light | `text` | `surface-overlay` | Text in menus, tooltips and dialogs | 9.90:1 | 4.5:1 | 1.4.3 | pass |
+| light | `text-muted` | `surface-overlay` | Secondary text in menus, tooltips and dialogs | 5.26:1 | 4.5:1 | 1.4.3 | pass |
+| light | `error` | `surface-overlay` | Error text in dialogs | 9.37:1 | 4.5:1 | 1.4.3 | pass |
+| light | `text` | `hover` | Text on a hovered row, item or quiet button | 8.21:1 | 4.5:1 | 1.4.3 | pass |
+| light | `text` | `pressed` | Text on the same while pressed | 7.36:1 | 4.5:1 | 1.4.3 | pass |
+| light | `text` | `selected` | Text on the selected row or item | 8.50:1 | 4.5:1 | 1.4.3 | pass |
+| light | `text-muted` | `selected` | Secondary text on the selected row or item | 4.51:1 | 4.5:1 | 1.4.3 | pass |
+| light | `on-accent` | `accent-hover` | Text on a hovered or pressed primary button | 11.69:1 | 4.5:1 | 1.4.3 | pass |
+| light | `accent` | `selected` | Selected marker beside its row | 8.22:1 | 3.0:1 | 1.4.11 | pass |
 | dark | `text` | `surface` | Body text on panels and blocks | 9.35:1 | 4.5:1 | 1.4.3 | pass |
-| dark | `text` | `surface-alt` | Text on the nav rail, table headers, hovered rows | 8.15:1 | 4.5:1 | 1.4.3 | pass |
+| dark | `text` | `surface-alt` | Text on the nav rail, table headers, hovered rows (until v3) | 8.15:1 | 4.5:1 | 1.4.3 | pass |
 | dark | `text` | `canvas` | Text placed on the canvas (notices, empty-canvas hint) | 10.67:1 | 4.5:1 | 1.4.3 | pass |
 | dark | `text-muted` | `surface` | Secondary text: block type line, hints, footer | 6.29:1 | 4.5:1 | 1.4.3 | pass |
 | dark | `text-muted` | `surface-alt` | Secondary text on the nav rail and table headers | 5.48:1 | 4.5:1 | 1.4.3 | pass |
@@ -138,10 +173,28 @@ Computed by `python scripts/contrast.py` from `tokens.json`, with the WCAG 2.2 f
 | dark | `chart-cb-2` | `surface` | Chart series 2, colour-blind safe option (Okabe and Ito hues) | 6.39:1 | 3.0:1 | 1.4.11 | pass |
 | dark | `chart-cb-3` | `surface` | Chart series 3, colour-blind safe option (Okabe and Ito hues) | 5.43:1 | 3.0:1 | 1.4.11 | pass |
 | dark | `chart-cb-4` | `surface` | Chart series 4, colour-blind safe option (Okabe and Ito hues) | 5.76:1 | 3.0:1 | 1.4.11 | pass |
+| dark | `text` | `surface-overlay` | Text in menus, tooltips and dialogs | 7.69:1 | 4.5:1 | 1.4.3 | pass |
+| dark | `text-muted` | `surface-overlay` | Secondary text in menus, tooltips and dialogs | 5.17:1 | 4.5:1 | 1.4.3 | pass |
+| dark | `error` | `surface-overlay` | Error text in dialogs | 4.56:1 | 4.5:1 | 1.4.3 | pass |
+| dark | `text` | `hover` | Text on a hovered row, item or quiet button | 7.26:1 | 4.5:1 | 1.4.3 | pass |
+| dark | `text` | `pressed` | Text on the same while pressed | 6.05:1 | 4.5:1 | 1.4.3 | pass |
+| dark | `text` | `selected` | Text on the selected row or item | 7.11:1 | 4.5:1 | 1.4.3 | pass |
+| dark | `text-muted` | `selected` | Secondary text on the selected row or item | 4.78:1 | 4.5:1 | 1.4.3 | pass |
+| dark | `on-accent` | `accent-hover` | Text on a hovered or pressed primary button | 8.31:1 | 4.5:1 | 1.4.3 | pass |
+| dark | `accent` | `selected` | Selected marker beside its row | 4.50:1 | 3.0:1 | 1.4.11 | pass |
 
 <!-- contrast:end -->
 
-The lowest text pairs are 4.60:1 (light `text-muted` on `surface-alt`) and 4.86:1 (dark `learn` on `surface`); the lowest non-text pairs are 3.44:1 (light `cat-resource` on `canvas`) and 4.02:1 (dark `border-strong` on `surface`). No pair relies on the large-text exception. The light `text-muted` on `surface-alt` margin is thin; a later palette change must keep it at or above 4.5:1.
+The lowest text pairs are 4.51:1 (light `text-muted` on `selected`, v3) and 4.56:1 (dark `error` on `surface-overlay`, v3); in version 2 they were 4.60:1 (light `text-muted` on `surface-alt`) and 4.86:1 (dark `learn` on `surface`); the lowest non-text pairs are 3.44:1 (light `cat-resource` on `canvas`) and 4.02:1 (dark `border-strong` on `surface`). No pair relies on the large-text exception. These margins are thin; a later palette change must keep them at or above 4.5:1.
+
+### States (v3)
+
+Every control that can be pressed has a hover and a pressed look; the tint changes at `duration-press`.
+
+- Quiet items (list rows, palette items, secondary and icon buttons): `hover`, then `pressed`. A primary button: `accent-hover`, then the same at `scale-press`.
+- Muted text turns to `text` on `hover` and `pressed`, where it would fall below 4.5:1. `error` and `warning` text is never placed on `hover`, `pressed` or `selected`. Only the allowed pairs are in `tokens.json`, so the contrast check keeps the rule.
+- The tint is never the only cue: selection keeps its `accent` marker, and focus keeps its ring.
+- `border-strong` outlines are for inputs and blocks only. Palette items, project rows and findings separate by space and tint.
 
 ## Type
 
@@ -183,7 +236,8 @@ Phosphor Icons (`@phosphor-icons/react`, MIT), bundled with the app (`docs/resea
 
 - **Spacing scale:** 4, 8, 12, 16, 24, 32, 48 px. Inside controls 8 px; between controls 12 px; between sections 24 px.
 - **Radius:** 8 px for controls, 14 px for work blocks and cards, full (pill) for primary buttons, chips and flow blocks.
-- **Depth:** panels and cards sit on soft shadows instead of grey divider lines (light: `0 1px 2px` and `0 4px 14px` of `text` at 8 to 10%; dark: black at 35 to 40%). Dialogs sit on a scrim of `#000000` at 40% opacity.
+- **Elevation (v3):** three levels, in `tokens.json` under `elevation`. *Raised* (cards, docked panels), *overlay* (menus, tooltips, notices over content) and *dialog*. In the dark theme overlay and dialog also have a 1 px `border` edge, since a shadow barely shows there. A page's background is `canvas` and its cards are `surface`, so a card separates by colour as well as shadow. No blur or glass effect: it costs frames on Linux and its text has no fixed contrast.
+- **Depth:** panels and cards sit on soft shadows instead of grey divider lines (light: `0 1px 2px` and `0 4px 14px` of `text` at 8 to 10%; dark: black at 35 to 40%). Dialogs sit on a scrim of `#000000` at 40% opacity until v3, then on the scrim in `tokens.json` under `elevation`.
 - **Window:** designed at 1280 × 800 and usable at 1024 × 640. Below 1024 px wide the side panel becomes an overlay that opens on selection, closes with its Close button and opens on the model's parameters from "Show the panel" in the top bar; the palette narrows to 11 rem. "1024 px" is 64 rem of the text size, so 200% text at 1280 px is narrow as well (#93, 2026-11-15). The top bar's 52 px is its least height: it grows with the text and wraps its tools, so none is clipped.
 
 | Region | Size at 1280 × 800 | Content |
@@ -193,7 +247,23 @@ Phosphor Icons (`@phosphor-icons/react`, MIT), bundled with the app (`docs/resea
 | Palette | 190 to 208 px wide (Canvas screen only) | Block types in three groups, each with an icon disc, and a filter box |
 | Main area | The rest | The current screen |
 | Side panel | 250 to 320 px wide, right (Canvas screen only) | The selection's settings, or the model's parameters when nothing is selected, or "Changes to review" |
-| Problems list | 160 px high, under the canvas, resizable, collapsible | Issues from the last validation |
+| Problems list | 160 px high, under the canvas, collapsible; resizable in v3 | Issues from the last validation |
+
+### Panes (v3)
+
+Places are fixed and sizes are the user's. No pane docks elsewhere or floats. The canvas keeps at least 24 rem.
+
+| Pane | Default | Smallest | Largest | Collapses |
+| --- | --- | --- | --- | --- |
+| Palette | 13 rem | 11 rem | 20 rem | Yes |
+| Side panel | 20 rem | 17 rem | 30 rem | Yes; an overlay below 64 rem, as today |
+| Problems list | 10 rem | 6 rem | Half the centre column | Yes, and starts collapsed when there are none |
+| Data: fit pane | 24 rem | 20 rem | 36 rem | No |
+| Experiment: search pane | 22 rem | 18 rem | 34 rem | Yes |
+
+- **Divider:** drawn 1 px, takes the pointer over 8 px, turns `accent` on hover, focus and drag. Drag resizes with no transition; past half the smallest size it collapses; a double-click restores the default; Escape during a drag puts it back.
+- **Without dragging:** each pane's header has a size menu (Narrow, Standard, Wide), and Collapse where the table says the pane collapses. The divider follows the ARIA window splitter pattern: arrows 1 rem, Shift with an arrow 4 rem, Home and End the limits, Enter collapses and restores.
+- **Remembered** per user in `settings.json`, in `rem`, never in the model. This needs one optional settings key, added to spec 3 by the milestone that builds it. Settings has "Reset layout".
 
 ## Controls
 
@@ -208,7 +278,7 @@ Phosphor Icons (`@phosphor-icons/react`, MIT), bundled with the app (`docs/resea
 | Quantity field | Text field holding number and unit together ("2 min"); spec 1 units |
 | Distribution field | A type picker and the fields that type needs (spec 1 distribution list) |
 | Parameter link | A toggle "Use parameter" beside a number or quantity field. Next to it, a "Try a change" button creates the parameter and a scenario in one step (`canvas-interactions.md`, "Trying a change") |
-| Tabs, lists, tables | Row height 32 px; selected row `surface-alt` with a 3 px `accent` marker at the left |
+| Tabs, lists, tables | Row height 32 px; selected row `surface-alt` (`selected` in v3) with a 3 px `accent` marker at the left |
 | Notice (one line) | `surface` with a 4 px stripe in `accent`, `warning` or `error`, an icon, the text, and a close button |
 | Chip | Pill, Small text, an icon and a word: "Bottleneck", "Queue avg 4.5 min", "Added", "Changed", "Removed" |
 | Confirmation dialog | 8 px radius card on the scrim; title, one sentence saying what will happen, optional "Don't ask me again" tick box, Cancel and the action; focus starts on Cancel |
@@ -287,11 +357,33 @@ Hover: 3 px. Selected flow connection: 3 px `accent`. A reference line is not a 
 
 ## Motion
 
-- **What moves.** Items flowing along connections while a run's results are shown; short feedback on buttons and panels (100 to 300 ms); a small celebration on a first finished run and a finished lesson. Nothing moves while the user is editing.
+- **What moves.** Items flowing along connections while a run's results are shown; short feedback on buttons and panels (100 to 300 ms); a small celebration on a first finished run and a finished lesson. Nothing moves by itself while the user is editing; an answer to the user's own action may, for up to 200 ms (v3; before: nothing moved while editing).
 - **Setting:** Settings, Appearance, "Motion": Full, Reduced, Off. The default follows the operating system's "reduce motion" preference (Reduced when it is set). Reduced keeps the flow dots but removes celebrations and transitions; Off removes all motion and shows counts on lines instead.
 - **Pausing.** Moving items always have a visible "Pause flow" control (success criterion 2.2.2).
+
+### Motion tokens (v3)
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `duration-press` | 100 ms | Hover, press, tick, side panel content |
+| `duration-fast` | 150 ms | Small parts, block settle, every exit |
+| `duration-base` | 200 ms | Dialog, panel, screen, notice, connection, chart update |
+| `duration-slow` | 300 ms | Results card and a chart's first draw only |
+| `ease-enter` | `cubic-bezier(0, 0, 0, 1)` | Arriving, or answering a press |
+| `ease-move` | `cubic-bezier(0.2, 0, 0, 1)` | Staying on screen |
+| `ease-exit` | `cubic-bezier(0.3, 0, 1, 1)` | Leaving |
+| `shift`, `scale-in`, `scale-press` | 8 px, 0.96, 0.97 | Travel, start size, pressed size |
+
+With Reduced or Off every duration is 0, `shift` is 0 and both scales are 1. The full list of what moves at each moment is the choreography table in `docs/research/spec-3-motion-and-transitions.md`; a new animation names its row there or adds one.
+
+- Only `opacity`, `translate`, `scale` and `rotate` move, with the exceptions that table names; the tint of a state changes by `background-color`, `color` and `border-color`, not by `filter`. Never width, height or a shadow.
+- Nothing waits for motion: focus, loading and the next click work from the first frame.
+- Undo, redo, paste, load, a theme change and anything started from the keyboard do not animate.
+- No spring, no stagger, no overshoot: a chart that overshoots shows a value that was never true.
+- No library: CSS transitions with `@starting-style`, one small helper for elements that leave, and ECharts' own animation.
 
 ## Changes
 
 - 2026-11-06: first version (AKS-118).
 - 2026-11-06: version 2 from the owner design review (AKS-118): Sanzo Wada palette with a softened dark theme; chart and colour-blind safe chart tokens; bundled fonts; Phosphor icons; block shapes per category; distinct resource boxes and lines; review marks for outside changes; after-run overlay; motion setting; charts with ECharts; confirmation dialog; disabled-Run pointers; plain words.
+- 2026-12-23: version 3, accepted by the owner and not built yet (`docs/decisions/2026-12-23-interface-feel.md`): six colour tokens (states, overlay, hairline); three elevation levels; motion tokens; resizable panes; one chart theme. The problems list was called resizable and never was; the table now says so.

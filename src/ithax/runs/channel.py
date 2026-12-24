@@ -40,8 +40,8 @@ def send(connection: Connection, report: Report) -> None:
 
 
 def receive_task(connection: Connection) -> Any:  # noqa: ANN401 - whatever the service gave
-    """What the service gave a child to do."""
-    return connection.recv()  # ends: it is sent as the child starts; EOFError without it
+    """What the service gave a child next: its task, or an answer to what it asked."""
+    return connection.recv()  # ends: the service gives it, or has ended (EOFError)
 
 
 class ChildLink:
