@@ -117,3 +117,40 @@ The Experiment screen shows, for the experiment chosen, before a run:
 - The arithmetic (count, combinations, estimate, threshold) is unit-tested against
   hand-worked cases.
 - The screen is component-tested with a finished run and without one.
+
+## The estimate against real runs (#652, 2026-12-24)
+
+`python scripts/run_estimates.py --write` ran the nine templates that have an experiment
+through the local target at 2, 5, 30 and 100 replications, three times each, on 4 workers (a
+4-core cloud container, Python 3.13.18, other work on it light). It took the times from each run's
+manifest, as the screen does, and made the estimate for every pair of counts. The drug infusion
+model is deterministic, so it ran at its one replication. The table is the smallest and largest
+estimate ÷ real time over the templates and repeats; above 1 the screen says too long. The three
+optimization templates have no experiment, so no estimate.
+
+| Last run | for 2 | for 5 | for 30 | for 100 |
+|---|---|---|---|---|
+| 2 runs | 0.75 to 1.34 | 0.62 to 1.52 | 0.62 to 7.22 | 0.72 to 16.12 |
+| 5 runs | 0.66 to 1.61 | 0.73 to 1.38 | 0.92 to 6.93 | 1.06 to 17.57 |
+| 30 runs | 0.14 to 1.60 | 0.14 to 1.09 | 0.68 to 1.48 | 0.88 to 2.82 |
+| 100 runs | 0.06 to 1.38 | 0.06 to 0.94 | 0.35 to 1.14 | 0.79 to 1.26 |
+
+The deterministic model again: 0.79 to 1.27. The machine-count search's 170 planned runs from a
+plain run of 30: 0.76 to 1.00.
+
+- **The error band.** For the same count the estimate is within 0.68 to 1.48 of the real time,
+  the spread of the runs themselves. From the default 30 to 100 it is 0.88 to 2.82.
+- **Where it is wrong.** Starting a run takes about 2 s (its processes and their imports), and the
+  estimate scales that with the replications. The process templates' replications are short, so
+  after a run of 5 the estimate for 100 is up to 17.6 times the real time (inventory reorder
+  point: 58.2 s said, 3.3 s taken), and after a run of 100 the estimate for 2 is as low as 0.06.
+  The epidemic model, whose replications take longer than its start, stays within 0.62 to 1.61.
+- **Not fixed here.** One run's time cannot be split into its start and its replications, and the
+  agent engine does not run replications at once, so a fix needs a new field in the run's
+  summary: #739.
+
+`tests/fixtures/run_estimates.json` holds the times and bands, and
+`ui/src/experiment/runEstimates.test.ts` holds the screen's own functions to the bands on those
+times, whatever the speed of the machine. The performance check
+`tests/perf/test_run_estimates.py` runs one template and holds the ratio, which is of two times
+on one machine, to the recorded band.
