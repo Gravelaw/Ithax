@@ -37,6 +37,13 @@ check keeps it so. What was left after #676, #678, #680 and #686:
      is written if one is refused. `pack` writes 1,536 bytes for each file, so about 10,900 fit.
    - A sparse file, which may state any size, and a header for every member, which `tarfile`
      copies into each, are refused. `pack` writes neither.
+   - A member's size must be what the archive holds between its header and the next one. An
+     extended header can state another in more than one way (`GNU.sparse.realsize`, `size`), so
+     the numbers are compared, not the keys. What is unpacked is then never larger than the
+     archive. An archive that goes on after the last member `tarfile` could read is refused.
+   - A cancel and the time limit are looked at before every read and every file. The files are
+     moved into the engine's folder, not copied, so the results take the disk space twice, not
+     three times. A start removes the archive and its folder if the service ended before that.
    - The answer to `check` is at most 1 MiB, a line is read in pieces of at most 1 MiB, and 100
      lines may wait: a host that sends faster waits.
 

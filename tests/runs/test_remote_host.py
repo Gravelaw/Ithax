@@ -104,6 +104,15 @@ def test_unpacking_refuses_a_member_outside_the_folder(tmp_path: Path) -> None:
     ("archive", "why"),
     [
         ("a sparse file", "'engine/sparse' is a sparse file"),
+        ("a real size over what follows", "'engine/x' states a size that is not its own"),
+        ("a real size below its data", "'engine/x' states a size that is not its own"),
+        ("a negative real size", "'engine/x' states a size that is not its own"),
+        ("a next header inside the data", "'engine/long' states a size that is not its own"),
+        ("a folder with a size", "'engine/d' states a size that is not its own"),
+        ("a last member past the end", "unexpected end of data"),
+        # Which one depends on the release of Python.
+        ("a negative size in an extended header", "states a size|does not end after its last"),
+        ("a member after a header that cannot be read", "does not end after its last member"),
         ("a header for every member", "a header for every member"),
         ("a header over the limit", f"headers take more than {MAX_HEADER_BYTES} bytes"),
         ("more members than the limit", f"headers take more than {MAX_HEADER_BYTES} bytes"),
@@ -116,6 +125,24 @@ def test_an_archive_that_costs_more_than_its_size_writes_nothing(
     with pytest.raises(tarfile.TarError, match=why):
         unpack(io.BytesIO(raw), tmp_path / "folder")
     assert not (tmp_path / "folder").exists()
+
+
+def test_what_is_unpacked_is_asked_to_go_on_between_reads_and_members(tmp_path: Path) -> None:
+    (tmp_path / "big").write_bytes(b"x" * 2**20)
+    raw = pack({"engine/big": tmp_path / "big"})
+    asked: list[int] = []
+    unpack(io.BytesIO(raw), tmp_path / "whole", lambda: asked.append(1))
+    assert len(asked) > 2**20 // tarfile.RECORDSIZE // 10
+
+    def stop() -> None:
+        asked.pop()
+        if not asked:
+            raise InterruptedError
+
+    del asked[-5:]  # stopped five looks before the end: inside the file
+    with pytest.raises(InterruptedError):
+        unpack(io.BytesIO(raw), tmp_path / "part", stop)
+    assert (tmp_path / "part/engine/big").stat().st_size < 2**20
 
 
 def test_the_contents_of_the_files_are_not_counted_as_headers(tmp_path: Path) -> None:
@@ -565,6 +592,65 @@ def sparse() -> tarfile.TarInfo:
     return info
 
 
+def followed(info: tarfile.TarInfo, data: bytes = b"") -> bytes:
+    """The whole run with ``info``, stored as ``data``, and a file of 4,096 bytes after it."""
+    info.size = len(data)
+    after = tarfile.TarInfo("engine/after")
+    after.size = 4096
+    first = tar_with(info, data).rstrip(b"\0")
+    first += bytes(-len(first) % 512)
+    return first + after.tobuf() + b"7" * 4096 + bytes(1024)
+
+
+def real_size(size: int, data: bytes = b"") -> bytes:
+    """A member that states ``size`` as a sparse file's, without being one to ``tarfile``."""
+    info = member("engine/x")
+    info.pax_headers = {"GNU.sparse.realsize": str(size)}
+    return followed(info, data)
+
+
+def renamed_between() -> bytes:
+    """A member whose extended header states its size with a long name after it: ``tarfile``
+    then looks for the next header inside the member's data."""
+    header = tarfile.TarInfo("engine/x")
+    header.size = 1024
+    size = tarfile.TarInfo("size")
+    size.type, record = tarfile.XHDTYPE, b"13 size=1024\n"
+    size.size = len(record)
+    longer = tarfile.TarInfo("././@LongLink")
+    longer.type, name = tarfile.GNUTYPE_LONGNAME, b"engine/long\0"
+    longer.size = len(name)
+    parts = [size.tobuf(), record.ljust(512, b"\0"), longer.tobuf(), name.ljust(512, b"\0")]
+    inside = tarfile.TarInfo("engine/inside").tobuf()
+    return WHOLE[: -tarfile.RECORDSIZE] + b"".join(
+        [*parts, header.tobuf(), inside * 2, bytes(1024)]
+    )
+
+
+def folder_with_a_size() -> bytes:
+    info = member("engine/d", tarfile.DIRTYPE)
+    info.size = 512
+    return WHOLE[: -tarfile.RECORDSIZE] + info.tobuf() + bytes(1024)
+
+
+def unreadable_header() -> bytes:
+    """A file, a header with a wrong checksum, and what ``tarfile`` would leave out."""
+    first = followed(member("engine/x"))
+    at = first.index(b"engine/after")
+    return first[:at] + b"X" + first[at + 1 :]
+
+
+#: Archives whose stated sizes differ from what they hold (review of #721), each accepted by
+#: ``tarfile``, which would write the size stated.
+MISSTATED = {
+    "a real size over what follows": real_size(4096),
+    "a real size below its data": real_size(1, b"8" * 1024),
+    "a negative real size": real_size(-1),
+    "a next header inside the data": renamed_between(),
+    "a folder with a size": folder_with_a_size(),
+}
+
+
 def headed_for_all() -> bytes:
     """The whole run after a header that speaks for every member (``XGLTYPE``)."""
     buffer = io.BytesIO()
@@ -591,6 +677,10 @@ MALFORMED.update(
         "a name that is not UTF-8": framed(non_utf8_name()),
         # #561: what takes more memory or disk than the archive's own size says.
         "a sparse file": framed(tar_with(sparse())),
+        **{case: framed(archive) for case, archive in MISSTATED.items()},
+        "a last member past the end": framed(tar_with(member("engine/x", size=str(2**40)))),
+        "a negative size in an extended header": framed(tar_with(member("engine/x", size="-1"))),
+        "a member after a header that cannot be read": framed(unreadable_header()),
         "a header for every member": framed(headed_for_all()),
         "a header over the limit": framed(
             tar_with(member("engine/x", comment="c" * MAX_HEADER_BYTES))

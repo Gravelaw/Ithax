@@ -94,7 +94,13 @@ from ithax.runs.manifest import (
     write_manifest,
 )
 from ithax.runs.reports import Report, UnreadableReport
-from ithax.runs.run_child import RunTask, discard_results, place_results, run_main
+from ithax.runs.run_child import (
+    RunTask,
+    discard_leftovers,
+    discard_results,
+    place_results,
+    run_main,
+)
 from ithax.runs.run_log import RunLog
 from ithax.runs.search import optimizer_record, search_method
 from ithax.runs.snapshots import ColumnSnapshot, read_columns, with_columns, write_snapshots
@@ -1040,15 +1046,15 @@ def recover_interrupted(runs_root: Path) -> list[str]:
         if found is None:
             continue
         if found["state"] not in ("queued", "running"):
-            # Results a worker left as the service ended, after the run was made final.
-            discard_results(folder)
+            # What was left as the service ended, after the run was made final.
+            discard_leftovers(folder)
             continue
         # The service runs this on start, before it starts any run, and is the only one
         # (spec 3 "One service per user"), so no live run finishes between these reads.
         lock_path = folder / LOCK_FILE
         if is_held(lock_path):
             continue
-        discard_results(folder)  # the ended worker's, never put in place
+        discard_leftovers(folder)  # never put in place
         manifest = found
         check_move(manifest["state"], "failed")
         manifest.update(state="failed", ended=utc_text(now()), error=_interrupted().as_dict())

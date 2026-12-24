@@ -12,6 +12,7 @@ the finishing order of spec 1: ``tables/``, whole, then ``summary.json``, then t
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
 import traceback
@@ -36,8 +37,11 @@ from ithax.runs.worker import WatchedToken, parent_alive, release_interrupts
 
 __all__ = [
     "HELD_RESULTS",
+    "RECEIVED_ARCHIVE",
+    "RECEIVED_FOLDER",
     "RunTask",
     "child_steps",
+    "discard_leftovers",
     "discard_results",
     "hold_results",
     "place_results",
@@ -46,6 +50,10 @@ __all__ = [
 
 #: The folder in the run folder where the worker leaves its results.
 HELD_RESULTS = ".results"
+#: The archive a remote host sends back, and the folder it is unpacked into, both in the run
+#: folder until the results are in the workdir (``ithax.runs.remote``).
+RECEIVED_ARCHIVE = "received.tar"
+RECEIVED_FOLDER = "received"
 
 
 def _read_only(items: dict[Any, Any]) -> Mapping[Any, Any]:
@@ -164,3 +172,12 @@ def place_results(folder: Path) -> None:
 def discard_results(folder: Path) -> None:
     """Removes ``HELD_RESULTS``, if there is one; what cannot be removed is left there."""
     shutil.rmtree(folder / HELD_RESULTS, ignore_errors=True)
+
+
+def discard_leftovers(folder: Path) -> None:
+    """Removes whatever a run whose service ended had not put in place: ``HELD_RESULTS`` and
+    what came from a remote host. Only at a start: a live run may be reading the latter."""
+    discard_results(folder)
+    shutil.rmtree(folder / RECEIVED_FOLDER, ignore_errors=True)
+    with contextlib.suppress(OSError):  # as ``rmtree`` above
+        (folder / RECEIVED_ARCHIVE).unlink(missing_ok=True)

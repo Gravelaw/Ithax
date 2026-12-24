@@ -27,7 +27,8 @@ from ithax.model.issues import Issue
 from ithax.runs import remote, targets
 from ithax.runs.limits import Limits
 from ithax.runs.remote import RemoteHost, RemoteRun, RemoteTarget, Ssh, host_problem
-from ithax.runs.remote_host import MAX_WORKERS
+from ithax.runs.remote_host import MAX_WORKERS, unpack
+from ithax.runs.run_child import RECEIVED_ARCHIVE, RECEIVED_FOLDER
 from ithax.runs.targets import LocalTarget, RunRefused
 from processes import kill_quietly, process_ended, processes_naming
 
@@ -636,6 +637,38 @@ def test_results_that_did_not_all_arrive_fail_the_run(
     assert run.execute() == "failed"
     assert manifest(run)["error"]["code"] == "E190"
     assert "its output did not" in log_text(run)
+
+
+@pytest.mark.parametrize("stop", ["cancel", "time limit"])
+@pytest.mark.parametrize("step", ["unpack", "move"])
+def test_a_stop_while_the_results_are_put_in_place_ends_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, step: str, stop: str
+) -> None:
+    """Review of #721: the unpacking and the move after it look for a cancel and the limit."""
+    moved: list[object] = []
+    monkeypatch.setattr(remote, "_move", lambda *paths: moved.append(paths))
+    run = remote_target(tmp_path, DummyAdapter()).create(remote_document(), "base")
+    assert isinstance(run, RemoteRun)
+
+    def stopping(file: Any, folder: Path, go_on: Any) -> None:
+        if step == "move":
+            unpack(file, folder, go_on)
+        if stop == "cancel":
+            assert run.cancel()
+        else:
+            run._target.limits = Limits(time_s=0.001)
+        if step == "unpack":
+            unpack(file, folder, go_on)
+
+    monkeypatch.setattr(remote, "unpack", stopping)
+    assert run.execute() == ("cancelled" if stop == "cancel" else "failed")
+    if stop == "time limit":
+        assert manifest(run)["error"]["code"] == "E192"
+    assert "bringing the results back was stopped" in log_text(run)
+    assert moved == []
+    assert not (run.folder / RECEIVED_ARCHIVE).exists()
+    assert not (run.folder / RECEIVED_FOLDER).exists()
+    assert not (tmp_path / "host" / run.run_id / "1").exists()
 
 
 def test_output_the_disk_does_not_take_is_a_problem_not_a_lost_thread() -> None:

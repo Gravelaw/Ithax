@@ -46,6 +46,7 @@ from ithax.engines.adapter import EngineAdapter
 from ithax.model.issues import Issue
 from ithax.runs.limits import limit_exceeded
 from ithax.runs.remote_host import ARCHIVE_LIMIT, MAX_WORKERS, pack, unpack
+from ithax.runs.run_child import RECEIVED_ARCHIVE, RECEIVED_FOLDER
 from ithax.runs.targets import LocalRun, engine_error, limit_issue
 from ithax.runs.worker import EXIT_DONE, EXIT_ISSUE
 from ithax.strict_json import is_whole, read_json, real_in
@@ -560,6 +561,21 @@ class _HostRun:
         return self.connection.end(self._run.kill_grace_s)
 
 
+class _Stopped(Exception):
+    """The run must stop (``reason``: ``"cancel"`` or ``"time"``) while its results are
+    brought back."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+def _move(source: str, target: str) -> None:
+    """Puts a received file in the workdir, which is in the same run folder: a rename takes
+    no time or space, however large the file (review of #721)."""
+    os.replace(source, target)  # noqa: TID251 a move of a file already written, not a write
+
+
 class RemoteRun(LocalRun):
     """A run whose ``run`` step goes to the remote host; otherwise a ``LocalRun``."""
 
@@ -693,24 +709,19 @@ class RemoteRun(LocalRun):
         command = self._remote.ssh.command(self._remote.host, ["send", folder])
         sent = False
         # On disk, not in memory: it may be as large as ``ARCHIVE_LIMIT`` (#561).
-        archive = self.folder / "received.tar"
+        archive = self.folder / RECEIVED_ARCHIVE
         try:
-            done = self._download(command, archive)
-            if done == "time":
-                return (limit_issue("time", self._target.limits), "time limit exceeded"), False
-            if isinstance(done, str):  # a cancel: the run ends cancelled
-                return None, False
-            status, errors = done
+            status, errors = self._download(command, archive)
             if status != 0:
                 raise OSError(f"status {status}: " + errors.decode("utf-8", errors="replace"))
             sent = True
-            received = self.folder / "received"
-            try:
-                with archive.open("rb") as file:
-                    unpack(file, received)
-                shutil.copytree(received / "engine", workdir, dirs_exist_ok=True)
-            finally:  # nothing of a failed transfer stays in the run folder
-                shutil.rmtree(received, ignore_errors=True)
+            self._place(archive, workdir)
+        except _Stopped as stopped:
+            self._cancel.set()  # the run is stopping: what follows is bounded as a stop
+            self.log(f"bringing the results back was stopped: {stopped.reason}")
+            if stopped.reason == "time":
+                return (limit_issue("time", self._target.limits), "time limit exceeded"), sent
+            return None, sent  # a cancel: the run ends cancelled
         except Exception as problem:
             failed = engine_error(self._adapter.name)
             return (failed, f"bringing the results back failed: {problem!r}"), sent
@@ -720,10 +731,31 @@ class RemoteRun(LocalRun):
         self.log("remote results received")
         return None, True
 
-    def _download(self, command: list[str], archive: Path) -> tuple[int, bytes] | str:
+    def _place(self, archive: Path, workdir: Path) -> None:
+        """Unpacks ``archive`` and moves its ``engine/`` into ``workdir``. Raises ``_Stopped``
+        between two reads or two files once the run must stop."""
+        received = self.folder / RECEIVED_FOLDER
+
+        def go_on() -> None:
+            reason = self._stop_reason()
+            if reason is not None:
+                raise _Stopped(reason)
+
+        def move(source: str, target: str) -> None:
+            go_on()
+            _move(source, target)
+
+        try:
+            with archive.open("rb") as file:
+                unpack(file, received, go_on)
+            shutil.copytree(received / "engine", workdir, dirs_exist_ok=True, copy_function=move)
+        finally:  # nothing of a failed transfer stays in the run folder
+            shutil.rmtree(received, ignore_errors=True)
+
+    def _download(self, command: list[str], archive: Path) -> tuple[int, bytes]:
         """Runs ``send`` into ``archive``, supervised like the run itself (the review of #481):
-        its status and standard error, or ``"cancel"`` or ``"time"`` when a cancel or the
-        time limit stopped it, ssh then killed and reaped within the kill grace. A download
+        its status and standard error. Raises ``_Stopped`` when a cancel or the time limit
+        stopped it, ssh then killed and reaped within the kill grace. A download
         longer than ``TRANSFER_TIMEOUT_S`` raises ``TimeoutError``, and one larger than
         ``ARCHIVE_LIMIT``, or that the disk does not take, ``OSError``."""
         with archive.open("wb") as file:
@@ -740,9 +772,7 @@ class RemoteRun(LocalRun):
         if reason == "timeout":
             raise TimeoutError(f"the download took more than {TRANSFER_TIMEOUT_S:g} s")
         if reason is not None:
-            self.log(f"the download was stopped: {reason}")
-            self._cancel.set()  # the run is stopping: what follows is bounded as a stop
-            return reason
+            raise _Stopped(reason)
         if not output.whole:  # an archive cut between two files would unpack
             raise OSError("ssh ended, and its output did not")
         return status or 0, errors

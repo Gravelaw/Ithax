@@ -210,6 +210,17 @@ def _strict(member: tarfile.TarInfo, path: str) -> tarfile.TarInfo:
     return tarfile.data_filter(member, path)
 
 
+def _span_problem(member: tarfile.TarInfo, following: int) -> str | None:
+    """Why the size of ``member`` is refused, or ``None``: what it states is what the archive
+    holds between its header and the next one, at ``following``, and nothing for a folder.
+    An extended header can state another size in several ways (``size``,
+    ``GNU.sparse.realsize``), so the numbers are judged, not the keys (review of #721)."""
+    blocks = -(-member.size // tarfile.BLOCKSIZE)
+    if member.size < 0 or member.offset_data + blocks * tarfile.BLOCKSIZE != following:
+        return f"{member.name!r} states a size that is not its own in the archive"
+    return None
+
+
 def _for_every_member(block: bytes) -> bool:
     """Whether ``block`` is a global extended header, by its type and its checksum."""
     if len(block) != tarfile.BLOCKSIZE or block[156:157] != tarfile.XGLTYPE:
@@ -224,14 +235,17 @@ def _for_every_member(block: bytes) -> bool:
 class _HeaderReads(io.BufferedIOBase):
     """``file`` as ``tarfile`` reads it: until ``whole`` is set, at most ``MAX_HEADER_BYTES``
     are read, a read that would pass them is refused before it is made, and so is a header
-    that speaks for every member: ``tarfile`` copies it into each, and ``pack`` writes none."""
+    that speaks for every member: ``tarfile`` copies it into each, and ``pack`` writes none.
+    ``go_on`` is called before every read."""
 
-    def __init__(self, file: BinaryIO) -> None:
+    def __init__(self, file: BinaryIO, go_on: Callable[[], None]) -> None:
         self._file = file
+        self._go_on = go_on
         self._left = MAX_HEADER_BYTES
         self.whole = False
 
     def read(self, size: int | None = -1, /) -> bytes:
+        self._go_on()
         if not self.whole:
             if size is None or size < 0 or size > self._left:
                 raise tarfile.ReadError(f"its headers take more than {MAX_HEADER_BYTES} bytes")
@@ -248,21 +262,37 @@ class _HeaderReads(io.BufferedIOBase):
         return self._file.tell()
 
 
-def unpack(file: BinaryIO, folder: Path) -> None:
+def _no_stop() -> None:
+    """``unpack``'s ``go_on`` when nothing stops it."""
+
+
+def unpack(file: BinaryIO, folder: Path, go_on: Callable[[], None] = _no_stop) -> None:
     """Extracts the uncompressed tar archive ``file`` into ``folder``, every member through
     ``member_problem`` and ``tarfile``'s ``data`` filter. Every header is read first, within
-    ``MAX_HEADER_BYTES``, and nothing is written when one is refused. What is written is no
-    larger than the archive, whose own size the caller bounds. Raises when it cannot: a
-    hostile archive can make ``tarfile`` raise many kinds of exception (``_receive`` takes
-    them all)."""
-    reads = _HeaderReads(file)
+    ``MAX_HEADER_BYTES``, and nothing is written when one is refused. Each member's data is
+    its own (``_span_problem``), so what is written is no larger than the archive, whose own
+    size the caller bounds. ``go_on`` is called before every read and every member, and stops
+    the work by raising. Raises when it cannot: a hostile archive can make ``tarfile`` raise
+    many kinds of exception (``_receive`` takes them all)."""
+    reads = _HeaderReads(file, go_on)
+
+    def checked(member: tarfile.TarInfo, path: str) -> tarfile.TarInfo:
+        go_on()
+        return _strict(member, path)
+
     with tarfile.open(fileobj=reads, mode="r:") as archive:
+        end = 0
         for member in archive:  # bound: MAX_HEADER_BYTES
-            problem = member_problem(member)
+            end = archive.offset
+            problem = member_problem(member) or _span_problem(member, end)
             if problem is not None:
                 raise tarfile.FilterError(problem)
+        # ``tarfile`` takes a header it cannot read, after the first, as the archive's end.
+        reads.seek(end)
+        if reads.read(tarfile.BLOCKSIZE) != bytes(tarfile.BLOCKSIZE):
+            raise tarfile.ReadError("it does not end after its last member")
         reads.whole = True
-        archive.extractall(folder, filter=_strict)
+        archive.extractall(folder, filter=checked)
 
 
 def pack(members: Mapping[str, Path]) -> bytes:
