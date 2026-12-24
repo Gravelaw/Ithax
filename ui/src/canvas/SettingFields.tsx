@@ -29,6 +29,7 @@ import {
   components,
   DISTRIBUTIONS,
   isRequired,
+  parameters,
   paramOf,
   pointer,
   RATE_UNITS,
@@ -279,7 +280,7 @@ function ParameterLink({
   }, [boundText]);
   const on = draft?.on ?? bound !== null;
   const chosen = draft === null ? bound : draft.id;
-  const ids = Object.keys(ctx.model.parameters ?? {});
+  const ids = parameters(ctx.model).map(([id]) => id);
   return (
     <div className="param-link">
       <label className="tick">

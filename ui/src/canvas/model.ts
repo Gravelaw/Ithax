@@ -8,8 +8,10 @@ import type {
   ComponentType,
   Connection,
   Edit,
+  Experiment,
   Issue,
   Model,
+  Parameter,
   SettingDescription,
 } from "../api/types";
 import { own } from "./own";
@@ -36,12 +38,83 @@ export const BLOCK_WIDTH = 176;
 export const BLOCK_HEIGHT = 64;
 export const GRID = 8;
 
+/*
+ * The parts of a model, as the Canvas reads them. A file edited by hand can hold anything the
+ * schema refuses (E100) at any place, and the Canvas still opens to list its problems (issue
+ * 751), so every screen reads the parts here, where each is what its type says: an entry with
+ * no text to name it by is left out, and a field of the wrong kind reads as if it were absent.
+ */
+
+function isPlain(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Reads a list by `read`, which gives `null` for an entry to leave out. A list in order is
+ * given as it is; what is made of another is kept, so that a drawing sees the same objects. */
+function reader<T extends object>(read: (entry: unknown) => T | null): (list: unknown) => T[] {
+  const kept = new WeakMap<unknown[], T[]>();
+  return (list) => {
+    if (!Array.isArray(list)) return [];
+    const known = kept.get(list);
+    if (known !== undefined) return known;
+    const found = list.map(read);
+    const inOrder = found.every((entry, index) => entry === list[index]);
+    const parts = inOrder ? list : found.filter((entry) => entry !== null);
+    kept.set(list, parts);
+    return parts;
+  };
+}
+
+/** A component as it can be drawn, itself when all its fields are of their kinds; `null` when
+ * it has no id. A type that is not text is "unknown", which no engine has. */
+export function readComponent(entry: unknown): Component | null {
+  if (!isPlain(entry) || typeof entry.id !== "string") return null;
+  const { id, type, params, label, ui, ...rest } = entry;
+  const labelled = label === undefined || typeof label === "string";
+  const placed = ui === undefined || isPlain(ui);
+  if (typeof type === "string" && isPlain(params) && labelled && placed) {
+    return entry as unknown as Component;
+  }
+  return {
+    ...rest,
+    id,
+    type: typeof type === "string" ? type : "unknown",
+    params: isPlain(params) ? params : {},
+    ...(labelled && label !== undefined ? { label } : {}),
+    ...(isPlain(ui) ? { ui } : {}),
+  };
+}
+
+const readComponents = reader(readComponent);
+
+const readConnections = reader((entry) =>
+  isPlain(entry) && typeof entry.from === "string" && typeof entry.to === "string"
+    ? (entry as unknown as Connection)
+    : null,
+);
+
+const readExperiments = reader((entry) =>
+  isPlain(entry) && typeof entry.id === "string" ? (entry as Experiment) : null,
+);
+
 export function components(model: Model | null): Component[] {
-  return Array.isArray(model?.components) ? model.components : [];
+  return readComponents(model?.components);
 }
 
 export function connections(model: Model | null): Connection[] {
-  return Array.isArray(model?.connections) ? model.connections : [];
+  return readConnections(model?.connections);
+}
+
+/** The experiments that have an id; `/experiments/<n>` counts the model's own list. */
+export function experiments(model: Model | null): Experiment[] {
+  return readExperiments(model?.experiments);
+}
+
+/** The parameters that are objects, by id. */
+export function parameters(model: Model | null): [string, Parameter][] {
+  const map: unknown = model?.parameters;
+  if (!isPlain(map)) return [];
+  return Object.entries(map).filter((entry): entry is [string, Parameter] => isPlain(entry[1]));
 }
 
 /**
@@ -171,7 +244,8 @@ export function references(model: Model): Reference[] {
 export function issueComponent(issue: Issue, model: Model | null): string | null {
   const found = /^\/components\/(\d+)(\/|$)/.exec(issue.path);
   if (found) {
-    const component = components(model)[Number(found[1])];
+    // By the file's own list, which counts the entries the Canvas leaves out.
+    const component = readComponent(valueAt(model?.components, [Number(found[1])]));
     if (component) return component.id;
   }
   return issue.component;

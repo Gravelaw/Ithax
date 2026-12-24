@@ -8,7 +8,7 @@
 import { useId, useState } from "react";
 import type { Issue, Model, Parameter } from "../api/types";
 import { lock, useBusy } from "./busy";
-import { readNumber, shown } from "./model";
+import { parameters, readNumber, shown } from "./model";
 import { own } from "./own";
 import { CommitInput, type FieldActions, FieldIssues } from "./SettingFields";
 
@@ -237,14 +237,14 @@ export function Parameters({
   readOnly: boolean;
   actions: FieldActions;
 }) {
-  const parameters = Object.entries(model.parameters ?? {});
+  const rows = parameters(model);
   return (
     <section className="panel-section" aria-labelledby="parameters-heading">
       <h2 className="heading" id="parameters-heading">
         Parameters
       </h2>
-      {parameters.length === 0 ? <p className="muted">No parameters yet.</p> : null}
-      {parameters.map(([id, parameter]) => (
+      {rows.length === 0 ? <p className="muted">No parameters yet.</p> : null}
+      {rows.map(([id, parameter]) => (
         <ParameterRow
           key={id}
           id={id}

@@ -20,7 +20,7 @@
  */
 import type { Edit, Model } from "../api/types";
 import { identifier } from "./identifiers";
-import { components, paramOf, readNumber, settingEdit, valueAt } from "./model";
+import { components, experiments, paramOf, readNumber, settingEdit, valueAt } from "./model";
 import { hasOwn, own } from "./own";
 
 export type ParameterKind = "quantity" | "integer" | "number";
@@ -42,9 +42,7 @@ export interface TryPlan {
 /** The batch of "Try a change", from the model shown; `null` sends nothing. */
 export function tryChangeEdits(model: Model, plan: TryPlan): Edit[] | null {
   const component = components(model).find((item) => item.id === plan.component);
-  const experiment = (Array.isArray(model.experiments) ? model.experiments : []).find(
-    (item) => item.id === plan.experiment,
-  );
+  const experiment = experiments(model).find((item) => item.id === plan.experiment);
   if (component === undefined || experiment === undefined) return null;
   const current = valueAt(component.params, plan.segments);
   if (current === undefined) return null;
