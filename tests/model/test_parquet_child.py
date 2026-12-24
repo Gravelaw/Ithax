@@ -93,7 +93,9 @@ def test_a_child_that_cannot_start_is_e189(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(sys, "executable", "/nonexistent/python")
     with pytest.raises(UnreadableData) as caught:
         read_parquet_bounded(b"PAR1")
-    assert caught.value.message == FAILED
+    assert caught.value.message == (  # nothing of the file, which was not read (#699)
+        "The file was not read: Ithax could not start the process that reads it."
+    )
 
 
 @pytest.mark.parametrize(

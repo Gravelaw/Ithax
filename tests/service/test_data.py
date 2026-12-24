@@ -880,7 +880,11 @@ def test_a_reader_that_is_stopped_is_one_e189_and_the_service_goes_on(
         refusal(fitted, 400, "E189", "/file")
         assert "changed" not in fitted.text
         files = {"file": ("b.xlsx", out.getvalue())}
-        refusal(client.post(f"/v1/projects/{pid}/data", files=files), 400, "E189", "/file")
+        imported = client.post(f"/v1/projects/{pid}/data", files=files)
+        refusal(imported, 400, "E189", "/file")
+        for answer in (fitted, imported):  # the real cause, and not the file's (#699)
+            assert "could not start the process" in answer.text
+            assert "damaged" not in answer.text
     again = client.post(f"/v1/projects/{pid}/data/a.xlsx/fit", json={"column": "x"})
     assert again.status_code == 200
 
