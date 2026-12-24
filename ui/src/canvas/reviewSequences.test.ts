@@ -330,7 +330,9 @@ async function run(seed: number, { blocksToo, baselineToo, chains = false }: Run
       if (mark) {
         const accepting = choice < 0.74;
         log.push(`${accepting ? "accept" : "reject"} ${mark.key}`);
-        const was = structuredClone(session.getState());
+        // Only what (v) compares: the state also holds the component types, slow to copy.
+        const { model, baseline, revision, reviewNotice } = session.getState();
+        const was = structuredClone({ model, baseline, revision, reviewNotice });
         if (accepting) session.accept(mark.key);
         else await session.reject(mark.key);
         await vi.advanceTimersByTimeAsync(0);
@@ -429,8 +431,8 @@ async function run(seed: number, { blocksToo, baselineToo, chains = false }: Run
   }
 }
 
-/** The seeds of 1 to `SEQUENCES` whose run fails, with why. */
-async function failures(options: Run, seeds = SEEDS): Promise<string[]> {
+/** The `seeds` whose run fails, with why. */
+async function failures(options: Run, seeds: readonly number[]): Promise<string[]> {
   const found: string[] = [];
   for (const seed of seeds) {
     try {
@@ -462,18 +464,45 @@ const MAIN: Run = { blocksToo: false, baselineToo: false };
 const BASELINE: Run = { blocksToo: false, baselineToo: true };
 const BLOCKS: Run = { blocksToo: true, baselineToo: true };
 const CHAINS: Run = { blocksToo: true, baselineToo: true, chains: true };
-const RUNS = { main: MAIN, baseline: BASELINE, blocks: BLOCKS, chains: CHAINS } as const;
+/** What each run is and keeps, its sequences and their steps. */
+const RUNS = [
+  ["main", "(i), (ii) for the model, (iii), (iv) and (v)", MAIN, SEEDS, STEPS],
+  ["baseline", "(ii) for the baseline too", BASELINE, SEEDS, STEPS],
+  ["blocks", "all of them, with outside additions and removals of blocks", BLOCKS, SEEDS, STEPS],
+  ["chains", "all of them, with blocks that name each other", CHAINS, CHAIN_SEEDS, 2 * STEPS],
+] as const;
+
+/**
+ * Each run is split into tests of at most this many sequences, so each has the time limit to
+ * itself: the 606 of the chains run in one test took 3.2 s of its 5 s on an idle machine, and
+ * passed it on a busy one (issue 672).
+ */
+const PART = 50;
+const parts = (seeds: readonly number[]): (readonly number[])[] =>
+  Array.from({ length: Math.ceil(seeds.length / PART) }, (_, index) =>
+    seeds.slice(index * PART, (index + 1) * PART),
+  );
 
 describe("the review under random sequences (fifth review of pull request 505)", () => {
-  it.each([
-    ["main", "(i), (ii) for the model, (iii), (iv) and (v)", SEQUENCES, STEPS],
-    ["baseline", "(ii) for the baseline too", SEQUENCES, STEPS],
-    ["blocks", "all of them, with outside additions and removals of blocks", SEQUENCES, STEPS],
-    ["chains", "all of them, with blocks that name each other", CHAIN_SEEDS.length, 2 * STEPS],
-  ] as const)(
-    "%s: keeps %s over %i sequences of %i steps",
-    async (name, _what, _sequences, _steps) => {
-      expect(await failures(RUNS[name], name === "chains" ? CHAIN_SEEDS : SEEDS)).toEqual([]);
-    },
-  );
+  it("runs 150 sequences of each run and 606 of the chains, each once", () => {
+    const counts = RUNS.map(([name, _what, _options, seeds]) => {
+      expect(parts(seeds).flat()).toEqual(seeds);
+      return [name, new Set(seeds).size];
+    });
+    expect(counts).toEqual([
+      ["main", 150],
+      ["baseline", 150],
+      ["blocks", 150],
+      ["chains", 606],
+    ]);
+  });
+
+  describe.each(RUNS)("%s: keeps %s", (_name, _what, options, seeds, steps) => {
+    it.each(parts(seeds).map((part, index) => [index + 1, part.length, part] as const))(
+      `part %i: over %i sequences of ${steps} steps`,
+      async (_part, _sequences, part) => {
+        expect(await failures(options, part)).toEqual([]);
+      },
+    );
+  });
 });
