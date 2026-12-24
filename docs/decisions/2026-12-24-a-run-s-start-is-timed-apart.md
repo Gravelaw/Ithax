@@ -24,10 +24,19 @@ and an estimate for older runs that stays as it is.
   for two identical runs (spec 1 "Identical runs"), and the manifest already holds a run's times.
 - **Both ends, not only the start.** The time to collect the results and write the tables is not
   the replications' either; with the start alone it would still be multiplied.
-- **`at_once` is recorded with it.** The agent engine runs its replications one after another,
-  and its estimate was divided by the workers. An `at_once` of 1 over two runs or more is read
-  as such an engine. A run made with one worker reads the same, so if the service is then given
-  more workers, the first estimate is too long, until the next run.
+- **`at_once` is recorded with it:** how many replications can run at once where the run goes,
+  not how many did, so that a run of 2 on 32 cores also says how 96 would run there. It is `null`
+  for an engine that runs them one after another, as the agent and system dynamics engines do:
+  their estimate was divided by the workers. A 1 would not tell such an engine from one worker.
+- **The next run's rounds are counted where the last one went.** On the remote host they are
+  counted on the host's cores, which only `at_once` says; `GET /v1/system`'s workers are this
+  machine's, and counting the last run on one and the next on the other made the estimate for the
+  same count wrong by their ratio (review of PR #746). On this machine they are counted on the
+  workers now, so a change in them is followed at once.
+- **A run elsewhere gives no pace.** The run endpoints show `target` and `host`, and the screen
+  reads only runs made where the next one goes. After the target or the host changes it says "Run
+  once to see how long a run takes here." until a run there: the speed of a machine not yet
+  tried cannot be worked out from another's.
 - **Runs are counted in whole rounds.** Five runs on 4 workers take the time of two, not of
   1.25, as a replication is not divided. Without this the measured band from 5 runs to 100 was
   0.94 to 2.38, outside the issue's 0.5 to 2; with it, on the same recorded times, it is 0.86 to
@@ -38,7 +47,11 @@ and an estimate for older runs that stays as it is.
 
 ## Consequences
 
-- `/v1` gains an optional field; no field changes or goes.
+- `/v1` gains `replicating`, `target` and `host` on a run; no field changes or goes.
+- A host that is given other cores under the same SSH destination is estimated as it was, until
+  the next run there.
+- `tests/fixtures/run_estimates.json` was measured with `at_once` as the replications that did run
+  at once; its values were rewritten to this meaning (4, or `null`), its times and bands kept.
 - A third-party adapter gives the better estimate as soon as it reports 0.
 - The bands measured before and after are in the research note, and
   `ui/src/experiment/runEstimates.test.ts` holds the screen's functions to the later ones.

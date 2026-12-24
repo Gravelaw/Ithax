@@ -17,7 +17,7 @@ const START = Date.parse("2026-12-24T10:00:00Z");
 interface Times {
   seconds: Partial<Record<string, number[]>>;
   replicating: Partial<Record<string, number[]>>;
-  at_once: Partial<Record<string, number>>;
+  at_once: Partial<Record<string, number | null>>;
 }
 
 function at(seconds: number): string {
@@ -34,13 +34,13 @@ function estimated(times: Times, runs: string, index: number, batches: Batch[]):
     replicating: {
       started: at(seconds - replicating),
       ended: at(seconds),
-      at_once: times.at_once[runs] ?? 0,
+      at_once: times.at_once[runs] ?? null,
     },
   });
   const summary = { ...lineSummary(), ...TIMING, replications: Number(runs) };
   const pace = paceOf(run, summary, recorded.workers, TIMING);
   if (pace === null || pace.start === null) throw new Error("the recorded run gives no pace");
-  return estimateSeconds(pace, batches, recorded.workers);
+  return estimateSeconds(pace, batches);
 }
 
 function band(ratios: number[]): [number, number] {

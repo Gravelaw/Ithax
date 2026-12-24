@@ -837,13 +837,13 @@ GET_RUN_STATUS = ToolSpec(
     name="get_run_status",
     summary=(
         "Read a run's state and progress (GET /v1/runs/{run_id}). Returns {run_id, "
-        "project_id, experiment_id, engine, state, fraction, message, created, started, "
-        "ended, replicating, error, chain}: engine is {name, version} of the engine that ran "
-        "('chain' "
-        "for a chain run, whose chain lists its members in order, each {id, experiment_id, "
-        "run_id, reused}, each member an ordinary run; chain is null for any other run); "
+        "project_id, experiment_id, engine, target, host, state, fraction, message, created, "
+        "started, ended, replicating, error, chain}: engine is {name, version} of the engine "
+        "that ran ('chain' for a chain run, whose chain lists its members in order, each {id, "
+        "experiment_id, run_id, reused}, each member an ordinary run; chain is null for any "
+        "other run); target is local or remote, and host the machine that ran it; "
         "replicating is {started, ended, at_once}, when the first replication started, when the "
-        "last ended and how many run at once, or null; state is "
+        "last ended and how many can run at once (null: one after another), or null; state is "
         "queued, running, done, failed or cancelled; fraction goes from 0 to 1; error is "
         "null unless the run failed, and then an issue with its code (E190 "
         "the engine failed, E191 the service restarted, E192 the run exceeded its time or "
@@ -855,8 +855,8 @@ GET_RUN_STATUS = ToolSpec(
     example_arguments={"run_id": _EXAMPLE_RID},
     example_result=(
         f'{{"run_id": "{_EXAMPLE_RID}", "project_id": "{_EXAMPLE_PID}", "experiment_id": '
-        '"base", "engine": {"name": "simpy", "version": "4.1.2"}, "state": "running", '
-        '"fraction": 0.4, "message": "", "created": '
+        '"base", "engine": {"name": "simpy", "version": "4.1.2"}, "target": "local", '
+        '"host": "workshop", "state": "running", "fraction": 0.4, "message": "", "created": '
         '"2026-11-08T09:30:12.418Z", "started": "2026-11-08T09:30:12.420Z", "ended": null, '
         '"replicating": {"started": "2026-11-08T09:30:13.902Z", "ended": null, "at_once": 4}, '
         '"error": null, "chain": null}'

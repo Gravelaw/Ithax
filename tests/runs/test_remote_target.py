@@ -208,9 +208,9 @@ def test_the_hosts_cores_are_the_runs_workers() -> None:
 
 
 def test_a_remote_run_records_how_many_replications_the_host_runs_at_once(tmp_path: Path) -> None:
-    """#739: the host's cores, not this machine's workers."""
+    """#739: the host's cores, not this machine's workers, nor the fewer runs asked for."""
     remote_run = remote_target(tmp_path, DummyAdapter()).create(
-        remote_document(replications=1000), "base"
+        remote_document(replications=2), "base"
     )
     assert isinstance(remote_run, RemoteRun)
     remote_run._workers = 7

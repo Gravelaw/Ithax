@@ -35,7 +35,9 @@ def test_the_estimate_against_hand_worked_cases() -> None:
     # Two runs, both at once though 4 could: 40 s each.
     assert run_estimates.estimate(Timed(60, 40, 2, 4), 1, 8, 4) == 100
     # An engine that runs one at a time, whatever the workers.
-    assert run_estimates.estimate(Timed(60, 40, 30, 1), 1, 60, 4) == pytest.approx(100)
+    assert run_estimates.estimate(Timed(60, 40, 30, None), 1, 60, 4) == pytest.approx(100)
+    # A run made with one worker, now with four: 40 runs of 1 s in 10 rounds.
+    assert run_estimates.estimate(Timed(60, 40, 40, 1), 1, 40, 4) == 30
 
 
 def test_a_run_is_never_compared_with_itself() -> None:

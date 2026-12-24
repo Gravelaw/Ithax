@@ -18,7 +18,9 @@ import {
   isSearchSummary,
   MANY_SCENARIOS,
   PACE_LOOKBACK,
+  type Place,
   paceOf,
+  placeOf,
   planText,
   type Qualifier,
   type RunPace,
@@ -34,7 +36,7 @@ import {
 
 interface Pace {
   workers: number | null;
-  /** The last finished run's pace here, or `null` with none to read. */
+  /** The pace of the last finished run where the next one goes, or `null` with none to read. */
   last: RunPace | null;
   /** Whether that run was taken at another run length or warm-up than the experiment's. */
   changed: boolean;
@@ -43,17 +45,19 @@ interface Pace {
 const NO_PACE: Pace = { workers: null, last: null, changed: false };
 
 /**
- * The workers and the pace for `experimentId`: the last finished run of it that was not a
- * search, read again when the experiment shown or its length or warm-up changes.
+ * The workers and the pace for `experimentId`: the last finished run of it at `place` that was
+ * not a search, read again when the experiment shown, its length or warm-up or the place changes.
  */
 function usePace(
   client: ApiClient,
   projectId: string | null,
   experimentId: string,
   timing: Timing,
+  place: Place,
 ): Pace {
   const [pace, setPace] = useState<Pace>(NO_PACE);
   const { length, warmup } = timing;
+  const { target, host } = place;
   useEffect(() => {
     let open = true;
     setPace(NO_PACE);
@@ -62,7 +66,8 @@ function usePace(
       const workers = system.kind === "ok" ? system.data.workers : null;
       if (projectId === null) return { ...NO_PACE, workers };
       const runs = await client.listRuns(projectId);
-      const finished = runs.kind === "ok" ? finishedNewestFirst(runs.data, experimentId) : [];
+      const finished =
+        runs.kind === "ok" ? finishedNewestFirst(runs.data, experimentId, { target, host }) : [];
       for (const run of finished.slice(0, PACE_LOOKBACK)) {
         const summary = await client.getSummary(run.run_id);
         if (!open || summary.kind !== "ok") return { ...NO_PACE, workers };
@@ -79,7 +84,7 @@ function usePace(
     return () => {
       open = false;
     };
-  }, [client, projectId, experimentId, length, warmup]);
+  }, [client, projectId, experimentId, length, warmup, target, host]);
   return pace;
 }
 
@@ -118,11 +123,11 @@ export function RunCount({
     projectId,
     experiment.id,
     timingOf(experiment),
+    placeOf(model, settings),
   );
   const count = runCountOf(model, experiment);
   const plan = searchPlanOf(model, experiment);
-  const estimate =
-    last === null ? null : estimateSeconds(last, batchesOf(count, plan), workers ?? 1);
+  const estimate = last === null ? null : estimateSeconds(last, batchesOf(count, plan));
   const limit = settings.run_time_limit_s;
   const hint = suggestsSearch(count, plan !== null, estimate, limit);
   return (

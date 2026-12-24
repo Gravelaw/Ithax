@@ -192,11 +192,17 @@ def _replicating(value: object) -> dict[str, Any] | None:
     or for a record changed outside the product."""
     if not isinstance(value, dict):
         return None
-    started, ended = value.get("started"), value.get("ended")
-    at_once = whole_in(value.get("at_once"), 1, MAX_WHOLE)
+    started, ended, at_once = value.get("started"), value.get("ended"), value.get("at_once", 0)
     if not isinstance(started, str) or not (ended is None or isinstance(ended, str)):
         return None
-    return None if at_once is None else {"started": started, "ended": ended, "at_once": at_once}
+    if at_once is not None and whole_in(at_once, 1, MAX_WHOLE) is None:
+        return None
+    return {"started": started, "ended": ended, "at_once": at_once}
+
+
+def _text(value: object) -> str | None:
+    """A text field of the manifest, ``None`` for a record changed outside the product."""
+    return value if isinstance(value, str) else None
 
 
 def _chain(value: object) -> dict[str, Any] | None:
@@ -634,6 +640,8 @@ class RunService:
             "project_id": manifest.get("project_id"),
             "experiment_id": manifest.get("experiment_id"),
             "engine": _engine(manifest.get("engine")),
+            "target": _text(manifest.get("target")),
+            "host": _text(manifest.get("host")),
             "state": manifest["state"],
             "fraction": manifest.get("fraction"),
             "message": "",

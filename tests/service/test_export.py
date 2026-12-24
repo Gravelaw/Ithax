@@ -319,7 +319,8 @@ def test_the_engine_is_shown_only_in_its_declared_shape(value: object, shown: ob
         ({"at_once": 0}, False),
         ({"at_once": 1.5}, False),
         ({"at_once": True}, False),
-        ({"at_once": None}, False),
+        ({"at_once": "4"}, False),
+        ({"at_once": None}, True),
     ],
 )
 def test_the_replications_times_are_shown_only_in_their_declared_shape(
@@ -330,6 +331,6 @@ def test_the_replications_times_are_shown_only_in_their_declared_shape(
     assert _replicating({**record, "other": 1}) == (record if shown else None)
 
 
-@pytest.mark.parametrize("value", [None, [], "2026", {}])
+@pytest.mark.parametrize("value", [None, [], "2026", {}, {"started": "2026", "ended": None}])
 def test_a_run_without_the_replications_times_shows_none(value: object) -> None:
     assert _replicating(value) is None

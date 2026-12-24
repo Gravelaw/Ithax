@@ -99,11 +99,12 @@ The Experiment screen shows, for the experiment chosen, before a run:
     differ must be named by a caveat.
 - **An estimate, from this project's own pace, as Simio's textbook argues.**
   - It comes from the last finished run of the same experiment that was not a search (its
-    summary has neither `search` nor `searches`), among its 10 newest, run at the same
-    length and warm-up, which its summary records.
+    summary has neither `search` nor `searches`), among its 10 newest where the
+    next one goes (the same target and, for `remote`, the same host), run at the same length and
+    warm-up, which its summary records.
   - Since #739 that run's manifest says when its replications ran, so its start and end are
     taken once, and only the time of a replication is scaled, by the rounds the runs asked
-    for take on the workers; a search takes a start for each candidate (spec 3 "Experiment").
+    for take on the workers, or on the remote host's cores; a search takes a start for each candidate (spec 3 "Experiment").
     A run from before gives its duration × min(workers, its runs) ÷ its runs (its scenarios ×
     replications, read from its summary), × the runs ÷ min(workers, the runs).
   - It is said "About 4 min, at the pace of the last run", "for the planned runs" for a

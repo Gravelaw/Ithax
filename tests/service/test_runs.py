@@ -393,6 +393,8 @@ def test_the_runs_of_a_project_are_listed_in_the_order_accepted(client: TestClie
             "project_id",
             "experiment_id",
             "engine",
+            "target",
+            "host",
             "state",
             "fraction",
             "message",

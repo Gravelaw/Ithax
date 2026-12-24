@@ -168,11 +168,11 @@ def test_a_run_writes_the_full_run_folder(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("adapter", "workers", "at_once"),
-    [(TimedAdapter(), 1, 1), (TimedAdapter(), 4, 2), (SerialAdapter(), 4, 1)],
+    [(TimedAdapter(), 1, 1), (TimedAdapter(), 4, 4), (SerialAdapter(), 4, None)],
     ids=["one worker", "more workers than runs", "a serial engine"],
 )
 def test_the_manifest_says_when_the_replications_ran_and_how_many_at_once(
-    tmp_path: Path, adapter: DummyAdapter, workers: int, at_once: int
+    tmp_path: Path, adapter: DummyAdapter, workers: int, at_once: int | None
 ) -> None:
     """#739: from the engine's report of 0 to its report of 1."""
     run = target(tmp_path, adapter, workers=workers).create(file_bytes(coffee_shop()), "base")

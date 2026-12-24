@@ -59,20 +59,19 @@ WORKERS = 4
 @dataclass(frozen=True)
 class Timed:
     """One finished run: its seconds, those from its first replication's start to the last
-    one's end, its runs and how many ran at once."""
+    one's end, its runs and how many could run at once (``None``: one after another)."""
 
     seconds: float
     replicating: float
     runs: int
-    at_once: int
+    at_once: int | None
 
 
 def estimate(last: Timed, starts: int, asked: int, workers: int) -> float:
     """``paceOf`` then ``estimateSeconds`` of ``runCount.ts``: the time of ``starts`` batches of
-    ``asked`` runs, from the run ``last``."""
-    per_run = last.replicating / math.ceil(last.runs / last.at_once)
-    serial = last.at_once == 1 and last.runs > 1
-    rounds = math.ceil(asked / (1 if serial else workers))
+    ``asked`` runs on this machine, from the run ``last`` here."""
+    per_run = last.replicating / math.ceil(last.runs / (last.at_once or 1))
+    rounds = math.ceil(asked / (1 if last.at_once is None else workers))
     return starts * (last.seconds - last.replicating + per_run * rounds)
 
 

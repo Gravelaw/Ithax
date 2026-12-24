@@ -8,6 +8,7 @@ $.engine.version string
 $.error null
 $.experiment_id string
 $.fraction number
+$.host string
 $.message string
 $.project_id string
 $.replicating object
@@ -17,3 +18,4 @@ $.replicating.started string
 $.run_id string
 $.started string
 $.state string
+$.target string
