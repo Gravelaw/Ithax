@@ -16,7 +16,13 @@ from properties.documents import KINDS, MAY_LACK, DocumentKind, as_json
 from properties.hostile_files import Packing
 from properties.last_input import keep
 from properties.profiles import examples
-from properties.strategies import JSON_VALUES, all_paths, each_single_change, with_changes
+from properties.strategies import (
+    JSON_VALUES,
+    all_paths,
+    each_change_beside_an_empty_list,
+    each_single_change,
+    with_changes,
+)
 
 NAMES = sorted(KINDS)
 
@@ -135,6 +141,22 @@ def test_no_single_change_makes_a_reader_raise(name: str) -> None:
     kind = KINDS[name]
     for document in _json_documents(kind.valid()):
         for change, changed in each_single_change(document):
+            raw = as_json(changed)
+            keep(raw)
+            try:
+                assert kind.read(raw) in (True, False)
+            except Exception as error:
+                error.add_note(f"{name}: {change}")
+                raise
+
+
+@pytest.mark.parametrize("name", ["agent model", "indexed model"])
+def test_no_change_beside_an_empty_list_makes_the_loader_raise(name: str) -> None:
+    """The kinds whose messages list what the file itself lists: a population's states, a
+    set's members (#495, #500, #742). Two changes at once are too many for every kind."""
+    kind = KINDS[name]
+    for document in _json_documents(kind.valid()):
+        for change, changed in each_change_beside_an_empty_list(document):
             raw = as_json(changed)
             keep(raw)
             try:

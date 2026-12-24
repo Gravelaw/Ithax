@@ -192,6 +192,9 @@ def test_authors_are_names_without_addresses() -> None:
     )
     assert named(Author_email="only@mail.org", Maintainer_email="Pallets <c@p.com>") == "Pallets"
     assert named(Author_email="only@mail.org") == NOT_GIVEN
+    # Nested deeper than Python's reader of addresses can go (#743).
+    for nested in ("(" * 1500 + ")" * 1500, "a:" * 1500):
+        assert named(Author_email=nested, Maintainer_email="Pallets <c@p.com>") == "Pallets"
     assert named() == NOT_GIVEN
 
 
@@ -289,6 +292,59 @@ def test_what_is_read_once_is_the_distribution_s_own() -> None:
         assert once.read_text("RECORD") == own.read_text("RECORD")
         assert once.locate_file("x") == own.locate_file("x")
     assert _installed("") is None
+
+
+def _install(site: Path, name: str, **files: bytes | None) -> None:
+    """A package ``name`` in ``site`` with these files of its ``.dist-info``."""
+    folder = site / f"{name}-1.0.dist-info"
+    folder.mkdir()
+    for file, content in files.items():
+        if content is not None:
+            (folder / file).write_bytes(content)
+
+
+@pytest.mark.parametrize(
+    ("content", "row"),
+    [
+        (None, ("broken-one", NOT_GIVEN, NOT_GIVEN)),
+        (b"", ("broken-one", NOT_GIVEN, NOT_GIVEN)),
+        (b"Version: 1.0\nAuthor: Ann\n", ("broken-one", "1.0", "Ann")),
+        (b"Name: Broken.One\nAuthor: Ann\n", ("Broken.One", NOT_GIVEN, "Ann")),
+        (b"Name: Broken.One\nVersion: 1.0\nAuthor: Ren\xe9\n", ("Broken.One", "1.0", "Ren\ufffd")),
+    ],
+)
+def test_a_package_with_broken_metadata_is_listed_with_what_it_has(
+    content: bytes | None,
+    row: tuple[str, str, str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#743: a package without a name, or with metadata that is not UTF-8, made the whole
+    listing raise."""
+    _install(tmp_path, "broken_one", METADATA=content)
+    monkeypatch.syspath_prepend(tmp_path)
+    record = {"distributions": {"Broken-One": {"licence": "MIT"}}}
+    body = listing(SimpleNamespace(adapters={}), record)  # type: ignore[arg-type]
+    (found,) = [item for item in body["packages"] if normalise(item["name"]) == "broken-one"]
+    assert (found["name"], found["version"], found["authors"]) == row
+    assert found["licence"] == "MIT"
+    assert {item["name"] for item in body["packages"]} >= {"numpy", "simpy"}
+
+
+@pytest.mark.parametrize("record", [b"\xff,,\n", b"x-1.0.dist-info/LICENSE,,many\n"])
+def test_a_record_of_files_that_cannot_be_read_names_no_author(
+    record: bytes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _install(tmp_path, "broken_two", METADATA=b"Name: broken_two\n", RECORD=record)
+    monkeypatch.syspath_prepend(tmp_path)
+    found = _installed("broken_two")
+    assert found is not None and authors(found) == NOT_GIVEN
+
+
+def test_a_requirement_whose_marker_cannot_be_judged_is_passed_over() -> None:
+    requires = ["numpy; python_version ~= 'x'", "simpy"]
+    found = _requirements(_Metadata({}, requires=requires), frozenset())  # type: ignore[arg-type]
+    assert [name for name, _ in found] == ["simpy"]
 
 
 def test_a_licence_list_of_any_shape_is_answered(config: ServiceConfig, tmp_path: Path) -> None:
