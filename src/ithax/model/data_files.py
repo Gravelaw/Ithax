@@ -167,7 +167,8 @@ class FailedReader(UnreadableData):
 
 class StoppedReader(UnreadableData):
     """The process that read the file gave no table and no refusal of its content: it was
-    stopped at its time or memory limit, ended by a signal, or did not answer as agreed."""
+    stopped at its time or memory limit, ended by a signal, did not answer as agreed, or
+    could not start."""
 
 
 class BusyReader(UnreadableData):
@@ -368,6 +369,11 @@ def read_bounded(
         if failed.reason == "busy":
             raise _busy(format, failed) from None
         _log.info("The %s reader gave no answer (%s): %s", format, failed.reason, failed.details)
+        if failed.reason == "start":  # nothing was read, so nothing is said of the file (#699)
+            raise StoppedReader(
+                "The file was not read: Ithax could not start the process that reads it.",
+                "Close other programs and try again; if that does not help, restart Ithax.",
+            ) from None
         if failed.reason == "time":
             raise StoppedReader(
                 f"The file took more than {seconds:g} s to read.",
