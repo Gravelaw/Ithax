@@ -775,6 +775,8 @@ def test_a_change_at_any_place_changes_the_count_by_that_of_its_part(data: st.Da
     batch = Batch(model, problems)
     for _ in range(data.draw(st.integers(1, 6))):
         places = [at for at in _placed(model) if at and at[0] not in ("format_version", "domain")]
+        if not places:
+            return  # the steps before took out every key there was to change
         *above, key = data.draw(st.sampled_from(places))
         holder: Any = model
         for step in above:
