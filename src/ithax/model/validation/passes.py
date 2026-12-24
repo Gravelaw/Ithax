@@ -60,12 +60,13 @@ _NO_PROGRAM = "it reads an optimization model's program (spec 2), which a steppe
 
 @dataclass(frozen=True)
 class Pass:
-    """One group of checks: its function's name, how to run it, and ``APPLIED`` or the
-    reason a stepped model does not run it."""
+    """One group of checks: its function's name, how to run it, ``APPLIED`` or the reason a
+    stepped model does not run it, and whether it reads the project's data index."""
 
     name: str
     check: Callable[[Model, DataIndex], list[Issue]]
     stepped: str
+    reads_data: bool = False
 
 
 def _row(check: Callable[[Model], list[Issue]], stepped: str) -> Pass:
@@ -86,7 +87,7 @@ PASSES: tuple[Pass, ...] = (
     _row(agent_issues, APPLIED),
     _row(range_issues, APPLIED),
     _row(distribution_issues, _NO_DISTRIBUTIONS),
-    Pass("data_issues", data_issues, _NO_DISTRIBUTIONS + " ('empirical' 'data')"),
+    Pass("data_issues", data_issues, _NO_DISTRIBUTIONS + " ('empirical' 'data')", reads_data=True),
     _row(experiment_issues, APPLIED),
     _row(metric_issues, APPLIED),
     _row(program_issues, _NO_PROGRAM),

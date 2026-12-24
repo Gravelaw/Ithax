@@ -23,14 +23,17 @@ starts in (the home folder).
   ``engine/``, gives the worker ``S`` seconds (default 5, the cancel grace) and then kills
   it. Every numeric option is checked (``NUMBER_OPTIONS``) before anything is received. The
   worker's group is ended whenever the worker
-  ends, so nothing an engine started outlives the run.
+  ends, so nothing an engine started outlives the run. Unless the worker finished (status 0),
+  nobody fetches its results, so ``run`` removes the ``<folder>`` it made (#666).
 - ``send <folder>``: writes ``<folder>/engine/`` to standard output as a tar archive whose
   members are under ``engine/``, then removes ``<folder>``.
-- ``remove <folder>``: removes ``<folder>`` and everything in it, if it exists.
+- ``remove <folder>``: removes ``<folder>`` and everything in it, if it exists; status 1 when
+  something of it stays.
 
 Archives are extracted with ``tarfile``'s ``data`` filter, which refuses absolute paths,
 ``..``, links that leave the folder and device files. Exit statuses: the worker's own for
-``run`` (``EXIT_USAGE``, 2, when the archive or the folder cannot be used), 0 for the other
+``run`` (``EXIT_USAGE``, 2, when the archive or the folder cannot be used, and then nothing
+of the run is left there), 0 for the other
 commands, and 2 when their arguments or folders cannot be used.
 """
 
@@ -42,7 +45,6 @@ import functools
 import io
 import os
 import re
-import shutil
 import signal
 import subprocess
 import sys
@@ -57,8 +59,9 @@ from typing import Any, BinaryIO, TextIO
 import ithax
 from ithax.engines.adapter import EngineAdapter
 from ithax.engines.registry import installed_adapters
+from ithax.files import remove_tree
 from ithax.runs.groups import end_group
-from ithax.runs.worker import CANCEL_FILE, EXIT_USAGE
+from ithax.runs.worker import CANCEL_FILE, EXIT_DONE, EXIT_ERROR, EXIT_USAGE
 from ithax.strict_json import json_text, real_in, whole_in
 
 __all__ = [
@@ -68,6 +71,8 @@ __all__ = [
     "KILL_WAIT_S",
     "LEASE_S",
     "MAX_DEADLINE_S",
+    "MAX_HEADER_BYTES",
+    "MAX_MEMBER_DEPTH",
     "NUMBER_OPTIONS",
     "STOP_SIGNALS",
     "check_line",
@@ -82,6 +87,14 @@ __all__ = [
 
 #: The largest archive ``run`` accepts: 4 GiB.
 ARCHIVE_LIMIT = 2**32
+#: The most of an archive that may be headers: names, sizes and extended headers, which
+#: ``tarfile`` holds in memory while the files' contents go to disk (#561). A member takes at
+#: least 512 bytes, so it also bounds how many there are: 10,922 as ``pack`` writes them.
+MAX_HEADER_BYTES = 16 * 2**20
+#: The most names in a member's path, ``engine`` and its own included: ``shutil`` and ``tarfile``
+#: walk what was unpacked by calling themselves once a level (review of #721). The product's
+#: engines write at most a few.
+MAX_MEMBER_DEPTH = 32
 #: How long a cancelled worker may take to stop before its group is ended (spec 1's
 #: cancel grace).
 CANCEL_GRACE_S = 5.0
@@ -183,15 +196,20 @@ def read_archive(stream: BinaryIO) -> bytes:
 def member_problem(member: tarfile.TarInfo) -> str | None:
     """Why a member of a run's archive is refused, or ``None``: only files and folders,
     under a relative name of printable text that names no ``..`` and decodes from UTF-8
-    (the review of #453). Stricter than ``tarfile``'s ``data`` filter, which would rewrite
-    an absolute name into the folder and take links, so nothing is ever rewritten."""
+    (the review of #453), of at most ``MAX_MEMBER_DEPTH`` names. Stricter than ``tarfile``'s
+    ``data`` filter, which would rewrite an absolute name into the folder and take links, so
+    nothing is ever rewritten."""
     name = member.name
     if not (member.isfile() or member.isdir()):
         return f"{name!r} is neither a file nor a folder"
+    if member.issparse():  # it can state any size, whatever the archive's own (#561)
+        return f"{name!r} is a sparse file"
     if not name or name.startswith("/") or ".." in name.split("/"):
         return f"{name!r} is not a plain relative name"
     if not name.isprintable() or any("\udc80" <= char <= "\udcff" for char in name):
         return f"{name!r} is not printable UTF-8 text"
+    if name.count("/") >= MAX_MEMBER_DEPTH:
+        return f"{name!r} is nested deeper than {MAX_MEMBER_DEPTH} names"
     return None
 
 
@@ -203,13 +221,89 @@ def _strict(member: tarfile.TarInfo, path: str) -> tarfile.TarInfo:
     return tarfile.data_filter(member, path)
 
 
-def unpack(data: bytes, folder: Path) -> None:
-    """Extracts the tar archive ``data`` into ``folder``, every member through
-    ``member_problem`` and ``tarfile``'s ``data`` filter. Raises when it cannot: a hostile
-    archive can make ``tarfile`` raise many kinds of exception (``_receive`` takes them
-    all)."""
-    with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as archive:
-        archive.extractall(folder, filter=_strict)
+def _span_problem(member: tarfile.TarInfo, following: int) -> str | None:
+    """Why the size of ``member`` is refused, or ``None``: what it states is what the archive
+    holds between its header and the next one, at ``following``, and nothing for a folder.
+    An extended header can state another size in several ways (``size``,
+    ``GNU.sparse.realsize``), so the numbers are judged, not the keys (review of #721)."""
+    blocks = -(-member.size // tarfile.BLOCKSIZE)
+    if member.size < 0 or member.offset_data + blocks * tarfile.BLOCKSIZE != following:
+        return f"{member.name!r} states a size that is not its own in the archive"
+    return None
+
+
+def _for_every_member(block: bytes) -> bool:
+    """Whether ``block`` is a global extended header, by its type and its checksum."""
+    if len(block) != tarfile.BLOCKSIZE or block[156:157] != tarfile.XGLTYPE:
+        return False
+    try:
+        tarfile.TarInfo.frombuf(block, "utf-8", "surrogateescape")
+    except tarfile.HeaderError:  # text of a longer header that only looks like one
+        return False
+    return True
+
+
+class _HeaderReads(io.BufferedIOBase):
+    """``file`` as ``tarfile`` reads it: until ``whole`` is set, at most ``MAX_HEADER_BYTES``
+    are read, a read that would pass them is refused before it is made, and so is a header
+    that speaks for every member: ``tarfile`` copies it into each, and ``pack`` writes none.
+    ``go_on`` is called before every read."""
+
+    def __init__(self, file: BinaryIO, go_on: Callable[[], None]) -> None:
+        self._file = file
+        self._go_on = go_on
+        self._left = MAX_HEADER_BYTES
+        self.whole = False
+
+    def read(self, size: int | None = -1, /) -> bytes:
+        self._go_on()
+        if not self.whole:
+            if size is None or size < 0 or size > self._left:
+                raise tarfile.ReadError(f"its headers take more than {MAX_HEADER_BYTES} bytes")
+            self._left -= size
+        data = self._file.read(-1 if size is None else size)
+        if not self.whole and _for_every_member(data):
+            raise tarfile.ReadError("it has a header for every member")
+        return data
+
+    def seek(self, offset: int, whence: int = io.SEEK_SET, /) -> int:
+        return self._file.seek(offset, whence)
+
+    def tell(self) -> int:
+        return self._file.tell()
+
+
+def _no_stop() -> None:
+    """``unpack``'s ``go_on`` when nothing stops it."""
+
+
+def unpack(file: BinaryIO, folder: Path, go_on: Callable[[], None] = _no_stop) -> None:
+    """Extracts the uncompressed tar archive ``file`` into ``folder``, every member through
+    ``member_problem`` and ``tarfile``'s ``data`` filter. Every header is read first, within
+    ``MAX_HEADER_BYTES``, and nothing is written when one is refused. Each member's data is
+    its own (``_span_problem``), so what is written is no larger than the archive, whose own
+    size the caller bounds. ``go_on`` is called before every read and every member, and stops
+    the work by raising. Raises when it cannot: a hostile archive can make ``tarfile`` raise
+    many kinds of exception (``_receive`` takes them all)."""
+    reads = _HeaderReads(file, go_on)
+
+    def checked(member: tarfile.TarInfo, path: str) -> tarfile.TarInfo:
+        go_on()
+        return _strict(member, path)
+
+    with tarfile.open(fileobj=reads, mode="r:") as archive:
+        end = 0
+        for member in archive:  # bound: MAX_HEADER_BYTES
+            end = archive.offset
+            problem = member_problem(member) or _span_problem(member, end)
+            if problem is not None:
+                raise tarfile.FilterError(problem)
+        # ``tarfile`` takes a header it cannot read, after the first, as the archive's end.
+        reads.seek(end)
+        if reads.read(tarfile.BLOCKSIZE) != bytes(tarfile.BLOCKSIZE):
+            raise tarfile.ReadError("it does not end after its last member")
+        reads.whole = True
+        archive.extractall(folder, filter=checked)
 
 
 def pack(members: Mapping[str, Path]) -> bytes:
@@ -334,8 +428,8 @@ def run_worker(
     stop = _Stop(lease_s, deadline_s)
     with stop.on_signals():
         worker = _start_worker(engine, workers)
-        stop.watch(stream)
-        try:
+        try:  # nothing between: whatever fails from here on ends the worker (#698)
+            stop.watch(stream)
             while worker.poll() is None:  # bound: the worker's end; a stop ends it
                 if stop.event.wait(POLL_S) or stop.due():
                     log(f"stopping the worker: {stop.reason}")
@@ -344,6 +438,7 @@ def run_worker(
             return _status(worker.returncode)
         finally:
             end_group(worker.pid, KILL_WAIT_S, KILL_WAIT_S, log)
+            worker.poll()  # reaps one that ``end_group`` ended
 
 
 def _cancel(worker: subprocess.Popen[bytes], engine: Path, grace_s: float) -> None:
@@ -387,7 +482,7 @@ def _receive(stdin: BinaryIO, folder: Path) -> str | None:
         data = read_archive(stdin)
         folder.mkdir(parents=True)
         made = True
-        unpack(data, folder)
+        unpack(io.BytesIO(data), folder)
         problem = layout_problem(folder)
     # Broad on purpose (the review of #453): the archive is hostile input, and tarfile
     # raises ValueError, KeyError, OSError, EOFError, UnicodeError and its own errors for
@@ -395,8 +490,9 @@ def _receive(stdin: BinaryIO, folder: Path) -> str | None:
     except Exception as refused:
         problem = f"{type(refused).__name__}: {refused}"
     finally:
-        if made and problem is not None:
-            shutil.rmtree(folder, ignore_errors=True)
+        left = made and problem is not None and not remove_tree(folder)
+    if left:  # not status 2, which says that nothing of the run is here
+        raise OSError(f"{folder} could not be removed, after: {problem}")
     return problem
 
 
@@ -417,7 +513,15 @@ def _run(arguments: argparse.Namespace, stdin: BinaryIO, err: TextIO) -> int:
         return EXIT_USAGE
     log = functools.partial(print, file=err, flush=True)
     engine = folder / "engine"
-    return run_worker(engine, int(workers), grace, stdin, log, lease, deadline)
+    status = EXIT_ERROR
+    try:
+        status = run_worker(engine, int(workers), grace, stdin, log, lease, deadline)
+    finally:
+        # Nobody fetches the results of a run that did not finish, and the service may be gone.
+        if status != EXIT_DONE and not remove_tree(folder):
+            status = EXIT_ERROR if status == EXIT_USAGE else status  # 2: nothing is left here
+            log(f"{folder} could not be removed")
+    return status
 
 
 def _send(arguments: argparse.Namespace, stdout: BinaryIO, err: TextIO) -> int:
@@ -427,13 +531,17 @@ def _send(arguments: argparse.Namespace, stdout: BinaryIO, err: TextIO) -> int:
         return EXIT_USAGE
     stdout.write(pack({"engine": folder / "engine"}))
     stdout.flush()
-    shutil.rmtree(folder)
+    if not remove_tree(folder):  # the service then asks for its removal
+        raise OSError(f"{folder} could not be removed")
     return 0
 
 
-def _remove(arguments: argparse.Namespace) -> int:
-    shutil.rmtree(_host_folder(arguments.folder), ignore_errors=True)
-    return 0
+def _remove(arguments: argparse.Namespace, err: TextIO) -> int:
+    folder = _host_folder(arguments.folder)
+    if remove_tree(folder):
+        return 0
+    print(f"{folder} could not be removed", file=err)
+    return EXIT_ERROR
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -475,7 +583,7 @@ def main(
         return _run(arguments, into, err)
     if arguments.command == "send":
         return _send(arguments, out, err)
-    return _remove(arguments)
+    return _remove(arguments, err)
 
 
 if __name__ == "__main__":

@@ -110,7 +110,7 @@
       "note": "LICENSE in .dist-info (#401)"
     },
     "annotated-doc": {
-      "version": "0.0.5",
+      "version": "0.0.6",
       "licence": "MIT"
     },
     "annotated-types": {
@@ -181,7 +181,7 @@
       "note": "PyPI metadata License: 'MIT'"
     },
     "fastapi": {
-      "version": "0.162.2",
+      "version": "0.168.3",
       "licence": "MIT"
     },
     "flexcache": {
@@ -203,15 +203,15 @@
       "licence": "MIT"
     },
     "highspy": {
-      "version": "1.16.0",
+      "version": "1.16.1",
       "licence": "MIT"
     },
     "httpcore2": {
-      "version": "2.16.0",
+      "version": "2.18.1",
       "licence": "BSD-3-Clause"
     },
     "httpx2": {
-      "version": "2.16.0",
+      "version": "2.18.1",
       "licence": "BSD-3-Clause"
     },
     "idna": {
@@ -250,11 +250,11 @@
       "licence": "BSD-3-Clause"
     },
     "mcp": {
-      "version": "2.3.0",
+      "version": "2.4.0",
       "licence": "MIT"
     },
     "mcp-types": {
-      "version": "2.3.0",
+      "version": "2.4.0",
       "licence": "MIT"
     },
     "mesa": {
@@ -281,14 +281,13 @@
       "note": "License-Expression; LICENSE in .dist-info; required by black (#436)"
     },
     "numpy": {
-      "version": "2.5.4",
+      "version": "2.5.5",
       "licence": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0",
-      "note": "License-Expression; the wheel's LICENSE.txt adds the libraries it bundles in numpy.libs: OpenBLAS (BSD-3-Clause), LAPACK (BSD-3-Clause), the GCC runtime library libgfortran (GPL-3.0-or-later WITH GCC-exception-3.1) and libquadmath (LGPL-2.1-or-later)",
+      "note": "License-Expression; the wheel's LICENSE.txt adds the libraries it bundles in numpy.libs: OpenBLAS (BSD-3-Clause), LAPACK (BSD-3-Clause) and the GCC runtime library libgfortran (GPL-3.0-or-later WITH GCC-exception-3.1), linked statically into OpenBLAS; 2.5.4 also bundled libquadmath, which 2.5.5 does not",
       "bundled": [
         "OpenBLAS: BSD-3-Clause",
         "LAPACK: BSD-3-Clause",
-        "libgfortran: GPL-3.0-or-later WITH GCC-exception-3.1",
-        "libquadmath: LGPL-2.1-or-later"
+        "libgfortran: GPL-3.0-or-later WITH GCC-exception-3.1"
       ]
     },
     "openpyxl": {
@@ -300,12 +299,12 @@
       "licence": "Apache-2.0"
     },
     "optuna": {
-      "version": "5.0.0",
+      "version": "5.1.0",
       "licence": "MIT",
       "note": "PyPI metadata: the MIT classifier; LICENSE and LICENSE_THIRD_PARTY in .dist-info"
     },
     "packaging": {
-      "version": "26.3",
+      "version": "26.4",
       "licence": "Apache-2.0 OR BSD-2-Clause"
     },
     "pandas": {
@@ -373,11 +372,11 @@
       "licence": "BSD-3-Clause"
     },
     "pydantic": {
-      "version": "2.14.3",
+      "version": "2.14.4",
       "licence": "MIT"
     },
     "pydantic_core": {
-      "version": "2.50.4",
+      "version": "2.50.5",
       "licence": "MIT"
     },
     "PyJWT": {
@@ -390,7 +389,7 @@
       "note": "License-Expression; LICENSE in .dist-info; installed without matplotlib (#401)"
     },
     "pyomo": {
-      "version": "6.10.1",
+      "version": "6.11.0",
       "licence": "BSD-3-Clause"
     },
     "pyscipopt": {
@@ -418,7 +417,7 @@
       "note": "The MIT classifier; LICENSE in .dist-info (docs/research/spec-5-pysd.md) (#436)"
     },
     "python-multipart": {
-      "version": "0.0.33",
+      "version": "0.0.37",
       "licence": "Apache-2.0"
     },
     "python_dateutil": {
@@ -509,7 +508,7 @@
       "note": "License: Apache-2.0; LICENSE in .dist-info; the IANA time zone data it carries is public domain (#436)"
     },
     "uvicorn": {
-      "version": "0.54.0",
+      "version": "0.58.0",
       "licence": "BSD-3-Clause"
     },
     "websockets": {

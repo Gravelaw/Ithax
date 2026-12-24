@@ -18,6 +18,7 @@ from test_chain_runs import cafe, chain_file, chain_run
 from test_snapshots import data_ref, imported, minutes_column, shop
 
 from ithax.model.data import DataIndex
+from ithax.model.issues import Issue
 from ithax.model.loading import load_text
 from ithax.runs import chain as chain_module
 from ithax.runs.chain import ChainRun, MemberRun
@@ -240,6 +241,22 @@ def test_an_error_of_the_chain_s_own_ends_it_failed(tmp_path: Path) -> None:
     assert "No space left on device" in (run.folder / "log.txt").read_text(encoding="utf-8")
 
 
+@pytest.mark.skipif(not Path("/dev/full").exists(), reason="needs /dev/full")
+def test_a_chain_ends_failed_when_its_log_cannot_be_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Third review of #686: the disk is full for ``log.txt`` too."""
+
+    def full() -> JobState:
+        raise OSError(28, "No space left on device")
+
+    run = chain_run(tmp_path, chain_file())
+    monkeypatch.setattr(run, "_members", full)
+    (run.folder / "log.txt").symlink_to("/dev/full")
+    assert run.execute() == "failed"
+    assert read_manifest(run.folder)["state"] == "failed"
+
+
 def test_a_member_left_created_by_an_error_is_cancelled(tmp_path: Path) -> None:
     def raises(run: LocalRun) -> JobState:
         raise RuntimeError("the chain's own fault")
@@ -390,20 +407,20 @@ def test_unreadable_results_of_a_member_nothing_feeds_from_are_not_needed(
     [
         None,
         [],
-        {"code": "E190", "path": "", "message": "m"},
+        {"code": "E190", "component": None, "path": "", "message": "m"},
         {"code": "E190", "path": "", "message": "m", "hint": "h", "component": 3},
-        {"code": "X1", "path": "", "message": "m", "hint": "h"},
-        {"code": "E190", "path": "no slash", "message": "m", "hint": "h"},
-        {"code": "E190", "path": "", "message": "", "hint": "h"},
+        {"code": "X1", "component": None, "path": "", "message": "m", "hint": "h"},
+        {"code": "E190", "component": None, "path": "no slash", "message": "m", "hint": "h"},
+        {"code": "E190", "component": None, "path": "", "message": "", "hint": "h"},
     ],
 )
 def test_a_recorded_error_that_is_not_an_issue_is_not_taken(error: object) -> None:
-    assert chain_module._issue_of(error) is None
+    assert Issue.from_found(error) is None
 
 
 def test_a_recorded_issue_is_taken() -> None:
     error = {"code": "E192", "path": "/x", "message": "m", "hint": "h", "component": "till"}
-    issue = chain_module._issue_of(error)
+    issue = Issue.from_found(error)
     assert issue is not None
     assert (issue.code, issue.component, issue.path) == ("E192", "till", "/x")
 
@@ -595,6 +612,33 @@ def test_an_interrupted_queued_chain_fails_with_e191_and_runs_nothing(tmp_path: 
     assert (run.state, run.manifest["error"]["code"]) == ("failed", "E191")
     assert run.execute() == "failed"
     assert run.manifest["chain"]["members"][0]["run_id"] is None
+
+
+def test_a_chain_that_is_refused_a_thread_fails_and_runs_nothing(tmp_path: Path) -> None:
+    """The run queue's refusal (#729); a chain that a cancel ended first stays cancelled."""
+    issue = Issue(code="E190", component=None, path="", message="not started", hint="again")
+    run, cancelled = (chain_run(tmp_path, chain_file()) for _ in range(2))
+    run.refuse(issue, "why")
+    assert (run.state, run.manifest["error"]) == ("failed", issue.as_dict())
+    assert "why" in (run.folder / "log.txt").read_text(encoding="utf-8")
+    assert not (run.folder / LOCK_FILE).exists()
+    assert run.execute() == "failed"
+    assert run.manifest["chain"]["members"][0]["run_id"] is None
+    cancelled.cancel()
+    cancelled.refuse(issue, "why")
+    assert cancelled.state == "cancelled"
+
+
+def test_a_refused_chain_that_cannot_be_written_lets_go_of_its_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = chain_run(tmp_path, chain_file())
+    monkeypatch.setattr(
+        run._manifest, "update", lambda **fields: (_ for _ in ()).throw(OSError("full"))
+    )
+    with pytest.raises(OSError, match="full"):
+        run.refuse(Issue("E190", None, "", "not started", "again"), "why")
+    assert not is_held(run.folder / LOCK_FILE)
 
 
 def test_a_finished_chain_is_not_interrupted(tmp_path: Path) -> None:

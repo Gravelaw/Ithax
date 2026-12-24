@@ -12,12 +12,16 @@ import multiprocessing
 import re
 import threading
 import time
+from concurrent.futures.process import (
+    _ExecutorManagerThread as _ManagerThread,
+)
 from pathlib import Path
 from typing import Any
 
 import pytest
 from conftest import ModelMaker, line
 
+from failing_threads import NO_THREAD, fail_thread_start
 from ithax.engines.adapter import Progress, RunIssue
 from ithax.engines.process import runner
 from ithax.engines.process.runner import (
@@ -125,6 +129,19 @@ def test_a_cancel_set_before_the_run_runs_nothing(
     reports: list[Progress] = []
     assert run_all(tmp_path, engine, reports.append, cancel, workers) is None
     assert reports == []
+
+
+def test_a_pool_whose_thread_cannot_start_leaves_no_process(
+    make_model: ModelMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#698: the pool starts a process, then the thread that would end it. That process waited
+    for work without end, and the run's worker for it, up to the run's time limit."""
+    engine = two_scenarios(make_model, tmp_path)
+    picked = fail_thread_start(monkeypatch, lambda thread: isinstance(thread, _ManagerThread))
+    with pytest.raises(RuntimeError, match=NO_THREAD):
+        run_all(tmp_path, engine, lambda progress: None, threading.Event(), 2)
+    assert len(picked) == 1
+    assert multiprocessing.active_children() == []
 
 
 def test_cancel_stops_a_long_run_quickly(make_model: ModelMaker, tmp_path: Path) -> None:

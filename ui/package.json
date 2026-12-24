@@ -5,7 +5,7 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.13.0"
   },
   "scripts": {
     "dev": "vite",
@@ -19,9 +19,9 @@
     "perf": "playwright test -c playwright.perf.config.ts --trace off"
   },
   "dependencies": {
-    "@fontsource-variable/atkinson-hyperlegible-next": "5.3.0",
-    "@fontsource-variable/bricolage-grotesque": "5.3.0",
-    "@fontsource-variable/jetbrains-mono": "5.3.0",
+    "@fontsource-variable/atkinson-hyperlegible-next": "5.3.1",
+    "@fontsource-variable/bricolage-grotesque": "5.3.2",
+    "@fontsource-variable/jetbrains-mono": "5.3.1",
     "@phosphor-icons/react": "2.1.10",
     "@xyflow/react": "12.12.1",
     "echarts": "6.1.0",
@@ -29,22 +29,22 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@axe-core/playwright": "4.14.0",
-    "@biomejs/biome": "2.6.6",
-    "@playwright/test": "1.63.0",
-    "@testing-library/dom": "10.4.1",
-    "@testing-library/jest-dom": "7.0.1",
+    "@axe-core/playwright": "4.14.1",
+    "@biomejs/biome": "2.6.11",
+    "@playwright/test": "1.66.1",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/jest-dom": "8.0.0",
     "@testing-library/react": "16.3.3",
-    "@testing-library/user-event": "14.6.8",
+    "@testing-library/user-event": "14.6.15",
     "@types/node": "22.19.1",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
-    "@vitejs/plugin-react": "6.2.1",
-    "jsdom": "31.0.0",
-    "pdfjs-dist": "5.4.624",
-    "playwright-core": "1.63.0",
-    "typescript": "7.0.2",
-    "vite": "8.3.6",
-    "vitest": "5.1.0"
+    "@vitejs/plugin-react": "6.3.1",
+    "jsdom": "31.3.0",
+    "pdfjs-dist": "6.5.438",
+    "playwright-core": "1.66.1",
+    "typescript": "7.1.2",
+    "vite": "8.4.4",
+    "vitest": "5.1.2"
   }
 }

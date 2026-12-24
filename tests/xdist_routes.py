@@ -27,8 +27,8 @@ from typing import Any
 
 import pytest
 
-#: The docs lane's check, which is loaded with this plugin (#573).
-pytest_plugins = ["lane_files"]
+#: The docs lane's check (#573) and the mutation run's (#675), loaded with this plugin.
+pytest_plugins = ["lane_files", "mutation_tree"]
 
 #: The ``workerinput`` key naming the folder the workers write their route records to.
 RECORD_DIR_KEY = "ithax_route_record_dir"

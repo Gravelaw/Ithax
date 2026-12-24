@@ -7,10 +7,7 @@ is any text is a table or E189, never another exception.
 """
 
 import io
-import json
-import tempfile
 from decimal import Decimal
-from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -18,12 +15,10 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from ithax.model.data import (
-    INDEX_FILE,
     ColumnProblem,
     DataColumn,
     DataFile,
     read_column,
-    read_data_index,
 )
 from ithax.model.data_files import (
     DELIMITERS,
@@ -32,10 +27,10 @@ from ithax.model.data_files import (
     read_parquet_here,
     read_table,
 )
+from properties.documents import DIGEST, as_json, check, data_index_names
 from properties.profiles import examples
 from properties.strategies import HOSTILE_STRINGS, JSON_VALUES
 
-DIGEST = "0" * 64
 TEXTS = st.one_of(st.none(), HOSTILE_STRINGS, st.text(max_size=12))
 
 
@@ -54,16 +49,14 @@ def test_any_csv_bytes_read_as_a_table_or_e189(
 
 
 # Each read starts the bounded child process (about half a second), so fewer examples and
-# no per-example deadline; an abort in pyarrow ends only the child.
-@settings(max_examples=examples(25, at_most=200), deadline=None)
+# no per-example deadline; an abort in pyarrow ends only the child. No more in a long run:
+# `test_documents_never_raise.py` tries any bytes and changed files at length (#567).
+@settings(max_examples=examples(25, at_most=25), deadline=None)
 @given(st.binary(max_size=300))
 def test_any_parquet_bytes_read_as_a_table_or_e189(raw: bytes) -> None:
     # Bytes that end in Parquet's magic reach the footer reader, not only its first check.
     for candidate in (raw, b"PAR1" + raw + b"PAR1"):
-        try:
-            read_table(candidate, "parquet")
-        except UnreadableData as unreadable:
-            assert unreadable.message and unreadable.hint
+        check("parquet file", candidate)
 
 
 def _column(kind: str, values: list[int | None]) -> pa.Array:
@@ -152,9 +145,5 @@ def test_any_entry_options_read_as_an_entry_or_an_empty_index(change: dict[str, 
         "columns": [{"name": "x", "type": "number", "unit": None, "largest": 1.0}],
         **change,
     }
-    with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder)
-        document = {"index_version": 1, "files": [entry]}
-        (path / INDEX_FILE).write_text(json.dumps(document), encoding="utf-8")
-        index = read_data_index(path)
-    assert list(index.files) in ([], ["a.csv"])
+    names = data_index_names(as_json({"index_version": 1, "files": [entry]}))
+    assert names in ([], ["a.csv"])

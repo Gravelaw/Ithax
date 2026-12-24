@@ -12,63 +12,33 @@ import subprocess
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 import numpy
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from hypothesis import HealthCheck, given, settings
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from ithax.model import data_files, parquet_child
-from ithax.model.data_files import UnreadableData, read_parquet_bounded, read_table
+from failing_threads import fail_thread_start
+from ithax.model import data_child, data_files
+from ithax.model.data_files import Table, UnreadableData, read_bounded, read_table
 from ithax.strict_json import json_text
+from properties.hostile_files import aborting, parquet, understating
+
+#: What a file whose reader failed is told: memory cannot be ruled out (reviews of PR #676).
+FAILED = (
+    "The file cannot be read as Parquet: it is damaged, or it needs more memory than Ithax allows."
+)
 
 
-def parquet(table: pa.Table, **options: object) -> bytes:
-    out = io.BytesIO()
-    pq.write_table(table, out, **options)
-    return out.getvalue()
+def read_parquet_bounded(raw: bytes, **options: Any) -> Table:
+    return read_bounded(raw, "parquet", **options)
 
 
-def aborting() -> bytes:
-    """A 725-byte file whose damaged footer aborts pyarrow's C++ (SIGABRT, not an exception)."""
-    raw = bytearray(
-        parquet(
-            pa.table({"s": ["a", "bb", "a", None, "ccc"] * 3, "n": [1.5, 2, 3, None, 4] * 3}),
-            compression="none",
-            data_page_version="1.0",
-        )
-    )
-    raw[220] = 0
-    return bytes(raw)
-
-
-def varint(value: int) -> bytes:
-    out = bytearray()
-    while True:  # bound: seven bits a turn, so at most ten turns for a 64-bit value.
-        byte, value = value & 0x7F, value >> 7
-        out.append(byte | (0x80 if value else 0))
-        if not value:
-            return bytes(out)
-
-
-def understating(raw: bytes) -> bytes:
-    """``raw`` with every column chunk's ``total_uncompressed_size`` in its footer rewritten
-    as the smallest value of the same encoded length, as a hostile writer could."""
-    metadata = pq.ParquetFile(io.BytesIO(raw)).metadata
-    length = int.from_bytes(raw[-8:-4], "little")
-    start = len(raw) - 8 - length
-    footer = bytearray(raw[start:-8])
-    for group in range(metadata.num_row_groups):
-        for index in range(metadata.num_columns):
-            size = metadata.row_group(group).column(index).total_uncompressed_size
-            encoded = varint(size * 2)  # zigzag of a positive i64
-            smallest = b"\x80" * (len(encoded) - 1) + b"\x01"
-            at = footer.find(encoded)
-            assert at >= 0
-            footer[at : at + len(encoded)] = smallest
-    return raw[:start] + bytes(footer) + raw[-8:]
+def child_table(answer: bytes) -> Table:
+    return data_files._child_table(answer, "parquet")
 
 
 def test_a_footer_that_aborts_pyarrow_is_e189_and_the_service_goes_on() -> None:
@@ -90,7 +60,7 @@ def test_a_footer_that_aborts_pyarrow_is_e189_and_the_service_goes_on() -> None:
     assert alone.returncode != 0
     with pytest.raises(UnreadableData) as caught:
         read_table(raw, "parquet")
-    assert caught.value.message == "The file cannot be read as Parquet."
+    assert caught.value.message == FAILED
 
 
 def test_a_footer_that_understates_its_sizes_is_counted_after_all() -> None:
@@ -110,7 +80,7 @@ def test_the_child_s_memory_limit_holds_and_its_end_is_e189() -> None:
     # A 64 MiB data segment is too little to load pyarrow: the child ends, the read is E189.
     with pytest.raises(UnreadableData) as caught:
         read_parquet_bounded(raw, memory_bytes=64 * 2**20)
-    assert caught.value.message == "The file cannot be read as Parquet."
+    assert caught.value.message == FAILED
 
 
 def test_the_child_s_time_limit_holds() -> None:
@@ -120,11 +90,26 @@ def test_the_child_s_time_limit_holds() -> None:
     assert caught.value.message == "The file took more than 0.001 s to read."
 
 
+def test_a_thread_that_cannot_start_is_the_refusal_of_a_child_that_cannot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#725: the ``RuntimeError`` left ``read_bounded``."""
+    picked = fail_thread_start(monkeypatch, lambda _: True)
+    with pytest.raises(UnreadableData) as caught:
+        read_bounded(b"PAR1 any PAR1", "parquet")
+    assert picked
+    assert caught.value.message == (
+        "The file was not read: Ithax could not start the process that reads it."
+    )
+
+
 def test_a_child_that_cannot_start_is_e189(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "executable", "/nonexistent/python")
     with pytest.raises(UnreadableData) as caught:
         read_parquet_bounded(b"PAR1")
-    assert caught.value.message == "The file cannot be read as Parquet."
+    assert caught.value.message == (  # nothing of the file, which was not read (#699)
+        "The file was not read: Ithax could not start the process that reads it."
+    )
 
 
 @pytest.mark.parametrize(
@@ -154,8 +139,8 @@ def test_a_child_that_cannot_start_is_e189(monkeypatch: pytest.MonkeyPatch) -> N
 )
 def test_an_answer_outside_the_protocol_is_e189(answer: bytes) -> None:
     with pytest.raises(UnreadableData) as caught:
-        data_files._child_table(answer)
-    assert caught.value.message == "The file cannot be read as Parquet."
+        child_table(answer)
+    assert caught.value.message == FAILED
 
 
 def test_a_valid_answer_from_a_child_that_then_fails_is_e189(
@@ -170,33 +155,34 @@ def test_a_valid_answer_from_a_child_that_then_fails_is_e189(
     monkeypatch.setattr(sys, "executable", str(script))
     with pytest.raises(UnreadableData) as caught:
         read_parquet_bounded(b"PAR1")
-    assert caught.value.message == "The file cannot be read as Parquet."
+    assert caught.value.message == FAILED
     # The same answer with exit 0 is read: the test above fails for the exit alone.
     script.write_text(f"#!/bin/sh\ncat > /dev/null\ncat '{answer}'\n")
     assert read_parquet_bounded(b"PAR1").records == 1
 
 
 def run_child(raw: bytes, *argv: str) -> bytes:
-    """``parquet_child.main`` in this process, its limits recorded, not applied."""
+    """``data_child.main`` in this process, its limits recorded, not applied."""
     limits: list[tuple[int, int]] = []
     sink = io.BytesIO()
-    options = ["--decoded", str(2**29), "--memory", "123", "--cpu", "45", *argv]
+    options = ["--memory", "123", "--cpu", "45", *argv]
+    request = data_files.reader_request(raw, "parquet", None, 2**29)
 
     def record(memory: int, cpu: int) -> None:
         limits.append((memory, cpu))
 
-    assert parquet_child.main(options, io.BytesIO(raw), sink, record) == 0
+    assert data_child.main(options, io.BytesIO(request), sink, record) == 0
     assert limits == [(123, 45)]
     return sink.getvalue()
 
 
 def test_the_child_writes_a_table_or_a_refusal_the_service_reads_back() -> None:
     table = pa.table({"x": pa.array([1.5, None, 3.0]), "day": pa.array(["Mon", "Tue", None])})
-    read = data_files._child_table(run_child(parquet(table)))
+    read = child_table(run_child(parquet(table)))
     assert read == data_files.read_parquet_here(parquet(table))
     assert [list(column.values) for column in read.columns] == [[1.5, 3.0], []]
     with pytest.raises(UnreadableData) as caught:
-        data_files._child_table(run_child(b"not parquet"))
+        child_table(run_child(b"not parquet"))
     assert caught.value.message == "The file cannot be read as Parquet."
 
 
@@ -204,39 +190,13 @@ def test_the_child_writes_a_table_or_a_refusal_the_service_reads_back() -> None:
 def test_the_child_answers_running_out_of_memory_as_e189(
     monkeypatch: pytest.MonkeyPatch, error: type[BaseException]
 ) -> None:
-    def exhausted(_raw: bytes, _decoded: int | None = None) -> None:
+    def exhausted(*_arguments: object) -> None:
         raise error
 
-    monkeypatch.setattr(parquet_child, "read_parquet_here", exhausted)
+    monkeypatch.setattr(data_child, "read_here", exhausted)
     with pytest.raises(UnreadableData) as caught:
-        data_files._child_table(run_child(b"PAR1"))
+        child_table(run_child(b"PAR1"))
     assert "more memory" in caught.value.message
-
-
-@settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.too_slow])
-@given(st.lists(st.tuples(st.integers(0, 10_000), st.integers(0, 255)), min_size=1, max_size=4))
-def test_any_bytes_changed_in_a_valid_file_read_as_a_table_or_e189(
-    changes: list[tuple[int, int]],
-) -> None:
-    # Each read is a fresh child process: an abort or a runaway decode ends only it.
-    raw = bytearray(
-        parquet(
-            pa.table(
-                {
-                    "s": pa.array(["a", "bb", None, "ccc"] * 4),
-                    "n": pa.array([1.5, None, 3.0, 4.0] * 4),
-                    "d": pa.array(["x", "y", "x", "x"] * 4).dictionary_encode(),
-                }
-            ),
-            compression="none",
-        )
-    )
-    for at, value in changes:
-        raw[at % len(raw)] = value
-    try:
-        read_table(bytes(raw), "parquet")
-    except UnreadableData as unreadable:
-        assert unreadable.message and unreadable.hint
 
 
 def out_of_memory(*_args: object, **_kwargs: object) -> object:
@@ -302,7 +262,7 @@ def test_running_out_of_memory_while_decoding_is_never_another_refusal(
 def test_a_preview_cell_is_cut_in_the_child() -> None:
     long = "x" * 5000
     answer = run_child(parquet(pa.table({"note": pa.array([long, "short"])})))
-    preview = data_files._child_table(answer).preview
+    preview = child_table(answer).preview
     assert preview[0][0] == "x" * (data_files.PREVIEW_CHARACTERS - 1) + "…"
     assert preview[1][0] == "short"
 
@@ -365,9 +325,9 @@ def test_names_that_fit_are_never_refused_whatever_the_cells_hold(cell: str) -> 
     # file was refused as too wide for control-character cells, not for ASCII ones; the
     # preview now has what the names leave.
     table = wide(10_000, cell)
-    line = parquet_child._answer_line(table)
+    line = data_child._answer_line(table)
     assert line is not None and len(line) <= data_files.ANSWER_LINE_BYTES
-    read = data_files._child_table(line)
+    read = child_table(line)
     assert len(read.columns) == 10_000
     assert read.preview and all(str(cell).endswith("…") for cell in read.preview[0])
 
@@ -398,12 +358,14 @@ def test_the_answer_line_is_refused_only_for_its_names_and_kept_within_its_bound
         "records": 10,
         "columns": [{"name": name, "type": "text", "numbers": 0} for name in names],
         "preview": [],
+        "sheet": None,
+        "sheets": [],
     }
     with pytest.MonkeyPatch.context() as patched:
-        patched.setattr(parquet_child, "ANSWER_LINE_BYTES", bound)
-        patched.setattr(parquet_child, "PREVIEW_TEXT_BYTES", bound // 2)
-        line = parquet_child._answer_line(table)
-        names_alone = len(parquet_child._line(head))
+        patched.setattr(data_child, "ANSWER_LINE_BYTES", bound)
+        patched.setattr(data_child, "PREVIEW_TEXT_BYTES", bound // 2)
+        line = data_child._answer_line(table)
+        names_alone = len(data_child._line(head))
     if names_alone > bound:
         assert line is None
     else:
@@ -415,18 +377,18 @@ def test_names_that_alone_pass_the_line_are_the_one_refusal_as_too_wide(
 ) -> None:
     # At the boundary: the most columns whose names fit, and one more.
     fits, over = 1, 20_000  # names that fit, and names that do not
-    assert parquet_child._answer_line(wide(over, "")) is None
+    assert data_child._answer_line(wide(over, "")) is None
     while over - fits > 1:  # bound: the gap halves each turn
         middle = (fits + over) // 2
-        if parquet_child._answer_line(wide(middle, "")) is None:
+        if data_child._answer_line(wide(middle, "")) is None:
             over = middle
         else:
             fits = middle
-    assert parquet_child._answer_line(wide(fits, "\x01" * 300)) is not None
-    monkeypatch.setattr(parquet_child, "read_parquet_here", lambda *_args: wide(fits + 1, ""))
+    assert data_child._answer_line(wide(fits, "\x01" * 300)) is not None
+    monkeypatch.setattr(data_child, "read_here", lambda *_args: wide(fits + 1, ""))
     with pytest.raises(UnreadableData) as caught:
-        data_files._child_table(run_child(b"PAR1"))
-    assert caught.value.message == parquet_child.TOO_WIDE["message"]
+        child_table(run_child(b"PAR1"))
+    assert caught.value.message == data_child.TOO_WIDE.message
 
 
 def test_an_honest_file_loads_however_many_threads_the_machine_offers(

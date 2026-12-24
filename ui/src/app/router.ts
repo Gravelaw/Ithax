@@ -7,15 +7,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 export type Screen =
-  | "home"
-  | "build"
-  | "canvas"
-  | "data"
-  | "experiment"
-  | "monitor"
-  | "results"
-  | "settings"
-  | "help";
+  "home" | "build" | "canvas" | "data" | "experiment" | "monitor" | "results" | "settings" | "help";
 
 /** Screens that show one project, and so need one. */
 export const PROJECT_SCREENS: readonly Screen[] = [

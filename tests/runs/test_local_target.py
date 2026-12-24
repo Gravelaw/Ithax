@@ -19,33 +19,45 @@ import pyarrow.parquet as pq
 import pytest
 import simpy
 from dummy_adapters import (
+    GO_ON,
     GRANDCHILD_RECORD,
     RUN_RECORD,
+    STEP_RECORD,
     BadTablesAdapter,
+    CollectAbortingAdapter,
     CollectFailingAdapter,
+    CollectWaitingAdapter,
     CrashingAdapter,
     DummyAdapter,
     FailingAdapter,
     LingeringAdapter,
+    OneLookAdapter,
+    PidAdapter,
     SlowAdapter,
     SpawningStubbornAdapter,
     StubbornAdapter,
     TermIgnoringAdapter,
     TranslateFailingAdapter,
+    TranslateWaitingAdapter,
 )
 
 import ithax
+from deep_folders import DEEP, deep_folder
 from ithax.engines.adapter import EngineAdapter
 from ithax.model.issues import Issue
 from ithax.model.streams import generator_info
 from ithax.runs import targets
+from ithax.runs.channel import ChildLink
 from ithax.runs.ids import RUN_ID_PATTERN
 from ithax.runs.limits import Limits
 from ithax.runs.lock import LOCK_FILE, take_lock
 from ithax.runs.manifest import MANIFEST_KEYS, new_manifest, read_manifest, write_manifest
+from ithax.runs.reports import UnreadableReport
+from ithax.runs.run_child import HELD_RESULTS, RECEIVED_ARCHIVE, RECEIVED_FOLDER
+from ithax.runs.run_log import RunLog
 from ithax.runs.states import StateError
 from ithax.runs.targets import LocalRun, LocalTarget, RunRefused, recover_interrupted
-from processes import process_ended
+from processes import process_ended, unreadable_processes
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
 
@@ -218,6 +230,71 @@ def test_run_runs_in_the_worker_process_and_receives_workers(tmp_path: Path) -> 
     assert record["workers"] == 3
 
 
+def test_translate_run_and_collect_share_one_worker_and_none_runs_here(tmp_path: Path) -> None:
+    """#565: an engine's parser and what an engine wrote are never read in the service's
+    process, and a plain run starts no process more than before."""
+    run = target(tmp_path, PidAdapter()).create(file_bytes(coffee_shop()), "base")
+    assert run.execute() == "done"
+    ran = json.loads((run.engine_folder / RUN_RECORD).read_text(encoding="utf-8"))["pid"]
+    for step in ("translate", "collect"):
+        record = run.engine_folder / STEP_RECORD.format(step)
+        assert json.loads(record.read_text(encoding="utf-8")) == ran != os.getpid()
+    assert log_text(run).count("worker started") == 1
+
+
+def test_a_collect_that_aborts_fails_only_its_run(tmp_path: Path) -> None:
+    """Spec 1's M23h row: a decoder that ends its process in ``collect``."""
+    run = target(tmp_path, CollectAbortingAdapter()).create(file_bytes(coffee_shop()), "base")
+    assert run.execute() == "failed"
+    assert_e190(run, "the worker ended without reporting, exit status -6")
+    assert not (run.folder / "summary.json").exists() and not (run.folder / "tables").exists()
+
+
+@pytest.mark.parametrize("adapter", [TranslateWaitingAdapter, CollectWaitingAdapter])
+def test_translate_and_collect_are_under_the_run_s_time_limit(
+    tmp_path: Path, adapter: type[DummyAdapter]
+) -> None:
+    local = target(tmp_path, adapter(), limits=Limits(time_s=4), limit_grace_s=0.2)
+    run = local.create(file_bytes(coffee_shop()), "base")
+    assert run.execute() == "failed"
+    assert error_of(run)["code"] == "E192"
+    assert not (run.folder / "summary.json").exists() and not (run.folder / "tables").exists()
+
+
+@pytest.mark.parametrize("stopped_after", ["tables", "summary.json"])
+def test_a_service_that_ends_between_placing_the_results_leaves_no_finished_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stopped_after: str
+) -> None:
+    """Spec 1 "Finishing order": tables, then ``summary.json``, then the final manifest. A
+    service that ends after either rename leaves a run E191 marks as failed."""
+
+    class Ended(BaseException):
+        """The process ends here: nothing after it runs."""
+
+    replace = os.replace
+    placed: list[str] = []
+
+    def ends_after(source: Any, place: Any) -> None:
+        replace(source, place)
+        if Path(place).parent == run.folder and Path(place).name in ("tables", "summary.json"):
+            placed.append(Path(place).name)
+            if placed[-1] == stopped_after:
+                raise Ended
+
+    run = target(tmp_path, DummyAdapter()).create(file_bytes(coffee_shop()), "base")
+    monkeypatch.setattr(os, "replace", ends_after)
+    with pytest.raises(Ended):
+        run.execute()
+    monkeypatch.undo()
+    assert placed == ["tables", "summary.json"][: len(placed)]
+    assert read_manifest(run.folder)["state"] == "running"
+    (run.folder / LOCK_FILE).unlink()  # the system releases an ended process's lock
+    (run.folder / HELD_RESULTS).mkdir()  # what a process that ends cannot tidy
+    assert recover_interrupted(tmp_path / "runs") == [run.run_id]
+    assert error_of(run)["code"] == "E191"
+    assert not (run.folder / HELD_RESULTS).exists()
+
+
 # --- refused before a run exists ---------------------------------------------------------
 
 
@@ -303,13 +380,12 @@ def test_cancelling_a_queued_run_never_starts_it(tmp_path: Path) -> None:
     assert run.state == "cancelled"
 
 
-def test_cancel_during_translate_starts_no_worker(tmp_path: Path) -> None:
-    adapter = DummyAdapter()
-    run = target(tmp_path, adapter).create(file_bytes(coffee_shop()), "base")
-    adapter.on_translate = run.cancel
-    assert run.execute() == "cancelled"
+def test_cancel_during_translate_never_calls_run(tmp_path: Path) -> None:
+    run = target(tmp_path, TranslateWaitingAdapter()).create(file_bytes(coffee_shop()), "base")
+    cancel_in_step(run, "", "translate")
+    assert run.state == "cancelled"
     assert not (run.engine_folder / RUN_RECORD).exists()
-    assert "collect" not in [name for name, _ in adapter.calls]
+    assert not (run.engine_folder / STEP_RECORD.format("collect")).exists()
 
 
 def execute_in_thread(run: LocalRun) -> threading.Thread:
@@ -325,17 +401,48 @@ def wait_for(condition: Any, timeout: float = 60.0) -> None:
         time.sleep(0.02)
 
 
-def test_cancel_stops_a_running_adapter_within_a_second(tmp_path: Path) -> None:
-    run = target(tmp_path, SlowAdapter()).create(file_bytes(coffee_shop()), "base")
+def cancel_at(monkeypatch: pytest.MonkeyPatch, run: LocalRun, line: str) -> None:
+    """Cancels ``run`` just after it logs a line that starts with ``line``."""
+    original = run.log
+
+    def log(text: str) -> None:
+        original(text)
+        if text.startswith(line):
+            assert run.cancel()
+
+    monkeypatch.setattr(run, "log", log)
+
+
+def cancel_in_step(run: LocalRun, workdir: str, step: str) -> None:
+    """Executes ``run`` and cancels it while its worker waits in ``step`` in the ``workdir``
+    of ``engine/``, then lets the step go on; returns once the run has ended."""
+    thread = execute_in_thread(run)
+    folder = run.engine_folder / workdir
+    wait_for(lambda: (folder / STEP_RECORD.format(step)).exists())
+    assert run.cancel()
+    (folder / GO_ON).touch()
+    thread.join(timeout=30)
+    assert not thread.is_alive()
+
+
+def test_cancel_has_reached_a_running_adapter_when_it_returns(tmp_path: Path) -> None:
+    """The adapter looks at the token once, after ``cancel`` has returned, and must find it
+    set; it then ends by itself, not by the stop after the grace. A time limit on the cancel
+    measured the machine's load instead: 0.2 s alone, 2.5 s to 3.3 s with ten busy processes
+    on its core (#637)."""
+    no_stop = 3600.0  # a grace that does not end within the test
+    local = target(tmp_path, OneLookAdapter(), cancel_grace_s=no_stop)
+    run = local.create(file_bytes(coffee_shop()), "base")
     thread = execute_in_thread(run)
     wait_for(lambda: (run.engine_folder / RUN_RECORD).exists())  # run() has started
     wait_for(lambda: read_manifest(run.folder)["fraction"] == 0.25)  # progress written
-    cancelled_at = time.monotonic()
-    run.cancel()
+    assert run.cancel()
+    (run.engine_folder / GO_ON).touch()
     thread.join(timeout=30)
     assert not thread.is_alive()
-    assert time.monotonic() - cancelled_at < 1.5
-    assert run.state == "cancelled"
+    assert run.state == "cancelled", log_text(run)
+    assert "worker ended, exit status 0" in log_text(run)
+    assert "terminated" not in log_text(run)
     manifest = read_manifest(run.folder)
     assert manifest["state"] == "cancelled" and manifest["fraction"] == 0.25
     assert "error" not in manifest
@@ -391,13 +498,43 @@ def test_a_worker_that_ignores_terminate_is_killed(tmp_path: Path) -> None:
 
 def test_cancel_during_collect_ends_cancelled_without_results(tmp_path: Path) -> None:
     # Codex review of PR #24: a cancel accepted while collecting must not end as done.
-    adapter = DummyAdapter()
-    run = target(tmp_path, adapter).create(file_bytes(coffee_shop()), "base")
-    adapter.on_collect = run.cancel
-    assert run.execute() == "cancelled"
+    run = target(tmp_path, CollectWaitingAdapter()).create(file_bytes(coffee_shop()), "base")
+    cancel_in_step(run, "", "collect")
+    assert run.state == "cancelled"
     assert read_manifest(run.folder)["state"] == "cancelled"
     assert not (run.folder / "summary.json").exists()
     assert not (run.folder / "tables").exists()
+
+
+@pytest.mark.parametrize("ending", ["cancelled", "failed"])
+def test_no_results_are_held_once_a_run_is_final(tmp_path: Path, ending: str) -> None:
+    """Review of #680, P2-2: a service killed just after the run became final left them."""
+    held: list[bool] = []
+
+    def note(run: LocalRun, state: str) -> None:
+        if state == ending:
+            held.append((run.folder / HELD_RESULTS).exists())
+
+    local = target(tmp_path, CollectWaitingAdapter(), on_state=note)
+    if ending == "failed":
+        local.limits = Limits(time_s=3)
+        local.limit_grace_s = 0.2
+    run = local.create(file_bytes(coffee_shop()), "base")
+    (run.folder / HELD_RESULTS).mkdir()
+    if ending == "cancelled":
+        cancel_in_step(run, "", "collect")
+    else:
+        run.execute()
+    assert run.state == ending and held == [False]
+
+
+def test_a_restart_removes_results_left_in_a_final_run(tmp_path: Path) -> None:
+    """The same finding: the worker outlived the service and the first restart."""
+    run = target(tmp_path, DummyAdapter()).create(file_bytes(coffee_shop()), "base")
+    run.cancel()
+    (run.folder / HELD_RESULTS).mkdir()
+    assert recover_interrupted(tmp_path / "runs") == []
+    assert not (run.folder / HELD_RESULTS).exists() and run.state == "cancelled"
 
 
 def test_terminating_a_worker_also_ends_the_processes_it_started(tmp_path: Path) -> None:
@@ -419,7 +556,8 @@ def test_a_worker_that_lingers_after_its_report_is_still_limited(tmp_path: Path)
     local = target(
         tmp_path,
         LingeringAdapter(),
-        limits=Limits(time_s=0.5, memory_bytes=None),
+        # Long enough for the worker to start, translate and report before the limit.
+        limits=Limits(time_s=2.0, memory_bytes=None),
         limit_grace_s=0.2,
     )
     run = local.create(file_bytes(coffee_shop()), "base")
@@ -443,6 +581,21 @@ def assert_e190(run: LocalRun, detail: str) -> None:
     assert "log.txt" in error["hint"]
     assert detail in log_text(run)
     assert not (run.folder / "summary.json").exists()
+
+
+def test_an_installed_engine_that_does_not_import_fails_its_run_with_e190(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#658: discovery no longer finds it, so the run says so and the service goes on."""
+    broken = tmp_path / "broken"
+    broken.mkdir()
+    (broken / "simpy.py").write_text("raise ImportError('a broken SimPy')\n", encoding="utf-8")
+    monkeypatch.syspath_prepend(broken)  # a spawned worker takes over this path
+    run = target(tmp_path).create(file_bytes(coffee_shop()), "base")
+    assert run.execute() == "failed"
+    error = error_of(run)
+    assert error["code"] == "E190" and "'simpy'" in error["message"]
+    assert "a broken SimPy" in log_text(run)
 
 
 def test_an_adapter_error_in_run_is_e190_with_the_traceback_in_the_log(tmp_path: Path) -> None:
@@ -501,6 +654,19 @@ def test_a_worker_that_ends_without_reporting_is_e190(
     assert run.execute() == "failed"
     assert_e190(run, "exit status 7")
     assert "memory limit is not enforced" in log_text(run)
+
+
+def test_a_report_that_cannot_be_read_stops_the_worker_and_is_e190(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(link: object, timeout_s: float) -> None:
+        raise UnreadableReport("report detail 616")
+
+    monkeypatch.setattr(ChildLink, "take", refuse)
+    run = target(tmp_path, SlowAdapter()).create(file_bytes(coffee_shop()), "base")
+    assert run.execute() == "failed"
+    assert_e190(run, "report detail 616")
+    assert not (run.folder / LOCK_FILE).exists()
 
 
 def test_a_worker_that_cannot_start_is_e190_and_the_run_ends(
@@ -640,6 +806,48 @@ def test_recovery_fails_runs_whose_process_is_gone_with_e191(tmp_path: Path) -> 
     assert recover_interrupted(tmp_path / "nothing") == []
 
 
+@pytest.mark.parametrize("state", ["running", "cancelled"])
+def test_a_start_removes_what_an_ended_service_left_of_a_runs_results(
+    tmp_path: Path, state: str
+) -> None:
+    """Killed while a remote host's results came in, the service leaves up to 4 GiB of them
+    (review of #721); at the next start nothing of them stays, whatever the run's state."""
+    folder = orphan(tmp_path, "20261106T000001-AAAAAA", state)
+    kept = {path.name for path in folder.iterdir()} - {LOCK_FILE}
+    for name in (HELD_RESULTS, RECEIVED_FOLDER):
+        (folder / name / "engine").mkdir(parents=True)
+        (folder / name / "engine" / "part.txt").write_text("part", encoding="utf-8")
+    (folder / RECEIVED_ARCHIVE).write_bytes(b"part")
+    deep_folder(folder / RECEIVED_FOLDER / "deep", DEEP)  # more than ``rmtree`` takes on 3.12
+    recover_interrupted(tmp_path)
+    left = {path.name for path in folder.iterdir()} - {LOCK_FILE, "log.txt"}
+    assert left == kept - {"log.txt"}
+
+
+def test_leftovers_that_cannot_be_removed_do_not_stop_a_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of #721: the run is failed all the same, and the runs after it are looked at."""
+
+    unlink = os.unlink
+
+    def refused(path: Any, **where: Any) -> None:
+        if Path(path).name in (RECEIVED_ARCHIVE, LOCK_FILE, "in", RECEIVED_FOLDER):
+            raise PermissionError
+        unlink(path, **where)
+
+    names = [f"20261106T00000{n}-AAAAAA" for n in range(2)]
+    for name in names:
+        folder = orphan(tmp_path, name, "running")
+        (folder / RECEIVED_FOLDER / "in").mkdir(parents=True)
+        (folder / RECEIVED_ARCHIVE).write_bytes(b"part")
+    for call in ("unlink", "rmdir"):
+        monkeypatch.setattr(os, call, refused)
+    assert recover_interrupted(tmp_path) == names
+    assert all((tmp_path / name / RECEIVED_FOLDER).is_dir() for name in names)
+    assert all((tmp_path / name / LOCK_FILE).is_file() for name in names)
+
+
 class _UnkillableWorker:
     """A worker that never ends, as a process in uninterruptible sleep would not; the pid
     is one no process has, so nothing real is signalled."""
@@ -672,3 +880,118 @@ def test_stopping_a_worker_that_outlives_sigkill_still_ends_in_time(tmp_path: Pa
     assert worker.joins == [0.01, 0.01, 0.01] and None not in worker.joins
     assert "did not end even when killed" in log_text(run)
     run.cancel()
+
+
+def test_a_worker_is_stopped_when_what_it_started_cannot_be_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Second review of #686: an error on the way to a kill must not stand in for the kill;
+    third: the log says that something may be left."""
+    unreadable_processes(monkeypatch)
+    run = target(tmp_path, DummyAdapter(), kill_grace_s=0.01).create(
+        file_bytes(coffee_shop()), "base"
+    )
+    worker = _UnkillableWorker()
+    run._stop(worker, os.getpid(), 0.01)  # type: ignore[arg-type]
+    assert worker.signals == ["terminate", "kill"]
+    assert "not every process the worker started could be read" in log_text(run)
+    run.cancel()
+
+
+def test_what_a_worker_started_is_looked_for_again_when_it_cannot_be_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Third review of #686: a process in a session of its own is out of the group's reach, so
+    a look that could not read it is not the last."""
+    run = target(tmp_path, DummyAdapter(), kill_grace_s=30.0).create(
+        file_bytes(coffee_shop()), "base"
+    )
+    looks = iter([([], False), ([7], False), ([8], True)])
+    monkeypatch.setattr(targets, "descendant_ids", lambda pid: next(looks))
+    assert run._started_by(_UnkillableWorker(), 1) == {7, 8}  # type: ignore[arg-type]
+    assert "could be read" not in log_text(run)
+    run.cancel()
+
+
+def test_a_cancel_after_the_worker_has_ended_does_not_hide_its_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Whether the run failed is decided before the log says that the worker ended."""
+    run = target(tmp_path, CrashingAdapter()).create(file_bytes(coffee_shop()), "base")
+    cancel_at(monkeypatch, run, "worker ended")
+    assert run.execute() == "failed"
+    assert error_of(run)["code"] == "E190"
+
+
+def test_a_step_that_raises_as_a_worker_starts_leaves_no_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Whatever runs after the worker's start runs under its owner (second review of #686)."""
+    run = target(tmp_path, SlowAdapter()).create(file_bytes(coffee_shop()), "base")
+    original = run.log
+    started: list[int] = []
+
+    def log(text: str) -> None:
+        if text.startswith("worker started"):
+            started.append(int(text.rsplit(" ", 1)[1]))
+            raise RuntimeError("injected")
+        original(text)
+
+    monkeypatch.setattr(run, "log", log)
+    assert run.execute() == "failed"
+    assert process_ended(started[0])
+
+
+def test_log_lines_that_could_not_be_written_are_counted_in_the_next(tmp_path: Path) -> None:
+    run = target(tmp_path, DummyAdapter()).create(file_bytes(coffee_shop()), "base")
+    log = run.folder / "log.txt"
+    log.rename(run.folder / "kept.txt")
+    log.mkdir()  # opening it fails
+    run.log("lost")
+    run.log("lost too")
+    log.rmdir()
+    (run.folder / "kept.txt").rename(log)
+    run.log("written")
+    run.log("and again")
+    lines = [line.split(" ", 1)[1] for line in log_text(run).splitlines()]
+    assert lines[-3:] == ["2 earlier line(s) could not be written here", "written", "and again"]
+    run.cancel()
+
+
+def test_a_line_lost_while_another_is_written_is_counted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Third review of #686: ``cancel`` logs from another thread than the run's. The main
+    thread's write is held until the other's has failed, or cannot start (the log's lock)."""
+    log = RunLog(tmp_path)
+    failed = threading.Event()
+    original = Path.open
+
+    def opened(path: Path, *arguments: Any, **options: Any) -> Any:
+        if threading.current_thread() is other:
+            raise OSError("no space left")
+        other.start()
+        failed.wait(0.5)
+        return original(path, *arguments, **options)
+
+    def lose() -> None:
+        log.write(targets.now(), "lost")
+        failed.set()
+
+    other = threading.Thread(target=lose)
+    with monkeypatch.context() as patched:
+        patched.setattr(Path, "open", opened)
+        log.write(targets.now(), "written")
+        other.join(10)
+    log.write(targets.now(), "after")
+    assert "1 earlier line(s)" in (tmp_path / "log.txt").read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(not Path("/dev/full").exists(), reason="needs /dev/full")
+def test_recovery_goes_on_when_a_run_s_log_cannot_be_written(tmp_path: Path) -> None:
+    """Third review of #686: the run's lock goes, and the runs after it are recovered."""
+    first = orphan(tmp_path, "20261106T000001-AAAAAA", "running")
+    second = orphan(tmp_path, "20261106T000002-AAAAAA", "queued")
+    (first / "log.txt").symlink_to("/dev/full")
+    assert recover_interrupted(tmp_path) == [first.name, second.name]
+    assert not (first / LOCK_FILE).exists()

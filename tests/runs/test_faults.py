@@ -35,11 +35,14 @@ from dummy_adapters import (
 from test_local_target import coffee_shop, file_bytes
 from test_search import searching
 
+from failing_threads import NO_THREAD, fail_thread_start
 from ithax.engines.adapter import EngineAdapter
-from ithax.runs import groups
-from ithax.runs import tables as tables_module
+from ithax.model.issues import Issue
+from ithax.runs import groups, targets
+from ithax.runs.drive_child import drive_main
 from ithax.runs.lock import LOCK_FILE
 from ithax.runs.manifest import read_run_manifest
+from ithax.runs.run_child import place_results
 from ithax.runs.states import FINAL_STATES
 from ithax.runs.targets import LocalRun, LocalTarget, recover_interrupted
 from processes import process_ended
@@ -123,6 +126,21 @@ def e190(run: LocalRun, manifest: dict[str, Any], details: str) -> None:
     assert manifest["state"] == "failed"
     assert manifest["error"]["code"] == "E190"
     assert details in log_text(run)
+
+
+def test_a_run_refused_a_thread_fails_and_one_cancelled_first_does_not(tmp_path: Path) -> None:
+    """The run queue's refusal of a run whose thread could not start (#729)."""
+    issue = Issue(code="E190", component=None, path="", message="not started", hint="again")
+    run, cancelled = (created(tmp_path, DummyAdapter()) for _ in range(2))
+    run.refuse(issue, "why")
+    manifest = left_loadable(run)
+    e190(run, manifest, "why")
+    assert manifest["error"] == issue.as_dict()
+    assert manifest["started"] is None
+    assert run.execute() == "failed"
+    cancelled.cancel()
+    cancelled.refuse(issue, "why")
+    assert left_loadable(cancelled)["state"] == "cancelled"
 
 
 # --- a signal from outside ----------------------------------------------------------------
@@ -223,12 +241,20 @@ def test_a_candidate_that_ignores_sigterm_is_killed_on_cancel(tmp_path: Path) ->
 # --- starting the worker -------------------------------------------------------------------
 
 
+def runs_an_adapter(process: Any) -> bool:
+    """Whether a process about to start is a worker, not the driver of a search."""
+    return process._target is not drive_main
+
+
 def killed_as_it_starts(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every worker is killed as soon as it has started, before it is adopted."""
     start = multiprocessing.context.SpawnProcess.start
 
     def start_then_kill(self: multiprocessing.context.SpawnProcess) -> None:
+        worker = runs_an_adapter(self)  # asked first: start() drops the target
         start(self)
+        if not worker:
+            return
         assert self.pid is not None
         os.kill(self.pid, signal.SIGKILL)
 
@@ -256,7 +282,11 @@ def test_a_candidate_that_cannot_start_fails_the_search(
 ) -> None:
     # For a single run: test_local_target.py,
     # test_a_worker_that_cannot_start_is_e190_and_the_run_ends.
-    def refuse(self: object) -> None:
+    start = multiprocessing.context.SpawnProcess.start
+
+    def refuse(self: multiprocessing.context.SpawnProcess) -> None:
+        if not runs_an_adapter(self):
+            return start(self)
         raise OSError(11, "Resource temporarily unavailable 4242")
 
     monkeypatch.setattr(multiprocessing.context.SpawnProcess, "start", refuse)
@@ -272,20 +302,20 @@ def test_a_cancel_while_the_results_are_written_waits_and_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, search: bool
 ) -> None:
     run = created(tmp_path, DummyAdapter(), search=search)
-    write_tables = tables_module.write_tables
+    write = place_results
     answers: list[bool] = []
 
-    def cancel_while_writing(tables: Any, folder: Path) -> None:
+    def cancel_while_writing(*arguments: Any) -> None:
         canceller = threading.Thread(target=lambda: answers.append(run.cancel()))
         canceller.start()
         canceller.join(timeout=0.5)  # sleep: the cancel must wait for the write to end
         assert canceller.is_alive()
-        write_tables(tables, folder)
-        monkeypatch.setattr("ithax.runs.targets.write_tables", write_tables)
+        write(*arguments)
+        monkeypatch.setattr(targets, "place_results", write)
         threads.append(canceller)
 
     threads: list[threading.Thread] = []
-    monkeypatch.setattr("ithax.runs.targets.write_tables", cancel_while_writing)
+    monkeypatch.setattr(targets, "place_results", cancel_while_writing)
     thread = in_thread(run)
     manifest = ended(run, thread)
     threads[0].join(timeout=WAIT_S)
@@ -308,3 +338,22 @@ def test_an_exception_while_cleaning_up_the_workers_group_fails_the_run(
     monkeypatch.setattr("ithax.runs.targets.end_group", end_then_raise)
     run = created(tmp_path, DummyAdapter(), search=search)
     e190(run, ended(run, in_thread(run)), "cleanup detail 5150")
+
+
+@pytest.mark.parametrize("failing", [1, 2])
+def test_a_link_whose_thread_cannot_start_ends_the_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failing: int
+) -> None:
+    """#698: the reader's or the writer's thread of the pipe to a worker just started."""
+    run = created(tmp_path, SlowAdapter(), limit_grace_s=0.2)
+    picked = fail_thread_start(
+        monkeypatch, lambda thread: thread.name == "ithax-child-link", failing
+    )
+    assert run.execute() == "failed"
+    log = (run.folder / "log.txt").read_text(encoding="utf-8")
+    assert len(picked) == failing and NO_THREAD in log
+    started = STARTED.search(log)
+    assert started is not None and process_ended(int(started[1]))
+    manifest = read_run_manifest(run.folder)
+    assert manifest is not None and manifest["error"]["code"] == "E190"
+    assert not (run.folder / LOCK_FILE).exists()

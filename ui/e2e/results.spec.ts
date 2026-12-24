@@ -17,7 +17,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { readPdf } from "../src/test/readPdf";
 import { expect, test } from "./fixtures";
 import { python, type Service } from "./service";
 
@@ -65,25 +65,6 @@ async function run(page: Page): Promise<string> {
 
 async function done(page: Page): Promise<void> {
   await expect(page.locator(".state-badge")).toHaveText("Done", { timeout: 60_000 });
-}
-
-async function pdfPages(path: string): Promise<string[]> {
-  const document = await getDocument({
-    data: new Uint8Array(readFileSync(path)),
-    standardFontDataUrl: `${join(dirname(fileURLToPath(import.meta.url)), "..", "node_modules", "pdfjs-dist", "standard_fonts")}/`,
-  }).promise;
-  const pages: string[] = [];
-  for (let number = 1; number <= document.numPages; number += 1) {
-    const content = await (await document.getPage(number)).getTextContent();
-    pages.push(
-      content.items
-        .map((item) => ("str" in item ? item.str : ""))
-        .join(" ")
-        .replace(/\s+/g, " "),
-    );
-  }
-  await document.destroy();
-  return pages;
 }
 
 async function saved(page: Page, button: string): Promise<{ name: string; path: string }> {
@@ -189,7 +170,7 @@ test("the coffee shop runs from the Canvas; its results have no finding, the foo
   );
   const pdf = await saved(page, "Export PDF");
   expect(pdf.name).toBe(`${rid}.pdf`);
-  const pages = await pdfPages(pdf.path);
+  const pages = (await readPdf(readFileSync(pdf.path))).map((item) => item.text);
   expect(pages.length).toBeGreaterThan(0);
   for (const text of pages) for (const item of footerItems) expect(text).toContain(item);
   const zip = await saved(page, "Export project (zip)");

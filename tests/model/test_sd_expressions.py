@@ -1,6 +1,7 @@
 """System dynamics expressions (spec 5 "System dynamics", Expressions; #438)."""
 
 import inspect
+import os
 import sys
 import tracemalloc
 from collections.abc import Callable
@@ -222,6 +223,10 @@ def test_every_walker_takes_a_long_flat_expression(op: str) -> None:
 STACK_BUDGET = 250
 
 
+@pytest.mark.skipif(
+    "MUTANT_UNDER_TEST" in os.environ,
+    reason="mutmut puts frames of its own between the parser's (#675)",
+)
 @pytest.mark.parametrize(
     "nest",
     [

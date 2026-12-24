@@ -54,8 +54,9 @@ spec your issue names.
 | Randomness only through the spec 1 stream scheme (`ithax.model.streams`) | ruff TID251 |
 | JSON read and written only through `ithax.strict_json` | ruff TID251 |
 | Files replaced only through `ithax.files.atomic_write` | ruff TID251, `tests/test_conventions.py` |
+| Folders removed only through `ithax.files.remove_tree` | ruff TID251 |
 | Numbers checked with `strict_json.is_whole`, `is_number`, `whole_in`, `real_in` | `tests/test_conventions.py` |
-| No input makes a loader raise; problems are issue objects with a code | `tests/properties/` (routes: review) |
+| No input makes a loader raise; problems are issue objects with a code | `tests/properties/documents.py` lists every loader, `tests/test_document_kinds.py` finds one that is missing (routes: review) |
 | A model file that loads keeps loading; `/v1` responses keep their fields | `tests/compat/` |
 | `docs/DECISIONS.md` is frozen; a record in `docs/decisions/` only grows | CI job `decisions`, `tests/test_decisions.py` |
 | Layers: model < engines < runs, templates, findings < service < mcp, launcher; MCP and the launcher reach the service only through `ithax.service_protocol` | `lint-imports` (`pyproject.toml`), in `scripts/check.sh` |

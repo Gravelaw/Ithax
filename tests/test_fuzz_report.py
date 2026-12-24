@@ -140,6 +140,79 @@ def test_a_hang_stopped_by_the_time_limit_is_reported_with_the_hung_tests_stack(
     assert "KeyboardInterrupt" in body.split("The output's last")[1]
 
 
+#: A test whose second example kills its worker.
+DEADLY = """\
+import os, signal
+from hypothesis import example, given, settings, strategies as st
+@settings(database=None, max_examples=2)
+@example(b'harmless')
+@example(b'deadly')
+@given(st.just(b'harmless'))
+def test_reads(raw):
+    if raw == b'deadly':
+        os.kill(os.getpid(), signal.SIGKILL)
+"""
+#: A test that keeps its input and passes, then one that keeps none and kills the worker.
+DEADLY_AND_NOT_KEPT = """\
+import os, signal
+from hypothesis import given, settings, strategies as st
+@settings(database=None, max_examples=2)
+@given(st.just(b'innocent'))
+def test_a_passes(raw):
+    pass
+def test_b_keeps_nothing():
+    os.kill(os.getpid(), signal.SIGKILL)
+"""
+
+
+def _run_with_a_crash(folder: Path, tests: str) -> tuple[str, Path]:
+    """The output of a real run of ``tests``, which kill their worker, and the kept inputs."""
+    (folder / "properties").symlink_to(ROOT / "tests" / "properties")
+    (folder / "conftest.py").write_text(
+        "from properties.conftest import pytest_collection_modifyitems\n", encoding="utf-8"
+    )
+    (folder / "test_crash.py").write_text(tests, encoding="utf-8")
+    inputs = folder / "inputs"
+    inputs.mkdir()
+    command = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-n", "1"]
+    done = subprocess.run(
+        [*command, "--rootdir", str(folder), "-c", os.devnull, "test_crash.py"],
+        cwd=folder,
+        env={**os.environ, "FUZZ_INPUTS": str(inputs), "PYTHONPATH": str(folder)},
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert done.returncode == 1, done.stdout + done.stderr
+    return done.stdout, inputs
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="SIGKILL and symlinks: POSIX only")
+def test_a_worker_that_dies_is_reported_with_the_input_that_killed_it(tmp_path: Path) -> None:
+    log, inputs = _run_with_a_crash(tmp_path, DEADLY)
+    body = fuzz_report.report(log, RUN, inputs)
+    assert "The worker `gw0` died (aborted or killed) while running" in body
+    assert "test_crash.py::test_reads" in body
+    assert "The input it was trying:\n\n```\n{'raw': b'deadly'}\n```" in body
+    assert "before its closing line" not in body
+    assert "was not kept" in fuzz_report.report(log, RUN)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="SIGKILL and symlinks: POSIX only")
+def test_the_input_of_another_test_is_never_shown(tmp_path: Path) -> None:
+    log, inputs = _run_with_a_crash(tmp_path, DEADLY_AND_NOT_KEPT)
+    assert "innocent" in (inputs / "gw0.txt").read_text(encoding="utf-8")
+    body = fuzz_report.report(log, RUN, inputs)
+    assert "while running `test_crash.py::test_b_keeps_nothing`" in body
+    assert "The input it was trying was not kept." in body and "innocent" not in body
+
+
+def test_a_run_killed_before_its_end_is_reported_as_killed() -> None:
+    assert "stopped or killed before its closing line" in fuzz_report.report("....", RUN)
+    assert "before its closing line" not in fuzz_report.report(LOG, RUN)
+
+
 def test_a_test_is_named_from_its_summary_line() -> None:
     assert fuzz_report.test_name("FAILED a/b.py::test_x[SIGINT] - boom") == "test_x[SIGINT]"
     assert fuzz_report.test_name("ERROR a/b.py::C::test_y") == "test_y"

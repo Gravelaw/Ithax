@@ -62,7 +62,7 @@ dev = [
     "pytest-cov>=7.1",
     "types-jsonschema>=4.26.0.20261006",
     "httpx2>=2.16.0",
-    "import-linter>=2.17",
+    "import-linter>=2.18",
 ]
 
 # Spec 1 "Engine contract": adapters are discovered through this group; the entry-point name
@@ -139,6 +139,7 @@ known-third-party = ["mcp"]
 "json.dumps".msg = "Write JSON with ithax.strict_json.encode_json (files) or json_text (messages, streams, bodies)."
 "json.dump".msg = "Write JSON with ithax.strict_json.encode_json."
 "os.replace".msg = "Replace a file with ithax.files.atomic_write or atomic_write_with: one helper, one naming scheme, flushed to disk."
+"shutil.rmtree".msg = "Remove a folder with ithax.files.remove_tree: it never raises, however deep the folder is."
 "os.rename".msg = "Replace a file with ithax.files.atomic_write or atomic_write_with: one helper, one naming scheme, flushed to disk."
 
 [tool.ruff.lint.per-file-ignores]
@@ -239,7 +240,7 @@ layers = [
 ]
 # The loader looks up the installed engines lazily (E102) until they are passed in
 # (docs/decisions/2026-12-04-service-protocol-module.md).
-ignore_imports = ["ithax.model.loading -> ithax.engines.registry"]
+ignored_imports = ["ithax.model.loading -> ithax.engines.registry"]
 
 [[tool.importlinter.contracts]]
 name = "The MCP server and the launcher are clients: they reach the service only by its protocol"
@@ -259,7 +260,7 @@ forbidden_modules = ["pyscipopt"]
 source_paths = ["src/"]
 only_mutate = ["src/ithax/model/*", "src/ithax/strict_json.py"]
 pytest_add_cli_args_test_selection = ["tests/model/", "tests/properties/", "tests/compat/", "tests/test_strict_json.py"]
-also_copy = ["benchmarks/", "examples/", "templates/"]
+also_copy = ["benchmarks/", "examples/", "scripts/", "templates/"]
 
 [tool.uv]
 # pymoo declares matplotlib for its plots; Ithax never draws with it, so it is never

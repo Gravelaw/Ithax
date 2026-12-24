@@ -7,13 +7,15 @@ one per candidate evaluation of a search) sends the run's ``manifest.json`` and 
 to ``<folder>/<run_id>/<n>/`` on the host through ``python -m ithax.runs.remote_host run``,
 reads the worker's progress and issue lines on the same connection, and on success brings
 ``engine/`` back with ``send``, which removes the host's folder; otherwise the folder is
-removed with ``remove``.
+removed with ``remove``. Each folder is written down until the host says that it is gone
+(``ithax.runs.host_folders``); what an earlier run left is removed before the next one starts.
 
 ``ssh`` is the system's OpenSSH client (``docs/decisions/2026-12-06-remote-target-through-
 openssh.md``), run without prompts (``BatchMode``) and with strict host keys. A cancel, the
 time limit (E192, counted here) or a lost service closes the run connection's standard
 input, which the host reads as "stop": it creates ``CANCEL``, gives the worker the cancel
-grace and ends it. The memory limit is not enforced on a remote run, and ``log.txt`` says so.
+grace and ends it. The memory limit is not enforced on the host (#617), only
+on the run's driver here (``ithax.runs.drive_child``), and ``log.txt`` says so.
 An SSH failure (``ssh``'s status 255) or a transfer that fails is E190, with ``ssh``'s
 standard error in ``log.txt``.
 
@@ -25,6 +27,7 @@ Ithax version or the run engine's version differ from this machine's.
 from __future__ import annotations
 
 import contextlib
+import io
 import os
 import queue
 import re
@@ -37,15 +40,19 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Any, TypeVar
+from typing import IO, TYPE_CHECKING, BinaryIO, TypeVar
 
 import ithax
 from ithax.engines.adapter import EngineAdapter
+from ithax.files import remove_tree
 from ithax.model.issues import Issue
+from ithax.runs.host_folders import HostFolders
 from ithax.runs.limits import limit_exceeded
-from ithax.runs.remote_host import MAX_WORKERS, pack, unpack
+from ithax.runs.remote_host import ARCHIVE_LIMIT, MAX_WORKERS, pack, unpack
+from ithax.runs.run_child import RECEIVED_ARCHIVE, RECEIVED_FOLDER
+from ithax.runs.states import JobState
 from ithax.runs.targets import LocalRun, engine_error, limit_issue
-from ithax.runs.worker import EXIT_DONE, EXIT_ISSUE
+from ithax.runs.worker import EXIT_DONE, EXIT_ISSUE, EXIT_USAGE
 from ithax.strict_json import is_whole, read_json, real_in
 
 if TYPE_CHECKING:
@@ -66,7 +73,7 @@ __all__ = [
 CHECK_TIMEOUT_S = 30.0
 #: How long bringing the results back, or removing the host's folder, may take.
 TRANSFER_TIMEOUT_S = 600.0
-#: How long removing the host's folder may take.
+#: How long removing the host's folder may take, and removing all that earlier runs left.
 REMOVE_TIMEOUT_S = 30.0
 #: How long it may take when the run is being stopped, before its kill: a stop ends within
 #: the cancel grace, three kill graces (``_Connection.end``), this, and two more kill graces
@@ -76,6 +83,12 @@ REMOVE_WHEN_STOPPED_S = 5.0
 SSH_FAILED = 255
 #: How much of ``ssh``'s standard error is kept for ``log.txt``.
 STDERR_KEPT = 64 * 1024
+#: The most a host may answer to ``check`` or ``remove``, a line in all (#561).
+MAX_ANSWER_BYTES = 2**20
+#: The longest line of a run's that is read as one, and how many may wait to be followed: a
+#: report from a child here has the same bounds (``ithax.runs.channel``).
+MAX_LINE_BYTES = 2**20
+MAX_LINES_WAITING = 100
 #: How often the run connection's input gets a line while the run runs: well inside the
 #: host's lease (``ithax.runs.remote_host.LEASE_S``, 60 s).
 HEARTBEAT_S = 5.0
@@ -165,10 +178,12 @@ def _unreachable(host: RemoteHost, why: str, *, requested: bool = False) -> Issu
 
 
 class RemoteTarget:
-    """The remote host runs go to (``host``) and how it is reached (``ssh``)."""
+    """The remote host runs go to (``host``), the folders made on it (``folders``) and how it
+    is reached (``ssh``)."""
 
-    def __init__(self, host: RemoteHost, ssh: Ssh | None = None) -> None:
+    def __init__(self, host: RemoteHost, folders: HostFolders, ssh: Ssh | None = None) -> None:
         self.host = host
+        self.folders = folders
         self.ssh = Ssh() if ssh is None else ssh
 
     def check(self, adapter: EngineAdapter, *, requested: bool = False) -> tuple[Issue | None, int]:
@@ -177,18 +192,19 @@ class RemoteTarget:
         ``workers``)."""
         command = self.ssh.command(self.host, ["check"])
         try:
-            process, chunks, readers = _start(command, _collect)
-        except _NotStarted:
+            answer = _Output(io.BytesIO(), MAX_ANSWER_BYTES)
+            status, reason, _ = _run_to_end(command, answer, limit_s=CHECK_TIMEOUT_S)
+        except (_NotStarted, RuntimeError):  # ``RuntimeError``: no thread to read it with
             return _unreachable(self.host, "ssh could not be started", requested=requested), 1
-        status, reason = _supervise(process, limit_s=CHECK_TIMEOUT_S)
-        _join_all(readers, KILL_WAIT_S)
+        if answer.problem is not None:
+            return _unreachable(self.host, answer.problem, requested=requested), 1
         if reason is not None:
             return _unreachable(self.host, "it did not answer in time", requested=requested), 1
         if status == SSH_FAILED:
             why = "ssh could not connect or log in"
             return _unreachable(self.host, why, requested=requested), 1
-        output = chunks.get("out", b"")
-        return _compare(self.host, status or 0, output, adapter, requested=requested)
+        answer.file.seek(0)
+        return _compare(self.host, status or 0, answer.file.read(), adapter, requested=requested)
 
     def new_run(self, workers: int, *, local: LocalRunArguments) -> RemoteRun:
         """A remote run of ``workers`` workers, created ``queued`` like a ``LocalRun``."""
@@ -256,21 +272,76 @@ def _supervise(
 ) -> tuple[int | None, str | None]:
     """The one place an ``ssh`` child is waited for (the review of #481): it is looked at
     every ``POLL_S`` until it ends, ``stop`` names a reason (a cancel, the time limit) or
-    ``limit_s`` passes (``"timeout"``); then it is killed and reaped within
-    ``kill_wait_s``. Its status (``None`` if it outlived even that) and the reason it was
-    stopped, if any."""
+    ``limit_s`` passes (``"timeout"``). However the wait ends, an exception from ``stop``
+    included (second review of #686), a child that has not ended is killed and reaped within
+    ``kill_wait_s`` before anything goes on. Its status (``None`` if it outlived even that)
+    and the reason it was stopped, if any."""
     ends = time.monotonic() + limit_s
     reason: str | None = None
-    while process.poll() is None:  # bound: limit_s; a stop or the limit kills the child
-        reason = stop() or ("timeout" if time.monotonic() >= ends else None)
-        if reason is not None:
+    try:
+        while reason is None and process.poll() is None:  # bound: limit_s
+            reason = stop() or ("timeout" if time.monotonic() >= ends else None)
+            if reason is None:
+                with contextlib.suppress(subprocess.TimeoutExpired):  # the next look
+                    process.wait(min(POLL_S, max(ends - time.monotonic(), 0.0)))
+    finally:
+        if process.returncode is None:
             _kill(process)
             with contextlib.suppress(subprocess.TimeoutExpired):  # reported as no status
                 process.wait(kill_wait_s)
-            break
-        with contextlib.suppress(subprocess.TimeoutExpired):  # the next look
-            process.wait(min(POLL_S, max(ends - time.monotonic(), 0.0)))
     return process.returncode, reason
+
+
+class _Output:
+    """Where the output of an ``ssh`` child goes: into ``file``, at most ``limit`` bytes.
+    ``problem`` says why it is not whole: more came, or the file could not take it; ``whole``
+    is set once all of it is in."""
+
+    def __init__(self, file: BinaryIO, limit: int) -> None:
+        self.file = file
+        self.problem: str | None = None
+        self.whole = False
+        self._limit = limit
+
+    def read(self, stream: IO[bytes]) -> None:
+        """Reads ``stream`` to its end, or to the first problem, then closes it."""
+        left = self._limit
+        with stream:
+            try:
+                while chunk := stream.read(WRITE_CHUNK):  # bound: the limit, or the child's end
+                    left -= len(chunk)
+                    if left < 0:
+                        self.problem = f"it sent more than {self._limit} bytes"
+                        return
+                    self.file.write(chunk)
+                self.whole = True
+            except (OSError, ValueError) as failed:
+                self.problem = f"what it sent could not be kept: {failed}"
+
+
+def _run_to_end(
+    command: list[str],
+    output: _Output,
+    *,
+    limit_s: float,
+    stop: Callable[[], str | None] = lambda: None,
+    kill_wait_s: float = KILL_WAIT_S,
+) -> tuple[int | None, str | None, bytes]:
+    """The one way an ``ssh`` child whose whole output is wanted runs: started, supervised
+    (``_supervise``) and its readers joined within ``kill_wait_s``, by any way out. Its
+    status, the reason it was stopped, if any, and the end of its standard error. A problem
+    with ``output`` stops it, and is the reason even when the child ended first."""
+    process, errors, readers = _start(command, lambda process: _collect(process, output))
+    try:
+        status, reason = _supervise(
+            process,
+            limit_s=limit_s,
+            stop=lambda: output.problem or stop(),
+            kill_wait_s=kill_wait_s,
+        )
+    finally:
+        _join_all(readers, kill_wait_s)
+    return status, reason or output.problem, bytes(errors)
 
 
 def _kill(process: subprocess.Popen[bytes]) -> None:
@@ -291,16 +362,16 @@ def _join_all(threads: Sequence[threading.Thread], within_s: float) -> None:
 
 
 def _collect(
-    process: subprocess.Popen[bytes],
-) -> tuple[subprocess.Popen[bytes], dict[str, bytes], list[threading.Thread]]:
-    """A ``setup`` for ``_start``: threads that read the child's output and standard error
-    to their ends."""
-    chunks: dict[str, bytes] = {}
+    process: subprocess.Popen[bytes], output: _Output
+) -> tuple[subprocess.Popen[bytes], bytearray, list[threading.Thread]]:
+    """A ``setup`` for ``_start``: threads that read the child's output into ``output`` and
+    keep the end of its standard error."""
+    errors = bytearray()
     readers = [
-        _own(process.stdout, process.stderr, _read_all, chunks, "out"),
-        _own(process.stderr, None, _read_all, chunks, "err"),
+        _own(process.stdout, process.stderr, output.read),
+        _own(process.stderr, None, _keep_end, errors),
     ]
-    return process, chunks, readers
+    return process, errors, readers
 
 
 def _own(
@@ -332,7 +403,8 @@ class _Connection:
 
     def __init__(self, command: list[str], archive: bytes) -> None:
         framed = str(len(archive)).encode("ascii") + b"\n" + archive  # before ssh starts
-        self.lines: queue.Queue[bytes | None] = queue.Queue()
+        self.lines: queue.Queue[bytes | None] = queue.Queue(MAX_LINES_WAITING)
+        self._unfollowed = threading.Event()  # nobody takes a line any more
         self.stderr = bytearray()
         self._state = threading.Lock()  # held only to read or change the three below
         self._writing = False
@@ -348,7 +420,7 @@ class _Connection:
         self.process = process
         try:
             self._threads.append(_own(process.stdout, process.stderr, self._read_lines))
-            self._threads.append(_own(process.stderr, None, self._read_stderr))
+            self._threads.append(_own(process.stderr, None, _keep_end, self.stderr))
             stdin = process.stdin
             assert stdin is not None
             self._input = os.dup(stdin.fileno())  # this connection's own; the file is closed
@@ -356,6 +428,7 @@ class _Connection:
             stdin.close()
             self._threads.append(_thread(self._send, framed, name=SENDER))
         except BaseException:
+            self._unfollowed.set()
             self.stop()
             raise
         return process
@@ -398,18 +471,20 @@ class _Connection:
 
     def _read_lines(self, stdout: IO[bytes]) -> None:
         """Reads the lines to the connection's end, then closes standard output: only this
-        thread closes it, so no read is ever cut under it (the review of #481)."""
+        thread closes it, so no read is ever cut under it (the review of #481). A line
+        longer than ``MAX_LINE_BYTES`` comes in pieces, each a line that says nothing; a
+        host that sends faster than its lines are followed waits (#561)."""
         with stdout, contextlib.suppress(OSError, ValueError):
-            for line in stdout:  # bound: the connection's end
-                self.lines.put(line)
-        self.lines.put(None)
+            for line in iter(lambda: stdout.readline(MAX_LINE_BYTES), b""):
+                self._leave(line)
+        self._leave(None)
 
-    def _read_stderr(self, stderr: IO[bytes]) -> None:
-        """Keeps the end of standard error, then closes it, as ``_read_lines`` does."""
-        with stderr, contextlib.suppress(OSError, ValueError):
-            for chunk in iter(lambda: stderr.read(4096), b""):  # bound: the connection's end
-                self.stderr.extend(chunk)
-                del self.stderr[:-STDERR_KEPT]
+    def _leave(self, line: bytes | None) -> None:
+        """Leaves ``line`` to be followed, once there is room; drops it after ``end``."""
+        while not self._unfollowed.is_set():  # bound: the follower takes one, or ``end``
+            with contextlib.suppress(queue.Full):
+                self.lines.put(line, timeout=POLL_S)
+                return
 
     def stop(self) -> None:
         """Closes standard input, so the host cancels the worker; never waits for a write
@@ -421,6 +496,7 @@ class _Connection:
         """Waits ``wait_s`` for the connection's end, then kills ``ssh`` and reaps it within
         ``wait_s``, then joins its threads within ``wait_s``: at most three times ``wait_s``
         in all. Its status."""
+        self._unfollowed.set()
         status, _ = _supervise(self.process, limit_s=wait_s, kill_wait_s=wait_s)
         self.stop()
         _join_all(self._threads, wait_s)
@@ -431,11 +507,12 @@ class _Connection:
         return self.stderr.decode("utf-8", errors="replace")
 
 
-def _read_all(stream: IO[bytes] | None, into: dict[str, bytes], key: str) -> None:
-    """Reads ``stream`` to its end into ``into[key]``, then closes it."""
-    assert stream is not None
-    with stream:
-        into[key] = stream.read()  # ends with the stream: the process's end or its kill
+def _keep_end(stream: IO[bytes], kept: bytearray) -> None:
+    """Reads ``stream`` to its end, keeping its last ``STDERR_KEPT`` bytes, then closes it."""
+    with stream, contextlib.suppress(OSError, ValueError):
+        for chunk in iter(lambda: stream.read(4096), b""):  # bound: the child's end
+            kept.extend(chunk)
+            del kept[:-STDERR_KEPT]
 
 
 def _thread(
@@ -455,18 +532,21 @@ class _HostRun:
     folder, and that folder (reviews of #481). Used only as the context expression of a
     ``with`` (``tests/test_conventions.py`` checks it), so ownership starts where ``ssh``
     does: leaving the block by any way ends the connection (stop, kill, then ``end`` within
-    the kill grace) unless ``end`` already did, and removes the host's folder unless the
-    results were sent back (``sent``), the removal's own failure only logged."""
+    the kill grace) unless ``end`` already did, and removes the host's folder unless the host
+    has said that nothing of the run is there (``gone``: the results were sent back, or it
+    refused the run), the removal's own failure only logged."""
 
     def __init__(self, run: RemoteRun, folder: str, command: list[str], archive: bytes) -> None:
         self._run = run
         self.folder = folder
-        self.sent = False
+        self.gone = False
         self._ended = False
+        run.use_host_folder(folder)
         try:
             self.connection = _Connection(command, archive)
-        except _NotStarted:
-            raise  # nothing exists on the host
+        except _NotStarted:  # nothing exists on the host
+            run.leave_host_folder(folder)
+            raise
         except BaseException:  # ssh had started, and is gone: the host may hold the folder
             run.remove_host_folder(folder)
             raise
@@ -481,7 +561,9 @@ class _HostRun:
                 _kill(self.connection.process)
                 self.connection.end(self._run.kill_grace_s)
         finally:
-            if not self.sent:
+            if self.gone:
+                self._run.leave_host_folder(self.folder)
+            else:
                 self._run.remove_host_folder(self.folder)
 
     def end(self) -> int | None:
@@ -490,8 +572,25 @@ class _HostRun:
         return self.connection.end(self._run.kill_grace_s)
 
 
+class _Stopped(Exception):
+    """The run must stop (``reason``: ``"cancel"`` or ``"time"``) while its results are
+    brought back."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+def _move(source: str, target: str) -> None:
+    """Puts a received file in the workdir, which is in the same run folder: a rename takes
+    no time or space, however large the file (review of #721)."""
+    os.replace(source, target)  # noqa: TID251 a move of a file already written, not a write
+
+
 class RemoteRun(LocalRun):
     """A run whose ``run`` step goes to the remote host; otherwise a ``LocalRun``."""
+
+    _runs_here = False
 
     def __init__(self, remote: RemoteTarget, workers: int, local: LocalRunArguments) -> None:
         self._remote = remote
@@ -500,7 +599,7 @@ class RemoteRun(LocalRun):
         super().__init__(*local)
         self.log(
             f"remote host {remote.host.destination}, {workers} worker(s); the memory limit "
-            "is not enforced on a remote run"
+            "is not enforced on the host, only on the run's driver on this machine"
         )
 
     def manifest_target(self) -> str:
@@ -508,6 +607,34 @@ class RemoteRun(LocalRun):
 
     def manifest_host(self) -> str:
         return self._remote.host.destination
+
+    def execute(self) -> JobState:
+        """``LocalRun.execute``, once what earlier runs left on the host is removed: while the
+        run is ``queued``, so that its time limit has not begun and a cancel ends it at once."""
+        if self.state == "queued":
+            self._remove_leftovers()
+        return super().execute()
+
+    def _remove_leftovers(self) -> None:
+        """Removes the folders that earlier runs left on this host, all within
+        ``REMOVE_TIMEOUT_S`` and the graces of the last one. What still stays is tried again
+        by the next run; nothing that fails here fails this one."""
+        ends = time.monotonic() + REMOVE_TIMEOUT_S
+        try:
+            for folder in self._remote.folders.leftovers(self._remote.host.destination):
+                left = ends - time.monotonic()
+                if left <= 0 or self._cancel.is_set():
+                    return
+                why = self._ask_to_remove(
+                    folder, left, lambda: "cancelled" if self._cancel.is_set() else None
+                )
+                if why is None:
+                    self.leave_host_folder(folder)
+                    self.log(f"removed the remote folder {folder}, which an earlier run left")
+                else:
+                    self.log(f"the remote folder {folder} of an earlier run stays: {why}")
+        except Exception as problem:  # broad: this run does not depend on it
+            self.log(f"the remote folders of earlier runs were not removed: {problem!r}")
 
     def _host_folder(self) -> str:
         return f"{self._remote.host.folder.rstrip('/')}/{self.run_id}/{self._calls}"
@@ -543,17 +670,20 @@ class RemoteRun(LocalRun):
             self._cancel.set()  # the run stops; _HostRun ends ssh and the host's worker
             raise
         status = host.end()
-        self.log(f"remote worker ended, exit status {status}")
+        # The host refused the run and holds nothing of it; a folder of that name is another's.
+        host.gone = status == EXIT_USAGE
+        # Before the log says that it ended, as for a worker here (``_in_worker_with``).
         failure = self._outcome(status, issue, exceeded, connection.error_text())
+        self.log(f"remote worker ended, exit status {status}")
         if failure is None and status == EXIT_DONE and not self._cancel.is_set():
-            failure, host.sent = self._fetch(host.folder, workdir)
+            failure, host.gone = self._fetch(host.folder, workdir)
         return failure
 
-    def _follow(self, connection: _Connection) -> tuple[dict[str, Any] | None, str | None]:
+    def _follow(self, connection: _Connection) -> tuple[Issue | None, str | None]:
         """Reads the connection's lines until it ends; the issue line's issue, if any, and
         the limit exceeded. A cancel or the limit closes its input, and after the grace
         ``ssh`` is ended."""
-        issue: dict[str, Any] | None = None
+        issue: Issue | None = None
         stopped_at: float | None = None
         exceeded: str | None = None
         while True:  # bound: the connection's end; a stop ends ssh after the grace
@@ -564,10 +694,12 @@ class RemoteRun(LocalRun):
             if line is None:
                 return issue, exceeded
             issue = self._read_line(line) or issue
+            self._read_relay()
             clock = time.monotonic()
             if exceeded is None and stopped_at is None:
                 elapsed = clock - self._started_at
                 exceeded = limit_exceeded(self._target.limits, elapsed_s=elapsed, memory_bytes=None)
+            self._driver_lost()  # which sets the token when it is
             if stopped_at is None and (exceeded is not None or self._cancel.is_set()):
                 self.log(
                     "stopping the remote worker"
@@ -579,8 +711,9 @@ class RemoteRun(LocalRun):
             if stopped_at is not None and clock - stopped_at > self._target.cancel_grace_s:
                 _kill(connection.process)
 
-    def _read_line(self, line: bytes) -> dict[str, Any] | None:
-        """A progress line is reported; an issue line's issue is returned."""
+    def _read_line(self, line: bytes) -> Issue | None:
+        """A progress line is reported; an issue line's issue is returned. A line that holds
+        neither is left out."""
         try:
             data = read_json(line) if line.strip() else None
         except ValueError:
@@ -590,23 +723,21 @@ class RemoteRun(LocalRun):
         if data.get("type") == "progress":
             fraction, message = real_in(data.get("fraction"), 0.0, 1.0), data.get("message")
             if fraction is not None and isinstance(message, str):  # the review of #481
-                (self._on_report or self._record_progress)(fraction, message)
+                self._report_progress(fraction, message)
             return None
-        issue = data.get("issue")
-        return issue if data.get("type") == "issue" and isinstance(issue, dict) else None
+        return Issue.from_found(data.get("issue")) if data.get("type") == "issue" else None
 
     def _outcome(
-        self, status: int | None, issue: dict[str, Any] | None, exceeded: str | None, errors: str
+        self, status: int | None, issue: Issue | None, exceeded: str | None, errors: str
     ) -> tuple[Issue, str] | None:
         """What the connection's end means: as ``LocalRun._failure`` for a local worker."""
         engine = self._adapter.name
+        if self._driver_failure is not None:
+            return self._driver_failure
         if exceeded is not None:
             return limit_issue(exceeded, self._target.limits), f"{exceeded} limit exceeded"
-        if status == EXIT_ISSUE and issue is not None and _is_issue(issue):
-            found = Issue(
-                **{key: issue[key] for key in ("code", "component", "path", "message", "hint")}
-            )
-            return found, f"run stopped with {found.code}:\n{errors}"
+        if status == EXIT_ISSUE and issue is not None:
+            return issue, f"run stopped with {issue.code}:\n{errors}"
         if status == EXIT_DONE or self._cancel.is_set():
             return None  # finished, or cancelled: whatever ended the connection
         if status == SSH_FAILED:
@@ -618,57 +749,81 @@ class RemoteRun(LocalRun):
         host sent it (``send`` removes the host's folder once it has)."""
         command = self._remote.ssh.command(self._remote.host, ["send", folder])
         sent = False
+        # On disk, not in memory: it may be as large as ``ARCHIVE_LIMIT`` (#561).
+        archive = self.folder / RECEIVED_ARCHIVE
         try:
-            done = self._download(command)
-            if done == "time":
-                return (limit_issue("time", self._target.limits), "time limit exceeded"), False
-            if isinstance(done, str):  # a cancel: the run ends cancelled
-                return None, False
-            status, output, errors = done
+            status, errors = self._download(command, archive)
             if status != 0:
                 raise OSError(f"status {status}: " + errors.decode("utf-8", errors="replace"))
             sent = True
-            received = self.folder / "received"
-            try:
-                unpack(output, received)
-                shutil.copytree(received / "engine", workdir, dirs_exist_ok=True)
-            finally:  # nothing of a failed transfer stays in the run folder
-                shutil.rmtree(received, ignore_errors=True)
+            self._place(archive, workdir)
+        except _Stopped as stopped:
+            self._cancel.set()  # the run is stopping: what follows is bounded as a stop
+            self.log(f"bringing the results back was stopped: {stopped.reason}")
+            if stopped.reason == "time":
+                return (limit_issue("time", self._target.limits), "time limit exceeded"), sent
+            return None, sent  # a cancel: the run ends cancelled
         except Exception as problem:
             failed = engine_error(self._adapter.name)
             return (failed, f"bringing the results back failed: {problem!r}"), sent
+        finally:
+            with contextlib.suppress(OSError):  # as ``remove_tree`` does
+                archive.unlink(missing_ok=True)
         self.log("remote results received")
         return None, True
 
-    def _download(self, command: list[str]) -> tuple[int, bytes, bytes] | str:
-        """Runs ``send`` supervised like the run itself (the review of #481): its status,
-        output and standard error, or ``"cancel"`` or ``"time"`` when a cancel or the time
-        limit stopped it, ssh then killed and reaped within the kill grace. A download
-        longer than ``TRANSFER_TIMEOUT_S`` raises ``TimeoutError``."""
-        process, chunks, readers = _start(command, _collect)
+    def _place(self, archive: Path, workdir: Path) -> None:
+        """Unpacks ``archive`` and moves its ``engine/`` into ``workdir``. Raises ``_Stopped``
+        between two reads or two files once the run must stop."""
+        received = self.folder / RECEIVED_FOLDER
+
+        def go_on() -> None:
+            reason = self._stop_reason()
+            if reason is not None:
+                raise _Stopped(reason)
+
+        def move(source: str, target: str) -> None:
+            go_on()
+            _move(source, target)
+
         try:
-            status, reason = _supervise(
-                process,
+            with archive.open("rb") as file:
+                unpack(file, received, go_on)
+            shutil.copytree(received / "engine", workdir, dirs_exist_ok=True, copy_function=move)
+        finally:  # nothing of a failed transfer stays in the run folder
+            remove_tree(received)
+
+    def _download(self, command: list[str], archive: Path) -> tuple[int, bytes]:
+        """Runs ``send`` into ``archive``, supervised like the run itself (the review of #481):
+        its status and standard error. Raises ``_Stopped`` when a cancel or the time limit
+        stopped it, ssh then killed and reaped within the kill grace. A download
+        longer than ``TRANSFER_TIMEOUT_S`` raises ``TimeoutError``, and one larger than
+        ``ARCHIVE_LIMIT``, or that the disk does not take, ``OSError``."""
+        with archive.open("wb") as file:
+            output = _Output(file, ARCHIVE_LIMIT)
+            status, reason, errors = _run_to_end(
+                command,
+                output,
                 limit_s=TRANSFER_TIMEOUT_S,
                 stop=self._stop_reason,
                 kill_wait_s=self._target.kill_grace_s,
             )
-        finally:
-            _join_all(readers, self._target.kill_grace_s)
+        if output.problem is not None and reason == output.problem:
+            raise OSError(output.problem)
         if reason == "timeout":
             raise TimeoutError(f"the download took more than {TRANSFER_TIMEOUT_S:g} s")
         if reason is not None:
-            self.log(f"the download was stopped: {reason}")
-            self._cancel.set()  # the run is stopping: what follows is bounded as a stop
-            return reason
-        return status or 0, chunks.get("out", b""), chunks.get("err", b"")
+            raise _Stopped(reason)
+        if not output.whole:  # an archive cut between two files would unpack
+            raise OSError("ssh ended, and its output did not")
+        return status or 0, errors
 
     def _stop_reason(self) -> str | None:
         """Why the run must stop now, if it must: ``"time"`` or ``"cancel"``."""
         elapsed = time.monotonic() - self._started_at
         if limit_exceeded(self._target.limits, elapsed_s=elapsed, memory_bytes=None):
             return "time"
-        return "cancel" if self._cancel.is_set() else None
+        return "cancel" if self._driver_lost() or self._cancel.is_set() else None
 
     def _stopping_for(self, budget_s: float) -> Callable[[], str | None]:
         """A ``stop`` for ``_supervise`` that names a reason once a cancel or the time limit
@@ -697,6 +852,14 @@ class RemoteRun(LocalRun):
         """How long the connection may take to end once told to."""
         return self._target.kill_grace_s
 
+    def use_host_folder(self, folder: str) -> None:
+        """Writes ``folder`` down before the host makes it (``HostFolders``)."""
+        self._remote.folders.use(self._remote.host.destination, folder)
+
+    def leave_host_folder(self, folder: str) -> None:
+        """Nothing of a run is in ``folder`` on the host any more."""
+        self._remote.folders.leave(folder, removed=True)
+
     def remove_host_folder(self, folder: str) -> None:
         """``_remove``, for ``_HostRun``."""
         self._remove(folder)
@@ -706,25 +869,31 @@ class RemoteRun(LocalRun):
         ``REMOVE_TIMEOUT_S``, or ``REMOVE_WHEN_STOPPED_S`` when the run is being stopped (a
         cancel, the time limit, a failure here), then a kill grace for its kill and one for
         its readers, so a stop's time stays bounded; a failure is logged, never raised, so it
-        hides no error of the run's own."""
-        command = self._remote.ssh.command(self._remote.host, ["remove", folder])
+        hides no error of the run's own, and the next run on this host tries again."""
         stopping = self._cancel.is_set()
         limit = REMOVE_WHEN_STOPPED_S if stopping else REMOVE_TIMEOUT_S
         stop = (lambda: None) if stopping else self._stopping_for(REMOVE_WHEN_STOPPED_S)
         try:
-            process, _chunks, readers = _start(command, _collect)
-            grace = self._target.kill_grace_s
-            _status, reason = _supervise(process, limit_s=limit, stop=stop, kill_wait_s=grace)
-            _join_all(readers, grace)
-            if reason is not None:
-                self.log(f"the remote folder {folder} was not removed: {reason}")
+            why = self._ask_to_remove(folder, limit, stop)
         except Exception as problem:  # broad: the run's own outcome or error must stand
-            self.log(f"the remote folder {folder} was not removed: {problem!r}")
+            why = repr(problem)
+        self._remote.folders.leave(folder, removed=why is None)
+        if why is not None:
+            self.log(
+                f"the remote folder {folder} was not removed: {why}\n"
+                "the next run on this host removes it"
+            )
 
-
-def _is_issue(found: dict[str, Any]) -> bool:
-    """Whether an issue line holds a spec 1 issue object's fields."""
-    text = ("code", "path", "message", "hint")
-    return all(isinstance(found.get(key), str) for key in text) and (
-        found.get("component") is None or isinstance(found.get("component"), str)
-    )
+    def _ask_to_remove(
+        self, folder: str, limit_s: float, stop: Callable[[], str | None]
+    ) -> str | None:
+        """Asks the host to remove ``folder``; why it is not known to be gone, or ``None``."""
+        command = self._remote.ssh.command(self._remote.host, ["remove", folder])
+        ignored = _Output(io.BytesIO(), MAX_ANSWER_BYTES)
+        grace = self._target.kill_grace_s
+        status, reason, errors = _run_to_end(
+            command, ignored, limit_s=limit_s, stop=stop, kill_wait_s=grace
+        )
+        if reason is None and status != 0:
+            return f"status {status}: " + errors.decode("utf-8", errors="replace").strip()
+        return reason

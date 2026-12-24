@@ -1,13 +1,17 @@
 """``GET /v1/licences``: the Help screen's "Open source licences" (#89; owner decisions B4,
 C7 and F4)."""
 
+import os
 import platform
+from collections import Counter
 from dataclasses import replace
 from email.message import Message
 from importlib import metadata
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from engine_names import ENGINE_NAMES
@@ -18,9 +22,12 @@ from ithax.service.app import create_app
 from ithax.service.config import ServiceConfig, default_licences_file
 from ithax.service.licences import (
     NOT_GIVEN,
+    _installed,
     _requirements,
     authors,
     copyright_holder,
+    licence_record,
+    listing,
     normalise,
     runtime_distributions,
 )
@@ -249,6 +256,39 @@ def test_requirements_follow_markers_and_skip_lines_that_cannot_be_read() -> Non
     found = _requirements(_Metadata({}, requires=requires), frozenset())  # type: ignore[arg-type]
     assert [name for name, _ in found] == ["numpy", "simpy"]
     assert list(_requirements(_Metadata({}), frozenset())) == []  # type: ignore[arg-type]
+
+
+def test_a_listing_reads_each_distribution_s_metadata_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """#670: it was read and parsed about seven times, at each use of a name, a version or a
+    field, and once more for an engine that is a package too. The next listing reads again,
+    since a package can be installed between the two."""
+    state = SimpleNamespace(adapters=installed_adapters())
+    record = licence_record(RECORD)
+    reads: Counter[str] = Counter()
+    read_text = metadata.PathDistribution.read_text
+
+    def counted(self: metadata.PathDistribution, filename: str | os.PathLike[str]) -> str | None:
+        if filename == "METADATA":
+            reads[str(self._path)] += 1
+        return read_text(self, filename)
+
+    monkeypatch.setattr(metadata.PathDistribution, "read_text", counted)
+    first = listing(state, record)  # type: ignore[arg-type]
+    assert len(reads) >= len(first["packages"]) > 0
+    assert set(reads.values()) == {1}, reads.most_common(3)
+    assert listing(state, record) == first  # type: ignore[arg-type]
+    assert set(reads.values()) == {2}, reads.most_common(3)
+
+
+def test_what_is_read_once_is_the_distribution_s_own() -> None:
+    for name in ("numpy", "et-xmlfile", "mcp"):
+        own, once = metadata.distribution(name), _installed(name)
+        assert once is not None
+        assert (once.name, once.version, once.requires) == (own.name, own.version, own.requires)
+        assert once.files == own.files and once.metadata.items() == own.metadata.items()  # type: ignore[attr-defined]
+        assert once.read_text("RECORD") == own.read_text("RECORD")
+        assert once.locate_file("x") == own.locate_file("x")
+    assert _installed("") is None
 
 
 def test_a_licence_list_of_any_shape_is_answered(config: ServiceConfig, tmp_path: Path) -> None:

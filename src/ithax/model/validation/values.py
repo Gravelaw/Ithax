@@ -345,10 +345,11 @@ def range_issues(model: Model) -> list[Issue]:
     issues: list[Issue] = []
     for index, component in enumerate(model.components):
         slots, _, values = _setting_values(index, component)
-        issues += _slot_issues(model, slots)
+        # This component's alone: the checks below look through them (#717).
+        found = _slot_issues(model, slots)
         for spec, value, at, where in values:
             if spec.many and isinstance(value, tuple) and len(value) < spec.min_items:
-                issues.append(
+                found.append(
                     _issue(
                         "E123",
                         at,
@@ -360,14 +361,15 @@ def range_issues(model: Model) -> list[Issue]:
                 )
             # Only weights choose in proportion: an attribute's `matches` may all be 0 (#358).
             if spec.name == "weights" and isinstance(value, Mapping) and value:
-                issues += _all_zero(model, component.id, spec, value, at, where)
+                found += _all_zero(model, component.id, spec, value, at, where)
         if component.type == "schedule":
-            issues += _shift_issues(model, index, component, _flagged(issues, index, "shifts"))
+            found += _shift_issues(model, index, component, _flagged(found, index, "shifts"))
         if component.type == "source":
-            flagged = _flagged(issues, index, "arrival_rate/pieces")
-            issues += _piece_issues(model, index, component, flagged)
+            flagged = _flagged(found, index, "arrival_rate", "pieces")
+            found += _piece_issues(model, index, component, flagged)
         if component.type == "store":
-            issues += _store_issues(model, index, component, issues)
+            found += _store_issues(model, index, component, found)
+        issues += found
     return issues
 
 
@@ -452,9 +454,9 @@ def _stock_range_issues(
     with an issue of their own, missing ones and references that do not fit are skipped."""
     up_to = "order_up_to" in component.settings
     names = ("initial", "order_up_to") if up_to else ("initial", "reorder_point", "order_quantity")
-    paths = {f"/components/{index}/params/{name}" for name in names}
+    places = {("components", index, "params", name) for name in names}
     scalars = [component.settings.get(name) for name in names]
-    if any(issue.path in paths for issue in found) or not all(
+    if any(issue.place in places for issue in found) or not all(
         isinstance(scalar, Scalar) and _fits(model, scalar, "integer", None) for scalar in scalars
     ):
         return []
@@ -508,8 +510,8 @@ def _order_up_to_issues(
         if component.settings.get(name, False) not in (False, None)
     ]
     point, level = component.settings.get("reorder_point"), component.settings["order_up_to"]
-    paths = {f"/components/{index}/params/{name}" for name in ("reorder_point", "order_up_to")}
-    if point is None or any(issue.path in paths for issue in found):
+    places = {(*at, name) for name in ("reorder_point", "order_up_to")}
+    if point is None or any(issue.place in places for issue in found):
         return issues
     assert isinstance(point, Scalar) and isinstance(level, Scalar)
     if not (_fits(model, point, "integer", None) and _fits(model, level, "integer", None)):
@@ -617,14 +619,14 @@ class _Intervals:
     overlap_hint: str
 
 
-def _flagged(issues: Sequence[Issue], index: int, setting: str) -> set[int]:
+def _flagged(issues: Sequence[Issue], index: int, *setting: str) -> set[int]:
     """The entries of a list setting of component ``index`` that already have an issue
     (an E123 on one of their fields): they are not compared again (review of PR #361)."""
-    prefix = f"/components/{index}/params/{setting}/"
+    above = ("components", index, "params", *setting)
     return {
-        int(issue.path[len(prefix) :].split("/")[0])
+        int(issue.place[len(above)])
         for issue in issues
-        if issue.path.startswith(prefix)
+        if len(issue.place) > len(above) and issue.place[: len(above)] == above
     }
 
 

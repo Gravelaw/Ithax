@@ -22,8 +22,6 @@ that this service does not drive, sends its state and progress from its manifest
 
 from __future__ import annotations
 
-import asyncio
-import contextlib
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
@@ -35,7 +33,7 @@ from starlette.websockets import WebSocket
 from ithax.runs.states import FINAL_STATES
 from ithax.service.auth import POLICY_VIOLATION, Client, authenticate_websocket, request_client
 from ithax.service.errors import ServiceError
-from ithax.service.events import Listener, until_closed
+from ithax.service.events import Listener, attend
 from ithax.service.run_feed import Snapshot, progress_event, state_event
 from ithax.service.state import ServiceState, service_state
 from ithax.strict_json import unicode_text
@@ -106,25 +104,17 @@ def get_table(rid: str, name: str, request: Request, state: State) -> Response:
 
 async def _follow(websocket: WebSocket, listener: Listener) -> None:
     """Send the run's changes until its final state, then close; stop when the client
-    leaves."""
-    leaving = asyncio.ensure_future(until_closed(websocket))
-    try:
-        while True:  # bound: the socket closing or a final state
-            getting = asyncio.ensure_future(listener.next())
-            # ends: an event, or the socket closing (``leaving``)
-            await asyncio.wait({leaving, getting}, return_when=asyncio.FIRST_COMPLETED)
-            if leaving.done():
-                getting.cancel()
-                return
-            event = getting.result()
+    leaves or falls behind (``ithax.service.events.attend``)."""
+
+    async def sending() -> None:
+        while True:  # bound: the final state, or ``attend`` stops it
+            event = await listener.next()
             await websocket.send_json(dict(event))
             if event["type"] == "state" and event["state"] in FINAL_STATES:
                 await websocket.close(code=NORMAL_CLOSURE)
                 return
-    finally:
-        leaving.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await leaving
+
+    await attend(websocket, listener, sending())
 
 
 @router.websocket("/runs/{rid}/events")

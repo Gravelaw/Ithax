@@ -35,20 +35,21 @@ registry is imported when first needed, not at module level, because ``ithax.eng
 imports the model layer; ``ithax.model`` therefore imports without ``ithax.engines``.
 
 A file with any error issue gives no model. Building lists its issues in document order;
-the meaning pass's follow, grouped by rule.
+the meaning pass's follow, grouped by rule. One limit bounds the text of all of them together
+(``ithax.model.issues.issue_limit``): the first are listed, and the last issue counts the rest.
 """
 
 from __future__ import annotations
 
 import json
 import secrets
-from collections.abc import Sequence
-from dataclasses import replace
+from collections.abc import Callable, Sequence
+from functools import wraps
 from pathlib import Path
-from typing import Any
+from typing import Any, ParamSpec
 
 from ithax.model.data import EMPTY_DATA_INDEX, DataIndex
-from ithax.model.issues import Issue
+from ithax.model.issues import Issue, issue_limit
 from ithax.model.loading._common import (
     _DEFAULT_FIDELITY,
     _DEFAULT_TARGET,
@@ -62,9 +63,9 @@ from ithax.model.loading.building import (
 )
 from ithax.model.loading.chain import load_chain
 from ithax.model.loading.reading import (
-    _duplicate_key_issues,
     _parse_int,
     _reject_constant,
+    _repeated_key_issues,
     _too_deep,
     _Unreadable,
     _unreadable,
@@ -72,7 +73,7 @@ from ithax.model.loading.reading import (
 from ithax.model.model import Model, RunSettings
 from ithax.model.schema import schema_pass
 from ithax.model.validation import InstalledEngine, meaning_pass, value_issues
-from ithax.strict_json import too_deep
+from ithax.strict_json import RepeatedKeys, parse_json, too_deep
 
 __all__ = [
     "SEED_LIMIT",
@@ -117,6 +118,22 @@ def load_model(
     return result.model
 
 
+_Arguments = ParamSpec("_Arguments")
+
+
+def _one_list(load: Callable[_Arguments, LoadResult]) -> Callable[_Arguments, LoadResult]:
+    """``load`` with the issues of all its passes together bounded by ``issue_limit`` (#702)."""
+
+    @wraps(load)
+    def limited(*args: _Arguments.args, **kwargs: _Arguments.kwargs) -> LoadResult:
+        with issue_limit() as listed:
+            result = load(*args, **kwargs)
+            return LoadResult(result.model, listed(result.issues))
+
+    return limited
+
+
+@_one_list
 def load_text(
     text: str | bytes,
     *,
@@ -133,31 +150,11 @@ def load_text(
                 "The file is not UTF-8 text, so it cannot be read as a model file.",
                 "Save the file as UTF-8.",
             )
-    # id of an object -> (the object, its keys written more than once). The object is held
-    # so that its id cannot be reused by another object while the file is parsed (a value
-    # replaced by a later duplicate key would otherwise be freed).
-    duplicates: dict[int, tuple[dict[str, Any], list[str]]] = {}
-
-    def make_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-        made = dict(pairs)
-        if len(made) != len(pairs):
-            seen: set[str] = set()
-            repeated: list[str] = []
-            for key, _ in pairs:
-                if key in seen and key not in repeated:
-                    repeated.append(key)
-                seen.add(key)
-            duplicates[id(made)] = (made, repeated)
-        return made
-
     try:
-        # The model file's own strict reader: duplicate keys, digit limits and constants each
-        # become a coded issue that names their place, which read_json cannot give (#99, P5).
-        document = json.loads(  # noqa: TID251
-            text,
-            object_pairs_hook=make_object,
-            parse_constant=_reject_constant,
-            parse_int=_parse_int,
+        # The model file's own reader: digit limits, constants and repeated keys each become a
+        # coded issue that names their place, which read_json cannot give (#99, P5; #570).
+        document = parse_json(
+            text, unique_keys=True, parse_constant=_reject_constant, parse_int=_parse_int
         )
     except _Unreadable as problem:
         return _unreadable(problem.message, problem.hint)
@@ -167,15 +164,15 @@ def load_text(
             f"column {error.colno}.",
             "Correct the JSON at that place; a JSON validator shows what is wrong.",
         )
+    except RepeatedKeys as problem:
+        # No place when every one is deeper than a model file may nest.
+        return LoadResult(None, _repeated_key_issues(problem)) if problem.places else _too_deep()
     except RecursionError:
         return _too_deep()
-    # An object replaced by a later duplicate key has gone, but the object holding that
-    # duplicate key is in the document, so a duplicate always yields an issue here.
-    if duplicates and (issues := _duplicate_key_issues(document, duplicates)):
-        return LoadResult(None, tuple(issues))
     return load_document(document, seed_source=seed_source, data=data, engines=engines)
 
 
+@_one_list
 def load_document(
     document: object,
     *,
@@ -231,6 +228,7 @@ def _chain(
     )
 
 
+@_one_list
 def build_document(
     document: object,
     *,
@@ -256,7 +254,7 @@ def _in_the_file(partial: _Partial) -> tuple[Issue, ...]:
         kept = partial.kept.get(parts[1]) if len(parts) >= 3 else None
         if kept is not None and parts[2].isdigit():
             parts[2] = str(kept[int(parts[2])])
-            issue = replace(issue, path="/".join(parts))
+            issue = issue.moved("/".join(parts))
         found.append(issue)
     return tuple(found)
 

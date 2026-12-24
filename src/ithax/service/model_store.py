@@ -31,7 +31,6 @@ folder or ``model.json`` that cannot be used), or 409 with E181 (a stale
 from __future__ import annotations
 
 import contextlib
-import json
 import logging
 import re
 import threading
@@ -46,13 +45,20 @@ from ithax.engines.registry import installed_engines, select_adapter
 from ithax.model.catalogue import BlockType
 from ithax.model.data import DataIndex, read_data_index
 from ithax.model.edits import apply_edits, check_edits, first_unstorable
-from ithax.model.issues import Issue, pointer
+from ithax.model.issues import SCHEMA_CODES, Issue, issue_limit, pointer
 from ithax.model.loading import LoadResult, load_document, load_text
 from ithax.model.model import Model
+from ithax.model.model_file import (
+    MAX_MODEL_BYTES,
+    ModelFileTooLarge,
+    read_model_file,
+    too_large_to_write,
+)
 from ithax.model.schema import schema_pass
 from ithax.service.commit import CommitFailed, Planned, replace_in_order
 from ithax.service.errors import MALFORMED, PROJECT_FOLDER, ServiceError, malformed
 from ithax.service.events import ProjectEvents
+from ithax.service.lock_table import LockTable
 from ithax.service.projects_store import (
     MODEL_FILE,
     PROJECT_FILE,
@@ -62,7 +68,7 @@ from ithax.service.projects_store import (
     read_project,
     write_json,
 )
-from ithax.strict_json import MAX_DEPTH, MAX_WHOLE, too_deep
+from ithax.strict_json import MAX_DEPTH, MAX_WHOLE, parse_json, too_deep
 
 __all__ = [
     "CONFLICT",
@@ -71,6 +77,7 @@ __all__ = [
     "Written",
     "admit",
     "base_revision",
+    "writable",
 ]
 
 _log = logging.getLogger(__name__)
@@ -79,8 +86,6 @@ _log = logging.getLogger(__name__)
 #: revision (409).
 EDIT_REJECTED = "E180"
 CONFLICT = "E181"
-
-_SCHEMA_CODES = ("E100", "E101")
 
 # A revision as the query parameter writes it (at most 18 digits, so it fits 64 bits).
 _WHOLE = re.compile(r"-?[0-9]{1,18}")
@@ -114,7 +119,8 @@ def admit(document: object) -> bytes | Issue:
     being written (a number JSON cannot hold, or text that is not valid Unicode). Such a
     file cannot be read unambiguously, so spec 1 makes it a schema-pass issue; the issue
     never quotes the value. Every saved model passes here, so a model the store accepts is
-    one it can read back (review of PR #302: an edit can land deeper than its request)."""
+    one it can read back (review of PR #302: an edit can land deeper than its request). The
+    size is not judged here, since a file being read passes here too: ``writable``."""
     if too_deep(document):
         return Issue(
             code="E100",
@@ -126,7 +132,7 @@ def admit(document: object) -> bytes | Issue:
             "counting the top-level object as level 1.",
         )
     try:
-        return encode_json(document)
+        data = encode_json(document)
     except ValueError:
         place = first_unstorable(document) or ""
         where = f"at '{place}'" if place else "in the model"
@@ -139,6 +145,14 @@ def admit(document: object) -> bytes | Issue:
             hint="Write numbers a 64-bit float can hold (below about 1.8e308) and text "
             "that is valid Unicode.",
         )
+    return data
+
+
+def writable(document: object) -> bytes | Issue:
+    """``admit`` for a model about to be saved: E100 too when its bytes would be more than a
+    ``model.json`` may hold (#564)."""
+    data = admit(document)
+    return data if isinstance(data, Issue) else too_large_to_write(data) or data
 
 
 def _folder_error(message: str, issues: Sequence[Issue] = ()) -> ServiceError:
@@ -173,20 +187,16 @@ class ModelStore:
         self.adapters = adapters
         self.events = events
         self.data_index = data_index
-        self._guard = threading.Lock()
-        self._locks: dict[str, threading.RLock] = {}
+        #: Each project's write lock, re-entrant, kept only while in use (#569).
+        self.locks: LockTable[str] = LockTable(threading.RLock)
 
     # --- reading ---------------------------------------------------------------------
-
-    def _lock_for(self, pid: str) -> threading.RLock:
-        with self._guard:
-            return self._locks.setdefault(pid, threading.RLock())
 
     @contextmanager
     def locked(self, pid: str) -> Iterator[None]:
         """Holds project ``pid``'s write lock: no write of its model or data is under way
         meanwhile. Re-entrant, so a holder may call the store's own methods."""
-        with self._lock_for(pid):
+        with self.locks.held(pid):
             yield
 
     @contextlib.contextmanager
@@ -211,8 +221,16 @@ class ModelStore:
 
     @staticmethod
     def _raw(folder: Path) -> bytes:
+        """The bytes of ``folder``'s ``model.json``; E186 for one over the size limit, which
+        is not read whole (``ithax.model.model_file``, #564)."""
         try:
-            return (folder / MODEL_FILE).read_bytes()
+            return read_model_file(folder / MODEL_FILE)
+        except ModelFileTooLarge:
+            raise _folder_error(
+                f"The {MODEL_FILE} in '{folder}' is larger than {MAX_MODEL_BYTES // 2**20} "
+                "MiB, the most a model file may hold, so it was not read; write a smaller "
+                "model to replace it."
+            ) from None
         except OSError:
             raise _folder_error(
                 f"The {MODEL_FILE} in '{folder}' is missing or cannot be read."
@@ -220,13 +238,14 @@ class ModelStore:
 
     @staticmethod
     def _parse(raw: bytes) -> object:
-        """``raw`` as JSON; ``ValueError`` when it is not."""
+        """``raw`` as JSON; ``ValueError`` when it is not, or when it writes a key twice in one
+        object, which would leave out a value the file holds (#570)."""
         try:
             # The model file's own admission names the place of a value that read_json would
             # refuse outright (see ithax.strict_json; #99, P5).
-            document = json.loads(raw.decode("utf-8-sig"))  # noqa: TID251
-        except (UnicodeDecodeError, ValueError, RecursionError):
-            raise ValueError("not JSON") from None
+            document = parse_json(raw.decode("utf-8-sig"), unique_keys=True)
+        except (ValueError, RecursionError):
+            raise ValueError("not a JSON model file") from None
         return document  # its depth is checked by ``admit``, with the other admission rules
 
     @classmethod
@@ -297,11 +316,11 @@ class ModelStore:
                 admitted = admit(self._parse(raw))
                 if isinstance(admitted, Issue):
                     return {"revision": record.model_revision, "issues": [admitted.as_dict()]}
-            # In the hold that read model.json, so the column index is of the same folder.
-            result = self._load(pid, raw)
-        issues = list(result.issues)
-        if result.model is not None:
-            issues.extend(self._adapter_issues(result.model))
+            with issue_limit() as listed:  # one list: loading's issues and the adapter's
+                # In the hold that read model.json, so the column index is of the same folder.
+                result = self._load(pid, raw)
+                adapter = [] if result.model is None else self._adapter_issues(result.model)
+                issues = listed((*result.issues, *adapter))
         return {"revision": record.model_revision, "issues": [issue.as_dict() for issue in issues]}
 
     def _adapter_issues(self, model: Model) -> list[Issue]:
@@ -309,7 +328,7 @@ class ModelStore:
         ``/models/<i>/model`` (review of PR #495: a chain has no adapter of its own)."""
         if model.chain is not None:
             return [
-                replace(issue, path=pointer("models", index, "model") + issue.path)
+                issue.moved(pointer("models", index, "model") + issue.path)
                 for index, member in enumerate(model.chain.members)
                 for issue in self._adapter_issues(member.model)
             ]
@@ -379,7 +398,7 @@ class ModelStore:
     def put(self, pid: str, body: bytes, base_revision: int | None, client: str) -> Written:
         """Save the model file ``body`` when it passes the schema pass and is admitted."""
         loaded = self._load(pid, body)
-        schema = [issue for issue in loaded.issues if issue.code in _SCHEMA_CODES]
+        schema = [issue for issue in loaded.issues if issue.code in SCHEMA_CODES]
         if schema:
             raise ServiceError(
                 400,
@@ -388,7 +407,7 @@ class ModelStore:
                 schema,
             )
         model = self._parse(body)
-        admitted = admit(model)
+        admitted = writable(model)
         if isinstance(admitted, Issue):
             raise ServiceError(
                 400,
@@ -433,7 +452,7 @@ class ModelStore:
             outcome = apply_edits(current, edits, self._component_types(current["domain"]))
             if outcome.model is None:
                 raise ServiceError(400, EDIT_REJECTED, outcome.issues[0].message, outcome.issues)
-            admitted = admit(outcome.model)
+            admitted = writable(outcome.model)
             if isinstance(admitted, Issue):
                 issue = Issue(
                     code=EDIT_REJECTED,

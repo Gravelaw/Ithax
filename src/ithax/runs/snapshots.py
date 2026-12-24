@@ -25,19 +25,18 @@ from typing import Any
 
 import numpy
 import pyarrow as pa
-import pyarrow.parquet as pq
 
-from ithax.model.data import ColumnProblem, DataIndex, fits_in_seconds, read_column
+from ithax.model.data import ColumnProblem, DataIndex, fits_in_seconds
 from ithax.model.issues import Issue, pointer
 from ithax.model.model import Model
 from ithax.model.units import Dimension, parse_quantity
 from ithax.model.validation import data_references
+from ithax.runs.column_reads import ColumnReads, ColumnsUnread, FileToRead
 
 __all__ = [
     "DATA_FOLDER",
     "ColumnSnapshot",
     "read_columns",
-    "read_snapshot",
     "snapshot_name",
     "with_columns",
     "write_snapshots",
@@ -103,14 +102,21 @@ class ColumnSnapshot:
 
 
 def read_columns(
-    model: Model, data: DataIndex
+    model: Model, data: DataIndex, reads: ColumnReads | None = None
 ) -> tuple[tuple[ColumnSnapshot, ...], tuple[Issue, ...]]:
     """The columns of every ``data`` reference of ``model``, read from the files of
     ``data`` (the project's column index), and the E162 issues of those that cannot be
-    read; the model has been validated against the same index."""
+    read; the model has been validated against the same index. With ``reads``, for a caller in
+    a hold, a column not read yet is ``ColumnsUnread`` instead of being read here (#655)."""
     columns: list[ColumnSnapshot] = []
     issues: list[Issue] = []
-    files: dict[str, tuple[bytes, str] | None] = {}
+    files = _read_files(model, data)
+    unread = _unread(model, data, files, reads)
+    if unread and reads is not None:
+        raise ColumnsUnread(unread)
+    if reads is None:
+        reads = ColumnReads()
+        reads.read(unread)
     for found in data_references(model):
         reference = found.distribution.data
         assert reference is not None
@@ -118,8 +124,6 @@ def read_columns(
         where, component_id = found.where, found.component
         setting = ".".join(str(part) for part in found.setting)
         entry = data.file(reference.file)
-        if reference.file not in files:
-            files[reference.file] = _read_file(data, reference.file)
         read = files[reference.file]
         if entry is None or read is None or read[1] != entry.sha256:
             problem = (
@@ -139,14 +143,16 @@ def read_columns(
             continue
         column = entry.column(reference.column)
         assert column is not None and column.type == "number"  # validated against `data`
-        values = read_column(entry, read[0], reference.column)
+        values = reads.find(entry, reference.column)
+        assert values is not None  # found, or read above
         if isinstance(values, ColumnProblem):
-            # An encoding or delimiter the index misnames is E189 (#260); any other is
-            # E162: the bytes hashed as imported, so only an edited index or a changed
+            # An encoding or delimiter the index misnames is E189 (#260), and so is a reader
+            # that was stopped or had no turn (#561, #655; spec 1 "Distributions"); any other
+            # is E162: the bytes hashed as imported, so only an edited index or a changed
             # reader gets here (review of PR #484).
             issues.append(
                 Issue(
-                    code="E189" if values.kind == "options" else "E162",
+                    code="E189" if values.kind in ("options", "stopped", "busy") else "E162",
                     component=component_id,
                     path=pointer(*at, "column"),
                     message=f"In {where}, {values.message}",
@@ -182,6 +188,41 @@ def read_columns(
             )
         )
     return tuple(columns), tuple(issues)
+
+
+def _read_files(model: Model, data: DataIndex) -> dict[str, tuple[bytes, str] | None]:
+    """``_read_file`` of each file ``model``'s ``data`` references name, read once."""
+    files: dict[str, tuple[bytes, str] | None] = {}
+    for found in data_references(model):
+        reference = found.distribution.data
+        assert reference is not None
+        if reference.file not in files:
+            files[reference.file] = _read_file(data, reference.file)
+    return files
+
+
+def _unread(
+    model: Model,
+    data: DataIndex,
+    files: Mapping[str, tuple[bytes, str] | None],
+    reads: ColumnReads | None,
+) -> list[FileToRead]:
+    """The files of ``model``'s ``data`` references, each with the columns not in ``reads``;
+    not those that are missing or have changed, which are refused unread."""
+    wanted: dict[str, FileToRead] = {}
+    for found in data_references(model):
+        reference = found.distribution.data
+        assert reference is not None
+        entry, read = data.file(reference.file), files[reference.file]
+        if entry is None or read is None or read[1] != entry.sha256:
+            continue
+        if reads is not None and reads.find(entry, reference.column) is not None:
+            continue
+        before = wanted[entry.name].columns if entry.name in wanted else ()
+        if reference.column not in before:
+            columns = (*before, reference.column)
+            wanted[entry.name] = FileToRead(entry, read[0], columns)
+    return list(wanted.values())
 
 
 def _read_file(data: DataIndex, name: str) -> tuple[bytes, str] | None:
@@ -243,6 +284,8 @@ def write_snapshots(folder: Path, columns: Sequence[ColumnSnapshot]) -> None:
     no ``data/``, when there are none."""
     if not columns:
         return
+    import pyarrow.parquet as pq  # imported here: it writes, and no start needs it
+
     target = folder / DATA_FOLDER
     target.mkdir(parents=True, exist_ok=True)
     for column in columns:
@@ -254,12 +297,3 @@ def write_snapshots(folder: Path, columns: Sequence[ColumnSnapshot]) -> None:
             }
         )
         pq.write_table(table, target / snapshot_name(column.component, column.setting))
-
-
-def read_snapshot(path: Path) -> tuple[Values, str | None]:
-    """The values and the declared unit (``None`` for plain numbers) of a snapshot."""
-    table = pq.read_table(path)
-    values = numpy.asarray(table.column("value").to_numpy(), dtype=numpy.float64)
-    units = set(table.column("unit").to_pylist())
-    unit = units.pop() if units else _NO_UNIT
-    return values, None if unit == _NO_UNIT else str(unit)

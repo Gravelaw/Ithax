@@ -34,9 +34,11 @@ from pathlib import Path
 from typing import Any, Protocol
 
 import ithax
+from ithax.model.bounded_child import ChildrenEnded
 from ithax.model.issues import Issue, pointer
 from ithax.model.loading.chain import in_member
 from ithax.model.model import ChainLink, Model
+from ithax.model.model_file import ModelFileTooLarge, member_file, read_model_file
 from ithax.runs.ids import new_run_id
 from ithax.runs.lock import LOCK_FILE, RunLock, take_lock
 from ithax.runs.manager import ExperimentChoiceError
@@ -47,6 +49,7 @@ from ithax.runs.manifest import (
     result_record,
     utc_text,
 )
+from ithax.runs.run_log import RunLog
 from ithax.runs.states import FINAL_STATES, JobState, check_move
 from ithax.runs.tables import SUMMARY_FILE
 from ithax.runs.targets import RunRefused
@@ -57,7 +60,6 @@ __all__ = ["CHAIN_ENGINE", "ChainRun", "ChainTarget", "MemberRun", "member_docum
 #: The engine name a chain run's manifest records: no adapter runs it.
 CHAIN_ENGINE = "chain"
 _MODEL_FILE = "model.json"
-_LOG_FILE = "log.txt"
 
 
 class MemberRun(Protocol):
@@ -108,7 +110,7 @@ class ChainRun:
     ) -> None:
         assert model.chain is not None
         self._chain = model.chain
-        self._document = read_json(chain_file)
+        self._document = read_json(chain_file, unique_keys=True)
         self._target = target
         self._now = now
         # Told of each state the chain moves to, as a run target's ``on_state`` is.
@@ -254,6 +256,17 @@ class ChainRun:
             current.cancel()
         return True
 
+    def refuse(self, issue: Issue, details: str) -> None:
+        """As ``LocalRun.refuse``: a chain still ``queued`` ends ``failed`` with ``issue``."""
+        with self._mutex:
+            if self.state != "queued":
+                return
+            RunLog(self.folder).write(self._now(), details)
+            try:
+                self._fail(issue)
+            finally:
+                self._release()  # as in ``execute``
+
     def execute(self) -> JobState:
         """Runs every member in order, then ends; a chain that is not ``queued`` is left
         as it is."""
@@ -272,6 +285,12 @@ class ChainRun:
         """``execute`` once the chain is ``running``."""
         try:
             return self._members()
+        except ChildrenEnded:
+            # The service's stop ended the child reading a member's data, before the member
+            # was created: the chain is interrupted, whether or not ``interrupt`` reached it
+            # (second review of PR #685).
+            self._interrupted = True
+            return self._stop()
         except Exception:
             # Not a member's error (a member ends on its own) but the chain's, such as a
             # full disk: the chain must still end, or it would stay ``running`` (AKS-112).
@@ -282,8 +301,7 @@ class ChainRun:
                 current, self._current = self._current, None
             if current is not None:
                 current.cancel()  # created but not yet run: it ends ``cancelled``
-            with (self.folder / _LOG_FILE).open("a", encoding="utf-8") as stream:
-                stream.write(f"{utc_text(self._now())} the chain run raised:\n{details}")
+            RunLog(self.folder).write(self._now(), f"the chain run raised:\n{details}")
             return self._fail(_chain_error())
 
     def _members(self) -> JobState:
@@ -313,7 +331,9 @@ class ChainRun:
             ]
         except _NoValue as missing:
             return self._fail(missing.issue)
-        model_file = encode_json(member_document(self._document, member, inputs))
+        model_file = member_file(member_document(self._document, member, inputs))
+        if isinstance(model_file, Issue):  # over the size limit (#564)
+            return self._fail(self._in_member(member, model_file, "was refused"))
         experiment = self._chain.member(member).experiment
         reused = None if feeding else self._finished(model_file, experiment)
         try:
@@ -352,8 +372,8 @@ class ChainRun:
             if result_record(manifest) != record:
                 continue
             try:
-                same = (folder / _MODEL_FILE).read_bytes() == model_file
-            except OSError:
+                same = read_model_file(folder / _MODEL_FILE) == model_file
+            except (OSError, ModelFileTooLarge):
                 continue
             if same:
                 return _Finished(manifest["run_id"], folder)
@@ -390,7 +410,7 @@ class ChainRun:
             return self._stop()
         if run.state != "done":
             error = (read_run_manifest(run.folder) or {}).get("error")
-            issue = _issue_of(error) or _unreadable_error(run.run_id)
+            issue = Issue.from_found(error) or _unreadable_error(run.run_id)
             return self._fail(self._in_member(member, issue, "failed"))
         return None
 
@@ -400,12 +420,13 @@ class ChainRun:
         """Keeps a done member's results for the links from it; ``failed`` when a member
         something feeds from has results that cannot be read."""
         try:
+            ran = read_model_file(run.folder / _MODEL_FILE)
             values[member] = {
                 "run_id": run.run_id,
-                "model_sha256": hashlib.sha256((run.folder / _MODEL_FILE).read_bytes()).hexdigest(),
+                "model_sha256": hashlib.sha256(ran).hexdigest(),
                 "summary": read_json_object_file(run.folder / SUMMARY_FILE),
             }
-        except (OSError, ValueError):  # UnreadableJSON is a ValueError
+        except (OSError, ValueError):  # UnreadableJSON and ModelFileTooLarge are
             if any(link.source == member for link in self._chain.links):
                 return self._fail(_no_value(member, run.run_id, "its results cannot be read", ""))
         return None
@@ -454,27 +475,6 @@ def _unreadable_error(run_id: str) -> Issue:
         message=f"its run {run_id} failed and left no error that can be read",
         hint="The details are in log.txt in the member's run folder.",
     )
-
-
-def _issue_of(error: object) -> Issue | None:
-    """The issue a member's manifest records as its ``error``, or ``None`` when it is not
-    one (a manifest changed on disk)."""
-    if not isinstance(error, dict):
-        return None
-    code, path = error.get("code"), error.get("path")
-    message, hint, component = error.get("message"), error.get("hint"), error.get("component")
-    if not (
-        isinstance(code, str)
-        and isinstance(path, str)
-        and isinstance(message, str)
-        and isinstance(hint, str)
-        and (component is None or isinstance(component, str))
-    ):
-        return None
-    try:
-        return Issue(code=code, component=component, path=path, message=message, hint=hint)
-    except ValueError:  # not a spec 1 code, a pointer, or an empty message or hint
-        return None
 
 
 class _NoValue(Exception):
@@ -530,7 +530,7 @@ def member_document(
     """A member's model file with each linked parameter's ``value`` set from ``inputs``."""
     assert isinstance(chain_document, dict)
     raw = next(item for item in chain_document["models"] if item["id"] == member)
-    copied = read_json(encode_json(raw["model"]))  # a deep copy
+    copied = read_json(encode_json(raw["model"]), unique_keys=True)  # a deep copy
     assert isinstance(copied, dict)
     document: dict[str, Any] = copied
     for item in inputs:

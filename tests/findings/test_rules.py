@@ -328,6 +328,16 @@ def test_unstable_reads_w201_and_computes_nothing() -> None:
     ]
 
 
+def test_unstable_names_a_server_whose_warning_was_left_out_of_the_list() -> None:
+    """Review of PR #723: past the limit of a model's issues (#702) one W205 stands for the
+    W201 of a server, which then had no finding."""
+    summary, model = read_run("unstable_fires")
+    listed = [item.as_dict() for item in find(summary, model)]
+    rest = {"code": "W205", "severity": "warning", "component": None, "path": ""}
+    summary["warnings"] = [{**rest, "message": "m", "hint": "h"}]
+    assert [item.as_dict() for item in find(summary, model)] == listed
+
+
 # --- idle_capacity -------------------------------------------------------------------------
 
 

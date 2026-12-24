@@ -7,9 +7,10 @@ import hashlib
 import io
 import json
 import os
+import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -18,8 +19,10 @@ import pytest
 from fastapi import FastAPI
 from starlette.testclient import TestClient
 
-from ithax.model import data_files
+from ithax.model import bounded_child, data_files
+from ithax.model import data as data_module
 from ithax.model.data import INDEX_FILE
+from ithax.model.data_files import FailedReader
 from ithax.runs.manifest import read_manifest
 from ithax.service import data as data_routes
 from ithax.service.app import create_app
@@ -203,10 +206,29 @@ def test_an_uploaded_parquet_file_is_listed_and_fitted(client: TestClient) -> No
     refusal(refused, 400, "E184", "/sheet")
 
 
+@pytest.mark.parametrize("name", ["a.parquet", "a.csv"])
+def test_a_file_whose_turn_to_be_read_does_not_come_is_e189(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """#655: as many files as may be read at once are, and this one waited its time."""
+    pid = project(client)
+    assert upload(client, pid, "b.csv").status_code == 200
+    monkeypatch.setattr(bounded_child._allowed, "most", 0)
+    monkeypatch.setattr(bounded_child, "TURN_WAIT_S", 0.0)
+    with bounded_child.own_turn():
+        responses = [upload(client, pid, name, b"PAR1 any PAR1")]
+        if name == "a.csv":
+            fit = f"/v1/projects/{pid}/data/b.csv/fit"
+            responses.append(client.post(fit, json={"column": "gap_min"}))
+    for response in responses:
+        body = refusal(response, 400, "E189", "/file")
+        assert "other files" in json.dumps(body) and "damaged" not in json.dumps(body)
+
+
 def test_a_parquet_file_that_cannot_be_read_is_e189(client: TestClient) -> None:
     pid = project(client)
     body = refusal(upload(client, pid, "a.parquet", b"PAR1 not parquet PAR1"), 400, "E189", "/file")
-    assert body["error"]["message"] == "The file cannot be read as Parquet."
+    assert body["error"]["message"].startswith("The file cannot be read as Parquet")
     assert "sheets" not in body
 
 
@@ -339,6 +361,65 @@ def test_a_file_above_the_size_limit_is_e189(
     assert data_listing(folder_of(client, pid)) == []
 
 
+def parquet_of_records(records: int) -> bytes:
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    out = io.BytesIO()
+    pq.write_table(pa.table({"gap": pa.nulls(records, pa.float64()).fill_null(1.5)}), out)
+    return out.getvalue()
+
+
+def parquet_of_bytes(size: int) -> bytes:
+    """A Parquet file of exactly ``size`` bytes: 32 KiB texts stored as they are, then a note
+    in the footer that fills what is left."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    def written(records: int, note: str) -> bytes:
+        out = io.BytesIO()
+        table = pa.table({"note": pa.array(["x" * 2**15] * records)})
+        with pq.ParquetWriter(
+            out, table.schema, compression="none", use_dictionary=False, store_schema=False
+        ) as writer:
+            writer.write_table(table)
+            writer.add_key_value_metadata({"note": note})
+        return out.getvalue()
+
+    records = size // 2**15 - 2
+    note = "y" * 2**15
+    note += "y" * (size - len(written(records, note)))
+    raw = written(records, note)
+    assert len(raw) == size
+    return raw
+
+
+@pytest.mark.parametrize(
+    ("made", "limit", "said"),
+    [
+        (parquet_of_records, 1_048_576, "The file has more than 1048576 records."),
+        (parquet_of_bytes, 64 * 2**20, "at most 64 MiB (67108864 bytes) is taken."),
+    ],
+    ids=["records", "bytes"],
+)
+def test_a_parquet_file_at_each_real_limit_imports_and_one_over_it_is_e189(
+    client: TestClient, made: Callable[[int], bytes], limit: int, said: str
+) -> None:
+    """The limits as shipped, not lowered by the test, and written out here (#650)."""
+    pid = project(client)
+    at = upload(client, pid, "at.parquet", made(limit), content_type="application/octet-stream")
+    assert at.status_code == 200, at.text
+    if made is parquet_of_records:
+        assert at.json()["rows"] == limit
+    else:
+        assert at.json()["size"] == limit
+    over = upload(
+        client, pid, "over.parquet", made(limit + 1), content_type="application/octet-stream"
+    )
+    assert said in refusal(over, 400, "E189", "/file")["error"]["message"]
+    assert data_listing(folder_of(client, pid)) == ["at.parquet", INDEX_FILE]
+
+
 def test_a_request_above_the_size_limit_is_refused_while_it_is_read(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -466,18 +547,12 @@ def test_an_import_is_saved_while_the_project_s_writes_are_held(
 ) -> None:
     """So no model write or run creation sees half an import."""
     pid = project(client)
-    lock = state_of(client).models._lock_for(pid)
+    locks = state_of(client).models.locks
     held: list[bool] = []
     real = os.replace
 
     def replace(source: Any, target: Any) -> None:
-        outcome: list[bool] = []
-        probe = threading.Thread(target=lambda: outcome.append(lock.acquire(blocking=False)))
-        probe.start()
-        probe.join()
-        if outcome[0]:
-            lock.release()
-        held.append(not outcome[0])
+        held.append(locks.is_held(pid))
         real(source, target)
 
     monkeypatch.setattr(os, "replace", replace)
@@ -777,31 +852,26 @@ def test_removing_a_file_the_model_names_is_allowed_and_validation_reports_it(
 def test_a_run_reads_the_data_while_the_project_s_writes_are_held(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """So an import cannot replace a file between the run's check and its copy."""
+    """So an import cannot replace a file between the run's check and its copy. The first
+    check finds the columns unread; the run is made by the second (#655)."""
     pid = project(client)
     upload(client, pid, "log.csv", b"up_h,down_min\n1.5,20\n", {"up_h": "h", "down_min": "min"})
     client.put(f"/v1/projects/{pid}/model", content=json.dumps(breakdown()))
     state = state_of(client)
-    lock = state.models._lock_for(pid)
+    locks = state.models.locks
     held: list[bool] = []
     from ithax.runs import snapshots, targets
 
     real = snapshots.read_columns
 
     def read_columns(*args: Any, **kwargs: Any) -> Any:
-        outcome: list[bool] = []
-        probe = threading.Thread(target=lambda: outcome.append(lock.acquire(blocking=False)))
-        probe.start()
-        probe.join()
-        if outcome[0]:
-            lock.release()
-        held.append(not outcome[0])
+        held.append(locks.is_held(pid))
         return real(*args, **kwargs)
 
     monkeypatch.setattr(targets, "read_columns", read_columns)
     started = client.post(f"/v1/projects/{pid}/runs", json={"experiment_id": "benchmark"})
     assert started.status_code == 202, started.text
-    assert held == [True]
+    assert held == [True, True]
     wait_until_final(client, started.json()["run_id"])
 
 
@@ -850,6 +920,50 @@ def test_a_fit_whose_file_no_longer_reads_is_e189(
     refusal(response, 400, "E189", "/file")
 
 
+def test_a_reader_that_is_stopped_is_one_e189_and_the_service_goes_on(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#561: the import and the fit of a workbook are read in a child process; its end is a
+    refusal at ``/file`` that says so, not that the file changed, and the next request works."""
+    pid = project(client)
+    workbook = openpyxl.Workbook()
+    assert workbook.active is not None
+    for row in (["x"], [1], [2], [4]):
+        workbook.active.append(row)
+    out = io.BytesIO()
+    workbook.save(out)
+    upload(client, pid, "a.xlsx", out.getvalue(), {"x": "s"})
+    with monkeypatch.context() as patched:
+        patched.setattr(sys, "executable", "/nonexistent/python")
+        fitted = client.post(f"/v1/projects/{pid}/data/a.xlsx/fit", json={"column": "x"})
+        refusal(fitted, 400, "E189", "/file")
+        assert "changed" not in fitted.text
+        files = {"file": ("b.xlsx", out.getvalue())}
+        imported = client.post(f"/v1/projects/{pid}/data", files=files)
+        refusal(imported, 400, "E189", "/file")
+        for answer in (fitted, imported):  # the real cause, and not the file's (#699)
+            assert "could not start the process" in answer.text
+            assert "damaged" not in answer.text
+    again = client.post(f"/v1/projects/{pid}/data/a.xlsx/fit", json={"column": "x"})
+    assert again.status_code == 200
+
+
+def test_a_fit_whose_decoder_fails_on_unchanged_bytes_does_not_say_they_changed(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The hash was just confirmed, so the decoder ran out of memory (review of PR #676)."""
+
+    def failed(*_args: object, **_options: object) -> None:
+        raise FailedReader("The file cannot be read: it needs more memory.", "A hint.")
+
+    pid = project(client)
+    upload(client, pid, "a.csv", b"x\n1\n2\n4\n", {"x": "s"})
+    monkeypatch.setattr(data_module, "read_table", failed)
+    fitted = client.post(f"/v1/projects/{pid}/data/a.csv/fit", json={"column": "x"})
+    body = refusal(fitted, 400, "E189", "/file")
+    assert "more memory" in body["error"]["message"] and "changed" not in fitted.text
+
+
 def test_validation_hashes_the_data_files_while_the_project_s_writes_are_held(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -860,18 +974,12 @@ def test_validation_hashes_the_data_files_while_the_project_s_writes_are_held(
     pid = project(client)
     upload(client, pid, "log.csv", b"up_h,down_min\n1.5,20\n", {"up_h": "h", "down_min": "min"})
     client.put(f"/v1/projects/{pid}/model", content=json.dumps(breakdown()))
-    lock = state_of(client).models._lock_for(pid)
+    locks = state_of(client).models.locks
     held: list[bool] = []
     real = DataIndex.current_sha256
 
     def current_sha256(self: DataIndex, name: str) -> str | None:
-        outcome: list[bool] = []
-        probe = threading.Thread(target=lambda: outcome.append(lock.acquire(blocking=False)))
-        probe.start()
-        probe.join()
-        if outcome[0]:
-            lock.release()
-        held.append(not outcome[0])
+        held.append(locks.is_held(pid))
         return real(self, name)
 
     monkeypatch.setattr(DataIndex, "current_sha256", current_sha256)

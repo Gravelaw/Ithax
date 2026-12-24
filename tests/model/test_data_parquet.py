@@ -23,6 +23,7 @@ from ithax.model.data_files import (
     file_name_problem,
     read_table,
 )
+from properties.hostile_files import index_out_of_range
 
 
 def parquet(table: pa.Table) -> bytes:
@@ -217,7 +218,19 @@ def test_the_limits_are_read_from_the_footer_before_the_data(
 
 @pytest.mark.parametrize("raw", [b"", b"PAR1", b"PAR1\x00\x00\x00\x00PAR1", b"not parquet at all"])
 def test_bytes_that_are_not_parquet_are_e189(raw: bytes) -> None:
-    assert refused(raw).message == "The file cannot be read as Parquet."
+    said = refused(raw).message
+    if raw.startswith(b"PAR1") and raw.endswith(b"PAR1"):  # marked as Parquet: may be damaged
+        assert "it is damaged, or it needs more memory" in said
+    else:
+        assert said == "The file cannot be read as Parquet."
+
+
+def test_a_record_that_names_a_value_its_dictionary_lacks_is_e189() -> None:
+    """#567: Arrow's ``take`` raises as the cells are counted."""
+    with pytest.raises(pa.ArrowInvalid, match="dictionary bounds"):
+        pq.read_table(io.BytesIO(index_out_of_range()))
+    said = refused(index_out_of_range(), here=True).message
+    assert "it is damaged, or it needs more memory" in said
 
 
 def test_a_file_whose_data_cannot_be_decoded_is_e189() -> None:
@@ -241,7 +254,7 @@ def test_an_error_while_the_data_is_decoded_is_e189(monkeypatch: pytest.MonkeyPa
         yield  # a generator, as pyarrow's is
 
     monkeypatch.setattr(pq.ParquetFile, "iter_batches", failing)
-    assert refused(raw, here=True).message == "The file cannot be read as Parquet."
+    assert "it is damaged, or it needs more memory" in refused(raw, here=True).message
 
 
 def test_a_footer_whose_column_chunks_cannot_be_read_is_e189(
@@ -265,7 +278,7 @@ def test_a_footer_whose_column_chunks_cannot_be_read_is_e189(
     assert isinstance(real, property) and real.fget is not None
     getter = real.fget
     monkeypatch.setattr(pq.ParquetFile, "metadata", property(lambda self: Broken(getter(self))))
-    assert refused(raw, here=True).message == "The file cannot be read as Parquet."
+    assert "it is damaged, or it needs more memory" in refused(raw, here=True).message
 
 
 def test_a_dictionary_of_numbers_counts_its_width_once_per_record() -> None:

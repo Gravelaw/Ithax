@@ -19,6 +19,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
+import numpy
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
@@ -29,17 +30,21 @@ from starlette.websockets import WebSocketDisconnect
 from ithax.engines.adapter import EngineAdapter
 from ithax.engines.optimize.adapter import HighsAdapter
 from ithax.engines.process.adapter import ProcessAdapter
+from ithax.model import bounded_child
+from ithax.model import issues as issues_module
+from ithax.model.bounded_child import ChildrenEnded, allow_children, end_children
 from ithax.runs.index import RunIndex
 from ithax.runs.lock import LOCK_FILE, RunLock, take_lock
 from ithax.runs.manifest import MANIFEST_FILE, read_manifest, write_manifest
 from ithax.runs.targets import LocalTarget
-from ithax.service import run_table
 from ithax.service.app import create_app
 from ithax.service.config import ServiceConfig
 from ithax.service.errors import ServiceError
 from ithax.service.hardware import SETTINGS_FILE, tier_workers
 from ithax.service.projects_store import PROJECT_FILE
+from ithax.service.run_table import BUSY, MAX_TABLE_ROWS, NO_TABLE
 from ithax.service.state import ServiceState
+from run_threads import refuse_run_threads
 from service.run_adapters import GO_FILE, RUN_RECORD, WAITING, GatedAdapter
 from service.service_support import AUTH, BASE_URL, TOKEN, WS_URL, assert_error
 
@@ -282,6 +287,9 @@ def test_an_optimization_model_runs_without_a_body_and_has_no_tables(
         response = client.get(f"/v1/runs/{rid}/tables/{name}")
         assert response.status_code == 404
         assert_error(response.json(), "E185")
+        assert response.json()["error"]["message"].endswith(
+            NO_TABLE
+        )  # not damaged (review of PR #678)
 
 
 def test_an_experiment_id_for_an_optimization_model_is_400(client: TestClient) -> None:
@@ -659,6 +667,33 @@ def test_another_table_name_is_404(client: TestClient, done_run: str, name: str)
     assert_error(response.json(), "E185")
 
 
+def test_a_table_the_service_s_stop_keeps_from_being_read_is_not_called_unreadable(
+    client: TestClient, done_run: str
+) -> None:
+    """#638: ``ChildrenEnded`` says nothing of the table, so it is no 404 with E185."""
+    try:
+        assert end_children(0.0)
+        with pytest.raises(ChildrenEnded):
+            client.get(f"/v1/runs/{done_run}/tables/replications")
+    finally:
+        allow_children()
+    assert client.get(f"/v1/runs/{done_run}/tables/replications").status_code == 200
+
+
+def test_a_table_whose_turn_to_be_read_does_not_come_is_404(
+    client: TestClient, done_run: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#655: nothing was read, so nothing is said of the table's file."""
+    with monkeypatch.context() as patched:
+        patched.setattr(bounded_child._allowed, "most", 0)
+        patched.setattr(bounded_child, "TURN_WAIT_S", 0.0)
+        response = client.get(f"/v1/runs/{done_run}/tables/replications")
+    assert response.status_code == 404
+    assert_error(response.json(), "E185")
+    assert BUSY in response.json()["error"]["message"]
+    assert client.get(f"/v1/runs/{done_run}/tables/replications").status_code == 200
+
+
 def test_a_table_file_that_cannot_be_read_is_404(client: TestClient, done_run: str) -> None:
     pid = get_run(client, done_run)["project_id"]
     (run_folder(client, pid, done_run) / "tables" / "timeseries.parquet").write_text("x")
@@ -746,6 +781,26 @@ def test_max_concurrent_runs_from_the_settings_lets_two_run_at_once(
         for rid in rids:
             client.post(f"/v1/runs/{rid}/cancel")
             wait_state(client, rid, *FINAL)
+
+
+@pytest.mark.parametrize("chain", [False, True], ids=["run", "chain"])
+def test_a_run_whose_thread_cannot_start_fails_and_the_next_one_runs(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, chain: bool
+) -> None:
+    """#729: it stayed ``queued`` and kept its place, and stopping the service raised."""
+    refuse_run_threads(monkeypatch, 1)
+    pid = project(client, two_cafes() if chain else shop())
+    refused = start(client, pid, {} if chain else None)
+    run = get_run(client, refused)
+    assert (run["state"], run["error"]["code"], run["started"]) == ("failed", "E190", None)
+    assert "could not start" in run["error"]["message"]
+    state = state_of(client)
+    assert state.runs.queue.running == 0
+    assert not state.runs._active
+    after = start(client, project(client, shop()))
+    waiting(client, after)
+    release(client, get_run(client, after)["project_id"], after)
+    assert wait_state(client, after, *FINAL)["state"] == "done"
 
 
 def test_a_run_over_its_time_limit_fails_with_e192(run_config: ServiceConfig) -> None:
@@ -1031,6 +1086,19 @@ def test_a_run_model_the_findings_cannot_read_is_404_not_500(
     assert "model.json" in response.json()["error"]["message"]
 
 
+def test_a_run_model_with_a_key_written_twice_is_404(client: TestClient, done_run: str) -> None:
+    """Review of PR #688: the findings were made from the last value of each key."""
+    pid = get_run(client, done_run)["project_id"]
+    model_file = run_folder(client, pid, done_run) / "model.json"
+    text = model_file.read_text("utf-8")
+    assert client.get(f"/v1/runs/{done_run}/summary").status_code == 200
+    model_file.write_text(text.replace("{", '{"parameters": {}, "components": [],', 1), "utf-8")
+    response = client.get(f"/v1/runs/{done_run}/summary")
+    assert response.status_code == 404, response.text
+    assert_error(response.json(), "E185")
+    assert "model.json" in response.json()["error"]["message"]
+
+
 def test_a_run_model_with_a_meaning_error_is_404_not_500(client: TestClient, done_run: str) -> None:
     pid = get_run(client, done_run)["project_id"]
     model = shop()
@@ -1039,6 +1107,47 @@ def test_a_run_model_with_a_meaning_error_is_404_not_500(client: TestClient, don
     response = client.get(f"/v1/runs/{done_run}/summary")
     assert response.status_code == 404, response.text
     assert_error(response.json(), "E185")
+
+
+def test_the_limit_of_a_model_s_issues_does_not_refuse_the_model_that_ran(
+    client: TestClient, done_run: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of PR #723: the expected E162 of a data reference was taken out by its code, which
+    the limit replaces, so the summary of a run of a valid model was 404. An error still is."""
+    pid = get_run(client, done_run)["project_id"]
+    model_file = run_folder(client, pid, done_run) / "model.json"
+    model = shop()
+    model["components"][1]["params"]["service"] = {
+        "dist": "empirical",
+        "data": {"file": "times.csv", "column": "minutes"},
+    }
+    monkeypatch.setattr(issues_module, "MAX_ISSUE_TEXT", 10)
+    model_file.write_text(json.dumps(model))
+    response = client.get(f"/v1/runs/{done_run}/summary")
+    assert response.status_code == 200, response.text
+    model["connections"].append({"from": "till.out", "to": "nowhere.in"})  # E130
+    model_file.write_text(json.dumps(model))
+    response = client.get(f"/v1/runs/{done_run}/summary")
+    assert response.status_code == 404, response.text
+
+
+def test_a_refused_run_counts_the_errors_that_are_not_listed(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model = shop()
+    model["components"][1]["params"].update(one=1, two=2, three=3)  # E122 each
+    pid = project(client, model)
+
+    def refusal() -> str:
+        response = client.post(f"/v1/projects/{pid}/runs", json={"experiment_id": "base"})
+        assert response.status_code == 422, response.text
+        return str(response.json()["error"]["message"])
+
+    assert refusal() == "The model has 3 errors, so it cannot run; each is listed in 'issues'."
+    monkeypatch.setattr(issues_module, "MAX_ISSUE_TEXT", 10)
+    assert refusal() == (
+        "The model has 3 errors, so it cannot run; not all are listed in 'issues'."
+    )
 
 
 @pytest.mark.parametrize(
@@ -1138,7 +1247,7 @@ def test_a_run_folder_the_index_lacks_is_found_and_added(client: TestClient) -> 
 
 
 def test_a_table_of_another_layout_or_past_a_limit_is_404_and_the_run_stays_done(
-    client: TestClient, done_run: str, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, done_run: str
 ) -> None:
     """Spec 1 "Run folder and results": a refused table leaves the run as it is (#563)."""
     pid = get_run(client, done_run)["project_id"]
@@ -1147,12 +1256,18 @@ def test_a_table_of_another_layout_or_past_a_limit_is_404_and_the_run_stays_done
     response = client.get(f"/v1/runs/{done_run}/tables/timeseries")
     assert response.status_code == 404
     assert_error(response.json(), "E185")
-    monkeypatch.setattr(run_table, "MAX_TABLE_ROWS", 1)
+    replications = path.with_name("replications.parquet")
+    columns = pq.read_table(replications).slice(0, 1).to_pydict()
+    zeros = pa.array(numpy.zeros(MAX_TABLE_ROWS + 1, numpy.int32))
+    long = {name: pa.DictionaryArray.from_arrays(zeros, cell) for name, cell in columns.items()}
+    long["replication"] = zeros
+    long["value"] = zeros.cast(pa.float64())
+    pq.write_table(pa.table(long), replications)
     for query in ("", "?format=csv"):
         response = client.get(f"/v1/runs/{done_run}/tables/replications{query}")
         assert response.status_code == 404
         assert_error(response.json(), "E185")
-        assert "2 rows" in response.json()["error"]["message"]
+        assert f"{MAX_TABLE_ROWS + 1} rows" in response.json()["error"]["message"]
     assert get_run(client, done_run)["state"] == "done"
     assert client.get(f"/v1/runs/{done_run}/summary").status_code == 200
 
@@ -1388,6 +1503,22 @@ def test_a_chain_runs_through_the_service_and_lists_its_members(client: TestClie
         member = get_run(client, item["run_id"])
         assert (member["state"], member["chain"]) == ("done", None)
     assert state_of(client).runs.unfinished(pid) == []
+
+
+def test_the_summary_of_a_member_too_large_once_indented_is_served(client: TestClient) -> None:
+    """Second review of PR #657: a chain under the limit, one of whose members is over it
+    indented, runs, and no file the product wrote is refused as too large."""
+    chain = two_cafes()
+    chain["models"][0]["model"]["components"][0]["ui"] = {"points": [0] * 700_000}
+    pid = project(client, two_cafes())
+    raw = json.dumps(chain, separators=(",", ":"))
+    (folder_of(client, pid) / "model.json").write_text(raw, encoding="utf-8")
+    assert client.post(f"/v1/projects/{pid}/validate").json()["issues"] == []
+    ended = wait_state(client, start(client, pid, {}), *FINAL)
+    assert ended["state"] == "done", ended
+    for item in ended["chain"]["members"]:
+        summary = client.get(f"/v1/runs/{item['run_id']}/summary")
+        assert summary.status_code == 200, summary.text
 
 
 # --- a chain run in the service (review of #525) -------------------------------------------

@@ -18,17 +18,7 @@ from collections.abc import Callable
 from importlib import metadata
 from pathlib import Path
 
-import pyarrow.parquet as pq
-
 from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results
-from ithax.engines.process.runner import (
-    REPLICATIONS_SCHEMA,
-    TIMESERIES_SCHEMA,
-    replications_table,
-    run_all,
-    timeseries_table,
-    write_table,
-)
 from ithax.engines.process.translate import read_input, write_input
 from ithax.model.catalogue import PROCESS_TYPES
 from ithax.model.issues import Issue
@@ -85,17 +75,26 @@ class ProcessAdapter:
         """Runs every scenario and replication with up to ``workers`` processes, then
         writes the ``replications`` and ``timeseries`` tables; writes nothing when
         ``cancel`` is set."""
+        # The engine is imported where it runs, not with the adapter at every service start (#658).
+        from ithax.engines.process import runner
+
         engine_input = read_input(workdir)
         for output in (REPLICATIONS_FILE, TIMESERIES_FILE):
             (workdir / output).unlink(missing_ok=True)
-        done = run_all(workdir, engine_input, on_progress, cancel, workers)
+        done = runner.run_all(workdir, engine_input, on_progress, cancel, workers)
         if done is not None:
-            write_table(timeseries_table(engine_input, done), workdir / TIMESERIES_FILE)
-            write_table(replications_table(engine_input, done), workdir / REPLICATIONS_FILE)
+            timeseries = runner.timeseries_table(engine_input, done)
+            runner.write_table(timeseries, workdir / TIMESERIES_FILE)
+            replications = runner.replications_table(engine_input, done)
+            runner.write_table(replications, workdir / REPLICATIONS_FILE)
 
     def collect(self, workdir: Path) -> Results:
         """The ``replications`` and ``timeseries`` tables ``run`` wrote;
         ``FileNotFoundError`` when ``run`` did not finish."""
+        import pyarrow.parquet as pq
+
+        from ithax.engines.process.runner import REPLICATIONS_SCHEMA, TIMESERIES_SCHEMA
+
         replications = pq.read_table(workdir / REPLICATIONS_FILE, schema=REPLICATIONS_SCHEMA)
         timeseries = pq.read_table(workdir / TIMESERIES_FILE, schema=TIMESERIES_SCHEMA)
         return Results(tables={"replications": replications, "timeseries": timeseries}, warnings=[])

@@ -23,7 +23,7 @@ import hashlib
 import logging
 import re
 import sys
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
@@ -36,8 +36,11 @@ from ithax.model.data_files import (
     DELIMITERS,
     ENCODINGS,
     FORMATS,
+    BusyReader,
     ColumnType,
     ColumnValues,
+    FailedReader,
+    StoppedReader,
     Table,
     UnknownSheet,
     UnreadableData,
@@ -56,6 +59,7 @@ __all__ = [
     "DataColumn",
     "DataFile",
     "DataIndex",
+    "columns_of",
     "file_sha256",
     "fits_in_seconds",
     "index_bytes",
@@ -273,9 +277,11 @@ def new_entry(
 
 #: Why a column cannot be read from a file's bytes now (``read_column``): ``options``, an
 #: encoding or delimiter the index records that is not one of the lists; ``unreadable``,
-#: bytes the reader refuses; ``absent``, no column of that name; ``not_numbers``, a column
-#: that does not hold numbers. The caller gives each its code and place.
-ColumnProblemKind = Literal["options", "unreadable", "absent", "not_numbers"]
+#: bytes the reader refuses; ``stopped``, the reader's process stopped at a limit or by a
+#: signal (#561), or a decoder that failed on them (#684); ``busy``, nothing read, since
+#: too many other files are (#655); ``absent``, no column of that name; ``not_numbers``, a
+#: column that does not hold numbers. The caller gives each its code and place.
+ColumnProblemKind = Literal["options", "unreadable", "stopped", "busy", "absent", "not_numbers"]
 
 
 @dataclass(frozen=True)
@@ -293,28 +299,48 @@ Values = numpy.ndarray[Any, numpy.dtype[numpy.float64]]
 
 
 def read_column(entry: DataFile, raw: bytes, name: str) -> Values | ColumnProblem:
-    """The numbers of the column ``name`` of ``raw``, the bytes of the file ``entry``
-    lists, read as the entry records (a CSV's encoding and delimiter, UTF-8 and a comma when
-    none are recorded; a workbook's worksheet); or the ``ColumnProblem`` that stops it.
-    The one way a file already imported is read (#260; review of PR #484: the same bytes
+    """The numbers of the column ``name`` of ``raw``, or the ``ColumnProblem`` that stops it
+    (``columns_of``)."""
+    return columns_of(entry, raw, [name])[name]
+
+
+def columns_of(
+    entry: DataFile, raw: bytes, names: Sequence[str]
+) -> dict[str, Values | ColumnProblem]:
+    """The numbers of each column of ``names`` of ``raw``, the bytes of the file ``entry``
+    lists, read once and as the entry records (a CSV's encoding and delimiter, UTF-8 and a
+    comma when none are recorded; a workbook's worksheet); or the ``ColumnProblem`` that
+    stops it. The one way a file already imported is read (#260; review of PR #484: the same bytes
     read at another delimiter can lack the column the index lists): never an exception for
     any bytes or entry."""
     unlisted = entry.unlisted()
     if unlisted is not None:
-        return ColumnProblem("options", unlisted.message, unlisted.hint)
+        return dict.fromkeys(names, ColumnProblem("options", unlisted.message, unlisted.hint))
     encoding, delimiter = entry.read_with()
     sheet = entry.sheet if entry.format == "xlsx" else None  # the worksheet imported (#260)
     try:
         table = read_table(raw, entry.format, encoding=encoding, delimiter=delimiter, sheet=sheet)
     except UnknownSheet:  # only an edited index names one (review of PR #489)
-        return ColumnProblem(
+        gone = ColumnProblem(
             "unreadable",
             f"the column index records the worksheet '{entry.sheet}' for '{entry.name}', "
             "which the workbook does not have.",
             "Import the file again, choosing one of its worksheets.",
         )
+        return dict.fromkeys(names, gone)
     except UnreadableData as unreadable:
-        return ColumnProblem("unreadable", _end(unreadable.message), unreadable.hint)
+        kind: ColumnProblemKind = "unreadable"
+        if isinstance(unreadable, BusyReader):
+            kind = "busy"
+        elif isinstance(unreadable, (StoppedReader, FailedReader)):
+            kind = "stopped"
+        problem = ColumnProblem(kind, _end(unreadable.message), unreadable.hint)
+        return dict.fromkeys(names, problem)
+    return {name: _numbers(entry, table, name) for name in names}
+
+
+def _numbers(entry: DataFile, table: Table, name: str) -> Values | ColumnProblem:
+    """The numbers of the column ``name`` of ``table``, read from the file ``entry`` lists."""
     found = next((column for column in table.columns if column.name == name), None)
     again = "Import the file again, then use the column."
     if found is None:

@@ -21,7 +21,7 @@ from starlette.testclient import TestClient
 
 from ithax.engines.process.adapter import ProcessAdapter
 from ithax.model.edits import EDIT_KINDS
-from ithax.model.issues import Issue
+from ithax.model.issues import MAX_ISSUE_TEXT, MORE_ERRORS, Issue
 from ithax.model.model import Model
 from ithax.service import projects_store
 from ithax.service.app import create_app
@@ -152,6 +152,79 @@ def test_a_model_json_that_is_not_json_is_400_with_e186(client: TestClient) -> N
     response = edit(client, pid, {"edit": "set_label", "id": "a", "label": None})
     assert response.status_code == 400
     assert_error(response.json(), "E186")
+
+
+def test_a_stored_model_with_a_key_written_twice_is_e186_and_is_not_edited(
+    client: TestClient,
+) -> None:
+    """#570: the store kept the last value, so an edit saved the model without the first."""
+    pid = new_project(client)
+    path = folder(client, pid) / MODEL_FILE
+    text = json.dumps(shop())
+    written = text.replace('"meta": {', '"meta": {"name": "First", ', 1)
+    assert written != text
+    path.write_text(written, encoding="utf-8")
+    for response in (
+        client.get(f"/v1/projects/{pid}/model"),
+        edit(client, pid, {"edit": "set_label", "id": "a", "label": None}),
+    ):
+        assert response.status_code == 400
+        assert_error(response.json(), "E186")
+        found = [(issue["code"], issue["path"]) for issue in response.json()["issues"]]
+        assert found == [("E100", "/meta/name")]
+    assert path.read_text("utf-8") == written
+    checked = client.post(f"/v1/projects/{pid}/validate").json()
+    assert [(issue["code"], issue["path"]) for issue in checked["issues"]] == [
+        ("E100", "/meta/name")
+    ]
+    assert put(client, pid, shop()).status_code == 200
+
+
+def test_a_stored_model_of_repeated_keys_gives_a_bounded_answer_on_every_route(
+    client: TestClient,
+) -> None:
+    """Review of PR #688: each path held the long key above it, so 237 KB gave 381 MiB."""
+    pid = new_project(client)
+    keys = ",".join(f'"a{n}":0,"a{n}":0' for n in range(1000))
+    text = f'{{"{"K" * 100_000}":{{{keys}}}}}'
+    (folder(client, pid) / MODEL_FILE).write_text(text, encoding="utf-8")
+    for response, status in (
+        (client.get(f"/v1/projects/{pid}/model"), 400),
+        (edit(client, pid, {"edit": "set_label", "id": "a", "label": None}), 400),
+        (client.post(f"/v1/projects/{pid}/runs", json={}), 400),
+        (client.post(f"/v1/projects/{pid}/validate"), 200),
+        (client.put(f"/v1/projects/{pid}/model?base_revision=0", content=text), 400),
+    ):
+        assert response.status_code == status, response.text[:500]
+        assert len(response.content) < 1.1 * MAX_ISSUE_TEXT
+        listed = response.json()["issues"]
+        assert f"{1000 - len(listed) + 1} more errors" in listed[-1]["message"]
+
+
+@pytest.mark.parametrize("place", ["schema", "meaning"])
+def test_issues_that_repeat_a_long_id_give_a_bounded_answer(client: TestClient, place: str) -> None:
+    """#702: 108 KB gave 196 MB, from ``PUT`` and ``validate``. The last issue counts those left
+    out, with a code that keeps a file that does not match the schema from being saved."""
+    pid = new_project(client)
+    keys: Json = {f"k{n}": 0 for n in range(1000)}
+    model = shop()
+    if place == "schema":
+        model["parameters"] = {"p" * 98_000: {"type": "number", "value": 1, **keys}}
+    else:
+        model["components"].append({"id": "c" * 98_000, "type": "sink", "params": keys})
+    written = put(client, pid, model)
+    assert written.status_code == (400 if place == "schema" else 200)
+    (folder(client, pid) / MODEL_FILE).write_text(json.dumps(model), encoding="utf-8")
+    for response in (written, client.post(f"/v1/projects/{pid}/validate")):
+        assert len(response.content) < 1.1 * MAX_ISSUE_TEXT
+        *listed, rest = response.json()["issues"]
+        assert set(rest) == set(listed[0])  # the fields of any other issue
+        assert (rest["code"], rest["severity"]) == (
+            "E100" if place == "schema" else MORE_ERRORS,
+            "error",
+        )
+        assert (rest["path"], rest["component"]) == ("", None)
+        assert "more errors, not listed here" in rest["message"]
 
 
 def test_a_missing_model_json_is_400_with_e186(client: TestClient) -> None:

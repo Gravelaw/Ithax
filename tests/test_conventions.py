@@ -29,14 +29,18 @@ A project folder's model, ``project.json`` and column index are read only inside
 ``ModelStore.settled(pid)`` hold, which finishes a recorded save under the project's lock
 before the read (fifth review of PR #182: a read in a second hold of the lock found an import
 left half done). This test finds a call of a reader in ``ithax.service`` outside a
-``with ....settled(...)`` block, other than in a helper that is itself only called inside one
+``with ....settled(...)`` block or a step given to ``RunService._settled``, which runs it in
+one, other than in a helper that is itself only called inside one
 (``SETTLED_HELPERS``, checked the same way). ``projects_store`` is the settling itself.
 """
 
 import ast
 import re
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
+
+import pytest
 
 import ithax
 
@@ -286,6 +290,8 @@ def unsettled_reads(source: str) -> list[int]:
             allowed = node.name in SETTLED_HELPERS or node.name == "settled"
         elif isinstance(node, ast.With) and _settles(node):
             allowed = True
+        elif isinstance(node, ast.Call) and _called(node) == "_settled":
+            allowed = True  # its step runs in the hold
         elif isinstance(node, ast.Call) and not allowed:
             name = _called(node)
             # The helpers are methods (``self._stored``): a module's own ``_stored`` is not one.
@@ -494,6 +500,61 @@ def test_no_process_leaves_the_run_workers_group_outside_the_allowed_places() ->
         if (str(path.relative_to(SRC)), function) not in GROUP_ESCAPE_ALLOWED
     ]
     assert escapes == []
+
+
+#: What starts a child process, by the last name of the call.
+STARTS_A_CHILD = {"Popen", "ProcessPoolExecutor", "Pool", "Process", "run", "check_output"}
+#: Every function of ``src`` that starts one, and what ends the child when whatever comes next
+#: fails: a log line, or a thread that cannot start (#698, #725). Each reason was checked by a
+#: test that makes that step fail.
+CHILD_OWNERS = {
+    ("engines/nonlinear/adapter.py", "run"): "_stop, on any exception of the wait",
+    ("engines/process/runner.py", "_in_pool"): "_submitted, which ends what the pool started",
+    ("launcher/launch.py", "start_service"): "nothing: the service is meant to outlive it",
+    ("mcp/client.py", "_start"): "nothing: the service is meant to outlive it",
+    ("model/bounded_child.py", "run_child"): "_let_go, in the finally of the read",
+    ("runs/remote.py", "_start"): "_supervise, when the setup fails",
+    ("runs/remote_host.py", "_start_worker"): "end_group, in the finally of run_worker",
+    ("runs/targets.py", "_in_worker_with"): "_stop in _watched, then end_group",
+}
+
+
+def child_starts(source: str) -> set[str]:
+    """The functions of ``source`` that start a child process: a call of a name of
+    ``STARTS_A_CHILD``, where ``run`` and ``check_output`` count only as ``subprocess``'s."""
+    found: set[str] = set()
+
+    def visit(node: ast.AST, function: str) -> None:
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            function = node.name
+        if isinstance(node, ast.Call):
+            owner, _, name = ast.unparse(node.func).rpartition(".")
+            of_subprocess = name not in {"run", "check_output"} or owner == "subprocess"
+            named = name != "Process" or owner  # a bare one is ``ithax.runs.proc.Process``
+            if name in STARTS_A_CHILD and of_subprocess and named:
+                found.add(function)
+        for child in ast.iter_child_nodes(node):
+            visit(child, function)
+
+    visit(ast.parse(source), "")
+    return found
+
+
+def test_every_child_process_has_an_owner_from_its_start() -> None:
+    found = {
+        (str(path.relative_to(SRC)), function)
+        for path in sorted(SRC.rglob("*.py"))
+        for function in child_starts(path.read_text(encoding="utf-8"))
+    }
+    assert found == set(CHILD_OWNERS), "say what ends the child when the next step fails"
+
+
+def test_a_child_s_start_is_found() -> None:
+    assert child_starts("def f():\n    subprocess.Popen(c)\n") == {"f"}
+    assert child_starts("async def g():\n    ProcessPoolExecutor(2)\n") == {"g"}
+    assert child_starts("def h():\n    context.Process(target=t).start()\n") == {"h"}
+    assert child_starts("subprocess.run(c)\n") == {""}
+    assert child_starts("def k(p: Popen):\n    adapter.run(p)\n    Process(1)\n") == set()
 
 
 def test_group_escapes_finds_each_way_out() -> None:
@@ -1284,9 +1345,10 @@ def test_the_stub_check_finds_a_partial_write() -> None:
 
 #: Where a data file's bytes may be read into a table (#484): the one reader of an
 #: imported file's column, and the import (``_read_upload``), which reads a new file with
-#: the request's options. Everything else asks ``ithax.model.data.read_column``.
+#: the request's options. Everything else asks ``ithax.model.data.read_column`` or
+#: ``columns_of``.
 TABLE_READERS = {
-    ("model/data.py", "read_column"),
+    ("model/data.py", "columns_of"),
     ("service/data_store.py", "_read_upload"),
 }
 
@@ -1366,8 +1428,9 @@ def own_reference_walks(source: str) -> list[str]:
 
 
 def test_the_edits_walk_references_only_through_the_walker() -> None:
-    found = own_reference_walks((SRC / "model" / "edits.py").read_text(encoding="utf-8"))
-    assert not found, f"edits.py walks references itself: {found}"
+    for name in ("edits.py", "edit_index.py"):
+        found = own_reference_walks((SRC / "model" / name).read_text(encoding="utf-8"))
+        assert not found, f"{name} walks references itself: {found}"
 
 
 def test_the_reference_walk_check_finds_each_form() -> None:
@@ -1619,6 +1682,117 @@ def test_the_supervision_check_finds_each_way_around_it() -> None:
     ]
 
 
+# The service process decodes no outside file with a third-party decoder (#561; spec 3 "Service
+# rules"). It must not even load one: each import of a decoder is inside a function listed here
+# with the process that calls it, or in a module that only a child process imports.
+# ``tests/service/test_no_decoder_in_the_service.py`` checks the same on a service that runs.
+#: The third-party packages that read a file format. ``pyarrow`` itself is not one: its tables
+#: are what an adapter returns, and each of its formats is a module of its own.
+DECODERS = (
+    *("openpyxl", "xlrd", "lxml", "defusedxml", "pandas", "pysd"),
+    *(f"pyarrow.{name}" for name in ("parquet", "dataset", "csv", "json", "feather", "orc")),
+    "pyarrow.ipc",
+)
+#: The modules that only a decode worker runs (``bounded_child.run_child``).
+CHILD_MODULES = {"model/data_child.py", "service/run_table_child.py"}
+_RUN = "a run's worker or driver"
+#: (file, function) -> the process that calls it.
+DECODER_USERS = {
+    ("model/data_files.py", "read_parquet_here"): "the data child",
+    ("model/data_files.py", "_open_workbook"): "the data child",
+    ("engines/process/adapter.py", "collect"): _RUN,
+    ("engines/process/runner.py", "write_table"): _RUN,
+    ("engines/agent/adapter.py", "collect"): _RUN,
+    ("engines/agent/adapter.py", "_write_parquet"): _RUN,
+    ("engines/system_dynamics/adapter.py", "collect"): _RUN,
+    ("engines/system_dynamics/adapter.py", "_write_parquet"): _RUN,
+    ("engines/system_dynamics/adapter.py", "_load"): _RUN,
+    ("runs/tables.py", "write_tables"): _RUN,
+    ("runs/snapshots.py", "write_snapshots"): "the service, which only writes",
+}
+
+
+def _imported(node: ast.AST) -> list[str]:
+    if isinstance(node, ast.Import):
+        return [alias.name for alias in node.names]
+    if isinstance(node, ast.ImportFrom) and node.module and not node.level:
+        return [node.module, *(f"{node.module}.{alias.name}" for alias in node.names)]
+    return []
+
+
+def decoder_imports(source: str) -> list[tuple[str, str]]:
+    """Each (function, decoder) that ``source`` imports, ``<module>`` outside a function; an
+    import for the type checker alone does not count."""
+    found: set[tuple[str, str]] = set()
+
+    def visit(node: ast.AST, function: str) -> None:
+        if isinstance(node, ast.If) and ast.unparse(node.test) == "TYPE_CHECKING":
+            for other in node.orelse:
+                visit(other, function)
+            return
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            function = node.name
+        for name in _imported(node):
+            for decoder in DECODERS:
+                if name == decoder or name.startswith(f"{decoder}."):
+                    found.add((function, decoder))
+        for child in ast.iter_child_nodes(node):
+            visit(child, function)
+
+    visit(ast.parse(source), "<module>")
+    return sorted(found)
+
+
+def test_a_decoder_is_imported_only_where_a_child_process_uses_it() -> None:
+    found = {
+        (path.relative_to(SRC).as_posix(), function)
+        for path in sorted(SRC.rglob("*.py"))
+        if path.relative_to(SRC).as_posix() not in CHILD_MODULES
+        for function, _ in decoder_imports(path.read_text("utf-8"))
+    }
+    assert found == set(DECODER_USERS)
+
+
+def test_the_service_only_writes_with_the_decoder_it_imports() -> None:
+    tree = ast.parse((SRC / "runs" / "snapshots.py").read_text("utf-8"))
+    used = {
+        node.attr
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute) and ast.unparse(node.value) == "pq"
+    }
+    assert used == {"write_table"}
+
+
+def test_only_the_child_helper_names_a_child_module() -> None:
+    """A module that only a decode worker runs is imported by no other module."""
+    names = {f"ithax.{name.removesuffix('.py').replace('/', '.')}" for name in CHILD_MODULES}
+    importers = {
+        path.relative_to(SRC).as_posix()
+        for path in SRC.rglob("*.py")
+        for node in ast.walk(ast.parse(path.read_text("utf-8")))
+        if names & set(_imported(node))
+    }
+    assert importers == set()
+
+
+def test_decoder_imports_finds_each_form() -> None:
+    source = (
+        "import pyarrow.parquet as pq\n"
+        "import pyarrow as pa, pyarrow.compute as pc\n"
+        "if TYPE_CHECKING:\n    import pandas\nelse:\n    import lxml.etree\n"
+        "def read():\n    from pyarrow import ipc\n    from openpyxl.reader import excel\n"
+        "async def later():\n    import pysd\n"
+        "from . import pysd\n"
+    )
+    assert decoder_imports(source) == [
+        ("<module>", "lxml"),
+        ("<module>", "pyarrow.parquet"),
+        ("later", "pysd"),
+        ("read", "openpyxl"),
+        ("read", "pyarrow.ipc"),
+    ]
+
+
 # One reference walker (#485): only ``ithax.model.references`` finds what a model names.
 # A ``{"$param": id}`` key in code belongs to the walker and to the format reader that
 # builds a ``ParamRef``; the expression parser's name lists, or the parser module itself,
@@ -1630,7 +1804,11 @@ PARAM_KEY_READERS = {REFERENCE_WALKER, SRC / "model" / "loading" / "building.py"
 NAME_LISTS = frozenset({"names", "parameters"})
 PARSER_MODULE = "ithax.model.sd_expressions"
 WALK_ATTRIBUTES = frozenset({"parameter", "refers_to"})
-WALK_SCOPE = (SRC / "model" / "validation", SRC / "model" / "edits.py")
+WALK_SCOPE = (
+    SRC / "model" / "validation",
+    SRC / "model" / "edits.py",
+    SRC / "model" / "edit_index.py",
+)
 #: The parser's tree nodes for names: walking them by hand is a second walker.
 NAME_NODES = frozenset({"Name", "Param"})
 #: (file, qualified function) -> (reads of ``.parameter`` and ``.refers_to``, why): the
@@ -1845,3 +2023,215 @@ def test_child_starters_finds_each_form() -> None:
     assert child_starters("await loop.subprocess_shell(factory, command)\n") == [1]
     assert child_starters("os.getpid()\nos.environ\nfrom os import path\n") == []
     assert child_starters("sys.executable\nsys.exec_prefix\nos.execute_later\n") == []
+
+
+# The service never reads from, or writes to, a run's child directly: a child can stop
+# half-way through a message, and the service would wait with it, past the run's limits and
+# its cancel (review of PR #680, rule 8). ``ithax.runs.channel`` holds every such call.
+CHANNEL = "channel.py"
+PIPE_CALLS = {"Pipe", "recv", "recv_bytes", "recv_bytes_into", "send_bytes"}
+
+
+def pipe_calls(source: str) -> list[int]:
+    """The lines of ``source`` that make a pipe, or read or write one: a call of a name in
+    ``PIPE_CALLS``, or of ``send`` on anything (``channel.send`` is called as a function)."""
+    return sorted(
+        node.lineno
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Call)
+        and (
+            (isinstance(node.func, ast.Attribute) and node.func.attr in {*PIPE_CALLS, "send"})
+            or (isinstance(node.func, ast.Name) and node.func.id in PIPE_CALLS)
+        )
+    )
+
+
+def test_a_run_s_child_is_read_and_written_only_through_its_channel() -> None:
+    package = Path(__file__).resolve().parents[1] / "src" / "ithax"
+    found = {
+        f"{path.relative_to(package).as_posix()}:{line}"
+        for folder in ("runs", "service")
+        for path in sorted((package / folder).rglob("*.py"))
+        if path.name != CHANNEL
+        for line in pipe_calls(path.read_text(encoding="utf-8"))
+    }
+    assert not found, f"use ithax.runs.channel.ChildLink: {sorted(found)}"
+
+
+def test_pipe_calls_finds_each_form() -> None:
+    for call in (
+        "context.Pipe(duplex=False)",
+        "Pipe()",
+        "connection.recv()",
+        "connection.recv_bytes(10)",
+        "connection.send((1,))",
+        "connection.send_bytes(data)",
+    ):
+        assert pipe_calls(f"x = 1\n{call}\n") == [2], call
+    assert pipe_calls("send(connection, report)\nlink.give(task)\nlink.take(0.1)\n") == []
+
+
+# A process that cannot be read has not ended, unless the error says so (three findings of
+# the class "a process left behind" in #686, rule 8). ``ithax.runs.proc`` holds every read of
+# ``/proc``; asking a group or a process by signal 0 is ``ithax.runs.groups``' fallback.
+# A line for a run's ``log.txt`` never decides the run: ``ithax.runs.run_log`` writes them all.
+PROC_READER = "runs/proc.py"
+SIGNAL_ZERO = "runs/groups.py"
+RUN_LOG = "runs/run_log.py"
+PROC_FILES = {"stat", "statm", "status", "cmdline"}
+
+
+def _documentation(tree: ast.Module) -> set[int]:
+    """The ids of the strings of ``tree`` that stand alone: docstrings."""
+    return {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)}
+
+
+def process_reads(source: str) -> list[int]:
+    """The lines of ``source`` that name ``/proc``, join a path with a file of a process in
+    it, or import ``psutil``."""
+    tree = ast.parse(source)
+    documentation = _documentation(tree)
+    found: list[int] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if re.match(r"/proc(/|$)", node.value) and id(node) not in documentation:
+                found.append(node.lineno)
+        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+            if isinstance(node.right, ast.Constant) and node.right.value in PROC_FILES:
+                found.append(node.lineno)
+        elif isinstance(node, ast.Import | ast.ImportFrom):
+            names = [getattr(node, "module", None), *(alias.name for alias in node.names)]
+            if "psutil" in names:
+                found.append(node.lineno)
+    return sorted(found)
+
+
+def signal_zero_calls(source: str) -> list[int]:
+    """The lines of ``source`` that ask whether a process or a group is there by signal 0."""
+    return sorted(
+        node.lineno
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Call)
+        and _called(node) in ("kill", "killpg")
+        and any(isinstance(given, ast.Constant) and given.value == 0 for given in node.args[1:])
+    )
+
+
+def run_log_names(source: str) -> list[int]:
+    """The lines of ``source`` that name ``log.txt`` as a file, not within a longer text."""
+    return sorted(
+        node.lineno
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Constant) and node.value == "log.txt"
+    )
+
+
+@pytest.mark.parametrize(
+    ("find", "helper"),
+    [(process_reads, PROC_READER), (signal_zero_calls, SIGNAL_ZERO), (run_log_names, RUN_LOG)],
+    ids=["/proc", "signal 0", "log.txt"],
+)
+def test_one_module_reads_processes_and_one_writes_a_run_s_log(
+    find: Callable[[str], list[int]], helper: str
+) -> None:
+    found = {
+        path.relative_to(SRC).as_posix(): lines
+        for path in sorted(SRC.rglob("*.py"))
+        if (lines := find(path.read_text(encoding="utf-8")))
+    }
+    assert found.pop(helper)  # it still finds what the helper does
+    assert not found, f"use ithax.{helper.removesuffix('.py').replace('/', '.')}: {found}"
+
+
+def test_the_process_and_log_checks_find_each_form() -> None:
+    for read in (
+        'Path("/proc").iterdir()',
+        'Path(f"/proc/{pid}/statm").read_text()',
+        'open("/proc/self/status")',
+        '(proc / str(pid) / "stat").read_text()',
+        "import psutil",
+        "from psutil import pid_exists",
+    ):
+        assert process_reads(f"x = 1\n{read}\n")[:1] == [2], read
+    assert (
+        process_reads('"""Read from ``/proc``."""\npath.stat()\nlog("/process", status="status")\n')
+        == []
+    )
+    assert signal_zero_calls("os.kill(pid, 0)\nos.killpg(group, 0)\nos.kill(0, 9)\n") == [1, 2]
+    assert run_log_names('(folder / "log.txt").open("a")\nLOG = "log.txt"\n') == [1, 2]
+    assert run_log_names('hint = "The details are in log.txt."\n') == []
+
+
+# A model file with a key written twice is refused by every reader (#570; review of PR #688:
+# a third reader kept the last value). So a module that names the model file says at each
+# strict_json read whether it takes such a key, and reads the model file by no shorter form.
+MODEL_FILE_NAMES = {"MODEL_FILE", "_MODEL_FILE", "read_model_file", "model_file", "chain_file"}
+
+
+def _names(node: ast.AST) -> set[str]:
+    """The names, attributes and parameters in ``node``, and a ``"model.json"`` in it as
+    ``MODEL_FILE``."""
+    found = set()
+    for item in ast.walk(node):
+        if isinstance(item, ast.Name):
+            found.add(item.id)
+        elif isinstance(item, ast.Attribute):
+            found.add(item.attr)
+        elif isinstance(item, ast.arg):
+            found.add(item.arg)
+        elif isinstance(item, ast.Constant) and item.value == "model.json":
+            found.add("MODEL_FILE")
+    return found
+
+
+def undeclared_model_reads(source: str) -> list[int]:
+    """The lines of ``source``, when it names the model file, that call ``read_json`` or
+    ``parse_json`` without ``unique_keys``, that give a model file ``unique_keys=False``, or
+    that read one with ``read_json_file`` or ``read_json_object_file``, which keep the last
+    value."""
+    tree = ast.parse(source)
+    if not _names(tree) & MODEL_FILE_NAMES:
+        return []
+    lines = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        called = _called(node)
+        of_model = bool(set().union(*map(_names, node.args)) & MODEL_FILE_NAMES)
+        if called in {"read_json", "parse_json"}:
+            given = [item.value for item in node.keywords if item.arg == "unique_keys"]
+            refuses = [isinstance(value, ast.Constant) and value.value is True for value in given]
+            if not given or (of_model and not all(refuses)):
+                lines.append(node.lineno)
+        elif called in {"read_json_file", "read_json_object_file"} and of_model:
+            lines.append(node.lineno)
+    return sorted(lines)
+
+
+def test_every_reader_of_a_model_file_refuses_a_key_written_twice() -> None:
+    found = {
+        f"{path.relative_to(SRC).as_posix()}:{line}"
+        for path in sorted(SRC.rglob("*.py"))
+        if path not in HELPERS
+        for line in undeclared_model_reads(path.read_text(encoding="utf-8"))
+    }
+    assert not found, f"give unique_keys (True for a model file): {sorted(found)}"
+
+
+def test_undeclared_model_reads_finds_each_form() -> None:
+    for call in (
+        "read_json(read_model_file(path))",
+        "strict_json.read_json(raw)",
+        "parse_json(text)",
+        "read_json(model_file, unique_keys=False)",
+        "read_json_file(folder / MODEL_FILE)",
+        'read_json_object_file(folder / "model.json")',
+    ):
+        assert undeclared_model_reads(f"MODEL_FILE = 1\n{call}\n") == [2], call
+    for call in (
+        "read_json(read_model_file(path), unique_keys=True)",
+        "read_json(raw, unique_keys=False)",
+        "read_json_file(folder / SUMMARY_FILE)",
+    ):
+        assert undeclared_model_reads(f"MODEL_FILE = 1\n{call}\n") == [], call
+    assert undeclared_model_reads("read_json(raw)\n") == []

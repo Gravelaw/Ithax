@@ -1,7 +1,8 @@
 """The application factory (spec 3 "Architecture" and "Service rules").
 
 ``create_app(config)`` builds the one FastAPI application: the hardening middleware
-(``Host``, ``Origin``, token, lifetime), spec 3's error bodies, and one router per area.
+(``Host``, ``Origin``, token, lifetime), each request body's size limit
+(``ithax.service.body_limit``), spec 3's error bodies, and one router per area.
 A later area adds its router to ``ROUTERS``. The app has no ``/docs``, ``/redoc`` or
 ``/openapi.json`` and no telemetry (research note
 ``docs/research/spec-3-service-framework-check.md``), so its routes are exactly the
@@ -9,7 +10,8 @@ routers' and nothing leaves the machine.
 
 The lifespan also starts the runs (``RunService.start``: E191 for orphaned runs, every
 project's run index) and stops them when the service stops (``RunService.stop``: E191 for
-unfinished runs; AKS-112).
+unfinished runs; AKS-112), after ``config.on_stopping``, which ends what a run could be
+waiting for (#687).
 
 When ``config.on_idle`` is set, the app's lifespan watches the lifetime and calls it once
 the service has been idle for ``config.idle_timeout_s`` (spec 3 "Lifetime"), counted from
@@ -44,6 +46,7 @@ from ithax.service import (
     templates,
 )
 from ithax.service.auth import Hardening
+from ithax.service.body_limit import BodyLimit
 from ithax.service.config import ServiceConfig
 from ithax.service.data_store import DataStore
 from ithax.service.errors import AsciiJSONResponse, install_error_handlers
@@ -139,6 +142,8 @@ def create_app(config: ServiceConfig) -> FastAPI:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
+            if config.on_stopping is not None:
+                await run_in_threadpool(config.on_stopping)
             await run_in_threadpool(state.runs.stop)
 
     app = FastAPI(
@@ -154,6 +159,9 @@ def create_app(config: ServiceConfig) -> FastAPI:
     )
     app.state.service = state
     install_error_handlers(app)
+    # Added first, so it runs inside Hardening: a body is read only once the request has
+    # passed the host and token rules (#564).
+    app.add_middleware(BodyLimit)
     app.add_middleware(
         Hardening,
         port=config.port,

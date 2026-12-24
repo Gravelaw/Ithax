@@ -15,7 +15,8 @@ The rules, in spec 4's order (``RULES``):
   ``bottleneck_utilization``. Utilization is relative to available capacity (spec 2
   "Statistic definitions"); for a server whose capacity a ``schedule`` (on it or its pool)
   or a ``failure`` changes, the text says "of the time it was available".
-- ``unstable``: one finding for each server named by a W201 issue in ``warnings``.
+- ``unstable``: one finding for each server named by a W201 issue in ``warnings``; when their
+  last one says that some were left out (W205, #702), by the check that makes W201.
 - ``idle_capacity``: in each scenario, each server below ``idle_utilization`` that no
   ``schedule`` changes (on the server or on its pool).
 - ``pool_use``: in each scenario, each resource pool whose utilization is at least
@@ -57,7 +58,9 @@ from ithax.findings.display import (
     scaled,
     value_text,
 )
+from ithax.model.issues import MORE_WARNINGS
 from ithax.model.model import JsonValue, Model, ParameterType
+from ithax.model.validation import load_issues
 from ithax.strict_json import is_finite_real, is_number
 
 __all__ = [
@@ -307,7 +310,10 @@ def _bottleneck(
     return [Finding("bottleneck", "info", server, scenario, text, evidence)]
 
 
-def _unstable(warnings: Iterable[Mapping[str, Any]]) -> list[Finding]:
+def _unstable(warnings: Iterable[Mapping[str, Any]], model: Model) -> list[Finding]:
+    warnings = list(warnings)
+    if any(issue.get("code") == MORE_WARNINGS for issue in warnings):
+        warnings = [issue.as_dict() for issue in load_issues(model)]
     found: list[Finding] = []
     seen: set[str] = set()
     for issue in warnings:
@@ -712,7 +718,7 @@ def find(
         return _program_result(summary, model)
     found += _sketch_preview(summary)
     found += _search_results(summary, model)
-    found += _unstable(summary["warnings"])
+    found += _unstable(summary["warnings"], model)
     scenarios: Mapping[str, Mapping[str, Any]] = summary["scenarios"]
     for scenario, results in scenarios.items():
         metrics: Metrics = results["metrics"]

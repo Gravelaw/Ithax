@@ -33,9 +33,8 @@ from typing import Any
 
 from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results
 from ithax.engines.features import unsupported
-from ithax.engines.optimize.front import front
-from ithax.engines.optimize.solver import is_tight, options_for, solve, solver_version
 from ithax.engines.optimize.translate import INPUT_FILE, read_input, write_input
+from ithax.engines.optimize.values import is_tight
 from ithax.files import atomic_write
 from ithax.model.issues import Issue
 from ithax.model.model import LinearProgram, Model
@@ -103,6 +102,9 @@ class HighsAdapter:
         """Solves the program once (``workers`` is not used) and writes
         ``workdir/output/solution.json``; writes nothing when ``cancel`` is set before or
         after the solve. ``SolverStopped`` when HiGHS gives no answer of the three."""
+        # The engine is imported where it runs, not with the adapter at every service start (#658).
+        from ithax.engines.optimize.solver import options_for, solve, solver_version
+
         program = read_input(workdir)
         output = workdir / SOLUTION_FILE
         output.unlink(missing_ok=True)
@@ -143,6 +145,9 @@ class HighsAdapter:
 
     def _trade_off(self, program: LinearProgram, cancel: CancelToken) -> dict[str, Any]:
         """The front of ``program``'s trade-off (#349), for ``summary.json``."""
+        from ithax.engines.optimize.front import front
+        from ithax.engines.optimize.solver import options_for
+
         assert program.trade_off is not None
         points = front(program, options_for(program.settings), stop=cancel.is_set)
         ids = ["objective", *(goal.id for goal in program.trade_off.goals)]

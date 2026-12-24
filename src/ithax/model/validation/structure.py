@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from functools import cached_property
 
 from ithax.model.catalogue import (
     ALL_TYPES,
@@ -409,22 +410,22 @@ def _keyed_issues(index: int, component: Component, setting: str, keyed_by: str)
     entries = component.settings.get(keyed_by)
     if not isinstance(values, Mapping) or not isinstance(entries, tuple):
         return []
-    keys = list(values)
-    names = [entry for entry in dict.fromkeys(entries) if isinstance(entry, str)]
+    names = dict.fromkeys(entry for entry in entries if isinstance(entry, str))
+    known = _words(list(names)) if names else ""  # once: it can be as long as the file
     at = ("components", index, "params", setting)
     issues = [
         _issue(
             "E121",
             (*at, key),
             f"The '{setting}' of {_quote(component.id)} has a key {_quote(key)}, which is "
-            f"not one of its '{keyed_by}' ({_words(names)})."
+            f"not one of its '{keyed_by}' ({known})."
             if names
             else f"The '{setting}' of {_quote(component.id)} has a key {_quote(key)}, but "
             f"its '{keyed_by}' is empty.",
             f"Remove {_quote(key)} from '{setting}', or add it to '{keyed_by}'.",
             component.id,
         )
-        for key in keys
+        for key in values
         if key not in names
     ]
     issues += [
@@ -437,7 +438,7 @@ def _keyed_issues(index: int, component: Component, setting: str, keyed_by: str)
             component.id,
         )
         for name in names
-        if name not in keys
+        if name not in values
     ]
     return issues
 
@@ -462,10 +463,11 @@ def connection_issues(model: Model) -> list[Issue]:
     """
     issues: list[Issue] = []
     by_id = _first_by_id(model.components)
+    ends = _Ends(by_id)
     connected: dict[tuple[str, str], int] = {}
     for index, connection in enumerate(model.connections):
         origin = connection.origin
-        if _end_issue(issues, index, "from", origin, by_id):
+        if _end_issue(issues, index, "from", origin, ends):
             key = (origin.component, origin.port)
             first = connected.setdefault(key, index)
             if first != index:
@@ -480,12 +482,15 @@ def connection_issues(model: Model) -> list[Issue]:
                         "put a branch after the port.",
                     )
                 )
-        _end_issue(issues, index, "to", connection.destination, by_id)
+        _end_issue(issues, index, "to", connection.destination, ends)
     for index, component in enumerate(model.components):
         if by_id[component.id] is not component:
             continue  # a repeated id (E110): its ports are the first component's
         block = PROCESS_TYPES[component.type]
-        for port in dict.fromkeys(component.output_ports):
+        first_at: dict[str, int] = {}
+        for number, port in enumerate(component.output_ports):
+            first_at.setdefault(port, number)
+        for port, number in first_at.items():
             if (component.id, port) in connected:
                 continue
             if block.outputs_from is None:
@@ -500,7 +505,6 @@ def connection_issues(model: Model) -> list[Issue]:
                     )
                 )
             else:
-                number = component.output_ports.index(port)
                 issues.append(
                     _issue(
                         "E131",
@@ -516,33 +520,54 @@ def connection_issues(model: Model) -> list[Issue]:
     return issues
 
 
+class _Ends:
+    """The components the connections' ends name, and what a wrong end's hint lists, made
+    once: each can be as long as the file, and so can the list of wrong ends (#717)."""
+
+    def __init__(self, by_id: dict[str, Component]) -> None:
+        self.by_id = by_id
+        self._ports: dict[tuple[str, str], str] = {}
+
+    @cached_property
+    def known_ids(self) -> str:
+        return _known_ids_hint(list(self.by_id))
+
+    def ports(self, component: Component, key: str) -> str:
+        """The ports a connection's ``key`` end may name at ``component``, in words."""
+        at = (component.id, key)
+        if at not in self._ports:
+            ports = component.output_ports if key == "from" else component.input_ports
+            self._ports[at] = _words(list(ports))
+        return self._ports[at]
+
+
 def _end_issue(
     issues: list[Issue],
     index: int,
     key: str,
     end: Endpoint,
-    by_id: dict[str, Component],
+    ends: _Ends,
 ) -> bool:
     """Append the issue of one connection end, if any; true when the end is valid."""
     at = ("connections", index, key)
     opening = f"The '{key}' end of connection {index + 1} is {_quote(_text(end))}"
-    component = by_id.get(end.component)
+    component = ends.by_id.get(end.component)
     if component is None:
         issues.append(
             _issue(
                 "E130",
                 at,
                 f"{opening}, but no component has the id {_quote(end.component)}.",
-                _known_ids_hint(list(by_id)),
+                ends.known_ids,
             )
         )
         return False
     block = PROCESS_TYPES[component.type]
     if key == "from":
-        ports, direction = component.output_ports, "output"
+        ports, direction, valid = component.output_ports, "output", component.has_output(end.port)
     else:
-        ports, direction = component.input_ports, "input"
-    if end.port in ports:
+        ports, direction, valid = component.input_ports, "input", component.has_input(end.port)
+    if valid:
         return True
     if key == "from" and block.outputs_from is not None:
         issues.append(
@@ -551,7 +576,7 @@ def _end_issue(
                 at,
                 f"{opening}, but {_quote(end.port)} is not one of the "
                 f"'{block.outputs_from}' of {_quote(component.id)}.",
-                f"Use one of its routes ({_words(list(ports))}), or add {_quote(end.port)} "
+                f"Use one of its routes ({ends.ports(component, key)}), or add {_quote(end.port)} "
                 f"to its '{block.outputs_from}'."
                 if ports
                 else f"Add {_quote(end.port)} to the '{block.outputs_from}' of "
@@ -565,8 +590,8 @@ def _end_issue(
             at,
             f"{opening}, but {_quote(component.id)} (a {component.type}) has no {direction} "
             f"port {_quote(end.port)}.",
-            f"Use {_words(list(ports))}, the {direction} port{'s' if len(ports) > 1 else ''} "
-            f"of a {component.type}."
+            f"Use {ends.ports(component, key)}, the {direction} "
+            f"port{'s' if len(ports) > 1 else ''} of a {component.type}."
             if ports
             else f"A {component.type} has no {direction} port; connect another block.",
         )

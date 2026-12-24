@@ -30,10 +30,11 @@ export function runBlocked(
   if (state.starting) return { reason: STARTING, pointer: "busy" };
   if (state.saving) return { reason: "Saving…", pointer: "busy" };
   if (state.checking) return { reason: "Checking…", pointer: "busy" };
-  const { errors } = issueCounts(state.issues);
+  const { errors, atLeast } = issueCounts(state.issues);
   if (errors > 0) {
+    const one = errors === 1 && !atLeast;
     return {
-      reason: `${errors} error${errors === 1 ? "" : "s"}. Fix ${errors === 1 ? "it" : "them"} to run.`,
+      reason: `${atLeast ? "At least " : ""}${errors} error${errors === 1 ? "" : "s"}. Fix ${one ? "it" : "them"} to run.`,
       pointer: "errors",
     };
   }

@@ -36,6 +36,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ithax.model.catalogue import BlockType
+from ithax.model.edit_index import Batch
 from ithax.model.issues import Issue, pointer
 from ithax.model.references import references
 from ithax.model.schema import newer_minor, schema_pass
@@ -346,21 +347,7 @@ def check_edits(edits: object) -> list[Issue]:
 # checked), and the model it starts from may have been changed outside the service, so
 # every lookup below accepts a collection that is absent, null or of the wrong kind: an
 # edit that needs such a collection is rejected (E180), and a scan skips what it cannot
-# read (review of PR #35).
-
-
-def _first(items: object, ident: str) -> dict[str, Any] | None:
-    """The first object of the list ``items`` whose ``id`` is ``ident``."""
-    if not isinstance(items, list):
-        return None
-    return next(
-        (item for item in items if isinstance(item, dict) and item.get("id") == ident), None
-    )
-
-
-def _objects(value: object) -> list[dict[str, Any]]:
-    """The objects in ``value`` when it is a list, for a scan; nothing otherwise."""
-    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+# read (review of PR #35). Things are found through the batch's indexes, never by a walk (#701).
 
 
 def _list(model: Model, key: str) -> list[Any]:
@@ -396,8 +383,8 @@ def _parameters(model: Model) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-def _component(model: Model, ident: str) -> dict[str, Any]:
-    found = _first(model.get("components"), ident)
+def _component(batch: Batch, ident: str) -> dict[str, Any]:
+    found = batch.first(batch.model.get("components"), ident)
     if found is None:
         raise _Rejected(
             f"The model has no component '{ident}'.",
@@ -406,28 +393,14 @@ def _component(model: Model, ident: str) -> dict[str, Any]:
     return found
 
 
-def _experiment(model: Model, ident: str) -> dict[str, Any]:
-    found = _first(model.get("experiments"), ident)
+def _experiment(batch: Batch, ident: str) -> dict[str, Any]:
+    found = batch.first(batch.model.get("experiments"), ident)
     if found is None:
         raise _Rejected(
             f"The model has no experiment '{ident}'.",
             "Name an experiment by its id, or create it first with set_experiment.",
         )
     return found
-
-
-def _component_of(end: object) -> str | None:
-    """The component part of a connection end ``<id>.<port>``, or ``None`` for an end
-    without a dot or that is not text."""
-    if not isinstance(end, str):
-        return None
-    name, dot, _ = end.partition(".")
-    return name if dot else None
-
-
-def _is_from(connection: object, end: str) -> bool:
-    """Whether ``connection`` is an object whose ``from`` is ``end``."""
-    return isinstance(connection, dict) and connection.get("from") == end
 
 
 # --- pointers ------------------------------------------------------------------------
@@ -519,7 +492,10 @@ def _reached(model: Model, segments: Sequence[str]) -> bool:
     return head == "experiments" and len(segments) >= 3 and segments[2] == "search"
 
 
-def _reach(model: Model, path: str) -> list[str]:
+def _reach(batch: Batch, path: str) -> list[str]:
+    """The segments of ``path``, which the edit may change; the list of experiments, which
+    it may name an entry of, is settled."""
+    model = batch.model
     segments = parse_pointer(path)
     assert segments is not None  # check_edits checked the pointer
     if not _reached(model, segments):
@@ -533,15 +509,17 @@ def _reach(model: Model, path: str) -> list[str]:
             "They change what lies under /meta, /run, /objectives, /constraints and "
             f"/experiments/<n>/search{extra}; use the other edits for the rest.",
         )
+    if segments[0] == "experiments":
+        batch.settle_list(model.get("experiments"))
     return segments
 
 
 # --- the edits -----------------------------------------------------------------------
 
 
-def _add_component(model: Model, edit: Mapping[str, Any], types: Mapping[str, BlockType]) -> None:
+def _add_component(batch: Batch, edit: Mapping[str, Any], types: Mapping[str, BlockType]) -> None:
     ident = edit["id"]
-    if _first(model.get("components"), ident) is not None:
+    if batch.first(batch.model.get("components"), ident) is not None:
         raise _Rejected(
             f"The model already has a component '{ident}'.",
             "Choose an id no other component has.",
@@ -556,40 +534,35 @@ def _add_component(model: Model, edit: Mapping[str, Any], types: Mapping[str, Bl
     added: dict[str, Any] = {"id": ident, "type": edit["type"], "params": edit["params"]}
     if "ui" in edit:
         added["ui"] = edit["ui"]
-    _list(model, "components").append(copy.deepcopy(added))
+    batch.append(_list(batch.model, "components"), copy.deepcopy(added))
 
 
-def _remove_component(model: Model, edit: Mapping[str, Any], _types: object) -> None:
+def _remove_component(batch: Batch, edit: Mapping[str, Any], _types: object) -> None:
     ident = edit["id"]
-    found = _component(model, ident)
-    model["components"].remove(found)
-    if "connections" not in model:
-        return
-    connections = _list(model, "connections")
-    connections[:] = [
-        connection
-        for connection in connections
-        if not isinstance(connection, dict)
-        or ident not in (_component_of(connection.get("from")), _component_of(connection.get("to")))
-    ]
+    _component(batch, ident)
+    batch.remove_first(batch.model["components"], ident)
+    if "connections" in batch.model:
+        batch.disconnect_component(_list(batch.model, "connections"), ident)
 
 
 def _rename_component(
-    model: Model, edit: Mapping[str, Any], types: Mapping[str, BlockType]
+    batch: Batch, edit: Mapping[str, Any], types: Mapping[str, BlockType]
 ) -> None:
     old, new = edit["id"], edit["new_id"]
-    found = _component(model, old)
+    _component(batch, old)
     if new == old:
         return
-    if _first(model["components"], new) is not None:
+    if batch.first(batch.model["components"], new) is not None:
         raise _Rejected(
             f"The model already has a component '{new}', so '{old}' cannot take that id.",
             "Choose an id no other component has.",
         )
+    model = batch.model
+    batch.settle()
     uses = [
         ref for ref in references(model, types) if ref.kind == "component" and ref.target == old
     ]
-    found["id"] = new
+    batch.rename_first(model["components"], old, new)
     for ref in uses:
         *above, last = ref.path
         holder: Any = model
@@ -602,47 +575,34 @@ def _rename_component(
             holder[last] = new + value[len(old) :]
         else:  # "text" or "item": the whole value is the id
             holder[last] = new
+    batch.forget_connections()
 
 
-def _set_setting(model: Model, edit: Mapping[str, Any], _types: object) -> None:
-    found = _component(model, edit["id"])
+def _set_setting(batch: Batch, edit: Mapping[str, Any], _types: object) -> None:
+    found = _component(batch, edit["id"])
     segments = parse_pointer(edit["path"])
     assert segments is not None
     where = f"'{edit['path']}' in the settings of '{edit['id']}'"
     _set_at(found.get("params"), segments, edit["value"], where)
 
 
-def _remove_setting(model: Model, edit: Mapping[str, Any], _types: object) -> None:
+def _remove_setting(batch: Batch, edit: Mapping[str, Any], _types: object) -> None:
     """Removes the entry at ``path`` in a component's settings (#262); a required one
     fails the schema pass after the batch (E180), as a set to a wrong value does."""
-    found = _component(model, edit["id"])
+    found = _component(batch, edit["id"])
     segments = parse_pointer(edit["path"])
     assert segments is not None
     where = f"'{edit['path']}' in the settings of '{edit['id']}'"
     _remove_at(found.get("params"), segments, where)
 
 
-def _connect(model: Model, edit: Mapping[str, Any], _types: object) -> None:
-    connections = _list(model, "connections")
-    kept: list[Any] = []
-    replaced = False
-    for connection in connections:
-        if not _is_from(connection, edit["from"]):
-            kept.append(connection)
-        elif not replaced:
-            connection["to"] = edit["to"]
-            kept.append(connection)
-            replaced = True
-    if not replaced:
-        kept.append({"from": edit["from"], "to": edit["to"]})
-    connections[:] = kept
+def _connect(batch: Batch, edit: Mapping[str, Any], _types: object) -> None:
+    batch.connect(_list(batch.model, "connections"), edit["from"], edit["to"])
 
 
-def _disconnect(model: Model, edit: Mapping[str, Any], _types: object) -> None:
-    if "connections" not in model:
-        return
-    connections = _list(model, "connections")
-    connections[:] = [item for item in connections if not _is_from(item, edit["from"])]
+def _disconnect(batch: Batch, edit: Mapping[str, Any], _types: object) -> None:
+    if "connections" in batch.model:
+        batch.disconnect(_list(batch.model, "connections"), edit["from"])
 
 
 # The fields ``set_parameter`` sets: a parameter's ``unit`` (spec 5 "Parameters", format
@@ -650,9 +610,9 @@ def _disconnect(model: Model, edit: Mapping[str, Any], _types: object) -> None:
 _PARAMETER_FIELDS = ("value", "type", "unit", "min", "max")
 
 
-def _set_parameter(model: Model, edit: Mapping[str, Any], _types: object) -> None:
+def _set_parameter(batch: Batch, edit: Mapping[str, Any], _types: object) -> None:
     ident = edit["id"]
-    parameters = _mapping(model, "parameters")
+    parameters = _mapping(batch.model, "parameters")
     fields = {name: edit[name] for name in _PARAMETER_FIELDS if name in edit}
     if ident not in parameters and not ("value" in fields and "type" in fields):
         raise _Rejected(
@@ -674,7 +634,7 @@ def _set_parameter(model: Model, edit: Mapping[str, Any], _types: object) -> Non
 _PARAMETER_BOUNDS = ("min", "max", "unit")
 
 
-def _remove_parameter_field(model: Model, edit: Mapping[str, Any], _types: object) -> None:
+def _remove_parameter_field(batch: Batch, edit: Mapping[str, Any], _types: object) -> None:
     """Removes a parameter's ``min``, ``max`` (#262) or ``unit`` (#530)."""
     ident, field = edit["id"], edit["field"]
     if field not in _PARAMETER_BOUNDS:
@@ -682,7 +642,7 @@ def _remove_parameter_field(model: Model, edit: Mapping[str, Any], _types: objec
             f"'{field}' is not a field of a parameter that can be removed.",
             "Name min, max or unit; a parameter keeps its value and type.",
         )
-    entry = _parameters(model).get(ident)
+    entry = _parameters(batch.model).get(ident)
     if entry is None:
         raise _Rejected(
             f"The model has no parameter '{ident}'.",
@@ -697,19 +657,20 @@ def _remove_parameter_field(model: Model, edit: Mapping[str, Any], _types: objec
 
 
 def _remove_parameter(
-    model: Model, edit: Mapping[str, Any], types: Mapping[str, BlockType]
+    batch: Batch, edit: Mapping[str, Any], types: Mapping[str, BlockType]
 ) -> None:
     ident = edit["id"]
-    parameters = _parameters(model)
+    parameters = _parameters(batch.model)
     if ident not in parameters:
         raise _Rejected(
             f"The model has no parameter '{ident}'.",
             "Name a parameter by its id; GET the model to see them.",
         )
+    batch.settle()
     use = next(
         (
             ref
-            for ref in references(model, types)
+            for ref in references(batch.model, types)
             if ref.kind == "parameter" and ref.target == ident
         ),
         None,
@@ -722,17 +683,17 @@ def _remove_parameter(
     del parameters[ident]
 
 
-def _set_experiment(model: Model, edit: Mapping[str, Any], _types: object) -> None:
+def _set_experiment(batch: Batch, edit: Mapping[str, Any], _types: object) -> None:
     ident = edit["id"]
     fields = {name: value for name, value in edit.items() if name not in ("edit", "id")}
-    found = _first(model.get("experiments"), ident)
+    found = batch.first(batch.model.get("experiments"), ident)
     if found is None:
         found = {"id": ident, **_NEW_EXPERIMENT}
-        _list(model, "experiments").append(found)
+        batch.append(_list(batch.model, "experiments"), found)
     found.update(copy.deepcopy(fields))
 
 
-def _remove_experiment_field(model: Model, edit: Mapping[str, Any], _types: object) -> None:
+def _remove_experiment_field(batch: Batch, edit: Mapping[str, Any], _types: object) -> None:
     """Removes one of an experiment's fields that ``set_experiment`` sets (#262); a
     required one fails the schema pass after the batch (E180)."""
     field = edit["field"]
@@ -741,7 +702,7 @@ def _remove_experiment_field(model: Model, edit: Mapping[str, Any], _types: obje
             f"'{field}' is not a field of an experiment that can be removed.",
             f"Name one of: {', '.join(_EXPERIMENT_FIELDS)}.",
         )
-    found = _experiment(model, edit["id"])
+    found = _experiment(batch, edit["id"])
     if field not in found:
         raise _Rejected(
             f"The experiment '{edit['id']}' has no '{field}', so there is nothing to remove.",
@@ -750,11 +711,11 @@ def _remove_experiment_field(model: Model, edit: Mapping[str, Any], _types: obje
     del found[field]
 
 
-def _remove_experiment(model: Model, edit: Mapping[str, Any], _types: object) -> None:
+def _remove_experiment(batch: Batch, edit: Mapping[str, Any], _types: object) -> None:
     # Found first: an absent `experiments` is the unknown experiment's E180 (review of
     # PR #35).
-    found = _experiment(model, edit["id"])
-    model["experiments"].remove(found)
+    _experiment(batch, edit["id"])
+    batch.remove_first(batch.model["experiments"], edit["id"])
 
 
 def _scenarios(experiment: dict[str, Any]) -> list[Any]:
@@ -767,9 +728,9 @@ def _scenarios(experiment: dict[str, Any]) -> list[Any]:
     return scenarios
 
 
-def _set_scenario(model: Model, edit: Mapping[str, Any], _types: object) -> None:
-    experiment = _experiment(model, edit["experiment_id"])
-    parameters = _parameters(model)
+def _set_scenario(batch: Batch, edit: Mapping[str, Any], _types: object) -> None:
+    experiment = _experiment(batch, edit["experiment_id"])
+    parameters = _parameters(batch.model)
     unknown = [name for name in edit["set"] if name not in parameters]
     if unknown:
         raise _Rejected(
@@ -778,49 +739,49 @@ def _set_scenario(model: Model, edit: Mapping[str, Any], _types: object) -> None
             "Create the parameter with set_parameter first, or remove it from 'set'.",
         )
     scenarios = _scenarios(experiment)
-    found = _first(scenarios, edit["id"])
+    found = batch.first(scenarios, edit["id"])
     if found is None:
-        scenarios.append({"id": edit["id"], "set": copy.deepcopy(edit["set"])})
+        batch.append(scenarios, {"id": edit["id"], "set": copy.deepcopy(edit["set"])})
     else:
         found["set"] = copy.deepcopy(edit["set"])
 
 
-def _remove_scenario(model: Model, edit: Mapping[str, Any], _types: object) -> None:
-    experiment = _experiment(model, edit["experiment_id"])
+def _remove_scenario(batch: Batch, edit: Mapping[str, Any], _types: object) -> None:
+    experiment = _experiment(batch, edit["experiment_id"])
     scenarios = experiment.get("scenarios")
-    found = _first(scenarios, edit["id"])
+    found = batch.first(scenarios, edit["id"])
     if found is None:
         raise _Rejected(
             f"The experiment '{experiment['id']}' has no scenario '{edit['id']}'.",
             "Name a scenario by its id; GET the model to see them.",
         )
     assert isinstance(scenarios, list)
-    scenarios.remove(found)
+    batch.remove_first(scenarios, edit["id"])
 
 
-def _set_path(model: Model, edit: Mapping[str, Any], _types: object) -> None:
-    segments = _reach(model, edit["path"])
-    _set_at(model, segments, edit["value"], f"'{edit['path']}'")
+def _set_path(batch: Batch, edit: Mapping[str, Any], _types: object) -> None:
+    segments = _reach(batch, edit["path"])
+    _set_at(batch.model, segments, edit["value"], f"'{edit['path']}'")
 
 
-def _remove_path(model: Model, edit: Mapping[str, Any], _types: object) -> None:
-    segments = _reach(model, edit["path"])
-    _remove_at(model, segments, f"'{edit['path']}'")
+def _remove_path(batch: Batch, edit: Mapping[str, Any], _types: object) -> None:
+    segments = _reach(batch, edit["path"])
+    _remove_at(batch.model, segments, f"'{edit['path']}'")
 
 
-def _set_ui(model: Model, edit: Mapping[str, Any], _types: object) -> None:
-    _component(model, edit["id"])["ui"] = copy.deepcopy(edit["ui"])
+def _set_ui(batch: Batch, edit: Mapping[str, Any], _types: object) -> None:
+    _component(batch, edit["id"])["ui"] = copy.deepcopy(edit["ui"])
 
 
-def _set_label(model: Model, edit: Mapping[str, Any], _types: object) -> None:
-    found = _component(model, edit["id"])
+def _set_label(batch: Batch, edit: Mapping[str, Any], _types: object) -> None:
+    found = _component(batch, edit["id"])
     if edit["label"] is None:
         found.pop("label", None)
     else:
         found["label"] = edit["label"]
 
 
-_Apply = Callable[[Model, Mapping[str, Any], Mapping[str, BlockType]], None]
+_Apply = Callable[[Batch, Mapping[str, Any], Mapping[str, BlockType]], None]
 
 _APPLY: dict[str, _Apply] = {
     "add_component": _add_component,
@@ -886,9 +847,10 @@ def apply_edits(
     if shape:
         return EditOutcome(None, tuple(shape))
     result: Model = copy.deepcopy(dict(model))
+    batch = Batch(result)
     for index, edit in enumerate(edits):
         try:
-            _APPLY[edit["edit"]](result, edit, component_types)
+            _APPLY[edit["edit"]](batch, edit, component_types)
         except _Rejected as rejected:
             return _rejection(index, rejected.message, rejected.hint)
         except Exception:
@@ -900,6 +862,7 @@ def apply_edits(
                 f"the {edit['edit']} edit could not be applied to this model.",
                 "Check that the model holds what the edit names; GET the model to see it.",
             )
+    batch.settle()
     _raise_version(model, result)
     schema = schema_pass(result)
     if not schema:
@@ -921,9 +884,11 @@ def _schema_culprit(
     """The edit after the last one that left ``model`` passing the schema pass, found by
     applying the batch again; only a batch whose result fails it is replayed."""
     replay: Model = copy.deepcopy(dict(model))
+    batch = Batch(replay)
     last_passing = -1
     for index, edit in enumerate(edits):
-        _APPLY[edit["edit"]](replay, edit, component_types)
+        _APPLY[edit["edit"]](batch, edit, component_types)
+        batch.settle()
         if not schema_pass(replay):
             last_passing = index
     return last_passing + 1

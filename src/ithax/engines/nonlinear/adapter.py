@@ -28,7 +28,7 @@ from typing import Any
 
 from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results
 from ithax.engines.features import unsupported
-from ithax.engines.optimize.solver import clean, is_tight
+from ithax.engines.optimize.values import clean, is_tight
 from ithax.files import atomic_write
 from ithax.model.issues import Issue
 from ithax.model.model import Expression, JsonValue, LinearProgram, Model
@@ -151,6 +151,18 @@ def _stop(process: subprocess.Popen[bytes]) -> None:
         process.wait(timeout=GRACE_S)
 
 
+def _wait(process: subprocess.Popen[bytes], cancel: CancelToken) -> bool:
+    """Waits for the driver's end, and ends it on a cancel: whether it did."""
+    while True:  # bound: the driver's end, or the cancel token
+        try:
+            process.wait(timeout=POLL_S)
+            return False
+        except subprocess.TimeoutExpired:
+            if cancel.is_set():
+                _stop(process)
+                return True
+
+
 def _slack(op: str, activity: float | None, rhs: float) -> float | None:
     if activity is None:
         return None
@@ -218,15 +230,14 @@ class ScipAdapter:
             log.open("wb") as stderr,
             subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=stderr) as process,
         ):
-            while True:  # bound: the driver's end, or the cancel token
-                try:
-                    process.wait(timeout=POLL_S)
-                    break
-                except subprocess.TimeoutExpired:
-                    if cancel.is_set():
-                        _stop(process)
-                        partial.unlink(missing_ok=True)
-                        return
+            try:
+                stopped = _wait(process, cancel)
+            except BaseException:  # or leaving the block would wait for the driver's own end
+                _stop(process)
+                raise
+            if stopped:
+                partial.unlink(missing_ok=True)
+                return
         if process.returncode != 0 or not partial.exists():
             partial.unlink(missing_ok=True)
             errors = log.read_bytes()[-2000:].decode("utf-8", "replace")

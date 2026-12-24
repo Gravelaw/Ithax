@@ -19,7 +19,7 @@ ALLOWED = {
     "model/loading/building.py::_Builder.distribution",
     "model/loading/building.py::_Builder.program",
     "model/migration.py::migrate",
-    "model/schema.py::_issues_from_error",
+    "model/schema.py::_problems_from_error",
     "model/validation/structure.py::identifier_issues",
     "model/validation/structure.py::setting_issues",
     "model/validation/structure.py::connection_issues",

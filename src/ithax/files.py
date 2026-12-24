@@ -13,6 +13,8 @@ without, it gets what ``open`` gives. Ruff's ``banned-api`` sends every other
 The multi-file commit of ``ithax.service.commit`` writes its temporaries with
 ``write_synced`` and names them with ``temporary_path``, but renames them itself: its order
 and roll-back are its own.
+
+``remove_tree`` is the one way the product removes a folder; the same rule bans ``shutil.rmtree``.
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ import contextlib
 import hashlib
 import os
 import re
+import shutil
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -29,6 +32,7 @@ __all__ = [
     "atomic_write",
     "atomic_write_with",
     "is_temporary",
+    "remove_tree",
     "sync_folder",
     "temporary_path",
     "write_synced",
@@ -76,6 +80,30 @@ def sync_folder(folder: Path) -> None:
     nothing to flush this way."""
     with contextlib.suppress(OSError):
         _sync(folder)
+
+
+def remove_tree(folder: Path) -> bool:
+    """Removes ``folder`` and everything in it; whether nothing of that name is left. What
+    cannot be removed stays, and never raises, however deep it is: ``shutil.rmtree`` calls
+    itself once a level on Python 3.12, and holds a descriptor open for each on every release,
+    so what it leaves is walked again with neither (review of #721). A link is not followed."""
+    with contextlib.suppress(RecursionError):  # ``ignore_errors`` covers ``OSError`` alone
+        shutil.rmtree(folder, ignore_errors=True)
+    linked = os.path.islink(folder) or os.path.isjunction(folder)
+    if os.path.isdir(folder) and not linked:
+        for where, folders, files in os.walk(folder, topdown=False):  # which does not recurse
+            for name in files:
+                _remove(os.unlink, os.path.join(where, name))
+            for name in folders:
+                path = os.path.join(where, name)
+                _remove(os.unlink if os.path.islink(path) else os.rmdir, path)
+        _remove(os.rmdir, str(folder))
+    return not os.path.lexists(folder)
+
+
+def _remove(how: Callable[[str], None], path: str) -> None:
+    with contextlib.suppress(OSError):
+        how(path)
 
 
 def write_synced(path: Path, data: bytes) -> None:

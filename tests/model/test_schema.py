@@ -891,8 +891,8 @@ def test_unexpected_validator_error_still_becomes_a_plain_issue() -> None:
     error = ValidationError(
         "raw validator text", validator="minimum", path=["experiments", 0, "replications"]
     )
-    issues = schema_module._issues_from_error(error, coffee())
-    issue = only(issues)
+    (problem,) = schema_module._problems_from_error(error, coffee())
+    issue = problem.issue()
     assert (issue.code, issue.path) == ("E100", "/experiments/0/replications")
     assert issue.message == ("'replications' in experiment 'base' does not fit the model format.")
     assert "raw validator text" not in issue.message
@@ -900,7 +900,8 @@ def test_unexpected_validator_error_still_becomes_a_plain_issue() -> None:
 
 def test_fallback_for_a_path_the_document_does_not_have() -> None:
     error = ValidationError("raw", validator="minimum", path=["components", 7, "x"])
-    issue = only(schema_module._issues_from_error(error, coffee()))
+    (problem,) = schema_module._problems_from_error(error, coffee())
+    issue = problem.issue()
     assert (issue.path, issue.component) == ("/components/7/x", None)
     assert issue.message == "'x' in component 8 does not fit the model format."
 

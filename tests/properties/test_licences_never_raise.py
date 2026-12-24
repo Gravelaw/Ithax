@@ -3,16 +3,14 @@ installed package with text for each field and never raises (P6; review of PR #2
 an empty distribution name raised ``ValueError``).
 
 What is installed does not change between examples, so they share one read of each package's
-metadata (#667): ``listing`` parses it about seven times per package and call, and 2,000
-examples of that passed the nightly run's 10-minute limit for one test."""
+metadata (#667): ``listing`` reads it once a call (#670), and it is most of what 2,000 examples
+would take."""
 
 import functools
 import json
 import os
-import tempfile
 from collections import Counter
 from importlib import metadata
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest import mock
@@ -22,7 +20,8 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from ithax.service import licences
-from ithax.service.licences import licence_record, listing
+from ithax.service.licences import listing
+from properties.documents import check
 from properties.profiles import examples
 from properties.strategies import HOSTILE_STRINGS, JSON_VALUES
 
@@ -41,32 +40,13 @@ RECORDS = st.fixed_dictionaries(
 STATE: Any = SimpleNamespace(adapters={})
 
 
-class _ReadOnce(metadata.Distribution):
-    """An installed distribution whose metadata is parsed once."""
-
-    def __init__(self, installed: metadata.Distribution) -> None:
-        self._installed = installed
-        self._metadata = installed.metadata
-
-    @property
-    def metadata(self) -> metadata.PackageMetadata:
-        return self._metadata
-
-    def read_text(self, filename: str) -> str | None:
-        return self._installed.read_text(filename)
-
-    def locate_file(self, path: str | os.PathLike[str]) -> Any:
-        return self._installed.locate_file(path)
-
-
 _look_up = licences._installed
 
 
 @functools.cache
 def _installed_once(name: str) -> metadata.Distribution | None:
     """The product's own look-up of ``name``, kept for the next example that asks for it."""
-    found = _look_up(name)
-    return None if found is None else _ReadOnce(found)
+    return _look_up(name)
 
 
 def _listing(record: dict[str, Any]) -> dict[str, Any]:
@@ -113,7 +93,4 @@ def test_examples_share_one_read_of_each_packages_metadata(
 @settings(max_examples=examples(60), deadline=None)
 @given(st.one_of(st.binary(max_size=200), JSON_VALUES.map(lambda v: json.dumps(v).encode())))
 def test_any_licence_file_reads_as_an_object(raw: bytes) -> None:
-    with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder) / "licences.json"
-        path.write_bytes(raw)
-        assert isinstance(licence_record(path), dict)
+    check("licences.json", raw)

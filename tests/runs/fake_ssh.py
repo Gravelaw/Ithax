@@ -8,10 +8,12 @@ as ``ssh`` gives), ``dropping`` (``run`` only), ``nosend`` (``send`` fails), ``g
 (``check`` answers with text that is not JSON), ``silent`` (``check`` never answers),
 ``stuck`` (``run`` fails as ``dropping``, and ``remove`` never answers), ``badsend``
 (``send`` writes an archive without ``engine/``), ``deaf`` (``run`` never reads its input),
-``slowsend`` (``send`` stalls) and ``deafstuck`` (``run`` as ``deaf``, ``remove`` as
-``stuck``). A ``remove`` that stalls also leaves a process outside its group holding its
-output open, as an orphan would, named by
-``ITHAX_TEST_HOLDER``.
+``badissue`` (``run`` answers with an issue line whose code is empty, status 4),
+``slowsend`` (``send`` stalls), ``chatty`` (``check`` and ``send`` answer with 2 MiB),
+``deafstuck`` (``run`` as ``deaf``, ``remove`` as ``stuck``) and ``slowremove`` (``remove``
+never answers while ``ITHAX_TEST_REMOVE_STALLS`` is set). A ``remove``
+of ``stuck`` or ``deafstuck`` also leaves a process outside its group holding its
+output open, as an orphan would, named by ``ITHAX_TEST_HOLDER``.
 
 The host side runs in a session of its own, as it would on another machine: killing this
 stand-in does not kill it; it ends on the end of its input. When ``ITHAX_TEST_PROXY`` is
@@ -21,6 +23,7 @@ when it ends by itself, as ``ssh`` does, so only a kill of the whole group can l
 """
 
 import io
+import json
 import os
 import subprocess
 import sys
@@ -61,6 +64,10 @@ def _act(arguments: list[str]) -> int:
     if destination in ("deaf", "deafstuck") and action == "run":
         time.sleep(60)  # sleep: a host that never reads its input, until it is killed
         return 0
+    stalls = os.environ.get("ITHAX_TEST_REMOVE_STALLS")
+    if stalls and destination == "slowremove" and action == "remove":
+        time.sleep(60)  # sleep: a removal that stalls, until it is killed
+        return 0
     if destination in ("stuck", "deafstuck") and action == "remove":
         holder = "import time; time.sleep(10)"
         name = os.environ.get("ITHAX_TEST_HOLDER", "ithax-test-pipe-holder")
@@ -70,6 +77,11 @@ def _act(arguments: list[str]) -> int:
     if destination == "unreachable" or (destination in ("dropping", "stuck") and action == "run"):
         print(f"ssh: connect to host {destination} port 22: Connection refused", file=sys.stderr)
         return 255
+    if destination == "badissue" and action == "run":
+        issue = {"code": "", "component": None, "path": "", "message": "m", "hint": "h"}
+        print(json.dumps({"type": "issue", "issue": issue}))
+        print("what the host's worker said", file=sys.stderr)
+        return 4
     if destination == "badsend" and action == "send":
         # The real send runs (and removes the host's folder, as a host does); what reaches
         # this side is replaced by an archive without engine/.
@@ -85,6 +97,9 @@ def _act(arguments: list[str]) -> int:
         return 1
     if destination == "garbled" and action == "check":
         print("Welcome to the host!")
+        return 0
+    if destination == "chatty" and action in ("check", "send"):
+        sys.stdout.buffer.write(b"x" * 2**21)
         return 0
     if destination == "silent" and action == "check":
         time.sleep(30)  # sleep: a host that never answers, until the caller's timeout

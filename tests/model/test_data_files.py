@@ -7,6 +7,7 @@ each column in row order, the record count and a preview. Every problem with the
 the file name is checked by ``file_name_problem``.
 """
 
+import contextlib
 import io
 import re
 import time
@@ -18,8 +19,9 @@ import numpy
 import openpyxl
 import pytest
 from openpyxl.chart import BarChart
+from openpyxl.packaging.relationship import Relationship
+from openpyxl.reader.workbook import WorkbookParser
 from openpyxl.worksheet._read_only import ReadOnlyWorksheet
-from openpyxl.xml.constants import SHARED_STRINGS, SHEET_MAIN_NS
 
 from ithax.model import data_files
 from ithax.model.data_files import (
@@ -36,8 +38,25 @@ from ithax.model.data_files import (
     file_format,
     file_name_problem,
     normal_file_name,
-    read_table,
 )
+from properties.hostile_files import (
+    RELATIONSHIPS,
+    SHEET,
+    far_cell,
+    many_sheets,
+    replaced,
+    shared_string,
+    version_to_come,
+)
+
+
+def read_table(raw: bytes, form: str, **options: str | None) -> data_files.Table:
+    """``data_files.read_table``, a workbook read in this process: these tests are of what the
+    reader takes, and change its limits or count its work. ``test_xlsx_child.py`` reads
+    through the child process the product starts (#561)."""
+    if form == "xlsx":
+        return data_files.read_here(raw, form, options.get("sheet"))
+    return data_files.read_table(raw, form, **options)
 
 
 def csv(text: str) -> bytes:
@@ -331,10 +350,6 @@ def edited(raw: bytes, member: str, change: dict[bytes, bytes]) -> bytes:
     return out.getvalue()
 
 
-SHEET = "xl/worksheets/sheet1.xml"
-RELATIONSHIPS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-
-
 @pytest.mark.parametrize(
     "raw",
     [
@@ -342,6 +357,7 @@ RELATIONSHIPS = "http://schemas.openxmlformats.org/officeDocument/2006/relations
         b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + bytes(600),  # password protected: OLE
         b"",
         xlsx(("a",), (1,))[:300],
+        version_to_come(),  # zipfile raises NotImplementedError (#567)
     ],
 )
 def test_an_xlsx_that_cannot_be_opened_is_e189(raw: bytes) -> None:
@@ -674,19 +690,6 @@ def scan(monkeypatch: pytest.MonkeyPatch) -> Scan:
     return taken
 
 
-def far_cell(cell: str, *header: object) -> bytes:
-    """A workbook of ``header`` and one value at ``cell``: openpyxl's reader hands over a
-    full-width empty row for every row before it (the review's 4.9 KB file, #562)."""
-    workbook = openpyxl.Workbook()
-    sheet = workbook.active
-    assert sheet is not None
-    sheet.append(list(header))
-    sheet[cell] = 1
-    out = io.BytesIO()
-    workbook.save(out)
-    return out.getvalue()
-
-
 def test_the_review_s_far_cell_workbook_is_refused_in_under_a_second(scan: Scan) -> None:
     raw = far_cell("XFD1048576", "a", "b")
     assert len(raw) < 6_000
@@ -763,50 +766,44 @@ def test_a_header_of_16384_names_and_a_far_cell_is_refused_for_its_cells(scan: S
     assert scan.cells <= MAX_CELLS + 16_384 and scan.converted <= 1
 
 
-def test_a_header_s_names_are_checked_in_time_that_grows_with_their_number() -> None:
-    """Four times the names take about four times as long; comparing each with every one
-    before it takes sixteen."""
+class Work:
+    """How often the texts made by ``text`` are hashed or compared. Searching a list compares
+    each entry, and making a set hashes each, so a check that does either once an item takes
+    steps that grow with the square of the items. Counted, not timed: a ratio of times failed
+    on a busy GitHub runner (PR #678). A set copied from a set hashes nothing, so that one
+    form is not seen."""
 
-    def seconds(count: int) -> float:
-        names = [f"c{number}" for number in range(count)]
-        taken = []
-        for _ in range(5):
-            started = time.process_time()
-            data_files._header(names)
-            taken.append(time.process_time() - started)
-        return min(taken)
+    def __init__(self) -> None:
+        self.steps = 0
 
-    assert seconds(16_384) < 8 * seconds(4_096)
+    def text(self, value: str) -> str:
+        work = self
 
+        class Text(str):
+            def __hash__(self) -> int:
+                work.steps += 1
+                return str.__hash__(self)
 
-def shared_string(text: str, *rows: int) -> bytes:
-    """A workbook whose header names ``rows[0]`` columns and whose later rows have the given
-    numbers of cells, every one the one shared string ``text`` (review of PR #661)."""
-    header = "".join(f'<c t="inlineStr"><is><t>c{n}</t></is></c>' for n in range(rows[0]))
-    cells = "".join("<row>" + '<c t="s"><v>0</v></c>' * count + "</row>" for count in rows[1:])
-    data = f"<sheetData><row>{header}</row>{cells}</sheetData>".encode()
-    raw = replaced(xlsx(("a",)), SHEET, rb"<dimension [^>]*>", b"")
-    raw = replaced(raw, SHEET, rb"<sheetData>.*</sheetData>", data)
-    part = f'<Override PartName="/xl/sharedStrings.xml" ContentType="{SHARED_STRINGS}"/></Types>'
-    raw = replaced(raw, "[Content_Types].xml", rb"</Types>$", part.encode())
-    out = io.BytesIO(raw)
-    with zipfile.ZipFile(out, "a", zipfile.ZIP_DEFLATED) as archive:
-        strings = f'<sst xmlns="{SHEET_MAIN_NS}"><si><t>{text}</t></si></sst>'
-        archive.writestr("xl/sharedStrings.xml", strings)
-    return out.getvalue()
+            def __eq__(self, other: object) -> bool:
+                work.steps += 1
+                return str.__eq__(self, other)
+
+            def __str__(self) -> str:
+                return self
+
+            def strip(self, _characters: str | None = None, /) -> str:
+                return self
+
+        return Text(value)
 
 
-def replaced(raw: bytes, member: str, pattern: bytes, new: bytes) -> bytes:
-    source = zipfile.ZipFile(io.BytesIO(raw))
-    out = io.BytesIO()
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as target:
-        for name in source.namelist():
-            data = source.read(name)
-            if name == member:
-                data, count = re.subn(pattern, lambda _: new, data.strip(), flags=re.DOTALL)
-                assert count == 1
-            target.writestr(name, data)
-    return out.getvalue()
+def test_checking_a_header_s_names_takes_steps_that_grow_with_their_number() -> None:
+    """16,384 names compared each with every one before it took seconds (#562)."""
+    work = Work()
+    names = [work.text(f"c{number}") for number in range(1_000)]
+    read = data_files._header(names)
+    assert 0 < work.steps <= 4 * 1_000  # two a name; a list or set of them all, 499,500
+    assert read == names
 
 
 def test_a_cell_s_text_is_at_most_excel_s_length(scan: Scan) -> None:
@@ -832,6 +829,7 @@ def test_a_shared_string_counts_for_every_cell_that_names_it(
 
 
 def test_a_workbook_s_preview_is_cut_as_a_parquet_file_s() -> None:
+    read_table = data_files.read_table  # the child cuts it
     preview = read_table(shared_string("y" * 32_767, 100, *[100] * 10), "xlsx").preview
     assert len(preview) == PREVIEW_RECORDS
     assert preview[0][0] == "y" * (PREVIEW_CHARACTERS - 1) + "…"
@@ -856,13 +854,6 @@ def test_a_text_that_is_nearly_a_number_is_matched_without_backtracking() -> Non
 
     scan = seconds(lambda: re.fullmatch("[0-9]*x", text))
     assert seconds(lambda: data_files._text_cell(text) == text) < 10 * scan
-
-
-def many_sheets(count: int) -> bytes:
-    """A workbook of ``count`` sheets that are all one part of the file."""
-    sheets = "".join(f'<sheet name="s{n}" sheetId="{n}" r:id="rId1"/>' for n in range(1, count + 1))
-    names = f'<sheets xmlns:r="{RELATIONSHIPS}">{sheets}</sheets>'
-    return replaced(xlsx(("a",), (1,)), "xl/workbook.xml", rb"<sheets>.*</sheets>", names.encode())
 
 
 def test_worksheets_that_share_one_part_are_refused_before_one_is_parsed(
@@ -895,31 +886,33 @@ def absent_sheets(sheets: int, entries: int) -> bytes:
     return out.getvalue()
 
 
-def test_opening_a_workbook_takes_time_that_grows_with_its_sheets_and_parts() -> None:
-    """Four times both take about four times as long; openpyxl looked each sheet's part up in a
-    list of them all, which takes sixteen (second review of PR #661)."""
+def test_opening_a_workbook_takes_steps_that_grow_with_its_sheets_and_parts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """openpyxl looked each sheet's part up in a list of them all, so 10,000 sheets and 40,000
+    parts took sixteen times as long as a quarter of both (second review of PR #661)."""
+    work = Work()
+    names, find_sheets = zipfile.ZipFile.namelist, WorkbookParser.find_sheets
 
-    def seconds(sheets: int, entries: int) -> float:
-        raw = absent_sheets(sheets, entries)
-        taken = []
-        for _ in range(3):
-            started = time.process_time()
-            assert "no worksheet" in refused(raw, "xlsx").message
-            taken.append(time.process_time() - started)
-        return min(taken)
+    def counted_sheets(parser: WorkbookParser) -> Iterator[tuple[object, Relationship]]:
+        for sheet, part in find_sheets(parser):
+            part.target = work.text(part.target)
+            yield sheet, part
 
-    small, large = seconds(2_500, 10_000), seconds(10_000, 40_000)
-    assert large < 8 * small, (small, large)  # between the four and the sixteen
-
-
-def test_a_sheet_s_part_is_never_searched_for_in_a_list(monkeypatch: pytest.MonkeyPatch) -> None:
-    class Names(list[str]):
-        def __contains__(self, name: object) -> bool:
-            raise AssertionError(f"{name} was searched for in the list of parts")
-
-    names = zipfile.ZipFile.namelist
-    monkeypatch.setattr(zipfile.ZipFile, "namelist", lambda archive: Names(names(archive)))
-    assert read_table(xlsx(("a",), (1,), sheets=("b",)), "xlsx").records == 1
+    monkeypatch.setattr(
+        zipfile.ZipFile, "namelist", lambda archive: [work.text(name) for name in names(archive)]
+    )
+    monkeypatch.setattr(WorkbookParser, "find_sheets", counted_sheets)
+    for raw in (
+        absent_sheets(200, 200),
+        xlsx(("a",), (1,), sheets=tuple(f"s{number}" for number in range(199))),
+    ):
+        work.steps = 0
+        with contextlib.suppress(UnreadableData):  # the first has no worksheet to read
+            read_table(raw, "xlsx")
+        # A few for each of 200 sheets and some 200 parts; each sheet with every one before
+        # it is 19,900, and with every part 40,000.
+        assert 400 <= work.steps <= 5 * 400, work.steps
 
 
 def test_a_workbook_of_too_many_sheets_is_refused_before_one_is_parsed(
