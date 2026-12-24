@@ -58,7 +58,7 @@ function reader<T extends object>(read: (entry: unknown) => T | null): (list: un
     const known = kept.get(list);
     if (known !== undefined) return known;
     const found = list.map(read);
-    const inOrder = found.every((entry, index) => entry === list[index]);
+    const inOrder = found.every((entry, index) => entry !== null && entry === list[index]);
     const parts = inOrder ? list : found.filter((entry) => entry !== null);
     kept.set(list, parts);
     return parts;

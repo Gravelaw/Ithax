@@ -6,9 +6,9 @@
  * `tests/properties/documents.py` breaks files for the service: any place of the document, so
  * that a part the Canvas comes to read is broken here too. The file is opened; and it is
  * written by another program while the good one is open, then emptied by it, so that the
- * review draws its changes and its removed blocks. Each time a block is selected, which shows
- * its settings. An ordinary run draws some cases by a fixed seed; `ITHAX_BROKEN_CASES=all`
- * runs every one and selects every block.
+ * review draws its changes and its removed blocks. Each time the broken block
+ * and another are selected, which shows their settings. An ordinary run draws some cases by a
+ * fixed seed; `ITHAX_BROKEN_CASES=all` runs every one.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -204,8 +204,8 @@ function said(): string | null {
   return document.querySelector(".screen-failed")?.textContent ?? null;
 }
 
-/** Waits until `revision` is shown, then selects block number `block` (the second with `null`),
- * or in a whole run each in turn; what the screen says when it has failed, or `null`. */
+/** Waits until `revision` is shown, then selects block number `block` and the second listed;
+ * what the screen says when it has failed, or `null`. */
 async function failure(revision: number, block: number | null): Promise<string | null> {
   await waitFor(() => {
     if (said() === null) screen.getByTitle(`Revision ${revision}`);
@@ -213,9 +213,8 @@ async function failure(revision: number, block: number | null): Promise<string |
   const listed = [...document.querySelectorAll(".blocks-table button")].map((button) =>
     button.getAttribute("aria-label"),
   );
-  const near = listed[Math.min(block ?? 1, listed.length - 1)];
-  const names = ALL ? listed : listed.filter((name) => name === near);
-  for (const name of names) {
+  // The second names a parameter and others' ids, and its panel lists every block's ports.
+  for (const name of new Set([listed[block ?? 1], listed[1] ?? listed[0]])) {
     const buttons = [...document.querySelectorAll(".blocks-table button")];
     const button = buttons.find((item) => item.getAttribute("aria-label") === name);
     if (button !== undefined) fireEvent.click(button);

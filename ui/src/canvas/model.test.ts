@@ -358,6 +358,9 @@ describe("the parts of a file broken by hand (issue 751)", () => {
       expect(read(none)).toEqual([]);
     }
     expect(components(null)).toEqual([]);
+    // A `null` entry is not one in order.
+    const nulls = model({ components: [null], connections: [null], experiments: [null] });
+    for (const read of [components, connections, experiments]) expect(read(nulls)).toEqual([]);
   });
 
   it("finds an issue's block by its place in the file, which counts what is left out", () => {
