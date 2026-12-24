@@ -1,6 +1,7 @@
 """Run limits (spec 4 "Limits"; spec 1 E192; AKS-103): defaults, reading memory, and the
 decision."""
 
+import errno
 import os
 import subprocess
 import sys
@@ -18,6 +19,7 @@ from ithax.runs.limits import (
     process_tree_memory,
     system_memory,
 )
+from processes import unreadable_processes
 
 
 def test_the_defaults_are_ten_minutes_and_half_of_system_memory() -> None:
@@ -119,7 +121,21 @@ def test_unreadable_entries_are_skipped(tmp_path: Path) -> None:
     page = limits.PAGE_SIZE
     assert process_tree_memory(10, proc=tmp_path) == (100 + 20 + 3) * page
     assert process_tree_memory(11, proc=tmp_path) == (20 + 3) * page
-    assert sorted(descendant_ids(10, proc=tmp_path)) == [11, 12, 15]
-    assert descendant_ids(13, proc=tmp_path) == []
-    assert descendant_ids(99, proc=tmp_path) == []  # not there
-    assert descendant_ids(10, proc=tmp_path / "missing") == []  # no /proc
+    found, whole = descendant_ids(10, proc=tmp_path)
+    assert (sorted(found), whole) == ([11, 12, 15], True)
+    assert descendant_ids(13, proc=tmp_path) == ([], True)
+    assert descendant_ids(99, proc=tmp_path) == ([], True)  # not there
+    assert descendant_ids(10, proc=tmp_path / "missing") == ([], True)  # no /proc
+
+
+@pytest.mark.skipif(not Path("/proc").is_dir(), reason="needs /proc")
+def test_a_process_that_cannot_be_read_is_not_taken_as_ended(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Third review of #686: only ENOENT and ESRCH say that a process has ended."""
+    unreadable_processes(monkeypatch)
+    assert descendant_ids(os.getpid()) == ([], False)
+    assert process_tree_memory(os.getpid()) is None
+    unreadable_processes(monkeypatch, errno.ESRCH)  # every one of them ended
+    assert descendant_ids(os.getpid()) == ([], True)
+    assert process_tree_memory(os.getpid()) == 0
