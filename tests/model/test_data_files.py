@@ -22,7 +22,6 @@ from openpyxl.chart import BarChart
 from openpyxl.packaging.relationship import Relationship
 from openpyxl.reader.workbook import WorkbookParser
 from openpyxl.worksheet._read_only import ReadOnlyWorksheet
-from openpyxl.xml.constants import SHARED_STRINGS, SHEET_MAIN_NS
 
 from ithax.model import data_files
 from ithax.model.data_files import (
@@ -39,6 +38,15 @@ from ithax.model.data_files import (
     file_format,
     file_name_problem,
     normal_file_name,
+)
+from properties.hostile_files import (
+    RELATIONSHIPS,
+    SHEET,
+    far_cell,
+    many_sheets,
+    replaced,
+    shared_string,
+    version_to_come,
 )
 
 
@@ -342,10 +350,6 @@ def edited(raw: bytes, member: str, change: dict[bytes, bytes]) -> bytes:
     return out.getvalue()
 
 
-SHEET = "xl/worksheets/sheet1.xml"
-RELATIONSHIPS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-
-
 @pytest.mark.parametrize(
     "raw",
     [
@@ -353,6 +357,7 @@ RELATIONSHIPS = "http://schemas.openxmlformats.org/officeDocument/2006/relations
         b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + bytes(600),  # password protected: OLE
         b"",
         xlsx(("a",), (1,))[:300],
+        version_to_come(),  # zipfile raises NotImplementedError (#567)
     ],
 )
 def test_an_xlsx_that_cannot_be_opened_is_e189(raw: bytes) -> None:
@@ -685,19 +690,6 @@ def scan(monkeypatch: pytest.MonkeyPatch) -> Scan:
     return taken
 
 
-def far_cell(cell: str, *header: object) -> bytes:
-    """A workbook of ``header`` and one value at ``cell``: openpyxl's reader hands over a
-    full-width empty row for every row before it (the review's 4.9 KB file, #562)."""
-    workbook = openpyxl.Workbook()
-    sheet = workbook.active
-    assert sheet is not None
-    sheet.append(list(header))
-    sheet[cell] = 1
-    out = io.BytesIO()
-    workbook.save(out)
-    return out.getvalue()
-
-
 def test_the_review_s_far_cell_workbook_is_refused_in_under_a_second(scan: Scan) -> None:
     raw = far_cell("XFD1048576", "a", "b")
     assert len(raw) < 6_000
@@ -814,36 +806,6 @@ def test_checking_a_header_s_names_takes_steps_that_grow_with_their_number() -> 
     assert read == names
 
 
-def shared_string(text: str, *rows: int) -> bytes:
-    """A workbook whose header names ``rows[0]`` columns and whose later rows have the given
-    numbers of cells, every one the one shared string ``text`` (review of PR #661)."""
-    header = "".join(f'<c t="inlineStr"><is><t>c{n}</t></is></c>' for n in range(rows[0]))
-    cells = "".join("<row>" + '<c t="s"><v>0</v></c>' * count + "</row>" for count in rows[1:])
-    data = f"<sheetData><row>{header}</row>{cells}</sheetData>".encode()
-    raw = replaced(xlsx(("a",)), SHEET, rb"<dimension [^>]*>", b"")
-    raw = replaced(raw, SHEET, rb"<sheetData>.*</sheetData>", data)
-    part = f'<Override PartName="/xl/sharedStrings.xml" ContentType="{SHARED_STRINGS}"/></Types>'
-    raw = replaced(raw, "[Content_Types].xml", rb"</Types>$", part.encode())
-    out = io.BytesIO(raw)
-    with zipfile.ZipFile(out, "a", zipfile.ZIP_DEFLATED) as archive:
-        strings = f'<sst xmlns="{SHEET_MAIN_NS}"><si><t>{text}</t></si></sst>'
-        archive.writestr("xl/sharedStrings.xml", strings)
-    return out.getvalue()
-
-
-def replaced(raw: bytes, member: str, pattern: bytes, new: bytes) -> bytes:
-    source = zipfile.ZipFile(io.BytesIO(raw))
-    out = io.BytesIO()
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as target:
-        for name in source.namelist():
-            data = source.read(name)
-            if name == member:
-                data, count = re.subn(pattern, lambda _: new, data.strip(), flags=re.DOTALL)
-                assert count == 1
-            target.writestr(name, data)
-    return out.getvalue()
-
-
 def test_a_cell_s_text_is_at_most_excel_s_length(scan: Scan) -> None:
     longest = shared_string("x" * 32_767, 1, 1)
     assert read_table(longest, "xlsx").columns[0].type == "text"
@@ -892,13 +854,6 @@ def test_a_text_that_is_nearly_a_number_is_matched_without_backtracking() -> Non
 
     scan = seconds(lambda: re.fullmatch("[0-9]*x", text))
     assert seconds(lambda: data_files._text_cell(text) == text) < 10 * scan
-
-
-def many_sheets(count: int) -> bytes:
-    """A workbook of ``count`` sheets that are all one part of the file."""
-    sheets = "".join(f'<sheet name="s{n}" sheetId="{n}" r:id="rId1"/>' for n in range(1, count + 1))
-    names = f'<sheets xmlns:r="{RELATIONSHIPS}">{sheets}</sheets>'
-    return replaced(xlsx(("a",), (1,)), "xl/workbook.xml", rb"<sheets>.*</sheets>", names.encode())
 
 
 def test_worksheets_that_share_one_part_are_refused_before_one_is_parsed(

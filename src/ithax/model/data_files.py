@@ -804,7 +804,8 @@ def _unpacked_size(raw: bytes) -> int:
     try:
         with zipfile.ZipFile(io.BytesIO(raw)) as archive:
             return sum(info.file_size for info in archive.infolist())
-    except (zipfile.BadZipFile, OSError, ValueError, EOFError):
+    except Exception as error:  # a damaged list, or a version zipfile does not know (#567)
+        _reader_first(error)
         raise _unopenable() from None
 
 
@@ -1127,8 +1128,12 @@ class _DecodeBudget:
 
     def values(self, batch: pa.RecordBatch, names: Sequence[str]) -> list[list[object]]:
         """The batch's columns as Python values, once their size as cells is counted."""
-        for column in batch.columns:
-            self.used += _cell_bytes(column)
+        try:
+            self.used += sum(map(_cell_bytes, batch.columns))
+        except Exception as error:  # a record that names a value its dictionary lacks (#567)
+            _reader_first(error)
+            _log.info("A Parquet file could not be counted.", exc_info=True)
+            raise _failed("parquet") from None
         if self.used > self.cap:
             raise _too_large()
         made: list[list[object]] = []
