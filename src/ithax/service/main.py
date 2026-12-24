@@ -14,11 +14,12 @@ start (default 30; a value that cannot be used is logged as W220 and the default
 spec 3 "Lifetime", owner decision B5, AKS-141).
 
 A signal that stops the service (``SIGTERM``, ``SIGINT``, and ``SIGHUP`` unless it is
-ignored, #337) is caught by uvicorn, which shuts down gracefully and then raises the signal
-again; raised there, it ended the process before ``service.json`` was removed (M7 "Left").
-``SignalServer`` keeps the caught signals instead, and ``main`` raises them again once the
-file is removed and the lock released, so the exit status still says how the service was
-stopped (AKS-119).
+ignored, #337) is caught by ``SignalServer`` from before ``service.json`` is written until
+uvicorn has shut down, the decode children have ended and the file is removed (#703), so a
+second one at any moment leaves none of them behind. From then on a signal ends the process
+at once: what is left, closing the event loop, can wait for a thread without limit.
+``main`` raises the caught signals again once the lock is released, so the exit status
+still says how the service was stopped (AKS-119).
 
 The graceful shutdown is bounded (#158): uvicorn waits at most ``GRACEFUL_SHUTDOWN_S`` for
 open connections and requests, then cancels them and logs how many, so no client keeps a
@@ -43,6 +44,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import faulthandler
+import functools
 import logging
 import math
 import os
@@ -51,12 +53,13 @@ import socket
 import sys
 import threading
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from types import FrameType
-from typing import TextIO
+from typing import Any, TextIO
 
 import uvicorn
+from uvicorn.server import HANDLED_SIGNALS
 
 from ithax.model.bounded_child import allow_children, children_for, end_children
 from ithax.model.data_files import READER_MEMORY_BYTES
@@ -121,13 +124,18 @@ _log = logging.getLogger(__name__)
 
 
 class SignalServer(uvicorn.Server):
-    """uvicorn's server, except that a signal it caught while serving is kept in
-    ``caught_signals`` rather than raised again as the server finishes, so that ``main``
-    can remove ``service.json`` first (AKS-119)."""
+    """uvicorn's server, except that the stop signals are caught from ``take_signals`` until
+    ``finish`` has called ``clean_up``, and are kept in ``caught_signals`` for ``main`` to
+    raise again (AKS-119, #703)."""
 
-    def __init__(self, config: uvicorn.Config) -> None:
+    def __init__(self, config: uvicorn.Config, clean_up: Callable[[], None] = lambda: None) -> None:
         super().__init__(config)
-        self.caught_signals: list[int] = []
+        self._clean_up: Callable[[], None] | None = clean_up
+        self._previous: dict[int, Any] = {}
+
+    @property
+    def caught_signals(self) -> list[int]:
+        return self._captured_signals
 
     def handle_exit(self, sig: int, frame: FrameType | None) -> None:
         if not self.should_exit:
@@ -135,35 +143,44 @@ class SignalServer(uvicorn.Server):
             faulthandler.dump_traceback_later(DUMP_AFTER_S, exit=False)
         super().handle_exit(sig, frame)
 
-    @contextlib.contextmanager
-    def capture_signals(self) -> Iterator[None]:
-        with super().capture_signals(), self._capture_sighup():
-            try:
-                yield
-            finally:
-                # uvicorn raises what it captured once this block ends; take it over.
-                self.caught_signals.extend(self._captured_signals)
-                self._captured_signals.clear()
+    def take_signals(self) -> None:
+        """Catches the stop signals: uvicorn's own, and SIGHUP, which it does not handle, as
+        SIGTERM (#337). SIGHUP is left as it is when it is ignored (``nohup``: the service was
+        asked to outlive its terminal); every one is off the main thread, where no handler
+        can be set."""
+        if self._previous or threading.current_thread() is not threading.main_thread():
+            return
+        sighup = getattr(signal, "SIGHUP", None)
+        for number in HANDLED_SIGNALS:
+            self._previous[number] = signal.signal(number, self.handle_exit)
+        if sighup is not None and signal.getsignal(sighup) != signal.SIG_IGN:
+            self._previous[sighup] = signal.signal(sighup, self.handle_exit)
+
+    def finish(self) -> None:
+        """Cleans up, once, then gives the signals back to their handlers before."""
+        clean_up, self._clean_up = self._clean_up, None
+        try:
+            if clean_up is not None:
+                clean_up()
+        finally:
+            while self._previous:  # bound: one turn a signal taken
+                signal.signal(*self._previous.popitem())
 
     @contextlib.contextmanager
-    def _capture_sighup(self) -> Iterator[None]:
-        """SIGHUP, which uvicorn does not handle, handled as SIGTERM is while serving (#337);
-        its handler before is put back after. Left as it is off the main thread, where no
-        handler can be set, on a system without it, and when it is ignored (``nohup``: the
-        service was asked to outlive its terminal)."""
-        sighup = getattr(signal, "SIGHUP", None)
-        if (
-            sighup is None
-            or threading.current_thread() is not threading.main_thread()
-            or signal.getsignal(sighup) == signal.SIG_IGN
-        ):
-            yield
-            return
-        previous = signal.signal(sighup, self.handle_exit)
+    def capture_signals(self) -> Iterator[None]:
+        """Around uvicorn's serving, in place of its own, which raises the signals again."""
+        self.take_signals()
         try:
             yield
         finally:
-            signal.signal(sighup, previous)
+            self.finish()
+
+    async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+        await super().shutdown(sockets)
+        if self.force_exit:
+            # A second SIGINT skips the wait for requests, not the application's own stop,
+            # which ends its runs: uvicorn would leave it to the event loop's close.
+            await self.lifespan.shutdown()
 
 
 def raise_again(signals: Sequence[int]) -> None:
@@ -285,6 +302,14 @@ def _end_children() -> None:
         _log.warning("Decode children were still ending when the service stopped.")
 
 
+def _clean_up(config_dir: Path, info: ServiceInfo) -> None:
+    """What a stopped service leaves nothing of, whatever signal comes meanwhile (#703)."""
+    try:
+        _end_children()  # again: a start that failed skips the application's shutdown
+    finally:
+        remove_service_file(config_dir, info)
+
+
 def _serve(
     config_dir: Path,
     data_dir: Path,
@@ -317,6 +342,7 @@ def _serve(
             on_idle=stop,
             on_stopping=_end_children,
         )
+        info = ServiceInfo(port=port, token=config.token, pid=os.getpid(), started=utc_now())
         server = SignalServer(
             uvicorn.Config(
                 create_app(config),
@@ -326,18 +352,17 @@ def _serve(
                 timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_S,
                 proxy_headers=False,
                 server_header=False,
-            )
+            ),
+            functools.partial(_clean_up, config_dir, info),
         )
         servers.append(server)
-        info = ServiceInfo(port=port, token=config.token, pid=os.getpid(), started=utc_now())
-        write_service_file(config_dir, info)
-        print(f"Ithax service on {LOCAL_ADDRESS}:{port}", file=out, flush=True)
+        server.take_signals()
         try:
+            write_service_file(config_dir, info)
+            print(f"Ithax service on {LOCAL_ADDRESS}:{port}", file=out, flush=True)
             server.run(sockets=[sock])
         finally:
-            # Again: a second signal skips the application's own shutdown.
-            _end_children()
-            remove_service_file(config_dir, info)
+            server.finish()  # for a server that did not get as far as serving
             # Stopped: nothing is left to show (#158).
             faulthandler.cancel_dump_traceback_later()
     return server.caught_signals

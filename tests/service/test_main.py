@@ -617,8 +617,8 @@ def decoding(tmp_path: Path) -> Iterator[Decoding]:
 @pytest.mark.parametrize("signals", [1, 2])
 def test_a_stopped_service_leaves_no_decode_child(decoding: Decoding, signals: int) -> None:
     """Spec 3 "Acceptance tests" (#638): the service's own stop ends the child reading an
-    upload, and what the child started, without the parent-death signal. A second signal makes
-    uvicorn skip the application's own shutdown; the children are ended all the same."""
+    upload, and what the child started, without the parent-death signal, also when a second
+    signal comes (at each point of the stop: ``test_faults.py``, #703)."""
     client = decoding.connect()
     made = client.post("/projects", json={"name": "P"})
     assert made.status_code == 200, made.text
@@ -663,8 +663,6 @@ def test_a_stop_while_a_chain_s_member_reads_its_data_is_not_held_up(
     assert decoding.stop(signals) < GRACEFUL_SHUTDOWN_S + 10
     [folder] = tmp_path.glob(f"data/**/runs/{made.json()['run_id']}")
     manifest = read_manifest(folder)
-    if signals == 2 and manifest["state"] == "running":
-        return  # the process ended first; the next start marks it E191
     assert (manifest["state"], manifest["error"]["code"]) == ("failed", "E191"), manifest
 
 
