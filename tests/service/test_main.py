@@ -357,7 +357,13 @@ def test_main_raises_a_caught_signal_again_after_cleaning_up(
 ) -> None:
     raised: list[int] = []
     monkeypatch.setattr(signal, "raise_signal", raised.append)
-    raise_again([signal.SIGINT, signal.SIGTERM])
+    previous = signal.getsignal(signal.SIGINT)
+    try:
+        raise_again([signal.SIGINT, signal.SIGTERM])
+        # Not a KeyboardInterrupt, whose way out waits for every thread (PR #722).
+        assert signal.getsignal(signal.SIGINT) == signal.SIG_DFL
+    finally:
+        signal.signal(signal.SIGINT, previous)
     # Last caught first, as uvicorn does.
     assert raised == [signal.SIGTERM, signal.SIGINT]
 

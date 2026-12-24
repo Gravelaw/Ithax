@@ -27,6 +27,13 @@ stopped service alive. The first stop signal also arms ``faulthandler``: a servi
 running ``DUMP_AFTER_S`` later writes every thread's traceback to its standard error, which
 the launcher keeps in ``service.log``.
 
+Everything else that runs while the signals are caught is bounded in one place,
+``SignalServer.serve``, and not wait by wait (review of PR #722): the start and the stop each
+have ``STOP_LIMIT_S`` from the first signal or the stop's beginning, after which the service
+gives up what it waits for, cleans up and ends. No timeout of the event loop reaches a call
+that holds the main thread, so a signal that comes ``LET_GO_AFTER_S`` after that beginning
+cleans up and ends the process itself.
+
 However it stops, once open requests have ended or been cancelled the service ends the decode
 children that still run, each with its session, lets no other start, and waits at most
 ``CHILDREN_WAIT_S`` for them (#638): only Linux ends a child with its parent. That comes before
@@ -42,6 +49,7 @@ AKS-122).
 from __future__ import annotations
 
 import argparse
+import asyncio
 import contextlib
 import faulthandler
 import functools
@@ -84,6 +92,7 @@ from ithax.service.hardware import physical_memory
 from ithax.service.idle_settings import read_idle_settings
 from ithax.service.paths import canonical
 from ithax.service.projects_store import utc_now
+from ithax.service.run_service import STOP_WAIT_S
 from ithax.service.run_table import TABLE_LIMITS
 from ithax.service_protocol import (
     LOCAL_ADDRESS,
@@ -95,9 +104,11 @@ __all__ = [
     "CHILDREN_WAIT_S",
     "DUMP_AFTER_S",
     "GRACEFUL_SHUTDOWN_S",
+    "LET_GO_AFTER_S",
     "LOCAL_ADDRESS",
     "SERVICE_LOCK",
     "STARTUP_WAIT_S",
+    "STOP_LIMIT_S",
     "SignalServer",
     "bind_local",
     "main",
@@ -114,6 +125,14 @@ DUMP_AFTER_S = 20.0
 
 #: How long a stopped service waits for the decode children it ended (#638).
 CHILDREN_WAIT_S = 5.0
+
+#: How long a stop may take on the event loop, whatever it waits for: its own waits, for
+#: requests, decode children and runs, and 5 s more for the steps between them (PR #722).
+STOP_LIMIT_S = GRACEFUL_SHUTDOWN_S + CHILDREN_WAIT_S + STOP_WAIT_S + 5.0
+
+#: How long after a stop began a signal is no longer held but ends the process: past the
+#: stop's limit and the clean-up after it, which waits ``CHILDREN_WAIT_S`` (PR #722).
+LET_GO_AFTER_S = STOP_LIMIT_S + 2 * CHILDREN_WAIT_S
 
 #: The memory a decode child may take, the most of any kind: how many run at once (#655).
 CHILD_MEMORY_BYTES = max(READER_MEMORY_BYTES, TABLE_LIMITS.memory_bytes)
@@ -132,16 +151,51 @@ class SignalServer(uvicorn.Server):
         super().__init__(config)
         self._clean_up: Callable[[], None] | None = clean_up
         self._previous: dict[int, Any] = {}
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._limit: asyncio.Timeout | None = None
+        self._let_go_at = math.inf
 
     @property
     def caught_signals(self) -> list[int]:
         return self._captured_signals
 
     def handle_exit(self, sig: int, frame: FrameType | None) -> None:
+        if time.monotonic() >= self._let_go_at:
+            # The main thread is held where no timeout reaches, so the stop ends here.
+            self.finish()
+            raise_again([sig])
+            return
         if not self.should_exit:
             # The first stop signal: show where a stop that does not end is stuck (#158).
             faulthandler.dump_traceback_later(DUMP_AFTER_S, exit=False)
         super().handle_exit(sig, frame)
+        if self._let_go_at == math.inf:
+            self._let_go_at = time.monotonic() + LET_GO_AFTER_S
+            if self._loop is not None:  # else ``serve`` sets the limit as it begins
+                self._loop.call_soon_threadsafe(self._limit_stop)
+
+    def _limit_stop(self) -> None:
+        """Gives what runs on the event loop ``STOP_LIMIT_S`` from now."""
+        self._let_go_at = time.monotonic() + LET_GO_AFTER_S
+        if self._loop is not None and self._limit is not None and not self._limit.expired():
+            self._limit.reschedule(self._loop.time() + STOP_LIMIT_S)
+
+    async def serve(self, sockets: list[socket.socket] | None = None) -> None:
+        """uvicorn's, with a limit on all of it once the service is to stop."""
+        with self.capture_signals():
+            try:
+                async with asyncio.timeout(None) as limit:
+                    self._limit = limit
+                    self._loop = asyncio.get_running_loop()
+                    if self.should_exit:
+                        self._limit_stop()
+                    await self._serve(sockets)
+            except TimeoutError:
+                if not limit.expired():
+                    raise
+                _log.error("The service was still stopping after %g s; it ends now.", STOP_LIMIT_S)
+            finally:
+                self._loop = None
 
     def take_signals(self) -> None:
         """Catches the stop signals: uvicorn's own, and SIGHUP, which it does not handle, as
@@ -176,16 +230,28 @@ class SignalServer(uvicorn.Server):
             self.finish()
 
     async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+        self._limit_stop()
         await super().shutdown(sockets)
         if self.force_exit:
-            # A second SIGINT skips the wait for requests, not the application's own stop,
-            # which ends its runs: uvicorn would leave it to the event loop's close.
+            # A second SIGINT skips the wait for requests, and uvicorn with it the cancel that
+            # ends that wait: the threads' turns they hold are given back only by it.
+            tasks = list(self.server_state.tasks)
+            if tasks:
+                _log.error("Cancel %d open request(s): a second SIGINT came.", len(tasks))
+            for task in tasks:
+                task.cancel()
+            # It does not skip the application's own stop, which ends its runs: uvicorn would
+            # leave it to the event loop's close.
             await self.lifespan.shutdown()
 
 
 def raise_again(signals: Sequence[int]) -> None:
-    """Raise ``signals`` again, the last caught first, as uvicorn does."""
+    """Raise ``signals`` again, the last caught first, as uvicorn does. SIGINT takes the
+    system's action, as SIGTERM does: the ``KeyboardInterrupt`` Python makes of it would wait,
+    as the interpreter ends, for a request's thread that never returns (PR #722)."""
     for caught in reversed(signals):
+        if signal.getsignal(caught) is signal.default_int_handler:
+            signal.signal(caught, signal.SIG_DFL)
         signal.raise_signal(caught)
 
 
