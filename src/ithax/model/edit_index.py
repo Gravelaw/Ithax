@@ -7,10 +7,15 @@ connections by their ``from`` end and by the components at their ends. A list is
 when an edit first needs it. After that, everything the edits add to it, remove from it or
 rename in it goes through ``Batch``, which keeps its index right.
 
+- After every edit an index holds what a new index of the model as it then stands would hold
+  (``tests/properties/test_edit_index.py`` compares the two). So a change takes out what the
+  index says of the old value and enters what a new index would say of the new one, read from
+  the value itself, never worked out from the edit.
 - An index gives what a walk of the list would: the first object with the ``id``, of several.
   What is not an object, or has an ``id`` or an end that is not text, is never found.
 - A removed object stays in its list until ``settle``, since taking one out of a list moves
-  all that follow it. Whatever reads a list whole or by position settles it first.
+  all that follow it. Whatever reads a list whole or by position settles it first; ``_note``
+  does for an experiment's scenarios.
 - An index is known by its list. A list an edit puts in place of another (an experiment's
   ``scenarios``) is a new list, so it gets a new index.
 - What reads an experiment by its position (``position``) counts those still in the list.
@@ -25,7 +30,7 @@ The objects are told apart by identity: a model read from JSON holds no object t
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
@@ -147,13 +152,20 @@ class _ById(_Removals):
         self._enter(item)
 
     def remove_first(self, ident: str) -> Item:
-        item = self._held[ident].popleft()
+        item = self._take_first(ident)
         self.drop(item)
+        return item
+
+    def _take_first(self, ident: str) -> Item:
+        held = self._held[ident]
+        item = held.popleft()
+        if not held:
+            del self._held[ident]
         return item
 
     def rename_first(self, old: str, new: str) -> None:
         """Gives the first object with the id ``old`` the id ``new``, which no other has."""
-        item = self._held[old].popleft()
+        item = self._take_first(old)
         item["id"] = new
         self._enter(item)
 
@@ -161,83 +173,80 @@ class _ById(_Removals):
 class _Connections(_Removals):
     """The connections, found by their ``from`` end and by the components at their ends.
 
-    An entry is not taken out when its connection is removed or gets another ``to``; it is
-    checked when it is read, and each is read once."""
+    A connection is under what its ends say now: ``_leave`` before an end is written or the
+    connection is removed, ``_enter`` after. One that leads from a component to itself is under
+    it once."""
 
     def __init__(self, items: list[Any], batch: Batch) -> None:
         super().__init__(items)
         self._batch = batch
-        self._order: dict[int, int] = {}  # each connection's place in the list
-        self._from: dict[str, list[Item]] = {}  # in the list's order
-        self._at: dict[str, list[Item]] = {}
+        self._order: dict[int, int] = {}  # each connection's place in the list, by identity
+        self._from: dict[str, dict[int, Item]] = {}  # by its place in the list
+        self._at: dict[str, dict[int, Item]] = {}
         for item in items:
             if isinstance(item, dict):
                 self._enter(item)
 
-    def _enter(self, item: Item) -> None:
-        self._order[id(item)] = len(self._order)
+    def _keys(self, item: Item) -> Iterator[tuple[dict[str, dict[int, Item]], str]]:
+        """Where ``item`` is held: each index, and the name it is under there."""
         start = item.get("from")
         if isinstance(start, str):
-            self._from.setdefault(start, []).append(item)
-        self._enter_at(start, item)
-        self._enter_at(item.get("to"), item)
+            yield self._from, start
+        ends = (component_of(start), component_of(item.get("to")))
+        for name in dict.fromkeys(ends):
+            if name is not None:
+                yield self._at, name
 
-    def _enter_at(self, end: object, item: Item) -> None:
-        name = component_of(end)
-        if name is not None:
-            self._at.setdefault(name, []).append(item)
+    def _enter(self, item: Item) -> None:
+        order = self._order.setdefault(id(item), len(self._order))
+        for index, name in self._keys(item):
+            index.setdefault(name, {})[order] = item
+
+    def _leave(self, item: Item) -> None:
+        for index, name in self._keys(item):
+            del index[name][self._order[id(item)]]
+            if not index[name]:
+                del index[name]
+
+    def _write(self, item: Item, end: str, value: str) -> None:
+        self._leave(item)
+        with self._batch.changing("connections", item, end):
+            item[end] = value
+        self._enter(item)
+
+    def _remove(self, items: Iterable[Item]) -> None:
+        for item in items:
+            self._leave(item)
+            self.drop(item)
+            self._batch.left("connections", item)
 
     def connect(self, start: str, to: str) -> None:
         """Leads ``start`` to ``to``: its first connection is changed and its others are
         removed; one is added when it has none."""
-        held = [item for item in self._from.pop(start, ()) if not self.is_gone(item)]
-        if not held:
-            added = {"from": start, "to": to}
-            self.add(added)
-            self._enter(added)
-            self._batch.entered("connections", added)
+        by_place = self._from.get(start, {})
+        held = [by_place[place] for place in sorted(by_place)]
+        if held:
+            self._write(held[0], "to", to)
+            self._remove(held[1:])
             return
-        first, *others = held
-        with self._batch.changing("connections", first, "to"):
-            first["to"] = to
-        self._from[start] = [first]
-        self._enter_at(to, first)
-        for item in others:
-            self._remove(item)
-
-    def _remove(self, item: Item) -> None:
-        if not self.is_gone(item):
-            self.drop(item)
-            self._batch.left("connections", item)
+        added = {"from": start, "to": to}
+        self.add(added)
+        self._enter(added)
+        self._batch.entered("connections", added)
 
     def disconnect(self, start: str) -> None:
-        for item in self._from.pop(start, ()):
-            self._remove(item)
+        self._remove(list(self._from.get(start, {}).values()))
 
     def rename_component(self, old: str, new: str) -> None:
         """Writes ``new`` for the component ``old`` at each end that names it."""
-        starts: dict[str, None] = {}
-        for item in self._at.pop(old, ()):
-            if self.is_gone(item):
-                continue
+        for item in list(self._at.get(old, {}).values()):
             for end in ("from", "to"):
-                before = item.get(end)
-                if component_of(before) != old:
-                    continue
-                item[end] = after = new + str(before)[len(old) :]
-                self._enter_at(after, item)
-                if end == "from":
-                    self._from.pop(str(before), None)
-                    self._from.setdefault(after, []).append(item)
-                    starts[after] = None
-        for start in starts:  # some may have led from the new name before
-            self._from[start].sort(key=lambda item: self._order[id(item)])
+                if component_of(before := item.get(end)) == old:
+                    self._write(item, end, new + str(before)[len(old) :])
 
     def remove_component(self, ident: str) -> None:
         """Removes each connection with the component ``ident`` at an end."""
-        for item in self._at.pop(ident, ()):
-            if ident in (component_of(item.get("from")), component_of(item.get("to"))):
-                self._remove(item)
+        self._remove(list(self._at.get(ident, {}).values()))
 
 
 class Batch:
@@ -268,6 +277,8 @@ class Batch:
         """Counts what is at ``path`` in ``item``, an entry of the model's list ``kind``."""
         if not self._notes:
             return
+        if kind == "experiments" and path[:1] in ((), ("scenarios",)):
+            self.settle_list(item.get("scenarios"))  # the part holds them whole
         document = item
         if kind != WHOLE:
             held: Item = (
@@ -318,7 +329,10 @@ class Batch:
 
     def rename_first(self, items: list[Any], old: str, new: str) -> None:
         """Gives the object ``first`` finds for ``old`` the id ``new``, which none has."""
-        self._ids(items).rename_first(old, new)
+        held = self._ids(items)
+        if (item := held.first(old)) is not None:
+            with self.changing(self._kind(items), item, "id"):
+                held.rename_first(old, new)
 
     def connect(self, connections: list[Any], start: str, to: str) -> None:
         self._ends(connections).connect(start, to)
@@ -338,7 +352,9 @@ class Batch:
 
     def rename_uses(self, old: str, new: str, types: Mapping[str, BlockType]) -> None:
         """Writes ``new`` wherever the model names the component ``old``."""
-        self._used(types).rename_component(old, new)
+        for place in self._used(types).places(old):
+            with self.changing(place.kind, place.item, *place.path):
+                place.rename(old, new)
         if isinstance(connections := self.model.get("connections"), list):
             self._ends(connections).rename_component(old, new)
 

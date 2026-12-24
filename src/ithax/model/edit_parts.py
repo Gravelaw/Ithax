@@ -22,7 +22,7 @@ from ithax.model.references import Reference, references
 from ithax.model.schema import known_keys, problem_count
 from ithax.model.sd_expressions import renamed
 
-__all__ = ["Change", "SchemaProblems", "Uses", "component_of", "part"]
+__all__ = ["Change", "Place", "SchemaProblems", "Uses", "component_of", "part"]
 
 Segment = str | int
 #: The depth of a component's settings in a model: ``components/<n>/params``.
@@ -106,65 +106,72 @@ class SchemaProblems:
         self.count += change.sign * problem_count(change.part)
 
 
-@dataclass(frozen=True)
-class _Place:
-    """The value ``holder[key]``, which names a component as ``how`` says (``Reference.how``)."""
+@dataclass
+class Place:
+    """What is at ``path`` in ``item``, an entry of the model's list ``kind``, and names a
+    component as ``how`` says (``Reference.how``), ``uses`` times (a list can repeat it)."""
 
-    holder: dict[str, Any]
-    key: str
+    kind: str
+    item: dict[str, Any]
+    path: tuple[str, ...]
     how: str
+    uses: int = 0
 
-    def rename(self, old: str, new: str) -> bool:
-        """Names ``new`` where it names ``old``; whether it did."""
-        before = after = self.holder.get(self.key)
+    def rename(self, old: str, new: str) -> None:
+        """Writes ``new`` for ``old``, which the value names."""
+        *above, key = self.path
+        holder = self.item
+        for step in above:
+            holder = holder[step]
+        value = holder[key]
         if self.how == "metric":
-            if component_of(before) == old:
-                after = new + str(before)[len(old) :]
-        elif isinstance(before, list):
-            after = [new if item == old else item for item in before]
+            holder[key] = new + value[len(old) :]
         elif self.how == "expression":
-            after = renamed(before, old, new) if isinstance(before, str) else before
-        elif before == old:
-            after = new
-        self.holder[self.key] = after
-        return bool(after != before)
+            holder[key] = renamed(value, old, new)
+        elif self.how == "item":
+            holder[key] = [new if entry == old else entry for entry in value]
+        else:
+            holder[key] = new
 
 
 class Uses:
     """The uses of a model's parameters, counted, and the places that name each component,
-    connections apart.
-
-    A place is not taken out when its value is changed or removed: it is checked when it is
-    read. A value taken out of the model is no longer seen by anyone, so renaming in it is
-    harmless."""
+    connections apart. Both are what ``references`` finds in the model as it stands: a change
+    takes out what its part held before it and enters what the part holds after."""
 
     def __init__(self, model: dict[str, Any], types: Mapping[str, BlockType]) -> None:
         self._types = types
         self._parameters: Counter[str] = Counter()
-        self._places: dict[str, dict[tuple[int, str], _Place]] = {}
+        # By the component's name, then by the identity of the entry and the path in it.
+        self._places: dict[str, dict[tuple[int, tuple[str, ...]], Place]] = {}
         self.note(Change(model, (), model, 1))
 
     def note(self, change: Change) -> None:
         for use in references(change.part, self._types):
             if use.kind == "parameter":
                 self._parameters[use.target] += change.sign
-            elif use.how != "end" and change.sign > 0:
-                self._enter(change, use)
+                if not self._parameters[use.target]:
+                    del self._parameters[use.target]
+            elif use.how != "end":
+                self._count(change, use)
 
-    def _enter(self, change: Change, use: Reference) -> None:
-        depth = 2 if use.how == "metric" else _SETTINGS
-        holder: Any = change.document
-        for at in range(depth):
-            # The part's lists hold one entry; the change's path says which.
-            step = change.path[at] if at < len(change.path) else use.path[at]
-            holder = holder[int(step) if isinstance(holder, list) else step]
-        place = _Place(holder, str(use.path[depth]), use.how)
-        self._places.setdefault(use.target, {})[id(holder), place.key] = place
+    def _count(self, change: Change, use: Reference) -> None:
+        kind = str(use.path[0])
+        # The part's lists hold one entry; the change's path says which.
+        at = change.path[1] if len(change.path) > 1 else use.path[1]
+        item = change.document[kind][int(at)]
+        path = tuple(map(str, use.path[2:4]))  # the metric, or the setting in ``params``
+        places = self._places.setdefault(use.target, {})
+        place = places.setdefault((id(item), path), Place(kind, item, path, use.how))
+        place.uses += change.sign
+        if not place.uses:
+            del places[id(item), path]
+            if not places:
+                del self._places[use.target]
 
     def has(self, parameter: str) -> bool:
-        return self._parameters[parameter] > 0
+        return parameter in self._parameters
 
-    def rename_component(self, old: str, new: str) -> None:
-        for at, place in self._places.pop(old, {}).items():
-            if place.rename(old, new):
-                self._places.setdefault(new, {})[at] = place
+    def places(self, component: str) -> list[Place]:
+        """The places that name ``component`` now."""
+        return list(self._places.get(component, {}).values())
