@@ -502,6 +502,61 @@ def test_no_process_leaves_the_run_workers_group_outside_the_allowed_places() ->
     assert escapes == []
 
 
+#: What starts a child process, by the last name of the call.
+STARTS_A_CHILD = {"Popen", "ProcessPoolExecutor", "Pool", "Process", "run", "check_output"}
+#: Every function of ``src`` that starts one, and what ends the child when whatever comes next
+#: fails: a log line, or a thread that cannot start (#698, #725). Each reason was checked by a
+#: test that makes that step fail.
+CHILD_OWNERS = {
+    ("engines/nonlinear/adapter.py", "run"): "_stop, on any exception of the wait",
+    ("engines/process/runner.py", "_in_pool"): "_submitted, which ends what the pool started",
+    ("launcher/launch.py", "start_service"): "nothing: the service is meant to outlive it",
+    ("mcp/client.py", "_start"): "nothing: the service is meant to outlive it",
+    ("model/bounded_child.py", "run_child"): "_let_go, in the finally of the read",
+    ("runs/remote.py", "_start"): "_supervise, when the setup fails",
+    ("runs/remote_host.py", "_start_worker"): "end_group, in the finally of run_worker",
+    ("runs/targets.py", "_in_worker_with"): "_stop in _watched, then end_group",
+}
+
+
+def child_starts(source: str) -> set[str]:
+    """The functions of ``source`` that start a child process: a call of a name of
+    ``STARTS_A_CHILD``, where ``run`` and ``check_output`` count only as ``subprocess``'s."""
+    found: set[str] = set()
+
+    def visit(node: ast.AST, function: str) -> None:
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            function = node.name
+        if isinstance(node, ast.Call):
+            owner, _, name = ast.unparse(node.func).rpartition(".")
+            of_subprocess = name not in {"run", "check_output"} or owner == "subprocess"
+            named = name != "Process" or owner  # a bare one is ``ithax.runs.proc.Process``
+            if name in STARTS_A_CHILD and of_subprocess and named:
+                found.add(function)
+        for child in ast.iter_child_nodes(node):
+            visit(child, function)
+
+    visit(ast.parse(source), "")
+    return found
+
+
+def test_every_child_process_has_an_owner_from_its_start() -> None:
+    found = {
+        (str(path.relative_to(SRC)), function)
+        for path in sorted(SRC.rglob("*.py"))
+        for function in child_starts(path.read_text(encoding="utf-8"))
+    }
+    assert found == set(CHILD_OWNERS), "say what ends the child when the next step fails"
+
+
+def test_a_child_s_start_is_found() -> None:
+    assert child_starts("def f():\n    subprocess.Popen(c)\n") == {"f"}
+    assert child_starts("async def g():\n    ProcessPoolExecutor(2)\n") == {"g"}
+    assert child_starts("def h():\n    context.Process(target=t).start()\n") == {"h"}
+    assert child_starts("subprocess.run(c)\n") == {""}
+    assert child_starts("def k(p: Popen):\n    adapter.run(p)\n    Process(1)\n") == set()
+
+
 def test_group_escapes_finds_each_way_out() -> None:
     assert group_escapes("subprocess.Popen(c, start_new_session=True)\n") == [
         ("", 1, "start_new_session")

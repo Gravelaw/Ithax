@@ -21,6 +21,7 @@ from dummy_adapters import DummyAdapter
 from test_worker import coffee_shop, prepared_engine_folder
 
 import ithax
+from failing_threads import NO_THREAD, fail_thread_start
 from ithax.engines.process.adapter import REPLICATIONS_FILE
 from ithax.runs import remote_host
 from ithax.runs.remote_host import (
@@ -34,7 +35,7 @@ from ithax.runs.remote_host import (
     read_archive,
     unpack,
 )
-from ithax.runs.worker import CANCEL_FILE, EXIT_CANCELLED, EXIT_DONE, EXIT_USAGE
+from ithax.runs.worker import CANCEL_FILE, EXIT_CANCELLED, EXIT_DONE, EXIT_ERROR, EXIT_USAGE
 
 
 def framed(data: bytes) -> bytes:
@@ -208,15 +209,63 @@ def test_an_end_of_input_cancels_the_worker(
     tmp_path: Path, pipe: tuple[io.BufferedReader, io.BufferedWriter]
 ) -> None:
     """The end of input cancels the worker, which ends ``cancelled``, although it came before
-    the worker started."""
+    the worker started. Nobody fetches its results, so its folder is removed here (#666)."""
     engine = prepared_engine_folder(tmp_path, coffee_shop(length="2000 h", replications=30))
     reading, writing = pipe
     writing.write(framed(run_archive(engine)))
     writing.close()  # the connection went: the run is cancelled
     folder = tmp_path / "host"
     assert main(["run", str(folder), "--grace", NO_KILL_S], stdin=reading) == EXIT_CANCELLED
-    assert (folder / "engine" / CANCEL_FILE).exists()
-    assert not (folder / "engine" / REPLICATIONS_FILE).exists()
+    assert not folder.exists()
+
+
+def test_an_input_that_cannot_be_watched_leaves_no_worker_and_no_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#698: the worker had started, and nothing owned it yet."""
+    engine = prepared_engine_folder(tmp_path, coffee_shop(length="2000 h", replications=30))
+    folder = tmp_path / "host"
+    workers: list[subprocess.Popen[bytes]] = []
+    start = remote_host._start_worker
+
+    def starting(engine: Path, count: int) -> subprocess.Popen[bytes]:
+        workers.append(start(engine, count))
+        return workers[-1]
+
+    monkeypatch.setattr(remote_host, "_start_worker", starting)
+    picked = fail_thread_start(monkeypatch, lambda thread: thread.name == "ithax-remote-input")
+    with pytest.raises(RuntimeError, match=NO_THREAD):
+        main(["run", str(folder)], stdin=io.BytesIO(framed(run_archive(engine))))
+    assert len(picked) == 1
+    [worker] = workers
+    assert worker.returncode is not None  # ended and reaped
+    assert run_folder_processes(folder) == []
+    assert not folder.exists()
+
+
+@pytest.mark.parametrize(
+    ("ended", "status"), [(EXIT_CANCELLED, EXIT_CANCELLED), (EXIT_USAGE, EXIT_ERROR)]
+)
+def test_a_run_s_folder_that_stays_is_said_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ended: int, status: int
+) -> None:
+    """Status 2 tells the service that nothing of the run is on the host, so it is not the
+    status of a run whose folder stays; any other is the worker's own."""
+    engine = prepared_engine_folder(tmp_path, coffee_shop())
+    monkeypatch.setattr(remote_host, "run_worker", lambda *_: ended)
+    monkeypatch.setattr(remote_host, "remove_tree", lambda _: False)
+    err = io.StringIO()
+    archive = io.BytesIO(framed(run_archive(engine)))
+    assert main(["run", str(tmp_path / "host")], stdin=archive, stderr=err) == status
+    assert err.getvalue() == f"{tmp_path / 'host'} could not be removed\n"
+
+
+def test_a_refused_run_that_stays_is_no_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(remote_host, "remove_tree", lambda _: False)
+    with pytest.raises(OSError, match="could not be removed, after: ReadError"):
+        main(["run", str(tmp_path / "b")], stdin=io.BytesIO(framed(b"not a tar archive")))
 
 
 def test_a_stop_that_outlasts_the_grace_is_a_kill(
@@ -352,6 +401,16 @@ def test_send_fails_when_the_folder_stays(tmp_path: Path, monkeypatch: pytest.Mo
         main(["send", str(tmp_path)], stdout=io.BytesIO())
 
 
+def test_a_folder_that_is_not_removed_is_status_1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#666: ``remove`` said 0 whatever was left."""
+    monkeypatch.setattr(remote_host, "remove_tree", lambda _: False)
+    err = io.StringIO()
+    assert main(["remove", str(tmp_path / "RUN")], stderr=err) == EXIT_ERROR
+    assert err.getvalue() == f"{tmp_path / 'RUN'} could not be removed\n"
+
+
 def test_remove_removes_a_run_folder_and_ignores_a_missing_one(tmp_path: Path) -> None:
     (tmp_path / "RUN" / "1").mkdir(parents=True)
     assert main(["remove", str(tmp_path / "RUN")]) == 0
@@ -457,8 +516,8 @@ def test_every_stop_ends_the_worker_and_leaves_no_process(tmp_path: Path, stop: 
         for stream in (helper.stdin, helper.stdout, helper.stderr):
             stream.close()
     assert "stopping the worker" in errors
-    assert (folder / "engine" / CANCEL_FILE).exists()
     assert run_folder_processes(folder) == []
+    assert not folder.exists()
 
 
 @pytest.mark.parametrize(
@@ -495,8 +554,8 @@ def test_a_stop_by_the_clock_ends_the_worker_and_leaves_no_process(
     assert main(["run", str(folder), *limits], stdin=reading, stderr=err) == EXIT_CANCELLED
     assert json.loads(reported[0])["type"] == "progress"
     assert f"stopping the worker: {reason}" in err.getvalue()
-    assert (folder / "engine" / CANCEL_FILE).exists()
     assert run_folder_processes(folder) == []
+    assert not folder.exists()
 
 
 def test_reads_renew_the_lease_and_silence_past_it_stops() -> None:

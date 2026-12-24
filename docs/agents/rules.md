@@ -42,6 +42,7 @@ A head that merges `main` is reviewed for what the merge changed beyond its two 
   - Engines run in the worker's process group, which `ithax.runs.groups.end_group` stops whenever the worker ends, for any reason.
   - A child that starts a new session needs its own stop (#316).
   - An exception while a child is watched (a log line, a read of `/proc`) kills and reaps the child before it goes on: the kill stands in the `finally` of the one place that waits, and nothing runs between a child's start and its owner (#686).
+  - What can fail once a child has started, a thread's start above all, ends the child, and the caller gets the refusal of a child that could not start → a row of `CHILD_OWNERS` in `tests/test_conventions.py`, which finds every place in `src` that starts one, and `tests/failing_threads.py`, which makes a thread's start fail (#698, #725).
   - A process that cannot be read is not one that has ended: only `ENOENT` and `ESRCH` say so, and any other error (no descriptor left) leaves the reading not whole → `ithax.runs.proc.read_processes`; whoever stops processes then asks the group, or looks again → `test_one_module_reads_processes_and_one_writes_a_run_s_log`, which also holds every line of a run's `log.txt` to `ithax.runs.run_log.RunLog` (#686).
 - Any file, request body or setting whose content makes a code path raise instead of returning an issue object (spec 1 "Issues").
 - A write outside the project folder or the run folder.
