@@ -9,17 +9,22 @@ the port agrees with it. Run ``.venv/bin/python scripts/sd_rename_cases.py`` to 
 The cases are the named ones below, one or more for each grammar rule, and a generated
 batch: every sequence of up to three tokens from ``ALPHABET``, joined by spaces.
 Enumeration rather than random draws keeps the batch the same on every run.
+
+With ``--answer`` it writes no file: it reads a JSON list of ``{text, old, new}`` from its
+standard input and prints the list of the service's results. That is the service's side of the
+comparison on random texts (``ui/src/canvas/sdExpression.generated.test.ts``; #653).
 """
 
 from __future__ import annotations
 
 import itertools
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 from ithax.files import atomic_write
 from ithax.model.sd_expressions import MAX_DEPTH, renamed
-from ithax.strict_json import encode_json
+from ithax.strict_json import encode_json, read_json
 
 FIXTURE = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "sd_rename_cases.json"
 
@@ -106,10 +111,20 @@ def cases() -> dict[str, object]:
     }
 
 
-def main() -> int:
+def answers(asked: bytes) -> list[str]:
+    """The service's result for each ``{text, old, new}`` of the JSON list ``asked``."""
+    cases = read_json(asked)
+    assert isinstance(cases, list)
+    return [renamed(case["text"], case["old"], case["new"]) for case in cases]
+
+
+def main(arguments: Sequence[str] = ()) -> int:
+    if list(arguments) == ["--answer"]:
+        sys.stdout.buffer.write(encode_json(answers(sys.stdin.buffer.read())))
+        return 0
     atomic_write(FIXTURE, encode_json(cases()))
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))
