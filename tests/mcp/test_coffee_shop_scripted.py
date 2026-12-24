@@ -40,6 +40,9 @@ from ithax.runs.statistics import t_quantile
 from ithax.service.config import default_config_dir
 from ithax.service.discovery import read_service_file
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+import reflow_specs
+
 DESCRIPTION = Path(__file__).with_name("coffee_shop_description.txt")
 
 #: How long the run may take before the case fails; it takes a few seconds on 4 cores.
@@ -78,7 +81,7 @@ EDITS: list[dict[str, Any]] = [
 
 def test_the_description_file_is_spec_4_s_text() -> None:
     """The fixed description is the one spec 4 quotes, word for word."""
-    text = SPEC_4.read_text(encoding="utf-8")
+    text = reflow_specs.join(SPEC_4.read_text(encoding="utf-8"))
     section = text[text.index("### Assistant acceptance case") :]
     quoted = re.search(r"^> (.+)$", section, re.MULTILINE)
     assert quoted is not None
