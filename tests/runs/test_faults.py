@@ -35,6 +35,7 @@ from dummy_adapters import (
 from test_local_target import coffee_shop, file_bytes
 from test_search import searching
 
+from failing_threads import NO_THREAD, fail_thread_start
 from ithax.engines.adapter import EngineAdapter
 from ithax.runs import groups, targets
 from ithax.runs.drive_child import drive_main
@@ -321,3 +322,22 @@ def test_an_exception_while_cleaning_up_the_workers_group_fails_the_run(
     monkeypatch.setattr("ithax.runs.targets.end_group", end_then_raise)
     run = created(tmp_path, DummyAdapter(), search=search)
     e190(run, ended(run, in_thread(run)), "cleanup detail 5150")
+
+
+@pytest.mark.parametrize("failing", [1, 2])
+def test_a_link_whose_thread_cannot_start_ends_the_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failing: int
+) -> None:
+    """#698: the reader's or the writer's thread of the pipe to a worker just started."""
+    run = created(tmp_path, SlowAdapter(), limit_grace_s=0.2)
+    picked = fail_thread_start(
+        monkeypatch, lambda thread: thread.name == "ithax-child-link", failing
+    )
+    assert run.execute() == "failed"
+    log = (run.folder / "log.txt").read_text(encoding="utf-8")
+    assert len(picked) == failing and NO_THREAD in log
+    started = STARTED.search(log)
+    assert started is not None and process_ended(int(started[1]))
+    manifest = read_run_manifest(run.folder)
+    assert manifest is not None and manifest["error"]["code"] == "E190"
+    assert not (run.folder / LOCK_FILE).exists()

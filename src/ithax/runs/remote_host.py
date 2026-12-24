@@ -23,14 +23,17 @@ starts in (the home folder).
   ``engine/``, gives the worker ``S`` seconds (default 5, the cancel grace) and then kills
   it. Every numeric option is checked (``NUMBER_OPTIONS``) before anything is received. The
   worker's group is ended whenever the worker
-  ends, so nothing an engine started outlives the run.
+  ends, so nothing an engine started outlives the run. Unless the worker finished (status 0),
+  nobody fetches its results, so ``run`` removes the ``<folder>`` it made (#666).
 - ``send <folder>``: writes ``<folder>/engine/`` to standard output as a tar archive whose
   members are under ``engine/``, then removes ``<folder>``.
-- ``remove <folder>``: removes ``<folder>`` and everything in it, if it exists.
+- ``remove <folder>``: removes ``<folder>`` and everything in it, if it exists; status 1 when
+  something of it stays.
 
 Archives are extracted with ``tarfile``'s ``data`` filter, which refuses absolute paths,
 ``..``, links that leave the folder and device files. Exit statuses: the worker's own for
-``run`` (``EXIT_USAGE``, 2, when the archive or the folder cannot be used), 0 for the other
+``run`` (``EXIT_USAGE``, 2, when the archive or the folder cannot be used, and then nothing
+of the run is left there), 0 for the other
 commands, and 2 when their arguments or folders cannot be used.
 """
 
@@ -58,7 +61,7 @@ from ithax.engines.adapter import EngineAdapter
 from ithax.engines.registry import installed_adapters
 from ithax.files import remove_tree
 from ithax.runs.groups import end_group
-from ithax.runs.worker import CANCEL_FILE, EXIT_USAGE
+from ithax.runs.worker import CANCEL_FILE, EXIT_DONE, EXIT_ERROR, EXIT_USAGE
 from ithax.strict_json import json_text, real_in, whole_in
 
 __all__ = [
@@ -425,8 +428,8 @@ def run_worker(
     stop = _Stop(lease_s, deadline_s)
     with stop.on_signals():
         worker = _start_worker(engine, workers)
-        stop.watch(stream)
-        try:
+        try:  # nothing between: whatever fails from here on ends the worker (#698)
+            stop.watch(stream)
             while worker.poll() is None:  # bound: the worker's end; a stop ends it
                 if stop.event.wait(POLL_S) or stop.due():
                     log(f"stopping the worker: {stop.reason}")
@@ -435,6 +438,7 @@ def run_worker(
             return _status(worker.returncode)
         finally:
             end_group(worker.pid, KILL_WAIT_S, KILL_WAIT_S, log)
+            worker.poll()  # reaps one that ``end_group`` ended
 
 
 def _cancel(worker: subprocess.Popen[bytes], engine: Path, grace_s: float) -> None:
@@ -486,8 +490,9 @@ def _receive(stdin: BinaryIO, folder: Path) -> str | None:
     except Exception as refused:
         problem = f"{type(refused).__name__}: {refused}"
     finally:
-        if made and problem is not None:
-            remove_tree(folder)
+        left = made and problem is not None and not remove_tree(folder)
+    if left:  # not status 2, which says that nothing of the run is here
+        raise OSError(f"{folder} could not be removed, after: {problem}")
     return problem
 
 
@@ -508,7 +513,15 @@ def _run(arguments: argparse.Namespace, stdin: BinaryIO, err: TextIO) -> int:
         return EXIT_USAGE
     log = functools.partial(print, file=err, flush=True)
     engine = folder / "engine"
-    return run_worker(engine, int(workers), grace, stdin, log, lease, deadline)
+    status = EXIT_ERROR
+    try:
+        status = run_worker(engine, int(workers), grace, stdin, log, lease, deadline)
+    finally:
+        # Nobody fetches the results of a run that did not finish, and the service may be gone.
+        if status != EXIT_DONE and not remove_tree(folder):
+            status = EXIT_ERROR if status == EXIT_USAGE else status  # 2: nothing is left here
+            log(f"{folder} could not be removed")
+    return status
 
 
 def _send(arguments: argparse.Namespace, stdout: BinaryIO, err: TextIO) -> int:
@@ -523,9 +536,12 @@ def _send(arguments: argparse.Namespace, stdout: BinaryIO, err: TextIO) -> int:
     return 0
 
 
-def _remove(arguments: argparse.Namespace) -> int:
-    remove_tree(_host_folder(arguments.folder))
-    return 0
+def _remove(arguments: argparse.Namespace, err: TextIO) -> int:
+    folder = _host_folder(arguments.folder)
+    if remove_tree(folder):
+        return 0
+    print(f"{folder} could not be removed", file=err)
+    return EXIT_ERROR
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -567,7 +583,7 @@ def main(
         return _run(arguments, into, err)
     if arguments.command == "send":
         return _send(arguments, out, err)
-    return _remove(arguments)
+    return _remove(arguments, err)
 
 
 if __name__ == "__main__":

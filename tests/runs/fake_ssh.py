@@ -9,11 +9,11 @@ as ``ssh`` gives), ``dropping`` (``run`` only), ``nosend`` (``send`` fails), ``g
 ``stuck`` (``run`` fails as ``dropping``, and ``remove`` never answers), ``badsend``
 (``send`` writes an archive without ``engine/``), ``deaf`` (``run`` never reads its input),
 ``badissue`` (``run`` answers with an issue line whose code is empty, status 4),
-``slowsend`` (``send`` stalls), ``chatty`` (``check`` and ``send`` answer with 2 MiB) and
-``deafstuck`` (``run`` as ``deaf``, ``remove`` as
-``stuck``). A ``remove`` that stalls also leaves a process outside its group holding its
-output open, as an orphan would, named by
-``ITHAX_TEST_HOLDER``.
+``slowsend`` (``send`` stalls), ``chatty`` (``check`` and ``send`` answer with 2 MiB),
+``deafstuck`` (``run`` as ``deaf``, ``remove`` as ``stuck``) and ``slowremove`` (``remove``
+never answers while ``ITHAX_TEST_REMOVE_STALLS`` is set). A ``remove``
+of ``stuck`` or ``deafstuck`` also leaves a process outside its group holding its
+output open, as an orphan would, named by ``ITHAX_TEST_HOLDER``.
 
 The host side runs in a session of its own, as it would on another machine: killing this
 stand-in does not kill it; it ends on the end of its input. When ``ITHAX_TEST_PROXY`` is
@@ -63,6 +63,10 @@ def _act(arguments: list[str]) -> int:
         return 0
     if destination in ("deaf", "deafstuck") and action == "run":
         time.sleep(60)  # sleep: a host that never reads its input, until it is killed
+        return 0
+    stalls = os.environ.get("ITHAX_TEST_REMOVE_STALLS")
+    if stalls and destination == "slowremove" and action == "remove":
+        time.sleep(60)  # sleep: a removal that stalls, until it is killed
         return 0
     if destination in ("stuck", "deafstuck") and action == "remove":
         holder = "import time; time.sleep(10)"

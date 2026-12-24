@@ -351,6 +351,7 @@ GROWN: dict[str, dict[str, tuple[Grown, int]]] = {
             "service's answer",
             "run's child's report",
             "remote host's check",
+            "folder on a remote host",
             "remote run's line",
             "licences.json",
         )

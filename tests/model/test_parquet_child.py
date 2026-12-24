@@ -21,6 +21,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from failing_threads import fail_thread_start
 from ithax.model import data_child, data_files
 from ithax.model.data_files import Table, UnreadableData, read_bounded, read_table
 from ithax.strict_json import json_text
@@ -87,6 +88,19 @@ def test_the_child_s_time_limit_holds() -> None:
     with pytest.raises(UnreadableData) as caught:
         read_parquet_bounded(raw, seconds=0.001)
     assert caught.value.message == "The file took more than 0.001 s to read."
+
+
+def test_a_thread_that_cannot_start_is_the_refusal_of_a_child_that_cannot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#725: the ``RuntimeError`` left ``read_bounded``."""
+    picked = fail_thread_start(monkeypatch, lambda _: True)
+    with pytest.raises(UnreadableData) as caught:
+        read_bounded(b"PAR1 any PAR1", "parquet")
+    assert picked
+    assert caught.value.message == (
+        "The file was not read: Ithax could not start the process that reads it."
+    )
 
 
 def test_a_child_that_cannot_start_is_e189(monkeypatch: pytest.MonkeyPatch) -> None:

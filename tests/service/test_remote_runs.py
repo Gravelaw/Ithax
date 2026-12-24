@@ -17,6 +17,7 @@ from starlette.testclient import TestClient
 
 from ithax.model import data as data_module
 from ithax.runs import remote as remote_module
+from ithax.runs.host_folders import HostFolders
 from ithax.runs.manifest import read_manifest
 from ithax.runs.remote import RemoteHost, RemoteTarget, Ssh
 from ithax.service import run_service
@@ -47,8 +48,8 @@ def remote_client(
 
     checked = run_service._Checked
 
-    def through_fake_ssh(found: RemoteHost) -> RemoteTarget:
-        return checked(found, Ssh(program=(sys.executable, str(FAKE_SSH))))
+    def through_fake_ssh(found: RemoteHost, folders: HostFolders) -> RemoteTarget:
+        return checked(found, folders, Ssh(program=(sys.executable, str(FAKE_SSH))))
 
     monkeypatch.setattr(run_service, "_Checked", through_fake_ssh)
     config.config_dir.mkdir(parents=True, exist_ok=True)
@@ -73,6 +74,22 @@ def test_a_request_for_remote_runs_on_the_host(remote: TestClient, tmp_path: Pat
     assert manifest["target"] == "remote" and manifest["host"] == "testhost"
     assert remote.get(f"/v1/runs/{rid}/summary").status_code == 200
     assert list((tmp_path / "host" / rid).iterdir()) == []
+
+
+def test_a_service_removes_what_the_one_before_it_left_on_the_host(
+    config: ServiceConfig, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """#666: the records are the service's own, so they outlive it, in any project."""
+    records = config.config_dir / run_service.HOST_FOLDERS
+    left = tmp_path / "host" / "20261224T101500-ABCDEF" / "1"
+    (left / "engine").mkdir(parents=True)
+    HostFolders(records).use("testhost", str(left))  # and that service ended
+    with remote_client(config, monkeypatch, tmp_path / "host", "testhost") as client:
+        pid = project(client, shop("simpy"))
+        rid = start(client, pid, {"experiment_id": "base", "target": "remote"})
+        assert wait_state(client, rid, *FINAL)["state"] == "done"
+    assert not left.exists()
+    assert list(records.iterdir()) == []
 
 
 def test_a_file_naming_remote_runs_on_the_host(remote: TestClient) -> None:
