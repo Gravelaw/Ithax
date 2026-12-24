@@ -85,9 +85,10 @@ def test_no_milestone_closes_by_listing_or_a_catch_all() -> None:
 
 #: Phase 2's milestones in build order: M17 to M23 as approved on 2026-11-16 and 2026-11-18,
 #: then the order the owner accepted on 2026-12-17
-#: (``docs/decisions/2026-12-17-replan-milestone-order.md``).
+#: (``docs/decisions/2026-12-17-replan-milestone-order.md``), with M23i added on 2026-12-23
+#: (``docs/decisions/2026-12-23-interface-feel.md``).
 PHASE_2 = (
-    "M17 M18 M19 M20 M21 M22 M23 M23h M23a M21a M21b M21c M24 M26 M25 M25a M27 M28 M29"
+    "M17 M18 M19 M20 M21 M22 M23 M23h M23i M23a M21a M21b M21c M24 M26 M25 M25a M27 M28 M29"
 ).split()
 #: The planning workbench, after M29 (owner decision, 2026-12-17,
 #: ``docs/decisions/2026-12-17-planning-workbench.md``).
@@ -102,12 +103,13 @@ def test_the_guide_holds_the_phase_2_milestones_in_build_order() -> None:
     assert names == PHASE_2 + PLANNING
 
 
-#: The parent issue of each row the replan of 2026-12-17 cut or added, and of the beta
+#: The parent issue of each row the replan of 2026-12-17 cut or added, of M23i, and of the beta
 #: checkpoint (``docs/decisions/2026-12-17-replan-tracking.md``). These rows carry no code of
 #: "What Phase 2 holds", so nothing else here would notice one emptied or dropped.
 PARENTS = {
     "M21": 551,
     "M23h": 552,
+    "M23i": 716,
     "M23a": 538,
     "M21a": 553,
     "M21b": 554,
