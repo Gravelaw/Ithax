@@ -1369,8 +1369,9 @@ def own_reference_walks(source: str) -> list[str]:
 
 
 def test_the_edits_walk_references_only_through_the_walker() -> None:
-    found = own_reference_walks((SRC / "model" / "edits.py").read_text(encoding="utf-8"))
-    assert not found, f"edits.py walks references itself: {found}"
+    for name in ("edits.py", "edit_index.py"):
+        found = own_reference_walks((SRC / "model" / name).read_text(encoding="utf-8"))
+        assert not found, f"{name} walks references itself: {found}"
 
 
 def test_the_reference_walk_check_finds_each_form() -> None:
@@ -1633,7 +1634,11 @@ PARAM_KEY_READERS = {REFERENCE_WALKER, SRC / "model" / "loading" / "building.py"
 NAME_LISTS = frozenset({"names", "parameters"})
 PARSER_MODULE = "ithax.model.sd_expressions"
 WALK_ATTRIBUTES = frozenset({"parameter", "refers_to"})
-WALK_SCOPE = (SRC / "model" / "validation", SRC / "model" / "edits.py")
+WALK_SCOPE = (
+    SRC / "model" / "validation",
+    SRC / "model" / "edits.py",
+    SRC / "model" / "edit_index.py",
+)
 #: The parser's tree nodes for names: walking them by hand is a second walker.
 NAME_NODES = frozenset({"Name", "Param"})
 #: (file, qualified function) -> (reads of ``.parameter`` and ``.refers_to``, why): the
