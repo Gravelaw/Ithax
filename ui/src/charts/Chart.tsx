@@ -15,6 +15,7 @@
 import type { EChartsType } from "echarts/core";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSettings } from "../settings/SettingsContext";
+import { duration } from "../theme/motion";
 import { designTokens } from "../theme/tokens";
 import type { RowLight } from "./RowLight";
 import type { ChartLook, chartTheme, Draw } from "./theme";
@@ -42,24 +43,20 @@ function useMedia(query: string): boolean {
   );
 }
 
-function milliseconds(name: string): number {
-  return Number.parseFloat(designTokens.motion[name] ?? "0");
-}
+/** The look without the durations, which are read at each drawing (`Drawing.draw`). */
+type StillLook = Omit<ChartLook, "first" | "update" | "fade">;
 
 /**
  * What the theme reads of the page and the settings: `chart-1` to `chart-4`, or `chart-cb-1`
- * to `chart-cb-4` when "Colour-blind safe charts" is on (owner review), and no durations
- * when motion is reduced or off (`design-system.md` "Motion").
+ * to `chart-cb-4` when "Colour-blind safe charts" is on (owner review).
  */
-export function useChartLook(): ChartLook {
-  const { colour_blind_charts, motion } = useSettings().settings.interface;
-  const less = useMedia("(prefers-reduced-motion: reduce)");
+export function useChartLook(): StillLook {
+  const { colour_blind_charts } = useSettings().settings.interface;
   // The system's theme may change under the page: drawn again, the tokens are read anew.
   useMedia("(prefers-color-scheme: dark)");
-  const still = motion === "off" || motion === "reduced" || (motion === "system" && less);
   const size = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
   const prefix = colour_blind_charts ? "chart-cb-" : "chart-";
-  const look: ChartLook = {
+  const look: StillLook = {
     series: [1, 2, 3, 4].map((index) => token(`${prefix}${index}`)),
     surface: token("surface"),
     overlay: token("surface-overlay"),
@@ -70,20 +67,17 @@ export function useChartLook(): ChartLook {
     muted: token("text-muted"),
     font: variable("--font-sans") || "sans-serif",
     scale: Number.isFinite(size) ? size / 16 : 1,
-    first: still ? 0 : milliseconds("duration-slow"),
-    update: still ? 0 : milliseconds("duration-base"),
-    fade: still ? 0 : milliseconds("duration-fast"),
   };
   // Read again at each drawing, so a change of theme is followed; the same look gives the
   // same object.
   const key = JSON.stringify(look);
-  return useMemo(() => JSON.parse(key) as ChartLook, [key]);
+  return useMemo(() => JSON.parse(key) as StillLook, [key]);
 }
 
 /** Draws in `element` and keeps the drawing in step; what `Chart` holds once ECharts loads. */
 class Drawing {
   private option: { series?: { data?: readonly unknown[] }[] } = {};
-  private drawn: { draw: Draw; look: ChartLook } | null = null;
+  private drawn: { draw: Draw; look: StillLook } | null = null;
   private lit: { seriesIndex: number; dataIndex: number }[] = [];
   private readonly observer: ResizeObserver;
 
@@ -113,13 +107,14 @@ class Drawing {
     chart.on("globalout", () => light.set(null, "chart"));
   }
 
-  draw(draw: Draw, look: ChartLook): void {
+  draw(draw: Draw, look: StillLook): void {
     const before = this.drawn;
     if (before !== null && before.draw === draw && before.look === look) return;
-    const first = before === null ? look.first : before.draw === draw ? 0 : look.update;
-    const update = before?.draw === draw ? 0 : look.update;
+    // 0 where nothing may move: motion reduced or off, or the keyboard's answer (`motion.ts`).
+    const update = before?.draw === draw ? 0 : duration("base");
+    const first = before === null ? duration("slow") : update;
     this.drawn = { draw, look };
-    this.option = draw(this.theme({ ...look, first, update }));
+    this.option = draw(this.theme({ ...look, first, update, fade: duration("fast") }));
     this.lit = [];
     this.chart.setOption(this.option as Record<string, unknown>, true);
   }

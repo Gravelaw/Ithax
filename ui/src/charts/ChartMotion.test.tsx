@@ -4,9 +4,9 @@
  */
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { InterfacePreferences } from "../api/types";
 import { SettingsProvider } from "../settings/SettingsContext";
 import { FakeService, SETTINGS } from "../test/fakes";
+import { designTokens } from "../theme/tokens";
 import { Chart } from "./Chart";
 import { RowLight } from "./RowLight";
 import type { Draw } from "./theme";
@@ -45,13 +45,12 @@ const drawing =
       ],
     });
 
-function shown(draw: Draw, light: RowLight, preferences: Partial<InterfacePreferences> = {}) {
-  const initial = { ...SETTINGS, interface: { ...SETTINGS.interface, ...preferences } };
+function shown(draw: Draw, light: RowLight) {
   return (
     <SettingsProvider
       key="settings"
       client={new FakeService().client()}
-      initial={initial}
+      initial={SETTINGS}
       root={document.createElement("div")}
     >
       <Chart draw={draw} label="Bars" light={light} height="4rem" />
@@ -77,7 +76,11 @@ const durations = () =>
 beforeEach(() => {
   options.length = 0;
   actions.length = 0;
-  document.documentElement.removeAttribute("style");
+  const { style } = document.documentElement;
+  style.cssText = "";
+  for (const [name, value] of Object.entries(designTokens.motion)) {
+    style.setProperty(`--${name}`, value);
+  }
 });
 
 describe("a chart's motion", () => {
@@ -100,21 +103,14 @@ describe("a chart's motion", () => {
     expect(options.at(-1)).toMatchObject({ animation: false });
   });
 
-  it.each(["reduced", "off"] as const)("is still when motion is %s", async (motion) => {
-    render(shown(drawing([1]), new RowLight(), { motion }));
+  it("is still while the tokens are: motion reduced or off, or after a key", async () => {
+    // Where they are still is `themeCss`'s (`theme/tokens.test.ts`).
+    for (const name of ["press", "fast", "base", "slow"]) {
+      document.documentElement.style.setProperty(`--duration-${name}`, "0ms");
+    }
+    render(shown(drawing([1]), new RowLight()));
     await waitFor(() => expect(durations()).toEqual([[0, 0]]));
     expect(options[0]).toMatchObject({ animation: false, stateAnimation: { duration: 0 } });
-  });
-
-  it("follows the system's wish for less motion", async () => {
-    vi.stubGlobal("matchMedia", (query: string) => ({
-      matches: query.includes("reduced-motion"),
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-    }));
-    render(shown(drawing([1]), new RowLight(), { motion: "system" }));
-    await waitFor(() => expect(durations()).toEqual([[0, 0]]));
-    vi.unstubAllGlobals();
   });
 });
 
