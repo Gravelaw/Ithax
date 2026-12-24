@@ -454,30 +454,37 @@ def paragraphs(text: str) -> list[str]:
     return reflow_specs.join(text.split("\n## Changes in this version", 1)[0]).splitlines()
 
 
-BUILT = re.compile(r"\b(?:is|are|was|were) built (?:at|in|from) M\d+|\bruns? from M\d+")
-REFUSED = re.compile(r"\b(?:is|are) (?:still )?refused\b")
-# "until" is no such condition: "refused until it is built" contradicts "is built at M22".
+# Both checks match a few exact forms and pass everything else: a contradiction they miss is
+# better than a correct sentence they refuse. Here a clause is one of these and nothing more:
+# "`x` is built at M22 (#433)", "`x` is still refused with E172", and spec 1's "A file naming
+# `x` still loads; starting it is refused ... until that target is built".
+SUBJECT = r"(?:The )?(`[^`]+`(?:(?:,|,? and|,? or) `[^`]+`)*)(?: targets?)?"
+BUILT = re.compile(rf"{SUBJECT} (?:is|are) built at M\d+(?: \(#\d+\))?(?:[.:].*)?")
+REFUSED = re.compile(
+    rf"(?:{SUBJECT}|starting it) (?:is|are) (?:still )?refused(?: with E\d+)?"
+    r"(?: and no run is created(?: \([^()]*\))?)?(?: until (?:it|that target) is built)?\.?"
+)
+FILE_NAMING = re.compile(rf"A file naming {SUBJECT} still loads")
 CONDITION = re.compile(r"\b(?:when|unless|if|while|where|without|with no)\b", re.IGNORECASE)
 
 
 def built_and_refused(text: str) -> list[str]:
-    """Each name in a code span that one paragraph of ``text`` calls both built at a milestone
-    and refused, with no condition on the refusal. A statement is about the names before its
-    verb in its clause, or, when there are none ("starting it is refused"), about those of the
-    clause before it."""
+    """Each name in a code span that one paragraph of ``text`` says is built at a milestone and,
+    in a sentence without a condition, that it is refused."""
     found: list[str] = []
     for paragraph in paragraphs(text):
         built: set[str] = set()
         refused: set[str] = set()
-        for sentence in reflow_specs.sentences(paragraph):
-            before: list[str] = []
+        for sentence in reflow_specs.sentences(LIST_ITEM.sub("", paragraph, count=1)):
+            named = ""
             for clause in sentence.split("; "):
-                if match := BUILT.search(clause):
-                    built.update(CODE_SPAN.findall(clause[: match.start()]) or before)
-                match = REFUSED.search(clause)
-                if match and not CONDITION.search(clause):
-                    refused.update(CODE_SPAN.findall(clause[: match.start()]) or before)
-                before = CODE_SPAN.findall(clause)
+                if match := BUILT.fullmatch(clause):
+                    built.update(CODE_SPAN.findall(match[1]))
+                match = REFUSED.fullmatch(clause)
+                if match and not CONDITION.search(sentence):
+                    refused.update(CODE_SPAN.findall(match[1] or named))
+                match = FILE_NAMING.fullmatch(clause)
+                named = match[1] if match else ""
         found.extend(f"{name}: {paragraph[:OPENING]}" for name in sorted(built & refused))
     return found
 
@@ -492,21 +499,48 @@ def test_the_built_and_refused_check_finds_the_contradiction(form: Callable[[str
     # Spec 1 "Run targets" as the plan review of 2026-12-17 found it, shortened.
     wrong = (
         "At M3 only `local` can run. A file naming `remote` or `cluster` still loads; starting "
-        "it is refused with E172 until that target is built. The `remote` target is built at "
-        "M22 (#433); `cluster` is still refused.\n"
+        "it is refused with E172 and no run is created (spec 3: `POST .../runs` returns 422) "
+        "until that target is built. The `remote` target is built at M22 (#433): see below; "
+        "`cluster` is still refused with E172.\n"
     )
     assert built_and_refused(form(wrong)) == [f"remote: {wrong[:OPENING]}"]
-    right = (
-        "`local` and `remote` run; `cluster` is refused until it is built in Phase 4. The "
-        "`remote` target runs from M22, and is refused with E172 when no host is set.\n\n"
-        "Elsewhere `remote` is refused.\n\n## Changes in this version\n\n" + wrong
-    )
-    assert built_and_refused(form(right)) == []
+    short = "- `remote` is refused. The `local` and `remote` targets are built at M22.\n"
+    assert built_and_refused(form(short)) == [f"remote: {short.strip()[:OPENING]}"]
+    apart = "`remote` is built at M22.\n\nElsewhere:\n\n`remote` is refused.\n"
+    assert built_and_refused(form(apart + "\n## Changes in this version\n\n" + wrong)) == []
 
 
-# "Proposed (#n)", "Proposed, decided at M24 (#n)" or "(#n, proposed)", within one clause.
-ISSUES = r"#\d+(?:(?:, | and )#\d+)*"
-PROPOSED = re.compile(rf"\bproposed\b[^.;:|#]*?({ISSUES})|\(({ISSUES}),? proposed\b", re.IGNORECASE)
+@pytest.mark.parametrize(
+    "right",
+    [
+        "`cluster` is refused with E172 until it is built at M31.",
+        "`cluster` is refused with E172 until it is built at M31. A file naming `cluster` still "
+        "loads; starting it is refused and no run is created.",
+        "`search` is built at M5. A `search` in an experiment that lists scenarios is refused "
+        "(E171).",
+        "`search` is built at M5. `search` is refused in an experiment that lists scenarios.",
+        "`search` is built at M5. An experiment whose `search` names no variable is refused.",
+        "The `remote` target is built at M22 (#433), and is refused with E172 when no host is set.",
+        "`remote` is built at M22. When no host is set, the check fails; `remote` is refused.",
+        "`remote` is built at M22. Before M22, `remote` is refused.",
+        "`remote` is built at M22; `cluster` is refused until it is built.",
+    ],
+)
+@pytest.mark.parametrize("form", [reflow_specs.join, reflow_specs.reflow])
+def test_the_built_and_refused_check_passes_correct_text(
+    form: Callable[[str], str], right: str
+) -> None:
+    assert built_and_refused(form(right + "\n")) == []
+
+
+# "Proposed (#n)", "Proposed, decided when M26 starts (#n" or ": #n", and "**Proposed** for its
+# home (#n", each where a label or "is" stands before it, and "(#n, proposed)". The issue is the
+# first one named. Any other "proposed" near an issue is not read.
+PROPOSED = re.compile(
+    r"(?:^\s*(?:- )?|[.:] |\(|\| |\*\*|\b(?:is|are) )"
+    r"(Proposed(?:(?:\*\*)? \(|, decided when M\d+ starts(?: \(|: )|\*\* for [^.,;:|#()]* \()"
+    r"(#\d+))|(\((#\d+), proposed\))"
+)
 RECORDS = ROOT / "docs" / "decisions"
 # Specs whose "Proposed" is a section's state, not an open question: with its decision made, a
 # section stays Proposed until its Phase 3 milestone starts (guide "Known gaps"; #121).
@@ -525,10 +559,10 @@ def decided_issues() -> set[str]:
 def proposed_though_decided(text: str, decided: set[str]) -> list[str]:
     """Each phrase of ``text`` that calls an issue of ``decided`` proposed."""
     return [
-        match[0]
+        match[1] or match[3]
         for paragraph in paragraphs(text)
         for match in PROPOSED.finditer(paragraph)
-        if decided & set(re.findall(r"#\d+", match[1] or match[2]))
+        if (match[2] or match[4]) in decided
     ]
 
 
@@ -542,16 +576,42 @@ def test_no_spec_calls_a_decided_issue_proposed(name: str) -> None:
 
 @pytest.mark.parametrize("form", [reflow_specs.join, reflow_specs.reflow])
 def test_the_proposed_check_finds_each_form(form: Callable[[str], str]) -> None:
+    # The second line on is spec 5 as the plan review of 2026-12-17 found it, shortened; the
+    # last form is how spec 1 called the limit of #702 proposed.
     text = (
-        "Proposed (#7). Proposed, decided when M24 starts (#8, #7, item 6). One limit "
-        "(#7, proposed) holds.\n\nProposed (#8). It is proposed. See #7.\n"
+        "Proposed (#7). Proposed (#8).\n\n"
+        "Their home in a project is Proposed (#7, item 6):\n\n"
+        "M24. **Proposed** for the calculators' home and entry point (#7, item 6: where).\n\n"
+        "- **Proposed, decided when M26 starts (#7, item 6):** where a study lives.\n"
+        "- **Portable and safe** (Proposed, decided when M26 starts: #7, item 6). Saved.\n\n"
+        "All are bounded together (#7, proposed): their paths.\n"
         "\n## Changes in this version\n\n- Proposed (#7).\n"
     )
     assert proposed_though_decided(form(text), {"#7"}) == [
         "Proposed (#7",
-        "Proposed, decided when M24 starts (#8, #7",
-        "(#7, proposed",
+        "Proposed (#7",
+        "Proposed** for the calculators' home and entry point (#7",
+        "Proposed, decided when M26 starts (#7",
+        "Proposed, decided when M26 starts: #7",
+        "(#7, proposed)",
     ]
+
+
+@pytest.mark.parametrize(
+    "right",
+    [
+        "An E100 for the first 100 (proposed), and the others are counted as #7 says.",
+        "It tries again for 0.5 seconds (proposed) and stops at the limit of #7.",
+        "The limit is no longer Proposed (#7).",
+        "The limit was proposed (#7) and is now decided.",
+        "Proposed (#8), which leaves the limit of #7 as it is.",
+        "Proposed values stand beside the decided one (#7).",
+        "It is proposed. See #7.",
+    ],
+)
+@pytest.mark.parametrize("form", [reflow_specs.join, reflow_specs.reflow])
+def test_the_proposed_check_passes_correct_text(form: Callable[[str], str], right: str) -> None:
+    assert proposed_though_decided(form(right + "\n"), {"#7"}) == []
 
 
 def test_the_decided_issues_are_read_from_the_records() -> None:
