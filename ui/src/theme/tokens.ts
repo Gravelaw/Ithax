@@ -18,8 +18,9 @@ export type TokenSet = Record<string, string>;
 
 export interface DesignTokens {
   themes: Record<ThemeName, TokenSet>;
-  elevation?: Record<ThemeName, TokenSet>;
-  motion?: TokenSet;
+  elevation: Record<ThemeName, TokenSet>;
+  /** Durations, curves and distances, by their names in the design system's "Motion". */
+  motion: TokenSet;
 }
 
 export const designTokens: DesignTokens = tokens as DesignTokens;
@@ -61,7 +62,9 @@ function motionCss(set: TokenSet | undefined): string[] {
 }
 
 /** The style sheet that defines every token in both themes. */
-export function themeCss(source: DesignTokens = designTokens): string {
+export function themeCss(
+  source: Pick<DesignTokens, "themes"> & Partial<DesignTokens> = designTokens,
+): string {
   const light = declarations(source.themes.light) + elevation(source.elevation?.light, "light");
   const dark = declarations(source.themes.dark) + elevation(source.elevation?.dark, "dark");
   return [
