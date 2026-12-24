@@ -399,7 +399,7 @@ Hover: 3 px. Selected flow connection: 3 px `accent`. A reference line is not a 
 | `ease-exit` | `cubic-bezier(0.3, 0, 1, 1)` | Leaving |
 | `shift`, `scale-in`, `scale-press` | 8 px, 0.96, 0.97 | Travel, start size, pressed size |
 
-With Reduced or Off every duration is 0, `shift` is 0 and both scales are 1. The full list of what moves at each moment is the choreography table in `docs/research/spec-3-motion-and-transitions.md`; a new animation names its row there or adds one. `ui/src/theme/motion.css` holds them, and `motionRules.test.ts` and `ui/e2e/motion.spec.ts` hold them to these rules. Still to be built (v3): the smaller moments (#712), the palette drag, the dropped block (#715) and the charts (#713).
+With Reduced or Off every duration is 0, `shift` is 0 and both scales are 1. The full list of what moves at each moment is the choreography table in `docs/research/spec-3-motion-and-transitions.md`; a new animation names its row there or adds one. `ui/src/theme/motion.css` holds them, and `motionRules.test.ts` and `ui/e2e/motion.spec.ts` hold them to these rules. Still to be built (v3): the palette drag, the dropped block (#715) and the charts (#713).
 
 - Only `opacity`, `translate`, `scale` and `rotate` move, with the exceptions that table names; the tint of a state changes by `background-color`, `color` and `border-color`, not by `filter`. Never width, height or a shadow.
 - Nothing waits for motion: focus, loading and the next click work from the first frame.
@@ -415,4 +415,4 @@ With Reduced or Off every duration is 0, `shift` is 0 and both scales are 1. The
 - 2026-12-23: version 3, accepted by the owner and not built yet (`docs/decisions/2026-12-23-interface-feel.md`): six colour tokens (states, overlay, hairline); three elevation levels; motion tokens; resizable panes; one chart theme. The problems list was called resizable and never was; the table now says so.
 - 2026-12-24: the three faults of #710: a ring round the likely range on the bar charts, stacking by the text size on Home, Data, Experiment and Settings, and files dropped outside a drop area ignored.
 - 2026-12-24: states and elevation are built (#711). Pages take `canvas` and their parts `surface` cards; ten colour pairs join the contrast table; icon buttons lose their outline and dialogs take the cards' 14 px radius.
-- 2026-12-24: motion is built for screens, dialogs, the side panel and the side sheet (#712).
+- 2026-12-24: motion is built for screens, dialogs, notices, the side panel and side sheet, the problems list, a new connection, the run's bar and result card, and "Show as table" (#712). The canvas view glides when its buttons or a chosen problem move it. On the graph's canvas a notice lies over the drawing.

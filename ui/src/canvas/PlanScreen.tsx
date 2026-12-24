@@ -22,12 +22,13 @@ import {
   TableIcon,
   TargetIcon,
   TrashIcon,
-  XIcon,
 } from "@phosphor-icons/react";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Edit, Issue, LinearConstraint, Model, Project, Variable } from "../api/types";
 import type { Route } from "../app/router";
+import { Notice } from "../components/Notice";
+import { Presence } from "../components/Presence";
 import { LOST_CONTACT, ServiceProblem } from "../components/ServiceProblem";
 import { useMounted } from "../components/useMounted";
 import { useLessonFor } from "../learn/LearnContext";
@@ -1089,35 +1090,25 @@ export function PlanScreen({
             <div className="plan-centre">
               <div className="canvas-notices" aria-live="polite">
                 {state.failing ? (
-                  <p className="notice notice-error">
-                    Not saved: the service is not answering. Retrying.
-                  </p>
+                  <Notice kind="error">Not saved: the service is not answering. Retrying.</Notice>
                 ) : null}
-                {state.eventsClosed !== null ? (
-                  <p className="notice notice-error">{LOST_CONTACT}</p>
-                ) : null}
-                {state.outside !== null && state.outside.seq !== dismissed ? (
-                  <OutsideNotice
-                    outside={state.outside}
-                    clients={clientsOf(state)}
-                    onDismiss={() => setDismissed(state.outside?.seq ?? 0)}
-                  />
-                ) : null}
+                {state.eventsClosed !== null ? <Notice kind="error">{LOST_CONTACT}</Notice> : null}
+                <Presence>
+                  {state.outside !== null && state.outside.seq !== dismissed ? (
+                    <OutsideNotice
+                      outside={state.outside}
+                      clients={clientsOf(state)}
+                      onDismiss={() => setDismissed(state.outside?.seq ?? 0)}
+                    />
+                  ) : null}
+                </Presence>
                 <ReviewNotice notice={state.reviewNotice} session={session} />
                 <ServiceProblem result={state.refusal} />
-                {notice !== null ? (
-                  <p className="notice">
-                    <span>{notice}</span>
-                    <button
-                      type="button"
-                      className="icon-button"
-                      aria-label="Dismiss"
-                      onClick={() => setNotice(null)}
-                    >
-                      <XIcon aria-hidden="true" size={14} />
-                    </button>
-                  </p>
-                ) : null}
+                <Presence>
+                  {notice !== null ? (
+                    <Notice onDismiss={() => setNotice(null)}>{notice}</Notice>
+                  ) : null}
+                </Presence>
               </div>
               <section
                 className="plan-main"

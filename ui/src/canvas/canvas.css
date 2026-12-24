@@ -298,7 +298,31 @@
   margin-top: 0;
 }
 
-.notice {
+/* Over the graph's canvas they float, so that a notice never moves the drawing. */
+.canvas-centre {
+  position: relative;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+.canvas-centre > .canvas-notices {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 5;
+  align-items: center;
+  pointer-events: none;
+}
+
+.canvas-centre > .canvas-notices > * {
+  width: fit-content;
+  max-width: min(44rem, 100%);
+  box-shadow: var(--shadow-overlay);
+}
+
+.canvas-centre > .canvas-notices > :not(.leaving) {
+  pointer-events: auto;
+}
+
+.canvas-centre > .canvas-notices > .notice {
   background: var(--color-surface-overlay);
 }
 

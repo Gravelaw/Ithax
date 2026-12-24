@@ -68,6 +68,12 @@ async function round(page: Page, tints = false): Promise<Record<string, string[]
     await till.click();
     await expect(page.locator("#block-id")).toHaveValue("till");
   });
+  await step("problems", async () => {
+    const toggle = page.getByRole("button", { name: /the problems list$/ });
+    await toggle.click();
+    await toggle.click();
+    await expect(page.locator(".problem-rows")).toBeAttached();
+  });
   return steps;
 }
 
@@ -85,6 +91,7 @@ test("Full: each moment moves what the table names, and nothing else", async ({
   expect(press(steps["dialog closes"])).toEqual(["scrim opacity"]);
   expect(steps["screen change"]).toContain("canvas-screen opacity");
   expect(press(steps["new selection"])).toEqual(["panel-section opacity"]);
+  expect(press(steps.problems)).toEqual(["problem-rows opacity", "problem-rows translate"]);
 });
 
 for (const motion of ["reduced", "off"]) {
@@ -176,4 +183,40 @@ test("the side sheet slides, takes the focus at once and does not move the scree
   await page.locator(".topbar").getByRole("button", { name: "Show the panel" }).click();
   await expect(sheet).toBeInViewport({ ratio: 1 });
   expect(await page.locator(".main").evaluate((main) => main.scrollLeft)).toBe(0);
+});
+
+test("a connection just made is drawn once, and is then a plain line", async ({
+  page,
+  service,
+}) => {
+  await open(page, service, "full");
+  await page.locator(".project").first().click();
+  await expect(page.locator(".save-state")).toHaveText("Saved");
+  await page.locator('.react-flow__node[data-id="arrivals"]').click();
+  await moved(page);
+  await page.keyboard.press("c");
+  const dialog = page.getByRole("dialog", { name: "Connect arrivals" });
+  await dialog.getByRole("combobox", { name: "Goes to" }).selectOption("exit.in");
+  await dialog.getByRole("button", { name: "Connect" }).click();
+  await expect(page.getByText("arrivals.out now goes to exit.in")).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as Recorded).moves))
+    .toContain("react-flow__edge-path stroke-dashoffset");
+  await expect(page.locator(".new-line")).toHaveCount(0);
+  await expect(page.locator(".react-flow__edge-smoothstep")).toHaveCount(2);
+});
+
+test("a finished run's results arrive as a card", async ({ page, service }) => {
+  await open(page, service, "full");
+  await page.locator(".project").first().click();
+  const run = page.getByRole("banner").getByRole("button", { name: "Run" });
+  await expect(run).not.toHaveAttribute("aria-disabled", "true");
+  await run.click();
+  await expect(page.locator(".state-badge")).toHaveText("Done", { timeout: 60_000 });
+  expect(await moved(page)).toContain("progress-done scale");
+  await page.getByRole("button", { name: "See the results" }).click();
+  await expect(page.locator(".headline-card")).toBeVisible();
+  expect(await moved(page)).toEqual(
+    expect.arrayContaining(["headline-card opacity", "headline-card translate"]),
+  );
 });

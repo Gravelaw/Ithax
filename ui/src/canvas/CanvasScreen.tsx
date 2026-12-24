@@ -23,7 +23,6 @@ import {
   MagnifyingGlassMinusIcon,
   MagnifyingGlassPlusIcon,
   PlayIcon,
-  XIcon,
 } from "@phosphor-icons/react";
 import {
   Background,
@@ -57,12 +56,14 @@ import type { ComponentType, Edit, Issue, Model, Project, SchemaBody } from "../
 import { useNarrow } from "../app/narrow";
 import type { Route } from "../app/router";
 import { plural } from "../components/counts";
+import { Notice } from "../components/Notice";
 import { Presence } from "../components/Presence";
 import { LOST_CONTACT, ServiceProblem } from "../components/ServiceProblem";
 import { useMounted } from "../components/useMounted";
 import { useLessonFor } from "../learn/LearnContext";
 import { StepCard } from "../learn/StepCard";
 import { useSettings } from "../settings/SettingsContext";
+import { duration } from "../theme/motion";
 import {
   type BlockData,
   BlockNode,
@@ -92,6 +93,7 @@ import {
   snap,
   splitEnd,
 } from "./model";
+import { NewLine } from "./NewLine";
 import { own, record } from "./own";
 import { BLOCK_MIME, Palette } from "./Palette";
 import { PlanScreen } from "./PlanScreen";
@@ -128,7 +130,7 @@ export { NOTICE_MS, runBlocked, WAIT } from "./Toolbar";
 const nodeTypes = { block: BlockNode, ghost: GhostNode };
 
 type CanvasNode = BlockNodeType | GhostNodeType;
-const edgeTypes = { reference: ReferenceEdge };
+const edgeTypes = { reference: ReferenceEdge, new: NewLine };
 
 type CanvasProps = {
   client: ApiClient;
@@ -350,6 +352,7 @@ function buildEdges(
   previous: Edge[],
   clear: boolean,
   marks: ReturnType<typeof blockMarks>,
+  drawing: { from: string; to: string; onDrawn: () => void } | null,
 ): Edge[] {
   const selected = new Set(previous.filter((edge) => edge.selected).map((edge) => edge.id));
   const all = components(model);
@@ -366,6 +369,7 @@ function buildEdges(
     if (!portsOf(target, own(types, target.type)).inputs.includes(to[1])) return;
     const id = `c${index}:${connection.from}>${connection.to}`;
     const mark = marks.connections.get(connection.from);
+    const isNew = drawing?.from === connection.from && drawing.to === connection.to;
     const kind = mark ? (mark.before === undefined ? "added" : "changed") : null;
     edges.push({
       ...(kind
@@ -376,12 +380,12 @@ function buildEdges(
       sourceHandle: from[1],
       target: to[0],
       targetHandle: to[1],
-      type: "smoothstep",
+      type: isNew ? "new" : "smoothstep",
       markerEnd: { type: MarkerType.ArrowClosed },
       ariaLabel: `Connection from ${connection.from} to ${connection.to}`,
       selected: !clear && selected.has(id),
       deletable: false,
-      data: { index },
+      data: isNew ? { index, onDrawn: drawing.onDrawn } : { index },
     });
   });
   // A removed connection is drawn as a ghost line while both its ends are drawn.
@@ -443,7 +447,7 @@ function ZoomControls() {
         className="icon-button"
         aria-label="Zoom in"
         title="Zoom in (Ctrl+=)"
-        onClick={() => void flow.zoomIn()}
+        onClick={() => void flow.zoomIn({ duration: duration("base") })}
       >
         <MagnifyingGlassPlusIcon aria-hidden="true" size={18} />
       </button>
@@ -452,7 +456,7 @@ function ZoomControls() {
         className="icon-button"
         aria-label="Zoom out"
         title="Zoom out (Ctrl+−)"
-        onClick={() => void flow.zoomOut()}
+        onClick={() => void flow.zoomOut({ duration: duration("base") })}
       >
         <MagnifyingGlassMinusIcon aria-hidden="true" size={18} />
       </button>
@@ -461,7 +465,7 @@ function ZoomControls() {
         className="icon-button"
         aria-label="Fit the model in view"
         title="Fit (Ctrl+0)"
-        onClick={() => void flow.fitView(FIT)}
+        onClick={() => void flow.fitView({ ...FIT, duration: duration("base") })}
       >
         <CornersOutIcon aria-hidden="true" size={18} />
       </button>
@@ -470,7 +474,7 @@ function ZoomControls() {
         className="zoom-level"
         aria-label={`Zoom ${Math.round(zoom * 100)}%. Set to 100%`}
         title="Zoom to 100% (Ctrl+1)"
-        onClick={() => void flow.zoomTo(1)}
+        onClick={() => void flow.zoomTo(1, { duration: duration("base") })}
       >
         {Math.round(zoom * 100)}%
       </button>
@@ -522,6 +526,8 @@ function ProcessCanvas({
   const [connecting, setConnecting] = useState<string | null>(null);
   const [experiment, setExperiment] = useState<string>("");
   const wanted = useRef<string[] | null>(null);
+  // The connection the user has just made, until its line is drawn.
+  const [drawing, setDrawing] = useState<Parameters<typeof buildEdges>[5]>(null);
   const [focusAfter, setFocusAfter] = useState<string | null>(null);
   const shownLocally = useRef<ApiResult<unknown> | null>(null);
   const problems = useRef<HTMLElement>(null);
@@ -555,11 +561,11 @@ function ProcessCanvas({
     setNodes((previous) =>
       buildNodes(model, types, state.issues, previous, want, locked, state.renamed, marked, learn),
     );
-    setEdges((previous) => buildEdges(model, types, previous, want !== null, marked));
+    setEdges((previous) => buildEdges(model, types, previous, want !== null, marked, drawing));
     if (want?.every((id) => components(model).some((item) => item.id === id))) {
       wanted.current = null;
     }
-  }, [model, types, state.issues, locked, state.renamed, marked, learn]);
+  }, [model, types, state.issues, locked, state.renamed, marked, learn, drawing]);
 
   // A block just added or renamed takes the keyboard focus once it is drawn.
   // React Flow shows a node only once it is measured, so focusing is tried for a few frames.
@@ -816,6 +822,7 @@ function ProcessCanvas({
     (from: string, to: string) => {
       const was = connections(model).find((item) => item.from === from)?.to;
       void send(`connect ${from} to ${to}`, [{ edit: "connect", from, to }]).then((result) => {
+        if (result?.kind === "ok") setDrawing({ from, to, onDrawn: () => setDrawing(null) });
         if (result?.kind === "ok" && was !== undefined && was !== to) {
           setNotice(`${from} now goes to ${to} (was ${was}).`);
         }
@@ -978,6 +985,7 @@ function ProcessCanvas({
       const height = node.measured?.height ?? BLOCK_HEIGHT;
       void flow.setCenter(node.position.x + width / 2, node.position.y + height / 2, {
         zoom: flow.getZoom(),
+        duration: duration("base"),
       });
     }
   };
@@ -1199,35 +1207,25 @@ function ProcessCanvas({
             <div className="canvas-centre">
               <div className="canvas-notices" aria-live="polite">
                 {state.failing ? (
-                  <p className="notice notice-error">
-                    Not saved: the service is not answering. Retrying.
-                  </p>
+                  <Notice kind="error">Not saved: the service is not answering. Retrying.</Notice>
                 ) : null}
-                {state.eventsClosed !== null ? (
-                  <p className="notice notice-error">{LOST_CONTACT}</p>
-                ) : null}
-                {state.outside !== null && state.outside.seq !== dismissed ? (
-                  <OutsideNotice
-                    outside={state.outside}
-                    clients={clientsOf(state)}
-                    onDismiss={() => setDismissed(state.outside?.seq ?? 0)}
-                  />
-                ) : null}
+                {state.eventsClosed !== null ? <Notice kind="error">{LOST_CONTACT}</Notice> : null}
+                <Presence>
+                  {state.outside !== null && state.outside.seq !== dismissed ? (
+                    <OutsideNotice
+                      outside={state.outside}
+                      clients={clientsOf(state)}
+                      onDismiss={() => setDismissed(state.outside?.seq ?? 0)}
+                    />
+                  ) : null}
+                </Presence>
                 <ReviewNotice notice={state.reviewNotice} session={session} />
                 <ServiceProblem result={refusal} />
-                {notice !== null ? (
-                  <p className="notice">
-                    <span>{notice}</span>
-                    <button
-                      type="button"
-                      className="icon-button"
-                      aria-label="Dismiss"
-                      onClick={() => setNotice(null)}
-                    >
-                      <XIcon aria-hidden="true" size={14} />
-                    </button>
-                  </p>
-                ) : null}
+                <Presence>
+                  {notice !== null ? (
+                    <Notice onDismiss={() => setNotice(null)}>{notice}</Notice>
+                  ) : null}
+                </Presence>
               </div>
               <section
                 ref={area}

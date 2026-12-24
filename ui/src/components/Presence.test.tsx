@@ -5,6 +5,7 @@
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Dialog } from "./Dialog";
+import { Notice } from "./Notice";
 import { Presence } from "./Presence";
 
 let end: () => void = () => {};
@@ -62,5 +63,16 @@ describe("Presence", () => {
     expect(document.querySelector(".scrim")).not.toHaveClass("leaving");
     expect(screen.getByLabelText("Field")).toHaveValue("");
     expect(screen.getByLabelText("Field")).toHaveFocus();
+  });
+
+  it("a dismissed notice is inert while it fades", async () => {
+    const notice = (text: string | null) => (
+      <Presence>{text !== null ? <Notice onDismiss={() => {}}>{text}</Notice> : null}</Presence>
+    );
+    const { rerender } = render(notice("Deleted till."));
+    rerender(notice(null));
+    expect(screen.getByText("Deleted till.").closest("p")).toHaveAttribute("inert");
+    await act(async () => end());
+    expect(screen.queryByText("Deleted till.")).toBeNull();
   });
 });

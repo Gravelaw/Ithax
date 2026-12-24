@@ -152,6 +152,7 @@ Under Reduced and Off, and under the system's reduce-motion preference, every du
 | Chart, new data | Marks move to new values; instant on theme change, resize or typing | ECharts `animationDurationUpdate` | base, `cubicOut` | Same |
 | Button press | Button shrinks to `--scale-press`; hover changes tint | `scale`, `filter` | press, enter | Tint, focus ring |
 | Notice | Fades and drops by `--shift`; leaves by fading; the rest closes up in one step | `opacity`, `translate` | base in, fast out | Text, icon, live region |
+| Canvas view, moved by its buttons, a chosen problem or a lesson's step (added 2026-12-24, #712) | The view glides; not from the keyboard, the wheel or a drag | React Flow's own `duration` | base | The new place and zoom |
 | Table row expands | Chevron turns; row takes its height in one step; content fades | `rotate`, `opacity` | fast, move | Chevron, expanded state |
 
 `stroke-dashoffset` and `filter` repaint. They are allowed here because one small element changes briefly. ECharts draws in JavaScript and is likewise an exception, limited to charts with fewer marks than its own 2,000 cut-off [26]. Its defaults of 1,000 ms and 500 ms [26] are too slow; pass ours. The custom-drawn charts (histogram, intervals) stay still until tried.
