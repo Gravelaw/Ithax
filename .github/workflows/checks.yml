@@ -102,8 +102,9 @@ jobs:
   # only, in unit and service, and gated in the job `coverage`. On a pull request the
   # benchmarks are left out when a run on main passed them with the same inputs (#574): the
   # key hashes all of src, the cases, examples and templates, the tests that hold benchmarks with
-  # their helpers, scripts/check.sh, pyproject.toml and uv.lock; the templates always run, and
-  # every push to main runs everything.
+  # their helpers, scripts/check.sh, this file, pyproject.toml and uv.lock, and names the
+  # runner's system and the whole version of Python; the templates always run, and every push
+  # to main runs everything.
   checks:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -120,14 +121,17 @@ jobs:
       COVER: ${{ matrix.python-version == '3.13' && matrix.shard != 'statistical' && '--cov' || '' }}
     steps:
       - uses: actions/checkout@v4
-      # Taken from the clean checkout, before anything is installed. All of src: a narrower list
-      # missed src/ithax/findings (review of #660; tests/test_workflows.py checks the list).
-      - name: Key the benchmarks by their inputs
-        if: matrix.shard == 'statistical'
-        run: echo "BENCHMARK_KEY=benchmarks-${{ matrix.python-version }}-${{ hashFiles('src/**', 'benchmarks/**', 'examples/**', 'templates/**', 'tests/benchmarks/**', 'tests/engines/**', 'tests/runs/**', 'tests/*.py', 'scripts/check.sh', 'pyproject.toml', 'uv.lock') }}" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
+        id: python
         with:
           python-version: ${{ matrix.python-version }}
+      # Taken from the checkout, before anything is installed in it. All of src: a narrower list
+      # missed src/ithax/findings (review of #660; tests/test_workflows.py checks the list). The
+      # whole version of Python, the runner's system and this file are inputs too (#574): a new
+      # one runs the benchmarks.
+      - name: Key the benchmarks by their inputs
+        if: matrix.shard == 'statistical'
+        run: echo "BENCHMARK_KEY=benchmarks-$ImageOS-${{ steps.python.outputs.python-version }}-${{ hashFiles('src/**', 'benchmarks/**', 'examples/**', 'templates/**', 'tests/benchmarks/**', 'tests/engines/**', 'tests/runs/**', 'tests/*.py', 'scripts/check.sh', '.github/workflows/checks.yml', 'pyproject.toml', 'uv.lock') }}" >> "$GITHUB_ENV"
       - uses: astral-sh/setup-uv@v10.3.3
         with:
           enable-cache: true
