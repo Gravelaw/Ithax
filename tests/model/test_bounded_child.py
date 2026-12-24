@@ -23,6 +23,7 @@ from ithax.model.bounded_child import (
     children_for,
     end_children,
     limit_self,
+    own_turn,
     run_child,
 )
 from processes import kill_quietly, process_alive
@@ -469,3 +470,123 @@ def test_the_children_at_once_follow_the_machine_s_memory(gib: float | None, cou
     """At most half of it for children of 4 GiB, and always one."""
     memory = None if gib is None else int(gib * 2**30)
     assert children_for(memory, 4 * 2**30) == count
+
+
+class OwnReads:
+    """Reads this process makes itself (``own_turn``), each held until ``go`` is set."""
+
+    def __init__(self) -> None:
+        self.go = threading.Event()
+        self.order: list[int] = []
+        self.ends: dict[int, Exception | None] = {}
+        self.most = 0
+        self._readers: list[threading.Thread] = []
+        self._inside = 0
+
+    def read(self) -> None:
+        def ask(number: int) -> None:
+            try:
+                with own_turn():
+                    self._inside += 1
+                    self.most = max(self.most, self._inside)
+                    self.order.append(number)
+                    self.go.wait(20)
+                    self._inside -= 1
+                self.ends[number] = None
+            except Exception as end:
+                self.ends[number] = end
+
+        reader = threading.Thread(target=ask, args=(len(self._readers),), daemon=True)
+        self._readers.append(reader)
+        reader.start()
+
+    def ended(self) -> dict[int, Exception | None]:
+        for reader in self._readers:
+            reader.join(20)
+        return self.ends
+
+
+@pytest.fixture
+def own_reads() -> Iterator[OwnReads]:
+    reads = OwnReads()
+    yield reads
+    reads.go.set()
+    reads.ended()
+
+
+def test_the_reads_this_process_makes_itself_go_one_at_a_time_in_order(
+    own_reads: OwnReads,
+) -> None:
+    """Review of PR #708: a CSV is decoded in the service, so each read takes its memory."""
+    own_reads.read()
+    until(lambda: own_reads.order == [0])
+    for waiting in (1, 2, 3):
+        own_reads.read()
+        until(lambda: len(bounded_child._own_line) == waiting)  # noqa: B023
+    own_reads.go.set()
+    assert own_reads.ended() == dict.fromkeys(range(4))
+    assert own_reads.order == [0, 1, 2, 3] and own_reads.most == 1
+    assert not bounded_child._reading and not bounded_child._own_line
+
+
+def test_a_child_s_turn_and_a_read_of_this_process_do_not_wait_for_each_other(
+    gated: Gated,
+) -> None:
+    """So neither can hold what the other waits for, and a slow workbook delays no CSV."""
+    allow_children(1)
+    gated.read("a")
+    until(lambda: gated.started("a"))
+    with own_turn():
+        assert gated.release("a") == b"a"
+        gated.read("b")
+        until(lambda: gated.started("b"))
+    with own_turn():
+        assert gated.release("b") == b"b"
+
+
+def test_a_read_of_this_process_whose_turn_does_not_come_is_child_failed(
+    gated: Gated, own_reads: OwnReads, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After its wait, or at once when as many reads wait as may, in both lines together. A
+    read whose turn is free never waits, so it is not refused for the other line's length."""
+    allow_children(1)
+    gated.read("a")
+    until(lambda: gated.started("a"))
+    monkeypatch.setattr(bounded_child, "MOST_WAITING", 1)
+    gated.read("b")
+    until(lambda: len(bounded_child._line) == 1)
+    own_reads.read()
+    until(lambda: own_reads.order == [0])
+    with pytest.raises(ChildFailed, match="busy") as caught, own_turn():
+        pass
+    assert "wait already" in caught.value.details
+    monkeypatch.setattr(bounded_child, "MOST_WAITING", 2)
+    monkeypatch.setattr(bounded_child, "TURN_WAIT_S", 0.01)
+    with pytest.raises(ChildFailed, match="busy") as caught, own_turn():
+        pass
+    assert "no turn within" in caught.value.details
+    assert [gated.release("a"), gated.release("b")] == [b"a", b"b"]
+
+
+def test_a_stop_lets_go_of_the_reads_of_this_process_that_wait(own_reads: OwnReads) -> None:
+    own_reads.read()
+    until(lambda: own_reads.order == [0])
+    own_reads.read()
+    until(lambda: len(bounded_child._own_line) == 1)
+    assert end_children(10.0)
+    until(lambda: 1 in own_reads.ends)
+    assert isinstance(own_reads.ends[1], ChildrenEnded)
+    with pytest.raises(ChildrenEnded), own_turn():
+        pass
+    own_reads.go.set()
+    assert own_reads.ended()[0] is None  # the read that ran is not ended
+
+
+def test_a_read_of_this_process_that_fails_gives_its_turn_to_the_next(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(bounded_child, "TURN_WAIT_S", 0.0)
+    with pytest.raises(MemoryError), own_turn():
+        raise MemoryError
+    with own_turn():
+        pass

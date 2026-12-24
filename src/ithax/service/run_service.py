@@ -106,8 +106,8 @@ _log = logging.getLogger(__name__)
 #: and room to spare (spec 1 "Cancel").
 STOP_WAIT_S = 30.0
 
-#: How often a run's start reads data files before it is refused: again only when a file, or
-#: the model, was changed while they were read (#655).
+#: How often a run's start reads data files, in all its steps, before it is refused: again only
+#: when a file, or the model, was changed while they were read (#655).
 MOST_READS = 3
 
 #: Spec 3 ``GET .../tables/{name}``: ``?format=json`` (the default) or ``csv``.
@@ -403,7 +403,7 @@ class RunService:
         """``step``, which checks or creates a run with ``reads``, in the project's hold. The
         data files it finds unread are read outside the hold, and it is then made again from
         the start in a new one, so it sees one state of the project (#655)."""
-        for _ in range(MOST_READS):
+        for _ in range(MOST_READS - reads.times):
             try:
                 with self.models.settled(pid):
                     return step()
@@ -557,9 +557,10 @@ class RunService:
         """The project's target as a chain's members see it: each made, and a reuse checked,
         with the project's data read in its hold, the files decoded (#655) and the host
         checked (#493) outside it."""
-        # What the last reuse check read: the member's ``create``, which follows it, neither
-        # reads the files nor waits for a turn again.
-        checked: list[ColumnReads] = []
+        # What the last reuse check read, under its member's model file: that member's
+        # ``create``, which follows it, neither reads the files nor waits for a turn again. A
+        # reused member has no ``create``, and the next member's must not take its reads.
+        checked: dict[bytes, ColumnReads] = {}
 
         def create(
             member_file: bytes,
@@ -569,7 +570,8 @@ class RunService:
             # Each member's own host check (review of #525): ``_Checked`` keeps one answer
             # for one request, so the submit's would stand in for a later member's.
             remote = None if self.settings.remote is None else _Checked(self.settings.remote)
-            reads = checked.pop() if checked else ColumnReads()
+            reads = checked.get(member_file) or ColumnReads()
+            checked.clear()
             prepared = self._settled(  # the project's data as it is now (PR #182)
                 pid,
                 reads,
@@ -584,7 +586,8 @@ class RunService:
             # refuses it (E172) and it is never reused; ``result_record`` reaches no host.
             remote = None if self.settings.remote is None else _Checked(self.settings.remote)
             reads = ColumnReads()
-            checked[:] = [reads]
+            checked.clear()
+            checked[member_file] = reads
             return self._settled(
                 pid,
                 reads,

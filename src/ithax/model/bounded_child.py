@@ -23,7 +23,9 @@ answer, with every resource bounded in one place:
 - **number**: at most ``allow_children``'s count run at once, whoever asks; the next reads
   wait in line, in order, for at most ``TURN_WAIT_S`` (#655;
   `docs/decisions/2026-12-23-decode-children-at-once.md`). Who runs a child holds its turn
-  and waits for no lock and no other turn, so the line always moves;
+  and waits for no lock and no other turn, so the line always moves. A read this process
+  makes itself, a CSV's, takes the one turn of a line of its own (``own_turn``), under the
+  same rules;
 - **life**: a child runs in a session of its own, so the service ends the ones still running
   itself when it stops, on every platform (``end_children``; #638).
 
@@ -44,7 +46,7 @@ import sys
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import IO, Literal
 
@@ -61,6 +63,7 @@ __all__ = [
     "children_for",
     "end_children",
     "limit_self",
+    "own_turn",
     "run_child",
 ]
 
@@ -82,7 +85,8 @@ MOST_CHILDREN = 4
 #: How long a read waits for its turn: more than the longest read takes to end or be ended, so
 #: one that is first in line when it joins always gets one.
 TURN_WAIT_S = 330.0
-#: The most reads that wait: each holds one of the 40 threads that serve every request.
+#: The most reads that wait, in both lines together: each holds one of the 40 threads that
+#: serve every request.
 MOST_WAITING = 16
 #: A machine reports this share of its nominal memory, or more (as ``service.hardware``).
 _MEMORY_SHARE = 0.9
@@ -188,11 +192,15 @@ def _end(child: subprocess.Popen[bytes]) -> None:
 #: The children running now, for ``end_children`` and the count; held under ``_turn``, and so
 #: is a child's start, so none is missed between its start and its entry here.
 _running: set[subprocess.Popen[bytes]] = set()
-#: Told of every change to ``_running``, ``_line`` and ``_allowed``.
+#: Told of every change to ``_running``, ``_reading``, the lines and ``_allowed``.
 _turn = threading.Condition()
-#: The reads that wait for a turn, in order. ``end_children`` empties it, which is how a read
-#: learns of the stop.
+#: The reads that wait to run a child, in order. ``end_children`` empties it, which is how a
+#: read learns of the stop.
 _line: deque[object] = deque()
+#: The read this process makes itself now, if any, and those that wait to, in order; emptied
+#: as ``_line`` is.
+_reading: set[object] = set()
+_own_line: deque[object] = deque()
 
 
 @dataclass
@@ -239,6 +247,7 @@ def end_children(wait_s: float) -> bool:
     with _turn:
         _ended.set()
         _line.clear()
+        _own_line.clear()
         _turn.notify_all()
     while True:  # bound: deadline, wait_s
         with _turn:
@@ -262,30 +271,50 @@ def _write(stream: IO[bytes], data: bytes) -> None:
         stream.close()
 
 
-def _take_turn() -> None:
-    """Returns once a child may start, with ``_turn`` held by the caller throughout, so the
-    turn is the caller's until it lets go; ``ChildFailed("busy")`` when the line is too long
-    or the turn does not come, ``ChildrenEnded`` when the service stops."""
+def _take_turn(line: deque[object], free: Callable[[], bool]) -> None:
+    """Returns once the caller is first in ``line`` and a turn is ``free``, with ``_turn``
+    held by the caller throughout, so the turn is the caller's until it lets go;
+    ``ChildFailed("busy")`` when too many wait or the turn does not come, ``ChildrenEnded``
+    when the service stops."""
     if _ended.is_set():
         raise ChildrenEnded
-    if len(_line) >= MOST_WAITING:
+    waits = bool(line) or not free()
+    if waits and len(_line) + len(_own_line) >= MOST_WAITING:
         raise ChildFailed("busy", f"{MOST_WAITING} reads wait already")
     place = object()
-    _line.append(place)
+    line.append(place)
 
     def settled() -> bool:
-        return place not in _line or (_line[0] is place and len(_running) < _allowed.most)
+        return place not in line or (line[0] is place and free())
 
     try:
         came = _turn.wait_for(settled, TURN_WAIT_S)
-        if place not in _line:
+        if place not in line:
             raise ChildrenEnded
         if not came:
             raise ChildFailed("busy", f"no turn within {TURN_WAIT_S:g} s")
     finally:
         with contextlib.suppress(ValueError):
-            _line.remove(place)
+            line.remove(place)
         _turn.notify_all()  # the next is first now, and another turn may be free
+
+
+@contextlib.contextmanager
+def own_turn() -> Iterator[None]:
+    """The one turn of the reads this process makes itself, held for the block: they share the
+    interpreter's lock, so side by side they would take more memory and end no sooner. Waits,
+    ``ChildFailed("busy")`` and ``ChildrenEnded`` as for a child's turn; a stop does not end
+    the read itself. The block runs no child and waits for no lock."""
+    reading = object()
+    with _turn:
+        _take_turn(_own_line, lambda: not _reading)
+        _reading.add(reading)
+    try:
+        yield
+    finally:
+        with _turn:
+            _reading.discard(reading)
+            _turn.notify_all()
 
 
 def _let_go(child: subprocess.Popen[bytes]) -> None:
@@ -311,7 +340,7 @@ def run_child(module: str, arguments: Sequence[str], data: bytes, limits: ChildL
     command = [sys.executable, "-I", "-m", module, *arguments, *limits.arguments()]
     try:
         with _turn:
-            _take_turn()
+            _take_turn(_line, lambda: len(_running) < _allowed.most)
             child = subprocess.Popen(
                 command,
                 stdin=subprocess.PIPE,

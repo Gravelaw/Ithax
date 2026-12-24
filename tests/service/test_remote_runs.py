@@ -283,3 +283,48 @@ def test_a_run_reads_its_columns_once_with_a_remote_host_set(
     rid = start(remote, pid, {"experiment_id": "base", "target": target})
     assert done == ["read"] and checks == (["simpy"] if target == "remote" else [])
     assert wait_state(remote, rid, *FINAL)["state"] == "done"
+
+
+def test_a_start_reads_changing_files_as_often_with_a_remote_host_set(
+    remote: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of PR #708: the check before the holds and the creation share one count."""
+    pid = project(remote)
+    minutes = iter(range(1, 100))
+
+    def give() -> None:
+        raw = f"minutes\n{next(minutes)}\n".encode()
+        units = {"units": '{"minutes":"min"}'}
+        url = f"/v1/projects/{pid}/data"
+        given = remote.post(url, files={"file": ("times.csv", raw)}, data=units)
+        assert given.status_code == 200, given.text
+
+    done: list[str] = []
+    original = data_module.columns_of
+
+    def columns_of(entry: Any, raw: bytes, names: Any) -> Any:
+        done.append("read")
+        if len(done) != 2:  # the second is the check's last: it finds the file unchanged
+            give()
+        return original(entry, raw, names)
+
+    check = RemoteTarget.check
+
+    def changed(self: RemoteTarget, adapter: Any, *, requested: bool = False) -> Any:
+        done.append("host")
+        give()
+        return check(self, adapter, requested=requested)
+
+    monkeypatch.setattr("ithax.runs.column_reads.columns_of", columns_of)
+    monkeypatch.setattr(RemoteTarget, "check", changed)
+    give()
+    model = shop("simpy")
+    data = {"file": "times.csv", "column": "minutes"}
+    model["components"][1]["params"]["service"] = {"dist": "empirical", "data": data}
+    assert remote.put(f"/v1/projects/{pid}/model", content=json.dumps(model)).status_code == 200
+    body = {"experiment_id": "base", "target": "remote"}
+    refused = remote.post(f"/v1/projects/{pid}/runs", json=body)
+    assert refused.status_code == 422, refused.text
+    assert_error(refused.json(), "E189")
+    assert done == ["read", "read", "host", "read"]
+    assert len(done) - 1 == run_service.MOST_READS

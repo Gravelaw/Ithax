@@ -55,6 +55,8 @@ class ColumnReads:
     def __init__(self) -> None:
         self._found: dict[_Key, dict[str, Values | ColumnProblem]] = {}
         self._ended: ColumnProblem | None = None
+        #: How often files were read for this start, whichever of its steps asked.
+        self.times = 0
 
     def find(self, entry: DataFile, column: str) -> Values | ColumnProblem | None:
         """The numbers of ``column`` of the file ``entry`` lists, or why they cannot be read;
@@ -66,6 +68,7 @@ class ColumnReads:
         """Reads ``files``: it can wait and take minutes, so never in a hold. The first whose
         turn does not come ends the reading, and every column not read has its refusal: one
         start waits in vain once, however many files it names."""
+        self.times += 1
         for file in files:
             if self._ended is not None:
                 return
