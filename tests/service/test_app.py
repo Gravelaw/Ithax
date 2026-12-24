@@ -12,6 +12,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from starlette.websockets import WebSocket
 
+from engine_names import ENGINE_NAMES
 from ithax.service.app import ROUTERS, create_app, route_table
 from ithax.service.config import ServiceConfig
 
@@ -117,20 +118,22 @@ def test_two_apps_do_not_share_state(config: ServiceConfig, tmp_path: object) ->
 
 
 def test_building_the_service_does_not_import_the_fit(tmp_path: Path) -> None:
-    """#571: the fit, and the scipy.stats it needs, is imported where a fit runs, not at
-    every start. Other layers still import scipy.stats as they load (#658)."""
+    """#571, #658: the fit, the engines and the statistics library they need are imported
+    where a fit or a run needs them, not at every start; with the installed adapters."""
     code = (
         "import sys\n"
         "from pathlib import Path\n"
         "from ithax.service.app import create_app\n"
         "from ithax.service.config import ServiceConfig\n"
         f"root = Path({str(tmp_path)!r})\n"
-        "config = ServiceConfig(config_dir=root / 'c', data_dir=root / 'd', port=1, token='t',"
-        " adapters={})\n"
-        "create_app(config)\n"
-        "print('ithax.model.fit' in sys.modules)\n"
+        "config = ServiceConfig(config_dir=root / 'c', data_dir=root / 'd', port=1, token='t')\n"
+        "app = create_app(config)\n"
+        "heavy = ['ithax.model.fit', 'scipy.stats', 'pandas', 'pyomo', 'highspy', 'mesa', 'pysd',"
+        " 'simpy', 'ithax_scip_driver', 'pyscipopt']\n"
+        "loaded = [name for name in heavy if name in sys.modules]\n"
+        "print(sorted(app.state.service.adapters), loaded)\n"
     )
     found = subprocess.run(
         [sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=120
     )
-    assert found.stdout.strip() == "False"
+    assert found.stdout.strip() == f"{ENGINE_NAMES} []"

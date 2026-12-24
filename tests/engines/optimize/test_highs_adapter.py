@@ -17,7 +17,6 @@ import pytest
 
 import ithax
 from ithax.engines.adapter import Capabilities, EngineAdapter, Progress
-from ithax.engines.optimize import adapter as adapter_module
 from ithax.engines.optimize import solver as solver_module
 from ithax.engines.optimize.adapter import INPUT_FILE, SOLUTION_FILE, HighsAdapter
 from ithax.engines.optimize.solver import SolverStopped, solver_version
@@ -249,7 +248,7 @@ def test_a_cancel_before_the_solve_writes_nothing(
     def no_solve(*args: object, **kwargs: object) -> None:
         raise AssertionError("solved after a cancel")
 
-    monkeypatch.setattr(adapter_module, "solve", no_solve)
+    monkeypatch.setattr(solver_module, "solve", no_solve)
     cancel = threading.Event()
     cancel.set()
     adapter.run(tmp_path, lambda progress: None, cancel, 1)
@@ -281,7 +280,7 @@ def test_a_solver_that_stops_raises_and_writes_nothing(
     def stopped(*args: object, **kwargs: object) -> None:
         raise SolverStopped("iterationLimit")
 
-    monkeypatch.setattr(adapter_module, "solve", stopped)
+    monkeypatch.setattr(solver_module, "solve", stopped)
     with pytest.raises(SolverStopped, match="iterationLimit"):
         adapter.run(tmp_path, lambda progress: None, threading.Event(), 1)
     assert not (tmp_path / SOLUTION_FILE).exists()
