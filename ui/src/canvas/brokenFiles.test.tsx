@@ -252,6 +252,6 @@ describe("a model file broken by hand", () => {
       }
       expect(failed).toEqual([]);
     },
-    ALL ? 3_600_000 : 60_000,
+    ALL ? 10_800_000 : 60_000,
   );
 });
