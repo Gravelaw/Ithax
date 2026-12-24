@@ -164,16 +164,18 @@ class Ssh:
         return [*self.program, *options, *self.options, "--", host.destination, remote]
 
 
-def _unreachable(host: RemoteHost, why: str, *, requested: bool = False) -> Issue:
+def _unreachable(why: str, *, requested: bool = False) -> Issue:
     """E172 at the field that chose the target: the request's ``target`` when ``requested``,
-    otherwise the file's ``run.target`` (spec 1 "Manifest values"; the review of #481)."""
+    otherwise the file's ``run.target`` (spec 1 "Manifest values"; the review of #481). It
+    does not name the host: the MCP server passes issues on to an assistant, which is not
+    shown the SSH destination (spec 4 "MCP tools")."""
     return Issue(
         code="E172",
         component=None,
         path="/target" if requested else "/run/target",
-        message=f"The remote host '{host.destination}' cannot run this model: {why}.",
-        hint="Check that 'ssh " + host.destination + "' works without a prompt, and that "
-        "the host has this version of Ithax and of the engine installed.",
+        message=f"The remote host cannot run this model: {why}.",
+        hint="Check that 'ssh' to the 'destination' of 'remote' in the settings works without "
+        "a prompt, and that the host has this version of Ithax and of the engine installed.",
     )
 
 
@@ -195,16 +197,16 @@ class RemoteTarget:
             answer = _Output(io.BytesIO(), MAX_ANSWER_BYTES)
             status, reason, _ = _run_to_end(command, answer, limit_s=CHECK_TIMEOUT_S)
         except (_NotStarted, RuntimeError):  # ``RuntimeError``: no thread to read it with
-            return _unreachable(self.host, "ssh could not be started", requested=requested), 1
+            return _unreachable("ssh could not be started", requested=requested), 1
         if answer.problem is not None:
-            return _unreachable(self.host, answer.problem, requested=requested), 1
+            return _unreachable(answer.problem, requested=requested), 1
         if reason is not None:
-            return _unreachable(self.host, "it did not answer in time", requested=requested), 1
+            return _unreachable("it did not answer in time", requested=requested), 1
         if status == SSH_FAILED:
             why = "ssh could not connect or log in"
-            return _unreachable(self.host, why, requested=requested), 1
+            return _unreachable(why, requested=requested), 1
         answer.file.seek(0)
-        return _compare(self.host, status or 0, answer.file.read(), adapter, requested=requested)
+        return _compare(status or 0, answer.file.read(), adapter, requested=requested)
 
     def new_run(self, workers: int, *, local: LocalRunArguments) -> RemoteRun:
         """A remote run of ``workers`` workers, created ``queued`` like a ``LocalRun``."""
@@ -212,7 +214,7 @@ class RemoteTarget:
 
 
 def _compare(
-    host: RemoteHost, status: int, output: bytes, adapter: EngineAdapter, *, requested: bool = False
+    status: int, output: bytes, adapter: EngineAdapter, *, requested: bool = False
 ) -> tuple[Issue | None, int]:
     """What the host's ``check`` answer means for a run of ``adapter``: the workers are the
     host's processors, at most what ``remote_host run`` takes (``MAX_WORKERS``)."""
@@ -221,14 +223,14 @@ def _compare(
     except ValueError:
         answer = None
     if not isinstance(answer, dict) or not isinstance(answer.get("engines"), dict):
-        return _unreachable(host, "Ithax did not answer there", requested=requested), 1
+        return _unreachable("Ithax did not answer there", requested=requested), 1
     if answer.get("product_version") != ithax.__version__:
         why = f"it has Ithax {answer.get('product_version')!s}, not {ithax.__version__}"
-        return _unreachable(host, why, requested=requested), 1
+        return _unreachable(why, requested=requested), 1
     found = answer["engines"].get(adapter.name)
     if found != adapter.version:
         why = f"its engine '{adapter.name}' is {found!s}, not {adapter.version}"
-        return _unreachable(host, why, requested=requested), 1
+        return _unreachable(why, requested=requested), 1
     cores = answer.get("cores")
     return None, min(cores, MAX_WORKERS) if is_whole(cores) and cores >= 1 else 1
 

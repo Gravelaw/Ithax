@@ -668,7 +668,7 @@ HOST_CORES = 4
 def _hosts_check(raw: bytes) -> bool:
     """A remote host's answer to ``check``."""
     adapter = installed_adapters()["simpy"]
-    issue, workers = _compare(RemoteHost("host"), 0, raw, adapter)
+    issue, workers = _compare(0, raw, adapter)
     assert workers >= 1 and (issue is None or issue.code == "E172")
     assert workers == HOST_CORES or raw not in _hosts_checks()  # the document has what is read
     return issue is None

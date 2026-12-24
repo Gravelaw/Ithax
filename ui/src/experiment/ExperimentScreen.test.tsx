@@ -515,7 +515,14 @@ describe("other models and states", () => {
 });
 
 describe("the run count (issue 111)", () => {
-  const SYSTEM = { cores: 8, memory: 16 * 1024 ** 3, graphics: [], tier: "mid", workers: 4 };
+  const SYSTEM = {
+    cores: 8,
+    memory: 16 * 1024 ** 3,
+    graphics: [],
+    tier: "mid",
+    workers: 4,
+    remote_host: null,
+  };
   /** The summary of a run of the screen's experiment: 8 h, no warm-up. */
   const eightHours = (change: Record<string, unknown> = {}) => ({
     summary: { ...lineSummary(), length: 28_800, warmup: 0, ...change },
@@ -585,11 +592,12 @@ describe("the run count (issue 111)", () => {
         at_once: 32,
       },
     });
-    const show = (destination: string) => {
-      const settings = { ...SETTINGS, remote: { destination } };
+    // The review's noted case: the host stored in Settings since the start is not used yet.
+    const settings = { ...SETTINGS, remote: { destination: "me@stored" } };
+    const show = (remote_host: string) => {
       const { fake } = renderScreen(model, { settings });
       fake
-        .answer("GET /v1/system", SYSTEM)
+        .answer("GET /v1/system", { ...SYSTEM, remote_host })
         .answer(`GET /v1/projects/${PID}/runs`, [
           aRun({ ...times("08"), target: "remote", host: "me@big" }),
           aRun({ ...times("09"), run_id: "HERE" }),
@@ -598,9 +606,12 @@ describe("the run count (issue 111)", () => {
     };
     show("me@big");
     expect(await screen.findByText("About 32 s, at the pace of the last run.")).toBeVisible();
+    // Issue 749: the host's cores, not this machine's 4 workers.
+    expect(screen.getByText(/ = 96 runs, up to 32 at a time$/)).toBeVisible();
     cleanup();
     show("me@other");
     expect(await screen.findByText("Run once to see how long a run takes here.")).toBeVisible();
+    expect(await screen.findByText(/ = 96 runs$/)).toBeVisible();
   });
 
   it("reads at most the 10 newest finished runs for a plain one", async () => {

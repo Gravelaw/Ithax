@@ -2,5 +2,6 @@ $ object
 $.cores number
 $.graphics array
 $.memory number
+$.remote_host null
 $.tier string
 $.workers number

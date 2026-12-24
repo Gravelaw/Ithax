@@ -37,6 +37,19 @@ and an estimate for older runs that stays as it is.
   reads only runs made where the next one goes. After the target or the host changes it says "Run
   once to see how long a run takes here." until a run there: the speed of a machine not yet
   tried cannot be worked out from another's.
+- **The host compared with is the one in use.** The service reads the remote host when it starts,
+  so `GET /v1/system` gives it as `remote_host`; the settings may hold another, stored since,
+  that no run goes to before a restart (second review of PR #746).
+- **The count line gives the host's number, or none** (#749): for a remote target, "up to 32 at a
+  time" is the `at_once` of the newest run of the experiment there that recorded one. With no
+  such run, or an engine that runs its replications one after another, the line ends at the
+  count: this machine's workers do not decide it.
+- **An assistant is not shown the host.** `host` is this machine's host name or the SSH
+  destination, a user and an address. The screen needs it to compare runs; an assistant does
+  not, and what a tool returns goes to the assistant's provider. So the MCP server's
+  `get_run_status` leaves `host` out, and the E172 of a host that fails its check, which
+  `run_model` passes on, no longer names it, on the screen either: the user finds it in the
+  settings. `target` stays.
 - **Runs are counted in whole rounds.** Five runs on 4 workers take the time of two, not of
   1.25, as a replication is not divided. Without this the measured band from 5 runs to 100 was
   0.94 to 2.38, outside the issue's 0.5 to 2; with it, on the same recorded times, it is 0.86 to
@@ -47,7 +60,10 @@ and an estimate for older runs that stays as it is.
 
 ## Consequences
 
-- `/v1` gains `replicating`, `target` and `host` on a run; no field changes or goes.
+- `/v1` gains `replicating`, `target` and `host` on a run, and `remote_host` in
+  `GET /v1/system`; no field changes or goes.
+- A chain run refused with E172 before this change keeps the destination in its manifest's
+  `error`, which `get_run_status` still returns.
 - A host that is given other cores under the same SSH destination is estimated as it was, until
   the next run there.
 - `tests/fixtures/run_estimates.json` was measured with `at_once` as the replications that did run

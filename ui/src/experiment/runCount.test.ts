@@ -6,9 +6,9 @@ import { describe, expect, it } from "vitest";
 import runCounts from "../../../tests/fixtures/run_counts.json";
 import type { Experiment, Model, Summary } from "../api/types";
 import { coffeeShop } from "../test/fakeModel";
-import { SETTINGS } from "../test/fakes";
 import { aRun, lineSummary } from "../test/runs";
 import {
+  atOnceAt,
   batchesOf,
   type Caveat,
   caveatsOf,
@@ -30,6 +30,7 @@ import {
   searchText,
   stagePlan,
   suggestsSearch,
+  targetOf,
   timingChanged,
   timingOf,
 } from "./runCount";
@@ -282,10 +283,9 @@ describe("the pace of the last run", () => {
     const big = aRun({ run_id: "BIG", target: "remote", host: "me@big" });
     const small = aRun({ run_id: "SMALL", target: "remote", host: "me@small" });
     const unknown = aRun({ run_id: "UNKNOWN", target: null, host: null });
-    const at = (target: string | undefined, destination: string | null) => {
+    const at = (target: string | undefined, host: string | null) => {
       const model: Model = { ...coffeeShop(), run: target && { target, fidelity: "standard" } };
-      const remote = destination === null ? null : { destination };
-      const place = placeOf(model, { ...SETTINGS, remote });
+      const place = placeOf(targetOf(model), host);
       return finishedNewestFirst([local, big, small, unknown], "base", place).map((r) => r.run_id);
     };
     expect(at("local", "me@big")).toEqual(["LOCAL"]);
@@ -293,6 +293,20 @@ describe("the pace of the last run", () => {
     expect(at("remote", "me@big")).toEqual(["BIG"]);
     expect(at("remote", "me@other")).toEqual([]);
     expect(at("remote", null)).toEqual([]);
+  });
+
+  it("says how many go at a time where the next run goes", () => {
+    // Issue 749: here the service's workers, on the host what the newest run there recorded.
+    const there = { target: "remote", host: "me@big" };
+    const older = replicating(16);
+    expect(atOnceAt(HERE, 4, [replicating(32)])).toBe(4);
+    expect(atOnceAt(HERE, null, [replicating(32)])).toBeNull();
+    expect(atOnceAt(there, 4, [replicating(32), older])).toBe(32);
+    // A search or a run from before issue 739 records nothing; the one before it may.
+    expect(atOnceAt(there, 4, [aRun({ replicating: null }), older])).toBe(16);
+    // An engine that runs its replications one after another records no number.
+    expect(atOnceAt(there, 4, [replicating(null), older])).toBeNull();
+    expect(atOnceAt(there, 4, [])).toBeNull();
   });
 
   it("counts a start for each candidate a search runs", () => {

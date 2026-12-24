@@ -8,7 +8,7 @@
  * the next one runs, at the same run length and warm-up: the time it took to start, and the
  * time of a run times the rounds the runs asked for take there (issue 739).
  */
-import type { Experiment, Model, Run, Settings, Summary } from "../api/types";
+import type { Experiment, Model, Run, Summary } from "../api/types";
 import { own } from "../canvas/own";
 import { timeSeconds } from "../results/display";
 import { scenariosOf, searchable } from "./experiment";
@@ -314,16 +314,38 @@ export function caveatText(caveats: readonly Caveat[]): string {
   return `${text[0]?.toUpperCase()}${text.slice(1)}.`;
 }
 
-/** Where a run goes: its target and, for `remote`, the host set in Settings. */
+/** Where a run goes: its target and, for `remote`, the host the service uses. */
 export interface Place {
   target: unknown;
   host: string | null;
 }
 
-/** Where the next run of `model` goes: its `run.target`, `local` when it has none (spec 1). */
-export function placeOf(model: Model, settings: Settings): Place {
-  const target = fields(model.run)?.target ?? "local";
-  return { target, host: target === "remote" ? (settings.remote?.destination ?? null) : null };
+/** The model's `run.target`, `local` when it has none (spec 1). */
+export function targetOf(model: Model): unknown {
+  return fields(model.run)?.target ?? "local";
+}
+
+/**
+ * Where the next run with `target` goes: for `remote`, on `remoteHost`, the host that
+ * `GET /v1/system` names, since one stored in Settings after the service started is not used
+ * until it restarts (review of pull request 746).
+ */
+export function placeOf(target: unknown, remoteHost: string | null): Place {
+  return { target, host: target === "remote" ? remoteHost : null };
+}
+
+/**
+ * How many runs go at a time at `place`, or `null` when it is not known (issue 749): here the
+ * service's `workers`; on the remote host its cores, as recorded by the newest of `finished`,
+ * the finished runs there, that says when its replications ran.
+ */
+export function atOnceAt(
+  place: Place,
+  workers: number | null,
+  finished: readonly Run[],
+): number | null {
+  if (place.target !== "remote") return workers;
+  return finished.find((run) => run.replicating)?.replicating?.at_once ?? null;
 }
 
 function ranAt(run: Run, place: Place): boolean {
@@ -502,17 +524,17 @@ function plural(count: number, one: string, many: string): string {
   return `${count.toLocaleString("en")} ${count === 1 ? one : many}`;
 }
 
-function atATime(text: string, workers: number | null, runs: number): string {
-  return workers === null ? text : `${text}, up to ${Math.min(workers, runs)} at a time`;
+function atATime(text: string, atOnce: number | null, runs: number): string {
+  return atOnce === null ? text : `${text}, up to ${Math.min(atOnce, runs)} at a time`;
 }
 
 /** "2 scenarios × 30 repeat runs = 60 runs, up to 8 at a time". */
-export function countText(count: RunCount, workers: number | null): string {
+export function countText(count: RunCount, atOnce: number | null): string {
   const text =
     `${plural(count.scenarios, "scenario", "scenarios")} × ` +
     `${plural(count.replications, "repeat run", "repeat runs")} = ` +
     plural(count.runs, "run", "runs");
-  return atATime(text, workers, count.runs);
+  return atATime(text, atOnce, count.runs);
 }
 
 /** What the search stage runs: every combination, or at most the budget's candidates. */
@@ -549,8 +571,8 @@ export function searchText(count: RunCount, plan: SearchPlan): string {
 }
 
 /** "Planned: 170 runs, up to 4 at a time", or "Up to 200 runs ..." for a front. */
-export function planText(count: RunCount, plan: SearchPlan, workers: number | null): string {
+export function planText(count: RunCount, plan: SearchPlan, atOnce: number | null): string {
   const total = searchRuns(count, plan);
   const lead = searchQualifier(plan) === "up to" ? "Up to" : "Planned:";
-  return atATime(`${lead} ${plural(total, "run", "runs")}`, workers, total);
+  return atATime(`${lead} ${plural(total, "run", "runs")}`, atOnce, total);
 }

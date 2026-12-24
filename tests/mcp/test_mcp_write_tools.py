@@ -12,6 +12,7 @@ hours); the runs that must stay unfinished are long and are cancelled at the end
 
 import json
 import math
+import socket
 import threading
 import time
 from collections.abc import Iterator
@@ -141,6 +142,13 @@ async def finished(mcp_client: Client, run_id: str) -> dict[str, Any]:
             return dict(status)
         assert time.monotonic() < deadline, status
         await anyio.sleep(0.1)
+
+
+def without_host(http: httpx2.Client, rid: str) -> dict[str, Any]:
+    """The run as ``/v1`` shows it, less the ``host`` that ``get_run_status`` leaves out."""
+    shown = dict(http.get(f"/v1/runs/{rid}").json())
+    assert shown.pop("host") == socket.gethostname()
+    return shown
 
 
 def cancel_all(http: httpx2.Client, pid: str) -> None:
@@ -626,7 +634,7 @@ def test_a_run_from_start_to_results(client: ServiceClient, http: httpx2.Client)
         status = await finished(mcp_client, rid)
         assert set(status) == set(example_json("get_run_status"))
         assert status["state"] == "done" and status["fraction"] == 1.0
-        assert status == http.get(f"/v1/runs/{rid}").json()
+        assert status == without_host(http, rid)
         assert status["project_id"] == pid and status["experiment_id"] == "base"
         error, results = await call(
             mcp_client, "get_results", {"run_id": rid, "tables": ["replications"]}
@@ -652,6 +660,21 @@ def test_a_run_from_start_to_results(client: ServiceClient, http: httpx2.Client)
         assert (await finished(mcp_client, again["run_id"]))["state"] == "done"
         error, repeated = await call(mcp_client, "get_results", {"run_id": again["run_id"]})
         assert not error and repeated == {**summary, "tables": {}}
+
+    run(check, client)
+
+
+@pytest.mark.parametrize("state", ["running", "done", "failed"])
+def test_get_run_status_leaves_out_the_host(
+    folders: tuple[Path, Path], stub: StubService, state: str
+) -> None:
+    """An assistant is not shown the SSH destination or this machine's name (#746)."""
+    shown = {"run_id": "r", "target": "remote", "state": state, "replicating": None}
+    stub.answer(200, {**shown, "host": "me@big"})
+    client = ServiceClient(*folders, command=NO_START)
+
+    async def check(mcp_client: Client) -> None:
+        assert await call(mcp_client, "get_run_status", {"run_id": "r"}) == (False, shown)
 
     run(check, client)
 
@@ -1215,7 +1238,7 @@ def test_edit_model_says_how_set_path_treats_a_list_index() -> None:
 def test_get_results_gives_at_most_50_variables_and_constraints(
     folders: tuple[Path, Path], stub: StubService
 ) -> None:
-    """#82, owner option A on #181: the one exception to "a tool's result is the response
+    """#82, owner option A on #181: an exception to "a tool's result is the response
     body". A large optimization's answer keeps the first 50 variables and constraints (with
     their duals) in the summary's order, which is the model's, and the first 50 of its
     finding's evidence, and says how many there are and where the rest are."""
@@ -1316,7 +1339,7 @@ def test_a_chain_of_a_system_dynamics_model_feeding_a_process_model_runs_from_on
         rid = started["run_id"]
         status = await finished(mcp_client, rid)
         assert status["state"] == "done", status
-        assert status == http.get(f"/v1/runs/{rid}").json()
+        assert status == without_host(http, rid)
         assert status["engine"]["name"] == "chain" and status["experiment_id"] is None
         training, shop = status["chain"]["members"]
         assert (training["id"], shop["id"]) == ("training", "shop")
@@ -1329,7 +1352,7 @@ def test_a_chain_of_a_system_dynamics_model_feeding_a_process_model_runs_from_on
             )
             assert not error and member_status["state"] == "done"
             assert member_status["engine"]["name"] == engine
-            assert member_status == http.get(f"/v1/runs/{member['run_id']}").json()
+            assert member_status == without_host(http, member["run_id"])
         # The shop's mean service time is the training's final service time, in minutes.
         error, upstream = await call(mcp_client, "get_results", {"run_id": training["run_id"]})
         assert not error

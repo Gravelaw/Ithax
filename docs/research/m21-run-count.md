@@ -74,7 +74,8 @@ The Experiment screen shows, for the experiment chosen, before a run:
 
 - **The run count, in the precedent's form.** "2 scenarios × 30 repeat runs = 60 runs, up
   to 8 at a time". "Up to N at a time" is the smaller of `GET /v1/system`'s `workers` (the
-  tier's cores, at most the machine's) and the runs, as the service runs them. With no scenarios it is one.
+  tier's cores, at most the machine's) and the runs, as the service runs them. For a
+  `remote` target it is the host's cores, when the last run there recorded them (#749). With no scenarios it is one.
 - **For a search, its plan, not a forecast** (four reviews of PR #635;
   `docs/decisions/2026-12-17-the-run-count-is-the-plan.md`). A search is adaptive, so the
   screen shows "Planned: N runs", the plan of `ithax.runs.search.planned_replications`

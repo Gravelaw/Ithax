@@ -32,6 +32,7 @@ export interface SystemInfo {
   graphics: string[] | null;
   tier: "low" | "mid" | "high";
   workers: number;
+  remote_host: string | null;
 }
 
 /** Each typed route's response body, by method and path. */
