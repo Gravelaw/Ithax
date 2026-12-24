@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Issue, Model, Project, Settings } from "../api/types";
 import { LOST_CONTACT } from "../components/ServiceProblem";
 import { SettingsProvider } from "../settings/SettingsContext";
+import { drawn, fitted, node, settled } from "../test/canvas";
 import { coffeeShop, emptyModel, ModelService, PID } from "../test/fakeModel";
 import { FakeService, SETTINGS } from "../test/fakes";
 import { CanvasScreen, runBlocked, WAIT } from "./CanvasScreen";
@@ -63,29 +64,10 @@ function renderCanvas(options: Options = {}) {
   return { fake, service, go, toolbar, user: userEvent.setup() };
 }
 
-function node(id: string): HTMLElement {
-  const found = document.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`);
-  if (found === null) throw new Error(`no block ${id}`);
-  return found;
-}
-
-async function drawn(id: string): Promise<HTMLElement> {
-  await waitFor(() =>
-    expect(document.querySelector(`.react-flow__node[data-id="${id}"]`)).not.toBeNull(),
-  );
-  return node(id);
-}
-
 function sentEdits(fake: FakeService): unknown[] {
   return fake
     .requested("POST", EDITS)
     .map((request) => (request.body as { edits: unknown[] }).edits);
-}
-
-async function settled(toolbar: HTMLElement) {
-  await waitFor(() => expect(within(toolbar).getByRole("status")).toHaveTextContent("Saved"));
-  const counts = within(screen.getByRole("region", { name: "Problems" })).getByRole("status");
-  await waitFor(() => expect(counts).not.toHaveTextContent("Checking"));
 }
 
 /** Clicks a block (React Flow selects on click; its drag needs a mousedown jsdom cannot give). */
@@ -1081,6 +1063,26 @@ describe("other screens and states", () => {
     await settled(toolbar);
     act(() => fake.sockets[0]?.serverClose(1011, "gone"));
     expect(await screen.findByText(LOST_CONTACT)).toBeVisible();
+  });
+
+  it("says when its opening view is settled, so a test acts on the view it will keep (#649)", async () => {
+    const frames: FrameRequestCallback[] = [];
+    const held = vi
+      .spyOn(window, "requestAnimationFrame")
+      .mockImplementation((callback) => frames.push(callback));
+    renderCanvas();
+    // The blocks are drawn, and the view is still React Flow's first fit, of one block.
+    await waitFor(() => node("till"));
+    const area = screen.getByRole("region", { name: "Canvas" });
+    const view = area.querySelector<HTMLElement>(".react-flow__viewport") as HTMLElement;
+    expect(view.style.transform).toBe("translate(412px, 268px) scale(1)");
+    expect(area).toHaveAttribute("data-fitted", "false");
+    held.mockRestore();
+    act(() => {
+      for (const callback of frames.splice(0)) callback(0);
+    });
+    await fitted();
+    expect(view.style.transform).toBe("translate(172px, 268px) scale(1)");
   });
 
   it("zooms with its buttons and keys, between 20% and 200%", async () => {

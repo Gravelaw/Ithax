@@ -132,6 +132,7 @@ Each class was found in review, most more than once. Check every change that rea
 - In tests:
   - a fixed `time.sleep` used to wait → a deadline loop, an Event or `tests/overlap.py`; a sleep outside every loop carries a `# sleep:` reason;
   - a `/proc/<pid>/stat` read, or a clean-up `os.kill` or `os.killpg`, that does not allow for the process having gone → `tests/processes.py` → conventions test (#185, #389);
+  - a component test that acts on the Canvas before its opening fit is applied, so the fit undoes its zoom or leaves its new block outside the view, where React Flow never draws it → `drawn` or `settled` in `ui/src/test/canvas.ts`, which wait for `data-fitted`, never a longer wait → "says when its opening view is settled" in `CanvasScreen.test.tsx` (#531, #649).
 - A scheduled workflow (#331, #334):
   - run each long tool under `timeout --signal=INT --kill-after` below the step's and the job's limits;
   - run reports on `failure() || cancelled()` or `always()` → `tests/test_workflows.py`.
