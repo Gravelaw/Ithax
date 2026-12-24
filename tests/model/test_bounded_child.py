@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from failing_threads import NO_THREAD, fail_thread_start
 from ithax.model import bounded_child
 from ithax.model.bounded_child import (
     CHILD_THREADS,
@@ -191,6 +192,35 @@ def test_a_child_that_cannot_start_is_child_failed(monkeypatch: pytest.MonkeyPat
     with pytest.raises(ChildFailed) as caught:
         run_child("any", [], b"", LIMITS)
     assert caught.value.reason == "start"
+
+
+@pytest.mark.parametrize("failing", [1, 2, 3])
+def test_a_thread_that_cannot_start_is_child_failed_and_leaves_no_child(
+    monkeypatch: pytest.MonkeyPatch, failing: int
+) -> None:
+    """#725: the child had started, so it is ended, with the threads already started, and its
+    turn goes to the next. Its pipes are closed: an open one is a ``ResourceWarning``."""
+    children: list[subprocess.Popen[bytes]] = []
+    original = subprocess.Popen
+
+    def popen(*arguments: object, **options: object) -> subprocess.Popen[bytes]:
+        children.append(original(*arguments, **options))  # type: ignore[call-overload]
+        return children[-1]
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    pipes = {bounded_child._read, bounded_child._write}
+    picked = fail_thread_start(
+        monkeypatch, lambda thread: getattr(thread, "_target", None) in pipes, failing
+    )
+    with pytest.raises(ChildFailed) as caught:
+        run_child("ithax.model.data_child", [], b"", LIMITS)
+    assert (caught.value.reason, caught.value.details) == ("start", NO_THREAD)
+    [child] = children
+    assert child.returncode == -signal.SIGKILL
+    assert child.stdin and child.stdout and child.stderr
+    assert child.stdin.closed and child.stdout.closed and child.stderr.closed
+    assert len(picked) == failing and not any(thread.is_alive() for thread in picked)
+    assert not bounded_child._running
 
 
 def test_the_child_limits_its_own_processor_time() -> None:
@@ -454,7 +484,7 @@ def test_every_end_of_a_child_gives_its_turn_to_the_next(
                 raise RuntimeError("can't start new thread")
 
             patched.setattr(threading.Thread, "start", no_thread)
-        with pytest.raises(RuntimeError if end == "thread" else ChildFailed):
+        with pytest.raises(ChildFailed):
             run_child("any", [], b"", ChildLimits(2**31, 0.5 if end == "time" else 20.0, 1000))
     assert all(child.returncode is not None for child in started)
     assert len(started) == (end == "thread")

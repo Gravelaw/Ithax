@@ -362,6 +362,18 @@ def run_child(module: str, arguments: Sequence[str], data: bytes, limits: ChildL
         _let_go(child)
 
 
+def _start_reader(thread: threading.Thread, child: subprocess.Popen[bytes]) -> None:
+    """Starts ``thread`` for a pipe of ``child``; when it cannot, the child is ended, so that
+    the threads already started end too, and it is ``ChildFailed("start")`` as for a child that
+    cannot start (#725)."""
+    try:
+        thread.start()
+    except RuntimeError as failed:
+        _end(child)
+        child.wait(timeout=_DRAIN_S)  # ends: SIGKILL cannot be caught
+        raise ChildFailed("start", str(failed)) from None
+
+
 def _answer(child: subprocess.Popen[bytes], data: bytes, limits: ChildLimits) -> bytes:
     """What ``child`` answers to ``data``; it has ended when this returns or raises."""
     assert child.stdin and child.stdout and child.stderr
@@ -381,19 +393,21 @@ def _answer(child: subprocess.Popen[bytes], data: bytes, limits: ChildLimits) ->
             target=_read, args=(child.stderr, limits.error_bytes, errors, too_much), daemon=True
         ),
     ]
-    for thread in threads:
-        thread.start()
+    started: list[threading.Thread] = []
     timed_out = False
     try:
+        for thread in threads:
+            _start_reader(thread, child)
+            started.append(thread)
         child.wait(timeout=limits.wall_seconds)
     except subprocess.TimeoutExpired:
         timed_out = True
         _end(child)
         child.wait(timeout=_DRAIN_S)  # ends: SIGKILL cannot be caught
     finally:
-        for thread in threads:
+        for thread in started:
             thread.join(_DRAIN_S)
-        for stream in (child.stdout, child.stderr):
+        for stream in (child.stdin, child.stdout, child.stderr):
             with contextlib.suppress(OSError):
                 stream.close()
     details = bytes(errors[-2000:]).decode("utf-8", "replace")

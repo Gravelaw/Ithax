@@ -53,6 +53,8 @@ __all__ = [
 
 #: The longest wait between two checks of ``cancel`` while workers run.
 POLL_SECONDS = 0.1
+#: How long a killed worker may take to be reaped.
+KILL_WAIT_SECONDS = 5.0
 
 #: One (scenario index, replication) pair.
 Task: TypeAlias = tuple[int, int]
@@ -179,15 +181,14 @@ def _in_pool(
     done: dict[Task, Outcome],
 ) -> dict[Task, Outcome] | None:
     """``_run_in_workers`` in a pool of ``context`` processes told to stop by ``stop``."""
-    with ProcessPoolExecutor(
+    pool = ProcessPoolExecutor(
         max_workers=min(workers, len(tasks)),
         mp_context=context,
         initializer=init_worker,
         initargs=(str(workdir), stop),
-    ) as pool:
-        futures: dict[Future[Outcome | None], Task] = {
-            pool.submit(run_task, *task): task for task in tasks
-        }
+    )
+    futures = _submitted(pool, tasks)
+    with pool:
         pending = set(futures)
         try:
             while pending:
@@ -206,6 +207,21 @@ def _in_pool(
             _stop_all(stop, pending)
             raise
     return done
+
+
+def _submitted(pool: ProcessPoolExecutor, tasks: list[Task]) -> dict[Future[Outcome | None], Task]:
+    """Every pair given to ``pool``. The pool starts a process and then the thread that ends
+    it, so when that thread cannot start, or a later process cannot, the processes started are
+    ended here: they would wait for work, and this process for them, without end (#698)."""
+    others = set(multiprocessing.active_children())
+    try:
+        return {pool.submit(run_task, *task): task for task in tasks}
+    except BaseException:
+        for process in set(multiprocessing.active_children()) - others:
+            process.kill()
+            process.join(KILL_WAIT_SECONDS)
+        pool.shutdown(wait=False, cancel_futures=True)
+        raise
 
 
 def _stop_all(stop: ProcessEvent, pending: set[Future[Outcome | None]]) -> None:

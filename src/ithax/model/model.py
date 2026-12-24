@@ -16,6 +16,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from fractions import Fraction
+from functools import cached_property
 from types import MappingProxyType
 from typing import Literal, TypeAlias
 
@@ -114,7 +115,7 @@ class Component:
     label: str | None
     ui: Mapping[str, JsonValue] | None
 
-    @property
+    @cached_property
     def input_ports(self) -> tuple[str, ...]:
         """The input ports: fixed by the type, or one per key of an assemble's ``parts``
         (#354)."""
@@ -124,7 +125,7 @@ class Component:
         parts = self.settings.get(block.inputs_from)
         return tuple(parts) if isinstance(parts, Mapping) else ()
 
-    @property
+    @cached_property
     def output_ports(self) -> tuple[str, ...]:
         """The output ports: fixed by the type, or one per route of a branch."""
         block = PROCESS_TYPES[self.type]
@@ -135,6 +136,22 @@ class Component:
             else ()
         )
         return output_ports(block, names)
+
+    def has_input(self, port: str) -> bool:
+        return port in self._inputs
+
+    def has_output(self, port: str) -> bool:
+        return port in self._outputs
+
+    @cached_property
+    def _inputs(self) -> frozenset[str]:
+        return frozenset(self.input_ports)
+
+    @cached_property
+    def _outputs(self) -> frozenset[str]:
+        """A branch can have as many ports as the file has room for, and each connection
+        asks for one (#717)."""
+        return frozenset(self.output_ports)
 
 
 @dataclass(frozen=True)

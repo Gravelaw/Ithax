@@ -19,7 +19,8 @@ def test_the_five_states_and_the_final_ones() -> None:
 
 
 def test_the_allowed_moves_are_exactly_those_of_spec_1() -> None:
-    # Spec 1, with queued -> failed for E191 only (AKS-103, owner to confirm).
+    # Spec 1, with queued -> failed for E191 (AKS-103, owner to confirm) and for a run
+    # whose thread could not start (#729).
     assert ALLOWED_MOVES == frozenset(
         {
             ("queued", "running"),

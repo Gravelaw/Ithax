@@ -8,6 +8,10 @@ starts the run's worker process). A job that is no longer ``queued`` when its tu
 executed once it has returned and its place is free, so an observer that learns of the end
 then finds the queue as it will be (CI on PR #36).
 
+A job whose thread cannot start, on a machine with no thread left, never takes a place: it is
+refused with E190 (``Job.refuse``) and reported as a job that ended, and the queue goes on to
+the next one (#729).
+
 The threads are daemon threads: a run's worker stops by itself when the service process
 ends (spec 1 "Where the methods run"), and the service stops its runs before it exits.
 """
@@ -18,9 +22,11 @@ import collections
 import logging
 import threading
 import time
+import traceback
 from collections.abc import Callable
 from typing import Protocol
 
+from ithax.model.issues import Issue
 from ithax.runs.states import JobState
 
 __all__ = ["Job", "RunQueue"]
@@ -38,6 +44,21 @@ class Job(Protocol):
     def state(self) -> JobState: ...
 
     def execute(self) -> JobState: ...
+
+    def refuse(self, issue: Issue, details: str) -> None:
+        """Ends the job ``failed`` with ``issue`` if it is still ``queued``."""
+
+
+def _no_thread() -> Issue:
+    """E190: the service had no thread for the run."""
+    return Issue(
+        code="E190",
+        component=None,
+        path="",
+        message="The run could not start: the engine service could not start a thread for it.",
+        hint="Wait for other runs to end or close other programs, then run again; the details "
+        "are in log.txt in the run folder.",
+    )
 
 
 class RunQueue:
@@ -68,12 +89,14 @@ class RunQueue:
             return [job.run_id for job in self._waiting]
 
     def submit(self, job: Job) -> None:
-        """Adds ``job`` after every job waiting; ``RuntimeError`` once closed."""
+        """Adds ``job`` after every job waiting; ``RuntimeError`` once closed. A job whose
+        turn has come and whose thread cannot start has been refused on return."""
         with self._lock:
             if self._closed:
                 raise RuntimeError("the run queue is closed")
             self._waiting.append(job)
-            self._pump()
+            refused = self._pump()
+        self._refuse(refused)
 
     def close(self) -> None:
         """Starts no more jobs."""
@@ -95,8 +118,10 @@ class RunQueue:
                 return False
             threads[0].join(remaining)
 
-    def _pump(self) -> None:
-        """Starts waiting jobs while there is room; called with the lock held."""
+    def _pump(self) -> list[tuple[Job, str]]:
+        """Starts waiting jobs while there is room; called with the lock held. Returns the
+        jobs whose thread could not start, each with the traceback, for ``_refuse``."""
+        refused: list[tuple[Job, str]] = []
         while not self._closed and self._waiting and len(self._threads) < self.max_concurrent:
             job = self._waiting.popleft()
             if job.state != "queued":
@@ -104,8 +129,23 @@ class RunQueue:
             thread = threading.Thread(
                 target=self._execute, args=(job,), name=f"ithax-run-{job.run_id}", daemon=True
             )
-            self._threads.append(thread)
-            thread.start()
+            try:
+                thread.start()
+            except Exception:
+                refused.append((job, traceback.format_exc()))
+            else:  # before the thread can look for itself, which needs the lock
+                self._threads.append(thread)
+        return refused
+
+    def _refuse(self, refused: list[tuple[Job, str]]) -> None:
+        """Ends the jobs ``_pump`` could not start; called without the lock, since a run's
+        end reaches the service."""
+        for job, details in refused:
+            try:
+                job.refuse(_no_thread(), "the run's thread could not start:\n" + details)
+            except Exception:
+                _log.exception("The run %s stopped with an error in the service.", job.run_id)
+            self._report(job)
 
     def _execute(self, job: Job) -> None:
         try:
@@ -115,9 +155,13 @@ class RunQueue:
         finally:
             with self._lock:
                 self._threads.remove(threading.current_thread())
-                self._pump()
-            if self.on_finished is not None:
-                try:
-                    self.on_finished(job)
-                except Exception:
-                    _log.exception("Reporting the end of the run %s failed.", job.run_id)
+                refused = self._pump()
+            self._report(job)
+            self._refuse(refused)
+
+    def _report(self, job: Job) -> None:
+        if self.on_finished is not None:
+            try:
+                self.on_finished(job)
+            except Exception:
+                _log.exception("Reporting the end of the run %s failed.", job.run_id)
