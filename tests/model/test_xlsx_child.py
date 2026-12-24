@@ -17,7 +17,7 @@ from typing import Any, cast
 import openpyxl
 import pytest
 
-from ithax.model import data_child, data_files
+from ithax.model import bounded_child, data_child, data_files
 from ithax.model.data import ColumnProblem, DataColumn, DataFile, read_column
 from ithax.model.data_files import (
     FailedReader,
@@ -28,6 +28,7 @@ from ithax.model.data_files import (
     read_here,
     read_table,
 )
+from properties.hostile_files import shared_relationships
 
 
 def xlsx(*rows: tuple[object, ...], title: str = "Arrivals", other: str | None = None) -> bytes:
@@ -171,6 +172,15 @@ def test_each_way_the_child_can_end_is_one_e189_and_the_next_read_works(
     assert read_table(raw, "xlsx").records == 3
 
 
+def test_sheets_that_share_a_relationships_part_are_ended_at_the_deadline() -> None:
+    """The third review of PR #661 (#567): openpyxl parses the part once a sheet, about 0.12 s
+    for these, and no count sees it, so only the deadline bounds it (2,500 sheets take 282 s
+    of the 300 s; `docs/decisions/2026-12-23-xlsx-in-the-data-child.md`)."""
+    with pytest.raises(StoppedReader, match="took more than 2 s"):
+        read_bounded(shared_relationships(160), "xlsx", seconds=2)
+    assert read_table(xlsx(*ROWS), "xlsx").records == 3
+
+
 def chained() -> Exception:
     """A decoder's own exception, raised while it dealt with running out of memory."""
     error = ValueError("a kind of its own")
@@ -292,3 +302,13 @@ def test_a_stopped_reader_is_its_own_problem_of_a_column(monkeypatch: pytest.Mon
     monkeypatch.setattr(sys, "executable", "/nonexistent/python")
     found = read_column(entry, xlsx(*ROWS), "minutes")
     assert isinstance(found, ColumnProblem) and found.kind == "stopped"
+
+
+def test_a_read_whose_turn_does_not_come_blames_no_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    """#655: nothing was read, so nothing is said of the file."""
+    monkeypatch.setattr(bounded_child._allowed, "most", 0)
+    monkeypatch.setattr(bounded_child, "TURN_WAIT_S", 0.0)
+    entry = DataFile("a.xlsx", (DataColumn("minutes"),), "0" * 64, format="xlsx", sheet="Arrivals")
+    found = read_column(entry, xlsx(*ROWS), "minutes")
+    assert isinstance(found, ColumnProblem) and found.kind == "busy"
+    assert "other files" in found.message and "damaged" not in found.message

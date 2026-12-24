@@ -30,6 +30,7 @@ from starlette.websockets import WebSocketDisconnect
 from ithax.engines.adapter import EngineAdapter
 from ithax.engines.optimize.adapter import HighsAdapter
 from ithax.engines.process.adapter import ProcessAdapter
+from ithax.model import bounded_child
 from ithax.model.bounded_child import ChildrenEnded, allow_children, end_children
 from ithax.runs.index import RunIndex
 from ithax.runs.lock import LOCK_FILE, RunLock, take_lock
@@ -40,7 +41,7 @@ from ithax.service.config import ServiceConfig
 from ithax.service.errors import ServiceError
 from ithax.service.hardware import SETTINGS_FILE, tier_workers
 from ithax.service.projects_store import PROJECT_FILE
-from ithax.service.run_table import MAX_TABLE_ROWS, NO_TABLE
+from ithax.service.run_table import BUSY, MAX_TABLE_ROWS, NO_TABLE
 from ithax.service.state import ServiceState
 from service.run_adapters import GO_FILE, RUN_RECORD, WAITING, GatedAdapter
 from service.service_support import AUTH, BASE_URL, TOKEN, WS_URL, assert_error
@@ -674,6 +675,20 @@ def test_a_table_the_service_s_stop_keeps_from_being_read_is_not_called_unreadab
             client.get(f"/v1/runs/{done_run}/tables/replications")
     finally:
         allow_children()
+    assert client.get(f"/v1/runs/{done_run}/tables/replications").status_code == 200
+
+
+def test_a_table_whose_turn_to_be_read_does_not_come_is_404(
+    client: TestClient, done_run: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#655: nothing was read, so nothing is said of the table's file."""
+    with monkeypatch.context() as patched:
+        patched.setattr(bounded_child._allowed, "most", 0)
+        patched.setattr(bounded_child, "TURN_WAIT_S", 0.0)
+        response = client.get(f"/v1/runs/{done_run}/tables/replications")
+    assert response.status_code == 404
+    assert_error(response.json(), "E185")
+    assert BUSY in response.json()["error"]["message"]
     assert client.get(f"/v1/runs/{done_run}/tables/replications").status_code == 200
 
 

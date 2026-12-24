@@ -15,8 +15,8 @@ from typing import Any
 import pytest
 from starlette.testclient import TestClient
 
+from ithax.model import data as data_module
 from ithax.runs import remote as remote_module
-from ithax.runs import snapshots, targets
 from ithax.runs.manifest import read_manifest
 from ithax.runs.remote import RemoteHost, RemoteTarget, Ssh
 from ithax.service import run_service
@@ -252,21 +252,79 @@ def test_a_run_refused_for_another_reason_never_reaches_the_host(
     assert made == []
 
 
-def test_a_local_run_reads_its_columns_once_with_a_remote_host_set(
-    remote: TestClient, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("target", ["local", "remote"])
+def test_a_run_reads_its_columns_once_with_a_remote_host_set(
+    remote: TestClient, monkeypatch: pytest.MonkeyPatch, target: str
 ) -> None:
     """The third review of #493: the check before the holds goes through every other check
-    only for a ``remote`` run, so a local run reads and parses its data columns once."""
-    reads: list[int] = []
-    original = snapshots.read_columns
+    only for a ``remote`` run. A run on either target decodes its data file once, a remote
+    one before its host is checked (#655)."""
+    done: list[str] = []
+    original = data_module.columns_of
 
-    def read_columns(*arguments: Any) -> Any:
-        reads.append(1)
-        return original(*arguments)
+    def columns_of(entry: Any, raw: bytes, names: Any) -> Any:
+        done.append("read")
+        return original(entry, raw, names)
 
-    monkeypatch.setattr(targets, "read_columns", read_columns)
-    made = counting_checks(monkeypatch)
-    pid = project(remote, shop("simpy"))
-    rid = start(remote, pid)
-    assert reads == [1] and made == []
+    monkeypatch.setattr("ithax.runs.column_reads.columns_of", columns_of)
+    checks = counting_checks(monkeypatch)
+    model = shop("simpy")
+    model["components"][1]["params"]["service"] = {
+        "dist": "empirical",
+        "data": {"file": "times.csv", "column": "minutes"},
+    }
+    pid = project(remote)
+    files = {"file": ("times.csv", b"minutes\n1\n2\n")}
+    given = remote.post(
+        f"/v1/projects/{pid}/data", files=files, data={"units": '{"minutes":"min"}'}
+    )
+    assert given.status_code == 200, given.text
+    assert remote.put(f"/v1/projects/{pid}/model", content=json.dumps(model)).status_code == 200
+    rid = start(remote, pid, {"experiment_id": "base", "target": target})
+    assert done == ["read"] and checks == (["simpy"] if target == "remote" else [])
     assert wait_state(remote, rid, *FINAL)["state"] == "done"
+
+
+def test_a_start_reads_changing_files_as_often_with_a_remote_host_set(
+    remote: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of PR #708: the check before the holds and the creation share one count."""
+    pid = project(remote)
+    minutes = iter(range(1, 100))
+
+    def give() -> None:
+        raw = f"minutes\n{next(minutes)}\n".encode()
+        units = {"units": '{"minutes":"min"}'}
+        url = f"/v1/projects/{pid}/data"
+        given = remote.post(url, files={"file": ("times.csv", raw)}, data=units)
+        assert given.status_code == 200, given.text
+
+    done: list[str] = []
+    original = data_module.columns_of
+
+    def columns_of(entry: Any, raw: bytes, names: Any) -> Any:
+        done.append("read")
+        if len(done) != 2:  # the second is the check's last: it finds the file unchanged
+            give()
+        return original(entry, raw, names)
+
+    check = RemoteTarget.check
+
+    def changed(self: RemoteTarget, adapter: Any, *, requested: bool = False) -> Any:
+        done.append("host")
+        give()
+        return check(self, adapter, requested=requested)
+
+    monkeypatch.setattr("ithax.runs.column_reads.columns_of", columns_of)
+    monkeypatch.setattr(RemoteTarget, "check", changed)
+    give()
+    model = shop("simpy")
+    data = {"file": "times.csv", "column": "minutes"}
+    model["components"][1]["params"]["service"] = {"dist": "empirical", "data": data}
+    assert remote.put(f"/v1/projects/{pid}/model", content=json.dumps(model)).status_code == 200
+    body = {"experiment_id": "base", "target": "remote"}
+    refused = remote.post(f"/v1/projects/{pid}/runs", json=body)
+    assert refused.status_code == 422, refused.text
+    assert_error(refused.json(), "E189")
+    assert done == ["read", "read", "host", "read"]
+    assert len(done) - 1 == run_service.MOST_READS

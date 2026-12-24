@@ -35,3 +35,22 @@ limit on the run stays a margin and not the expected length.
 ## Dependencies added
 
 None.
+
+**Added 2026-12-24: tests that start a child process an example (#567, review of PR #719)**
+
+Since M23h a workbook, a Parquet file and a run's table are read in a child process, about 0.3 s
+each. The review measured the whole nightly run at 2,644 s of test time and, from the last runs
+on GitHub, put it at 955 s on a fast night, 1,120 s on a usual one and 1,350 s on the slowest,
+against the 1,200 s of `fuzz.yml`. That is 0.361, 0.424 and 0.511 s of the run for each second of
+test time here. The limit stays; the ceilings go down, and the times are of the same tests here:
+
+| Test | Examples | Test time |
+|---|---|---|
+| `test_no_content_makes_a_reader_raise`, the three child readers | 400 to 100 each | 341 to 73 s |
+| `test_every_listed_title_is_taken_as_a_sheet`, two children an example | 500 to 100 | 322 to 64 s |
+| `test_any_parquet_bytes_read_as_a_table_or_e189`, largely the same as the first | 200 to 25 | 107 to 11 s |
+| the corpus of hostile files, two files and the judge's test more | | 108 to 125 s |
+
+2,644 - 877 + 273 = 2,040 s, so about 737, 864 and 1,042 s: 158 s under the limit on the slowest
+night. The three readers alone would leave 2,376 s, 1,213 s on that night. This is an estimate:
+no run on GitHub has been made with it.

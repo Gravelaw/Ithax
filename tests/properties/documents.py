@@ -12,31 +12,47 @@ So a new loader needs an entry here: a ``_read`` function that writes the conten
 loader looks, asserts the answer's form, and lets any exception but the loader's own refusal out.
 Its valid documents hold every field the loader reads, since a field they lack never gets a
 hostile value: ``test_documents_never_raise.py`` fails for a field that is asked for and in none
-of them, unless ``MAY_LACK`` names it with its reason.
+of them, unless ``MAY_LACK`` names it with its reason. A file that a child process decodes also
+has its ``packing``, so that bytes are changed inside its parts (``hostile_files.py``, #567).
 """
 
 import asyncio
+import contextlib
 import functools
 import io
 import json
+import sys
 import tarfile
 import tempfile
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest import mock
 
+import numpy
 import pyarrow as pa
-import pyarrow.parquet as pq
 from starlette.websockets import WebSocketDisconnect
 
 from ithax.engines.registry import installed_adapters
 from ithax.mcp.client import ServiceClient, ServiceUnavailable
+from ithax.model.bounded_child import ChildFailed, ChildLimits
 from ithax.model.data import INDEX_FILE, read_data_index
 from ithax.model.data_child import _answer_line
-from ithax.model.data_files import UnreadableData, _child_table, read_table
+from ithax.model.data_files import (
+    COLUMN_TYPES,
+    MAX_RECORDS,
+    PREVIEW_RECORDS,
+    READER_MEMORY_BYTES,
+    READER_SECONDS,
+    Table,
+    UnreadableData,
+    _child_table,
+    read_table,
+)
 from ithax.model.issues import Issue
 from ithax.model.loading import LoadResult, load_document, load_text
 from ithax.model.validation import InstalledEngine
@@ -64,10 +80,12 @@ from ithax.service.projects_store import (
     read_project,
 )
 from ithax.service.run_service import RunService, _is_chain
-from ithax.service.run_table import LAYOUT, UnreadableTable, read_run_table
+from ithax.service.run_table import LAYOUT, TABLE_LIMITS, UnreadableTable, read_run_table
 from ithax.service.settings_store import INTERFACE_DEFAULTS, SettingsStore
 from ithax.service_protocol import SERVICE_FILE, ServiceInfo, read_service_file
 from ithax.templates.package import load_package
+from properties import hostile_files
+from properties.hostile_files import Packing
 
 ROOT = Path(__file__).resolve().parents[2]
 HARDWARE = Hardware(cores=4, memory=8 * 1024**3, graphics=())
@@ -89,6 +107,8 @@ class DocumentKind:
     #: kind whose read starts a process.
     examples: int = 60
     at_most: int = 1000
+    #: For a file that is a container: its parts, whose bytes are changed too.
+    packing: Packing | None = None
 
 
 def as_json(value: object) -> bytes:
@@ -109,6 +129,59 @@ def _in_folder(read: Callable[[Path, bytes], bool]) -> Callable[[bytes], bool]:
 def _refused(error: ServiceError, *codes: str) -> bool:
     assert error.code in codes and error.message, error
     return False
+
+
+#: What a read may take past its deadline, for the end of its child and of its readers, and a
+#: child hold beside its data segment: the libraries it maps.
+_END_S = 30.0
+_LIBRARIES_BYTES = 256 * hostile_files.MIB
+
+
+def _reader_raised(end: ChildFailed) -> bool:
+    """Whether a child that gave no answer ended by a fault of our reader: with a status of its
+    own (1 for an exception), or with more output than it may write. A decoder's abort is a
+    signal, a negative status, and one that takes too long is ended for its time. Told by the
+    end and never by the words of its standard error, which is cut to its last 2,000 bytes, so
+    a long traceback loses its first line (review of PR #719)."""
+    return end.reason != "time" and not end.details.startswith("status -")
+
+
+@contextlib.contextmanager
+def _child_read(reader: str, limits: ChildLimits) -> Iterator[None]:
+    """The read in the block ends within its child's ``limits``: its time, and the largest
+    child this process ever waited for within their memory. The child itself does not end by a
+    Python exception, which ``reader``, the module that starts it, takes for a refusal: a
+    decoder's abort is expected, a reader that raises is a defect of ours."""
+    ends: list[ChildFailed] = []
+    run_child = sys.modules[reader].run_child
+
+    def told(*asked: Any) -> bytes:
+        try:
+            return cast(bytes, run_child(*asked))
+        except ChildFailed as end:
+            ends.append(end)
+            raise
+
+    started = time.monotonic()
+    try:
+        with mock.patch(f"{reader}.run_child", told):
+            yield
+    finally:
+        took = time.monotonic() - started
+        raised = [end for end in ends if _reader_raised(end)]
+        assert not raised, f"{raised[0].reason}: {raised[0].details}"
+        assert took < limits.wall_seconds + _END_S
+        assert _largest_child() < limits.memory_bytes + _LIBRARIES_BYTES
+
+
+def _largest_child() -> int:
+    """The most bytes any child this process waited for has held."""
+    if sys.platform == "win32":
+        return 0
+    import resource
+
+    unit = 1 if sys.platform == "darwin" else 1024
+    return resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss * unit
 
 
 # --- models -----------------------------------------------------------------------------
@@ -409,15 +482,23 @@ def _members_results(folder: Path, raw: bytes) -> bool:
     return failed is None
 
 
-def _run_table(folder: Path, raw: bytes) -> bool:
+def run_table_refusal(folder: Path, raw: bytes) -> str | None:
+    """Why ``raw`` is refused as a run's ``replications`` table; ``None`` for one that is read,
+    as rows of spec 1's layout."""
     path = folder / "table.parquet"
     path.write_bytes(raw)
     try:
-        json.loads(read_run_table(path, "replications", "json"))
+        with _child_read("ithax.service.run_table", TABLE_LIMITS):
+            rows = json.loads(read_run_table(path, "replications", "json"))
     except UnreadableTable as refused:
         assert str(refused)
-        return False
-    return True
+        return str(refused)
+    kinds = {"text": str, "whole": int, "real": float}
+    layout = {name: (kinds[kind], type(None)) for name, kind in LAYOUT["replications"].items()}
+    for row in rows:
+        assert list(row) == list(layout)
+        assert all(isinstance(row[name], kind) for name, kind in layout.items()), row
+    return None
 
 
 def _table_readers_answer(raw: bytes) -> bool:
@@ -433,25 +514,46 @@ def _table_readers_answer(raw: bytes) -> bool:
 
 def _replications() -> tuple[bytes, ...]:
     values = {"text": pa.array(["a"]), "whole": pa.array([1]), "real": pa.array([0.5])}
-    out = io.BytesIO()
     table = pa.table({name: values[kind] for name, kind in LAYOUT["replications"].items()})
-    pq.write_table(table, out)
-    return (out.getvalue(),)
+    several = pa.concat_tables(
+        [table, pa.table({n: [None] for n in table.column_names}, table.schema)] * 8
+    )
+    return (hostile_files.parquet(table), hostile_files.parquet(several, 2, compression="none"))
 
 
 # --- imported data ----------------------------------------------------------------------
 
 
-def _data_file(format: str) -> Callable[[bytes], bool]:
-    def reading(raw: bytes) -> bool:
-        try:
-            read_table(raw, format)
-        except UnreadableData as unreadable:
-            assert unreadable.message and unreadable.hint
-            return False
-        return True
+READER_LIMITS = ChildLimits(READER_MEMORY_BYTES, READER_SECONDS, answer_bytes=0)
 
-    return reading
+
+def data_file_refusal(format: str, raw: bytes) -> str | None:
+    """Why ``raw`` is refused as a ``format`` file (E189); ``None`` for one that is read."""
+    try:
+        with _child_read("ithax.model.data_files", READER_LIMITS):
+            table = read_table(raw, format)
+    except UnreadableData as unreadable:
+        assert unreadable.code == "E189" and unreadable.message and unreadable.hint
+        return unreadable.message
+    _assert_is_a_table(table)
+    return None
+
+
+def _assert_is_a_table(table: Table) -> None:
+    names = [column.name for column in table.columns]
+    assert names and all(names) and len(set(names)) == len(names)
+    assert 0 <= table.records <= MAX_RECORDS
+    for column in table.columns:
+        assert column.type in COLUMN_TYPES
+        assert len(column.values) <= (table.records if column.type == "number" else 0)
+        assert numpy.isfinite(column.values).all()
+    assert len(table.preview) <= min(PREVIEW_RECORDS, table.records)
+    assert all(len(row) == len(names) for row in table.preview)
+    assert table.sheet is None if not table.sheets else table.sheet in table.sheets
+
+
+def _data_file(format: str) -> Callable[[bytes], bool]:
+    return lambda raw: data_file_refusal(format, raw) is None
 
 
 def _childs_answer(raw: bytes) -> bool:
@@ -470,20 +572,24 @@ def _childs_answers() -> tuple[bytes, ...]:
 
 
 def _parquet() -> tuple[bytes, ...]:
-    out = io.BytesIO()
-    pq.write_table(pa.table({"x": [1, 2], "y": ["a", None]}), out)
-    return (out.getvalue(),)
+    several = {
+        "s": pa.array(["a", "bb", None, "ccc"] * 4),
+        "n": pa.array([1.5, None, 3.0, 4.0] * 4),
+        "d": pa.array(["x", "y", "x", "x"] * 4).dictionary_encode(),
+        "t": pa.array([0, 1, None, 2] * 4, pa.timestamp("ms")),
+    }
+    return (
+        hostile_files.parquet(pa.table({"x": [1, 2], "y": ["a", None]})),
+        hostile_files.parquet(pa.table(several), 2, compression="none"),
+    )
 
 
 def _workbooks() -> tuple[bytes, ...]:
-    import openpyxl
-
-    workbook = openpyxl.Workbook()
-    for row in (("minutes",), (10,), (20,)):
-        workbook.active.append(list(row))
-    out = io.BytesIO()
-    workbook.save(out)
-    return (out.getvalue(),)
+    kinds = (("minutes", "day", "open"), (1.5, datetime(2026, 12, 23), True), (None, "Mon", "=1"))
+    return (
+        hostile_files.workbook(("minutes",), (10,), (20,)),
+        hostile_files.workbook(*kinds, C9="far"),
+    )
 
 
 def _units(raw: bytes) -> bool:
@@ -685,6 +791,10 @@ def _ran(name: str) -> Callable[[], tuple[bytes, ...]]:
     return lambda: (finished_run()[name],)
 
 
+#: The most examples of a kind whose every read starts a process, about 0.3 s: with 400 each,
+#: the three kinds and the corpus could take the nightly run past its 20 minutes on a slow
+#: runner (review of PR #719; `docs/decisions/2026-12-04-nightly-example-ceiling.md`).
+CHILD_READS = 100
 _SERVICE = "ithax.service"
 KINDS: dict[str, DocumentKind] = {
     "model text": DocumentKind(
@@ -765,11 +875,12 @@ KINDS: dict[str, DocumentKind] = {
     ),
     # Each read starts the bounded child process, as the data files' do.
     "run table": DocumentKind(
-        _in_folder(_run_table),
+        _in_folder(lambda folder, raw: run_table_refusal(folder, raw) is None),
         _replications,
         (f"{_SERVICE}.run_table_child:table_text",),
-        examples=10,
-        at_most=100,
+        examples=20,
+        at_most=CHILD_READS,
+        packing=hostile_files.PARQUET,
     ),
     "table reader's answer": DocumentKind(
         _table_readers_answer,
@@ -782,20 +893,22 @@ KINDS: dict[str, DocumentKind] = {
         ("ithax.model.data_files:_read_csv",),
         examples=100,
     ),
-    # Each read starts the bounded child process, about half a second.
+    # Each read starts the bounded child process, about 0.3 s.
     "parquet file": DocumentKind(
         _data_file("parquet"),
         _parquet,
         ("ithax.model.data_files:read_parquet_here",),
-        examples=10,
-        at_most=100,
+        examples=20,
+        at_most=CHILD_READS,
+        packing=hostile_files.PARQUET,
     ),
     "xlsx file": DocumentKind(
         _data_file("xlsx"),
         _workbooks,
         ("ithax.model.data_files:_open_workbook", "ithax.model.data_files:_unpacked_size"),
-        examples=10,
-        at_most=100,
+        examples=20,
+        at_most=CHILD_READS,
+        packing=hostile_files.XLSX,
     ),
     "decoder's answer": DocumentKind(
         _childs_answer, _childs_answers, ("ithax.model.data_files:_child_table",)

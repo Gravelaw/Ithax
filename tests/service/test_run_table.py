@@ -15,7 +15,9 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from ithax.model import bounded_child
 from ithax.model.bounded_child import ChildrenEnded, allow_children, end_children
+from ithax.model.data_files import READER_SECONDS
 from ithax.service import run_table
 from ithax.service.run_table import (
     NO_TABLE,
@@ -25,20 +27,13 @@ from ithax.service.run_table import (
     read_run_table,
 )
 from ithax.service.run_table_child import table_text
+from properties.hostile_files import aborting_run_table
 from service.test_run_table_child import NAME, replications, written
 
 
-def aborting(folder: Path) -> Path:
-    """A 1,540-byte table with one byte changed, on which pyarrow aborts its process (SIGABRT)."""
-    path = written(folder, replications(20), compression="none")
-    raw = bytearray(path.read_bytes())
-    raw[440] = 0
-    path.write_bytes(raw)
-    return path
-
-
 def test_a_table_that_aborts_pyarrow_is_refused_and_this_process_goes_on(tmp_path: Path) -> None:
-    path = aborting(tmp_path)
+    path = tmp_path / "table.parquet"
+    path.write_bytes(aborting_run_table())
     script = (
         "import sys; from pathlib import Path; "
         "from ithax.service.run_table_child import table_text; "
@@ -130,6 +125,13 @@ def test_each_way_the_child_can_end_is_one_refusal_and_the_next_read_works(
     else:  # named, or as one of two causes
         assert "more memory" in said
     assert len(json.loads(read_run_table(path, NAME, "json"))) == 100
+
+
+def test_the_first_read_in_line_outwaits_any_read_that_runs() -> None:
+    """#655: a slow read ends, or is ended, before the next one gives up its turn."""
+    longest = max(TABLE_LIMITS.wall_seconds, READER_SECONDS)
+    # Past its wall limit: waits for the child, for each of its three threads and to let go.
+    assert longest + 5 * bounded_child._DRAIN_S < bounded_child.TURN_WAIT_S
 
 
 def test_a_read_the_service_s_stop_ends_is_not_a_damaged_table(

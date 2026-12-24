@@ -29,7 +29,8 @@ A project folder's model, ``project.json`` and column index are read only inside
 ``ModelStore.settled(pid)`` hold, which finishes a recorded save under the project's lock
 before the read (fifth review of PR #182: a read in a second hold of the lock found an import
 left half done). This test finds a call of a reader in ``ithax.service`` outside a
-``with ....settled(...)`` block, other than in a helper that is itself only called inside one
+``with ....settled(...)`` block or a step given to ``RunService._settled``, which runs it in
+one, other than in a helper that is itself only called inside one
 (``SETTLED_HELPERS``, checked the same way). ``projects_store`` is the settling itself.
 """
 
@@ -289,6 +290,8 @@ def unsettled_reads(source: str) -> list[int]:
             allowed = node.name in SETTLED_HELPERS or node.name == "settled"
         elif isinstance(node, ast.With) and _settles(node):
             allowed = True
+        elif isinstance(node, ast.Call) and _called(node) == "_settled":
+            allowed = True  # its step runs in the hold
         elif isinstance(node, ast.Call) and not allowed:
             name = _called(node)
             # The helpers are methods (``self._stored``): a module's own ``_stored`` is not one.
@@ -1287,9 +1290,10 @@ def test_the_stub_check_finds_a_partial_write() -> None:
 
 #: Where a data file's bytes may be read into a table (#484): the one reader of an
 #: imported file's column, and the import (``_read_upload``), which reads a new file with
-#: the request's options. Everything else asks ``ithax.model.data.read_column``.
+#: the request's options. Everything else asks ``ithax.model.data.read_column`` or
+#: ``columns_of``.
 TABLE_READERS = {
-    ("model/data.py", "read_column"),
+    ("model/data.py", "columns_of"),
     ("service/data_store.py", "_read_upload"),
 }
 
@@ -1369,8 +1373,9 @@ def own_reference_walks(source: str) -> list[str]:
 
 
 def test_the_edits_walk_references_only_through_the_walker() -> None:
-    found = own_reference_walks((SRC / "model" / "edits.py").read_text(encoding="utf-8"))
-    assert not found, f"edits.py walks references itself: {found}"
+    for name in ("edits.py", "edit_index.py"):
+        found = own_reference_walks((SRC / "model" / name).read_text(encoding="utf-8"))
+        assert not found, f"{name} walks references itself: {found}"
 
 
 def test_the_reference_walk_check_finds_each_form() -> None:
@@ -1744,7 +1749,11 @@ PARAM_KEY_READERS = {REFERENCE_WALKER, SRC / "model" / "loading" / "building.py"
 NAME_LISTS = frozenset({"names", "parameters"})
 PARSER_MODULE = "ithax.model.sd_expressions"
 WALK_ATTRIBUTES = frozenset({"parameter", "refers_to"})
-WALK_SCOPE = (SRC / "model" / "validation", SRC / "model" / "edits.py")
+WALK_SCOPE = (
+    SRC / "model" / "validation",
+    SRC / "model" / "edits.py",
+    SRC / "model" / "edit_index.py",
+)
 #: The parser's tree nodes for names: walking them by hand is a second walker.
 NAME_NODES = frozenset({"Name", "Param"})
 #: (file, qualified function) -> (reads of ``.parameter`` and ``.refers_to``, why): the

@@ -151,6 +151,9 @@ Result files, in `docs/research/m23h-trials/`:
   (spec 1 "Division of labour"). A refusal names the deadline when it was the
   deadline, and the memory limit only when the child reported it from Python; a native end is
   "cannot be read".
+- **How many at once** (added 2026-12-23, #655). The limits above are one child's. At most half
+  the machine's memory goes to children of 4 GiB, from 1 to 4 of them; the next reads wait in
+  line (`docs/decisions/2026-12-23-decode-children-at-once.md`).
 - **The answer.** As `parquet_child`: one JSON line of plain values (counts, names, kinds, a
   bounded preview, or a refusal with message and hint), then each number column as
   little-endian float64. The parent checks the line against the protocol and the counts
@@ -166,8 +169,8 @@ Result files, in `docs/research/m23h-trials/`:
 
 ## Sources
 
-- The guide, "Decoders of outside files"; spec 1 "Division of labour" and the E185, E189 and
-  E190 rows; spec 3 "Service rules".
+- The guide, "Decoders of outside files"; spec 1 "Division of labour" and the E185, E189,
+  E190 and E192 rows; spec 3 "Service rules".
 - `docs/decisions/2026-12-17-input-bounds-and-decode-worker.md` (the numbers it marks
   proposed); `docs/decisions/2026-12-15-parquet-in-a-child-process.md`.
 - The code review of 2026-12-17 (`docs/research/reassessment-2026-12-17/code.md`), findings 1

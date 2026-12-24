@@ -38,7 +38,8 @@ def _workbook(title: str) -> bytes:
     return out.getvalue()
 
 
-@settings(max_examples=examples(60, at_most=500))
+# Each example starts two child processes since #561, about 0.64 s together.
+@settings(max_examples=examples(60, at_most=100))
 @given(TITLES)
 def test_every_listed_title_is_taken_as_a_sheet(title: str) -> None:
     if title == "Notes":

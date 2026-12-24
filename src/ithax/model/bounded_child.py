@@ -20,6 +20,12 @@ answer, with every resource bounded in one place:
   ``ChildFailed("time")`` all the same (fifth review of PR #539);
 - **answer**: the parent reads at most ``answer_bytes`` of standard output and
   ``error_bytes`` of standard error; more ends the child;
+- **number**: at most ``allow_children``'s count run at once, whoever asks; the next reads
+  wait in line, in order, for at most ``TURN_WAIT_S`` (#655;
+  `docs/decisions/2026-12-23-decode-children-at-once.md`). Who runs a child holds its turn
+  and waits for no lock and no other turn, so the line always moves. A read this process
+  makes itself, a CSV's, takes the one turn of a line of its own (``own_turn``), under the
+  same rules;
 - **life**: a child runs in a session of its own, so the service ends the ones still running
   itself when it stops, on every platform (``end_children``; #638).
 
@@ -39,19 +45,25 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections import deque
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import IO, Literal
 
 __all__ = [
     "CHILD_ENVIRONMENT",
     "CHILD_THREADS",
+    "MOST_CHILDREN",
+    "MOST_WAITING",
+    "TURN_WAIT_S",
     "ChildFailed",
     "ChildLimits",
     "ChildrenEnded",
     "allow_children",
+    "children_for",
     "end_children",
     "limit_self",
+    "own_turn",
     "run_child",
 ]
 
@@ -67,6 +79,17 @@ CHILD_ENVIRONMENT: Mapping[str, str] = {
 }
 #: Processor time the child has beyond its threads' share of the wall limit: its start.
 _CPU_GRACE_S = 10
+
+#: The most children at once, whatever the machine's memory: each keeps up to three threads busy.
+MOST_CHILDREN = 4
+#: How long a read waits for its turn: more than the longest read takes to end or be ended, so
+#: one that is first in line when it joins always gets one.
+TURN_WAIT_S = 330.0
+#: The most reads that wait, in both lines together: each holds one of the 40 threads that
+#: serve every request.
+MOST_WAITING = 16
+#: A machine reports this share of its nominal memory, or more (as ``service.hardware``).
+_MEMORY_SHARE = 0.9
 
 #: How long the parent waits for its reader threads once the child has ended or been ended.
 _DRAIN_S = 5.0
@@ -94,12 +117,13 @@ class ChildLimits:
 
 
 class ChildFailed(Exception):
-    """The child gave no answer: it could not start, ran out of time, answered more than
-    allowed, or ended with another status (an abort, a signal, a limit). ``details`` holds
-    the end of its standard error, for the log only."""
+    """The child gave no answer: its turn did not come (``busy``) or it could not start, and
+    nothing was read; it ran out of time, answered more than allowed, or ended with another
+    status (an abort, a signal, a limit). ``details`` holds the end of its standard error, for
+    the log only."""
 
     def __init__(
-        self, reason: Literal["start", "time", "answer", "exit"], details: str = ""
+        self, reason: Literal["busy", "start", "time", "answer", "exit"], details: str = ""
     ) -> None:
         super().__init__(reason)
         self.reason = reason
@@ -165,10 +189,28 @@ def _end(child: subprocess.Popen[bytes]) -> None:
             killpg(child.pid, signal.SIGKILL)
 
 
-#: The children running now, for ``end_children``; held under ``_starting``, and so is a
-#: child's start, so none is missed between its start and its entry here.
+#: The children running now, for ``end_children`` and the count; held under ``_turn``, and so
+#: is a child's start, so none is missed between its start and its entry here.
 _running: set[subprocess.Popen[bytes]] = set()
-_starting = threading.Lock()
+#: Told of every change to ``_running``, ``_reading``, the lines and ``_allowed``.
+_turn = threading.Condition()
+#: The reads that wait to run a child, in order. ``end_children`` empties it, which is how a
+#: read learns of the stop.
+_line: deque[object] = deque()
+#: The read this process makes itself now, if any, and those that wait to, in order; emptied
+#: as ``_line`` is.
+_reading: set[object] = set()
+_own_line: deque[object] = deque()
+
+
+@dataclass
+class _Allowed:
+    """How many children may run at once (``allow_children``)."""
+
+    most: int = MOST_CHILDREN
+
+
+_allowed = _Allowed()
 #: Set by ``end_children``: this process starts no more children. A request's thread outlives
 #: the serving, so it could start one after the last look (review of PR #685).
 _ended = threading.Event()
@@ -176,10 +218,23 @@ _ended = threading.Event()
 _LOOK_S = 0.05
 
 
-def allow_children() -> None:
-    """Lets children start again after ``end_children``: for a service that starts serving."""
-    with _starting:
+def children_for(memory: int | None, each: int) -> int:
+    """How many children of ``each`` bytes may run at once on a machine of ``memory`` bytes:
+    at most half of it (a run may take the other half), one where that is too little or not
+    known, and never more than ``MOST_CHILDREN``."""
+    if memory is None:
+        return 1
+    return min(MOST_CHILDREN, max(1, int(memory / _MEMORY_SHARE) // (2 * each)))
+
+
+def allow_children(most: int | None = None) -> None:
+    """Lets children start again after ``end_children``, at most ``most`` at once (``None``:
+    as many as before): for a service that starts serving."""
+    with _turn:
         _ended.clear()
+        if most is not None:
+            _allowed.most = most
+        _turn.notify_all()
 
 
 def end_children(wait_s: float) -> bool:
@@ -187,12 +242,15 @@ def end_children(wait_s: float) -> bool:
     raises ``ChildrenEnded``) until ``allow_children``; returns once their readers have
     let go of them, at most ``wait_s`` later: whether all have. For the service's stop (#638):
     a child in a session of its own outlives its parent wherever there is no parent-death
-    signal. Each reader gets ``ChildrenEnded``."""
+    signal. Each reader gets ``ChildrenEnded``, those that wait for a turn at once."""
     deadline = time.monotonic() + wait_s
-    with _starting:
+    with _turn:
         _ended.set()
+        _line.clear()
+        _own_line.clear()
+        _turn.notify_all()
     while True:  # bound: deadline, wait_s
-        with _starting:
+        with _turn:
             left = list(_running)
         for child in left:
             if child.returncode is None:
@@ -213,15 +271,76 @@ def _write(stream: IO[bytes], data: bytes) -> None:
         stream.close()
 
 
+def _take_turn(line: deque[object], free: Callable[[], bool]) -> None:
+    """Returns once the caller is first in ``line`` and a turn is ``free``, with ``_turn``
+    held by the caller throughout, so the turn is the caller's until it lets go;
+    ``ChildFailed("busy")`` when too many wait or the turn does not come, ``ChildrenEnded``
+    when the service stops."""
+    if _ended.is_set():
+        raise ChildrenEnded
+    waits = bool(line) or not free()
+    if waits and len(_line) + len(_own_line) >= MOST_WAITING:
+        raise ChildFailed("busy", f"{MOST_WAITING} reads wait already")
+    place = object()
+    line.append(place)
+
+    def settled() -> bool:
+        return place not in line or (line[0] is place and free())
+
+    try:
+        came = _turn.wait_for(settled, TURN_WAIT_S)
+        if place not in line:
+            raise ChildrenEnded
+        if not came:
+            raise ChildFailed("busy", f"no turn within {TURN_WAIT_S:g} s")
+    finally:
+        with contextlib.suppress(ValueError):
+            line.remove(place)
+        _turn.notify_all()  # the next is first now, and another turn may be free
+
+
+@contextlib.contextmanager
+def own_turn() -> Iterator[None]:
+    """The one turn of the reads this process makes itself, held for the block: they share the
+    interpreter's lock, so side by side they would take more memory and end no sooner. Waits,
+    ``ChildFailed("busy")`` and ``ChildrenEnded`` as for a child's turn; a stop does not end
+    the read itself. The block runs no child and waits for no lock."""
+    reading = object()
+    with _turn:
+        _take_turn(_own_line, lambda: not _reading)
+        _reading.add(reading)
+    try:
+        yield
+    finally:
+        with _turn:
+            _reading.discard(reading)
+            _turn.notify_all()
+
+
+def _let_go(child: subprocess.Popen[bytes]) -> None:
+    """Gives the child's turn to the next, once the child has ended: one whose reader failed
+    (no thread could start) is ended here."""
+    if child.poll() is None:
+        _end(child)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            child.wait(timeout=_DRAIN_S)  # ends: SIGKILL cannot be caught
+        for stream in (child.stdin, child.stdout, child.stderr):
+            with contextlib.suppress(OSError):
+                if stream is not None:
+                    stream.close()
+    with _turn:
+        _running.discard(child)
+        _turn.notify_all()
+
+
 def run_child(module: str, arguments: Sequence[str], data: bytes, limits: ChildLimits) -> bytes:
     """The answer of ``python -I -m module *arguments *limits`` given ``data`` on standard
-    input, within ``limits``; ``ChildFailed`` for anything else, and ``ChildrenEnded`` when
-    the service's stop ended the child or let none start."""
+    input, within ``limits``, once its turn comes; ``ChildFailed`` for anything else, and
+    ``ChildrenEnded`` when the service's stop ended the child or let none start."""
     command = [sys.executable, "-I", "-m", module, *arguments, *limits.arguments()]
     try:
-        with _starting:
-            if _ended.is_set():
-                raise ChildrenEnded
+        with _turn:
+            _take_turn(_line, lambda: len(_running) < _allowed.most)
             child = subprocess.Popen(
                 command,
                 stdin=subprocess.PIPE,
@@ -240,8 +359,7 @@ def run_child(module: str, arguments: Sequence[str], data: bytes, limits: ChildL
             raise ChildrenEnded from None
         raise
     finally:
-        with _starting:
-            _running.discard(child)
+        _let_go(child)
 
 
 def _answer(child: subprocess.Popen[bytes], data: bytes, limits: ChildLimits) -> bytes:

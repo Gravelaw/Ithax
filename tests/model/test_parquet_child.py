@@ -18,19 +18,13 @@ import numpy
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from hypothesis import HealthCheck, given, settings
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from ithax.model import data_child, data_files
 from ithax.model.data_files import Table, UnreadableData, read_bounded, read_table
 from ithax.strict_json import json_text
-
-
-def parquet(table: pa.Table, **options: object) -> bytes:
-    out = io.BytesIO()
-    pq.write_table(table, out, **options)
-    return out.getvalue()
-
+from properties.hostile_files import aborting, parquet, understating
 
 #: What a file whose reader failed is told: memory cannot be ruled out (reviews of PR #676).
 FAILED = (
@@ -44,46 +38,6 @@ def read_parquet_bounded(raw: bytes, **options: Any) -> Table:
 
 def child_table(answer: bytes) -> Table:
     return data_files._child_table(answer, "parquet")
-
-
-def aborting() -> bytes:
-    """A 725-byte file whose damaged footer aborts pyarrow's C++ (SIGABRT, not an exception)."""
-    raw = bytearray(
-        parquet(
-            pa.table({"s": ["a", "bb", "a", None, "ccc"] * 3, "n": [1.5, 2, 3, None, 4] * 3}),
-            compression="none",
-            data_page_version="1.0",
-        )
-    )
-    raw[220] = 0
-    return bytes(raw)
-
-
-def varint(value: int) -> bytes:
-    out = bytearray()
-    while True:  # bound: seven bits a turn, so at most ten turns for a 64-bit value.
-        byte, value = value & 0x7F, value >> 7
-        out.append(byte | (0x80 if value else 0))
-        if not value:
-            return bytes(out)
-
-
-def understating(raw: bytes) -> bytes:
-    """``raw`` with every column chunk's ``total_uncompressed_size`` in its footer rewritten
-    as the smallest value of the same encoded length, as a hostile writer could."""
-    metadata = pq.ParquetFile(io.BytesIO(raw)).metadata
-    length = int.from_bytes(raw[-8:-4], "little")
-    start = len(raw) - 8 - length
-    footer = bytearray(raw[start:-8])
-    for group in range(metadata.num_row_groups):
-        for index in range(metadata.num_columns):
-            size = metadata.row_group(group).column(index).total_uncompressed_size
-            encoded = varint(size * 2)  # zigzag of a positive i64
-            smallest = b"\x80" * (len(encoded) - 1) + b"\x01"
-            at = footer.find(encoded)
-            assert at >= 0
-            footer[at : at + len(encoded)] = smallest
-    return raw[:start] + bytes(footer) + raw[-8:]
 
 
 def test_a_footer_that_aborts_pyarrow_is_e189_and_the_service_goes_on() -> None:
@@ -227,32 +181,6 @@ def test_the_child_answers_running_out_of_memory_as_e189(
     with pytest.raises(UnreadableData) as caught:
         child_table(run_child(b"PAR1"))
     assert "more memory" in caught.value.message
-
-
-@settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.too_slow])
-@given(st.lists(st.tuples(st.integers(0, 10_000), st.integers(0, 255)), min_size=1, max_size=4))
-def test_any_bytes_changed_in_a_valid_file_read_as_a_table_or_e189(
-    changes: list[tuple[int, int]],
-) -> None:
-    # Each read is a fresh child process: an abort or a runaway decode ends only it.
-    raw = bytearray(
-        parquet(
-            pa.table(
-                {
-                    "s": pa.array(["a", "bb", None, "ccc"] * 4),
-                    "n": pa.array([1.5, None, 3.0, 4.0] * 4),
-                    "d": pa.array(["x", "y", "x", "x"] * 4).dictionary_encode(),
-                }
-            ),
-            compression="none",
-        )
-    )
-    for at, value in changes:
-        raw[at % len(raw)] = value
-    try:
-        read_table(bytes(raw), "parquet")
-    except UnreadableData as unreadable:
-        assert unreadable.message and unreadable.hint
 
 
 def out_of_memory(*_args: object, **_kwargs: object) -> object:

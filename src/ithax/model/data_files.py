@@ -9,7 +9,8 @@ the first row names the columns, each later row is a record, and each column has
 records as a preview. Every problem with the content raises ``UnreadableData`` (spec 1
 E189) with a message and a hint; an exception from the CSV reader or from openpyxl never
 leaves this module, and its text is never shown (guide "Conventions", Errors). A workbook
-and a Parquet file are read in a child process (``read_bounded``; #561), a CSV in this one.
+and a Parquet file are read in a child process (``read_bounded``; #561), a CSV in this one,
+one at a time (``own_turn``; #655).
 
 The rules, in brief (spec 3 has them in full):
 
@@ -59,7 +60,7 @@ import numpy
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from ithax.model.bounded_child import ChildFailed, ChildLimits, run_child
+from ithax.model.bounded_child import ChildFailed, ChildLimits, own_turn, run_child
 from ithax.strict_json import is_number, is_unicode, is_whole, json_text, read_json, real_in
 
 if TYPE_CHECKING:
@@ -171,6 +172,11 @@ class StoppedReader(UnreadableData):
     stopped at its time or memory limit, ended by a signal, or did not answer as agreed."""
 
 
+class BusyReader(UnreadableData):
+    """The file was not read: as many files as may be read at once are, and its turn did not
+    come (#655)."""
+
+
 @dataclass(frozen=True)
 class ColumnValues:
     """One column of a file read: its name, its type and its numbers in row order (empty
@@ -266,7 +272,8 @@ def read_table(
     programming error: the service checks a request's choice first). A CSV's text is
     decoded as ``decode_text`` says and split at ``delimiter``, or at the one
     ``csv.Sniffer`` finds among the four. A workbook is read from the worksheet named
-    ``sheet``, or its first; ``UnknownSheet`` when it has no worksheet of that name."""
+    ``sheet``, or its first; ``UnknownSheet`` when it has no worksheet of that name. The read
+    may wait for its turn, so never in a hold (#655): ``BusyReader`` when it does not come."""
     if format not in FORMATS:
         raise ValueError(f"no reader for the format {format!r}")
     if sheet is not None and format != "xlsx":
@@ -281,7 +288,11 @@ def read_table(
             "Import a smaller file, such as only the rows and columns the model needs.",
         )
     if format == "csv":
-        return _read_csv(raw, encoding, delimiter)
+        try:
+            with own_turn():
+                return _read_csv(raw, encoding, delimiter)
+        except ChildFailed as failed:  # its turn did not come
+            raise _busy(format, failed) from None
     return read_bounded(raw, format, sheet)
 
 
@@ -356,6 +367,8 @@ def read_bounded(
     try:
         answer = run_child("ithax.model.data_child", [], request, limits)
     except ChildFailed as failed:
+        if failed.reason == "busy":
+            raise _busy(format, failed) from None
         _log.info("The %s reader gave no answer (%s): %s", format, failed.reason, failed.details)
         if failed.reason == "time":
             raise StoppedReader(
@@ -364,6 +377,15 @@ def read_bounded(
             ) from None
         raise _stopped(format) from None
     return _child_table(answer, format)
+
+
+def _busy(format: str, failed: ChildFailed) -> BusyReader:
+    """The refusal of a file whose turn did not come: nothing was read (#655)."""
+    _log.info("A %s file was not read (busy): %s", format, failed.details)
+    return BusyReader(
+        "The file was not read: Ithax is still reading other files.",
+        "Try again when they are done.",
+    )
 
 
 def _failed(format: str) -> FailedReader:
@@ -784,7 +806,8 @@ def _unpacked_size(raw: bytes) -> int:
     try:
         with zipfile.ZipFile(io.BytesIO(raw)) as archive:
             return sum(info.file_size for info in archive.infolist())
-    except (zipfile.BadZipFile, OSError, ValueError, EOFError):
+    except Exception as error:  # a damaged list, or a version zipfile does not know (#567)
+        _reader_first(error)
         raise _unopenable() from None
 
 
@@ -1109,8 +1132,12 @@ class _DecodeBudget:
 
     def values(self, batch: pa.RecordBatch, names: Sequence[str]) -> list[list[object]]:
         """The batch's columns as Python values, once their size as cells is counted."""
-        for column in batch.columns:
-            self.used += _cell_bytes(column)
+        try:
+            self.used += sum(map(_cell_bytes, batch.columns))
+        except Exception as error:  # a record that names a value its dictionary lacks (#567)
+            _reader_first(error)
+            _log.info("A Parquet file could not be counted.", exc_info=True)
+            raise _failed("parquet") from None
         if self.used > self.cap:
             raise _too_large()
         made: list[list[object]] = []
