@@ -1989,3 +1989,78 @@ def test_the_process_and_log_checks_find_each_form() -> None:
     assert signal_zero_calls("os.kill(pid, 0)\nos.killpg(group, 0)\nos.kill(0, 9)\n") == [1, 2]
     assert run_log_names('(folder / "log.txt").open("a")\nLOG = "log.txt"\n') == [1, 2]
     assert run_log_names('hint = "The details are in log.txt."\n') == []
+
+
+# A model file with a key written twice is refused by every reader (#570; review of PR #688:
+# a third reader kept the last value). So a module that names the model file says at each
+# strict_json read whether it takes such a key, and reads the model file by no shorter form.
+MODEL_FILE_NAMES = {"MODEL_FILE", "_MODEL_FILE", "read_model_file", "model_file", "chain_file"}
+
+
+def _names(node: ast.AST) -> set[str]:
+    """The names, attributes and parameters in ``node``, and a ``"model.json"`` in it as
+    ``MODEL_FILE``."""
+    found = set()
+    for item in ast.walk(node):
+        if isinstance(item, ast.Name):
+            found.add(item.id)
+        elif isinstance(item, ast.Attribute):
+            found.add(item.attr)
+        elif isinstance(item, ast.arg):
+            found.add(item.arg)
+        elif isinstance(item, ast.Constant) and item.value == "model.json":
+            found.add("MODEL_FILE")
+    return found
+
+
+def undeclared_model_reads(source: str) -> list[int]:
+    """The lines of ``source``, when it names the model file, that call ``read_json`` or
+    ``parse_json`` without ``unique_keys``, that give a model file ``unique_keys=False``, or
+    that read one with ``read_json_file`` or ``read_json_object_file``, which keep the last
+    value."""
+    tree = ast.parse(source)
+    if not _names(tree) & MODEL_FILE_NAMES:
+        return []
+    lines = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        called = _called(node)
+        of_model = bool(set().union(*map(_names, node.args)) & MODEL_FILE_NAMES)
+        if called in {"read_json", "parse_json"}:
+            given = [item.value for item in node.keywords if item.arg == "unique_keys"]
+            refuses = [isinstance(value, ast.Constant) and value.value is True for value in given]
+            if not given or (of_model and not all(refuses)):
+                lines.append(node.lineno)
+        elif called in {"read_json_file", "read_json_object_file"} and of_model:
+            lines.append(node.lineno)
+    return sorted(lines)
+
+
+def test_every_reader_of_a_model_file_refuses_a_key_written_twice() -> None:
+    found = {
+        f"{path.relative_to(SRC).as_posix()}:{line}"
+        for path in sorted(SRC.rglob("*.py"))
+        if path not in HELPERS
+        for line in undeclared_model_reads(path.read_text(encoding="utf-8"))
+    }
+    assert not found, f"give unique_keys (True for a model file): {sorted(found)}"
+
+
+def test_undeclared_model_reads_finds_each_form() -> None:
+    for call in (
+        "read_json(read_model_file(path))",
+        "strict_json.read_json(raw)",
+        "parse_json(text)",
+        "read_json(model_file, unique_keys=False)",
+        "read_json_file(folder / MODEL_FILE)",
+        'read_json_object_file(folder / "model.json")',
+    ):
+        assert undeclared_model_reads(f"MODEL_FILE = 1\n{call}\n") == [2], call
+    for call in (
+        "read_json(read_model_file(path), unique_keys=True)",
+        "read_json(raw, unique_keys=False)",
+        "read_json_file(folder / SUMMARY_FILE)",
+    ):
+        assert undeclared_model_reads(f"MODEL_FILE = 1\n{call}\n") == [], call
+    assert undeclared_model_reads("read_json(raw)\n") == []

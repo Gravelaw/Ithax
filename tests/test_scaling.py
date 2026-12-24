@@ -374,8 +374,6 @@ REFUSED = {
 }
 #: The cases known to fail, with what each waits for; strict, so that its fix takes it out.
 WAITING = {
-    ("model text", "repeated keys"): "load_text looks each repeated key up in a list of them all; "
-    "#688 replaces that reader",
     ("edits", "add"): "add_component walks every component for its id, so n of them take n²/2 "
     "looks (33 s for 32,000 edits); to be fixed in a PR of its own (#566)",
 }

@@ -15,7 +15,6 @@ import numpy as np
 import pytest
 
 from ithax.engines.adapter import Progress
-from ithax.engines.agent import adapter as agent_adapter
 from ithax.engines.agent import wellmixed
 from ithax.engines.agent.adapter import MesaAdapter
 from ithax.engines.agent.wellmixed import (
@@ -520,7 +519,7 @@ class Kept(WellMixed):
 
 @pytest.fixture
 def kept(monkeypatch: pytest.MonkeyPatch) -> list[weakref.ref[WellMixed]]:
-    monkeypatch.setattr(agent_adapter, "WellMixed", Kept)
+    monkeypatch.setattr(wellmixed, "WellMixed", Kept)
     monkeypatch.setattr(Kept, "built", [])
     return Kept.built
 
@@ -544,7 +543,7 @@ def test_an_error_in_a_run_leaves_the_collector_unfrozen(
         gc.freeze()  # as the gate does at its first clock reading
         raise RuntimeError("a failure in a step")
 
-    monkeypatch.setattr(agent_adapter, "recorded", broken)
+    monkeypatch.setattr(wellmixed, "recorded", broken)
     with pytest.raises(RuntimeError, match="a failure in a step"):
         run(tmp_path, loaded())
     assert_not_frozen()

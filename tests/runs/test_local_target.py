@@ -574,6 +574,21 @@ def assert_e190(run: LocalRun, detail: str) -> None:
     assert not (run.folder / "summary.json").exists()
 
 
+def test_an_installed_engine_that_does_not_import_fails_its_run_with_e190(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#658: discovery no longer finds it, so the run says so and the service goes on."""
+    broken = tmp_path / "broken"
+    broken.mkdir()
+    (broken / "simpy.py").write_text("raise ImportError('a broken SimPy')\n", encoding="utf-8")
+    monkeypatch.syspath_prepend(broken)  # a spawned worker takes over this path
+    run = target(tmp_path).create(file_bytes(coffee_shop()), "base")
+    assert run.execute() == "failed"
+    error = error_of(run)
+    assert error["code"] == "E190" and "'simpy'" in error["message"]
+    assert "a broken SimPy" in log_text(run)
+
+
 def test_an_adapter_error_in_run_is_e190_with_the_traceback_in_the_log(tmp_path: Path) -> None:
     run = target(tmp_path, FailingAdapter()).create(file_bytes(coffee_shop()), "base")
     assert run.execute() == "failed"

@@ -32,7 +32,7 @@ A slack is ``rhs`` minus the left-hand side for ``<=``, the left-hand side minus
 for ``>=``, and minus the gap between them for ``==``; a constraint is tight when the
 slack is within ``TIGHT_TOLERANCE`` of zero.
 
-Values are cleaned of solver noise (#76; ``docs/research/m13-solver-values.md``): an
+Values are cleaned of solver noise (``values.py``; #76; ``docs/research/m13-solver-values.md``): an
 ``integer`` or ``binary`` variable is reported rounded to its whole number (HiGHS keeps it
 within its integrality tolerance of one), and every other number, a continuous value, the
 objective, a slack or a dual, within ``NOISE_ULPS`` units in the last place of a whole
@@ -60,6 +60,7 @@ import pyomo.environ as pyo
 from pyomo.contrib.solver.common.factory import SolverFactory
 from pyomo.contrib.solver.common.results import Results, TerminationCondition
 
+from ithax.engines.optimize.values import NOISE_ULPS, TIGHT_TOLERANCE, clean, is_tight
 from ithax.model.exact import reported
 from ithax.model.model import LinearConstraint, LinearProgram, SolverSettings
 
@@ -79,17 +80,6 @@ __all__ = [
     "solve",
     "solver_version",
 ]
-
-#: Spec 2 "Mathematical optimization in the model file": a constraint is tight when its
-#: slack is at most this far from 0; at least as loose as HiGHS's default primal
-#: (1e-7) and MIP (1e-6) feasibility tolerances (rule-5 reading, owner to confirm).
-TIGHT_TOLERANCE = 1e-6
-
-#: How many units in the last place (ulps) from a whole number a number is taken as
-#: floating-point noise (#76): HiGHS's arithmetic leaves the product mix 1 or 2 ulps off.
-#: 64 ulps is about 1.4e-14 of a value, so a fraction a model means is kept, however large
-#: the value (review of PR #164: 1,000,000,000.25 is not 1,000,000,000).
-NOISE_ULPS = 64
 
 #: The ``summary.json`` statuses of spec 2 (``feasible`` from #347).
 Status = Literal["optimal", "feasible", "infeasible", "unbounded"]
@@ -152,26 +142,10 @@ class Outcome:
     gap: float | None = None
 
 
-def clean(value: float, scale: float = 0.0) -> float:
-    """``value`` without floating-point noise: the nearest whole number when within
-    ``NOISE_ULPS`` ulps of it, an ulp taken at ``max(1, |value|, |scale|)``, where
-    ``scale`` is the size of the numbers ``value`` was computed from (a slack of 5.7e-14
-    is 1 ulp of its constraint's 400); otherwise ``value``. Never -0.0."""
-    whole = round(value)
-    if abs(value - whole) <= NOISE_ULPS * math.ulp(max(1.0, abs(value), abs(scale))):
-        return float(whole)  # float(0) is 0.0, so a -0.0 becomes 0.0
-    return value
-
-
 def _size(coefficients: Mapping[str, Any], values: Mapping[str, float], *more: float) -> float:
     """The largest magnitude among ``more`` and the terms coefficient x value."""
     terms = [abs(float(c) * values[name]) for name, c in coefficients.items()]
     return max([0.0, *(abs(x) for x in more), *terms])
-
-
-def is_tight(slack: float) -> bool:
-    """Whether a constraint with ``slack`` is tight: ``|slack| <= TIGHT_TOLERANCE``."""
-    return abs(slack) <= TIGHT_TOLERANCE
 
 
 def solver_version() -> str:

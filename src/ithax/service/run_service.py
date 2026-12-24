@@ -208,7 +208,7 @@ def _chain(value: object) -> dict[str, Any] | None:
 def _is_chain(model_file: bytes) -> bool:
     """Whether the project's model file is a chain file (``domain: "chain"``)."""
     try:
-        document = read_json(model_file)
+        document = read_json(model_file, unique_keys=True)
     except ValueError:
         return False  # ``create`` refuses it and says why
     return isinstance(document, dict) and document.get("domain") == "chain"
@@ -707,7 +707,7 @@ class RunService:
             "findings cannot be made."
         )
         try:
-            document = read_json(read_model_file(folder / MODEL_FILE))
+            document = read_json(read_model_file(folder / MODEL_FILE), unique_keys=True)
         except (OSError, ValueError):  # over the size limit, or the strict reader's refusal
             raise unreadable from None
         seed = manifest.get("seed")
