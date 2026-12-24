@@ -139,10 +139,14 @@ def culprit(model: Mapping[str, Any], edits: Sequence[Any], types: Any) -> int:
     return passing + 1
 
 
+def operations(of: type) -> set[str]:
+    """What the class offers, without the changed copies the weekly mutation run adds to it."""
+    return {name for name in vars(of) if not name.startswith("_") and "__mutmut_" not in name}
+
+
 def test_the_oracle_walks_for_every_operation() -> None:
     """An operation added to ``Batch`` and not here would be compared with itself."""
-    operations = {name for name in vars(Batch) if not name.startswith("_")}
-    assert operations == {name for name in vars(Walks) if not name.startswith("_")}
+    assert operations(Batch) == operations(Walks)
 
 
 # --- models and edits over a few names, so that they meet ----------------------------------
