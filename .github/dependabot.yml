@@ -23,6 +23,11 @@ updates:
     directories: [/ui, /desktop]
     patterns: ["*"]
     multi-ecosystem-group: dependencies
+    ignore:
+      # The types follow the Node that CI and the interface's `engines` use, 22, and move with it
+      # (docs/decisions/2026-12-24-node-types-follow-node.md).
+      - dependency-name: "@types/node"
+        versions: [">=23"]
   - package-ecosystem: cargo
     directory: /desktop/src-tauri
     patterns: ["*"]
