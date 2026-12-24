@@ -163,12 +163,12 @@ def _experiment_issue(error: ExperimentChoiceError, experiment_id: str | None) -
 
 def _refused(issues: tuple[Issue, ...]) -> ServiceError:
     errors = [issue for issue in issues if issue.severity == "error"]
-    if len(errors) == 1:
+    count = sum(issue.errors for issue in errors)  # the last one may stand for several (#702)
+    if count == 1:
         message = errors[0].message
     else:
-        message = (
-            f"The model has {len(errors)} errors, so it cannot run; each is listed in 'issues'."
-        )
+        listed = "each is" if count == len(errors) else "not all are"
+        message = f"The model has {count} errors, so it cannot run; {listed} listed in 'issues'."
     return ServiceError(422, errors[0].code, message, issues)
 
 
@@ -721,12 +721,7 @@ class RunService:
         )
         if built.model is None:
             raise unreadable
-        problems = [
-            issue
-            for issue in meaning_pass(built.model)
-            if issue.severity == "error" and issue.code != "E162"
-        ]
-        if problems:
+        if any(issue.severity == "error" for issue in meaning_pass(built.model, None)):
             raise unreadable
         return built.model
 

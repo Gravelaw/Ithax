@@ -224,6 +224,34 @@ def test_the_limit_of_one_load_is_not_the_next_ones(monkeypatch: pytest.MonkeyPa
     assert Issue("E100", None, "/a", "m" * 50, "h").message == "m" * 50
 
 
+RATE = {"period": "8 h", "pieces": [{"start": "-2 h", "end": "1 h", "rate": "1 1/h"}] * 2}
+
+
+@pytest.mark.parametrize(
+    "component",
+    [
+        block("store", "b", initial=0, reorder_point=-1, order_up_to=-2, lead_time=MINUTE),
+        block(
+            "schedule", "b", target="c", shifts=[{"start": "-2 h", "end": "1 h", "capacity": 1}] * 2
+        ),
+        block("source", "b", arrival_rate=RATE),
+    ],
+    ids=["store", "schedule", "source"],
+)
+def test_the_count_is_the_same_whichever_issues_are_listed(
+    monkeypatch: pytest.MonkeyPatch, component: Document
+) -> None:
+    """Review of PR #723: a check that skips a value with an issue knew it by the issue's path,
+    which one that is left out does not have, so the value was counted twice."""
+    every = load_document(process(component)).issues
+    assert any(issue.code == "E123" for issue in every)
+    for kept in range(len(every)):
+        small_limit(monkeypatch, text_of(every[:kept]))
+        found = load_document(process(component)).issues
+        assert found[:-1] == every[:kept]
+        assert sum(issue.errors for issue in found) == sum(issue.errors for issue in every)
+
+
 def test_an_issue_moved_to_its_place_in_the_file_is_not_counted_twice(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

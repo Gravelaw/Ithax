@@ -93,6 +93,11 @@ class Issue:
     #: Made after ``issue_limit`` was reached: only ``code`` and ``severity`` are kept, for the
     #: count. The end of ``issue_limit`` takes such issues out, so no answer shows one.
     left_out: bool = field(init=False, repr=False, compare=False)
+    #: How many errors this issue stands for: more than one only for the last, which counts.
+    errors: int = field(init=False, repr=False, compare=False)
+    #: The segments ``at`` was given, kept for an issue that is left out too: a check that skips
+    #: what already has an issue compares these, never the ``path``, which is then gone.
+    place: tuple[str | int, ...] = field(init=False, repr=False, compare=False, default=())
 
     def __post_init__(self) -> None:
         if _CODE.fullmatch(self.code) is None:
@@ -103,6 +108,7 @@ class Issue:
             raise ValueError("an issue needs a message and hint")
         severity: Severity = "error" if self.code.startswith("E") else "warning"
         object.__setattr__(self, "severity", severity)
+        object.__setattr__(self, "errors", int(severity == "error"))
         limit = _LIMIT.get()
         object.__setattr__(self, "left_out", False)
         if limit is not None and not limit.takes(self):
@@ -133,7 +139,9 @@ class Issue:
         long as the file, is not made."""
         limit = _LIMIT.get()
         path = "" if limit is not None and limit.reached else pointer(*segments)
-        return cls(code, component, path, message, hint)
+        issue = cls(code, component, path, message, hint)
+        object.__setattr__(issue, "place", tuple(segments))
+        return issue
 
     def moved(self, path: str) -> Issue:
         """This issue at ``path``: the same issue, so it is not counted a second time."""
@@ -141,6 +149,7 @@ class Issue:
             return self
         there = copy.copy(self)
         object.__setattr__(there, "path", path)
+        object.__setattr__(there, "place", ())
         return there
 
     @classmethod
@@ -260,7 +269,9 @@ def _rest(left_out: Sequence[Issue], *, listed: bool) -> Issue:
         hint = "Shorten the longest names in the file, then check the model again."
     token = _LIMIT.set(None)  # this one is always shown
     try:
-        return Issue(code, None, "", message, hint)
+        rest = Issue(code, None, "", message, hint)
+        object.__setattr__(rest, "errors", errors)
+        return rest
     finally:
         _LIMIT.reset(token)
 
