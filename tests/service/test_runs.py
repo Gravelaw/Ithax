@@ -1049,6 +1049,19 @@ def test_a_run_model_the_findings_cannot_read_is_404_not_500(
     assert "model.json" in response.json()["error"]["message"]
 
 
+def test_a_run_model_with_a_key_written_twice_is_404(client: TestClient, done_run: str) -> None:
+    """Review of PR #688: the findings were made from the last value of each key."""
+    pid = get_run(client, done_run)["project_id"]
+    model_file = run_folder(client, pid, done_run) / "model.json"
+    text = model_file.read_text("utf-8")
+    assert client.get(f"/v1/runs/{done_run}/summary").status_code == 200
+    model_file.write_text(text.replace("{", '{"parameters": {}, "components": [],', 1), "utf-8")
+    response = client.get(f"/v1/runs/{done_run}/summary")
+    assert response.status_code == 404, response.text
+    assert_error(response.json(), "E185")
+    assert "model.json" in response.json()["error"]["message"]
+
+
 def test_a_run_model_with_a_meaning_error_is_404_not_500(client: TestClient, done_run: str) -> None:
     pid = get_run(client, done_run)["project_id"]
     model = shop()

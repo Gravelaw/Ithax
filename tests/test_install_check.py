@@ -12,7 +12,7 @@ import pytest
 import ithax
 from engine_names import ENGINE_NAMES
 from ithax.engines.registry import load_adapters
-from ithax.install_check import PHASE_1_ENGINES, check, main
+from ithax.install_check import ENGINE_MODULES, PHASE_1_ENGINES, check, main
 from template_names import TEMPLATE_IDS
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,6 +42,22 @@ def test_a_missing_engine_is_a_problem(ui_dir: Path) -> None:
     adapters = {name: adapter for name, adapter in load_adapters().items() if name != "highs"}
     report = check(ui_dir, TEMPLATES, adapters)
     assert report.problems == ["The engine 'highs' is not installed or does not load."]
+
+
+@pytest.mark.parametrize("engine", sorted(ENGINE_MODULES))
+def test_an_engine_that_does_not_import_is_a_problem(
+    ui_dir: Path, monkeypatch: pytest.MonkeyPatch, engine: str
+) -> None:
+    """#658: an adapter loads without its engine, so the check imports the engine itself."""
+    monkeypatch.setitem(sys.modules, ENGINE_MODULES[engine][0], None)
+    report = check(ui_dir, TEMPLATES)
+    missing = "not installed or does" if engine in PHASE_1_ENGINES else "installed but does"
+    assert f"The engine '{engine}' is {missing} not load." in report.problems
+    assert report.engines == [name for name in ENGINE_NAMES if name != engine]
+
+
+def test_every_engine_but_scip_is_imported_by_the_check() -> None:
+    assert sorted([*ENGINE_MODULES, "scip"]) == ENGINE_NAMES
 
 
 def test_a_missing_interface_is_a_problem(tmp_path: Path) -> None:

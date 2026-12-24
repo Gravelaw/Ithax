@@ -154,6 +154,52 @@ def test_a_model_json_that_is_not_json_is_400_with_e186(client: TestClient) -> N
     assert_error(response.json(), "E186")
 
 
+def test_a_stored_model_with_a_key_written_twice_is_e186_and_is_not_edited(
+    client: TestClient,
+) -> None:
+    """#570: the store kept the last value, so an edit saved the model without the first."""
+    pid = new_project(client)
+    path = folder(client, pid) / MODEL_FILE
+    text = json.dumps(shop())
+    written = text.replace('"meta": {', '"meta": {"name": "First", ', 1)
+    assert written != text
+    path.write_text(written, encoding="utf-8")
+    for response in (
+        client.get(f"/v1/projects/{pid}/model"),
+        edit(client, pid, {"edit": "set_label", "id": "a", "label": None}),
+    ):
+        assert response.status_code == 400
+        assert_error(response.json(), "E186")
+        found = [(issue["code"], issue["path"]) for issue in response.json()["issues"]]
+        assert found == [("E100", "/meta/name")]
+    assert path.read_text("utf-8") == written
+    checked = client.post(f"/v1/projects/{pid}/validate").json()
+    assert [(issue["code"], issue["path"]) for issue in checked["issues"]] == [
+        ("E100", "/meta/name")
+    ]
+    assert put(client, pid, shop()).status_code == 200
+
+
+def test_a_stored_model_of_repeated_keys_gives_a_bounded_answer_on_every_route(
+    client: TestClient,
+) -> None:
+    """Review of PR #688: each path held the long key above it, so 237 KB gave 381 MiB."""
+    pid = new_project(client)
+    keys = ",".join(f'"a{n}":0,"a{n}":0' for n in range(1000))
+    text = f'{{"{"K" * 100_000}":{{{keys}}}}}'
+    (folder(client, pid) / MODEL_FILE).write_text(text, encoding="utf-8")
+    for response, status in (
+        (client.get(f"/v1/projects/{pid}/model"), 400),
+        (edit(client, pid, {"edit": "set_label", "id": "a", "label": None}), 400),
+        (client.post(f"/v1/projects/{pid}/runs", json={}), 400),
+        (client.post(f"/v1/projects/{pid}/validate"), 200),
+        (client.put(f"/v1/projects/{pid}/model?base_revision=0", content=text), 400),
+    ):
+        assert response.status_code == status, response.text[:500]
+        assert len(response.content) < len(text)
+        assert "1000 keys are written more than once" in response.json()["issues"][0]["message"]
+
+
 def test_a_missing_model_json_is_400_with_e186(client: TestClient) -> None:
     pid = new_project(client)
     (folder(client, pid) / MODEL_FILE).unlink()

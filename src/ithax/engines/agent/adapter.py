@@ -31,14 +31,6 @@ from typing import Any
 import pyarrow.parquet as pq
 
 from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results, Table
-from ithax.engines.agent.wellmixed import (
-    Cancelled,
-    Population,
-    Transition,
-    WellMixed,
-    discard,
-    recorded,
-)
 from ithax.engines.stepped import (
     REPLICATIONS_SCHEMA,
     TIMESERIES_SCHEMA,
@@ -188,14 +180,19 @@ def _replication(
     replication: int,
     cancel: CancelToken,
 ) -> dict[tuple[str, str], list[float]] | None:
+    # Mesa is imported where it runs, not with the adapter at every service start (#658).
+    from ithax.engines.agent import wellmixed
+
     try:
-        model = WellMixed(
+        model = wellmixed.WellMixed(
             [
-                Population(item["id"], item["count"], tuple(item["states"]), item["initial"])
+                wellmixed.Population(
+                    item["id"], item["count"], tuple(item["states"]), item["initial"]
+                )
                 for item in scenario["populations"]
             ],
             [
-                Transition(
+                wellmixed.Transition(
                     item["population"],
                     item["from"],
                     item["to"],
@@ -208,15 +205,15 @@ def _replication(
             agent_generator(engine_input["seed"], replication),
             cancel.is_set,
         )
-    except Cancelled:
+    except wellmixed.Cancelled:
         return None
     try:
-        found = recorded(model, engine_input["record_every"], engine_input["steps"])
+        found = wellmixed.recorded(model, engine_input["record_every"], engine_input["steps"])
     finally:
         released = model.release()  # the agents freed a chunk at a time, under the gate
         del model
         if released:
-            discard()  # the emptied model, before the next build freezes what is alive
+            wellmixed.discard()  # the emptied model, before the next build freezes what is alive
     return found if released else None
 
 

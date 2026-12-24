@@ -28,7 +28,7 @@ from typing import Any
 
 from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results
 from ithax.engines.features import unsupported
-from ithax.engines.optimize.solver import clean, is_tight
+from ithax.engines.optimize.values import clean, is_tight
 from ithax.files import atomic_write
 from ithax.model.issues import Issue
 from ithax.model.model import Expression, JsonValue, LinearProgram, Model
