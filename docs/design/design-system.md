@@ -58,21 +58,22 @@ The block categories group spec 2's block reference by role: what moves items (f
 - **Every chart has a data table** beside it with the same numbers ("Show as table").
 - **The charts per screen** are listed in `docs/research/spec-3-results-visualization.md` "Decision": the Data histogram with the fitted curve, live key-number trends on the Run monitor, the search's best-so-far chart (one dot per candidate, filled when feasible, hollow when not), one dot per replication with the mean and its interval on Results, and the sortable table of all search candidates. Uncertainty is shown in plain words: "likely range of the average", not "95% confidence interval" (the term appears in the hover explanation). Built at M9 (AKS-138), each with "Show as table": on Results, the bars of every server's busy share and wait per scenario with their likely ranges, the average of the repeat runs over time of one `timeseries` metric, a search's trials (filled when within the limits, hollow when not) with a dashed line at the best found, and an optimization's decisions; the live trends and the search's live best-so-far wait for engines that report while they run (`metrics` and candidate events), and the step line for the objective's sense, which `summary.json` does not hold (`docs/DECISIONS.md`, AKS-138).
 
-### Chart theme (v3)
+### Chart theme
 
-One theme function gives every chart its frame, so no chart sets its own.
+One theme function (`chartTheme` in `ui/src/charts/theme.ts`) gives every chart its frame and marks, so no chart sets its own; `theme.test.ts` fails on a colour, size or duration set elsewhere (#713).
 
 | Part | Look |
 | --- | --- |
-| Grid and axis | `hairline`, on the value axis only, about four lines. No axis line. Units on the ticks, no rotated title |
+| Grid and axis | `hairline`, on the value axis only, about four lines, and between two components when each has a row per option. No axis line. `%` or a time unit on the ticks, a rate's in the axis's name; no rotated title |
+| Names of rows | On the left, level, on at most two lines; a longer name loses its middle, which the tooltip and the table give. The row's value is at the right |
 | Line | 2.5 px, never smoothed, its name in `text` at the line's end |
 | Band | The series colour at 12% with 1 px full-strength edges |
-| Average with its likely range | A dot on a rounded bar: the bar is the series colour at 30% with a full-strength edge, and the dot has a 2 px ring of `surface`, so that it stands out from the bar in every series colour (without the ring, some are under 3:1). Replaces the bar with a thin error mark. Until then the mark has the same 2 px ring of `surface` (#710): without it, its lower half was nearly invisible on the bar (1.00 to 1.82:1, where 3:1 is needed) |
-| Bar | Solid series colour, no gradient, 4 px corners at the value end |
+| Average with its likely range | A dot on a rounded bar: the bar is the series colour at 30% with a full-strength edge, and the dot has a 2 px ring of `surface`, so that it stands out from the bar in every series colour (without the ring, some are under 3:1). A range narrower than the dot is hidden by it, and the caption says so |
+| Bar | Solid series colour, no gradient, 4 px corners at the value end. A curve over bars (the fitted distribution) has a ring of `surface` 2 px wide, as the dot has |
 | Reference line | Dashed `text-muted`, always labelled |
-| Tooltip | `surface-overlay`, plain words: "till: busy 90%, likely 86% to 94%". Repeats the table, never the only copy |
-| Highlight | The pointed series stays, the others fade; a chart and its table row light up together |
-| Motion | First draw `duration-slow`, a change of data `duration-base`; none on resize or theme change |
+| Tooltip | `surface-overlay`, plain words: "till: busy 90%, likely 86% to 94%". Repeats a row of the table, never the only copy, so the table is the keyboard's way to it |
+| Highlight | What is pointed at stays, the others fade to 35%; a chart's mark and its table's row light up together, from either, and from a control focused in the row |
+| Motion | First draw `duration-slow`, a change of data `duration-base`; none on resize or theme change, nor with Reduced or Off |
 
 The likely range of the average and the spread of the runs are different things and never share a mark.
 
@@ -416,3 +417,4 @@ With Reduced or Off every duration is 0, `shift` is 0 and both scales are 1. The
 - 2026-12-24: the three faults of #710: a ring round the likely range on the bar charts, stacking by the text size on Home, Data, Experiment and Settings, and files dropped outside a drop area ignored.
 - 2026-12-24: states and elevation are built (#711). Pages take `canvas` and their parts `surface` cards; ten colour pairs join the contrast table; icon buttons lose their outline and dialogs take the cards' 14 px radius.
 - 2026-12-24: motion is built for screens, dialogs, notices, the side panel and side sheet, the problems list, a new connection, the run's bar and result card, and "Show as table" (#712). The canvas view glides when its buttons or a chosen problem move it. On the graph's canvas a notice lies over the drawing.
+- 2026-12-24: the chart theme is built (#713, `docs/decisions/2026-12-24-one-chart-theme.md`).
