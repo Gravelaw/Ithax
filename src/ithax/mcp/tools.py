@@ -570,7 +570,7 @@ def _cut_summary(summary: dict[str, Any], run: str) -> dict[str, Any]:
         for key, value in summary.items()
     }
     shown = {key: count for key, count in counts.items() if count}
-    parts = [f"the first {SHOWN} of {count['total']} {key}" for key, count in shown.items()]
+    parts = [f"the first {SHOWN} of {count['total']:,} {key}" for key, count in shown.items()]
     cut["cut_short"] = {
         **shown,
         "note": f"This answer holds {' and '.join(parts)}, in the model's order. "

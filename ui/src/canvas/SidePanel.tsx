@@ -7,10 +7,12 @@
  * changes to review comes first with nothing selected, and a marked block shows its change
  * above its settings (AKS-137).
  */
+
 import { TrashIcon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
 import type { Component, ComponentType, Connection, Issue, Model } from "../api/types";
+import { counted } from "../components/counts";
 import { IssueList, ServiceProblem } from "../components/ServiceProblem";
 import { lock, useBusy } from "./busy";
 import {
@@ -364,7 +366,7 @@ function BlocksTable({
                   {goes.join(", ") ||
                     (portsOf(component, own(types, component.type)).outputs.length ? "—" : "")}
                 </td>
-                <td>{count}</td>
+                <td>{counted(count)}</td>
                 <td>
                   <button
                     type="button"
@@ -433,7 +435,7 @@ export function SidePanel({
     body = (
       <section className="panel-section" aria-labelledby="selection-heading">
         <h2 className="heading" id="selection-heading">
-          {count} items selected
+          {counted(count)} items selected
         </h2>
         <button
           type="button"

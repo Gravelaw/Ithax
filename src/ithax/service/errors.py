@@ -192,7 +192,7 @@ def malformed(issues: Sequence[Issue]) -> ServiceError:
     message = (
         issues[0].message
         if len(issues) == 1
-        else f"The request has {len(issues)} problems; each is listed in 'issues'."
+        else f"The request has {len(issues):,} problems; each is listed in 'issues'."
     )
     return ServiceError(400, MALFORMED, message, issues)
 

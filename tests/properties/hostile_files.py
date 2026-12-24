@@ -389,10 +389,10 @@ CORPUS: dict[str, HostileFile] = {
     "a row number past Excel's": HostileFile(
         "xlsx file",
         lambda: _one_row_and('<row r="999999999"><c r="A999999999"><v>1</v></c></row>'),
-        "1048577 rows, empty ones included",
+        "1,048,577 rows, empty ones included",
     ),
     "200 cells of one text of 200,001 characters": HostileFile(
-        "xlsx file", lambda: shared_string("9" * 200_000 + "x", 1, *[1] * 200), "32767 characters"
+        "xlsx file", lambda: shared_string("9" * 200_000 + "x", 1, *[1] * 200), "32,767 characters"
     ),
     "17,000 cells of one text of 32,767 characters": HostileFile(
         "xlsx file", lambda: shared_string("x" * 32_767, 1, *[1] * 17_000), "characters of text"
@@ -448,12 +448,14 @@ CORPUS: dict[str, HostileFile] = {
     # A run's table: the code review's finding 2 (#563) and the reviews of PR #678 (#561).
     "a run table that aborts pyarrow": HostileFile("run table", aborting_run_table, _DAMAGED),
     "a run table of 8,388,608 rows": HostileFile(
-        "run table", lambda: run_table(MIB, times=8, compression="zstd"), "at most 2000000 are read"
+        "run table",
+        lambda: run_table(MIB, times=8, compression="zstd"),
+        "at most 2,000,000 are read",
     ),
     "a run table of one text of 4,000 bytes in 100,000 rows": HostileFile(
         "run table", lambda: run_table(100_000, metric="x" * 4000), "decode to more than"
     ),
     "a run table of a text of 5,000 bytes": HostileFile(
-        "run table", lambda: run_table(10, metric="x" * 5000), "more than 4096 bytes"
+        "run table", lambda: run_table(10, metric="x" * 5000), "more than 4,096 bytes"
     ),
 }

@@ -102,7 +102,7 @@ def _check_footer(parquet: pq.ParquetFile, layout: Mapping[str, CellKind]) -> No
     footer = parquet.metadata
     if footer.num_rows > MAX_TABLE_ROWS:
         raise UnreadableTable(
-            f"The table has {footer.num_rows} rows; at most {MAX_TABLE_ROWS} are read."
+            f"The table has {footer.num_rows:,} rows; at most {MAX_TABLE_ROWS:,} are read."
         )
     stated = sum(
         max(footer.row_group(group).column(column).total_uncompressed_size, 0)
@@ -111,8 +111,8 @@ def _check_footer(parquet: pq.ParquetFile, layout: Mapping[str, CellKind]) -> No
     )
     if stated > MAX_TABLE_BYTES:
         raise UnreadableTable(
-            f"The table holds {stated} bytes uncompressed in {footer.num_rows} rows; at most "
-            f"{MAX_TABLE_BYTES} bytes are read."
+            f"The table holds {stated:,} bytes uncompressed in {footer.num_rows:,} rows; at most "
+            f"{MAX_TABLE_BYTES:,} bytes are read."
         )
 
 
@@ -153,7 +153,7 @@ def _batches(
 
 def _decodes_to_more() -> UnreadableTable:
     return UnreadableTable(
-        f"The table's rows decode to more than {MAX_TABLE_BYTES} bytes or {MAX_TABLE_ROWS} "
+        f"The table's rows decode to more than {MAX_TABLE_BYTES:,} bytes or {MAX_TABLE_ROWS:,} "
         "rows, the most that are read."
     )
 
@@ -171,7 +171,8 @@ def _texts(
     lengths = pc.binary_length(values)
     if (pc.max(lengths).as_py() or 0) > MAX_TEXT_BYTES:
         raise UnreadableTable(
-            f"The table holds a text of more than {MAX_TEXT_BYTES} bytes, the longest that is read."
+            f"The table holds a text of more than {MAX_TEXT_BYTES:,} bytes, the longest that is "
+            "read."
         )
     if (pc.sum(pc.take(lengths, named.indices)).as_py() or 0) > room:
         raise _decodes_to_more()

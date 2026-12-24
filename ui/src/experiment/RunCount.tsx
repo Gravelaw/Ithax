@@ -25,6 +25,7 @@ import {
   type Qualifier,
   type RunPace,
   runCountOf,
+  runsTogether,
   searchPlanOf,
   searchQualifier,
   searchText,
@@ -49,7 +50,7 @@ const NO_PACE: Pace = { atOnce: null, last: null, changed: false };
 /**
  * How many runs go at a time where a run with `target` goes, and the pace there: that of the
  * last finished run of `experimentId` that was not a search, read again when the experiment
- * shown, its length or warm-up or the target changes.
+ * shown, its length or warm-up, the target or the model's domain changes.
  */
 function usePace(
   client: ApiClient,
@@ -57,6 +58,7 @@ function usePace(
   experimentId: string,
   timing: Timing,
   target: unknown,
+  domain: unknown,
 ): Pace {
   const [pace, setPace] = useState<Pace>(NO_PACE);
   const { length, warmup } = timing;
@@ -64,13 +66,14 @@ function usePace(
     let open = true;
     setPace(NO_PACE);
     const read = async (): Promise<Pace> => {
-      const system = await client.getSystem();
+      const [system, engines] = await Promise.all([client.getSystem(), client.getEngines()]);
       const workers = system.kind === "ok" ? system.data.workers : null;
       const place = placeOf(target, system.kind === "ok" ? system.data.remote_host : null);
       const runs = projectId === null ? null : await client.listRuns(projectId);
       const finished =
         runs?.kind === "ok" ? finishedNewestFirst(runs.data, experimentId, place) : [];
-      const none = { ...NO_PACE, atOnce: atOnceAt(place, workers, finished) };
+      const together = engines.kind === "ok" ? runsTogether(engines.data, domain) : null;
+      const none = { ...NO_PACE, atOnce: atOnceAt(place, workers, finished, together) };
       for (const run of finished.slice(0, PACE_LOOKBACK)) {
         const summary = await client.getSummary(run.run_id);
         if (!open || summary.kind !== "ok") return none;
@@ -87,7 +90,7 @@ function usePace(
     return () => {
       open = false;
     };
-  }, [client, projectId, experimentId, length, warmup, target]);
+  }, [client, projectId, experimentId, length, warmup, target, domain]);
   return pace;
 }
 
@@ -127,6 +130,7 @@ export function RunCount({
     experiment.id,
     timingOf(experiment),
     targetOf(model),
+    model.domain,
   );
   const count = runCountOf(model, experiment);
   const plan = searchPlanOf(model, experiment);

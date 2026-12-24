@@ -188,7 +188,7 @@ _REASON_TEXT: Mapping[Reason, str] = {
     "no_indifference_zone": "the search gives no indifference zone.",
     "constraints": "this search has constraints. The constraints were checked on the "
     "confirmed averages.",
-    "too_many_settings": f"more than {MAX_COMPARED} settings were compared.",
+    "too_many_settings": f"more than {MAX_COMPARED:,} settings were compared.",
     "too_few_settings": "fewer than two settings had a defined objective.",
     "stopped_early": "the selection procedure stopped early.",
     "replication_cap": "the selection procedure stopped at its replication limit.",
@@ -203,7 +203,7 @@ def _capped_statement(selection: Selection) -> str:
     names = ", ".join(str(index) for index in left)
     return (
         f"No correct-selection guarantee: the selection procedure stopped at its limit of "
-        f"{selection.cap} replications per setting with {len(left)} settings still in "
+        f"{selection.cap:,} replications per setting with {len(left):,} settings still in "
         f"contention (candidates {names}, numbered from 0, the starting values), so the best "
         "shown is from the usual confirmation of the best search averages, not a KN "
         "selection. A larger indifference zone lets it finish."
@@ -220,7 +220,7 @@ def statement(selection: Selection, unit: str) -> str:
         return f"No correct-selection guarantee: {_REASON_TEXT[reason]}"
     zone = f"{selection.indifference_zone:.6g} {unit}".strip()
     return (
-        f"Compared {selection.compared} settings. If one of them is truly better than every "
+        f"Compared {selection.compared:,} settings. If one of them is truly better than every "
         f"other by at least {zone}, this method picks it at least "
         f"{selection.confidence * 100:.6g}% of the time. This assumes replication results "
         "are roughly normal."

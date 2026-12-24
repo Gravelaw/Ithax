@@ -289,7 +289,7 @@ def _scenario_issue(
             "E422",
             (*at, "from", "model"),
             f"The 'model' of link {number}'s 'from', {_quote(source.id)}, runs experiment "
-            f"{_quote(source.experiment)}, which has {len(upstream.scenarios)} scenarios; a "
+            f"{_quote(source.experiment)}, which has {len(upstream.scenarios):,} scenarios; a "
             "link passes one value.",
             "Give that member an experiment with one scenario.",
         )

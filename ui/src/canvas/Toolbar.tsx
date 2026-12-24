@@ -2,7 +2,9 @@
  * What the Canvas screen puts in the top bar for any model (spec 3 "Canvas behaviour",
  * Save and Run; owner review choice 9): the save state, and why Run waits.
  */
+
 import { CheckCircleIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { plural } from "../components/counts";
 import { issueCounts } from "./model";
 import type { SessionState } from "./session";
 
@@ -34,7 +36,7 @@ export function runBlocked(
   if (errors > 0) {
     const one = errors === 1 && !atLeast;
     return {
-      reason: `${atLeast ? "At least " : ""}${errors} error${errors === 1 ? "" : "s"}. Fix ${one ? "it" : "them"} to run.`,
+      reason: `${atLeast ? "At least " : ""}${plural(errors, "error")}. Fix ${one ? "it" : "them"} to run.`,
       pointer: "errors",
     };
   }

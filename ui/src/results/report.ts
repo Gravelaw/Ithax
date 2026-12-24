@@ -4,8 +4,10 @@
  * with the footer on every page). Charts are left out: the PDF is text, and each chart's
  * numbers are in a table here or on the screen.
  */
+
 import type { Finding, Issue, Summary } from "../api/types";
 import { own } from "../canvas/own";
+import { counted } from "../components/counts";
 import {
   figures,
   meanText,
@@ -220,7 +222,7 @@ export function reportBlocks(
       line(
         `${metricWords(name)}: ${meanText(name, estimate.mean, estimate.unit, estimate.half_width)}, likely range ` +
           `${rangeText(name, estimate.half_width, estimate.unit, estimate.mean)}, ` +
-          `${estimate.n} repeat runs`,
+          `${counted(estimate.n)} repeat runs`,
       );
     }
   }

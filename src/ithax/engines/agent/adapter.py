@@ -113,7 +113,7 @@ class MesaAdapter:
         total, done = len(scenarios) * count, 0
         # Loaded here, so the first replication's time does not hold Mesa's import (#739).
         import_module("ithax.engines.agent.wellmixed")
-        on_progress(Progress(0.0, f"Scenario {scenarios[0]['id']}, replication 0 of {total}"))
+        on_progress(Progress(0.0, f"Scenario {scenarios[0]['id']}, replication 0 of {total:,}"))
         for scenario in scenarios:
             for replication in range(first, first + count):
                 found = _replication(engine_input, scenario, replication, cancel)
@@ -123,7 +123,8 @@ class MesaAdapter:
                 done += 1
                 on_progress(
                     Progress(
-                        done / total, f"Scenario {scenario['id']}, replication {done} of {total}"
+                        done / total,
+                        f"Scenario {scenario['id']}, replication {done:,} of {total:,}",
                     )
                 )
         warmup = {scenario["id"]: engine_input["warmup_s"] for scenario in scenarios}

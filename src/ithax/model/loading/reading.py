@@ -32,7 +32,7 @@ def _parse_int(text: str) -> int:
     limit = sys.get_int_max_str_digits()
     if limit and digits > limit:
         raise _Unreadable(
-            f"The file holds a whole number with too many digits to read ({digits} digits).",
+            f"The file holds a whole number with too many digits to read ({digits:,} digits).",
             "Write a shorter number.",
         )
     return int(text)

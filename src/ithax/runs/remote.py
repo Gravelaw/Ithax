@@ -314,7 +314,7 @@ class _Output:
                 while chunk := stream.read(WRITE_CHUNK):  # bound: the limit, or the child's end
                     left -= len(chunk)
                     if left < 0:
-                        self.problem = f"it sent more than {self._limit} bytes"
+                        self.problem = f"it sent more than {self._limit:,} bytes"
                         return
                     self.file.write(chunk)
                 self.whole = True

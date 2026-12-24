@@ -171,7 +171,7 @@ def _refused(issues: tuple[Issue, ...]) -> ServiceError:
         message = errors[0].message
     else:
         listed = "each is" if count == len(errors) else "not all are"
-        message = f"The model has {count} errors, so it cannot run; {listed} listed in 'issues'."
+        message = f"The model has {count:,} errors, so it cannot run; {listed} listed in 'issues'."
     return ServiceError(422, errors[0].code, message, issues)
 
 

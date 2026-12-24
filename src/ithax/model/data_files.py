@@ -234,11 +234,13 @@ def file_name_problem(name: str) -> str | None:
         return "The file name is not valid Unicode text, so it cannot be used."
     name = normal_file_name(name)
     if len(name) > MAX_NAME_LENGTH:
-        return f"The file name is {len(name)} characters long; at most {MAX_NAME_LENGTH} are taken."
+        return (
+            f"The file name is {len(name):,} characters long; at most {MAX_NAME_LENGTH} are taken."
+        )
     size = len(name.encode("utf-8"))
     if size > MAX_NAME_BYTES:
         return (
-            f"The file name is {size} bytes in UTF-8; at most {MAX_NAME_BYTES} bytes are "
+            f"The file name is {size:,} bytes in UTF-8; at most {MAX_NAME_BYTES:,} bytes are "
             "taken, so a name in a script of three-byte letters is shorter."
         )
     allowed = all(_name_character(char) or char in _NAME_MARKS for char in name)
@@ -285,7 +287,7 @@ def read_table(
         raise ValueError(f"no reader for the delimiter {delimiter!r}")
     if len(raw) > MAX_FILE_BYTES:
         raise UnreadableData(
-            f"The file is {len(raw)} bytes; at most 64 MiB ({MAX_FILE_BYTES} bytes) is taken.",
+            f"The file is {len(raw):,} bytes; at most 64 MiB ({MAX_FILE_BYTES:,} bytes) is taken.",
             "Import a smaller file, such as only the rows and columns the model needs.",
         )
     if format == "csv":
@@ -505,12 +507,12 @@ class _Builder:
         self.records += 1
         if self.records > MAX_RECORDS:
             raise UnreadableData(
-                f"The file has more than {MAX_RECORDS} records.",
+                f"The file has more than {MAX_RECORDS:,} records.",
                 "Import a smaller file, such as only the rows the model needs.",
             )
         if self.records * width > MAX_CELLS:
             raise UnreadableData(
-                f"The file has more than {MAX_CELLS} cells.",
+                f"The file has more than {MAX_CELLS:,} cells.",
                 "Import a smaller file, such as only the columns the model needs.",
             )
         for index, cell in enumerate(cells):
@@ -588,8 +590,8 @@ def _header(cells: Sequence[object], words: _HeaderWords = _FIRST_ROW) -> list[s
             raise _number_header(number, words)
         if len(name) > MAX_COLUMN_NAME:
             raise UnreadableData(
-                f"The name of column {number} is {len(name)} characters long; at most "
-                f"{MAX_COLUMN_NAME} are taken.",
+                f"The name of column {number} is {len(name):,} characters long; at most "
+                f"{MAX_COLUMN_NAME:,} are taken.",
                 words.shorten,
             )
         if name in seen:
@@ -782,7 +784,7 @@ def _open_workbook(raw: bytes) -> _Workbook:
         parts = [part.target for _, part in reader.parser.find_sheets()]
         if len(parts) > MAX_SHEETS:
             raise UnreadableData(
-                f"The workbook has {len(parts)} sheets; at most {MAX_SHEETS} are taken.",
+                f"The workbook has {len(parts):,} sheets; at most {MAX_SHEETS} are taken.",
                 "Copy the sheet with the data to a new workbook and import that.",
             )
         if len(set(parts)) != len(parts):
@@ -869,7 +871,7 @@ def _listed(workbook: _Workbook) -> str:
     """The workbook's worksheet names, quoted, at most ``_SHOWN_SHEETS`` of them."""
     titles = _titles(workbook)
     listed = ", ".join(f"'{title}'" for title in titles[:_SHOWN_SHEETS])
-    more = "" if len(titles) <= _SHOWN_SHEETS else f" and {len(titles) - _SHOWN_SHEETS} more"
+    more = "" if len(titles) <= _SHOWN_SHEETS else f" and {len(titles) - _SHOWN_SHEETS:,} more"
     return listed + more
 
 
@@ -908,12 +910,12 @@ def _scanned(rows: Iterable[Sequence[object]]) -> Iterator[tuple[int, Sequence[o
 def _overscanned(rows: bool) -> UnreadableData:
     if rows:
         return UnreadableData(
-            f"The worksheet has more than {MAX_RECORDS + 1} rows, empty ones included.",
+            f"The worksheet has more than {MAX_RECORDS + 1:,} rows, empty ones included.",
             "Delete the empty rows below the data, or copy only the data to a new "
             "worksheet, and import it again.",
         )
     return UnreadableData(
-        f"The worksheet has more than {MAX_CELLS} cells, empty ones included: a cell far "
+        f"The worksheet has more than {MAX_CELLS:,} cells, empty ones included: a cell far "
         "below or to the right of the data makes every row that long.",
         "Delete the rows and columns beyond the data, or copy only the data to a new "
         "worksheet, and import it again.",
@@ -932,12 +934,12 @@ class _Cells:
             self.characters += len(value)
             if len(value) > MAX_CELL_TEXT:
                 raise UnreadableData(
-                    f"A cell holds more than {MAX_CELL_TEXT} characters, the most Excel takes.",
+                    f"A cell holds more than {MAX_CELL_TEXT:,} characters, the most Excel takes.",
                     "Shorten the text, or import only the columns the model needs.",
                 )
             if self.characters > MAX_UNPACKED_BYTES:
                 raise UnreadableData(
-                    f"The cells hold more than {MAX_UNPACKED_BYTES} characters of text.",
+                    f"The cells hold more than {MAX_UNPACKED_BYTES:,} characters of text.",
                     "Import a smaller workbook, such as one sheet with only the columns the "
                     "model needs.",
                 )
@@ -1067,12 +1069,12 @@ def read_parquet_here(raw: bytes, decoded_bytes: int | None = None) -> Table:
     # The footer's counts, checked before any data is decoded.
     if records > MAX_RECORDS:
         raise UnreadableData(
-            f"The file has more than {MAX_RECORDS} records.",
+            f"The file has more than {MAX_RECORDS:,} records.",
             "Import a smaller file, such as only the rows the model needs.",
         )
     if records * len(names) > MAX_CELLS:
         raise UnreadableData(
-            f"The file has more than {MAX_CELLS} cells.",
+            f"The file has more than {MAX_CELLS:,} cells.",
             "Import a smaller file, such as only the columns the model needs.",
         )
     for column in schema:

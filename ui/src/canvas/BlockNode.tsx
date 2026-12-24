@@ -6,6 +6,7 @@
  * After an outside change a block carries its review mark (Added, Changed) with
  * Accept and Reject on hover or focus; a removed block is drawn as a ghost (`GhostNode`).
  */
+
 import {
   ArrowsMergeIcon,
   ArrowsSplitIcon,
@@ -26,6 +27,7 @@ import {
 import { Handle, type Node, type NodeProps, Position, useUpdateNodeInternals } from "@xyflow/react";
 import { memo, useEffect } from "react";
 import type { Component } from "../api/types";
+import { plural } from "../components/counts";
 import { type Category, shown, typeLine } from "./model";
 import { own } from "./own";
 import { MarkButtons, MarkChip } from "./ReviewParts";
@@ -89,8 +91,8 @@ const MARK_WORDS: Readonly<Record<ChangeKind, string>> = {
 export function blockName(data: BlockData): string {
   const parts = [data.component.label ?? data.component.id, typeLine(data.component)];
   if (data.component.label) parts.splice(1, 0, data.component.id);
-  if (data.errors) parts.push(`${data.errors} error${data.errors === 1 ? "" : "s"}`);
-  if (data.warnings) parts.push(`${data.warnings} warning${data.warnings === 1 ? "" : "s"}`);
+  if (data.errors) parts.push(plural(data.errors, "error"));
+  if (data.warnings) parts.push(plural(data.warnings, "warning"));
   if (data.review) {
     parts.push(`${MARK_WORDS[changeKind(data.review)]} by another client, to review`);
   }
