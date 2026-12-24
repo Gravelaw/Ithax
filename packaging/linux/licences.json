@@ -412,7 +412,7 @@
       ]
     },
     "pysd": {
-      "version": "3.14.3",
+      "version": "3.15.0",
       "licence": "MIT",
       "note": "The MIT classifier; LICENSE in .dist-info (docs/research/spec-5-pysd.md) (#436)"
     },
