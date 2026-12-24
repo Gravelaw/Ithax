@@ -8,8 +8,10 @@
  * the next one runs, at the same run length and warm-up: the time it took to start, and the
  * time of a run times the rounds the runs asked for take there (issue 739).
  */
-import type { Experiment, Model, Run, Summary } from "../api/types";
+
+import type { Engine, Experiment, Model, Run, Summary } from "../api/types";
 import { own } from "../canvas/own";
+import { counted, plural } from "../components/counts";
 import { timeSeconds } from "../results/display";
 import { scenariosOf, searchable } from "./experiment";
 
@@ -335,17 +337,31 @@ export function placeOf(target: unknown, remoteHost: string | null): Place {
 }
 
 /**
- * How many runs go at a time at `place`, or `null` when it is not known (issue 749): here the
- * service's `workers`; on the remote host its cores, as recorded by the newest of `finished`,
- * the finished runs there, that says when its replications ran.
+ * Whether the engine of `domain` runs replications at the same time, as `GET /v1/engines` lists
+ * it; `null` when no engine listed has the domain.
+ */
+export function runsTogether(engines: readonly Engine[], domain: unknown): boolean | null {
+  const found = engines.filter((engine) => engine.domains.some((name) => name === domain));
+  if (found.length === 0) return null;
+  return found.some((engine) => engine.parallel_modes.includes("replications"));
+}
+
+/**
+ * How many runs go at a time at `place`, or `null` when it is not known (issue 749) or the
+ * engine runs them one after another (issue 748). The newest of `finished`, the finished runs
+ * there, that says when its replications ran tells which; with none, `parallel` does for a run
+ * here (`runsTogether`). Here the number is the service's `workers`; on the remote host its
+ * cores, which only such a run records.
  */
 export function atOnceAt(
   place: Place,
   workers: number | null,
   finished: readonly Run[],
+  parallel: boolean | null,
 ): number | null {
-  if (place.target !== "remote") return workers;
-  return finished.find((run) => run.replicating)?.replicating?.at_once ?? null;
+  const last = finished.find((run) => run.replicating)?.replicating;
+  if (place.target === "remote") return last?.at_once ?? null;
+  return (last ? last.at_once !== null : parallel) ? workers : null;
 }
 
 function ranAt(run: Run, place: Place): boolean {
@@ -520,12 +536,8 @@ export function suggestsSearch(
   return count.scenarios > MANY_SCENARIOS || (estimate !== null && estimate > limit);
 }
 
-function plural(count: number, one: string, many: string): string {
-  return `${count.toLocaleString("en")} ${count === 1 ? one : many}`;
-}
-
 function atATime(text: string, atOnce: number | null, runs: number): string {
-  return atOnce === null ? text : `${text}, up to ${Math.min(atOnce, runs)} at a time`;
+  return atOnce === null ? text : `${text}, up to ${counted(Math.min(atOnce, runs))} at a time`;
 }
 
 /** "2 scenarios × 30 repeat runs = 60 runs, up to 8 at a time". */
@@ -566,7 +578,8 @@ function confirmText(count: RunCount, plan: SearchPlan): string {
 
 /** "A search of every one of the 5 combinations × 10 repeat runs, then ...": its plan. */
 export function searchText(count: RunCount, plan: SearchPlan): string {
-  const scenarios = count.scenarios === 1 ? "" : `, in each of ${count.scenarios} scenarios`;
+  const scenarios =
+    count.scenarios === 1 ? "" : `, in each of ${counted(count.scenarios)} scenarios`;
   return `A search of ${stageText(plan)}, ${confirmText(count, plan)}${scenarios}`;
 }
 

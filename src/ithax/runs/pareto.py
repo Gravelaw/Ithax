@@ -435,7 +435,7 @@ class NsgaII:
         margins, in the order asked."""
         count = 0 if self.asked is None else len(self.asked)
         if len(points) != count or len(margins) != count:
-            raise ValueError(f"told {len(points)} points for {count} points")
+            raise ValueError(f"told {len(points):,} points for {count:,} points")
         for individual, point, margin in zip(self.asked, points, margins, strict=True):
             individual.set("total", None if point is None else total_violation(margin))
         survivors = [] if self.algorithm.pop is None else list(self.algorithm.pop)

@@ -3,18 +3,16 @@
  * "Deleting"; focus starts on Cancel, "Don't ask me again" turns off Settings' "Ask before
  * deleting") and Connect, the keyboard way to connect (C on a selected block).
  */
+
 import { TrashIcon } from "@phosphor-icons/react";
 import { useRef, useState } from "react";
+import { plural } from "../components/counts";
 import { Dialog } from "../components/Dialog";
 
 export interface DeletePlan {
   blocks: string[];
   /** Every connection the delete removes: the blocks' own and the selected ones. */
   connections: number;
-}
-
-function plural(count: number, word: string): string {
-  return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
 export function deleteSentence(plan: DeletePlan): string {

@@ -145,8 +145,8 @@ class _Parser:
         elif words > limit:
             self.problem(
                 path,
-                f"{what} has {words} words; at most {limit} are allowed.",
-                f"Shorten it to {limit} words or fewer.",
+                f"{what} has {words:,} words; at most {limit:,} are allowed.",
+                f"Shorten it to {limit:,} words or fewer.",
             )
 
     def component(self, index: int, section: _Section) -> tuple[str | None, list[str]]:

@@ -65,7 +65,7 @@ class RunLimitReached(Exception):
         self.project_id = project_id
         self.run_ids = run_ids
         self.message = (
-            f"This MCP server has already started {len(run_ids)} runs of project "
+            f"This MCP server has already started {len(run_ids):,} runs of project "
             f"'{project_id}' that are not finished: {', '.join(run_ids)}."
         )
         super().__init__(self.message)

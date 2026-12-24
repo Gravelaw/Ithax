@@ -10,6 +10,7 @@
  * unavailable (`aria-disabled`, keeping the focus) and a click is refused with the wait
  * notice (the session refuses them too).
  */
+
 import {
   ArrowCounterClockwiseIcon,
   CheckIcon,
@@ -19,6 +20,7 @@ import {
 } from "@phosphor-icons/react";
 import { createContext, useContext } from "react";
 import type { Model } from "../api/types";
+import { plural } from "../components/counts";
 import { lock, useBusy } from "./busy";
 import { shown } from "./model";
 import { own } from "./own";
@@ -141,7 +143,7 @@ export function ReviewCount({ count, onOpen }: { count: number; onOpen: () => vo
   return (
     <button type="button" className="review-count" onClick={onOpen}>
       <ListChecksIcon aria-hidden="true" size={16} />
-      {count} change{count === 1 ? "" : "s"} to review
+      {plural(count, "change")} to review
     </button>
   );
 }
@@ -267,7 +269,7 @@ export function ReviewList({
   return (
     <section className="panel-section review-list" aria-labelledby="review-heading">
       <h2 className="heading" id="review-heading" tabIndex={-1}>
-        {marks.length} change{marks.length === 1 ? "" : "s"} to review
+        {plural(marks.length, "change")} to review
       </h2>
       <div className="review-all">
         <button

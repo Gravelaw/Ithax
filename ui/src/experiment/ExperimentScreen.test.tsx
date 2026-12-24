@@ -7,7 +7,7 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import type { Model, Project, Settings } from "../api/types";
+import type { Engine, Model, Project, Run, Settings } from "../api/types";
 import { WAIT_MODEL } from "../canvas/ModelFrame";
 import { SettingsProvider } from "../settings/SettingsContext";
 import { coffeeShop, ModelService, PID } from "../test/fakeModel";
@@ -28,6 +28,17 @@ const PROJECT: Project = {
   lesson_step: null,
   edited: null,
 };
+/** The process engine as `GET /v1/engines` lists it: it runs replications at the same time. */
+const SIMPY: Engine = {
+  name: "simpy",
+  version: "4.1.2",
+  domains: ["process"],
+  component_types: [],
+  hardware: [],
+  parallel_modes: ["replications"],
+  licence: "MIT",
+  invocation: "in-process",
+};
 const EDITS = `/v1/projects/${PID}/model/edits`;
 const MODEL = `/v1/projects/${PID}/model`;
 
@@ -35,7 +46,7 @@ function renderScreen(
   model: Model = coffeeShop(),
   options: { project?: Project | null; settings?: Settings } = {},
 ) {
-  const fake = new FakeService();
+  const fake = new FakeService().answer("GET /v1/engines", [SIMPY]);
   const service = new ModelService(fake, { model, revision: 1 });
   const go = vi.fn();
   const client = fake.client();
@@ -659,6 +670,31 @@ describe("the run count (issue 111)", () => {
     const runs = await screen.findByRole("region", { name: "Runs" });
     await waitFor(() => expect(fake.requested("GET", `/v1/runs/${RID}/summary`)).toHaveLength(1));
     expect(within(runs).getByText("Run once to see how long a run takes here.")).toBeVisible();
+  });
+
+  it("gives no number at a time for an engine that runs them one after another", async () => {
+    // Issue 748: known from the engine before any run, and from the last run once there is one.
+    const count = "1 scenario × 30 repeat runs = 30 runs";
+    const replicating = {
+      started: "2026-11-08T10:00:08Z",
+      ended: "2026-11-08T10:01:38Z",
+      at_once: null,
+    };
+    const show = (modes: string[], runs: Run[]) => {
+      const { fake } = renderScreen();
+      fake
+        .answer("GET /v1/engines", [{ ...SIMPY, parallel_modes: modes }])
+        .answer("GET /v1/system", SYSTEM)
+        .answer(`GET /v1/projects/${PID}/runs`, runs)
+        .answer(`GET /v1/runs/${RID}/summary`, eightHours());
+    };
+    show([], []);
+    expect(await screen.findByText("Run once to see how long a run takes here.")).toBeVisible();
+    await waitFor(() => expect(screen.getByText(count)).toBeVisible());
+    cleanup();
+    show(["replications"], [aRun({ ...HUNDRED_SECONDS, replicating })]);
+    expect(await screen.findByText(/^About 1.67 min/)).toBeVisible();
+    expect(screen.getByText(count)).toBeVisible();
   });
 
   it("reads the pace again for another experiment", async () => {

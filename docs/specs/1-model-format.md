@@ -297,7 +297,7 @@ Every issue is one object:
  "hint": "Connect it to another block or to a sink."}
 ```
 
-`severity` is `error` or `warning`: `error` for an E code, `warning` for a W code. `path` is a JSON Pointer (RFC 6901) to the key or value concerned; for a missing key it is where the key belongs, and `""` is the whole file. `component` is the id of the component the path lies in, or `null`.
+`severity` is `error` or `warning`: `error` for an E code, `warning` for a W code. `path` is a JSON Pointer (RFC 6901) to the key or value concerned; for a missing key it is where the key belongs, and `""` is the whole file. `component` is the id of the component the path lies in, or `null`. In every text people read, issues and other messages, a count has thousands separators ("1,048,576 records"); a value of the model file is shown as the file holds it (#748).
 
 | Code | Pass | Meaning |
 | --- | --- | --- |
@@ -690,6 +690,7 @@ Complete these and record the findings, with sources, in a short note in the rep
 
 Unreleased:
 
+- 2026-12-24, thousands separators in counts (#748, M23h): "Validation issues" says that a count in a text people read has them; some messages said "1048576 records".
 - 2026-12-24, a decided limit (#578, M23h; `docs/decisions/2026-12-24-the-size-of-a-models-issues.md`): "Validation" no longer calls the limit on the text of a model's issues proposed.
 - 2026-12-24, the time of a run's replications (#739, M23h; `docs/decisions/2026-12-24-a-run-s-start-is-timed-apart.md`): "Engine contract" says that an adapter reports 0 when the first replication starts and 1 when the last ends; `manifest.json` gains the optional `replicating`, and "Identical runs" lets it differ.
 - 2026-12-24, stale sentences (#577, M23h; the plan review of 2026-12-17, "Spec fixes"; no behaviour changes): "Validation" says the model layer holds a type catalogue for each domain; the engine licence rule names decision records; "Detailed specification" says the owner accepted the two fresh example files; "Metric names" no longer defers item attributes and priority (built at M19), nor do E190 and W203 the `feasible` status (M20) and `per_unit` (M19).

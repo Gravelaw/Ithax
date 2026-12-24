@@ -13,6 +13,7 @@
  * table, the "Tell us what you built" link and the footer. Exports: each table as CSV,
  * a PDF made here with the footer on every page, and the project zip.
  */
+
 import { DownloadSimpleIcon } from "@phosphor-icons/react";
 import { Fragment, type ReactNode, useEffect, useMemo, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
@@ -21,6 +22,7 @@ import type { Route } from "../app/router";
 import { editsWrite } from "../canvas/plans";
 import { undoSteps, useSession } from "../canvas/useSession";
 import { Chart, useSeriesColours } from "../charts/Chart";
+import { counted } from "../components/counts";
 import { IssueList, ServiceProblem } from "../components/ServiceProblem";
 import { usePendingRequest } from "../components/usePendingRequest";
 import { useLessonFor } from "../learn/LearnContext";
@@ -504,7 +506,7 @@ function KeyNumbers({ scenarios }: { scenarios: readonly Scenario[] }) {
                   </th>
                   <td>{meanText(name, estimate.mean, estimate.unit, estimate.half_width)}</td>
                   <td>{rangeText(name, estimate.half_width, estimate.unit, estimate.mean)}</td>
-                  <td>{estimate.n}</td>
+                  <td>{counted(estimate.n)}</td>
                 </tr>
               ))}
             </tbody>
@@ -769,8 +771,8 @@ function Front({ tradeOff, scenario = null }: { tradeOff: TradeOff; scenario?: s
   const method = FRONT_METHODS[tradeOff.method] ?? (search ? "NSGA-II" : "the ε-constraint method");
   const noun = search ? "settings" : "plans";
   const sentence = search
-    ? `${tradeOff.points.length} settings that no other setting tried beats in every goal, found by ${method}.`
-    : `${tradeOff.points.length} plans that no other plan beats in every goal, found by ${method}.`;
+    ? `${counted(tradeOff.points.length)} settings that no other setting tried beats in every goal, found by ${method}.`
+    : `${counted(tradeOff.points.length)} plans that no other plan beats in every goal, found by ${method}.`;
   return (
     <>
       <h2 className="heading">

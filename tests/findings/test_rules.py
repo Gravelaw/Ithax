@@ -979,7 +979,7 @@ def test_an_18000_variable_optimization_gives_a_short_finding() -> None:
     run[0]["variables"].update({f"v{n:05d}": float(n % 7) for n in range(18_000)})
     found = program_finding(run[0], run)
     assert len(found.text) < 400, len(found.text)
-    assert ", and 15420 others not at 0, and 2572 others at 0." in found.text
+    assert ", and 15,420 others not at 0, and 2,572 others at 0." in found.text
     variables = found.evidence["variables"]
     assert isinstance(variables, dict) and len(variables) == 18_002
 

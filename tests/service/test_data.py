@@ -397,8 +397,8 @@ def parquet_of_bytes(size: int) -> bytes:
 @pytest.mark.parametrize(
     ("made", "limit", "said"),
     [
-        (parquet_of_records, 1_048_576, "The file has more than 1048576 records."),
-        (parquet_of_bytes, 64 * 2**20, "at most 64 MiB (67108864 bytes) is taken."),
+        (parquet_of_records, 1_048_576, "The file has more than 1,048,576 records."),
+        (parquet_of_bytes, 64 * 2**20, "at most 64 MiB (67,108,864 bytes) is taken."),
     ],
     ids=["records", "bytes"],
 )

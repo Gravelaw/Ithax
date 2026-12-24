@@ -256,9 +256,9 @@ def _rest(left_out: Sequence[Issue], *, listed: bool) -> Issue:
     code = "E100" if codes & SCHEMA_CODES else MORE_ERRORS if errors else MORE_WARNINGS
     count = len(left_out)
     kind = "warning" if not errors else "error" if errors == count else "problem"
-    many = f"{count} more {kind}{'' if count == 1 else 's'}"
+    many = f"{count:,} more {kind}{'' if count == 1 else 's'}"
     if errors and errors < count:
-        many += f" ({errors} of them {'an error' if errors == 1 else 'errors'})"
+        many += f" ({errors:,} of them {'an error' if errors == 1 else 'errors'})"
     if listed:
         message = f"The model file has {many}, not listed here: the list would be too long."
         hint = "Correct the problems listed, then check the model again to see the others."

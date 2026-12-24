@@ -74,7 +74,7 @@ def test_a_path_that_looks_like_an_option_or_is_not_unicode_is_read_or_refused(
 
 def test_a_refusal_says_what_the_child_said(tmp_path: Path) -> None:
     path = written(tmp_path, replications(1, metric=pa.array(["x" * 5000])))
-    with pytest.raises(UnreadableTable, match="more than 4096 bytes"):
+    with pytest.raises(UnreadableTable, match="more than 4,096 bytes"):
         read_run_table(path, NAME, "json")
     with pytest.raises(UnreadableTable) as caught:
         read_run_table(tmp_path / "absent.parquet", NAME, "json")

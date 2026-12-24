@@ -370,7 +370,7 @@ describe("a run's results", () => {
   it("shows the selection statement, the replication cap's included (review of #380)", async () => {
     const capped = searchSummary();
     const statement =
-      "No correct-selection guarantee: the selection procedure stopped at its limit of 1000 " +
+      "No correct-selection guarantee: the selection procedure stopped at its limit of 1,000 " +
       "replications per setting with 2 settings still in contention (candidates 1, 2, numbered " +
       "from 0, the starting values), so the best shown is from the usual confirmation of the " +
       "best search averages, not a KN selection. A larger indifference zone lets it finish.";

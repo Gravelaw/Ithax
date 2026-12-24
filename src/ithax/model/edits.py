@@ -474,7 +474,7 @@ def _set_at(
             last = int(last)
         else:
             raise _Rejected(
-                f"The path {where} names the entry '{last}' of a list of {len(container)}.",
+                f"The path {where} names the entry '{last}' of a list of {len(container):,}.",
                 "Use an index of an existing entry, or '-' to add one at the end.",
             )
     with batch.changing(start.kind, start.item, *start.inside, *segments[:-1], last):

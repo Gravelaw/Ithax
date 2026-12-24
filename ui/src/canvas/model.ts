@@ -3,6 +3,7 @@
  * here judges the model: validation is the service's (spec 1 "Validation"), and the issues
  * shown are the service's own.
  */
+
 import type {
   Component,
   ComponentType,
@@ -12,6 +13,7 @@ import type {
   Model,
   SettingDescription,
 } from "../api/types";
+import { plural } from "../components/counts";
 import { own } from "./own";
 
 /** The palette's groups and the block shapes (`docs/design/design-system.md` "Block styles"). */
@@ -206,10 +208,9 @@ export function issueCounts(issues: Issue[]): {
 export function countsText(issues: Issue[]): string {
   const { errors, warnings, atLeast } = issueCounts(issues);
   if (errors === 0 && warnings === 0) return "No problems";
-  const part = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
   const counts = [
-    errors ? part(errors, "error") : null,
-    warnings ? part(warnings, "warning") : null,
+    errors ? plural(errors, "error") : null,
+    warnings ? plural(warnings, "warning") : null,
   ];
   return `${atLeast ? "At least " : ""}${counts.filter(Boolean).join(", ")}`;
 }

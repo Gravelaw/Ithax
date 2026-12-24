@@ -405,7 +405,7 @@ def _not_enough_runs(
     half_text = value_text(widest, entry["half_width"], entry["unit"], like=entry["mean"])
     text = (
         f"The estimates for {_listed(listed)} are still uncertain: {widest} is {mean_text} plus "
-        f"or minus {half_text}. About {required} replications would be needed for a "
+        f"or minus {half_text}. About {required:,} replications would be needed for a "
         f"{_share_text(share)} interval."
     )
     evidence: dict[str, JsonValue] = {name: dict(metrics[name]) for name in listed}
@@ -469,9 +469,9 @@ def _values_text(values: Mapping[str, float], model: Model) -> str:
     text = _settings_text(dict(not_zero[:NAMED]), model)
     if len(not_zero) > NAMED:
         others = len(not_zero) - NAMED
-        text += f", and {others} other{'s' if others > 1 else ''} not at 0"
+        text += f", and {others:,} other{'s' if others > 1 else ''} not at 0"
     if zeros:
-        text += f", and {zeros} other{'s' if zeros > 1 else ''} at 0"
+        text += f", and {zeros:,} other{'s' if zeros > 1 else ''} at 0"
     return text
 
 
@@ -564,8 +564,8 @@ def _front_text(search: Mapping[str, Any], model: Model) -> str:
     ``NAMED``, and the fixed sentence of how it was decided."""
     sets = [_settings_text(point["set"], model) for point in search["front"]]
     count = len(sets)
-    named = sets if count <= NAMED else [*sets[: NAMED - 1], f"{count - NAMED + 1} others"]
-    held = "1 setting" if count == 1 else f"{count} settings"
+    named = sets if count <= NAMED else [*sets[: NAMED - 1], f"{count - NAMED + 1:,} others"]
+    held = "1 setting" if count == 1 else f"{count:,} settings"
     return (
         f" The trade-off front holds {held} that no other setting tried beats in every "
         f"objective: {_listed(named)}; this one is its best in "
@@ -638,7 +638,7 @@ def _tight_text(tight: Sequence[str], constrained: bool) -> str:
     named = list(tight[:NAMED])
     if len(tight) > NAMED:
         others = len(tight) - NAMED
-        named.append(f"{others} other constraint{'s' if others > 1 else ''}")
+        named.append(f"{others:,} other constraint{'s' if others > 1 else ''}")
     return f", with {_listed(named)} tight."
 
 
@@ -701,7 +701,7 @@ def _sketch_preview(summary: Mapping[str, Any]) -> list[Finding]:
     ran = summary["replications"]
     asked = summary.get("replications_requested", ran)
     text = (
-        f"A sketch preview: {ran} replications of the {asked} asked for, so these numbers "
+        f"A sketch preview: {ran:,} replications of the {asked:,} asked for, so these numbers "
         "are rough. Run at Standard fidelity for the answer."
     )
     evidence: dict[str, JsonValue] = {"replications": ran, "replications_requested": asked}

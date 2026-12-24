@@ -28,6 +28,7 @@
  * Problems are the service's issue objects (E184, E185, E189), shown as it wrote them.
  * One data request at a time: its controls are unavailable until it is answered.
  */
+
 import { TrashIcon, UploadSimpleIcon } from "@phosphor-icons/react";
 import {
   type ChangeEvent,
@@ -67,6 +68,7 @@ import { FieldIssues } from "../canvas/SettingFields";
 import type { CanvasSession } from "../canvas/session";
 import { Chart, useChartColours } from "../charts/Chart";
 import { fieldsText, histogramData, histogramOption, rounded } from "../charts/histogram";
+import { counted, plural } from "../components/counts";
 import { Dialog } from "../components/Dialog";
 import { ServiceProblem } from "../components/ServiceProblem";
 import { useMounted } from "../components/useMounted";
@@ -573,8 +575,7 @@ function DataParts({
               >
                 <span className="mono">{item.name}</span>{" "}
                 <span className="small">
-                  {item.columns.length} column{item.columns.length === 1 ? "" : "s"} ·{" "}
-                  {item.rows.toLocaleString("en")} row{item.rows === 1 ? "" : "s"}
+                  {plural(item.columns.length, "column")} · {plural(item.rows, "row")}
                 </span>
               </button>
             </li>
@@ -1158,7 +1159,7 @@ function FitResult({
   return (
     <>
       <p className="hint">
-        {fit.values.toLocaleString("en")} values
+        {counted(fit.values)} values
         {fit.unit === null ? ", no unit" : `, in ${unitWords(fit.unit)}`}.
       </p>
       {fit.candidates.length === 0 ? (
@@ -1251,7 +1252,7 @@ function FitResult({
                 <tr key={index}>
                   <td>{rounded(bin.from)}</td>
                   <td>{rounded(bin.to)}</td>
-                  <td>{bin.count}</td>
+                  <td>{counted(bin.count)}</td>
                   <td>{bin.fitted === null ? "—" : bin.fitted.toFixed(1)}</td>
                 </tr>
               ))}

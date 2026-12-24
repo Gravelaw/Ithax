@@ -191,10 +191,10 @@ def read_archive(stream: BinaryIO) -> bytes:
         raise ValueError("the archive's length is not a whole number on a line of its own")
     length = int(digits)
     if length > ARCHIVE_LIMIT:
-        raise ValueError(f"the archive is longer than {ARCHIVE_LIMIT} bytes")
+        raise ValueError(f"the archive is longer than {ARCHIVE_LIMIT:,} bytes")
     data = stream.read(length)
     if len(data) != length:
-        raise ValueError(f"the archive ended after {len(data)} of {length} bytes")
+        raise ValueError(f"the archive ended after {len(data):,} of {length:,} bytes")
     return data
 
 
@@ -264,7 +264,7 @@ class _HeaderReads(io.BufferedIOBase):
         self._go_on()
         if not self.whole:
             if size is None or size < 0 or size > self._left:
-                raise tarfile.ReadError(f"its headers take more than {MAX_HEADER_BYTES} bytes")
+                raise tarfile.ReadError(f"its headers take more than {MAX_HEADER_BYTES:,} bytes")
             self._left -= size
         data = self._file.read(-1 if size is None else size)
         if not self.whole and _for_every_member(data):

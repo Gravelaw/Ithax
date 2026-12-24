@@ -1328,7 +1328,7 @@ class _Builder:
             self.issue(
                 "E521",
                 (*at, "points"),
-                f"The 'trade_off' needs more than {MAX_SOLVES} solves with {len(goals) + 1} "
+                f"The 'trade_off' needs more than {MAX_SOLVES:,} solves with {len(goals) + 1} "
                 f"objectives and {points} points along each.",
                 "Take fewer points, or fewer objectives.",
             )

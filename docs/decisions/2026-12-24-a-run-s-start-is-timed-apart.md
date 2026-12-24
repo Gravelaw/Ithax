@@ -75,3 +75,8 @@ and an estimate for older runs that stays as it is.
 ## Dependencies added
 
 None.
+
+2026-12-24, a run on this machine (#748): the count line gives no number here either for an engine
+that runs its replications one after another. The newest run that recorded `at_once` says so, and
+before any such run the engine's `parallel_modes` in `GET /v1/engines`. When no engine listed has
+the model's domain the line gives no number, as it is then not known.
