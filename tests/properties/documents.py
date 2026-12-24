@@ -250,6 +250,39 @@ SYSTEM_DYNAMICS: dict[str, Any] = {
     "experiments": [{"id": "base", "length": "2 s", "time_step": "1 s"}],
 }
 
+#: An optimization model over sets, one an alias, with tables of one and two of them.
+INDEXED: dict[str, Any] = {
+    "format_version": "0.18",
+    "meta": {"name": "Transport"},
+    "domain": "optimization",
+    "sets": {"depots": ["north"], "shops": ["city", "park"], "from": {"alias": "depots"}},
+    "tables": {
+        "cost": {"over": ["depots", "shops"], "values": {"north": {"city": 4, "park": 9}}},
+        "supply": {"over": ["from"], "values": {"north": 300}},
+    },
+    "variables": [
+        {
+            "id": "ship",
+            "type": "continuous",
+            "upper": {"$table": "cost"},
+            "over": ["depots", "shops"],
+        }
+    ],
+    "objective": {
+        "sense": "minimize",
+        "terms": [{"variable": "ship", "coefficient": {"$table": "cost"}}],
+    },
+    "constraints": [
+        {
+            "id": "supply",
+            "for": ["depots"],
+            "terms": [{"variable": "ship"}],
+            "op": "<=",
+            "rhs": 300,
+        }
+    ],
+}
+
 
 def _file(*parts: str) -> bytes:
     return ROOT.joinpath(*parts).read_bytes()
@@ -820,6 +853,7 @@ KINDS: dict[str, DocumentKind] = {
     "agent model": DocumentKind(
         lambda raw: model_or_issue(load_text(raw, engines=AGENT_ENGINES)), _always(AGENT)
     ),
+    "indexed model": DocumentKind(lambda raw: model_or_issue(load_text(raw)), _always(INDEXED)),
     "stored model": DocumentKind(
         _in_folder(_stored_model), _models, (f"{_SERVICE}.model_store:ModelStore._parse",)
     ),
@@ -973,7 +1007,8 @@ _MODEL = {
 MAY_LACK: dict[str, dict[str, str]] = {
     "summary.json": {"search": _FINDINGS, "searches": _FINDINGS},
     **dict.fromkeys(
-        ("model text", "agent model", "model that ran", "template's model.json"), _MODEL
+        ("model text", "agent model", "indexed model", "model that ran", "template's model.json"),
+        _MODEL,
     ),
 }
 

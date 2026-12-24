@@ -9,8 +9,11 @@ would take."""
 import functools
 import json
 import os
+import sys
+import tempfile
 from collections import Counter
 from importlib import metadata
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest import mock
@@ -66,6 +69,57 @@ def test_any_licence_list_gives_a_listing(record: dict[str, Any]) -> None:
     body = _listing(record)
     assert {row["name"] for row in body["packages"]} >= {"numpy", "simpy"}
     assert _texts(body["packages"]) and _texts(body["crates"]) and _texts(body["python"]["bundled"])
+
+
+#: The files of an installed package that the listing reads, with any bytes and with lines of
+#: the fields it asks for.
+_LINES = st.lists(
+    st.builds(
+        lambda field, value: field + b": " + value,
+        st.sampled_from([b"Name", b"Version", b"Author", b"Author-email", b"Requires-Dist"]),
+        st.one_of(
+            st.binary(max_size=20),
+            st.sampled_from([b"", b"numpy; python_version ~= 'x'", b"x[y]; extra == 'z'", b"@"]),
+        ),
+    ),
+    max_size=5,
+).map(b"\n".join)
+_RECORD_LINES = st.lists(
+    st.sampled_from([b"broken-1.0.dist-info/LICENSE,,", b"a\0b,,", b"x,,1x", b'"', b"\xff"]),
+    max_size=3,
+).map(b"\n".join)
+
+
+@settings(max_examples=examples(60, at_most=2000), deadline=None)
+@given(
+    st.fixed_dictionaries(
+        {},
+        optional={
+            "METADATA": st.one_of(_LINES, st.binary(max_size=200)),
+            "RECORD": st.one_of(_RECORD_LINES, st.binary(max_size=200)),
+            "requires.txt": st.binary(max_size=200),
+            "LICENSE": st.binary(max_size=200),
+        },
+    )
+)
+def test_any_installed_package_is_listed(files: dict[str, bytes]) -> None:
+    """#743: a package with no name, or whose metadata is not UTF-8, ended the listing."""
+    with tempfile.TemporaryDirectory() as site, mock.patch.object(sys, "path", [site, *sys.path]):
+        folder = Path(site) / "broken-1.0.dist-info"
+        folder.mkdir()
+        for name, content in files.items():
+            (folder / name).write_bytes(content)
+        found = licences._installed("broken")
+        assert found is not None
+        with mock.patch.object(
+            licences,
+            "_installed",
+            lambda name: found if licences.normalise(name) == "broken" else _installed_once(name),
+        ):
+            body = listing(STATE, {"distributions": {"broken": {}}})
+    assert _texts(body["packages"])
+    assert {row["name"] for row in body["packages"]} >= {"numpy", "simpy"}
+    json.dumps(body, allow_nan=False).encode()
 
 
 def test_examples_share_one_read_of_each_packages_metadata(

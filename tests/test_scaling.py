@@ -30,6 +30,7 @@ from ithax.model.validation import system_dynamics
 from ithax.templates.package import installed_types
 from properties.documents import (
     AGENT,
+    INDEXED,
     KINDS,
     PID,
     SYSTEM_DYNAMICS,
@@ -285,6 +286,16 @@ def _states(count: int) -> bytes:
     return as_json(model)
 
 
+def _members(count: int) -> bytes:
+    """A set of ``count`` members, each with a value in both tables over it."""
+    model = copy.deepcopy(INDEXED)
+    names = [f"d{n}" for n in range(count)]
+    model["sets"]["depots"] = names
+    model["tables"]["supply"]["values"] = dict.fromkeys(names, 300)
+    model["tables"]["cost"]["values"] = {name: {"city": 4, "park": 9} for name in names}
+    return as_json(model)
+
+
 def _repeated_keys(count: int) -> bytes:
     """Each key twice: the loader names every place (#570)."""
     text = ",".join(f'"k{n}":1,"k{n}":2' for n in range(count))
@@ -389,6 +400,7 @@ GROWN: dict[str, dict[str, tuple[Grown, int]]] = {
         "stores with a level out of range": (_stores, 40),
     },
     "agent model": {"populations": (_populations, 40), "states": (_states, 100)},
+    "indexed model": {"a set's members": (_members, 60)},
     "stored model": {"servers in a line": (_servers, 40)},
     "model asked about": {"servers in a line": (_servers, 40)},
     "model that ran": {"servers in a line": (_servers, 40)},

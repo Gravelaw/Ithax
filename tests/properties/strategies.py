@@ -78,3 +78,22 @@ def each_single_change(document: object) -> Iterator[tuple[str, Any]]:
         yield f"{path} removed", without(document, path)
         for value in FIXED_VALUES:
             yield f"{path} set to {value!r}", with_changes(document, [(path, value)])
+
+
+def each_change_beside_an_empty_list(document: object) -> Iterator[tuple[str, Any]]:
+    """``each_single_change`` of ``document`` with one of its lists emptied, each list in turn:
+    what a message says of a list's members is asked for only when another place is wrong too
+    (#742: a table over an empty set whose ``values`` was no object)."""
+    for path in all_paths(document):
+        emptied = with_changes(document, [(path, [])])
+        if emptied == document or not isinstance(_at(document, path), list):
+            continue
+        for change, changed in each_single_change(emptied):
+            yield f"{path} emptied, {change}", changed
+
+
+def _at(document: object, path: Place) -> object:
+    found: Any = document
+    for key in path:
+        found = found[key]
+    return found

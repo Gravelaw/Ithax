@@ -355,8 +355,9 @@ def _value_text(value: ParameterValue) -> str:
 
 
 def _words(words: Sequence[str], *, quote: bool = True, last: str = "or") -> str:
-    """``'a', 'b' or 'c'``; callers never pass an empty list."""
-    shown = [_quote(word) if quote else word for word in words]
+    """``'a', 'b' or 'c'``. A caller gives an empty list a sentence of its own; one that does
+    not reads "none" here, since no content may make a loader raise (#495, #500)."""
+    shown = [_quote(word) if quote else word for word in words] or ["none"]
     if len(shown) == 1:
         return shown[0]
     return ", ".join(shown[:-1]) + f" {last} " + shown[-1]

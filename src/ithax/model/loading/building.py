@@ -96,6 +96,7 @@ from ithax.model.units import (
     read_quantity,
 )
 from ithax.model.validation import InstalledEngine, engine_issues
+from ithax.model.validation._common import _words
 from ithax.strict_json import floats_exactly, is_number
 
 #: Each node with a list of arguments, and whether a count of them fits (#348).
@@ -164,13 +165,6 @@ def _missing_hint(noun: str, name: str, known: Collection[str], key: str) -> str
 
 # A hint lists at most this many names.
 _LISTED_NAMES = 12
-
-
-def _words(words: Sequence[str]) -> str:
-    shown = [quoted(word) for word in words]
-    if len(shown) == 1:
-        return shown[0]
-    return ", ".join(shown[:-1]) + " or " + shown[-1]
 
 
 def _param_ref(value: object) -> ParamRef | None:
@@ -1504,18 +1498,10 @@ class _Builder:
                 values[members] = number
             return
         set_name = over[len(members)]
-        expected = sets[set_name]
         if not isinstance(value, dict):
-            self.issue(
-                "E177",
-                at,
-                f"In table {quoted(name)}, {label} must be an object keyed by the members of the "
-                f"set "
-                f"{quoted(set_name)}, not {_kind(value)}.",
-                f"Write an object with one key for each of {_words(expected)}.",
-            )
+            self.not_by_member(name, value, set_name, sets[set_name], at)
             return
-        for member in expected:
+        for member in sets[set_name]:
             if member not in value:
                 self.issue(
                     "E177",
@@ -1525,8 +1511,9 @@ class _Builder:
                     f"{quoted(set_name)}.",
                     f"Add {quoted(member)} to {label}.",
                 )
+        known = frozenset(sets[set_name])
         for key, item in value.items():
-            if key not in expected:
+            if key not in known:
                 self.issue(
                     "E177",
                     (*at, key),
@@ -1536,6 +1523,22 @@ class _Builder:
                 )
             else:
                 self.table_values(name, item, over, sets, (*members, key), (*at, key), values)
+
+    def not_by_member(
+        self, name: str, value: object, set_name: str, members: Sequence[str], at: Segments
+    ) -> None:
+        """E177 for a ``value`` in table ``name`` that is no object keyed by the ``members`` of
+        the set ``set_name``, which may have none (#742)."""
+        self.issue(
+            "E177",
+            at,
+            f"In table {quoted(name)}, {quoted(str(at[-1]))} must be an object keyed by the "
+            f"members of the set {quoted(set_name)}, not {_kind(value)}.",
+            f"Write an object with one key for each of {_words(members)}."
+            if members
+            else f"Add at least one member to the set {quoted(set_name)}, then write an object "
+            "with one key for each.",
+        )
 
     def table_ref(self, value: object, where: str, at: Segments) -> int | float | TableRef | None:
         """A plain number or a ``{"$table": "id"}`` reference; anything else is E123."""
