@@ -150,6 +150,46 @@ def schema_pass(document: object) -> list[Issue]:
         return list(listed(problem.issue() for problem in in_order))
 
 
+def problem_count(document: Mapping[str, Any]) -> int:
+    """How many problems ``document`` has, counted so that the count of a model is the sum
+    over its places (``ithax.model.edit_parts``); 0 exactly when ``schema_pass`` finds none."""
+    if _version_issue(document) is not None:
+        return 1
+    errors = _validator().iter_errors(_without_huge_integers(document))
+    return sum(map(_weight, errors)) + len(_beside_the_schema(document))
+
+
+def _weight(error: ValidationError) -> int:
+    """The problems ``error`` stands for: of an ``anyOf`` (a set, a list or an object), those of
+    the form that takes a value of its JSON type; 1 when none does."""
+    if error.validator != "anyOf":
+        return 1
+    forms: dict[object, list[ValidationError]] = {}
+    for inner in error.context or ():
+        forms.setdefault(inner.schema_path[0], []).append(inner)
+    fitting = [
+        form
+        for form in forms.values()
+        if not any(inner.validator == "type" and not inner.path for inner in form)
+    ]
+    return sum(map(len, fitting)) or 1
+
+
+@cache
+def known_keys() -> frozenset[str]:
+    """Every key the schema names, at any depth."""
+    found: set[str] = set()
+    stack: list[object] = [_schema()]
+    while stack:  # bound: the values of the schema
+        value = stack.pop()
+        if isinstance(value, Mapping):
+            found.update(value.get("properties", ()))
+            stack.extend(value.values())
+        elif isinstance(value, list):
+            stack.extend(value)
+    return frozenset(found)
+
+
 @dataclass(frozen=True)
 class _Problem:
     """One E100 before it is an issue. A path can be as long as the file, so the problems are put
@@ -179,17 +219,7 @@ def _found(errors: Sequence[ValidationError], document: object) -> Iterator[_Pro
             taken.add(tuple(map(str, problem.at)))
             yield problem
     if isinstance(document, dict):
-        for problem in [
-            *_linear_or_terms(document),
-            *_newer_domains(document),
-            *_newer_parameter_units(document),
-            *_newer_keys(document),
-            *_per_member_keys(document),
-            *_newer_rates(document),
-            *_newer_search_keys(document),
-            *_newer_settings(document),
-            *_search_objective(document),
-        ]:
+        for problem in _beside_the_schema(document):
             place = tuple(map(str, problem.at))
             if place not in taken and not any(
                 place[: len(key)] == tuple(map(str, key)) for key in misplaced
@@ -198,6 +228,16 @@ def _found(errors: Sequence[ValidationError], document: object) -> Iterator[_Pro
 
 
 # --- rules beside the schema (AKS-123) --------------------------------------------------------
+
+
+def _beside_the_schema(document: Mapping[str, Any]) -> list[_Problem]:
+    """What these rules find: each reads one entry of a list, or one object's keys, alone."""
+    return [
+        *_linear_or_terms(document),
+        *_version_gates(document),
+        *_search_objective(document),
+    ]
+
 
 # The minor version that added the indexed optimization keys (spec 1 "Versioning").
 _INDEXED_MINOR = "2"
