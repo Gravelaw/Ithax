@@ -4,7 +4,7 @@
  */
 import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { Component, type ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { InterfacePreferences } from "../api/types";
 import { SettingsProvider } from "../settings/SettingsContext";
 import { FakeService, SETTINGS } from "../test/fakes";
@@ -59,6 +59,11 @@ class Boundary extends Component<
 }
 
 describe("the chart", () => {
+  // Read from disk once, outside any test's wait: on a busy machine that alone takes over 1 s.
+  beforeAll(async () => {
+    await import("./draw");
+  });
+
   it("draws its option as an SVG image with a name, and goes with its screen", async () => {
     const { rerender, unmount } = render(
       <Chart draw={draw("gap")} label="Histogram" light={light} />,
