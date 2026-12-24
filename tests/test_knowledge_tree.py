@@ -1,9 +1,14 @@
 """``scripts/knowledge_tree.py`` reads every page of issues, and only issues (#748)."""
 
+import sys
+from pathlib import Path
 from typing import Any
 
-import knowledge_tree
 import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+import knowledge_tree
 
 
 def _pages(total: int) -> dict[int, list[dict[str, Any]]]:
