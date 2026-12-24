@@ -829,7 +829,8 @@ Units are a column, not Parquet metadata; `summary.json` repeats them per metric
 
 A run folder may be outside input (M23h; `docs/decisions/2026-12-17-input-bounds-and-decode-worker.md`): one that came with a project folder from someone else, or back from a remote host.
 So no reader takes a table's size on trust.
-Whatever reads a Parquet file of a run folder (a table of `tables/`, a snapshot of `data/`, an adapter's files under `engine/`) reads its footer first, checks the columns and their types against the layout above, and refuses a file whose row count or uncompressed size is over the reader's limit before decoding a row; it runs outside the service process (spec 3 "Service rules").
+Whatever reads a table of `tables/` or a snapshot of `data/` reads the Parquet file's footer first, checks the columns and their types against the layout above, and refuses a file whose row count or uncompressed size is over the reader's limit before decoding a row; it runs outside the service process (spec 3 "Service rules").
+An adapter's `collect` reads its own files under `engine/` without that check (#770): it runs in the run's process, so the run's time and memory limits bound it, and a file that ends it fails only its run.
 A table that is refused this way does not change the run's state: the run stays `done` with its `summary.json`, and the table cannot be read (spec 3: 404 with E185).
 
 #### Identical runs
@@ -863,7 +864,7 @@ If a finding contradicts this spec, update the spec first.
 | Every distribution passes the sampling test | M2 | agent | `tests/model/test_distributions.py` |
 | A dummy adapter passes through all five methods on the local target | M3 | agent | `tests/runs/test_dummy_adapter.py` |
 | The same on remote and cluster, markers `remote` and `cluster`, against a local sshd and a local Slurm test queue or stub scheduler | Phase 2 (remote), Phase 4 (cluster) | agent | remote: `tests/runs/test_remote_sshd.py` (M22, #433; CI job `remote`) |
-| A run folder whose `tables/` holds a Parquet file over the read limits, or one that makes its decoder abort, leaves the service answering: the table is refused, the run stays `done`, and `collect` on such an `engine/` file fails only its run | M23h | agent | `tests/service/test_hostile_files.py::test_a_hostile_run_table_is_one_404_with_e185`; `tests/service/test_run_table_child.py::test_a_table_past_the_row_limit_is_refused_from_its_footer`, `::test_a_table_past_the_stated_size_is_refused_from_its_footer`; `tests/runs/test_local_target.py::test_a_collect_that_aborts_fails_only_its_run` |
+| A run folder whose `tables/` holds a Parquet file over the read limits, or one that makes its decoder abort, leaves the service answering: the table is refused, the run stays `done`, and a `collect` that an `engine/` file makes abort fails only its run | M23h | agent | `tests/service/test_hostile_files.py::test_a_hostile_run_table_is_one_404_with_e185`; `tests/service/test_run_table_child.py::test_a_table_past_the_row_limit_is_refused_from_its_footer`, `::test_a_table_past_the_stated_size_is_refused_from_its_footer`; `tests/runs/test_local_target.py::test_a_collect_that_aborts_fails_only_its_run` |
 | A repeated run is identical as defined above | M3 | agent | `tests/runs/test_repeat.py` |
 | Two separately started worker processes produce `replications` tables equal row for row for the same model and seed | M3 | agent | `tests/runs/test_cross_process.py` |
 | A test-only migration rewrites a 0.1 file to a test version and back; the first real format change replaces it with the real migration and a 0.1 fixture that must still open | M1 | agent | `tests/model/test_migration.py`; the 0.2 minor (AKS-123, M10), which needs no migration: the 0.1 examples and benchmarks still open under the 0.2 reader, and a 0.1 file holding a 0.2 key is E100 (`tests/model/test_migration.py`, `tests/model/test_indexed.py`) |
@@ -1158,5 +1159,5 @@ If a finding contradicts this spec, update the spec first.
   Version 1.50.
 - 2026-12-24, what a stopped remote run leaves on its host (#666, M23h; `docs/decisions/2026-12-24-a-remote-run-s-folder-is-written-down.md`): "Run targets" says that `remote_host run` removes the folder of a run that did not finish, that its status 2 means nothing of the run is there, and that `remove` gives status 1 when something stays; "How the `remote` target runs a run" gains "What a run leaves on the host", and E172 also when a thread that reads `ssh` cannot start (#698, #725).
   Version 1.50.
-- 2026-12-24, M23h closed (#748): "Run folder and results" no longer calls a run folder as outside input planned, since its bounds are built; the acceptance row on a run folder's Parquet files names its tests.
+- 2026-12-24, M23h closed (#748): "Run folder and results" no longer calls a run folder as outside input planned, since its bounds are built; it says that `collect` reads its `engine/` files under the run's limits, without the check of the footer (#770); the acceptance row on a run folder's Parquet files says the same and names its tests.
   Version 1.50.
