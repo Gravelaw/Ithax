@@ -37,6 +37,12 @@ def test_each_change_is_in_one_part(number: int) -> None:
     assert tried == [mutation_run.part_of(name)]
 
 
+def _run(command: list[str], **limits: float) -> tuple[int, str]:
+    limits = {"seconds": 60, "data_bytes": GIB} | limits
+    with mutation_run.Stops() as stops:
+        return mutation_run.run(command, stops=stops, **limits)  # type: ignore[arg-type]
+
+
 def _python(code: str) -> list[str]:
     return [sys.executable, "-c", code]
 
@@ -55,10 +61,10 @@ except MemoryError:
 def test_a_process_that_grows_without_end_gets_a_memory_error() -> None:
     # As the changes to `MigrationRegistry._path` do, which append in a loop that never ends.
     limit = GIB // 4
-    assert mutation_run.run(_python(GROWS), seconds=60, data_bytes=limit) == (7, False)
+    assert _run(_python(GROWS), data_bytes=limit) == (7, "finished")
     # A process that a test starts has the limit too.
     started = f"import subprocess\nraise SystemExit(subprocess.call({_python(GROWS)!r}))"
-    assert mutation_run.run(_python(started), seconds=60, data_bytes=limit) == (7, False)
+    assert _run(_python(started), data_bytes=limit) == (7, "finished")
     # This process keeps its own limit.
     assert resource.getrlimit(resource.RLIMIT_DATA)[0] != limit
 
@@ -84,10 +90,10 @@ def test_a_run_past_its_time_is_stopped_with_all_it_started(
     ready = tmp_path / "ready"
     command = [*_python(WAITING.format(on_interrupt)), str(ready)]
     for seconds in (1, 4, 16, 64):  # until the command had the time to start
-        done = mutation_run.run(command, seconds=seconds, grace=grace, data_bytes=GIB)
+        done = _run(command, seconds=seconds, grace=grace)
         if ready.exists():
             break
-    assert done == (status, True)
+    assert done == (status, "limit")
     # The kernel ends what SIGKILL was sent to a moment later.
     deadline = time.monotonic() + 30
     while not process_ended(left := int(ready.read_text())):
@@ -95,7 +101,47 @@ def test_a_run_past_its_time_is_stopped_with_all_it_started(
         time.sleep(0.01)
 
 
-def test_a_cancelled_job_stops_the_run_too(tmp_path: Path) -> None:
+#: Is slow to stop, as mutmut can be: on SIGINT it says so, and ends once told by the test.
+SLOW = """
+import os, pathlib, signal, sys
+def stop(*_):
+    pathlib.Path(sys.argv[1]).write_text("stopping")
+    pathlib.Path(sys.argv[2]).read_text()
+    os._exit(1)
+signal.signal(signal.SIGINT, stop)
+pathlib.Path(sys.argv[1]).write_text("ready")
+while True:
+    signal.pause()
+"""
+
+
+def test_a_cancelled_job_stops_the_run_and_a_second_signal_loses_nothing(tmp_path: Path) -> None:
+    # A runner sends SIGINT to the step's process and SIGTERM 7.5 s later (review of #769).
+    says, goes = tmp_path / "says", tmp_path / "goes"
+    os.mkfifo(says)
+    os.mkfifo(goes)
+    output = tmp_path / "run.json"
+    script = shlex.join([sys.executable, str(ROOT / "scripts" / "mutation_run.py")])
+    mutmut = shlex.join([*_python(SLOW), str(says), str(goes)])
+    options = ["--part", "1", "--minutes", "5", "--output", str(output), "--mutmut", mutmut]
+    # The step's shell, which `exec` replaces.
+    step = subprocess.Popen(["bash", "-e", "-c", f"exec {script} {shlex.join(options)}"])
+    try:
+        assert says.read_text() == "ready"
+        step.send_signal(signal.SIGINT)
+        assert says.read_text() == "stopping"
+        step.send_signal(signal.SIGTERM)
+        goes.write_text("go")
+        assert step.wait(timeout=60) == 0
+    finally:
+        step.kill()
+        step.wait(timeout=60)
+    record = json.loads(output.read_text(encoding="utf-8"))
+    assert (record["status"], record["ended"]) == (1, "cancelled")
+
+
+def test_a_cancelled_run_is_killed_before_the_runner_would(tmp_path: Path) -> None:
+    assert mutation_run.POLL_S + mutation_run.CANCEL_GRACE_S < 7.5
     ready = tmp_path / "ready"
     os.mkfifo(ready)
 
@@ -105,24 +151,30 @@ def test_a_cancelled_job_stops_the_run_too(tmp_path: Path) -> None:
 
     threading.Thread(target=cancel, daemon=True).start()
     before = signal.getsignal(signal.SIGTERM)
-    command = [*_python(WAITING.format("lambda *_: sys.exit(1)")), str(ready)]
-    assert mutation_run.run(command, seconds=60, data_bytes=GIB) == (1, True)
+    command = [*_python(WAITING.format("signal.SIG_IGN")), str(ready)]
+    assert _run(command, grace=0.2) == (-signal.SIGKILL, "cancelled")
     assert signal.getsignal(signal.SIGTERM) is before
 
 
 @pytest.mark.parametrize(
-    ("status", "cut", "expected"),
-    [(0, False, 0), (1, True, 0), (1, False, 1), (-9, False, 137)],
+    ("status", "ended", "expected"),
+    [
+        (0, "finished", 0),
+        (1, "limit", 0),
+        (1, "cancelled", 0),
+        (1, "finished", 1),
+        (-9, "finished", 137),
+    ],
 )
 def test_only_a_run_finished_or_cut_short_passes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: int, cut: bool, expected: int
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: int, ended: str, expected: int
 ) -> None:
     # Run 47279855811 was cut at its limit and returned 1 (#372).
-    monkeypatch.setattr(mutation_run, "run", lambda *_, **__: (status, cut))
+    monkeypatch.setattr(mutation_run, "run", lambda *_, **__: (status, ended))
     output = tmp_path / "run.json"
     assert mutation_run.main(["--part", "1", "--minutes", "1", "--output", str(output)]) == expected
     record = json.loads(output.read_text(encoding="utf-8"))
-    assert (record["status"], record["cut"]) == (status, cut)
+    assert (record["status"], record["ended"]) == (status, ended)
 
 
 def test_the_command_gives_mutmut_the_part_s_changes(tmp_path: Path) -> None:

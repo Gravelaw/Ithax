@@ -45,7 +45,7 @@ def _record(
     names = mutation_report.statuses(RESULTS)
     return {
         "part": part,
-        "run": {"status": 0, "cut": False, "seconds": 600} | run,
+        "run": {"status": 0, "ended": "finished", "seconds": 600} | run,
         "failure": failure,
         "statuses": {name: tried.get(name, "not checked") for name in names},
         "diffs": {name: f"-old {name}\n+new\n" for name in tried if tried[name] != "killed"},
@@ -89,7 +89,7 @@ def test_the_changes_of_a_lost_part_are_counted_as_not_checked() -> None:
 
 def test_the_report_says_how_each_part_ended() -> None:
     parts = _whole()
-    parts[1] = _record(1, {}, cut=True, status=1, seconds=18000, peak_bytes=2**33, killed=2)
+    parts[1] = _record(1, {}, ended="limit", status=1, seconds=18000, peak_bytes=2**33, killed=2)
     parts[2] = _record(2, {}, status=1)
     parts[3]["run"] = None
     parts[4]["failure"] = {"status": 1, "errors": "JSONDecodeError: Expecting value\n"}
@@ -137,7 +137,7 @@ def test_the_commands_write_a_part_and_the_report(
     fake = tmp_path / "mutmut.py"
     fake.write_text(MUTMUT.format(results=RESULTS, status=status), encoding="utf-8")
     run = tmp_path / "mutation-run.json"
-    run.write_text('{"status": 0, "cut": false, "seconds": 60}', encoding="utf-8")
+    run.write_text('{"status": 0, "ended": "finished", "seconds": 60}', encoding="utf-8")
     parts = tmp_path / "parts"
     for number in range(1, len(mutation_run.PARTS) + 1):
         output = parts / f"mutation-part-{number}" / "mutation-part.json"
@@ -204,3 +204,14 @@ def test_the_workflow_runs_weekly_publishes_the_report_and_gates_nothing() -> No
 def test_mutmut_mutates_only_the_model_and_strict_json() -> None:
     config = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert 'only_mutate = ["src/ithax/model/*", "src/ithax/strict_json.py"]' in config
+
+
+def test_a_cancelled_part_is_not_one_that_ran_out_of_time() -> None:
+    assert mutation_report.ending(_record(1, {}, ended="limit")) == "stopped at its time limit"
+    assert mutation_report.ending(_record(1, {}, ended="cancelled")) == "cancelled"
+
+
+def test_a_cancel_reaches_the_script_not_its_shell() -> None:
+    # GitHub signals the step's own process, and bash ends without passing SIGTERM on.
+    workflow = (ROOT / ".github" / "workflows" / "mutation.yml").read_text(encoding="utf-8")
+    assert "exec python scripts/mutation_run.py" in workflow

@@ -53,11 +53,11 @@ jobs:
           uv pip install --python .venv/bin/python "$MUTMUT"
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
       # Stopped cleanly after --minutes, below the step's limit (review of PR #334). A part cut
-      # short this way passes; one whose mutmut failed does not.
+      # short this way passes; one whose mutmut failed does not. `exec`: a cancelled job signals only the step's shell.
       - name: Run mutmut
         timeout-minutes: 320
         run: >-
-          python scripts/mutation_run.py --part ${{ matrix.part }} --minutes 300
+          exec python scripts/mutation_run.py --part ${{ matrix.part }} --minutes 300
           --cgroup /sys/fs/cgroup/mutation
       # Both run whatever happened above.
       - name: Record what the part found

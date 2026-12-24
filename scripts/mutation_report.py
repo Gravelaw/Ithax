@@ -105,8 +105,10 @@ def ending(record: Mapping[str, Any] | None) -> str:
     run = record["run"]
     if run is None:
         return "stopped without a record"
-    if run["cut"]:
+    if run["ended"] == "limit":
         return "stopped at its time limit"
+    if run["ended"] == "cancelled":
+        return "cancelled"
     return "finished" if run["status"] == 0 else f"mutmut failed, status {run['status']}"
 
 
