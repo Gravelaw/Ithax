@@ -3,6 +3,7 @@
 ``remove``, in this process and as a subprocess."""
 
 import argparse
+import functools
 import io
 import json
 import os
@@ -24,7 +25,6 @@ from ithax.engines.process.adapter import REPLICATIONS_FILE
 from ithax.runs import remote_host
 from ithax.runs.remote_host import (
     ARCHIVE_LIMIT,
-    CANCEL_GRACE_S,
     EXIT_KILLED,
     check_line,
     main,
@@ -119,29 +119,40 @@ def test_run_receives_the_run_and_passes_the_worker_through(
     assert (folder / "manifest.json").is_file()
 
 
-#: The longest a worker takes from its start to the point where it reads ``CANCEL``: its
-#: imports, up to the adapter. Measured for #527 on 4 cores with 16 busy processes (CI's
-#: ``-n auto`` under load): 5.2 s to 7.9 s over 10 starts, against 1.3 s to 1.8 s unloaded.
-#: The input here ends before the worker starts, so its cancel waits out the start.
-WORKER_START_S = 30.0
+#: The longest grace. A stop that comes before the worker has started waits out its imports,
+#: 1.3 s to 7.9 s with the machine's load (#527), and one that outlasts the grace is a kill
+#: (137), as ``test_a_stop_that_outlasts_the_grace_is_a_kill`` shows. So a test of a stop that
+#: is not a kill gives the grace no part in it (#633).
+NO_KILL_S = str(remote_host.MAX_WAIT_S)
 
 
 def test_an_end_of_input_cancels_the_worker(
     tmp_path: Path, pipe: tuple[io.BufferedReader, io.BufferedWriter]
 ) -> None:
-    """The end of input cancels the worker, which ends ``cancelled``. The grace covers the
-    worker's start as well as ``CANCEL_GRACE_S``: under load the worker took 5.7 s to 9.1 s
-    to stop over 20 runs (#527), its start alone up to 7.9 s, so the product's 5 s killed it
-    (137). The kill after the grace is ``test_a_worker_that_ignores_cancel_is_killed...``."""
+    """The end of input cancels the worker, which ends ``cancelled``, although it came before
+    the worker started."""
     engine = prepared_engine_folder(tmp_path, coffee_shop(length="2000 h", replications=30))
     reading, writing = pipe
     writing.write(framed(run_archive(engine)))
     writing.close()  # the connection went: the run is cancelled
     folder = tmp_path / "host"
-    grace = str(WORKER_START_S + CANCEL_GRACE_S)
-    assert main(["run", str(folder), "--grace", grace], stdin=reading) == EXIT_CANCELLED
+    assert main(["run", str(folder), "--grace", NO_KILL_S], stdin=reading) == EXIT_CANCELLED
     assert (folder / "engine" / CANCEL_FILE).exists()
     assert not (folder / "engine" / REPLICATIONS_FILE).exists()
+
+
+def test_a_stop_that_outlasts_the_grace_is_a_kill(
+    tmp_path: Path, pipe: tuple[io.BufferedReader, io.BufferedWriter]
+) -> None:
+    """#633: what a slow host reports. The worker has not read ``CANCEL`` when the grace ends,
+    so it is killed, and the status says so."""
+    engine = prepared_engine_folder(tmp_path, coffee_shop(length="2000 h", replications=30))
+    reading, writing = pipe
+    writing.write(framed(run_archive(engine)))
+    writing.close()
+    folder = tmp_path / "host"
+    assert main(["run", str(folder), "--grace", "0"], stdin=reading) == EXIT_KILLED
+    assert run_folder_processes(folder) == []
 
 
 def test_a_worker_that_ignores_cancel_is_killed_after_the_grace(tmp_path: Path) -> None:
@@ -325,25 +336,19 @@ def run_folder_processes(folder: Path) -> list[int]:
     return found
 
 
-STOPS = ["end of input", "silent input", "deadline", "SIGTERM", "SIGINT", "SIGHUP"]
+STOPS = ["end of input", "SIGTERM", "SIGINT", "SIGHUP"]
 
 
 @pytest.mark.parametrize("stop", STOPS)
 def test_every_stop_ends_the_worker_and_leaves_no_process(tmp_path: Path, stop: str) -> None:
     """``run`` stops its worker, and nothing of the run is left, however it is stopped:
-    the input ends, the input goes silent past the lease (a dropped connection, the review
-    of #448), its deadline passes while input keeps coming, or the helper gets TERM, INT or
-    HUP (the review of #453)."""
+    the input ends, or the helper gets TERM, INT or HUP (the review of #453). The stops by
+    the clock are the next test's."""
     engine = prepared_engine_folder(tmp_path, coffee_shop(length="2000 h", replications=30))
     folder = tmp_path / "host"
-    lease = "1" if stop == "silent input" else "600"
-    deadline = "2" if stop == "deadline" else "600"
-    # A stop may come before the worker has started, which a loaded machine makes slow; the
-    # kill at the end of the grace has its own test.
-    grace = str(WORKER_START_S + CANCEL_GRACE_S)
     command = [sys.executable, "-m", "ithax.runs.remote_host", "run", str(folder)]
     helper = subprocess.Popen(
-        [*command, "--lease", lease, "--deadline", deadline, "--grace", grace],
+        [*command, "--lease", "600", "--deadline", "600", "--grace", NO_KILL_S],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -352,14 +357,13 @@ def test_every_stop_ends_the_worker_and_leaves_no_process(tmp_path: Path, stop: 
     try:
         helper.stdin.write(framed(run_archive(engine)))
         helper.stdin.flush()
-        if stop not in ("silent input", "deadline"):  # these may stop before a report
-            first = json.loads(helper.stdout.readline())  # the worker is running
-            assert first["type"] == "progress" and first["fraction"] < 1
+        first = json.loads(helper.stdout.readline())  # the worker is running
+        assert first["type"] == "progress" and first["fraction"] < 1
         if stop == "end of input":
             helper.stdin.close()
         elif stop.startswith("SIG"):
             helper.send_signal(getattr(signal, stop))
-        assert helper.wait(timeout=30 + WORKER_START_S) == EXIT_CANCELLED
+        assert helper.wait(timeout=60) == EXIT_CANCELLED
         errors = helper.stderr.read().decode()
     finally:
         helper.kill()
@@ -367,6 +371,44 @@ def test_every_stop_ends_the_worker_and_leaves_no_process(tmp_path: Path, stop: 
         for stream in (helper.stdin, helper.stdout, helper.stderr):
             stream.close()
     assert "stopping the worker" in errors
+    assert (folder / "engine" / CANCEL_FILE).exists()
+    assert run_folder_processes(folder) == []
+
+
+@pytest.mark.parametrize(
+    ("option", "reason"),
+    [("--lease", "no input for 600 s"), ("--deadline", "the deadline of 600 s passed")],
+)
+def test_a_stop_by_the_clock_ends_the_worker_and_leaves_no_process(
+    tmp_path: Path,
+    pipe: tuple[io.BufferedReader, io.BufferedWriter],
+    capfd: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    option: str,
+    reason: str,
+) -> None:
+    """The input goes silent past the lease (a dropped connection, the review of #448), or the
+    deadline passes (the review of #453). The clock is the test's and passes both only once
+    the worker has reported, so how fast the machine is decides nothing (#633)."""
+    engine = prepared_engine_folder(tmp_path, coffee_shop(length="2000 h", replications=30))
+    reported: list[str] = []
+
+    def clock() -> float:
+        if not reported:
+            reported.extend(capfd.readouterr().out.splitlines())
+        return 1000.0 if reported else 0.0
+
+    monkeypatch.setattr(remote_host, "_Stop", functools.partial(remote_host._Stop, clock=clock))
+    reading, writing = pipe
+    writing.write(framed(run_archive(engine)))
+    writing.flush()  # kept open
+    folder, err = tmp_path / "host", io.StringIO()
+    limits = [option, "600", "--grace", NO_KILL_S]
+    if option == "--deadline":
+        limits += ["--lease", "2000"]
+    assert main(["run", str(folder), *limits], stdin=reading, stderr=err) == EXIT_CANCELLED
+    assert json.loads(reported[0])["type"] == "progress"
+    assert f"stopping the worker: {reason}" in err.getvalue()
     assert (folder / "engine" / CANCEL_FILE).exists()
     assert run_folder_processes(folder) == []
 
