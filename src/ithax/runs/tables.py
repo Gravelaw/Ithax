@@ -20,8 +20,6 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-import pyarrow.parquet as pq
-
 from ithax.engines.adapter import Table
 from ithax.files import atomic_write, atomic_write_with
 from ithax.strict_json import encode_json
@@ -40,6 +38,8 @@ def write_tables(tables: Mapping[str, Table], folder: Path) -> list[Path]:
     """Writes each table to ``folder/tables/<name>.parquet`` and returns the paths, in the
     order of ``tables``. A name spec 1 does not list, or a table with no ``unit`` column,
     raises ``ValueError`` before anything is written."""
+    import pyarrow.parquet as pq
+
     for name, table in tables.items():
         if name not in TABLE_NAMES:
             raise ValueError(f"{name!r} is not a table spec 1 names ({', '.join(TABLE_NAMES)})")

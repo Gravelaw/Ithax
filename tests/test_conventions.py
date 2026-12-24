@@ -1627,6 +1627,117 @@ def test_the_supervision_check_finds_each_way_around_it() -> None:
     ]
 
 
+# The service process decodes no outside file with a third-party decoder (#561; spec 3 "Service
+# rules"). It must not even load one: each import of a decoder is inside a function listed here
+# with the process that calls it, or in a module that only a child process imports.
+# ``tests/service/test_no_decoder_in_the_service.py`` checks the same on a service that runs.
+#: The third-party packages that read a file format. ``pyarrow`` itself is not one: its tables
+#: are what an adapter returns, and each of its formats is a module of its own.
+DECODERS = (
+    *("openpyxl", "xlrd", "lxml", "defusedxml", "pandas", "pysd"),
+    *(f"pyarrow.{name}" for name in ("parquet", "dataset", "csv", "json", "feather", "orc")),
+    "pyarrow.ipc",
+)
+#: The modules that only a decode worker runs (``bounded_child.run_child``).
+CHILD_MODULES = {"model/data_child.py", "service/run_table_child.py"}
+_RUN = "a run's worker or driver"
+#: (file, function) -> the process that calls it.
+DECODER_USERS = {
+    ("model/data_files.py", "read_parquet_here"): "the data child",
+    ("model/data_files.py", "_open_workbook"): "the data child",
+    ("engines/process/adapter.py", "collect"): _RUN,
+    ("engines/process/runner.py", "write_table"): _RUN,
+    ("engines/agent/adapter.py", "collect"): _RUN,
+    ("engines/agent/adapter.py", "_write_parquet"): _RUN,
+    ("engines/system_dynamics/adapter.py", "collect"): _RUN,
+    ("engines/system_dynamics/adapter.py", "_write_parquet"): _RUN,
+    ("engines/system_dynamics/adapter.py", "_load"): _RUN,
+    ("runs/tables.py", "write_tables"): _RUN,
+    ("runs/snapshots.py", "write_snapshots"): "the service, which only writes",
+}
+
+
+def _imported(node: ast.AST) -> list[str]:
+    if isinstance(node, ast.Import):
+        return [alias.name for alias in node.names]
+    if isinstance(node, ast.ImportFrom) and node.module and not node.level:
+        return [node.module, *(f"{node.module}.{alias.name}" for alias in node.names)]
+    return []
+
+
+def decoder_imports(source: str) -> list[tuple[str, str]]:
+    """Each (function, decoder) that ``source`` imports, ``<module>`` outside a function; an
+    import for the type checker alone does not count."""
+    found: set[tuple[str, str]] = set()
+
+    def visit(node: ast.AST, function: str) -> None:
+        if isinstance(node, ast.If) and ast.unparse(node.test) == "TYPE_CHECKING":
+            for other in node.orelse:
+                visit(other, function)
+            return
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            function = node.name
+        for name in _imported(node):
+            for decoder in DECODERS:
+                if name == decoder or name.startswith(f"{decoder}."):
+                    found.add((function, decoder))
+        for child in ast.iter_child_nodes(node):
+            visit(child, function)
+
+    visit(ast.parse(source), "<module>")
+    return sorted(found)
+
+
+def test_a_decoder_is_imported_only_where_a_child_process_uses_it() -> None:
+    found = {
+        (path.relative_to(SRC).as_posix(), function)
+        for path in sorted(SRC.rglob("*.py"))
+        if path.relative_to(SRC).as_posix() not in CHILD_MODULES
+        for function, _ in decoder_imports(path.read_text("utf-8"))
+    }
+    assert found == set(DECODER_USERS)
+
+
+def test_the_service_only_writes_with_the_decoder_it_imports() -> None:
+    tree = ast.parse((SRC / "runs" / "snapshots.py").read_text("utf-8"))
+    used = {
+        node.attr
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute) and ast.unparse(node.value) == "pq"
+    }
+    assert used == {"write_table"}
+
+
+def test_only_the_child_helper_names_a_child_module() -> None:
+    """A module that only a decode worker runs is imported by no other module."""
+    names = {f"ithax.{name.removesuffix('.py').replace('/', '.')}" for name in CHILD_MODULES}
+    importers = {
+        path.relative_to(SRC).as_posix()
+        for path in SRC.rglob("*.py")
+        for node in ast.walk(ast.parse(path.read_text("utf-8")))
+        if names & set(_imported(node))
+    }
+    assert importers == set()
+
+
+def test_decoder_imports_finds_each_form() -> None:
+    source = (
+        "import pyarrow.parquet as pq\n"
+        "import pyarrow as pa, pyarrow.compute as pc\n"
+        "if TYPE_CHECKING:\n    import pandas\nelse:\n    import lxml.etree\n"
+        "def read():\n    from pyarrow import ipc\n    from openpyxl.reader import excel\n"
+        "async def later():\n    import pysd\n"
+        "from . import pysd\n"
+    )
+    assert decoder_imports(source) == [
+        ("<module>", "lxml"),
+        ("<module>", "pyarrow.parquet"),
+        ("later", "pysd"),
+        ("read", "openpyxl"),
+        ("read", "pyarrow.ipc"),
+    ]
+
+
 # One reference walker (#485): only ``ithax.model.references`` finds what a model names.
 # A ``{"$param": id}`` key in code belongs to the walker and to the format reader that
 # builds a ``ParamRef``; the expression parser's name lists, or the parser module itself,

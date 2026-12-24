@@ -5,6 +5,7 @@ AKS-110 acceptance: ``service.json`` written, second start exits when the first 
 real process, as the interface and the MCP server will start it.
 """
 
+import asyncio
 import contextlib
 import dataclasses
 import faulthandler
@@ -21,6 +22,7 @@ import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx2
 import pyarrow as pa
@@ -38,6 +40,7 @@ from ithax.model.bounded_child import (
     run_child,
 )
 from ithax.runs.manifest import read_manifest
+from ithax.service import main as service_main
 from ithax.service.config import ServiceConfig, default_ui_dir
 from ithax.service.discovery import SERVICE_FILE, ServiceInfo, read_service_file
 from ithax.service.hardware import SETTINGS_FILE, physical_memory
@@ -357,9 +360,105 @@ def test_main_raises_a_caught_signal_again_after_cleaning_up(
 ) -> None:
     raised: list[int] = []
     monkeypatch.setattr(signal, "raise_signal", raised.append)
-    raise_again([signal.SIGINT, signal.SIGTERM])
+    previous = signal.getsignal(signal.SIGINT)
+    try:
+        raise_again([signal.SIGINT, signal.SIGTERM])
+        # Not a KeyboardInterrupt, whose way out waits for every thread (PR #722).
+        assert signal.getsignal(signal.SIGINT) == signal.SIG_DFL
+    finally:
+        signal.signal(signal.SIGINT, previous)
     # Last caught first, as uvicorn does.
     assert raised == [signal.SIGTERM, signal.SIGINT]
+
+
+@pytest.fixture
+def stopping(monkeypatch: pytest.MonkeyPatch) -> tuple[SignalServer, list[str]]:
+    """A server whose stop may take no time at all, and what its clean-up wrote. What it does
+    in a real process: ``test_faults.py``, "a stop signal"."""
+    monkeypatch.setattr(faulthandler, "dump_traceback_later", lambda *args, **options: None)
+    monkeypatch.setattr(service_main, "STOP_LIMIT_S", 0.0)
+    cleaned: list[str] = []
+    return SignalServer(uvicorn.Config(app=lambda: None), lambda: cleaned.append("up")), cleaned
+
+
+@pytest.mark.parametrize("when", ["before it serves", "while it serves"])
+def test_serving_ends_at_the_stop_s_limit_whatever_it_waits_for(
+    stopping: tuple[SignalServer, list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    when: str,
+) -> None:
+    server, cleaned = stopping
+
+    async def waits_without_limit(_sockets: object) -> None:
+        if when == "while it serves":
+            server.handle_exit(signal.SIGTERM, None)
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(server, "_serve", waits_without_limit)
+    if when == "before it serves":
+        server.handle_exit(signal.SIGTERM, None)
+    asyncio.run(server.serve())
+    assert cleaned == ["up"]
+    assert "was still stopping after 0 s" in caplog.text
+    assert server.caught_signals == [signal.SIGTERM]
+
+
+def test_a_timeout_that_is_not_the_stop_s_own_is_raised(
+    stopping: tuple[SignalServer, list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server, cleaned = stopping
+
+    async def times_out(_sockets: object) -> None:
+        raise TimeoutError("another")
+
+    monkeypatch.setattr(server, "_serve", times_out)
+    with pytest.raises(TimeoutError, match="another"):
+        asyncio.run(server.serve())
+    assert cleaned == ["up"]
+
+
+def test_a_signal_long_after_the_stop_began_is_not_held(
+    stopping: tuple[SignalServer, list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server, cleaned = stopping
+    raised: list[int] = []
+    monkeypatch.setattr(signal, "raise_signal", raised.append)
+    server.handle_exit(signal.SIGTERM, None)
+    server.handle_exit(signal.SIGTERM, None)
+    assert (cleaned, raised) == ([], [])  # held, within LET_GO_AFTER_S
+    monkeypatch.setattr(server, "_let_go_at", 0.0)
+    server.handle_exit(signal.SIGTERM, None)
+    assert (cleaned, raised) == (["up"], [signal.SIGTERM])
+
+
+@pytest.mark.parametrize("signals", [1, 2])
+def test_a_second_sigint_cancels_the_requests_then_stops_the_application(
+    stopping: tuple[SignalServer, list[str]], monkeypatch: pytest.MonkeyPatch, signals: int
+) -> None:
+    server, _ = stopping
+    stopped: list[bool] = []
+
+    async def skipped(_self: uvicorn.Server, _sockets: object = None) -> None:
+        """uvicorn's own stop, which the second SIGINT cuts short."""
+
+    async def stop_with_one_open_request() -> None:
+        request = asyncio.create_task(asyncio.Event().wait())
+
+        async def application_stops() -> None:
+            await asyncio.wait({request}, timeout=30)
+            stopped.append(request.cancelled())
+
+        server.server_state.tasks.add(request)  # type: ignore[arg-type]
+        server.lifespan = SimpleNamespace(shutdown=application_stops)
+        await server.shutdown()
+        request.cancel()
+
+    monkeypatch.setattr(uvicorn.Server, "shutdown", skipped)
+    for _ in range(signals):
+        server.handle_exit(signal.SIGINT, None)
+    asyncio.run(stop_with_one_open_request())
+    assert stopped == ([True] if signals == 2 else [])
 
 
 def test_main_serves_the_interface_folder_it_is_given(folders: list[str], tmp_path: Path) -> None:
@@ -617,8 +716,8 @@ def decoding(tmp_path: Path) -> Iterator[Decoding]:
 @pytest.mark.parametrize("signals", [1, 2])
 def test_a_stopped_service_leaves_no_decode_child(decoding: Decoding, signals: int) -> None:
     """Spec 3 "Acceptance tests" (#638): the service's own stop ends the child reading an
-    upload, and what the child started, without the parent-death signal. A second signal makes
-    uvicorn skip the application's own shutdown; the children are ended all the same."""
+    upload, and what the child started, without the parent-death signal, also when a second
+    signal comes (at each point of the stop: ``test_faults.py``, #703)."""
     client = decoding.connect()
     made = client.post("/projects", json={"name": "P"})
     assert made.status_code == 200, made.text
@@ -663,8 +762,6 @@ def test_a_stop_while_a_chain_s_member_reads_its_data_is_not_held_up(
     assert decoding.stop(signals) < GRACEFUL_SHUTDOWN_S + 10
     [folder] = tmp_path.glob(f"data/**/runs/{made.json()['run_id']}")
     manifest = read_manifest(folder)
-    if signals == 2 and manifest["state"] == "running":
-        return  # the process ended first; the next start marks it E191
     assert (manifest["state"], manifest["error"]["code"]) == ("failed", "E191"), manifest
 
 

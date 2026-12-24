@@ -6,7 +6,8 @@ real service process unfinished for as long as it needs (AKS-112).
 With ``ITHAX_TEST_STOP_RAISES`` set to ``before`` or ``after``, stopping the runs as the
 service stops raises before it interrupts them or once it has stopped them, and with
 ``ITHAX_TEST_START_RAISES`` set, starting them raises, so a test can see what an exception
-during cleanup or a failed start leaves (#246).
+during cleanup or a failed start leaves (#246). ``stop_points.py`` reads two more variables,
+which make the process signal itself at a named point of its start or stop (#703).
 
 The run's worker is started with ``spawn``, which imports this file again as the worker's
 main module; the guard keeps the service from starting there, and the worker finds
@@ -23,6 +24,7 @@ if __name__ == "__main__":
     from ithax.service import app
     from ithax.service.main import main
     from ithax.service.run_service import RunService
+    from service import stop_points
     from service.run_adapters import GatedAdapter, StubbornGatedAdapter
 
     adapters = {
@@ -46,6 +48,7 @@ if __name__ == "__main__":
             raise RuntimeError("start detail 1729")
 
         RunService.start = refuse_to_start  # type: ignore[method-assign]
+    stop_points.install()
     # Replace the name create_app calls (a module attribute, so not a typed assignment).
     vars(app)["installed_adapters"] = lambda: adapters
     raise SystemExit(main(sys.argv[1:]))

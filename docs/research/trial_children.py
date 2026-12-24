@@ -311,7 +311,7 @@ def _tail(path: Path) -> str:
 
 def fresh_folder(path: Path) -> Path:
     """``path`` emptied and created, so nothing read from it can come from an earlier run."""
-    shutil.rmtree(path, ignore_errors=True)
+    shutil.rmtree(path, ignore_errors=True)  # noqa: TID251 (imports nothing from ithax)
     path.mkdir(parents=True)
     return path
 

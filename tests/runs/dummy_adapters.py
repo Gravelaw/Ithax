@@ -129,6 +129,21 @@ class SlowAdapter(DummyAdapter):
             time.sleep(0.05)
 
 
+class OneLookAdapter(DummyAdapter):
+    """Looks at ``cancel`` once, when the test has written ``GO_ON`` in the workdir (at most
+    30 s), and fails if it is not set by then."""
+
+    def work(
+        self, workdir: Path, on_progress: Callable[[Progress], None], cancel: CancelToken
+    ) -> None:
+        on_progress(Progress(0.25, "Working"))
+        deadline = time.monotonic() + 30
+        while not (workdir / GO_ON).exists():
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+        assert cancel.is_set(), "the cancel had not reached the worker"
+
+
 class StubbornAdapter(DummyAdapter):
     """Ignores cancel and sleeps for 30 s."""
 

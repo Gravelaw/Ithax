@@ -26,6 +26,7 @@ Ithax version or the run engine's version differ from this machine's.
 from __future__ import annotations
 
 import contextlib
+import io
 import os
 import queue
 import re
@@ -38,13 +39,15 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, TypeVar
+from typing import IO, TYPE_CHECKING, BinaryIO, TypeVar
 
 import ithax
 from ithax.engines.adapter import EngineAdapter
+from ithax.files import remove_tree
 from ithax.model.issues import Issue
 from ithax.runs.limits import limit_exceeded
-from ithax.runs.remote_host import MAX_WORKERS, pack, unpack
+from ithax.runs.remote_host import ARCHIVE_LIMIT, MAX_WORKERS, pack, unpack
+from ithax.runs.run_child import RECEIVED_ARCHIVE, RECEIVED_FOLDER
 from ithax.runs.targets import LocalRun, engine_error, limit_issue
 from ithax.runs.worker import EXIT_DONE, EXIT_ISSUE
 from ithax.strict_json import is_whole, read_json, real_in
@@ -77,6 +80,12 @@ REMOVE_WHEN_STOPPED_S = 5.0
 SSH_FAILED = 255
 #: How much of ``ssh``'s standard error is kept for ``log.txt``.
 STDERR_KEPT = 64 * 1024
+#: The most a host may answer to ``check`` or ``remove``, a line in all (#561).
+MAX_ANSWER_BYTES = 2**20
+#: The longest line of a run's that is read as one, and how many may wait to be followed: a
+#: report from a child here has the same bounds (``ithax.runs.channel``).
+MAX_LINE_BYTES = 2**20
+MAX_LINES_WAITING = 100
 #: How often the run connection's input gets a line while the run runs: well inside the
 #: host's lease (``ithax.runs.remote_host.LEASE_S``, 60 s).
 HEARTBEAT_S = 5.0
@@ -178,16 +187,19 @@ class RemoteTarget:
         ``workers``)."""
         command = self.ssh.command(self.host, ["check"])
         try:
-            status, reason, chunks = _run_to_end(command, limit_s=CHECK_TIMEOUT_S)
+            answer = _Output(io.BytesIO(), MAX_ANSWER_BYTES)
+            status, reason, _ = _run_to_end(command, answer, limit_s=CHECK_TIMEOUT_S)
         except _NotStarted:
             return _unreachable(self.host, "ssh could not be started", requested=requested), 1
+        if answer.problem is not None:
+            return _unreachable(self.host, answer.problem, requested=requested), 1
         if reason is not None:
             return _unreachable(self.host, "it did not answer in time", requested=requested), 1
         if status == SSH_FAILED:
             why = "ssh could not connect or log in"
             return _unreachable(self.host, why, requested=requested), 1
-        output = chunks.get("out", b"")
-        return _compare(self.host, status or 0, output, adapter, requested=requested)
+        answer.file.seek(0)
+        return _compare(self.host, status or 0, answer.file.read(), adapter, requested=requested)
 
     def new_run(self, workers: int, *, local: LocalRunArguments) -> RemoteRun:
         """A remote run of ``workers`` workers, created ``queued`` like a ``LocalRun``."""
@@ -275,23 +287,56 @@ def _supervise(
     return process.returncode, reason
 
 
+class _Output:
+    """Where the output of an ``ssh`` child goes: into ``file``, at most ``limit`` bytes.
+    ``problem`` says why it is not whole: more came, or the file could not take it; ``whole``
+    is set once all of it is in."""
+
+    def __init__(self, file: BinaryIO, limit: int) -> None:
+        self.file = file
+        self.problem: str | None = None
+        self.whole = False
+        self._limit = limit
+
+    def read(self, stream: IO[bytes]) -> None:
+        """Reads ``stream`` to its end, or to the first problem, then closes it."""
+        left = self._limit
+        with stream:
+            try:
+                while chunk := stream.read(WRITE_CHUNK):  # bound: the limit, or the child's end
+                    left -= len(chunk)
+                    if left < 0:
+                        self.problem = f"it sent more than {self._limit} bytes"
+                        return
+                    self.file.write(chunk)
+                self.whole = True
+            except (OSError, ValueError) as failed:
+                self.problem = f"what it sent could not be kept: {failed}"
+
+
 def _run_to_end(
     command: list[str],
+    output: _Output,
     *,
     limit_s: float,
     stop: Callable[[], str | None] = lambda: None,
     kill_wait_s: float = KILL_WAIT_S,
-) -> tuple[int | None, str | None, dict[str, bytes]]:
+) -> tuple[int | None, str | None, bytes]:
     """The one way an ``ssh`` child whose whole output is wanted runs: started, supervised
     (``_supervise``) and its readers joined within ``kill_wait_s``, by any way out. Its
-    status, the reason it was stopped, if any, and its output (``"out"``) and standard error
-    (``"err"``)."""
-    process, chunks, readers = _start(command, _collect)
+    status, the reason it was stopped, if any, and the end of its standard error. A problem
+    with ``output`` stops it, and is the reason even when the child ended first."""
+    process, errors, readers = _start(command, lambda process: _collect(process, output))
     try:
-        status, reason = _supervise(process, limit_s=limit_s, stop=stop, kill_wait_s=kill_wait_s)
+        status, reason = _supervise(
+            process,
+            limit_s=limit_s,
+            stop=lambda: output.problem or stop(),
+            kill_wait_s=kill_wait_s,
+        )
     finally:
         _join_all(readers, kill_wait_s)
-    return status, reason, chunks
+    return status, reason or output.problem, bytes(errors)
 
 
 def _kill(process: subprocess.Popen[bytes]) -> None:
@@ -312,16 +357,16 @@ def _join_all(threads: Sequence[threading.Thread], within_s: float) -> None:
 
 
 def _collect(
-    process: subprocess.Popen[bytes],
-) -> tuple[subprocess.Popen[bytes], dict[str, bytes], list[threading.Thread]]:
-    """A ``setup`` for ``_start``: threads that read the child's output and standard error
-    to their ends."""
-    chunks: dict[str, bytes] = {}
+    process: subprocess.Popen[bytes], output: _Output
+) -> tuple[subprocess.Popen[bytes], bytearray, list[threading.Thread]]:
+    """A ``setup`` for ``_start``: threads that read the child's output into ``output`` and
+    keep the end of its standard error."""
+    errors = bytearray()
     readers = [
-        _own(process.stdout, process.stderr, _read_all, chunks, "out"),
-        _own(process.stderr, None, _read_all, chunks, "err"),
+        _own(process.stdout, process.stderr, output.read),
+        _own(process.stderr, None, _keep_end, errors),
     ]
-    return process, chunks, readers
+    return process, errors, readers
 
 
 def _own(
@@ -353,7 +398,8 @@ class _Connection:
 
     def __init__(self, command: list[str], archive: bytes) -> None:
         framed = str(len(archive)).encode("ascii") + b"\n" + archive  # before ssh starts
-        self.lines: queue.Queue[bytes | None] = queue.Queue()
+        self.lines: queue.Queue[bytes | None] = queue.Queue(MAX_LINES_WAITING)
+        self._unfollowed = threading.Event()  # nobody takes a line any more
         self.stderr = bytearray()
         self._state = threading.Lock()  # held only to read or change the three below
         self._writing = False
@@ -369,7 +415,7 @@ class _Connection:
         self.process = process
         try:
             self._threads.append(_own(process.stdout, process.stderr, self._read_lines))
-            self._threads.append(_own(process.stderr, None, self._read_stderr))
+            self._threads.append(_own(process.stderr, None, _keep_end, self.stderr))
             stdin = process.stdin
             assert stdin is not None
             self._input = os.dup(stdin.fileno())  # this connection's own; the file is closed
@@ -377,6 +423,7 @@ class _Connection:
             stdin.close()
             self._threads.append(_thread(self._send, framed, name=SENDER))
         except BaseException:
+            self._unfollowed.set()
             self.stop()
             raise
         return process
@@ -419,18 +466,20 @@ class _Connection:
 
     def _read_lines(self, stdout: IO[bytes]) -> None:
         """Reads the lines to the connection's end, then closes standard output: only this
-        thread closes it, so no read is ever cut under it (the review of #481)."""
+        thread closes it, so no read is ever cut under it (the review of #481). A line
+        longer than ``MAX_LINE_BYTES`` comes in pieces, each a line that says nothing; a
+        host that sends faster than its lines are followed waits (#561)."""
         with stdout, contextlib.suppress(OSError, ValueError):
-            for line in stdout:  # bound: the connection's end
-                self.lines.put(line)
-        self.lines.put(None)
+            for line in iter(lambda: stdout.readline(MAX_LINE_BYTES), b""):
+                self._leave(line)
+        self._leave(None)
 
-    def _read_stderr(self, stderr: IO[bytes]) -> None:
-        """Keeps the end of standard error, then closes it, as ``_read_lines`` does."""
-        with stderr, contextlib.suppress(OSError, ValueError):
-            for chunk in iter(lambda: stderr.read(4096), b""):  # bound: the connection's end
-                self.stderr.extend(chunk)
-                del self.stderr[:-STDERR_KEPT]
+    def _leave(self, line: bytes | None) -> None:
+        """Leaves ``line`` to be followed, once there is room; drops it after ``end``."""
+        while not self._unfollowed.is_set():  # bound: the follower takes one, or ``end``
+            with contextlib.suppress(queue.Full):
+                self.lines.put(line, timeout=POLL_S)
+                return
 
     def stop(self) -> None:
         """Closes standard input, so the host cancels the worker; never waits for a write
@@ -442,6 +491,7 @@ class _Connection:
         """Waits ``wait_s`` for the connection's end, then kills ``ssh`` and reaps it within
         ``wait_s``, then joins its threads within ``wait_s``: at most three times ``wait_s``
         in all. Its status."""
+        self._unfollowed.set()
         status, _ = _supervise(self.process, limit_s=wait_s, kill_wait_s=wait_s)
         self.stop()
         _join_all(self._threads, wait_s)
@@ -452,11 +502,12 @@ class _Connection:
         return self.stderr.decode("utf-8", errors="replace")
 
 
-def _read_all(stream: IO[bytes] | None, into: dict[str, bytes], key: str) -> None:
-    """Reads ``stream`` to its end into ``into[key]``, then closes it."""
-    assert stream is not None
-    with stream:
-        into[key] = stream.read()  # ends with the stream: the process's end or its kill
+def _keep_end(stream: IO[bytes], kept: bytearray) -> None:
+    """Reads ``stream`` to its end, keeping its last ``STDERR_KEPT`` bytes, then closes it."""
+    with stream, contextlib.suppress(OSError, ValueError):
+        for chunk in iter(lambda: stream.read(4096), b""):  # bound: the child's end
+            kept.extend(chunk)
+            del kept[:-STDERR_KEPT]
 
 
 def _thread(
@@ -509,6 +560,21 @@ class _HostRun:
         """Waits for the connection's end (``_Connection.end``); its status."""
         self._ended = True
         return self.connection.end(self._run.kill_grace_s)
+
+
+class _Stopped(Exception):
+    """The run must stop (``reason``: ``"cancel"`` or ``"time"``) while its results are
+    brought back."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+def _move(source: str, target: str) -> None:
+    """Puts a received file in the workdir, which is in the same run folder: a rename takes
+    no time or space, however large the file (review of #721)."""
+    os.replace(source, target)  # noqa: TID251 a move of a file already written, not a write
 
 
 class RemoteRun(LocalRun):
@@ -643,46 +709,74 @@ class RemoteRun(LocalRun):
         host sent it (``send`` removes the host's folder once it has)."""
         command = self._remote.ssh.command(self._remote.host, ["send", folder])
         sent = False
+        # On disk, not in memory: it may be as large as ``ARCHIVE_LIMIT`` (#561).
+        archive = self.folder / RECEIVED_ARCHIVE
         try:
-            done = self._download(command)
-            if done == "time":
-                return (limit_issue("time", self._target.limits), "time limit exceeded"), False
-            if isinstance(done, str):  # a cancel: the run ends cancelled
-                return None, False
-            status, output, errors = done
+            status, errors = self._download(command, archive)
             if status != 0:
                 raise OSError(f"status {status}: " + errors.decode("utf-8", errors="replace"))
             sent = True
-            received = self.folder / "received"
-            try:
-                unpack(output, received)
-                shutil.copytree(received / "engine", workdir, dirs_exist_ok=True)
-            finally:  # nothing of a failed transfer stays in the run folder
-                shutil.rmtree(received, ignore_errors=True)
+            self._place(archive, workdir)
+        except _Stopped as stopped:
+            self._cancel.set()  # the run is stopping: what follows is bounded as a stop
+            self.log(f"bringing the results back was stopped: {stopped.reason}")
+            if stopped.reason == "time":
+                return (limit_issue("time", self._target.limits), "time limit exceeded"), sent
+            return None, sent  # a cancel: the run ends cancelled
         except Exception as problem:
             failed = engine_error(self._adapter.name)
             return (failed, f"bringing the results back failed: {problem!r}"), sent
+        finally:
+            with contextlib.suppress(OSError):  # as ``remove_tree`` does
+                archive.unlink(missing_ok=True)
         self.log("remote results received")
         return None, True
 
-    def _download(self, command: list[str]) -> tuple[int, bytes, bytes] | str:
-        """Runs ``send`` supervised like the run itself (the review of #481): its status,
-        output and standard error, or ``"cancel"`` or ``"time"`` when a cancel or the time
-        limit stopped it, ssh then killed and reaped within the kill grace. A download
-        longer than ``TRANSFER_TIMEOUT_S`` raises ``TimeoutError``."""
-        status, reason, chunks = _run_to_end(
-            command,
-            limit_s=TRANSFER_TIMEOUT_S,
-            stop=self._stop_reason,
-            kill_wait_s=self._target.kill_grace_s,
-        )
+    def _place(self, archive: Path, workdir: Path) -> None:
+        """Unpacks ``archive`` and moves its ``engine/`` into ``workdir``. Raises ``_Stopped``
+        between two reads or two files once the run must stop."""
+        received = self.folder / RECEIVED_FOLDER
+
+        def go_on() -> None:
+            reason = self._stop_reason()
+            if reason is not None:
+                raise _Stopped(reason)
+
+        def move(source: str, target: str) -> None:
+            go_on()
+            _move(source, target)
+
+        try:
+            with archive.open("rb") as file:
+                unpack(file, received, go_on)
+            shutil.copytree(received / "engine", workdir, dirs_exist_ok=True, copy_function=move)
+        finally:  # nothing of a failed transfer stays in the run folder
+            remove_tree(received)
+
+    def _download(self, command: list[str], archive: Path) -> tuple[int, bytes]:
+        """Runs ``send`` into ``archive``, supervised like the run itself (the review of #481):
+        its status and standard error. Raises ``_Stopped`` when a cancel or the time limit
+        stopped it, ssh then killed and reaped within the kill grace. A download
+        longer than ``TRANSFER_TIMEOUT_S`` raises ``TimeoutError``, and one larger than
+        ``ARCHIVE_LIMIT``, or that the disk does not take, ``OSError``."""
+        with archive.open("wb") as file:
+            output = _Output(file, ARCHIVE_LIMIT)
+            status, reason, errors = _run_to_end(
+                command,
+                output,
+                limit_s=TRANSFER_TIMEOUT_S,
+                stop=self._stop_reason,
+                kill_wait_s=self._target.kill_grace_s,
+            )
+        if output.problem is not None and reason == output.problem:
+            raise OSError(output.problem)
         if reason == "timeout":
             raise TimeoutError(f"the download took more than {TRANSFER_TIMEOUT_S:g} s")
         if reason is not None:
-            self.log(f"the download was stopped: {reason}")
-            self._cancel.set()  # the run is stopping: what follows is bounded as a stop
-            return reason
-        return status or 0, chunks.get("out", b""), chunks.get("err", b"")
+            raise _Stopped(reason)
+        if not output.whole:  # an archive cut between two files would unpack
+            raise OSError("ssh ended, and its output did not")
+        return status or 0, errors
 
     def _stop_reason(self) -> str | None:
         """Why the run must stop now, if it must: ``"time"`` or ``"cancel"``."""
@@ -734,7 +828,10 @@ class RemoteRun(LocalRun):
         stop = (lambda: None) if stopping else self._stopping_for(REMOVE_WHEN_STOPPED_S)
         try:
             grace = self._target.kill_grace_s
-            _, reason, _ = _run_to_end(command, limit_s=limit, stop=stop, kill_wait_s=grace)
+            ignored = _Output(io.BytesIO(), MAX_ANSWER_BYTES)
+            _, reason, _ = _run_to_end(
+                command, ignored, limit_s=limit, stop=stop, kill_wait_s=grace
+            )
             if reason is not None:
                 self.log(f"the remote folder {folder} was not removed: {reason}")
         except Exception as problem:  # broad: the run's own outcome or error must stand
