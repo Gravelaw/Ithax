@@ -13,6 +13,7 @@ from scipy.stats import t
 
 from ithax.files import atomic_write
 from ithax.model.loading import load_text
+from ithax.runs.reports import decode
 from ithax.runs.run_child import (
     HELD_RESULTS,
     RunTask,
@@ -20,6 +21,7 @@ from ithax.runs.run_child import (
     _run_task,
     discard_results,
     place_results,
+    run_main,
 )
 from ithax.runs.statistics import t_quantile
 
@@ -104,3 +106,25 @@ def test_a_worker_that_cannot_report_leaves_no_results(tmp_path: Path) -> None:
     with pytest.raises(OSError):
         _run_task(_run, replace(task_in(tmp_path), adapter_class=Quiet), _Token(100), theirs)
     assert not (tmp_path / HELD_RESULTS).exists()
+
+
+@pytest.mark.measures_children
+def test_a_task_that_cannot_be_read_is_reported_and_ends_the_worker() -> None:
+    """An engine that does not import raises as the task is read, before any step."""
+    context = multiprocessing.get_context("spawn")
+    ours, theirs = context.Pipe()
+    cancel = context.Event()  # kept until the worker has it: its semaphore goes with it
+    worker = context.Process(target=run_main, args=(cancel, theirs))
+    worker.start()
+    try:
+        theirs.close()
+        ours.send_bytes(b"cithax.no_such_engine\nAdapter\n.")  # a pickle that names a class
+        assert ours.poll(30), "the worker reported nothing"
+        report = decode(ours.recv_bytes())
+        worker.join(30)
+        assert (report.kind, report.step) == ("error", "reading the task")
+        assert "ModuleNotFoundError" in report.text and worker.exitcode == 0
+    finally:
+        worker.kill()
+        worker.join(30)
+        ours.close()

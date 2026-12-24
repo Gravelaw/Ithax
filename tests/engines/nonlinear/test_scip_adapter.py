@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from ithax.engines.adapter import Progress
 from ithax.engines.nonlinear.adapter import (
     INPUT_FILE,
     LOG_FILE,
@@ -22,7 +23,9 @@ from ithax.engines.registry import installed_adapters
 from ithax.model.loading import load_document
 from processes import processes_naming
 
-BENCHMARKS = Path(__file__).resolve().parents[3] / "benchmarks"
+ROOT = Path(__file__).resolve().parents[3]
+BENCHMARKS = ROOT / "benchmarks"
+COFFEE_SHOP = ROOT / "examples" / "coffee_shop.json"
 
 
 def case(name: str) -> dict[str, Any]:
@@ -126,6 +129,60 @@ def test_a_cancel_stops_the_driver_and_writes_nothing(tmp_path: Path) -> None:
     cancel.set()
     adapter.run(tmp_path, lambda _: None, cancel, 1)
     assert not (tmp_path / OUTPUT_FILE).exists()
+
+
+def test_a_driver_that_ignores_sigterm_is_killed_on_a_cancel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    driver = tmp_path / "stubborn" / "stubborn_driver.py"
+    driver.parent.mkdir()
+    ready = tmp_path / "ready"
+    driver.write_text(
+        "import signal, sys, time\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        "open(sys.argv[2], 'w').close()\n"
+        f"open({str(ready)!r}, 'w').close()\n"
+        "time.sleep(60)\n",
+        "utf-8",
+    )
+    monkeypatch.setenv("PYTHONPATH", str(driver.parent))
+    monkeypatch.setattr("ithax.engines.nonlinear.adapter.DRIVER", "stubborn_driver")
+    monkeypatch.setattr("ithax.engines.nonlinear.adapter.GRACE_S", 1.0)
+    workdir = tmp_path / "run"
+    workdir.mkdir()
+
+    class OnceReady:
+        def is_set(self) -> bool:
+            return ready.exists()
+
+    reports: list[Progress] = []
+    ScipAdapter().run(workdir, reports.append, OnceReady(), 1)
+    assert [report.fraction for report in reports] == [0.0]  # never said to be solved
+    assert processes_naming(str(workdir)) == []
+    assert not (workdir / OUTPUT_FILE).exists()
+    assert not (workdir / OUTPUT_FILE).with_suffix(".part").exists()
+
+
+def test_translate_refuses_an_experiment_and_a_model_that_is_no_program(tmp_path: Path) -> None:
+    program = load_document(case("camel")).model
+    process = load_document(json.loads(COFFEE_SHOP.read_text("utf-8"))).model
+    assert program is not None and process is not None
+    with pytest.raises(ValueError, match="no experiments, but 'base'"):
+        ScipAdapter().translate(program, "base", tmp_path)
+    with pytest.raises(ValueError, match="is not an optimization model"):
+        ScipAdapter().translate(process, None, tmp_path)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_an_end_of_scip_with_no_status_of_spec_2_fails_the_collect(tmp_path: Path) -> None:
+    program = load_document(case("camel")).model
+    assert program is not None
+    ScipAdapter().translate(program, None, tmp_path)
+    output = tmp_path / OUTPUT_FILE
+    output.parent.mkdir(exist_ok=True)
+    output.write_text(json.dumps({"status": "timelimit", "solutions": 0}), "utf-8")
+    with pytest.raises(RuntimeError, match="SCIP ended with the status timelimit"):
+        ScipAdapter().collect(tmp_path)
 
 
 def test_a_token_that_cannot_be_read_ends_the_driver(

@@ -30,6 +30,9 @@ from ithax.service.run_table_child import table_text
 from properties.hostile_files import aborting_run_table
 from service.test_run_table_child import NAME, replications, written
 
+#: The child's own ``main`` runs only in the child (tests/child_coverage.py).
+pytestmark = pytest.mark.measures_children
+
 
 def test_a_table_that_aborts_pyarrow_is_refused_and_this_process_goes_on(tmp_path: Path) -> None:
     path = tmp_path / "table.parquet"

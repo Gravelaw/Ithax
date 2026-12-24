@@ -84,6 +84,7 @@ def test_a_search_has_no_one_time_for_its_replications(tmp_path: Path) -> None:
     run.cancel()
 
 
+@pytest.mark.measures_children
 def test_a_search_run_writes_the_full_run_folder(tmp_path: Path) -> None:
     run = created(tmp_path, SearchAdapter(), small())
     assert run.state == "queued"
@@ -127,6 +128,7 @@ def test_an_optuna_search_records_the_optuna_version(tmp_path: Path) -> None:
     assert run.state == "cancelled"
 
 
+@pytest.mark.measures_children
 def test_a_failing_candidate_fails_the_run_with_e190(tmp_path: Path) -> None:
     run = created(tmp_path, SearchFailingAdapter(), searching("bowl", value=1, high=3))
     assert run.execute() == "failed"
@@ -138,6 +140,7 @@ def test_a_failing_candidate_fails_the_run_with_e190(tmp_path: Path) -> None:
     assert not (run.engine_folder / "confirm-000").exists()
 
 
+@pytest.mark.measures_children
 def test_a_failing_translate_or_collect_in_a_search_is_e190(tmp_path: Path) -> None:
     run = created(tmp_path / "t", TranslateFailingAdapter(), small())
     assert run.execute() == "failed"
@@ -149,6 +152,7 @@ def test_a_failing_translate_or_collect_in_a_search_is_e190(tmp_path: Path) -> N
     assert "collect raised in search-000" in log_text(run)
 
 
+@pytest.mark.measures_children
 def test_an_error_in_the_search_itself_is_e190(tmp_path: Path) -> None:
     run = created(tmp_path, SearchBreakingAdapter(), small())
     assert run.execute() == "failed"
@@ -174,6 +178,7 @@ def test_a_cancel_while_a_candidate_runs_ends_the_search_cancelled(tmp_path: Pat
     assert "error" not in read_manifest(run.folder)
 
 
+@pytest.mark.measures_children
 def test_a_cancel_during_a_candidates_translate_starts_no_worker_for_it(
     tmp_path: Path,
 ) -> None:
@@ -183,6 +188,7 @@ def test_a_cancel_during_a_candidates_translate_starts_no_worker_for_it(
     assert "worker started" not in log_text(run)
 
 
+@pytest.mark.measures_children
 def test_a_cancel_during_a_candidates_collect_runs_no_further_candidate(
     tmp_path: Path,
 ) -> None:

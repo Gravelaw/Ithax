@@ -18,7 +18,7 @@ from ithax.engines.system_dynamics.adapter import (
     KNOWN_WARNINGS,
     PysdAdapter,
 )
-from ithax.engines.system_dynamics.checked import NUMPY_FUNCTIONS
+from ithax.engines.system_dynamics.checked import NUMPY_FUNCTIONS, TooDeep, checked_source
 from ithax.engines.system_dynamics.xmile import NAMESPACE
 from ithax.model.catalogue import SYSTEM_DYNAMICS_TYPES
 from ithax.model.loading import load_document
@@ -486,3 +486,29 @@ def test_calls_around_runs_of_operations_run_to_the_bound(depth: int, tmp_path: 
     rate = "abs(" * depth + "level" + (" + 1" * 8 + ")") * depth
     outcome = run_experiment(PysdAdapter(), load(tank_with(rate)), "base", tmp_path)
     assert outcome.state == "done"
+
+
+DEEP = "-" * 600 + "1"  # CPython parses it; a walk of its tree passes the recursion limit
+
+
+@pytest.mark.parametrize(
+    ("source", "name"),
+    [
+        (f'@component.add(name="c_a")\ndef c_a():\n    return {DEEP}\n', "c_a"),
+        (f'@component.add(units="1")\ndef c_a():\n    return {DEEP}\n', None),
+        (f"@cache\ndef helper():\n    return {DEEP}\n", None),
+        (f"x = {DEEP}\n", None),
+        ("x = " + "(" * 300 + "1" + ")" * 300 + "\n", None),  # past CPython's own parser
+    ],
+    ids=["a named component", "no name", "another function", "no function", "unparsed"],
+)
+def test_a_module_too_deep_for_cpython_names_the_component_it_can(
+    source: str, name: str | None
+) -> None:
+    with pytest.raises(TooDeep) as raised:
+        checked_source(source)
+    assert raised.value.name == name
+
+
+def test_an_operation_that_makes_no_new_float_is_left_as_written() -> None:
+    assert checked_source("x = 7 % (a + b)\n").endswith("x = 7 % _ithax_operation('Add', a, b)\n")

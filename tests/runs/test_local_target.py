@@ -105,6 +105,7 @@ def error_of(run: LocalRun) -> dict[str, Any]:
 # --- a full run ----------------------------------------------------------------------------
 
 
+@pytest.mark.measures_children
 def test_a_run_writes_the_full_run_folder(tmp_path: Path) -> None:
     document = coffee_shop()
     # A normal service time with mean below 2 sd: W202 when the file loads.
@@ -417,6 +418,7 @@ def test_cancelling_a_queued_run_never_starts_it(tmp_path: Path) -> None:
     assert run.state == "cancelled"
 
 
+@pytest.mark.measures_children
 def test_cancel_during_translate_never_calls_run(tmp_path: Path) -> None:
     run = target(tmp_path, TranslateWaitingAdapter()).create(file_bytes(coffee_shop()), "base")
     cancel_in_step(run, "", "translate")
@@ -533,6 +535,7 @@ def test_a_worker_that_ignores_terminate_is_killed(tmp_path: Path) -> None:
     assert "killed" in log_text(run)
 
 
+@pytest.mark.measures_children
 def test_cancel_during_collect_ends_cancelled_without_results(tmp_path: Path) -> None:
     # Codex review of PR #24: a cancel accepted while collecting must not end as done.
     run = target(tmp_path, CollectWaitingAdapter()).create(file_bytes(coffee_shop()), "base")
@@ -635,6 +638,7 @@ def test_an_installed_engine_that_does_not_import_fails_its_run_with_e190(
     assert "a broken SimPy" in log_text(run)
 
 
+@pytest.mark.measures_children
 def test_an_adapter_error_in_run_is_e190_with_the_traceback_in_the_log(tmp_path: Path) -> None:
     run = target(tmp_path, FailingAdapter()).create(file_bytes(coffee_shop()), "base")
     assert run.execute() == "failed"
@@ -642,6 +646,7 @@ def test_an_adapter_error_in_run_is_e190_with_the_traceback_in_the_log(tmp_path:
     assert "Traceback" in log_text(run)
 
 
+@pytest.mark.measures_children
 def test_a_zero_time_loop_fails_the_run_with_e196_not_e190(tmp_path: Path) -> None:
     """#74: items circling blocks that take no time stop the run with the engine's own
     issue, E196, carried from the replication's worker as a ``RunIssue``."""

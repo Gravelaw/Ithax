@@ -17,6 +17,7 @@ from ithax.model import data_files
 from ithax.model.bounded_child import run_child
 from ithax.model.data import INDEX_FILE
 from ithax.runs.manifest import MANIFEST_FILE
+from ithax.runs.tables import SUMMARY_FILE
 from ithax.service.app import create_app
 from ithax.service.config import ServiceConfig
 from properties.documents import DATA_INDEX, KINDS, MANIFEST
@@ -143,6 +144,8 @@ def test_a_hostile_run_table_is_one_404_with_e185(
     (run / "tables").mkdir(parents=True)
     manifest = {**MANIFEST, "run_id": RUN, "project_id": project}
     (run / MANIFEST_FILE).write_text(json.dumps(manifest))
+    (run / SUMMARY_FILE).write_text("{}")
+    kept = {path.name: path.read_bytes() for path in run.iterdir() if path.is_file()}
     table = run / "tables" / "replications.parquet"
     table.write_bytes(RUN_TABLES[name]())
     before = peak(reset=True)
@@ -151,5 +154,8 @@ def test_a_hostile_run_table_is_one_404_with_e185(
     assert answer.status_code == 404, answer.text
     assert_error(answer.json(), "E185")
     assert "has no readable table" in answer.json()["error"]["message"]
+    # Spec 1's run folder: the refusal is the read's, and says nothing of the run.
+    assert client.get(f"/v1/runs/{RUN}").json()["state"] == "done"
+    assert {path.name: path.read_bytes() for path in run.iterdir() if path.is_file()} == kept
     table.write_bytes(KINDS["run table"].valid()[0])
     assert client.get(f"/v1/runs/{RUN}/tables/replications").status_code == 200
