@@ -1,9 +1,9 @@
 """Job states and their allowed moves (spec 1 "Run targets" and "Run folder and results").
 
 The moves are ``queued`` to ``running``; ``running`` to ``done``, ``failed`` or
-``cancelled``; ``queued`` to ``cancelled``; and ``queued`` to ``failed``, which only E191
-uses, for a queued run whose process is gone (AKS-103, owner to confirm). Every other move
-is refused with ``StateError``.
+``cancelled``; ``queued`` to ``cancelled``; and ``queued`` to ``failed``, for a queued run
+whose process is gone (E191; AKS-103, owner to confirm) and for one that the run queue could
+not start a thread for (E190, #729). Every other move is refused with ``StateError``.
 """
 
 from __future__ import annotations

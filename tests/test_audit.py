@@ -104,6 +104,21 @@ def test_the_updates_are_one_pull_request_a_month() -> None:
         assert (ROOT / folder).is_file()
 
 
+def test_the_node_types_stay_on_the_node_that_ci_runs() -> None:
+    """CI, the types and the update's ignored versions move together (#707)."""
+    workflows = "".join(
+        path.read_text("utf-8") for path in (ROOT / ".github" / "workflows").glob("*.yml")
+    )
+    versions = set(re.findall(r'node-version: "(\d+)"', workflows))
+    assert len(versions) == 1
+    node = int(versions.pop())
+    package = (ROOT / "ui" / "package.json").read_text("utf-8")
+    assert re.search(rf'"@types/node": "{node}\.', package)
+    assert re.search(rf'"node": ">={node}\.', package)
+    ignored = rf'dependency-name: "@types/node"\n\s+versions: \[">={node + 1}"\]'
+    assert re.search(ignored, DEPENDABOT.read_text("utf-8"))
+
+
 def test_every_fragile_pin_has_a_canary() -> None:
     for name in ("pysd", "pymoo", "mesa", "pyarrow"):
         assert (ROOT / "tests" / "canaries" / f"test_{name}.py").is_file()

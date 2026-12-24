@@ -23,11 +23,14 @@ licence to the package's metadata and lists no bundled library and no crate.
 
 from __future__ import annotations
 
+import functools
+import os
 import platform
 import re
 from collections.abc import Iterator, Mapping
 from email.utils import getaddresses
 from importlib import metadata
+from importlib.metadata import PackageMetadata, PackagePath
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -83,19 +86,59 @@ def _requirements(
             yield requirement.name, frozenset(requirement.extras)
 
 
+class _ReadOnce(metadata.Distribution):
+    """An installed distribution whose metadata is read and parsed at most once, where
+    ``importlib.metadata`` does both at each use of a name, a version or a field (#670)."""
+
+    def __init__(self, installed: metadata.Distribution) -> None:
+        self._installed = installed
+
+    @functools.cached_property
+    def metadata(self) -> PackageMetadata:
+        return self._installed.metadata
+
+    @property
+    def files(self) -> list[PackagePath] | None:
+        return self._installed.files
+
+    def read_text(self, filename: str) -> str | None:
+        return self._installed.read_text(filename)
+
+    def locate_file(self, path: str | os.PathLike[str]) -> Any:  # noqa: ANN401 - as its base
+        return self._installed.locate_file(path)
+
+
 def _installed(name: str) -> metadata.Distribution | None:
     """The installed distribution ``name``, or ``None``; a name the list or an adapter gives
     that names nothing, empty included, is ``None`` too (review of PR #203)."""
     try:
-        return metadata.distribution(name)
+        return _ReadOnce(metadata.distribution(name))
     except (metadata.PackageNotFoundError, ValueError):
         return None
 
 
-def runtime_distributions(names: list[str]) -> dict[str, metadata.Distribution]:
+class _Found:
+    """The distributions one listing has found, by normalised name, so that its engines and
+    its packages share each. Kept for no longer: a package can be installed between two."""
+
+    def __init__(self) -> None:
+        self._found: dict[str, metadata.Distribution] = {}
+
+    def get(self, name: str) -> metadata.Distribution | None:
+        key = normalise(name)
+        found = self._found.get(key) or _installed(name)
+        if found is not None:
+            self._found[key] = found
+        return found
+
+
+def runtime_distributions(
+    names: list[str], installed: _Found | None = None
+) -> dict[str, metadata.Distribution]:
     """The installed distributions of ``names`` and of every run-time requirement of the
     ``ithax`` distribution, followed through theirs with the extras each asks for; by
-    normalised name, ``ithax`` left out."""
+    normalised name, ``ithax`` left out. Those ``installed`` holds are not read again."""
+    installed = _Found() if installed is None else installed
     found: dict[str, metadata.Distribution] = {}
     # The extras already followed for each distribution: one asked again with a new extra
     # is followed again for it.
@@ -106,7 +149,7 @@ def runtime_distributions(names: list[str]) -> dict[str, metadata.Distribution]:
         key = normalise(name)
         if key in followed and extras <= followed[key]:
             continue
-        distribution = found.get(key) or _installed(name)
+        distribution = installed.get(name)
         if distribution is None:
             continue
         found[key] = distribution
@@ -196,14 +239,14 @@ def _licence(distribution: metadata.Distribution, recorded: Mapping[str, Any]) -
     return _field(distribution, "License-Expression") or NOT_GIVEN
 
 
-def _packages(record: Mapping[str, Any]) -> list[dict[str, str]]:
+def _packages(record: Mapping[str, Any], installed: _Found) -> list[dict[str, str]]:
     listed = record.get("distributions")
     recorded = (
         {normalise(str(name)): entry for name, entry in listed.items()}
         if isinstance(listed, Mapping)
         else {}
     )
-    found = runtime_distributions([str(name) for name in recorded])
+    found = runtime_distributions([str(name) for name in recorded], installed)
     rows = [
         {
             "name": distribution.name,
@@ -216,12 +259,12 @@ def _packages(record: Mapping[str, Any]) -> list[dict[str, str]]:
     return sorted(rows, key=lambda row: row["name"].lower())
 
 
-def _engines(state: ServiceState) -> list[dict[str, str]]:
+def _engines(state: ServiceState, found: _Found) -> list[dict[str, str]]:
     rows = []
     for name in sorted(state.adapters):
         adapter = state.adapters[name]
         capabilities = adapter.capabilities()
-        installed = _installed(capabilities.distribution) if capabilities.distribution else None
+        installed = found.get(capabilities.distribution) if capabilities.distribution else None
         rows.append(
             {
                 "name": name,
@@ -246,13 +289,15 @@ def _records(value: object) -> list[dict[str, str]]:
 
 
 def listing(state: ServiceState, record: Mapping[str, Any]) -> dict[str, Any]:
-    """The response of ``GET /v1/licences`` for the licence list ``record``."""
+    """The response of ``GET /v1/licences`` for the licence list ``record``, each package's
+    metadata read once."""
+    installed = _Found()
     python = record.get("python")
     python = python if isinstance(python, Mapping) else {}
     version = platform.python_version()
     return {
         "product": {**PRODUCT, "version": __version__},
-        "engines": _engines(state),
+        "engines": _engines(state, installed),
         "python": {
             "name": platform.python_implementation(),
             "version": version,
@@ -260,7 +305,7 @@ def listing(state: ServiceState, record: Mapping[str, Any]) -> dict[str, Any]:
             # What the package's Python bundles, when this is that Python.
             "bundled": _records(python.get("bundled")) if python.get("version") == version else [],
         },
-        "packages": _packages(record),
+        "packages": _packages(record, installed),
         "crates": _records(record.get("crates")),
     }
 

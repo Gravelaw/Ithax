@@ -32,11 +32,12 @@ from dummy_adapters import (
     PidAdapter,
     SlowAdapter,
 )
-from test_local_target import coffee_shop, file_bytes, log_text
+from test_local_target import coffee_shop, file_bytes, log_text, wait_for
 
 import ithax
 from ithax.engines.adapter import EngineAdapter
 from ithax.engines.registry import installed_adapters
+from ithax.runs.host_folders import HostFolders
 from ithax.runs.remote import RemoteHost, RemoteRun, RemoteTarget, Ssh
 from ithax.runs.targets import LocalTarget, RunRefused
 
@@ -114,7 +115,8 @@ def target(
     ssh_config: Path, tmp_path: Path, adapter: EngineAdapter, **options: object
 ) -> LocalTarget:
     host = RemoteHost("testhost", python=sys.executable, folder=str(tmp_path / "host"))
-    remote = RemoteTarget(host, Ssh(options=("-F", str(ssh_config))))
+    folders = HostFolders(tmp_path / "remote-folders")
+    remote = RemoteTarget(host, folders, Ssh(options=("-F", str(ssh_config))))
     return LocalTarget(
         tmp_path / "runs",
         adapters={adapter.name: adapter},
@@ -169,7 +171,8 @@ def test_cancel_over_a_real_ssh_stops_the_host_worker(ssh_config: Path, tmp_path
     started = time.monotonic()
     assert run.execute() == "cancelled"
     assert time.monotonic() - started < 20
-    assert not (tmp_path / "host" / run.run_id / "1").exists()
+    # The host removes it too, once the worker has ended, however long that takes it (#666).
+    wait_for(lambda: not (tmp_path / "host" / run.run_id / "1").exists())
 
 
 def test_an_unknown_host_key_is_refused_with_e172(ssh_config: Path, tmp_path: Path) -> None:

@@ -7,7 +7,8 @@ one per candidate evaluation of a search) sends the run's ``manifest.json`` and 
 to ``<folder>/<run_id>/<n>/`` on the host through ``python -m ithax.runs.remote_host run``,
 reads the worker's progress and issue lines on the same connection, and on success brings
 ``engine/`` back with ``send``, which removes the host's folder; otherwise the folder is
-removed with ``remove``.
+removed with ``remove``. Each folder is written down until the host says that it is gone
+(``ithax.runs.host_folders``); what an earlier run left is removed before the next one starts.
 
 ``ssh`` is the system's OpenSSH client (``docs/decisions/2026-12-06-remote-target-through-
 openssh.md``), run without prompts (``BatchMode``) and with strict host keys. A cancel, the
@@ -45,11 +46,13 @@ import ithax
 from ithax.engines.adapter import EngineAdapter
 from ithax.files import remove_tree
 from ithax.model.issues import Issue
+from ithax.runs.host_folders import HostFolders
 from ithax.runs.limits import limit_exceeded
 from ithax.runs.remote_host import ARCHIVE_LIMIT, MAX_WORKERS, pack, unpack
 from ithax.runs.run_child import RECEIVED_ARCHIVE, RECEIVED_FOLDER
+from ithax.runs.states import JobState
 from ithax.runs.targets import LocalRun, engine_error, limit_issue
-from ithax.runs.worker import EXIT_DONE, EXIT_ISSUE
+from ithax.runs.worker import EXIT_DONE, EXIT_ISSUE, EXIT_USAGE
 from ithax.strict_json import is_whole, read_json, real_in
 
 if TYPE_CHECKING:
@@ -70,7 +73,7 @@ __all__ = [
 CHECK_TIMEOUT_S = 30.0
 #: How long bringing the results back, or removing the host's folder, may take.
 TRANSFER_TIMEOUT_S = 600.0
-#: How long removing the host's folder may take.
+#: How long removing the host's folder may take, and removing all that earlier runs left.
 REMOVE_TIMEOUT_S = 30.0
 #: How long it may take when the run is being stopped, before its kill: a stop ends within
 #: the cancel grace, three kill graces (``_Connection.end``), this, and two more kill graces
@@ -175,10 +178,12 @@ def _unreachable(host: RemoteHost, why: str, *, requested: bool = False) -> Issu
 
 
 class RemoteTarget:
-    """The remote host runs go to (``host``) and how it is reached (``ssh``)."""
+    """The remote host runs go to (``host``), the folders made on it (``folders``) and how it
+    is reached (``ssh``)."""
 
-    def __init__(self, host: RemoteHost, ssh: Ssh | None = None) -> None:
+    def __init__(self, host: RemoteHost, folders: HostFolders, ssh: Ssh | None = None) -> None:
         self.host = host
+        self.folders = folders
         self.ssh = Ssh() if ssh is None else ssh
 
     def check(self, adapter: EngineAdapter, *, requested: bool = False) -> tuple[Issue | None, int]:
@@ -189,7 +194,7 @@ class RemoteTarget:
         try:
             answer = _Output(io.BytesIO(), MAX_ANSWER_BYTES)
             status, reason, _ = _run_to_end(command, answer, limit_s=CHECK_TIMEOUT_S)
-        except _NotStarted:
+        except (_NotStarted, RuntimeError):  # ``RuntimeError``: no thread to read it with
             return _unreachable(self.host, "ssh could not be started", requested=requested), 1
         if answer.problem is not None:
             return _unreachable(self.host, answer.problem, requested=requested), 1
@@ -527,18 +532,21 @@ class _HostRun:
     folder, and that folder (reviews of #481). Used only as the context expression of a
     ``with`` (``tests/test_conventions.py`` checks it), so ownership starts where ``ssh``
     does: leaving the block by any way ends the connection (stop, kill, then ``end`` within
-    the kill grace) unless ``end`` already did, and removes the host's folder unless the
-    results were sent back (``sent``), the removal's own failure only logged."""
+    the kill grace) unless ``end`` already did, and removes the host's folder unless the host
+    has said that nothing of the run is there (``gone``: the results were sent back, or it
+    refused the run), the removal's own failure only logged."""
 
     def __init__(self, run: RemoteRun, folder: str, command: list[str], archive: bytes) -> None:
         self._run = run
         self.folder = folder
-        self.sent = False
+        self.gone = False
         self._ended = False
+        run.use_host_folder(folder)
         try:
             self.connection = _Connection(command, archive)
-        except _NotStarted:
-            raise  # nothing exists on the host
+        except _NotStarted:  # nothing exists on the host
+            run.leave_host_folder(folder)
+            raise
         except BaseException:  # ssh had started, and is gone: the host may hold the folder
             run.remove_host_folder(folder)
             raise
@@ -553,7 +561,9 @@ class _HostRun:
                 _kill(self.connection.process)
                 self.connection.end(self._run.kill_grace_s)
         finally:
-            if not self.sent:
+            if self.gone:
+                self._run.leave_host_folder(self.folder)
+            else:
                 self._run.remove_host_folder(self.folder)
 
     def end(self) -> int | None:
@@ -598,6 +608,34 @@ class RemoteRun(LocalRun):
     def manifest_host(self) -> str:
         return self._remote.host.destination
 
+    def execute(self) -> JobState:
+        """``LocalRun.execute``, once what earlier runs left on the host is removed: while the
+        run is ``queued``, so that its time limit has not begun and a cancel ends it at once."""
+        if self.state == "queued":
+            self._remove_leftovers()
+        return super().execute()
+
+    def _remove_leftovers(self) -> None:
+        """Removes the folders that earlier runs left on this host, all within
+        ``REMOVE_TIMEOUT_S`` and the graces of the last one. What still stays is tried again
+        by the next run; nothing that fails here fails this one."""
+        ends = time.monotonic() + REMOVE_TIMEOUT_S
+        try:
+            for folder in self._remote.folders.leftovers(self._remote.host.destination):
+                left = ends - time.monotonic()
+                if left <= 0 or self._cancel.is_set():
+                    return
+                why = self._ask_to_remove(
+                    folder, left, lambda: "cancelled" if self._cancel.is_set() else None
+                )
+                if why is None:
+                    self.leave_host_folder(folder)
+                    self.log(f"removed the remote folder {folder}, which an earlier run left")
+                else:
+                    self.log(f"the remote folder {folder} of an earlier run stays: {why}")
+        except Exception as problem:  # broad: this run does not depend on it
+            self.log(f"the remote folders of earlier runs were not removed: {problem!r}")
+
     def _host_folder(self) -> str:
         return f"{self._remote.host.folder.rstrip('/')}/{self.run_id}/{self._calls}"
 
@@ -632,11 +670,13 @@ class RemoteRun(LocalRun):
             self._cancel.set()  # the run stops; _HostRun ends ssh and the host's worker
             raise
         status = host.end()
+        # The host refused the run and holds nothing of it; a folder of that name is another's.
+        host.gone = status == EXIT_USAGE
         # Before the log says that it ended, as for a worker here (``_in_worker_with``).
         failure = self._outcome(status, issue, exceeded, connection.error_text())
         self.log(f"remote worker ended, exit status {status}")
         if failure is None and status == EXIT_DONE and not self._cancel.is_set():
-            failure, host.sent = self._fetch(host.folder, workdir)
+            failure, host.gone = self._fetch(host.folder, workdir)
         return failure
 
     def _follow(self, connection: _Connection) -> tuple[Issue | None, str | None]:
@@ -812,6 +852,14 @@ class RemoteRun(LocalRun):
         """How long the connection may take to end once told to."""
         return self._target.kill_grace_s
 
+    def use_host_folder(self, folder: str) -> None:
+        """Writes ``folder`` down before the host makes it (``HostFolders``)."""
+        self._remote.folders.use(self._remote.host.destination, folder)
+
+    def leave_host_folder(self, folder: str) -> None:
+        """Nothing of a run is in ``folder`` on the host any more."""
+        self._remote.folders.leave(folder, removed=True)
+
     def remove_host_folder(self, folder: str) -> None:
         """``_remove``, for ``_HostRun``."""
         self._remove(folder)
@@ -821,18 +869,31 @@ class RemoteRun(LocalRun):
         ``REMOVE_TIMEOUT_S``, or ``REMOVE_WHEN_STOPPED_S`` when the run is being stopped (a
         cancel, the time limit, a failure here), then a kill grace for its kill and one for
         its readers, so a stop's time stays bounded; a failure is logged, never raised, so it
-        hides no error of the run's own."""
-        command = self._remote.ssh.command(self._remote.host, ["remove", folder])
+        hides no error of the run's own, and the next run on this host tries again."""
         stopping = self._cancel.is_set()
         limit = REMOVE_WHEN_STOPPED_S if stopping else REMOVE_TIMEOUT_S
         stop = (lambda: None) if stopping else self._stopping_for(REMOVE_WHEN_STOPPED_S)
         try:
-            grace = self._target.kill_grace_s
-            ignored = _Output(io.BytesIO(), MAX_ANSWER_BYTES)
-            _, reason, _ = _run_to_end(
-                command, ignored, limit_s=limit, stop=stop, kill_wait_s=grace
-            )
-            if reason is not None:
-                self.log(f"the remote folder {folder} was not removed: {reason}")
+            why = self._ask_to_remove(folder, limit, stop)
         except Exception as problem:  # broad: the run's own outcome or error must stand
-            self.log(f"the remote folder {folder} was not removed: {problem!r}")
+            why = repr(problem)
+        self._remote.folders.leave(folder, removed=why is None)
+        if why is not None:
+            self.log(
+                f"the remote folder {folder} was not removed: {why}\n"
+                "the next run on this host removes it"
+            )
+
+    def _ask_to_remove(
+        self, folder: str, limit_s: float, stop: Callable[[], str | None]
+    ) -> str | None:
+        """Asks the host to remove ``folder``; why it is not known to be gone, or ``None``."""
+        command = self._remote.ssh.command(self._remote.host, ["remove", folder])
+        ignored = _Output(io.BytesIO(), MAX_ANSWER_BYTES)
+        grace = self._target.kill_grace_s
+        status, reason, errors = _run_to_end(
+            command, ignored, limit_s=limit_s, stop=stop, kill_wait_s=grace
+        )
+        if reason is None and status != 0:
+            return f"status {status}: " + errors.decode("utf-8", errors="replace").strip()
+        return reason

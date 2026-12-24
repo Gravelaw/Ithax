@@ -571,11 +571,11 @@ function ProcessCanvas({
   }, [nodes, focusAfter]);
 
   // On opening, the view fits the whole model once its blocks are measured.
-  useFitOnce(
+  const fitted = useFitOnce(
     components(model).length === 0,
     nodes.length > 0 && nodes.every((node) => node.measured),
     nodes,
-    () => void flow.fitView({ maxZoom: 1, padding: 0.15 }),
+    () => flow.fitView({ maxZoom: 1, padding: 0.15 }),
   );
 
   // Notices go after 8 seconds (or at the next one).
@@ -1224,6 +1224,7 @@ function ProcessCanvas({
                 ref={area}
                 className="canvas-flow"
                 data-region="canvas"
+                data-fitted={fitted}
                 aria-label="Canvas"
                 tabIndex={-1}
                 onKeyDownCapture={onCanvasKey}

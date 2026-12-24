@@ -20,6 +20,7 @@ from ithax.engines.nonlinear.adapter import (
 )
 from ithax.engines.registry import installed_adapters
 from ithax.model.loading import load_document
+from processes import processes_naming
 
 BENCHMARKS = Path(__file__).resolve().parents[3] / "benchmarks"
 
@@ -125,6 +126,34 @@ def test_a_cancel_stops_the_driver_and_writes_nothing(tmp_path: Path) -> None:
     cancel.set()
     adapter.run(tmp_path, lambda _: None, cancel, 1)
     assert not (tmp_path / OUTPUT_FILE).exists()
+
+
+def test_a_token_that_cannot_be_read_ends_the_driver(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#698: whatever fails while the driver runs ends it, where leaving its block waited for
+    the driver's own end."""
+    driver = tmp_path / "slow" / "slow_driver.py"
+    driver.parent.mkdir()
+    own_end = tmp_path / "own-end"
+    driver.write_text(f"import time\ntime.sleep(60)\nopen({str(own_end)!r}, 'w')\n", "utf-8")
+    monkeypatch.setenv("PYTHONPATH", str(driver.parent))
+    monkeypatch.setattr("ithax.engines.nonlinear.adapter.DRIVER", "slow_driver")
+    workdir = tmp_path / "run"
+    workdir.mkdir()
+    looks: list[int] = []
+
+    class Unreadable:
+        def is_set(self) -> bool:
+            looks.append(len(processes_naming(str(workdir))))
+            if len(looks) > 1:
+                raise OSError("no descriptor left")
+            return False
+
+    with pytest.raises(OSError, match="no descriptor left"):
+        ScipAdapter().run(workdir, lambda _: None, Unreadable(), 1)
+    assert looks == [0, 1]  # before it is started, and while it runs
+    assert processes_naming(str(workdir)) == [] and not own_end.exists()
 
 
 def test_a_driver_writing_much_to_stderr_does_not_stall(

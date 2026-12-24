@@ -7,6 +7,7 @@ the review's rename of a baseline (``adoptRename``) cannot drift from the servic
 ``rename_component`` unseen.
 """
 
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -14,7 +15,7 @@ from typing import Any
 import pytest
 
 from ithax.model.sd_expressions import renamed
-from ithax.strict_json import read_json
+from ithax.strict_json import encode_json, read_json
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "sd_rename_cases.json"
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "sd_rename_cases.py"
@@ -64,3 +65,20 @@ def test_the_fixture_is_what_the_script_writes_now() -> None:
     """The file is the script's output, so a change to the grammar or the cases fails here
     until ``scripts/sd_rename_cases.py`` writes it again (and the port then agrees)."""
     assert read_json(FIXTURE.read_bytes()) == sd_rename_cases.cases()
+
+
+def test_the_script_answers_the_texts_the_interface_s_test_draws() -> None:
+    """``--answer``: the service's side of the comparison on random texts (#653), which the
+    interface's gate runs (``ui/src/canvas/sdExpression.generated.test.ts``)."""
+    asked = [
+        {"text": "a\x85+ $a", "old": "a", "new": "c"},
+        {"text": "a +", "old": "a", "new": "c"},
+    ]
+    answer = subprocess.run(
+        [sys.executable, str(SCRIPT), "--answer"],
+        input=encode_json(asked),
+        capture_output=True,
+        timeout=60,
+        check=True,
+    )
+    assert read_json(answer.stdout) == ["c\x85+ $a", "a +"]
