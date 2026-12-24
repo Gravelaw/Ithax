@@ -834,12 +834,15 @@ KINDS: dict[str, DocumentKind] = {
 #: The fields a reader asks for that no valid document of the kind has, each with its reason.
 #: ``*`` stands for every field.
 _FINDINGS = "read by the finding rules only, whose any exception is E185 (RunService.summary)"
+_MODEL = {
+    "*": "each block type has fields of its own; the schema refuses a value of another kind "
+    "before the loader reads it, and test_loading_never_raises.py tries models"
+}
 MAY_LACK: dict[str, dict[str, str]] = {
     "summary.json": {"search": _FINDINGS, "searches": _FINDINGS},
-    "model that ran": {
-        "*": "each block type has fields of its own; the schema refuses a value of another kind "
-        "before the loader reads it, and test_loading_never_raises.py tries models"
-    },
+    **dict.fromkeys(
+        ("model text", "agent model", "model that ran", "template's model.json"), _MODEL
+    ),
 }
 
 

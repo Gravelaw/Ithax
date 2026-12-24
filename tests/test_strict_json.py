@@ -5,12 +5,22 @@ Python reads as an infinity) and no text that is not valid Unicode."""
 
 import json
 import math
+import tracemalloc
 from pathlib import Path
 
 import pytest
 
 from ithax import strict_json
-from ithax.strict_json import UnreadableJSON, encode_json, read_json, read_json_file
+from ithax.strict_json import (
+    MAX_JSON_DEPTH,
+    MAX_PLACES,
+    RepeatedKeys,
+    UnreadableJSON,
+    encode_json,
+    parse_json,
+    read_json,
+    read_json_file,
+)
 
 #: Texts that ``json.loads`` accepts but the product cannot write back or send.
 POISONED = [
@@ -192,3 +202,78 @@ def test_a_model_is_held_to_64_levels_and_a_message_to_72() -> None:
 )
 def test_floats_exactly(value: int | float, exact: bool) -> None:
     assert strict_json.floats_exactly(value) is exact
+
+
+# --- a key written twice (#570) ----------------------------------------------------------
+
+
+def test_read_json_keeps_the_last_value_of_a_repeated_key_unless_asked() -> None:
+    raw = b'{"a": 1, "a": 2}'
+    assert read_json(raw) == {"a": 2}
+    with pytest.raises(UnreadableJSON):
+        read_json(raw, unique_keys=True)
+    assert read_json(b'{"a": {"b": 1}, "b": [{"a": 1}, {"a": 1}]}', unique_keys=True) == {
+        "a": {"b": 1},
+        "b": [{"a": 1}, {"a": 1}],
+    }
+
+
+@pytest.mark.parametrize(
+    ("text", "places"),
+    [
+        ('{"a": 1, "a": 2}', [("a",)]),
+        ('{"a": 1, "b": 0, "b": 0, "a": 2, "a": 3}', [("b",), ("a",)]),
+        ('[0, {"x": {"k": 1, "k": 2}}, [], {"k": 1, "k": 2}]', [(1, "x", "k"), (3, "k")]),
+        ('{"m": {"k": 1, "k": 2}, "n": 1, "n": 2}', [("n",), ("m", "k")]),
+        ('{"x": {"k": 1, "k": 2}, "x": 5}', [("x",)]),
+        ("[" * MAX_JSON_DEPTH + '{"k": 1, "k": 2}' + "]" * MAX_JSON_DEPTH, []),
+    ],
+    ids=["one", "in the order repeated", "in arrays", "outer first", "replaced", "too deep"],
+)
+def test_parse_json_names_each_place_of_a_repeated_key(
+    text: str, places: list[tuple[str | int, ...]]
+) -> None:
+    with pytest.raises(RepeatedKeys) as caught:
+        parse_json(text, unique_keys=True)
+    assert list(caught.value.places) == places
+    assert caught.value.count == len(places)
+    parse_json(text)  # without the option, as the standard reader
+
+
+def test_only_the_first_places_are_kept_and_every_repeated_key_is_counted() -> None:
+    """A place holds a reference a level, so all of them took 72 times the keys' number."""
+    count = MAX_PLACES + 50
+    text = '{"in": {' + ",".join(f'"a{n}": 0, "a{n}": 0' for n in range(count)) + "}}"
+    with pytest.raises(RepeatedKeys) as caught:
+        parse_json(text, unique_keys=True)
+    assert caught.value.places == tuple(("in", f"a{n}") for n in range(MAX_PLACES))
+    assert caught.value.count == count
+
+
+def test_finding_repeated_keys_looks_each_key_up_a_bounded_number_of_times() -> None:
+    """Each repeated key was compared with every one before it: 40,000 took 7.9 s."""
+    compared = 0
+
+    class Key(str):
+        __hash__ = str.__hash__
+
+        def __eq__(self, other: object) -> bool:
+            nonlocal compared
+            compared += 1
+            return str.__eq__(self, other)
+
+    pairs: list[tuple[str, object]] = [(Key(n // 2), 0) for n in range(4000)]
+    assert len(strict_json._repeated_keys(pairs)) == 2000
+    assert compared < 4 * len(pairs)
+
+
+def test_the_places_take_memory_by_the_depth_and_not_by_the_width() -> None:
+    """The walk kept the path of every value it had yet to visit."""
+    text = '{"a": 1, "a": 2, "b": ' + "[" * 60 + ",".join("0" * 100_000) + "]" * 60 + "}"
+    document = parse_json(text)
+    tracemalloc.start()
+    try:
+        assert list(strict_json._places(document, {})) == []
+        assert tracemalloc.get_traced_memory()[1] < 100_000
+    finally:
+        tracemalloc.stop()

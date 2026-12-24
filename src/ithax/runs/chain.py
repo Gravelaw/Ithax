@@ -110,7 +110,7 @@ class ChainRun:
     ) -> None:
         assert model.chain is not None
         self._chain = model.chain
-        self._document = read_json(chain_file)
+        self._document = read_json(chain_file, unique_keys=True)
         self._target = target
         self._now = now
         # Told of each state the chain moves to, as a run target's ``on_state`` is.
@@ -519,7 +519,7 @@ def member_document(
     """A member's model file with each linked parameter's ``value`` set from ``inputs``."""
     assert isinstance(chain_document, dict)
     raw = next(item for item in chain_document["models"] if item["id"] == member)
-    copied = read_json(encode_json(raw["model"]))  # a deep copy
+    copied = read_json(encode_json(raw["model"]), unique_keys=True)  # a deep copy
     assert isinstance(copied, dict)
     document: dict[str, Any] = copied
     for item in inputs:

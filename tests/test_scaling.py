@@ -374,8 +374,6 @@ REFUSED = {
 }
 #: The cases known to fail, with what each waits for; strict, so that its fix takes it out.
 WAITING = {
-    ("model text", "repeated keys"): "load_text looks each repeated key up in a list of them all; "
-    "#688 replaces that reader",
     ("edits", "rename_component"): "each rename walks every reference of the model; #717",
     ("edits", "remove_parameter"): "each removal walks every reference of the model; #717",
     ("edits", "refused by the schema"): "the edit to blame is found by a schema pass of the "

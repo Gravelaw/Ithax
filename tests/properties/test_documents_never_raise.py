@@ -168,8 +168,8 @@ def fields_no_document_has(name: str, monkeypatch: pytest.MonkeyPatch) -> set[st
     documents = _json_documents(KINDS[name].valid())
     lacking: set[str] = set()
 
-    def loads(text: str) -> object:
-        found = json.loads(text)
+    def loads(text: str, **options: Any) -> object:
+        found = json.loads(text, **options)
         return _noting(found, lacking) if found in documents else found
 
     monkeypatch.setattr("ithax.strict_json.json", SimpleNamespace(loads=loads, dumps=json.dumps))

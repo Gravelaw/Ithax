@@ -206,7 +206,7 @@ class _Loader:
         if raw is None:
             return UNREAD
         try:
-            return read_json(raw)
+            return read_json(raw, unique_keys=False)  # the package's own files, not the model
         except ValueError:
             self.issue(
                 pointer(name),
@@ -307,7 +307,7 @@ class _Loader:
         if loaded.model is None or loaded.issues:
             return None
         try:
-            document = read_json(raw)
+            document = read_json(raw, unique_keys=True)
         except ValueError:
             # Loading accepts a lone surrogate the strict reader cannot write back as
             # UTF-8; the package is refused, not the gallery (review of PR #50).
