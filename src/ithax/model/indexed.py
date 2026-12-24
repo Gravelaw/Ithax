@@ -14,7 +14,8 @@ an ``index`` reads its variable with each position filled by the set ``index`` n
 
 ``expand`` assumes a declaration the loader has checked (every set, table and variable a
 term or ``$table`` names exists, every table is complete and every index is bound); the
-loader reports the codes E175 to E178 before it expands. Nothing here solves anything: the
+loader reports the codes E175 to E178 before it expands, and does not expand one for which
+``repeats_a_long_name``. Nothing here solves anything: the
 expansion is bookkeeping, and HiGHS solves the flat program (guide rule 7).
 """
 
@@ -25,6 +26,7 @@ import math
 from collections.abc import Iterator, Mapping, Sequence
 from types import MappingProxyType
 
+from ithax.model.issues import MAX_NAME_SHOWN
 from ithax.model.model import (
     IndexedProgram,
     LinearConstraint,
@@ -36,7 +38,14 @@ from ithax.model.model import (
 )
 from ithax.strict_json import floats_exactly
 
-__all__ = ["CoefficientTooLarge", "bound_of", "combinations", "expand", "expanded_name"]
+__all__ = [
+    "CoefficientTooLarge",
+    "bound_of",
+    "combinations",
+    "expand",
+    "expanded_name",
+    "repeats_a_long_name",
+]
 
 
 class CoefficientTooLarge(Exception):
@@ -122,6 +131,16 @@ def _linear(
         if not floats_exactly(coefficients[name]):
             raise CoefficientTooLarge(constraint, position, name, inexact=True)
     return MappingProxyType(coefficients)
+
+
+def repeats_a_long_name(program: IndexedProgram) -> bool:
+    """Whether ``expand`` would write a name longer than any message shows once for each member:
+    an indexed variable's or constraint's id, or a member of a set. Such a name is E111, so the
+    program cannot run, and its expansion would grow with the square of the file (#727)."""
+    variables = (variable.id for variable in program.variables if variable.over)
+    constraints = (constraint.id for constraint in program.constraints if constraint.over)
+    names = itertools.chain(variables, constraints, *program.sets.values())
+    return any(len(name) > MAX_NAME_SHOWN for name in names)
 
 
 def expand(program: IndexedProgram) -> LinearProgram:

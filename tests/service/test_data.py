@@ -10,7 +10,7 @@ import os
 import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -359,6 +359,65 @@ def test_a_file_above_the_size_limit_is_e189(
     monkeypatch.setattr(data_files, "MAX_FILE_BYTES", 10)
     refusal(upload(client, pid, "a.csv", b"x\n1\n2\n3\n4\n5\n"), 400, "E189", "/file")
     assert data_listing(folder_of(client, pid)) == []
+
+
+def parquet_of_records(records: int) -> bytes:
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    out = io.BytesIO()
+    pq.write_table(pa.table({"gap": pa.nulls(records, pa.float64()).fill_null(1.5)}), out)
+    return out.getvalue()
+
+
+def parquet_of_bytes(size: int) -> bytes:
+    """A Parquet file of exactly ``size`` bytes: 32 KiB texts stored as they are, then a note
+    in the footer that fills what is left."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    def written(records: int, note: str) -> bytes:
+        out = io.BytesIO()
+        table = pa.table({"note": pa.array(["x" * 2**15] * records)})
+        with pq.ParquetWriter(
+            out, table.schema, compression="none", use_dictionary=False, store_schema=False
+        ) as writer:
+            writer.write_table(table)
+            writer.add_key_value_metadata({"note": note})
+        return out.getvalue()
+
+    records = size // 2**15 - 2
+    note = "y" * 2**15
+    note += "y" * (size - len(written(records, note)))
+    raw = written(records, note)
+    assert len(raw) == size
+    return raw
+
+
+@pytest.mark.parametrize(
+    ("made", "limit", "said"),
+    [
+        (parquet_of_records, 1_048_576, "The file has more than 1048576 records."),
+        (parquet_of_bytes, 64 * 2**20, "at most 64 MiB (67108864 bytes) is taken."),
+    ],
+    ids=["records", "bytes"],
+)
+def test_a_parquet_file_at_each_real_limit_imports_and_one_over_it_is_e189(
+    client: TestClient, made: Callable[[int], bytes], limit: int, said: str
+) -> None:
+    """The limits as shipped, not lowered by the test, and written out here (#650)."""
+    pid = project(client)
+    at = upload(client, pid, "at.parquet", made(limit), content_type="application/octet-stream")
+    assert at.status_code == 200, at.text
+    if made is parquet_of_records:
+        assert at.json()["rows"] == limit
+    else:
+        assert at.json()["size"] == limit
+    over = upload(
+        client, pid, "over.parquet", made(limit + 1), content_type="application/octet-stream"
+    )
+    assert said in refusal(over, 400, "E189", "/file")["error"]["message"]
+    assert data_listing(folder_of(client, pid)) == ["at.parquet", INDEX_FILE]
 
 
 def test_a_request_above_the_size_limit_is_refused_while_it_is_read(

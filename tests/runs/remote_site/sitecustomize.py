@@ -6,11 +6,19 @@ host's Ithax version. With ``ITHAX_TEST_ONLY_DUMMY`` the host has no other engin
 
 The real adapters are loaded only when something other than ``dummy`` is asked for: a host
 starts three or four processes a run, and importing every engine in each was most of the
-remote tests' time (#574)."""
+remote tests' time (#574). For the same reason ``remote_host``'s ``run``, ``send`` and
+``remove``, which ask for no engine, load nothing here."""
 
 import os
+import sys
 
-if os.environ.get("ITHAX_TEST_ADAPTER") or os.environ.get("ITHAX_TEST_VERSION"):
+#: ``python -m ithax.runs.remote_host <command> ...``, as the command line was typed.
+_words = sys.orig_argv[1:4]
+_no_engine = _words[:2] == ["-m", "ithax.runs.remote_host"] and _words[2:] != ["check"]
+
+if not _no_engine and (
+    os.environ.get("ITHAX_TEST_ADAPTER") or os.environ.get("ITHAX_TEST_VERSION")
+):
     from collections.abc import Iterator, Mapping
 
     import ithax

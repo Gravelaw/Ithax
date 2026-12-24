@@ -78,14 +78,14 @@ def _graph(model: Model) -> _Graph:
     for connection in model.connections:
         origin, destination = connection.origin, connection.destination
         start = by_id.get(origin.component)
-        if start is None or origin.port not in start.output_ports:
+        if start is None or not start.has_output(origin.port):
             continue
         key = (origin.component, origin.port)
         if key in seen:
             continue
         seen.add(key)
         end = by_id.get(destination.component)
-        if end is not None and destination.port in end.input_ports:
+        if end is not None and end.has_input(destination.port):
             feeds[key] = destination.component
     changers: dict[str, dict[str, list[Component]]] = {"schedule": {}, "failure": {}}
     for _, component in nodes:

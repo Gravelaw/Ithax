@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { python } from "./service";
+import { python, type Service } from "./service";
 
 const REPOSITORY = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
@@ -228,10 +228,20 @@ test("a CSV saved by Excel on Windows is read after its encoding is chosen", asy
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
 });
 
+/** The bytes `script` writes to `out`, a `BytesIO`: a file made by the Python the service runs on. */
+function made(script: string[]): Buffer {
+  const whole = [
+    "import base64, io, sys",
+    "out = io.BytesIO()",
+    ...script,
+    "sys.stdout.write(base64.b64encode(out.getvalue()).decode())",
+  ].join("\n");
+  return Buffer.from(execFileSync(python(), ["-c", whole], { encoding: "utf8" }), "base64");
+}
+
 /** A workbook of two worksheets, "Notes" first, made by openpyxl as Excel would save it. */
 function twoSheets(): Buffer {
-  const script = [
-    "import base64, io, sys",
+  return made([
     "from openpyxl import Workbook",
     "book = Workbook()",
     "notes = book.active",
@@ -241,11 +251,8 @@ function twoSheets(): Buffer {
     "log = book.create_sheet('Log')",
     "log.append(['minutes'])",
     "for value in (1.5, 2, 0.5): log.append([value])",
-    "out = io.BytesIO()",
     "book.save(out)",
-    "sys.stdout.write(base64.b64encode(out.getvalue()).decode())",
-  ].join("\n");
-  return Buffer.from(execFileSync(python(), ["-c", script], { encoding: "utf8" }), "base64");
+  ]);
 }
 
 test("a workbook is read again from the worksheet chosen (issue 260)", async ({
@@ -320,4 +327,103 @@ test("a second window lists a file imported in the first without reloading", asy
   await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
   await expect(second.getByText("No files imported yet.")).toBeVisible();
   await second.close();
+});
+
+/** Opens the Data screen of a new project and gives the project's id. */
+async function openData(page: Page, service: Service): Promise<string> {
+  await service.api("PUT", "/v1/settings", { interface: { first_start_seen: true } });
+  const project = await service.api("POST", "/v1/projects", { name: "Shop" });
+  await page.goto(service.url);
+  await page.getByRole("region", { name: "Recent projects" }).getByText("Shop").click();
+  await settled(page);
+  await page
+    .getByRole("navigation", { name: "Screens" })
+    .getByRole("button", { name: "Data" })
+    .click();
+  await expect(page.getByText("No files imported yet.")).toBeVisible();
+  return (project.body as { id: string }).id;
+}
+
+test("a Parquet file is imported through the file picker and fitted (issue 650)", async ({
+  page,
+  service,
+}) => {
+  const pid = await openData(page, service);
+  await page.locator("input[type=file]").setInputFiles({
+    name: "gaps.parquet",
+    mimeType: "application/vnd.apache.parquet",
+    buffer: made([
+      "import pyarrow as pa, pyarrow.parquet as pq",
+      "gaps = [0.5 + 0.01 * n for n in range(200)]",
+      "pq.write_table(pa.table({'gap': gaps, 'day': ['Mon', 'Tue'] * 100}), out)",
+    ]),
+  });
+  await expect(page.getByRole("heading", { name: "gaps.parquet" })).toBeVisible();
+  await expect(page.getByRole("rowheader", { name: "gap" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Tue" }).first()).toBeVisible();
+  const listed = (await service.api("GET", `/v1/projects/${pid}/data`)).body as {
+    format: string;
+    rows: number;
+    columns: { name: string; type: string }[];
+  }[];
+  expect(listed).toMatchObject([
+    {
+      format: "parquet",
+      rows: 200,
+      columns: [
+        { name: "gap", type: "number" },
+        { name: "day", type: "text" },
+      ],
+    },
+  ]);
+  await page.getByRole("combobox", { name: "Unit of gap" }).selectOption("min");
+  await page.getByRole("button", { name: "Fit a distribution" }).click();
+  await expect(page.getByRole("img", { name: /^Histogram of gap/ })).toBeVisible();
+});
+
+test("on a slow link the progress bar moves until the whole file is sent (issue 651)", async ({
+  page,
+  service,
+}) => {
+  await openData(page, service);
+  // Every state the page draws while it sends, in order: the bar's share, then "Reading …".
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    Object.assign(window, { seen });
+    const look = () => {
+      const bar = document.querySelector<HTMLProgressElement>(".sending progress");
+      const status = [...document.querySelectorAll("[role=status]")];
+      const reading = status.find((item) => item.textContent?.startsWith("Reading"));
+      const now = bar ? String(bar.position) : (reading?.textContent ?? "");
+      if (now !== "" && now !== seen.at(-1)) seen.push(now);
+    };
+    new MutationObserver(look).observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      characterData: true,
+    });
+  });
+  // 1,000 kB at 1,000 kB/s: about a second.
+  const link = await page.context().newCDPSession(page);
+  await link.send("Network.enable");
+  await link.send("Network.emulateNetworkConditions", {
+    offline: false,
+    latency: 0,
+    downloadThroughput: -1,
+    uploadThroughput: 1_000_000,
+  });
+  await page.locator("input[type=file]").setInputFiles({
+    name: "notes.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(`note\n${`${"x".repeat(9_999)}\n`.repeat(100)}`),
+  });
+  await expect(page.getByRole("heading", { name: "notes.csv" })).toBeVisible();
+  const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+  // "Reading …" is drawn only once every byte is sent, and it is the last thing drawn.
+  expect(seen.at(-1)).toBe("Reading notes.csv…");
+  const shares = seen.slice(0, -1).map(Number);
+  expect(shares).toEqual([...shares].sort((one, other) => one - other));
+  expect(shares.filter((share) => share > 0 && share < 1).length).toBeGreaterThanOrEqual(3);
+  await expect(page.locator(".sending")).toHaveCount(0);
 });

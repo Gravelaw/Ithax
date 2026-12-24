@@ -118,7 +118,7 @@ def test_translate_writes_xmile_with_engine_names(tmp_path: Path) -> None:
 
 
 def test_the_step_reaches_pysd(tmp_path: Path) -> None:
-    """PySD 3.14.3 ignored a step passed through ``params`` in the trial: the results at two
+    """PySD 3.15.0 ignores a step passed through ``params``, as 3.14.3 did: the results at two
     steps differ, and Euler's error falls with the step."""
     coarse = values(run(sir(time_step="0.5 d"), tmp_path / "coarse"))
     fine = values(run(sir(time_step="0.125 d"), tmp_path / "fine"))
@@ -201,11 +201,8 @@ def test_ids_that_are_xmile_words_run(tmp_path: Path, word: str) -> None:
     assert f"{word}.value.final" in values(results)
 
 
-def test_only_the_two_known_warnings_are_filtered() -> None:
-    assert [module for _, module in KNOWN_WARNINGS] == [
-        "pysd.py_backend.utils",
-        "pysd.py_backend.output",
-    ]
+def test_only_the_one_known_warning_is_filtered() -> None:
+    assert [module for _, module in KNOWN_WARNINGS] == ["pysd.py_backend.utils"]
 
 
 def test_a_run_through_the_manager_has_the_method_in_its_label(tmp_path: Path) -> None:

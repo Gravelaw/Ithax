@@ -12,6 +12,7 @@ import type { Model, Project, Template } from "../api/types";
 import { CanvasScreen } from "../canvas/CanvasScreen";
 import { ResultsScreen } from "../results/ResultsScreen";
 import { SettingsProvider } from "../settings/SettingsContext";
+import { settled } from "../test/canvas";
 import { coffeeShop, ModelService, PID } from "../test/fakeModel";
 import { FakeService, SETTINGS } from "../test/fakes";
 import { aRun, lineSummary } from "../test/runs";
@@ -72,12 +73,6 @@ function renderLesson(model: Model, learning: Learning) {
     </SettingsProvider>,
   );
   return { fake, service, go, toolbar, user: userEvent.setup() };
-}
-
-async function settled(toolbar: HTMLElement) {
-  await waitFor(() => expect(within(toolbar).getByRole("status")).toHaveTextContent("Saved"));
-  const counts = within(screen.getByRole("region", { name: "Problems" })).getByRole("status");
-  await waitFor(() => expect(counts).not.toHaveTextContent("Checking"));
 }
 
 function stepCard(): HTMLElement {

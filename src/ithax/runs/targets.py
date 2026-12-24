@@ -671,6 +671,13 @@ class LocalRun:
             self.log("the service is stopping")
             self.cancel()
 
+    def refuse(self, issue: Issue, details: str) -> None:
+        """Ends a run that could not start (the run queue had no thread for it, #729):
+        ``failed`` with ``issue``. A run that is not ``queued`` is left as it is."""
+        with self._mutex:
+            if self.state == "queued":
+                self._fail(issue, details)
+
     def _fail(self, issue: Issue, details: str) -> JobState:
         self.log(details.rstrip("\n"))
         self.move("failed", error=issue.as_dict())

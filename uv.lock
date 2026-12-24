@@ -1075,7 +1075,7 @@ requires-dist = [
     { name = "pymoo", specifier = "==0.6.2" },
     { name = "pyomo", specifier = ">=6.10.1" },
     { name = "pyscipopt", specifier = ">=6.3.0" },
-    { name = "pysd", specifier = "==3.14.3" },
+    { name = "pysd", specifier = "==3.15.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=9.2" },
     { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=7.1" },
     { name = "pytest-xdist", marker = "extra == 'dev'", specifier = ">=3.8.0" },
@@ -2267,7 +2267,7 @@ wheels = [
 
 [[package]]
 name = "pysd"
-version = "3.14.3"
+version = "3.15.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "black" },
@@ -2283,9 +2283,9 @@ dependencies = [
     { name = "scipy" },
     { name = "xarray" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/b0/1b/81acbb5b2865212d3eea32f3a8f885c24bcb3fba6439b60711ed60afbedd/pysd-3.14.3.tar.gz", hash = "sha256:bc073a1d3bda1557455cfca9e0440ed41ae620cebc62b264a15ed1864df05c87", size = 222794, upload-time = "2025-03-23T14:45:23.962Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/3d/96/359ab4e036d0f78daa7d21ce94bd56da656669b67338242870c503ca5caf/pysd-3.15.0.tar.gz", hash = "sha256:74bd5124915b2aa88c92c875461bd38f7851cbf4b50a236f7592a09ecc18bf11", size = 320327, upload-time = "2026-12-02T11:38:54.028Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/3c/41/37279da1e7c23271b71e045e017156defb72d26231bf02996cc26985f9c3/pysd-3.14.3-py3-none-any.whl", hash = "sha256:e663c5372937d1f66ea06574165ee68ddc6a22e1935044f0b2973401c6b19d4a", size = 150153, upload-time = "2025-03-23T14:45:22.349Z" },
+    { url = "https://files.pythonhosted.org/packages/b2/4c/400803b37077747579a38092d80ec746a1077de6a0471fa4cc39631e1ac6/pysd-3.15.0-py3-none-any.whl", hash = "sha256:c7706ba92f675d8069cddc7dfad738386e52ae3038acce254a463d607c2f7d48", size = 250803, upload-time = "2026-12-02T11:38:52.738Z" },
 ]
 
 [[package]]

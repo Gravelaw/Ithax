@@ -24,7 +24,7 @@ from ithax.model.catalogue import (
     SettingKind,
     SettingSpec,
 )
-from ithax.model.indexed import CoefficientTooLarge, expand
+from ithax.model.indexed import CoefficientTooLarge, expand, repeats_a_long_name
 from ithax.model.issues import Issue, quoted
 from ithax.model.loading._common import (
     _CONFIDENCE,
@@ -600,7 +600,7 @@ class _Builder:
                 else:
                     result[key] = converted
             return MappingProxyType(result) if complete else None
-        known = {field.name for field in spec.fields}
+        known = dict.fromkeys(field.name for field in spec.fields)  # the catalogue's order
         for key in value:
             if key not in known:
                 complete = False
@@ -1090,10 +1090,11 @@ class _Builder:
 
     # --- the optimization domain ---
 
-    def program(self) -> tuple[IndexedProgram, LinearProgram] | None:
+    def program(self) -> tuple[IndexedProgram, LinearProgram | None] | None:
         """The program as declared, and expanded into the flat layout (spec 2 "Indexed
         problems"). A declaration with an issue that stops the expansion (E175 for a term,
-        E176 to E178, E123 for a table value, coefficient or ``rhs``) gives ``None``."""
+        E176 to E178, E123 for a table value, coefficient or ``rhs``) gives ``None``; one with
+        a name too long to repeat (E111 in the meaning pass) is not expanded (#727)."""
         document = self.document
         before = len(self.issues)
         sets, aliases = self.set_members(document.get("sets", {}))
@@ -1185,6 +1186,8 @@ class _Builder:
             ),
             constraints=tuple(constraints),
         )
+        if repeats_a_long_name(declared):
+            return declared, None
         try:
             return declared, replace(expand(declared), settings=settings)
         except CoefficientTooLarge as problem:

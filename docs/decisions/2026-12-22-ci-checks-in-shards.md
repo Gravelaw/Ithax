@@ -67,3 +67,11 @@ New GitHub actions, for CI only, pinned to a major version as the others are
 github.com/Swatinem/rust-cache; the tag checked with `git ls-remote` on 2026-12-22), and
 `actions/cache@v4` with its `restore` and `save` parts and `actions/download-artifact@v4` (MIT,
 github.com/actions). No Python or npm dependency.
+
+### Added, 2026-12-24 (#574)
+
+The key of a benchmark pass also names the runner's system (`ImageOS`) and Python's whole
+version, and hashes `.github/workflows/checks.yml`: each can change a benchmark's result or how
+it runs, and none was in it, so a pull request could have skipped on a pass taken under another.
+Any of them changing, a missing cache or a partial match runs the benchmarks. The shards print
+their test parts of 1 s or more. Measurements: `docs/research/ci-checks-job-time.md`.

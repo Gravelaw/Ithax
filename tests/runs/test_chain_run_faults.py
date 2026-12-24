@@ -614,6 +614,33 @@ def test_an_interrupted_queued_chain_fails_with_e191_and_runs_nothing(tmp_path: 
     assert run.manifest["chain"]["members"][0]["run_id"] is None
 
 
+def test_a_chain_that_is_refused_a_thread_fails_and_runs_nothing(tmp_path: Path) -> None:
+    """The run queue's refusal (#729); a chain that a cancel ended first stays cancelled."""
+    issue = Issue(code="E190", component=None, path="", message="not started", hint="again")
+    run, cancelled = (chain_run(tmp_path, chain_file()) for _ in range(2))
+    run.refuse(issue, "why")
+    assert (run.state, run.manifest["error"]) == ("failed", issue.as_dict())
+    assert "why" in (run.folder / "log.txt").read_text(encoding="utf-8")
+    assert not (run.folder / LOCK_FILE).exists()
+    assert run.execute() == "failed"
+    assert run.manifest["chain"]["members"][0]["run_id"] is None
+    cancelled.cancel()
+    cancelled.refuse(issue, "why")
+    assert cancelled.state == "cancelled"
+
+
+def test_a_refused_chain_that_cannot_be_written_lets_go_of_its_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = chain_run(tmp_path, chain_file())
+    monkeypatch.setattr(
+        run._manifest, "update", lambda **fields: (_ for _ in ()).throw(OSError("full"))
+    )
+    with pytest.raises(OSError, match="full"):
+        run.refuse(Issue("E190", None, "", "not started", "again"), "why")
+    assert not is_held(run.folder / LOCK_FILE)
+
+
 def test_a_finished_chain_is_not_interrupted(tmp_path: Path) -> None:
     run = chain_run(tmp_path, chain_file())
     assert run.execute() == "done"

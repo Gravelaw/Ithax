@@ -256,6 +256,17 @@ class ChainRun:
             current.cancel()
         return True
 
+    def refuse(self, issue: Issue, details: str) -> None:
+        """As ``LocalRun.refuse``: a chain still ``queued`` ends ``failed`` with ``issue``."""
+        with self._mutex:
+            if self.state != "queued":
+                return
+            RunLog(self.folder).write(self._now(), details)
+            try:
+                self._fail(issue)
+            finally:
+                self._release()  # as in ``execute``
+
     def execute(self) -> JobState:
         """Runs every member in order, then ends; a chain that is not ``queued`` is left
         as it is."""
