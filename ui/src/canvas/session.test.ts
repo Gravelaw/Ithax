@@ -1881,3 +1881,67 @@ describe("the review of an outside change (AKS-137)", () => {
     expect(fake.requested("PUT", MODEL)).toHaveLength(0);
   });
 });
+
+describe("an error while an answer is handled", () => {
+  const idle = { busy: false, saving: false, starting: false, failing: false };
+
+  async function opened() {
+    const fake = new FakeService();
+    const service = new ModelService(fake, { model: coffeeShop(), revision: 3 });
+    const client = fake.client();
+    const session = new CanvasSession(client, PID, { undoLimit: 100 });
+    session.start();
+    await vi.advanceTimersByTimeAsync(0);
+    return { fake, service, client, session };
+  }
+  /** An answer no handler can read: the model is not an object. */
+  const unreadable = (revision: number) =>
+    ({ kind: "ok", status: 200, data: { model: null, revision, issues: [] } }) as never;
+
+  async function takesAWrite(session: CanvasSession) {
+    expect(session.getState()).toMatchObject(idle);
+    expect((await write(session, [label("till", "After")]))?.kind).toBe("ok");
+  }
+
+  it("frees the canvas after a write, and reads again what the service holds", async () => {
+    const { fake, service, client, session } = await opened();
+    service.outsideWrite((model) => model.components?.pop());
+    fake.sockets[0]?.emit({ type: "model", revision: 4, client: "script" });
+    await vi.advanceTimersByTimeAsync(0);
+    vi.spyOn(client, "putModel").mockImplementationOnce(async (_pid, model) => {
+      service.outsideWrite(() => {
+        service.model = structuredClone(model);
+      });
+      return unreadable(5);
+    });
+    const failed = expect(session.rejectAll()).rejects.toThrow(TypeError);
+    await vi.advanceTimersByTimeAsync(0);
+    await failed;
+    expect(session.getState()).toMatchObject({ ...idle, revision: 5 });
+    expect(session.getState().model).toEqual(service.model);
+    await takesAWrite(session);
+    session.stop();
+  });
+
+  it("frees the canvas after a run's start", async () => {
+    const { client, session } = await opened();
+    vi.spyOn(client, "startRun").mockRejectedValueOnce(new Error("no answer"));
+    await expect(session.startRun(null)).rejects.toThrow("no answer");
+    await takesAWrite(session);
+    session.stop();
+  });
+
+  it("frees the canvas after a refused write whose reload fails, and does not ask for ever", async () => {
+    const { service, client, session } = await opened();
+    service.outsideWrite((model) => model.components?.pop());
+    const read = vi.spyOn(client, "getModel").mockRejectedValue(new Error("no answer"));
+    const told = vi.spyOn(console, "error").mockImplementation(() => {});
+    const failed = expect(write(session, [label("till", "Mine")])).rejects.toThrow("no answer");
+    await vi.advanceTimersByTimeAsync(0);
+    await failed;
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(told).toHaveBeenCalledTimes(1); // The reload that follows the write's own.
+    expect(session.getState()).toMatchObject(idle);
+    session.stop();
+  });
+});

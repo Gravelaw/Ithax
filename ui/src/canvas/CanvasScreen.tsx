@@ -83,12 +83,14 @@ import {
   categoryOf,
   components,
   connections,
+  experiments,
   freePlace,
   issueComponent,
   nextId,
   type Point,
   portsOf,
   positionOf,
+  readComponent,
   references,
   snap,
   splitEnd,
@@ -314,8 +316,9 @@ function buildNodes(
     return node;
   });
   // A removed block stays as a ghost where it was, until its change is reviewed.
-  const ghosts = marks.removed.map((item): GhostNodeType => {
-    const component = item.before as BlockData["component"];
+  const ghosts = marks.removed.flatMap((item): GhostNodeType[] => {
+    const component = readComponent(item.before);
+    if (component === null) return [];
     const id = `ghost:${component.id}`;
     const node: GhostNodeType = {
       id,
@@ -330,7 +333,7 @@ function buildNodes(
     };
     const old = before.get(id);
     if (old?.measured) node.measured = old.measured;
-    return node;
+    return [node];
   });
   return [...blocks, ...ghosts];
 }
@@ -587,11 +590,11 @@ function ProcessCanvas({
     return () => clearTimeout(timer);
   }, [notice]);
 
-  const experiments = Array.isArray(model.experiments) ? model.experiments : [];
+  const choices = experiments(model);
   const chosenExperiment =
-    experiments.find((item) => item.id === experiment)?.id ??
-    experiments.find((item) => item.id === "base")?.id ??
-    experiments[0]?.id ??
+    choices.find((item) => item.id === experiment)?.id ??
+    choices.find((item) => item.id === "base")?.id ??
+    choices[0]?.id ??
     "";
 
   const selection: Selection = useMemo(
@@ -1098,7 +1101,7 @@ function ProcessCanvas({
           value={chosenExperiment}
           onChange={(event) => setExperiment(event.target.value)}
         >
-          {experiments.map((item) => (
+          {choices.map((item) => (
             <option key={item.id} value={item.id}>
               {item.id}
             </option>

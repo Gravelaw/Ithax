@@ -34,7 +34,7 @@
 import type { ApiClient, ApiResult, EventSocket } from "../api/client";
 import type { Edit, Issue, Model, ModelWriteBody, ProjectEvent, StartedRun } from "../api/types";
 import { plural } from "../components/counts";
-import { movesIn, type Point } from "./model";
+import { components, movesIn, type Point } from "./model";
 import { record } from "./own";
 import {
   absorb,
@@ -369,7 +369,10 @@ export class CanvasSession {
       this.set({ busy: false, starting: false, refusal: result.kind === "ok" ? null : result });
       this.afterBusy();
       return result;
-    })();
+    })().catch((error: unknown) => {
+      this.release();
+      throw error;
+    });
     this.current = job.catch(() => undefined);
     return job;
   }
@@ -384,9 +387,24 @@ export class CanvasSession {
     if (before === null || write === null) return Promise.resolve(null);
     this.invalidateValidation();
     this.set({ saving: true, busy: true });
-    const job = this.answer(history, before, write, moved);
+    const job = this.answer(history, before, write, moved).catch((error: unknown) => {
+      // The write may have been taken before the error: what the service holds is read again.
+      this.announced = Math.max(this.announced, this.state.revision + 1);
+      this.release();
+      throw error;
+    });
     this.current = job.catch(() => undefined);
     return job;
+  }
+
+  /**
+   * Ends the wait of a write, a reload or a run's start whose handling threw: no error
+   * leaves the session refusing every later change (review of pull request 757).
+   */
+  private release(): void {
+    this.set({ busy: false, saving: false, starting: false, failing: false });
+    this.afterBusy();
+    this.scheduleValidate();
   }
 
   private async answer(
@@ -444,7 +462,7 @@ export class CanvasSession {
       });
       const renames = taken.flatMap((mark) => mark.renamed ?? []);
       // Named in the model's own order, not the order the take-in found them.
-      const order = (before.components ?? []).map((item) => item.id);
+      const order = components(before).map((item) => item.id);
       const added = taken
         .flatMap((mark) => addedBlock(mark) ?? [])
         .sort((a, b) => order.indexOf(a) - order.indexOf(b));
@@ -560,10 +578,18 @@ export class CanvasSession {
     if (this.stopped || this.state.status !== "ready") return;
     if (this.announced > this.state.revision) {
       this.set({ busy: true });
-      this.current = this.reload().then(() => {
-        this.set({ busy: false, reloads: this.state.reloads + 1 });
-        this.afterBusy();
-      });
+      this.current = this.reload().then(
+        () => {
+          this.set({ busy: false, reloads: this.state.reloads + 1 });
+          this.afterBusy();
+        },
+        (error: unknown) => {
+          // Not asked again before another client's next change, or it would ask for ever.
+          this.announced = this.state.revision;
+          this.release();
+          console.error(error); // No caller waits for a reload, so its error is told here.
+        },
+      );
     }
   }
 

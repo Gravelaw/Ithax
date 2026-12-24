@@ -4,7 +4,10 @@ import componentTypes from "../test/component-types.json";
 import { coffeeShop, emptyModel } from "../test/fakeModel";
 import {
   categoryOf,
+  components,
+  connections,
   countsText,
+  experiments,
   freePlace,
   isRequired,
   isShown,
@@ -12,6 +15,9 @@ import {
   issueSetting,
   moveEdit,
   nextId,
+  parameterNames,
+  parameterOf,
+  parameters,
   paramOf,
   placeWords,
   pointer,
@@ -327,5 +333,50 @@ describe("a setting in plain words (issue 264)", () => {
     const till = { id: "till", params: { service: { mean: "1 min" } } };
     expect(settingLabel(till, ["service", "mean"])).toBe("set mean of service of till");
     expect(pointer(["service", "mean"])).toBe("/service/mean");
+  });
+});
+
+describe("the parts of a file broken by hand (issue 751)", () => {
+  const model = (change: object) => ({ ...coffeeShop(), ...change }) as unknown as Model;
+
+  it("gives a list in order as it is, and the same objects for another each time", () => {
+    const good = coffeeShop();
+    expect(components(good)).toBe(good.components);
+    const broken = model({ components: [{ id: "till", type: "server" }] });
+    expect(components(broken)[0]).toBe(components(broken)[0]);
+  });
+
+  it("leaves out what it cannot name, and reads a field of another kind as absent", () => {
+    const broken = model({
+      components: [null, { type: "sink" }, { id: "x", type: 3, params: [], label: {}, ui: 1 }],
+      connections: [{ from: "till.out" }, { from: "a.out", to: "b.in" }, 4],
+      experiments: [{ id: 7 }, { id: "base" }],
+      parameters: { a: null, b: { value: 1 } },
+    });
+    expect(components(broken)).toEqual([{ id: "x", type: "unknown", params: {} }]);
+    expect(connections(broken)).toEqual([{ from: "a.out", to: "b.in" }]);
+    expect(experiments(broken)).toEqual([{ id: "base" }]);
+    expect(parameters(broken)).toEqual([["b", { value: 1 }]]);
+    expect(parameterOf(broken, "a")).toBeUndefined();
+    expect(parameterOf(broken, "b")).toEqual({ value: 1 });
+    expect(parameterOf(broken, "constructor")).toBeUndefined();
+    expect(parameterNames(broken)).toEqual(["a", "b"]); // "a" is not free for a new one.
+    expect(parameterNames({ ...broken, parameters: "text" as never })).toEqual([]);
+    // A list that is not one has no parts.
+    const none = model({ components: {}, connections: "x", experiments: 1, parameters: [] });
+    for (const read of [components, connections, experiments, parameters]) {
+      expect(read(none)).toEqual([]);
+    }
+    expect(components(null)).toEqual([]);
+    // A `null` entry is not one in order.
+    const nulls = model({ components: [null], connections: [null], experiments: [null] });
+    for (const read of [components, connections, experiments]) expect(read(nulls)).toEqual([]);
+  });
+
+  it("finds an issue's block by its place in the file, which counts what is left out", () => {
+    const broken = model({ components: [null, { id: "till", type: "server", params: {} }] });
+    const at = (path: string) => issueComponent(issue(path), broken);
+    expect(at("/components/1/params")).toBe("till");
+    expect(at("/components/0")).toBeNull();
   });
 });
