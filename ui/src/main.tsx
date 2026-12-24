@@ -12,9 +12,11 @@ import { ApiClient } from "./api/client";
 import { takeToken } from "./api/token";
 import { Boot, NoToken } from "./app/Boot";
 import { RootBoundary } from "./app/ErrorBoundary";
+import { ignoreDroppedFiles } from "./app/fileDrop";
 import { installTheme } from "./theme/tokens";
 
 installTheme(document);
+ignoreDroppedFiles(window);
 const token = takeToken({ location, history, storage: () => window.sessionStorage });
 const container = document.getElementById("root");
 if (container === null) throw new Error("index.html has no #root");
