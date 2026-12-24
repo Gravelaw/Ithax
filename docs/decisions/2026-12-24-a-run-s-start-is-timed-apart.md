@@ -44,10 +44,6 @@ and an estimate for older runs that stays as it is.
   time" is the `at_once` of the newest run of the experiment there that recorded one. With no
   such run, or an engine that runs its replications one after another, the line ends at the
   count: this machine's workers do not decide it.
-- **A run here gives none either for an engine that runs them one after another** (#748): the
-  newest run that recorded `at_once` says so, and before any such run the engine's
-  `parallel_modes` in `GET /v1/engines`. When no engine listed has the model's domain the line
-  gives no number, as it is then not known.
 - **An assistant is not shown the host.** `host` is this machine's host name or the SSH
   destination, a user and an address. The screen needs it to compare runs; an assistant does
   not, and what a tool returns goes to the assistant's provider. So the MCP server's
@@ -79,3 +75,8 @@ and an estimate for older runs that stays as it is.
 ## Dependencies added
 
 None.
+
+2026-12-24, a run on this machine (#748): the count line gives no number here either for an engine
+that runs its replications one after another. The newest run that recorded `at_once` says so, and
+before any such run the engine's `parallel_modes` in `GET /v1/engines`. When no engine listed has
+the model's domain the line gives no number, as it is then not known.
