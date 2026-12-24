@@ -25,7 +25,7 @@
  */
 
 import type { Model } from "../api/types";
-import { placeWords, pointer, settingPlaceWords, shown } from "./model";
+import { components, placeWords, pointer, settingPlaceWords, shown } from "./model";
 import { hasOwn, own, record, setOwn } from "./own";
 import { renamedExpression } from "./sdExpression";
 
@@ -714,7 +714,7 @@ function namesNow(item: Change, id: string, types: RenameTypes): boolean {
 function supplied(mark: Change, after: Model): string | null {
   if (mark.renamed !== undefined) return mark.renamed.to;
   const id = addedBlock(mark);
-  const kept = (after.components ?? []).some((item) => item.id === id);
+  const kept = components(after).some((item) => item.id === id);
   return id !== null && kept ? id : null;
 }
 

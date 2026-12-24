@@ -29,6 +29,7 @@ import {
   components,
   DISTRIBUTIONS,
   isRequired,
+  parameterOf,
   parameters,
   paramOf,
   pointer,
@@ -380,8 +381,7 @@ function ValueField({
       const component = componentIn(model, id);
       if (component === undefined) return null;
       const current = paramOf(valueAt(component.params, segments));
-      const parameter =
-        current === null ? undefined : own<{ value: unknown }>(model.parameters, current);
+      const parameter = current === null ? undefined : parameterOf(model, current);
       return parameter !== undefined ? [settingEdit(component, segments, parameter.value)] : null;
     });
   };
@@ -488,8 +488,7 @@ function TryChange({
   const base = useId();
   const actions = ctx.actions.tryChange;
   const bound = paramOf(value);
-  const current =
-    bound === null ? value : own<{ value?: unknown }>(ctx.model.parameters, bound)?.value;
+  const current = bound === null ? value : parameterOf(ctx.model, bound)?.value;
   const [open, setOpen] = useDraft(false);
   const [tried, setTried] = useDraft<string | null>(null);
   const [option, setOption] = useDraft("");

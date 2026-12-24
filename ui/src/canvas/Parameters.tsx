@@ -8,8 +8,7 @@
 import { useId, useState } from "react";
 import type { Issue, Model, Parameter } from "../api/types";
 import { lock, useBusy } from "./busy";
-import { parameters, readNumber, shown } from "./model";
-import { own } from "./own";
+import { parameterOf, parameters, readNumber, shown } from "./model";
 import { CommitInput, type FieldActions, FieldIssues } from "./SettingFields";
 
 const TYPES = ["integer", "number", "quantity"] as const;
@@ -39,7 +38,7 @@ function ParameterRow({
       // Cleared if the parameter holds it.
       if (field !== "value") {
         actions.edit(`clear ${field} of parameter ${id}`, (model) =>
-          own<Record<string, unknown>>(model.parameters, id)?.[field] === undefined
+          parameterOf(model, id)?.[field] === undefined
             ? null
             : [{ edit: "remove_parameter_field", id, field }],
         );
@@ -51,7 +50,7 @@ function ParameterRow({
       {
         edit: "set_parameter",
         id,
-        [field]: typed(own<{ type?: unknown }>(model.parameters, id)?.type, text),
+        [field]: typed(parameterOf(model, id)?.type, text),
       },
     ]);
   };

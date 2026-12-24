@@ -117,6 +117,18 @@ export function parameters(model: Model | null): [string, Parameter][] {
   return Object.entries(map).filter((entry): entry is [string, Parameter] => isPlain(entry[1]));
 }
 
+/** The parameter `id`, when the model has it and it is an object. */
+export function parameterOf(model: Model | null, id: string): Parameter | undefined {
+  const found: unknown = own(model?.parameters, id);
+  return isPlain(found) ? (found as unknown as Parameter) : undefined;
+}
+
+/** Every name the parameters hold, those left out of `parameters` too: none is free to use. */
+export function parameterNames(model: Model | null): string[] {
+  const map: unknown = model?.parameters;
+  return isPlain(map) ? Object.keys(map) : [];
+}
+
 /**
  * `<type>_<n>` with `n` one more than the highest number any component id of that form
  * uses (owner review choice 5), so a deleted block's id is not given to the next one.

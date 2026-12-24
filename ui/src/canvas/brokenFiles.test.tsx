@@ -7,8 +7,9 @@
  * that a part the Canvas comes to read is broken here too. The file is opened; and it is
  * written by another program while the good one is open, then emptied by it, so that the
  * review draws its changes and its removed blocks. Each time the broken block
- * and another are selected, which shows their settings. An ordinary run draws some cases by a
- * fixed seed; `ITHAX_BROKEN_CASES=all` runs every one.
+ * and another are selected, which shows their settings. Reject or Reject all, in turn, is
+ * pressed on the change written, after which the Canvas must take an edit. An ordinary run
+ * draws some cases by a fixed seed; `ITHAX_BROKEN_CASES=all` runs every one.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -172,7 +173,7 @@ function cases(good: Model, drawn: number): Case[] {
 }
 
 /** Opens the Canvas on `model`; the service has a problem with it. Gives what
- * writes another model from another program. */
+ * writes another model from another program, and how many writes the Canvas has sent. */
 function open(model: Model) {
   const fake = new FakeService();
   const service = new ModelService(fake, {
@@ -190,13 +191,16 @@ function open(model: Model) {
       </ScreenBoundary>
     </SettingsProvider>,
   );
-  return (next: Model) => {
+  const write = (next: Model) => {
     service.model = structuredClone(next);
     service.revision += 1;
     act(() =>
       fake.sockets[0]?.emit({ type: "model", revision: service.revision, client: "script" }),
     );
+    return service.revision;
   };
+  const sent = () => fake.requested("POST", `/v1/projects/${PID}/model/edits`).length;
+  return { write, sent };
 }
 
 /** What the screen says when it has failed, or `null`. */
@@ -225,6 +229,43 @@ async function failure(revision: number, block: number | null): Promise<string |
   return said();
 }
 
+const REJECT = /^Reject the change/;
+const REJECT_ALL = /^Reject all$/;
+
+/** The first button named so; read off the page, as a query by role is slow on a Canvas. */
+function named(name: RegExp): HTMLButtonElement | undefined {
+  return [...document.querySelectorAll("button")].find((button) =>
+    name.test(button.getAttribute("aria-label") ?? button.textContent?.trim() ?? ""),
+  );
+}
+
+/** Presses `name`, where the review has it, then makes an edit; what is wrong when the Canvas
+ * keeps waiting after either or does not send the edit, or `null`. */
+async function rejected(name: RegExp, sent: () => number): Promise<string | null> {
+  const button = named(name);
+  if (button === undefined) return null; // The file differs in nothing the review marks.
+  const idle = () =>
+    waitFor(() => {
+      if (said() === null) expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+    });
+  fireEvent.click(button);
+  try {
+    await idle();
+  } catch {
+    return `${name} left the Canvas waiting`;
+  }
+  if (said() !== null) return `${name}: ${said()}`;
+  const before = sent();
+  const fidelity = screen.queryByLabelText<HTMLSelectElement>("Fidelity");
+  if (fidelity !== null) {
+    const value = fidelity.value === "sketch" ? "standard" : "sketch";
+    fireEvent.change(fidelity, { target: { value } });
+  } else fireEvent.click(screen.getByText("Add decision"));
+  if (sent() === before) return `${name}: the edit after it was not sent`;
+  await idle();
+  return said();
+}
+
 afterEach(() => vi.restoreAllMocks());
 
 describe("a model file broken by hand", () => {
@@ -237,21 +278,43 @@ describe("a model file broken by hand", () => {
         const why = await failure(revision, block);
         if (why !== null) failed.push(`${name}: ${why}`);
       };
-      for (const { name, block, file } of cases(good, DRAWN)) {
+      for (const [at, { name, block, file }] of cases(good, DRAWN).entries()) {
         open(file);
         await check(`${name}, opened`, 1, block);
         if (said() === null) await screen.findByText(E100.message);
         cleanup();
-        const write = open(good);
+        const { write, sent } = open(good);
         await check(`${name}, before it is written`, 1, block);
-        write(file);
-        await check(`${name}, written`, 2, block);
-        write({ ...file, components: [], connections: [], parameters: {} });
-        await check(`${name}, emptied`, 3, block);
+        await check(`${name}, written`, write(file), block);
+        const why = await rejected(at % 2 === 0 ? REJECT : REJECT_ALL, sent);
+        if (why !== null) {
+          failed.push(`${name}, ${why}`);
+          cleanup();
+          continue; // The Canvas takes no further step of this case.
+        }
+        const emptied = write({ ...file, components: [], connections: [], parameters: {} });
+        await check(`${name}, emptied`, emptied, block);
         cleanup();
       }
       expect(failed).toEqual([]);
     },
     ALL ? 10_800_000 : 60_000,
   );
+
+  it.each([
+    ["Reject", REJECT],
+    ["Reject all", REJECT_ALL],
+  ])("takes an edit after %s of a broken list of blocks", async (_name, button) => {
+    const good = plant();
+    const blocks = good.components ?? [];
+    const { write, sent } = open(good);
+    await waitFor(() => screen.getByTitle("Revision 1"));
+    for (const list of [[...blocks, null], [null, ...blocks.slice(1)], {}, "text"]) {
+      const revision = write(broken(good, ["components"], list));
+      await waitFor(() => screen.getByTitle(`Revision ${revision}`));
+      expect(named(button)).toBeDefined();
+      expect(await rejected(button, sent)).toBeNull();
+      expect(screen.getByTitle(`Revision ${revision + 2}`)).toBeInTheDocument();
+    }
+  });
 });

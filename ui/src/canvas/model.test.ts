@@ -15,6 +15,8 @@ import {
   issueSetting,
   moveEdit,
   nextId,
+  parameterNames,
+  parameterOf,
   parameters,
   paramOf,
   placeWords,
@@ -352,6 +354,11 @@ describe("the parts of a file broken by hand (issue 751)", () => {
     expect(connections(broken)).toEqual([{ from: "a.out", to: "b.in" }]);
     expect(experiments(broken)).toEqual([{ id: "base" }]);
     expect(parameters(broken)).toEqual([["b", { value: 1 }]]);
+    expect(parameterOf(broken, "a")).toBeUndefined();
+    expect(parameterOf(broken, "b")).toEqual({ value: 1 });
+    expect(parameterOf(broken, "constructor")).toBeUndefined();
+    expect(parameterNames(broken)).toEqual(["a", "b"]); // "a" is not free for a new one.
+    expect(parameterNames({ ...broken, parameters: "text" as never })).toEqual([]);
     // A list that is not one has no parts.
     const none = model({ components: {}, connections: "x", experiments: 1, parameters: [] });
     for (const read of [components, connections, experiments, parameters]) {

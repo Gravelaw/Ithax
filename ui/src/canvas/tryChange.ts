@@ -20,8 +20,16 @@
  */
 import type { Edit, Model } from "../api/types";
 import { identifier } from "./identifiers";
-import { components, experiments, paramOf, readNumber, settingEdit, valueAt } from "./model";
-import { hasOwn, own } from "./own";
+import {
+  components,
+  experiments,
+  parameterNames,
+  parameterOf,
+  paramOf,
+  readNumber,
+  settingEdit,
+  valueAt,
+} from "./model";
 
 export type ParameterKind = "quantity" | "integer" | "number";
 
@@ -51,15 +59,14 @@ export function tryChangeEdits(model: Model, plan: TryPlan): Edit[] | null {
   if (parameter === null) {
     parameter = identifier(
       [plan.component, ...plan.segments.map(String)].join("_"),
-      Object.keys(model.parameters ?? {}),
+      parameterNames(model),
       "parameter",
     );
     edits.push({ edit: "set_parameter", id: parameter, value: current, type: plan.kind });
     edits.push(settingEdit(component, plan.segments, { $param: parameter }));
   }
-  const type = hasOwn(model.parameters, parameter)
-    ? own<{ type?: unknown }>(model.parameters, parameter)?.type
-    : plan.kind;
+  const held = parameterOf(model, parameter);
+  const type = held === undefined ? plan.kind : held.type;
   const listed = Array.isArray(experiment.scenarios) ? experiment.scenarios : [];
   const taken = [
     "default",
