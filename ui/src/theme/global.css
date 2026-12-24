@@ -149,6 +149,10 @@ a {
   grid-template-areas: "rail top" "rail main";
   height: 100%;
   background: var(--color-surface);
+  /* The window's width for the screens' stacking rules. In a container query a rem is the
+     root's, so the text-size setting narrows the window; in a media query it is the browser's
+     and the setting is ignored (issue 710). `app/narrow.ts` measures the same for the Canvas. */
+  container: window / inline-size;
 }
 
 .rail {
@@ -586,8 +590,8 @@ button {
   padding: var(--space-6);
 }
 
-/* Below 1024 px the two Home columns stack (WCAG 1.4.10). */
-@media (max-width: 64rem) {
+/* Below 64 rem of the text size the two Home columns stack (WCAG 1.4.10). */
+@container window (max-width: 64rem) {
   .home {
     grid-template-columns: 1fr;
   }

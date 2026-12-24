@@ -288,8 +288,8 @@
   font-size: 0.75rem;
 }
 
-/* Below 1024 px the three columns stack (WCAG 1.4.10). */
-@media (max-width: 64rem) {
+/* Below 64 rem of the text size the three columns stack (WCAG 1.4.10). */
+@container window (max-width: 64rem) {
   .experiment-screen,
   .data-screen {
     grid-template-columns: minmax(0, 1fr);

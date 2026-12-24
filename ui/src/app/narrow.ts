@@ -4,6 +4,8 @@
  * overlay. The width is counted in the root's rem, so the text-size setting narrows the
  * window as a smaller one would: 1,280 px at 200% text is 40 rem, as 640 px is at 100%.
  * A media query cannot say this, since its rem is the browser's, not the root's.
+ * A screen that only stacks its columns uses the frame's container query instead (`window` in
+ * `theme/global.css`), whose rem is the root's too (issue 710).
  */
 import { useEffect, useState } from "react";
 
