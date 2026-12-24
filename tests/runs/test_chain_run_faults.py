@@ -241,6 +241,22 @@ def test_an_error_of_the_chain_s_own_ends_it_failed(tmp_path: Path) -> None:
     assert "No space left on device" in (run.folder / "log.txt").read_text(encoding="utf-8")
 
 
+@pytest.mark.skipif(not Path("/dev/full").exists(), reason="needs /dev/full")
+def test_a_chain_ends_failed_when_its_log_cannot_be_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Third review of #686: the disk is full for ``log.txt`` too."""
+
+    def full() -> JobState:
+        raise OSError(28, "No space left on device")
+
+    run = chain_run(tmp_path, chain_file())
+    monkeypatch.setattr(run, "_members", full)
+    (run.folder / "log.txt").symlink_to("/dev/full")
+    assert run.execute() == "failed"
+    assert read_manifest(run.folder)["state"] == "failed"
+
+
 def test_a_member_left_created_by_an_error_is_cancelled(tmp_path: Path) -> None:
     def raises(run: LocalRun) -> JobState:
         raise RuntimeError("the chain's own fault")
