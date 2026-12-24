@@ -34,7 +34,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import pyarrow.parquet as pq
 
 import ithax
 from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results, RunIssue, Table
@@ -173,6 +172,8 @@ class PysdAdapter:
     def collect(self, workdir: Path) -> Results:
         """The two tables ``run`` wrote, and the method; ``FileNotFoundError`` when ``run``
         did not finish."""
+        import pyarrow.parquet as pq
+
         engine_input = read_json_object_file(workdir / INPUT_FILE)
         replications = pq.read_table(workdir / REPLICATIONS_FILE, schema=REPLICATIONS_SCHEMA)
         timeseries = pq.read_table(workdir / TIMESERIES_FILE, schema=TIMESERIES_SCHEMA)
@@ -404,6 +405,8 @@ def _value(model: Model, scenario: Scenario, parameter_id: str) -> float:
 
 
 def _write_parquet(table: Table, target: Path) -> None:
+    import pyarrow.parquet as pq
+
     pq.write_table(table, target)
 
 

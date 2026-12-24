@@ -18,8 +18,6 @@ from collections.abc import Callable
 from importlib import metadata
 from pathlib import Path
 
-import pyarrow.parquet as pq
-
 from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results
 from ithax.engines.process.translate import read_input, write_input
 from ithax.model.catalogue import PROCESS_TYPES
@@ -93,6 +91,8 @@ class ProcessAdapter:
     def collect(self, workdir: Path) -> Results:
         """The ``replications`` and ``timeseries`` tables ``run`` wrote;
         ``FileNotFoundError`` when ``run`` did not finish."""
+        import pyarrow.parquet as pq
+
         from ithax.engines.process.runner import REPLICATIONS_SCHEMA, TIMESERIES_SCHEMA
 
         replications = pq.read_table(workdir / REPLICATIONS_FILE, schema=REPLICATIONS_SCHEMA)

@@ -53,15 +53,17 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
 from decimal import Decimal
-from typing import Any, ClassVar, Literal, Protocol, TypeAlias
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, TypeAlias
 
 import numpy
 import pyarrow as pa
 import pyarrow.compute as pc
-import pyarrow.parquet as pq
 
 from ithax.model.bounded_child import ChildFailed, ChildLimits, run_child
 from ithax.strict_json import is_number, is_unicode, is_whole, json_text, read_json, real_in
+
+if TYPE_CHECKING:
+    import pyarrow.parquet as pq
 
 __all__ = [
     "COLUMN_TYPES",
@@ -1017,6 +1019,8 @@ def _text(kind: pa.DataType) -> bool:
 def read_parquet_here(raw: bytes, decoded_bytes: int | None = None) -> Table:
     """``raw`` read as Parquet in this process: what ``read_here`` runs for the
     child, and never the service itself."""
+    import pyarrow.parquet as pq  # imported here: only the child decodes Parquet (#561)
+
     if not (raw.startswith(b"PAR1") and raw.endswith(b"PAR1")):  # its mark, at both ends
         raise _not_parquet()
     try:

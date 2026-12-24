@@ -25,7 +25,6 @@ from typing import Any
 
 import numpy
 import pyarrow as pa
-import pyarrow.parquet as pq
 
 from ithax.model.data import ColumnProblem, DataIndex, fits_in_seconds, read_column
 from ithax.model.issues import Issue, pointer
@@ -243,6 +242,8 @@ def write_snapshots(folder: Path, columns: Sequence[ColumnSnapshot]) -> None:
     no ``data/``, when there are none."""
     if not columns:
         return
+    import pyarrow.parquet as pq  # imported here: it writes, and no start needs it
+
     target = folder / DATA_FOLDER
     target.mkdir(parents=True, exist_ok=True)
     for column in columns:

@@ -4,6 +4,7 @@ stand-in ``ssh`` (``fake_ssh.py``) that runs each command here: the check before
 error, cancel, the time limit, a lost connection and a failed transfer. The same target
 against a real sshd is ``test_remote_sshd.py`` (marker ``remote``)."""
 
+import io
 import json
 import os
 import re
@@ -497,6 +498,7 @@ def test_every_ending_removes_the_host_folder_and_releases_the_lock(
     adapter = IssueAdapter() if host_adapter == "IssueAdapter" else DummyAdapter()
     run = remote_target(tmp_path, adapter, destination, **options).create(remote_document(), "base")
     assert run.execute() == state
+    assert not (run.folder / "received.tar").exists()
     found = manifest(run)
     assert found["state"] == state
     assert (found.get("error") or {}).get("code") == code
@@ -594,6 +596,82 @@ def test_a_download_past_its_timeout_fails_the_run(
     assert "the download took more than 0.5 s" in log_text(run)
     assert not (tmp_path / "host" / run.run_id / "1").exists()
     assert not (run.folder / "worker.lock").exists()
+
+
+def test_a_check_that_answers_too_much_is_e172(tmp_path: Path) -> None:
+    with pytest.raises(RunRefused) as refused:
+        remote_target(tmp_path, DummyAdapter(), "chatty").create(remote_document(), "base")
+    (issue,) = [issue for issue in refused.value.issues if issue.code == "E172"]
+    assert f"it sent more than {remote.MAX_ANSWER_BYTES} bytes" in issue.message
+
+
+def test_results_larger_than_the_limit_fail_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#561: the archive goes to disk, and no more of it than the limit."""
+    monkeypatch.setattr(remote, "ARCHIVE_LIMIT", 2**20)
+    monkeypatch.setattr(RemoteTarget, "check", lambda *_, **__: (None, 1))
+    run = remote_target(tmp_path, DummyAdapter(), "chatty").create(remote_document(), "base")
+    assert run.execute() == "failed"
+    assert manifest(run)["error"]["code"] == "E190"
+    assert "it sent more than 1048576 bytes" in log_text(run)
+    assert not (run.folder / "received.tar").exists()
+    assert not (run.folder / "received").exists()
+    assert not (tmp_path / "host" / run.run_id / "1").exists()
+    assert no_threads_left()
+
+
+def test_results_that_did_not_all_arrive_fail_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An archive cut between two files unpacks without an error, so its end is checked."""
+
+    def cut(output: remote._Output, stream: Any) -> None:
+        with stream:
+            output.file.write(stream.read()[:1536])  # ``engine/`` alone, with its times
+
+    monkeypatch.setattr(RemoteTarget, "check", lambda *_, **__: (None, 1))
+    monkeypatch.setattr(remote._Output, "read", cut)
+    run = remote_target(tmp_path, DummyAdapter()).create(remote_document(), "base")
+    assert run.execute() == "failed"
+    assert manifest(run)["error"]["code"] == "E190"
+    assert "its output did not" in log_text(run)
+
+
+def test_output_the_disk_does_not_take_is_a_problem_not_a_lost_thread() -> None:
+    class Full(io.BytesIO):
+        def write(self, _: Any) -> int:
+            raise OSError("No space left on device")
+
+    output = remote._Output(Full(), 100)
+    stream = io.BytesIO(b"abc")
+    output.read(stream)
+    assert output.problem == "what it sent could not be kept: No space left on device"
+    assert stream.closed
+
+
+def test_a_flood_of_lines_waits_to_be_followed_and_none_is_too_long(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#561: what a host sends faster than it is followed stays with the host."""
+    monkeypatch.setattr(remote, "MAX_LINE_BYTES", 1000)
+    code = "print('y' * 2500); [print(n) for n in range(1000)]"
+    connection = remote._Connection([sys.executable, "-c", code], b"")
+    wait_for(connection.lines.full, 30)
+    assert connection.lines.maxsize == remote.MAX_LINES_WAITING
+    lines = list(iter(lambda: connection.lines.get(timeout=30), None))
+    assert [len(line) for line in lines[:3]] == [1000, 1000, 501]
+    assert lines[3:] == [b"%d\n" % n for n in range(1000)]
+    assert connection.end(5.0) == 0
+    assert no_threads_left()
+
+
+def test_a_flood_nobody_follows_ends_with_the_connection() -> None:
+    code = "import itertools; [print(n) for n in itertools.count()]"
+    connection = remote._Connection([sys.executable, "-c", code], b"")
+    wait_for(connection.lines.full, 30)
+    connection.end(0.2)
+    assert no_threads_left()
 
 
 #: Every phase of a remote run in which the host can stall (the review of #481): the
@@ -795,7 +873,8 @@ def test_whatever_ends_the_wait_for_ssh_kills_and_reaps_it(raised: type[BaseExce
         raise raised("looking failed")
 
     sleeper = [sys.executable, "-c", "import time; time.sleep(30)"]
-    process, _, readers = remote._start(sleeper, remote._collect)
+    output = remote._Output(io.BytesIO(), 0)
+    process, _, readers = remote._start(sleeper, lambda child: remote._collect(child, output))
     with pytest.raises(raised, match="looking failed"):
         remote._supervise(process, limit_s=20.0, stop=stop)
     assert process.returncode == -signal.SIGKILL

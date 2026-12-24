@@ -26,6 +26,7 @@ from ithax.runs.remote_host import (
     ARCHIVE_LIMIT,
     CANCEL_GRACE_S,
     EXIT_KILLED,
+    MAX_HEADER_BYTES,
     check_line,
     main,
     pack,
@@ -95,8 +96,32 @@ def test_unpacking_refuses_a_member_outside_the_folder(tmp_path: Path) -> None:
         member.size = 1
         archive.addfile(member, io.BytesIO(b"x"))
     with pytest.raises(tarfile.TarError):
-        unpack(buffer.getvalue(), tmp_path / "folder")
+        unpack(io.BytesIO(buffer.getvalue()), tmp_path / "folder")
     assert not (tmp_path / "escaped.txt").exists()
+
+
+@pytest.mark.parametrize(
+    ("archive", "why"),
+    [
+        ("a sparse file", "'engine/sparse' is a sparse file"),
+        ("a header for every member", "a header for every member"),
+        ("a header over the limit", f"headers take more than {MAX_HEADER_BYTES} bytes"),
+        ("more members than the limit", f"headers take more than {MAX_HEADER_BYTES} bytes"),
+    ],
+)
+def test_an_archive_that_costs_more_than_its_size_writes_nothing(
+    tmp_path: Path, archive: str, why: str
+) -> None:
+    raw = MALFORMED[archive].partition(b"\n")[2]
+    with pytest.raises(tarfile.TarError, match=why):
+        unpack(io.BytesIO(raw), tmp_path / "folder")
+    assert not (tmp_path / "folder").exists()
+
+
+def test_the_contents_of_the_files_are_not_counted_as_headers(tmp_path: Path) -> None:
+    (tmp_path / "big").write_bytes(b"x" * (MAX_HEADER_BYTES + 1))
+    unpack(io.BytesIO(pack({"engine/big": tmp_path / "big"})), tmp_path / "folder")
+    assert (tmp_path / "folder/engine/big").stat().st_size == MAX_HEADER_BYTES + 1
 
 
 # --- run ----------------------------------------------------------------------------------
@@ -247,7 +272,7 @@ def test_send_writes_engine_and_removes_the_folder(tmp_path: Path) -> None:
     out = io.BytesIO()
     assert main(["send", str(folder)], stdout=out) == 0
     assert not folder.exists()
-    unpack(out.getvalue(), tmp_path / "back")
+    unpack(io.BytesIO(out.getvalue()), tmp_path / "back")
     assert (tmp_path / "back" / "engine" / "output" / "result.txt").read_text() == "42"
     assert not (tmp_path / "back" / "manifest.json").exists()
     err = io.StringIO()
@@ -533,6 +558,22 @@ def non_utf8_name() -> bytes:
     return buffer.getvalue()
 
 
+def sparse() -> tarfile.TarInfo:
+    """A file of no bytes in the archive that says it is 1 EiB large."""
+    info = member("engine/sparse")
+    info.pax_headers = {"GNU.sparse.map": "0,0", "GNU.sparse.size": str(2**60)}
+    return info
+
+
+def headed_for_all() -> bytes:
+    """The whole run after a header that speaks for every member (``XGLTYPE``)."""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:", pax_headers={"comment": "all"}):
+        pass
+    head = buffer.getvalue()
+    return head[: head.index(b"comment=all") // 512 * 512 + 512] + WHOLE
+
+
 # The review of #453 at 72e936e: archives that make tarfile raise something other than a
 # TarError or OSError, and the rest of a hostile archive's ways.
 MALFORMED.update(
@@ -548,6 +589,16 @@ MALFORMED.update(
         "a FIFO": framed(tar_with(member("engine/fifo", tarfile.FIFOTYPE))),
         "a size header beyond the data": framed(oversized()),
         "a name that is not UTF-8": framed(non_utf8_name()),
+        # #561: what takes more memory or disk than the archive's own size says.
+        "a sparse file": framed(tar_with(sparse())),
+        "a header for every member": framed(headed_for_all()),
+        "a header over the limit": framed(
+            tar_with(member("engine/x", comment="c" * MAX_HEADER_BYTES))
+        ),
+        "more members than the limit": framed(
+            WHOLE[: -tarfile.RECORDSIZE]
+            + tarfile.TarInfo("engine/x").tobuf() * (MAX_HEADER_BYTES // 512)
+        ),
     }
 )
 
