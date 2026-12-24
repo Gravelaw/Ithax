@@ -41,6 +41,14 @@ from typing import TextIO
 from ithax.engines.adapter import CancelToken, EngineAdapter, Progress, RunIssue
 from ithax.engines.registry import installed_adapters
 from ithax.runs.channel import send
+from ithax.runs.exit_codes import (
+    CANCEL_FILE,
+    EXIT_CANCELLED,
+    EXIT_DONE,
+    EXIT_ERROR,
+    EXIT_ISSUE,
+    EXIT_USAGE,
+)
 from ithax.runs.groups import lead_group
 from ithax.runs.reports import Report
 from ithax.strict_json import json_text, read_json_object_file
@@ -60,15 +68,6 @@ __all__ = [
     "parent_alive",
     "release_interrupts",
 ]
-
-#: The file whose presence in ``workdir`` cancels a remote or cluster run.
-CANCEL_FILE = "CANCEL"
-
-EXIT_DONE = 0
-EXIT_ERROR = 1
-EXIT_USAGE = 2
-EXIT_CANCELLED = 3
-EXIT_ISSUE = 4
 
 #: The shortest time between two looks at the ``CANCEL`` file.
 CANCEL_LOOK_INTERVAL_S = 0.05

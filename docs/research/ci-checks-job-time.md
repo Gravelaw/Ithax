@@ -245,13 +245,26 @@ opens, it read no data file that the key leaves out. The key itself had three ga
 runner's system, the patch version of Python and `checks.yml`, which sets how the shard runs.
 
 **`sir_agents`.** In the container: 49.96 s in its four processes, 86.6 s in one, at a load of
-3 to 4 on 4 cores shared with other work.
+3 to 4 on 4 cores shared with other work. In the suite on GitHub, where its four processes share
+4 cores with the other tests, 144.78 s on 3.12 and 116.99 s on 3.13 (run 51553352504, head
+072ebea), against 164 s in the suite before.
 
 **Remote target tests.** `test_remote_target.py` has 96 items now against 49 when #574 was
-written (#686, #721 and #730 added tests of its new parts). `-n 2`, same container: 225 s summed,
-of which 147 s in the 63 items of the functions that stood on 2026-12-17 and 78 s in the 33 newer
-ones, so 2.3 s an item against 7.4 s then. The checked host and
-the short grace periods #574 asks for came with #660.
+written (#686, #721 and #730 added tests of its new parts). In the same GitHub run its parts of
+1 s or more added up to 303 s on 3.12 and 231 s on 3.13, of which 186 s and 144 s in the
+functions that stood on 2026-12-17. The checked host and the short grace periods #574 asks for
+came with #660; what was left was the start of the host's Python processes. `run`, `send` and
+`remove` each loaded the model layer and the engines' interface, which only `check` uses. They no
+longer do (`ithax.runs.exit_codes`), here and on a real host:
+
+| In the container | Before | After |
+|---|---|---|
+| importing `ithax.runs.remote_host` | 0.365 s | 0.052 s |
+| one run through the stand-in `ssh` | 2.92 to 3.16 s | 2.06 to 2.15 s |
+| `test_remote_target.py`, `-n 2`, all 96 items | 225 s | 186 s |
+| the 63 items of the 2026-12-17 functions | 147 s | 124 s |
+
+#574's 120 s was set for the file's 49 items; at 96 the file is still over it.
 
 **The agent engine's randoms** are one array a step already ("as one array", above); there is
 nothing to change.

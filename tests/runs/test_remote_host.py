@@ -60,6 +60,24 @@ def pipe() -> Iterator[tuple[io.BufferedReader, io.BufferedWriter]]:
             stream.close()
 
 
+def test_the_host_s_commands_start_without_the_model_layer_or_an_engine(tmp_path: Path) -> None:
+    """Every run on a host starts ``run``, ``send`` and ``remove``, and a removal has 5 s when
+    a run is stopped: loading the engines' interface was most of their start (#574)."""
+    code = (
+        "import sys\n"
+        "from ithax.runs.remote_host import main\n"
+        "assert main(['remove', sys.argv[1]]) == 0\n"
+        "print(sorted(m for m in sys.modules if m.startswith(('ithax.model', 'ithax.engines'))\n"
+        "    or m in ('numpy', 'pint', 'pyarrow')))"
+    )
+    folder = tmp_path / "20261224T101500-ABCDEF" / "1"
+    folder.mkdir(parents=True)
+    command = [sys.executable, "-c", code, str(folder)]
+    found = subprocess.run(command, capture_output=True, text=True, timeout=60, check=False)
+    assert (found.returncode, found.stdout.strip()) == (0, "[]"), found.stderr
+    assert not folder.exists()
+
+
 # --- check ------------------------------------------------------------------------------
 
 
