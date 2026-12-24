@@ -9,7 +9,7 @@ Phase 2 adds four more ways of modelling and one layer above all engines: design
 > - **Proposed:** detailed, with the defaults the research supports, but waiting on a decision. Do not build it until that decision is recorded. No section is in this state now: where studies, surrogates and calculators live, and their routes (#234, item 6), is decided (#430, judge decision of 2026-12-06, `docs/decisions/2026-12-06-studies-surrogates-calculators.md`).
 > - **Open:** not yet detailed, because an engine has not run or a source has not been read.
 >
-> The ten owner decisions (Q1 to Q10, #231 to #240) were not answered by 2026-11-18, so each recommended default applies ("Owner decisions" below; `docs/DECISIONS.md`, 2026-11-18). Milestones follow the split of M23 in #240; the build guide's table is renumbered in its own change.
+> The ten owner decisions (Q1 to Q10, #231 to #240) were not answered by 2026-11-18, so each recommended default applies ("Owner decisions" below; `docs/DECISIONS.md`, 2026-11-18). Milestones follow the split of M23 in #240 as the replan of 2026-12-17 changed it: M26 is built before M25, and multibody is M25a (`docs/decisions/2026-12-17-replan-milestone-order.md`).
 >
 > Every engine here is wrapped, never written (guide rule 7).
 
@@ -22,14 +22,14 @@ Phase 2 adds four more ways of modelling and one layer above all engines: design
 
 | Domain (`domain`) | Models | Engine | Invocation | Canvas style | State |
 | --- | --- | --- | --- | --- | --- |
-| `agent` | Populations of individuals following rules: customers, an epidemic | Mesa 3.5 (Apache-2.0); Python 3.12 or later, Ithax's floor from #232 | in-process | Populations and rules | Specified, well-mixed only |
-| `system_dynamics` | Stocks, flows and feedback loops: cash, workforce, market adoption | PySD 3.14 (MIT) | in-process | Stock-and-flow diagram | Specified |
+| `agent` | Populations of individuals following rules: customers, an epidemic | Mesa 3.5 (Apache-2.0); Python 3.12 or later, Ithax's floor from #232 | in-process | Populations and rules | Specified, well-mixed only; built at M23 |
+| `system_dynamics` | Stocks, flows and feedback loops: cash, workforce, market adoption | PySD 3.15 (MIT) | in-process | Stock-and-flow diagram | Specified; built at M23 |
 | `physical` | Connected components that obey physical laws: masses, springs, circuits, heat flow | OpenModelica 1.27 builds an FMI 2.0 Co-Simulation FMU (a separate process); FMPy 0.3 (BSD-2-Clause) runs it in the run worker | process and in-process | Component diagram with physical connectors | Specified (#228, #236, #277) |
 | `multibody` | Rigid bodies and joints: linkages, pendulums | MuJoCo 4.0 (Apache-2.0), in place of Project Chrono (#231) | in-process | Bodies and joints; plots in Phase 2, the 3D preview with spec 6's viewer in Phase 3 | Specified (#231) |
 
-The "Canvas style" column names each domain's notation. How a notation is drawn and edited is spec 3 "Canvas behaviour": `system_dynamics` and `agent` there from M23a (#538); `physical` and `multibody` gain theirs with M25, and until then a model of either opens in the interface as the read-only outline, never as another domain's diagram.
+The "Canvas style" column names each domain's notation. How a notation is drawn and edited is spec 3 "Canvas behaviour": `system_dynamics` and `agent` there from M23a (#538); `physical` gains its notation with M25 and `multibody` with M25a, and until then a model of either is to open in the interface as the read-only outline, never as another domain's diagram (spec 3 "Domains the interface opens" says what is built).
 
-Each adapter follows the spec 1 contract (`capabilities`, `validate`, `translate`, `run`, `collect`) with its five methods unchanged. A model holds data only: no adapter takes Python, Modelica or XML text from a model file, and each writes its engine's input inside `engine/`. In-process engines may be imported because their licences are recorded in `docs/DECISIONS.md` (spec 1 "Engine licence rule", F4).
+Each adapter follows the spec 1 contract (`capabilities`, `validate`, `translate`, `run`, `collect`) with its five methods unchanged. A model holds data only: no adapter takes Python, Modelica or XML text from a model file, and each writes its engine's input inside `engine/`. In-process engines may be imported because their licences are recorded in decision records (`docs/decisions/`, or the frozen `docs/DECISIONS.md`; spec 1 "Engine licence rule", F4).
 
 **Names in an engine's input.** An adapter never writes a component id as an engine name. It writes `c_<id>` in the generated Modelica, XMILE or MJCF, and maps each name back to its id when it collects. A user's id therefore cannot collide with a name the engine gives a meaning: Modelica keywords (`der`, `end`, `model`, `connect`), XMILE built-ins, which XMILE matches without regard to case (`dt`, `starttime`, `stoptime`, function names), or MuJoCo's own body `world`. Each adapter's tests build a model whose ids are those words and check that it runs. Sources: `spec-5-mesa.md`, `spec-5-pysd.md`, `spec-5-fmpy.md`, `spec-5-openmodelica-fmu.md`, `spec-5-chrono.md`, `spec-5-mujoco.md`.
 
@@ -185,13 +185,13 @@ From `spec-5-reliability.md`; M24. **Specified.** The calculators are stateless,
 - **Life-data fitting.** `scipy.stats` `fit` with `CensoredData` (right-censored), in-process, for the spec 1 families `exponential`, `weibull`, `lognormal` and `normal`, as `src/ithax/model/fit.py` fits them today: `floc = 0` for `exponential`, `weibull` and `lognormal`, whose location is a threshold that life data starts from, and a free location for `normal`, whose location is its mean. It extends spec 3's distribution fit, and its result can fill a `failure` block's `time_to_failure`.
 - **Block diagrams.** Calculators for nested series, parallel and k-out-of-n blocks, from each block's reliability, or from its MTTF and MTTR for steady-state availability A = MTTF / (MTTF + MTTR). A diagram that does not reduce by those steps is E410 (NIST 8.1.8.6).
 - **Fault trees.** `faultree` 0.4 (BSD-3-Clause, in-process), for AND, OR and k-of-n gates: the exact top-event probability and the minimal cut sets, with the rare-event approximation and the cut-set upper bound shown beside them.
-- **Maintenance-policy comparison (#239; M19).** The `failure` and `schedule` blocks cannot renew a unit before it fails, so `failure` gains optional settings: a preventive replacement interval or age, with its own duration. It is a spec 2 and model format change that only adds, built with D13's failure process per unit in M19, and tested against the age-replacement cost-rate formula with a published worked example, still to be found.
+- **Maintenance-policy comparison (#239; M19).** The `failure` and `schedule` blocks cannot renew a unit before it fails, so `failure` gains optional settings: a preventive replacement interval or age, with its own duration. It is a spec 2 and model format change that only adds, built with D13's failure process per unit at M19 (#357; spec 2 "Failure per unit and preventive replacement"). Its test against the age-replacement cost-rate formula waits for a published worked example, still to be found; until then the benchmark `failure_preventive` checks its availability by renewal-reward.
 
 ## Combining engines
 
 **Chaining (Specified, #235; M23).** One model's output becomes another's input: a system model sets the cycle time used by a process model. From `spec-5-cosimulation.md`:
 
-- **One file** (#235). A chain is a model file with `domain: "chain"` that holds its member models and the links between them, so it runs from one file. A member is not itself a chain (E422). The keys are written at M23, in format 0.18, with a compat test.
+- **One file** (#235). A chain is a model file with `domain: "chain"` that holds its member models and the links between them, so it runs from one file. A member is not itself a chain (E422). Its keys came at M23, in format 0.18, with a compat test.
 - A chain is a directed acyclic graph of models. The manager runs them in order, each as an ordinary run with its own adapter, run folder and manifest, so no adapter changes. `/v1` shows one chain run that lists its member runs.
 - In Phase 2 a link passes a scalar: a metric from the upstream `summary.json` (statistic `mean` for a replicated run) into a downstream parameter, whose unit must fit (E152). Time series pass once a downstream domain has a time-varying input (M19's source schedules, or system dynamics lookups).
 - A cycle is E421, naming the models: Ithax never iterates whole runs to a fixed point (rule 7).
@@ -263,7 +263,7 @@ Expected values are closed forms computed by `docs/research/spec-5-trials/benchm
 | SIR final size, agents | `agent` | N 1000, I0 10, same rates, `time_step` 0.1 d, 200 d, 100 replications, seed 12345 | final size 800.203968 | mean within 3 standard errors (proposed; the trial ran 30 replications: 796.03 ± 9.18, 0.93 standard errors below) | as above | M23 |
 | Predator and prey | `system_dynamics` | per day: α 1/365, β 0.1/365, γ 1.5/365, δ 0.075/365; x0 10, y0 5; `time_step` 0.0365 d, 5,475 d | V = δx − γ ln x + βy − α ln y, constant: −0.010447440 with these per-day rates (−3.813315552 with per-year rates; the time scale is the only change) | largest relative drift over the run below 1e-3 (trial in years at step 0.0001 year: 2.85e-4) | Hirsch, Smale and Devaney (2013) §11.2 | M23 |
 | Mass, spring and damper | `physical` | m 1 kg, k 4 N/m, c 0.4 N·s/m, x0 1 m, v0 0; `length` 10 s, `record_interval` 0.01 s | x(10 s) = 0.079116024 m; damped period 3.157419417 s | within 1e-5 m over 10 s (FMPy on a hand-written FMU at relative tolerance 1e-8: 8.63e-7 m; OpenModelica's CVODE FMU at its tolerance 1e-6, step 0.01 s: 2.08e-7 m, CI run 43938942488) | Thomson and Dahleh (1998) §2.6 | M25 |
-| Pendulum, 10° and 90° | `multibody` | L 1 m, g 9.80665 m/s², 1 kg with inertia 1e-12 kg·m², RK4, `time_step` 1 ms, 30 s | T = 2.010235893 s and 2.368246346 s | relative 1e-6 (MuJoCo: about 1e-11) | Thornton and Marion (2004) §4.4 | M25 |
+| Pendulum, 10° and 90° | `multibody` | L 1 m, g 9.80665 m/s², 1 kg with inertia 1e-12 kg·m², RK4, `time_step` 1 ms, 30 s | T = 2.010235893 s and 2.368246346 s | relative 1e-6 (MuJoCo: about 1e-11) | Thornton and Marion (2004) §4.4 | M25a |
 | Branin | studies | Optuna TPE, 200 evaluations, seed 1 | 0.397887 | within 0.01 (trial: 0.399147 to 0.399725 over three seeds) | Surjanovic and Bingham | M26 |
 | ZDT1, 30 variables | studies | pymoo NSGA-II, population 100, 20,000 evaluations | front f2 = 1 − √f1 | IGD below 0.01 (trial: 0.00555, 0.00564) | Zitzler, Deb and Thiele (2000) | M20 |
 | Ishigami sensitivity | studies | a 7, b 0.1, SALib Sobol, N 1024, fixed seed | S1 0.3139, 0.4424, 0; ST 0.5576, 0.4424, 0.2437 | each within 0.05 (trial at N 1024: largest error 0.0079) | OpenTURNS use case (Ishigami and Homma 1990) | M26 |
@@ -302,26 +302,27 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 
 ## Acceptance tests
 
-| Test | Milestone | Checked by |
-| --- | --- | --- |
-| Spec 5's research notes, small engine cases and council report exist, and this spec is detailed (B9, F3); the owner reviews it during development | M17 | agent; owner reviews |
-| Each adapter passes its benchmarks and ships with a template | M23 (agent, system dynamics), M25 (physical, multibody) | agent |
-| A chained model, system model feeding process model, runs from one file | M23 | agent |
-| A design study optimizes a process model and a system dynamics model with the same interface | M26 (with M20's Pareto search) | agent |
-| The same study interface optimizes a physical system model | M25, which is built after M26 | agent |
-| A surrogate trained on the development machine loads on the low tier, gives the same predictions to 1e-9 of the output range on the same library versions, and its held-out RMSE on fresh runs is at most 2.5 × its stated error | M26 | agent, on a container capped to the low tier; the owner's check on a low-tier machine is listed, not gated |
-| Each calculator reproduces its published worked example, NIOSH within 2% | M24 | agent |
-| The learning curve and absenteeism settings pass their benchmarks | M24 | agent |
-| Preventive replacement on `failure` matches the age-replacement cost rate of a published worked example | M19 | agent |
-| Every new adapter runs on the `remote` target; FMUs are built where the run is created | each adapter's milestone (M23, M25), after M22 | agent |
-| The bundled engines of spec 5 run under WSL 2, and OpenModelica installs there with the documented steps | M27 | agent or owner |
-| Every new feature has its `/v1` route and MCP tool with a parity test; new component types need no new tools | M28 | agent |
-| Agent walkthroughs in the student and business-analyst roles (C1) build and run one model of each new domain: on the Canvas for a domain spec 3 gives a notation, and through an assistant for one shown read-only | M29 | agent |
+| Test | Milestone | Checked by | Evidence |
+| --- | --- | --- | --- |
+| Spec 5's research notes, small engine cases and council report exist, and this spec is detailed (B9, F3); the owner reviews it during development | M17 | agent; owner reviews | `docs/research/spec-5-*.md`, the trials in `docs/research/spec-5-trials/` and `docs/research/spec-5-council.md` (#104, #241) |
+| Each adapter passes its benchmarks and ships with a template | M23 (agent, system dynamics), M25 (physical), M25a (multibody) | agent | M23: `benchmarks/spec_5/` (`sir_system_dynamics`, `predator_prey`, `sir_agents`), run by `test_spec_5_benchmark` in `tests/benchmarks/test_spec_5.py`; `templates/drug_infusion` and `templates/epidemic_agents`, run by `tests/templates/test_templates.py` |
+| A chained model, system model feeding process model, runs from one file | M23 | agent | `tests/runs/test_chain_runs.py`; through the service, `test_a_chain_runs_through_the_service_and_lists_its_members` in `tests/service/test_runs.py`; through MCP, `test_a_chain_of_a_system_dynamics_model_feeding_a_process_model_runs_from_one_file` in `tests/mcp/test_mcp_write_tools.py` |
+| A design study optimizes a process model and a system dynamics model with the same interface | M26 (with M20's Pareto search) | agent | |
+| The same study interface optimizes a physical system model | M25, which is built after M26 | agent | |
+| A surrogate trained on the development machine loads on the low tier, gives the same predictions to 1e-9 of the output range on the same library versions, and its held-out RMSE on fresh runs is at most 2.5 × its stated error | M26 | agent, on a container capped to the low tier; the owner's check on a low-tier machine is listed, not gated | |
+| Each calculator reproduces its published worked example, NIOSH within 2% | M24 | agent | |
+| The learning curve and absenteeism settings pass their benchmarks | M24 | agent | |
+| Preventive replacement on `failure` matches the age-replacement cost rate of a published worked example | M19 | agent | Not met as written: no published worked example has been found. `benchmarks/failure_preventive` checks the availability, not the cost rate (#357) |
+| Every new adapter runs on the `remote` target; FMUs are built where the run is created | each adapter's milestone (M23, M25, M25a), after M22 | agent | M23: `test_each_m23_adapter_runs_on_the_remote_target_as_it_runs_here` in `tests/runs/test_remote_sshd.py` (CI job `remote`) |
+| The bundled engines of spec 5 run under WSL 2, and OpenModelica installs there with the documented steps | M27 | agent or owner | |
+| Every new feature has its `/v1` route and MCP tool with a parity test; new component types need no new tools | M28 | agent | |
+| Agent walkthroughs in the student and business-analyst roles (C1) build and run one model of each new domain: on the Canvas for a domain spec 3 gives a notation, and through an assistant for one shown read-only | M29 | agent | |
 
 ## Changes in this version
 
 Unreleased:
 
+- 2026-12-24, stale sentences (#577, M23h; the plan review of 2026-12-17, "Spec fixes"; no behaviour changes): the acceptance table gains the Evidence column that the guide's "Milestones" asks for, filled for M17, M19 and M23; the M19 row says that no published age-replacement example has been found, as "Reliability and maintenance" does; multibody is tagged M25a and the milestones follow the replan of 2026-12-17; `agent`, `system_dynamics` and chaining are marked built at M23, on PySD 3.15; licences are in decision records.
 - 2026-12-24, PySD 3.15.0 (#706, M23h; `docs/decisions/2026-12-24-pysd-3-15.md`): "System dynamics" (Warnings) names the one warning it raises, since a run no longer raises pandas's `set_index(inplace=...)` deprecation; E411 and "Engine" name 3.15.0, whose limits, measured again, are the same.
 
 2026-12-17, version 0.14, the Canvas of the new domains (#538; `docs/decisions/2026-12-17-canvas-notations.md`):
