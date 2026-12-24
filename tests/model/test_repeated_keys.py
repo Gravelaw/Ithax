@@ -6,9 +6,9 @@ import tracemalloc
 
 import pytest
 
-from ithax.model.issues import Issue
+from ithax.model.issues import MAX_ISSUE_TEXT, Issue
 from ithax.model.loading import load_text
-from ithax.model.loading.reading import MAX_REPEATED_LISTED, MAX_REPEATED_TEXT
+from ithax.strict_json import MAX_PLACES
 
 
 def repeated(count: int, name: str = "a") -> str:
@@ -28,16 +28,16 @@ def answer_size(found: tuple[Issue, ...]) -> int:
 
 
 def test_every_repeated_key_is_named_up_to_the_limit() -> None:
-    found = issues(repeated(MAX_REPEATED_LISTED))
-    assert [issue.path for issue in found] == [f"/a{n}" for n in range(MAX_REPEATED_LISTED)]
+    found = issues(repeated(MAX_PLACES))
+    assert [issue.path for issue in found] == [f"/a{n}" for n in range(MAX_PLACES)]
 
 
 @pytest.mark.parametrize(
-    ("more", "words"), [(1, "1 more key is"), (1234, "1234 more keys are")], ids=["one", "many"]
+    ("more", "words"), [(1, "1 more error,"), (1234, "1234 more errors,")], ids=["one", "many"]
 )
 def test_the_keys_past_the_limit_are_counted_and_not_named(more: int, words: str) -> None:
-    *named, rest = issues(repeated(MAX_REPEATED_LISTED + more))
-    assert [issue.path for issue in named] == [f"/a{n}" for n in range(MAX_REPEATED_LISTED)]
+    *named, rest = issues(repeated(MAX_PLACES + more))
+    assert [issue.path for issue in named] == [f"/a{n}" for n in range(MAX_PLACES)]
     assert rest.path == ""
     assert words in rest.message
 
@@ -55,18 +55,21 @@ def test_many_repeated_keys_under_long_keys_give_a_bounded_answer(levels: int) -
             peak = tracemalloc.get_traced_memory()[1]
         finally:
             tracemalloc.stop()
-        assert peak < 20 * len(text) + 2**20
+        assert peak < 20 * len(text) + 2 * MAX_ISSUE_TEXT  # the issues, and one being made
         sizes.append(answer_size(found))
         listed = len(found) - 1
-        assert f"{count - listed} more key" in found[-1].message or listed == 0
-    assert max(sizes) < 2 * MAX_REPEATED_TEXT + 1000 * MAX_REPEATED_LISTED
+        assert f"{count - listed} more error" in found[-1].message
+    assert max(sizes) < MAX_ISSUE_TEXT + 1000 * MAX_PLACES
 
 
 def test_a_place_too_long_to_name_is_counted_with_the_file_as_its_place() -> None:
-    long = "K" * MAX_REPEATED_TEXT
+    long = "K" * MAX_ISSUE_TEXT
     for text, words in (
-        (f'{{"{long}": 1, "{long}": 2}}', "A key is written more than once"),
-        (f'{{"{long}": {repeated(3)}}}', "3 keys are written more than once"),
+        (f'{{"{long}": 1, "{long}": 2}}', "has 1 error, not listed here: it is too long to show"),
+        (
+            f'{{"{long}": {repeated(3)}}}',
+            "has 3 errors, not listed here: the first is too long to show",
+        ),
     ):
         (found,) = issues(text)
         assert found.path == ""
@@ -76,10 +79,9 @@ def test_a_place_too_long_to_name_is_counted_with_the_file_as_its_place() -> Non
 
 def test_a_short_place_after_one_too_long_is_not_said_to_be_too_long() -> None:
     """Review of #688: the message said that every place was too long to show."""
-    long = "K" * MAX_REPEATED_TEXT
+    long = "K" * MAX_ISSUE_TEXT
     (found,) = issues(f'{{"{long}": 1, "{long}": 2, "parameters": {{}}, "parameters": {{}}}}')
     assert found.message == (
-        "2 keys are written more than once in the same object. "
-        "The place of the first is too long to show here."
+        "The model file has 2 errors, not listed here: the first is too long to show."
     )
-    assert "check the file again" in found.hint
+    assert "check the model again" in found.hint

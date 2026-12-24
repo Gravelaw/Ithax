@@ -29,7 +29,8 @@ from __future__ import annotations
 
 import copy
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from functools import cache
 from importlib import resources
 from types import MappingProxyType
@@ -37,7 +38,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator, ValidationError
 
-from ithax.model.issues import Issue, pointer
+from ithax.model.issues import Issue, issue_limit, pointer, quoted
 from ithax.model.migration import FORMAT_VERSION, minor_below, version_issue
 from ithax.model.units import Dimension, QuantityError, parse_quantity, quantity_dimension
 from ithax.strict_json import is_whole, read_json
@@ -141,20 +142,44 @@ def schema_pass(document: object) -> list[Issue]:
         if version_issue is not None:
             return [version_issue]
     errors = list(_validator().iter_errors(_without_huge_integers(document)))
+    found = _found(errors, document)
+    # A dict keeps one of each: in linear time, and the first (a problem is hashable).
+    places = _Places()
+    in_order = sorted(dict.fromkeys(found), key=lambda problem: places.key(problem.at))
+    with issue_limit() as listed:
+        return list(listed(problem.issue() for problem in in_order))
+
+
+@dataclass(frozen=True)
+class _Problem:
+    """One E100 before it is an issue. A path can be as long as the file, so the problems are put
+    in order first and made into issues after, up to ``issue_limit`` (#702)."""
+
+    at: tuple[Segment, ...]
+    message: str
+    hint: str
+    component: str | None
+
+    def issue(self) -> Issue:
+        return Issue.at("E100", self.at, self.message, self.hint, self.component)
+
+
+def _found(errors: Sequence[ValidationError], document: object) -> Iterator[_Problem]:
+    """The problems of the schema's ``errors``, then those of the rules beside the schema."""
     # A key of the other domain is reported once: no other error at that key (its type,
     # its missing keys) or inside it is reported, since the key is to be removed.
     misplaced = [list(error.absolute_path) for error in errors if error.validator == "not"]
-    # A dict keeps one of each issue (jsonschema reports a `required` failure once per
-    # missing key, each naming all of them) in linear time; issues are frozen and hashable.
-    issues: dict[Issue, None] = {}
+    taken: set[tuple[str, ...]] = set()
     for error in errors:
         at = list(error.absolute_path)
         if error.validator != "not" and any(at[: len(key)] == key for key in misplaced):
             continue
-        issues.update(dict.fromkeys(_issues_from_error(error, document)))
+        # jsonschema reports a `required` failure once per missing key, each naming all of them.
+        for problem in _problems_from_error(error, document):
+            taken.add(tuple(map(str, problem.at)))
+            yield problem
     if isinstance(document, dict):
-        taken = {issue.path for issue in issues}
-        for issue in [
+        for problem in [
             *_linear_or_terms(document),
             *_newer_domains(document),
             *_newer_parameter_units(document),
@@ -165,13 +190,11 @@ def schema_pass(document: object) -> list[Issue]:
             *_newer_settings(document),
             *_search_objective(document),
         ]:
-            at = issue.path.split("/")[1:]
-            if issue.path in taken or any(
-                at[: len(key)] == list(map(str, key)) for key in misplaced
+            place = tuple(map(str, problem.at))
+            if place not in taken and not any(
+                place[: len(key)] == tuple(map(str, key)) for key in misplaced
             ):
-                continue
-            issues[issue] = None
-    return sorted(issues, key=lambda issue: _sort_key(issue.path))
+                yield problem
 
 
 # --- rules beside the schema (AKS-123) --------------------------------------------------------
@@ -204,7 +227,7 @@ NEWER_DOMAINS: Mapping[str, str] = MappingProxyType(
 )
 
 
-def _newer_parameter_units(document: Mapping[str, Any]) -> list[Issue]:
+def _newer_parameter_units(document: Mapping[str, Any]) -> list[_Problem]:
     """E100 for a parameter's ``unit`` in a file whose minor is older than 0.17 (#437)."""
     parameters = document.get("parameters")
     if not isinstance(parameters, dict) or not _older_than(document, _SPEC_5_MINOR):
@@ -222,7 +245,7 @@ def _newer_parameter_units(document: Mapping[str, Any]) -> list[Issue]:
     ]
 
 
-def _newer_domains(document: Mapping[str, Any]) -> list[Issue]:
+def _newer_domains(document: Mapping[str, Any]) -> list[_Problem]:
     """E100 at ``domain`` for a domain of ``NEWER_DOMAINS`` in a file whose minor is older
     than the one that added it: a reader of that minor would not know the domain or its
     keys."""
@@ -261,10 +284,10 @@ def _holders(document: Mapping[str, Any]) -> list[tuple[list[Segment], Mapping[s
     return found
 
 
-def _linear_or_terms(document: Mapping[str, Any]) -> list[Issue]:
+def _linear_or_terms(document: Mapping[str, Any]) -> list[_Problem]:
     """E100 for an ``optimization`` constraint or objective with neither ``linear`` nor
     ``terms`` (spec 1 "Top-level keys"): ``linear`` is reported missing, as before 0.2."""
-    issues: list[Issue] = []
+    issues: list[_Problem] = []
     for at, holder in _holders(document):
         if "linear" in holder or "terms" in holder or "expression" in holder:
             continue
@@ -310,7 +333,7 @@ NEWER_SETTINGS: Mapping[tuple[str, str], str] = MappingProxyType(
 NEWER_TYPES: Mapping[str, str] = MappingProxyType({"assemble": "12"})
 
 
-def _version_gates(document: Mapping[str, Any]) -> list[Issue]:
+def _version_gates(document: Mapping[str, Any]) -> list[_Problem]:
     """Every E100 for something a later minor added that the file's minor does not have:
     the one list of what each minor added (spec 1 "Versioning")."""
     return [
@@ -341,14 +364,14 @@ def newer_minor(document: Mapping[str, Any]) -> str | None:
     return None
 
 
-def _newer_settings(document: Mapping[str, Any]) -> list[Issue]:
+def _newer_settings(document: Mapping[str, Any]) -> list[_Problem]:
     """E100 for each component type of ``NEWER_TYPES`` and each component setting of
     ``NEWER_SETTINGS`` in a file whose minor is older than the one that added it: a reader
     of that minor would not know it."""
     components = document.get("components")
     if document.get("domain") != "process" or not isinstance(components, list):
         return []
-    issues: list[Issue] = []
+    issues: list[_Problem] = []
     for index, component in enumerate(components):
         given = component.get("params") if isinstance(component, dict) else None
         kind = component.get("type") if isinstance(component, dict) else None
@@ -360,7 +383,7 @@ def _newer_settings(document: Mapping[str, Any]) -> list[Issue]:
                 _issue(
                     ["components", index, "type"],
                     document,
-                    f"The component type '{kind}' of '{component.get('id')}' arrived in "
+                    f"The component type '{kind}' of {quoted(str(component.get('id')))} arrived in "
                     f"format version 0.{added}, but this file is format version "
                     f"{document['format_version']}, which has no '{kind}'.",
                     f"Set 'format_version' to \"0.{added}\", or use another type.",
@@ -375,7 +398,7 @@ def _newer_settings(document: Mapping[str, Any]) -> list[Issue]:
                 _issue(
                     ["components", index, "params", key],
                     document,
-                    f"The setting '{key}' of '{component.get('id')}' arrived in format "
+                    f"The setting '{key}' of {quoted(str(component.get('id')))} arrived in format "
                     f"version 0.{minor}, but this file is format version "
                     f"{document['format_version']}, which has no '{key}'.",
                     f"Set 'format_version' to \"0.{minor}\", or remove '{key}'.",
@@ -384,7 +407,7 @@ def _newer_settings(document: Mapping[str, Any]) -> list[Issue]:
     return issues
 
 
-def _newer_rates(document: Mapping[str, Any]) -> list[Issue]:
+def _newer_rates(document: Mapping[str, Any]) -> list[_Problem]:
     """E100 for each ``process`` constraint ``value`` written with a rate unit in a file
     whose minor is below 0.3 (#77): a reader of that minor would not read it."""
     constraints = document.get("constraints")
@@ -394,7 +417,7 @@ def _newer_rates(document: Mapping[str, Any]) -> list[Issue]:
         or not _older_than(document, _RATE_MINOR)
     ):
         return []
-    issues: list[Issue] = []
+    issues: list[_Problem] = []
     for index, item in enumerate(constraints):
         value = item.get("value") if isinstance(item, dict) else None
         if not isinstance(value, str) or quantity_dimension(value) is not Dimension.RATE:
@@ -417,13 +440,13 @@ def _newer_rates(document: Mapping[str, Any]) -> list[Issue]:
     return issues
 
 
-def _newer_search_keys(document: Mapping[str, Any]) -> list[Issue]:
+def _newer_search_keys(document: Mapping[str, Any]) -> list[_Problem]:
     """E100 for a search's ``indifference_zone`` in a file whose minor is below 0.6 (#108):
     a reader of that minor would not know it."""
     experiments = document.get("experiments")
     if not isinstance(experiments, list) or not _older_than(document, _ZONE_MINOR):
         return []
-    issues: list[Issue] = []
+    issues: list[_Problem] = []
     for index, item in enumerate(experiments):
         search = item.get("search") if isinstance(item, dict) else None
         if isinstance(search, dict) and "indifference_zone" in search:
@@ -440,7 +463,7 @@ def _newer_search_keys(document: Mapping[str, Any]) -> list[Issue]:
     return issues
 
 
-def _newer_keys(document: Mapping[str, Any]) -> list[Issue]:
+def _newer_keys(document: Mapping[str, Any]) -> list[_Problem]:
     """E100 for each key of format 0.2 in a file whose minor is older (spec 1
     "Versioning"): a reader of that minor would not know it."""
     version = document.get("format_version")
@@ -456,7 +479,7 @@ def _newer_keys(document: Mapping[str, Any]) -> list[Issue]:
             for index, item in enumerate(variables)
             if isinstance(item, dict) and "over" in item
         ]
-    issues: list[Issue] = []
+    issues: list[_Problem] = []
     for at in places:
         key = str(at[-1])
         issues.append(
@@ -528,7 +551,7 @@ def _objectives_places(document: Mapping[str, Any]) -> list[tuple[list[Segment],
     ]
 
 
-def _search_objective(document: Mapping[str, Any]) -> list[Issue]:
+def _search_objective(document: Mapping[str, Any]) -> list[_Problem]:
     """E100 for a search with neither ``objective`` nor ``objectives`` (#350): ``objective``
     is reported missing, as before 0.10."""
     return [
@@ -560,7 +583,7 @@ _LATER_MINORS = (
 )
 
 
-def _per_member_keys(document: Mapping[str, Any]) -> list[Issue]:
+def _per_member_keys(document: Mapping[str, Any]) -> list[_Problem]:
     """E100 for each use of what format 0.4 (#258) or a later minor added in a file whose
     minor is older (spec 1 "Versioning")."""
     version = document.get("format_version")
@@ -636,7 +659,7 @@ def _version_issue(document: Mapping[str, Any]) -> Issue | None:
     return version_issue(version)
 
 
-def _issues_from_error(error: ValidationError, document: object) -> list[Issue]:
+def _problems_from_error(error: ValidationError, document: object) -> list[_Problem]:
     """Plain-language E100 issues for one validator error; its own message is never used."""
     at: list[Segment] = list(error.absolute_path)
     instance = error.instance
@@ -729,14 +752,8 @@ _NOT_IN_DOMAIN: Mapping[tuple[str, str], str] = MappingProxyType(
 )
 
 
-def _issue(path: Sequence[Segment], document: object, message: str, hint: str) -> Issue:
-    return Issue(
-        code="E100",
-        component=_component_id(path, document),
-        path=pointer(*path),
-        message=message,
-        hint=hint,
-    )
+def _issue(path: Sequence[Segment], document: object, message: str, hint: str) -> _Problem:
+    return _Problem(tuple(path), message, hint, _component_id(path, document))
 
 
 def _allowed_keys(at: Sequence[Segment], known: list[str], document: object) -> list[str]:
@@ -807,13 +824,13 @@ def _place(path: list[Segment], document: object) -> str:
             return f"item {last + 1} of {_place(parent, document)}"
         item = _value_at(path, document)
         ident = item.get("id") if isinstance(item, dict) else None
-        text = f"{noun} '{ident}'" if isinstance(ident, str) else f"{noun} {last + 1}"
+        text = f"{noun} {quoted(ident)}" if isinstance(ident, str) else f"{noun} {last + 1}"
         if len(path) > 2:
             text += f" in {_place(path[:-2], document)}"
         return text
     if parent == ["parameters"]:
-        return f"parameter '{last}'"
-    text = f"'{last}'"
+        return f"parameter {quoted(last)}"
+    text = quoted(last)
     if parent:
         text += f" in {_place(parent, document)}"
     return text
@@ -861,20 +878,31 @@ def _json_kind(value: object) -> str:
     return "a number"
 
 
-def _sort_key(path: str) -> tuple[tuple[int, int, str, str], ...]:
-    """Sort key for a JSON Pointer: array indexes in numeric order, keys by name.
+class _Places:
+    """Sort keys for places: array indexes in numeric order, keys by name as a JSON Pointer
+    writes them.
 
     A segment of ASCII digits sorts as a number, compared by length and then by text
     after leading zeros are dropped, so a key of any length needs no int() conversion
     (Python refuses to convert more than 4,300 digits). Object keys made of digits sort
-    the same way; they never share a parent with an array index.
+    the same way; they never share a parent with an array index. The key of a segment is made
+    once, since many places can hold one long name.
     """
-    parts = path.split("/")[1:] if path else []
-    key: list[tuple[int, int, str, str]] = []
-    for part in parts:
-        if _INDEX.fullmatch(part):
-            digits = part.lstrip("0") or "0"
-            key.append((0, len(digits), digits, part))
-        else:
-            key.append((1, 0, part, ""))
-    return tuple(key)
+
+    def __init__(self) -> None:
+        self._parts: dict[str, tuple[int, int, str, str]] = {}
+
+    def key(self, at: Sequence[Segment]) -> tuple[tuple[int, int, str, str], ...]:
+        return tuple(self._part(str(segment)) for segment in at)
+
+    def _part(self, segment: str) -> tuple[int, int, str, str]:
+        part = self._parts.get(segment)
+        if part is None:
+            text = pointer(segment)[1:]
+            if _INDEX.fullmatch(text):
+                digits = text.lstrip("0") or "0"
+                part = (0, len(digits), digits, text)
+            else:
+                part = (1, 0, text, "")
+            self._parts[segment] = part
+        return part

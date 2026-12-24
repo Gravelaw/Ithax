@@ -25,6 +25,7 @@ from ithax.engines.adapter import EngineAdapter
 from ithax.files import atomic_write
 from ithax.model.issues import Issue
 from ithax.runs import remote, targets
+from ithax.runs.host_folders import HostFolders
 from ithax.runs.limits import Limits
 from ithax.runs.remote import RemoteHost, RemoteRun, RemoteTarget, Ssh, host_problem
 from ithax.runs.remote_host import MAX_WORKERS, unpack
@@ -48,7 +49,7 @@ def remote_target(
     return LocalTarget(
         tmp_path / "runs",
         adapters={adapter.name: adapter},
-        remote=RemoteTarget(host, ssh),
+        remote=RemoteTarget(host, HostFolders(tmp_path / "remote-folders"), ssh),
         **options,
     )
 
@@ -244,7 +245,7 @@ def test_a_run_time_issue_crosses_ssh(tmp_path: Path, monkeypatch: pytest.Monkey
     error = manifest(run)["error"]
     assert error["code"] == "E196" and error["component"] == "loop"
     assert "run stopped with E196" in log_text(run)
-    assert not (tmp_path / "host" / run.run_id / "1").exists()
+    assert host_folder_gone(tmp_path, run), log_text(run)
 
 
 def test_an_engine_error_on_the_host_is_e190(
@@ -282,13 +283,21 @@ def test_an_issue_line_that_holds_no_issue_is_e190(tmp_path: Path) -> None:
     assert "Traceback" not in log
 
 
+def host_folder_gone(tmp_path: Path, run: Any) -> bool:
+    """Whether the run's folder is gone from the host once the host's own processes have ended,
+    which is the signal waited for: a run being stopped waits for them only so long, and on a
+    loaded machine they outlast it (#666)."""
+    host_run = tmp_path / "host" / run.run_id
+    return nothing_left(str(host_run)) and not (host_run / "1").exists()
+
+
 def test_cancel_stops_the_host_worker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ITHAX_TEST_ADAPTER", "SlowAdapter")
     run = remote_target(tmp_path, SlowAdapter(), on_progress=lambda run, *_: run.cancel())
     created = run.create(remote_document(), "base")
     assert created.execute() == "cancelled"
     assert "stopping the remote worker" in log_text(created)
-    assert not (tmp_path / "host" / created.run_id / "1").exists()
+    assert host_folder_gone(tmp_path, created), log_text(created)
     assert not (created.folder / "summary.json").exists()
 
 
@@ -433,9 +442,7 @@ def test_a_hook_that_raises_ends_the_connection_and_removes_the_host_folder(
     )
     assert run.execute() == "failed"
     assert manifest(run)["error"]["code"] == "E190"
-    host_run = tmp_path / "host" / run.run_id
-    assert not (host_run / "1").exists()
-    assert nothing_left(str(host_run))
+    assert host_folder_gone(tmp_path, run), log_text(run)
     assert not (run.folder / "worker.lock").exists()
 
 
@@ -503,9 +510,7 @@ def test_every_ending_removes_the_host_folder_and_releases_the_lock(
     found = manifest(run)
     assert found["state"] == state
     assert (found.get("error") or {}).get("code") == code
-    host_run = tmp_path / "host" / run.run_id
-    assert not (host_run / "1").exists(), log_text(run)
-    assert nothing_left(str(host_run))
+    assert host_folder_gone(tmp_path, run), log_text(run)
     assert not (run.folder / "worker.lock").exists()
 
 
@@ -550,9 +555,8 @@ def test_a_step_that_raises_leaves_no_ssh_no_writer_and_no_host_folder(
     assert run.execute() == "failed"
     assert manifest(run)["error"]["code"] == "E190"
     host_run = tmp_path / "host" / run.run_id
-    assert not (host_run / "1").exists(), log_text(run)
     assert processes_naming(str(host_run), "fake_ssh.py") == []  # ssh: reaped at once
-    assert nothing_left(str(host_run))  # the host side: ends on the end of its input
+    assert host_folder_gone(tmp_path, run), log_text(run)
     assert no_threads_left()
     assert not (run.folder / "worker.lock").exists()
 
@@ -595,7 +599,7 @@ def test_a_download_past_its_timeout_fails_the_run(
     assert run.execute() == "failed"
     assert manifest(run)["error"]["code"] == "E190"
     assert "the download took more than 0.5 s" in log_text(run)
-    assert not (tmp_path / "host" / run.run_id / "1").exists()
+    assert host_folder_gone(tmp_path, run), log_text(run)
     assert not (run.folder / "worker.lock").exists()
 
 
@@ -618,7 +622,7 @@ def test_results_larger_than_the_limit_fail_the_run(
     assert "it sent more than 1048576 bytes" in log_text(run)
     assert not (run.folder / "received.tar").exists()
     assert not (run.folder / "received").exists()
-    assert not (tmp_path / "host" / run.run_id / "1").exists()
+    assert host_folder_gone(tmp_path, run), log_text(run)
     assert no_threads_left()
 
 
@@ -668,7 +672,7 @@ def test_a_stop_while_the_results_are_put_in_place_ends_the_run(
     assert moved == []
     assert not (run.folder / RECEIVED_ARCHIVE).exists()
     assert not (run.folder / RECEIVED_FOLDER).exists()
-    assert not (tmp_path / "host" / run.run_id / "1").exists()
+    assert host_folder_gone(tmp_path, run), log_text(run)
 
 
 def test_output_the_disk_does_not_take_is_a_problem_not_a_lost_thread() -> None:
@@ -947,15 +951,137 @@ def test_a_thread_that_cannot_start_leaves_no_ssh_no_writer_and_no_host_folder(
     monkeypatch.setattr(remote, "_thread", thread)
     target = remote_target(tmp_path, DummyAdapter())
     if failing <= 2:  # the check's readers
-        with pytest.raises(RuntimeError, match="new thread"):
-            target.create(remote_document(), "base")
+        assert "ssh could not be started" in refusal(target, remote_document())
     else:
         run = target.create(remote_document(), "base")
         assert run.execute() == "failed"
         assert manifest(run)["error"]["code"] == "E190"
-        assert not (tmp_path / "host" / run.run_id / "1").exists(), log_text(run)
+        assert host_folder_gone(tmp_path, run), log_text(run)
         assert not (run.folder / "worker.lock").exists()
     assert len(calls) >= failing
     assert processes_naming(str(tmp_path / "host"), "fake_ssh.py") == []  # ssh: reaped
     assert nothing_left(str(tmp_path / "host"))
     assert no_threads_left()
+
+
+# --- what a removal that failed leaves on the host (#666) ----------------------------------
+
+
+def _left_on_the_host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[LocalTarget, Path]:
+    """A run stopped once its worker had finished, whose removal took longer than a stop gives
+    it, and the folder it left on the host."""
+    with monkeypatch.context() as patched:
+        patched.setenv("ITHAX_TEST_REMOVE_STALLS", "1")
+        patched.setattr(remote, "REMOVE_WHEN_STOPPED_S", 0.2)
+        target = remote_target(tmp_path, DummyAdapter(), "slowremove", kill_grace_s=0.5)
+        run = target.create(remote_document(), "base")
+        cancel_at(patched, run, "remote worker ended")
+        assert run.execute() == "cancelled"
+    left = tmp_path / "host" / run.run_id / "1"
+    assert left.is_dir()
+    log = log_text(run)
+    assert f"the remote folder {left} was not removed: timeout" in log
+    assert "the next run on this host removes it" in log
+    return target, left
+
+
+@pytest.mark.parametrize("restarted", [False, True])
+def test_the_next_run_on_the_host_removes_what_a_slow_removal_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, restarted: bool
+) -> None:
+    target, left = _left_on_the_host(tmp_path, monkeypatch)
+    if restarted:  # nothing of the service that made it is left but its records
+        target = remote_target(tmp_path, DummyAdapter(), "slowremove")
+    run = target.create(remote_document(), "base")
+    assert run.execute() == "done"
+    assert not left.exists()
+    assert f"removed the remote folder {left}, which an earlier run left" in log_text(run)
+    assert list((tmp_path / "remote-folders").iterdir()) == []
+
+
+def test_a_run_removes_no_folder_but_what_an_earlier_run_left_on_its_host(
+    tmp_path: Path,
+) -> None:
+    """Not another host's, not that of a run that goes on, and none that a record does not
+    prove to be the service's own."""
+    target = remote_target(tmp_path, DummyAdapter())
+    assert target.remote is not None
+    folders = target.remote.folders
+    names = [f"20261224T101500-{letter * 6}" for letter in "ABC"]
+    kept = [tmp_path / "host" / name / "1" for name in names[:2]]
+    kept.append(tmp_path / "mine")
+    for folder in kept:
+        folder.mkdir(parents=True)
+    folders.use("another", str(kept[0]))
+    folders.leave(str(kept[0]), removed=False)
+    folders.use("testhost", str(kept[1]))  # its run goes on
+    record = json.dumps({"destination": "testhost", "folder": str(kept[2])})
+    atomic_write(tmp_path / "remote-folders" / f"{names[2]}-1.json", record.encode())
+    assert target.create(remote_document(), "base").execute() == "done"
+    assert all(folder.is_dir() for folder in kept)
+    assert len(list((tmp_path / "remote-folders").iterdir())) == 3
+
+
+def test_a_folder_that_was_on_the_host_already_is_left_as_it_was(tmp_path: Path) -> None:
+    """The host refuses the run, so that folder is not the run's, and is never removed."""
+    run = remote_target(tmp_path, DummyAdapter()).create(remote_document(), "base")
+    another = tmp_path / "host" / run.run_id / "1" / "another's.txt"
+    another.parent.mkdir(parents=True)
+    another.touch()
+    assert run.execute() == "failed" and "FileExistsError" in log_text(run)
+    assert another.exists()
+    assert list((tmp_path / "remote-folders").iterdir()) == []
+
+
+def test_a_leftover_that_stays_is_said_so_and_fails_no_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The removal ends at its own limit or with an error; the run goes on, and the record
+    stays for the next."""
+    target, left = _left_on_the_host(tmp_path, monkeypatch)
+    assert target.remote is not None
+    with monkeypatch.context() as patched:
+        patched.setattr(RemoteRun, "_ask_to_remove", lambda *_: "timeout")
+        run = target.create(remote_document(), "base")
+        assert run.execute() == "done"
+        assert f"the remote folder {left} of an earlier run stays: timeout" in log_text(run)
+        patched.setattr(RemoteRun, "_ask_to_remove", _raises)
+        run = target.create(remote_document(), "base")
+        assert run.execute() == "done"
+        assert "were not removed: OSError('injected')" in log_text(run)
+        patched.setattr(remote, "REMOVE_TIMEOUT_S", 0.0)  # no time for any
+        assert target.create(remote_document(), "base").execute() == "done"
+    assert left.is_dir()
+    assert target.remote.folders.leftovers("slowremove") == [str(left)]
+
+
+def test_a_host_that_cannot_be_reached_keeps_the_record(tmp_path: Path) -> None:
+    """``ssh`` ends in time, with 255: that was taken for a removal."""
+    target = remote_target(tmp_path, DummyAdapter())
+    run = target.create(remote_document(), "base")
+    assert isinstance(run, RemoteRun) and target.remote is not None
+    target.remote.host = RemoteHost("unreachable", folder=str(tmp_path / "host"))
+    assert run.execute() == "failed"
+    assert "was not removed: status 255: ssh: connect to host" in log_text(run)
+    folder = str(tmp_path / "host" / run.run_id / "1")
+    assert target.remote.folders.leftovers("unreachable") == [folder]
+
+
+def test_a_cancel_ends_a_run_that_removes_what_another_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It is still ``queued``: the cancel ends it at once, and its thread soon after."""
+    target, left = _left_on_the_host(tmp_path, monkeypatch)
+    monkeypatch.setenv("ITHAX_TEST_REMOVE_STALLS", "1")
+    run = target.create(remote_document(), "base")
+    ending = threading.Thread(target=run.execute)
+    ending.start()
+    wait_for(lambda: processes_naming(str(left), "fake_ssh.py"))
+    assert manifest(run)["state"] == "queued"
+    assert run.cancel()
+    assert manifest(run)["state"] == "cancelled"
+    ending.join(30)
+    assert not ending.is_alive()
+    assert processes_naming(str(left), "fake_ssh.py") == []
+    assert no_threads_left()
+    assert left.is_dir() and not (run.folder / "worker.lock").exists()

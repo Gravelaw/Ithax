@@ -2,7 +2,7 @@
 
 The Ithax interface: React 19 with TypeScript (strict), built with Vite, tested with Vitest and Testing Library (components) and Playwright (end to end, against a real engine service). It is a client of the engine service's HTTP and WebSocket API and nothing else (spec 3 "API": no private channel). Its design is `docs/design/`; its behaviour is spec 3 "Screens".
 
-Node 22.12 or later. Every dependency is pinned exactly in `package.json` and `package-lock.json`, and recorded with its licence in `docs/DECISIONS.md`.
+Node 22.13 or later. Every dependency is pinned exactly in `package.json` and `package-lock.json`, and recorded with its licence in `docs/DECISIONS.md`.
 
 ## Scripts
 
@@ -10,7 +10,7 @@ Node 22.12 or later. Every dependency is pinned exactly in `package.json` and `p
 | --- | --- |
 | `npm ci` | Install the pinned dependencies |
 | `npm run build` | Build into `dist/`, which the service serves at `/v1/ui/`; also writes `dist/LICENSE.txt` (the product's licence) and `dist/THIRD-PARTY-NOTICES.txt` (every bundled package's licence, `plugins/notices.ts`) |
-| `npm run check` | The interface gate: type check (`tsc`), format and lint (Biome), component tests (Vitest); each must exit 0 |
+| `npm run check` | The interface gate: type check (`tsc`), format and lint (Biome), component tests (Vitest), one of which runs the service's Python (`ITHAX_PYTHON`, else `.venv`); each must exit 0 |
 | `npm run typecheck`, `npm run lint`, `npm test` | The three parts of `check` alone |
 | `npm run format` | Let Biome fix formatting and import order |
 | `npm run e2e` | End-to-end tests (`e2e/`) in Chromium against a real service; run `npm run build` first |

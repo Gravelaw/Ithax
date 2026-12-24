@@ -13,17 +13,17 @@
  * service was stuck: the service writes every thread's traceback there 20 s after the
  * signal (#158).
  *
- * The Python is `ITHAX_PYTHON` (or, for one release, its old name `LCSIM_PYTHON`; #70), else
- * the repository's `.venv`, else `python3`.
+ * The Python is `python()`'s of `src/test/python.ts`.
  */
 import { execFileSync, spawn } from "node:child_process";
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+import { python, REPOSITORY_ROOT } from "../src/test/python";
 
-const UI = dirname(dirname(fileURLToPath(import.meta.url)));
-const REPOSITORY = dirname(UI);
+export { python, REPOSITORY_ROOT };
+
+const UI = join(REPOSITORY_ROOT, "ui");
 
 export interface Service {
   /** The address the launcher printed: `http://127.0.0.1:<port>/v1/ui/#token=<token>`. */
@@ -38,20 +38,6 @@ export interface Service {
   api(method: string, path: string, body?: unknown): Promise<{ status: number; body: unknown }>;
   stop(): Promise<void>;
 }
-
-export function python(): string {
-  const named = process.env.ITHAX_PYTHON || process.env.LCSIM_PYTHON;
-  if (named) return named;
-  const venv = join(
-    REPOSITORY,
-    ".venv",
-    process.platform === "win32" ? "Scripts" : "bin",
-    "python",
-  );
-  return existsSync(venv) ? venv : "python3";
-}
-
-export const REPOSITORY_ROOT = REPOSITORY;
 
 /** Prints the service's logs to standard error, for a stop that did not end (#158). */
 function showLogs(folder: string, configDir: string): void {
@@ -71,7 +57,7 @@ async function startLogged(
   const output = openSync(join(folder, "logged-service.log"), "a");
   const child = spawn(
     python(),
-    [join(REPOSITORY, "tests", "service", "logged_service.py"), ...args],
+    [join(REPOSITORY_ROOT, "tests", "service", "logged_service.py"), ...args],
     {
       detached: true,
       stdio: ["ignore", output, output],

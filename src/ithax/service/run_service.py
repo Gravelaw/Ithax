@@ -64,6 +64,7 @@ from ithax.model.model_file import read_model_file
 from ithax.model.validation import meaning_pass
 from ithax.runs.chain import ChainRun
 from ithax.runs.column_reads import CHANGING, ColumnReads, ColumnsUnread
+from ithax.runs.host_folders import HostFolders
 from ithax.runs.ids import RUN_ID_PATTERN
 from ithax.runs.index import RUNS_FOLDER, RunIndex
 from ithax.runs.manager import ExperimentChoiceError
@@ -105,6 +106,8 @@ _log = logging.getLogger(__name__)
 #: How long ``stop`` waits for interrupted runs to end: the cancel grace, the kill grace
 #: and room to spare (spec 1 "Cancel").
 STOP_WAIT_S = 30.0
+#: The folder in the configuration folder that holds the records of ``HostFolders``.
+HOST_FOLDERS = "remote-folders"
 
 #: How often a run's start reads data files, in all its steps, before it is refused: again only
 #: when a file, or the model, was changed while they were read (#655).
@@ -163,12 +166,12 @@ def _experiment_issue(error: ExperimentChoiceError, experiment_id: str | None) -
 
 def _refused(issues: tuple[Issue, ...]) -> ServiceError:
     errors = [issue for issue in issues if issue.severity == "error"]
-    if len(errors) == 1:
+    count = sum(issue.errors for issue in errors)  # the last one may stand for several (#702)
+    if count == 1:
         message = errors[0].message
     else:
-        message = (
-            f"The model has {len(errors)} errors, so it cannot run; each is listed in 'issues'."
-        )
+        listed = "each is" if count == len(errors) else "not all are"
+        message = f"The model has {count} errors, so it cannot run; {listed} listed in 'issues'."
     return ServiceError(422, errors[0].code, message, issues)
 
 
@@ -281,6 +284,8 @@ class RunService:
         self.settings = settings
         self.workers = workers
         self.config_dir = config_dir
+        #: The service's own, not a project's: a project folder may come from someone else.
+        self.host_folders = HostFolders(config_dir / HOST_FOLDERS)
         self.feed = RunFeed()
         self.queue = RunQueue(settings.max_concurrent_runs, on_finished=self._finished)
         self._lock = threading.Lock()
@@ -431,7 +436,7 @@ class RunService:
         is set."""
         if self.settings.remote is None:
             return None
-        remote = _Checked(self.settings.remote)
+        remote = _Checked(self.settings.remote, self.host_folders)
         adapter = self._settled(
             pid,
             reads,
@@ -442,6 +447,12 @@ class RunService:
         if adapter is not None:
             remote.check(adapter, requested=target is not None)
         return remote
+
+    def _chain_remote(self) -> RemoteTarget | None:
+        """The remote host for a chain's member, not checked yet; ``None`` when none is set."""
+        if self.settings.remote is None:
+            return None
+        return _Checked(self.settings.remote, self.host_folders)
 
     def _local_target(
         self,
@@ -569,7 +580,7 @@ class RunService:
         ) -> LocalRun:
             # Each member's own host check (review of #525): ``_Checked`` keeps one answer
             # for one request, so the submit's would stand in for a later member's.
-            remote = None if self.settings.remote is None else _Checked(self.settings.remote)
+            remote = self._chain_remote()
             reads = checked.get(member_file) or ColumnReads()
             checked.clear()
             prepared = self._settled(  # the project's data as it is now (PR #182)
@@ -584,7 +595,7 @@ class RunService:
         def record(member_file: bytes, experiment: str | None) -> dict[str, Any] | None:
             # A remote member needs a remote target to be checked as one, or its reuse check
             # refuses it (E172) and it is never reused; ``result_record`` reaches no host.
-            remote = None if self.settings.remote is None else _Checked(self.settings.remote)
+            remote = self._chain_remote()
             reads = ColumnReads()
             checked.clear()
             checked[member_file] = reads
@@ -721,12 +732,7 @@ class RunService:
         )
         if built.model is None:
             raise unreadable
-        problems = [
-            issue
-            for issue in meaning_pass(built.model)
-            if issue.severity == "error" and issue.code != "E162"
-        ]
-        if problems:
+        if any(issue.severity == "error" for issue in meaning_pass(built.model, None)):
             raise unreadable
         return built.model
 
@@ -799,8 +805,8 @@ class _Checked(RemoteTarget):
     made between the two holds (a run's target or engine edited, a data file imported)
     can bring it under them for that request."""
 
-    def __init__(self, host: RemoteHost, ssh: Ssh | None = None) -> None:
-        super().__init__(host, ssh)
+    def __init__(self, host: RemoteHost, folders: HostFolders, ssh: Ssh | None = None) -> None:
+        super().__init__(host, folders, ssh)
         self._answer: tuple[tuple[str, str, bool], tuple[Issue | None, int]] | None = None
 
     def check(self, adapter: EngineAdapter, *, requested: bool = False) -> tuple[Issue | None, int]:

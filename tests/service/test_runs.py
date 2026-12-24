@@ -31,6 +31,7 @@ from ithax.engines.adapter import EngineAdapter
 from ithax.engines.optimize.adapter import HighsAdapter
 from ithax.engines.process.adapter import ProcessAdapter
 from ithax.model import bounded_child
+from ithax.model import issues as issues_module
 from ithax.model.bounded_child import ChildrenEnded, allow_children, end_children
 from ithax.runs.index import RunIndex
 from ithax.runs.lock import LOCK_FILE, RunLock, take_lock
@@ -1085,6 +1086,47 @@ def test_a_run_model_with_a_meaning_error_is_404_not_500(client: TestClient, don
     response = client.get(f"/v1/runs/{done_run}/summary")
     assert response.status_code == 404, response.text
     assert_error(response.json(), "E185")
+
+
+def test_the_limit_of_a_model_s_issues_does_not_refuse_the_model_that_ran(
+    client: TestClient, done_run: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of PR #723: the expected E162 of a data reference was taken out by its code, which
+    the limit replaces, so the summary of a run of a valid model was 404. An error still is."""
+    pid = get_run(client, done_run)["project_id"]
+    model_file = run_folder(client, pid, done_run) / "model.json"
+    model = shop()
+    model["components"][1]["params"]["service"] = {
+        "dist": "empirical",
+        "data": {"file": "times.csv", "column": "minutes"},
+    }
+    monkeypatch.setattr(issues_module, "MAX_ISSUE_TEXT", 10)
+    model_file.write_text(json.dumps(model))
+    response = client.get(f"/v1/runs/{done_run}/summary")
+    assert response.status_code == 200, response.text
+    model["connections"].append({"from": "till.out", "to": "nowhere.in"})  # E130
+    model_file.write_text(json.dumps(model))
+    response = client.get(f"/v1/runs/{done_run}/summary")
+    assert response.status_code == 404, response.text
+
+
+def test_a_refused_run_counts_the_errors_that_are_not_listed(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model = shop()
+    model["components"][1]["params"].update(one=1, two=2, three=3)  # E122 each
+    pid = project(client, model)
+
+    def refusal() -> str:
+        response = client.post(f"/v1/projects/{pid}/runs", json={"experiment_id": "base"})
+        assert response.status_code == 422, response.text
+        return str(response.json()["error"]["message"])
+
+    assert refusal() == "The model has 3 errors, so it cannot run; each is listed in 'issues'."
+    monkeypatch.setattr(issues_module, "MAX_ISSUE_TEXT", 10)
+    assert refusal() == (
+        "The model has 3 errors, so it cannot run; not all are listed in 'issues'."
+    )
 
 
 @pytest.mark.parametrize(

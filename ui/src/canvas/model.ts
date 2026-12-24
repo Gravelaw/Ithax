@@ -183,19 +183,35 @@ export function issueSetting(issue: Issue): string | null {
   return found?.[1] ?? null;
 }
 
-export function issueCounts(issues: Issue[]): { errors: number; warnings: number } {
-  const errors = issues.filter((issue) => issue.severity === "error").length;
-  return { errors, warnings: issues.length - errors };
+/** Whether the last issue counts others that are not listed (spec 1 "Validation": E199, W205,
+ *  or an E100 at the whole file after issues at places in it). */
+function moreThanListed(issues: Issue[]): boolean {
+  const last = issues.at(-1);
+  if (last?.path !== "") return false;
+  if (last.code === "E199" || last.code === "W205") return true;
+  return last.code === "E100" && (issues.at(-2)?.path ?? "") !== "";
 }
 
-/** "2 errors, 1 warning", or "No problems". */
+/** How many errors and warnings are listed; `atLeast` when there are more than that. */
+export function issueCounts(issues: Issue[]): {
+  errors: number;
+  warnings: number;
+  atLeast: boolean;
+} {
+  const errors = issues.filter((issue) => issue.severity === "error").length;
+  return { errors, warnings: issues.length - errors, atLeast: moreThanListed(issues) };
+}
+
+/** "2 errors, 1 warning", "At least 2 errors, 1 warning", or "No problems". */
 export function countsText(issues: Issue[]): string {
-  const { errors, warnings } = issueCounts(issues);
+  const { errors, warnings, atLeast } = issueCounts(issues);
   if (errors === 0 && warnings === 0) return "No problems";
   const part = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
-  return [errors ? part(errors, "error") : null, warnings ? part(warnings, "warning") : null]
-    .filter(Boolean)
-    .join(", ");
+  const counts = [
+    errors ? part(errors, "error") : null,
+    warnings ? part(warnings, "warning") : null,
+  ];
+  return `${atLeast ? "At least " : ""}${counts.filter(Boolean).join(", ")}`;
 }
 
 /** One of a list's entries named in the singular: "pieces" "piece", "classes" "class". */

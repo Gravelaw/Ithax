@@ -58,6 +58,7 @@ from ithax.model.loading import LoadResult, load_document, load_text
 from ithax.model.validation import InstalledEngine
 from ithax.runs import remote_host
 from ithax.runs.chain import ChainRun
+from ithax.runs.host_folders import recorded_folder
 from ithax.runs.manager import run_experiment
 from ithax.runs.manifest import MANIFEST_FILE, read_run_manifest
 from ithax.runs.remote import RemoteHost, RemoteRun, _compare
@@ -685,6 +686,19 @@ def _hosts_checks() -> tuple[bytes, ...]:
     return (as_json(answer),)
 
 
+#: A remote run's folder, as ``ithax.runs.host_folders`` writes it down.
+HOSTS_FOLDER = "ithax-runs/20261224T101500-ABCDEF/1"
+
+
+def _hosts_folder(raw: bytes) -> bool:
+    """The record of a folder on a remote host: only a folder that this service named is ever
+    taken from it, since what it names is removed there (#666)."""
+    found = recorded_folder(raw, "20261224T101500-ABCDEF-1.json", "host")
+    assert found is None or found.endswith("/20261224T101500-ABCDEF/1")
+    assert found is None or not ({"\0", "\n"} & set(found) or found.startswith("-"))
+    return found is not None
+
+
 def _hosts_line(raw: bytes) -> bool:
     """A line a remote run writes, and the outcome its issue gives."""
     told: list[float] = []
@@ -925,6 +939,11 @@ KINDS: dict[str, DocumentKind] = {
     "run's child's report": DocumentKind(_report, _reports, ("ithax.runs.reports:decode",)),
     "remote host's check": DocumentKind(
         _hosts_check, _hosts_checks, ("ithax.runs.remote:_compare",)
+    ),
+    "folder on a remote host": DocumentKind(
+        _hosts_folder,
+        _always({"destination": "host", "folder": HOSTS_FOLDER}),
+        ("ithax.runs.host_folders:recorded_folder",),
     ),
     "remote run's line": DocumentKind(
         _hosts_line, _always(*HOSTS_LINES), ("ithax.runs.remote:RemoteRun._read_line",)

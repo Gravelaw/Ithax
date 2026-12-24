@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import heapq
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import replace
 from typing import Any
 
 from ithax.model.catalogue import MeasureKind
@@ -113,7 +112,7 @@ def _empty_issues(models: Sequence[object]) -> list[Issue]:
 def in_member(issue: Issue, index: int) -> Issue:
     """The issue of the member at ``index`` of ``models``, at its place in the chain file:
     under ``/models/<index>/model``, where loading reports it and a chain run's error too."""
-    return replace(issue, path=pointer("models", index, "model") + issue.path)
+    return issue.moved(pointer("models", index, "model") + issue.path)
 
 
 def _member_issues(raw: Sequence[Mapping[str, Any]], members: Sequence[ChainMember]) -> list[Issue]:
