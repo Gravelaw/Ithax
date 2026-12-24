@@ -9,6 +9,8 @@ import type { Experiment, Model } from "../api/types";
 import { quantity } from "../results/display";
 import { useSettings } from "../settings/SettingsContext";
 import {
+  atOnceAt,
+  batchesOf,
   caveatsOf,
   caveatText,
   countText,
@@ -17,39 +19,44 @@ import {
   isSearchSummary,
   MANY_SCENARIOS,
   PACE_LOOKBACK,
+  paceOf,
+  placeOf,
   planText,
   type Qualifier,
+  type RunPace,
   runCountOf,
   searchPlanOf,
   searchQualifier,
-  searchRuns,
   searchText,
-  secondsPerRun,
   suggestsSearch,
   type Timing,
+  targetOf,
   timingChanged,
   timingOf,
 } from "./runCount";
 
 interface Pace {
-  workers: number | null;
-  /** Seconds per run here, from the last finished run, or `null` with none to read. */
-  perRun: number | null;
+  /** How many runs go at a time where the next one goes, or `null` when it is not known. */
+  atOnce: number | null;
+  /** The pace of the last finished run where the next one goes, or `null` with none to read. */
+  last: RunPace | null;
   /** Whether that run was taken at another run length or warm-up than the experiment's. */
   changed: boolean;
 }
 
-const NO_PACE: Pace = { workers: null, perRun: null, changed: false };
+const NO_PACE: Pace = { atOnce: null, last: null, changed: false };
 
 /**
- * The workers and the pace for `experimentId`: the last finished run of it that was not a
- * search, read again when the experiment shown or its length or warm-up changes.
+ * How many runs go at a time where a run with `target` goes, and the pace there: that of the
+ * last finished run of `experimentId` that was not a search, read again when the experiment
+ * shown, its length or warm-up or the target changes.
  */
 function usePace(
   client: ApiClient,
   projectId: string | null,
   experimentId: string,
   timing: Timing,
+  target: unknown,
 ): Pace {
   const [pace, setPace] = useState<Pace>(NO_PACE);
   const { length, warmup } = timing;
@@ -59,18 +66,20 @@ function usePace(
     const read = async (): Promise<Pace> => {
       const system = await client.getSystem();
       const workers = system.kind === "ok" ? system.data.workers : null;
-      if (projectId === null) return { ...NO_PACE, workers };
-      const runs = await client.listRuns(projectId);
-      const finished = runs.kind === "ok" ? finishedNewestFirst(runs.data, experimentId) : [];
+      const place = placeOf(target, system.kind === "ok" ? system.data.remote_host : null);
+      const runs = projectId === null ? null : await client.listRuns(projectId);
+      const finished =
+        runs?.kind === "ok" ? finishedNewestFirst(runs.data, experimentId, place) : [];
+      const none = { ...NO_PACE, atOnce: atOnceAt(place, workers, finished) };
       for (const run of finished.slice(0, PACE_LOOKBACK)) {
         const summary = await client.getSummary(run.run_id);
-        if (!open || summary.kind !== "ok") return { ...NO_PACE, workers };
+        if (!open || summary.kind !== "ok") return none;
         const found = summary.data.summary;
         if (isSearchSummary(found)) continue;
-        const perRun = secondsPerRun(run, found, workers ?? 1, { length, warmup });
-        return { workers, perRun, changed: timingChanged(found, { length, warmup }) };
+        const last = paceOf(run, found, workers ?? 1, { length, warmup });
+        return { ...none, last, changed: timingChanged(found, { length, warmup }) };
       }
-      return { ...NO_PACE, workers };
+      return none;
     };
     void read().then((found) => {
       if (open) setPace(found);
@@ -78,7 +87,7 @@ function usePace(
     return () => {
       open = false;
     };
-  }, [client, projectId, experimentId, length, warmup]);
+  }, [client, projectId, experimentId, length, warmup, target]);
   return pace;
 }
 
@@ -112,16 +121,16 @@ export function RunCount({
   experiment: Experiment;
 }) {
   const { settings } = useSettings();
-  const { workers, perRun, changed } = usePace(
+  const { atOnce, last, changed } = usePace(
     client,
     projectId,
     experiment.id,
     timingOf(experiment),
+    targetOf(model),
   );
   const count = runCountOf(model, experiment);
   const plan = searchPlanOf(model, experiment);
-  const runs = plan === null ? count.runs : searchRuns(count, plan);
-  const estimate = perRun === null ? null : estimateSeconds(perRun, runs, workers ?? 1);
+  const estimate = last === null ? null : estimateSeconds(last, batchesOf(count, plan));
   const limit = settings.run_time_limit_s;
   const hint = suggestsSearch(count, plan !== null, estimate, limit);
   return (
@@ -130,11 +139,11 @@ export function RunCount({
         Runs
       </h3>
       {plan === null ? (
-        <p>{countText(count, workers)}</p>
+        <p>{countText(count, atOnce)}</p>
       ) : (
         <>
           <p>{searchText(count, plan)}</p>
-          <p>{planText(count, plan, workers)}</p>
+          <p>{planText(count, plan, atOnce)}</p>
           {caveatsOf(plan).length > 0 ? (
             <p className="muted">{caveatText(caveatsOf(plan))}</p>
           ) : null}

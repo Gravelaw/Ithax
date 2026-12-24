@@ -2,7 +2,7 @@
 
 "Identical means: `summary.json` metrics equal to full floating-point precision, every
 table under `tables/` equal row for row, and `model.json` byte-equal. `manifest.json` may
-differ only in `run_id`, `created`, `started`, `ended`, `host`."
+differ only in `run_id`, `created`, `started`, `ended`, `replicating`, `host`."
 
 Tables are compared as Arrow tables, not as file bytes (byte-identical Parquet was dropped
 as a property of the writer, not of the product; docs/DECISIONS.md). ``pyarrow``'s
@@ -20,7 +20,7 @@ from typing import Any
 import pyarrow.parquet as pq
 
 #: The manifest fields spec 1 lets two identical runs differ in.
-MAY_DIFFER = frozenset({"run_id", "created", "started", "ended", "host"})
+MAY_DIFFER = frozenset({"run_id", "created", "started", "ended", "replicating", "host"})
 
 
 def cell_key(value: object) -> object:

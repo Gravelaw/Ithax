@@ -446,7 +446,9 @@ def test_capabilities_name_the_agent_domain_and_mesa() -> None:
 
 def test_a_run_writes_both_tables_for_each_replication(tmp_path: Path) -> None:
     progress = run(tmp_path, loaded())
-    assert progress[-1].fraction == 1.0
+    # 0 as the first replication starts (spec 1 "Engine contract", #739).
+    assert [report.fraction for report in progress] == [0.0, 0.5, 1.0]
+    assert progress[0].message.endswith(", replication 0 of 2")
     results = MesaAdapter().collect(tmp_path)
     replications = results.tables["replications"].to_pylist()
     assert {row["replication"] for row in replications} == {4, 5}

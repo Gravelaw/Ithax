@@ -76,6 +76,16 @@ def test_a_request_for_remote_runs_on_the_host(remote: TestClient, tmp_path: Pat
     assert list((tmp_path / "host" / rid).iterdir()) == []
 
 
+def test_the_system_names_the_host_in_use_until_the_restart(remote: TestClient) -> None:
+    """The review of #746: runs go to the host read at start, not the one stored since."""
+    stored = remote.put("/v1/settings", json={"remote": {"destination": "me@other"}})
+    assert stored.json()["settings"]["remote"]["destination"] == "me@other"
+    assert remote.get("/v1/system").json()["remote_host"] == "testhost"
+    pid = project(remote, shop("simpy"))
+    rid = start(remote, pid, {"experiment_id": "base", "target": "remote"})
+    assert wait_state(remote, rid, *FINAL)["host"] == "testhost"
+
+
 def test_a_service_removes_what_the_one_before_it_left_on_the_host(
     config: ServiceConfig, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -112,6 +122,7 @@ def test_a_host_that_fails_the_check_is_422_with_e172(
         assert response.status_code == 422
         assert_error(response.json(), "E172")
         assert "could not connect" in response.json()["issues"][0]["message"]
+        assert "unreachable" not in response.text  # the destination: an assistant reads this
         assert list((folder_of(client, pid) / "runs").iterdir()) == []
 
 

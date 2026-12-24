@@ -116,6 +116,8 @@ export interface Settings {
   idle_timeout_minutes: number;
   finding_thresholds: FindingThresholds;
   interface: InterfacePreferences;
+  /** The remote host (spec 3 "Remote host"); `null` or absent when none is set. */
+  remote?: { destination: string } | null;
 }
 
 /** `GET /v1/settings` and `PUT /v1/settings`. */
@@ -383,12 +385,20 @@ export interface Run {
   project_id: string | null;
   experiment_id: string | null;
   engine: { name: string; version: string | null } | null;
+  /** The run target and the machine that ran it, a remote run's SSH destination (spec 1
+   * "Manifest values"); `null` in a record changed outside the product. */
+  target: string | null;
+  host: string | null;
   state: RunState;
   fraction: number;
   message: string;
   created: string;
   started: string | null;
   ended: string | null;
+  /** When a plain experiment's first replication started and its last ended, and how many can run
+   * at once where it ran, `null` for an engine that runs them one after another (spec 1 "Manifest
+   * values"); `null` or absent for any other run. */
+  replicating?: { started: string; ended: string | null; at_once: number | null } | null;
   error: Issue | null;
   /** A chain run's members in order (spec 5 "Combining engines"), `null` for any other run. */
   chain?: { members: ChainMember[] } | null;

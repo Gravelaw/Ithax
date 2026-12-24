@@ -133,6 +133,9 @@ class Progress:
     """A progress report from ``run``: ``fraction`` from 0 to 1, a ``message`` such as
     "Scenario 1 of 2, replication 12 of 30", and optional live ``metrics``.
 
+    ``run`` reports 0 when an experiment's first replication starts and 1 when the last one
+    ends, so that the run's start is timed apart from its replications (#739).
+
     A ``fraction`` outside 0 to 1, or not a number, raises ``ValueError``.
     """
 

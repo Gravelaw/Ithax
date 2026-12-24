@@ -599,6 +599,10 @@ class LocalRun:
         """The manifest's ``host``: the machine that runs ``run``."""
         return socket.gethostname()
 
+    def run_workers(self) -> int:
+        """The processes ``run`` may use."""
+        return self._target.workers
+
     @property
     def state(self) -> JobState:
         """The run's job state."""
@@ -821,9 +825,32 @@ class LocalRun:
         """Writes a progress fraction to the manifest (at most once a second) and tells
         ``on_progress``."""
         with self._mutex:  # cancel() may write from another thread
+            if fraction in (0, 1):
+                self._time_replications(fraction)
             self._manifest.progress(fraction)
             if self._target.on_progress is not None:
                 self._target.on_progress(self, fraction, message)
+
+    def _time_replications(self, fraction: float) -> None:
+        """Records when a plain experiment's first replication started (the engine's report of
+        0) and the last ended (1), so that an estimate made from this run scales its replications
+        only and not its start and end (spec 1 "Manifest values"; #739). ``at_once`` is the
+        workers, however few the runs, so that it says how a larger count would run there too;
+        ``None`` for an engine that runs them one after another. A search starts a worker for each
+        candidate and an optimization has no replications, so neither has these times."""
+        experiment = next((e for e in self._model.experiments if e.id == self._experiment_id), None)
+        if self._search or experiment is None:
+            return
+        found = self._manifest.data.get("replicating")
+        if fraction == 0 and found is None:
+            parallel = "replications" in self._adapter.capabilities().parallel_modes
+            at_once = self.run_workers() if parallel else None
+            found = {"started": utc_text(now()), "ended": None, "at_once": at_once}
+        elif fraction == 1 and found is not None and found["ended"] is None:
+            found = {**found, "ended": utc_text(now())}
+        else:
+            return
+        self._manifest.update(replicating=found)
 
     def _end_cancelled(self) -> JobState:
         """Ends a run whose token was set: ``cancelled``, or ``failed`` with E191 when the

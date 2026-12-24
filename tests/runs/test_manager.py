@@ -68,7 +68,7 @@ def test_a_run_returns_its_results_and_summary(tmp_path: Path) -> None:
     assert outcome.summary == build_summary(model, "base", outcome.results)
     assert outcome.summary["fidelity_label"] == "Standard: 2 replications of 5 h, 95% confidence"
     assert outcome.summary["scenarios"]["default"]["metrics"]["till.utilization"]["n"] == 2
-    assert [report.fraction for report in reports] == [0.5, 1.0]
+    assert [report.fraction for report in reports] == [0.0, 0.5, 1.0]
     # The adapter wrote only inside the workdir it was given.
     assert sorted(path.name for path in tmp_path.iterdir()) == ["engine"]
 

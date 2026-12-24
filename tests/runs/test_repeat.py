@@ -2,7 +2,8 @@
 
 Spec 1 "Identical runs": "`summary.json` metrics equal to full floating-point precision,
 every table under `tables/` equal row for row, and `model.json` byte-equal.
-`manifest.json` may differ only in `run_id`, `created`, `started`, `ended`, `host`."
+`manifest.json` may differ only in `run_id`, `created`, `started`, `ended`, `replicating`,
+`host`."
 
 Two runs of the same model file and seed on the local target (each ``execute`` starts its
 own spawned worker process) are compared by ``run_comparison``: the summaries as parsed

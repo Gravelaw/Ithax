@@ -7,7 +7,7 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import type { Model, Project } from "../api/types";
+import type { Model, Project, Settings } from "../api/types";
 import { WAIT_MODEL } from "../canvas/ModelFrame";
 import { SettingsProvider } from "../settings/SettingsContext";
 import { coffeeShop, ModelService, PID } from "../test/fakeModel";
@@ -31,7 +31,10 @@ const PROJECT: Project = {
 const EDITS = `/v1/projects/${PID}/model/edits`;
 const MODEL = `/v1/projects/${PID}/model`;
 
-function renderScreen(model: Model = coffeeShop(), options: { project?: Project | null } = {}) {
+function renderScreen(
+  model: Model = coffeeShop(),
+  options: { project?: Project | null; settings?: Settings } = {},
+) {
   const fake = new FakeService();
   const service = new ModelService(fake, { model, revision: 1 });
   const go = vi.fn();
@@ -39,7 +42,11 @@ function renderScreen(model: Model = coffeeShop(), options: { project?: Project 
   const toolbar = document.createElement("div");
   document.body.append(toolbar);
   render(
-    <SettingsProvider client={client} initial={SETTINGS} root={document.documentElement}>
+    <SettingsProvider
+      client={client}
+      initial={options.settings ?? SETTINGS}
+      root={document.documentElement}
+    >
       <ExperimentScreen
         client={client}
         project={options.project === undefined ? PROJECT : options.project}
@@ -508,7 +515,14 @@ describe("other models and states", () => {
 });
 
 describe("the run count (issue 111)", () => {
-  const SYSTEM = { cores: 8, memory: 16 * 1024 ** 3, graphics: [], tier: "mid", workers: 4 };
+  const SYSTEM = {
+    cores: 8,
+    memory: 16 * 1024 ** 3,
+    graphics: [],
+    tier: "mid",
+    workers: 4,
+    remote_host: null,
+  };
   /** The summary of a run of the screen's experiment: 8 h, no warm-up. */
   const eightHours = (change: Record<string, unknown> = {}) => ({
     summary: { ...lineSummary(), length: 28_800, warmup: 0, ...change },
@@ -542,6 +556,62 @@ describe("the run count (issue 111)", () => {
         "The run length or warm-up has changed since the last run: run once to see how long a run takes now.",
       ),
     ).toBeVisible();
+  });
+
+  it("adds the last run's start once, however many runs are asked for", async () => {
+    // Issue 739: 10 s to start and end, and 30 runs, 4 at once, in 90 s, 8 rounds of 11.25 s: 60 runs take 15 rounds.
+    const { fake, toolbar, user } = renderScreen();
+    const replicating = {
+      started: "2026-11-08T10:00:08Z",
+      ended: "2026-11-08T10:01:38Z",
+      at_once: 4,
+    };
+    fake
+      .answer("GET /v1/system", SYSTEM)
+      .answer(`GET /v1/projects/${PID}/runs`, [aRun({ ...HUNDRED_SECONDS, replicating })])
+      .answer(`GET /v1/runs/${RID}/summary`, eightHours());
+    const runs = await screen.findByRole("region", { name: "Runs" });
+    expect(await within(runs).findByText(/^About 1.67 min/)).toBeVisible();
+    await user.clear(box("Repeat runs"));
+    await user.type(box("Repeat runs"), "60{Enter}");
+    await settled(toolbar);
+    expect(await within(runs).findByText(/^About 2.98 min/)).toBeVisible();
+  });
+
+  it("counts a remote run's rounds on its host, and reads no pace from another", async () => {
+    // Review of pull request 746: 96 runs on 32 cores in 30 s, 3 rounds, were said to take 24.
+    const model = coffeeShop();
+    model.run = { target: "remote", fidelity: "standard" };
+    for (const experiment of model.experiments ?? []) experiment.replications = 96;
+    const times = (day: string) => ({
+      started: `2026-11-${day}T10:00:00Z`,
+      ended: `2026-11-${day}T10:00:32Z`,
+      replicating: {
+        started: `2026-11-${day}T10:00:01Z`,
+        ended: `2026-11-${day}T10:00:31Z`,
+        at_once: 32,
+      },
+    });
+    // The review's noted case: the host stored in Settings since the start is not used yet.
+    const settings = { ...SETTINGS, remote: { destination: "me@stored" } };
+    const show = (remote_host: string) => {
+      const { fake } = renderScreen(model, { settings });
+      fake
+        .answer("GET /v1/system", { ...SYSTEM, remote_host })
+        .answer(`GET /v1/projects/${PID}/runs`, [
+          aRun({ ...times("08"), target: "remote", host: "me@big" }),
+          aRun({ ...times("09"), run_id: "HERE" }),
+        ])
+        .answer(`GET /v1/runs/${RID}/summary`, eightHours({ replications: 96 }));
+    };
+    show("me@big");
+    expect(await screen.findByText("About 32 s, at the pace of the last run.")).toBeVisible();
+    // Issue 749: the host's cores, not this machine's 4 workers.
+    expect(screen.getByText(/ = 96 runs, up to 32 at a time$/)).toBeVisible();
+    cleanup();
+    show("me@other");
+    expect(await screen.findByText("Run once to see how long a run takes here.")).toBeVisible();
+    expect(await screen.findByText(/ = 96 runs$/)).toBeVisible();
   });
 
   it("reads at most the 10 newest finished runs for a plain one", async () => {

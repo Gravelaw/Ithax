@@ -12,11 +12,13 @@ import multiprocessing
 import re
 import threading
 import time
+from concurrent.futures import Future
 from concurrent.futures.process import (
     _ExecutorManagerThread as _ManagerThread,
 )
+from multiprocessing.synchronize import Event as ProcessEvent
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from conftest import ModelMaker, line
@@ -76,7 +78,9 @@ def test_progress_counts_each_finished_replication(
     engine = two_scenarios(make_model, tmp_path, length="30 min")
     reports: list[Progress] = []
     assert run_all(tmp_path, engine, reports.append, threading.Event(), workers) is not None
-    assert [report.fraction for report in reports] == [n / 6 for n in range(1, 7)]
+    # 0 as the first replication starts (spec 1 "Engine contract"; #739).
+    assert [report.fraction for report in reports] == [n / 6 for n in range(7)]
+    assert reports.pop(0).message == "Scenario 1 of 2, replication 0 of 3"
     finished = set()
     for report in reports:
         match = MESSAGE.fullmatch(report.message)
@@ -100,7 +104,7 @@ def test_progress_counts_replications_finished_out_of_order(
     assert outcome is not None
 
     def backwards(
-        workdir: Path, tasks: Any, record: Any, cancel: Any, workers: int, done: Any
+        workdir: Path, tasks: Any, begin: Any, record: Any, cancel: Any, workers: int, done: Any
     ) -> Any:
         for task in reversed(tasks):
             record(task, outcome[task])
@@ -193,6 +197,8 @@ def test_cancel_stops_running_workers_within_a_second(
     cancelled: list[float] = []
 
     def on_progress(progress: Progress) -> None:
+        if progress.fraction == 0:  # the first replication starts: none has ended
+            return
         messages.append(progress.message)
         if not cancelled:
             cancelled.append(time.monotonic())
@@ -257,9 +263,26 @@ def test_replications_are_numbered_from_the_first_replication(
     assert all(shifted[task] == plain[task] for task in shifted)
     assert set(replications_table(shifted_input, shifted)["replication"].to_pylist()) == {2}
     assert sorted(report.message for report in reports) == [
+        "Scenario 1 of 2, replication 0 of 1",
         "Scenario 1 of 2, replication 1 of 1",
         "Scenario 2 of 2, replication 1 of 1",
     ]
+
+
+class NeverReady:
+    """A pool's ``ready`` event whose workers never start."""
+
+    def wait(self, timeout: float) -> bool:
+        return False
+
+
+def test_the_wait_for_a_first_worker_ends_with_the_pool_or_a_cancel() -> None:
+    broken: Future[Any] = Future()
+    broken.set_exception(RuntimeError("no worker could start"))
+    cancelled, ready = threading.Event(), cast(ProcessEvent, NeverReady())
+    assert runner._first_ready(ready, {broken}, cancelled) is False
+    cancelled.set()
+    assert runner._first_ready(ready, {Future()}, cancelled) is False
 
 
 def test_workers_below_one_are_refused(make_model: ModelMaker, tmp_path: Path) -> None:
@@ -273,22 +296,24 @@ def test_a_worker_reads_the_input_once_and_runs_pairs(
 ) -> None:
     """The functions a worker process runs, called here so that they are measured."""
     engine = two_scenarios(make_model, tmp_path, length="30 min")
-    stop = multiprocessing.get_context("spawn").Event()
-    init_worker(str(tmp_path), stop)
+    context = multiprocessing.get_context("spawn")
+    stop, ready = context.Event(), context.Event()
+    init_worker(str(tmp_path), stop, ready)
     try:
+        assert ready.is_set()
         serial = run_all(tmp_path, engine, lambda progress: None, threading.Event(), 1)
         assert serial is not None
         assert run_task(1, 2) == serial[(1, 2)]
         stop.set()
         assert run_task(0, 0) is None
     finally:
-        # This process is not a worker: it lets go of the stop event, and collects the
-        # SimPy graphs that still hold it here, rather than leave the event to a later
+        # This process is not a worker: it lets go of both events, and collects the
+        # SimPy graphs that still hold one here, rather than leave it to a later
         # collection, which on Python 3.12 can run inside the multiprocessing resource
         # tracker and raise ReentrantCallError (#298).
         runner._worker_input.clear()
         runner._worker_stop.clear()
-        del stop
+        del stop, ready
         gc.collect()
 
 

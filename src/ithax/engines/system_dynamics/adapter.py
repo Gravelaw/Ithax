@@ -204,6 +204,8 @@ def _run_scenario(
         found: dict[str, list[float]] = {name: [] for name in columns}
         done = 0
         total = len(engine_input["scenarios"])
+        if index == 0:  # the first scenario starts: what came before is the run's start (#739)
+            on_progress(Progress(0.0, f"Scenario 1 of {total}, 0 of {records} records"))
         while done < records:  # bound: ``done`` rises by at least 1 to ``records``
             if cancel.is_set():
                 return None

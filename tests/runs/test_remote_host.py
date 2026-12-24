@@ -211,7 +211,7 @@ def test_run_receives_the_run_and_passes_the_worker_through(
     folder = tmp_path / "host" / "RUN" / "1"
     assert main(["run", str(folder), "--workers", "1"], stdin=reading) == EXIT_DONE
     lines = [json.loads(line) for line in capfd.readouterr().out.splitlines()]
-    assert [line["fraction"] for line in lines] == [0.5, 1.0]
+    assert [line["fraction"] for line in lines] == [0.0, 0.5, 1.0]
     assert (folder / "engine" / REPLICATIONS_FILE).is_file()
     assert (folder / "manifest.json").is_file()
 
@@ -477,7 +477,7 @@ def test_a_finished_run_exits_cleanly_while_its_input_is_open(tmp_path: Path) ->
     helper.stdout.close()
     helper.stderr.close()
     assert b"Fatal Python error" not in err
-    assert [json.loads(line)["fraction"] for line in out.splitlines()] == [0.5, 1.0]
+    assert [json.loads(line)["fraction"] for line in out.splitlines()] == [0.0, 0.5, 1.0]
 
 
 # --- every way a run is stopped (the review of #453: one stop path, checked as a table) ----

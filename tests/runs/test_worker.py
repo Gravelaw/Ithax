@@ -156,6 +156,7 @@ def test_main_runs_the_installed_adapter_named_in_the_manifest(tmp_path: Path) -
     assert err.getvalue() == ""
     lines = [json.loads(line) for line in out.getvalue().splitlines()]
     assert lines == [
+        {"type": "progress", "fraction": 0.0, "message": "Scenario 1 of 1, replication 0 of 2"},
         {"type": "progress", "fraction": 0.5, "message": "Scenario 1 of 1, replication 1 of 2"},
         {"type": "progress", "fraction": 1.0, "message": "Scenario 1 of 1, replication 2 of 2"},
     ]
@@ -260,7 +261,7 @@ def test_the_module_runs_as_a_subprocess(tmp_path: Path) -> None:
     )
     assert finished.returncode == EXIT_DONE, finished.stderr
     lines = [json.loads(line) for line in finished.stdout.splitlines()]
-    assert [line["fraction"] for line in lines] == [0.5, 1.0]
+    assert [line["fraction"] for line in lines] == [0.0, 0.5, 1.0]
     assert (engine / REPLICATIONS_FILE).is_file()
     # The worker wrote nothing in the run folder outside engine/.
     assert sorted(path.name for path in engine.parent.iterdir()) == before

@@ -13,6 +13,8 @@ export function aRun(change: Partial<Run> = {}): Run {
     project_id: "p1",
     experiment_id: "base",
     engine: { name: "simpy", version: "4.1.2" },
+    target: "local",
+    host: "workshop",
     state: "done",
     fraction: 1,
     message: "",
