@@ -38,7 +38,8 @@ KINDS = (
 )
 DONE_BEFORE_GITHUB = "Done before GitHub milestones: M0 to M20 and M22 (`docs/STATUS.md`)"
 MILESTONE_NUMBER = re.compile(r"^M(\d+)")
-ISSUE_LIMIT = 5000
+PER_PAGE = 100
+MAX_PAGES = 100
 OTHER = "Other milestones"
 
 Issue = dict[str, Any]
@@ -50,19 +51,23 @@ def gh_json(*args: str) -> Any:  # noqa: ANN401 (gh's JSON, checked by the calle
     return json.loads(out)
 
 
+def listed(what: str) -> list[dict[str, Any]]:
+    """Every milestone or issue, page by page through the REST API: a cloud session's ``gh``
+    refuses ``gh issue list``, and ``--paginate`` can stop after the first page there."""
+    found: list[dict[str, Any]] = []
+    for page in range(1, MAX_PAGES + 1):
+        query = f"state=all&per_page={PER_PAGE}&page={page}"
+        items = gh_json("api", f"repos/{REPO}/{what}?{query}")
+        found += items
+        if len(items) < PER_PAGE:
+            return found
+    raise SystemExit(f"more than {len(found)} {what}: raise MAX_PAGES")
+
+
 def fetch() -> tuple[list[dict[str, Any]], list[Issue]]:
-    """All milestones and all issues of the repository."""
-    url = f"repos/{REPO}/milestones?state=all&per_page=100"
-    pages: list[list[dict[str, Any]]] = gh_json("api", "--paginate", "--slurp", url)
-    milestones = [milestone for page in pages for milestone in page]
-    fields = "number,title,state,labels,milestone"
-    limit = str(ISSUE_LIMIT)
-    issues: list[Issue] = gh_json(
-        "issue", "list", "-R", REPO, "--state", "all", "--limit", limit, "--json", fields
-    )
-    if len(issues) >= ISSUE_LIMIT:
-        raise SystemExit(f"{len(issues)} issues reach the limit {ISSUE_LIMIT}: raise ISSUE_LIMIT")
-    return milestones, issues
+    """All milestones and all issues of the repository, without its pull requests, which the
+    API lists among the issues."""
+    return listed("milestones"), [item for item in listed("issues") if "pull_request" not in item]
 
 
 def phase_of(title: str) -> str:
@@ -90,7 +95,7 @@ def kind_of(issue: Issue) -> str:
 
 def issue_line(issue: Issue, indent: str) -> str:
     """One issue as a tree leaf: a check mark when closed."""
-    mark = "x" if issue["state"] == "CLOSED" else " "
+    mark = "x" if issue["state"] == "closed" else " "
     return f"{indent}- [{mark}] #{issue['number']} {issue['title']}"
 
 
@@ -101,8 +106,8 @@ def kind_block(issues: list[Issue], indent: str) -> list[str]:
         by_kind[kind_of(issue)].append(issue)
     lines = []
     for kind in sorted(by_kind):
-        group = sorted(by_kind[kind], key=lambda i: (i["state"] != "OPEN", i["number"]))
-        open_count = sum(i["state"] == "OPEN" for i in group)
+        group = sorted(by_kind[kind], key=lambda i: (i["state"] != "open", i["number"]))
+        open_count = sum(i["state"] == "open" for i in group)
         lines.append(f"{indent}- {kind} ({open_count} open, {len(group) - open_count} closed)")
         lines.extend(issue_line(issue, indent + "  ") for issue in group)
     return lines
@@ -111,7 +116,7 @@ def kind_block(issues: list[Issue], indent: str) -> list[str]:
 def milestone_block(milestone: dict[str, Any], issues: list[Issue]) -> list[str]:
     """One milestone: its state and issue counts (PRs not counted), then its issues by kind."""
     state = "closed" if milestone["state"] == "closed" else "open"
-    open_count = sum(issue["state"] == "OPEN" for issue in issues)
+    open_count = sum(issue["state"] == "open" for issue in issues)
     closed_count = len(issues) - open_count
     head = (
         f"  - **{milestone['title']}** ({state}; {open_count} open, {closed_count} closed issues)"
@@ -126,7 +131,7 @@ def render(milestones: list[dict[str, Any]], issues: list[Issue], today: str) ->
     for issue in issues:
         if issue["milestone"]:
             by_milestone[issue["milestone"]["number"]].append(issue)
-        elif issue["state"] == "OPEN":
+        elif issue["state"] == "open":
             backlog.append(issue)
     by_phase: dict[str, list[str]] = defaultdict(list)
     for milestone in sorted(milestones, key=lambda m: m["number"]):
