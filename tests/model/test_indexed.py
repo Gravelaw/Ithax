@@ -438,6 +438,19 @@ def test_an_empty_set_is_e177() -> None:
     assert {code for code, _ in issues} == {"E177"}
 
 
+@pytest.mark.parametrize("values", [None, 5, "x", [], [1]])
+def test_values_that_are_no_object_over_an_empty_set_are_e177(values: object) -> None:
+    """#742: the hint listed the set's members, and raised for none."""
+    document = transport()
+    document["sets"]["depots"] = []
+    document["tables"]["supply"]["values"] = values
+    found = [issue for issue in issues_of(document) if issue.path == "/tables/supply/values"]
+    assert [issue.code for issue in found] == ["E177"]
+    assert found[0].hint == (
+        "Add at least one member to the set 'depots', then write an object with one key for each."
+    )
+
+
 @pytest.mark.parametrize(
     ("change", "expected"),
     [
