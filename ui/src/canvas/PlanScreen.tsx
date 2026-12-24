@@ -968,7 +968,7 @@ export function PlanScreen({
       const target = event.target;
       if (target instanceof HTMLElement && ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName))
         return;
-      if (document.querySelector('[role="dialog"]') !== null) return;
+      if (document.querySelector(".scrim:not(.leaving)") !== null) return;
       const key = event.key.toLowerCase();
       if (key === "z" && !event.shiftKey) {
         event.preventDefault();

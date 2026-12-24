@@ -8,6 +8,7 @@ import type { ApiClient, ApiResult } from "../api/client";
 import type { Project, SettingsBody } from "../api/types";
 import { CanvasLoader } from "../canvas/CanvasLoader";
 import { ProjectSession, undoSteps } from "../canvas/useSession";
+import { Presence } from "../components/Presence";
 import { ServiceProblem } from "../components/ServiceProblem";
 import { useCurrent } from "../components/useCurrent";
 import { DataScreen } from "../data/DataScreen";
@@ -235,7 +236,9 @@ export function App({ client }: { client: ApiClient }) {
           </ScreenBoundary>
         </ProjectSession>
       </main>
-      {noticeOpen ? <FirstStartNotice onContinue={() => void continueFromNotice()} /> : null}
+      <Presence>
+        {noticeOpen ? <FirstStartNotice onContinue={() => void continueFromNotice()} /> : null}
+      </Presence>
     </div>
   );
 }

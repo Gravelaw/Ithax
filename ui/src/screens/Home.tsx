@@ -18,6 +18,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
 import { canOpen, type Project, type Template } from "../api/types";
 import type { ProjectActions } from "../app/projectActions";
+import { Presence } from "../components/Presence";
 import { ServiceProblem } from "../components/ServiceProblem";
 import { useMounted } from "../components/useMounted";
 import { parseLesson } from "../learn/lesson";
@@ -285,20 +286,24 @@ export function Home({
         </div>
       </section>
 
-      {dialog === "new" ? (
-        <NewProjectDialog
-          projects={actions.run}
-          onCreated={actions.open}
-          onCancel={() => setDialog(null)}
-        />
-      ) : null}
-      {dialog === "open" ? (
-        <OpenProjectDialog
-          projects={actions.run}
-          onOpened={actions.open}
-          onCancel={() => setDialog(null)}
-        />
-      ) : null}
+      <Presence>
+        {dialog === "new" ? (
+          <NewProjectDialog
+            projects={actions.run}
+            onCreated={actions.open}
+            onCancel={() => setDialog(null)}
+          />
+        ) : null}
+      </Presence>
+      <Presence>
+        {dialog === "open" ? (
+          <OpenProjectDialog
+            projects={actions.run}
+            onOpened={actions.open}
+            onCancel={() => setDialog(null)}
+          />
+        ) : null}
+      </Presence>
     </div>
   );
 }

@@ -1,0 +1,77 @@
+/*
+ * What moves, and when: each rule names its row of the choreography table in
+ * docs/research/spec-3-motion-and-transitions.md. The tint and size of a pressed button are
+ * in `states.css`. `motionRules.test.ts` holds these files to the table's rules. Reduced, Off
+ * and the keyboard need no rule here: the tokens are then 0 (`tokens.ts`).
+ */
+
+/* Whatever is leaving is already gone for the pointer. */
+.leaving {
+  pointer-events: none;
+}
+
+/* "Screen change": the new screen fades in; the rail and the top bar stay still. */
+.main > * {
+  transition: opacity var(--duration-base) var(--ease-enter);
+}
+
+@starting-style {
+  .main > * {
+    opacity: 0;
+  }
+}
+
+/* "Dialog opens": the scrim and its card fade, and the card grows. */
+.scrim {
+  transition: opacity var(--duration-base) var(--ease-enter);
+}
+
+.dialog {
+  transition: scale var(--duration-base) var(--ease-enter);
+}
+
+@starting-style {
+  .scrim {
+    opacity: 0;
+  }
+
+  .dialog {
+    scale: var(--scale-in);
+  }
+}
+
+/* "Dialog closes". */
+.scrim.leaving {
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-exit);
+}
+
+/* "Side panel, new selection": the frame is still, its content never blank. */
+.side-panel > * {
+  transition: opacity var(--duration-press) var(--ease-enter);
+}
+
+@starting-style {
+  .side-panel > * {
+    opacity: 0.6;
+  }
+}
+
+/* "Side sheet": over from its edge. Opening shows it from the first frame, so that it can
+   take the focus; closing hides it once it is away. */
+.side-sheet.narrow {
+  transition:
+    translate var(--duration-base) var(--ease-move),
+    opacity var(--duration-base) var(--ease-move);
+}
+
+.side-sheet.narrow.closed {
+  visibility: hidden;
+  opacity: 0;
+  translate: 100% 0;
+  pointer-events: none;
+  transition:
+    translate var(--duration-fast) var(--ease-move),
+    opacity var(--duration-fast) var(--ease-move),
+    visibility var(--duration-fast) var(--ease-move);
+}

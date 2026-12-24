@@ -57,6 +57,7 @@ import type { ComponentType, Edit, Issue, Model, Project, SchemaBody } from "../
 import { useNarrow } from "../app/narrow";
 import type { Route } from "../app/router";
 import { plural } from "../components/counts";
+import { Presence } from "../components/Presence";
 import { LOST_CONTACT, ServiceProblem } from "../components/ServiceProblem";
 import { useMounted } from "../components/useMounted";
 import { useLessonFor } from "../learn/LearnContext";
@@ -951,7 +952,7 @@ function ProcessCanvas({
         return;
       }
       if (!(event.ctrlKey || event.metaKey) || isTyping(event.target)) return;
-      if (document.querySelector('[role="dialog"]') !== null) return;
+      if (document.querySelector(".scrim:not(.leaving)") !== null) return;
       const key = event.key.toLowerCase();
       if (key === "z" && !event.shiftKey) {
         event.preventDefault();
@@ -1297,29 +1298,33 @@ function ProcessCanvas({
                 panel
               )}
             </SideSheet>
-            {deleting !== null ? (
-              <DeleteDialog
-                plan={deleting}
-                onCancel={() => setDeleting(null)}
-                onDelete={confirmDelete}
-              />
-            ) : null}
-            {connectingBlock !== undefined ? (
-              <ConnectDialog
-                block={connectingBlock.id}
-                outputs={portsOf(connectingBlock, own(types, connectingBlock.type)).outputs}
-                inputs={inputEnds}
-                current={(port) =>
-                  connections(model).find((item) => item.from === `${connectingBlock.id}.${port}`)
-                    ?.to
-                }
-                onCancel={() => setConnecting(null)}
-                onConnect={(from, to) => {
-                  setConnecting(null);
-                  connectEnds(from, to);
-                }}
-              />
-            ) : null}
+            <Presence>
+              {deleting !== null ? (
+                <DeleteDialog
+                  plan={deleting}
+                  onCancel={() => setDeleting(null)}
+                  onDelete={confirmDelete}
+                />
+              ) : null}
+            </Presence>
+            <Presence>
+              {connectingBlock !== undefined ? (
+                <ConnectDialog
+                  block={connectingBlock.id}
+                  outputs={portsOf(connectingBlock, own(types, connectingBlock.type)).outputs}
+                  inputs={inputEnds}
+                  current={(port) =>
+                    connections(model).find((item) => item.from === `${connectingBlock.id}.${port}`)
+                      ?.to
+                  }
+                  onCancel={() => setConnecting(null)}
+                  onConnect={(from, to) => {
+                    setConnecting(null);
+                    connectEnds(from, to);
+                  }}
+                />
+              ) : null}
+            </Presence>
           </div>
         </ReviewContext.Provider>
       </RevisionContext.Provider>

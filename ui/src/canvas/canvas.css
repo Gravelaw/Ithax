@@ -6,9 +6,11 @@
  * its specificity.
  */
 
+/* `clip`, not `hidden`: taking the focus into the side sheet while it slides in must not
+   scroll the screen sideways. */
 .main.main-canvas {
   padding: 0;
-  overflow: hidden;
+  overflow: clip;
 }
 
 .canvas-message {
@@ -297,6 +299,10 @@
 }
 
 .notice {
+  background: var(--color-surface-overlay);
+}
+
+.notice {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -393,6 +399,15 @@
 
 .react-flow__node-block {
   border-radius: 999px;
+}
+
+/* The focus ring follows the block's own shape. */
+.react-flow__node-block:has(> .block-work, > .block-other) {
+  border-radius: var(--radius-card);
+}
+
+.react-flow__node-block:has(> .block-resource) {
+  border-radius: 0.25rem 1rem 1rem 0.25rem;
 }
 
 .react-flow__node-block:focus-visible {
@@ -864,10 +879,6 @@
   border-left: 1px solid var(--overlay-border);
   background: var(--color-surface);
   box-shadow: var(--shadow-overlay);
-}
-
-.side-sheet.narrow[hidden] {
-  display: none;
 }
 
 .side-sheet-bar {
