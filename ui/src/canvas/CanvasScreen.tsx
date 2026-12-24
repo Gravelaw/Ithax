@@ -26,17 +26,15 @@ import {
   XIcon,
 } from "@phosphor-icons/react";
 import {
-  applyEdgeChanges,
-  applyNodeChanges,
   Background,
   BackgroundVariant,
   type Edge,
-  type EdgeChange,
+  type EdgeChangeset,
   type Connection as FlowConnection,
   MarkerType,
   MiniMap,
   type Node,
-  type NodeChange,
+  type NodeChangeset,
   Panel,
   ReactFlow,
   ReactFlowProvider,
@@ -115,6 +113,15 @@ import { undoSteps, useSession } from "./useSession";
 
 export const MIN_ZOOM = 0.2;
 export const MAX_ZOOM = 2;
+
+/**
+ * The margin that leaves room for the model `share` larger than it is, as a percentage of the
+ * canvas on each side. React Flow reads a bare number as pixels (issue 704).
+ */
+const margin = (share: number): `${number}%` => `${(50 * share) / (1 + share)}%`;
+const FIT = { padding: margin(0.1) };
+const OPENING_FIT = { maxZoom: 1, padding: margin(0.15) };
+
 export { NOTICE_MS, runBlocked, WAIT } from "./Toolbar";
 
 const nodeTypes = { block: BlockNode, ghost: GhostNode };
@@ -453,7 +460,7 @@ function ZoomControls() {
         className="icon-button"
         aria-label="Fit the model in view"
         title="Fit (Ctrl+0)"
-        onClick={() => void flow.fitView()}
+        onClick={() => void flow.fitView(FIT)}
       >
         <CornersOutIcon aria-hidden="true" size={18} />
       </button>
@@ -578,7 +585,7 @@ function ProcessCanvas({
     components(model).length === 0,
     nodes.length > 0 && nodes.every((node) => node.measured),
     nodes,
-    () => flow.fitView({ maxZoom: 1, padding: 0.15 }),
+    () => flow.fitView(OPENING_FIT),
   );
 
   // Notices go after 8 seconds (or at the next one).
@@ -779,12 +786,12 @@ function ProcessCanvas({
     void session.move(positions, true);
   };
 
-  const onNodesChange = useCallback((changes: NodeChange<CanvasNode>[]) => {
-    setNodes((previous) => applyNodeChanges(changes, previous));
+  const onNodesChange = useCallback((changes: NodeChangeset<CanvasNode>) => {
+    setNodes((previous) => changes.applyTo(previous));
   }, []);
 
-  const onEdgesChange = useCallback((changes: EdgeChange[]) => {
-    setEdges((previous) => applyEdgeChanges(changes, previous));
+  const onEdgesChange = useCallback((changes: EdgeChangeset) => {
+    setEdges((previous) => changes.applyTo(previous));
   }, []);
 
   const onNodeDragStop = useCallback(
@@ -896,7 +903,7 @@ function ProcessCanvas({
       void flow.zoomOut();
     } else if (control && key === "0") {
       event.preventDefault();
-      void flow.fitView();
+      void flow.fitView(FIT);
     } else if (control && key === "1") {
       event.preventDefault();
       void flow.zoomTo(1);
@@ -1250,11 +1257,13 @@ function ProcessCanvas({
                   snapGrid={[8, 8]}
                   deleteKeyCode={null}
                   fitView
-                  fitViewOptions={{ maxZoom: 1 }}
+                  fitViewOptions={{ maxZoom: 1, ...FIT }}
                   onlyRenderVisibleElements
                   nodesDraggable={!locked}
                   nodesConnectable={!locked}
                   elementsSelectable
+                  // A selected line stays under the blocks it passes, as every line does.
+                  elevateEdgesOnSelect={false}
                   connectOnClick
                 >
                   <Background variant={BackgroundVariant.Dots} gap={16} />

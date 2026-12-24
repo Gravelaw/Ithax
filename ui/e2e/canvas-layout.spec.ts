@@ -162,3 +162,64 @@ test("when narrow, F2 and a chosen problem open the closed panel (review of pull
   await row.click();
   await expect(sheet).toBeVisible();
 });
+
+/** What React Flow 13 changed by default or by its cascade layer, held as it was (#704). */
+test("the canvas keeps its margins, line order, cursor and focus marks", async ({
+  page,
+  service,
+}) => {
+  await open(page, service, 100);
+  const flow = page.locator(".canvas-flow");
+  await expect(flow).toHaveAttribute("data-fitted", "true");
+  const till = page.locator('.react-flow__node[data-id="till"]');
+
+  // Fit leaves room for a model a tenth larger: 1/22 of the width on each side.
+  await page.getByRole("button", { name: "Fit the model in view" }).click();
+  const room = await flow.boundingBox();
+  if (room === null) throw new Error("the canvas has no box");
+  const side = Math.floor(room.width / 22);
+  await expect(async () => {
+    const first = await page.locator('.react-flow__node[data-id="arrivals"]').boundingBox();
+    const last = await page.locator('.react-flow__node[data-id="exit"]').boundingBox();
+    if (first === null || last === null) throw new Error("a block has no box");
+    expect(Math.abs(first.x - room.x - side)).toBeLessThan(1.5);
+    expect(Math.abs(room.x + room.width - last.x - last.width - side)).toBeLessThan(1.5);
+  }).toPass();
+
+  // The lines of a selected block stay where they were in the order of drawing.
+  const order = () =>
+    page
+      .locator(".react-flow__edges svg:has(.react-flow__edge)")
+      .evaluateAll((lines) => lines.map((line) => getComputedStyle(line).zIndex));
+  const before = await order();
+  expect(before.length).toBeGreaterThan(0);
+  await till.click();
+  await expect(till).toHaveClass(/\bselected\b/);
+  expect(await order()).toEqual(before);
+
+  // A block focused from the keyboard has the ring; the box round several has only its border.
+  const outline = (selector: string) =>
+    page.locator(selector).evaluate((element) => getComputedStyle(element).outlineStyle);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Tab");
+  await expect(page.locator(".react-flow__node:focus-visible")).toHaveCount(1);
+  expect(await outline(".react-flow__node:focus-visible")).toBe("solid");
+  await page.keyboard.down("Shift");
+  await page.mouse.move(room.x + 5, room.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(room.x + room.width / 2, room.y + room.height - 130, { steps: 5 });
+  await page.mouse.up();
+  await page.keyboard.up("Shift");
+  await expect(page.locator(".react-flow__nodesselection-rect")).toBeFocused();
+  expect(await outline(".react-flow__nodesselection-rect")).toBe("none");
+
+  // While a block type waits to be placed, the pointer over the empty canvas is a cross.
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Queue", exact: true }).click();
+  await expect(page.locator(".canvas-screen")).toHaveClass(/\bplacing\b/);
+  expect(
+    await page
+      .locator(".react-flow__pane")
+      .evaluate((pane) => getComputedStyle(pane, "::before").cursor),
+  ).toBe("crosshair");
+});
