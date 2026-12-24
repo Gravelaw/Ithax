@@ -1,6 +1,6 @@
 # Spec 4: Content, Learning and AI Access
 
-> Version 1.19 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.20 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 This spec covers what makes the tool usable by non-experts: ready-made templates, lessons, findings in plain language, and an MCP server so any assistant can build and run models.
 
@@ -670,9 +670,9 @@ If a finding contradicts this spec, update the spec first.
   Version 1.18.
 - 2026-12-17, the product review's redesigns (`docs/decisions/2026-12-17-ux-redesigns.md`; none built yet, each marked with its milestone): "Learn and Build modes" adds Run it, Before and after, The setting a step is about and What next; "Template package" adds `key_measure`, `inputs` and `next` to `template.json` and a step's `Setting` line; "Build mode" adds the "Your numbers" sheet; "Finding rules" adds `answer` and `busiest`, makes `not_enough_runs` a caveat in plain words and rewords `optimization_result`; the new "Connecting an assistant" describes Help's page (M28); "Acceptance tests" gains three rows, each naming its test file (third review of PR #623).
   Version 1.19.
-
-Unreleased:
-
 - 2026-12-24, what `get_run_status` returns (#739, M23h; review of PR #746; `docs/decisions/2026-12-24-a-run-s-start-is-timed-apart.md`): "MCP tools" adds `target` and `replicating` to its row, and says that the run's `host` is left out, so that an assistant is not shown this machine's host name or the SSH destination.
+  Version 1.20.
 - 2026-12-24, stale sentences (#577, M23h; the plan review of 2026-12-17, "Spec fixes"; no behaviour changes): the warning says "partly tested"; data import through the assistant is M28's (#119); tool changes a trial caused go in a decision record.
+  Version 1.20.
 - 2026-12-24, the servers of warnings that are not listed (#702, M23h; review of PR #723; `docs/decisions/2026-12-24-the-size-of-a-models-issues.md`): "Finding rules" says where `unstable` takes its servers from when W205 stands for some of a run's warnings; those servers had no finding.
+  Version 1.20.

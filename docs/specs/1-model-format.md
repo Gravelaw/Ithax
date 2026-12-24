@@ -1,6 +1,6 @@
 # Spec 1: Model Format and Engine Contract
 
-> Version 1.49 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.50 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 A model is one JSON file that passes a published schema.
 Every engine is a plugin that implements the same five functions.
@@ -827,7 +827,7 @@ How the `remote` target runs a run (M22, #433; `docs/decisions/2026-12-06-remote
 Units are a column, not Parquet metadata; `summary.json` repeats them per metric.
 `GET .../tables/{name}` accepts only these names.
 
-A run folder may be outside input (planned for M23h; `docs/decisions/2026-12-17-input-bounds-and-decode-worker.md`): one that came with a project folder from someone else, or back from a remote host.
+A run folder may be outside input (M23h; `docs/decisions/2026-12-17-input-bounds-and-decode-worker.md`): one that came with a project folder from someone else, or back from a remote host.
 So no reader takes a table's size on trust.
 Whatever reads a Parquet file of a run folder (a table of `tables/`, a snapshot of `data/`, an adapter's files under `engine/`) reads its footer first, checks the columns and their types against the layout above, and refuses a file whose row count or uncompressed size is over the reader's limit before decoding a row; it runs outside the service process (spec 3 "Service rules").
 A table that is refused this way does not change the run's state: the run stays `done` with its `summary.json`, and the table cannot be read (spec 3: 404 with E185).
@@ -863,7 +863,7 @@ If a finding contradicts this spec, update the spec first.
 | Every distribution passes the sampling test | M2 | agent | `tests/model/test_distributions.py` |
 | A dummy adapter passes through all five methods on the local target | M3 | agent | `tests/runs/test_dummy_adapter.py` |
 | The same on remote and cluster, markers `remote` and `cluster`, against a local sshd and a local Slurm test queue or stub scheduler | Phase 2 (remote), Phase 4 (cluster) | agent | remote: `tests/runs/test_remote_sshd.py` (M22, #433; CI job `remote`) |
-| A run folder whose `tables/` holds a Parquet file over the read limits, or one that makes its decoder abort, leaves the service answering: the table is refused, the run stays `done`, and `collect` on such an `engine/` file fails only its run | M23h | agent | |
+| A run folder whose `tables/` holds a Parquet file over the read limits, or one that makes its decoder abort, leaves the service answering: the table is refused, the run stays `done`, and `collect` on such an `engine/` file fails only its run | M23h | agent | `tests/service/test_hostile_files.py::test_a_hostile_run_table_is_one_404_with_e185`; `tests/service/test_run_table_child.py::test_a_table_past_the_row_limit_is_refused_from_its_footer`, `::test_a_table_past_the_stated_size_is_refused_from_its_footer`; `tests/runs/test_local_target.py::test_a_collect_that_aborts_fails_only_its_run` |
 | A repeated run is identical as defined above | M3 | agent | `tests/runs/test_repeat.py` |
 | Two separately started worker processes produce `replications` tables equal row for row for the same model and seed | M3 | agent | `tests/runs/test_cross_process.py` |
 | A test-only migration rewrites a 0.1 file to a test version and back; the first real format change replaces it with the real migration and a 0.1 fixture that must still open | M1 | agent | `tests/model/test_migration.py`; the 0.2 minor (AKS-123, M10), which needs no migration: the 0.1 examples and benchmarks still open under the 0.2 reader, and a 0.1 file holding a 0.2 key is E100 (`tests/model/test_migration.py`, `tests/model/test_indexed.py`) |
@@ -1130,21 +1130,33 @@ If a finding contradicts this spec, update the spec first.
   Version 1.49.
 - 2026-12-17, a search's plan (#111, M21; review of PR #635): "Run targets" says a search's progress is weighed against `planned_replications`, the plan the Experiment screen shows (`docs/decisions/2026-12-17-the-run-count-is-the-plan.md`).
   Version 1.49.
-
-Unreleased:
-
 - 2026-12-24, thousands separators in counts (#748, M23h): "Validation issues" says that a count in a text people read has them; some messages said "1048576 records".
+  Version 1.50.
 - 2026-12-24, a decided limit (#578, M23h; `docs/decisions/2026-12-24-the-size-of-a-models-issues.md`): "Validation" no longer calls the limit on the text of a model's issues proposed.
+  Version 1.50.
 - 2026-12-24, the time of a run's replications (#739, M23h; `docs/decisions/2026-12-24-a-run-s-start-is-timed-apart.md`): "Engine contract" says that an adapter reports 0 when the first replication starts and 1 when the last ends; `manifest.json` gains the optional `replicating`, and "Identical runs" lets it differ.
+  Version 1.50.
 - 2026-12-24, stale sentences (#577, M23h; the plan review of 2026-12-17, "Spec fixes"; no behaviour changes): "Validation" says the model layer holds a type catalogue for each domain; the engine licence rule names decision records; "Detailed specification" says the owner accepted the two fresh example files; "Metric names" no longer defers item attributes and priority (built at M19), nor do E190 and W203 the `feasible` status (M20) and `per_unit` (M19).
+  Version 1.50.
 - 2026-12-24, a run that the service cannot start a thread for (#729, M23h; `docs/decisions/2026-12-24-a-run-without-a-thread-fails.md`): "How the `local` target runs a run" says that it fails with E190 from `queued`, a move only E191 made; it stayed `queued` and kept its place in the run queue.
+  Version 1.50.
 - 2026-12-23, an engine's files are read outside the service process (#565, M23h; `docs/decisions/2026-12-17-input-bounds-and-decode-worker.md`, item 2): for a `local` run that is not a search, "Division of labour" and "How the `local` target runs a run" run `translate`, `run` and `collect` in the run's one worker, under its limits and in its process group, with the summary and the tables; the service pickles to the worker only, and reads its answers as checked JSON; the service never waits on the pipe itself, so the limits and a cancel hold whatever a child does with it; the worker's results wait in `.results` until the service moves them into place, `tables/` before `summary.json` before the final manifest.
   A search and a run on the `remote` target have one driver process each, for every step but `run`; the driver's memory (E192) and its end (E190) are watched while a `run` goes on too, and "How the `remote` target runs a run" says that the memory limit holds for the driver and not on the host.
+  Version 1.50.
 - 2026-12-23, a service start does not load the engines (#658, M23h; `docs/decisions/2026-12-23-an-engine-is-imported-by-its-run.md`): "Engine contract" says that a product adapter imports its engine where it runs, so an installed engine that does not import is found by its run (E190) and by the installation check, where discovery left it out.
+  Version 1.50.
 - 2026-12-23, what ends the watching of a run's processes (second review of #686; `docs/decisions/2026-12-23-a-log-line-never-decides-a-run.md`): "How the `remote` target runs a run" says that an error on this side kills and reaps the `ssh` child too; "Files" says that a line `log.txt` cannot take is dropped and counted, and does not end the run.
+  Version 1.50.
 - 2026-12-23, a process that cannot be read (third review of #686): "Watching and stopping the worker" says that it is looked for again, not taken as ended; "Files" names a chain's and a restart's lines; "Cancel" and "Failures" say when a cancel is too late to hide a failure.
+  Version 1.50.
 - 2026-12-23, the issues of a key written twice (#570, M23h; review of PR #688; `docs/decisions/2026-12-23-repeated-json-keys.md`): "Validation" names the first 100, within 65,536 characters, and counts the rest; each was named, so a file of 237 KB with one long key gave an answer of 381 MiB.
+  Version 1.50.
 - 2026-12-24, the size of a model's issues (#702, M23h; `docs/decisions/2026-12-24-the-size-of-a-models-issues.md`): "Validation" bounds the text of all of them together at 1,048,576 characters, in place of the 65,536 for keys written twice, and says which are listed, what the last one says and how a long name is shown; "Validation issues" adds E199 and W205.
   Every issue was listed, so a file of 109 KB with one long name gave an answer of 196 MB.
+  Version 1.50.
 - 2026-12-24, what a remote host sends is bounded (#561, M23h; `docs/decisions/2026-12-24-no-decoder-in-the-service.md`): "Run targets" gives the limits on an archive's headers, and "How the `remote` target runs a run" those on the results brought back (4 GiB, on disk), a line and the answer to `check`; a member's stated size must be its own in the archive and its path at most 32 names, a cancel and the time limit hold while the results are unpacked, and a start removes what an ended service left of them and goes on when it cannot (reviews of PR #721).
+  Version 1.50.
 - 2026-12-24, what a stopped remote run leaves on its host (#666, M23h; `docs/decisions/2026-12-24-a-remote-run-s-folder-is-written-down.md`): "Run targets" says that `remote_host run` removes the folder of a run that did not finish, that its status 2 means nothing of the run is there, and that `remove` gives status 1 when something stays; "How the `remote` target runs a run" gains "What a run leaves on the host", and E172 also when a thread that reads `ssh` cannot start (#698, #725).
+  Version 1.50.
+- 2026-12-24, M23h closed (#748): "Run folder and results" no longer calls a run folder as outside input planned, since its bounds are built; the acceptance row on a run folder's Parquet files names its tests.
+  Version 1.50.
