@@ -94,12 +94,12 @@ def _linear(
     terms: Sequence[Term],
     bound: Mapping[str, str],
     constraint: int | None,
+    over: Mapping[str, tuple[str, ...]],
 ) -> Mapping[str, int | float]:
     """``linear`` plus every term, with the sets of ``bound`` fixed to its members.
     ``CoefficientTooLarge`` when a sum cannot be computed (``constraint`` names where)."""
     coefficients: dict[str, int | float] = dict(linear)
     last: dict[str, int] = {}
-    over = {variable.id: variable.over for variable in reversed(program.variables)}
     for position, term in enumerate(terms):
         sets = term.index if term.index is not None else over[term.variable]
         free = [name for name in sets if name not in bound]
@@ -126,6 +126,9 @@ def _linear(
 
 def expand(program: IndexedProgram) -> LinearProgram:
     """The flat program ``program`` declares (spec 2 "Indexed problems")."""
+    # Each variable's sets by its id (the first of a repeated id), made once: made for each
+    # constraint, it took a time that grew with their product (#566).
+    over = {variable.id: variable.over for variable in reversed(program.variables)}
     variables = tuple(
         Variable(
             id=expanded_name(variable.id, list(combination.values())),
@@ -138,13 +141,15 @@ def expand(program: IndexedProgram) -> LinearProgram:
     )
     objective = LinearObjective(
         sense=program.objective.sense,
-        linear=_linear(program, program.objective.linear, program.objective.terms, {}, None),
+        linear=_linear(program, program.objective.linear, program.objective.terms, {}, None, over),
         expression=program.objective.expression,
     )
     constraints = tuple(
         LinearConstraint(
             id=expanded_name(constraint.id, list(combination.values())),
-            linear=_linear(program, constraint.linear, constraint.terms, combination, position),
+            linear=_linear(
+                program, constraint.linear, constraint.terms, combination, position, over
+            ),
             op=constraint.op,
             rhs=_coefficient(program, constraint.rhs, combination),
             expression=constraint.expression,

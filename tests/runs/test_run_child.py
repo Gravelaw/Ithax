@@ -16,6 +16,7 @@ from ithax.model.loading import load_text
 from ithax.runs.run_child import (
     HELD_RESULTS,
     RunTask,
+    _run,
     _run_task,
     discard_results,
     place_results,
@@ -88,7 +89,7 @@ def test_a_worker_whose_run_was_stopped_leaves_no_results(tmp_path: Path, looks:
     """Review of #680, P2-2: a service killed during ``collect`` (the token then reads as
     set), before the results are written and after."""
     ours, theirs = multiprocessing.Pipe()
-    _run_task(task_in(tmp_path), _Token(looks), theirs)
+    _run_task(_run, task_in(tmp_path), _Token(looks), theirs)
     assert ours.poll(5)
     assert not (tmp_path / HELD_RESULTS).exists()
 
@@ -101,5 +102,5 @@ def test_a_worker_that_cannot_report_leaves_no_results(tmp_path: Path) -> None:
     ours, theirs = multiprocessing.Pipe()
     ours.close()
     with pytest.raises(OSError):
-        _run_task(replace(task_in(tmp_path), adapter_class=Quiet), _Token(100), theirs)
+        _run_task(_run, replace(task_in(tmp_path), adapter_class=Quiet), _Token(100), theirs)
     assert not (tmp_path / HELD_RESULTS).exists()

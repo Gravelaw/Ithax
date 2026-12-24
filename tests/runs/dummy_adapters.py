@@ -454,6 +454,50 @@ class SearchAdapter(DummyAdapter):
         return Results(tables=tables, warnings=[])
 
 
+class SearchTranslateWaitingAdapter(TranslateWaitingAdapter, SearchAdapter):
+    """Records each candidate's processes as ``PidAdapter`` and waits in its ``translate``."""
+
+
+class SearchCollectWaitingAdapter(CollectWaitingAdapter, SearchAdapter):
+    """The same, waiting in ``collect``."""
+
+
+class SearchPidAdapter(PidAdapter, SearchAdapter):
+    """Records the processes each candidate's ``translate`` and ``collect`` run in."""
+
+
+class _NoTables(dict[str, pa.Table]):
+    def get(self, *_: object) -> pa.Table:
+        raise RuntimeError("search detail 77")
+
+
+class SearchBreakingAdapter(SearchAdapter):
+    """``collect`` returns tables that raise when the search itself reads them."""
+
+    def collect(self, workdir: Path) -> Results:
+        return Results(tables=_NoTables(), warnings=[])
+
+
+class SearchCollectAbortingAdapter(SearchAdapter):
+    """``collect`` ends its process at the second candidate, as a decoder's abort does."""
+
+    def collect(self, workdir: Path) -> Results:
+        if workdir.name == "search-001":
+            os.abort()
+        return super().collect(workdir)
+
+
+class SearchCollectStubbornAdapter(SearchPidAdapter):
+    """``collect`` ignores cancel and SIGTERM and, 30 s later, writes in its workdir."""
+
+    def collect(self, workdir: Path) -> Results:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        self.began("collect", workdir)
+        time.sleep(30)  # sleep: simulated work that hangs until stopped
+        (workdir / "late").touch()
+        return super().collect(workdir)
+
+
 class SearchFailingAdapter(SearchAdapter):
     """``run`` raises at the third evaluation of a search (its folder ``search-002``)."""
 
@@ -569,3 +613,24 @@ class SearchTermIgnoringAdapter(SearchAdapter):
             time.sleep(30)  # sleep: simulated work that hangs until stopped
             return
         super().run(workdir, on_progress, cancel, workers)
+
+
+#: What ``SearchGrowingAdapter``'s driver takes and keeps.
+GROWN_BYTES = 500 * 2**20
+
+
+class SearchGrowingAdapter(SearchTermIgnoringAdapter):
+    """Its driver takes ``GROWN_BYTES`` and keeps them once ``search-001``, which reports
+    nothing, runs: in a thread, since the driver itself waits for the candidate."""
+
+    def translate(self, model: Model, experiment_id: str | None, workdir: Path) -> None:
+        super().translate(model, experiment_id, workdir)
+        if workdir.name == "search-001":
+            threading.Thread(target=self.grow, args=(workdir,), daemon=True).start()
+
+    def grow(self, workdir: Path) -> None:
+        deadline = time.monotonic() + 60
+        while not (workdir / TERM_IGNORED).exists():
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+        self.kept = b"x" * GROWN_BYTES

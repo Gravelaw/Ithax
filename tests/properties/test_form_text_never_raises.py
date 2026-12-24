@@ -22,6 +22,7 @@ from ithax.service.config import ServiceConfig
 from ithax.service.errors import ServiceError
 from ithax.service.form_text import form_text
 from ithax.service.hardware import Hardware
+from properties.last_input import keep
 from properties.profiles import examples
 
 TOKEN = "form-token"
@@ -78,6 +79,7 @@ def _any_upload(client: TestClient, pid: str) -> None:
     @settings(max_examples=examples(50, at_most=200), deadline=None)
     @given(NAMES, TEXT_PARTS, st.lists(CHARACTERS, max_size=8).map("".join))
     def upload(name: str, texts: dict[str, str], extra: str) -> None:
+        keep((name, texts, extra))
         parts = [
             b'Content-Disposition: form-data; name="file"; filename="'
             + _utf7(name.replace('"', "").replace("\\", ""))

@@ -16,7 +16,9 @@ from typing import Any
 from ithax.model.loading import load_document
 
 ROOT = Path(__file__).resolve().parents[2]
-COFFEE = json.loads((ROOT / "examples" / "coffee_shop.json").read_text(encoding="utf-8"))
+COFFEE: dict[str, Any] = json.loads(
+    (ROOT / "examples" / "coffee_shop.json").read_text(encoding="utf-8")
+)
 
 
 def coffee() -> dict[str, Any]:

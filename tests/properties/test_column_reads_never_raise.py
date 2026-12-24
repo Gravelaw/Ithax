@@ -24,6 +24,7 @@ from ithax.runs.snapshots import read_columns
 from ithax.service.app import create_app
 from ithax.service.config import ServiceConfig
 from ithax.service.hardware import Hardware
+from properties.last_input import keep
 from properties.profiles import examples
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -82,6 +83,7 @@ def _any_column(client: TestClient, pid: str) -> None:
     @settings(max_examples=examples(15, at_most=60), deadline=None)
     @given(small_csvs())
     def columns(raw: bytes) -> None:
+        keep(raw)
         upload = client.post(f"/v1/projects/{pid}/data", files={"file": ("f.csv", raw, "text/csv")})
         assert upload.status_code == 200, upload.text
         names = [column["name"] for column in upload.json()["columns"]]

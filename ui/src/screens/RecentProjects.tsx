@@ -21,6 +21,7 @@ export const REMOVED_KEEPS_FILES =
 function lastUsed(project: Project): string {
   const opened = project.opened ?? "";
   const edited = project.edited ?? "";
+  // biome-ignore lint/complexity/useMathMinMax: these are ISO date strings; Math.max gives NaN.
   return opened > edited ? opened : edited;
 }
 
