@@ -175,7 +175,8 @@ def _unreachable(why: str, *, requested: bool = False) -> Issue:
         path="/target" if requested else "/run/target",
         message=f"The remote host cannot run this model: {why}.",
         hint="Check that 'ssh' to the 'destination' of 'remote' in the settings works without "
-        "a prompt, and that the host has this version of Ithax and of the engine installed.",
+        "a prompt, and that the host has this version of Ithax and of the engine installed. "
+        "After a change to 'remote', restart the engine service, which reads it when it starts.",
     )
 
 

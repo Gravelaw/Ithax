@@ -147,6 +147,7 @@ def refusal(target: LocalTarget, document: bytes, *, requested: str | None = Non
         target.create(document, "base", target=requested)
     [issue] = caught.value.issues
     assert issue.code == "E172"
+    assert "restart the engine service" in issue.hint  # it reads the host when it starts
     assert issue.path == ("/run/target" if requested is None else "/target")
     assert list((target.runs_root).glob("*")) == []
     return issue.message
