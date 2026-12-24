@@ -64,7 +64,7 @@ from __future__ import annotations
 
 from ithax.model.catalogue import STEPPED_DOMAINS
 from ithax.model.data import EMPTY_DATA_INDEX, DataIndex
-from ithax.model.issues import Issue
+from ithax.model.issues import Issue, issue_limit
 from ithax.model.model import Model
 from ithax.model.validation._common import (
     IDENTIFIER_PATTERN,
@@ -165,11 +165,13 @@ def value_issues(model: Model) -> list[Issue]:
     ]
 
 
-def meaning_pass(model: Model, data: DataIndex = EMPTY_DATA_INDEX) -> list[Issue]:
+def meaning_pass(model: Model, data: DataIndex | None = EMPTY_DATA_INDEX) -> list[Issue]:
     """The meaning pass: part A (identifiers, settings that name things, connections),
     then part B (parameters, references, ranges, distributions, data, experiments,
     metrics), then the warnings (W200 to W204, W500, W501). ``data`` is the project's data index
-    (default: nothing imported).
+    (default: nothing imported); ``None`` leaves the data references unchecked, for a model
+    whose data was read before. A caller never takes issues out by their code instead: past
+    ``issue_limit`` one issue stands for several codes.
 
     E102 is not here: the loader checks it before building (``engine_issues``).
 
@@ -178,9 +180,12 @@ def meaning_pass(model: Model, data: DataIndex = EMPTY_DATA_INDEX) -> list[Issue
     other row says why it does not apply.
     """
     stepped = model.domain in STEPPED_DOMAINS
-    return [
-        issue
-        for row in PASSES
-        if not stepped or row.stepped == APPLIED
-        for issue in row.check(model, data)
-    ]
+    with issue_limit() as listed:
+        return list(
+            listed(
+                issue
+                for row in PASSES
+                if (not stepped or row.stepped == APPLIED) and not (data is None and row.reads_data)
+                for issue in row.check(model, EMPTY_DATA_INDEX if data is None else data)
+            )
+        )

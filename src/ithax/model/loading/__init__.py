@@ -35,20 +35,21 @@ registry is imported when first needed, not at module level, because ``ithax.eng
 imports the model layer; ``ithax.model`` therefore imports without ``ithax.engines``.
 
 A file with any error issue gives no model. Building lists its issues in document order;
-the meaning pass's follow, grouped by rule.
+the meaning pass's follow, grouped by rule. One limit bounds the text of all of them together
+(``ithax.model.issues.issue_limit``): the first are listed, and the last issue counts the rest.
 """
 
 from __future__ import annotations
 
 import json
 import secrets
-from collections.abc import Sequence
-from dataclasses import replace
+from collections.abc import Callable, Sequence
+from functools import wraps
 from pathlib import Path
-from typing import Any
+from typing import Any, ParamSpec
 
 from ithax.model.data import EMPTY_DATA_INDEX, DataIndex
-from ithax.model.issues import Issue
+from ithax.model.issues import Issue, issue_limit
 from ithax.model.loading._common import (
     _DEFAULT_FIDELITY,
     _DEFAULT_TARGET,
@@ -117,6 +118,22 @@ def load_model(
     return result.model
 
 
+_Arguments = ParamSpec("_Arguments")
+
+
+def _one_list(load: Callable[_Arguments, LoadResult]) -> Callable[_Arguments, LoadResult]:
+    """``load`` with the issues of all its passes together bounded by ``issue_limit`` (#702)."""
+
+    @wraps(load)
+    def limited(*args: _Arguments.args, **kwargs: _Arguments.kwargs) -> LoadResult:
+        with issue_limit() as listed:
+            result = load(*args, **kwargs)
+            return LoadResult(result.model, listed(result.issues))
+
+    return limited
+
+
+@_one_list
 def load_text(
     text: str | bytes,
     *,
@@ -155,6 +172,7 @@ def load_text(
     return load_document(document, seed_source=seed_source, data=data, engines=engines)
 
 
+@_one_list
 def load_document(
     document: object,
     *,
@@ -210,6 +228,7 @@ def _chain(
     )
 
 
+@_one_list
 def build_document(
     document: object,
     *,
@@ -235,7 +254,7 @@ def _in_the_file(partial: _Partial) -> tuple[Issue, ...]:
         kept = partial.kept.get(parts[1]) if len(parts) >= 3 else None
         if kept is not None and parts[2].isdigit():
             parts[2] = str(kept[int(parts[2])])
-            issue = replace(issue, path="/".join(parts))
+            issue = issue.moved("/".join(parts))
         found.append(issue)
     return tuple(found)
 

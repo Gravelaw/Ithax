@@ -18,7 +18,7 @@ from ithax.model.catalogue import (
     SettingKind,
     SettingSpec,
 )
-from ithax.model.issues import Issue, pointer
+from ithax.model.issues import Issue, quoted
 from ithax.model.model import (
     Component,
     Distribution,
@@ -273,8 +273,7 @@ def _text(end: Endpoint) -> str:
     return f"{end.component}.{end.port}"
 
 
-def _quote(text: str) -> str:
-    return f"'{text}'"
+_quote = quoted
 
 
 def _sentence(text: str) -> str:
@@ -370,7 +369,7 @@ def _issue(
     hint: str,
     component: str | None = None,
 ) -> Issue:
-    return Issue(code, component, pointer(*at), message, hint)
+    return Issue.at(code, at, message, hint, component)
 
 
 @dataclass(frozen=True)

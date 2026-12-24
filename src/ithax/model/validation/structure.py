@@ -411,13 +411,14 @@ def _keyed_issues(index: int, component: Component, setting: str, keyed_by: str)
         return []
     keys = list(values)
     names = [entry for entry in dict.fromkeys(entries) if isinstance(entry, str)]
+    known = _words(names) if names else ""  # once: it can be as long as the file
     at = ("components", index, "params", setting)
     issues = [
         _issue(
             "E121",
             (*at, key),
             f"The '{setting}' of {_quote(component.id)} has a key {_quote(key)}, which is "
-            f"not one of its '{keyed_by}' ({_words(names)})."
+            f"not one of its '{keyed_by}' ({known})."
             if names
             else f"The '{setting}' of {_quote(component.id)} has a key {_quote(key)}, but "
             f"its '{keyed_by}' is empty.",

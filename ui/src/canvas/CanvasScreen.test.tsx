@@ -1190,6 +1190,11 @@ describe("why Run waits", () => {
       reason: "2 errors. Fix them to run.",
       pointer: "errors",
     });
+    // One issue stands for those a long list leaves out (#702).
+    expect(runBlocked({ ...base, issues: [{ ...error, code: "E199", path: "" }] })).toEqual({
+      reason: "At least 1 error. Fix them to run.",
+      pointer: "errors",
+    });
     expect(runBlocked({ ...base, issues: [error], checking: true })).toEqual({
       reason: "Checking…",
       pointer: "busy",
