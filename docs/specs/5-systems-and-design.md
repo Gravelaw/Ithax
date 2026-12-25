@@ -349,7 +349,6 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 Unreleased:
 
 - 2026-12-25, `life_data` and `fault_tree` (#780): "Reliability and maintenance" states their inputs and answers, and that both run in a child process; "Service and MCP" states its limits.
-- 2026-12-25, `block_diagram` and `redundant_mttf` (#780): "Reliability and maintenance" states their inputs and adds the mean life of redundant units.
 - 2026-12-25, `block_diagram` and `redundant_mttf` (#780): "Reliability and maintenance" states their inputs.
 - 2026-12-25, the learning curve is built (#781, M24): "People in models" (a) names the setting, a server's `learning_rate`, and spec 2's rule; the 80% benchmark is `benchmarks/learning_curve` and the unit times of `tests/engines/process/test_learning_curve.py`.
 - 2026-12-25, absenteeism is built (#782, M24): "People in models" (a) names the setting, a pool's `absenteeism`, and spec 2's rule; its benchmark is `benchmarks/absenteeism`.
