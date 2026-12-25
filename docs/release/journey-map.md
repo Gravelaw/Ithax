@@ -10,7 +10,7 @@ existing features are in `docs/release/phase-2-walkthrough.md`; personas are in
 milestone that must close first. **Priority:** A is a gate for a release, B is walked in every tester
 round, C when its area changes. Journeys 18 to 47 came from the expert council of 2026-12-25
 (`journeys.md` in `docs/research/council-2026-12-25/`), 51 and 52 from its `formulation.md`, and 48 to 50 from
-the owner's request on metals; seven are drawn in full in `docs/design/journeys.md`.
+the owner's request on metals, and 53 to 61 from its second round; seven are drawn in full in `docs/design/journeys.md`.
 
 | # | Persona | Journey | Stage | Done when | Priority |
 |---|---|---|---|---|---|
@@ -52,7 +52,7 @@ the owner's request on metals; seven are drawn in full in `docs/design/journeys.
 | 22 | Maintenance engineer | Failure records to a replacement age | M24 | Fitted life and cost per hour, with a published check | B |
 | 35 | Scheduler | One week of a small shop, from a CSV to a Gantt chart | M31 | Late jobs listed; one job moved and re-solved | A for M31 |
 | 36 | Process engineer | Tank heating or pump system over time | M25 | Matches the known answer; missing engine explained | C |
-| 37 | Rolling-mill engineer | Force and torque for one cold pass | P3-1 | Published worked example reproduced | B |
+| 37 | Rolling-mill engineer | Force and torque for one cold pass | M37 | Published worked example reproduced | B |
 | | **Blending: metals, paint, chemicals** | | | | |
 | 48 | Blend planner, copper smelter | Choose which mines' concentrate to blend this week, within the smelter's own limits | M26b; the pack M26c | Element and ratio limits of the company are entered once; the plan names the limit that costs the most; the paper's small case agrees with its published result | A for M26c |
 | 49 | Steel melt planner | A charge from scrap and alloys, then the same with a cheaper scrap of uncertain copper | charge today; uncertainty after M26 | The charge keeps the copper limit with a stated margin | B |
@@ -60,7 +60,7 @@ the owner's request on metals; seven are drawn in full in `docs/design/journeys.
 | 51 | Paint formulator | Cut the cost of a white emulsion without losing hiding or breaking the volatile limit | in a file today; in the app M26a, sheet M26b | The recipe adds up to 100%; every property stands beside its limit; the app says whether the plan is proven | A for M26b |
 | 52 | Coatings chemist | From 65 test panels: which recipe next? | M26 | Rows that do not fit are named; each property says how far to trust it; three trials are suggested with a reason | A for M26 |
 | | **Mechanical, FEA, CFD** | | | | |
-| 38 | Design engineer | STEP bracket to peak stress | P3-3, viewer P3-4 | Known plate-with-a-hole answer; mesh check shown; under 30 min | A for Phase 3 |
+| 38 | Design engineer | STEP bracket to peak stress | M46 | Known plate-with-a-hole answer; mesh check shown; under 30 min | A for Phase 3 |
 | 39 | Engineer | Pressure drop in a duct (CFD) | annex B, unordered backlog | Within the stated error; "is the mesh good enough?" is answered | B |
 | 40 | Robotics student | Pendulum or linkage | M25a | Period matches theory; motion is played | C |
 | | **Researchers and scripters** | | | | |
@@ -74,9 +74,19 @@ the owner's request on metals; seven are drawn in full in `docs/design/journeys.
 | | **Administrators and IT** | | | | |
 | 44 | IT administrator | Install for 30 lab machines, offline, locked down | Linux today; Windows #848 | Silent install; no network traffic; licences listed; clean removal | B |
 | 45 | Any | Upgrade and keep old projects | today | Last version's projects open with the same answers | A |
+| | **Domains added on 2026-12-25** | | | | |
+| 53 | Quality engineer | "Did the new setting change the result, and is the process in control?" | M36 | The answer says yes, no or not enough data, and what it does not show | B |
+| 54 | Site manager | "When does the project finish with two crews?" | M39 | A finish date, and the tasks that decide it | B |
+| 55 | Ward manager | Next week's roster from a list of people and rules | M39 | Every shift filled, or the rule to give up is named | B |
+| 56 | Shop owner | "Which orders will be late?" from last year's table | M40 | The error on orders it had not seen is shown beside the answer | B |
+| 57 | Water engineer | "Does the furthest tap get enough pressure?" | M41 | The lowest pressure and where it is | C |
+| 58 | Site owner | "How much solar and battery makes sense here?" | M43 | Sizes and yearly cost, with the no-battery case beside it | B |
+| 59 | Any | Install an add-on on a computer with no network | M51 | One carried file; the model that needed it then runs | A |
+| 60 | Production manager | "Is a fourth till worth it?", in money | M24a | Cost for 3 to 6 tills, and whether the best two can be told apart | A |
+| 61 | Maintenance planner | One mechanic for three machines; the line stops with a station | M24a | Time lost to repair, to waiting for the mechanic and to the stop, apart | B |
 | | **Contributors and everyone** | | | | |
 | 46 | Contributor | Clone, change one thing, open a pull request | today; terms open (#131) | Checks pass within an hour from the README alone | B |
-| 47 | Engine developer | Add a domain with one block as a package | after M25 | No core edit; validates, runs, shows results | C |
+| 47 | Engine developer | Add a domain with one block as a package | M35 | No core edit; validates, runs, shows results | C |
 | 10 | Any | Unscripted: pick a real problem from the persona notes and solve it | today | The tester reaches an answer, or files where they got stuck | A |
 
 **The beta's set** (#828): 1, 2, 3, 8, 10, 12, 18 to 21 and 45, each walked once with the pointer and once

@@ -7,6 +7,8 @@ it, and every finding has an ID (`SIM-1`, `OPT-3`) that the GitHub issues name.
 
 The seats were AI agents. No outside person has tested Ithax yet, which is itself a finding (PRO-1).
 
+> **Second round, the same day.** The owner asked for full coverage of all domains. [The second round](coverage/README.md) plans it, and corrects this page on scope and packages where they differ.
+
 ## Verdict
 
 **The foundations are good: the layering, the security limits, the statistics and the honest wording.
@@ -87,7 +89,7 @@ packages can stay for now, Pyomo until M26a.
 |---|---|---|
 | Drop, in M26a | Pyomo | 54 MB for one file's use; HiGHS can be called directly (#852) |
 | Update now | The bundled Python 3.13.16 | 3.13.18 has security fixes, and nothing watched it (#831) |
-| Add when needed | scikit-learn, pyDOE, SALib, FMPy, MuJoCo, OR-Tools, PyVRP | Permissive licences where stated; FMPy's licence file is still to be read |
+| Add when needed | scikit-learn, pyDOE, SALib, FMPy, MuJoCo, OR-Tools, PyVRP | Permissive licences (FMPy's is BSD-2-Clause, `spec-5-fmpy.md`). OR-Tools' wheel also loads EPL-2.0 parts |
 | Do not bundle | BoFire, BayBE, Ax, BoTorch | They need PyTorch, which is larger than Ithax |
 | Rethink | statsforecast, stockpyl | One cannot install beside today's pandas; the other brings about 50 packages (#628, #630) |
 | Avoid | reliability, VTK in the service | Little maintained; 139 MB where vtk.js is enough |

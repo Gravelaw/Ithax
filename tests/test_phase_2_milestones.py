@@ -90,11 +90,14 @@ def test_no_milestone_closes_by_listing_or_a_catch_all() -> None:
 #: on 2026-12-25 (``docs/decisions/2026-12-25-expert-council.md``).
 PHASE_2 = (
     "M17 M18 M19 M20 M21 M22 M23 M23h M23i M23f M23a M21a M21b M21c "
-    "M24 M24a M26a M30 M23b M26b M26 M26c M31 M27 M28 M29"
+    "M24 M35 M24a M24b M26a M30 M23b M26b M26 M26c M31 M27 M28 M29"
 ).split()
 #: What follows release 1.0, which M29 closes (owner decision, 2026-12-25,
-#: ``docs/decisions/2026-12-25-what-release-1-0-holds.md``).
-AFTER_1_0 = "M34 M33 M32 M25 M25a".split()
+#: ``docs/decisions/2026-12-25-what-release-1-0-holds.md``), lane by lane, with the domains
+#: of ``docs/decisions/2026-12-25-every-domain-planned.md``.
+AFTER_1_0 = (
+    "M36 M37 M38 M34 M40 M33 M41 M39 M32 M43 M25a M44 M51 M25 M42 M45 M46 M47 M48 M49 M50"
+).split()
 
 
 def test_the_guide_holds_the_phase_2_milestones_in_build_order() -> None:
@@ -124,6 +127,24 @@ PARENTS = {
     "M26a": 852,
     "M26b": 855,
     "M26c": 857,
+    "M35": 901,
+    "M24b": 904,
+    "M36": 905,
+    "M37": 906,
+    "M38": 907,
+    "M39": 908,
+    "M40": 909,
+    "M41": 910,
+    "M42": 911,
+    "M43": 912,
+    "M44": 913,
+    "M45": 914,
+    "M46": 915,
+    "M47": 916,
+    "M48": 917,
+    "M49": 918,
+    "M50": 919,
+    "M51": 920,
 }
 
 

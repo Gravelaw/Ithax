@@ -93,7 +93,7 @@ A reading of 2026-12-04 (review of #319), not an owner decision. A spec 1 identi
 
 - Every generated name is derived from ids alone, never from a position in a list, so reordering regions or arrays renames nothing.
 - The array route's `{array}` accepts exactly the field-array and region-array grammars. Anything else is 404, as an unknown array is, since the writer writes no other name.
-- An engine whose names are shorter than 66 characters declares its limit in `Capabilities` (`max_name_length`). A region group that would exceed it is written as `r_`, then the id cut to fit, then `_` and the first 8 hex digits of the id's SHA-256. It is still derived from the id alone, and the adapter maps it back when it collects. If two regions would get the same name, the run is refused before it starts (E457). code\_aster's limit for `GROUP_MA` names is read from its documentation at annex A (P3-3); CalculiX's and OpenFOAM's are recorded with their adapters.
+- An engine whose names are shorter than 66 characters declares its limit in `Capabilities` (`max_name_length`). A region group that would exceed it is written as `r_`, then the id cut to fit, then `_` and the first 8 hex digits of the id's SHA-256. It is still derived from the id alone, and the adapter maps it back when it collects. If two regions would get the same name, the run is refused before it starts (E457). code\_aster's limit for `GROUP_MA` names is read from its documentation at annex A (M45); CalculiX's and OpenFOAM's are recorded with their adapters.
 - Other names in the run folder (`model.msh`, the cache entry, one `.vtu` per output time) are fixed words or hashes, not built from ids.
 
 ## Meshing (Proposed, #307, #313)
@@ -196,7 +196,7 @@ Decided by #314 (2026-12-04, a variant of option A).
   `region_<id>` names result arrays. The `r_<id>` names of "Geometry and named regions" are a different layer: names inside an engine's own files.
 - **Units.** Coordinates and fields are stored in SI, with each array's unit named in the index. The interface chooses display units.
 - **Provenance.** `Results.provenance` (the engine's package build, each material record's source) is optional; the manager writes it to the manifest. The adapter never writes outside `engine/` (spec 1).
-- **Scalars, profiles and spectra.** Scalar outputs go through the existing `replications` table and the `summary.json` metrics, so objectives, constraints, findings and studies work unchanged. Profiles (a field along a line, such as roll crown across the width) and spectra are tables with their own layouts, defined with the first milestone that needs them (P3-4; `spec-6-rolling-mill-case.md`).
+- **Scalars, profiles and spectra.** Scalar outputs go through the existing `replications` table and the `summary.json` metrics, so objectives, constraints, findings and studies work unchanged. Profiles (a field along a line, such as roll crown across the width) and spectra are tables with their own layouts, defined with the first milestone that needs them (P3-5 on #941; `spec-6-rolling-mill-case.md`).
 - **Readers per engine.**
   - CalculiX: Ithax's own `.frd` reader, still to be written. It is checked against the `.dat` values to six significant digits, the agreement ccx2paraview 3.2.0 reached on displacements before it crashed on stresses with numpy 2.5.
   - OpenFOAM: VTK's own reader, which keeps patch names.
@@ -317,7 +317,7 @@ The libraries #307 allows are imported only in worker processes: Gmsh in the pre
 
 ## Engine installation (Proposed, #308)
 
-Decided by #308 (2026-12-04, option A with conditions). The environment manager installs an engine on demand, when a model first needs it, never when Ithax is installed; Ithax ships no engine binary. No Phase 3 environment-manager work starts before the Phase 2 release; this section is spec text only.
+Decided by #308 (2026-12-04, option A with conditions). The environment manager installs an engine on demand, when a model first needs it, never when Ithax is installed; Ithax ships no engine binary. No work on it for the physics engines starts before the Phase 2 release (#942 asks the owner whether it may). Spec 9 says how an add-on is installed, checked and removed, and M51 builds it.
 
 | Route | Engines | How pinned | Run in this research |
 | --- | --- | --- | --- |
@@ -405,7 +405,7 @@ The owner's prototype, PhysicRollModel (commit `b531427`, Apache-2.0), screens s
   - the friction–speed closure, a placeholder;
   - the foil bites, which are order of magnitude only.
 - **In Ithax:** a "single-stand cold rolling pass" template for engineers, modelled on the prototype's case (#315). It states its scope: cold flat rolling, Coulomb friction, one stand, no coil winding. Until #312 is decided it ships no third-party flow-stress table, and the user enters the values.
-  - Its first form (P3-1) is spec 7's Rolling calculators: force, torque, slip, contact length, the roll-bite inlet film, and the margins to the mill's limits. Each cites a formula and a published worked example. Lenard (2014) and Roberts (1978) were named from memory and are verified first. Whether Hitchcock with Bland–Ford–Hill reduces to a quadratic in √R′, so needing no root finder, is checked against a published derivation.
+  - Its first form (M37) is spec 7's Rolling calculators: force, torque, slip, contact length, the roll-bite inlet film, and the margins to the mill's limits. Each cites a formula and a published worked example. Lenard (2014) and Roberts (1978) were named from memory and are verified first. Whether Hitchcock with Bland–Ford–Hill reduces to a quadratic in √R′, so needing no root finder, is checked against a published derivation.
   - Its Standard form (P3-5) is a 2D plane-strain bite and an axisymmetric roll heat model with spray convection on named regions, both on annex A, and the roll stack as beams with contact (annex A).
   - Stand chatter and stand dynamics are a spec 5 physical system. The prototype's 6 × 6 chatter matrix is not a calculator: dense linear algebra goes to an engine (rule 7).
   - Scenarios vary reduction, speed, tension and friction.
@@ -493,38 +493,42 @@ Ten blocking questions, each filed as an "Owner decision" GitHub issue on 2026-1
 | Q7 | Licences for material data and standards | **Decided 2026-12-04 (A, narrowed):** CC0, CC BY 4.0, ODbL 1.0 with DbCL 1.0, NIST non-SRD; CC BY-SA not admitted until a template needs it; NIST SRD, self-use, unread terms and paywalled tables refused; calculators re-derive formulas, copy no table, and claim no compliance with a standard | Material library; annex E; machine-element calculators | #312 |
 | Q8 | The physics model file, the prepare step and the adapter contract | **Decided 2026-12-04 (A with conditions):** prepare runs before the run as a manager-owned job; no sixth adapter method; fidelity stays `run.fidelity`; the conditions are in the sections named | Every physics milestone | #313 |
 | Q9 | Result format and the viewer's `/v1` routes | **Decided 2026-12-04 (a variant of A):** VTU in SI; fields in `runs/<rid>/fields/`; the array route under `fields/arrays/`; MCP tools for the index and probe only | Results and viewer | #314 |
-| Q10 | Phase 3 milestones and order | **Decided 2026-12-04 (a variant of A):** placeholders P3-1 rolling calculators and the Sketch rolling template (after #234 item 6 and M26); P3-2 geometry, regions, meshing and the prepare step; P3-3 annex A with a student template; P3-4 results and viewer, with profiles, signals and spectra; P3-5 rolling at Standard; then an unordered backlog: annexes B to I, spec 5's Phase 3 items (the multibody preview among them), precipitation after annex E, the deferred domains. No Phase 3 milestone starts before M29 closes | Phase 3's milestone table | #315 |
+| Q10 | Phase 3 milestones and order | **Decided 2026-12-04 (a variant of A):** placeholders P3-1 rolling calculators and the Sketch rolling template (after #234 item 6 and M26); P3-2 geometry, regions, meshing and the prepare step; P3-3 annex A with a student template; P3-4 results and viewer, with profiles, signals and spectra; P3-5 rolling at Standard; then an unordered backlog: annexes B to I, spec 5's Phase 3 items (the multibody preview among them), precipitation after annex E, the deferred domains. No Phase 3 milestone starts before M29 closes. The guide's M37 and M45 to M47 are proposed in place of P3-1 to P3-4 (#942) | Phase 3's milestone table | #315 |
 
 ## Acceptance tests
 
-Milestones are the placeholders of #315 until the owner confirms Phase 3's table.
+The milestones are the build guide's, proposed until the owner answers #942. M37 was P3-1, M45 holds P3-2 and the first of annex A's benchmarks from P3-3 (M47 and M48 hold the rest), M46 holds the STEP import and the viewer of P3-4, and P3-5 waits on #941 with the profiles and spectra of P3-4 (`docs/decisions/2026-12-25-every-domain-planned.md`).
 
-- [ ] (P3-1) Each rolling calculator reproduces a published worked example. An implicit one names its unknown and its bracket, and reports no sign change as an issue (rule 7).
-- [ ] (P3-1) The Sketch rolling template runs a single-stand cold flat pass, its what-ifs and a pass-schedule optimisation, and states its scope: cold flat rolling, Coulomb friction, one stand, no coil winding. It ships no third-party flow-stress table until #312 is decided; the user enters the values.
+- [ ] (M37) Each rolling calculator reproduces a published worked example. An implicit one names its unknown and its bracket, and reports no sign change as an issue (rule 7).
+- [ ] (M37) The Sketch rolling template runs a single-stand cold flat pass, its what-ifs and a pass-schedule optimisation, and states its scope: cold flat rolling, Coulomb friction, one stand, no coil winding. It ships no third-party flow-stress table until #312 is decided; the user enters the values.
 
-- [ ] (P3-2) A STEP part is imported, regions named, meshed and viewed without leaving the app.
-- [ ] (P3-2) Region names survive a remesh at a different size and a change of a shape parameter.
-- [ ] (P3-2) A region rule that matches nothing, the wrong dimension, or several entities where one is needed is E450 or E451. A support and a load on the same motion is E452.
-- [ ] (P3-2) The cache key covers what it says: a test mutates every leaf of `geometry`, `regions` and `mesh` after resolution in turn (a literal dimension, a region rule, a local size override), and each changes the key; so do the fidelity level, a referenced parameter, an imported file's content and the Gmsh version. A change outside those sections (a probe, a metric, an unreferenced parameter) leaves it unchanged. The same model prepared at Sketch, then Standard, gives two cache entries.
-- [ ] (P3-2) The prepare step runs in a worker process. A cancel during meshing leaves no process behind, and no run is created.
-- [ ] (P3-2) A region whose id is 64 characters long meshes and keeps its region group through CalculiX and code\_aster, shortened by the hashed rule where the engine's limit is lower, and its results map back to the id. Two such regions that would share a shortened name are refused (E457).
-- [ ] (P3-2) A mesh with an inverted element is E455; a minimum SICN below 0.1 gives W463.
-- [ ] (P3-3) The estimator's predicted peak memory is between 0.5 and 2 times the measured value for each annex A benchmark run of at least 10,000 equations: the cantilever and the plate at their two finest meshes, with each constant set fitted on the other benchmark. Measured on 4 cores in an 8 GiB control group, M10's proxy for the low tier.
-- [ ] (P3-3) A run whose predicted memory, times 1.5, exceeds `run_memory_limit_bytes` is not created (E456), from 10,000 equations; predicted time only warns (W461).
-- [ ] (P3-3) A static model with no supports is refused before the run (E454). The Hertz benchmark, held by symmetry and a prescribed displacement, passes the check.
-- [ ] (P3-3) A material missing a required property is E453. A physics entry the engine does not support is E457.
-- [ ] (P3-3) A displacement beyond the sanity bound gives W460.
-- [ ] (P3-3) Cancelling a running engine stops and reaps its process group within spec 1's deadline, and writes no fields.
-- [ ] (P3-3) The `.frd` reader agrees with the `.dat` values to six significant digits on every annex A benchmark.
-- [ ] (P3-3) Every annex A benchmark passes its rule.
-- [ ] (P3-3) The licences page lists every engine the environment manager installed, with the licence of its decision record (which names the file read, since a package's own files may hold only its recipe's licence), and the third-party notices the wheels omit (Gmsh's contrib code, VTK's third parties).
-- [ ] (P3-3) An environment containing ParMETIS is refused, and the package check finds no ParMETIS symbol in an installed library.
-- [ ] (P3-4) The field routes return the index, the surface (decimated to 200,000 triangles and 16 MB), an array at one time in the surface's point order, and a probe; an unknown run, array or time is 404; a run not `done` is E188; the index and probe have MCP tools with parity tests, and their shapes are in `tests/compat/api/v1/`.
-- [ ] (P3-4) A region whose id is 64 characters long has its 71-character `region_<id>` array written, listed in the index and served by the array route. A 72-character array name, or any name outside both array grammars, is 404.
-- [ ] (P3-4) A transient result with two overlapping regions round-trips through PyVista with the right member counts and summed cell volume.
-- [ ] (P3-4) WebGL renders the viewer in the Tauri shell on Linux and under WSL 2.
-- [ ] (P3-4, owner) The Linux package, or the AppImage, installs annex A's engine and runs a Sketch template under WSL 2 on Windows.
-- [ ] (P3-4) Width profiles, time signals and spectra are served and plotted as well as 3D fields.
+- [ ] (M46) A STEP part is imported, regions named, meshed and viewed without leaving the app.
+- [ ] (M45) Region names survive a remesh at a different size and a change of a shape parameter.
+- [ ] (M45) A region rule that matches nothing, the wrong dimension, or several entities where one is needed is E450 or E451. A support and a load on the same motion is E452.
+- [ ] (M45) The cache key covers what it says: a test mutates every leaf of `geometry`, `regions` and `mesh` after resolution in turn (a literal dimension, a region rule, a local size override), and each changes the key; so do the fidelity level, a referenced parameter, an imported file's content and the Gmsh version. A change outside those sections (a probe, a metric, an unreferenced parameter) leaves it unchanged. The same model prepared at Sketch, then Standard, gives two cache entries.
+- [ ] (M45) The prepare step runs in a worker process. A cancel during meshing leaves no process behind, and no run is created.
+- [ ] (M45) A region whose id is 64 characters long meshes and keeps its region group through CalculiX and code\_aster, shortened by the hashed rule where the engine's limit is lower, and its results map back to the id. Two such regions that would share a shortened name are refused (E457).
+- [ ] (M45) A mesh with an inverted element is E455; a minimum SICN below 0.1 gives W463.
+- [ ] (M45) The estimator's predicted peak memory is between 0.5 and 2 times the measured value for each annex A benchmark run of at least 10,000 equations: the cantilever and the plate at their two finest meshes, with each constant set fitted on the other benchmark. Measured on 4 cores in an 8 GiB control group, M10's proxy for the low tier.
+- [ ] (M45) A run whose predicted memory, times 1.5, exceeds `run_memory_limit_bytes` is not created (E456), from 10,000 equations; predicted time only warns (W461).
+- [ ] (M45) A static model with no supports is refused before the run (E454).
+- [ ] (M48) The Hertz benchmark, held by symmetry and a prescribed displacement, passes the check of supports.
+- [ ] (M45) A material missing a required property is E453. A physics entry the engine does not support is E457.
+- [ ] (M45) A displacement beyond the sanity bound gives W460.
+- [ ] (M45) Cancelling a running engine stops and reaps its process group within spec 1's deadline, and writes no fields.
+- [ ] (M45) The `.frd` reader agrees with the `.dat` values to six significant digits on the milestone's annex A benchmarks, and again in M47 and M48 on theirs.
+- [ ] (M45) Annex A's cantilever, built from its dimensions, and its plate with a hole pass their rules.
+- [ ] (M46) The cantilever passes its rule again from a STEP file.
+- [ ] (M47) Annex A's first frequency, column, heated bar and cooling fin pass their rules.
+- [ ] (M48) Annex A's cylinder on a flat passes its rule.
+- [ ] (M45) The licences page lists every engine the environment manager installed, with the licence of its decision record (which names the file read, since a package's own files may hold only its recipe's licence), and the third-party notices the wheels omit (Gmsh's contrib code, VTK's third parties).
+- [ ] (M45) An environment containing ParMETIS is refused, and the package check finds no ParMETIS symbol in an installed library.
+- [ ] (M46) The field routes return the index, the surface (decimated to 200,000 triangles and 16 MB), an array at one time in the surface's point order, and a probe; an unknown run, array or time is 404; a run not `done` is E188; the index and probe have MCP tools with parity tests, and their shapes are in `tests/compat/api/v1/`.
+- [ ] (M46) A region whose id is 64 characters long has its 71-character `region_<id>` array written, listed in the index and served by the array route. A 72-character array name, or any name outside both array grammars, is 404.
+- [ ] (M46) A transient result with two overlapping regions round-trips through PyVista with the right member counts and summed cell volume.
+- [ ] (M46) WebGL renders the viewer in the Tauri shell on Linux and under WSL 2.
+- [ ] (M45, owner) The Linux package, or the AppImage, installs annex A's engine and runs a Sketch template under WSL 2 on Windows.
+- [ ] (P3-5) Width profiles, time signals and spectra are served and plotted as well as 3D fields.
 - [ ] (P3-5) The rolling template's Standard level runs: a 2D bite and roll heat on annex A, chatter and stand dynamics on spec 5's physical adapter.
 - [ ] (each annex) The annex's benchmarks pass, and every Sketch-level template runs on the low-tier proxy.
 
@@ -534,6 +538,7 @@ The order "each annex passes its benchmarks before the next annex's work starts"
 
 Unreleased:
 
+- 2026-12-25, the expert council's second round (`docs/decisions/2026-12-25-every-domain-planned.md`): the acceptance rows name the build guide's milestones in place of #315's placeholders; "Engine installation" points to spec 9.
 - 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): "WSL 2" says that the physics engines stay on WSL 2 on Windows for now, while Ithax itself runs natively.
 - 2026-12-25 (expert council, `docs/research/council-2026-12-25/README.md`, PHY-1, PHY-2): "Fidelity ladder" refuses linear tetrahedra for solids and proposes a mesh check before a result is called Standard. The council's other physics points are on #322, for the owner's order of Phase 3 (#315).
 

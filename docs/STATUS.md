@@ -55,7 +55,8 @@ table above in its closing PR.
 | M21c First use: the answer, the words and the starting state | Planned. The product review's High findings 1 to 5 (#595 to #599), with the owner decision #600. Parent: #555. |
 | Beta checkpoint, `v0.2.0-beta.1` | Planned, after M21c: a stabilisation ticket and a tag, not a numbered milestone. Tracked in the GitHub milestone "Beta checkpoint v0.2.0-beta.1": parent #556, with #601 to #603, the native Windows preview (#833) and the owner's #102. |
 | M24 Spec 5: reliability, calculators and workforce | In progress since 2026-12-25, beside M23i (owner decision, `docs/decisions/2026-12-25-m24-beside-m23i.md`): #778 to #783 and #630. Parent: #286. |
-| M24a, M26a, M23b, M26b | Added by the expert council on 2026-12-25, planned after the beta: process models for real projects (#851), plans you can vary (#852), editing at scale (#850), blending modules and a recipe sheet (#855). |
+| M35 A new domain is a folder | Planned (#901), first after the beta. #816, #902 and #903 start at once. |
+| M24a, M24b, M26a, M23b, M26b | Added by the expert council on 2026-12-25, planned after the beta: process models for real projects (#851), movement, split from it (#904), plans you can vary (#852), editing at scale (#850), blending modules and a recipe sheet (#855). |
 | M26 Spec 5: design studies and surrogates | Planned, before M25 (#288). Unblocked by #430. |
 | M26c Industry packs: metals, then paint | Planned (#857), after M26b. |
 | M27 Windows installer | Planned (#106, with #271); the native preview comes before the beta (#833, #848). |
@@ -63,6 +64,7 @@ table above in its closing PR.
 | M29 Phase 2 release | Planned (#276). |
 | M25 Spec 5: physical models | Planned (#287). |
 | M25a Spec 5: multibody models | Planned (#557). |
+| M36 to M51 | Every other domain, added by the council's second round on 2026-12-25 (`docs/decisions/2026-12-25-every-domain-planned.md`), proposed in lanes in the guide's "Milestones". The owner decides on #942. |
 
 Released: the pre-releases `v0.2.0-alpha.1` on 79bf9af, published 2026-12-17, and
 `v0.2.0-alpha.2` on d9d5a39 (M21's close), published 2026-12-22 (read from
@@ -72,4 +74,4 @@ and #103 are the owner's). Issue numbers and merge commits in this section were 
 
 Release 1.0 holds queues, plans, blending and schedules (owner decision, 2026-12-25,
 `docs/decisions/2026-12-25-what-release-1-0-holds.md`): M30 (#624) and M31 (#625) come before M29, which
-closes it. M34, M33, M32, M25, M25a and then Phase 3 follow, one at a time, in the guide's order.
+closes it. The other domains follow, one at a time unless the owner answers #942 otherwise.
