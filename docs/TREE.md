@@ -232,9 +232,9 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
     - **M25a Spec 5: multibody models** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #557 M25a: Spec 5 multibody models (parent)
-    - **M27 Windows through WSL 2** (open; 3 open, 0 closed issues)
+    - **M27 Windows installer** (open; 3 open, 0 closed issues)
       - Features (3 open, 0 closed)
-        - [ ] #106 Windows through WSL 2: a documented install that reaches a first template result
+        - [ ] #106 Windows installer: a native install that reaches a first template result
         - [ ] #271 M21: The desktop shell's capabilities, plugins and folder picker
         - [ ] #834 Tell the user when a newer Ithax exists, only when asked to check
     - **M28 MCP hardening** (open; 8 open, 0 closed issues)
@@ -300,11 +300,10 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #799 Polish from the journeys: a plan's run and headline words, long names and small layout faults
         - [x] #860 Test run: multiprocessing's resource tracker is called reentrantly when a stopped run's semaphores are collected (Python 3.12)
         - [x] #871 M23i: Stabilisation (fix-only)
-    - **M23f Answers you can trust** (open; 3 open, 6 closed issues)
+    - **M23f Answers you can trust** (open; 2 open, 7 closed issues)
       - Chores (1 open, 0 closed)
         - [ ] #846 Check each engine's answer against its own model, and each pair of features that share capacity
-      - Fixes and bugs (2 open, 6 closed)
-        - [ ] #811 Undo can silently erase a change made to model.json outside the app
+      - Fixes and bugs (1 open, 7 closed)
         - [ ] #887 A scenario that sets a parameter no block uses runs without a warning, and Results says more repeat runs would tell
         - [x] #803 A second machine changes nothing on a block with a shift, and the warning gives the wrong advice
         - [x] #804 Results say a station "cannot keep up" when no option that ran was overloaded
@@ -312,6 +311,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #806 Agent models can miss the answer by 26% at the default step, outside their own 95% range
         - [x] #807 No edit can change the step or the time unit of a system dynamics or agent model
         - [x] #808 Peaks and averages of a stepped model use only the recorded samples
+        - [x] #811 Undo can silently erase a change made to model.json outside the app
     - **M23b Editing at scale: copy, find, sub-models, replay** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #850 M23b: Editing at scale: copy, find, sub-models, replay and history (parent)
@@ -356,7 +356,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
     - **M34 Planning: forecasting** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #628 M34: Forecasting: statistical forecasts on statsforecast
-  - **Backlog** (25 open issues with no milestone)
+  - **Backlog** (24 open issues with no milestone)
     - Chores (6 open, 0 closed)
       - [ ] #125 Hardware table after the engine work
       - [ ] #126 Three outside testers' time to a first result
@@ -380,10 +380,10 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - [ ] #842 A course pack for teachers: one subject, a class set and a way to collect work
     - Fixes and bugs (1 open, 0 closed)
       - [ ] #617 The memory limit is not enforced on a remote run
-    - Other (3 open, 0 closed)
+    - Other (2 open, 0 closed)
       - [ ] #770 Decide if an adapter's collect should check the footer of its engine/ files
-      - [ ] #890 Nightly: a performance, package or benchmark run failed
       - [ ] #891 Fuzz: a property test failed
+      - [ ] #897 Nightly: a performance, package or benchmark run failed
     - Research (2 open, 0 closed)
       - [ ] #121 Specs 6 and 7 research and agent council
       - [ ] #122 Structures engine trial: CalculiX and code_aster

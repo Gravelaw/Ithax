@@ -1,0 +1,56 @@
+{
+  "format_version": "0.1",
+  "meta": {
+    "name": "Quantity linked to a yes/no decision benchmark",
+    "description": "Spec 2 benchmark linked decision (#787, #846): 29 units are bought at 3 each, or shipped at 1 each once a route is opened for 40. The link, ship at most 100,000,000 times open, is so large that a solver's tolerance on open leaves room to ship all 29 with the route closed."
+  },
+  "domain": "optimization",
+  "variables": [
+    {
+      "id": "open",
+      "type": "binary"
+    },
+    {
+      "id": "ship",
+      "type": "continuous",
+      "lower": 0
+    },
+    {
+      "id": "buy",
+      "type": "continuous",
+      "lower": 0
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "linear": {
+      "open": 40,
+      "ship": 1,
+      "buy": 3
+    }
+  },
+  "constraints": [
+    {
+      "id": "need",
+      "linear": {
+        "ship": 1,
+        "buy": 1
+      },
+      "op": ">=",
+      "rhs": 29
+    },
+    {
+      "id": "link",
+      "linear": {
+        "ship": 1,
+        "open": -100000000
+      },
+      "op": "<=",
+      "rhs": 0
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}

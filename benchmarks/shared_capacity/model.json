@@ -1,0 +1,429 @@
+{
+  "format_version": "0.1",
+  "meta": {
+    "name": "Features that share capacity benchmark",
+    "description": "Spec 2 benchmark features that share capacity (#846): six lines side by side, one for each pair of failure, shift, pool and blocking. Each takes four items, at 60, 61, 62 and 63 min, with a constant service of 10 min, worked by hand item by item in expected.json; a line with a pack server is blocked by it, since it has one unit, no queue and a service of 15 min."
+  },
+  "domain": "process",
+  "components": [
+    {
+      "id": "failure_shift_in",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "constant",
+          "value": "1 min"
+        },
+        "first_arrival": "60 min",
+        "max_items": 4
+      }
+    },
+    {
+      "id": "failure_shift",
+      "type": "server",
+      "params": {
+        "capacity": 2,
+        "service": {
+          "dist": "constant",
+          "value": "10 min"
+        },
+        "queue_capacity": 4
+      }
+    },
+    {
+      "id": "failure_shift_out",
+      "type": "sink",
+      "params": {}
+    },
+    {
+      "id": "failure_shift_failure",
+      "type": "failure",
+      "params": {
+        "target": "failure_shift",
+        "time_to_failure": {
+          "dist": "constant",
+          "value": "65 min"
+        },
+        "time_to_repair": {
+          "dist": "constant",
+          "value": "20 min"
+        }
+      }
+    },
+    {
+      "id": "failure_shift_shift",
+      "type": "schedule",
+      "params": {
+        "target": "failure_shift",
+        "period": "140 min",
+        "shifts": [
+          {
+            "start": "0 min",
+            "end": "75 min",
+            "capacity": 2
+          },
+          {
+            "start": "75 min",
+            "end": "140 min",
+            "capacity": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "failure_pool_in",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "constant",
+          "value": "1 min"
+        },
+        "first_arrival": "60 min",
+        "max_items": 4
+      }
+    },
+    {
+      "id": "failure_pool",
+      "type": "server",
+      "params": {
+        "capacity": 3,
+        "service": {
+          "dist": "constant",
+          "value": "10 min"
+        },
+        "pool": "failure_pool_crew",
+        "queue_capacity": 4
+      }
+    },
+    {
+      "id": "failure_pool_crew",
+      "type": "resource_pool",
+      "params": {
+        "capacity": 2
+      }
+    },
+    {
+      "id": "failure_pool_out",
+      "type": "sink",
+      "params": {}
+    },
+    {
+      "id": "failure_pool_failure",
+      "type": "failure",
+      "params": {
+        "target": "failure_pool",
+        "time_to_failure": {
+          "dist": "constant",
+          "value": "65 min"
+        },
+        "time_to_repair": {
+          "dist": "constant",
+          "value": "20 min"
+        }
+      }
+    },
+    {
+      "id": "failure_blocking_in",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "constant",
+          "value": "1 min"
+        },
+        "first_arrival": "60 min",
+        "max_items": 4
+      }
+    },
+    {
+      "id": "failure_blocking",
+      "type": "server",
+      "params": {
+        "capacity": 2,
+        "service": {
+          "dist": "constant",
+          "value": "10 min"
+        },
+        "queue_capacity": 4
+      }
+    },
+    {
+      "id": "failure_blocking_pack",
+      "type": "server",
+      "params": {
+        "capacity": 1,
+        "queue_capacity": 0,
+        "service": {
+          "dist": "constant",
+          "value": "15 min"
+        }
+      }
+    },
+    {
+      "id": "failure_blocking_out",
+      "type": "sink",
+      "params": {}
+    },
+    {
+      "id": "failure_blocking_failure",
+      "type": "failure",
+      "params": {
+        "target": "failure_blocking",
+        "time_to_failure": {
+          "dist": "constant",
+          "value": "72 min"
+        },
+        "time_to_repair": {
+          "dist": "constant",
+          "value": "44 min"
+        }
+      }
+    },
+    {
+      "id": "shift_pool_in",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "constant",
+          "value": "1 min"
+        },
+        "first_arrival": "60 min",
+        "max_items": 4
+      }
+    },
+    {
+      "id": "shift_pool",
+      "type": "server",
+      "params": {
+        "capacity": 3,
+        "service": {
+          "dist": "constant",
+          "value": "10 min"
+        },
+        "pool": "shift_pool_crew",
+        "queue_capacity": 4
+      }
+    },
+    {
+      "id": "shift_pool_crew",
+      "type": "resource_pool",
+      "params": {
+        "capacity": 2
+      }
+    },
+    {
+      "id": "shift_pool_out",
+      "type": "sink",
+      "params": {}
+    },
+    {
+      "id": "shift_pool_shift",
+      "type": "schedule",
+      "params": {
+        "target": "shift_pool_crew",
+        "period": "140 min",
+        "shifts": [
+          {
+            "start": "0 min",
+            "end": "65 min",
+            "capacity": 2
+          },
+          {
+            "start": "65 min",
+            "end": "78 min",
+            "capacity": 1
+          },
+          {
+            "start": "78 min",
+            "end": "140 min",
+            "capacity": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "shift_blocking_in",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "constant",
+          "value": "1 min"
+        },
+        "first_arrival": "60 min",
+        "max_items": 4
+      }
+    },
+    {
+      "id": "shift_blocking",
+      "type": "server",
+      "params": {
+        "capacity": 2,
+        "service": {
+          "dist": "constant",
+          "value": "10 min"
+        },
+        "queue_capacity": 4
+      }
+    },
+    {
+      "id": "shift_blocking_pack",
+      "type": "server",
+      "params": {
+        "capacity": 1,
+        "queue_capacity": 0,
+        "service": {
+          "dist": "constant",
+          "value": "15 min"
+        }
+      }
+    },
+    {
+      "id": "shift_blocking_out",
+      "type": "sink",
+      "params": {}
+    },
+    {
+      "id": "shift_blocking_shift",
+      "type": "schedule",
+      "params": {
+        "target": "shift_blocking",
+        "period": "140 min",
+        "shifts": [
+          {
+            "start": "0 min",
+            "end": "72 min",
+            "capacity": 2
+          },
+          {
+            "start": "72 min",
+            "end": "140 min",
+            "capacity": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "pool_blocking_in",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "constant",
+          "value": "1 min"
+        },
+        "first_arrival": "60 min",
+        "max_items": 4
+      }
+    },
+    {
+      "id": "pool_blocking",
+      "type": "server",
+      "params": {
+        "capacity": 3,
+        "service": {
+          "dist": "constant",
+          "value": "10 min"
+        },
+        "pool": "pool_blocking_crew",
+        "queue_capacity": 4
+      }
+    },
+    {
+      "id": "pool_blocking_crew",
+      "type": "resource_pool",
+      "params": {
+        "capacity": 2
+      }
+    },
+    {
+      "id": "pool_blocking_pack",
+      "type": "server",
+      "params": {
+        "capacity": 1,
+        "queue_capacity": 0,
+        "service": {
+          "dist": "constant",
+          "value": "15 min"
+        }
+      }
+    },
+    {
+      "id": "pool_blocking_out",
+      "type": "sink",
+      "params": {}
+    }
+  ],
+  "connections": [
+    {
+      "from": "failure_shift_in.out",
+      "to": "failure_shift.in"
+    },
+    {
+      "from": "failure_shift.out",
+      "to": "failure_shift_out.in"
+    },
+    {
+      "from": "failure_pool_in.out",
+      "to": "failure_pool.in"
+    },
+    {
+      "from": "failure_pool.out",
+      "to": "failure_pool_out.in"
+    },
+    {
+      "from": "failure_blocking.out",
+      "to": "failure_blocking_pack.in"
+    },
+    {
+      "from": "failure_blocking_in.out",
+      "to": "failure_blocking.in"
+    },
+    {
+      "from": "failure_blocking_pack.out",
+      "to": "failure_blocking_out.in"
+    },
+    {
+      "from": "shift_pool_in.out",
+      "to": "shift_pool.in"
+    },
+    {
+      "from": "shift_pool.out",
+      "to": "shift_pool_out.in"
+    },
+    {
+      "from": "shift_blocking.out",
+      "to": "shift_blocking_pack.in"
+    },
+    {
+      "from": "shift_blocking_in.out",
+      "to": "shift_blocking.in"
+    },
+    {
+      "from": "shift_blocking_pack.out",
+      "to": "shift_blocking_out.in"
+    },
+    {
+      "from": "pool_blocking.out",
+      "to": "pool_blocking_pack.in"
+    },
+    {
+      "from": "pool_blocking_in.out",
+      "to": "pool_blocking.in"
+    },
+    {
+      "from": "pool_blocking_pack.out",
+      "to": "pool_blocking_out.in"
+    }
+  ],
+  "experiments": [
+    {
+      "id": "benchmark",
+      "length": "140 min",
+      "warmup": "0 min",
+      "replications": 2,
+      "seed": 1050
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}
