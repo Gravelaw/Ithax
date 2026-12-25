@@ -160,7 +160,7 @@ export const Pane = forwardRef<HTMLElement, PaneProps>(function Pane(
 
   const at = (event: PointerEvent) => (upright ? event.clientX : event.clientY);
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (!startsDrag(event)) return;
+    if (!startsDrag(event, drag.current?.pointer ?? null)) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     // So that Escape reaches the divider while it is dragged, in every engine.
     event.currentTarget.focus({ preventScroll: true });

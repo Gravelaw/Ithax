@@ -1,10 +1,13 @@
 /**
  * Generated identifiers always meet spec 1's rule (`^[a-z][a-z0-9_]{0,63}$`) and are free.
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { identifier, MAX_IDENTIFIER } from "./identifiers";
+import { REPOSITORY_ROOT } from "../test/python";
+import { IDENTIFIER, identifier, MAX_IDENTIFIER, nameRefusal } from "./identifiers";
 
-const RULE = /^[a-z][a-z0-9_]{0,63}$/;
+const RULE = IDENTIFIER;
 
 describe("identifier", () => {
   it("makes words an identifier", () => {
@@ -41,5 +44,29 @@ describe("identifier", () => {
     const text = `${"a".repeat(61)}_b`;
     expect(identifier(text, [], "x")).toBe(text.slice(0, 64));
     expect(identifier(text, [text.slice(0, 64)], "x")).toBe(`${"a".repeat(61)}_2`);
+  });
+});
+
+describe("nameRefusal", () => {
+  it("uses the model's own pattern", () => {
+    const source = readFileSync(
+      join(REPOSITORY_ROOT, "src", "ithax", "model", "validation", "_common.py"),
+      "utf8",
+    );
+    expect(source).toContain(`"${IDENTIFIER.source.slice(1, -1)}"`);
+  });
+
+  it("refuses what the model refuses, with a name it takes", () => {
+    const taken = ["base", "three"];
+    for (const typed of ["3 agents", "Two", "a-b", "é", "x".repeat(65), "default", "three", "_a"]) {
+      const refusal = nameRefusal(typed, taken, "scenario");
+      expect(refusal?.why).toContain(typed);
+      expect(nameRefusal(refusal?.suggestion ?? "", taken, "scenario")).toBeNull();
+    }
+    expect(nameRefusal("3 agents", taken, "scenario")?.suggestion).toBe("scenario_3_agents");
+    expect(nameRefusal("three_agents", taken, "scenario")).toBeNull();
+    // `default` is a scenario's reserved id alone.
+    expect(nameRefusal("default", taken, "experiment")).toBeNull();
+    expect(nameRefusal("base", taken, "experiment")?.why).toMatch(/already an experiment named/);
   });
 });

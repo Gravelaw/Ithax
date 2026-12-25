@@ -62,8 +62,9 @@ export function useCarry(
   return {
     carries: (type, locked) => ({
       onPointerDown: (event) => {
+        if (!startsDrag(event, press.current?.pointer ?? null)) return;
         carriedLast.current = false;
-        if (!startsDrag(event) || locked) return;
+        if (locked) return;
         stop();
         press.current = {
           type,
@@ -105,6 +106,8 @@ export function useCarry(
       return true;
     },
     endsCarry: (event) => {
+      // A finger's click while the mouse still carries a block places nothing either.
+      if (press.current !== null) return event.detail !== 0;
       const ends = carriedLast.current;
       carriedLast.current = false;
       // A click from the keyboard has no press before it.

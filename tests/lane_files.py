@@ -19,10 +19,14 @@ import re
 import sys
 from collections.abc import Generator
 from pathlib import Path
+from types import FrameType
 
 import pytest
 
+from mutation_tree import imported_files
+
 ROOT = Path(__file__).resolve().parent.parent
+TESTS = f"{ROOT / 'tests'}{os.sep}"
 CHECKS = ROOT / ".github" / "workflows" / "checks.yml"
 CHECK_SH = ROOT / "scripts" / "check.sh"
 #: Documents outside the list on purpose, by the start of their path, and why.
@@ -35,8 +39,9 @@ SCANS = frozenset({"test_no_tracked_file_holds_a_merge_conflict_marker"})
 
 #: The files opened by the hook being recorded; None while none is.
 _opened: list[set[str] | None] = [None]
-#: What each module opened while it was imported.
-_at_import: dict[Path, set[str]] = {}
+#: What each file under ``tests/`` opened while it was imported, itself or through another, or
+#: while its tests were collected.
+_at_import: dict[str, set[str]] = {}
 
 
 @functools.cache
@@ -76,9 +81,26 @@ def documents_in(opened: set[str], root: Path = ROOT) -> list[str]:
 
 
 def _audit(event: str, arguments: tuple[object, ...]) -> None:
-    opened = _opened[0]
-    if opened is not None and event == "open" and isinstance(arguments[0], str):
-        opened.add(arguments[0])
+    if event != "open" or not isinstance(name := arguments[0], str):
+        return
+    if (opened := _opened[0]) is not None:
+        opened.add(name)
+    if name.endswith((".py", ".pyc")):
+        return
+    # A helper is imported once, by whichever test comes first, so what it opens then is kept
+    # for every module that imports it: each module being imported is a frame of the stack (#801).
+    frame: FrameType | None = sys._getframe()
+    while frame is not None:  # bound: the depth of the stack
+        if frame.f_code.co_name == "<module>" and frame.f_code.co_filename.startswith(TESTS):
+            _at_import.setdefault(frame.f_code.co_filename, set()).add(name)
+        frame = frame.f_back
+
+
+def _opened_at_import(item: pytest.Function) -> set[str]:
+    """What the module of ``item`` and the helpers it imports opened while they were imported."""
+    package = getattr(item.module, "__package__", None) or ""
+    files = {str(item.path), *imported_files(item.path, package)}
+    return set().union(*(_at_import.get(file, ()) for file in files))
 
 
 def _in_lane(path: Path) -> bool:
@@ -111,9 +133,11 @@ def _recorded() -> Generator[None, object, tuple[object, set[str]]]:
 
 @pytest.hookimpl(wrapper=True)
 def pytest_make_collect_report(collector: pytest.Collector) -> Generator[None, object, object]:
+    """What is opened once the module is imported counts too, as by a parameter's ``ids``."""
     if not isinstance(collector, pytest.Module) or not _watched(collector.path):
         return (yield)
-    result, _at_import[collector.path] = yield from _recorded()
+    result, opened = yield from _recorded()
+    _at_import.setdefault(str(collector.path), set()).update(opened)
     return result
 
 
@@ -122,7 +146,7 @@ def pytest_pyfunc_call(pyfuncitem: pytest.Function) -> Generator[None, object, o
     if not _watched(pyfuncitem.path) or pyfuncitem.name in SCANS:
         return (yield)
     result, opened = yield from _recorded()
-    opened |= _at_import.get(pyfuncitem.path, set())
+    opened |= _opened_at_import(pyfuncitem)
     if not _in_lane(pyfuncitem.path):
         if documents := documents_in(opened):
             pytest.fail(
