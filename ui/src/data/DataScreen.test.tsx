@@ -5,7 +5,7 @@
  * end-to-end test; here it is a stand-in that shows its name and option.
  */
 
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -195,6 +195,63 @@ describe("files", () => {
     await waitFor(() =>
       expect(fake.requested("POST", `/v1/projects/${PID}/validate`).length).toBeGreaterThan(1),
     );
+  });
+
+  const screenArea = () => document.querySelector(".data-screen") as HTMLElement;
+  const dropInput = () => document.querySelector(".drop-cover input") as HTMLInputElement;
+  const cover = () => screen.queryByText("Drop a CSV, Excel or Parquet file to import it");
+  const enter = (types = ["Files"]) =>
+    fireEvent.dragEnter(screenArea(), { dataTransfer: { types } });
+  /** What a browser does when files are let go on the cover's file input. */
+  function drop(...files: File[]) {
+    fireEvent.drop(dropInput(), { dataTransfer: { types: ["Files"], files } });
+    fireEvent.change(dropInput(), { target: { files } });
+  }
+
+  it("imports a file dropped on the screen by the button's route", async () => {
+    const { fake, toolbar } = renderScreen();
+    await screen.findByText("No files imported yet.");
+    await settled(toolbar);
+    enter();
+    expect(cover()).toBeVisible();
+    fireEvent.dragLeave(dropInput());
+    expect(cover()).toBeNull();
+    enter();
+    drop(csv());
+    expect(cover()).toBeNull();
+    // One request at a time, as with the button: no drop is taken until it is answered.
+    enter();
+    expect(cover()).toBeNull();
+    expect(dropInput()).toBeDisabled();
+    await screen.findByRole("heading", { name: "times.csv" });
+    expect(screen.getByRole("cell", { name: "Mon" })).toBeVisible();
+    const sent = fake.requested("POST", DATA);
+    expect(sent.map(({ body }) => ((body as FormData).get("file") as File).name)).toEqual([
+      "times.csv",
+    ]);
+  });
+
+  it("says in words why a drop is not imported, and leaves other drags alone", async () => {
+    const { fake, toolbar } = renderScreen();
+    await settled(toolbar);
+    drop(new File(["x"], "notes.pdf"));
+    expect(
+      await screen.findByText(
+        "notes.pdf was not imported: it is not a CSV, Excel (.xlsx) or Parquet file.",
+      ),
+    ).toBeVisible();
+    drop(csv(), csv());
+    expect(
+      await screen.findByText(
+        "Nothing was imported: 2 files were dropped. Drop one file at a time.",
+      ),
+    ).toBeVisible();
+    enter(["text/plain"]);
+    expect(cover()).toBeNull();
+    // WebKitGTK shows a dragged file as its address alone.
+    enter(["text/uri-list", "text/html"]);
+    expect(cover()).toBeVisible();
+    expect(fake.requested("POST", DATA)).toEqual([]);
   });
 
   it("changes a unit in the column index, not importing the file again, and undoes it", async () => {

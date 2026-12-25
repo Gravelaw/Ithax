@@ -76,6 +76,7 @@ WCAG 2.5.7 asks that anything done by dragging can also be done with single poin
 | Dragging action | Single-pointer alternative |
 | --- | --- |
 | Drag a block from the palette, onto the canvas or onto a connection | Click the block type, then click the canvas or the connection |
+| Drop a data file on the Data screen | The Import button |
 | Drag from an output port to an input port | Click the output port, then click the input port; or the side panel's picker |
 | Drag a block to move it | The side panel's "Position" fields (x, y); or the context menu's "Move to…" which then takes one click on the canvas |
 | Drag the canvas to pan | Click in the minimap; zoom buttons and "Fit" |

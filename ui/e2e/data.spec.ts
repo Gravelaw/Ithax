@@ -70,7 +70,7 @@ test("a CSV column is imported, fitted and used for a setting", async ({ page, s
   const before = sent.length;
 
   // Import: the file picker, then the columns and the first rows.
-  await page.locator("input[type=file]").setInputFiles({
+  await page.locator("input.file-input").setInputFiles({
     name: "service_times.csv",
     mimeType: "text/csv",
     buffer: Buffer.from(serviceTimes()),
@@ -181,7 +181,7 @@ test("the service's refusal of a file is shown as its issue", async ({ page, ser
     .getByRole("navigation", { name: "Screens" })
     .getByRole("button", { name: "Data" })
     .click();
-  await page.locator("input[type=file]").setInputFiles({
+  await page.locator("input.file-input").setInputFiles({
     name: "bad.csv",
     mimeType: "text/csv",
     buffer: Buffer.from("a,b\n1,2,3\n"),
@@ -208,7 +208,7 @@ test("a CSV saved by Excel on Windows is read after its encoding is chosen", asy
 
   // Windows-1252, split at semicolons: not UTF-8, so the service asks for the encoding.
   const text = "café;minutes\nthé;1.5\ncrème;2\nthé;0.5\n";
-  await page.locator("input[type=file]").setInputFiles({
+  await page.locator("input.file-input").setInputFiles({
     name: "orders.csv",
     mimeType: "text/csv",
     buffer: Buffer.from(text, "latin1"),
@@ -280,7 +280,7 @@ test("a workbook is read again from the worksheet chosen (issue 260)", async ({
     .getByRole("button", { name: "Data" })
     .click();
   await expect(page.getByText("No files imported yet.")).toBeVisible();
-  await page.locator("input[type=file]").setInputFiles({
+  await page.locator("input.file-input").setInputFiles({
     name: "till.xlsx",
     mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     buffer: twoSheets(),
@@ -325,7 +325,7 @@ test("a second window lists a file imported in the first without reloading", asy
   await open(page);
   await open(second);
 
-  await page.locator("input[type=file]").setInputFiles({
+  await page.locator("input.file-input").setInputFiles({
     name: "gaps.csv",
     mimeType: "text/csv",
     buffer: Buffer.from("gap\n1.5\n2\n"),
@@ -359,7 +359,7 @@ test("a Parquet file is imported through the file picker and fitted (issue 650)"
   service,
 }) => {
   const pid = await openData(page, service);
-  await page.locator("input[type=file]").setInputFiles({
+  await page.locator("input.file-input").setInputFiles({
     name: "gaps.parquet",
     mimeType: "application/vnd.apache.parquet",
     buffer: made([
@@ -423,7 +423,7 @@ test("on a slow link the progress bar moves until the whole file is sent (issue 
     downloadThroughput: -1,
     uploadThroughput: 1_000_000,
   });
-  await page.locator("input[type=file]").setInputFiles({
+  await page.locator("input.file-input").setInputFiles({
     name: "notes.csv",
     mimeType: "text/csv",
     buffer: Buffer.from(`note\n${`${"x".repeat(9_999)}\n`.repeat(100)}`),

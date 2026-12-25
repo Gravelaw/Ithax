@@ -266,7 +266,7 @@ Phosphor Icons (`@phosphor-icons/react`, MIT), bundled with the app (`docs/resea
 - **Elevation:** three levels, in `tokens.json` under `elevation`. *Raised* (cards, docked panels), *overlay* (menus, tooltips, the side panel when it lies over the canvas, notices over content) and *dialog*. In the dark theme overlay and dialog also have a 1 px `border` edge, since a shadow barely shows there. A page's background is `canvas` and its cards are `surface`, so a card separates by colour as well as shadow. No blur or glass effect: it costs frames on Linux and its text has no fixed contrast.
 - **Depth:** panels and cards sit on soft shadows instead of grey divider lines (light: `0 1px 2px` and `0 4px 14px` of `text` at 8 to 10%; dark: black at 35 to 40%). Dialogs sit on the scrim in `tokens.json` under `elevation`.
 - **Window:** designed at 1280 × 800 and usable at 1024 × 640. Below 1024 px wide the side panel becomes an overlay that opens on selection, closes with its Close button and opens on the model's parameters from "Show the panel" in the top bar; the palette narrows to 11 rem. "1024 px" is 64 rem of the text size, so 200% text at 1280 px is narrow as well (#93, 2026-11-15); the columns of Home, Data, Experiment and Settings then stack (#710). No style sheet asks a media query for the window's size, since its rem ignores the text-size setting. The top bar's 52 px is its least height: it grows with the text and wraps its tools, so none is clipped.
-- **Dropped files:** a file dropped outside a drop area does nothing, on every screen (#710). A drop area takes a file by stopping `dragover` and `drop` itself.
+- **Dropped files:** a file dropped outside a drop area does nothing, on every screen (#710). A drop area is a file input that covers it while a file is held over it, since the desktop shell's engine gives dropped files to nothing else (#715; `useFileDrop` in `ui/src/app/fileDrop.ts`). The Data screen is one: a dashed `accent` edge and "Drop a CSV, Excel or Parquet file to import it".
 
 | Region | Size at 1280 × 800 | Content |
 | --- | --- | --- |
@@ -425,3 +425,4 @@ With Reduced or Off every duration is 0, `shift` is 0 and both scales are 1. The
 - 2026-12-25: Results places each chart on a card, and a plan's chart draws as many decisions as fit (#693).
 - 2026-12-24: the panes are built (#714, `docs/decisions/2026-12-24-panes-as-built.md`). An empty problems list takes one line, and the palette's order "Most used in this model" is "Most used", which fits at 11 rem (#697).
 - 2026-12-24: a block dragged from the palette shows where it will land, and joins the connection it is let go on (#715).
+- 2026-12-24: the Data screen is a drop area for one data file (#715, `docs/decisions/2026-12-24-a-file-input-takes-the-drop.md`).

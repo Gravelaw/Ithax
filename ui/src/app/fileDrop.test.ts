@@ -25,6 +25,16 @@ describe("a file dropped on the window", () => {
     area.remove();
   });
 
+  it("reaches a file input, unless it is off", () => {
+    const input = document.createElement("input");
+    input.type = "file";
+    document.body.append(input);
+    expect(drag("drop", input, ["Files"])).toEqual({ stopped: false, effect: "copy" });
+    input.disabled = true;
+    expect(drag("drop", input, ["Files"])).toEqual({ stopped: true, effect: "none" });
+    input.remove();
+  });
+
   it("leaves a drag that holds no file alone", () => {
     expect(drag("drop", document.body, ["text/plain"])).toEqual({
       stopped: false,

@@ -375,3 +375,50 @@
   inline-size: 12rem;
   accent-color: var(--color-accent);
 }
+
+/* The Data screen while a file is held over it: all of it takes the drop (issue 715). The
+   file input over it is what takes it, unseen; otherwise nothing of this is there. */
+.model-screen:has(> .data-screen) {
+  min-height: 100%;
+}
+
+.data-screen {
+  position: relative;
+  flex: 1 0 auto;
+}
+
+.data-screen > .drop-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--color-accent);
+  background: color-mix(in srgb, var(--color-canvas) 80%, transparent);
+}
+
+.data-screen > .drop-cover:not(.over) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.drop-cover input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+}
+
+.drop-cover p {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--overlay-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-overlay);
+  box-shadow: var(--shadow-overlay);
+  pointer-events: none;
+}
