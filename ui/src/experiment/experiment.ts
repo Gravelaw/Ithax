@@ -112,8 +112,14 @@ const TIME_STEP: ExperimentField = {
 const STEPPED_EMPTY =
   "Empty: a whole number of steps, for at most 200 recorded values after the first";
 
-/** What a deterministic domain has no use for: every run gives the same numbers (spec 5). */
-const FOR_CHANCE: readonly string[] = ["warmup", "replications"];
+/** The keys an experiment of the model's domain may not hold (spec 5): what is for chance, where
+ * every run gives the same numbers; a search, where runs go by steps; a step, where they do not. */
+function refusedKeys(model: Model): string[] {
+  return [
+    ...(isDeterministic(model.domain) ? ["warmup", "replications"] : []),
+    notationOf(model.domain).stepped ? "search" : "time_step",
+  ];
+}
 
 /**
  * The fields of an experiment of `model`. One its domain does not allow is left out, unless the
@@ -121,15 +127,14 @@ const FOR_CHANCE: readonly string[] = ["warmup", "replications"];
  */
 export function fieldsOf(model: Model, experiment: Experiment): readonly ExperimentField[] {
   const { stepped } = notationOf(model.domain);
-  if (!stepped && !hasOwn(experiment, "time_step")) return FIELDS;
   const step = { ...TIME_STEP, required: stepped };
   const all = FIELDS.flatMap((field) =>
     field.key === "length"
       ? [field, step]
       : [stepped && field.key === "record_interval" ? { ...field, empty: STEPPED_EMPTY } : field],
   );
-  if (!isDeterministic(model.domain)) return all;
-  return all.filter(({ key }) => !FOR_CHANCE.includes(key) || hasOwn(experiment, key));
+  const refused = refusedKeys(model);
+  return all.filter(({ key }) => !refused.includes(key) || hasOwn(experiment, key));
 }
 
 /**
@@ -182,12 +187,22 @@ export function setFieldPlan(id: string, key: string, value: unknown): ModelPlan
   };
 }
 
-/** `remove_experiment_field` of one field the experiment holds (issue 262). */
+/**
+ * `remove_experiment_field` of one field the experiment holds (issue 262). For one the domain does
+ * not allow, every such field of every experiment goes with it: the service refuses an edit that
+ * leaves one in the file.
+ */
 export function clearFieldPlan(id: string, key: string): ModelPlan {
   return (model) => {
     const found = experimentIn(model, id);
     if (found === undefined || !hasOwn(found, key)) return null;
-    return [{ edit: "remove_experiment_field", id, field: key }];
+    const refused = refusedKeys(model);
+    if (!refused.includes(key)) return [{ edit: "remove_experiment_field", id, field: key }];
+    return experiments(model).flatMap((experiment) =>
+      refused
+        .filter((name) => hasOwn(experiment, name))
+        .map((field) => ({ edit: "remove_experiment_field", id: experiment.id, field })),
+    );
   };
 }
 
@@ -430,6 +445,9 @@ export function searchPlan(
     if (at === null) return null;
     const path = `${at}/search${pointer(rest)}`;
     if (value !== undefined) return [{ edit: "set_path", path, value }];
+    if (rest.length === 0 && notationOf(model.domain).stepped) {
+      return clearFieldPlan(experimentId, "search")(model);
+    }
     // Removing what is not there would be refused; nothing is sent.
     let here: unknown = search;
     for (const segment of rest) here = own(here, segment);

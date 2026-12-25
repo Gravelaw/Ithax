@@ -13,6 +13,7 @@
  */
 import { WarningCircleIcon } from "@phosphor-icons/react";
 import {
+  type FocusEvent,
   type FormEvent,
   type KeyboardEvent,
   type ReactNode,
@@ -221,8 +222,11 @@ export function CommitInput({
     insert: (added) => {
       const start = input.current?.selectionStart ?? text.length;
       const end = input.current?.selectionEnd ?? start;
-      setText(text.slice(0, start) + added + text.slice(end));
-      setCaret({ at: start + added.length });
+      // Tab into the box selects all of it, which nobody chose to replace: the name goes last.
+      const all = start === 0 && end === text.length && text !== "";
+      const before = all ? `${text.trimEnd()} ` : text.slice(0, start);
+      setText(before + added + (all ? "" : text.slice(end)));
+      setCaret({ at: before.length + added.length });
     },
     commit,
   }));
@@ -1239,9 +1243,10 @@ export function SettingField({
 }
 
 /**
- * An expression of a system dynamics model (spec 5 "System dynamics"), as text, with a list
- * that puts the name of an item or a parameter in it at the caret. The service says what is
- * wrong with it (E403, E404, E405).
+ * An expression of a system dynamics model (spec 5 "System dynamics"), as text, with a list of
+ * the names it can use and a button that puts the chosen one in it at the caret. The list alone
+ * puts in nothing, since the arrow keys choose each name they pass. The service says what is wrong
+ * with the expression (E403, E404, E405).
  */
 function ExpressionField({
   ctx,
@@ -1257,6 +1262,12 @@ function ExpressionField({
   const busy = useBusy();
   const id = useId();
   const draft = useRef<Draft>(null);
+  const [picked, setPicked] = useState("");
+  // The box commits when it is left; so does leaving what stands beside it.
+  const leave = (event: FocusEvent<HTMLElement>) => {
+    const beside = event.currentTarget.closest("[data-draft]");
+    if (!beside?.contains(event.relatedTarget)) draft.current?.commit();
+  };
   const issues = ctx.issues.get(pointer(segments));
   const items = components(ctx.model)
     .map((item) => item.id)
@@ -1277,24 +1288,35 @@ function ExpressionField({
             return clear(ctx, segments);
           }}
         />
-        <select
-          aria-label={`Insert a name into ${nameOf(setting)}`}
-          value=""
-          {...lock(ctx.readOnly, busy)}
-          onChange={(event) => draft.current?.insert(event.target.value)}
-          onBlur={(event) => {
-            const beside = event.currentTarget.closest("[data-draft]");
-            if (!beside?.contains(event.relatedTarget)) draft.current?.commit();
-          }}
-        >
-          <option value="">Insert a name</option>
-          <NameOptions label="In the model" names={items} />
-          <NameOptions
-            label="Parameters"
-            names={parameters(ctx.model).map(([name]) => `$${name}`)}
-          />
-          <NameOptions label="Built in" names={["time"]} />
-        </select>
+        <span className="expression-names">
+          <select
+            aria-label={`Name to insert into ${nameOf(setting)}`}
+            value={picked}
+            {...lock(ctx.readOnly, busy)}
+            onChange={(event) => setPicked(event.target.value)}
+            onBlur={leave}
+          >
+            <option value="">Choose a name</option>
+            <NameOptions label="In the model" names={items} />
+            <NameOptions
+              label="Parameters"
+              names={parameters(ctx.model).map(([name]) => `$${name}`)}
+            />
+            <NameOptions label="Built in" names={["time"]} />
+          </select>
+          <button
+            type="button"
+            className="secondary small-button"
+            {...lock(ctx.readOnly || picked === "", busy)}
+            onBlur={leave}
+            onClick={() => {
+              draft.current?.insert(picked);
+              setPicked("");
+            }}
+          >
+            Insert
+          </button>
+        </span>
       </span>
     </Field>
   );

@@ -82,6 +82,28 @@ describe("experiment fields", () => {
     expect(clearFieldPlan("gone", "seed")(model)).toBeNull();
   });
 
+  it("clears every field that the domain does not allow at once (issue 584)", () => {
+    const more = { warmup: "1 h", replications: 5 };
+    const model: Model = {
+      ...withScenarios(),
+      domain: "system_dynamics",
+      experiments: [
+        { id: "base", length: "8 h", time_step: "1 h", ...more },
+        { id: "busy", length: "8 h", time_step: "1 h", search: {}, seed: 1 },
+      ],
+    };
+    const removed = [
+      { edit: "remove_experiment_field", id: "base", field: "warmup" },
+      { edit: "remove_experiment_field", id: "base", field: "replications" },
+      { edit: "remove_experiment_field", id: "busy", field: "search" },
+    ];
+    expect(clearFieldPlan("base", "replications")(model)).toEqual(removed);
+    expect(searchPlan("busy", [], undefined)(model)).toEqual(removed);
+    expect(clearFieldPlan("busy", "seed")(model)).toEqual([
+      { edit: "remove_experiment_field", id: "busy", field: "seed" },
+    ]);
+  });
+
   it("names a new item one more than the highest number of its form", () => {
     expect(nextName([], "objective")).toBe("objective_1");
     expect(nextName(["objective_2", "objective_x", "other_7"], "objective")).toBe("objective_3");

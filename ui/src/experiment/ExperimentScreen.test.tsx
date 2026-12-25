@@ -1253,8 +1253,18 @@ describe("an experiment that runs by steps (issue 584)", () => {
     expect(screen.queryByRole("textbox", { name: "Repeat runs" })).toBeNull();
   });
 
-  it("shows no time step for a process model", async () => {
-    const { toolbar } = renderScreen();
+  it("offers the time unit that a file lacks, by its domain", async () => {
+    const { fake, toolbar, user } = renderScreen(stepped("system_dynamics"));
+    await screen.findByRole("heading", { name: "base" });
+    await settled(toolbar);
+    expect(picker("Time unit of the model")).toHaveDisplayValue("Choose");
+    await user.selectOptions(picker("Time unit of the model"), "h");
+    await settled(toolbar);
+    expect(lastEdits(fake)).toEqual([{ edit: "set_path", path: "/time_unit", value: "h" }]);
+  });
+
+  it("shows no time step for a process model, nor a time unit that its file holds", async () => {
+    const { toolbar } = renderScreen({ ...coffeeShop(), time_unit: "h" } as Model);
     await screen.findByRole("heading", { name: "base" });
     await settled(toolbar);
     expect(screen.queryByRole("textbox", { name: "Time step" })).toBeNull();
