@@ -52,6 +52,16 @@ def test_a_stale_file_fails_the_check(
             {"type": "array", "items": {"anyOf": [{"type": "string"}, {"type": "null"}]}},
             "(string | null)[]",
         ),
+        (
+            {
+                "type": "array",
+                "items": {
+                    "type": "array",
+                    "items": {"anyOf": [{"type": "number"}, {"type": "null"}]},
+                },
+            },
+            "(number | null)[][]",
+        ),
         ({"enum": ["low", "mid"], "type": "string"}, '"low" | "mid"'),
         ({"const": "x"}, '"x"'),
         ({"$ref": "#/components/schemas/SystemInfo"}, "SystemInfo"),
