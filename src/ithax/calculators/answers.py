@@ -6,13 +6,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TypeAlias
 
-__all__ = ["NO_ANSWER", "Answer", "Cell", "Column", "Table", "Value"]
+__all__ = ["NO_ANSWER", "Answer", "Cell", "Column", "Table", "Value", "figure"]
 
 #: A calculator cannot answer inputs it accepts: past its time or memory limit, or the formula
 #: has no finite answer for them.
 NO_ANSWER = "E413"
 
 Cell: TypeAlias = float | str | None
+
+
+def figure(value: float) -> str:
+    """``value`` in a sentence: to twelve figures, so that it is the one its table shows."""
+    return f"{value:,.12g}"
 
 
 @dataclass(frozen=True)
