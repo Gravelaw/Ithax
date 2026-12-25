@@ -80,7 +80,7 @@ Two passes, both run before any engine starts:
 
 The JSON Schema checks only the top-level keys, the JSON type of each top-level value, and that every component, connection, parameter and experiment entry is an object with its required keys of the right JSON type.
 Identifiers and names (`domain`, a component's `type`, `metric`, `run.engine`) are typed as plain strings and component settings (`params`) as a plain object, with no patterns and no per-type required lists; quantities, plain numbers and the enumerated words (a parameter's or variable's `type`, `sense`, `op`, `run.target` and `run.fidelity`) may be any JSON value in the schema.
-This is so that the meaning-pass codes in the table below (E102, E110 to E171, E174 to E179, E198, W200 to W204, W206, W500) and the run codes E172 and E173 are reported with their specific codes.
+This is so that the meaning-pass codes in the table below (E102, E110 to E171, E174 to E179, E198, W200 to W204, W206, W500, W520) and the run codes E172 and E173 are reported with their specific codes.
 The schema is `src/ithax/model/schema.json`; `GET /v1/schema` serves it (spec 3).
 Component type descriptions (settings, ports) come from the adapter's `Capabilities`; the model layer carries a type catalogue for each domain that has components (`process` from spec 2's block reference, the others from spec 5), and the adapter's `capabilities()` must equal it (tested).
 Flow rates for W201 are propagated from sources: a probability branch multiplies by weight/total, a batch divides by `size`, an unbatch multiplies by it, merges add; where a rate cannot be propagated (shortest-queue branches, stores, timeouts, and loss points: a `queue` with `on_full: discard`, or a source whose next block has a finite capacity, since either admits less than the offered rate) the check is skipped for every server downstream.
@@ -580,6 +580,7 @@ In every text people read, issues and other messages, a count has thousands sepa
 | W220 | service | A finding threshold in `settings.json` cannot be used: a value that is not a number in its range, a key that is not one of the five thresholds, `finding_thresholds` that is not an object, or a `settings.json` that is not a JSON object the service can read; or the idle timeout `idle_timeout_minutes` cannot be used: a value that is not a whole number from 1 to 10,080 (M11, AKS-141). The default is used for what is refused, and `GET /v1/settings` lists the issue in `issues`, as `GET .../summary` does for a threshold, with `path` the place in `settings.json` (spec 3 "Service rules"; AKS-135, AKS-119, owner to confirm) |
 | W500 | meaning | A source's `arrival_rate` has every `rate` 0, so it creates no items (#352; judge decision on #359) |
 | W501 | meaning | No source gives the attribute that a `priority_attribute` or a branch's `attribute` names, so every item reads it as 0 (#358, M19's block); at that setting |
+| W520 | meaning | A constraint of an `optimization` model whose largest coefficient is 10⁷ times its smallest one that is not 0, or more, or is 10¹⁵ or more, in size: too large or too far apart for a solver, which may find no plan that meets it (E524) or miss a better one; at the constraint's `linear`, once for each constraint the file declares, with the first member that does so (#787, M20's block) |
 
 Codes E400 to E449 are spec 5's model-layer codes, listed in spec 5 "Issue codes" (E401 and E407 for a stepped experiment's grid from format 0.17; #437).
 Codes E300 to E399 are reserved for engine-specific issues from `validate(model)`; each adapter documents its own.
@@ -719,7 +720,7 @@ How the experiment manager fills `summary.json` for a process run (AKS-102, prop
 - **Differences.** `differences` holds the paired scenario differences of spec 2 "Between scenarios": one entry for each pair of scenarios, in the experiment's order (the first with the second, the first with the third and so on, then the second with the third), written `{"scenario": <later id>, "against": <earlier id>, "metrics": {<metric>: {mean, half_width, unit, n, separated}}}`.
   Each difference is `scenario` minus `against`; `separated` is `true` when the interval excludes zero.
   With one scenario, `differences` is empty.
-- **Warnings.** `warnings` holds issue objects: the warnings found when the model was loaded (W200 to W204, W206 and W500; AKS-103, owner to confirm), then the adapter's `validate` warnings, then those `collect` returned, then the manager's W210.
+- **Warnings.** `warnings` holds issue objects: the warnings found when the model was loaded (W200 to W204, W206, W500 and W520; AKS-103, owner to confirm), then the adapter's `validate` warnings, then those `collect` returned, then the manager's W210.
 - **Fidelity label.** "<fidelity, capitalised>: <replications> replications of <length>, <confidence × 100>% confidence".
   The length is written as a whole number in the largest Phase 1 time unit that gives one (`d`, `h`, `min`, `s`), and otherwise in seconds; `200 h` is "200 h" and `48 h` is "2 d".
   The percentage drops a trailing `.0` ("95%", "97.5%").
@@ -875,6 +876,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25, numbers too far apart for a solver (#787, M23i; `docs/decisions/2026-12-25-a-warning-for-numbers-far-apart.md`): "Validation issues" adds W520.
 - 2026-12-25, a capacity and its shifts (#803, M23i; `docs/decisions/2026-12-25-what-holds-a-station-back.md`): "Validation issues" adds W206, and W201's hint names the setting that holds the block back.
 - 2026-12-25, no plan that breaks its own limits (#787, M23i; `docs/decisions/2026-12-25-a-plan-meets-its-own-limits.md`): "Validation issues" adds E524, and "Manifest values" names it among the issues a run fails with.
 

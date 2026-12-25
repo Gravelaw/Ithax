@@ -111,7 +111,7 @@ def test_every_validation_issue_code_has_a_fixture(code: str, issue_pass: str) -
     assert matches, f"no fixture for {code} ({issue_pass} pass) under {ISSUE_FIXTURES}"
 
 
-def test_spec_1_lists_the_47_schema_and_meaning_codes() -> None:
+def test_spec_1_lists_the_48_schema_and_meaning_codes() -> None:
     """AKS-91 acceptance: the fixture check covers all 29 schema and meaning codes of M1;
     AKS-108 adds E175 (a coefficient that names no variable), so there are 30; AKS-123 adds
     E176 to E178 (sets and tables of an indexed optimization model), so there are 33; #84
@@ -125,8 +125,9 @@ def test_spec_1_lists_the_47_schema_and_meaning_codes() -> None:
     adds E500, E501 (a store's order_up_to beside a fixed quantity, or not above its
     reorder point), and E502 (a reachable stock beyond the floats), so there are 45; #358
     adds W501 (an attribute no source gives), so there are 46; #803 adds W206 (a capacity and its
-    shifts that do not match), so there are 47."""
-    assert len(spec_1_issue_codes()) == 47
+    shifts that do not match) and #787 W520 (numbers too far apart for a solver), so there
+    are 48."""
+    assert len(spec_1_issue_codes()) == 48
     assert ("E175", "meaning") in spec_1_issue_codes()
 
 

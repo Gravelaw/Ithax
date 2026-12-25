@@ -84,6 +84,7 @@ from ithax.model.validation.experiments import (
 from ithax.model.validation.passes import APPLIED, PASSES, Pass
 from ithax.model.validation.program import (
     bound_issues,
+    coefficient_issues,
     decision_issues,
     program_issues,
 )
@@ -123,6 +124,7 @@ __all__ = [
     "Pass",
     "bound_issues",
     "clipping_issues",
+    "coefficient_issues",
     "connection_issues",
     "data_issues",
     "data_references",
@@ -170,8 +172,8 @@ def value_issues(model: Model) -> list[Issue]:
 def meaning_pass(model: Model, data: DataIndex | None = EMPTY_DATA_INDEX) -> list[Issue]:
     """The meaning pass: part A (identifiers, settings that name things, connections),
     then part B (parameters, references, ranges, distributions, data, experiments,
-    metrics), then the warnings (W200 to W204, W206, W500, W501). ``data`` is the project's
-    data index (default: nothing imported); ``None`` leaves the data references
+    metrics), then the warnings (W200 to W204, W206, W500, W501, W520). ``data`` is the
+    project's data index (default: nothing imported); ``None`` leaves the data references
     unchecked, for a model whose data was read before. A caller never takes
     issues out by their code instead: past ``issue_limit`` one issue stands for several codes.
 

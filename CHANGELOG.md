@@ -24,6 +24,8 @@ Python package (owner decision F7, 2026-11-13).
   limit** (10,000,000 or more), or a limit in very small numbers. A plan could be called
   optimal while it broke its own limits. Every plan is now checked against them and solved for
   again when it breaks one; when no plan holds, the run says so (E524) (#787).
+- A constraint whose numbers are too far apart for a solver gives a warning when the model loads
+  (W520) (#787).
 - A capacity and shifts that do not match now give a warning that names both numbers (W206), and
   the advice for an overloaded block names the setting that holds it back (#803).
 - Results say that a station cannot keep up only for the options that ran and were overloaded,

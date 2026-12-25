@@ -18,7 +18,12 @@ from ithax.model.issues import Issue
 from ithax.model.model import Model
 from ithax.model.validation.agents import agent_issues
 from ithax.model.validation.experiments import experiment_issues, metric_issues
-from ithax.model.validation.program import bound_issues, decision_issues, program_issues
+from ithax.model.validation.program import (
+    bound_issues,
+    coefficient_issues,
+    decision_issues,
+    program_issues,
+)
 from ithax.model.validation.structure import (
     connection_issues,
     identifier_issues,
@@ -94,6 +99,7 @@ PASSES: tuple[Pass, ...] = (
     _row(program_issues, _NO_PROGRAM),
     _row(bound_issues, _NO_PROGRAM),
     _row(decision_issues, _NO_PROGRAM),
+    _row(coefficient_issues, _NO_PROGRAM),
     _row(unreachable_issues, _NO_BLOCKS + "; W200 walks connections"),
     _row(load_issues, _NO_BLOCKS + "; W201 reads servers and pools"),
     _row(clipping_issues, _NO_DISTRIBUTIONS + "; W202"),

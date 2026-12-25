@@ -35,8 +35,8 @@ came out as 47 at a limit of 10,000,000, on HiGHS and on SCIP. A constraint in t
 - Site plans give the true optimum up to a limit of 1e10, and FT06 gives 55 up to 1e9, on
   HiGHS. At 1e12 the site plan ends with E524.
 - The check proves that a plan meets the limits, not that the solver missed no better one. At
-  a limit of 1e9, SCIP called a sound FT06 plan of 58 optimal. A warning at load about numbers
-  that far apart is the next step of #787.
+  a limit of 1e9, SCIP called a sound FT06 plan of 58 optimal. The warning W520 names such numbers
+  at load (`2026-12-25-a-warning-for-numbers-far-apart.md`).
 - #631 stays open: 54.999999 is within the tolerance.
 
 ## Dependencies added
