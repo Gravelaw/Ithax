@@ -137,11 +137,6 @@
   border-radius: 50%;
 }
 
-:is(.react-flow__node-stock, .react-flow__node-flow, .react-flow__node-auxiliary):focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 4px;
-}
-
 /* Unseen but for the pointer's shape: the arrowhead or the cloud shows where the end is. */
 .sf-pipe-end {
   fill: transparent;

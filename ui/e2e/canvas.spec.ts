@@ -241,6 +241,57 @@ test("an undo after the file was edited outside asks about the edit (#811)", asy
   expect(JSON.parse(readFileSync(file, "utf-8")).components[0].label).toBe("By hand");
 });
 
+test("the keys act on the block with the focus, which looks unlike the selected one", async ({
+  page,
+  service,
+}) => {
+  const pid = await openCanvas(page, service, "Focus");
+  for (const type of ["Source", "Server", "Sink"]) {
+    await page.getByRole("button", { name: type, exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await expect(block(page, `${type.toLowerCase()}_1`)).toBeFocused();
+    await settled(page);
+  }
+  const places = async () =>
+    Object.fromEntries(
+      (await model(service, pid)).components.map((item) => [item.id, item.ui as { x: number }]),
+    );
+  const selected = page.locator(".react-flow__node.selected");
+  const line = (id: string, inner: string) =>
+    block(page, id)
+      .locator(inner)
+      .evaluate((element) => getComputedStyle(element).outlineStyle);
+
+  // The source is selected; Tab, not the pointer, takes the focus to the server.
+  await block(page, "source_1").focus();
+  await page.keyboard.press("Enter");
+  await expect(selected).toHaveAttribute("data-id", "source_1");
+  while (!(await block(page, "server_1").evaluate((node) => node === document.activeElement))) {
+    await page.keyboard.press("Tab");
+  }
+  await expect(selected).toHaveAttribute("data-id", "source_1");
+  expect(await line("source_1", ".block")).toBe("solid");
+  expect(await line("server_1", "xpath=self::*")).toBe("dashed");
+
+  // An arrow moves the server, which it selects, and leaves the source where it was.
+  const before = await places();
+  await page.keyboard.press("ArrowDown");
+  await expect(selected).toHaveAttribute("data-id", "server_1");
+  await expect.poll(places).toEqual({
+    ...before,
+    server_1: { ...before.server_1, y: (before.server_1 as { x: number; y: number }).y + 8 },
+  });
+  await settled(page);
+
+  // Delete asks about the sink once the focus is there.
+  await block(page, "sink_1").focus();
+  await page.keyboard.press("Delete");
+  const confirm = page.getByRole("dialog", { name: "Delete 1 block?" });
+  await expect(confirm).toContainText("sink_1");
+  await confirm.getByRole("button", { name: "Cancel" }).click();
+  await expect(selected).toHaveAttribute("data-id", "sink_1");
+});
+
 test("the canvas works from the keyboard", async ({ page, service }) => {
   const pid = await openCanvas(page, service, "Keys");
   await page.getByRole("button", { name: "Source", exact: true }).focus();

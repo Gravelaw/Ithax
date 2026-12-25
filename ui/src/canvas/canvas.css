@@ -447,6 +447,7 @@
 
 .react-flow__edge:focus-visible .react-flow__edge-path {
   stroke: var(--color-focus);
+  stroke-dasharray: 8 4;
 }
 
 .react-flow__minimap {
@@ -490,9 +491,11 @@
   border-radius: 0.25rem 1rem 1rem 0.25rem;
 }
 
-.react-flow__node-block:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 4px;
+/* Dashed and further out, so that it is never taken for the selection, which is one solid line,
+   and both show on an item that has both (issue 886). */
+.react-flow__node:focus-visible {
+  outline: 2px dashed var(--color-focus);
+  outline-offset: 7px;
 }
 
 .block {

@@ -90,6 +90,7 @@ import { RunButton, RunReason, useRun, WAIT } from "../Toolbar";
 import type { useSession } from "../useSession";
 import { MAX_ZOOM, MIN_ZOOM } from "../zoom";
 import { useEnds } from "./ends";
+import { focusedSelection } from "./focused";
 import { ItemActionsContext } from "./itemActions";
 import { useNaming } from "./naming";
 import type { BlockDelete, Drawing, End, Ends, GraphNotation } from "./types";
@@ -557,11 +558,6 @@ export function GraphCanvas({
     else addAtPointer(type, x, y);
   };
 
-  const deletePlan = useCallback(
-    () => graph.planDelete(model, selection),
-    [graph, selection, model],
-  );
-
   const doDelete = useCallback(
     (plan: BlockDelete, detach = true) => {
       const { label, edits } = graph.remove(model, plan, detach);
@@ -583,13 +579,17 @@ export function GraphCanvas({
     [graph, model, send, selectBlocks, setNotice],
   );
 
-  const requestDelete = useCallback(() => {
-    if (readOnly || !free()) return;
-    const plan = deletePlan();
-    if (plan === null) return;
-    if (plan.blocks.length > 0 && settings.interface.ask_before_deleting) setDeleting(plan);
-    else doDelete(plan);
-  }, [readOnly, free, deletePlan, settings.interface.ask_before_deleting, doDelete]);
+  const deleteItems = useCallback(
+    (items: Selection) => {
+      if (readOnly || !free()) return;
+      const plan = graph.planDelete(model, items);
+      if (plan === null) return;
+      if (plan.blocks.length > 0 && settings.interface.ask_before_deleting) setDeleting(plan);
+      else doDelete(plan);
+    },
+    [readOnly, free, graph, model, settings.interface.ask_before_deleting, doDelete],
+  );
+  const requestDelete = useCallback(() => deleteItems(selection), [deleteItems, selection]);
 
   const confirmDelete = (dontAskAgain: boolean, detach: boolean) => {
     const plan = deleting;
@@ -606,11 +606,11 @@ export function GraphCanvas({
    * presses close together are one undo step (the session). A press while a write awaits
    * its answer is not taken.
    */
-  const moveSelection = (dx: number, dy: number) => {
+  const moveBlocks = (ids: string[], dx: number, dy: number) => {
     const positions = new Map<string, Point>();
-    for (const node of nodes) {
-      const from = node.selected ? places.get(node.id) : undefined;
-      if (from !== undefined) positions.set(node.id, { x: from.x + dx, y: from.y + dy });
+    for (const id of ids) {
+      const from = places.get(id);
+      if (from !== undefined) positions.set(id, { x: from.x + dx, y: from.y + dy });
     }
     void session.move(positions, true, graph.moves);
   };
@@ -690,33 +690,52 @@ export function GraphCanvas({
     [edges, joined],
   );
 
+  /** The items a key acts on: the item with the focus, which it selects, or the selection. */
+  const itemsFor = (target: EventTarget): Selection => {
+    const focused = focusedSelection(target, nodes, edges);
+    if (focused === null) return selection;
+    selectBlocks(focused.blocks);
+    const [connection] = focused.connections;
+    if (connection !== undefined) {
+      setEdges((previous) =>
+        previous.map((edge) => ({
+          ...edge,
+          selected: (edge.data as { index?: number } | undefined)?.index === connection,
+        })),
+      );
+    }
+    return focused;
+  };
+
   const onCanvasKey = (event: ReactKeyboardEvent) => {
     if (isTyping(event.target)) return;
     const control = event.ctrlKey || event.metaKey;
     const key = event.key;
     if (key === "Delete" || key === "Backspace") {
       event.preventDefault();
-      requestDelete();
+      deleteItems(itemsFor(event.target));
     } else if (key.startsWith("Arrow") && !control) {
       event.preventDefault();
       event.stopPropagation();
       const step = event.shiftKey ? 40 : 8;
       const dx = key === "ArrowLeft" ? -1 : key === "ArrowRight" ? 1 : 0;
       const dy = key === "ArrowUp" ? -1 : key === "ArrowDown" ? 1 : 0;
-      if (selection.blocks.length > 0 && !locked) moveSelection(dx * step, dy * step);
+      const { blocks } = itemsFor(event.target);
+      if (blocks.length > 0 && !locked) moveBlocks(blocks, dx * step, dy * step);
       else glide.pan(-dx * 40, -dy * 40);
     } else if ((key === "c" || key === "C") && !control && !event.altKey) {
-      if (graph.links !== undefined && selection.blocks.length === 1 && !locked) {
+      const { blocks } = itemsFor(event.target);
+      const [from = ""] = blocks;
+      if (graph.links !== undefined && blocks.length === 1 && !locked) {
         event.preventDefault();
-        setConnecting(selection.blocks[0] ?? null);
-      } else if (graph.between !== undefined && selection.blocks.length === 1 && !locked) {
-        const [from = ""] = selection.blocks;
+        setConnecting(from);
+      } else if (graph.between !== undefined && blocks.length === 1 && !locked) {
         if (!graph.between.takes(model, from, null)) return;
         event.preventDefault();
         setChoosing({ from });
       }
     } else if (key === "F2") {
-      if (selection.blocks.length === 1) {
+      if (itemsFor(event.target).blocks.length === 1) {
         event.preventDefault();
         reveal("block-id");
       }
