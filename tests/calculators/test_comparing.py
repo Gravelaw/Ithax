@@ -223,6 +223,12 @@ def test_a_constant_group_beside_one_that_varies_is_compared_under_the_same_spre
     assert value(answered([[1.0, 2.0], [3.0, 3.0]], spread="same"), "p") > 0
 
 
+def test_a_group_that_only_rounding_moves_is_constant() -> None:
+    groups = [[1.0, 2, 3], [0.3, 0.1 + 0.2, 0.3]]
+    (issue,) = COMPARE.calculate_here(asked(groups)).issues
+    assert (issue.code, issue.path) == ("E412", "/inputs/groups/1/values")
+
+
 def test_two_groups_of_one_name_are_refused() -> None:
     groups = [{"name": "a", "values": [1, 2]}, {"name": "a", "values": [3, 4]}]
     (issue,) = COMPARE.calculate_here({"groups": groups}).issues
