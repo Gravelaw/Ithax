@@ -2,14 +2,12 @@
  * The edits of the canvas's actions on a `process` model (spec 3 "Canvas behaviour", Add and
  * Delete; `canvas-interactions.md`): each built from the model shown, sent as one batch.
  */
+import type { Connection, Edge } from "@xyflow/react";
 import type { Edit, Model } from "../../../api/types";
-import type { DeletePlan } from "../../Dialogs";
+import type { BlockDelete, Through } from "../../graph/types";
 import type { LandingPlace } from "../../Landing";
 import { connections, movesIn, splitEnd } from "../../model";
 import type { Selection } from "../../SidePanel";
-
-/** What a delete removes, with the places of the selected connections in the model. */
-export type BlockDelete = DeletePlan & { edges: number[] };
 
 /**
  * Adds a block at its place, on the connection it was let go on, if any, whose blocks that are
@@ -20,7 +18,7 @@ export function addEdits(
   made: string,
   type: string,
   { at, joins: line, moves }: LandingPlace,
-  ports: { input: string; output: string } | null,
+  ports: Through | null,
 ): Edit[] {
   const edits: Edit[] = [
     { edit: "add_component", id: made, type, params: {}, ui: { x: at.x, y: at.y } },
@@ -70,4 +68,28 @@ export function deleteEdits(model: Model, plan: BlockDelete): { label: string; e
       ? `delete ${plan.blocks.join(", ")}`
       : `disconnect ${plan.edges.map((index) => all[index]?.from).join(", ")}`;
   return { label, edits };
+}
+
+/** `connect`; when it replaces a connection, a notice says so (`canvas-interactions.md`). */
+export function linkEdits(
+  model: Model,
+  from: string,
+  to: string,
+): { label: string; edits: Edit[]; notice: string | null } {
+  const was = connections(model).find((item) => item.from === from)?.to;
+  return {
+    label: `connect ${from} to ${to}`,
+    edits: [{ edit: "connect", from, to }],
+    notice: was !== undefined && was !== to ? `${from} now goes to ${to} (was ${was}).` : null,
+  };
+}
+
+/** Whether both ends are ports: a reference line's ends are not. */
+export function canLink({ sourceHandle, targetHandle }: Edge | Connection): boolean {
+  return (
+    sourceHandle !== "ref-out" &&
+    targetHandle !== "ref-in" &&
+    Boolean(sourceHandle) &&
+    Boolean(targetHandle)
+  );
 }

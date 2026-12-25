@@ -4,8 +4,10 @@
  * and the review's marks on both. Pure: the same model, types, issues and marks give the same
  * graph.
  */
-import { type Edge, MarkerType } from "@xyflow/react";
+import { type Edge, MarkerType, type Node } from "@xyflow/react";
 import type { ComponentType, Issue, Model } from "../../../api/types";
+import type { Drawing, GraphMarks, GraphNotation } from "../../graph/types";
+import { throughPorts } from "../../Landing";
 import {
   categoryOf,
   components,
@@ -17,28 +19,25 @@ import {
   references,
   splitEnd,
 } from "../../model";
+import { NewLine } from "../../NewLine";
 import { own, record } from "../../own";
 import type { Change } from "../../review";
-import { type BlockData, type BlockNodeType, blockName, type GhostNodeType } from "./BlockNode";
+import {
+  type BlockData,
+  BlockNode,
+  type BlockNodeType,
+  blockName,
+  GhostNode,
+  type GhostNodeType,
+} from "./BlockNode";
+import { addEdits, canLink, deleteEdits, linkEdits, planDelete } from "./edits";
+import { BlankCanvas, Fidelity, LinkDialog } from "./parts";
+import { ReferenceEdge } from "./ReferenceEdge";
 
-export type CanvasNode = BlockNodeType | GhostNodeType;
-
-export interface BlockMarks {
-  live: Map<string, Change>;
-  removed: Change[];
-  connections: Map<string, Change>;
-  gone: Change[];
-}
-
-/** The connection the user has just made, until its line is drawn. */
-export interface Drawing {
-  from: string;
-  to: string;
-  onDrawn: () => void;
-}
+type CanvasNode = BlockNodeType | GhostNodeType;
 
 /** The marks on blocks, by the block's id now; and the removed blocks, by their old id. */
-export function blockMarks(marks: readonly Change[]): BlockMarks {
+function blockMarks(marks: readonly Change[]): GraphMarks {
   const live = new Map<string, Change>();
   const removed: Change[] = [];
   const linked = new Map<string, Change>();
@@ -57,15 +56,15 @@ export function blockMarks(marks: readonly Change[]): BlockMarks {
 }
 
 /** The blocks as React Flow nodes, each keeping what the drawing knew of it before. */
-export function buildNodes(
+function buildNodes(
   model: Model,
   types: Record<string, ComponentType>,
   issues: Issue[],
-  previous: CanvasNode[],
+  previous: Node[],
   wanted: string[] | null,
   locked: boolean,
   renamed: Readonly<Record<string, string>>,
-  marks: BlockMarks,
+  marks: GraphMarks,
   learn: { id: string; tag: string } | null,
   landing: string | null,
 ): CanvasNode[] {
@@ -143,12 +142,12 @@ export function buildNodes(
 }
 
 /** The connections and the reference lines as React Flow edges. */
-export function buildEdges(
+function buildEdges(
   model: Model,
   types: Record<string, ComponentType>,
   previous: Edge[],
   clear: boolean,
-  marks: BlockMarks,
+  marks: GraphMarks,
   drawing: Drawing | null,
 ): Edge[] {
   const selected = new Set(previous.filter((edge) => edge.selected).map((edge) => edge.id));
@@ -233,3 +232,21 @@ export function buildEdges(
   }
   return edges;
 }
+
+export const processGraph: GraphNotation = {
+  noun: "block",
+  nodeTypes: { block: BlockNode, ghost: GhostNode },
+  edgeTypes: { reference: ReferenceEdge, new: NewLine },
+  marks: blockMarks,
+  nodes: buildNodes,
+  edges: buildEdges,
+  through: (type, types) => throughPorts(type, own(types, type)),
+  add: addEdits,
+  planDelete,
+  remove: deleteEdits,
+  canLink,
+  link: linkEdits,
+  LinkDialog,
+  Blank: BlankCanvas,
+  Tools: Fidelity,
+};
