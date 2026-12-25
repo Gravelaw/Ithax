@@ -92,16 +92,15 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #751 The Canvas screen fails on a connection without a 'from' or 'to' in a hand-edited model file
       - Research (0 open, 1 closed)
         - [x] #560 Research: the decode worker (which process, what limits, what a native error does)
-    - **M23a Canvas for every model domain** (open; 11 open, 8 closed issues)
+    - **M23a Canvas for every model domain** (open; 10 open, 9 closed issues)
       - Chores (1 open, 2 closed)
         - [ ] #589 One request-ordering primitive for the interface's screens
         - [x] #582 Canvas step 3: GraphView and the process notation, by moving
         - [x] #583 Canvas step 4: the plan notation, and one frame for both domains
       - Decisions and change requests (1 open, 0 closed)
         - [ ] #767 Owner decision: whether the read-only outline is built before M23i or stays in M23a (#581)
-      - Features (7 open, 5 closed)
+      - Features (6 open, 6 closed)
         - [ ] #538 The interface cannot draw system dynamics or agent models
-        - [ ] #587 Canvas step 8: the gallery, the two lessons, and the performance and accessibility records
         - [ ] #588 Canvas step 9: a read-only drawing of a chain
         - [ ] #636 Show the run count beside the Canvas toolbar's Run button
         - [ ] #817 Every model opens as a tidy drawing: automatic layout, a Tidy command and placed templates
@@ -112,6 +111,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #584 Canvas step 5: expression fields, "Outside the model", and the stepped experiment fields
         - [x] #585 Canvas step 6: the stock-and-flow notation
         - [x] #586 Canvas step 7: the agents notation
+        - [x] #587 Canvas step 8: the gallery, the two lessons, and the performance and accessibility records
       - Fixes and bugs (1 open, 0 closed)
         - [ ] #886 Canvas: a focused block looks the same as the selected one, so arrows and Delete act on another block
       - Research (1 open, 1 closed)
@@ -449,7 +449,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #941 Domains that wait for something named
       - Research (1 open, 0 closed)
         - [ ] #940 Research notes: building energy, cutting and packing, product footprint, road traffic
-  - **Backlog** (23 open issues with no milestone)
+  - **Backlog** (26 open issues with no milestone)
     - Chores (6 open, 0 closed)
       - [ ] #125 Hardware table after the engine work
       - [ ] #126 Three outside testers' time to a first result
@@ -473,8 +473,11 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - [ ] #842 A course pack for teachers: one subject, a class set and a way to collect work
     - Fixes and bugs (1 open, 0 closed)
       - [ ] #617 The memory limit is not enforced on a remote run
-    - Other (1 open, 0 closed)
+    - Other (4 open, 0 closed)
       - [ ] #770 Decide if an adapter's collect should check the footer of its engine/ files
+      - [ ] #982 More statistics calculators: X̄ and s charts, paired measurements, logistic regression
+      - [ ] #983 Life data from one column of times and one that says failed or running
+      - [ ] #984 Control chart drawing: test the shape of the mark, and a limit at a single point
     - Research (2 open, 0 closed)
       - [ ] #121 Specs 6 and 7 research and agent council
       - [ ] #122 Structures engine trial: CalculiX and code_aster
