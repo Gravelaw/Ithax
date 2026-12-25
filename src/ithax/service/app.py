@@ -33,6 +33,7 @@ from starlette.routing import WebSocketRoute
 from ithax import __version__
 from ithax.engines.registry import installed_adapters
 from ithax.service import (
+    calculators,
     data,
     engines,
     export,
@@ -67,6 +68,7 @@ ROUTERS: tuple[APIRouter, ...] = (
     system.router,
     settings.router,
     engines.router,
+    calculators.router,
     licences.router,
     templates.router,
     projects.router,
