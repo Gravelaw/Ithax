@@ -1139,6 +1139,11 @@ def test_w206_a_shift_that_asks_for_more_than_there_is() -> None:
     assert_plain(issue)
 
 
+def test_w206_tells_large_numbers_apart() -> None:
+    (issue,) = shift_capacity_issues(built(oven(10001, 10000)))
+    assert "'till' is 10001, but the shifts in schedule 'rota' put at most 10000" in issue.message
+
+
 @pytest.mark.parametrize("shifts", [(2,), (1, 2), (2, 0)])
 def test_w206_is_silent_when_the_fullest_shift_uses_every_unit(shifts: tuple[int, ...]) -> None:
     assert shift_capacity_issues(built(oven(2, *shifts))) == []

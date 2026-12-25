@@ -805,7 +805,7 @@ def _more_capacity(model: Model, graph: _Graph, component: Component, case: _Cas
     if min(found[1]) < capacity:
         return (
             f"Raise the 'capacity' of the shifts in schedule {schedule} that are below "
-            f"{_figures(capacity)}, make the shifts longer"
+            f"{_figures(capacity, 15)}, make the shifts longer"
         )
     return (
         f"Raise the 'capacity' of {name} and of the shifts in schedule {schedule} together, "
@@ -849,14 +849,14 @@ def _shift_capacity_issue(
     name, shifts = _quote(block.id), f"the shifts in schedule {_quote(schedule.id)}"
     if most < capacity:
         message = (
-            f"The 'capacity' of {name} is {_figures(capacity)}, but {shifts} put at most "
-            f"{_figures(most)} to work{case.text}, so the rest never work."
+            f"The 'capacity' of {name} is {_figures(capacity, 15)}, but {shifts} put at most "
+            f"{_figures(most, 15)} to work{case.text}, so the rest never work."
         )
         hint = f"Raise the 'capacity' of the shifts, or lower that of {name}."
     else:
         message = (
-            f"One of {shifts} asks for {_figures(most)}, but the 'capacity' of {name} is "
-            f"{_figures(capacity)}{case.text}, so only {_figures(capacity)} can work."
+            f"One of {shifts} asks for {_figures(most, 15)}, but the 'capacity' of {name} is "
+            f"{_figures(capacity, 15)}{case.text}, so only {_figures(capacity, 15)} can work."
         )
         hint = f"Raise the 'capacity' of {name}, or lower that of the shift."
     return _issue("W206", ("components", index, "params", "shifts"), message, hint, schedule.id)
