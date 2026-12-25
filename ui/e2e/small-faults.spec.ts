@@ -110,3 +110,22 @@ test("an empty plan's warning has words, and its lists the screen's font", async
     .evaluateAll((all) => [...new Set(all.map((each) => getComputedStyle(each).fontFamily))]);
   expect(fonts).toHaveLength(1);
 });
+
+test("a plan's Experiment screen keeps its heading and its button on one line", async ({
+  page,
+  service,
+}) => {
+  await open(page, service, { domain: "optimization" }, "experiment");
+  const screen = page.locator(".plan-experiment");
+  for (const part of [
+    screen.getByRole("heading", { name: "Experiment" }),
+    screen.getByRole("button", { name: "Go to the canvas" }),
+  ]) {
+    const lines = await part.evaluate((each) => {
+      const range = document.createRange();
+      range.selectNodeContents(each);
+      return new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size;
+    });
+    expect(lines).toBe(1);
+  }
+});

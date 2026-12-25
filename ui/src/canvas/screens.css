@@ -48,6 +48,16 @@
   right: 4px;
 }
 
+/* A plan's Experiment screen is a few words and a way on, one under the other. */
+.plan-experiment {
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.plan-experiment p {
+  max-width: 40rem;
+}
+
 /* Each column is a card on the page (design-system.md "Elevation"). */
 .screen-body:not(.plan-experiment) > * {
   min-width: 0;

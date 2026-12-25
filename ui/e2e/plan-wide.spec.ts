@@ -122,6 +122,12 @@ test("the diagram of eight decisions gives every name and keeps the coefficients
   );
   expect(outside).toEqual([]);
 
+  // A long name is cut, not the mark before it.
+  const marks = await page
+    .locator(".plan-card svg")
+    .evaluateAll((all) => [...new Set(all.map((mark) => mark.getBoundingClientRect().width))]);
+  expect(marks).toHaveLength(1);
+
   const whole = page.locator(".plan-card-whole");
   const card = page.getByRole("button", { name: new RegExp(`^${LONG}`) });
   await expect(whole).toHaveCount(0);

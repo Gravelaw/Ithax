@@ -1506,6 +1506,10 @@ li[data-held] {
   max-width: 100%;
 }
 
+.plan-card svg {
+  flex: none;
+}
+
 .plan-cut {
   min-width: 0;
   overflow: hidden;
