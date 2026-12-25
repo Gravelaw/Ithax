@@ -232,9 +232,9 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
     - **M25a Spec 5: multibody models** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #557 M25a: Spec 5 multibody models (parent)
-    - **M27 Windows through WSL 2** (open; 3 open, 0 closed issues)
+    - **M27 Windows installer** (open; 3 open, 0 closed issues)
       - Features (3 open, 0 closed)
-        - [ ] #106 Windows through WSL 2: a documented install that reaches a first template result
+        - [ ] #106 Windows installer: a native install that reaches a first template result
         - [ ] #271 M21: The desktop shell's capabilities, plugins and folder picker
         - [ ] #834 Tell the user when a newer Ithax exists, only when asked to check
     - **M28 MCP hardening** (open; 8 open, 0 closed issues)
@@ -383,6 +383,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
     - Other (2 open, 0 closed)
       - [ ] #770 Decide if an adapter's collect should check the footer of its engine/ files
       - [ ] #891 Fuzz: a property test failed
+      - [ ] #897 Nightly: a performance, package or benchmark run failed
     - Research (2 open, 0 closed)
       - [ ] #121 Specs 6 and 7 research and agent council
       - [ ] #122 Structures engine trial: CalculiX and code_aster
