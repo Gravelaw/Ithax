@@ -1026,7 +1026,7 @@ None is built yet: each says its milestone, and until then the screens do as the
 ### Run monitor, Results and Settings
 
 How the last three screens work (AKS-138, owner to confirm).
-The rules of "Canvas behaviour", Save, hold for every request that changes something: one at a time per screen, the controls that would send another inert while it awaits its answer, a refused one shown as the service's issue objects; every action is computed from what is shown; nothing is queued, kept for later or held only in the interface.
+The rules of "Canvas behaviour", Save, hold for every request that changes something: one at a time per screen, the controls that would send another inert while it awaits its answer, a refused one shown as the service's issue objects; every action is computed from what is shown; an answer to a read that an action or a newer read overtook is set aside and asked for again; nothing is queued, kept for later or held only in the interface.
 
 - **Starting a run.** The Canvas's Run sends `POST .../runs` with the experiment chosen in the top bar for a `process` model and no `experiment_id` for an `optimization` model, under the Canvas's Run rule.
   The Experiment screen's Run sends the experiment shown; pressed while the model is saved or checked it starts nothing and says so, together with a notice still shown that a typed value was not saved, and its count of errors goes to the Canvas, which lists them (M23i, #695).
@@ -1238,6 +1238,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25, one order for a screen's requests (#589, M23a; `docs/decisions/2026-12-25-one-order-for-a-screens-requests.md`): "Run monitor, Results and Settings" says that a read an action or a newer read overtook is set aside and asked for again.
 - 2026-12-25, the rail and the side panel (#845, M23a; `docs/decisions/2026-12-25-the-rail-holds-places.md`): "Screens" says what the rail holds and what its words are; "Run monitor, Results and Settings" replaces the mark on the rail (planned) with the run chip, and gives Results a way to the runs; "Canvas behaviour" says what the side panel tells of the model with nothing selected, and that a narrow window is told of.
 - 2026-12-25, blocks without places and Tidy (#817, M23a; `docs/decisions/2026-12-25-places-and-tidy.md`): "Canvas behaviour", Positions, says how a `process` model is laid out and what "Tidy" does.
 - 2026-12-25, the words of a contact (#587, M23a): "Canvas behaviour", Agent models, says they are written where they have room near the line.

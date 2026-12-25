@@ -1494,63 +1494,31 @@ describe("Use for", () => {
 describe("the listing a data event reads (review of pull request 496)", () => {
   // One request at a time: a listing read on a data event and this window's own actions never
   // overlap, so no answer is applied against a state a newer action has changed.
-  type User = ReturnType<typeof userEvent.setup>;
-  const actions: [string, DataFile[], (user: User) => Promise<void>, DataFile[], () => void][] = [
-    [
-      "a unit change",
-      [entry("times.csv")],
-      (user) =>
-        user.selectOptions(screen.getByRole("combobox", { name: "Unit of minutes" }), "min"),
-      [entry("times.csv", "min")],
-      () => {
-        expect(screen.getByRole("combobox", { name: "Unit of minutes" })).toHaveValue("min");
-        expect(screen.getByText(/The unit of/)).toBeVisible();
-      },
-    ],
-    [
-      "a removal",
-      [entry("times.csv")],
-      async (user) => {
-        await user.click(screen.getByRole("button", { name: "Remove times.csv" }));
-        await user.click(
-          within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }),
-        );
-      },
-      [],
-      () => expect(screen.getByText("No files imported yet.")).toBeVisible(),
-    ],
-    [
-      "an import",
-      [],
-      (user) => importFile(user),
-      [entry("times.csv", null, "b".repeat(64))],
-      () => expect(screen.getByRole("cell", { name: "Mon" })).toBeVisible(),
-    ],
-  ];
-
-  it.each(actions)(
-    "sets aside a listing that answers after %s started, and asks again",
-    async (_what, files, perform, after, shows) => {
-      const { fake, user } = renderScreen({ files });
-      await screen.findByRole("heading", { name: "Files" });
-      await waitFor(() => expect(fake.requested("GET", DATA)).toHaveLength(1));
-      // The listing out when the action starts answers with the files before it.
-      let asked = 0;
-      fake.on(`GET ${DATA}`, () => {
-        asked += 1;
-        return { status: 200, body: asked === 1 ? files : after };
-      });
-      const release = fake.hold(`GET ${DATA}`);
-      fake.sockets
-        .find((item) => item.url.endsWith("/events"))
-        ?.emit({ type: "data", file: "times.csv", change: "imported", client: "ui" });
-      await waitFor(() => expect(fake.heldOn(`GET ${DATA}`)).toBe(1));
-      await perform(user);
-      release();
-      await waitFor(() => expect(fake.requested("GET", DATA)).toHaveLength(3));
-      await waitFor(shows);
-    },
-  );
+  // The orders themselves are the tests of `components/requestOrder.test.ts` (issue 589).
+  it("sets aside a listing that answers after an action started, and asks again", async () => {
+    const files = [entry("times.csv")];
+    const { fake, user } = renderScreen({ files });
+    await screen.findByRole("heading", { name: "Files" });
+    await waitFor(() => expect(fake.requested("GET", DATA)).toHaveLength(1));
+    // The listing out when the action starts answers with the files before it.
+    let asked = 0;
+    fake.on(`GET ${DATA}`, () => {
+      asked += 1;
+      return { status: 200, body: asked === 1 ? files : [entry("times.csv", "min")] };
+    });
+    const release = fake.hold(`GET ${DATA}`);
+    fake.sockets
+      .find((item) => item.url.endsWith("/events"))
+      ?.emit({ type: "data", file: "times.csv", change: "imported", client: "ui" });
+    await waitFor(() => expect(fake.heldOn(`GET ${DATA}`)).toBe(1));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Unit of minutes" }), "min");
+    release();
+    await waitFor(() => expect(fake.requested("GET", DATA)).toHaveLength(3));
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Unit of minutes" })).toHaveValue("min"),
+    );
+    expect(screen.getByText(/The unit of/)).toBeVisible();
+  });
 
   it("reads the listing a data event asks for only once this window's request is answered", async () => {
     const { fake, user } = renderScreen({ files: [entry("times.csv")] });
