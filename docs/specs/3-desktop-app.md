@@ -332,7 +332,7 @@ The service rules, "Endpoints", "Model edits", "Status codes and errors", "Progr
 - **What an input may cost** (M23h; `docs/decisions/2026-12-17-input-bounds-and-decode-worker.md`).
   An input is bounded in the time and memory it costs, not only in its shape.
   Besides the limits each route gives:
-  - every request body has a size limit, checked from `Content-Length` and while it is read, as the data upload's is: 64 MiB plus 64 KiB for `POST .../data`, 8 MiB for `PUT .../model` and for `POST /v1/projects` with a model, 8 MiB too for `POST .../edits`, whose batch may set as much as a model holds (an indexed plan's tables, or a large `set_path`; MCP's `edit_model` goes through it), and 1 MiB for every other body, none of which carries model content (proposed).
+  - every request body has a size limit, checked from `Content-Length` and while it is read, as the data upload's is: 64 MiB plus 64 KiB for `POST .../data`, 8 MiB for `PUT .../model` and for `POST /v1/projects` with a model, 8 MiB too for `POST .../edits`, whose batch may set as much as a model holds (an indexed plan's tables, or a large `set_path`; MCP's `edit_model` goes through it), 64 MiB plus 64 KiB for `POST /v1/calculators/columns` and 8 MiB for `POST /v1/calculators/{kind}`, whose lists may hold a file's columns (M36, #951), and 1 MiB for every other body, none of which carries model content (proposed).
     A larger body is 400 with E184, and for the upload E189 as now;
   - a `model.json` is at most 8 MiB (proposed), whoever wrote it: a larger file in a project folder is E186 and is not read, as a `model.json` that is not JSON is; a write whose file would be larger once written (indented, as the service writes it) is refused before it is saved, E100 for `PUT .../model` and `POST /v1/projects`, E180 for an edit batch.
     A file is judged by its own size: a compact one under the limit loads even when it would be over it written by the service.
@@ -358,6 +358,7 @@ The service rules, "Endpoints", "Model edits", "Status codes and errors", "Progr
 | `GET /v1/licences` |  | `{product, engines, python, packages, crates}`: every package and engine with its licence and authors (not exposed as an MCP tool) |
 | `GET /v1/calculators` |  | Array of `{kind, title, summary, domain, inputs, citation, example}`: the calculators, `inputs` a JSON Schema (#779) |
 | `POST /v1/calculators/{kind}` | `{inputs}` | `{kind, answer, citation, issues}`: the answer, or `null` with the issues (#779) |
+| `POST /v1/calculators/columns` | A CSV, Excel or Parquet file | `{name, sheet, sheets, records, first, rows, columns}`: the file's columns with their cells; nothing is kept (M36, #951) |
 | `GET /v1/schema` |  | The composed JSON Schema (static schema plus installed adapters' component types) |
 | `GET /v1/schema/components/{type}` |  | One component type's settings, ports and description |
 | `GET /v1/templates` |  | Array of `template.json` |
@@ -412,6 +413,10 @@ Notes on the rows:
   `citation` is `{formula, example, url}` and `example` the inputs of the published worked example.
   `answer` is `{values, tables, not_shown}`, `not_shown` a list of sentences that say what the answer does not show (M36, #948): a value is `{name, title, value, unit}` and a table `{name, title, columns, rows}`, a column `{name, title, unit}`; `unit` is as in a results table (`s`, `1`) or one the inputs chose (`lb`), and `null` for a word.
   Inputs that cannot be answered are 200 with `answer` `null` and the issues (spec 5 "Issue codes", E410, E412 and E413), whose `path` points into the request's body; a `kind` that does not exist is 404 with E185.
+  `POST /v1/calculators/columns` (M36, #951) reads a file as `POST .../data` does, with the same limits and refusals and the same parts but `units`, and keeps nothing; so of the file's name only the ending matters.
+  `rows` numbers the records as the file does, and `first` is the number of the row after the header, so that a row whose cells are all empty shows as a number passed over.
+  `columns` holds each column as `{name, type, values, cut}`, `values` its cells in the order of the records, `null` for an empty one; a text is cut as a preview's is, and `cut` says that one of the column may be, so that its words name no groups.
+  A file of more than 5,000 records, the most a calculator's list holds, or of more than 100,000 cells is 400 with E189 at `/file`.
 - `GET /v1/licences` (#89, owner to confirm): `product` is `{name, version, licence, source}` (Ithax, AGPL-3.0-only, its repository).
   `engines` lists the installed adapters by name as `{name, version, licence, distribution, authors}`, `licence` and `distribution` from their `Capabilities` (spec 1).
   `packages` lists, by name, the installed distributions that the package's licence list records and every run-time requirement of the installed `ithax` distribution, followed through theirs with the extras each asks for (mcp's `pyjwt[crypto]` brings cryptography), as `{name, version, licence, authors}`: the installed version, the licence the list records (or else the metadata's `License-Expression`, or "not given"), and the authors the metadata names without e-mail addresses (`Author`, else the names in `Author-email`, else `Maintainer`, else `Maintainer-email`; when none, or only a pointer such as "See AUTHORS.txt", the copyright holder its licence file names).
@@ -1211,6 +1216,7 @@ If a finding contradicts this spec, update the spec first.
 Unreleased:
 
 - 2026-12-25, the lessons and the speed of the new drawings (#587, M23a): "Performance targets" records the selection on 200 components in each drawing.
+- 2026-12-25, a file's columns for a calculator (#951): "Endpoints" adds `POST /v1/calculators/columns`, and "Service rules" lets it take a file as large as an import's and `POST /v1/calculators/{kind}` 8 MiB.
 - 2026-12-25, the Windows preview's wheel (#833; `docs/decisions/2026-12-25-windows-preview-wheel.md`): "Packaging" says what the wheel carries, how it is installed and what CI checks; "Endpoints" where the service finds its parts.
 - 2026-12-25, M36's calculators on their screen (#947, #951; `docs/decisions/2026-12-25-m36-calculators.md`): "Screens", item 7, adds what an answer does not show, the lists filled from a file and the drawn control chart, with two acceptance rows.
 - 2026-12-25, limits on native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "Service rules" says how a decode worker and a run are bounded and ended there, and "Lifetime" when an assistant ends the service it started.
