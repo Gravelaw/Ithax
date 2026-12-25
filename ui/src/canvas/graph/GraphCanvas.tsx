@@ -52,6 +52,7 @@ import type { ApiClient, ApiResult } from "../../api/client";
 import type { ComponentType, Issue, Model, Project } from "../../api/types";
 import { useNarrow } from "../../app/narrow";
 import type { Route } from "../../app/router";
+import { plural } from "../../components/counts";
 import { Presence } from "../../components/Presence";
 import { useLessonFor } from "../../learn/LearnContext";
 import { StepCard } from "../../learn/StepCard";
@@ -71,6 +72,7 @@ import {
   BLOCK_WIDTH,
   components,
   experiments,
+  fieldOf,
   freePlace,
   issueParameter,
   nextId,
@@ -469,14 +471,16 @@ export function GraphCanvas({
   };
 
   const moveEnd = (id: string, end: keyof Ends, to: End) => {
-    const moved = graph.between?.move(model, id, end, to) ?? null;
-    if (moved !== null) void send(moved.label, moved.edits);
-    return moved !== null;
+    if (graph.between === undefined) return;
+    const moved = graph.between.move(model, id, end, to);
+    if (moved === null) setNotice(graph.between.refusal);
+    else if (moved === "same") setNotice(graph.between.same);
+    else if (moved.edits.length > 0) void send(moved.label, moved.edits);
   };
 
   const letOnto = (from: string, id: string) => {
     const plan = graph.between?.onto?.(model, from, id) ?? null;
-    if (plan !== null) void send(plan.label, plan.edits);
+    if (plan !== null && plan.edits.length > 0) void send(plan.label, plan.edits);
     return plan !== null;
   };
 
@@ -626,6 +630,19 @@ export function GraphCanvas({
     doDelete(plan, detach);
   };
 
+  /** Sends new places; the undo step names what moved in the domain's words. */
+  const movePlaces = useCallback(
+    (positions: ReadonlyMap<string, Point>, burst: boolean) => {
+      const [first = ""] = positions.keys();
+      const words =
+        positions.size === 1
+          ? (graph.wordsOf?.(model, first) ?? first)
+          : plural(positions.size, graph.noun);
+      return session.move(positions, burst, { moves: graph.moves, words });
+    },
+    [graph, model, session],
+  );
+
   /**
    * Arrow keys: each press is a move from where the model has the block, sent at once;
    * presses close together are one undo step (the session). A press while a write awaits
@@ -637,7 +654,7 @@ export function GraphCanvas({
       const from = places.get(id);
       if (from !== undefined) positions.set(id, { x: from.x + dx, y: from.y + dy });
     }
-    void session.move(positions, true, graph.moves);
+    void movePlaces(positions, true);
   };
 
   /** Tidy: one write, so one undo step; the whole drawing is then in view. */
@@ -674,9 +691,9 @@ export function GraphCanvas({
         const isNew = component !== undefined && component.ui === undefined;
         if (was.x !== at.x || was.y !== at.y || isNew) positions.set(node.id, at);
       }
-      if (positions.size > 0 && free()) void session.move(positions, false, graph.moves);
+      if (positions.size > 0 && free()) void movePlaces(positions, false);
     },
-    [graph, model, places, session, free],
+    [model, places, movePlaces, free],
   );
 
   /** `connect`; when it replaces a connection, a notice says so (canvas-interactions.md). */
@@ -712,6 +729,15 @@ export function GraphCanvas({
   /** A part goes inside an item, so the tool that adds one is used on items. */
   const onNodeClick = (event: ReactMouseEvent) => {
     if (placing !== null && placing === graph.parts?.noun) onPaneClick(event);
+  };
+
+  const onEdgeClick = (event: ReactMouseEvent, line: Edge) => {
+    const opened = placing === null ? (graph.opens?.(model, line) ?? null) : null;
+    if (opened === null) onPaneClick(event);
+    else {
+      selectBlocks([opened.item]);
+      reveal(fieldOf(opened.item, [opened.setting]));
+    }
   };
 
   // While a block is held over a line, the others are drawn where they will make room for it.
@@ -895,7 +921,7 @@ export function GraphCanvas({
     onOnto: letOnto,
     say: setNotice,
   });
-  const naming = useNaming(graph.hasNames && !locked, model);
+  const naming = useNaming(graph.hasNames && !locked, model, selection.blocks);
 
   const actions: PanelActions = {
     commit: (change) => session.commit(change),
@@ -1042,7 +1068,7 @@ export function GraphCanvas({
                 isValidConnection={graph.links?.canLink ?? (() => false)}
                 onPaneClick={onPaneClick}
                 onNodeClick={onNodeClick}
-                onEdgeClick={onPaneClick}
+                onEdgeClick={onEdgeClick}
                 minZoom={MIN_ZOOM}
                 maxZoom={MAX_ZOOM}
                 snapToGrid

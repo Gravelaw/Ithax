@@ -14,6 +14,7 @@ import {
   markWords,
   namesOf,
   stateClasses,
+  strangeType,
 } from "../../graph/ItemMarks";
 import { useItemActions } from "../../graph/itemActions";
 import { shown, typeName } from "../../model";
@@ -38,6 +39,7 @@ export interface TransitionData extends ItemData {
   runs: string;
 }
 
+export type OtherNode = Node<ItemData, "other">;
 export type PopulationNode = Node<PopulationData, "population">;
 export type StateNode = Node<StateData, "state">;
 export type TransitionNode = Node<TransitionData, "transition">;
@@ -101,6 +103,11 @@ export function transitionName(data: TransitionData): string {
     ...(data.rate === "" ? [] : [data.rate]),
     ...markWords(data),
   ].join(", ");
+}
+
+export function otherName(data: ItemData): string {
+  const { component } = data;
+  return [...namesOf(component), strangeType(component.type), ...markWords(data)].join(", ");
 }
 
 const rem = (pixels: number) => `${pixels / 16}rem`;
@@ -231,6 +238,22 @@ function TransitionView({ data, selected }: NodeProps<TransitionNode>) {
   );
 }
 export const TransitionItem = memo(TransitionView);
+
+/** A component of a type the domain has not. */
+function OtherView({ data, selected }: NodeProps<OtherNode>) {
+  const { component } = data;
+  return (
+    <div className={`ag-transition ag-other${stateClasses(data, selected)}`}>
+      <span className="ag-name" title={component.label ? component.id : undefined}>
+        {component.label ?? component.id}
+      </span>
+      <span className="ag-rate small">{component.type}</span>
+      <Badge data={data} />
+      <ItemMarks data={data} noun="item" />
+    </div>
+  );
+}
+export const OtherItem = memo(OtherView);
 
 /** An item held over the canvas, before it is let go. */
 export function AgentsLanding({ type }: { type: string }) {

@@ -422,8 +422,8 @@ export class CanvasSession {
   move(
     positions: ReadonlyMap<string, Point>,
     burst = false,
-    /** How the notation of the model's domain writes places. */
-    moves: typeof movesIn = movesIn,
+    /** How the notation of the model's domain writes places, and calls what moved. */
+    { moves = movesIn, words }: { moves?: typeof movesIn; words?: string } = {},
   ): Promise<ApiResult<ModelWriteBody> | null> {
     if (!this.canWrite() || positions.size === 0) return Promise.resolve(null);
     const ids = [...positions.keys()];
@@ -431,7 +431,7 @@ export class CanvasSession {
     const now = this.now();
     const joins = burst && this.lastMove?.moved === moved && now - this.lastMove.at < MOVE_BURST_MS;
     this.lastMove = burst ? { moved, at: now } : null;
-    const label = ids.length === 1 ? `move ${ids[0]}` : `move ${plural(ids.length, "block")}`;
+    const label = `move ${words ?? (ids.length === 1 ? ids[0] : plural(ids.length, "block"))}`;
     return this.send(
       joins ? "merge" : "do",
       (model) => {

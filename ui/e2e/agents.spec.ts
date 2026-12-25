@@ -112,6 +112,46 @@ test("the epidemic template is drawn as it is written", async ({ page, service }
   await expect(page.locator(".palette-item")).toHaveText(["Population", "Transition", "State"]);
 });
 
+test("a component of a type the drawing has not is drawn, read and deleted", async ({
+  page,
+  service,
+}) => {
+  const model = epidemic();
+  const odd = { id: "odd", type: "server", params: {} };
+  const id = await open(page, service, { ...model, components: [...model.components, odd] });
+  await expect(node(page, "odd")).toHaveAccessibleName(
+    /^odd, server, a type this model cannot have/,
+  );
+  await page.locator(".problems").getByRole("button", { name: /odd/ }).first().click();
+  await expect(node(page, "odd")).toHaveClass(/selected/);
+  await page.locator(".side-panel").getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+  await expect(node(page, "odd")).toHaveCount(0);
+  await saved(page);
+  expect((await held(service, id)).components).toEqual(model.components);
+});
+
+test("a state is moved under its own name, and joins no transition to itself", async ({
+  page,
+  service,
+}) => {
+  await open(page, service, epidemic());
+  await palette(page, "Transition").click();
+  await page.mouse.click(...(await middle(page, at("infected"))));
+  await page.mouse.click(...(await middle(page, at("infected"))));
+  await expect(
+    page.getByText("A transition from a state to itself changes nothing."),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
+  await drag(
+    page,
+    await middle(page, at("recovered"), 0, 16),
+    await middle(page, at("recovered"), 0, 64),
+  );
+  await expect(page.getByRole("button", { name: "Undo: move recovered" })).toBeVisible();
+});
+
 test("the template is built by pointer, and runs", async ({ page, service }) => {
   const { components, ...rest } = epidemic();
   const id = await open(page, service, { ...rest, components: [] });
