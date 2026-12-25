@@ -11,8 +11,8 @@ working name, `lcsim`, are still used while no `ithax` folder exists.
 **Status: Phase 1 complete (milestone M11, 2026-11-09), on Linux.** Process simulation
 (SimPy) and optimization (HiGHS through Pyomo, simulation-based search with Optuna) in a
 desktop app with a canvas, ten templates with Learn and Build modes, plain-language findings,
-and an MCP server so an AI assistant can build and run models. The Windows version is
-deferred until the Phase 1 review. The owner's acceptance checks are listed in
+and an MCP server so an AI assistant can build and run models. A native
+Windows preview is being built for the beta (#833). The owner's acceptance checks are listed in
 [`docs/sessions/2026-11-09-M11.md`](docs/sessions/2026-11-09-M11.md).
 
 ## Install on Linux

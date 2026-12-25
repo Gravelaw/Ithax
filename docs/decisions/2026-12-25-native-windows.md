@@ -11,8 +11,9 @@ after 1.0 as the alternatives, the owner answered "go ahead". It replaces the ow
 
 Most desktops run Windows, and the beta asks ordinary people to try the app; installing WSL 2 first is a step
 most of them would not take. Release 1.0 runs on Windows
-(`2026-12-25-what-release-1-0-holds.md`), which left open whether natively. Every locked package resolves to
-a Windows wheel, but nobody had run Ithax on Windows (`docs/research/council-2026-12-25/README.md`).
+(`2026-12-25-what-release-1-0-holds.md`), which left open whether natively. In a dry run,
+every locked package resolved for Windows x64, but nobody had run Ithax there
+(`docs/research/council-2026-12-25/packages.md`, PKG-1 and PKG-2).
 
 ## Decision
 
@@ -28,7 +29,9 @@ a Windows wheel, but nobody had run Ithax on Windows (`docs/research/council-202
 
 - Spec 0 "Scope and build order", "Platform and hardware" and its risks, spec 3 "Architecture" and
   "Packaging", the overview, and the guide's M27 row say so.
-- M27's issue (#106) and its milestone's name still say WSL 2; they are changed with this record.
+- Spec 5's M27 row asks for native Windows. Spec 6's physics engines stay on WSL 2 on Windows until Phase 3
+  looks at each one (a reading).
+- M27's issue (#106) and its GitHub milestone are renamed.
 - The CI job is allowed to fail at first and becomes a gate once it passes.
 
 ## Dependencies added
