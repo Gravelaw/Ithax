@@ -61,7 +61,15 @@ import {
   touchedBy,
 } from "./review";
 import { movedKeys, NO_ROWS, type Places, type RowKeys, rowPlaces, undone } from "./rows";
-import { type Commit, OUTSIDE_WHY, refusedWhy, UNREAD_WHY, type Unsaved, unsaved } from "./waiting";
+import {
+  answers,
+  type Commit,
+  OUTSIDE_WHY,
+  refusedWhy,
+  UNREAD_WHY,
+  type Unsaved,
+  unsaved,
+} from "./waiting";
 
 export const RETRY_MS = 2000;
 export const VALIDATE_MS = 500;
@@ -365,14 +373,21 @@ export class CanvasSession {
   lose(changes: readonly Pick<Commit, "field" | "typed">[], why: string): void {
     if (changes.length === 0) return;
     // The last value given in a field is the one told.
-    const told = new Map(this.state.unsaved.map((item) => [item.place, item]));
-    for (const { field, typed } of changes) told.set(field.place, unsaved(field, typed, why));
+    const told = new Map(this.state.unsaved.map((item) => [item.field.place, item]));
+    for (const { field, typed } of changes)
+      told.set(field.place, unsaved(field, typed, why, this.state.rowKeys));
     this.set({ unsaved: [...told.values()] });
   }
 
   /** Dismisses the notice of a value that was not saved, on every screen. */
   dismissUnsaved(place: string): void {
-    this.set({ unsaved: this.state.unsaved.filter((item) => item.place !== place) });
+    this.set({ unsaved: this.state.unsaved.filter((item) => item.field.place !== place) });
+  }
+
+  /** The notices left once `saved` is: those of its own field go. */
+  private stillUnsaved(saved: Commit | undefined): readonly Unsaved[] {
+    if (saved === undefined) return this.state.unsaved;
+    return this.state.unsaved.filter((told) => !answers(saved.field, told));
   }
 
   private gone(change: Commit): string | null {
@@ -585,7 +600,7 @@ export class CanvasSession {
         ...this.refusalGone(),
         ...(taken.length === 0 ? {} : this.reviewNotice(takenInText(renames, added))),
         writers: this.keptWriters(result.data.revision),
-        unsaved: this.state.unsaved.filter(({ place }) => place !== commit?.field.place),
+        unsaved: this.stillUnsaved(commit),
       });
       this.loseGone();
     } else if (result.kind === "refused" && result.error.code === "E181") {
