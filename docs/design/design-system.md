@@ -272,26 +272,28 @@ Phosphor Icons (`@phosphor-icons/react`, MIT), bundled with the app (`docs/resea
 | --- | --- | --- |
 | Navigation rail | 76 px wide, left | The seven screens of spec 3, each an icon with its word under it; the current screen has a tinted rounded background and a filled icon |
 | Top bar | 52 px high | Project name, save state, "N changes to review" when present, Undo, Redo, experiment selector, Run with its reason text |
-| Palette | 190 to 208 px wide (Canvas screen only) | Block types in three groups, each with an icon disc, and a filter box |
+| Palette | 208 px wide, resizable (Canvas screen only) | Block types in three groups, each with an icon disc, and a filter box |
 | Main area | The rest | The current screen |
-| Side panel | 250 to 320 px wide, right (Canvas screen only) | The selection's settings, or the model's parameters when nothing is selected, or "Changes to review" |
-| Problems list | 160 px high, under the canvas, collapsible; resizable in v3 | Issues from the last validation |
+| Side panel | 320 px wide, right, resizable (Canvas screen only) | The selection's settings, or the model's parameters when nothing is selected, or "Changes to review" |
+| Problems list | 160 px high, under the canvas, resizable; one line while there are none | Issues from the last validation |
 
-### Panes (v3)
+### Panes
 
-Places are fixed and sizes are the user's. No pane docks elsewhere or floats. The canvas keeps at least 24 rem.
+Places are fixed and sizes are the user's. No pane docks elsewhere or floats. The canvas, and the middle column of Data and Experiment where the window allows it, keeps at least 24 rem: the side panel gives way first, then the palette, each down to its smallest, and has its size again when there is room.
 
 | Pane | Default | Smallest | Largest | Collapses |
 | --- | --- | --- | --- | --- |
 | Palette | 13 rem | 11 rem | 20 rem | Yes |
 | Side panel | 20 rem | 17 rem | 30 rem | Yes; an overlay below 64 rem, as today |
-| Problems list | 10 rem | 6 rem | Half the centre column | Yes, and starts collapsed when there are none |
+| Problems list | 10 rem | 6 rem | Half the centre column | Yes; one line, with no controls, while there are none |
 | Data: fit pane | 24 rem | 20 rem | 36 rem | No |
 | Experiment: search pane | 22 rem | 18 rem | 34 rem | Yes |
 
 - **Divider:** drawn 1 px, takes the pointer over 8 px, turns `accent` on hover, focus and drag. Drag resizes with no transition; past half the smallest size it collapses; a double-click restores the default; Escape during a drag puts it back.
-- **Without dragging:** each pane's header has a size menu (Narrow, Standard, Wide), and Collapse where the table says the pane collapses. The divider follows the ARIA window splitter pattern: arrows 1 rem, Shift with an arrow 4 rem, Home and End the limits, Enter collapses and restores.
-- **Remembered** per user in `settings.json`, in `rem`, never in the model. This needs one optional settings key, added to spec 3 by the milestone that builds it. Settings has "Reset layout".
+- **Without dragging:** each pane's header has a size menu (Narrow, Standard, Wide; Short, Standard, Tall for the problems list), and Collapse where the table says the pane collapses. The divider follows the ARIA window splitter pattern: arrows 1 rem, Shift with an arrow 4 rem, Home and End the limits, Enter collapses and restores.
+- **Collapsed,** a pane leaves its heading and an Expand button in its place, and keeps what was typed in it. A new selection does not open a collapsed side panel; a chosen problem, F2, the review list and a lesson's start do, and "N errors" beside Run opens the problems list.
+- **Below 64 rem** a pane has no divider and no size menu; the palette and the search pane still collapse.
+- **Remembered** per user in `settings.json`, in `rem`, never in the model (spec 3 "Service rules", Panes). Settings has "Reset layout".
 
 ## Controls
 
@@ -421,3 +423,4 @@ With Reduced or Off every duration is 0, `shift` is 0 and both scales are 1. The
 - 2026-12-24: motion is built for screens, dialogs, notices, the side panel and side sheet, the problems list, a new connection, the run's bar and result card, and "Show as table" (#712). The canvas view glides when its buttons or a chosen problem move it. On the graph's canvas a notice lies over the drawing.
 - 2026-12-24: the chart theme is built (#713, `docs/decisions/2026-12-24-one-chart-theme.md`).
 - 2026-12-25: Results places each chart on a card, and a plan's chart draws as many decisions as fit (#693).
+- 2026-12-24: the panes are built (#714, `docs/decisions/2026-12-24-panes-as-built.md`). An empty problems list takes one line, and the palette's order "Most used in this model" is "Most used", which fits at 11 rem (#697).
