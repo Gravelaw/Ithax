@@ -32,7 +32,7 @@ const shared = { noExperiments: null, wholeModelMeasures: false } as const;
 
 /** The nouns of a model made of components. */
 const COMPONENT_NOUNS = nouns({
-  components: "component",
+  components: "block",
   connections: "connection",
   parameters: "parameter",
   experiments: "experiment",
@@ -48,7 +48,7 @@ export const NOTATIONS: readonly Notation[] = [
     words: "process",
     canvas: "blocks",
     offer: { label: "Process (flows and queues)", hint: "Items move through steps." },
-    nouns: nouns({ ...COMPONENT_NOUNS, components: "block" }),
+    nouns: COMPONENT_NOUNS,
     wholeModelMeasures: true,
   },
   {
