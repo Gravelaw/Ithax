@@ -1,6 +1,6 @@
 # Spec 3: Desktop Application
 
-> Version 1.45 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.46 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 The app is two programs: an engine service that does all the work, and an interface that talks to it only through an API.
 That split is what lets a Windows interface drive Linux engines.
@@ -1182,24 +1182,6 @@ If a finding contradicts this spec, update the spec first.
 Unreleased:
 
 - 2026-12-25, the Calculators screen (#783, M24; `docs/decisions/2026-12-25-calculators-have-a-screen.md`): "Screens" adds it as item 7, and Settings becomes item 8.
-- 2026-12-25, calculators (#430, #779, M24): "Endpoints" adds `GET /v1/calculators` and `POST /v1/calculators/{kind}` with their note.
-- 2026-12-25, the time a run has run (#799, M23i; `docs/decisions/2026-12-25-which-limit-the-run-monitor-names.md`): "Run monitor, Results and Settings", Run monitor, tells the time since the run started and the limit that stops it, and names none for a chain; "Endpoints" adds `time_limit_s` to a run, an additive `/v1` change.
-- 2026-12-25, names refused where they are typed (#798, M23i): "Canvas behaviour", Data and Experiment screens, says that the Experiment screen sends no name the model would refuse, and renames a scenario; and that no change of the scenarios sends back a number the browser may have rounded.
-- 2026-12-25, what "Use it" set is said where it was pressed (#797, M23i): "Canvas behaviour", Data and Experiment screens.
-- 2026-12-25, plans with many decisions (#796, M23i; `docs/decisions/2026-12-25-a-plan-with-many-decisions.md`): "Canvas behaviour", Optimization models, says that the tables scroll in their own boxes under their header and beside their names, that no coefficient of the Diagram view lies over another, and that what a card cuts is shown on hover and on focus.
-- 2026-12-25, a typed value waits (#795, M23i; `docs/decisions/2026-12-25-a-typed-value-waits.md`): "Canvas behaviour", Save, says that a value given in a plan's Table view or in the Parameters panel while a write awaits its answer is saved after it, and that one that is not saved is told with its field and value.
-- 2026-12-25, one fit and room on a line (#753, M23i; `docs/decisions/2026-12-25-one-fit-for-the-canvas.md`, `docs/decisions/2026-12-25-a-joining-block-makes-room.md`): "Canvas behaviour" adds View, and Add says that a block let go on a short connection moves the blocks after it in the same batch.
-- 2026-12-25, large models (#696, #752, M23i; `docs/decisions/2026-12-25-large-models.md`): "Performance targets" gives a plan of 100,100 decisions and a model of 9,001 parameters time budgets, each a gate; "Canvas behaviour", Save, shows the seconds of a wait over one second, and Validate says that the problems list and the Parameters panel hold 25 rows at a time.
-- 2026-12-25, wording (#754, M23i): "Canvas behaviour", Data and Experiment screens, names the file a refusal is about; "Run monitor, Results and Settings", Run monitor, promises no key numbers of a run that was cancelled or failed, and no averages of any run.
-- 2026-12-25, an experiment run where it is set up (#695, M23i; `docs/decisions/2026-12-25-the-model-as-written-is-a-scenario.md`): "Canvas behaviour", Data and Experiment screens, and "Run monitor, Results and Settings", Starting a run, give the Experiment screen a Run and say how it shows whether the model as written is one of the scenarios, and adds it.
-- 2026-12-25, which column to fit (#694, M23i; `docs/decisions/2026-12-25-a-column-that-looks-like-an-id.md`): "Endpoints" (the data notes) adds `evenly_rising` to a column of `GET .../data`, an additive `/v1` change; "Canvas behaviour", Data and Experiment screens, says which column is fitted by default, how one is chosen, and that a missing unit is offered where it is missed.
-- 2026-12-25, a plan with many decisions (#693, M23i; `docs/decisions/2026-12-25-a-plans-headline-and-numbers.md`): "Run monitor, Results and Settings" (Results) says that an optimization's headline is one sentence, that its chart draws the largest decisions that fit, and that its tables hold a page of rows with decisions at 0 behind "Show all".
-- 2026-12-25, the order of release 1.0 (#849; `docs/decisions/2026-12-25-what-release-1-0-holds.md`; no behaviour changes): paged run tables come with M21a, since M25a now follows 1.0.
-- 2026-12-24, one chart theme (#713, M23i; `docs/decisions/2026-12-23-interface-feel.md`, `docs/decisions/2026-12-24-one-chart-theme.md`): "Run monitor, Results and Settings" (Results) says that an average and its likely range are a dot on a bar, one row per component and scenario, in place of a bar with an error mark, and that every chart has a tooltip that repeats its table and lights the table's row.
-- 2026-12-24, resizable panes (#714, M23i; `docs/decisions/2026-12-23-interface-feel.md`, `docs/decisions/2026-12-24-panes-as-built.md`): "Service rules" adds Panes, the optional `panes` key of `settings.json`; `GET /v1/settings` and `PUT /v1/settings` carry it, and the `PUT` note counts nine keys and says that `panes` is merged by pane.
-- 2026-12-24, a block lands where it is shown (#715, M23i; `docs/decisions/2026-12-23-interface-feel.md`, `docs/decisions/2026-12-24-a-block-joins-the-line-it-lands-on.md`): "Canvas behaviour", Add, says that a block dragged from the palette shows where it will land, and that one with one input and one output joins the connection it is let go on, in one undo step.
-- 2026-12-24, a dropped data file (#715, M23i; `docs/decisions/2026-12-24-a-file-input-takes-the-drop.md`): "Canvas behaviour", Data and Experiment screens, says that a file dropped on the Data screen is imported as by the button, and a folder refused; "Service rules", Desktop shell, says that the shell leaves a dropped file to the page.
-- 2026-12-24, rows whose order matters (#715, M23i; `docs/decisions/2026-12-24-rows-whose-order-matters.md`): "Canvas behaviour", Data and Experiment screens, says how the order of the scenarios is changed.
 
 2026-11-05, version 0.3, spec review council:
 
@@ -1529,3 +1511,39 @@ Unreleased:
   Version 1.45.
 - 2026-12-24, M23h closed (#748): "Service rules" (What an input may cost) is no longer planned, and says how the scaling test measures, by counted work at n, 2n and 4n in place of a time ratio at n and 4n; four acceptance rows name their tests.
   Version 1.45.
+- 2026-12-25, calculators (#430, #779, M24): "Endpoints" adds `GET /v1/calculators` and `POST /v1/calculators/{kind}` with their note.
+  Version 1.46.
+- 2026-12-25, the time a run has run (#799, M23i; `docs/decisions/2026-12-25-which-limit-the-run-monitor-names.md`): "Run monitor, Results and Settings", Run monitor, tells the time since the run started and the limit that stops it, and names none for a chain; "Endpoints" adds `time_limit_s` to a run, an additive `/v1` change.
+  Version 1.46.
+- 2026-12-25, names refused where they are typed (#798, M23i): "Canvas behaviour", Data and Experiment screens, says that the Experiment screen sends no name the model would refuse, and renames a scenario; and that no change of the scenarios sends back a number the browser may have rounded.
+  Version 1.46.
+- 2026-12-25, what "Use it" set is said where it was pressed (#797, M23i): "Canvas behaviour", Data and Experiment screens.
+  Version 1.46.
+- 2026-12-25, plans with many decisions (#796, M23i; `docs/decisions/2026-12-25-a-plan-with-many-decisions.md`): "Canvas behaviour", Optimization models, says that the tables scroll in their own boxes under their header and beside their names, that no coefficient of the Diagram view lies over another, and that what a card cuts is shown on hover and on focus.
+  Version 1.46.
+- 2026-12-25, a typed value waits (#795, M23i; `docs/decisions/2026-12-25-a-typed-value-waits.md`): "Canvas behaviour", Save, says that a value given in a plan's Table view or in the Parameters panel while a write awaits its answer is saved after it, and that one that is not saved is told with its field and value.
+  Version 1.46.
+- 2026-12-25, one fit and room on a line (#753, M23i; `docs/decisions/2026-12-25-one-fit-for-the-canvas.md`, `docs/decisions/2026-12-25-a-joining-block-makes-room.md`): "Canvas behaviour" adds View, and Add says that a block let go on a short connection moves the blocks after it in the same batch.
+  Version 1.46.
+- 2026-12-25, large models (#696, #752, M23i; `docs/decisions/2026-12-25-large-models.md`): "Performance targets" gives a plan of 100,100 decisions and a model of 9,001 parameters time budgets, each a gate; "Canvas behaviour", Save, shows the seconds of a wait over one second, and Validate says that the problems list and the Parameters panel hold 25 rows at a time.
+  Version 1.46.
+- 2026-12-25, wording (#754, M23i): "Canvas behaviour", Data and Experiment screens, names the file a refusal is about; "Run monitor, Results and Settings", Run monitor, promises no key numbers of a run that was cancelled or failed, and no averages of any run.
+  Version 1.46.
+- 2026-12-25, an experiment run where it is set up (#695, M23i; `docs/decisions/2026-12-25-the-model-as-written-is-a-scenario.md`): "Canvas behaviour", Data and Experiment screens, and "Run monitor, Results and Settings", Starting a run, give the Experiment screen a Run and say how it shows whether the model as written is one of the scenarios, and adds it.
+  Version 1.46.
+- 2026-12-25, which column to fit (#694, M23i; `docs/decisions/2026-12-25-a-column-that-looks-like-an-id.md`): "Endpoints" (the data notes) adds `evenly_rising` to a column of `GET .../data`, an additive `/v1` change; "Canvas behaviour", Data and Experiment screens, says which column is fitted by default, how one is chosen, and that a missing unit is offered where it is missed.
+  Version 1.46.
+- 2026-12-25, a plan with many decisions (#693, M23i; `docs/decisions/2026-12-25-a-plans-headline-and-numbers.md`): "Run monitor, Results and Settings" (Results) says that an optimization's headline is one sentence, that its chart draws the largest decisions that fit, and that its tables hold a page of rows with decisions at 0 behind "Show all".
+  Version 1.46.
+- 2026-12-25, the order of release 1.0 (#849; `docs/decisions/2026-12-25-what-release-1-0-holds.md`; no behaviour changes): paged run tables come with M21a, since M25a now follows 1.0.
+  Version 1.46.
+- 2026-12-24, one chart theme (#713, M23i; `docs/decisions/2026-12-23-interface-feel.md`, `docs/decisions/2026-12-24-one-chart-theme.md`): "Run monitor, Results and Settings" (Results) says that an average and its likely range are a dot on a bar, one row per component and scenario, in place of a bar with an error mark, and that every chart has a tooltip that repeats its table and lights the table's row.
+  Version 1.46.
+- 2026-12-24, resizable panes (#714, M23i; `docs/decisions/2026-12-23-interface-feel.md`, `docs/decisions/2026-12-24-panes-as-built.md`): "Service rules" adds Panes, the optional `panes` key of `settings.json`; `GET /v1/settings` and `PUT /v1/settings` carry it, and the `PUT` note counts nine keys and says that `panes` is merged by pane.
+  Version 1.46.
+- 2026-12-24, a block lands where it is shown (#715, M23i; `docs/decisions/2026-12-23-interface-feel.md`, `docs/decisions/2026-12-24-a-block-joins-the-line-it-lands-on.md`): "Canvas behaviour", Add, says that a block dragged from the palette shows where it will land, and that one with one input and one output joins the connection it is let go on, in one undo step.
+  Version 1.46.
+- 2026-12-24, a dropped data file (#715, M23i; `docs/decisions/2026-12-24-a-file-input-takes-the-drop.md`): "Canvas behaviour", Data and Experiment screens, says that a file dropped on the Data screen is imported as by the button, and a folder refused; "Service rules", Desktop shell, says that the shell leaves a dropped file to the page.
+  Version 1.46.
+- 2026-12-24, rows whose order matters (#715, M23i; `docs/decisions/2026-12-24-rows-whose-order-matters.md`): "Canvas behaviour", Data and Experiment screens, says how the order of the scenarios is changed.
+  Version 1.46.
