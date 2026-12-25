@@ -7,7 +7,7 @@ from typing import Any
 import numpy
 import pytest
 import scipy.optimize
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from ithax.calculators import CALCULATORS
@@ -59,6 +59,8 @@ def shape_of(failed: list[float], removed: list[float]) -> float:
 
 
 @settings(max_examples=examples(60))
+@example(failed=[172, 182], removed=[], power=6)
+@example(failed=[999, 1000], removed=[], power=6)
 @given(
     failed=st.lists(st.integers(1, 1000), min_size=2, max_size=20, unique=True),
     removed=st.lists(st.integers(1, 2000), max_size=20),
@@ -70,7 +72,8 @@ def test_the_weibull_solves_its_likelihood_equation_in_any_unit(
     ends, stays = ([value * 10.0**power for value in values] for values in (failed, removed))
     fitted = fits(ends, stays)["weibull"]
     shape = shape_of(ends, stays)
-    scale = (sum(value**shape for value in ends + stays) / len(ends)) ** (1 / shape)
+    most = max(ends + stays)  # a large time to a large shape is past a float
+    scale = most * (sum((one / most) ** shape for one in ends + stays) / len(ends)) ** (1 / shape)
     assert fitted["shape"] == pytest.approx(shape, rel=1e-5)
     assert fitted["scale"] == pytest.approx(scale, rel=1e-5)
 

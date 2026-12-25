@@ -13,8 +13,11 @@ import type {
   CalculatorCitation,
   Issue,
 } from "../api/types";
+import { Chart } from "../charts/Chart";
+import { type RowLight, useRowLight } from "../charts/RowLight";
 import { IssueList, ServiceProblem } from "../components/ServiceProblem";
 import { usePendingRequest } from "../components/usePendingRequest";
+import { controlChart } from "./controlChart";
 import { cellText, domainWords, type Fields, fieldsOf, headed, inputsOf, placeOf } from "./draft";
 import { FillFromFile } from "./FillFromFile";
 import { FieldList, IssuesAt } from "./fields";
@@ -223,9 +226,13 @@ function Answer({ title, answer }: { title: string; answer: NonNullable<Calculat
           </tbody>
         </table>
       )}
-      {answer.tables.map((table) => (
-        <AnswerTable key={table.name} table={table} />
-      ))}
+      {answer.tables.map((table) =>
+        table.chart === "control" ? (
+          <ChartedTable key={table.name} table={table} />
+        ) : (
+          <AnswerTable key={table.name} table={table} />
+        ),
+      )}
       {answer.not_shown.length === 0 ? null : (
         <>
           <h4 id="not-shown" className="subheading">
@@ -242,7 +249,25 @@ function Answer({ title, answer }: { title: string; answer: NonNullable<Calculat
   );
 }
 
-function AnswerTable({ table }: { table: CalculatedTable }) {
+/** A table and its chart: the row pointed at in one is lit in the other. */
+function ChartedTable({ table }: { table: CalculatedTable }) {
+  const light = useRowLight();
+  const draw = useMemo(() => controlChart(table), [table]);
+  return (
+    <>
+      <div className="calculator-chart">
+        <Chart
+          draw={draw}
+          light={light}
+          label={`${table.title}, drawn; the table has its numbers`}
+        />
+      </div>
+      <AnswerTable table={table} light={light} />
+    </>
+  );
+}
+
+function AnswerTable({ table, light }: { table: CalculatedTable; light?: RowLight }) {
   return (
     // A wide table scrolls by the arrow keys too (WCAG 2.1.1).
     // biome-ignore lint/a11y/noNoninteractiveTabindex: a region that scrolls takes the focus.
@@ -258,10 +283,10 @@ function AnswerTable({ table }: { table: CalculatedTable }) {
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody {...light?.body}>
           {table.rows.map((row, at) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: an answer's rows never move.
-            <tr key={at}>
+            <tr key={at} data-row={at}>
               {row.map((cell, column) => (
                 <td key={table.columns[column]?.name}>{cellText(cell)}</td>
               ))}

@@ -77,6 +77,8 @@ class CalculatedTable(BaseModel):
     title: str
     columns: list[CalculatedColumn]
     rows: list[list[float | str | None]]
+    #: ``control``: a point a row, with its ``value``, ``lower``, ``centre``, ``upper``, ``signal``.
+    chart: Literal["control"] | None
 
 
 class CalculatedAnswer(BaseModel):

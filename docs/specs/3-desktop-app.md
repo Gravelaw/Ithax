@@ -102,7 +102,7 @@ A run is a state of the project, not a place: the Run monitor is part of Results
    A CSV's encoding and delimiter can always be chosen, since one split at the wrong sign may still give numbers.
    Where each row is a period, a gap is refused with its row's number, since the later periods would come too soon.
    Columns that hold text are named with the first text in them, since no list takes them, and so are those with no value at all; a column with a decimal number in it names no groups (1.10 and 1.1 are one number).
-   A control chart is drawn above its table, with its limits and the points outside them (planned for M36, #951).
+   A control chart is drawn above its table, with its centre line and limits, and a mark of another shape on each point that signals (M36, #951).
    Nothing is stored: what was typed is kept until the screen is left.
 8. **Settings:** run targets, hardware tier, engine management, the service's idle timeout.
    Help (`#/help`, the navigation rail showing Settings as current), reached from Settings, About, holds "Open source licences": every package and engine the product uses, with its licence and authors, generated from the package's licence list and the installed packages, so it cannot drift (#89; owner decisions B4, C7 and F4, 2026-11-13).
@@ -423,7 +423,7 @@ Notes on the rows:
 - `GET /v1/engines`: an array, by adapter name, of `{name, version, domains, component_types, hardware, parallel_modes, licence, invocation}`, the adapter's `Capabilities` (spec 1) with `component_types` as the list of type names.
 - `GET /v1/calculators` and `POST /v1/calculators/{kind}` (#430, #779): formulas answered without a project; nothing is stored (spec 5 "Service and MCP", Calculators).
   `citation` is `{formula, example, url}` and `example` the inputs of the published worked example.
-  `answer` is `{values, tables, not_shown}`, `not_shown` a list of sentences that say what the answer does not show (M36, #948): a value is `{name, title, value, unit}` and a table `{name, title, columns, rows}`, a column `{name, title, unit}`; `unit` is as in a results table (`s`, `1`) or one the inputs chose (`lb`), and `null` for a word.
+  `answer` is `{values, tables, not_shown}`, `not_shown` a list of sentences that say what the answer does not show (M36, #948): a value is `{name, title, value, unit}` and a table `{name, title, columns, rows, chart}`, `chart` `control` where the interface draws it too, a point a row, from its columns `value`, `lower`, `centre`, `upper` and `signal`, else `null` (#951), a column `{name, title, unit}`; `unit` is as in a results table (`s`, `1`) or one the inputs chose (`lb`), and `null` for a word.
   Inputs that cannot be answered are 200 with `answer` `null` and the issues (spec 5 "Issue codes", E410, E412 and E413), whose `path` points into the request's body; a `kind` that does not exist is 404 with E185.
   `POST /v1/calculators/columns` (M36, #951) reads a file as `POST .../data` does, with the same limits and refusals and the same parts but `units`, and keeps nothing; so of the file's name only the ending matters.
   `rows` numbers the records as the file does, and `first` is the number of the row after the header, so that a row whose cells are all empty shows as a number passed over.
@@ -1242,6 +1242,7 @@ Unreleased:
 - 2026-12-25, blocks without places and Tidy (#817, M23a; `docs/decisions/2026-12-25-places-and-tidy.md`): "Canvas behaviour", Positions, says how a `process` model is laid out and what "Tidy" does.
 - 2026-12-25, the words of a contact (#587, M23a): "Canvas behaviour", Agent models, says they are written where they have room near the line.
 - 2026-12-25, the lessons and the speed of the new drawings (#587, M23a): "Performance targets" records the selection on 200 components in each drawing.
+- 2026-12-25, control charts are drawn (#951): "Screens", item 7, says what the chart shows, and "Endpoints" adds `chart` to a table of an answer.
 - 2026-12-25, the drawing at larger text (#586, M23a; `docs/decisions/2026-12-25-the-drawing-grows-with-the-text.md`): "Canvas behaviour", Positions, says that places are for 100% text and grow with it.
 - 2026-12-25, a component of an unknown type (#582, M23a; `docs/decisions/2026-12-25-a-component-of-an-unknown-type.md`): "Canvas behaviour", A domain the Canvas cannot draw, no longer plans a list beside the canvas; every canvas draws it.
 - 2026-12-25, a calculator's form is filled from a file (#951): "Screens", item 7, says how its lists take the columns and what is left out; "Endpoints" adds `rows` to a listed calculator.

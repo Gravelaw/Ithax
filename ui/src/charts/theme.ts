@@ -64,6 +64,8 @@ interface ValueAxis {
   whole?: boolean;
   /** The step between two ticks, where round ones would not reach the end. */
   interval?: number;
+  /** The figures of a tick, 6 unless ticks that lie close together need more. */
+  digits?: number;
   /** `false` when the ends of the axis are not round numbers: they get no tick. */
   ends?: boolean;
   /** The last label ends with the axis, clear of the lines' names, which can stand beside it. */
@@ -140,7 +142,17 @@ export function chartTheme(look: ChartLook) {
 
   /** An axis `pointed` at finds the row pointed at: each chart has one, or no tooltip. */
   const value = (
-    { name, unit = "", scale, whole, ends = true, line = true, endInside, ...range }: ValueAxis,
+    {
+      name,
+      unit = "",
+      digits = 6,
+      scale,
+      whole,
+      ends = true,
+      line = true,
+      endInside,
+      ...range
+    }: ValueAxis,
     pointed: boolean,
   ): Part => ({
     type: "value",
@@ -164,7 +176,7 @@ export function chartTheme(look: ChartLook) {
       hideOverlap: true,
       ...(ends ? {} : { showMinLabel: false, showMaxLabel: false }),
       ...(endInside ? { alignMaxLabel: "right" } : {}),
-      formatter: (tick: number) => withUnit(figures(tick, 6), unit),
+      formatter: (tick: number) => withUnit(figures(tick, digits), unit),
     },
     splitLine: { lineStyle: { color: look.hairline, width: 1 } },
   });
@@ -335,8 +347,8 @@ export function chartTheme(look: ChartLook) {
       };
     },
 
-    /** Dots joined in their order. */
-    joined(index: number, name: string, data: readonly Item[]): Part {
+    /** Dots joined in their order; `dots` false for so many that they would run together. */
+    joined(index: number, name: string, data: readonly Item[], dots = true): Part {
       return {
         id: "joined",
         name,
@@ -344,9 +356,10 @@ export function chartTheme(look: ChartLook) {
         data,
         symbol: "circle",
         symbolSize: px(11),
+        showSymbol: dots,
         showAllSymbol: true,
         silent: true,
-        lineStyle: { color: colour(index), width: 2.5 },
+        lineStyle: { color: colour(index), width: dots ? 2.5 : 1 },
         itemStyle: { color: colour(index), borderColor: look.surface, borderWidth: 1 },
         emphasis: { scale: 1.3 },
       };
@@ -470,6 +483,51 @@ export function chartTheme(look: ChartLook) {
         ...part,
       });
       return [line("curve ring", look.surface, 6.5, {}), line("curve", colour(1), 2.5, { name })];
+    },
+
+    /** A limit that may change from point to point: a dashed step at each. */
+    limit(name: string, data: readonly Item[], words: string): Part {
+      const last = data.at(-1)?.value;
+      // The words stand past the end; a limit that stops before it would have them on the values.
+      const show = !Array.isArray(last) || last[1] != null;
+      return {
+        id: `limit ${name}`,
+        name,
+        type: "line",
+        z: 3, // over the values, which many points make a band
+        step: "middle",
+        data,
+        showSymbol: false,
+        silent: true,
+        lineStyle: { color: look.muted, type: "dashed", width: 1 },
+        itemStyle: { color: look.muted },
+        emphasis: { disabled: true },
+        blur: { lineStyle: { opacity: 1 }, endLabel: { opacity: 1 } },
+        endLabel: { show, ...type(12, look.text), distance: px(6), formatter: () => words },
+        labelLayout: { moveOverlap: "shiftY" }, // limits may lie close beside a point far out
+      };
+    },
+
+    /** Marks of their own shape and size over the points of a line that need a look. */
+    flags(index: number, name: string, data: readonly Item[]): Part {
+      return {
+        id: "flags",
+        name,
+        type: "scatter",
+        data,
+        symbol: "diamond",
+        symbolSize: px(15),
+        z: 4,
+        silent: true,
+        itemStyle: {
+          color: colour(index),
+          borderColor: look.surface,
+          borderWidth: 1,
+          opacity: 1,
+        },
+        emphasis: { scale: 1.3 },
+        blur: { itemStyle: fades },
+      };
     },
 
     /** A dashed line across the chart, with its words on it. */
