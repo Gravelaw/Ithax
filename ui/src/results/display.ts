@@ -50,6 +50,30 @@ export function timeSeconds(value: unknown): number | null {
   return Number.isFinite(seconds) ? seconds : null;
 }
 
+/** Spec 1's quantity: a JSON number (sign, whole, decimals, power of ten), a space, a unit. */
+const QUANTITY = /^(-?)(0|[1-9][0-9]*)(?:\.([0-9]+))?(?:[eE]([+-]?[0-9]+))? (1\/)?([a-z]+)$/;
+
+/**
+ * A time or a rate as the model file writes it, exactly, as text that is the same for equal
+ * ones and no others: a float would tell 1.1 h from 66 min (as `exact_magnitude` of
+ * `ithax.model.units`). `null` for anything else.
+ */
+export function exactQuantity(value: unknown): string | null {
+  const found = typeof value === "string" ? QUANTITY.exec(value) : null;
+  const [, sign, whole = "", part = "", power = "0", per, unit = ""] = found ?? [];
+  const seconds = own<number>(SECONDS, unit);
+  if (seconds === undefined) return null;
+  // Whole seconds of a time, and whole events a day of a rate, so that nothing is divided.
+  const size = per === undefined ? seconds : (SECONDS.d as number) / seconds;
+  // The digits of digits × 10^exponent, with no 0 at their end.
+  const all = String(BigInt(whole + part) * BigInt(size));
+  const digits = all.replace(/0+$/, "");
+  const kind = per === undefined ? "time" : "rate";
+  if (digits === "") return `${kind} 0`;
+  const exponent = BigInt(power) - BigInt(part.length) + BigInt(all.length - digits.length);
+  return `${kind} ${sign}${digits}e${exponent}`;
+}
+
 const FRACTIONS = [".utilization", ".availability", ".scheduled_fraction"];
 
 /** Shown for a mean or half-width that `summary.json` gives as `null` (undefined). */

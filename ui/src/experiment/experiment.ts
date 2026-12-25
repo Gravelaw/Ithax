@@ -22,7 +22,7 @@ import {
 } from "../canvas/model";
 import { hasOwn, own, record, setOwn } from "../canvas/own";
 import { moved } from "../components/RowOrder";
-import { timeSeconds } from "../results/display";
+import { exactQuantity } from "../results/display";
 
 /** A plan built from the model shown: the edits, or `null` to send nothing. */
 export type ModelPlan = (model: Model) => Edit[] | null;
@@ -236,10 +236,10 @@ function removal(experimentId: string, scenarios: readonly Scenario[]): Edit[] {
   return scenarios.map(({ id }) => ({ edit: "remove_scenario", experiment_id: experimentId, id }));
 }
 
-/** Whether a value a scenario sets is the parameter's own, a time in whichever unit. */
+/** Whether a value a scenario sets is the parameter's own, a time or a rate in any unit. */
 function sameSetting(one: unknown, other: unknown): boolean {
-  const seconds = timeSeconds(one);
-  return one === other || (seconds !== null && seconds === timeSeconds(other));
+  const written = exactQuantity(one);
+  return one === other || (written !== null && written === exactQuantity(other));
 }
 
 /** Whether a scenario runs the model as written: it sets nothing, or only what is there. */

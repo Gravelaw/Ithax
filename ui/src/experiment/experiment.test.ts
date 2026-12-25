@@ -171,6 +171,32 @@ describe("objectives, constraints and the search", () => {
     expect(written({ gone: 1 })).toBe(false);
   });
 
+  it.each([
+    ["1.1 h", "66 min", true],
+    ["0.55 h", "33 min", true],
+    ["24 1/d", "1 1/h", true],
+    ["60 1/h", "1 1/min", true],
+    ["0.1 1/s", "360 1/h", true],
+    ["1.50e1 min", "900 s", true],
+    ["0 h", "-0 s", true],
+    ["0.1 h", "0.10000000000000000001 h", false],
+    ["1e-400 s", "0 s", false],
+    ["1e99999999999999999999 s", "1e99999999999999999998 s", false],
+    ["25 1/d", "1 1/h", false],
+    ["0 s", "0 1/s", false],
+    ["1 h", "1 1/h", false],
+    ["1 hour", "60 min", false],
+  ])("compares the decimals as written: %s against %s is %s", (one, other, same) => {
+    const model = withScenarios();
+    for (const [value, service] of [
+      [one, other],
+      [other, one],
+    ]) {
+      model.parameters = { service: { value, type: "quantity" } };
+      expect(isAsWritten(model, { id: "x", set: { service } })).toBe(same);
+    }
+  });
+
   it("adds the model as written first, under a name not taken, keeping the others", () => {
     const model = withScenarios();
     const busy = model.experiments?.[1] as unknown as { scenarios: unknown[] };
