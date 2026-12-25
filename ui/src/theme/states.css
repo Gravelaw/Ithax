@@ -32,6 +32,11 @@
     scale var(--duration-press) var(--ease-enter);
 }
 
+/* Muted text changes with its row, so it is never faint on a tint that is still fading out. */
+:is(.entry, .project, .choice, .list-item, .problem-row, .plan-card) :is(.muted, .hint, .small) {
+  transition: color var(--duration-press) var(--ease-enter);
+}
+
 /* Quiet controls. Muted, error and warning text turns to `text`, where it would be too faint. */
 :is(
   .secondary,
