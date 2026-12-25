@@ -416,7 +416,7 @@ With Reduced or Off every duration is 0, `shift` is 0 and both scales are 1. The
 
 - Only `opacity`, `translate`, `scale` and `rotate` move, with the exceptions that table names; the tint of a state changes by `background-color`, `color` and `border-color`, not by `filter`. Never width, height or a shadow.
 - Nothing waits for motion: focus, loading and the next click work from the first frame.
-- Undo, redo, paste, load, a theme change and anything started from the keyboard do not animate. In code: every token is still until the pointer is pressed, and again from a key press or a change of theme until its next press (`ui/src/theme/motion.ts`).
+- Undo, redo, paste, load, a theme change and anything started from the keyboard do not animate. In code: every token is still until the pointer is used, and again from a key press until the next press of the pointer (`ui/src/theme/motion.ts`). At the start of the page and after a change of theme, a move of the mouse 500 ms later is a use too, so a first screen that takes longer to load may fade in.
 - An element that leaves takes no click and no focus, and is waited for at most 500 ms (`Presence`).
 - No spring, no stagger, no overshoot: a chart that overshoots shows a value that was never true.
 - No library: CSS transitions with `@starting-style`, one small helper for elements that leave, and ECharts' own animation.
