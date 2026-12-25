@@ -1243,6 +1243,8 @@ export function SettingField({
  * that puts the name of an item or a parameter in it at the caret. The service says what is
  * wrong with it (E403, E404, E405).
  */
+export const NAME_EVENT = "ithax-name";
+
 function ExpressionField({
   ctx,
   setting,
@@ -1258,12 +1260,20 @@ function ExpressionField({
   const id = useId();
   const draft = useRef<Draft>(null);
   const issues = ctx.issues.get(pointer(segments));
+  // An item clicked on the canvas (`graph/naming.ts`).
+  const field = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const element = field.current;
+    const take = (event: Event) => draft.current?.insert((event as CustomEvent<string>).detail);
+    element?.addEventListener(NAME_EVENT, take);
+    return () => element?.removeEventListener(NAME_EVENT, take);
+  }, []);
   const items = components(ctx.model)
     .map((item) => item.id)
     .filter((name) => name !== ctx.component.id);
   return (
     <Field label={labelOf(setting, required)} htmlFor={id} issues={issues}>
-      <span className="expression" data-draft>
+      <span className="expression" data-draft ref={field}>
         <CommitInput
           id={id}
           draft={draft}

@@ -24,6 +24,7 @@ import {
   issuesByComponent,
   portsOf,
   readNumber,
+  titled,
   typeName,
 } from "./model";
 import { own } from "./own";
@@ -215,7 +216,7 @@ function BlockPanel({
       {type !== null && type.kind !== "ok" ? <ServiceProblem result={type} /> : null}
       {type?.kind === "ok" ? (
         type.data.settings.length === 0 ? (
-          <p className="muted">This block has no settings.</p>
+          <p className="muted">This {graph.noun} has no settings.</p>
         ) : (
           type.data.settings
             .filter((setting) => isShown(setting, component.params))
@@ -267,6 +268,9 @@ function BlockPanel({
           })}
         </>
       ) : null}
+      {graph.Actions === undefined ? null : (
+        <graph.Actions component={component} readOnly={readOnly} edit={actions.edit} />
+      )}
       <button
         type="button"
         className="danger"
@@ -329,25 +333,26 @@ function BlocksTable({
 }) {
   const all = components(model);
   const mine = useMemo(() => issuesByComponent(issues, model), [issues, model]);
+  const heading = `${titled(graph.noun)}s`;
   if (all.length === 0) {
     return (
       <section className="panel-section" aria-labelledby="blocks-heading">
         <h2 className="heading" id="blocks-heading">
-          Blocks
+          {heading}
         </h2>
-        <p className="muted">No blocks yet. Add one from the palette.</p>
+        <p className="muted">No {graph.noun}s yet. Add one from the palette.</p>
       </section>
     );
   }
   return (
     <section className="panel-section" aria-labelledby="blocks-heading">
       <h2 className="heading" id="blocks-heading">
-        Blocks
+        {heading}
       </h2>
       <table className="blocks-table">
         <thead>
           <tr>
-            <th scope="col">Block</th>
+            <th scope="col">{titled(graph.noun)}</th>
             <th scope="col">Type</th>
             <th scope="col">Goes to</th>
             <th scope="col">Problems</th>
@@ -486,7 +491,12 @@ export function SidePanel({
     ) : null;
   }
   return (
-    <aside className="side-panel" data-region="side" aria-label="Block settings" tabIndex={-1}>
+    <aside
+      className="side-panel"
+      data-region="side"
+      aria-label={`${titled(graph.noun)} settings`}
+      tabIndex={-1}
+    >
       {body}
     </aside>
   );

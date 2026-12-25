@@ -542,6 +542,21 @@
   border: 2px solid var(--color-error);
 }
 
+/* From the end chosen first to the pointer. */
+.ends-line {
+  position: absolute;
+  overflow: visible;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+.ends-line line {
+  stroke: var(--color-accent);
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+}
+
 /* Where a carried item will land, and the line it will join. */
 .item-landing {
   position: absolute;
@@ -1181,7 +1196,9 @@ li[data-held] {
 }
 
 .block:hover .block-review-mark .mark-buttons,
+.sf-item:hover .block-review-mark .mark-buttons,
 .block:focus-within .block-review-mark .mark-buttons,
+.sf-item:focus-within .block-review-mark .mark-buttons,
 .react-flow__node:focus .block-review-mark .mark-buttons,
 .react-flow__node:focus-visible .block-review-mark .mark-buttons {
   visibility: visible;

@@ -13,8 +13,11 @@ import {
   BoxArrowDownIcon,
   BoxArrowUpIcon,
   CalendarDotsIcon,
+  CircleIcon,
   CubeIcon,
   type Icon,
+  PipeIcon,
+  RectangleIcon,
   RowsIcon,
   SignInIcon,
   SignOutIcon,
@@ -54,6 +57,9 @@ export const ICONS: Record<string, Icon> = {
   resource_pool: UsersThreeIcon,
   schedule: CalendarDotsIcon,
   failure: WrenchIcon,
+  stock: RectangleIcon,
+  flow: PipeIcon,
+  auxiliary: CircleIcon,
 };
 
 export function iconOf(type: string): Icon {

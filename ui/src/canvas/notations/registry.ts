@@ -10,7 +10,7 @@
 import { own, record } from "../own";
 
 /** The part of the Canvas that draws the model; `CanvasScreen.tsx` has one screen for each. */
-export type CanvasKind = "blocks" | "plan" | "outline";
+export type CanvasKind = "blocks" | "stock-flow" | "plan" | "outline";
 
 export interface Notation {
   /** The model's `domain`, whose component types the palette offers. */
@@ -43,6 +43,9 @@ const COMPONENT_NOUNS = nouns({
   constraints: "constraint",
 });
 
+/** The same, where a component is no block. */
+const ITEM_NOUNS = nouns({ ...COMPONENT_NOUNS, components: "item" });
+
 /** Every domain the interface knows by name, in the order "New empty project" offers them. */
 export const NOTATIONS: readonly Notation[] = [
   {
@@ -72,9 +75,9 @@ export const NOTATIONS: readonly Notation[] = [
     ...shared,
     domain: "system_dynamics",
     words: "system dynamics",
-    canvas: "outline",
+    canvas: "stock-flow",
     stepped: true,
-    nouns: COMPONENT_NOUNS,
+    nouns: ITEM_NOUNS,
   },
   {
     ...shared,

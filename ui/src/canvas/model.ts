@@ -516,6 +516,11 @@ export function shown(value: unknown): string {
 }
 
 /** A block type in words, as the interface shows it: `resource_pool` → "Resource pool" (#91). */
+/** With a capital, to begin a heading: "Block" of "block". */
+export function titled(noun: string): string {
+  return `${noun.charAt(0).toUpperCase()}${noun.slice(1)}`;
+}
+
 export function typeName(type: string): string {
   return words(type);
 }

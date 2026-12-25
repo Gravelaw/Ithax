@@ -58,7 +58,7 @@ export function LinkDialog({
   from: block,
   onCancel,
   onLink,
-}: ComponentProps<GraphNotation["LinkDialog"]>) {
+}: ComponentProps<NonNullable<GraphNotation["links"]>["LinkDialog"]>) {
   return (
     <ConnectDialog
       block={block.id}

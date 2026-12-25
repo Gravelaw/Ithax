@@ -51,7 +51,6 @@ import type { ApiClient, ApiResult } from "../../api/client";
 import type { ComponentType, Issue, Model, Project } from "../../api/types";
 import { useNarrow } from "../../app/narrow";
 import type { Route } from "../../app/router";
-import { plural } from "../../components/counts";
 import { Presence } from "../../components/Presence";
 import { useLessonFor } from "../../learn/LearnContext";
 import { StepCard } from "../../learn/StepCard";
@@ -59,7 +58,7 @@ import { expanded, limitsOf } from "../../panes/sizes";
 import { useSettings } from "../../settings/SettingsContext";
 import { SETTLE_LIMIT_MS, whenSettled } from "../../theme/motion";
 import type { Carried } from "../carry";
-import { DeleteDialog } from "../Dialogs";
+import { DeleteDialog, deleted } from "../Dialogs";
 import { ExperimentPicker, experimentShown } from "../ExperimentPicker";
 import { useFitOnce } from "../fitOnce";
 import { ModelContexts, ModelNotices, ModelTools, useFrame } from "../frame";
@@ -90,7 +89,9 @@ import { marksOf, type SessionState } from "../session";
 import { RunButton, RunReason, useRun, WAIT } from "../Toolbar";
 import type { useSession } from "../useSession";
 import { MAX_ZOOM, MIN_ZOOM } from "../zoom";
-import type { BlockDelete, Drawing, GraphNotation } from "./types";
+import { useEnds } from "./ends";
+import { useNaming } from "./naming";
+import type { BlockDelete, Drawing, End, Ends, GraphNotation } from "./types";
 
 /** How long the opening view waits for the first check, so that it has the list's true height. */
 const CHECK_LIMIT_MS = 150;
@@ -201,6 +202,8 @@ export function GraphCanvas({
   const frame = useFrame(session, readOnly, WAIT);
   const { free, say: setNotice } = frame;
   const [deleting, setDeleting] = useState<BlockDelete | null>(null);
+  // The type whose ends the dialog asks for.
+  const [choosing, setChoosing] = useState<string | null>(null);
   const [connecting, setConnecting] = useState<string | null>(null);
   const [experiment, setExperiment] = useState<string>("");
   const wanted = useRef<string[] | null>(null);
@@ -410,19 +413,50 @@ export function GraphCanvas({
     [graph, session, selectBlocks, free, types, setNotice],
   );
 
+  /** Adds an item that runs between two ends. */
+  const addBetween = (type: string, ends: Ends) => {
+    const { between } = graph;
+    if (between === undefined) return;
+    setPlacing(null);
+    setChoosing(null);
+    if (!free()) return;
+    let made = "";
+    void session
+      .write((current) => {
+        made = nextId(current, type);
+        const edits = between.add(current, made, type, ends, centre());
+        return { kind: "edits", label: `add ${made}`, edits };
+      })
+      .then((result) => {
+        if (result?.kind !== "ok") return;
+        selectBlocks([made]);
+        setFocusAfter(made);
+      });
+  };
+
+  const moveEnd = (id: string, end: keyof Ends, to: End) => {
+    const moved = graph.between?.move(model, id, end, to);
+    if (moved !== undefined) void send(moved.label, moved.edits);
+  };
+
+  const centre = useCallback((): Point => {
+    const box = area.current?.getBoundingClientRect();
+    return box
+      ? flow.screenToFlowPosition({ x: box.left + box.width / 2, y: box.top + box.height / 2 })
+      : { x: 0, y: 0 };
+  }, [flow]);
+
   const addAtCentre = useCallback(
     (type: string) => {
-      const box = area.current?.getBoundingClientRect();
-      const centre = box
-        ? flow.screenToFlowPosition({ x: box.left + box.width / 2, y: box.top + box.height / 2 })
-        : { x: 0, y: 0 };
-      add(type, {
-        at: freePlace(places.values(), centre, graph.sizeOf(type)),
-        joins: null,
-        moves: new Map(),
-      });
+      if (graph.between?.is(type)) {
+        setPlacing(null);
+        setChoosing(type);
+        return;
+      }
+      const at = freePlace(places.values(), centre(), graph.sizeOf(type));
+      add(type, { at, joins: null, moves: new Map() });
     },
-    [add, flow, places, graph],
+    [add, centre, places, graph],
   );
 
   // The place shown for the block being carried.
@@ -479,8 +513,8 @@ export function GraphCanvas({
   );
 
   const doDelete = useCallback(
-    (plan: BlockDelete) => {
-      const { label, edits } = graph.remove(model, plan);
+    (plan: BlockDelete, detach = true) => {
+      const { label, edits } = graph.remove(model, plan, detach);
       const order = components(model).map((item) => item.id);
       const next = order.find(
         (id, index) =>
@@ -489,9 +523,7 @@ export function GraphCanvas({
       void send(label, edits).then((result) => {
         if (result?.kind !== "ok") return;
         if (plan.blocks.length > 0) {
-          setNotice(
-            `Deleted ${plan.blocks.join(", ")} and ${plural(plan.connections, "connection")}. Undo (Ctrl+Z).`,
-          );
+          setNotice(`Deleted ${deleted(plan)}. Undo (Ctrl+Z).`);
         }
         selectBlocks([]);
         if (next !== undefined) setFocusAfter(next);
@@ -509,14 +541,14 @@ export function GraphCanvas({
     else doDelete(plan);
   }, [readOnly, free, deletePlan, settings.interface.ask_before_deleting, doDelete]);
 
-  const confirmDelete = (dontAskAgain: boolean) => {
+  const confirmDelete = (dontAskAgain: boolean, detach: boolean) => {
     const plan = deleting;
     setDeleting(null);
     if (plan === null) return;
     if (dontAskAgain) {
       void save({ interface: { ...settings.interface, ask_before_deleting: false } });
     }
-    doDelete(plan);
+    doDelete(plan, detach);
   };
 
   /**
@@ -560,7 +592,8 @@ export function GraphCanvas({
   /** `connect`; when it replaces a connection, a notice says so (canvas-interactions.md). */
   const connectEnds = useCallback(
     (from: string, to: string) => {
-      const { label, edits, notice: replaced } = graph.link(model, from, to);
+      if (graph.links === undefined) return;
+      const { label, edits, notice: replaced } = graph.links.link(model, from, to);
       void send(label, edits).then((result) => {
         if (result?.kind !== "ok") return;
         setDrawing({ from, to, onDrawn: () => setDrawing(null) });
@@ -582,7 +615,7 @@ export function GraphCanvas({
   );
 
   const onPaneClick = (event: ReactMouseEvent) => {
-    if (placing === null || locked) return;
+    if (placing === null || locked || graph.between?.is(placing)) return;
     addAtPointer(placing, event.clientX, event.clientY);
   };
 
@@ -618,7 +651,7 @@ export function GraphCanvas({
       if (selection.blocks.length > 0 && !locked) moveSelection(dx * step, dy * step);
       else glide.pan(-dx * 40, -dy * 40);
     } else if ((key === "c" || key === "C") && !control && !event.altKey) {
-      if (selection.blocks.length === 1 && !locked) {
+      if (graph.links !== undefined && selection.blocks.length === 1 && !locked) {
         event.preventDefault();
         setConnecting(selection.blocks[0] ?? null);
       }
@@ -737,6 +770,18 @@ export function GraphCanvas({
     if (id !== null && components(model).some((component) => component.id === id)) centreOn(id);
   };
 
+  const isChoosing = placing !== null && graph.between?.is(placing) === true;
+  const ends = useEnds({
+    between: graph.between,
+    model,
+    choosing: isChoosing,
+    locked,
+    onAdd: (chosen) => addBetween(placing ?? "", chosen),
+    onMove: moveEnd,
+    say: setNotice,
+  });
+  const naming = useNaming(graph.hasNames && !locked, model);
+
   const actions: PanelActions = {
     commit: (change) => session.commit(change),
     send: async (label, edits) => {
@@ -822,6 +867,7 @@ export function GraphCanvas({
         <Palette
           types={types}
           domain={notationOf(model.domain).domain}
+          noun={graph.noun}
           counts={typeCounts}
           placing={placing}
           carrying={carried?.type ?? null}
@@ -830,6 +876,11 @@ export function GraphCanvas({
           onCarry={carry}
           onDrop={drop}
           onAdd={addAtCentre}
+          hint={
+            isChoosing
+              ? `Click where the ${placing} ${ends.hasStart ? "ends" : "starts, then where it ends"}. Empty canvas is outside the model. Escape cancels.`
+              : null
+          }
         />
         <div className="canvas-centre">
           <div ref={notices} className="canvas-notices" aria-live="polite">
@@ -843,6 +894,11 @@ export function GraphCanvas({
             aria-label="Canvas"
             tabIndex={-1}
             onKeyDownCapture={onCanvasKey}
+            {...ends.handlers}
+            onMouseDownCapture={(event) => {
+              if (!naming.press(event)) ends.handlers.onMouseDownCapture(event);
+            }}
+            onClickCapture={naming.click}
           >
             {components(model).length === 0 ? <graph.Blank /> : null}
             <ReactFlow
@@ -854,7 +910,7 @@ export function GraphCanvas({
               onEdgesChange={onEdgesChange}
               onNodeDragStop={onNodeDragStop}
               onConnect={onConnect}
-              isValidConnection={graph.canLink}
+              isValidConnection={graph.links?.canLink ?? (() => false)}
               onPaneClick={onPaneClick}
               onEdgeClick={onPaneClick}
               minZoom={MIN_ZOOM}
@@ -864,7 +920,7 @@ export function GraphCanvas({
               deleteKeyCode={null}
               onlyRenderVisibleElements
               nodesDraggable={!locked}
-              nodesConnectable={!locked}
+              nodesConnectable={!locked && graph.links !== undefined}
               elementsSelectable
               // A selected line stays under the blocks it passes, as every line does.
               elevateEdgesOnSelect={false}
@@ -881,6 +937,7 @@ export function GraphCanvas({
                   Item={graph.Landing}
                 />
               ) : null}
+              {ends.line}
               <ZoomControls glide={glide} onFit={() => void glide.fit(area.current)} />
               <MiniMap pannable zoomable ariaLabel="Overview of the model" />
             </ReactFlow>
@@ -915,14 +972,24 @@ export function GraphCanvas({
           {deleting !== null ? (
             <DeleteDialog
               plan={deleting}
+              noun={graph.noun}
               onCancel={() => setDeleting(null)}
               onDelete={confirmDelete}
             />
           ) : null}
         </Presence>
         <Presence>
-          {connectingBlock !== undefined ? (
-            <graph.LinkDialog
+          {choosing !== null && graph.between !== undefined ? (
+            <graph.between.Dialog
+              model={model}
+              onCancel={() => setChoosing(null)}
+              onAdd={(chosen) => addBetween(choosing, chosen)}
+            />
+          ) : null}
+        </Presence>
+        <Presence>
+          {connectingBlock !== undefined && graph.links !== undefined ? (
+            <graph.links.LinkDialog
               model={model}
               types={types}
               from={connectingBlock}

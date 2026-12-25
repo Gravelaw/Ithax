@@ -1,0 +1,198 @@
+/* The items and lines of a stock-and-flow diagram. Their sizes are `SIZES` in `stocks.ts`. */
+
+.sf-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text);
+  text-align: center;
+}
+
+.sf-stock {
+  width: 10rem;
+  height: 4.5rem;
+  padding: 0 var(--space-2);
+  border: 1.5px solid var(--color-border-strong);
+  background: var(--color-surface);
+}
+
+.sf-auxiliary {
+  width: 7.5rem;
+  height: 7.5rem;
+  padding: 0 var(--space-3);
+  border: 1.5px solid var(--color-border-strong);
+  border-radius: 50%;
+  background: var(--color-surface);
+}
+
+.sf-flow {
+  justify-content: flex-start;
+  width: 8.5rem;
+  height: 6rem;
+}
+
+.sf-valve {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+}
+
+.sf-valve svg {
+  width: 1.25rem;
+  height: 1.125rem;
+  fill: var(--color-surface);
+  stroke: var(--color-edge);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+/* A long text is cut with dots; its title and the side panel have it whole. */
+.sf-title,
+.sf-value,
+.sf-uses {
+  overflow: hidden;
+  max-width: 100%;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sf-title {
+  font-weight: 700;
+}
+
+/* A pipe that goes down from its valve passes behind the flow's words. */
+.sf-flow > :is(.sf-title, .sf-value) {
+  background: var(--color-canvas);
+}
+
+.sf-uses {
+  margin-top: 2px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface-alt);
+}
+
+.sf-stock:hover,
+.sf-auxiliary:hover {
+  border-width: 2px;
+}
+
+.sf-flow:hover .sf-valve svg {
+  stroke-width: 2;
+}
+
+.sf-item.block-error:not(.sf-flow) {
+  border: 2px solid var(--color-error);
+}
+
+.sf-flow.block-error .sf-valve svg {
+  stroke: var(--color-error);
+}
+
+.sf-flow.block-ghost {
+  border: none;
+}
+
+.sf-flow.block-ghost .sf-valve svg {
+  stroke-dasharray: 3 2;
+}
+
+/* Where a flow's end meets no stock. */
+.sf-gap {
+  position: absolute;
+  top: calc(1.125rem - 1px);
+  width: 1.5rem;
+  border-top: 2px dashed var(--color-error);
+}
+
+.sf-gap-from {
+  right: calc(50% + 0.875rem);
+}
+
+.sf-gap-to {
+  left: calc(50% + 0.875rem);
+}
+
+.sf-cloud {
+  width: 2rem;
+  height: 1.5rem;
+}
+
+.sf-cloud svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: var(--color-surface);
+  stroke: var(--color-edge);
+  stroke-width: 1.5;
+}
+
+.react-flow__node-auxiliary {
+  border-radius: 50%;
+}
+
+:is(.react-flow__node-stock, .react-flow__node-flow, .react-flow__node-auxiliary):focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 4px;
+}
+
+/* Unseen but for the pointer's shape: the arrowhead or the cloud shows where the end is. */
+.sf-pipe-end {
+  fill: transparent;
+  cursor: grab;
+  pointer-events: all;
+}
+
+/* Two lines, 1.5 px wide and 6 px apart: a wide one with a narrower one of the canvas over it. */
+.sf-pipe-walls,
+.sf-pipe-inside {
+  fill: none;
+  stroke-linejoin: round;
+}
+
+.sf-pipe-walls {
+  stroke: var(--color-edge);
+  stroke-width: 7.5;
+}
+
+.sf-pipe-inside {
+  stroke: var(--color-canvas);
+  stroke-width: 4.5;
+}
+
+.sf-pipe-head {
+  fill: var(--color-edge);
+}
+
+.sf-pipe.selected .sf-pipe-walls {
+  stroke: var(--color-accent);
+}
+
+.sf-pipe.selected .sf-pipe-head {
+  fill: var(--color-accent);
+}
+
+.sf-link {
+  fill: none;
+  stroke: var(--color-edge);
+  stroke-width: 1.2;
+}
+
+.sf-link-starts {
+  stroke-dasharray: 1.5 4;
+  stroke-linecap: round;
+}
+
+.sf-link-words {
+  position: absolute;
+  padding: 0 var(--space-1);
+  background: var(--color-canvas);
+  color: var(--color-text-muted);
+  pointer-events: none;
+}

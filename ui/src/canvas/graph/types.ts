@@ -46,6 +46,46 @@ export interface Through {
   output: string;
 }
 
+interface Links {
+  /** Whether a line may be let go there. */
+  canLink(line: Edge | Connection): boolean;
+  /** Links two ends; `notice` says what the link replaces. */
+  link(
+    model: Model,
+    from: string,
+    to: string,
+  ): { label: string; edits: Edit[]; notice: string | null };
+  LinkDialog: ReactComponent<{
+    model: Model;
+    types: Types;
+    from: Component;
+    onCancel: () => void;
+    onLink: (from: string, to: string) => void;
+  }>;
+}
+
+/** An end the user chose: an item, or a place outside the model (`null`: anywhere there). */
+export type End = { item: string } | { at: Point | null };
+
+/** Items that run from one end to another, and so are added by choosing both. */
+export interface Between {
+  /** Whether an item of `type` is one. */
+  is(type: string): boolean;
+  /** Whether an item of the model can be an end. */
+  takes(model: Model, id: string): boolean;
+  /** What to tell when it cannot. */
+  refusal: string;
+  add(model: Model, id: string, type: string, ends: Ends, centre: Point): Edit[];
+  /** Moves one end of an item. */
+  move(model: Model, id: string, end: keyof Ends, to: End): { label: string; edits: Edit[] };
+  /** Chooses the ends by keyboard. */
+  Dialog: ReactComponent<{ model: Model; onCancel: () => void; onAdd: (ends: Ends) => void }>;
+}
+export interface Ends {
+  from: End;
+  to: End;
+}
+
 export interface GraphNotation {
   /** What an item is called: "block". */
   noun: string;
@@ -99,24 +139,22 @@ export interface GraphNotation {
   ): Edit[];
   /** What deleting the selection removes; `null` when nothing is selected. */
   planDelete(model: Model, selection: Selection): BlockDelete | null;
-  remove(model: Model, plan: BlockDelete): { label: string; edits: Edit[] };
+  /** `detach` frees what the plan's `flows` name from the items removed. */
+  remove(model: Model, plan: BlockDelete, detach: boolean): { label: string; edits: Edit[] };
   /** An item of `type` as it is held over the canvas, before it is let go. */
   Landing: ReactComponent<{ type: string; joins: boolean }>;
-  /** Whether a line may be let go there. */
-  canLink(line: Edge | Connection): boolean;
-  /** Links two ends; `notice` says what the link replaces. */
-  link(
-    model: Model,
-    from: string,
-    to: string,
-  ): { label: string; edits: Edit[]; notice: string | null };
-  LinkDialog: ReactComponent<{
-    model: Model;
-    types: Types;
-    from: Component;
-    onCancel: () => void;
-    onLink: (from: string, to: string) => void;
+  between?: Between;
+  /** Whether an item's name can be used in another's expression: with such a field in focus, a
+   * click on an item puts its name there. */
+  hasNames: boolean;
+  /** What else can be done with an item, in the side panel. */
+  Actions?: ReactComponent<{
+    component: Component;
+    readOnly: boolean;
+    edit: (label: string, edits: EditPlan) => void;
   }>;
+  /** Lines a user draws from one item to another; without this the domain has none. */
+  links?: Links;
   /** The guide on an empty canvas. */
   Blank: ReactComponent;
   /** What the domain adds to the top bar, before Run. */

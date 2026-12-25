@@ -195,6 +195,7 @@ const BLOCK = { width: BLOCK_WIDTH, height: BLOCK_HEIGHT };
 
 export const processGraph: GraphNotation = {
   noun: "block",
+  hasNames: false,
   places: (model) =>
     new Map(
       components(model).map((component, index) => [
@@ -220,10 +221,8 @@ export const processGraph: GraphNotation = {
   add: addEdits,
   planDelete,
   remove: deleteEdits,
-  canLink,
-  link: linkEdits,
+  links: { canLink, link: linkEdits, LinkDialog },
   Landing: BlockLanding,
-  LinkDialog,
   Blank: BlankCanvas,
   Tools: Fidelity,
 };
