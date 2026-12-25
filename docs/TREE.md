@@ -92,7 +92,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #751 The Canvas screen fails on a connection without a 'from' or 'to' in a hand-edited model file
       - Research (0 open, 1 closed)
         - [x] #560 Research: the decode worker (which process, what limits, what a native error does)
-    - **M23a Canvas for every model domain** (open; 19 open, 0 closed issues)
+    - **M23a Canvas for every model domain** (open; 18 open, 1 closed issues)
       - Chores (3 open, 0 closed)
         - [ ] #582 Canvas step 3: GraphView and the process notation, by moving
         - [ ] #583 Canvas step 4: the plan notation, and one frame for both domains
@@ -114,9 +114,9 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #845 The frame of the app: a Model, Data, Study and Results rail, and a useful panel when nothing is selected
       - Fixes and bugs (1 open, 0 closed)
         - [ ] #886 Canvas: a focused block looks the same as the selected one, so arrows and Delete act on another block
-      - Research (2 open, 0 closed)
-        - [ ] #579 Canvas step 0: decisions, spec 3 text, wireframes and the research note
+      - Research (1 open, 1 closed)
         - [ ] #590 Decide whether an edit answers with the whole model; cache the last load
+        - [x] #579 Canvas step 0: decisions, spec 3 text, wireframes and the research note
     - **M21a Run monitor, results and the remote target in the app** (open; 17 open, 0 closed issues)
       - Decisions and change requests (2 open, 0 closed)
         - [ ] #545 Owner decision: which live numbers the Run monitor shows during a run (#116, D4)
@@ -318,9 +318,9 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
     - **M23b Editing at scale: copy, find, sub-models, replay** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #850 M23b: Editing at scale: copy, find, sub-models, replay and history (parent)
-    - **M24a Process models for real projects** (open; 7 open, 0 closed issues)
-      - Decisions and change requests (1 open, 0 closed)
-        - [ ] #809 Owner decision: are failed machines taken from the crew on shift?
+    - **M24a Process models for real projects** (open; 6 open, 1 closed issues)
+      - Decisions and change requests (0 open, 1 closed)
+        - [x] #809 Owner decision: are failed machines taken from the crew on shift?
       - Features (6 open, 0 closed)
         - [ ] #851 M24a: Process models for real projects (parent)
         - [ ] #921 Costs, revenue and profit in a process model
@@ -378,7 +378,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Features (2 open, 0 closed)
         - [ ] #816 Refuse a broken engine extension when it is found, not when a model loads
         - [ ] #901 M35: A new domain is a folder (parent)
-    - **M36 Statistics, quality and money** (open; 7 open, 0 closed issues)
+    - **M36 Statistics, quality and money** (open; 6 open, 1 closed issues)
       - Chores (1 open, 0 closed)
         - [ ] #952 M36: Stabilisation (fix-only)
       - Features (5 open, 0 closed)
@@ -387,8 +387,8 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #949 Control charts: single measurements, defect counts and share defective
         - [ ] #950 Decision trees, loans and investments
         - [ ] #951 Calculators take their data from a file, and draw their control chart
-      - Research (1 open, 0 closed)
-        - [ ] #947 M36 research note: a published worked example for each calculator, and the acceptance rows
+      - Research (0 open, 1 closed)
+        - [x] #947 M36 research note: a published worked example for each calculator, and the acceptance rows
     - **M37 Machine parts and rolling** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #906 M37: Machine parts and rolling (parent)
