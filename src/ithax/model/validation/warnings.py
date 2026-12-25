@@ -355,10 +355,19 @@ def _outputs(
     return {port: inflow for port in ports}  # server, delay, blocking queue
 
 
+def _horizon(model: Model, period: Fraction, case: _Case) -> Fraction:
+    """The time a setting that repeats every ``period`` is averaged over: one period, or the
+    run when that is shorter, which is the longest experiment unless the case names one."""
+    lengths = [Fraction(experiment.length.magnitude) for experiment in model.experiments]
+    longest = max(lengths, default=period) if case.length is None else case.length
+    return min(period, longest)
+
+
 def _source_rate(model: Model, source: Component, case: _Case) -> Fraction | None:
-    """A source's mean arrival rate per second: 1 over the mean interarrival time, or with
-    an ``arrival_rate`` the expected arrivals per period over the period (judge decision on
-    #359), 0 when every rate is 0; ``None`` when it cannot be read."""
+    """A source's mean arrival rate per second: 1 over the mean interarrival time, or with an
+    ``arrival_rate`` the expected arrivals of a period over the period (judge decision on #359),
+    or of the run over the run when that is shorter (``_horizon``), 0 when every rate is 0;
+    ``None`` when it cannot be read."""
     table = source.settings.get("arrival_rate")
     if not isinstance(table, Mapping):
         interarrival = source.settings["interarrival"]
@@ -368,18 +377,22 @@ def _source_rate(model: Model, source: Component, case: _Case) -> Fraction | Non
     period = table.get("period", _DAY)
     assert isinstance(period, Quantity | ParamRef)
     length = _exact(model, period, "quantity", case, Dimension.TIME)
-    per_period = _per_period(model, table, case)
-    if per_period is None or length is None or length <= 0:
+    if length is None or length <= 0:
         return None
-    return per_period / length
+    horizon = _horizon(model, length, case)
+    arrivals = _arrivals(model, table, case, horizon)
+    return None if arrivals is None or horizon <= 0 else arrivals / horizon
 
 
 _DAY = Quantity(86_400.0, Dimension.TIME)
 
 
-def _per_period(model: Model, table: Mapping[str, SettingValue], case: _Case) -> Fraction | None:
-    """The expected arrivals per period of an ``arrival_rate`` in the case: the sum of rate
-    times length over its pieces; ``None`` when a piece cannot be read (an error says so)."""
+def _arrivals(
+    model: Model, table: Mapping[str, SettingValue], case: _Case, horizon: Fraction
+) -> Fraction | None:
+    """The expected arrivals of an ``arrival_rate`` before ``horizon``, at most a period, in the
+    case: the sum of rate times length over its pieces; ``None`` when a piece cannot be read (an
+    error says so)."""
     pieces = table["pieces"]
     assert isinstance(pieces, tuple)
     total = Fraction(0)
@@ -394,7 +407,7 @@ def _per_period(model: Model, table: Mapping[str, SettingValue], case: _Case) ->
         start, end, rate = (value for value in values if value is not None)
         if end <= start or rate < 0:
             return None
-        total += rate * (end - start)
+        total += rate * max(min(end, horizon) - start, Fraction(0))
     return total
 
 
@@ -577,9 +590,7 @@ def _schedule_segments(
         spans.append((start, end, units))
     if period is None or period <= 0:
         return None
-    lengths = [Fraction(experiment.length.magnitude) for experiment in model.experiments]
-    longest = max(lengths, default=period) if case.length is None else case.length
-    horizon = min(period, longest)
+    horizon = _horizon(model, period, case)
     cuts = {e for s, f, _ in spans for e in (s, f) if e < horizon}
     edges = sorted({Fraction(0), horizon, *cuts})
     return [
@@ -807,7 +818,8 @@ def _more_capacity(model: Model, graph: _Graph, component: Component, case: _Cas
     if not found[1]:
         return f"Add a shift to schedule {schedule}"
     segments = _schedule_segments(model, found[0], capacity, case) or []
-    longer = ", make the shifts longer" if any(units == 0 for _, units in segments) else ""
+    off = min(found[1]) > 0 and any(units == 0 for _, units in segments)
+    longer = ", make the shifts longer" if off else ""
     if min(found[1]) < capacity:
         return (
             f"Raise the 'capacity' of the shifts in schedule {schedule} that are below "
@@ -853,7 +865,7 @@ def _shift_capacity_issue(
         return None
     if to_float(most) is None or to_float(capacity) is None:  # E123 beyond the floats
         return None
-    name, shifts = _quote(block.id), f"the shifts in schedule {_quote(schedule.id)}"
+    name, shifts = _quote(block.id), f"the 'shifts' of schedule {_quote(schedule.id)}"
     if most < capacity:
         message = (
             f"The 'capacity' of {name} is {_figures(capacity, 15)}, but {shifts} put at most "

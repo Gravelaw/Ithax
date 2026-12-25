@@ -23,7 +23,8 @@ option that ran kept up.
   says to add a shift when there is none. A server and its pool each have a warning of their own.
 - W206 does not read how long an experiment is: a shift that starts after the run ends counts.
 - The finding `unstable` runs W201's check again with the values of each scenario that ran and
-  the length of that run, and names the scenario. It no longer reads the summary's warnings. For a search, it is judged for
+  the length of that run, and names the scenario. Shifts and an `arrival_rate` are averaged over
+  one period, or over the run when it is shorter. It no longer reads the summary's warnings. For a search, it is judged for
   the best plan found, which is what the results show.
 
 ## Consequences

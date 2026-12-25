@@ -455,6 +455,24 @@ def test_w201_a_parameter_fed_arrival_rate() -> None:
     assert load_issues(built(document)) == []
 
 
+@pytest.mark.parametrize(("length", "fires"), [("8 h", True), ("12 h", False), ("240 h", False)])
+def test_w201_averages_an_arrival_rate_over_the_run(length: str, fires: bool) -> None:
+    """Review of #804: 60 an hour in the first 8 h of a day, at a till that serves 40 an hour.
+    A run of 8 h holds the busy hours alone; over 12 h the load is exactly 1 at 1.5 min, so the
+    till there serves in 1.4 min."""
+    document = coffee()
+    document["format_version"] = "0.18"
+    document["components"][1]["params"]["service"] = {"dist": "constant", "value": "1.4 min"}
+    document["components"][0]["params"] = {
+        "arrival_rate": {
+            "period": "24 h",
+            "pieces": [{"start": "0 h", "end": "8 h", "rate": "60 1/h"}],
+        }
+    }
+    document["experiments"][0]["length"] = length
+    assert codes(load_issues(built(document))) == ([("W201", "/components/1")] if fires else [])
+
+
 def branch_model(weights: dict[str, Any], rule: str = "probability") -> dict[str, Any]:
     params: dict[str, Any] = {"routes": ["a", "b"], "rule": rule}
     if weights:
@@ -1123,7 +1141,7 @@ def test_w206_a_unit_no_shift_puts_to_work(kind: str, name: str) -> None:
     assert codes([issue]) == [("W206", f"/components/{at}/params/shifts")]
     assert issue.component == "rota"
     assert issue.message == (
-        f"The 'capacity' of '{name}' is 2, but the shifts in schedule 'rota' put at most 1 to "
+        f"The 'capacity' of '{name}' is 2, but the 'shifts' of schedule 'rota' put at most 1 to "
         "work, so the rest never work."
     )
     assert issue.hint == f"Raise the 'capacity' of the shifts, or lower that of '{name}'."
@@ -1133,7 +1151,7 @@ def test_w206_a_unit_no_shift_puts_to_work(kind: str, name: str) -> None:
 def test_w206_a_shift_that_asks_for_more_than_there_is() -> None:
     (issue,) = shift_capacity_issues(built(oven(1, 1, 2)))
     assert issue.message == (
-        "One of the shifts in schedule 'rota' asks for 2, but the 'capacity' of 'till' is 1, "
+        "One of the 'shifts' of schedule 'rota' asks for 2, but the 'capacity' of 'till' is 1, "
         "so only 1 can work."
     )
     assert issue.hint == "Raise the 'capacity' of 'till', or lower that of the shift."
@@ -1142,7 +1160,7 @@ def test_w206_a_shift_that_asks_for_more_than_there_is() -> None:
 
 def test_w206_tells_large_numbers_apart() -> None:
     (issue,) = shift_capacity_issues(built(oven(10001, 10000)))
-    assert "'till' is 10001, but the shifts in schedule 'rota' put at most 10000" in issue.message
+    assert "'till' is 10001, but the 'shifts' of schedule 'rota' put at most 10000" in issue.message
 
 
 @pytest.mark.parametrize("shifts", [(2,), (1, 2), (2, 0)])

@@ -263,7 +263,7 @@ def _coefficient_issue(at: tuple[int, str], row: LinearConstraint) -> Issue:
     return _issue(
         "W520",
         ("constraints", *at),
-        f"In constraint {_quote(row.id)} the coefficient of {_quote(many)} is "
+        f"In the '{at[1]}' of constraint {_quote(row.id)} the coefficient of {_quote(many)} is "
         f"{_figures(Fraction(large))}{beside}, in size: numbers too large or too far apart for "
         "a solver, which may find no plan or miss a better one.",
         "If the large number only means 'no limit', use the smallest one that still leaves room "
