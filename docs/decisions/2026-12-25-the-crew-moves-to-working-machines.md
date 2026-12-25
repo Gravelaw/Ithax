@@ -42,7 +42,7 @@ stops? like a threshold".
 - **W206 is silent for spare machines** where a crew moves to them: they are what makes the rule
   work. **W201 does not judge** a block that can stop, or a crew that stays with a failure per
   unit: items in service at a stop, or at a repair, go on past the mean capacity.
-- **Stopping the whole line is a later step**, planned with M24a (#851).
+- **Stopping the whole line is a later step**, planned as #923.
   A stopped block already holds up its neighbours
   where the queues between them have a limit. To stop other blocks at the same instant, `failure`
   would name them (a list of servers beside `stop_at_failed`), and each would have an available
