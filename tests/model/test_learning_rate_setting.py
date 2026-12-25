@@ -84,10 +84,16 @@ def test_w201_still_counts_what_learning_does_not_cure() -> None:
         {"from": f"{others[0]['id']}.out", "to": f"{others[1]['id']}.in"},
         {"from": f"{others[1]['id']}.out", "to": f"{others[2]['id']}.in"},
     ]
-    assert [issue.component for issue in issues(document)] == ["staff", "till_2"]
+    staff, second = issues(document)
+    assert (staff.component, second.component) == ("staff", "till_2")
+    # The sum says whose time it left out.
+    assert "added up; 'till' counted as 0 for learning)" in staff.message
+    assert "learn" not in second.message
 
     closed = case()
     shifts = [{"start": "0 h", "end": "8 h", "capacity": 0}]
     params = {"target": "till", "shifts": shifts, "period": "8 h"}
     closed["components"].append({"id": "shut", "type": "schedule", "params": params})
-    assert [(issue.code, issue.component) for issue in issues(closed)] == [("W201", "till")]
+    (empty,) = issues(closed)
+    assert (empty.code, empty.component) == ("W201", "till")
+    assert "its mean service time (0 s, counted as 0 since it learns)" in empty.message

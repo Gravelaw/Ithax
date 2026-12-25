@@ -773,12 +773,19 @@ def _service_mean(model: Model, server: Component, case: _Case) -> Fraction | No
     a capacity of 0, still grows a queue (review of PR 869)."""
     service = server.settings["service"]
     assert isinstance(service, Distribution)
-    given = server.settings.get("learning_rate")
-    if given is not None:
-        rate = _exact(model, _scalar(given), "number", case, None)
-        if rate is None or rate < 1:
-            return None if rate is None else Fraction(0)
+    learns = _learns(model, server, case)
+    if learns is not False:
+        return None if learns is None else Fraction(0)
     return _mean(model, service, Dimension.TIME, case)
+
+
+def _learns(model: Model, server: Component, case: _Case) -> bool | None:
+    """Whether a server's ``learning_rate`` is below 1; ``None`` when it cannot be known."""
+    given = server.settings.get("learning_rate")
+    if given is None:
+        return False
+    rate = _exact(model, _scalar(given), "number", case, None)
+    return None if rate is None else rate < 1
 
 
 def _load_issue(
@@ -799,11 +806,12 @@ def _load_issue(
     if capacity is None or mean is None or rate * mean < capacity[0]:
         return None
     name = _quote(component.id)
+    learnt = ", counted as 0 since it learns" if _learns(model, component, case) else ""
     return _issue(
         "W201",
         ("components", index),
         f"The mean arrival rate at {name} ({_rate_text(rate)}) times its mean "
-        f"service time ({_duration(mean)}) is {_figures(rate * mean)}, which is at least "
+        f"service time ({_duration(mean)}{learnt}) is {_figures(rate * mean)}, which is at least "
         f"{_capacity_text(graph, component, capacity[0])}, and its queue is "
         f"unlimited, so the queue will grow without limit{case.text}.",
         f"Raise the 'capacity' of {name}, shorten its service time, or send less work to it.",
@@ -847,12 +855,14 @@ def _pool_load_issue(
         return None
     name = _quote(pool.id)
     users = ", ".join(_quote(server.id) for server in servers)
+    learning = [_quote(server.id) for server in servers if _learns(model, server, case)]
+    learnt = f"; {', '.join(learning)} counted as 0 for learning" if learning else ""
     return _issue(
         "W201",
         ("components", index),
         f"The servers that use the pool {name} ({users}) together need {_figures(load)} of "
         f"its units on average (each server's mean arrival rate times its mean service "
-        f"time, added up), which is at least "
+        f"time, added up{learnt}), which is at least "
         f"{_capacity_text(graph, pool, capacity[0])}, so their queues will grow "
         f"without limit{case.text}.",
         f"Raise the 'capacity' of {name}, shorten the servers' service times, or send less "
