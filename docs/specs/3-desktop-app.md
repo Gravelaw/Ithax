@@ -882,7 +882,7 @@ Each notation has its own rule below.
     The place of a cloud is kept as `from_at` or `to_at` in the flow's `ui`.
   - *Changing a flow's ends.*
     Dragging a pipe's end onto a stock, or choosing the stock in the side panel's From or To, sends `set_setting` at `/from` or `/to`; dragging it to empty canvas, or choosing "Outside the model", sends `null`.
-    "Reverse" sends both in one batch.
+    "Reverse" sends both in one batch, with `set_ui` exchanging `from_at` and `to_at` where the flow holds either.
   - *Information links* are read from the expressions each time the model changes, by whole names, and never stored (owner decision, `docs/decisions/2026-12-17-canvas-notations.md`).
     The interface does not judge an expression (it parses one only to rename inside it, as the review below does, #642): an unknown name, a syntax error and a loop are the service's issues (E403, E404, E405), shown on the field and the item.
     A link cannot be drawn first, selected, moved or deleted; choosing one opens the expression that holds it.
@@ -1107,9 +1107,9 @@ Produced by a session:
 - [x] A small design system: colours, type, spacing, block and port styles, light and dark themes: `docs/design/design-system.md`.
 - [x] A check against accessibility guidelines: keyboard use, contrast, text size: `docs/design/accessibility.md`.
   The interface is mouse-first for now: the keyboard support built is kept, and new keyboard work is deferred (owner decision C5, 2026-11-13).
-- [ ] Wireframes for the stock-and-flow canvas, the agents canvas and the outline of a domain the Canvas cannot draw: `docs/design/wireframes/` (#538).
-- [ ] Node and line styles for both notations, each kind told apart by shape or pattern and a word: `docs/design/design-system.md`.
-- [ ] The action tables of both notations (pointer, keyboard, edit sent): `docs/design/canvas-interactions.md`; their rows in the keyboard map and the pointer alternatives: `docs/design/accessibility.md`.
+- [x] Wireframes for the stock-and-flow canvas, the agents canvas and the outline of a domain the Canvas cannot draw: `docs/design/wireframes/` (#538).
+- [x] Node and line styles for both notations, each kind told apart by shape or pattern and a word: `docs/design/design-system.md`.
+- [x] The action tables of both notations (pointer, keyboard, edit sent): `docs/design/canvas-interactions.md`; their rows in the keyboard map and the pointer alternatives: `docs/design/accessibility.md`.
 
 The design the three items draw from is `docs/design/canvas-redesign.md` (#538).
 
@@ -1139,7 +1139,6 @@ If a finding contradicts this spec, update the spec first.
 - **M27 · Windows installer** (F5, #848).
   How Ithax is packaged, signed, installed and updated on Windows, and its memory cost on a low-tier machine.
 - **M23a · Notations.** How stock-and-flow editors (Vensim, Stella, Insight Maker, NetLogo's modeller, XMILE's views), statechart and agent tools (AnyLogic, Mesa), Modelica editors (OMEdit) and reliability tools draw and edit their models, and what React Flow gives for nested nodes, custom lines and layout: `docs/research/spec-3-canvas-notations.md`.
-  The survey in `docs/design/canvas-redesign.md` is its start.
 - **Phase 3 · Engine packaging.** Environment managers that can install compiled solvers reproducibly.
 
 ## Acceptance tests
@@ -1201,6 +1200,9 @@ Unreleased:
 - 2026-12-25, M36's calculators on their screen (#947, #951; `docs/decisions/2026-12-25-m36-calculators.md`): "Screens", item 7, adds what an answer does not show, the lists filled from a file and the drawn control chart, with two acceptance rows.
 - 2026-12-25, limits on native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "Service rules" says how a decode worker and a run are bounded and ended there, and "Lifetime" when an assistant ends the service it started.
 - 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): "Architecture", "Packaging", the desktop shell, the M27 research item and the Windows acceptance row say that Windows runs natively, with WSL 2 as the fallback.
+- 2026-12-25, M23a's design is complete (#579): the notations research note is written ("Research before building"), and `docs/design/` has the wireframes, styles, action tables and accessibility rows of the stock-and-flow canvas, the agents canvas and the outline; the three items of "Design before building" are ticked.
+  "Reverse" also exchanges the clouds' places.
+  Nothing built changes.
 - 2026-12-25, an outside change of the model file (#811, M23f; `docs/decisions/2026-12-25-an-outside-edit-is-a-revision.md`): "Revision" takes in a `model.json` that another program changed as a new revision, by the digest that "Project folder" adds to `project.json`.
 - 2026-12-25, the step and the time unit by an edit (#807, M23f; `docs/decisions/2026-12-25-a-new-stepped-experiment.md`): "Model edits" gives `set_experiment` and `remove_experiment_field` the field `time_step`, starts a new experiment of a stepped domain from the model's first one, where it was refused without a `length` and a `time_step`, and lets `set_path` reach `/time_unit` in `system_dynamics` now, not from M23a; "Endpoints" gives a type with an expression setting `expression`, how one is written.
 

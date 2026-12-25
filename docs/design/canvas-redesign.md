@@ -1,6 +1,6 @@
 # Canvas redesign: one Canvas for every model domain
 
-Design note for issue #538, written 2026-12-17 against `main` at d1e7332 (spec 3 at 1.32, spec 5 at 0.12, format 0.18). The owner accepted it on 2026-12-17 with the recommended default of each question ("Owner decisions" below; `docs/decisions/2026-12-17-canvas-notations.md`). Nothing here is built yet. The binding text is spec 3 "Canvas behaviour" and "Domains the interface opens"; where this note and the spec differ, the spec wins. The read-only fallback is built now, as the first step of milestone M23a, and the rest follows in that milestone.
+Design note for issue #538, written 2026-12-17 against `main` at d1e7332 (spec 3 at 1.32, spec 5 at 0.12, format 0.18). The owner accepted it on 2026-12-17 with the recommended default of each question ("Owner decisions" below; `docs/decisions/2026-12-17-canvas-notations.md`). The binding text is spec 3 "Canvas behaviour" and "Domains the interface opens"; where this note and the spec differ, the spec wins. The read-only fallback is built now, as the first step of milestone M23a, and the rest follows in that milestone.
 
 ## The problem
 
@@ -87,56 +87,9 @@ Every domain keeps the design system's rule: a kind reads by shape, pattern and 
 
 **Physics domains (Phase 3).** Not a node graph. Their Canvas is the 3D viewer with an outline of geometry, regions, materials, physics, loads, supports and analysis steps. Spec 6 leaves the screens to each milestone. This note only makes sure the frame can host such a view.
 
-## Survey: how established tools draw and edit these models
+## Survey
 
-Read on 2026-12-17. Sources are at the end.
-
-**Stock and flow.**
-
-- Vensim's Rate tool makes "perpendicular arrows, a valve and, if necessary, sources and sinks (clouds)" with two clicks, one at each end. A click on empty sketch makes the cloud. Its Shadow Variable tool puts an existing variable on the sketch a second time, in angle brackets, to cut line crossings.
-- Stella separates flows from connectors. A connector shows "an immediate effect of one variable on another", may start at a stock, flow or converter, may end only at a converter or a flow, and cannot feed a stock. Its ghost is the same idea as Vensim's shadow.
-- NetLogo's System Dynamics Modeler has four parts: stocks, variables, flows and links. A flow is dragged from a stock or from empty space to a stock or empty space. The generated code cannot be edited; the diagram is the source.
-- Insight Maker has stocks, flows, variables, converters and links, and a Ghost primitive "to reduce visual clutter". It draws agent models in the same editor, with states and transitions: "Flows and Transitions ... can only be used to connect certain types of primitives (Stocks for Flows and States for Transitions)".
-- XMILE 1.0 keeps the picture apart from the equations. The `<views>` section is optional: "any software which supports XMILE should be able to simulate all whole-models, even those without diagrams". A view holds a position for each stock, flow and aux, the flow's `pts` (which "MUST form right angles"), connectors with `from`, `to` and `angle`, aliases, and groups.
-
-What this gives us:
-
-1. The grammar is the same everywhere: box, pipe with valve, cloud, round auxiliary, thin information arrow. Users who have seen one tool can read another. Ithax should not invent its own.
-2. A flow is made by two clicks or one drag, from a stock or empty space to a stock or empty space. Empty space means a cloud.
-3. In Vensim, Stella and XMILE the information arrows are stored and the equations must then agree with them. Spec 5 chose otherwise: `connections` is not allowed, and "links follow from equations". So in Ithax an arrow can only be derived. That removes a whole class of error (an arrow the equation does not use) and keeps "Single source".
-4. A model without a picture must still open. XMILE says so, and the two spec 5 templates have no `ui` at all. A computed layout is required, not optional.
-5. Ghosts answer crowding in large models. They can live under `ui` later. Not needed for #538.
-
-**Agents.**
-
-- AnyLogic draws an agent's behaviour as a statechart: states, and transitions triggered by a timeout, a rate, a condition or a message. A rate transition is "a sporadic state change with a known mean time", exponentially distributed. States may be nested.
-- NetLogo has no diagram for agents: the code is the model, and the view shows the world.
-- Mesa has none either. Its visualisation is a dashboard of the running model (space, plots), not an editor.
-- Insight Maker draws states and transitions inside an agent definition, beside stocks and flows.
-
-What this gives us: spec 5's `population` with `states`, and `transition` with a `rate`, is a rate-only statechart. The statechart drawing (boxes and arrows inside a frame) is the known notation for it, and the well-mixed `contact` setting is the dashed arrow of every textbook SIR diagram. The world view (grid, network) belongs to Phase 3's spaces and to Results.
-
-**Physical components.**
-
-- OMEdit shows each class in three layers: Icon, Diagram and Text. A component is dragged from the Libraries Browser onto the diagram. A connection is drawn from connector to connector in a connect mode. Placement and line routes are stored as annotations beside the model, not in its equations.
-- Connections are acausal: no direction, and connectors must match.
-
-What this gives us: the process canvas's port-to-port wiring carries over, with three changes (no arrowhead, many lines per connector, kinds must match), plus rotation. Annotations beside the model are what `ui` already is.
-
-**Reliability.**
-
-- BlockSim has k-out-of-n nodes, mirrored blocks (one component drawn in several places) and subdiagrams, and links fault trees and block diagrams to each other.
-- JMP's block diagram starts with a Start block on the left and an End block on the right.
-- OpenFTA places the tree itself: the top event at the top centre and children placed automatically, and it greys out gate types that are not valid for the selected symbol.
-- EMFTA offers a tree diagram and a table view of the same fault tree.
-
-What this gives us: these are structured editors with computed layout. Offering only valid actions (OpenFTA's greyed gates) is the same rule as offering only valid link targets. A table view beside the diagram is common, as Ithax already does for optimization.
-
-**Node editors in general.** `docs/research/spec-3-node-editor-patterns.md` (M9) still holds: render only what is visible, memoise nodes, a minimap, find, errors on the node and in a list. Two additions from React Flow 12, which the interface already uses (`@xyflow/react` 13.1.0 since 2026-12-24, #704):
-
-- A node with `parentId` is positioned inside its parent and can be held there (`extent: "parent"`). That is the population container, and later grouping.
-- Custom edge components can draw a pipe, a valve or a label, and an edge can attach to a node's outline without a handle. That is the flow pipe and the transition arrow.
-- React Flow has no layout of its own. Its guide names dagre (MIT) and elkjs. elkjs is EPL-2.0, which this project has already had to keep out of process once (spec 5, OpenSim's Ipopt). dagre has an open fault with nodes inside a parent that link outside it.
+How Vensim, Stella, NetLogo, Insight Maker, XMILE, AnyLogic, Mesa, OMEdit and the reliability tools draw and edit these models, and what each gives this design, is in `docs/research/spec-3-canvas-notations.md`, with its sources.
 
 ## Proposed architecture
 
@@ -268,8 +221,8 @@ The question in #538: can a flow's arrows be drawn and edited without changing t
 | Add an inflow or outflow | The same, starting or ending on empty canvas | `"from": null` or `"to": null`. The cloud is drawn at the click, kept as `ui.from_at` or `ui.to_at` |
 | Move a pipe end to another stock | Drag the end; or the side panel's From or To picker | `set_setting` `/from` or `/to` |
 | Detach a pipe end | Drag the end to empty canvas; or choose "Outside the model" in the picker | `set_setting` `/from` to `null` |
-| Reverse a flow | Context menu, "Reverse" | `set_setting` `/from` and `/to`, one batch |
-| Make B depend on A | Drag from A to B with the Link tool; or focus B's expression and click A | Nothing yet. B's expression field opens with `a` put at the caret, as a draft. Committing the field sends `set_setting` `/rate` (or `/equation`, `/initial`) |
+| Reverse a flow | "Reverse" in the side panel | `set_setting` `/from` and `/to`, and `set_ui` exchanging the clouds' places, one batch |
+| Make B depend on A | Drag from A's grip to B; or focus B's expression and click A | Nothing yet. B's expression field opens with `a` put at the caret, as a draft. Committing the field sends `set_setting` `/rate` (or `/equation`, `/initial`) |
 | Remove a dependency | Edit the expression | `set_setting` |
 | Delete a stock | Delete | `remove_component`. Flows that name it are not removed: validation reports E124 on each, and the pipe end is drawn broken. The confirmation lists them and offers "Detach these flows", which adds a `set_setting` to `null` for each, in the same batch |
 | Rename | F2 or the Id field | `rename_component`. The service rewrites `from`, `to` and every expression (`ithax.model.references`) |
@@ -425,8 +378,8 @@ Acceptance checks, in the guide's style. Each is a row for spec 3's "Acceptance 
 **Step 0. Decisions and design.**
 - The owner's answers are recorded in `docs/decisions/2026-12-17-canvas-notations.md` (done).
 - Spec 3 carries the rules, with a dated line under "Changes in this version" (done, with this note).
-- `docs/design/wireframes/` has a stock-and-flow canvas, an agents canvas and the Outline; `design-system.md` has their node and line styles; `canvas-interactions.md` has their action tables.
-- `docs/research/spec-3-canvas-notations.md` holds the survey with its sources.
+- `docs/design/wireframes/` has a stock-and-flow canvas, an agents canvas and the Outline; `design-system.md` has their node and line styles; `canvas-interactions.md` has their action tables (done, #579).
+- `docs/research/spec-3-canvas-notations.md` holds the survey with its sources (done, #579).
 
 **Step 1. Registry and contract.**
 - `notations/registry.ts` maps `process` and `optimization` to notations that wrap today's screens unchanged, and every other domain to the fallback entry.
@@ -504,29 +457,6 @@ The owner accepted the recommended default of each question on 2026-12-17 (`docs
 3. **A state's place and a cloud's place live under the owning component's `ui`** (`states.<name>`, `from_at`, `to_at`). No format change; spec 1 lists the keys, informatively. Not taken: states as objects (`{id, ui}`), a format change with a migration.
 4. **A state is renamed by the interface now**, in one batch of `set_setting` edits, through one helper that also draws the arrows. **A service edit for it is planned for M28** (parity, C6), since an assistant renaming a state has the same problem; the interface then sends that edit.
 5. **The interface can change a system dynamics model's `time_unit`**: `set_path` gains `/time_unit` in a `system_dynamics` model (additive), in step 5. `remove_path` there fails the schema pass, since the key is required.
-6. **A model without positions is laid out by the interface's own layered placement** (ranks from the flow or transition graph, order from the model), as the Plan's Diagram and the process grid are today. No dependency is added. Not taken: dagre (`@dagrejs/dagre`); and elkjs, which is EPL-2.0 and was never offered. Templates are small; this is looked at again when a 200-node model without positions is a real case.
+6. **A model without positions is laid out by the interface's own layered placement** (ranks from the flow or transition graph, order from the model), as the Plan's Diagram and the process grid are today. No dependency is added. Not taken: dagre (`@dagrejs/dagre`); and elkjs, which was never offered (its licence then and now: `docs/research/spec-3-canvas-notations.md`). Templates are small; this is looked at again when a 200-node model without positions is a real case.
 7. **The gallery does not list a template of a domain shown only in the Outline**, as #537 decided.
 8. **One component type name in two adapters is a load error of the adapter registry**, from M23a. `x-component-types` keeps the first today; nothing clashes yet, and this turns a silent loss into a failing test for M25. Not taken now: a second annotation keyed by domain.
-
-## Sources
-
-Read on 2026-12-17.
-
-- OASIS, "XML Interchange Language for System Dynamics (XMILE) Version 1.0", sections 2.2.1, 5.1 and 6.1: https://docs.oasis-open.org/xmile/xmile/v1.0/xmile-v1.0.html
-- Vensim documentation, "Sketch Tools": https://vensim.com/documentation/ref_sketch_tools.html
-- isee systems, Stella help, "Connectors": https://www.iseesystems.com/resources/help/v3/Content/08-Reference/01-ObjectsAndProperties/01-BuildingBlocks/Connectors.htm
-- isee systems, Stella help, "Creating and Removing a Variable Alias (Ghost)": https://www.iseesystems.com/resources/help/v3/Content/03-BuildingModels/Creating_variable_aliases.htm
-- NetLogo, "System Dynamics Guide": https://docs.netlogo.org/systemdynamics
-- Insight Maker, manual and primitives: https://insightmaker.com/docs/manual and https://insightmaker.com/primitives
-- Insight Maker, "Ghosting": https://insightmaker.com/docs/ghosting
-- AnyLogic help, "Transitions" and "Statecharts": https://anylogic.help/anylogic/statecharts/transition.html and https://anylogic.help/anylogic/statecharts/statecharts.html
-- Mesa, "Visualization" API: https://mesa.readthedocs.io/latest/apis/visualization.html
-- OpenModelica User's Guide, "OMEdit – OpenModelica Connection Editor": https://openmodelica.org/doc/OpenModelicaUsersGuide/latest/omedit.html
-- HBK ReliaSoft, BlockSim key features: https://www.hbkworld.com/de/products/software/reliability/blocksim-system-reliability-availability-maintainability-ram-analysis-software/key-features
-- JMP, "The Reliability Block Diagram Window": https://www.jmp.com/support/help/en/19.0/jmp/the-reliability-block-diagram-window.shtml
-- OpenFTA manual, version 1 (2005): https://www.scribd.com/doc/311251504/OpenFTA-Manual-v1-pdf
-- SEI, "EMFTA: an Open Source Tool for Fault Tree Analysis": https://www.sei.cmu.edu/blog/emfta-an-open-source-tool-for-fault-tree-analysis/
-- React Flow, "Sub Flows" and "Layouting": https://reactflow.dev/learn/layouting/sub-flows and https://reactflow.dev/learn/layouting/layouting
-- In the repository: `docs/research/spec-3-node-editor-patterns.md`, `docs/research/perf-M9.md`, `docs/design/canvas-interactions.md`, `docs/design/design-system.md`, `docs/design/accessibility.md`, `docs/decisions/2026-12-15-gallery-shows-openable-domains.md`.
-
-Two statements in the survey come from search summaries of the vendor's pages, not from the pages read whole: BlockSim's mirrored blocks and subdiagrams, and OpenFTA's automatic placement. The elkjs licence (EPL-2.0) and dagre's (MIT) are stated from memory and must be read from their repositories before either is recorded as a dependency.

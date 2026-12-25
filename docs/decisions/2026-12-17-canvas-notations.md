@@ -72,3 +72,6 @@ per domain and a read-only outline for a domain without one, and asks eight ques
 ## Dependencies added
 
 None.
+
+- 2026-12-25 (#579): the survey moved from the design note to
+  `docs/research/spec-3-canvas-notations.md`.
