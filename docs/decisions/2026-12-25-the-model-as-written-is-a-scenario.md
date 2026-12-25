@@ -28,6 +28,9 @@ one of the options, and adds it in one step.
 - Run's reason stands before the button on every screen, so that Run keeps its place while a press
   on it also saves the field just typed.
 
+- 2026-12-25, as built (#792): times and rates are compared by the decimals they are written with, not
+  as seconds in floating point.
+
 ## Dependencies added
 
 None.

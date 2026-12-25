@@ -1,6 +1,6 @@
 # Spec 1: Model Format and Engine Contract
 
-> Version 1.50 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.51 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 A model is one JSON file that passes a published schema.
 Every engine is a plugin that implements the same five functions.
@@ -872,10 +872,6 @@ If a finding contradicts this spec, update the spec first.
 
 ## Changes in this version
 
-Unreleased:
-
-- 2026-12-25, no plan that breaks its own limits (#787, M23i; `docs/decisions/2026-12-25-a-plan-meets-its-own-limits.md`): "Validation issues" adds E524, and "Manifest values" names it among the issues a run fails with.
-
 2026-11-05, version 0.3, spec review council:
 
 - C1 (SIM-1, ARCH-20, TEST-4, SIM-8): random stream key and generator named; "identical run" defined.
@@ -1166,3 +1162,5 @@ Unreleased:
   Version 1.50.
 - 2026-12-24, M23h closed (#748): "Run folder and results" no longer calls a run folder as outside input planned, since its bounds are built; it says that `collect` reads its `engine/` files under the run's limits, without the check of the footer (#770); the acceptance row on a run folder's Parquet files says the same and names its tests.
   Version 1.50.
+- 2026-12-25, no plan that breaks its own limits (#787, M23i; `docs/decisions/2026-12-25-a-plan-meets-its-own-limits.md`): "Validation issues" adds E524, and "Manifest values" names it among the issues a run fails with.
+  Version 1.51.

@@ -1,6 +1,6 @@
 # Spec 2: Core Engine for Process Simulation and Optimization
 
-> Version 1.23 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.24 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 Three engine adapters, all in Python: discrete-event simulation on SimPy, optimization on HiGHS and, from M20, nonlinear optimization on SCIP; Optuna and pymoo are search drivers inside the experiment manager, not adapters.
 The first two, with the experiment manager, made Phase 1 a complete product.
@@ -877,12 +877,6 @@ If a finding contradicts this spec, update the spec first.
 
 ## Changes in this version
 
-Unreleased:
-
-- 2026-12-25 (expert council, `docs/research/council-2026-12-25/README.md`; no behaviour changes): "Nonlinear optimization" says what blending needs of it, and points to spec 8.
-- 2026-12-25, the good units of a server with a failed one (#786, M23i; `docs/decisions/2026-12-25-a-failed-unit-holds-no-good-one.md`): "Failure" says that an item on a failed unit does not keep an available unit idle, as it did in every version before; "Statistic definitions" says that a failed unit is not busy, also with a refused item, and "Blocking" follows; the benchmark "Capacity under failures" is added.
-- 2026-12-25, no plan that breaks its own limits (#787, M23i; `docs/decisions/2026-12-25-a-plan-meets-its-own-limits.md`): "Mathematical optimization in the model file" and "Nonlinear optimization" add the plan check, the solves after a broken plan and E524; before, such a plan was reported `optimal`.
-
 2026-11-05, version 0.3, spec review council:
 
 - C11 (ARCH-19, SIM-8, SIM-13, ARCH-16, TEST-5, SIM-5, SIM-2): summary aligned with binding text; benchmark milestones; 3 × standard error pass rule with fixed seeds and 100 replications.
@@ -1030,7 +1024,11 @@ Unreleased:
   Version 1.22.
 - 2026-12-24, stale sentences (#577, M23h; the plan review of 2026-12-17, "Spec fixes"; no behaviour changes): the opening and the warning name the SCIP adapter, pymoo and `assemble`; "Process block library", "Optimization", "Block reference", "Statistic definitions" (`availability` under `per_unit`), "Mathematical optimization" and "Simulation-based optimization" say what M18 to M20 built where they said it comes in Phase 2, and pymoo, not Optuna, for NSGA-II; the MSER-5 comparison and the Phase 2 research are named as done; a failed benchmark is recorded in a decision record.
   Version 1.23.
-
-Unreleased:
-
 - 2026-12-25, a front's goals are cleaned (#693, M23i; `docs/decisions/2026-12-25-a-plans-headline-and-numbers.md`): "Several objectives" says that each point's objectives are cleaned of noise beside their own terms, as a plan's `objective` already is.
+  Version 1.24.
+- 2026-12-25 (expert council, `docs/research/council-2026-12-25/README.md`; no behaviour changes): "Nonlinear optimization" says what blending needs of it, and points to spec 8.
+  Version 1.24.
+- 2026-12-25, the good units of a server with a failed one (#786, M23i; `docs/decisions/2026-12-25-a-failed-unit-holds-no-good-one.md`): "Failure" says that an item on a failed unit does not keep an available unit idle, as it did in every version before; "Statistic definitions" says that a failed unit is not busy, also with a refused item, and "Blocking" follows; the benchmark "Capacity under failures" is added.
+  Version 1.24.
+- 2026-12-25, no plan that breaks its own limits (#787, M23i; `docs/decisions/2026-12-25-a-plan-meets-its-own-limits.md`): "Mathematical optimization in the model file" and "Nonlinear optimization" add the plan check, the solves after a broken plan and E524; before, such a plan was reported `optimal`.
+  Version 1.24.

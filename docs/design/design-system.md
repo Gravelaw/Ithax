@@ -2,7 +2,7 @@
 
 The design system for the Phase 1 interface: colour tokens, type, icons, spacing, layout, controls, block, port and line styles, motion, charts, and the light and dark themes. It serves spec 3 "Design before building" (fourth item). The canvas behaviour it styles is in `canvas-interactions.md`; the accessibility checks are in `accessibility.md`.
 
-Version 2, from the owner design review of 2026-11-06 (`docs/DECISIONS.md`, "Owner design review"). The owner found version 1 functional but plain, "like a traditional ERP interface", and approved the look shown in the review's preview (`preview/owner-review.html`, section "Proposed new look"). Version 3 (accepted by the owner on 2026-12-23, `docs/decisions/2026-12-23-interface-feel.md`) adds states, elevation, motion tokens, resizable panes and a chart theme. It keeps every colour, font, icon and shape of version 2. **Version 3 is being built (milestone M23i, #716):** what is not built yet is marked "v3".
+Version 2, from the owner design review of 2026-11-06 (`docs/DECISIONS.md`, "Owner design review"). The owner found version 1 functional but plain, "like a traditional ERP interface", and approved the look shown in the review's preview (`preview/owner-review.html`, section "Proposed new look"). Version 3 (accepted by the owner on 2026-12-23, `docs/decisions/2026-12-23-interface-feel.md`) adds states, elevation, motion tokens, resizable panes and a chart theme. It keeps every colour, font, icon and shape of version 2. Version 3 was built in milestone M23i (#716).
 
 The research behind version 2 is in `docs/research/spec-3-wada-palette.md`, `spec-3-engaging-design.md`, `spec-3-icons-and-type.md` and `spec-3-results-visualization.md`.
 

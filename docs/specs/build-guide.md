@@ -1,6 +1,6 @@
 # Build Guide
 
-Version 2.1, 2026-12-24. The version is raised once per milestone, in its closing PR (rule 6).
+Version 2.2, 2026-12-25. The version is raised once per milestone, in its closing PR (rule 6).
 
 This tab tells a coding session how to turn the specs into software: where things go, what order to build in, and what to do when a spec is unclear. The repository's `CLAUDE.md` is a short map that points here, so every session starts from it; milestone status is in `docs/STATUS.md` (retrospective P8, 2026-11-14).
 
@@ -230,7 +230,7 @@ If the real adapter and the prototype's reference values disagree on a result, t
 
 ## Changes in this version
 
-Unreleased:
+2026-12-25, version 2.2, M23i closed (#871):
 
 - 2026-12-25, "Session rules", rule 2, and "Milestones", owner decision ("I think we can take another"): a second milestone may run beside the current one when they do not collide; M24 runs beside M23i (#777; `docs/decisions/2026-12-25-m24-beside-m23i.md`). M24's row points to its research note, which names an example for each calculator; the 12-period lot-sizing example, whose source was never found, is replaced (#778).
 - 2026-12-25, the expert council (owner request; `docs/decisions/2026-12-25-expert-council.md`): "Milestones" adds the rows M23f, M24a, M26a, M23b, M26b and M26c.
