@@ -272,6 +272,7 @@ Done in this research (notes `docs/research/spec-7-*.md`): standard models for e
 
 Unreleased:
 
+- 2026-12-25, `shaft_fatigue` built (#988).
 - 2026-12-25, M37's calculators named with their examples (#987; `docs/research/m37-machine-parts.md`, `docs/decisions/2026-12-25-m37-calculators.md`): "Calculators of machine parts and rolling" is added, with ten benchmarks and four acceptance rows; the rows of machine elements and rolling that it builds name their models.
 - 2026-12-25 (`docs/decisions/2026-12-25-every-domain-planned.md`): the Rolling group is M37, and M38 builds the first calculators for alloys and gases.
 
