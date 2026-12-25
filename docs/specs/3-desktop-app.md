@@ -850,9 +850,10 @@ Each notation has its own rule below.
   Run is in the top bar there too and starts the experiment shown, under the Canvas's Run rule ("Run monitor, Results and Settings", Starting a run) (M23i, #695).
   An `optimization` model has no experiments, which the screen says.
   For a stepped domain (spec 5: `system_dynamics`, `agent`; #584) the Experiment screen also sets `time_step` and `record_interval` with `set_experiment` ("Model edits"), clearing `record_interval` with `remove_experiment_field`; `time_step` is required there, so the screen offers no way to clear it.
-  A new experiment is made by one `set_experiment` that gives its `length` and `time_step`, both copied from the experiment shown (a new project's `base` holds them, in days), so `length` is a whole number of steps from the start; it holds no `warmup` or `replications` it was not given ("Model edits").
+  A new experiment is made by one `set_experiment` that gives its `length` and `time_step`, both copied from the experiment shown (a new project's `base` holds them, in days), so `length` is a whole number of steps from the start; it holds no `warmup` it was not given, and the service gives an `agent` one `replications` 30 ("Model edits").
   For a deterministic one (`system_dynamics`) it has no fields for `replications` or `warmup`, and says the model gives the same answer each time.
-  A field that an experiment holds and its domain does not allow is shown until it is cleared, with the service's issue (E100), and a stepped domain's experiment, which cannot search (spec 5), has no search to turn on.
+  A stepped domain's experiment, which cannot search (spec 5), has no search to turn on.
+  A key that a file holds and its domain does not allow is named by the service's issue (E100) and has no field, since no edit is taken until the file is repaired (E186).
   Each field shows the service's issues for it (E170, E401, E407).
   A `system_dynamics` model's `time_unit` is shown on the screen and changed there, with `set_path` at `/time_unit`.
   A chain has no experiments of its own, which the screen says.
@@ -1216,7 +1217,7 @@ Unreleased:
   Deleting a population takes its transitions with it, a transition's card stands beside its arrow and moves with it, and a population is drawn no smaller than what it holds.
 - 2026-12-25, the stock-and-flow diagram (#585, M23a): "Canvas behaviour", System dynamics models, is built; Home lists the drug infusion template, and "New empty project" offers the domain.
   "Detach these flows" is ticked at first, and an item's name is put in an expression by choosing the item, not by a drag.
-- 2026-12-25, a quantity's unit and the time step on the screens (#584, M23a): "Canvas behaviour" (A parameter's unit) and the Experiment screen's stepped fields are built; the Experiment screen shows a field that a domain does not allow while the experiment holds it, and offers no search in a stepped domain.
+- 2026-12-25, a quantity's unit and the time step on the screens (#584, M23a): "Canvas behaviour" (A parameter's unit) and the Experiment screen's stepped fields are built; the Experiment screen offers only what the domain allows, so no search in a stepped one.
 - 2026-12-25, the frame that every model screen shares (#583, M23a): "Canvas behaviour" names the new place of the plan's resolver; nothing built changes what it does.
 - 2026-12-25, the read-only outline (#581, M23a): "Domains the interface opens" and "Canvas behaviour", A domain the Canvas cannot draw, say that it is built, and how it lists a model inside another, a single value, a long value and a long list; which names are links, and that an outside change is marked and leaves the selection on its entry; the review lists a change of one model of a chain by its id.
 - 2026-12-25, the list of notations (#580, M23a): "Notations" says it is built.
