@@ -52,8 +52,9 @@ DOCS_TESTS=(
     tests/service/test_request_log.py
     tests/service/test_routes.py
 )
-# Tests of the repository's own tools and of the Linux package: they run on Linux alone, so the
-# unit shard leaves them out on native Windows (CI's job "windows"; #833).
+# Tests of the repository's own tools, of the Linux package, of a run on a remote host (over a
+# stand-in for ssh that is a shell script) and of the signals that end a worker: they run on
+# Linux alone, so the shards leave them out on native Windows (CI's job "windows"; #833).
 LINUX_TESTS=(
     tests/linux_package
     tests/test_api_types.py
@@ -66,6 +67,10 @@ LINUX_TESTS=(
     tests/test_processes.py
     tests/test_research_trials.py
     tests/test_signal_state.py
+    tests/runs/test_faults.py
+    tests/runs/test_remote_host.py
+    tests/runs/test_remote_target.py
+    tests/service/test_remote_runs.py
 )
 # Run without the rest of tests/service, this one starts all of it. The other tests of its file
 # hold spec 3's table equal to the app's routes, so a document alone cannot change its answer.
@@ -90,13 +95,11 @@ lint() {
 shard() {
     local name="${1:-}" coverage="${2:-}"
     local -a selection
+    local path
     case "$name" in
         unit)
             selection=(-m "not (benchmark or template) and $excluded")
             for folder in "${SERVICE_FOLDERS[@]}"; do selection+=("--ignore=$folder"); done
-            if [[ "${OS:-}" == Windows_NT ]]; then
-                for path in "${LINUX_TESTS[@]}"; do selection+=("--ignore=$path"); done
-            fi
             ;;
         service)
             selection=(-m "not (benchmark or template) and $excluded" "${SERVICE_FOLDERS[@]}")
@@ -114,6 +117,9 @@ shard() {
             exit 2
             ;;
     esac
+    if [[ "${OS:-}" == Windows_NT ]]; then
+        for path in "${LINUX_TESTS[@]}"; do selection+=("--ignore=$path"); done
+    fi
     local -a measure=()
     if [[ "$coverage" == "--cov" ]]; then
         export COVERAGE_FILE=".coverage.$name"

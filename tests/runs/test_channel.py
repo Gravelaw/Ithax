@@ -26,6 +26,7 @@ from ithax.runs.channel import ChildLink, receive_task, send
 from ithax.runs.limits import Limits
 from ithax.runs.reports import Report, UnreadableReport
 from ithax.runs.targets import LocalRun
+from platforms import posix_only
 
 
 def stopped(run: LocalRun, how: str, reached: Path) -> None:
@@ -49,6 +50,7 @@ def limits_for(how: str) -> Limits:
     return Limits(time_s=4 if how == "limit" else 600, memory_bytes=None)
 
 
+@posix_only("a pipe on Windows carries whole messages")
 @pytest.mark.parametrize("how", ["limit", "cancel"])
 @pytest.mark.parametrize("adapter", [CutHeaderAdapter, CutBodyAdapter])
 def test_a_message_the_worker_does_not_finish_holds_up_no_stop(
@@ -66,6 +68,7 @@ def semaphores() -> list[SemLock]:
     return [item for item in gc.get_objects() if isinstance(item, SemLock)]
 
 
+@posix_only("a pipe on Windows carries whole messages")
 @pytest.mark.parametrize("how", ["limit", "cancel"])
 @pytest.mark.parametrize("adapter", [CutHeaderAdapter, CutBodyAdapter])
 def test_a_run_stopped_within_a_message_leaves_no_semaphore_to_the_collector(

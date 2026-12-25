@@ -22,7 +22,7 @@ import pytest
 
 from ithax.service.discovery import read_service_file
 from ithax.service.hardware import SETTINGS_FILE
-from processes import kill_quietly
+from processes import KILL, kill_quietly
 from service.test_runs import FINAL, search_model, shop
 from service.watched_service import VARIABLE
 
@@ -103,7 +103,7 @@ def watched(tmp_path: Path) -> Iterator[Watched]:
         try:
             service.process.wait(30)
         finally:
-            kill_quietly(service.process.pid, signal.SIGKILL)
+            kill_quietly(service.process.pid, KILL)
 
 
 def workbook() -> bytes:

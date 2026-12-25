@@ -16,6 +16,7 @@ from ithax.files import (
     atomic_write_with,
     is_temporary,
     move,
+    open_read,
     remove_tree,
     temporary_path,
     write_synced,
@@ -191,6 +192,32 @@ def test_a_rename_refused_for_another_reason_is_not_tried_again(
     with pytest.raises(PermissionError):
         move(tmp_path / "a", tmp_path / "b")
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize(("windows", "refusals"), [(True, 2), (True, 10**6), (False, 1)])
+def test_a_read_waits_while_the_file_is_replaced_on_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, windows: bool, refusals: int
+) -> None:
+    path = tmp_path / "manifest.json"
+    path.write_bytes(b"{}")
+    monkeypatch.setattr(files, "_WINDOWS", windows)
+    monkeypatch.setattr(files, "HELD_WAIT_S", 0.2)
+    opened, asked = Path.open, []
+
+    def refuse(self: Path, mode: str = "r") -> object:
+        asked.append(self)
+        if len(asked) <= refusals:
+            raise PermissionError(13, "Permission denied")
+        return opened(self, mode)
+
+    monkeypatch.setattr(Path, "open", refuse)
+    if refusals == 2:
+        with open_read(path) as file:
+            assert file.read() == b"{}"
+        return
+    with pytest.raises(PermissionError):
+        open_read(path)
+    assert len(asked) > 1 if windows else len(asked) == 1
 
 
 def test_write_synced_writes_and_flushes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import contextlib
 import json
-import os
 import signal
 import subprocess
 import sys
@@ -55,6 +54,7 @@ from ithax.service.discovery import (
 )
 from ithax.service.hardware import Hardware
 from ithax.service.main import bind_local
+from processes import kill_quietly
 
 TIMEOUT_S = 60.0
 
@@ -304,8 +304,7 @@ def stop_started(config_dir: Path) -> list[int]:
     if info is None:
         return []
     pids = [info.pid, *descendants(info.pid)]
-    with contextlib.suppress(ProcessLookupError):
-        os.kill(info.pid, signal.SIGTERM)
+    kill_quietly(info.pid, signal.SIGTERM)
     deadline = time.monotonic() + TIMEOUT_S
     while probe(info) or any(running(pid) for pid in pids):
         assert time.monotonic() < deadline, f"the service did not stop: {pids}"

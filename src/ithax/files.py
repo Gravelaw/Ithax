@@ -32,12 +32,14 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import BinaryIO
 
 __all__ = [
     "atomic_write",
     "atomic_write_with",
     "is_temporary",
     "move",
+    "open_read",
     "remove_tree",
     "sync_folder",
     "temporary_path",
@@ -81,7 +83,8 @@ def is_temporary(name: str) -> bool:
 
 # Windows flushes only a file open for writing, and opens no folder so. Elsewhere a folder
 # opens for reading alone.
-_SYNC_FLAGS = os.O_RDWR if os.name == "nt" else os.O_RDONLY
+_WINDOWS = os.name == "nt"
+_SYNC_FLAGS = os.O_RDWR if _WINDOWS else os.O_RDONLY
 
 
 def _sync(path: Path) -> None:
@@ -110,6 +113,20 @@ def move(source: Path, target: Path) -> None:
         except PermissionError as refused:
             held = getattr(refused, "winerror", None) in _HELD
             if not held or target.is_dir() or time.monotonic() >= deadline:
+                raise
+        time.sleep(_HELD_LOOK_S)
+
+
+def open_read(path: Path) -> BinaryIO:
+    """``path`` opened to read its bytes: how a file that ``move`` may replace meanwhile is
+    opened. On Windows that is refused for the moment the rename takes, so it tries again as
+    ``move`` does; the reader sees the old file or the new one there too."""
+    deadline = time.monotonic() + HELD_WAIT_S
+    while True:  # bound: deadline, HELD_WAIT_S
+        try:
+            return path.open("rb")
+        except PermissionError:
+            if not _WINDOWS or path.is_dir() or time.monotonic() >= deadline:
                 raise
         time.sleep(_HELD_LOOK_S)
 

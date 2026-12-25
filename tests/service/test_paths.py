@@ -8,6 +8,7 @@ from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 import pytest
 
 from ithax.service.paths import canonical, fully_qualified, same_folder
+from platforms import posix_only
 
 
 def link(target: Path, alias: Path) -> Path:
@@ -76,6 +77,7 @@ def test_samefile_decides_for_two_names_resolving_leaves_apart(
     assert same_folder(first, second)
 
 
+@posix_only("Windows itself reads alias/.. as the folder of the alias")
 def test_a_parent_step_after_an_alias_follows_the_alias(tmp_path: Path) -> None:
     """``alias/../project`` with ``alias`` naming ``real/child`` is ``real/project``, as the
     file system reads it; normalising ``..`` before resolving gave ``tmp/project``

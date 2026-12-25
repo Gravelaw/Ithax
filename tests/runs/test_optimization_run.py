@@ -53,7 +53,7 @@ def load(document: Mapping[str, Any]) -> Model:
 
 
 def tree(folder: Path) -> list[str]:
-    return sorted(str(path.relative_to(folder)) for path in folder.rglob("*"))
+    return sorted(path.relative_to(folder).as_posix() for path in folder.rglob("*"))
 
 
 def summary_of(folder: Path) -> dict[str, Any]:
