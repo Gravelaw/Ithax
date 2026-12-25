@@ -15,12 +15,12 @@
  * The views read them in words and draw them, but do not edit sets, tables or terms; renaming
  * or removing a decision carries its terms with it.
  */
-import type { Edit, LinearConstraint, Model, Variable } from "../api/types";
-import { expressionText } from "./expression";
-import { pointer, readNumber, shown } from "./model";
-import { hasOwn, own } from "./own";
+import type { Edit, LinearConstraint, Model, Variable } from "../../../api/types";
+import { expressionText } from "../../expression";
+import { pointer, readNumber, shown } from "../../model";
+import { hasOwn, own } from "../../own";
+import { sameValue } from "../../review";
 import { CARD_HEIGHT, CARD_WIDTH, gapFor } from "./planLabels";
-import { sameValue } from "./review";
 
 type Plain = Record<string, unknown>;
 
@@ -529,4 +529,9 @@ export function diagramLayout(model: Model): {
     width: right + CARD_WIDTH,
     height: Math.max(rowsDrawn - 1, 0) * STEP_Y + CARD_HEIGHT,
   };
+}
+
+/** A value of the model as a field shows it; empty when it is not there. */
+export function text(value: unknown): string {
+  return value === undefined ? "" : shown(value);
 }

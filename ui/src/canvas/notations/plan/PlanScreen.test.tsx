@@ -5,11 +5,11 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import type { Issue, Model, Project } from "../api/types";
-import { SettingsProvider } from "../settings/SettingsContext";
-import { ModelService, PID } from "../test/fakeModel";
-import { FakeService, SETTINGS } from "../test/fakes";
-import { CanvasScreen, WAIT } from "./CanvasScreen";
+import type { Issue, Model, Project } from "../../../api/types";
+import { SettingsProvider } from "../../../settings/SettingsContext";
+import { ModelService, PID } from "../../../test/fakeModel";
+import { FakeService, SETTINGS } from "../../../test/fakes";
+import { CanvasScreen, WAIT } from "../../CanvasScreen";
 
 const PROJECT: Project = {
   id: PID,

@@ -1,56 +1,32 @@
 /**
- * The Canvas screen of an `optimization` model, a plan (spec 3 "Screens" 2 and "Canvas
- * behaviour", Optimization models; `docs/design/canvas-interactions.md` "The model and the
- * canvas"; owner review choice 4; `docs/design/wireframes/09-optimization.svg`).
- *
- * Two views of the same model, with a switch: the Table view, where the decisions
- * (variables), the goal (objective) and the limits (constraints) are added, edited and
- * removed, each change one batch of `set_path` and `remove_path` edits (`plan.ts`) and one
- * undo step; and the Diagram view, which draws each decision as a card linked to the goal
- * and the limits that use it. Saving, undo and redo, validation, Run, the review of an
- * outside change and the one-write rule are the Canvas's own (`CanvasSession`): while a
- * write awaits its answer no button changes the plan, and a field's change waits its turn.
+ * The Table view of a plan: the decisions (variables), the goal (objective), the limits
+ * (constraints) and the solver's limits, each change one batch of `set_path` and `remove_path`
+ * edits (`plan.ts`) and one undo step.
  */
 import {
   GaugeIcon,
-  GraphIcon,
   PlusIcon,
   SlidersHorizontalIcon,
-  TableIcon,
   TargetIcon,
   TrashIcon,
 } from "@phosphor-icons/react";
-import {
-  type CSSProperties,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import { createPortal } from "react-dom";
-import type { Edit, Issue, LinearConstraint, Model, Project, Variable } from "../api/types";
-import type { Route } from "../app/router";
-import { useLessonFor } from "../learn/LearnContext";
-import { StepCard } from "../learn/StepCard";
-import { lock, useBusy, usePicked } from "./busy";
-import { hasExpression } from "./expression";
-import { ModelContexts, ModelNotices, ModelTools, useFrame } from "./frame";
-import { pointer, shown } from "./model";
-import { useModelKeys } from "./modelKeys";
-import { own } from "./own";
-import { ProblemsList } from "./ProblemsList";
+import { type CSSProperties, type ReactNode, useEffect, useRef } from "react";
+import type { Edit, Issue, LinearConstraint, Model, Variable } from "../../../api/types";
+import { lock, useBusy, usePicked } from "../../busy";
+import { pointer } from "../../model";
+import { own } from "../../own";
+import { MarkButtons, MarkChip } from "../../ReviewParts";
+import { type Change, changeKind } from "../../review";
+import type { RowKeys } from "../../rows";
+import { CommitInput, FieldIssues } from "../../SettingFields";
+import { type FieldName, type PlanRows, planField } from "../../waiting";
 import {
   addDecision,
   addLimit,
-  type Card,
   coefficientEdits,
   constraintsOf,
-  diagramLayout,
   fieldEdits,
   goalSentence,
-  isIndexed,
   limitText,
   linearOf,
   type Row,
@@ -61,25 +37,15 @@ import {
   setsOf,
   solverEdits,
   tableOf,
+  text,
   textEdits,
   variablesOf,
 } from "./plan";
-import { CARD_HEIGHT, CARD_WIDTH, LABEL_HEIGHT, placeLabels } from "./planLabels";
-import { editsWrite } from "./plans";
-import { MarkButtons, MarkChip, ReviewList } from "./ReviewParts";
-import { type Change, changeKind } from "./review";
-import type { RowKeys } from "./rows";
-import { CommitInput, FieldIssues } from "./SettingFields";
-import { type CanvasSession, marksOf, type SessionState } from "./session";
-import { RunButton, useRun, WAIT } from "./Toolbar";
-import { type FieldName, type PlanRows, planCommit, planField } from "./waiting";
-
-type View = "table" | "diagram";
 
 /** Builds one change's edits from the model shown; `null` or `[]` sends nothing. */
-type Build = (model: Model) => Edit[] | null;
+export type Build = (model: Model) => Edit[] | null;
 
-interface PlanContext {
+export interface PlanContext {
   model: Model;
   /** Whether the model uses sets and tables (spec 1 format 0.2; AKS-123). */
   indexed: boolean;
@@ -105,7 +71,7 @@ interface PlanContext {
 }
 
 /** The declared id a lesson step names: an expanded name `ship[north,city]` names `ship`. */
-function declared(name: string): string {
+export function declared(name: string): string {
   const at = name.indexOf("[");
   return at < 0 ? name : name.slice(0, at);
 }
@@ -128,10 +94,6 @@ const OPS: readonly [string, string][] = [
   [">=", "at least (≥)"],
   ["==", "exactly (=)"],
 ];
-
-function text(value: unknown): string {
-  return value === undefined ? "" : shown(value);
-}
 
 /** The issues whose `path` is `path`. */
 function at(issues: Issue[], path: string): Issue[] {
@@ -401,7 +363,7 @@ function TableBox({
   );
 }
 
-function Decisions({ ctx }: { ctx: PlanContext }) {
+export function Decisions({ ctx }: { ctx: PlanContext }) {
   const decisions = variablesOf(ctx.model);
   return (
     <section className="plan-section" aria-labelledby="decisions-heading">
@@ -514,7 +476,7 @@ function DecisionRow({ ctx, row }: { ctx: PlanContext; row: Row<Variable> }) {
   );
 }
 
-function Goal({ ctx }: { ctx: PlanContext }) {
+export function Goal({ ctx }: { ctx: PlanContext }) {
   const objective = (ctx.model.objective ?? {}) as { sense?: unknown };
   const linear = linearOf(ctx.model.objective);
   // A decision over sets gets its coefficients from terms, which these views do not edit.
@@ -582,7 +544,7 @@ function Goal({ ctx }: { ctx: PlanContext }) {
   );
 }
 
-function Limits({ ctx }: { ctx: PlanContext }) {
+export function Limits({ ctx }: { ctx: PlanContext }) {
   const limits = constraintsOf(ctx.model);
   const decisions = variablesOf(ctx.model)
     .filter(({ item }) => setsOf(item, "over").length === 0)
@@ -645,7 +607,7 @@ function Limits({ ctx }: { ctx: PlanContext }) {
 }
 
 /** The solver's limits (spec 1 `solver`, format 0.7; spec 2 "Status"; issue 416). */
-function SolverLimits({ ctx }: { ctx: PlanContext }) {
+export function SolverLimits({ ctx }: { ctx: PlanContext }) {
   const solver = own(ctx.model, "solver");
   const field = (key: string, label: string, hint: string) => (
     <div className="panel-field">
@@ -790,526 +752,5 @@ function LimitRow({
         </tr>
       ) : null}
     </>
-  );
-}
-
-/**
- * The messages of the E179 issues a card warns of (#80, D2): a plan with no decisions, on
- * every card, and for a limit its own empty `linear`.
- */
-function nothingToDecide(issues: Issue[], own?: string): string[] {
-  return issues
-    .filter((issue) => issue.code === "E179" && (issue.path === "/variables" || issue.path === own))
-    .map((issue) => issue.message);
-}
-
-/** Every E179 message, for the plan's own mark: a limit with no coefficient stops the run
- *  as surely as a plan with no decisions (review of pull request 167). */
-function everyNothingToDecide(issues: Issue[]): string[] {
-  return issues.filter((issue) => issue.code === "E179").map((issue) => issue.message);
-}
-
-/** A warning mark, its messages as the tooltip (#80, D2). */
-function WarningMark({ messages }: { messages: string[] }) {
-  if (messages.length === 0) return null;
-  const text = messages.join("\n");
-  return (
-    <span className="badge badge-warning" role="img" aria-label={`Warning: ${text}`} title={text}>
-      <span className="badge-mark badge-triangle" aria-hidden="true">
-        !
-      </span>
-    </span>
-  );
-}
-
-/** A card's warning badge, drawn for the eye; the card's own title carries the words. */
-function CardWarning({ messages }: { messages: string[] }) {
-  if (messages.length === 0) return null;
-  return (
-    <span className="badge badge-warning" aria-hidden="true">
-      <span className="badge-mark badge-triangle">!</span>
-    </span>
-  );
-}
-
-/** A length of the Diagram view, which grows with the text size. */
-const rem = (length: number) => `${length / 16}rem`;
-
-/** Scrolls `words` as `key` asks; `false` when it is no scrolling key or they are whole. */
-function scrollWords(words: HTMLElement | null, key: string): boolean {
-  if (words === null || words.scrollHeight <= words.clientHeight) return false;
-  const line = Number.parseFloat(getComputedStyle(words).lineHeight) || 20;
-  const page = words.clientHeight - line;
-  const steps: Record<string, number> = {
-    ArrowUp: -line,
-    ArrowDown: line,
-    PageUp: -page,
-    PageDown: page,
-    Home: -words.scrollHeight,
-    End: words.scrollHeight,
-  };
-  const step = own<number>(steps, key);
-  if (step === undefined) return false;
-  words.scrollTop += step;
-  // In a low window the words may lie partly under the diagram's edge, which no key would move.
-  words.scrollIntoView({ block: "nearest", inline: "nearest" });
-  return true;
-}
-
-/**
- * A card of the Diagram view: its name and one line of words. What the card cuts is shown whole
- * beside it, over the lines, on hover and on focus, until Escape (issue 796); words longer than
- * the room there scroll, by the wheel or, while the card has the focus, by the scrolling keys.
- */
-function PlanCard({
-  card,
-  gap,
-  height,
-  icon,
-  name,
-  words,
-  warnings = [],
-  onOpen,
-}: {
-  card: Card;
-  gap: number;
-  /** The diagram's, so that a low card's words go up from it. */
-  height: number;
-  icon: ReactNode;
-  /** `null` for the goal, which has no id. */
-  name: string | null;
-  words: string;
-  warnings?: string[];
-  onOpen: () => void;
-}) {
-  const [whole, setWhole] = useState(false);
-  const beside = useRef<HTMLSpanElement>(null);
-  const shownWords = useRef<HTMLSpanElement>(null);
-  // Brought into view for the keyboard; a pointer's press must end where it began.
-  useEffect(() => {
-    const part = beside.current;
-    if (whole && part?.parentElement?.matches(":focus-visible"))
-      part.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [whole]);
-  const show = (button: HTMLElement) => {
-    const cut = [...button.querySelectorAll(".plan-cut")];
-    setWhole(cut.some((part) => part.scrollWidth > part.clientWidth));
-  };
-  const hide = () => setWhole(false);
-  const side = card.x === 0 ? "left" : "right";
-  const edge = card.y > height / 2 ? "bottom" : "top";
-  return (
-    <button
-      type="button"
-      className="plan-card"
-      style={{
-        left: rem(card.x),
-        top: rem(card.y),
-        width: rem(CARD_WIDTH),
-        height: rem(CARD_HEIGHT),
-      }}
-      title={warnings.length > 0 ? warnings.join("\n") : undefined}
-      onClick={onOpen}
-      onPointerEnter={(event) => show(event.currentTarget)}
-      onPointerLeave={hide}
-      onFocus={(event) => show(event.currentTarget)}
-      onBlur={hide}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") hide();
-        else if (scrollWords(shownWords.current, event.key)) event.preventDefault();
-      }}
-    >
-      <CardWarning messages={warnings} />
-      <span className="plan-card-title">
-        {icon}
-        <span className={`plan-cut${name === null ? "" : " mono"}`}>{name ?? "Goal"}</span>
-      </span>{" "}
-      <span className="plan-cut small muted">{words}</span>
-      {whole ? (
-        <span
-          ref={beside}
-          className="plan-card-whole small"
-          aria-hidden="true"
-          style={{ [side]: "100%", [edge]: 0, width: rem(gap - 16) }}
-        >
-          <strong className={name === null ? undefined : "mono"}>{name ?? "Goal"}</strong>
-          {/* Not a stop of its own, as Chromium makes a box that scrolls: the card's keys scroll it. */}
-          <span ref={shownWords} className="plan-card-words" tabIndex={-1}>
-            {words}
-          </span>
-        </span>
-      ) : null}
-    </button>
-  );
-}
-
-/** The Diagram view: decision cards linked to the goal and limit cards that use them. */
-function Diagram({
-  model,
-  issues,
-  onOpen,
-}: {
-  model: Model;
-  issues: Issue[];
-  onOpen: (path: string) => void;
-}) {
-  const layout = useMemo(() => diagramLayout(model), [model]);
-  const variables = variablesOf(model);
-  const limits = new Map(constraintsOf(model).map((row) => [row.index, row.item]));
-  const labels = useMemo(() => placeLabels(layout), [layout]);
-  const centre = new Map<string, { x: number; y: number }>();
-  for (const card of layout.decisions)
-    centre.set(`decision:${card.id}`, { x: card.x + CARD_WIDTH, y: card.y + CARD_HEIGHT / 2 });
-  for (const card of layout.targets)
-    centre.set(card.key, { x: card.x, y: card.y + CARD_HEIGHT / 2 });
-  return (
-    <div className="plan-diagram" style={{ width: rem(layout.width), height: rem(layout.height) }}>
-      <svg
-        className="plan-lines"
-        viewBox={`0 0 ${layout.width} ${layout.height}`}
-        aria-hidden="true"
-      >
-        {layout.lines.map((line) => {
-          const from = centre.get(`decision:${line.from}`);
-          const to = centre.get(line.to);
-          if (!from || !to) return null;
-          return (
-            <line
-              key={`${line.from}>${line.to}`}
-              x1={from.x}
-              y1={from.y}
-              x2={to.x}
-              y2={to.y}
-              className="plan-line"
-            />
-          );
-        })}
-        {/* Over every line, so that none crosses a number. */}
-        {layout.lines.map((line, at) => {
-          const label = labels[at];
-          if (!label) return null;
-          return (
-            <g key={`${line.from}>${line.to}`}>
-              <rect
-                x={label.x - label.width / 2}
-                y={label.y - LABEL_HEIGHT / 2}
-                width={label.width}
-                height={LABEL_HEIGHT}
-                rx={LABEL_HEIGHT / 2}
-                className="plan-line-label"
-              />
-              <text x={label.x} y={label.y + 4} textAnchor="middle" className="plan-line-text">
-                {label.text}
-              </text>
-            </g>
-          );
-        })}
-      </svg>
-      {layout.decisions.map((card) => {
-        const variable = variables.find((row) => row.index === card.index)?.item;
-        const bounds = [
-          variable?.lower !== undefined ? `≥ ${text(variable.lower)}` : null,
-          variable?.upper !== undefined ? `≤ ${text(variable.upper)}` : null,
-        ].filter(Boolean);
-        return (
-          <PlanCard
-            key={card.key}
-            card={card}
-            gap={layout.gap}
-            height={layout.height}
-            icon={<SlidersHorizontalIcon aria-hidden="true" size={16} />}
-            name={card.id}
-            words={`decision, ${text(variable?.type)}${bounds.length > 0 ? ` ${bounds.join(", ")}` : ""}${repeatsText(variable) ? `, ${repeatsText(variable)}` : ""}`}
-            onOpen={() => onOpen(`/variables/${card.index}/id`)}
-          />
-        );
-      })}
-      {layout.targets.map((card) => {
-        const limit = limits.get(card.index);
-        const goal = card.kind === "goal";
-        const warnings = nothingToDecide(
-          issues,
-          goal ? undefined : `/constraints/${card.index}/linear`,
-        );
-        return (
-          <PlanCard
-            key={card.key}
-            card={card}
-            gap={layout.gap}
-            height={layout.height}
-            icon={
-              goal ? (
-                <TargetIcon aria-hidden="true" size={16} />
-              ) : (
-                <GaugeIcon aria-hidden="true" size={16} />
-              )
-            }
-            name={goal ? null : text(limit?.id)}
-            words={goal ? goalSentence(model) : limit ? limitText(limit, model) : ""}
-            warnings={warnings}
-            onOpen={() => onOpen(goal ? "/objective/sense" : `/constraints/${card.index}/id`)}
-          />
-        );
-      })}
-    </div>
-  );
-}
-
-export function PlanScreen({
-  project,
-  toolbar,
-  onGo,
-  state,
-  model,
-  session,
-}: {
-  project: Project;
-  toolbar: HTMLElement | null;
-  onGo: (route: Route) => void;
-  state: SessionState;
-  model: Model;
-  session: CanvasSession;
-}) {
-  const readOnly = state.failing;
-  const busy = state.busy;
-  const locked = readOnly || busy;
-  const [view, setView] = useState<View>("table");
-  const frame = useFrame(session, readOnly, WAIT);
-  const { free } = frame;
-  const [focusPath, setFocusPath] = useState<string | null>(null);
-  const marks = useMemo(
-    () => marksOf({ baseline: state.baseline, model, types: state.types }),
-    [state.baseline, model, state.types],
-  );
-  // A Learn lesson on this project: the step card, and the row its step highlights.
-  const { learning } = useLessonFor(project.id);
-  const learnTarget = learning
-    ? (learning.lesson.steps[learning.step] ?? learning.lesson.exercise).component
-    : null;
-  const stepKey = learning ? `${learning.step}:${learnTarget}` : null;
-
-  // Each Learn step shows the Table view and scrolls its row into view.
-  useEffect(() => {
-    if (stepKey === null) return;
-    setView("table");
-    const frame = requestAnimationFrame(() =>
-      document.querySelector(".learn-target")?.scrollIntoView?.({ block: "nearest" }),
-    );
-    return () => cancelAnimationFrame(frame);
-  }, [stepKey]);
-
-  // Opens a field (from the Diagram view, the problems list or a new row) once it is drawn:
-  // the field its path names, else the nearest one above it.
-  useEffect(() => {
-    if (focusPath === null || view !== "table") return;
-    const frame = requestAnimationFrame(() => {
-      const field = (path: string) =>
-        document.querySelector<HTMLElement>(
-          `[data-path="${CSS.escape(path)}"] input, select[data-path="${CSS.escape(path)}"]`,
-        );
-      // The field the path names, else the nearest above it, else that row's name.
-      let path = focusPath;
-      while (path !== "") {
-        const found = field(path) ?? field(`${path}/id`);
-        if (found) {
-          found.focus();
-          break;
-        }
-        path = path.slice(0, path.lastIndexOf("/"));
-      }
-      setFocusPath(null);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [focusPath, view]);
-
-  const edit = useCallback(
-    (label: string, change: Build) => {
-      if (!free()) return;
-      const before = session.getState().model;
-      void session.write(editsWrite(label, change)).then((result) => {
-        // A new row's name takes the focus.
-        if (result?.kind !== "ok" || before === null) return;
-        for (const key of ["variables", "constraints"]) {
-          const was = Array.isArray(before[key]) ? before[key].length : 0;
-          const now = Array.isArray(result.data.model[key])
-            ? (result.data.model[key] as unknown[]).length
-            : 0;
-          // Not while another field is typed in: the focus is the user's there.
-          const typing = document.activeElement?.matches("input, select, textarea");
-          if (now === was + 1 && !typing) setFocusPath(`/${key}/${now - 1}/id`);
-        }
-      });
-    },
-    [free, session],
-  );
-
-  const commit = useCallback<PlanContext["commit"]>(
-    (...change) => session.commit(planCommit(state.rowKeys, ...change)),
-    [session, state.rowKeys],
-  );
-
-  // An optimization model's run takes no experiment (spec 3 `POST .../runs`).
-  const run = useRun(session, project.id, null, onGo);
-  const undo = useCallback(() => {
-    if (!locked) void session.undo();
-  }, [session, locked]);
-  const redo = useCallback(() => {
-    if (!locked) void session.redo();
-  }, [session, locked]);
-
-  useModelKeys(undo, redo, run);
-
-  const open = (path: string) => {
-    setView("table");
-    setFocusPath(path);
-  };
-
-  const tools = (
-    <ModelTools
-      state={state}
-      changes={marks.length}
-      onReview={() => {
-        requestAnimationFrame(() => document.getElementById("review-heading")?.focus());
-      }}
-      undo={undo}
-      redo={redo}
-      keys
-    >
-      <RunButton state={state} onRun={run} />
-    </ModelTools>
-  );
-
-  const indexed = isIndexed(model);
-  const nonlinear = hasExpression(model);
-  const ctx: PlanContext = {
-    model,
-    indexed,
-    readsAs: indexed || nonlinear,
-    issues: state.issues,
-    readOnly,
-    marks,
-    edit,
-    commit,
-    keys: state.rowKeys,
-    learn: learnTarget,
-  };
-  const present =
-    learnTarget === null ||
-    (declared(learnTarget) === "objective"
-      ? model.objective !== undefined
-      : [...variablesOf(model), ...constraintsOf(model)].some(
-          (row) => row.item.id === declared(learnTarget),
-        ));
-  const views: ReactNode =
-    view === "table" ? (
-      <div className="plan-table-view">
-        <Decisions ctx={ctx} />
-        <Goal ctx={ctx} />
-        <Limits ctx={ctx} />
-        <SolverLimits ctx={ctx} />
-      </div>
-    ) : (
-      <div className="plan-diagram-box">
-        <Diagram model={model} issues={state.issues} onOpen={open} />
-      </div>
-    );
-
-  return (
-    <ModelContexts state={state} session={session} review={frame.review}>
-      <div className={`plan-screen${learning ? " plan-learning" : ""}`} aria-busy={busy}>
-        {toolbar ? createPortal(tools, toolbar) : tools}
-        <h1 className="visually-hidden">Canvas</h1>
-        <div className="plan-centre">
-          <div className="canvas-notices" aria-live="polite">
-            <ModelNotices {...{ state, session, frame }} />
-          </div>
-          <section
-            className="plan-main"
-            data-region="plan"
-            aria-labelledby="plan-heading"
-            tabIndex={-1}
-          >
-            <div className="plan-head">
-              <h2 className="title" id="plan-heading">
-                Plan: decisions, a goal and limits
-              </h2>
-              <WarningMark messages={everyNothingToDecide(state.issues)} />
-              <fieldset className="view-switch">
-                <legend className="visually-hidden">View</legend>
-                <button
-                  type="button"
-                  aria-pressed={view === "table"}
-                  onClick={() => setView("table")}
-                >
-                  <TableIcon aria-hidden="true" size={16} />
-                  Table
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={view === "diagram"}
-                  onClick={() => setView("diagram")}
-                >
-                  <GraphIcon aria-hidden="true" size={16} />
-                  Diagram
-                </button>
-              </fieldset>
-            </div>
-            {nonlinear ? (
-              <p className="notice" data-testid="nonlinear-notice">
-                This plan is nonlinear: its goal or some limits are expressions, read out beside
-                them. Change an expression in the model file or with an assistant.
-              </p>
-            ) : null}
-            {indexed ? (
-              <p className="notice" data-testid="indexed-notice">
-                This plan is indexed: some decisions and limits repeat over sets, with numbers from
-                tables. The views show them as written; change their sets, tables and terms in the
-                model file or with an assistant. A run solves every repeat, and Results names each
-                one, as in ship[north,city].
-              </p>
-            ) : null}
-            <ReviewList
-              marks={marks}
-              model={model}
-              shows={(item) =>
-                item.after !== undefined &&
-                ((item.ref.kind === "top" && item.ref.key === "objective") ||
-                  (item.ref.kind === "list" &&
-                    (item.ref.key === "variables" || item.ref.key === "constraints")))
-              }
-              onShow={(item) => {
-                const ref = item.ref;
-                if (ref.kind === "top") open("/objective/sense");
-                else if (ref.kind === "list") {
-                  const rows = ref.key === "variables" ? variablesOf(model) : constraintsOf(model);
-                  const found = rows.find((row) => row.item.id === ref.id);
-                  if (found) open(`/${ref.key}/${found.index}/id`);
-                }
-              }}
-            />
-            {views}
-          </section>
-          <ProblemsList
-            model={model}
-            issues={state.issues}
-            checking={state.checking}
-            onChoose={(issue) => open(issue.path)}
-          />
-        </div>
-        {learning ? (
-          <div className="side-column">
-            <StepCard
-              learning={learning}
-              model={model}
-              state={state}
-              session={session}
-              present={present}
-              what="part of the plan"
-              onGo={onGo}
-            />
-          </div>
-        ) : null}
-      </div>
-    </ModelContexts>
   );
 }

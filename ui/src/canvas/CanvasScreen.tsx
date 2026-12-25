@@ -7,10 +7,10 @@ import { ServiceProblem } from "../components/ServiceProblem";
 import { Waiting } from "../components/Waiting";
 import { useSettings } from "../settings/SettingsContext";
 import { GraphCanvas } from "./graph/GraphCanvas";
+import { PlanScreen } from "./notations/plan/PlanScreen";
 import { processGraph } from "./notations/process/graph";
 import { notationOf } from "./notations/registry";
 import { OutlineScreen } from "./outline/OutlineScreen";
-import { PlanScreen } from "./PlanScreen";
 import { undoSteps, useSession } from "./useSession";
 
 export { NOTICE_MS, runBlocked, WAIT } from "./Toolbar";

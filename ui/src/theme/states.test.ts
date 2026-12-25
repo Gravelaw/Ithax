@@ -46,8 +46,8 @@ describe("states", () => {
     );
     // The Plan screen's two views are styled as `.view-switch button`.
     expect(plain).toEqual([
-      { file: "canvas/PlanScreen.tsx", classes: [""] },
-      { file: "canvas/PlanScreen.tsx", classes: [""] },
+      { file: "canvas/notations/plan/PlanScreen.tsx", classes: [""] },
+      { file: "canvas/notations/plan/PlanScreen.tsx", classes: [""] },
     ]);
     expect(css).toMatch(/\.view-switch button/);
   });
