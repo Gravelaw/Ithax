@@ -99,6 +99,15 @@ def test_every_process_type_is_described(client: TestClient, type_name: str) -> 
     assert described["metrics"] == list(block.metrics)
 
 
+def test_a_type_with_an_expression_says_how_to_write_one(client: TestClient) -> None:
+    """#807: a client learned a function's name only from the hint of E404."""
+    for type_name in ("stock", "flow", "auxiliary"):
+        written = client.get(f"/v1/schema/components/{type_name}").json()["expression"]
+        assert "if_then_else(a < b, c, d)" in written["functions"]
+        assert set(written) == {"grammar", "functions", "comparisons", "example"}
+    assert "expression" not in client.get("/v1/schema/components/server").json()
+
+
 def test_a_server_is_described_in_full(client: TestClient) -> None:
     server = client.get("/v1/schema/components/server").json()
     assert server["settings"] == [
@@ -220,5 +229,6 @@ def test_spec_5_s_component_types_are_served(
         "settings",
         "metrics",
         "metrics_from",
+        *(["expression"] if domain == "system_dynamics" else []),
     }
     assert body["metrics_from"] == ("states" if component_type == "population" else None)

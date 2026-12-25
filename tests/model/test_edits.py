@@ -11,12 +11,14 @@ import pytest
 from ithax.model.catalogue import AGENT_TYPES, PROCESS_TYPES, BlockType, SettingKind, SettingSpec
 from ithax.model.edits import (
     EDIT_KINDS,
+    NEW_EXPERIMENT,
     EditOutcome,
     apply_edits,
     check_edits,
     first_unstorable,
 )
 from ithax.model.loading import load_document
+from ithax.service.projects_store import default_model
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "edits"
 
@@ -625,6 +627,60 @@ def test_set_experiment_with_a_new_id_starts_from_the_base_defaults() -> None:
         "warmup": "0 s",
         "replications": 30,
     }
+
+
+def stepped(domain: str) -> dict[str, Any]:
+    """A new project's model in a stepped domain."""
+    return default_model("Tank", "agent" if domain == "agent" else "system_dynamics")
+
+
+@pytest.mark.parametrize("domain", ["system_dynamics", "agent"])
+def test_set_experiment_changes_the_step_and_the_record_interval(domain: str) -> None:
+    """#807: no edit could shorten a step that is too long."""
+    edit = {"edit": "set_experiment", "id": "base", "time_step": "0.1 d", "record_interval": "2 d"}
+    model = applied(stepped(domain), edit)
+    assert model["experiments"][0]["time_step"] == "0.1 d"
+    assert load_document(model).issues == load_document(stepped(domain)).issues
+    cleared = applied(
+        model, {"edit": "remove_experiment_field", "id": "base", "field": "record_interval"}
+    )
+    assert "record_interval" not in cleared["experiments"][0]
+    issue = rejected(model, {"edit": "remove_experiment_field", "id": "base", "field": "time_step"})
+    assert "time_step" in issue["message"]
+
+
+@pytest.mark.parametrize(
+    ("domain", "rest"), [("system_dynamics", {}), ("agent", {"replications": 30})]
+)
+def test_a_new_stepped_experiment_takes_the_length_and_step_of_the_first(
+    domain: str, rest: dict[str, Any]
+) -> None:
+    """It was born with a process experiment's ``warmup`` and ``replications`` (E180)."""
+    new = {"edit": "set_experiment", "id": "second"}
+    first = {"edit": "set_experiment", "id": "base", "length": "9 d", "time_step": "0.03 d"}
+    model = applied(stepped(domain), first, new)
+    assert model["experiments"][1] == {
+        "id": "second",
+        "length": "9 d",
+        "time_step": "0.03 d",
+        **rest,
+    }
+    empty = {**stepped(domain), "experiments": []}
+    assert applied(empty, new)["experiments"] == [{"id": "second", **NEW_EXPERIMENT[domain]}]
+    assert load_document(applied(empty, new)).model is not None
+
+
+def test_a_step_in_a_process_model_is_e180() -> None:
+    issue = rejected(shop(), {"edit": "set_experiment", "id": "base", "time_step": "1 s"})
+    assert "time_step" in issue["message"]
+
+
+def test_set_path_changes_the_time_unit_of_a_system_dynamics_model() -> None:
+    edit = {"edit": "set_path", "path": "/time_unit", "value": "h"}
+    assert applied(stepped("system_dynamics"), edit)["time_unit"] == "h"
+    for model in (stepped("agent"), shop(), {**shop(), "domain": ["odd"]}):
+        assert "/time_unit" in rejected(model, edit)["hint"]
+    rejected(stepped("system_dynamics"), {"edit": "remove_path", "path": "/time_unit"})
 
 
 def test_set_experiment_that_breaks_the_schema_is_e180() -> None:

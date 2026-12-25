@@ -30,6 +30,8 @@ Python package (owner decision F7, 2026-11-13).
   the advice for an overloaded block names the setting that holds it back (#803).
 - Results say that a station cannot keep up only for the options that ran and were overloaded,
   and name the option (#804).
+- An edit, so an assistant too, can change the step and the time unit of a system dynamics model
+  and the step of an agent model, and add a second experiment to either (#807).
 
 ## [0.1.0] - not yet released
 

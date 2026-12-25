@@ -333,7 +333,9 @@ GET_SCHEMA = ToolSpec(
         "schema is long. Each setting gives its kind, whether it is required and any "
         "default; any number or time setting, a distribution's fields included, may "
         'instead be a parameter, {"$param": "<id>"} (set_parameter), which scenarios and an '
-        "experiment's search change. list_engines names the installed types. Behaviour "
+        "experiment's search change. A stock, flow or auxiliary also gives, under "
+        "'expression', the grammar, functions and an example of its expressions. "
+        "list_engines names the installed types. Behaviour "
         "defaults, from the "
         "engine's block reference: a server's queue is unlimited, first in first out, "
         "unless queue_capacity or discipline says otherwise; a source whose next block "
@@ -771,14 +773,16 @@ EDIT_MODEL = ToolSpec(
         "(min, max, unit) and remove_parameter {id}, a "
         'setting using a parameter as {"$param": "<id>"}; '
         "set_experiment {id, and any experiment fields such as length, warmup, "
-        "replications, seed, search}, where length includes the warmup (results cover "
+        "replications, seed, search, time_step in a stepped model}, where length includes "
+        "the warmup (results cover "
         "length minus warmup: 200 h measured after a 10 h warm-up is length 210 h and "
         "warmup 10 h), remove_experiment_field {id, field} and remove_experiment {id}; "
         "set_scenario "
         "{experiment_id, id, set} and remove_scenario {experiment_id, id}; set_path {path, "
         "value} and remove_path {path}, a JSON Pointer on the whole model for /meta, /run, "
         "/objectives, /constraints, /experiments/<n>/search and, in an optimization model, "
-        "/variables, /objective, /sets, /tables and /solver, a list entry by index from 0 "
+        "/variables, /objective, /sets, /tables and /solver or, in a system_dynamics model, "
+        "/time_unit, a list entry by index from 0 "
         "(set_path with '-' adds one at the end, remove_path closes the gap); set_ui {id, "
         "ui}; set_label {id, label}. "
         "get_schema gives each block type's settings. A batch that applies is saved and "
@@ -792,9 +796,9 @@ EDIT_MODEL = ToolSpec(
         "base_revision, the revision get_model or the last edit_model returned: if the user "
         "changed the model meanwhile nothing is applied, and the refusal, E181, carries the "
         "current model and revision. Randomness is set by an "
-        "experiment's seed (set_experiment), never per component; each component draws "
-        "from its own stream. The example: two servers share a pool of two staff on a daily "
-        "rota; the night shift is split at the period end, since no shift crosses it."
+        "experiment's seed (set_experiment), never per component. "
+        "The example: two servers share a pool of two staff; the night shift is split, "
+        "since none crosses the period end."
     ),
     inputs=(
         _PROJECT_ID,

@@ -100,7 +100,20 @@
         "required": true
       }
     ],
-    "metrics": ["value.final", "value.max", "value.min", "value.time_of_max", "value.mean"]
+    "metrics": ["value.final", "value.max", "value.min", "value.time_of_max", "value.mean"],
+    "expression": {
+      "grammar": "Text. Numbers; the ids of stocks, flows and auxiliaries; parameters written $id; and time, in the model's time_unit from 0. Operators + - * / ^ (^ binds to the right) and parentheses. A comparison stands only as the first argument of if_then_else.",
+      "functions": [
+        "min(a, b)",
+        "max(a, b)",
+        "exp(a)",
+        "ln(a)",
+        "abs(a)",
+        "if_then_else(a < b, c, d)"
+      ],
+      "comparisons": ["<=", ">=", "==", "!=", "<", ">"],
+      "example": "if_then_else(time < 10, $birth_rate * people, 0)"
+    }
   },
   "flow": {
     "type": "flow",
@@ -133,7 +146,20 @@
         "required": true
       }
     ],
-    "metrics": ["value.final", "value.max", "value.min", "value.time_of_max", "value.mean"]
+    "metrics": ["value.final", "value.max", "value.min", "value.time_of_max", "value.mean"],
+    "expression": {
+      "grammar": "Text. Numbers; the ids of stocks, flows and auxiliaries; parameters written $id; and time, in the model's time_unit from 0. Operators + - * / ^ (^ binds to the right) and parentheses. A comparison stands only as the first argument of if_then_else.",
+      "functions": [
+        "min(a, b)",
+        "max(a, b)",
+        "exp(a)",
+        "ln(a)",
+        "abs(a)",
+        "if_then_else(a < b, c, d)"
+      ],
+      "comparisons": ["<=", ">=", "==", "!=", "<", ">"],
+      "example": "if_then_else(time < 10, $birth_rate * people, 0)"
+    }
   },
   "auxiliary": {
     "type": "auxiliary",
@@ -152,7 +178,20 @@
         "required": true
       }
     ],
-    "metrics": ["value.final", "value.max", "value.min", "value.time_of_max", "value.mean"]
+    "metrics": ["value.final", "value.max", "value.min", "value.time_of_max", "value.mean"],
+    "expression": {
+      "grammar": "Text. Numbers; the ids of stocks, flows and auxiliaries; parameters written $id; and time, in the model's time_unit from 0. Operators + - * / ^ (^ binds to the right) and parentheses. A comparison stands only as the first argument of if_then_else.",
+      "functions": [
+        "min(a, b)",
+        "max(a, b)",
+        "exp(a)",
+        "ln(a)",
+        "abs(a)",
+        "if_then_else(a < b, c, d)"
+      ],
+      "comparisons": ["<=", ">=", "==", "!=", "<", ">"],
+      "example": "if_then_else(time < 10, $birth_rate * people, 0)"
+    }
   },
   "source": {
     "type": "source",
