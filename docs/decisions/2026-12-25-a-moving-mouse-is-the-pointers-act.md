@@ -22,6 +22,8 @@ does not animate. A press sets it at once, as before.
 
 - The restyle is over before a mouse's first press. A finger, which does not move first, and the
   first press after a key still wait for it.
+- A first screen that takes longer than 500 ms to load fades in when the mouse has moved
+  meanwhile. Otherwise a load still does not animate.
 - `design-system.md` "Motion" says it. `ui/perf/canvas.perf.ts` moves the mouse onto the canvas
   before the first press that it times.
 
