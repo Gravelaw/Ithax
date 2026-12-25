@@ -1,0 +1,208 @@
+"""Control charts (spec 5 "Benchmarks", domain quality; #949): against the worked examples of
+NIST's handbook, and the Western Electric rules read off a chart drawn by hand."""
+
+import math
+from typing import Any
+
+import pytest
+
+from ithax.calculators import CALCULATORS, Answer
+
+SINGLE = CALCULATORS["individuals_chart"]
+DEFECTS = CALCULATORS["defects_chart"]
+DEFECTIVES = CALCULATORS["defectives_chart"]
+
+
+def value(answer: Answer, name: str) -> Any:
+    (found,) = (item.value for item in answer.values if item.name == name)
+    return found
+
+
+def rows(answer: Answer) -> list[dict[str, Any]]:
+    (table,) = answer.tables
+    names = [column.name for column in table.columns]
+    return [dict(zip(names, row, strict=True)) for row in table.rows]
+
+
+def limits(answer: Answer) -> tuple[Any, ...]:
+    return tuple(value(answer, name) for name in ("lower", "centre", "upper"))
+
+
+@pytest.mark.benchmark
+def test_the_flow_rates_of_nist() -> None:
+    answer = SINGLE.calculate(dict(SINGLE.example)).answer
+    assert answer is not None
+    assert limits(answer) == pytest.approx((45.8159, 50.81, 55.8041), abs=5e-5)
+    assert (value(answer, "verdict"), value(answer, "signals")) == ("yes", "none")
+
+
+@pytest.mark.benchmark
+def test_the_defects_of_25_wafers() -> None:
+    answer = DEFECTS.calculate(dict(DEFECTS.example)).answer
+    assert answer is not None
+    assert limits(answer) == pytest.approx((4, 16, 28), abs=1e-12)
+    assert (value(answer, "verdict"), value(answer, "signals")) == ("no", "24")
+    assert rows(answer)[23]["signal"] == "above the upper limit"
+
+
+@pytest.mark.benchmark
+def test_the_share_defective_of_30_wafers() -> None:
+    answer = DEFECTIVES.calculate(dict(DEFECTIVES.example)).answer
+    assert answer is not None
+    assert limits(answer) == pytest.approx((0.0524, 0.2313, 0.4102), abs=5.1e-5)
+    assert value(answer, "signals") == "15, 23"
+
+
+def test_samples_of_unlike_size_each_have_their_limits() -> None:
+    done = DEFECTIVES.calculate({"defective": [5, 10, 40], "inspected": [50, 100, 200]})
+    assert done.answer is not None
+    centre = 55 / 350
+    assert value(done.answer, "centre") == pytest.approx(centre, rel=1e-15)
+    assert not [item for item in done.answer.values if item.name in ("lower", "upper")]
+    for row, size in zip(rows(done.answer), (50, 100, 200), strict=True):
+        reach = 3 * math.sqrt(centre * (1 - centre) / size)
+        assert row["upper"] == pytest.approx(centre + reach, rel=1e-14)
+        assert row["inspected"] == size
+        lower = centre - reach
+        assert row["lower"] == (None if lower < 0 else pytest.approx(lower, rel=1e-14))
+
+
+def test_a_share_or_a_count_has_no_limit_past_what_it_can_be() -> None:
+    few = DEFECTS.calculate({"defects": [1, 2, 0, 3]}).answer
+    many = DEFECTIVES.calculate({"defective": [19, 18], "inspected": [20, 20]}).answer
+    assert few is not None and many is not None
+    assert value(few, "lower") is None and value(few, "upper") > 3
+    assert value(many, "upper") is None and value(many, "lower") > 0
+    below = SINGLE.calculate({"values": [1, -1, 1]}).answer
+    assert below is not None and value(below, "lower") < 0
+
+
+def signals(at_sds: list[float], rules: str = "all") -> list[tuple[int, str]]:
+    """What signals on a chart of counts with its centre at 10,000 and a deviation of 100."""
+    padding = 10_000 * 40  # keeps the centre where it is, whatever the points add
+    counts = [10_000 + round(100 * one) for one in at_sds]
+    given = [*counts, *([10_000] * 40), 2 * 10_000 * len(counts) - sum(counts)]
+    assert sum(given) == padding + 10_000 * (2 * len(counts))
+    given[-1:] = _spread_out(given[-1], len(counts))
+    answer = DEFECTS.calculate({"defects": given, "rules": rules}).answer
+    assert answer is not None and value(answer, "centre") == 10_000
+    return [
+        (row["at"], row["signal"])
+        for row in rows(answer)[: len(counts)]
+        if row["signal"] is not None
+    ]
+
+
+def _spread_out(total: int, over: int) -> list[int]:
+    return [total // over + (1 if at < total % over else 0) for at in range(over)]
+
+
+@pytest.mark.parametrize(
+    ("points", "found"),
+    [
+        ([3.0], []),
+        ([3.01], [(1, "above the upper limit")]),
+        ([0.0, -3.01], [(2, "below the lower limit")]),
+        ([2.1, 0, 2.1], [(3, "2 of 3 more than 2 standard deviations above the centre")]),
+        ([2.1, 0, 0, 2.1], []),
+        ([2.1, -2.1, 0], []),
+        ([-2.1, -2.1, 0], [(2, "2 of 3 more than 2 standard deviations below the centre")]),
+        (
+            [1.1, 1.1, 0, 1.1, 1.1, 0],
+            [(5, "4 of 5 more than 1 standard deviation above the centre")],
+        ),
+        ([0.1] * 9, [(8, "8 in a row above the centre"), (9, "8 in a row above the centre")]),
+        ([-0.1] * 7 + [0], []),
+    ],
+)
+def test_the_western_electric_rules(points: list[float], found: list[tuple[int, str]]) -> None:
+    assert signals(points) == found
+    assert signals(points, "limits") == [one for one in found if "limit" in one[1]]
+
+
+def test_what_it_does_not_show_is_drawn_from_the_data() -> None:
+    few = SINGLE.calculate(dict(SINGLE.example)).answer
+    assert few is not None
+    told = " ".join(few.not_shown)
+    assert "With 10 points, fewer than 25" in told and "steady, not good" in told
+    assert "drift" in told and "92 points" not in told
+    enough = DEFECTS.calculate({**DEFECTS.example, "rules": "all"}).answer
+    assert enough is not None
+    told = " ".join(enough.not_shown)
+    assert "changed at 24" in told and "fewer than 25" not in told and "92 points" in told
+    assert "rough" not in told
+    rough = DEFECTIVES.calculate({"defective": [1, 0, 2], "inspected": [10, 20, 30]}).answer
+    assert rough is not None and "expected in the smallest sample" in rough.not_shown[-1]
+    rare = DEFECTS.calculate({"defects": [0, 1]}).answer
+    most = DEFECTIVES.calculate({"defective": [19, 18, 20, 19], "inspected": [20] * 4}).answer
+    assert most is not None and "rough" in most.not_shown[-1]
+    assert rare is not None and "expected in a unit" in rare.not_shown[-1]
+
+
+def test_many_signals_are_counted_and_not_all_named() -> None:
+    answer = SINGLE.calculate({"values": [0.0] * 500 + [100.0] * 500}).answer
+    assert answer is not None
+    assert value(answer, "signals") == "1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 990 more"
+
+
+@pytest.mark.parametrize(
+    ("kind", "inputs", "paths"),
+    [
+        ("individuals_chart", {"values": [3, 3, 3]}, ["/inputs/values"]),
+        ("individuals_chart", {"values": [0.3, 0.1 + 0.2, 0.3]}, ["/inputs/values"]),
+        ("individuals_chart", {"values": [3]}, ["/inputs/values"]),
+        ("defects_chart", {"defects": [0, 0]}, ["/inputs/defects"]),
+        ("defects_chart", {"defects": [0, 1.5]}, ["/inputs/defects/1"]),
+        ("defectives_chart", {"defective": [0, 0], "inspected": [5, 5]}, ["/inputs/defective"]),
+        ("defectives_chart", {"defective": [5, 5], "inspected": [5, 5]}, ["/inputs/defective"]),
+        ("defectives_chart", {"defective": [1, 2], "inspected": [5]}, ["/inputs/inspected"]),
+        ("defectives_chart", {"defective": [1, 2], "inspected": [5] * 3}, ["/inputs/inspected"]),
+        ("defectives_chart", {"defective": [6, 2], "inspected": [5, 5]}, ["/inputs/defective/0"]),
+    ],
+)
+def test_inputs_with_no_chart(kind: str, inputs: dict[str, object], paths: list[str]) -> None:
+    issues = CALCULATORS[kind].calculate(inputs).issues
+    assert [(issue.code, issue.path) for issue in issues] == [("E412", path) for path in paths]
+
+
+@pytest.mark.parametrize(
+    ("kind", "inputs"),
+    [
+        (
+            "defectives_chart",
+            {"defective": [8, 22, 27, 16, 20, 20, 20, 25, 22], "inspected": [100] * 9},
+        ),
+        ("defectives_chart", {"defective": [2, 7, 2, 7], "inspected": [9] * 4, "rules": "all"}),
+    ],
+)
+def test_a_point_on_a_limit_or_on_the_centre_is_not_beyond_it(
+    kind: str, inputs: dict[str, Any]
+) -> None:
+    """Found in review: rounding put the limit, or the mean of tenths, a hair past the point."""
+    answer = CALCULATORS[kind].calculate(inputs).answer
+    assert answer is not None and value(answer, "signals") == "none"
+
+
+@pytest.mark.parametrize("size", [1e-162, 1e-163, 1e-300])
+def test_the_smallest_numbers_are_charted_as_any_others(size: float) -> None:
+    """Found in review: the square of the spread was too small for a float, and the limits met."""
+    answer = SINGLE.calculate({"values": [one * size for one in SINGLE.example["values"]]}).answer
+    assert answer is not None and value(answer, "signals") == "none"
+    assert value(answer, "upper") == pytest.approx(55.8041 * size, rel=1e-5, abs=0)
+
+
+def test_a_mean_of_tenths_is_the_number_typed() -> None:
+    """Found in review: the mean came out a hair below 2.6, and nine points on it above it."""
+    given = {"values": [2.6] * 9 + [2.8, 2.6, 2.4, 2.6], "rules": "all"}
+    answer = SINGLE.calculate(given).answer
+    assert answer is not None and value(answer, "signals") == "10, 12"
+
+
+def test_equal_counts_have_limits_from_their_mean() -> None:
+    answer = DEFECTS.calculate({"defects": [5, 5, 5]}).answer
+    assert answer is not None and limits(answer) == pytest.approx((None, 5, 5 + 3 * math.sqrt(5)))
+
+
+def test_counts_with_nothing_in_them_are_told_as_counts() -> None:
+    issue = DEFECTIVES.calculate({"defective": [5, 5], "inspected": [5, 5]}).issues[0]
+    assert issue.message.startswith("Every piece is defective") and "finely" not in str(issue.hint)
