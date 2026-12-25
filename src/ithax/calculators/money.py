@@ -292,4 +292,5 @@ INVESTMENT = Calculator(
     ),
     example={"flows": [0, -10, -20, -25, -20, 10, 30, 35, 35, 35, 20], "rate": 7},
     compute=_investment,
+    rows="periods",
 )

@@ -31,6 +31,8 @@ export type {
   CalculatedTable,
   CalculatorCitation,
   CalculatorIssue,
+  FileColumn,
+  FileColumns,
   SystemInfo,
 } from "./schema";
 
@@ -514,6 +516,8 @@ export interface Calculator {
   citation: CalculatorCitation;
   /** The inputs of the published worked example. */
   example: Record<string, unknown>;
+  /** What a file's row is to its lists: a row of each, one row of all, or one period of each. */
+  rows: "apart" | "together" | "periods";
 }
 
 /** `GET /v1/licences`: everything the service runs on, with its licence and authors. */

@@ -17,7 +17,7 @@ import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import Any
+from typing import Any, Literal
 
 from ithax.calculators.answers import Answer, Cell, Column, Table, Value
 from ithax.calculators.calculator import Calculator, Citation
@@ -337,7 +337,8 @@ def _chart(
     compute: Callable[[Mapping[str, Any], Problems], Answer | None],
 ) -> Calculator:
     both = (*fields, _RULE_FIELD)
-    return Calculator(kind, title, summary, "quality", both, citation, example, compute)
+    rows: Literal["apart", "together"] = "together" if len(fields) > 1 else "apart"
+    return Calculator(kind, title, summary, "quality", both, citation, example, compute, rows=rows)
 
 
 _COUNT = Number(0, 1e9, whole=True)
