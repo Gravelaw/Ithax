@@ -1136,6 +1136,33 @@ describe("the properties panel", () => {
     expect(service.component("wear")?.params.per_unit).toBeUndefined();
   });
 
+  it("asks what a failure does to the crew and when it stops the block (issue 809)", async () => {
+    const model = coffeeShop();
+    model.components?.push({
+      id: "wear",
+      type: "failure",
+      params: { target: "till" },
+      ui: { x: 0, y: 200 },
+    });
+    const { fake, service, toolbar, user } = renderCanvas({ model });
+    await select(user, "wear");
+    const crew = screen.getByRole("combobox", { name: "Crew when units fail (optional)" });
+    expect(within(crew).getByRole("option", { name: "Default (moves to working units)" })).toBe(
+      within(crew).getAllByRole("option")[0],
+    );
+    await user.selectOptions(crew, "stays with its own units");
+    await settled(toolbar);
+    expect(sentEdits(fake).at(-1)).toEqual([
+      { edit: "set_setting", id: "wear", path: "/crew", value: "stays" },
+    ]);
+    await user.type(
+      screen.getByRole("textbox", { name: "Stop when this many units have failed (optional)" }),
+      "3{Enter}",
+    );
+    await settled(toolbar);
+    expect(service.component("wear")?.params).toMatchObject({ crew: "stays", stop_at_failed: 3 });
+  });
+
   it("names an assemble's parts, which become its input ports", { timeout: 20_000 }, async () => {
     const model = coffeeShop();
     model.components?.push({ id: "kit", type: "assemble", params: {}, ui: { x: 0, y: 200 } });

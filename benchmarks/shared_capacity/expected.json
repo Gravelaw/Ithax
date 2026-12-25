@@ -3,7 +3,7 @@
     "metric": "failure_shift.wait.mean",
     "value": 540.0,
     "method": "exact",
-    "source": "Worked by hand, item by item (#846). Times in min after the first arrival; items a, b, c, d arrive at 0, 1, 2, 3; two units on shift until 15, then one; a unit fails at 5 and is repaired at 25. a is served 0-10. b starts at 1 and is suspended at 5 with 6 left, resumes at the repair, 25, though its unit's shift has ended, and ends at 31. c takes the good unit at 10 and ends at 20. At 20 no unit is on shift and good, and from 25 b holds the only one, so d starts at 31 and ends at 41. Waits 0, 0, 8, 28 min.",
+    "source": "Worked by hand, item by item (#846). Times in min after the first arrival; items a, b, c, d arrive at 0, 1, 2, 3; two units on shift until 15, then one, and the crew stays with its own units (#809); a unit fails at 5 and is repaired at 25. a is served 0-10. b starts at 1 and is suspended at 5 with 6 left, resumes at the repair, 25, though its unit's shift has ended, and ends at 31. c takes the good unit at 10 and ends at 20. At 20 no unit is on shift and good, and from 25 b holds the only one, so d starts at 31 and ends at 41. Waits 0, 0, 8, 28 min.",
     "milestone": "M23"
   },
   {

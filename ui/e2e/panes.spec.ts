@@ -159,8 +159,10 @@ test("a drag let go of at once keeps the size it reached, not the one last drawn
   // The last step of a steady drag counts, and so does where the button was let go.
   await flick(-24);
   expect(await width(palette)).toBeCloseTo(strip + 216, 0);
+  // The service has it a moment after the page: a press is judged against what was saved.
+  const before = { palette: { size: (strip + 216) / 16 } };
+  await expect.poll(() => stored(service)).toEqual(before);
   // A press without a move changes nothing.
-  const before = await stored(service);
   await flick(0);
   expect(await stored(service)).toEqual(before);
 });

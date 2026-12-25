@@ -266,7 +266,25 @@ function Field({
 }
 
 function labelOf(setting: SettingDescription, required: boolean): string {
-  return required ? words(setting.name) : `${words(setting.name)} (optional)`;
+  return required ? nameOf(setting) : `${nameOf(setting)} (optional)`;
+}
+
+/** Settings and choices whose own names say too little beside a field (issue 809). */
+const NAMES: ReadonlyMap<string, string> = new Map([
+  ["crew", "Crew when units fail"],
+  ["stop_at_failed", "Stop when this many units have failed"],
+]);
+const CHOICES: ReadonlyMap<string, string> = new Map([
+  ["moves", "moves to working units"],
+  ["stays", "stays with its own units"],
+]);
+
+function nameOf(setting: SettingDescription): string {
+  return NAMES.get(setting.name) ?? words(setting.name);
+}
+
+function choiceOf(setting: SettingDescription, option: string): string {
+  return (setting.choices && CHOICES.get(option)) || option;
 }
 
 /**
@@ -438,7 +456,7 @@ function ValueField({
     });
   };
   const title = label ?? labelOf(setting, required);
-  const name = label ?? words(setting.name);
+  const name = label ?? nameOf(setting);
   return (
     <Field
       label={title}
@@ -750,7 +768,7 @@ function ChoiceField({
   const current = typeof value === "string" ? value : "";
   const empty =
     setting.default !== undefined
-      ? `Default (${shown(setting.default)})`
+      ? `Default (${choiceOf(setting, shown(setting.default))})`
       : required
         ? "Choose"
         : "None";
@@ -777,7 +795,7 @@ function ChoiceField({
         ) : null}
         {options.map((option) => (
           <option key={option} value={option}>
-            {option}
+            {choiceOf(setting, option)}
           </option>
         ))}
       </select>

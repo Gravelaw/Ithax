@@ -1,6 +1,6 @@
 """The meaning pass's warnings: W200 (unreachable), W201 (load against capacity),
-W202 (a clipped normal), W203 (a failure on a server above capacity 1), W204 and W206
-(a capacity and its shifts that do not match).
+W202 (a clipped normal), W203 (a failure on a server above capacity 1), W204, W206 (a capacity
+and its shifts that do not match) and W208 (a stop that never comes).
 """
 
 from __future__ import annotations
@@ -49,6 +49,10 @@ from ithax.model.validation._common import (
 # of 2 (the last size is the outermost). Rates are exact fractions, so that "at least its
 # capacity" is decided exactly; every step is closed-form arithmetic (guide rule 7).
 _Flow = dict[tuple[int, ...], Fraction]
+#: The most failure processes under a schedule whose chances are worked out for W201: with
+#: more the mean capacity counts as unknown.
+_MOST_PROCESSES = 100
+_NONE = Fraction(0)
 
 
 @dataclass(frozen=True)
@@ -758,13 +762,14 @@ def _mean_on_shift(
 ) -> tuple[Fraction, bool] | None:
     """The mean available capacity of a server or pool, and whether a schedule or failure
     reduced it from ``capacity`` (#73): the time average over the schedule's period of
-    E[max(scheduled - failed units, 0)], the failures independent of the schedule and of
-    each other, each taking one unit at a time (spec 2 "Schedule", "Failure"). ``None``
-    when it cannot be known, or when two schedules target the same block."""
+    E[min(scheduled, capacity - failed units)], or E[max(scheduled - failed units, 0)] when
+    the ``crew`` ``stays`` (#809), the failures independent of the schedule and of each other
+    (spec 2 "Schedule", "Failure"). ``None`` when it cannot be known, or when
+    two schedules or two failures target the block."""
     nominal = _exact(model, _scalar(component.settings["capacity"]), "integer", case, None)
     schedules = graph.schedules.get(component.id, ())
     failures = graph.failures.get(component.id, ())
-    if nominal is None or nominal < 1 or len(schedules) > 1:
+    if nominal is None or nominal < 1 or len(schedules) > 1 or len(failures) > 1:  # E125
         return None
     segments = [(Fraction(1), nominal)]
     if schedules:
@@ -772,34 +777,72 @@ def _mean_on_shift(
         if found is None:
             return None
         segments = found
-    per_unit = any(failure.settings.get("per_unit") is True for failure in failures)
     shares = _down_shares(model, failures, nominal, case)
-    if shares is None or (per_unit and schedules):  # which units a schedule takes is unknown
-        return None
     speed = _slowed_speed(model, failures, case)
-    if speed is None or (speed > 0 and schedules):
+    if shares is None or speed is None or _may_stop(model, failures, shares, case):
         return None
-    processes = sum((count for _, count in shares), Fraction(0))
-    if not schedules and processes <= nominal:  # never more failed units than units
+    if not schedules:  # never more failed units than units
         # A slowed unit still gives ``speed`` of a unit (#356).
         lost = sum((share * count for share, count in shares), Fraction(0)) * (1 - speed)
         return nominal - lost, bool(failures)
-    failed = {0: Fraction(1)}  # the distribution of the number of failed units
-    for share, _ in shares:  # one process each: ``per_unit`` under a schedule returned above
-        step: dict[int, Fraction] = {}
-        for count, chance in failed.items():
-            step[count] = step.get(count, Fraction(0)) + chance * (1 - share)
-            step[count + 1] = step.get(count + 1, Fraction(0)) + chance * share
-        failed = step
-    mean = sum(
-        (
-            part * chance * max(units - count, Fraction(0))
-            for part, units in segments
-            for count, chance in failed.items()
-        ),
-        Fraction(0),
-    )
-    return mean, bool(schedules or failures)
+    moves = _crew_moves(failures)
+    processes = sum((count for _, count in shares), Fraction(0))
+    if speed > 0 or processes > (_MOST_PROCESSES if moves else 1):
+        # A crew that stays works past its shift on a repaired unit, by an unknown time.
+        return None
+    weights, there = _down_weights(shares), int(nominal)
+    # In whole numbers, with one division for each number of units on shift: the weights are
+    # long, and scenarios and shifts repeat this (review of #809).
+    working = {
+        units: sum(
+            weight * max(min(units, there - failed) if moves else units - failed, 0)
+            for failed, weight in enumerate(weights)
+        )
+        for units in dict.fromkeys(int(units) for _, units in segments)
+    }
+    whole = sum(weights)
+    mean = sum((part * Fraction(working[int(units)], whole) for part, units in segments), _NONE)
+    return mean, True
+
+
+def _crew_moves(failures: Sequence[Component]) -> bool:
+    """Whether a failure acts on the block and its ``crew`` moves to working units (#809)."""
+    return any(failure.settings.get("crew", "moves") == "moves" for failure in failures)
+
+
+def _may_stop(
+    model: Model,
+    failures: Sequence[Component],
+    shares: Sequence[tuple[Fraction, Fraction]],
+    case: _Case,
+) -> bool:
+    """Whether a ``stop_at_failed`` (#809) can stop the block, or cannot be known. What such a
+    block can do is then not worked out: the items in service at a stop finish, so it does
+    more than its mean available capacity says."""
+    for failure, (_, processes) in zip(failures, shares, strict=True):
+        given = failure.settings.get("stop_at_failed")
+        if given is not None:
+            stop = _exact(model, _scalar(given), "integer", case, None)
+            if stop is None or stop <= processes:
+                return True
+    return False
+
+
+def _down_weights(shares: Sequence[tuple[Fraction, Fraction]]) -> list[int]:
+    """The chance of each number of units down at once, from 0, as whole numbers whose sum
+    stands for 1: a binomial for the processes of the block's failure, 0 without one. The
+    share of several processes is taken to nine figures: raised to a power of up to
+    ``_MOST_PROCESSES``, one from floats would take seconds (review of #809)."""
+    if not shares:
+        return [1]
+    [(share, count)] = shares
+    if count > 1:
+        share = share.limit_denominator(10**9)
+    processes, down, up = int(count), share.numerator, share.denominator - share.numerator
+    return [
+        math.comb(processes, failed) * down**failed * up ** (processes - failed)
+        for failed in range(processes + 1)
+    ]
 
 
 def _capacity_text(graph: _Graph, component: Component, mean: Fraction) -> str:
@@ -882,8 +925,9 @@ def shift_capacity_issues(model: Model) -> list[Issue]:
     """W206 (#803) for a ``schedule`` whose shifts all have a ``capacity`` below its
     target's, or one of whose shifts asks for more than its target has: the units on shift
     are the smaller of the two (spec 2 "Schedule"), so the rest of the larger number does
-    nothing. Checked with the parameters at their ``value`` and in each scenario; the first
-    case that fails is named."""
+    nothing, unless they are spare units a crew moves to when others fail (#809). Checked with
+    the parameters at their ``value`` and in each scenario; the first case that fails is
+    named."""
     graph = _graph(model)
     cases = _run_cases(model)
     issues: list[Issue] = []
@@ -914,6 +958,8 @@ def _shift_capacity_issue(
     if to_float(most) is None or to_float(capacity) is None:  # E123 beyond the floats
         return None
     name, shifts = _quote(block.id), f"the 'shifts' of schedule {_quote(schedule.id)}"
+    if 0 < most < capacity and _crew_moves(graph.failures.get(block.id, ())):
+        return None  # the units off shift take over from failed ones (#809)
     if most < capacity:
         message = (
             f"The 'capacity' of {name} is {_figures(capacity, 15)}, but {shifts} put at most "
@@ -1066,7 +1112,8 @@ def _clipping_issue(use: _Use, mean: float, sd: float, case: _Case) -> Issue:
 def failure_capacity_issues(model: Model) -> list[Issue]:
     """W203 (#84; D13, M4-34) for a ``failure`` whose target server has a ``capacity``
     above 1: one failure block takes one unit down at a time (spec 2 "Failure"), so the
-    other units keep working while it is down. Checked with the parameters at their
+    other units keep working while it is down; silent with a ``stop_at_failed`` of 1, which
+    stops them (#809). Checked with the parameters at their
     ``value`` and in each scenario; the first case that fails is named. A target that is
     not a server, or a capacity that cannot be read, is not checked (an error says so)."""
     servers = {
@@ -1085,6 +1132,9 @@ def failure_capacity_issues(model: Model) -> list[Issue]:
             capacity = _exact(model, _scalar(server.settings["capacity"]), "integer", case, None)
             if capacity is None or capacity <= 1:
                 continue
+            stop = component.settings.get("stop_at_failed")
+            if stop is not None and _exact(model, _scalar(stop), "integer", case, None) == 1:
+                continue  # the one unit down stops the others too (#809)
             issues.append(_failure_capacity_issue(index, component, server, capacity, case))
             break
     return issues
@@ -1100,8 +1150,60 @@ def _failure_capacity_issue(
         f"The 'target' of failure {_quote(failure.id)} is {name}, whose 'capacity' is "
         f"{_figures(capacity)}{case.text}: a failure takes one unit down at a time, so the "
         "other units keep working while it is down.",
-        f"To have each unit fail on its own, split {name} into servers of capacity 1, each "
-        "with its own failure; one failure per unit is planned for Phase 2.",
+        "To have each unit fail on its own, set the failure's 'per_unit' to true.",
+        failure.id,
+    )
+
+
+def stop_issues(model: Model) -> list[Issue]:
+    """W208 (#809) for a ``failure`` whose ``stop_at_failed`` is more units than it can have
+    down at once, so its target never stops: one, or with ``per_unit`` the target's
+    ``capacity``. Checked with the parameters at their ``value`` and in each scenario; the
+    first case that fails is named."""
+    servers = {
+        component.id: component
+        for component in reversed(model.components)
+        if component.type == "server"
+    }
+    cases = _run_cases(model)
+    issues: list[Issue] = []
+    for index, component in enumerate(model.components):
+        given = component.settings.get("stop_at_failed") if component.type == "failure" else None
+        server = servers.get(str(component.settings.get("target")))
+        if given is None or server is None:
+            continue
+        per_unit = component.settings.get("per_unit") is True
+        for case in cases:
+            stop = _exact(model, _scalar(given), "integer", case, None)
+            capacity = _exact(model, _scalar(server.settings["capacity"]), "integer", case, None)
+            if stop is None or capacity is None or stop <= (capacity if per_unit else 1):
+                continue
+            issues.append(_stop_issue(index, component, server, (stop, capacity), case))
+            break
+    return issues
+
+
+def _stop_issue(
+    index: int,
+    failure: Component,
+    server: Component,
+    numbers: tuple[Fraction, Fraction],
+    case: _Case,
+) -> Issue:
+    stop, capacity = numbers
+    name = _quote(server.id)
+    if failure.settings.get("per_unit") is True:
+        units = _figures(capacity, 15)
+        most, hint = f"{name} has {units}", f"at most {units}"
+    else:
+        most = "a failure without 'per_unit' takes down one at a time"
+        hint = "1, or set 'per_unit' to true so that each unit fails on its own"
+    return _issue(
+        "W208",
+        ("components", index, "params", "stop_at_failed"),
+        f"The 'stop_at_failed' of failure {_quote(failure.id)} is {_figures(stop, 15)}{case.text}, "
+        f"but {most}, so {name} never stops.",
+        f"Set 'stop_at_failed' to {hint}.",
         failure.id,
     )
 

@@ -1,5 +1,5 @@
 {
-  "format_version": "0.1",
+  "format_version": "0.21",
   "meta": {
     "name": "Features that share capacity benchmark",
     "description": "Spec 2 benchmark features that share capacity (#846): six lines side by side, one for each pair of failure, shift, pool and blocking. Each takes four items, at 60, 61, 62 and 63 min, with a constant service of 10 min, worked by hand item by item in expected.json; a line with a pack server is blocked by it, since it has one unit, no queue and a service of 15 min."
@@ -47,7 +47,8 @@
         "time_to_repair": {
           "dist": "constant",
           "value": "20 min"
-        }
+        },
+        "crew": "stays"
       }
     },
     {
