@@ -22,6 +22,7 @@ import { ModelScreen, type ModelWrites, useDraft, useSchema } from "../canvas/Mo
 import { shown, splitQuantity, TIME_UNITS } from "../canvas/model";
 import { own } from "../canvas/own";
 import { CommitInput, FieldIssues } from "../canvas/SettingFields";
+import { Pane } from "../panes/Pane";
 import { metricWords, unitWords } from "../results/display";
 import {
   addScenarioPlan,
@@ -608,10 +609,19 @@ function Optimization({
   const setAt = (label: string, at: string, value: unknown) =>
     void writes.edit(label, [{ edit: "set_path", path: at, value }]);
   return (
-    <section className="experiment-optimization" aria-labelledby="optimization-heading">
-      <h2 className="heading" id="optimization-heading">
-        Optimization
-      </h2>
+    <Pane
+      name="experiment-search"
+      side="right"
+      called="the search pane"
+      as="section"
+      className="experiment-optimization"
+      aria-labelledby="optimization-heading"
+      title={
+        <h2 className="heading" id="optimization-heading">
+          Optimization
+        </h2>
+      }
+    >
       <h3 className="subheading" id="objectives-heading">
         Objectives
       </h3>
@@ -792,7 +802,7 @@ function Optimization({
           experiment={experiment}
         />
       ) : null}
-    </section>
+    </Pane>
   );
 }
 

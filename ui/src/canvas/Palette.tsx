@@ -9,6 +9,7 @@
 import type { DragEvent } from "react";
 import { useState } from "react";
 import type { ComponentType } from "../api/types";
+import { Pane } from "../panes/Pane";
 import { iconOf } from "./BlockNode";
 import { lock, useBusy } from "./busy";
 import { type Category, categoryOf, GROUPS, typeName } from "./model";
@@ -22,7 +23,7 @@ export type PaletteOrder = "kind" | "name" | "used";
 export const ORDERS: readonly { value: PaletteOrder; label: string }[] = [
   { value: "kind", label: "By kind" },
   { value: "name", label: "A to Z" },
-  { value: "used", label: "Most used in this model" },
+  { value: "used", label: "Most used" },
 ];
 
 export const KINDS: readonly { value: Category | "all"; label: string }[] = [
@@ -98,7 +99,7 @@ export function Palette({
   onAdd,
 }: {
   types: Record<string, ComponentType>;
-  /** How many blocks of each type the model holds, for "Most used in this model". */
+  /** How many blocks of each type the model holds, for "Most used". */
   counts: Readonly<Record<string, number>>;
   placing: string | null;
   readOnly: boolean;
@@ -119,15 +120,21 @@ export function Palette({
   };
 
   return (
-    <aside
+    <Pane
+      name="palette"
+      side="left"
+      called="the palette"
+      as="aside"
       className="palette"
       data-region="palette"
       aria-labelledby="palette-heading"
       tabIndex={-1}
+      title={
+        <h2 className="heading" id="palette-heading">
+          Blocks
+        </h2>
+      }
     >
-      <h2 className="heading" id="palette-heading">
-        Blocks
-      </h2>
       <label className="visually-hidden" htmlFor="palette-filter">
         Filter blocks
       </label>
@@ -219,6 +226,6 @@ export function Palette({
           </ul>
         </section>
       ))}
-    </aside>
+    </Pane>
   );
 }

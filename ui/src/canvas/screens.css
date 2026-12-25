@@ -27,10 +27,25 @@
 }
 
 .screen-body {
-  display: grid;
+  display: flex;
   gap: var(--space-5);
-  align-items: start;
+  align-items: flex-start;
   min-width: 0;
+}
+
+/* The main column keeps 24 rem where it can: the pane beside it gives way first. */
+.data-main,
+.experiment-main {
+  flex: 1 1 24rem;
+}
+
+/* The pane's divider stands in the middle of the gap. */
+.screen-body > .pane-right > .pane-divider {
+  right: calc(100% + var(--space-5) / 2 - 4px);
+}
+
+.screen-body > .pane-right > .pane-divider::after {
+  right: 4px;
 }
 
 /* Each column is a card on the page (design-system.md "Elevation"). */
@@ -150,8 +165,8 @@
 
 /* The Experiment screen: the list, the experiment, and the optimization panel. */
 
-.experiment-screen {
-  grid-template-columns: 13rem minmax(0, 1fr) minmax(18rem, 26rem);
+.experiment-list {
+  flex: 0 0 13rem;
 }
 
 .experiment-fields {
@@ -190,8 +205,8 @@
 
 /* The Data screen: files, the file's columns and preview, and the fit. */
 
-.data-screen {
-  grid-template-columns: 14rem minmax(0, 1fr) minmax(20rem, 30rem);
+.screen-list {
+  flex: 0 0 14rem;
 }
 
 .file-input {
@@ -221,8 +236,8 @@
   margin: var(--space-3) 0 var(--space-2);
 }
 
-.fit-panel > .secondary + .link,
-.fit-panel > .primary + .link {
+.fit-panel > .pane-body > .secondary + .link,
+.fit-panel > .pane-body > .primary + .link {
   margin-left: var(--space-3);
 }
 
@@ -230,7 +245,11 @@
   cursor: progress;
 }
 
-.fit-panel > * + * {
+.fit-panel > .pane-body {
+  margin-top: var(--space-2);
+}
+
+.fit-panel > .pane-body > * + * {
   margin-top: var(--space-3);
 }
 
@@ -296,10 +315,33 @@
 }
 
 /* Below 64 rem of the text size the three columns stack (WCAG 1.4.10). */
-@container window (max-width: 64rem) {
-  .experiment-screen,
-  .data-screen {
-    grid-template-columns: minmax(0, 1fr);
+@container window (width < 64rem) {
+  .screen-body {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .screen-body > * {
+    flex: none;
+    min-width: 0;
+  }
+
+  /* Its size is a width: in one column it would be a height. */
+  .screen-body > .pane-right {
+    flex: none;
+    min-width: 0;
+  }
+
+  .screen-body > .pane-right.pane-collapsed > .pane-bar {
+    flex-direction: row;
+  }
+
+  .screen-body > .pane-right.pane-collapsed > .pane-bar > * {
+    writing-mode: horizontal-tb;
+  }
+
+  .screen-body > .pane-right.pane-collapsed > .pane-bar > .pane-controls {
+    margin-left: auto;
   }
 }
 

@@ -60,6 +60,7 @@ Canvas shortcuts work only while the canvas has focus (WCAG 2.1.4). Every action
 | Zoom in, out, fit, 100% | Ctrl+=, Ctrl+−, Ctrl+0, Ctrl+1 | |
 | Pan (nothing selected) | Arrow keys | |
 | Open the context menu | Shift+F10 or the Menu key | |
+| Resize a pane | Tab to its divider, then an arrow key (Shift with it for a larger step), Home or End; Enter collapses and restores | |
 | Go to the problems list | F6 to it, or activate the "N errors" link beside Run | Validate, Run |
 | Select a block from the problems list | Arrow to the entry, Enter | Validate |
 | Run | Ctrl+Enter, or Tab to the Run button | Run |
@@ -79,7 +80,7 @@ WCAG 2.5.7 asks that anything done by dragging can also be done with single poin
 | Drag a block to move it | The side panel's "Position" fields (x, y); or the context menu's "Move to…" which then takes one click on the canvas |
 | Drag the canvas to pan | Click in the minimap; zoom buttons and "Fit" |
 | Shift+drag to box-select | Ctrl+click each block |
-| Resize a pane (v3, M23i) | The size menu: Narrow, Standard, Wide. Where a pane collapses, "Collapse" and "Expand" buttons, as the problems list has today |
+| Resize a pane | The size menu: Narrow, Standard, Wide (Short, Standard, Tall for the problems list). Where a pane collapses, "Collapse" and "Expand" buttons |
 
 ## Focus order
 

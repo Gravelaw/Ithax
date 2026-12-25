@@ -174,7 +174,7 @@ describe("adding a block", () => {
     await user.type(screen.getByRole("searchbox", { name: "Filter blocks" }), "sch");
     expect(
       within(palette)
-        .getAllByRole("button")
+        .getAllByRole("listitem")
         .map((item) => item.textContent),
     ).toEqual(["Schedule"]);
   });

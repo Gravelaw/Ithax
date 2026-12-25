@@ -30,6 +30,7 @@ import {
   type Edge,
   type EdgeChangeset,
   type Connection as FlowConnection,
+  getViewportForBounds,
   MarkerType,
   MiniMap,
   type Node,
@@ -37,8 +38,10 @@ import {
   Panel,
   ReactFlow,
   ReactFlowProvider,
+  type Rect,
   useReactFlow,
   useViewport,
+  type Viewport,
 } from "@xyflow/react";
 import {
   type DragEvent,
@@ -62,6 +65,7 @@ import { LOST_CONTACT, ServiceProblem } from "../components/ServiceProblem";
 import { useMounted } from "../components/useMounted";
 import { useLessonFor } from "../learn/LearnContext";
 import { StepCard } from "../learn/StepCard";
+import { expanded, limitsOf } from "../panes/sizes";
 import { useSettings } from "../settings/SettingsContext";
 import { SETTLE_LIMIT_MS } from "../theme/motion";
 import {
@@ -121,7 +125,24 @@ import { undoSteps, useSession } from "./useSession";
  */
 const margin = (share: number): `${number}%` => `${(50 * share) / (1 + share)}%`;
 const FIT = { padding: margin(0.1) };
-const OPENING_FIT = { maxZoom: 1, padding: margin(0.15) };
+const OPENING = 0.15;
+/**
+ * The opening view, with the room a problems list of `list` rem will take: at most half of the
+ * centre column (`panes.css`), and none for 0. The canvas is measured here, since React Flow
+ * learns of its new height only after the list has opened, and would fit the old one.
+ */
+function openingView(canvas: HTMLElement, blocks: Rect, list: number): Viewport {
+  const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  const { offsetWidth: width, offsetHeight: height, parentElement } = canvas;
+  const centre = parentElement?.offsetHeight ?? height;
+  const left = Math.min(height, centre - Math.min(list * rem, centre / 2));
+  const edge = Math.round((left * OPENING) / 2 / (1 + OPENING));
+  return getViewportForBounds(blocks, width, height, MIN_ZOOM, 1, {
+    x: margin(OPENING),
+    top: `${edge}px`,
+    bottom: `${Math.round(edge + height - left)}px`,
+  });
+}
 
 export { NOTICE_MS, runBlocked, WAIT } from "./Toolbar";
 
@@ -500,7 +521,7 @@ function ProcessCanvas({
   session,
   types,
 }: ProcessProps) {
-  const { settings, save } = useSettings();
+  const { settings, save, setPane } = useSettings();
   const flow = useReactFlow();
   const glide = useGlide();
   const readOnly = state.failing;
@@ -592,12 +613,19 @@ function ProcessCanvas({
     return () => cancelAnimationFrame(frame);
   }, [nodes, focusAfter]);
 
-  // On opening, the view fits the whole model once its blocks are measured.
+  // On opening, the view fits the whole model once its blocks are measured. Until the first
+  // check is answered, it leaves the room the problems list then takes.
+  const list = settings.panes?.problems ?? {};
+  const listRoom = list.collapsed ? 0 : (list.size ?? limitsOf("problems").standard);
   const fitted = useFitOnce(
     components(model).length === 0,
     nodes.length > 0 && nodes.every((node) => node.measured),
     nodes,
-    () => flow.fitView(OPENING_FIT),
+    async () => {
+      if (area.current === null) return;
+      const blocks = flow.getNodesBounds(flow.getNodes());
+      await flow.setViewport(openingView(area.current, blocks, state.checking ? listRoom : 0));
+    },
   );
 
   // Notices go after 8 seconds (or at the next one).
@@ -1157,7 +1185,10 @@ function ProcessCanvas({
             type="button"
             id="run-reason"
             className="link run-reason run-reason-error"
-            onClick={() => problems.current?.focus()}
+            onClick={() => {
+              setPane("problems", expanded);
+              problems.current?.focus();
+            }}
           >
             {blocked.reason}
           </button>

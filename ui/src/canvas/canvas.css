@@ -18,8 +18,7 @@
 }
 
 .canvas-screen {
-  display: grid;
-  grid-template-columns: 13rem minmax(0, 1fr) 20rem;
+  display: flex;
   height: 100%;
   min-height: 0;
 }
@@ -171,12 +170,26 @@
 .palette {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-4) var(--space-3);
-  overflow-y: auto;
   background: var(--color-surface);
   box-shadow: var(--shadow-raised);
   z-index: 1;
+}
+
+.palette > .pane-bar {
+  padding: var(--space-3) var(--space-2) var(--space-1) var(--space-3);
+}
+
+.palette > .pane-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3) var(--space-4);
+  overflow-y: auto;
+}
+
+/* A flex item in a scrolling column does not shrink below its text. */
+.palette > .pane-body > * {
+  flex: none;
 }
 
 .palette-filter {
@@ -276,11 +289,18 @@
 
 /* The canvas and the problems list. */
 
+/* The canvas keeps at least 24 rem: the panes beside it give way (`panes.css`). */
 .canvas-centre {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 24rem;
   min-width: 0;
   min-height: 0;
+}
+
+.canvas-centre > .canvas-flow {
+  flex: 1 1 0;
 }
 
 .canvas-notices {
@@ -299,11 +319,6 @@
 }
 
 /* Over the graph's canvas they float, so that a notice never moves the drawing. */
-.canvas-centre {
-  position: relative;
-  grid-template-rows: minmax(0, 1fr) auto;
-}
-
 .canvas-centre > .canvas-notices {
   position: absolute;
   inset: 0 0 auto;
@@ -662,35 +677,24 @@
 
 /* Problems list. */
 
-/* 160 px high whatever it holds, so the canvas keeps its size (design-system.md). */
 .problems {
-  display: flex;
-  flex-direction: column;
-  height: 10rem;
   padding: var(--space-2) var(--space-4);
   background: var(--color-surface);
   box-shadow: var(--shadow-raised);
 }
 
-.problems-closed {
-  height: auto;
-}
-
-.problems-head {
-  display: flex;
-  align-items: center;
+.problems > .pane-bar {
   gap: var(--space-3);
 }
 
-.problems-head .icon-button {
-  margin-left: auto;
+.problems > .pane-body {
+  overflow-y: auto;
 }
 
 .problem-rows {
   list-style: none;
   margin: var(--space-2) 0 0;
   padding: 0;
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -718,7 +722,7 @@
   color: var(--color-warning);
 }
 
-.problem-row .hint {
+.problem-row :is(.hint, .problem-code) {
   color: inherit;
 }
 
@@ -733,12 +737,26 @@
 
 /* Side panel. */
 
-.side-panel {
-  overflow-y: auto;
-  padding: var(--space-4);
+.side-pane {
   background: var(--color-surface);
   box-shadow: var(--shadow-raised);
   z-index: 1;
+}
+
+.side-pane > .pane-bar {
+  padding: var(--space-2) var(--space-2) 0 var(--space-4);
+}
+
+.side-pane > .pane-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.side-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-2) var(--space-4) var(--space-4);
 }
 
 .panel-section {
@@ -883,10 +901,18 @@
  */
 .canvas-screen.narrow {
   position: relative;
-  grid-template-columns: 11rem minmax(0, 1fr);
 }
 
-/* At the designed width the wrapper adds no box: the panel is the grid's column. */
+.canvas-screen.narrow > .palette:not(.pane-collapsed) {
+  flex: none;
+  width: 11rem;
+}
+
+.canvas-screen.narrow > .canvas-centre {
+  flex: 1 1 0;
+}
+
+/* At the designed width the wrapper adds no box: the pane is the canvas's neighbour. */
 .side-sheet {
   display: contents;
 }
@@ -911,9 +937,9 @@
   padding: var(--space-1) var(--space-2) 0;
 }
 
-.side-sheet.narrow > .side-panel,
-.side-sheet.narrow > .side-column {
+.side-sheet.narrow > .side-pane {
   flex: 1 1 auto;
+  min-width: 0;
   min-height: 0;
   box-shadow: none;
 }
@@ -1087,13 +1113,14 @@
 }
 
 .plan-centre {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  display: flex;
+  flex-direction: column;
   min-width: 0;
   min-height: 0;
 }
 
 .plan-main {
+  flex: 1 1 0;
   overflow: auto;
   padding: var(--space-4) var(--space-6);
 }
@@ -1317,9 +1344,8 @@
   z-index: 1;
 }
 
-.side-column > .side-panel {
+.side-pane .side-column {
   flex: 1 1 auto;
-  min-height: 0;
   box-shadow: none;
 }
 
