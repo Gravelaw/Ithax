@@ -215,7 +215,7 @@ export function addScenarioPlan(experimentId: string, scenarioId: string): Model
 }
 
 /** Whether every scenario held can be read and has an id of its own, so edits can name each. */
-function named(experiment: Experiment): boolean {
+export function named(experiment: Experiment): boolean {
   const ids = new Set(scenariosOf(experiment).map((item) => item.id));
   const { scenarios: held } = experiment;
   return Array.isArray(held) && ids.size === held.length;
@@ -276,6 +276,24 @@ export function moveScenarioPlan(experimentId: string, from: number, to: number)
     if (experiment === undefined || from === to || !canOrder(experiment)) return null;
     const ordered = moved(scenariosOf(experiment), from, to).slice(Math.min(from, to));
     return [...removal(experimentId, ordered), ...setAgain(experimentId, ordered)];
+  };
+}
+
+/**
+ * Renames a scenario in place, its `set` kept: no edit renames one, so it and those below it
+ * are removed and set again, as one batch (issue 798). Nothing else in a model names a scenario
+ * (spec 1), and a finished run keeps the name it ran with.
+ */
+export function renameScenarioPlan(experimentId: string, from: string, to: string): ModelPlan {
+  return (model) => {
+    const experiment = experimentIn(model, experimentId);
+    if (experiment === undefined || !named(experiment)) return null;
+    const scenarios = scenariosOf(experiment);
+    const at = scenarios.findIndex((item) => item.id === from);
+    if (at < 0 || scenarios.some((item) => item.id === to)) return null;
+    const [renamed, ...below] = scenarios.slice(at) as [Scenario, ...Scenario[]];
+    const again = [{ ...renamed, id: to }, ...below];
+    return [...removal(experimentId, [renamed, ...below]), ...setAgain(experimentId, again)];
   };
 }
 
