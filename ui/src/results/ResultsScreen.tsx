@@ -21,7 +21,9 @@ import type { Project, Run, SummaryBody, TableRow } from "../api/types";
 import type { Route } from "../app/router";
 import { editsWrite } from "../canvas/plans";
 import { undoSteps, useSession } from "../canvas/useSession";
-import { Chart, useSeriesColours } from "../charts/Chart";
+import { Chart } from "../charts/Chart";
+import { rowsHeight } from "../charts/names";
+import { useRowLight } from "../charts/RowLight";
 import { counted } from "../components/counts";
 import { IssueList, ServiceProblem } from "../components/ServiceProblem";
 import { usePendingRequest } from "../components/usePendingRequest";
@@ -29,7 +31,9 @@ import { useLessonFor } from "../learn/LearnContext";
 import { LessonResult } from "../learn/LessonResult";
 import { useSettings } from "../settings/SettingsContext";
 import {
+  type BarGroup,
   barGroups,
+  barRows,
   barsOption,
   decisionsOption,
   frontOption,
@@ -40,7 +44,7 @@ import {
   trialsOption,
 } from "./charts";
 import { figures, meanText, metricWords, NO_DUAL, rangeText, roomText, UNDEFINED } from "./display";
-import { frontCell, frontName } from "./front";
+import { frontCell, frontName, pointName } from "./front";
 import { makePdf } from "./pdf";
 import { headline, reportBlocks, ruleName } from "./report";
 import { saveFile } from "./save";
@@ -521,63 +525,65 @@ function KeyNumbers({ scenarios }: { scenarios: readonly Scenario[] }) {
 }
 
 function Bars({ scenarios }: { scenarios: readonly Scenario[] }) {
-  const colours = useSeriesColours();
   const groups = useMemo(() => barGroups(scenarios), [scenarios]);
+  return groups.map((group) => <BarFigure key={group.family} group={group} />);
+}
+
+function BarFigure({ group }: { group: BarGroup }) {
+  const light = useRowLight();
+  const rows = useMemo(() => barRows(group), [group]);
+  const draw = useMemo(() => barsOption(group), [group]);
   return (
-    <>
-      {groups.map((group) => (
-        <figure key={group.family} className="result-chart">
-          <figcaption className="subheading">{group.title}</figcaption>
-          <Chart
-            option={barsOption(group, colours)}
-            label={`${group.title}. Show as table gives the numbers.`}
-          />
-          <ShowAsTable label={group.title}>
-            <table className="data-table">
-              <caption className="visually-hidden">{group.title}</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Component</th>
-                  <th scope="col">Option</th>
-                  <th scope="col">{group.unit}</th>
-                  <th scope="col">Likely range</th>
-                </tr>
-              </thead>
-              <tbody>
-                {group.scenarios.flatMap((scenario, s) =>
-                  group.components.map((component, c) => {
-                    const value = group.values[s]?.[c] ?? null;
-                    return (
-                      <tr key={`${scenario} ${component}`}>
-                        <th scope="row" className="mono">
-                          {component}
-                        </th>
-                        <td className="mono">{scenario}</td>
-                        <td>{value === null ? UNDEFINED : figures(value.mean)}</td>
-                        <td>
-                          {value === null || value.half === null
-                            ? UNDEFINED
-                            : `± ${figures(value.half)}`}
-                        </td>
-                      </tr>
-                    );
-                  }),
-                )}
-              </tbody>
-            </table>
-          </ShowAsTable>
-        </figure>
-      ))}
-    </>
+    <figure className="result-chart">
+      <figcaption className="subheading">{group.title}</figcaption>
+      <Chart
+        draw={draw}
+        label={`${group.title}. Show as table gives the numbers.`}
+        light={light}
+        height={rowsHeight(group.components, group.scenarios.length)}
+      />
+      <p className="chart-caption">
+        Dot: the average of the repeat runs. Bar: its likely range, where the true average probably
+        lies; one narrower than the dot is hidden by it.
+      </p>
+      <ShowAsTable label={group.title}>
+        <table className="data-table">
+          <caption className="visually-hidden">{group.title}</caption>
+          <thead>
+            <tr>
+              <th scope="col">Component</th>
+              <th scope="col">Option</th>
+              <th scope="col">{group.unit}</th>
+              <th scope="col">Likely range</th>
+            </tr>
+          </thead>
+          <tbody {...light.body}>
+            {rows.map(({ component, scenario, value }, row) => (
+              <tr key={`${scenario} ${component}`} data-row={row}>
+                <th scope="row" className="mono">
+                  {component}
+                </th>
+                <td className="mono">{scenario}</td>
+                <td>{value === null ? UNDEFINED : figures(value.mean)}</td>
+                <td>
+                  {value === null || value.half === null ? UNDEFINED : `± ${figures(value.half)}`}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </ShowAsTable>
+    </figure>
   );
 }
 
 function OverTimeChart({ rows }: { rows: readonly TableRow[] }) {
-  const colours = useSeriesColours();
+  const light = useRowLight();
   const metrics = useMemo(() => timeseriesMetrics(rows), [rows]);
   const [picked, setPicked] = useState("");
   const metric = metrics.includes(picked) ? picked : (metrics[0] ?? "");
   const data = useMemo(() => overTime(rows, metric), [rows, metric]);
+  const draw = useMemo(() => overTimeOption(data), [data]);
   const title = `Over time: ${metricWords(metric)}, average of the repeat runs`;
   return (
     <figure className="result-chart">
@@ -592,10 +598,7 @@ function OverTimeChart({ rows }: { rows: readonly TableRow[] }) {
           ))}
         </select>
       </label>
-      <Chart
-        option={overTimeOption(data, colours)}
-        label={`${title}. Show as table gives the numbers.`}
-      />
+      <Chart draw={draw} label={`${title}. Show as table gives the numbers.`} light={light} />
       <p className="chart-caption">
         The value at each recorded time, averaged over the repeat runs; the settling-in time is
         included.
@@ -613,9 +616,9 @@ function OverTimeChart({ rows }: { rows: readonly TableRow[] }) {
               ))}
             </tr>
           </thead>
-          <tbody>
+          <tbody {...light.body}>
             {data.times.map((time, index) => (
-              <tr key={time}>
+              <tr key={time} data-row={index}>
                 <th scope="row">{figures(time, 4)}</th>
                 {data.lines.map((line) => {
                   const value = line.values[index] ?? null;
@@ -722,8 +725,8 @@ function Trials({
   onUse: (trial: Trial) => void;
   using: boolean;
 }) {
-  const colours = useSeriesColours();
-  const points = useMemo(() => trialPoints(search), [search]);
+  const light = useRowLight();
+  const draw = useMemo(() => trialsOption(search, trialPoints(search)), [search]);
   return (
     <>
       <h2 className="heading">
@@ -732,15 +735,22 @@ function Trials({
       <figure className="result-chart">
         <figcaption className="subheading">Every trial, and the best found</figcaption>
         <Chart
-          option={trialsOption(search, points, colours)}
+          draw={draw}
           label={`Every trial's ${metricWords(search.metric)} in the order tried, with the best found. The table of all trials gives the numbers.`}
+          light={light}
         />
         <p className="chart-caption">
           One dot per trial. Filled: meets every limit. Hollow: breaks one. The dashed line is the
           best found. A trial checked with all repeat runs shows that check's average.
         </p>
       </figure>
-      <TrialsTable search={search} parameters={parameters} onUse={onUse} using={using} />
+      <TrialsTable
+        search={search}
+        parameters={parameters}
+        onUse={onUse}
+        using={using}
+        light={light}
+      />
       <p className="chart-caption">
         {search.status === "infeasible"
           ? "No trial checked with all repeat runs meets every limit."
@@ -771,7 +781,8 @@ const FRONT_METHODS: Record<string, string> = {
  * confirmed means, half-widths and how the front was decided (issue 400).
  */
 function Front({ tradeOff, scenario = null }: { tradeOff: TradeOff; scenario?: string | null }) {
-  const colours = useSeriesColours();
+  const light = useRowLight();
+  const draw = useMemo(() => frontOption(tradeOff), [tradeOff]);
   const search = tradeOff.basis !== null;
   const method = FRONT_METHODS[tradeOff.method] ?? (search ? "NSGA-II" : "the ε-constraint method");
   const noun = search ? "settings" : "plans";
@@ -795,8 +806,9 @@ function Front({ tradeOff, scenario = null }: { tradeOff: TradeOff; scenario?: s
         <figure className="result-chart">
           <figcaption className="subheading">The trade-off front</figcaption>
           <Chart
-            option={frontOption(tradeOff, colours)}
+            draw={draw}
             label={`The ${noun} of the front by ${frontName(tradeOff, 0)} and ${frontName(tradeOff, 1)}. The table below gives every goal's value.`}
+            light={light}
           />
         </figure>
       ) : null}
@@ -813,10 +825,10 @@ function Front({ tradeOff, scenario = null }: { tradeOff: TradeOff; scenario?: s
               ))}
             </tr>
           </thead>
-          <tbody>
+          <tbody {...light.body}>
             {tradeOff.points.map((point, index) => (
-              <tr key={point.values.join(",")}>
-                <th scope="row">{search ? settingText(point.variables) : index + 1}</th>
+              <tr key={point.values.join(",")} data-row={index}>
+                <th scope="row">{search ? pointName(tradeOff, index) : index + 1}</th>
                 {tradeOff.objectives.map((name, column) => (
                   <td key={name}>{frontCell(tradeOff, point, column)}</td>
                 ))}
@@ -829,13 +841,9 @@ function Front({ tradeOff, scenario = null }: { tradeOff: TradeOff; scenario?: s
   );
 }
 
-/** A setting as its variables and values: "tills 2, staff 3". */
-function settingText(variables: [string, number][]): string {
-  return variables.map(([name, value]) => `${name} ${figures(value, 4)}`).join(", ");
-}
-
 function Plan({ solution }: { solution: Solution }) {
-  const colours = useSeriesColours();
+  const light = useRowLight();
+  const draw = useMemo(() => decisionsOption(solution), [solution]);
   return (
     <>
       <h2 className="heading">The best plan</h2>
@@ -847,8 +855,10 @@ function Plan({ solution }: { solution: Solution }) {
         <figure className="result-chart">
           <figcaption className="subheading">Decisions</figcaption>
           <Chart
-            option={decisionsOption(solution, colours)}
+            draw={draw}
             label="The value of each decision. The table beside it gives the numbers."
+            light={light}
+            height={rowsHeight(solution.variables.map(([name]) => name))}
           />
           <div className="table-wrap">
             <table className="data-table">
@@ -859,9 +869,9 @@ function Plan({ solution }: { solution: Solution }) {
                   <th scope="col">Value</th>
                 </tr>
               </thead>
-              <tbody>
-                {solution.variables.map(([name, value]) => (
-                  <tr key={name}>
+              <tbody {...light.body}>
+                {solution.variables.map(([name, value], row) => (
+                  <tr key={name} data-row={row}>
                     <th scope="row" className="mono">
                       {name}
                     </th>
