@@ -34,8 +34,10 @@ table with the application, and three MCP test files read spec 4.
 
 ## Consequences
 
-- `tests/test_workflows.py` fails when a test outside the job reads a document, now also through
-  a chain of helpers, or when a file of the interface does. `tests/mcp/tool_table.py` holds the reader of spec 4's table for this.
+- `tests/lane_files.py` fails any test outside the job that opens a document, however it writes
+  the path. What a fixture or a child process opens is not seen there; `tests/test_workflows.py`
+  reads the sources for it, through chains of helpers, and those of the interface, by the usual
+  ways of writing a path. `tests/mcp/tool_table.py` holds the reader of spec 4's table for this.
 - The review of a pull request is unchanged (guide "Merge readiness").
 - A pull request with one line of code still runs everything.
 
