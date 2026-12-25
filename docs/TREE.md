@@ -92,11 +92,11 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #751 The Canvas screen fails on a connection without a 'from' or 'to' in a hand-edited model file
       - Research (0 open, 1 closed)
         - [x] #560 Research: the decode worker (which process, what limits, what a native error does)
-    - **M23a Canvas for every model domain** (open; 16 open, 3 closed issues)
-      - Chores (3 open, 0 closed)
+    - **M23a Canvas for every model domain** (open; 15 open, 4 closed issues)
+      - Chores (2 open, 1 closed)
         - [ ] #582 Canvas step 3: GraphView and the process notation, by moving
-        - [ ] #583 Canvas step 4: the plan notation, and one frame for both domains
         - [ ] #589 One request-ordering primitive for the interface's screens
+        - [x] #583 Canvas step 4: the plan notation, and one frame for both domains
       - Decisions and change requests (1 open, 0 closed)
         - [ ] #767 Owner decision: whether the read-only outline is built before M23i or stays in M23a (#581)
       - Features (10 open, 2 closed)
@@ -378,15 +378,15 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Features (2 open, 0 closed)
         - [ ] #816 Refuse a broken engine extension when it is found, not when a model loads
         - [ ] #901 M35: A new domain is a folder (parent)
-    - **M36 Statistics, quality and money** (open; 5 open, 2 closed issues)
+    - **M36 Statistics, quality and money** (open; 4 open, 3 closed issues)
       - Chores (1 open, 0 closed)
         - [ ] #952 M36: Stabilisation (fix-only)
-      - Features (4 open, 1 closed)
+      - Features (3 open, 2 closed)
         - [ ] #905 M36: Statistics, quality and money (parent)
-        - [ ] #949 Control charts: single measurements, defect counts and share defective
         - [ ] #950 Decision trees, loans and investments
         - [ ] #951 Calculators take their data from a file, and draw their control chart
         - [x] #948 Comparing groups and regression on statsmodels, and what an answer does not show
+        - [x] #949 Control charts: single measurements, defect counts and share defective
       - Research (0 open, 1 closed)
         - [x] #947 M36 research note: a published worked example for each calculator, and the acceptance rows
     - **M37 Machine parts and rolling** (open; 1 open, 0 closed issues)
