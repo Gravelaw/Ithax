@@ -163,6 +163,11 @@ def test_the_logged_service_logs_what_reaches_it_and_stops_cleanly(tmp_path: Pat
         direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         with direct.open(request, timeout=30) as answer:
             assert answer.status == 200
+        # The line is written after the answer is sent, and Windows ends the service at once
+        # (#973).
+        while not (log.exists() and any(entry["client"] == "ui" for entry in read_log(log))):
+            assert time.monotonic() < deadline, "the call was not logged within 60 s"
+            time.sleep(0.05)
     finally:
         process.terminate()
         process.communicate(timeout=60)

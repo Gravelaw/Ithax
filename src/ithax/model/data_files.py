@@ -78,7 +78,9 @@ __all__ = [
     "MAX_NAME_LENGTH",
     "MAX_RECORDS",
     "MAX_UNPACKED_BYTES",
+    "PREVIEW_CELLS",
     "PREVIEW_RECORDS",
+    "PREVIEW_TEXT_BYTES",
     "REFUSALS",
     "Cell",
     "ColumnType",
@@ -194,7 +196,9 @@ class Table:
     its columns, the number of records and the first records as a preview; for a CSV, the
     encoding and the delimiter it was read with (``None`` for a workbook or a Parquet file;
     #260); for a workbook, the names of all its worksheets in order, so another can be
-    chosen (empty for a CSV or a Parquet file)."""
+    chosen (empty for a CSV or a Parquet file). ``rows`` numbers the preview's records as the
+    file does, a row whose cells are all empty counted, the header's among them; a Parquet
+    file has none. ``first`` is the number of the row that data may start on, after the header."""
 
     format: str
     sheet: str | None
@@ -204,6 +208,8 @@ class Table:
     encoding: str | None = None
     delimiter: str | None = None
     sheets: tuple[str, ...] = ()
+    rows: tuple[int, ...] = ()
+    first: int = 1
 
 
 def normal_file_name(name: str) -> str:
@@ -268,6 +274,7 @@ def read_table(
     encoding: str | None = None,
     delimiter: str | None = None,
     sheet: str | None = None,
+    preview: int = PREVIEW_RECORDS,
 ) -> Table:
     """The bytes ``raw`` of a ``csv``, ``xlsx`` or ``parquet`` file, read. ``UnreadableData`` when
     their content cannot be used; ``ValueError`` for another format, an ``encoding`` or
@@ -275,7 +282,8 @@ def read_table(
     programming error: the service checks a request's choice first). A CSV's text is
     decoded as ``decode_text`` says and split at ``delimiter``, or at the one
     ``csv.Sniffer`` finds among the four. A workbook is read from the worksheet named
-    ``sheet``, or its first; ``UnknownSheet`` when it has no worksheet of that name. The read
+    ``sheet``, or its first; ``UnknownSheet`` when it has no worksheet of that name. The table's
+    preview holds the first ``preview`` records. The read
     may wait for its turn, so never in a hold (#655): ``BusyReader`` when it does not come."""
     if format not in FORMATS:
         raise ValueError(f"no reader for the format {format!r}")
@@ -293,10 +301,10 @@ def read_table(
     if format == "csv":
         try:
             with own_turn():
-                return _read_csv(raw, encoding, delimiter)
+                return _read_csv(raw, encoding, delimiter, preview)
         except ChildFailed as failed:  # its turn did not come
             raise _busy(format, failed) from None
-    return read_bounded(raw, format, sheet)
+    return read_bounded(raw, format, sheet, preview=preview)
 
 
 #: What running out of memory raises while pyarrow decodes: never "cannot be read" (fourth
@@ -342,11 +350,17 @@ READER_SECONDS = 300.0
 ANSWER_LINE_BYTES = 16 * 2**20
 
 
-def reader_request(raw: bytes, format: str, sheet: str | None, decoded_bytes: int) -> bytes:
+def reader_request(
+    raw: bytes,
+    format: str,
+    sheet: str | None,
+    decoded_bytes: int,
+    preview: int = PREVIEW_RECORDS,
+) -> bytes:
     """What ``ithax.model.data_child`` reads on standard input: a JSON line, then the file. A
     worksheet's name is text the user supplies, so it is not an argument: one can read as an
     option, hold a NUL or be longer than the system takes (review of PR #676)."""
-    asked = {"format": format, "sheet": sheet, "decoded": decoded_bytes}
+    asked = {"format": format, "sheet": sheet, "decoded": decoded_bytes, "preview": preview}
     return json_text(asked, ascii_only=True, compact=True).encode() + b"\n" + raw
 
 
@@ -358,6 +372,7 @@ def read_bounded(
     memory_bytes: int = READER_MEMORY_BYTES,
     seconds: float = READER_SECONDS,
     decoded_bytes: int | None = None,
+    preview: int = PREVIEW_RECORDS,
 ) -> Table:
     """``raw`` read as ``xlsx`` or ``parquet`` in a child process within its limits; what a
     Parquet file decodes to is capped at ``decoded_bytes`` (``MAX_UNPACKED_BYTES`` by
@@ -366,7 +381,7 @@ def read_bounded(
     decoded = MAX_UNPACKED_BYTES if decoded_bytes is None else decoded_bytes
     # The answer is its line, then at most ``MAX_CELLS`` float64 values.
     limits = ChildLimits(memory_bytes, seconds, ANSWER_LINE_BYTES + 8 * MAX_CELLS)
-    request = reader_request(raw, format, sheet, decoded)
+    request = reader_request(raw, format, sheet, decoded, preview)
     try:
         answer = run_child("ithax.model.data_child", [], request, limits)
     except ChildFailed as failed:
@@ -438,7 +453,9 @@ def _child_table(answer: bytes, format: str) -> Table:
             at += 8 * count
             columns.append(ColumnValues(str(column["name"]), column["type"], values))
         assert at == len(rest)
-        preview = tuple(tuple(row) for row in found["preview"])
+        first = tuple(tuple(row) for row in found["preview"])
+        rows, start = tuple(found["rows"]), found["first"]
+        assert len(rows) == len(first) and all(is_whole(row) for row in (start, *rows))
         sheet = found.get("sheet")
         assert sheet is None or isinstance(sheet, str)
         sheets = _names(found.get("sheets", []))
@@ -447,7 +464,8 @@ def _child_table(answer: bytes, format: str) -> Table:
     except Exception:  # an answer that is not the child's protocol
         _log.warning("The %s reader's answer could not be read.", format, exc_info=True)
         raise _stopped(format) from None
-    return Table(format, sheet, tuple(columns), records, preview, sheets=sheets)
+    read = Table(format, sheet, tuple(columns), records, first, sheets=sheets, rows=rows)
+    return dataclasses.replace(read, first=start)
 
 
 def _names(found: object) -> tuple[str, ...]:
@@ -471,14 +489,18 @@ def _refusal(found: Mapping[str, object]) -> UnreadableData:
 
 
 def read_here(
-    raw: bytes, format: str, sheet: str | None = None, decoded_bytes: int | None = None
+    raw: bytes,
+    format: str,
+    sheet: str | None = None,
+    decoded_bytes: int | None = None,
+    preview: int = PREVIEW_RECORDS,
 ) -> Table:
     """``raw`` read as ``xlsx`` or ``parquet`` in this process: what ``ithax.model.data_child``
     runs, and never the service itself (``read_bounded``). ``MemoryError`` when the process's
     memory limit is reached."""
     if format == "xlsx":
-        return _read_xlsx(raw, sheet)
-    return read_parquet_here(raw, decoded_bytes)
+        return _read_xlsx(raw, sheet, preview)
+    return read_parquet_here(raw, decoded_bytes, preview)
 
 
 # --- building the table ------------------------------------------------------------------
@@ -487,12 +509,15 @@ def read_here(
 class _Builder:
     """Collects the records of a file as they are read."""
 
-    def __init__(self, names: Sequence[str]) -> None:
+    def __init__(self, names: Sequence[str], preview: int, first: int = 1) -> None:
+        self.kept = preview
+        self.first = first
         self.names = tuple(names)
         self.numbers = [array("d") for _ in names]
         self.texts = [False] * len(names)
         self.records = 0
         self.preview: list[tuple[Cell, ...]] = []
+        self.rows: list[int] = []
 
     def add(self, row: Sequence[Cell], line: int) -> None:
         width = len(self.names)
@@ -520,8 +545,9 @@ class _Builder:
                 self.numbers[index].append(cell)
             elif cell is not None:
                 self.texts[index] = True
-        if len(self.preview) < PREVIEW_RECORDS:
+        if len(self.preview) < self.kept:
             self.preview.append(cells)
+            self.rows.append(line)
 
     def table(self, format: str, sheet: str | None) -> Table:
         columns = []
@@ -529,7 +555,9 @@ class _Builder:
             kind: ColumnType = "text" if text else "number" if numbers else "empty"
             values = numbers if kind == "number" else array("d")
             columns.append(ColumnValues(name, kind, numpy.array(values, dtype=numpy.float64)))
-        return Table(format, sheet, tuple(columns), self.records, tuple(self.preview))
+        preview, rows = tuple(self.preview), tuple(self.rows)
+        first = self.first
+        return Table(format, sheet, tuple(columns), self.records, preview, rows=rows, first=first)
 
 
 @dataclass(frozen=True)
@@ -685,17 +713,17 @@ def _sniffed(text: str) -> str:
     return found.delimiter if found.delimiter in DELIMITERS else ","
 
 
-def _read_csv(raw: bytes, encoding: str | None, delimiter: str | None) -> Table:
+def _read_csv(raw: bytes, encoding: str | None, delimiter: str | None, preview: int) -> Table:
     text, used = decode_text(raw, encoding)
     split = delimiter if delimiter is not None else _sniffed(text)
     reader = csv.reader(io.StringIO(text, newline=""), delimiter=split, strict=True)
     try:
         rows = _csv_rows(reader)
-        header = next(rows, None)
+        at, header = next(rows, (0, None))
         if header is None:
             raise _no_header()
-        builder = _Builder(_header(header))
-        for line, row in enumerate(rows, start=2):
+        builder = _Builder(_header(header), preview, at + 1)
+        for line, row in rows:
             builder.add([_text_cell(cell) for cell in row], line)
     except csv.Error:
         raise UnreadableData(
@@ -706,14 +734,15 @@ def _read_csv(raw: bytes, encoding: str | None, delimiter: str | None) -> Table:
     return dataclasses.replace(builder.table("csv", None), encoding=used, delimiter=split)
 
 
-def _csv_rows(reader: Iterable[list[str]]) -> Iterator[list[str]]:
-    """The rows of ``reader``, without the lines that are blank before the header."""
+def _csv_rows(reader: Iterable[list[str]]) -> Iterator[tuple[int, list[str]]]:
+    """The rows of ``reader``, each with its number, counted from 1, without the lines that are
+    blank before the header."""
     started = False
-    for row in reader:
+    for number, row in enumerate(reader, start=1):
         if not started and not any(cell.strip() for cell in row):
             continue
         started = True
-        yield row
+        yield number, row
 
 
 #: A Parquet file's or a workbook's preview, small whatever the file holds (fourth and
@@ -959,7 +988,7 @@ class _Cells:
         return cells
 
 
-def _read_xlsx(raw: bytes, name: str | None = None) -> Table:
+def _read_xlsx(raw: bytes, name: str | None, preview: int) -> Table:
     if _unpacked_size(raw) > MAX_UNPACKED_BYTES:
         raise UnreadableData(
             "The workbook is more than 512 MiB unpacked.",
@@ -976,14 +1005,14 @@ def _read_xlsx(raw: bytes, name: str | None = None) -> Table:
     try:
         sheet = _worksheet(workbook, name)
         rows = _scanned(sheet.iter_rows(values_only=True))
-        _, header = next(rows, (0, None))
+        at, header = next(rows, (0, None))
         if header is None:
             raise _no_header()
         texts = _Cells()
         cells = list(header)
         while cells and texts.cell(cells[-1]) is None:
             cells.pop()
-        builder = _Builder(_header(cells))
+        builder = _Builder(_header(cells), preview, at + 1)
         width = len(builder.names)
         for line, row in rows:
             builder.add(texts.row(row, width), line)
@@ -1047,7 +1076,9 @@ def _text(kind: pa.DataType) -> bool:
     return bool(pa.types.is_string(kind) or pa.types.is_large_string(kind))
 
 
-def read_parquet_here(raw: bytes, decoded_bytes: int | None = None) -> Table:
+def read_parquet_here(
+    raw: bytes, decoded_bytes: int | None = None, preview: int = PREVIEW_RECORDS
+) -> Table:
     """``raw`` read as Parquet in this process: what ``read_here`` runs for the
     child, and never the service itself."""
     import pyarrow.parquet as pq  # imported here: only the child decodes Parquet (#561)
@@ -1085,7 +1116,7 @@ def read_parquet_here(raw: bytes, decoded_bytes: int | None = None) -> Table:
                 "Keep numbers, text, booleans, dates and times in their own flat columns.",
             )
     budget = _DecodeBudget(parquet, MAX_UNPACKED_BYTES if decoded_bytes is None else decoded_bytes)
-    builder = _Builder(names)
+    builder = _Builder(names, preview)
     record = 0
     for batch in _parquet_batches(parquet):
         for row in zip(*budget.values(batch, names), strict=True):
