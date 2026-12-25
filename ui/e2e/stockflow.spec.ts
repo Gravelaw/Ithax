@@ -183,6 +183,7 @@ test("a flow's ends are moved, turned round and undone", async ({ page, service 
   await expect
     .poll(async () => (await partOf(service, id, "infusion"))?.ui?.to_at)
     .not.toEqual(turned?.ui?.to_at);
+  await expect(page.getByRole("button", { name: "Undo: move the end of infusion" })).toBeVisible();
 
   for (let step = 0; step < 3; step += 1) {
     await saved(page);
@@ -230,6 +231,123 @@ test("a flow is added from the keyboard", async ({ page, service }) => {
   await saved(page);
   expect((await partOf(service, id, "flow_1"))?.params).toEqual({ from: null, to: "bag" });
   await expect(page.locator(".problems")).toContainText("E122");
+});
+
+test("a component of a type the diagram has not is drawn, read and deleted", async ({
+  page,
+  service,
+}) => {
+  const model = infusion();
+  const odd = { id: "odd", type: "server", params: {} };
+  const id = await open(page, service, { ...model, components: [...model.components, odd] });
+  await expect(node(page, "odd")).toHaveAccessibleName(
+    /^odd, server, a type this model cannot have/,
+  );
+  await page.locator(".problems").getByRole("button", { name: /odd/ }).first().click();
+  await expect(node(page, "odd")).toHaveClass(/selected/);
+  await page.locator(".side-panel").getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+  await expect(node(page, "odd")).toHaveCount(0);
+  await saved(page);
+  expect((await held(service, id)).components).toEqual(model.components);
+  await expect(page.locator(".problems [role=status]")).toHaveText("No problems");
+});
+
+test("a click on a link opens the expression it comes from", async ({ page, service }) => {
+  await open(page, service, infusion());
+  const link = page.locator(".sf-link-target");
+  const at = await link.evaluate((path: SVGPathElement) => {
+    const matrix = path.getScreenCTM();
+    const middle = path.getPointAtLength(path.getTotalLength() / 2);
+    const point = new DOMPoint(middle.x, middle.y).matrixTransform(matrix ?? undefined);
+    return [point.x, point.y] as const;
+  });
+  await page.mouse.click(...at);
+  await expect(node(page, "elimination_flow")).toHaveClass(/selected/);
+  const rate = page.locator(".side-panel").getByRole("textbox", { name: /^Rate/ });
+  await expect(rate).toBeFocused();
+  // Its own name is not put in it, and the field keeps the focus.
+  const before = await rate.inputValue();
+  await node(page, "elimination_flow").click();
+  await expect(rate).toBeFocused();
+  await expect(rate).toHaveValue(before);
+});
+
+test("an end let go of by Escape stays, and no flow runs from a stock to itself", async ({
+  page,
+  service,
+}) => {
+  const id = await open(page, service, infusion());
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  await node(page, "infusion").click();
+  const grip = async () => {
+    const box = await page.locator('.sf-pipe-end[data-end="from"]').boundingBox();
+    if (box === null) throw new Error("no end");
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+  };
+  await grip();
+  await page.mouse.move(...(await middle(page, "bag", 60, 120)), { steps: 5 });
+  await expect(page.locator(".ends-line line")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".ends-line line")).toHaveCount(0);
+  await page.mouse.up();
+  await expect(node(page, "infusion")).toHaveClass(/selected/);
+  const refused = page.getByText("A flow from a stock to itself changes nothing.");
+  await grip();
+  await page.mouse.move(...(await middle(page, "body")), { steps: 5 });
+  await page.mouse.up();
+  await expect(refused).toBeVisible();
+  await expect(
+    page.locator(".side-panel").getByRole("combobox", { name: /^To/ }).locator("option"),
+  ).toHaveText(["Choose", "body", "eliminated", "Outside the model"]);
+  // Back on its own stock: nothing to send.
+  await grip();
+  await page.mouse.move(...(await middle(page, "bag", 60, 120)), { steps: 5 });
+  await page.mouse.move(...(await middle(page, "bag")), { steps: 5 });
+  await page.mouse.up();
+  await expect(undo).toBeDisabled();
+
+  // With Flow chosen, a press on the end of the selected flow begins a new flow.
+  await palette(page, "Flow").click();
+  await grip();
+  await page.mouse.move(...(await middle(page, "eliminated")), { steps: 5 });
+  await page.mouse.up();
+  await expect(node(page, "flow_1")).toBeVisible();
+  await saved(page);
+  expect((await partOf(service, id, "infusion"))?.params.from).toBe("bag");
+  // Two clicks on one stock keep the first end and ask for another.
+  await palette(page, "Flow").click();
+  await page.mouse.click(...(await middle(page, "bag")));
+  await page.mouse.click(...(await middle(page, "bag")));
+  await expect(page.locator(".palette [role=status]")).toContainText("where the flow ends");
+  await page.mouse.click(...(await middle(page, "eliminated")));
+  await expect(node(page, "flow_2")).toBeVisible();
+});
+
+test("the dialog lets go of a stock another client removes", async ({ page, service }) => {
+  const id = await open(page, service, infusion());
+  await palette(page, "Flow").focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Add a flow" });
+  await dialog.getByLabel("To").selectOption("eliminated");
+  await expect(dialog.getByLabel("From").locator("option")).toHaveText([
+    "Outside the model",
+    "bag",
+    "body",
+  ]);
+  const removed = await service.api("POST", `/v1/projects/${id}/model/edits`, {
+    edits: [
+      { edit: "set_setting", id: "elimination_flow", path: "/to", value: null },
+      { edit: "remove_component", id: "eliminated" },
+    ],
+  });
+  expect(removed.status, JSON.stringify(removed.body)).toBe(200);
+  await expect(dialog.getByLabel("To")).toHaveValue("");
+  await dialog.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(node(page, "flow_1")).toBeVisible();
+  await saved(page);
+  expect((await partOf(service, id, "flow_1"))?.params).toEqual({ from: null, to: null });
 });
 
 for (const theme of ["light", "dark"] as const) {

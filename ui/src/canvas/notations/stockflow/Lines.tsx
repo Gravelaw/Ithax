@@ -1,8 +1,8 @@
 /**
  * The lines of a stock-and-flow diagram (`docs/design/design-system.md` "Notation styles"): a
  * flow's pipe, two parallel lines from its valve to each end, and the information links, thin
- * curves read from the expressions. Neither can be selected: a pipe is its flow's, and a link
- * changes only with the expression that gives it.
+ * curves read from the expressions. Neither can be selected: a pipe is its flow's, and a click on
+ * a link opens the expression that gives it.
  */
 import { type Edge, EdgeLabelRenderer, type EdgeProps, useInternalNode } from "@xyflow/react";
 import { memo } from "react";
@@ -62,6 +62,9 @@ function LinkView({ id, source, target, data, markerEnd }: EdgeProps<LinkEdgeTyp
   });
   return (
     <>
+      <path d={path} className="sf-link-target">
+        <title>{`Open the expression of ${target}`}</title>
+      </path>
       <path
         id={id}
         d={path}
