@@ -197,6 +197,56 @@ Added from the AI persona walkthroughs (`docs/research/spec-3-persona-walkthroug
 
 Right-click on a block, a connection or the canvas opens a menu with the same commands as the keys above, each showing its shortcut: Rename (F2), Connect (C), Move to…, Delete (Del), Select all (Ctrl+A), Find block (Ctrl+F), Fit view (Ctrl+0), Undo, Redo. Shift+F10 or the Menu key opens it for the focused item. The menu adds no command that is not available elsewhere.
 
+## Other domains
+
+Planned for M23a (#538); the rules are spec 3 "Canvas behaviour", and the design is `canvas-redesign.md`. Selecting, moving, zoom, undo, saving, validation, running and outside changes work as above in every drawn domain. What a line stands for differs, so adding and linking do too. Each row is one batch and one undo step.
+
+What a drag does depends on where it starts **(design choice)**. A drag on an item's body moves it. A line starts only from the item's grip, a round handle that shows on its edge while the pointer is over it or it is selected, or from anywhere on the item while a line tool of the palette (Flow, Transition) is chosen.
+
+### System dynamics
+
+Layout: `wireframes/10-stock-and-flow.svg`.
+
+| Action | Pointer | Keyboard | Edits sent |
+| --- | --- | --- | --- |
+| Add a stock or an auxiliary | Drag it from the palette, or click it and then the canvas | Focus it in the palette, Enter | `add_component` with `params` `{}` and `ui` |
+| Add a flow | Choose Flow, then click each end: a stock, or empty canvas for outside the model; or, with Flow chosen, drag from one end to the other | Focus Flow, Enter: the Link dialog lists the stocks and "Outside the model" for each end | `add_component` with `from`, `to` and `ui`: the valve's place halfway, and `from_at` or `to_at` where an end is on empty canvas |
+| Move a flow's end | Drag the pipe's end to a stock or to empty canvas | The From or To picker | `set_setting` at `/from` or `/to`, `null` for outside the model, and `set_ui` with the flow's whole `ui` where a cloud's place is chosen or no longer needed |
+| Reverse a flow | "Reverse" in the side panel | Same | `set_setting` at `/from` and `/to`; and, where an end has a cloud's place, `set_ui` with the flow's whole `ui`, `from_at` and `to_at` exchanged |
+| Use one item in another | Drag from the first one's grip to the second; or, with an expression field in focus, click the first | "Insert a name" beside the expression | None until the field is committed, then `set_setting` |
+| Move a cloud | Drag it; or type its x and y in the flow's "Position" fields, which hold the valve and each cloud | The "Position" fields | `set_ui` on the flow, with `from_at` or `to_at` |
+| Delete a stock | Delete in the side panel; the dialog lists its flows and offers "Detach these flows" | Delete | `remove_component`, and `set_setting` to `null` for each detached end |
+
+An information link is not selectable: clicking it selects the item whose expression holds the name and focuses that field.
+
+### Agents
+
+Layout: `wireframes/11-agents.svg`.
+
+| Action | Pointer | Keyboard | Edits sent |
+| --- | --- | --- | --- |
+| Add a population | Drag it from the palette, or click it and then the canvas | Focus it in the palette, Enter | `add_component` with `params` `{}` and `ui` |
+| Add a state | "Add state" on the population; or click State, then a place inside a population | "Add state" in the population's side panel | `set_setting` at `/states` for the first, `/states/-` after, and `set_ui` |
+| Add a transition | Choose Transition, then click two states of one population; or drag from the first one's grip to the second | Select a state and press C: the Link dialog lists the population's other states | `add_component` with `population`, `from` and `to` |
+| Move a transition's end | Drag the end to another state of the population | The From or To picker | `set_setting` at `/from` or `/to` |
+| Set or clear the contact | Drag from the state's grip to the transition's label; or the "By contact with" picker | The "By contact with" picker | `set_setting` or `remove_setting` at `/contact` |
+| Set a starting count | The count field of the state | Same | `set_setting` at `/initial/<state>`, or at `/initial` for the first |
+| Rename a state | The name field of the state | F2 on the state | The batch of spec 3 "Renaming a state" |
+| Remove a state | Delete; the dialog lists the transitions that go with it | Delete | The batch of spec 3 "Removing a state" |
+| Move a state | Drag it inside its population; or type x and y in its "Position" fields | Arrow keys | `set_ui` on the population, the whole object |
+| Resize a population | Drag its corner; or type its width and height in the side panel | Width and Height in the side panel | `set_ui` on the population |
+
+A state of another population is never offered as a target. A state cannot leave its population.
+
+### A domain without a drawing
+
+Layout: `wireframes/12-outline.svg`. The outline itself is read-only: no row or field of it sends an edit.
+
+| Action | Pointer | Keyboard |
+| --- | --- | --- |
+| Select a row | Click it, or a name that links to it, or its problem in the problems list | Tab to it, Enter |
+| Run, Undo, Redo, review an outside change | As on every canvas | Same |
+
 ## Learn mode on the canvas
 
 Learn mode uses this same canvas and model file (spec 4 "Learn and Build modes").

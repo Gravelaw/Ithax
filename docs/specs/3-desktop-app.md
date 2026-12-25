@@ -89,6 +89,8 @@ Anything it can do, a script or an assistant can do through the same API.
    Its form is drawn from the JSON Schema of the calculator's inputs, so a new calculator needs no code in the interface, and opens filled in from the published worked example.
    The service checks the inputs: text that is no number is sent as typed, each issue shows at its field, and one about no single field shows by the buttons.
    The answer is its values and tables, then the source of the formula; a change to a field takes the answer away, since it was to other inputs.
+   Under the answer it says what the answer does not show (`not_shown`; M36, #948).
+   "Fill from a file" (planned for M36, #951) reads a CSV, Excel or Parquet file, which is not kept, and fills the form's lists from its columns; a control chart is drawn above its table, with its limits and the points outside them (planned for M36, #951).
    Nothing is stored: what was typed is kept until the screen is left.
 8. **Settings:** run targets, hardware tier, engine management, the service's idle timeout.
    Help (`#/help`, the navigation rail showing Settings as current), reached from Settings, About, holds "Open source licences": every package and engine the product uses, with its licence and authors, generated from the package's licence list and the installed packages, so it cannot drift (#89; owner decisions B4, C7 and F4, 2026-11-13).
@@ -409,7 +411,7 @@ Notes on the rows:
 - `GET /v1/engines`: an array, by adapter name, of `{name, version, domains, component_types, hardware, parallel_modes, licence, invocation}`, the adapter's `Capabilities` (spec 1) with `component_types` as the list of type names.
 - `GET /v1/calculators` and `POST /v1/calculators/{kind}` (#430, #779): formulas answered without a project; nothing is stored (spec 5 "Service and MCP", Calculators).
   `citation` is `{formula, example, url}` and `example` the inputs of the published worked example.
-  `answer` is `{values, tables}`: a value is `{name, title, value, unit}` and a table `{name, title, columns, rows}`, a column `{name, title, unit}`; `unit` is as in a results table (`s`, `1`) or one the inputs chose (`lb`), and `null` for a word.
+  `answer` is `{values, tables, not_shown}`, `not_shown` a list of sentences that say what the answer does not show (M36, #948): a value is `{name, title, value, unit}` and a table `{name, title, columns, rows}`, a column `{name, title, unit}`; `unit` is as in a results table (`s`, `1`) or one the inputs chose (`lb`), and `null` for a word.
   Inputs that cannot be answered are 200 with `answer` `null` and the issues (spec 5 "Issue codes", E410, E412 and E413), whose `path` points into the request's body; a `kind` that does not exist is 404 with E185.
 - `GET /v1/licences` (#89, owner to confirm): `product` is `{name, version, licence, source}` (Ithax, AGPL-3.0-only, its repository).
   `engines` lists the installed adapters by name as `{name, version, licence, distribution, authors}`, `licence` and `distribution` from their `Capabilities` (spec 1).
@@ -885,7 +887,7 @@ Each notation has its own rule below.
     The place of a cloud is kept as `from_at` or `to_at` in the flow's `ui`.
   - *Changing a flow's ends.*
     Dragging a pipe's end onto a stock, or choosing the stock in the side panel's From or To, sends `set_setting` at `/from` or `/to`; dragging it to empty canvas, or choosing "Outside the model", sends `null`.
-    "Reverse" sends both in one batch.
+    "Reverse" sends both in one batch, with `set_ui` exchanging `from_at` and `to_at` where the flow holds either.
   - *Information links* are read from the expressions each time the model changes, by whole names, and never stored (owner decision, `docs/decisions/2026-12-17-canvas-notations.md`).
     The interface does not judge an expression (it parses one only to rename inside it, as the review below does, #642): an unknown name, a syntax error and a loop are the service's issues (E403, E404, E405), shown on the field and the item.
     A link cannot be drawn first, selected, moved or deleted; choosing one opens the expression that holds it.
@@ -1110,9 +1112,9 @@ Produced by a session:
 - [x] A small design system: colours, type, spacing, block and port styles, light and dark themes: `docs/design/design-system.md`.
 - [x] A check against accessibility guidelines: keyboard use, contrast, text size: `docs/design/accessibility.md`.
   The interface is mouse-first for now: the keyboard support built is kept, and new keyboard work is deferred (owner decision C5, 2026-11-13).
-- [ ] Wireframes for the stock-and-flow canvas, the agents canvas and the outline of a domain the Canvas cannot draw: `docs/design/wireframes/` (#538).
-- [ ] Node and line styles for both notations, each kind told apart by shape or pattern and a word: `docs/design/design-system.md`.
-- [ ] The action tables of both notations (pointer, keyboard, edit sent): `docs/design/canvas-interactions.md`; their rows in the keyboard map and the pointer alternatives: `docs/design/accessibility.md`.
+- [x] Wireframes for the stock-and-flow canvas, the agents canvas and the outline of a domain the Canvas cannot draw: `docs/design/wireframes/` (#538).
+- [x] Node and line styles for both notations, each kind told apart by shape or pattern and a word: `docs/design/design-system.md`.
+- [x] The action tables of both notations (pointer, keyboard, edit sent): `docs/design/canvas-interactions.md`; their rows in the keyboard map and the pointer alternatives: `docs/design/accessibility.md`.
 
 The design the three items draw from is `docs/design/canvas-redesign.md` (#538).
 
@@ -1142,7 +1144,6 @@ If a finding contradicts this spec, update the spec first.
 - **M27 · Windows installer** (F5, #848).
   How Ithax is packaged, signed, installed and updated on Windows, and its memory cost on a low-tier machine.
 - **M23a · Notations.** How stock-and-flow editors (Vensim, Stella, Insight Maker, NetLogo's modeller, XMILE's views), statechart and agent tools (AnyLogic, Mesa), Modelica editors (OMEdit) and reliability tools draw and edit their models, and what React Flow gives for nested nodes, custom lines and layout: `docs/research/spec-3-canvas-notations.md`.
-  The survey in `docs/design/canvas-redesign.md` is its start.
 - **Phase 3 · Engine packaging.** Environment managers that can install compiled solvers reproducibly.
 
 ## Acceptance tests
@@ -1191,6 +1192,8 @@ If a finding contradicts this spec, update the spec first.
 | The Run monitor shows the time taken and, for a run of replications, the time left, which is within a factor of two of the truth at half way on a 60 s run | M21a | agent; `ui/e2e/run-monitor.spec.ts` (new), and a unit test of the estimate, `ui/src/monitor/timeLeft.test.ts` (new) | |
 | At 1,280 × 800, in both themes and at 200% text, no screen has two vertical scrollbars, a cut-off or overlapping control, or a word broken in a table cell | M29 (a Medium finding; if the finding is moved, this row's tag moves with it and the reason is recorded) | agent; `ui/e2e/layout.spec.ts` (new) | |
 | A CSV with a column of timestamps gives the gaps between rows as a column that is fitted and used for a source's `interarrival` | M29 (a Medium finding; if the finding is moved, this row's tag moves with it and the reason is recorded) | agent; `ui/e2e/data.spec.ts`, and `tests/service/test_data.py` for the gaps | |
+| A calculator's lists are filled from the columns of a CSV, an Excel and a Parquet file, by pointer and by keyboard; rows with an empty cell are left out of every list that goes row by row, and their number is said | M36 | agent; `ui/e2e/calculators.spec.ts` | |
+| A control chart shows its limits and marks each point outside them by more than colour, and its table says the same; it meets WCAG 2.2 AA in both themes | M36 | agent; `ui/e2e/calculators.spec.ts` | |
 | Help's "Connect an assistant" gives the command and the configuration to copy, and shows when a client last connected to the open project | M28 | agent; `ui/e2e/help.spec.ts` | |
 | Fresh install to first result under ten minutes on Windows (F5, #848) | M27 | agent, in CI on a Windows runner | |
 | All Phase 1 templates run on a machine or virtual machine capped to the low tier | M10 | agent on a capped container; the owner's low-tier measurement is listed, not gated (#102) | `tests/perf/test_templates.py` under `taskset -c 0-3` in a memory control group capped at 8 GiB: the ten templates and their exercises, 20 runs, every one done, 37.2 s in all, the slowest (the "How many machines?" exercise's search) 8.1 s; `docs/research/performance.md` (AKS-125). Not yet measured on the low tier |
@@ -1200,8 +1203,12 @@ If a finding contradicts this spec, update the spec first.
 Unreleased:
 
 - 2026-12-25, the Windows preview's wheel (#833; `docs/decisions/2026-12-25-windows-preview-wheel.md`): "Packaging" says what the wheel carries, how it is installed and what CI checks; "Endpoints" where the service finds its parts.
+- 2026-12-25, M36's calculators on their screen (#947, #951; `docs/decisions/2026-12-25-m36-calculators.md`): "Screens", item 7, adds what an answer does not show, the lists filled from a file and the drawn control chart, with two acceptance rows.
 - 2026-12-25, limits on native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "Service rules" says how a decode worker and a run are bounded and ended there, and "Lifetime" when an assistant ends the service it started.
 - 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): "Architecture", "Packaging", the desktop shell, the M27 research item and the Windows acceptance row say that Windows runs natively, with WSL 2 as the fallback.
+- 2026-12-25, M23a's design is complete (#579): the notations research note is written ("Research before building"), and `docs/design/` has the wireframes, styles, action tables and accessibility rows of the stock-and-flow canvas, the agents canvas and the outline; the three items of "Design before building" are ticked.
+  "Reverse" also exchanges the clouds' places.
+  Nothing built changes.
 - 2026-12-25, an outside change of the model file (#811, M23f; `docs/decisions/2026-12-25-an-outside-edit-is-a-revision.md`): "Revision" takes in a `model.json` that another program changed as a new revision, by the digest that "Project folder" adds to `project.json`.
 - 2026-12-25, the step and the time unit by an edit (#807, M23f; `docs/decisions/2026-12-25-a-new-stepped-experiment.md`): "Model edits" gives `set_experiment` and `remove_experiment_field` the field `time_step`, starts a new experiment of a stepped domain from the model's first one, where it was refused without a `length` and a `time_step`, and lets `set_path` reach `/time_unit` in `system_dynamics` now, not from M23a; "Endpoints" gives a type with an expression setting `expression`, how one is written.
 

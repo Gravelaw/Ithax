@@ -393,6 +393,33 @@ Badges and chips sit inside the block's bounding box or just above it so they ar
 
 Hover: 3 px. Selected flow connection: 3 px `accent`. A reference line is not a connection: it cannot be selected or deleted on the canvas, and it changes only when the setting changes in the side panel. The three reference lines differ by pattern, icon and word, so they read in greyscale (owner review choice 3). Giving each its own colour is left for later if needed.
 
+## Notation styles
+
+The nodes and lines of the other domains (M23a, #538; `wireframes/10-stock-and-flow.svg`, `11-agents.svg`). States, badges, chips, focus and review marks are those of "Block states"; a line that stands for a component takes them too. Everything here uses existing colour tokens.
+
+| Item | Shape | Outline and colour | Text |
+| --- | --- | --- | --- |
+| Stock | Rectangle with square corners, 112 × 64 px or wider for its text | 1.5 px `border-strong`, `surface` fill | Title; "starts at 1000" |
+| Flow's valve | Bow-tie, 20 × 18 px, in a 36 × 36 px target | 1.5 px `edge`, `surface` fill | Under it: title, then the rate in Mono |
+| Cloud (an end outside the model) | Small cloud, 32 × 24 px | 1.5 px `edge` | None; its accessible name says "outside the model" |
+| Auxiliary | Circle, 76 px or wider | 1.5 px `border-strong`, `surface` fill | Title; the equation in Mono |
+| Parameter use | Pill | `surface-alt`, 1 px `border` | "uses infusion_rate", Small |
+| Population | Container, 14 px radius, with a title bar and a corner to resize it | 1.5 px `cat-work`, `surface` fill | Title; "1,000 agents"; "Add state" |
+| State | Rounded box inside its population, 18 px radius, 120 × 56 px or wider | 1.5 px `border-strong`, `surface-alt` fill | Name; "990 at the start" |
+| Transition's label | Card, 8 px radius, joined to its arrow by a hairline | 1 px `border`, `surface` fill; selected as a block is | Title; the rate in Mono |
+
+| Line | Pattern | Colour | Ends | Label |
+| --- | --- | --- | --- | --- |
+| Flow (pipe) | Two parallel 1.5 px lines, 6 px apart, right-angled | `edge` | Filled arrowhead at `to` | At the valve |
+| Information link | Solid 1.2 px curve | `edge` | Small arrowhead at the item that uses the name | None |
+| Information link that only a stock's `initial` uses | Dotted 1.2 px curve | `edge` | Same | "starts from" |
+| Transition | Solid 2.5 px | `edge`; selected 3 px `accent` | Arrowhead at `to` | Its label card |
+| Contact | Long dashes, 1.5 px | `cat-resource` | Round dot on the transition's label | Pill: "by contact with" |
+
+An item's grip, where a line starts, is a port's circle in a port's 24 × 24 px target.
+
+A long text is cut with dots inside its shape, and the item's tooltip and the side panel have it whole. An end that names a missing item is drawn as a gap with a "!" badge on the item that holds it.
+
 ## Motion
 
 - **What moves.** Items flowing along connections while a run's results are shown; short feedback on buttons and panels (100 to 300 ms); a small celebration on a first finished run and a finished lesson. Nothing moves by itself while the user is editing; an answer to the user's own action may, for up to 200 ms.
@@ -437,3 +464,4 @@ With Reduced or Off every duration is 0, `shift` is 0 and both scales are 1. The
 - 2026-12-24: rows whose order means something can be dragged by a handle, or moved with two buttons (#715, `docs/decisions/2026-12-24-rows-whose-order-matters.md`).
 - 2026-12-25: a branch's text keeps clear of its routes' names, and its type line gives the rule in words (#753).
 - 2026-12-25: a table wider or taller than its page scrolls in its own box, its header and first column in view (#796).
+- 2026-12-25: "Notation styles" for stocks, flows, populations, states and transitions (#579); not built yet.
