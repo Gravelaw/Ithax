@@ -106,6 +106,8 @@ export function barLabel(group: BarGroup, component: string, scenario: string): 
  * them). The range series names both bounds as values of the value axis (`encode`), so
  * the axis always reaches the upper end of every range. Bars are coloured by scenario,
  * and the category label names the scenario too, so colour is never the only cue.
+ * No one colour has 3:1 against both a bar and the page, so each range is drawn twice: a
+ * wider line of `surface`, then the line itself, which then lies on `surface` everywhere.
  */
 export function barsOption(group: BarGroup, colours: SeriesColours): Record<string, unknown> {
   const categories: string[] = [];
@@ -122,7 +124,8 @@ export function barsOption(group: BarGroup, colours: SeriesColours): Record<stri
       }
     });
   });
-  const style = { stroke: colours.text, lineWidth: 1.5 };
+  const line = { stroke: colours.text, lineWidth: 1.5 };
+  const ring = { stroke: colours.surface, lineWidth: line.lineWidth + 4, lineCap: "square" };
   return {
     animation: false,
     grid: { left: 64, right: 16, top: 16, bottom: 64 },
@@ -155,13 +158,16 @@ export function barsOption(group: BarGroup, colours: SeriesColours): Record<stri
           const [x = 0, low = 0] = api.coord([category, api.value(1)]);
           const [, high = 0] = api.coord([category, api.value(2)]);
           const cap = Math.min(6, (api.size([1, 0])[0] ?? 0) / 8);
+          const shapes = [
+            { x1: x, y1: low, x2: x, y2: high },
+            { x1: x - cap, y1: low, x2: x + cap, y2: low },
+            { x1: x - cap, y1: high, x2: x + cap, y2: high },
+          ];
           return {
             type: "group",
-            children: [
-              { type: "line", shape: { x1: x, y1: low, x2: x, y2: high }, style },
-              { type: "line", shape: { x1: x - cap, y1: low, x2: x + cap, y2: low }, style },
-              { type: "line", shape: { x1: x - cap, y1: high, x2: x + cap, y2: high }, style },
-            ],
+            children: [ring, line].flatMap((style) =>
+              shapes.map((shape) => ({ type: "line", shape, style })),
+            ),
           };
         },
         z: 3,

@@ -3,6 +3,7 @@ import { init } from "echarts/core";
 import { describe, expect, it } from "vitest";
 // The parts of ECharts the interface registers, as the chart chunk does (issue 267).
 import "../charts/draw";
+import { contrast } from "../test/contrast";
 import {
   frontSummary,
   optionsSummary,
@@ -10,6 +11,7 @@ import {
   planSummary,
   searchSummary,
 } from "../test/runs";
+import { designTokens } from "../theme/tokens";
 import {
   type BarGroup,
   barGroups,
@@ -26,6 +28,7 @@ import { scenariosOf, searchOf, solutionOf, tradeOffOf } from "./summary";
 
 const colours = {
   series: ["#111111", "#222222", "#333333", "#444444"],
+  surface: "#EEEEEE",
   text: "#555555",
   grid: "#666666",
 };
@@ -87,12 +90,51 @@ describe("the bars of a run", () => {
       children: { shape: { x1: number; y1: number; y2: number } }[];
     };
     expect(drawn.children[0]?.shape).toEqual({ x1: 150, y1: 120, x2: 150, y2: 100 });
+    expect(drawn.children).toHaveLength(6);
     const single = barsOption(
       { ...group, scenarios: ["default"], values: [group.values[0] ?? []] },
       colours,
     );
     expect((single.xAxis as { data: string[] }).data).toEqual(["cut", "weld"]);
   });
+
+  it.each(
+    (["light", "dark"] as const).flatMap((theme) =>
+      (["chart-", "chart-cb-"] as const).map((prefix) => [theme, prefix] as const),
+    ),
+  )(
+    "draws the likely range at 3:1 over the bar and the page (%s, %s; WCAG 1.4.11)",
+    (theme, prefix) => {
+      const tokens = designTokens.themes[theme];
+      const named = (name: string) => tokens[name] ?? "";
+      const [group] = barGroups(scenariosOf(optionsSummary()));
+      if (group === undefined) throw new Error("no group");
+      const series = [1, 2, 3, 4].map((index) => named(`${prefix}${index}`));
+      const surface = named("surface");
+      const option = barsOption(group, {
+        series,
+        surface,
+        text: named("text-muted"),
+        grid: named("border-strong"),
+      });
+      const drawn = (option.series as Series[])[1]?.renderItem?.(
+        {},
+        { value: () => 1, coord: () => [50, 50], size: () => [100, 0] },
+      ) as { children: { shape: unknown; style: { stroke: string; lineWidth: number } }[] };
+      // Painted in order: a ring under each of the three lines, then the lines.
+      const rings = drawn.children.slice(0, 3);
+      const lines = drawn.children.slice(3);
+      expect(lines.map((line) => line.shape)).toEqual(rings.map((ring) => ring.shape));
+      for (const [index, line] of lines.entries()) {
+        const ring = rings[index]?.style ?? { stroke: "", lineWidth: 0 };
+        // The ring shows on both sides of the line, so the line is only ever next to it.
+        expect(ring.lineWidth - line.style.lineWidth).toBeGreaterThanOrEqual(2);
+        expect(contrast(line.style.stroke, ring.stroke)).toBeGreaterThanOrEqual(3);
+        expect(contrast(line.style.stroke, surface)).toBeGreaterThanOrEqual(3);
+        for (const bar of series) expect(contrast(ring.stroke, bar)).toBeGreaterThanOrEqual(3);
+      }
+    },
+  );
 
   it("drawn by ECharts, a range above every bar sets the axis, and each sits over its bar", () => {
     const group: BarGroup = {

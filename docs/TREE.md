@@ -202,7 +202,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #614 Layout and visual defects at 1280 wide
         - [ ] #615 Accessibility: 200% text on the Canvas, page titles, and a keyboard-only walkthrough
         - [ ] #631 A job shop's makespan is reported as 54.999999 where the optimum is 55 (HiGHS)
-    - **M23i Interface feel: panes, motion and charts** (open; 18 open, 0 closed issues)
+    - **M23i Interface feel: panes, motion and charts** (open; 17 open, 1 closed issues)
       - Features (8 open, 0 closed)
         - [ ] #695 Experiment: no Run button, and adding a scenario drops the model as written
         - [ ] #696 Large indexed plans are slow to edit and to read in the interface
@@ -218,12 +218,12 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #697 Canvas at 1280 x 800: palette filters are clipped, and a lesson's choices show as a sliver
         - [ ] #710 Interface faults the feel review found: hidden likely range, 200% text on four screens, a guard for dropped files
         - [ ] #769 The weekly mutation run never finishes: its runner is lost partway
-      - Other (5 open, 0 closed)
-        - [ ] #704 Upgrade React Flow (@xyflow/react) from 12.12.1 to 13
+      - Other (4 open, 1 closed)
         - [ ] #752 The Canvas is slow with thousands of parameters: 32 s to show the problems of 9,001
         - [ ] #753 Canvas view: a notice pushes blocks under the minimap, and the opening fit differs from Ctrl+0
         - [ ] #754 Small wording gaps: a refused import does not name its file, and a cancelled run still promises averages
         - [ ] #758 The other screens read a hand-edited model file as if it kept the schema
+        - [x] #704 Upgrade React Flow (@xyflow/react) from 12.12.1 to 13
   - **Planning workbench**
     - **M30 Planning: templates on today's engines** (open; 3 open, 0 closed issues)
       - Chores (1 open, 0 closed)

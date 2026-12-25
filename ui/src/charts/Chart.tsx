@@ -39,9 +39,11 @@ export function useChartColours(): ChartColours {
   return useMemo(() => ({ bars, curve, text, grid }), [bars, curve, text, grid]);
 }
 
-/** The colours of up to four series and of the axes (Results, AKS-138). */
+/** The colours of up to four series, of the axes and of the page behind (Results, AKS-138). */
 export interface SeriesColours {
   series: readonly string[];
+  /** What a mark drawn over a series is ringed with, so that it stands out (issue 710). */
+  surface: string;
   text: string;
   grid: string;
 }
@@ -58,11 +60,12 @@ export function useSeriesColours(): SeriesColours {
   const second = token(`${prefix}2`);
   const third = token(`${prefix}3`);
   const fourth = token(`${prefix}4`);
+  const surface = token("surface");
   const text = token("text-muted");
   const grid = token("border-strong");
   return useMemo(
-    () => ({ series: [first, second, third, fourth], text, grid }),
-    [first, second, third, fourth, text, grid],
+    () => ({ series: [first, second, third, fourth], surface, text, grid }),
+    [first, second, third, fourth, surface, text, grid],
   );
 }
 

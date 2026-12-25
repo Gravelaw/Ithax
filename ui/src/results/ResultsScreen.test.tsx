@@ -29,7 +29,7 @@ vi.mock("../charts/Chart", () => ({
   Chart: ({ label, option }: { label: string; option: { series: { name: string }[] } }) => (
     <div role="img" aria-label={label} data-series={option.series.map((s) => s.name).join(",")} />
   ),
-  useSeriesColours: () => ({ series: ["a", "b", "c", "d"], text: "e", grid: "f" }),
+  useSeriesColours: () => ({ series: ["a", "b", "c", "d"], surface: "s", text: "e", grid: "f" }),
 }));
 
 const saved: { blob: Blob; name: string }[] = [];
