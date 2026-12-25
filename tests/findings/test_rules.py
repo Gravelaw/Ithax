@@ -29,6 +29,8 @@ from ithax.findings import (
 )
 from ithax.findings.rules import key_metrics
 from ithax.model.loading import load_document
+from ithax.model.model import Model
+from ithax.model.validation import load_issues
 
 LINE_WAIT = (
     "The estimates for weld.wait.mean are still uncertain: weld.wait.mean is 15.7 min plus or "
@@ -292,7 +294,26 @@ def test_a_bottleneck_whose_capacity_varies_is_busy_of_the_time_it_was_available
 # --- unstable ------------------------------------------------------------------------------
 
 
-def test_unstable_restates_w201_for_the_server() -> None:
+def tills_run(written: int, *options: int) -> tuple[dict[str, Any], Model]:
+    """The coffee shop with 1.4 min between customers, so that one till cannot keep up and two
+    can: ``written`` tills in the file, and a run of an option for each of ``options``."""
+
+    def write(document: dict[str, Any]) -> None:
+        document["parameters"]["tills"]["value"] = written
+
+    summary, model = read_run("unstable_fires", write)
+    results = summary["scenarios"]["default"]
+    summary["scenarios"] = {f"t{n}": {**results, "set": {"tills": n}} for n in options}
+    summary["warnings"] = [issue.as_dict() for issue in load_issues(model)]
+    return summary, model
+
+
+def unstable(summary: dict[str, Any], model: Model) -> list[tuple[str | None, str | None]]:
+    found = [item for item in find(summary, model) if item.rule == "unstable"]
+    return [(item.scenario, item.component) for item in found]
+
+
+def test_unstable_says_what_w201_says_for_the_scenario_that_ran() -> None:
     summary, model = read_run("unstable_fires")
     found = [item for item in find(summary, model) if item.rule == "unstable"]
     w201 = next(issue for issue in summary["warnings"] if issue["code"] == "W201")
@@ -301,7 +322,7 @@ def test_unstable_restates_w201_for_the_server() -> None:
             "rule": "unstable",
             "severity": "warning",
             "component": "till",
-            "scenario": None,
+            "scenario": "default",
             "text": "till cannot keep up. Work arrives faster than it can be done, so the "
             "queue will keep growing.",
             "evidence": {"warning": "W201", "path": w201["path"], "message": w201["message"]},
@@ -309,36 +330,56 @@ def test_unstable_restates_w201_for_the_server() -> None:
     ]
 
 
-def test_unstable_reads_w201_and_computes_nothing() -> None:
-    """One computation, not two (spec 4): with the W201 removed from the summary the rule is
-    silent, and with a W201 added to a stable run it fires."""
-    summary, model = read_run("unstable_fires")
-    summary["warnings"] = [issue for issue in summary["warnings"] if issue["code"] != "W201"]
-    assert "unstable" not in rules_of(find(summary, model))
-    summary, model = read_run("unstable_silent")
-    issue = {
-        "code": "W201",
-        "severity": "warning",
-        "component": "till",
-        "path": "/components/1",
-        "message": "m",
-        "hint": "h",
-    }
-    summary["warnings"] = [issue, dict(issue), {**issue, "component": None}]
-    assert texts(find(summary, model), "unstable") == [
-        "till cannot keep up. Work arrives faster than it can be done, so the queue will keep "
-        "growing."
-    ]
+def test_unstable_is_silent_when_only_the_written_value_is_overloaded() -> None:
+    """#804: one till as written, options of 2 and 3; both keep up, though W201 is right to
+    warn about the file."""
+    summary, model = tills_run(1, 2, 3)
+    assert [issue["code"] for issue in summary["warnings"]] == ["W201"]
+    assert unstable(summary, model) == []
 
 
-def test_unstable_names_a_server_whose_warning_was_left_out_of_the_list() -> None:
-    """Review of PR #723: past the limit of a model's issues (#702) one W205 stands for the
-    W201 of a server, which then had no finding."""
-    summary, model = read_run("unstable_fires")
-    listed = [item.as_dict() for item in find(summary, model)]
-    rest = {"code": "W205", "severity": "warning", "component": None, "path": ""}
-    summary["warnings"] = [{**rest, "message": "m", "hint": "h"}]
-    assert [item.as_dict() for item in find(summary, model)] == listed
+def test_unstable_names_the_overloaded_option_only() -> None:
+    summary, model = tills_run(2, 1, 2)
+    assert unstable(summary, model) == [("t1", "till")]
+    (found,) = [item for item in find(summary, model) if item.rule == "unstable"]
+    message = found.evidence["message"]
+    assert isinstance(message, str) and message.endswith("without limit with the values that ran.")
+
+
+def test_unstable_reads_a_time_an_option_set() -> None:
+    """A summary holds a quantity as its SI number."""
+    summary, model = read_run("not_enough_runs_scenarios")
+    slower = summary["scenarios"]["slower"]
+    assert unstable(summary, model) == []
+    slower["set"]["service_mean"] = 150.0  # s, against a customer every 120 s
+    assert unstable(summary, model) == [("slower", "till")]
+
+
+def test_unstable_reads_how_long_the_run_was() -> None:
+    """Review of #804: a till with one 8 h shift a day kept up in a run of 8 h, though another
+    experiment of the file is ten days long, where it does not."""
+
+    def write(document: dict[str, Any]) -> None:
+        document["parameters"]["tills"]["value"] = 2
+        shifts = [{"start": "0 h", "end": "8 h", "capacity": 2}]
+        rota = {"id": "rota", "type": "schedule", "params": {"target": "till", "shifts": shifts}}
+        document["components"].append(rota)
+        base = document["experiments"][0]
+        document["experiments"].append({**base, "id": "long", "length": "240 h", "warmup": "0 h"})
+
+    summary, model = read_run("unstable_fires", write)
+    summary["length"] = 8 * 3600
+    assert unstable(summary, model) == []
+    summary["length"] = 240 * 3600
+    assert unstable(summary, model) == [("default", "till")]
+    del summary["length"]
+    assert unstable(summary, model) == [("default", "till")]
+
+
+def test_unstable_passes_over_a_set_it_cannot_read() -> None:
+    summary, model = tills_run(2, 2)
+    summary["scenarios"]["t2"]["set"] = {"gone": 1, "tills": "many"}
+    assert unstable(summary, model) == []
 
 
 # --- idle_capacity -------------------------------------------------------------------------
