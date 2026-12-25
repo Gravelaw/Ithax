@@ -112,7 +112,14 @@
   cursor: progress;
 }
 
+/* Why Run waits comes and goes, and so does the save state: both stand at the bar's start, so
+   that Undo and what follows it keep their places (issue 799). */
+.run-wrap:has(.run-reason) {
+  display: contents;
+}
+
 .run-reason {
+  order: -1;
   font-size: 0.8125rem;
   color: var(--color-text-muted);
 }
@@ -603,9 +610,18 @@
   color: var(--color-warning);
 }
 
-/* The plan's own warning (#80, D2) sits beside its heading, not on a corner. */
+/* The plan's own warning (#80, D2) sits beside its heading, not on a corner, with what is
+   missing in words, since the mark alone says nothing (issue 799). */
+.plan-head .badge::after {
+  content: attr(title);
+  font-weight: 400;
+  white-space: pre-line;
+}
+
 .plan-head .badge {
   position: static;
+  flex: 1 1 16rem;
+  gap: var(--space-2);
 }
 
 .badge-count {
@@ -1030,6 +1046,11 @@ li[data-held] {
   padding: var(--space-1);
   border-bottom: 1px solid var(--color-hairline);
   text-align: left;
+}
+
+/* An id can be one long word; the other columns hold whole words. */
+.blocks-table .mono {
+  font-size: 0.75rem;
   overflow-wrap: anywhere;
 }
 

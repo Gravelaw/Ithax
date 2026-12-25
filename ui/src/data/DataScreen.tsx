@@ -1292,7 +1292,7 @@ function FitResult(parts: FitParts) {
                   scope="col"
                   title="Kolmogorov–Smirnov statistic: 0 is a perfect fit, 1 the worst"
                 >
-                  How well it fits
+                  How well it fits <span className="hint">(lower is better)</span>
                 </th>
               </tr>
             </thead>

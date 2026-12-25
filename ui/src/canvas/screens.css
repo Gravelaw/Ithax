@@ -95,6 +95,19 @@
   font-weight: 700;
 }
 
+/* A file's or an id's name can be one long word; it wraps inside its card (issue 799). */
+.screen-list,
+.experiment-list,
+.model-screen .title,
+.fit-panel .heading {
+  overflow-wrap: anywhere;
+}
+
+.screen-list button svg,
+.experiment-list button svg {
+  flex: none;
+}
+
 .list-item .small {
   display: block;
   color: var(--color-text-muted);

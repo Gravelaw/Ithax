@@ -271,7 +271,7 @@ Phosphor Icons (`@phosphor-icons/react`, MIT), bundled with the app (`docs/resea
 | Region | Size at 1280 × 800 | Content |
 | --- | --- | --- |
 | Navigation rail | 76 px wide, left | The seven screens of spec 3, each an icon with its word under it; the current screen has a tinted rounded background and a filled icon |
-| Top bar | 52 px high | Project name, save state, "N changes to review" when present, Undo, Redo, experiment selector, Run with its reason text |
+| Top bar | 52 px high | Project name, the reason Run waits, save state, "N changes to review" when present, Undo, Redo, experiment selector, Run; what comes and goes stands before Undo, so that no button moves |
 | Palette | 208 px wide, resizable (Canvas screen only) | Block types in three groups, each with an icon disc, and a filter box |
 | Main area | The rest | The current screen |
 | Side panel | 320 px wide, right, resizable (Canvas screen only) | The selection's settings, or the model's parameters when nothing is selected, or "Changes to review" |

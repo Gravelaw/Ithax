@@ -1100,10 +1100,9 @@ describe("the fit", () => {
       column: "minutes",
     });
     expect(screen.getByRole("cell", { name: "0.120 (best)" })).toBeVisible();
-    expect(screen.getByRole("columnheader", { name: "How well it fits" })).toHaveAttribute(
-      "title",
-      expect.stringContaining("Kolmogorov"),
-    );
+    expect(
+      screen.getByRole("columnheader", { name: "How well it fits (lower is better)" }),
+    ).toHaveAttribute("title", expect.stringContaining("Kolmogorov"));
     const chart = screen.getByRole("img", {
       name: /^Histogram of minutes with the fitted exponential/,
     });
