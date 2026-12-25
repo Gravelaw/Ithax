@@ -89,6 +89,7 @@ const answer = (kind: string, own: Partial<Calculated> = {}): Calculated => ({
         rows: [[1, null]],
       },
     ],
+    not_shown: [],
   },
   citation: CITATION,
   issues: [],
@@ -158,6 +159,25 @@ describe("Calculators", () => {
     const plan = within(found).getByRole("table", { name: "Plan" });
     expect(within(plan).getByRole("columnheader", { name: "Time (h)" })).toBeVisible();
     expect(within(plan).getByRole("row", { name: "1 none" })).toBeVisible();
+    expect(within(found).queryByRole("heading", { name: "What this does not show" })).toBeNull();
+  });
+
+  it("says under the answer what it does not show", async () => {
+    const plain = answer("stock");
+    const told = ["It does not show the cause.", "It compares means."];
+    const fake = new FakeService().answer("POST /v1/calculators/stock", {
+      ...plain,
+      answer: plain.answer && { ...plain.answer, not_shown: told },
+    });
+    const user = await shown(fake);
+    await calculate(user);
+    const found = await screen.findByRole("region", { name: "Answer" });
+    const list = within(found).getByRole("list", { name: "What this does not show" });
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((one) => one.textContent),
+    ).toEqual(told);
   });
 
   it("sends text that is no number as it is, and shows the problem at its field", async () => {

@@ -33,7 +33,7 @@ test("every calculator answers its published worked example", async ({ page, ser
   await open(page, service);
   const { body } = await service.api("GET", "/v1/calculators");
   const calculators = body as { kind: string; title: string }[];
-  expect(calculators.length).toBeGreaterThanOrEqual(12);
+  expect(calculators.length).toBeGreaterThanOrEqual(13);
   for (const { title } of calculators) {
     await choose(page, title);
     await expect(page.getByRole("heading", { name: title, level: 2 })).toBeVisible();
@@ -94,7 +94,7 @@ for (const scheme of ["light", "dark"] as const) {
   }) => {
     await page.emulateMedia({ colorScheme: scheme });
     await open(page, service);
-    for (const title of ["Human error probability (SPAR-H)", "Lot sizing (Wagner-Whitin)"]) {
+    for (const title of ["Human error probability (SPAR-H)", "Compare groups"]) {
       await choose(page, title);
       await page.getByRole("button", { name: "Calculate" }).click();
       await expect(page.getByRole("region", { name: "Answer" })).toBeVisible({ timeout: 25_000 });

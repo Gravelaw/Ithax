@@ -45,6 +45,8 @@ class Table:
 class Answer:
     values: tuple[Value, ...]
     tables: tuple[Table, ...] = ()
+    #: What the answer does not show, in plain sentences, some drawn from the data given.
+    not_shown: tuple[str, ...] = ()
 
     def cells(self) -> list[Cell]:
         shown = [item.value for item in self.values]

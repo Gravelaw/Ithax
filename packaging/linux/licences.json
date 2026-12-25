@@ -211,6 +211,11 @@
       "version": "0.4",
       "licence": "BSD-3-Clause"
     },
+    "formulaic": {
+      "version": "1.2.2",
+      "licence": "MIT",
+      "note": "License-Expression; LICENSE in .dist-info; statsmodels declares it (#948)"
+    },
     "graphemeu": {
       "version": "0.7.2",
       "licence": "MIT",
@@ -235,6 +240,11 @@
     "idna": {
       "version": "3.20",
       "licence": "BSD-3-Clause"
+    },
+    "interface-meta": {
+      "version": "2.0.1",
+      "licence": "MIT",
+      "note": "PyPI metadata License; LICENSE in .dist-info; formulaic requires it (#948)"
     },
     "jsonschema": {
       "version": "4.26.0",
@@ -298,6 +308,11 @@
       "licence": "MIT",
       "note": "License-Expression; LICENSE in .dist-info; required by black (#436)"
     },
+    "narwhals": {
+      "version": "2.31.0",
+      "licence": "MIT",
+      "note": "License-Expression; LICENSE.md in .dist-info; formulaic requires it (#948)"
+    },
     "networkx": {
       "version": "3.7",
       "licence": "BSD-3-Clause",
@@ -353,6 +368,11 @@
       "version": "1.1.1",
       "licence": "MPL-2.0",
       "note": "The MPL 2.0 classifier; LICENSE in .dist-info; required by black (#436)"
+    },
+    "patsy": {
+      "version": "1.0.3",
+      "licence": "BSD-2-Clause AND PSF-2.0",
+      "note": "PyPI metadata License: '2-clause BSD'; LICENSE.txt in .dist-info says that patsy.compat holds code of Python 3 under the Python licence (#948)"
     },
     "Pint": {
       "version": "0.26.2",
@@ -512,6 +532,16 @@
     "starlette": {
       "version": "1.10.0",
       "licence": "BSD-3-Clause"
+    },
+    "statsmodels": {
+      "version": "0.15.0",
+      "licence": "BSD-3-Clause",
+      "note": "License-Expression; LICENSE.txt in .dist-info; the parts it bundles have their own BSD-3-Clause files; the statistics calculators (docs/decisions/2026-12-25-statsmodels-dependency.md) (#948)",
+      "bundled": [
+        "statsmodels.stats.libqsturng: BSD-3-Clause",
+        "statsmodels.multivariate.factor_rotation: BSD-3-Clause",
+        "the nowcasting data of its own tests: BSD-3-Clause"
+      ]
     },
     "stockpyl": {
       "version": "1.0.2",
