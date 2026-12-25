@@ -41,6 +41,7 @@ export interface Commit {
 /** A value that was not saved, and what the notice says of it. */
 export interface Unsaved {
   field: FieldName;
+  typed: string;
   text: string;
 }
 
@@ -52,23 +53,25 @@ export const UNREAD_WHY = "The service's answer could not be read. Make the chan
 
 export function unsaved(field: FieldName, typed: string, why: string): Unsaved {
   const value = typed.trim() === "" ? "emptied" : `"${typed.trim()}"`;
-  return { field, text: `Not saved: ${field.words}, ${value}. ${why}` };
+  return { field, typed: typed.trim(), text: `Not saved: ${field.words}, ${value}. ${why}` };
 }
 
 /**
- * Whether saving `saved` answers the notice of `told`: it is the same field, or one of the same
- * name in the place of a row that has gone, as an undo brings a row back or a write of a whole
- * model leaves one that could not be followed. Another row of that name, there when the value was
- * typed, does not answer it.
+ * Whether saving `saved` answers the notice `told`: it is the same field; or it has the same name
+ * and the same value, and stands in the place of a row that has gone, as an undo brings a row back
+ * or a write of a whole model leaves one that could not be followed. A row that was there when the
+ * value was typed is not in the place of another. Another value may be meant for another row of
+ * the name, so its notice stays until it is dismissed.
  */
-export function answers(saved: FieldName, told: FieldName, keys: RowKeys): boolean {
-  if (saved.place === told.place) return true;
-  if (saved.words !== told.words || !saved.rows || !told.rows) return false;
+export function answers(saved: Commit, told: Unsaved, keys: RowKeys): boolean {
+  if (saved.field.place === told.field.place) return true;
+  if (saved.field.words !== told.field.words || saved.typed.trim() !== told.typed) return false;
   const now = shownRows(keys);
-  const { known } = told.rows;
-  return (
-    !told.rows.keys.every((key) => now.has(key)) && !saved.rows.keys.every((key) => known.has(key))
-  );
+  const { keys: gone, known } = told.field.rows ?? { keys: [], known: now };
+  return (saved.field.rows?.keys ?? []).every((key, at) => {
+    const was = gone[at] ?? "";
+    return key === was || (!now.has(was) && !known.has(key));
+  });
 }
 
 /** Why the service refused a write, in its own words. */

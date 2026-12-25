@@ -386,9 +386,7 @@ export class CanvasSession {
   /** The notices left once `saved` is: those of its own field go. */
   private stillUnsaved(saved: Commit | undefined): readonly Unsaved[] {
     if (saved === undefined) return this.state.unsaved;
-    return this.state.unsaved.filter(
-      ({ field }) => !answers(saved.field, field, this.state.rowKeys),
-    );
+    return this.state.unsaved.filter((told) => !answers(saved, told, this.state.rowKeys));
   }
 
   private gone(change: Commit): string | null {
