@@ -40,7 +40,14 @@ export function useSheet(learning: boolean, selected: string): Sheet {
   useEffect(() => {
     const id = target?.id;
     if (id === undefined || id === null) return;
-    const frame = requestAnimationFrame(() => document.getElementById(id)?.focus());
+    // The settings of an item just chosen may still be on their way.
+    let tries = 0;
+    const look = () => {
+      const element = document.getElementById(id);
+      if (element !== null) element.focus();
+      else if (tries++ < 30) frame = requestAnimationFrame(look);
+    };
+    let frame = requestAnimationFrame(look);
     return () => cancelAnimationFrame(frame);
   }, [target]);
   const reveal = useCallback(

@@ -176,11 +176,18 @@ export function addTransition(_model: Model, id: string, type: string, ends: End
 }
 
 /** Moves one end of a transition to another state of its population; `null` elsewhere. */
-export function moveEnd(model: Model, id: string, end: keyof Ends, to: Ends["to"]): Plan | null {
+export function moveEnd(
+  model: Model,
+  id: string,
+  end: keyof Ends,
+  to: Ends["to"],
+): Plan | "same" | null {
   const state = "item" in to ? stateOf(to.item) : null;
   const transition = find(model, id);
   if (state === null || own(transition?.params, "population") !== state.population) return null;
-  return { label: `set ${end} of ${id}`, edits: [setState(id, end, state.name)] };
+  if (own(transition?.params, end === "from" ? "to" : "from") === state.name) return "same";
+  const isThere = own(transition?.params, end) === state.name;
+  return { label: `set ${end} of ${id}`, edits: isThere ? [] : [setState(id, end, state.name)] };
 }
 
 /** A state let go on a transition is what its agents meet: `contact`. */
@@ -189,7 +196,9 @@ export function setContact(model: Model, from: string, id: string): Plan | null 
   const transition = find(model, id);
   if (state === null || transition?.type !== "transition") return null;
   if (own(transition.params, "population") !== state.population) return null;
-  return { label: `set contact of ${id}`, edits: [setState(id, "contact", state.name)] };
+  const isThere = own(transition.params, "contact") === state.name;
+  const edits = isThere ? [] : [setState(id, "contact", state.name)];
+  return { label: `set contact of ${id}`, edits };
 }
 
 /** Puts populations and states at new places: a state's is held by its population. */
@@ -201,16 +210,17 @@ export function moveEdits(model: Model, to: ReadonlyMap<string, Point>): Edit[] 
     const { population, name } = state;
     moved.set(population, { ...moved.get(population), [name]: inside(at) });
   }
-  // A transition of no population is all that stands on the canvas beside them.
-  const loose = new Set(
-    drawingOf(model)
-      .transitions.filter(({ population }) => population === null)
-      .map(({ component }) => component.id),
-  );
-  return components(model).flatMap((component): Edit[] => {
+  const { populations, transitions, others } = drawingOf(model);
+  // What stands on the canvas beside them: a transition of no population, and an unknown type.
+  const loose = [
+    ...transitions.filter(({ population }) => population === null).map((one) => one.component),
+    ...others,
+  ];
+  const all = [...populations.map((one) => one.component), ...loose];
+  return all.flatMap((component): Edit[] => {
     if (component.type !== "population") {
       const at = to.get(component.id);
-      if (at === undefined || !loose.has(component.id)) return [];
+      if (at === undefined) return [];
       return [
         { edit: "set_ui", id: component.id, ui: { ...(component.ui ?? {}), x: at.x, y: at.y } },
       ];

@@ -10,7 +10,8 @@
   text-align: center;
 }
 
-.sf-stock {
+.sf-stock,
+.sf-other {
   width: 10rem;
   height: 4.5rem;
   padding: 0 var(--space-2);
@@ -78,7 +79,12 @@
   background: var(--color-surface-alt);
 }
 
+.sf-other {
+  border-style: dashed;
+}
+
 .sf-stock:hover,
+.sf-other:hover,
 .sf-auxiliary:hover {
   border-width: 2px;
 }
@@ -182,6 +188,14 @@
   fill: none;
   stroke: var(--color-edge);
   stroke-width: 1.2;
+}
+
+/* What a click on a link hits: wider than the line. */
+.sf-link-target {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 12;
+  cursor: pointer;
 }
 
 .sf-link-starts {

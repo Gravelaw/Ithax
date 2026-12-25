@@ -5,7 +5,7 @@ import type { Component, Issue } from "../../../api/types";
 import { Dialog } from "../../../components/Dialog";
 import { lock, useBusy } from "../../busy";
 import type { Between, GraphNotation, OwnFieldProps, Parts } from "../../graph/types";
-import { components, pointer, readNumber, shown } from "../../model";
+import { components, farEnd, pointer, readNumber, shown } from "../../model";
 import { own } from "../../own";
 import { PlaceFields } from "../../PlaceFields";
 import { CommitInput, FieldIssues } from "../../SettingFields";
@@ -163,7 +163,8 @@ export function StateField({ ctx, setting }: OwnFieldProps) {
   const id = useId();
   const busy = useBusy();
   const { component, issues, readOnly, actions } = ctx;
-  const names = statesFor(ctx).map(({ name }) => name);
+  const far = farEnd(component, setting.name);
+  const names = statesFor(ctx).flatMap(({ name }) => (name === far ? [] : [name]));
   const held = own(component.params, setting.name);
   const value = shown(held);
   const path = pointer([setting.name]);
@@ -319,13 +320,16 @@ export function TransitionDialog({
   const others = populations
     .filter(({ component }) => component.id === population)
     .flatMap(({ states }) => states.filter(({ id }) => id !== chosen.from));
-  const isReady = chosen.from !== "" && chosen.to !== "";
+  // One that another client has removed since is no longer chosen.
+  const isFrom = populations.some(({ states }) => states.some(({ id }) => id === chosen.from));
+  const to = isFrom && others.some(({ id }) => id === chosen.to) ? chosen.to : "";
+  const isReady = to !== "";
   return (
     <Dialog labelledBy="transition-title" onEscape={onCancel}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (isReady) onAdd({ from: { item: chosen.from }, to: { item: chosen.to } });
+          if (isReady) onAdd({ from: { item: chosen.from }, to: { item: to } });
         }}
       >
         <h2 className="subheading" id="transition-title">
@@ -341,7 +345,7 @@ export function TransitionDialog({
             </label>
             <select
               id={`${field}-from`}
-              value={chosen.from}
+              value={isFrom ? chosen.from : ""}
               onChange={(event) => setChosen({ from: event.target.value, to: "" })}
             >
               <option value="">Choose a state</option>
@@ -367,7 +371,7 @@ export function TransitionDialog({
           </label>
           <select
             id={`${field}-to`}
-            value={chosen.to}
+            value={to}
             onChange={(event) => setChosen({ ...chosen, to: event.target.value })}
           >
             <option value="">Choose a state</option>
