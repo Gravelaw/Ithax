@@ -14,6 +14,7 @@ import { drawn, fitted, node, settled } from "../test/canvas";
 import { coffeeShop, emptyModel, ModelService, PID } from "../test/fakeModel";
 import { FakeService, SETTINGS } from "../test/fakes";
 import { CanvasScreen, runBlocked, WAIT } from "./CanvasScreen";
+import { NO_ROWS } from "./rows";
 import type { SessionState } from "./session";
 import { EMPTY_MODEL } from "./Toolbar";
 
@@ -1343,6 +1344,7 @@ describe("why Run waits", () => {
     types: null,
     loadProblem: null,
     model: emptyModel(),
+    rowKeys: NO_ROWS,
     revision: 1,
     issues: [],
     checking: false,

@@ -1276,6 +1276,7 @@ function ProcessCanvas({
     <SidePanel
       client={client}
       model={model}
+      keys={state.rowKeys.components}
       selection={selection}
       types={types}
       issues={state.issues}

@@ -61,3 +61,26 @@ test("limits and solver limits typed without a pause keep every value and its pl
   ]);
   expect(model.solver).toEqual({ time_limit: "10 min", mip_gap: 0.01 });
 });
+
+test("a value still typed when its row is removed is told once, with the reason", async ({
+  page,
+  service,
+}) => {
+  await openPlan(page, service, PLAN);
+  const held: Route[] = [];
+  await page.route("**/model/edits", (route) => {
+    held.push(route);
+  });
+  await page.getByRole("button", { name: "Remove limit limit_1" }).click();
+  await expect.poll(() => held.length).toBe(1);
+  await page.getByRole("textbox", { name: "Limit of limit_1" }).focus();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.type("77");
+  await held[0]?.continue();
+  await expect(page.getByText(/^Not saved/)).toHaveText([
+    'Not saved: Limit of limit_1, "77". It was removed.',
+  ]);
+  await expect(page.getByRole("textbox", { name: "Limit of limit_2" })).toHaveValue("0");
+  await expect(page.locator(".save-state")).toHaveText("Saved");
+  expect(held).toHaveLength(1);
+});

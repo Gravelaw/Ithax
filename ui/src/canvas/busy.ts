@@ -15,9 +15,16 @@ export const RevisionContext = createContext(0);
  * shown, and what tells that a value typed was not saved. */
 export interface Keeping {
   outside: number;
+  /** The same count now, which a field no longer drawn has not been shown. */
+  now(): number;
+  /** Tells a value typed for the model before another client's change. */
   lose(field: string, typed: string): void;
 }
-export const KeepingContext = createContext<Keeping>({ outside: 0, lose: () => undefined });
+export const KeepingContext = createContext<Keeping>({
+  outside: 0,
+  now: () => 0,
+  lose: () => undefined,
+});
 
 export function useBusy(): boolean {
   return useContext(BusyContext);

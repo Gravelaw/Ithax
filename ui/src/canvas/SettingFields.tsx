@@ -133,7 +133,7 @@ export function CommitInput({
 }) {
   const busy = useBusy();
   const revision = useRevision();
-  const { outside, lose } = useContext(KeepingContext);
+  const { outside, now, lose } = useContext(KeepingContext);
   const [text, setText] = useState(value);
   // A draft never outlives a change of the model shown: whenever the model changes (an
   // answer, a reload, another client's revision) the box shows the saved value again
@@ -185,6 +185,18 @@ export function CommitInput({
       setText(value);
     }
   };
+  // A box taken off the screen while it is typed in (its row was removed, or its page turned)
+  // is not left, so no `onBlur` comes: the change is given then, for the session to save it or to
+  // tell why it cannot; not after another client's change, for it was typed for the model before.
+  const taken = useRef(() => {});
+  useEffect(() => {
+    taken.current = () => {
+      if (keeps === undefined || !focused.current || text === (sent.current ?? value)) return;
+      if (now() === outside) onCommit(text);
+      else lose(keeps, text);
+    };
+  });
+  useEffect(() => () => taken.current(), []);
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Enter") {
       event.preventDefault();

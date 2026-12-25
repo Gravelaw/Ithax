@@ -33,7 +33,6 @@ import type { EditPlan } from "./plans";
 import { BlockReview, ReviewList } from "./ReviewParts";
 import type { Change } from "./review";
 import { CommitInput, type FieldActions, type FieldContext, SettingField } from "./SettingFields";
-import { useRowKeys } from "./waiting";
 
 export interface PanelActions extends FieldActions, ParameterActions {
   /** Sends one batch and gives the service's answer. */
@@ -389,6 +388,7 @@ function BlocksTable({
 export function SidePanel({
   client,
   model,
+  keys,
   selection,
   types,
   issues,
@@ -400,6 +400,8 @@ export function SidePanel({
 }: {
   client: ApiClient;
   model: Model;
+  /** The key of each block, its own through a rename, so the focus stays in its panel. */
+  keys: readonly string[];
   selection: Selection;
   types: Record<string, ComponentType>;
   issues: Issue[];
@@ -412,8 +414,6 @@ export function SidePanel({
   parameter?: AskedParameter | null;
 }) {
   const busy = useBusy();
-  // A block's panel stays the block's own when it is renamed, so the focus stays in it.
-  const keys = useRowKeys(components(model));
   const count = selection.blocks.length + selection.connections.length;
   let body: React.ReactNode;
   if (count === 0) {
