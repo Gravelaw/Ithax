@@ -7,7 +7,7 @@ import math
 from typing import Any
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from scipy.stats import norm
 
@@ -111,6 +111,63 @@ def test_the_reorder_point_and_quantity_solve_the_books_equations(
     assert quantity == pytest.approx(
         math.sqrt(2 * 1000 * (fixed + shortage * missing) / holding), rel=1e-3
     )
+
+
+def solved(inputs: dict[str, float]) -> tuple[float, float] | None:
+    """Q and the cost by the book's iteration, with the quantile of the small share itself;
+    ``None`` when every cycle may end short or it does not settle."""
+    holding, short, fixed, mean, sd, lead = inputs.values()
+    spread, quantity = sd * math.sqrt(lead), math.sqrt(2 * fixed * mean / holding)
+    for _ in range(3000):
+        share = quantity * holding / (short * mean)
+        if share >= 1:
+            return None
+        z = norm.isf(share)
+        missing = spread * (norm.pdf(z) - z * norm.sf(z))
+        last, quantity = quantity, math.sqrt(2 * mean * (fixed + short * missing) / holding)
+        if abs(quantity - last) <= 1e-12 * quantity:
+            cost = holding * (z * spread + quantity / 2)
+            return quantity, cost + mean * (fixed + short * missing) / quantity
+    return None
+
+
+def powers(least: float, most: float) -> st.SearchStrategy[float]:
+    return st.floats(math.log10(least), math.log10(most)).map(lambda power: float(10**power))
+
+
+COSTS = powers(1e-8, 1e11)
+
+
+@settings(max_examples=examples(300), deadline=None)
+@example([1.31, 1.34e8, 1.9e-8, 1.35e8, 1.8e-9, 2.5])
+@example([1e-4, 1e12, 8, 1e6, 150, 1 / 12])
+@example([8269.06, 72420.4, 1.59e-7, 14871714.9, 9.8539, 3.4909])
+@given(st.tuples(*[COSTS] * 5, powers(1e-8, 1e5)).map(list))
+def test_a_reorder_point_is_right_or_not_given_whatever_the_inputs(numbers: list[float]) -> None:
+    """Found in review: digits lost for a rare shortage gave a wrong answer, or none in 20 s."""
+    names = ["holding_cost", "shortage_cost", "fixed_cost", "demand_mean", "demand_sd", "lead_time"]
+    inputs = dict(zip(names, numbers, strict=True))
+    done, right = CALCULATORS["reorder_point"].calculate_here(inputs), solved(inputs)
+    if done.answer is None:
+        assert [issue.code for issue in done.issues] == ["E413"]
+    elif right is not None:
+        values = {item.name: item.value for item in done.answer.values}
+        assert values["quantity"] == pytest.approx(right[0], rel=1e-3)
+        assert values["cost"] == pytest.approx(right[1], rel=1e-3)
+
+
+def test_a_large_steady_demand_has_a_reorder_point() -> None:
+    inputs = {"holding_cost": 8269.06, "shortage_cost": 72420.4, "fixed_cost": 1.59e-7}
+    inputs |= {"demand_mean": 14871714.9, "demand_sd": 9.8539, "lead_time": 3.4909}
+    values, _ = answered("reorder_point", inputs)
+    assert values["quantity"] == pytest.approx(6.494, abs=1e-3)
+
+
+def test_a_tiny_deviation_still_has_its_stock() -> None:
+    stage = {"id": "s", "processing_time": 1, "holding_cost": 1, "demand_sd": 1e-170}
+    inputs = {"stages": [{**stage, "supply_time": 0, "service_time": 0}], "safety_factor": 1}
+    values, _ = answered("service_times", inputs)
+    assert values["cost"] == pytest.approx(1e-170)
 
 
 def test_a_newsvendor_never_says_to_order_less_than_nothing() -> None:
