@@ -381,7 +381,7 @@ def test_a_column_that_no_longer_reads_as_numbers_is_e162(
     is refused rather than copying something else."""
     data = imported(tmp_path, "times.csv", minutes_column(), {"minutes": "min"})
 
-    def read_table_now(raw: bytes, form: str, **options: str | None) -> Any:
+    def read_table_now(raw: bytes, form: str, **options: Any) -> Any:
         if reading == "unreadable":
             raise UnreadableData("unreadable", "hint")
         return read_table(b"minutes\nx\n", form, **options)
