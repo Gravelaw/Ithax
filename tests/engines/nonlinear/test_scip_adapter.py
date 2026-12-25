@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import threading
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -16,11 +17,18 @@ from ithax.engines.nonlinear.adapter import (
     INPUT_FILE,
     LOG_FILE,
     OUTPUT_FILE,
+    STRICT_INPUT_FILE,
     ScipAdapter,
+    _sound,
+    driver_input,
     status_of,
 )
+from ithax.engines.optimize.plan_check import PlanBroken
 from ithax.engines.registry import installed_adapters
 from ithax.model.loading import load_document
+from ithax.model.model import Expression, LinearConstraint, LinearObjective, LinearProgram, Variable
+from ithax.strict_json import encode_json
+from large_limits import job_shop
 from processes import processes_naming
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -232,3 +240,154 @@ def test_a_driver_writing_much_to_stderr_does_not_stall(
         ScipAdapter().run(workdir, lambda _: None, threading.Event(), 1)
     assert (workdir / LOG_FILE).stat().st_size == 200_007
     assert not (workdir / OUTPUT_FILE).exists()
+
+
+# --- the plan check (#787) --------------------------------------------------------------------
+
+
+def test_a_plan_that_breaks_a_limit_is_solved_for_again(tmp_path: Path) -> None:
+    """The job shop FT06 with a limit of 1e7: SCIP's tolerance, relative to a row's
+    right-hand side, lets it say 47 is optimal. The optimum is 55."""
+    (tmp_path / INPUT_FILE).write_bytes(encode_json(driver_input(job_shop(1e7))))
+    adapter = ScipAdapter()
+    adapter.run(tmp_path, lambda _: None, threading.Event(), 1)
+    solution = adapter.collect(tmp_path).solution
+    assert solution is not None
+    assert (solution["status"], solution["objective"]) == ("optimal", pytest.approx(55, abs=1e-4))
+    assert json.loads((tmp_path / STRICT_INPUT_FILE).read_text())["limits"]["feasibility"] == 1e-9
+
+
+def answers(monkeypatch: pytest.MonkeyPatch, *found: dict[str, Any] | None) -> None:
+    left = iter(found)
+    monkeypatch.setattr(ScipAdapter, "_solved", lambda *_: next(left))
+
+
+def answer(value: float | None, status: str = "optimal") -> dict[str, Any]:
+    found = {"status": status, "solutions": 1, "objective": 0.0, "gap": 0.0}
+    return {**found, "values": {"x": value}, "activities": {"row": value}}
+
+
+def one_row(expression: Any, op: str, rhs: float, kind: str = "continuous") -> dict[str, Any]:
+    return {
+        "variables": [{"name": "x", "type": kind, "lower": 0.0, "upper": 100.0}],
+        "objective": {"sense": "minimize", "expression": 0.0},
+        "constraints": [{"name": "row", "expression": expression, "op": op, "rhs": rhs}],
+        "types": {"x": kind},
+    }
+
+
+X = {"variable": "x"}
+AT_LEAST_4 = one_row({"sum": [{"product": [2.0, X]}]}, ">=", 4.0)
+
+
+def test_a_second_broken_plan_fails_the_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / INPUT_FILE).write_bytes(encode_json(AT_LEAST_4))
+    answers(monkeypatch, answer(1.0), answer(1.0))
+    with pytest.raises(PlanBroken, match="E524: SCIP found no plan"):
+        ScipAdapter().run(tmp_path, lambda _: None, threading.Event(), 1)
+    assert not (tmp_path / OUTPUT_FILE).exists()
+
+
+def test_a_strict_solve_that_scip_ends_in_an_error_gives_no_plan(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / INPUT_FILE).write_bytes(encode_json(AT_LEAST_4))
+
+    def solved(_self: ScipAdapter, _workdir: Path, given: Path, _cancel: Any) -> dict[str, Any]:
+        if given == INPUT_FILE:
+            return answer(1.0)
+        raise RuntimeError("SCIP: error in LP solver!")
+
+    monkeypatch.setattr(ScipAdapter, "_solved", solved)
+    with pytest.raises(PlanBroken):
+        ScipAdapter().run(tmp_path, lambda _: None, threading.Event(), 1)
+
+
+@pytest.mark.parametrize("sense", ["minimize", "maximize"])
+def test_costs_in_tiny_numbers_give_the_best_plan(tmp_path: Path, sense: str) -> None:
+    """Second review of PR #866: with the row scaled and the costs as written, SCIP called a
+    plan 2% worse than the best one optimal."""
+    row = LinearConstraint("need", {"a": 1e-8, "b": 1e-8}, "==", 1000)
+    goal = LinearObjective(sense, {"a": 4e-8, "b": 3e-8})  # type: ignore[arg-type]
+    variables = tuple(Variable(name, "continuous", 0, None) for name in "ab")
+    given = driver_input(LinearProgram(variables, goal, (row,)))
+    assert given["objective"]["scale"] == 2.0**25
+    (tmp_path / INPUT_FILE).write_bytes(encode_json(given))
+    adapter = ScipAdapter()
+    adapter.run(tmp_path, lambda _: None, threading.Event(), 1)
+    solution = adapter.collect(tmp_path).solution
+    assert solution is not None
+    best = 3000 if sense == "minimize" else 4000
+    assert (solution["status"], solution["objective"]) == ("optimal", pytest.approx(best))
+
+
+@pytest.mark.parametrize("status", ["infeasible", "timelimit"])
+def test_a_strict_solve_with_no_plan_after_a_broken_one_proves_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, status: str
+) -> None:
+    (tmp_path / INPUT_FILE).write_bytes(encode_json(AT_LEAST_4))
+    answers(monkeypatch, answer(1.0), {**answer(None, status), "solutions": 0})
+    with pytest.raises(PlanBroken):
+        ScipAdapter().run(tmp_path, lambda _: None, threading.Event(), 1)
+
+
+@pytest.mark.parametrize("written", ["linear", "expression"])
+@pytest.mark.parametrize("unit", [1.0, 1e-8, 1e-10])
+def test_a_linear_row_in_tiny_numbers_is_met(tmp_path: Path, unit: float, written: str) -> None:
+    row = LinearConstraint("row", {"x": unit}, ">=", 100 * unit)
+    if written == "expression":
+        parts = (Expression("number", number=unit), Expression("variable", name="x"))
+        row = replace(row, linear={}, expression=Expression("product", parts))
+    x = Variable("x", "continuous", 0, None)
+    program = LinearProgram((x,), LinearObjective("minimize", {"x": 1}), (row,))
+    (tmp_path / INPUT_FILE).write_bytes(encode_json(driver_input(program)))
+    adapter = ScipAdapter()
+    adapter.run(tmp_path, lambda _: None, threading.Event(), 1)
+    solution = adapter.collect(tmp_path).solution
+    assert solution is not None
+    assert (solution["status"], solution["objective"]) == ("optimal", pytest.approx(100))
+    assert solution["constraints"]["row"]["slack"] == pytest.approx(0, abs=1e-5 * unit)
+
+
+def test_a_cancel_during_the_second_solve_writes_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / INPUT_FILE).write_bytes(encode_json(AT_LEAST_4))
+    answers(monkeypatch, answer(1.0), None)
+    ScipAdapter().run(tmp_path, lambda _: None, threading.Event(), 1)
+    assert not (tmp_path / OUTPUT_FILE).exists()
+
+
+@pytest.mark.parametrize(
+    ("node", "op", "rhs", "x", "sound"),
+    [
+        ({"product": [2.0, X]}, ">=", 4.0, 2.0, True),
+        ({"product": [X, X]}, ">=", 4.0, 1.9, False),
+        ({"power": [X, 2.0]}, "<=", 4.0, 2.0, True),
+        ({"power": [{"sum": [X, -3.0]}, 0.5]}, "<=", 4.0, 2.0, False),  # no value
+        ({"divide": [1.0, X]}, "<=", 1.0, 0.0, False),  # no value
+        ({"divide": [1.0, X]}, "<=", 1.0, 1.0, True),
+        ({"exp": X}, "<=", 1.0, 0.0, True),
+        ({"log": X}, "<=", 1.0, 0.0, False),  # no value
+        (7.0, "<=", 8.0, 0.0, True),
+        (X, "<=", 200.0, 101.0, False),  # past its upper bound
+    ],
+)
+def test_a_row_is_read_again_at_the_values_reported(
+    node: Any, op: str, rhs: float, x: float, sound: bool
+) -> None:
+    assert _sound(one_row({"sum": [node]}, op, rhs), answer(x)) is sound
+
+
+def test_what_the_check_leaves_alone() -> None:
+    """An infinite value, and a row that is one constant, which the driver judges."""
+    assert _sound(AT_LEAST_4, answer(None))
+    assert _sound(one_row(0.0, ">=", 4.0), answer(0.0))
+
+
+def test_a_rounded_value_is_judged_as_reported() -> None:
+    row = {"sum": [{"product": [1e8, X]}]}
+    assert not _sound(one_row(row, ">=", 29.0, "integer"), answer(2.9e-7))
+    assert _sound(one_row(row, ">=", 29.0), answer(2.9e-7))

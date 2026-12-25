@@ -6,7 +6,8 @@ The input is a JSON object (written by Ithax's ``scip`` adapter):
   ``integer``, ``binary``; a bound of ``null`` is none on that side.
 - ``objective``: ``{"sense": "minimize" | "maximize", "expression": E}``.
 - ``constraints``: ``[{"name", "expression": E, "op": "<=" | ">=" | "==", "rhs"}]``.
-- ``limits``: ``{"time_limit": seconds or null, "mip_gap": a fraction or null}``.
+- ``limits``: ``{"time_limit": seconds or null, "mip_gap": a fraction or null,
+  "feasibility": SCIP's feasibility tolerance or null}``.
 
 An expression ``E`` is a number, ``{"variable": name}``, ``{"sum": [E, ...]}``,
 ``{"product": [E, ...]}``, ``{"divide": [E, E]}``, ``{"power": [E, number]}``, or one of
@@ -118,6 +119,8 @@ def build(program: Mapping[str, Any]) -> tuple[Model, dict[str, Any], dict[str, 
         model.setParam("limits/time", float(limits["time_limit"]))
     if limits.get("mip_gap") is not None:
         model.setParam("limits/gap", float(limits["mip_gap"]))
+    if limits.get("feasibility") is not None:
+        model.setParam("numerics/feastol", float(limits["feasibility"]))
     return model, variables, bodies
 
 
