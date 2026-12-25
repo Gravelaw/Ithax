@@ -27,6 +27,9 @@ Python package (owner decision F7, 2026-11-13).
   chance, not the step (#806).
 - The largest, smallest and mean values of system dynamics and agent models now count every step.
   A peak between two recorded points was missed (#808).
+- An undo no longer erases a change that another program made to a project's model file, such as an
+  editor or a `git pull`. The change is taken in as a new revision, and the canvas shows it for
+  review (#811).
 - **Wrong results in earlier versions: a server with two or more units and a failure.** An item
   on the failed unit kept a good unit idle too, so waits were too long and throughput too low
   (a model of three busy units passed 0.65 items per min where 0.8 is right). Run such models

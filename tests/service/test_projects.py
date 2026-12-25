@@ -2,6 +2,7 @@
 "Endpoints" and "Project folder"; AKS-110 acceptance: the default models validate with no
 errors, ``domain`` on creation)."""
 
+import hashlib
 import json
 import os
 import re
@@ -82,9 +83,13 @@ def test_a_new_project_holds_the_spec_3_folder(client: TestClient) -> None:
         "project.json",
         "runs",
     ]
+    model_file = (folder / "model.json").read_bytes()
     assert json.loads((folder / PROJECT_FILE).read_text(encoding="utf-8")) == {
-        key: project[key] for key in ("id", "name", "created", "layout_version", "model_revision")
+        **{key: project[key] for key in ("id", "name", "created")},
+        **{key: project[key] for key in ("layout_version", "model_revision")},
+        "model_sha256": hashlib.sha256(model_file).hexdigest(),
     }
+    assert "model_sha256" not in project  # the service's own
     assert json.loads(registry_file(client).read_text(encoding="utf-8")) == {
         project["id"]: str(folder)
     }

@@ -11,6 +11,7 @@ with the last rename, of ``project.json``.
 """
 
 import dataclasses
+import hashlib
 import json
 import os
 import subprocess
@@ -521,6 +522,7 @@ replace_in_order([
 def half_save(where: Path, tmp_path: Path, model: Json, stop: int) -> None:
     record = json.loads((where / PROJECT_FILE).read_text(encoding="utf-8"))
     record["model_revision"] += 1
+    record["model_sha256"] = hashlib.sha256(json.dumps(model).encode()).hexdigest()
     (tmp_path / "new-model.json").write_text(json.dumps(model), encoding="utf-8")
     (tmp_path / "new-record.json").write_text(json.dumps(record), encoding="utf-8")
     ended = subprocess.run(

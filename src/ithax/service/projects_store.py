@@ -22,8 +22,10 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import hashlib
 import logging
 import os
+import re
 import threading
 import uuid
 from collections.abc import Callable, Mapping
@@ -54,6 +56,7 @@ __all__ = [
     "default_model",
     "encode_json",
     "read_project",
+    "sha256",
     "utc_now",
     "write_json",
 ]
@@ -76,6 +79,7 @@ NOTE_FIELDS = ("opened", "template", "lesson_step")
 LAYOUT_VERSION = 1
 
 _FIELDS = ("id", "name", "created", "layout_version", "model_revision")
+_DIGEST = re.compile("[0-9a-f]{64}")
 
 
 def utc_now() -> str:
@@ -155,6 +159,13 @@ class ProjectRecord:
     created: str
     layout_version: int
     model_revision: int
+    #: The SHA-256 of the ``model.json`` that ``model_revision`` numbers (#811); ``None`` in a
+    #: project not saved since the field was added.
+    model_sha256: str | None = None
+
+    def listed(self) -> dict[str, Any]:
+        """The fields the API shows; the digest is the service's own."""
+        return {key: getattr(self, key) for key in _FIELDS}
 
 
 def _is_uuid4(text: str) -> bool:
@@ -168,7 +179,8 @@ def _is_uuid4(text: str) -> bool:
 def read_project(folder: Path) -> ProjectRecord | None:
     """The ``project.json`` of ``folder``, or ``None`` when it is missing, unreadable or
     does not hold the five fields with the right kinds (``id`` a UUID4 string,
-    ``layout_version`` from 1 and ``model_revision`` from 0, each at most ``MAX_WHOLE``); a file the
+    ``layout_version`` from 1 and ``model_revision`` from 0, each at most ``MAX_WHOLE``); a
+    ``model_sha256`` that is not a digest is read as absent. A file the
     service could not write back (``ithax.strict_json.read_json``) cannot be read."""
     try:
         loaded = read_json_file(folder / PROJECT_FILE)
@@ -185,7 +197,16 @@ def read_project(folder: Path) -> ProjectRecord | None:
     )
     if not (texts and whole and _is_uuid4(loaded["id"])):
         return None
-    return ProjectRecord(**{key: loaded[key] for key in _FIELDS})
+    digest = loaded.get("model_sha256")
+    known = isinstance(digest, str) and _DIGEST.fullmatch(digest) is not None
+    return ProjectRecord(
+        **{key: loaded[key] for key in _FIELDS}, model_sha256=digest if known else None
+    )
+
+
+def sha256(data: bytes) -> str:
+    """The digest ``project.json`` keeps of a ``model.json`` holding ``data``."""
+    return hashlib.sha256(data).hexdigest()
 
 
 def write_json(path: Path, value: object) -> None:
@@ -329,7 +350,13 @@ class ProjectRegistry:
             }
         # Revision 0 is the model as the project was made: not yet edited (review of #520).
         edited = edited_at(folder) if record.model_revision > 0 else None
-        return {**asdict(record), "path": str(folder), "available": True, **noted, "edited": edited}
+        return {
+            **record.listed(),
+            "path": str(folder),
+            "available": True,
+            **noted,
+            "edited": edited,
+        }
 
     def entries(self) -> list[dict[str, Any]]:
         """Every registered project, in the order registered."""
@@ -408,7 +435,7 @@ class ProjectRegistry:
         too_large = too_large_to_write(data)
         if too_large is not None:
             raise ServiceError(400, too_large.code, too_large.message, [too_large])
-        record = ProjectRecord(pid, name, utc_now(), LAYOUT_VERSION, 0)
+        record = ProjectRecord(pid, name, utc_now(), LAYOUT_VERSION, 0, sha256(data))
         try:
             folder.mkdir(parents=True, exist_ok=True)
             (folder / "data").mkdir()
