@@ -1,0 +1,137 @@
+{
+  "format_version": "0.20",
+  "meta": {
+    "name": "Absenteeism benchmark",
+    "description": "Spec 2 benchmark absenteeism (#782; spec 5 'People in models' (a)): two lines that share nothing, each with all its work waiting from the start, so every pool unit that is there is busy. Staff a are 5, each absent for a shift of 8 h with probability 0.1. Staff b are on a schedule of two shifts a day, of 4 and of 2, each absent with probability 0.25."
+  },
+  "domain": "process",
+  "components": [
+    {
+      "id": "work_a",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "constant",
+          "value": "0 s"
+        },
+        "max_items": 1000
+      }
+    },
+    {
+      "id": "desk_a",
+      "type": "server",
+      "params": {
+        "capacity": 5,
+        "service": {
+          "dist": "constant",
+          "value": "1 h"
+        },
+        "pool": "staff_a"
+      }
+    },
+    {
+      "id": "staff_a",
+      "type": "resource_pool",
+      "params": {
+        "capacity": 5,
+        "absenteeism": {
+          "probability": 0.1,
+          "shift": "8 h"
+        }
+      }
+    },
+    {
+      "id": "exit_a",
+      "type": "sink",
+      "params": {}
+    },
+    {
+      "id": "work_b",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "constant",
+          "value": "0 s"
+        },
+        "max_items": 450
+      }
+    },
+    {
+      "id": "desk_b",
+      "type": "server",
+      "params": {
+        "capacity": 4,
+        "service": {
+          "dist": "constant",
+          "value": "1 h"
+        },
+        "pool": "staff_b"
+      }
+    },
+    {
+      "id": "staff_b",
+      "type": "resource_pool",
+      "params": {
+        "capacity": 4,
+        "absenteeism": {
+          "probability": 0.25
+        }
+      }
+    },
+    {
+      "id": "exit_b",
+      "type": "sink",
+      "params": {}
+    },
+    {
+      "id": "rota",
+      "type": "schedule",
+      "params": {
+        "target": "staff_b",
+        "shifts": [
+          {
+            "start": "0 h",
+            "end": "8 h",
+            "capacity": 4
+          },
+          {
+            "start": "8 h",
+            "end": "16 h",
+            "capacity": 2
+          }
+        ]
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": "work_a.out",
+      "to": "desk_a.in"
+    },
+    {
+      "from": "desk_a.out",
+      "to": "exit_a.in"
+    },
+    {
+      "from": "work_b.out",
+      "to": "desk_b.in"
+    },
+    {
+      "from": "desk_b.out",
+      "to": "exit_b.in"
+    }
+  ],
+  "experiments": [
+    {
+      "id": "benchmark",
+      "length": "200 h",
+      "warmup": "10 h",
+      "replications": 100,
+      "seed": 1046
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}
