@@ -58,6 +58,19 @@ def test_weighted_sum_finds_the_three_corners(tmp_path: Path) -> None:
     assert pairs(found) == [(3, 0), (1.5, 0.5), (0, 2)]
 
 
+def test_a_goal_that_cancels_is_0_beside_its_own_terms(tmp_path: Path) -> None:
+    """#693: 0.1 a + 0.2 a - 0.3 a is 5.8e-11 in floats at a = 1,234,567, and 0 in the front."""
+    document = two_goals()
+    document["variables"] = [
+        {"id": name, "type": "continuous", "lower": 1234567, "upper": 1234567} for name in "xyz"
+    ]
+    document["constraints"] = []
+    linear = {"x": 0.1, "y": 0.2, "z": -0.3}
+    document["trade_off"]["objectives"][0]["linear"] = linear
+    assert sum(cost * 1234567.0 for cost in linear.values()) != 0
+    assert {point["y_goal"] for point in front(document, tmp_path)["front"]} == {0}
+
+
 def test_a_maximized_goal_keeps_its_sense(tmp_path: Path) -> None:
     # Maximizing -y is minimizing y: the same front, with the goal's values negated.
     document = two_goals(objectives=[{"id": "y_goal", "sense": "maximize", "linear": {"y": -1}}])

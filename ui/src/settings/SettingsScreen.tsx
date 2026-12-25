@@ -39,6 +39,7 @@ import "../results/results.css";
 import { BYTES, IDLE_MINUTES, LIMIT_SECONDS, UnitField } from "./UnitField";
 
 /** Said when a change is tried while a write awaits its answer: it is not sent. */
+export const LAYOUT_RESET = "Every pane is back to its standard size.";
 export const SETTINGS_WAIT = "Not saved: a change was being saved. Make the change again.";
 export const AT_NEXT_START =
   "Takes effect at the next start of the engine service. An empty field restores the default.";
@@ -121,7 +122,7 @@ export function SettingsScreen({ client }: { client: ApiClient }) {
   }, [client, refresh]);
 
   /** Sends one change, unless one awaits its answer; says so when it is not sent. */
-  const write = (change: SettingsChange) => {
+  const write = (change: SettingsChange, done: string | null = null) => {
     if (pending.busy) {
       setNotice(SETTINGS_WAIT);
       setAnswers((count) => count + 1);
@@ -133,6 +134,7 @@ export function SettingsScreen({ client }: { client: ApiClient }) {
       (result) => {
         setAnswer(result.kind === "ok" ? null : result);
         setAnswers((count) => count + 1);
+        if (result.kind === "ok" && done !== null) setNotice(done);
       },
     );
   };
@@ -404,6 +406,19 @@ export function SettingsScreen({ client }: { client: ApiClient }) {
           loading={loading}
           onCommit={(value) => preference("undo_steps", value)}
         />
+        <div>
+          <button
+            type="button"
+            className="secondary"
+            aria-disabled={busy || undefined}
+            onClick={() => write({ panes: null }, LAYOUT_RESET)}
+          >
+            Reset layout
+          </button>
+          <p className="chart-caption">
+            Every pane goes back to its standard size, and collapsed ones open.
+          </p>
+        </div>
         <div>
           <button
             type="button"

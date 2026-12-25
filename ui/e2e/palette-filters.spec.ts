@@ -38,7 +38,7 @@ test("the palette filters by text and by kind, and sorts", async ({ page, servic
   // Most used in this model: two servers put Server first.
   await drop(page, "server", 300, 200, "server_1");
   await drop(page, "server", 500, 200, "server_2");
-  await page.getByLabel("Order").selectOption({ label: "Most used in this model" });
+  await page.getByLabel("Order").selectOption({ label: "Most used" });
   await expect(items(page).first()).toHaveText("Server");
   await expect(items(page).nth(1)).toHaveText("Assemble");
 });

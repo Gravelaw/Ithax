@@ -10,6 +10,7 @@ import {
   barGroups,
   barsOption,
   decisionsOption,
+  drawnDecisions,
   frontOption,
   overTimeOption,
   trialPoints,
@@ -46,6 +47,11 @@ function manyTrials(): Draw {
   return trialsOption(many, trialPoints(many));
 }
 
+function plan(): Draw {
+  const solution = solutionOf(planSummary());
+  return decisionsOption(solution, drawnDecisions(solution));
+}
+
 const CHARTS: [string, Draw][] = [
   ["trials", manyTrials()],
   [
@@ -59,7 +65,7 @@ const CHARTS: [string, Draw][] = [
     ),
   ],
   ["average with its range", barsOption(given(barGroups(scenariosOf(optionsSummary()))[0]))],
-  ["decisions", decisionsOption(solutionOf(planSummary()))],
+  ["decisions", plan()],
   ["trade-off front", frontOption(given(tradeOffOf(frontSummary())))],
   [
     "over time",

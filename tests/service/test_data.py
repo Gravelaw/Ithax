@@ -128,8 +128,14 @@ def test_an_uploaded_csv_gives_columns_types_units_and_a_preview(client: TestCli
     assert body["imported"].endswith("Z")
     assert body["rows"] == 5
     assert body["columns"] == [
-        {"name": "time", "type": "text", "unit": None, "largest": None},
-        {"name": "gap_min", "type": "number", "unit": "min", "largest": 3.8},
+        {"name": "time", "type": "text", "unit": None, "largest": None, "evenly_rising": None},
+        {
+            "name": "gap_min",
+            "type": "number",
+            "unit": "min",
+            "largest": 3.8,
+            "evenly_rising": False,
+        },
     ]
     assert body["preview"][:2] == [["08:00:12", 1.8], ["08:02:40", 2.5]]
     folder = folder_of(client, pid)
@@ -151,8 +157,8 @@ def test_an_uploaded_excel_file_gives_a_column_index_with_units(client: TestClie
     body = response.json()
     assert body["format"] == "xlsx" and body["sheet"] == "Log"
     assert body["columns"] == [
-        {"name": "machine", "type": "text", "unit": None, "largest": None},
-        {"name": "repair_h", "type": "number", "unit": "h", "largest": 2.0},
+        {"name": "machine", "type": "text", "unit": None, "largest": None, "evenly_rising": None},
+        {"name": "repair_h", "type": "number", "unit": "h", "largest": 2.0, "evenly_rising": False},
     ]
     assert body["preview"] == [["A", 1.5], ["B", 2.0], ["C", 0.5]]
     assert client.get(f"/v1/projects/{pid}/data").json()[0]["columns"][1]["unit"] == "h"
@@ -189,6 +195,7 @@ def test_an_uploaded_parquet_file_is_listed_and_fitted(client: TestClient) -> No
         "type": "number",
         "unit": "min",
         "largest": max(gaps),
+        "evenly_rising": False,
     }
     assert client.get(f"/v1/projects/{pid}/data").json()[0]["format"] == "parquet"
     fit = client.post(f"/v1/projects/{pid}/data/gaps.parquet/fit", json={"column": "gap"})
@@ -1514,7 +1521,13 @@ def test_a_unit_is_changed_without_importing_again(client: TestClient) -> None:
     changed = change_units(client, pid, "times.csv", {"units": {"minutes": "h"}})
     assert changed.status_code == 200, changed.text
     body = changed.json()
-    assert body["columns"][0] == {"name": "minutes", "type": "number", "unit": "h", "largest": 2.0}
+    assert body["columns"][0] == {
+        "name": "minutes",
+        "type": "number",
+        "unit": "h",
+        "largest": 2.0,
+        "evenly_rising": False,
+    }
     # The file, its hash and everything but the unit are as imported.
     assert {key: value for key, value in body.items() if key != "columns"} == {
         key: value for key, value in before.items() if key not in ("columns", *RESPONSE_ONLY)

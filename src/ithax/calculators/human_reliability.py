@@ -122,8 +122,14 @@ def _part(part: str, title: str, description: str) -> Field:
     return Field(part, title, Group(tuple(factors)), description, required=False)
 
 
+#: The least probability the method gives: "a lower bound cut-off of 1.0E-5 for HEPs is
+#: suggested" (the executive summary of NUREG/CR-6883).
+_LEAST = 1e-5
+
+
 def _probability(part: str, factors: Mapping[str, float]) -> tuple[float, bool]:
-    """The probability of failing ``part``, and whether the product was adjusted."""
+    """The probability of failing ``part`` before the cut-off, and whether the product was
+    adjusted."""
     nominal, product = _NOMINAL[part], math.prod(factors.values())
     if math.isinf(product):
         return 1.0, False
@@ -142,10 +148,14 @@ def _spar_h(values: Mapping[str, Any], problems: Problems) -> Answer | None:
     shown, total = [], 0.0
     for part, factors in parts:
         probability, adjusted = _probability(part, factors)
-        total += probability
-        shown.append(Value(part, f"Probability of failing the {part}", probability))
+        kept = max(probability, _LEAST)
+        total += kept
+        shown.append(Value(part, f"Probability of failing the {part}", kept))
         words = "yes" if adjusted else "no"
         shown.append(Value(f"{part}_adjusted", f"{part.capitalize()} adjusted", words, None))
+        words = "yes" if probability < _LEAST else "no"
+        title = f"{part.capitalize()} raised to the least, 0.00001"
+        shown.append(Value(f"{part}_raised", title, words, None))
     shown.append(Value("total", "Probability of failing the task", min(total, 1.0)))
     return Answer(tuple(shown))
 
@@ -155,7 +165,8 @@ SPAR_H = Calculator(
     title="Human error probability (SPAR-H)",
     summary=(
         "The probability that a person fails a task, from a nominal probability and eight "
-        "conditions such as time, stress and procedures. A condition left out is nominal. "
+        "conditions such as time, stress and procedures. A condition left out is nominal, and no "
+        "part is given less than 0.00001. "
         "Dependency between tasks is not included."
     ),
     domain="human_reliability",

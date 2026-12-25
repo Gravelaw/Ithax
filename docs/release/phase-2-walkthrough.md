@@ -340,7 +340,7 @@ M20 #347: a `feasible` status with its gap, and the `solver` settings `time_limi
 
 1. Open the folder `knapsack-gap` (a forty-item knapsack with `mip_gap` 0.05). **Run**, **See the results**.
 
-**Expected.** "Status: feasible. Goal: 1,547." and the headline ends "The solve stopped at its limit with this plan, which is within 0.0646% of the best possible." 1,547 is the optimum by dynamic programming (`tests/engines/optimize/test_feasible.py`), so this plan is optimal; the gap is the bound HiGHS proved, 1/1,547.
+**Expected.** "Status: feasible. Goal: 1,547." and the finding ends "The solve stopped at its limit; the best possible goal may be better than this one by up to 0.0646%." 1,547 is the optimum by dynamic programming (`tests/engines/optimize/test_feasible.py`), so this plan is optimal; the gap is the bound HiGHS proved, 1/1,547.
 
 **What to look at:** whether "feasible" and "within 0.0646% of the best possible" are clear.
 

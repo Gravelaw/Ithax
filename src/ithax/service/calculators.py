@@ -14,11 +14,12 @@ from dataclasses import asdict
 from typing import Any, Literal
 
 from fastapi import APIRouter
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 
 from ithax.calculators import CALCULATORS
 from ithax.model.issues import quoted
 from ithax.service.errors import NOT_FOUND, ServiceError
+from ithax.strict_json import all_unicode
 
 __all__ = ["Calculated", "Inputs", "router"]
 
@@ -27,11 +28,19 @@ router = APIRouter(prefix="/v1/calculators")
 
 class Inputs(BaseModel):
     """The body of ``POST /v1/calculators/{kind}``; the calculator checks ``inputs`` itself,
-    since it can say more than a type error would."""
+    since it can say more than a type error would. Text that is not valid Unicode is E184, as in
+    every request: an issue would repeat it, and no strict reader takes the answer."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
     inputs: Any
+
+    @field_validator("inputs")
+    @classmethod
+    def _writable(cls, value: Any) -> Any:  # noqa: ANN401
+        if not all_unicode(value):
+            raise ValueError("not valid Unicode")
+        return value
 
 
 class CalculatorCitation(BaseModel):
