@@ -118,7 +118,8 @@ def test_rename_changes_the_name_only(client: TestClient) -> None:
     record = json.loads((folder / PROJECT_FILE).read_text(encoding="utf-8"))
     assert record["name"] == "Corner café"
     assert record["model_revision"] == made["model_revision"]
-    assert sorted(record) == ["created", "id", "layout_version", "model_revision", "name"]
+    fields = ["created", "id", "layout_version", "model_revision", "model_sha256", "name"]
+    assert sorted(record) == fields
     [entry] = listed(client)
     assert entry["name"] == "Corner café"
     assert entry["id"] == made["id"]

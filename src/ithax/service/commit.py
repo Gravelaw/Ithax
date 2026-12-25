@@ -43,7 +43,7 @@ import contextlib
 import logging
 import os
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
@@ -52,7 +52,15 @@ from ithax.files import atomic_write, sync_folder, temporary_path, write_synced
 from ithax.service.lock_table import LockTable
 from ithax.strict_json import encode_json, read_json_object_file
 
-__all__ = ["FILE_ERRORS", "RECORD", "CommitFailed", "Planned", "replace_in_order", "replay"]
+__all__ = [
+    "FILE_ERRORS",
+    "RECORD",
+    "CommitFailed",
+    "Overtaken",
+    "Planned",
+    "replace_in_order",
+    "replay",
+]
 
 #: The commit record in the folder of a commit's files, while its renames are under way.
 RECORD = ".ithax-commit.json"
@@ -85,13 +93,25 @@ class CommitFailed(Exception):
         self.pending = pending
 
 
+class Overtaken(CommitFailed):
+    """Nothing was saved: just before the commit point the caller found that another program
+    had changed the files it is about to replace (#811)."""
+
+    def __init__(self) -> None:
+        super().__init__(pending=False)
+
+
 def _held(folder: Path) -> AbstractContextManager[None]:
     """A hold of ``folder``'s lock, the same for every name of it."""
     return _LOCKS.held(str(folder.resolve()))
 
 
-def replace_in_order(files: Sequence[Planned]) -> None:
-    """Saves ``files`` in order as one change; ``CommitFailed`` when it is not in place."""
+def replace_in_order(
+    files: Sequence[Planned], still_ours: Callable[[], bool] = lambda: True
+) -> None:
+    """Saves ``files`` in order as one change; ``CommitFailed`` when it is not in place.
+    ``still_ours`` is asked last, once every new byte is on the disk and before the commit
+    record: when it says no, nothing is saved (``Overtaken``)."""
     folder = _one_folder(files)
     temporaries = [temporary_path(planned.path) for planned in files]
     try:
@@ -100,12 +120,17 @@ def replace_in_order(files: Sequence[Planned]) -> None:
         _log.warning("The folder %s cannot be found.", folder, exc_info=True)
         raise CommitFailed(pending=False) from None
     with hold:
-        if not _recorded(folder, files, temporaries):
+        if not _recorded(folder, files, temporaries, still_ours):
             raise CommitFailed(pending=False)
         _finish(folder, [(t.name, p.path.name) for p, t in zip(files, temporaries, strict=True)])
 
 
-def _recorded(folder: Path, files: Sequence[Planned], temporaries: Sequence[Path]) -> bool:
+def _recorded(
+    folder: Path,
+    files: Sequence[Planned],
+    temporaries: Sequence[Path],
+    still_ours: Callable[[], bool],
+) -> bool:
     """Writes the temporaries and then the record (the commit point); whether it got there.
     When it did not, the temporaries are removed and nothing was saved."""
     renames = [[t.name, p.path.name] for p, t in zip(files, temporaries, strict=True)]
@@ -117,14 +142,21 @@ def _recorded(folder: Path, files: Sequence[Planned], temporaries: Sequence[Path
                 raise IsADirectoryError(planned.path)
         for planned, temporary in zip(files, temporaries, strict=True):
             write_synced(temporary, planned.data)
+        if not still_ours():
+            _removed(temporaries)
+            raise Overtaken
         atomic_write(folder / RECORD, encode_json({"renames": renames}))
     except FILE_ERRORS:
         _log.warning("Writing %s failed.", folder, exc_info=True)
-        for temporary in temporaries:
-            with contextlib.suppress(*FILE_ERRORS):
-                temporary.unlink()
+        _removed(temporaries)
         return False
     return True
+
+
+def _removed(temporaries: Sequence[Path]) -> None:
+    for temporary in temporaries:
+        with contextlib.suppress(*FILE_ERRORS):
+            temporary.unlink()
 
 
 def _one_folder(files: Sequence[Planned]) -> Path:

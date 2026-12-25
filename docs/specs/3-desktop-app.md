@@ -267,6 +267,15 @@ Not built yet (#538, `docs/decisions/2026-12-17-canvas-notations.md`): the read-
   Each use of a project folder first finishes a save recorded there (at start, on open, or at any request).
   One that cannot be finished, or whose record cannot even be looked for, refuses the project with E186 until it can, and a listing shows the project as not available.
   A save that such a use finishes sends its `model` event then, with `client` `null`.
+  A `model.json` that another program changed (an editor, a `git pull`, a sync folder) is a new revision (#811).
+  `project.json` keeps the SHA-256 of the `model.json` that its `model_revision` numbers, `model_sha256`, and each use of the project compares the two; when they differ, the changed file is taken in as the next revision, with a `model` event whose `client` is `null`.
+  So a write that states the revision before the change is 409 with E181, an undo's among them, and the interface shows the change as an outside one, to accept or reject ("Canvas behaviour", External edits).
+  The same holds when both files were replaced together and the revision is no higher than the last one the service saw; a higher one is kept as it is, with the same event.
+  The file is compared again once a save's new bytes are on the disk, just before its commit record, so a change made while the save was worked out is kept and the save is 409.
+  A change that cannot be recorded in `project.json` is shown at the revision before it, and no save is made over it (E186) until it can be.
+  `GET /v1/projects` reads `project.json` alone, so it shows a change only after another use of the project.
+  A changed file that holds no model (it is not JSON, or cannot be stored) is not taken in: every use says what is wrong with it (E186), and a `PUT` that states a `base_revision` is refused with the same E186, while one without replaces the file.
+  A `project.json` written before the digest was added has none: its model is taken as it is at the first use and compared from then on while the service runs; its next save adds the digest.
   A use reads the folder while it still holds the project's writes from the settling, so a save that fails meanwhile is never read half done.
   A save stopped at any step therefore reads as the old model and revision or the new ones, never a mix.
   A data import commits its file and `data/index.json` the same way.
@@ -642,7 +651,7 @@ What the client sends after the token is ignored.
 
 ```text
 <project>/
-  project.json    id, name, created, layout_version, model_revision
+  project.json    id, name, created, layout_version, model_revision, model_sha256
   model.json      the current model
   data/           imported files, unchanged, plus a column index
   runs/           one folder per run, as in spec 1
@@ -653,7 +662,7 @@ What the client sends after the token is ignored.
 The manifests are the source of truth, so a run's state is always read from its `manifest.json`.
 When the service first uses a project's runs (on start for every registered project), it rebuilds the index if it is missing or cannot be read (in the order of `created`, then `run_id`), adds the run folders it lacks and drops those that are gone (AKS-112, owner to confirm).
 
-`project.json` holds `{id, name, created, layout_version, model_revision}`; `id` is a UUID4 string and is `pid`.
+`project.json` holds `{id, name, created, layout_version, model_revision, model_sha256}`; `id` is a UUID4 string and is `pid`; `model_sha256` is 64 lower-case hexadecimal digits, read as absent when it is anything else, and no route returns it ("Revision").
 The model's own `format_version` is inside `model.json`.
 `created` is ISO 8601 UTC ending in `Z`; `layout_version` is 1 for the layout above; `model_revision` is 0 for a new project (AKS-110).
 Every number the service reads from disk and then uses has a declared kind and range (review of PR #36, owner to confirm): `layout_version` is a whole number from 1 and `model_revision` one from 0, each at most 2⁶³ − 1; a `bool`, a float, text or a value out of range makes `project.json` unreadable (E186).
@@ -1181,6 +1190,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25, an outside change of the model file (#811, M23f; `docs/decisions/2026-12-25-an-outside-edit-is-a-revision.md`): "Revision" takes in a `model.json` that another program changed as a new revision, by the digest that "Project folder" adds to `project.json`.
 - 2026-12-25, the Calculators screen (#783, M24; `docs/decisions/2026-12-25-calculators-have-a-screen.md`): "Screens" adds it as item 7, and Settings becomes item 8.
 - 2026-12-25, the step and the time unit by an edit (#807, M23f; `docs/decisions/2026-12-25-a-new-stepped-experiment.md`): "Model edits" gives `set_experiment` and `remove_experiment_field` the field `time_step`, starts a new experiment of a stepped domain from the model's first one, where it was refused without a `length` and a `time_step`, and lets `set_path` reach `/time_unit` in `system_dynamics` now, not from M23a; "Endpoints" gives a type with an expression setting `expression`, how one is written.
 
