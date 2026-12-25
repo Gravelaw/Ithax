@@ -104,6 +104,7 @@ test("Settings reads and writes every key and shows the service's issues", async
     // Spec 3 "Remote host" (#434): the screen does not show the remote host yet, so it
     // stays as the service gives it, null when none is set.
     remote: null,
+    panes: {},
   });
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
 

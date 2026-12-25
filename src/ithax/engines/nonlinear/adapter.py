@@ -127,20 +127,51 @@ def _bound(value: int | float | None) -> float | None:
     return None if value is None else float(value)
 
 
+def _linear_part(part: JsonValue) -> tuple[float, JsonValue] | None:
+    """The coefficient and the variable node of a part that is one times the other."""
+    product = part.get("product") if isinstance(part, dict) else None
+    if not isinstance(product, list) or len(product) != 2:
+        return None
+    factor, other = product
+    if isinstance(factor, float) and isinstance(other, dict) and "variable" in other:
+        return factor, other
+    return None
+
+
+def _scaled(node: JsonValue, rhs: float) -> tuple[JsonValue, float]:
+    """``node`` with its coefficients multiplied by ``row_scale``, and that factor, when it is
+    in tiny numbers and its every part is a number times a variable (#787); else as it is."""
+    parts = node.get("sum") if isinstance(node, dict) else None
+    linear = [_linear_part(part) for part in parts] if isinstance(parts, list) else []
+    known = [part for part in linear if part is not None]
+    scale = row_scale((factor for factor, _ in known), rhs) if len(known) == len(linear) else 1.0
+    if scale == 1.0:
+        return node, scale
+    scaled: list[JsonValue] = [{"product": [factor * scale, other]} for factor, other in known]
+    return {"sum": scaled}, scale
+
+
 def _row(item: LinearConstraint) -> dict[str, JsonValue]:
-    """The driver's row for a constraint. A linear one in tiny numbers is multiplied by
-    ``row_scale``, given as ``scale``, which the driver does not read (#787)."""
-    scale = 1.0
-    if item.expression is None:
-        scale = row_scale(map(float, item.linear.values()), float(item.rhs))
-    linear = {name: float(coefficient) * scale for name, coefficient in item.linear.items()}
+    """The driver's row for a constraint, with its ``scale`` when it is not 1, which the
+    driver does not read."""
+    rhs = float(item.rhs)
+    node, scale = _scaled(_expression(item.linear, item.expression), rhs)
     row: dict[str, JsonValue] = {
         "name": item.id,
-        "expression": _expression(linear if scale != 1.0 else item.linear, item.expression),
+        "expression": node,
         "op": item.op,
-        "rhs": float(item.rhs) * scale,
+        "rhs": rhs * scale,
     }
     return row if scale == 1.0 else {**row, "scale": scale}
+
+
+def _goal(program: LinearProgram) -> dict[str, JsonValue]:
+    """The driver's objective, scaled as a row is: a better plan does not show within SCIP's
+    tolerance on costs in tiny numbers."""
+    goal = program.objective
+    node, scale = _scaled(_expression(goal.linear, goal.expression), 0.0)
+    given: dict[str, JsonValue] = {"sense": goal.sense, "expression": node}
+    return given if scale == 1.0 else {**given, "scale": scale}
 
 
 def driver_input(program: LinearProgram) -> dict[str, Any]:
@@ -155,10 +186,7 @@ def driver_input(program: LinearProgram) -> dict[str, Any]:
             }
             for item in program.variables
         ],
-        "objective": {
-            "sense": program.objective.sense,
-            "expression": _expression(program.objective.linear, program.objective.expression),
-        },
+        "objective": _goal(program),
         "constraints": [_row(item) for item in program.constraints],
         # The model's solver settings, which SCIP takes as limits/time and limits/gap.
         "limits": {
@@ -250,10 +278,8 @@ def _term(node: Node, values: Mapping[str, float], whole: Set[str]) -> Term:
     """One part of a row's sum: a coefficient times a variable as such, any other
     expression as its value times 1."""
     exact = _names(node) <= whole
-    if isinstance(node, Mapping) and len(product := node.get("product", ())) == 2:
-        factor, other = product
-        if isinstance(factor, float) and isinstance(other, Mapping) and "variable" in other:
-            return Term(factor, values[other["variable"]], exact)
+    if isinstance(node, dict) and (part := _linear_part(node)) is not None:
+        return Term(part[0], _evaluated(node["product"][1], values), exact)
     return Term(1.0, _evaluated(node, values), exact)
 
 
@@ -362,7 +388,10 @@ class ScipAdapter:
             strict = {**given, "limits": {**given.get("limits", {}), "feasibility": STRICT}}
             atomic_write(workdir / STRICT_INPUT_FILE, encode_json(strict))
             on_progress(Progress(0.5, "The plan breaks a limit: solving again, strictly"))
-            found = self._solved(workdir, STRICT_INPUT_FILE, cancel)
+            try:
+                found = self._solved(workdir, STRICT_INPUT_FILE, cancel)
+            except RuntimeError as error:  # SCIP can end in an error so strictly
+                raise PlanBroken("SCIP") from error
             if found is None:
                 return
             # The first solve found a plan, so none from the strict one proves nothing.
@@ -426,6 +455,8 @@ class ScipAdapter:
                 "dual": None,
             }
         objective = found["objective"]
+        if objective is not None:
+            objective /= given["objective"].get("scale", 1.0)
         solution: dict[str, Any] = {
             "status": status,
             "objective": None if objective is None else clean(objective),

@@ -11,12 +11,14 @@ says.
 """
 
 import json
+import threading
+from pathlib import Path
 from typing import Any
 
 import pytest
 from findings_support import Run, read_run
 
-from ithax.engines.optimize.adapter import ALTERNATE_OPTIMA
+from ithax.engines.optimize.adapter import ALTERNATE_OPTIMA, HighsAdapter
 from ithax.findings import (
     DEFAULT_THRESHOLDS,
     RULES,
@@ -26,6 +28,7 @@ from ithax.findings import (
     n_required,
 )
 from ithax.findings.rules import key_metrics
+from ithax.model.loading import load_document
 from ithax.model.model import Model
 from ithax.model.validation import load_issues
 
@@ -774,8 +777,8 @@ def test_optimization_result_of_a_mathematical_optimization() -> None:
         "severity": "info",
         "component": None,
         "scenario": None,
-        "text": "Best found: chairs = 24, tables = 14. The objective is 2,200, with wood and "
-        "labour tight.",
+        "text": "The best plan reaches a goal of 2,200 (status: optimal). 2 of 2 decisions are "
+        "not at 0, and 2 of 2 limits are fully used.",
         "evidence": {
             "status": "optimal",
             "objective": 2200.0,
@@ -794,8 +797,8 @@ def test_a_mathematical_optimization_with_alternate_optima_says_so() -> None:
     summary["warnings"].append(ALTERNATE_OPTIMA.as_dict())
     found = program_finding(summary, run)
     assert found.text == (
-        "Best found: chairs = 24, tables = 14. The objective is 2,200, with wood and labour "
-        "tight. Other plans reach the same objective; this is one of them."
+        "The best plan reaches a goal of 2,200 (status: optimal). 2 of 2 decisions are not at 0, "
+        "and 2 of 2 limits are fully used. Other plans reach the same goal; this is one of them."
     )
     assert found.evidence == {**plain.evidence, "alternate": True}
     assert "alternate" not in plain.evidence
@@ -804,41 +807,76 @@ def test_a_mathematical_optimization_with_alternate_optima_says_so() -> None:
 def test_another_warning_adds_no_alternate_sentence() -> None:
     run = read_run("optimization_result_program")
     run[0]["warnings"].append({**ALTERNATE_OPTIMA.as_dict(), "code": "W210"})
-    assert program_finding(run[0], run).text.endswith("with wood and labour tight.")
+    assert program_finding(run[0], run).text.endswith("2 of 2 limits are fully used.")
 
 
-def test_a_mathematical_optimization_lists_only_the_variables_not_at_0() -> None:
-    """Spec 4 (AKS-125): "Best found" names the variables that are not 0, then how many are
-    (a -0 from the solver is 0); the evidence keeps every value."""
+def test_a_plans_text_counts_a_decision_that_is_noise_beside_the_others_as_0() -> None:
+    """#693: a decision at 4.37e-12 (the large network's ``ship[w1,c656]``) or -0 is at 0; the
+    evidence keeps every value as the run stored it."""
     run = read_run("optimization_result_program")
-    run[0]["variables"]["tables"] = -0.0
+    run[0]["variables"].update({"chairs": 24.0, "tables": 4.37e-12})
     found = program_finding(run[0], run)
-    assert found.text.startswith("Best found: chairs = 24, and 1 other at 0. The objective is")
-    assert found.evidence["variables"] == {"chairs": run[0]["variables"]["chairs"], "tables": -0.0}
-    run[0]["variables"]["chairs"] = 0.0
-    assert program_finding(run[0], run).text.startswith(
-        "Best found: every variable at 0. The objective is"
-    )
-
-    def a_third_variable(document: dict[str, Any]) -> None:
-        document["variables"].append({"id": "stools", "type": "continuous", "lower": 0})
-
-    run = read_run("optimization_result_program", a_third_variable)
-    run[0]["variables"].update({"chairs": 0.0, "stools": 0.0})
-    assert program_finding(run[0], run).text.startswith(
-        "Best found: tables = 14, and 2 others at 0. The objective is"
-    )
+    assert " 1 of 2 decisions is not at 0, and" in found.text
+    assert found.evidence["variables"] == {"chairs": 24.0, "tables": 4.37e-12}
+    run[0]["variables"].update({"chairs": -0.0, "tables": 0.0})
+    assert " 0 of 2 decisions are not at 0, and" in program_finding(run[0], run).text
+    run[0]["variables"]["tables"] = 1e-7
+    assert " 1 of 2 decisions is not at 0, and" in program_finding(run[0], run).text
 
 
-def test_a_mathematical_optimization_with_no_tight_constraint() -> None:
+@pytest.mark.parametrize(
+    ("sense", "costs", "rows", "headline"),
+    [
+        ("minimize", [5e9], [([1e9], ">=", 100)], "500 (status: optimal). 1 of 1"),
+        ("maximize", [8e-7], [([1], "<=", 2e9)], "1,600 (status: optimal). 1 of 1"),
+        (
+            "minimize",
+            [3, 4],
+            [([1e6, 2e6], ">=", 0.2), ([3e6, 1e6], ">=", 0.3)],
+            "0.00000048 (status: optimal). 2 of 2",
+        ),
+    ],
+)
+def test_a_small_plan_in_large_units_is_not_said_to_be_0(
+    sense: str,
+    costs: list[float],
+    rows: list[tuple[list[float], str, float]],
+    headline: str,
+    tmp_path: Path,
+) -> None:
+    """Review of #693: |value| <= 1e-6 read as 0 for decisions and the goal."""
+    names = [f"x{at}" for at in range(len(costs))]
+    document = {
+        "format_version": "0.1",
+        "meta": {"name": "Small"},
+        "domain": "optimization",
+        "variables": [{"id": name, "type": "continuous", "lower": 0} for name in names],
+        "objective": {"sense": sense, "linear": dict(zip(names, costs, strict=True))},
+        "constraints": [
+            {"id": f"c{at}", "linear": dict(zip(names, row, strict=True)), "op": op, "rhs": rhs}
+            for at, (row, op, rhs) in enumerate(rows)
+        ],
+    }
+    model = load_document(document).model
+    assert model is not None
+    adapter = HighsAdapter()
+    adapter.translate(model, None, tmp_path)
+    adapter.run(tmp_path, lambda _: None, threading.Event(), 1)
+    solution = adapter.collect(tmp_path).solution
+    assert solution is not None
+    [found] = find({**solution, "warnings": []}, model)
+    assert found.text.startswith(f"The best plan reaches a goal of {headline} decision")
+
+
+def test_a_plans_goal_has_the_figures_of_a_published_optimum() -> None:
+    """#693: OR-Library's cap41 is 1,040,444.375, not 1,040,000."""
     run = read_run("optimization_result_program")
-    run[0]["constraints"]["wood"]["tight"] = False
-    run[0]["constraints"]["labour"]["tight"] = False
-    assert program_finding(run[0], run).text == (
-        "Best found: chairs = 24, tables = 14. The objective is 2,200; no constraint is tight."
+    run[0]["objective"] = 1040444.375
+    found = program_finding(run[0], run)
+    assert found.text.startswith(
+        "The best plan reaches a goal of 1,040,444.375 (status: optimal). "
     )
-    run[0]["constraints"]["labour"]["tight"] = True
-    assert program_finding(run[0], run).text.endswith("with labour tight.")
+    assert found.evidence["objective"] == 1040444.375
 
 
 def test_a_mathematical_optimization_without_constraints() -> None:
@@ -848,7 +886,13 @@ def test_a_mathematical_optimization_without_constraints() -> None:
     run = read_run("optimization_result_program", no_constraints)
     run[0]["constraints"] = {}
     assert program_finding(run[0], run).text == (
-        "Best found: chairs = 24, tables = 14. The objective is 2,200."
+        "The best plan reaches a goal of 2,200 (status: optimal). 2 of 2 decisions are not at 0."
+    )
+    del run[0]["variables"]["tables"]
+    assert program_finding(run[0], run).text.endswith(" 1 of 1 decision is not at 0.")
+    run[0]["variables"] = {}
+    assert program_finding(run[0], run).text == (
+        "The best plan reaches a goal of 2,200 (status: optimal)."
     )
 
 
@@ -876,9 +920,12 @@ def test_a_feasible_answer_says_it_stopped_within_its_gap() -> None:
     run[0].update({"status": "feasible", "gap": 0.0123})
     found = program_finding(run[0], run)
     assert found.severity == "info"
+    assert found.text.startswith(
+        "The plan found reaches a goal of 2,200 (status: feasible, not proven the best). "
+    )
     assert found.text.endswith(
-        " The solve stopped at its limit with this plan, which is within 1.23% of the best "
-        "possible."
+        " The solve stopped at its limit; the best possible goal may be better than this one "
+        "by up to 1.23%."
     )
     assert found.evidence["status"] == "feasible" and found.evidence["gap"] == 0.0123
 
@@ -887,8 +934,7 @@ def test_a_feasible_answer_without_a_gap_says_so() -> None:
     run = read_run("optimization_result_program")
     run[0].update({"status": "feasible", "gap": None})
     assert program_finding(run[0], run).text.endswith(
-        " The solve stopped at its limit with this plan; how far it is from the best "
-        "possible is not known."
+        " The solve stopped at its limit; how much better the best possible plan is, is not known."
     )
 
 
@@ -940,55 +986,9 @@ def test_a_finding_is_frozen_and_its_dict_has_spec_4s_keys() -> None:
         found.text = "changed"  # type: ignore[misc]
 
 
-def _a_large_program(document: dict[str, Any]) -> None:
-    document["variables"] += [
-        {"id": f"v{n:02d}", "type": "continuous", "lower": 0} for n in range(1, 16)
-    ]
-    document["constraints"] += [
-        {"id": f"c{n:02d}", "linear": {f"v{n:02d}": 1}, "op": "<=", "rhs": 99} for n in range(1, 12)
-    ]
-
-
-def test_a_large_mathematical_optimization_names_at_most_ten_of_each() -> None:
-    """#82, owner option A on #181: at most 10 variables not at 0, then how many others are
-    not, and at most 10 tight constraints, then how many others are tight; the text says every
-    value is in the results, and the evidence still holds every value."""
-    run = read_run("optimization_result_program", _a_large_program)
-    summary = run[0]
-    summary["variables"].update({f"v{n:02d}": float(n) for n in range(1, 15)}, v15=0.0)
-    summary["constraints"].update(
-        {f"c{n:02d}": {"tight": True, "slack": 0.0} for n in range(1, 12)}
-    )
-    found = program_finding(summary, run)
-    listed = ", ".join(f"v{n:02d} = {n}" for n in range(1, 9))
-    tight = ", ".join(f"c{n:02d}" for n in range(1, 9))
-    assert found.text == (
-        f"Best found: chairs = 24, tables = 14, {listed}, and 6 others not at 0, and 1 other "
-        f"at 0. The objective is 2,200, with wood, labour, {tight} and 3 other constraints "
-        "tight. Every value is in the results."
-    )
-    assert found.evidence["variables"] == summary["variables"]
-    assert found.evidence["tight"] == ["wood", "labour", *(f"c{n:02d}" for n in range(1, 12))]
-
-
-def test_ten_of_each_are_named_in_full() -> None:
-    run = read_run("optimization_result_program", _a_large_program)
-    summary = run[0]
-    summary["variables"].update({f"v{n:02d}": float(n) for n in range(1, 9)})
-    summary["variables"].update({f"v{n:02d}": 0.0 for n in range(9, 16)})
-    summary["constraints"].update({f"c{n:02d}": {"tight": True, "slack": 0.0} for n in range(1, 9)})
-    summary["constraints"].update(
-        {f"c{n:02d}": {"tight": False, "slack": 1.0} for n in range(9, 12)}
-    )
-    text = program_finding(summary, run).text
-    assert text.startswith("Best found: chairs = 24, tables = 14, v01 = 1,")
-    assert "v08 = 8, and 7 others at 0. The objective" in text
-    assert text.endswith(", c07 and c08 tight.")
-    assert "others not at 0" not in text and "Every value" not in text
-
-
-def test_an_18000_variable_optimization_gives_a_short_finding() -> None:
-    """#82's case: Reviewer A's 18,000-variable run gave a 10,763-character finding."""
+def test_an_18000_variable_optimization_gives_a_short_finding_without_ids() -> None:
+    """#82's case (Reviewer A's 18,000-variable run gave a 10,763-character finding), and
+    #693: the text counts the decisions and names none; the evidence holds every one."""
 
     def large(document: dict[str, Any]) -> None:
         document["variables"] += [
@@ -998,10 +998,13 @@ def test_an_18000_variable_optimization_gives_a_short_finding() -> None:
     run = read_run("optimization_result_program", large)
     run[0]["variables"].update({f"v{n:05d}": float(n % 7) for n in range(18_000)})
     found = program_finding(run[0], run)
-    assert len(found.text) < 400, len(found.text)
-    assert ", and 15,420 others not at 0, and 2,572 others at 0." in found.text
+    assert found.text == (
+        "The best plan reaches a goal of 2,200 (status: optimal). 15,430 of 18,002 decisions are "
+        "not at 0, and 2 of 2 limits are fully used."
+    )
     variables = found.evidence["variables"]
     assert isinstance(variables, dict) and len(variables) == 18_002
+    assert found.evidence["tight"] == ["wood", "labour"]
 
 
 # --- pool_use (M19, #257; M8-5, M10-67) ----------------------------------------------------

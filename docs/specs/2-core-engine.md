@@ -650,16 +650,22 @@ How the HiGHS adapter fills it (AKS-108, from `docs/research/spec-2-solver-layer
 - **Plan check** (#787; `docs/decisions/2026-12-25-a-plan-meets-its-own-limits.md`).
   A plan is `optimal` or `feasible` only when it meets every bound and every constraint at the values reported, on HiGHS, on SCIP and for each point of a trade-off.
   A constraint is broken when it is missed by more than 10⁻⁶, or 10⁻⁶ times its largest term with a `continuous` variable when that is larger, beside 64 units in the last place of its largest number.
-  A bound is broken when it is missed by more than 10⁻⁶, relative above 1.
+  A bound is broken when it is missed by more than 10⁻⁶, relative above 1, beside 64 units in the last place of the plan's largest value.
   So a very large coefficient buys no room: with `ship <= 100000000 * open`, HiGHS takes `open` = 2.9 × 10⁻⁷ as 0 within its tolerance, and 29 units shipped with `open` reported as 0 break the constraint.
-  - **A constraint in small numbers**, whose coefficients are all below 10⁻³, is multiplied by the power of two that brings its largest one between 1 and 2, for both solvers and for the check, unless its right-hand side would reach 10²⁰.
-    Its `slack` and `dual` are given in the model's own numbers.
-    Unscaled, `1e-10 x >= 1e-8` was met by `x` = 0, and other such models were called infeasible or unbounded.
-  - **A broken plan is solved for again**, with feasibility tolerances of 10⁻⁹ and, on HiGHS, each constraint whose coefficients are all below 1 multiplied so.
-  - **Then, on HiGHS,** with the `integer` and `binary` variables fixed at the values found.
+  - **A linear constraint in small numbers**, whose coefficients are all below 10⁻³, is judged multiplied by the power of two that brings its largest one between 1 and 2, unless its right-hand side would reach 10²⁰; its `slack` and `dual` are given in the model's own numbers.
+    Unscaled, `1e-10 x >= 1e-8` was met by `x` = 0.
+    A linear objective whose coefficients are all below 10⁻³ is multiplied in the same way where a constraint is, since a saving can be within a solver's tolerance too, and `objective` is given in the model's own numbers.
+    SCIP is given both multiplied.
+    HiGHS is given the model as written.
+    It is given a model with a constraint or objective in small numbers once more, with those multiplied, when the first solve finds no plan that meets the limits, when the objective is in small numbers, or when such a constraint holds a coefficient of 10⁻⁶ or less, HiGHS's tolerance on an integer program; not when the first solve stopped at a limit with no plan.
+    The better of the plans that meet the limits is reported, and `unbounded` when the second solve finds the model so.
+    A plan of the model as written, in this or a later solve, is `feasible`, with no gap, when such a constraint holds a coefficient of 10⁻⁹ or less, which HiGHS takes as 0.
+    A constraint in small numbers with a nonlinear term is judged as written.
+  - **When no plan of these solves meets the limits but one was found**, the model is solved again with feasibility tolerances of 10⁻⁹: on HiGHS with each constraint whose coefficients are all below 1, and such an objective, multiplied so, and then as written.
+  - **Then, on HiGHS,** the same two ways with the `integer` and `binary` variables fixed at the values found.
     That plan's `gap` is taken to the bound of the solve before, and it is `optimal` only when that gap is at most 10⁻⁴.
   - **When no plan holds** the run fails with E524 (spec 1); a point of a trade-off is left out.
-    A strict solve that finds no plan after a broken one does not make the model `infeasible`: rounded data can meet a constraint within 10⁻⁶ and not within 10⁻⁹.
+    A solve that finds no plan does not make the model `infeasible` when another found a broken one: rounded data can meet a constraint within 10⁻⁶ and not within 10⁻⁹.
     A model for HiGHS with a constraint's coefficient of 10¹⁵ or more, which HiGHS refuses, is E524 without a solve.
   - Each of these solves has the model's `time_limit`, as each probe for other plans has.
     Such a probe's plan counts only when it meets the limits too.
@@ -698,6 +704,7 @@ Each objective is made a minimization by its sign.
   A solve that is not `optimal` gives no point.
   The points kept are those no other point dominates, without repeats, ordered by `objective` from its worst value to its best.
 - **Results.** `summary.json` keeps `status`, `objective`, `variables` and `constraints` of `objective` alone, and adds `trade_off`: `{"method", "objectives": ["objective", <goal ids>], "front": [{"objective": …, "<goal id>": …, "variables": {…}}, …]}`.
+  Each point's objectives are cleaned beside their own terms, as `objective` is ("Values").
   No point is probed for other plans.
   The benchmark `trade_off` checks the five ε-constraint points of a front derived by hand.
 
@@ -1018,3 +1025,7 @@ Unreleased:
   Version 1.22.
 - 2026-12-24, stale sentences (#577, M23h; the plan review of 2026-12-17, "Spec fixes"; no behaviour changes): the opening and the warning name the SCIP adapter, pymoo and `assemble`; "Process block library", "Optimization", "Block reference", "Statistic definitions" (`availability` under `per_unit`), "Mathematical optimization" and "Simulation-based optimization" say what M18 to M20 built where they said it comes in Phase 2, and pymoo, not Optuna, for NSGA-II; the MSER-5 comparison and the Phase 2 research are named as done; a failed benchmark is recorded in a decision record.
   Version 1.23.
+
+Unreleased:
+
+- 2026-12-25, a front's goals are cleaned (#693, M23i; `docs/decisions/2026-12-25-a-plans-headline-and-numbers.md`): "Several objectives" says that each point's objectives are cleaned of noise beside their own terms, as a plan's `objective` already is.

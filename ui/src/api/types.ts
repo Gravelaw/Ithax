@@ -98,6 +98,17 @@ export interface InterfacePreferences {
   colour_blind_charts: boolean;
 }
 
+/** The panes a user can resize (`docs/design/tokens.json` "panes"). */
+export type PaneName = "palette" | "side-panel" | "problems" | "data-fit" | "experiment-search";
+
+/** What the user chose for a pane: its size in rem, and whether it is collapsed. */
+export interface PaneState {
+  size?: number;
+  collapsed?: boolean;
+}
+
+export type Panes = Partial<Record<PaneName, PaneState>>;
+
 export interface FindingThresholds {
   bottleneck_utilization: number;
   idle_utilization: number;
@@ -118,6 +129,8 @@ export interface Settings {
   interface: InterfacePreferences;
   /** The remote host (spec 3 "Remote host"); `null` or absent when none is set. */
   remote?: { destination: string } | null;
+  /** The panes the user has changed (spec 3 "Service rules", Panes; issue 714). */
+  panes?: Panes;
 }
 
 /** `GET /v1/settings` and `PUT /v1/settings`. */
@@ -126,7 +139,10 @@ export interface SettingsBody {
   issues: Issue[];
 }
 
-/** A `PUT /v1/settings` body: a key given replaces the stored one whole; `null` removes it. */
+/**
+ * A `PUT /v1/settings` body: a key given replaces the stored one whole, but `panes` only the
+ * panes it names; `null` removes it.
+ */
 export type SettingsChange = {
   [K in keyof Settings]?: K extends "finding_thresholds" | "interface"
     ? Partial<Settings[K]> | null
@@ -321,6 +337,8 @@ export interface DataColumn {
   unit: string | null;
   /** A `number` column's largest absolute value; `null` for another type. */
   largest: number | null;
+  /** Whether a `number` column numbers its rows, as an id does; `null` when not known. */
+  evenly_rising?: boolean | null;
 }
 
 /** An imported file as `GET .../data` lists it. */

@@ -55,6 +55,7 @@ from ithax.findings.display import (
     figures,
     metric_phrase,
     percent,
+    plan_number,
     quantity,
     scaled,
     value_text,
@@ -62,6 +63,7 @@ from ithax.findings.display import (
 from ithax.model.model import JsonValue, Model, ParameterType, ParameterValue
 from ithax.model.units import Quantity
 from ithax.model.validation import load_issues
+from ithax.model.zero import goal_noise, noise_among
 from ithax.strict_json import is_finite_real, is_number
 
 __all__ = [
@@ -465,25 +467,8 @@ def _settings_text(values: Mapping[str, float], model: Model) -> str:
     return ", ".join(_setting_text(name, value, model) for name, value in values.items())
 
 
-#: The most variables, and the most tight constraints, an optimization's finding names
-#: (#82, owner option A on #181); the evidence keeps every value.
+#: The most settings a search's trade-off front names (#350).
 NAMED = 10
-
-
-def _values_text(values: Mapping[str, float], model: Model) -> str:
-    """A mathematical optimization's values: at most ``NAMED`` of those not 0 (a -0 is 0),
-    then how many others are not, then how many are 0 (spec 4 "Finding rules", AKS-125)."""
-    zeros = sum(1 for value in values.values() if value == 0)
-    if values and zeros == len(values):
-        return "every variable at 0"
-    not_zero = [(name, value) for name, value in values.items() if value != 0]
-    text = _settings_text(dict(not_zero[:NAMED]), model)
-    if len(not_zero) > NAMED:
-        others = len(not_zero) - NAMED
-        text += f", and {others:,} other{'s' if others > 1 else ''} not at 0"
-    if zeros:
-        text += f", and {zeros:,} other{'s' if zeros > 1 else ''} at 0"
-    return text
 
 
 def _search_sense(summary: Mapping[str, Any], model: Model) -> str:
@@ -641,30 +626,34 @@ def _sampled_text(search: Mapping[str, Any], *, infeasible: bool) -> str:
     return f" It is the best of {tried} {settings} tried, not a proven optimum."
 
 
-def _tight_text(tight: Sequence[str], constrained: bool) -> str:
-    """The end of the objective's sentence: at most ``NAMED`` tight constraints, then how
-    many others are tight."""
-    if not tight:
-        return "; no constraint is tight." if constrained else "."
-    named = list(tight[:NAMED])
-    if len(tight) > NAMED:
-        others = len(tight) - NAMED
-        named.append(f"{others:,} other constraint{'s' if others > 1 else ''}")
-    return f", with {_listed(named)} tight."
+def _count_text(part: int, total: int, noun: str, state: str) -> str:
+    """ "7 of 816 decisions are not at 0"."""
+    nouns = noun if total == 1 else f"{noun}s"
+    return f"{part:,} of {total:,} {nouns} {'is' if part == 1 else 'are'} {state}"
 
 
 def _stopped_text(gap: object) -> str:
     """The sentence a ``feasible`` answer adds (#347): the solve stopped at its limit, and
-    the gap, as a percentage to three significant figures, when it is known."""
+    the gap, as a percentage to three significant figures, when it is known. It says how much
+    better a plan may be, since "within 86.9% of the best" sounds near (#692)."""
     if not isinstance(gap, int | float):
         return (
-            " The solve stopped at its limit with this plan; how far it is from the best "
-            "possible is not known."
+            " The solve stopped at its limit; how much better the best possible plan is, is "
+            "not known."
         )
     return (
-        " The solve stopped at its limit with this plan, which is within "
-        f"{scaled(gap, 100, 3)}% of the best possible."
+        " The solve stopped at its limit; the best possible goal may be better than this one "
+        f"by up to {scaled(gap, 100, 3)}%."
     )
+
+
+def _plan_text(status: str, objective: float, noise: float) -> str:
+    """The headline: the goal's value and the status, in one sentence with no ids (#693). The
+    interface shows it alone, and the sentences after it under Findings."""
+    goal = plan_number(objective, noise)
+    if status == "feasible":
+        return f"The plan found reaches a goal of {goal} (status: feasible, not proven the best)."
+    return f"The best plan reaches a goal of {goal} (status: {status})."
 
 
 def _program_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
@@ -684,11 +673,16 @@ def _program_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
     tight = [
         item.id for item in model.program.constraints if constraints.get(item.id, {}).get("tight")
     ]
-    objective = figures(summary["objective"], 4)
-    text = f"Best found: {_values_text(ordered, model)}. The objective is {objective}"
-    text += _tight_text(tight, bool(constraints))
-    if len(tight) > NAMED or sum(1 for value in ordered.values() if value != 0) > NAMED:
-        text += " Every value is in the results."
+    noise = noise_among(ordered.values())
+    used = sum(1 for value in ordered.values() if abs(value) > noise)
+    shares = []
+    if ordered:
+        shares.append(_count_text(used, len(ordered), "decision", "not at 0"))
+    if constraints:
+        shares.append(_count_text(len(tight), len(constraints), "limit", "fully used"))
+    text = _plan_text(status, summary["objective"], goal_noise(ordered.values()))
+    if shares:
+        text += f" {', and '.join(shares)}."
     evidence: dict[str, JsonValue] = {
         "status": status,
         "objective": summary["objective"],
@@ -700,7 +694,7 @@ def _program_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
         evidence["gap"] = summary.get("gap")
     # The adapter's W211 (#176; owner option B): other plans reach the same objective.
     if any(issue.get("code") == "W211" for issue in summary["warnings"]):
-        text += " Other plans reach the same objective; this is one of them."
+        text += " Other plans reach the same goal; this is one of them."
         evidence["alternate"] = True
     return [Finding("optimization_result", "info", None, None, text, evidence)]
 

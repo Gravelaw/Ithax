@@ -7,9 +7,11 @@ import componentTypeFixture from "../test/component-types.json";
 import { coffeeShop } from "../test/fakeModel";
 import {
   addScenarioPlan,
+  addWrittenPlan,
   appendPlan,
   clearFieldPlan,
   experimentPointer,
+  isAsWritten,
   metricNames,
   nextName,
   parameterKind,
@@ -82,6 +84,17 @@ describe("experiment fields", () => {
     expect(nextName(["objective_2", "objective_x", "other_7"], "objective")).toBe("objective_3");
   });
 
+  it("counts the entries of a file that cannot be read, which its pointers do too (issue 758)", () => {
+    const model = withScenarios();
+    (model as { experiments: unknown }).experiments = [null, ...(model.experiments ?? [])];
+    expect(experimentPointer(model, "busy")).toBe("/experiments/2");
+    expect(renameObjectivePlan(0, "queue")(model)).toContainEqual({
+      edit: "set_path",
+      path: "/experiments/2/search/objective",
+      value: "queue",
+    });
+  });
+
   it("points at the first experiment of an id", () => {
     expect(experimentPointer(withScenarios(), "busy")).toBe("/experiments/1");
     expect(experimentPointer(withScenarios(), "none")).toBeNull();
@@ -148,6 +161,61 @@ describe("scenarios", () => {
 });
 
 describe("objectives, constraints and the search", () => {
+  it("knows a scenario that changes nothing, whatever unit it writes a time in", () => {
+    const model = withScenarios();
+    const written = (set: Record<string, unknown>) => isAsWritten(model, { id: "x", set });
+    expect(written({})).toBe(true);
+    expect(written({ tills: 1, service: "1.5 min" })).toBe(true);
+    expect(written({ service: "90 s" })).toBe(true);
+    expect(written({ tills: 1, service: "2 min" })).toBe(false);
+    expect(written({ gone: 1 })).toBe(false);
+  });
+
+  it.each([
+    ["1.1 h", "66 min", true],
+    ["0.55 h", "33 min", true],
+    ["24 1/d", "1 1/h", true],
+    ["60 1/h", "1 1/min", true],
+    ["0.1 1/s", "360 1/h", true],
+    ["1.50e1 min", "900 s", true],
+    ["0 h", "-0 s", true],
+    ["0.1 h", "0.10000000000000000001 h", false],
+    ["1e-400 s", "0 s", false],
+    ["1e99999999999999999999 s", "1e99999999999999999998 s", false],
+    ["25 1/d", "1 1/h", false],
+    ["0 s", "0 1/s", false],
+    ["1 h", "1 1/h", false],
+    ["1 hour", "60 min", false],
+  ])("compares the decimals as written: %s against %s is %s", (one, other, same) => {
+    const model = withScenarios();
+    for (const [value, service] of [
+      [one, other],
+      [other, one],
+    ]) {
+      model.parameters = { service: { value, type: "quantity" } };
+      expect(isAsWritten(model, { id: "x", set: { service } })).toBe(same);
+    }
+  });
+
+  it("adds the model as written first, under a name not taken, keeping the others", () => {
+    const model = withScenarios();
+    const busy = model.experiments?.[1] as unknown as { scenarios: unknown[] };
+    const at = { experiment_id: "busy" };
+    const others = [{ id: "baseline", set: { tills: 2 } }];
+    busy.scenarios = others;
+    expect(addWrittenPlan("busy")(model)).toEqual([
+      { edit: "remove_scenario", ...at, id: "baseline" },
+      { edit: "set_scenario", ...at, id: "baseline_2", set: {} },
+      { edit: "set_scenario", ...at, ...others[0] },
+    ]);
+    // Scenarios that edits cannot name apart are left where they are.
+    busy.scenarios = [...others, ...others];
+    expect(addWrittenPlan("busy")(model)).toEqual([
+      { edit: "set_scenario", ...at, id: "baseline_2", set: {} },
+    ]);
+    expect(addWrittenPlan("gone")(model)).toBeNull();
+  });
+
   it("lists the metrics of each block's type, and the model's", () => {
     expect(metricNames(coffeeShop(), componentTypes)).toEqual([
       "arrivals.created",

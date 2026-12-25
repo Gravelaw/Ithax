@@ -7,9 +7,9 @@ A solver accepts a yes/no variable within its tolerance of a whole number. Repor
 row and every bound is read again at the values reported. A row is broken when it is missed
 by more than ``NOISE_ULPS`` units in the last place of its largest number and the larger of:
 
-- ``PLAN_TOLERANCE``, in the row as the solver is given it: a row whose largest coefficient is
-  below ``SMALL_ROW`` is multiplied by ``row_scale`` first, so a row in tiny numbers is judged
-  in them. A very large coefficient buys no room;
+- ``PLAN_TOLERANCE``, in the row multiplied by ``row_scale``: one whose largest coefficient is
+  below ``SMALL_ROW`` is brought to about 1, so a row in tiny numbers is judged in them. A very
+  large coefficient buys no room;
 - ``PLAN_TOLERANCE`` times its largest term with a continuous variable, whose value a solver
   gives to a relative precision; a term of whole numbers is exact."""
 
@@ -33,6 +33,7 @@ __all__ = [
     "Term",
     "bounds_hold",
     "plan_holds",
+    "rounding",
     "row_holds",
     "row_scale",
 ]
@@ -40,9 +41,9 @@ __all__ = [
 #: How far a plan may miss a limit, relative to the numbers the module's docstring names: the
 #: larger of HiGHS's default tolerances, 1e-7 (a row) and 1e-6 (a whole number), and SCIP's.
 PLAN_TOLERANCE = 1e-6
-#: A row whose largest coefficient is below this is multiplied up for the solver, whose
-#: tolerances are absolute and which takes a coefficient of 1e-9 or less as 0 (HiGHS's
-#: ``small_matrix_value``): unscaled, such a row is met by a wrong plan, or by none.
+#: A row whose largest coefficient is below this is judged multiplied up, and given to a solver
+#: so where it needs it: the solvers' tolerances are absolute, and HiGHS takes a coefficient of
+#: 1e-9 or less as 0 (``small_matrix_value``).
 SMALL_ROW = 1e-3
 #: Both solvers take a right-hand side of this size as infinite.
 _INFINITE = 1e20
@@ -113,16 +114,23 @@ def row_holds(terms: Sequence[Term], op: str, rhs: float) -> bool:
     return missed - noise <= Fraction(PLAN_TOLERANCE) * max((1 / Fraction(scale), *drawn))
 
 
+def rounding(values: Mapping[str, float]) -> float:
+    """``NOISE_ULPS`` units in the last place of a plan's largest value: a solver finds a small
+    value as the difference of the large ones."""
+    return max(map(abs, values.values()), default=0.0) * NOISE_ULPS * sys.float_info.epsilon
+
+
 def bounds_hold(variables: Iterable[Variable], values: Mapping[str, float]) -> bool:
     """Whether each variable is within its bounds, to ``PLAN_TOLERANCE`` of the bound
-    (relative above 1)."""
+    (relative above 1) and the plan's ``rounding``."""
+    noise = rounding(values)
     for variable in variables:
         value = values[variable.id]
         for bound, sign in ((variable.lower, -1.0), (variable.upper, 1.0)):
             if bound is None:
                 continue
             limit = float(bound)
-            if sign * (value - limit) > PLAN_TOLERANCE * max(1.0, abs(limit)):
+            if sign * (value - limit) > PLAN_TOLERANCE * max(1.0, abs(limit)) + noise:
                 return False
     return True
 

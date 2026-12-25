@@ -43,7 +43,7 @@ async function show(page: Page, screen: string, pid: string): Promise<void> {
 /** Imports a file, so the Data screen's three columns all have their content. */
 async function importFile(page: Page): Promise<void> {
   const rows = Array.from({ length: 40 }, (_, index) => `Mon,${1 + (index % 7) / 4}`);
-  await page.locator("input[type=file]").setInputFiles({
+  await page.locator("input.file-input").setInputFiles({
     name: "service_times.csv",
     mimeType: "text/csv",
     buffer: Buffer.from(`day,service_min\n${rows.join("\n")}\n`),
@@ -57,18 +57,30 @@ async function layout(page: Page, grid: string) {
   return page.locator(grid).evaluate((element) => {
     const main = document.querySelector("main") as HTMLElement;
     const box = element.getBoundingClientRect();
+    // An empty notices area is not drawn, so it is no column.
+    const parts = [...element.children]
+      .filter((child) => getComputedStyle(child).display !== "none")
+      .map((child) => {
+        const part = child.getBoundingClientRect();
+        // Where what it holds ends, with its own padding below.
+        const held = document.createRange();
+        held.selectNodeContents(child);
+        const { paddingBottom, borderBottomWidth } = getComputedStyle(child);
+        const below = Number.parseFloat(paddingBottom) + Number.parseFloat(borderBottomWidth);
+        return {
+          name: child.className,
+          left: part.left,
+          right: part.right,
+          width: part.width,
+          empty: part.bottom - below - held.getBoundingClientRect().bottom,
+        };
+      });
     return {
-      columns: getComputedStyle(element).gridTemplateColumns.split(" ").length,
+      columns: new Set(parts.map((part) => Math.round(part.left))).size,
       sideways: main.scrollWidth - main.clientWidth,
       width: box.width,
       room: main.clientWidth,
-      // An empty notices area is not drawn, so it is no column.
-      parts: [...element.children]
-        .filter((child) => getComputedStyle(child).display !== "none")
-        .map((child) => {
-          const part = child.getBoundingClientRect();
-          return { left: part.left, right: part.right, width: part.width };
-        }),
+      parts,
     };
   });
 }
@@ -92,6 +104,8 @@ for (const [name, width, height, textSize] of [
           expect(part.left).toBeGreaterThanOrEqual(0);
           expect(part.right).toBeLessThanOrEqual(width);
           expect(part.width, `a column of ${title}`).toBeGreaterThan(found.width * 0.8);
+          // No taller than what it holds: a pane's width is not its height here.
+          expect(part.empty, `${part.name} of ${title}`).toBeLessThanOrEqual(24);
         }
       });
     }

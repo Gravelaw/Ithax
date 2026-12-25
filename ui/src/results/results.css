@@ -74,11 +74,16 @@
   white-space: nowrap;
 }
 
+/* A chart's card (design-system.md "Elevation"). */
 .result-chart {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   margin: 0;
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-raised);
 }
 
 .result-chart .chart {
@@ -307,8 +312,9 @@
   font-weight: 700;
 }
 
-/* The trials table's tools and sortable headings (issue 268). */
-.trials-tools {
+/* The tools and sortable headings of the trials (issue 268), the decisions and the limits
+   (issue 693). */
+.table-tools {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -316,7 +322,7 @@
   margin-bottom: var(--space-2);
 }
 
-.trials-tools input {
+.table-tools input {
   min-height: 2rem;
   padding: 0 var(--space-2);
   border: 1px solid var(--color-border-strong);
@@ -326,7 +332,12 @@
   font: inherit;
 }
 
-.trials th .sort {
+.paged-table caption {
+  text-align: left;
+  white-space: nowrap;
+}
+
+.data-table th .sort {
   border: none;
   padding: 0;
   background: none;
@@ -337,7 +348,7 @@
   text-decoration: underline dotted;
 }
 
-.trials th[aria-sort] .sort {
+.data-table th[aria-sort] .sort {
   text-decoration: none;
   font-weight: 700;
 }

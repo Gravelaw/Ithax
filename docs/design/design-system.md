@@ -60,6 +60,8 @@ The block categories group spec 2's block reference by role: what moves items (f
 
 ### Chart theme
 
+On Results each chart sits on a `surface` card at the raised level, with its caption and its "Show as table" (#693).
+
 One theme function (`chartTheme` in `ui/src/charts/theme.ts`) gives every chart its frame and marks, so no chart sets its own; `theme.test.ts` fails on a colour, size or duration set elsewhere (#713).
 
 | Part | Look |
@@ -69,7 +71,7 @@ One theme function (`chartTheme` in `ui/src/charts/theme.ts`) gives every chart 
 | Line | 2.5 px, never smoothed, its name in `text` at the line's end |
 | Band | The series colour at 12% with 1 px full-strength edges |
 | Average with its likely range | A dot on a rounded bar: the bar is the series colour at 30% with a full-strength edge, and the dot has a 2 px ring of `surface`, so that it stands out from the bar in every series colour (without the ring, some are under 3:1). A range narrower than the dot is hidden by it, and the caption says so |
-| Bar | Solid series colour, no gradient, 4 px corners at the value end. A curve over bars (the fitted distribution) has a ring of `surface` 2 px wide, as the dot has |
+| Bar | Solid series colour, no gradient, 4 px corners at the value end. A plan's chart draws the largest decisions that fit in 32 rem and says how many it left out (#693). A curve over bars (the fitted distribution) has a ring of `surface` 2 px wide, as the dot has |
 | Reference line | Dashed `text-muted`, always labelled |
 | Tooltip | `surface-overlay`, plain words: "till: busy 90%, likely 86% to 94%". Repeats a row of the table, never the only copy, so the table is the keyboard's way to it |
 | Highlight | What is pointed at stays, the others fade to 35%; a chart's mark and its table's row light up together, from either, and from a control focused in the row. In a chart it is the row the tooltip says: the nearest along the axis. The focused row is lit again when the pointer leaves |
@@ -264,32 +266,41 @@ Phosphor Icons (`@phosphor-icons/react`, MIT), bundled with the app (`docs/resea
 - **Elevation:** three levels, in `tokens.json` under `elevation`. *Raised* (cards, docked panels), *overlay* (menus, tooltips, the side panel when it lies over the canvas, notices over content) and *dialog*. In the dark theme overlay and dialog also have a 1 px `border` edge, since a shadow barely shows there. A page's background is `canvas` and its cards are `surface`, so a card separates by colour as well as shadow. No blur or glass effect: it costs frames on Linux and its text has no fixed contrast.
 - **Depth:** panels and cards sit on soft shadows instead of grey divider lines (light: `0 1px 2px` and `0 4px 14px` of `text` at 8 to 10%; dark: black at 35 to 40%). Dialogs sit on the scrim in `tokens.json` under `elevation`.
 - **Window:** designed at 1280 × 800 and usable at 1024 × 640. Below 1024 px wide the side panel becomes an overlay that opens on selection, closes with its Close button and opens on the model's parameters from "Show the panel" in the top bar; the palette narrows to 11 rem. "1024 px" is 64 rem of the text size, so 200% text at 1280 px is narrow as well (#93, 2026-11-15); the columns of Home, Data, Experiment and Settings then stack (#710). No style sheet asks a media query for the window's size, since its rem ignores the text-size setting. The top bar's 52 px is its least height: it grows with the text and wraps its tools, so none is clipped.
-- **Dropped files:** a file dropped outside a drop area does nothing, on every screen (#710). A drop area takes a file by stopping `dragover` and `drop` itself.
+- **Dropped files:** a file dropped outside a drop area does nothing, on every screen (#710). A drop area is a file input that covers it while a file is held over it, since the desktop shell's engine gives dropped files to nothing else (#715; `useFileDrop` in `ui/src/app/fileDrop.ts`). The Data screen is one: a dashed `accent` edge and "Drop a CSV, Excel or Parquet file to import it".
 
 | Region | Size at 1280 × 800 | Content |
 | --- | --- | --- |
 | Navigation rail | 76 px wide, left | The seven screens of spec 3, each an icon with its word under it; the current screen has a tinted rounded background and a filled icon |
 | Top bar | 52 px high | Project name, save state, "N changes to review" when present, Undo, Redo, experiment selector, Run with its reason text |
-| Palette | 190 to 208 px wide (Canvas screen only) | Block types in three groups, each with an icon disc, and a filter box |
+| Palette | 208 px wide, resizable (Canvas screen only) | Block types in three groups, each with an icon disc, and a filter box |
 | Main area | The rest | The current screen |
-| Side panel | 250 to 320 px wide, right (Canvas screen only) | The selection's settings, or the model's parameters when nothing is selected, or "Changes to review" |
-| Problems list | 160 px high, under the canvas, collapsible; resizable in v3 | Issues from the last validation |
+| Side panel | 320 px wide, right, resizable (Canvas screen only) | The selection's settings, or the model's parameters when nothing is selected, or "Changes to review" |
+| Problems list | 160 px high, under the canvas, resizable; one line while there are none | Issues from the last validation |
 
-### Panes (v3)
+### Panes
 
-Places are fixed and sizes are the user's. No pane docks elsewhere or floats. The canvas keeps at least 24 rem.
+Places are fixed and sizes are the user's. No pane docks elsewhere or floats. The canvas, and the middle column of Data and Experiment where the window allows it, keeps at least 24 rem: the side panel gives way first, then the palette, each down to its smallest, and has its size again when there is room.
 
 | Pane | Default | Smallest | Largest | Collapses |
 | --- | --- | --- | --- | --- |
 | Palette | 13 rem | 11 rem | 20 rem | Yes |
 | Side panel | 20 rem | 17 rem | 30 rem | Yes; an overlay below 64 rem, as today |
-| Problems list | 10 rem | 6 rem | Half the centre column | Yes, and starts collapsed when there are none |
+| Problems list | 10 rem | 6 rem | Half the centre column | Yes; one line, with no controls, while there are none |
 | Data: fit pane | 24 rem | 20 rem | 36 rem | No |
 | Experiment: search pane | 22 rem | 18 rem | 34 rem | Yes |
 
 - **Divider:** drawn 1 px, takes the pointer over 8 px, turns `accent` on hover, focus and drag. Drag resizes with no transition; past half the smallest size it collapses; a double-click restores the default; Escape during a drag puts it back.
-- **Without dragging:** each pane's header has a size menu (Narrow, Standard, Wide), and Collapse where the table says the pane collapses. The divider follows the ARIA window splitter pattern: arrows 1 rem, Shift with an arrow 4 rem, Home and End the limits, Enter collapses and restores.
-- **Remembered** per user in `settings.json`, in `rem`, never in the model. This needs one optional settings key, added to spec 3 by the milestone that builds it. Settings has "Reset layout".
+- **Without dragging:** each pane's header has a size menu (Narrow, Standard, Wide; Short, Standard, Tall for the problems list), and Collapse where the table says the pane collapses. The divider follows the ARIA window splitter pattern: arrows 1 rem, Shift with an arrow 4 rem, Home and End the limits, Enter collapses and restores.
+- **Collapsed,** a pane leaves its heading and an Expand button in its place, and keeps what was typed in it. A new selection does not open a collapsed side panel; a chosen problem, F2, the review list and a lesson's start do, and "N errors" beside Run opens the problems list.
+- **Below 64 rem** a pane has no divider and no size menu; the palette and the search pane still collapse. Where the columns stack, a pane is as tall as what it holds.
+- **Remembered** per user in `settings.json`, in `rem`, never in the model (spec 3 "Service rules", Panes). Settings has "Reset layout".
+
+## Rows with an order
+
+Only where the order means something: an experiment's scenarios, and a branch's routes under a rule that reads their order (`docs/decisions/2026-12-24-rows-whose-order-matters.md`). A line of text says what it means.
+
+- **Handle:** six dots in `text-muted`. While a row is dragged it takes `selected`, and a 2 px `accent` line shows the edge where it will land. Nothing glides, and Escape puts it back.
+- **Without dragging:** "Move up" and "Move down" on each row, as icon buttons. At an end the button is off and keeps the focus.
 
 ## Controls
 
@@ -400,7 +411,7 @@ Hover: 3 px. Selected flow connection: 3 px `accent`. A reference line is not a 
 | `ease-exit` | `cubic-bezier(0.3, 0, 1, 1)` | Leaving |
 | `shift`, `scale-in`, `scale-press` | 8 px, 0.96, 0.97 | Travel, start size, pressed size |
 
-With Reduced or Off every duration is 0, `shift` is 0 and both scales are 1. The full list of what moves at each moment is the choreography table in `docs/research/spec-3-motion-and-transitions.md`; a new animation names its row there or adds one. `ui/src/theme/motion.css` holds them, and `motionRules.test.ts` and `ui/e2e/motion.spec.ts` hold them to these rules. Still to be built (v3): the palette drag and the dropped block (#715).
+With Reduced or Off every duration is 0, `shift` is 0 and both scales are 1. The full list of what moves at each moment is the choreography table in `docs/research/spec-3-motion-and-transitions.md`; a new animation names its row there or adds one. `ui/src/theme/motion.css` holds them, and `motionRules.test.ts` and `ui/e2e/motion.spec.ts` hold them to these rules. The palette drag and the dropped block are built (#715).
 
 - Only `opacity`, `translate`, `scale` and `rotate` move, with the exceptions that table names; the tint of a state changes by `background-color`, `color` and `border-color`, not by `filter`. Never width, height or a shadow.
 - Nothing waits for motion: focus, loading and the next click work from the first frame.
@@ -418,3 +429,8 @@ With Reduced or Off every duration is 0, `shift` is 0 and both scales are 1. The
 - 2026-12-24: states and elevation are built (#711). Pages take `canvas` and their parts `surface` cards; ten colour pairs join the contrast table; icon buttons lose their outline and dialogs take the cards' 14 px radius.
 - 2026-12-24: motion is built for screens, dialogs, notices, the side panel and side sheet, the problems list, a new connection, the run's bar and result card, and "Show as table" (#712). The canvas view glides when its buttons or a chosen problem move it. On the graph's canvas a notice lies over the drawing.
 - 2026-12-24: the chart theme is built (#713, `docs/decisions/2026-12-24-one-chart-theme.md`).
+- 2026-12-25: Results places each chart on a card, and a plan's chart draws as many decisions as fit (#693).
+- 2026-12-24: the panes are built (#714, `docs/decisions/2026-12-24-panes-as-built.md`). An empty problems list takes one line, and the palette's order "Most used in this model" is "Most used", which fits at 11 rem (#697).
+- 2026-12-24: a block dragged from the palette shows where it will land, and joins the connection it is let go on (#715).
+- 2026-12-24: the Data screen is a drop area for one data file (#715, `docs/decisions/2026-12-24-a-file-input-takes-the-drop.md`).
+- 2026-12-24: rows whose order means something can be dragged by a handle, or moved with two buttons (#715, `docs/decisions/2026-12-24-rows-whose-order-matters.md`).

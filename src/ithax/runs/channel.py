@@ -83,7 +83,13 @@ class ChildLink:
         self._ended = True
         if found is None:
             raise EOFError
-        raise found
+        try:
+            raise found
+        finally:
+            # The error's traceback keeps this frame, so ``found`` would close a cycle, and
+            # the frames that called this one, kept with it, hold the worker's event: the
+            # cycle collector would free it at any later moment (#860; ``RunCancel``).
+            del found
 
     def close(self, within_s: float) -> None:
         """Ends the link once the child has ended. A thread still waiting on a child that

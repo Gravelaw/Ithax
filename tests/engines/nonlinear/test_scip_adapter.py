@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import threading
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +26,7 @@ from ithax.engines.nonlinear.adapter import (
 from ithax.engines.optimize.plan_check import PlanBroken
 from ithax.engines.registry import installed_adapters
 from ithax.model.loading import load_document
-from ithax.model.model import LinearConstraint, LinearObjective, LinearProgram, Variable
+from ithax.model.model import Expression, LinearConstraint, LinearObjective, LinearProgram, Variable
 from ithax.strict_json import encode_json
 from large_limits import job_shop
 from processes import processes_naming
@@ -289,6 +290,39 @@ def test_a_second_broken_plan_fails_the_run(
     assert not (tmp_path / OUTPUT_FILE).exists()
 
 
+def test_a_strict_solve_that_scip_ends_in_an_error_gives_no_plan(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / INPUT_FILE).write_bytes(encode_json(AT_LEAST_4))
+
+    def solved(_self: ScipAdapter, _workdir: Path, given: Path, _cancel: Any) -> dict[str, Any]:
+        if given == INPUT_FILE:
+            return answer(1.0)
+        raise RuntimeError("SCIP: error in LP solver!")
+
+    monkeypatch.setattr(ScipAdapter, "_solved", solved)
+    with pytest.raises(PlanBroken):
+        ScipAdapter().run(tmp_path, lambda _: None, threading.Event(), 1)
+
+
+@pytest.mark.parametrize("sense", ["minimize", "maximize"])
+def test_costs_in_tiny_numbers_give_the_best_plan(tmp_path: Path, sense: str) -> None:
+    """Second review of PR #866: with the row scaled and the costs as written, SCIP called a
+    plan 2% worse than the best one optimal."""
+    row = LinearConstraint("need", {"a": 1e-8, "b": 1e-8}, "==", 1000)
+    goal = LinearObjective(sense, {"a": 4e-8, "b": 3e-8})  # type: ignore[arg-type]
+    variables = tuple(Variable(name, "continuous", 0, None) for name in "ab")
+    given = driver_input(LinearProgram(variables, goal, (row,)))
+    assert given["objective"]["scale"] == 2.0**25
+    (tmp_path / INPUT_FILE).write_bytes(encode_json(given))
+    adapter = ScipAdapter()
+    adapter.run(tmp_path, lambda _: None, threading.Event(), 1)
+    solution = adapter.collect(tmp_path).solution
+    assert solution is not None
+    best = 3000 if sense == "minimize" else 4000
+    assert (solution["status"], solution["objective"]) == ("optimal", pytest.approx(best))
+
+
 @pytest.mark.parametrize("status", ["infeasible", "timelimit"])
 def test_a_strict_solve_with_no_plan_after_a_broken_one_proves_nothing(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, status: str
@@ -299,9 +333,13 @@ def test_a_strict_solve_with_no_plan_after_a_broken_one_proves_nothing(
         ScipAdapter().run(tmp_path, lambda _: None, threading.Event(), 1)
 
 
+@pytest.mark.parametrize("written", ["linear", "expression"])
 @pytest.mark.parametrize("unit", [1.0, 1e-8, 1e-10])
-def test_a_linear_row_in_tiny_numbers_is_met(tmp_path: Path, unit: float) -> None:
+def test_a_linear_row_in_tiny_numbers_is_met(tmp_path: Path, unit: float, written: str) -> None:
     row = LinearConstraint("row", {"x": unit}, ">=", 100 * unit)
+    if written == "expression":
+        parts = (Expression("number", number=unit), Expression("variable", name="x"))
+        row = replace(row, linear={}, expression=Expression("product", parts))
     x = Variable("x", "continuous", 0, None)
     program = LinearProgram((x,), LinearObjective("minimize", {"x": 1}), (row,))
     (tmp_path / INPUT_FILE).write_bytes(encode_json(driver_input(program)))
