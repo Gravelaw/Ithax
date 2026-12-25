@@ -1,6 +1,6 @@
 /** The Diagram view's coefficients lie on their lines and never one over another (issue 796). */
 import { describe, expect, it } from "vitest";
-import type { Model } from "../api/types";
+import type { Model } from "../../../api/types";
 import { diagramLayout } from "./plan";
 import { CARD_WIDTH, LABEL_HEIGHT, type Label, placeLabels } from "./planLabels";
 

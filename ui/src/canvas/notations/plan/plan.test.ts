@@ -3,7 +3,7 @@
  * Optimization models; "Model edits", Pointers).
  */
 import { describe, expect, it } from "vitest";
-import type { Model } from "../api/types";
+import type { Model } from "../../../api/types";
 import {
   addDecision,
   addLimit,
