@@ -410,7 +410,7 @@ Inputs and outputs are JSON.
 | `get_run_status` | `run_id` | The run as spec 3 shows it, without its `host`: `{run_id, project_id, experiment_id, engine, target, state, fraction, message, created, started, ended, replicating, error, chain, time_limit_s}`, `replicating` saying when its replications ran and how many can run at once (#739), `chain` listing a chain run's members (#444), `time_limit_s` the time limit of a run that has not ended (#799) | `GET /v1/runs/{rid}` |
 | `get_results` | `run_id`, optional `tables` | `{summary, findings, issues, tables}`: `summary`, `findings` and `issues` as `GET .../summary` gives them, and `tables` an object mapping each requested table name to its rows | `GET /v1/runs/{rid}/summary` plus one `GET /v1/runs/{rid}/tables/{name}?format=json` per requested table |
 | `list_engines` | none | Installed adapters and capabilities | `GET /v1/engines` |
-| `list_calculators` | none | Array of `{kind, title, summary, domain, inputs, citation, example}`; `inputs` is the JSON Schema `calculate` takes for that kind | `GET /v1/calculators` |
+| `list_calculators` | none | Array of `{kind, title, summary, domain, inputs, citation, example, rows}`; `inputs` is the JSON Schema `calculate` takes for that kind, `rows` as in spec 3 | `GET /v1/calculators` |
 | `calculate` | `kind`, `inputs` | `{kind, answer, citation, issues}`; `answer` is `null` when the inputs cannot be answered, and the result is then marked as an error | `POST /v1/calculators/{kind}` |
 
 Behaviour an assistant can rely on:
@@ -553,6 +553,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25, a file's rows (#951, M36): "MCP tools": `list_calculators` gives `rows` too, as `GET /v1/calculators` does.
 - 2026-12-25, the drawing of agent models (#586, M23a): Home lists the epidemic template, so all twelve.
 - 2026-12-25, the stock-and-flow diagram (#585, M23a): Home lists the drug infusion template.
 - 2026-12-25, native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "MCP tools", Starting the service, points to the exception of spec 3 "Lifetime".

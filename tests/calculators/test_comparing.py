@@ -209,7 +209,7 @@ def test_unequal_spreads_called_the_same_are_named() -> None:
         ([[1, 2], [3, 3]], "own", ["/inputs/groups/1/values"]),
         ([[1, 1], [3, 3]], "own", ["/inputs/groups/0/values", "/inputs/groups/1/values"]),
         ([[1, 1], [3, 3]], "same", ["/inputs/groups"]),
-        ([[1, 2]] * 11, "own", ["/inputs/groups"]),
+        ([[1, 2]] * 9, "own", ["/inputs/groups"]),
         ([[1, 2]] * 21, "same", ["/inputs/groups"]),
         ([[1, 2], [3]], "same", ["/inputs/groups/1/values"]),
     ],
@@ -236,11 +236,11 @@ def test_two_groups_of_one_name_are_refused() -> None:
 
 
 def test_the_most_groups_are_answered_in_time() -> None:
-    """Ten groups of their own spread have 45 pairs, each with its own degrees of freedom."""
-    groups = [[float(at), at + 1.0 + at / 7] for at in range(10)]
+    """Eight groups of their own spread have 28 pairs, each with its own degrees of freedom."""
+    groups = [[float(at), at + 1.0 + at / 7] for at in range(8)]
     done = COMPARE.calculate(asked(groups, confidence=99.9))
     assert done.answer is not None, done.issues
-    assert len(done.answer.tables[1].rows) == math.comb(10, 2)
+    assert len(done.answer.tables[1].rows) == math.comb(8, 2)
     names = [row[0] for row in done.answer.tables[0].rows]
     assert [row[:2] for row in done.answer.tables[1].rows] == list(itertools.combinations(names, 2))
 
@@ -291,7 +291,7 @@ def test_the_smallest_numbers_are_told_apart_as_any_others() -> None:
 
 
 def test_each_group_its_own_spread_is_advised_only_where_it_is_answered() -> None:
-    many = [[1.0, 2.0]] * 10 + [[0.0, 90.0]]
+    many = [[1.0, 2.0]] * 8 + [[0.0, 90.0]]
     for groups in ([[1.0, 2.0], [3.0, 3.0]], many):
         (told,) = (one for one in answered(groups, spread="same").not_shown if "The spread" in one)
         assert "with care" in told
