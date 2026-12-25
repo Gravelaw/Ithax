@@ -63,7 +63,7 @@ import { useMounted } from "../components/useMounted";
 import { useLessonFor } from "../learn/LearnContext";
 import { StepCard } from "../learn/StepCard";
 import { useSettings } from "../settings/SettingsContext";
-import { duration } from "../theme/motion";
+import { SETTLE_LIMIT_MS } from "../theme/motion";
 import {
   type BlockData,
   BlockNode,
@@ -75,6 +75,7 @@ import {
 import { BusyContext, RevisionContext } from "./busy";
 import { ConnectDialog, DeleteDialog, type DeletePlan } from "./Dialogs";
 import { useFitOnce } from "./fitOnce";
+import { type Glide, MAX_ZOOM, MIN_ZOOM, useGlide } from "./glide";
 import {
   BLOCK_HEIGHT,
   BLOCK_WIDTH,
@@ -113,9 +114,6 @@ import { ShowPanel, SideSheet, useSheet } from "./SideSheet";
 import { clientsOf, marksOf, type SessionState } from "./session";
 import { NOTICE_MS, runBlocked, SaveState, WAIT } from "./Toolbar";
 import { undoSteps, useSession } from "./useSession";
-
-export const MIN_ZOOM = 0.2;
-export const MAX_ZOOM = 2;
 
 /**
  * The margin that leaves room for the model `share` larger than it is, as a percentage of the
@@ -437,8 +435,7 @@ function buildEdges(
   return edges;
 }
 
-function ZoomControls() {
-  const flow = useReactFlow();
+function ZoomControls({ glide }: { glide: Glide }) {
   const { zoom } = useViewport();
   return (
     <Panel position="bottom-left" className="zoom-controls">
@@ -447,7 +444,7 @@ function ZoomControls() {
         className="icon-button"
         aria-label="Zoom in"
         title="Zoom in (Ctrl+=)"
-        onClick={() => void flow.zoomIn({ duration: duration("base") })}
+        onClick={glide.zoomIn}
       >
         <MagnifyingGlassPlusIcon aria-hidden="true" size={18} />
       </button>
@@ -456,7 +453,7 @@ function ZoomControls() {
         className="icon-button"
         aria-label="Zoom out"
         title="Zoom out (Ctrl+−)"
-        onClick={() => void flow.zoomOut({ duration: duration("base") })}
+        onClick={glide.zoomOut}
       >
         <MagnifyingGlassMinusIcon aria-hidden="true" size={18} />
       </button>
@@ -465,7 +462,7 @@ function ZoomControls() {
         className="icon-button"
         aria-label="Fit the model in view"
         title="Fit (Ctrl+0)"
-        onClick={() => void flow.fitView({ ...FIT, duration: duration("base") })}
+        onClick={() => glide.fit(FIT.padding)}
       >
         <CornersOutIcon aria-hidden="true" size={18} />
       </button>
@@ -474,7 +471,7 @@ function ZoomControls() {
         className="zoom-level"
         aria-label={`Zoom ${Math.round(zoom * 100)}%. Set to 100%`}
         title="Zoom to 100% (Ctrl+1)"
-        onClick={() => void flow.zoomTo(1, { duration: duration("base") })}
+        onClick={() => glide.zoomTo(1)}
       >
         {Math.round(zoom * 100)}%
       </button>
@@ -505,6 +502,7 @@ function ProcessCanvas({
 }: ProcessProps) {
   const { settings, save } = useSettings();
   const flow = useReactFlow();
+  const glide = useGlide();
   const readOnly = state.failing;
   // While a write (or a reload) awaits its answer no change is taken: every action is
   // computed from the model shown, which then holds every accepted write.
@@ -528,6 +526,13 @@ function ProcessCanvas({
   const wanted = useRef<string[] | null>(null);
   // The connection the user has just made, until its line is drawn.
   const [drawing, setDrawing] = useState<Parameters<typeof buildEdges>[5]>(null);
+  // A line outside the view is not mounted, so it never says it is drawn: without a limit it
+  // would be drawn when the user pans to it, long after it was made.
+  useEffect(() => {
+    if (drawing === null) return;
+    const limit = setTimeout(() => setDrawing(null), SETTLE_LIMIT_MS);
+    return () => clearTimeout(limit);
+  }, [drawing]);
   const [focusAfter, setFocusAfter] = useState<string | null>(null);
   const shownLocally = useRef<ApiResult<unknown> | null>(null);
   const problems = useRef<HTMLElement>(null);
@@ -883,10 +888,7 @@ function ProcessCanvas({
       const dx = key === "ArrowLeft" ? -1 : key === "ArrowRight" ? 1 : 0;
       const dy = key === "ArrowUp" ? -1 : key === "ArrowDown" ? 1 : 0;
       if (selection.blocks.length > 0 && !locked) moveSelection(dx * step, dy * step);
-      else {
-        const view = flow.getViewport();
-        void flow.setViewport({ ...view, x: view.x - dx * 40, y: view.y - dy * 40 });
-      }
+      else glide.pan(-dx * 40, -dy * 40);
     } else if ((key === "c" || key === "C") && !control && !event.altKey) {
       if (selection.blocks.length === 1 && !locked) {
         event.preventDefault();
@@ -905,16 +907,16 @@ function ProcessCanvas({
       else selectBlocks([]);
     } else if (control && (key === "=" || key === "+")) {
       event.preventDefault();
-      void flow.zoomIn();
+      glide.zoomIn();
     } else if (control && key === "-") {
       event.preventDefault();
-      void flow.zoomOut();
+      glide.zoomOut();
     } else if (control && key === "0") {
       event.preventDefault();
-      void flow.fitView(FIT);
+      glide.fit(FIT.padding);
     } else if (control && key === "1") {
       event.preventDefault();
-      void flow.zoomTo(1);
+      glide.zoomTo(1);
     }
   };
 
@@ -983,10 +985,7 @@ function ProcessCanvas({
     if (node) {
       const width = node.measured?.width ?? BLOCK_WIDTH;
       const height = node.measured?.height ?? BLOCK_HEIGHT;
-      void flow.setCenter(node.position.x + width / 2, node.position.y + height / 2, {
-        zoom: flow.getZoom(),
-        duration: duration("base"),
-      });
+      glide.centre(node.position.x + width / 2, node.position.y + height / 2);
     }
   };
 
@@ -1266,7 +1265,7 @@ function ProcessCanvas({
                   connectOnClick
                 >
                   <Background variant={BackgroundVariant.Dots} gap={16} />
-                  <ZoomControls />
+                  <ZoomControls glide={glide} />
                   <MiniMap pannable zoomable ariaLabel="Overview of the model" />
                 </ReactFlow>
               </section>

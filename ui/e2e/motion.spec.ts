@@ -206,6 +206,74 @@ test("a connection just made is drawn once, and is then a plain line", async ({
   await expect(page.locator(".react-flow__edge-smoothstep")).toHaveCount(2);
 });
 
+test("a zoom or a centring that comes during a glide starts from where the glide goes", async ({
+  page,
+  service,
+}) => {
+  const id = await open(page, service, "full");
+  await service.api("POST", `/v1/projects/${id}/model/edits`, {
+    edits: [
+      { edit: "add_component", id: "far", type: "server", params: {}, ui: { x: 900, y: 600 } },
+    ],
+  });
+  await page.locator(".project").first().click();
+  await expect(page.locator(".save-state")).toHaveText("Saved");
+  const problem = page.locator(".problem-row", { hasText: "far" }).first();
+  await expect(problem).toBeVisible();
+  const level = page.locator(".zoom-level");
+  const zoomIn = page.getByRole("button", { name: "Zoom in" });
+  await level.click();
+  await expect(level).toHaveText("100%");
+  await zoomIn.dblclick();
+  await expect(level).toHaveText("144%");
+  await page.getByRole("button", { name: "Zoom out" }).dblclick();
+  await expect(level).toHaveText("100%");
+
+  // Clicks in one task of the page, so that the first glide cannot have ended.
+  const click = (...names: string[]) =>
+    page.evaluate((selectors) => {
+      for (const selector of selectors) document.querySelector<HTMLElement>(selector)?.click();
+    }, names);
+  const offCentre = async () => {
+    const far = await page.locator('.react-flow__node[data-id="far"]').boundingBox();
+    const area = await page.locator(".react-flow").boundingBox();
+    if (far === null || area === null) return Number.POSITIVE_INFINITY;
+    return Math.max(
+      Math.abs(far.x + far.width / 2 - area.x - area.width / 2),
+      Math.abs(far.y + far.height / 2 - area.y - area.height / 2),
+    );
+  };
+  await problem.evaluate((row) => row.setAttribute("data-far", ""));
+  await click('[aria-label="Zoom in"]', "[data-far]");
+  await expect(level).toHaveText("120%");
+  await expect.poll(offCentre).toBeLessThan(2);
+  // The other way about: the zoom does not lose the centring, nor the fit.
+  await click('[aria-label="Fit the model in view"]');
+  await expect.poll(offCentre).toBeGreaterThan(50);
+  await level.click();
+  await expect(level).toHaveText("100%");
+  await click("[data-far]", '[aria-label="Zoom in"]');
+  await expect(level).toHaveText("120%");
+  await expect.poll(offCentre).toBeLessThan(2);
+
+  // A wheel breaks the glide off, and the next step starts from where the wheel left it.
+  const canvas = await page.locator(".react-flow").boundingBox();
+  if (canvas === null) throw new Error("no canvas");
+  await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + 40);
+  await zoomIn.evaluate((button: HTMLElement) => {
+    button.click();
+    const pane = document.querySelector(".react-flow__pane");
+    pane?.dispatchEvent(new WheelEvent("wheel", { deltaY: 200, bubbles: true, cancelable: true }));
+  });
+  await page.waitForFunction(() => document.getAnimations().length === 0);
+  const left = Number.parseInt(await level.innerText(), 10);
+  expect(left).toBeLessThan(120);
+  await zoomIn.click();
+  await expect
+    .poll(async () => Math.abs(Number.parseInt(await level.innerText(), 10) - left * 1.2))
+    .toBeLessThan(1.5);
+});
+
 test("a finished run's results arrive as a card", async ({ page, service }) => {
   await open(page, service, "full");
   await page.locator(".project").first().click();
