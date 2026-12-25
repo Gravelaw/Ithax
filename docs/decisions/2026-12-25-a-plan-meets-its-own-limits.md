@@ -45,8 +45,8 @@ came out as 47 at a limit of 10,000,000, on HiGHS and on SCIP. A constraint in t
   on HiGHS. At 1e12 the site plan ends with E524.
 - The check proves that a plan meets the limits, not that the solver missed no better one. At
   a limit of 1e9, SCIP called a sound FT06 plan of 58 optimal, and HiGHS missed a better plan in
-  19 of 3,361 random site models with limits this large, as it did before. The warning
-  W520 names such numbers at load (`2026-12-25-a-warning-for-numbers-far-apart.md`).
+  19 of 3,361 random site models with limits this large, as it did before. A warning at load
+  about numbers that far apart is the next step of #787.
 - SCIP's tolerance grows with the right-hand side, so a whole-number model with a total near
   1e9 can end with E524 where a sound plan exists.
 - #631 stays open: 54.999999 is within the tolerance.
