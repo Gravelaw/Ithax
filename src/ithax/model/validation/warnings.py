@@ -790,17 +790,19 @@ def _mean_on_shift(
     if speed > 0 or processes > (_MOST_PROCESSES if moves else 1):
         # A crew that stays works past its shift on a repaired unit, by an unknown time.
         return None
-    weights = _down_weights(shares)
+    weights, there = _down_weights(shares), int(nominal)
+    # In whole numbers, with one division for each number of units on shift: the weights are
+    # long, and scenarios and shifts repeat this (review of #809).
     working = {
         units: sum(
-            weight * max(min(units, nominal - failed) if moves else units - failed, _NONE)
+            weight * max(min(units, there - failed) if moves else units - failed, 0)
             for failed, weight in enumerate(weights)
         )
-        for units in {units for _, units in segments}
+        for units in {int(units) for _, units in segments}
     }
-    # One division each, since the weights are long numbers (review of #809).
     whole = sum(weights)
-    return sum((part * (working[units] / whole) for part, units in segments), _NONE), True
+    mean = sum((part * Fraction(working[int(units)], whole) for part, units in segments), _NONE)
+    return mean, True
 
 
 def _crew_moves(failures: Sequence[Component]) -> bool:
