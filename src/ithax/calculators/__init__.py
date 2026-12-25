@@ -13,6 +13,7 @@ from ithax.calculators.fault_trees import FAULT_TREE
 from ithax.calculators.human_reliability import SPAR_H
 from ithax.calculators.inventory import NEWSVENDOR, ORDER_QUANTITY, SAFETY_STOCK
 from ithax.calculators.life_data import LIFE_DATA
+from ithax.calculators.money import INVESTMENT, LOAN
 from ithax.calculators.quality import DEFECTIVES_CHART, DEFECTS_CHART, INDIVIDUALS_CHART
 from ithax.calculators.regression import LINEAR_REGRESSION
 from ithax.calculators.reliability import BLOCK_DIAGRAM, REDUNDANT_MTTF
@@ -47,5 +48,7 @@ _LISTED = (
     INDIVIDUALS_CHART,
     DEFECTS_CHART,
     DEFECTIVES_CHART,
+    LOAN,
+    INVESTMENT,
 )
 CALCULATORS: dict[str, Calculator] = {item.kind: item for item in _LISTED}
