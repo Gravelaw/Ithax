@@ -726,12 +726,13 @@ def test_a_new_agent_model_takes_its_step_from_its_fastest_rate() -> None:
     new = stepped("agent")
     assert step_after(new, PEOPLE, falling_ill()) == "0.05 d"
     assert step_after(grown(new, PEOPLE), falling_ill()) == "0.05 d"
+    assert step_after(new, PEOPLE, falling_ill("1 1/h")) == "0.06 h"
     assert load_document(grown(new, PEOPLE, falling_ill())).issues == ()
     engine = {"edit": "set_path", "path": "/run", "value": RUN_ON_MESA}
     assert step_after(new, PEOPLE, falling_ill(), engine) == "0.05 d"
 
 
-@pytest.mark.parametrize("rate", ["0.1 1/d", "1 1/s"])
+@pytest.mark.parametrize("rate", ["0.1 1/d", "10 1/min"])
 def test_a_new_agent_model_keeps_its_step_when_it_is_short_or_the_rates_need_too_many(
     rate: str,
 ) -> None:
@@ -742,6 +743,12 @@ def test_a_step_that_was_chosen_is_never_changed() -> None:
     new = stepped("agent")
     chosen = {"edit": "set_experiment", "id": "base", "time_step": "1 d"}
     assert step_after(new, PEOPLE, falling_ill(), chosen) == "1 d"
+    second = {"edit": "set_experiment", "id": "second"}
+    both = grown(new, PEOPLE, falling_ill(), chosen, second)["experiments"]
+    assert [item["time_step"] for item in both] == ["1 d", "1 d"]
+    odd = {**new, "experiments": None}
+    first = {**chosen, "length": "9 d", "replications": 3}
+    assert step_after(odd | {"experiments": []}, PEOPLE, falling_ill(), first) == "1 d"
     other = grown(new, {**chosen, "time_step": "0.5 d"})
     assert step_after(other, PEOPLE, falling_ill()) == "0.5 d"
     made = grown(new, PEOPLE, falling_ill())

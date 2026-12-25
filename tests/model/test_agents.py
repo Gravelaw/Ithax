@@ -214,6 +214,7 @@ def fast(step: str = "1 d", beta: str = "1.5 1/d") -> dict[str, Any]:
         ("1.01 1/d", "0.1 d", "0.101", "0.05 d"),
         ("1 1/h", "1 h", "1", "0.1 h"),
         ("1 1/min", "1 d", "1440", "4.32 s"),
+        ("6.275 1/s", "1 d", "5.422e+05", "0.00864 s"),
     ],
 )
 def test_a_step_that_is_long_for_the_rates_warns_with_a_shorter_one(
@@ -231,6 +232,7 @@ def test_a_step_that_is_long_for_the_rates_warns_with_a_shorter_one(
 
 def test_a_rate_times_the_step_of_a_tenth_does_not_warn() -> None:
     assert codes(fast("0.1 d", "1 1/d")) == []
+    assert codes(fast("0.1 d", "1.0009 1/d")) == []  # shown as 0.1, so not "above 0.1"
 
 
 def test_the_rates_out_of_one_state_add_up_and_a_move_to_itself_does_not_count() -> None:
@@ -253,3 +255,43 @@ def test_the_step_is_judged_in_every_scenario_that_runs() -> None:
     ]
     [issue] = issues(document)
     assert "rates in scenario 'severe'" in issue.message and "can reach 0.3" in issue.message
+
+
+def leaving(*extra: dict[str, Any]) -> dict[str, Any]:
+    """``fast`` with more ways out of ``susceptible``, each 0.6 a day at a step of 0.1 d."""
+    document = fast("0.1 d", "0.6 1/d")
+    first = document["components"][1]
+    for number, change in enumerate(extra):
+        again = copy.deepcopy(first)
+        again["id"] = f"way_{number}"
+        again["params"] |= {"rate": "0.6 1/d", **change}
+        document["components"].append(again)
+    return document
+
+
+def test_contacts_with_different_states_do_not_add_up() -> None:
+    """Review of #806: the shares of one population add up to 1, so only one can be whole."""
+    assert codes(leaving({"contact": "recovered"})) == []
+    document = leaving({"contact": "recovered"}, {"contact": "recovered", "rate": "0.7 1/d"})
+    [issue] = issues(document)
+    assert "('way_0' and 'way_1') times the step can reach 0.13" in issue.message
+
+
+def test_a_message_names_three_transitions_and_counts_the_rest() -> None:
+    [issue] = issues(leaving(*[{}] * 1_200))
+    assert "('infection', 'way_0', 'way_1' and 1,198 more)" in issue.message
+
+
+def test_a_scenario_that_slows_the_fastest_state_leaves_the_next() -> None:
+    document = fast("0.1 d", "3 1/d")
+    document["components"][2]["params"]["rate"] = "2 1/d"
+    document["experiments"][0]["scenarios"] = [{"id": "mild", "set": {"beta": "0.1 1/d"}}]
+    [issue] = issues(document)
+    assert "'infected' of 'people' ('recovery') times the step can reach 0.2" in issue.message
+
+
+def test_a_model_whose_agents_never_move_does_not_warn() -> None:
+    document = fast("1 d")
+    for item in document["components"][1:]:
+        item["params"]["to"] = item["params"]["from"]
+    assert codes(document) == []

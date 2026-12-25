@@ -42,7 +42,7 @@ from ithax.model.issues import Issue, pointer
 from ithax.model.loading import build_document
 from ithax.model.schema import newer_minor, schema_pass
 from ithax.model.validation import InstalledEngine
-from ithax.model.validation.agents import long_step
+from ithax.model.validation.agent_steps import LeavingRates
 from ithax.strict_json import is_unicode
 
 __all__ = [
@@ -151,7 +151,7 @@ NEW_EXPERIMENT: Mapping[str, Mapping[str, Any]] = {
 }
 
 #: The most a new `agent` model's step is divided by when its rates arrive (#806).
-_NEW_STEP_SHARE = 100
+_NEW_STEP_SHARE = 1_000
 
 # The top-level keys `set_path` and `remove_path` reach, and those they reach only in an
 # `optimization` or a `system_dynamics` model; `/experiments/<n>/search` is reached too.
@@ -890,14 +890,20 @@ def _fit_new_step(model: Mapping[str, Any], result: Model, edits: Sequence[Any])
     chosen = {
         edit["id"] for edit in edits if edit["edit"] == "set_experiment" and "time_step" in edit
     }
+    if chosen:  # an experiment the batch makes may have copied the step it chose
+        listed = model.get("experiments")
+        before = listed if isinstance(listed, list) else []
+        there = [item.get("id") for item in before if isinstance(item, dict)]
+        chosen |= {item["id"] for item in result.get("experiments", ()) if item["id"] not in there}
     # Which engine runs it does not matter here, so none is looked for (E102).
     plain = {key: value for key, value in result.items() if key != "run"}
     built = build_document(plain, engines=(InstalledEngine("any", ("agent",)),)).model
-    for experiment, raw in zip(
-        built.experiments if built else (), result.get("experiments", ()), strict=False
-    ):
+    if built is None:
+        return
+    rates = LeavingRates(built)
+    for experiment, raw in zip(built.experiments, result.get("experiments", ()), strict=True):
         if raw.get("time_step") == new_step and raw["id"] not in chosen:
-            found = long_step(built, experiment) if built else None
+            found = rates.long_step(experiment)
             if found is not None and found.share <= _NEW_STEP_SHARE:
                 raw["time_step"] = found.shorter
 

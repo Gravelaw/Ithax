@@ -45,6 +45,11 @@ def test_a_step_is_written_in_the_largest_unit_with_a_short_decimal(
     assert step_in_words(seconds / UNIT_SIZES[unit], unit) == words
 
 
+def test_a_share_is_bounded_only_for_an_estimate() -> None:
+    assert step_share(3e9) == MAX_SHARE
+    assert step_share(3e9, most=None) == 4 * 10**9
+
+
 def test_a_step_beyond_the_floats_has_no_words() -> None:
     with pytest.raises(ValueError, match="largest float"):
         step_in_words(Fraction(10**400, 3), "s")

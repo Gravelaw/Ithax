@@ -15,17 +15,20 @@ range covers (SYS-2).
 ## Decision
 
 - W207 is a warning at load, so it shows in Problems and on the Experiment screen before a run. It
-  adds up the rates out of one state, since they compete, and takes a contact's share as 1.
-- "About 0.1" is read as above 0.1 exactly: the shipped epidemic, at 0.05, does not warn.
+  adds up the rates out of one state, since they compete, and takes a contact's share as 1. Contacts with
+  different states cannot all be 1, so the fastest one counts.
+- "About 0.1" is read as above 0.1 as four figures show it (0.1001): the shipped epidemic, at 0.05, does not warn.
 - The step suggested is the model's own divided by 2, 4 or 5 times a power of ten, or by 10, as for
   W212, so the length stays a whole number of steps.
 - "A new model" is one that gets its first transitions in a batch of edits while its experiment
   still has the step of 1 d a new project has. The step is then set to the one W207 would suggest.
   A batch that sets the step itself, or any other step, is left as it is. A step the user set to
-  exactly 1 d in an earlier batch, before any transition, cannot be told from the default.
-- A new step is at most 100 times shorter. Rates by the minute with a length of 100 days would give
-  a run nobody waits for; there W207 warns, and the length is the user's to change.
-- A rate changed later does not change the step: W207 warns instead.
+  exactly 1 d in an earlier batch cannot be told from the default while the model has no transition,
+  also when its transitions were removed since.
+- A new step is at most 1,000 times shorter, which reaches rates of a few per hour. Rates by the
+  minute with a length of 100 days would give a run nobody waits for; there W207 warns, and the length is the user's to change.
+- A rate changed later does not change the step, nor one that could not be read in the batch that
+  brought it (its parameter came later, or another value was wrong): W207 warns instead.
 - The label is the engine's `method` text, "step 1/20 d (the range covers chance, not the step)".
 
 ## Consequences

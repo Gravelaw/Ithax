@@ -20,16 +20,17 @@ _LEADING = (1, 2, 4, 5, 10)
 MAX_SHARE = 1_000_000
 
 
-def step_share(needed: float | Fraction) -> int:
-    """The smallest of 2, 4, 5, 10, 20, 40, 50, 100, ... that is at least ``needed``, and at
-    most ``MAX_SHARE``: a step divided by it is at least ``needed`` times shorter."""
+def step_share(needed: float | Fraction, most: int | None = MAX_SHARE) -> int:
+    """The smallest of 2, 4, 5, 10, 20, 40, 50, 100, ... that is at least ``needed``: a step
+    divided by it is at least ``needed`` times shorter. It is at most ``most``, or without
+    bound when ``most`` is ``None``, for a need that is exact and not an estimate."""
     scale = 1
-    while scale < MAX_SHARE:  # bound: ``scale`` grows tenfold to MAX_SHARE
+    while most is None or scale < most:  # bound: ``scale`` grows tenfold to ``needed``
         for leading in _LEADING:
             if leading * scale > 1 and leading * scale >= needed:
                 return leading * scale
         scale *= 10
-    return MAX_SHARE
+    return most
 
 
 def shorter_step(step: Fraction, share: int, unit: str) -> str:

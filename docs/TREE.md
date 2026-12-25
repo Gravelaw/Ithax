@@ -351,7 +351,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
     - **M34 Planning: forecasting** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #628 M34: Forecasting: statistical forecasts on statsforecast
-  - **Backlog** (23 open issues with no milestone)
+  - **Backlog** (26 open issues with no milestone)
     - Chores (6 open, 0 closed)
       - [ ] #125 Hardware table after the engine work
       - [ ] #126 Three outside testers' time to a first result
@@ -373,8 +373,11 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - [ ] #273 M23–M26: Spec 5's models (parent of the four milestones' issues)
       - [ ] #616 Process constructs left by M19: an assign block, preemptive priority, per-class metrics
       - [ ] #842 A course pack for teachers: one subject, a class set and a way to collect work
-    - Fixes and bugs (1 open, 0 closed)
+    - Fixes and bugs (4 open, 0 closed)
       - [ ] #617 The memory limit is not enforced on a remote run
+      - [ ] #886 Canvas: a focused block looks the same as the selected one, so arrows and Delete act on another block
+      - [ ] #887 A scenario that sets a parameter no block uses runs without a warning, and Results says more repeat runs would tell
+      - [ ] #888 Data: the preview of an imported file is gone after a visit to another screen
     - Other (1 open, 0 closed)
       - [ ] #770 Decide if an adapter's collect should check the footer of its engine/ files
     - Research (2 open, 0 closed)

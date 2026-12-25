@@ -16,7 +16,8 @@ from dataclasses import dataclass
 from ithax.model.data import DataIndex
 from ithax.model.issues import Issue
 from ithax.model.model import Model
-from ithax.model.validation.agents import agent_issues, agent_step_issues
+from ithax.model.validation.agent_steps import agent_step_issues
+from ithax.model.validation.agents import agent_issues
 from ithax.model.validation.experiments import experiment_issues, metric_issues
 from ithax.model.validation.program import (
     bound_issues,
