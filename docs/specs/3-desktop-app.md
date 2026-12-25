@@ -159,8 +159,8 @@ How Home leads to the two modes (AKS-124, owner to confirm; the behaviour of eac
   - **Install.** `uv tool install --python 3.13 --overrides ithax-<version>-pins.txt <the wheel>` puts Ithax in an environment of its own, with uv's own Python, and two commands on the path: `ithax`, the launcher, which opens the interface in the default browser, and `ithax-mcp`, the MCP server.
     It needs no administrator rights; it downloads the dependencies, so unlike the Linux package it needs a network to install, and none to run.
   - **Checked** in CI on Windows: the install, its versions against the pins, its engines, the MCP server's start, a first template result through the command `ithax`, and the removal.
-  M27 adds an installer and the desktop window; code signing is decided before it (B5).
-  WSL 2, with the Linux package or the AppImage, is the fallback.
+    M27 adds an installer and the desktop window; code signing is decided before it (B5).
+    WSL 2, with the Linux package or the AppImage, is the fallback.
 - **Engines:** Phase 1 engines are bundled; an environment manager is introduced with the first Phase 3 engine, so later physics engines can be added without reinstalling the app.
 
 ## Detailed specification
