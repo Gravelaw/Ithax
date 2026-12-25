@@ -136,7 +136,7 @@ export function useRowOrder({
           aria-hidden="true"
           title="Drag to change the order"
           onPointerDown={(event) => {
-            if (!startsDrag(event) || off) return;
+            if (!startsDrag(event, drag?.pointer ?? null) || off) return;
             event.preventDefault();
             event.currentTarget.setPointerCapture(event.pointerId);
             setDrag({ from: index, to: index, names, pointer: event.pointerId });

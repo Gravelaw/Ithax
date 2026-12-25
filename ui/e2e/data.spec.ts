@@ -120,6 +120,25 @@ test("a CSV column is imported, fitted and used for a setting", async ({ page, s
   const target = page.getByRole("combobox", { name: "Block setting" });
   await target.selectOption({ label: "till · service (a service or process time)" });
   await expect(page.getByText("Does this column include time spent waiting?")).toBeVisible();
+  // Its answers stand inside its card, under it, at both sizes (issue 797).
+  for (const size of [
+    { width: 1440, height: 900 },
+    { width: 1280, height: 800 },
+  ]) {
+    await page.setViewportSize(size);
+    const card = await page.locator(".waiting-question").boundingBox();
+    const question = await page.locator(".waiting-question legend").boundingBox();
+    const answers = await page.locator(".waiting-question label").all();
+    expect(answers).toHaveLength(3);
+    for (const answer of answers) {
+      const box = await answer.boundingBox();
+      if (card === null || question === null || box === null) throw new Error("not on the screen");
+      expect(box.x).toBeGreaterThanOrEqual(card.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(card.x + card.width);
+      expect(box.y).toBeGreaterThanOrEqual(question.y + question.height);
+      expect(box.y + box.height).toBeLessThanOrEqual(card.y + card.height);
+    }
+  }
   await expect(page.getByRole("button", { name: "Use it" })).toHaveAttribute(
     "aria-disabled",
     "true",
@@ -129,6 +148,10 @@ test("a CSV column is imported, fitted and used for a setting", async ({ page, s
   await page.getByRole("radio", { name: "No", exact: true }).check();
   await page.getByRole("button", { name: "Use it", exact: true }).click();
   await settled(page);
+  // What was set is said in view, where Use it was pressed.
+  const said = page.getByText(/^Set service of till to /);
+  await expect(said).toBeInViewport({ ratio: 1 });
+  await expect(said).not.toContainText(/\d\.\d{4}/);
   const afterFit = (await service.api("GET", `/v1/projects/${pid}/model`)).body as {
     model: { components: { id: string; params: Record<string, unknown> }[] };
   };

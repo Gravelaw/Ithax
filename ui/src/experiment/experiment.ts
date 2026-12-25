@@ -214,8 +214,27 @@ export function addScenarioPlan(experimentId: string, scenarioId: string): Model
   };
 }
 
+/**
+ * The parameter of the first value a batch's `set_scenario` edits would send back rounded: a
+ * whole number beyond 2⁵³ − 1, which reading the model's JSON may already have changed.
+ * `set_scenario` replaces a whole `set`, and no edit renames or moves a scenario, so a change of
+ * one sends values nobody typed. `typed` is the parameter whose value was typed just now, which
+ * is sent as meant.
+ */
+export function roundedIn(edits: readonly Edit[] | null, typed?: string): string | null {
+  for (const edit of edits ?? []) {
+    if (edit.edit !== "set_scenario") continue;
+    for (const [name, value] of Object.entries(edit.set)) {
+      if (name !== typed && Number.isInteger(value) && !Number.isSafeInteger(value)) {
+        return name;
+      }
+    }
+  }
+  return null;
+}
+
 /** Whether every scenario held can be read and has an id of its own, so edits can name each. */
-function named(experiment: Experiment): boolean {
+export function named(experiment: Experiment): boolean {
   const ids = new Set(scenariosOf(experiment).map((item) => item.id));
   const { scenarios: held } = experiment;
   return Array.isArray(held) && ids.size === held.length;
@@ -276,6 +295,24 @@ export function moveScenarioPlan(experimentId: string, from: number, to: number)
     if (experiment === undefined || from === to || !canOrder(experiment)) return null;
     const ordered = moved(scenariosOf(experiment), from, to).slice(Math.min(from, to));
     return [...removal(experimentId, ordered), ...setAgain(experimentId, ordered)];
+  };
+}
+
+/**
+ * Renames a scenario in place, its `set` kept: no edit renames one, so it and those below it
+ * are removed and set again, as one batch (issue 798). Nothing else in a model names a scenario
+ * (spec 1), and a finished run keeps the name it ran with.
+ */
+export function renameScenarioPlan(experimentId: string, from: string, to: string): ModelPlan {
+  return (model) => {
+    const experiment = experimentIn(model, experimentId);
+    if (experiment === undefined || !named(experiment)) return null;
+    const scenarios = scenariosOf(experiment);
+    const at = scenarios.findIndex((item) => item.id === from);
+    if (at < 0 || scenarios.some((item) => item.id === to)) return null;
+    const [renamed, ...below] = scenarios.slice(at) as [Scenario, ...Scenario[]];
+    const again = [{ ...renamed, id: to }, ...below];
+    return [...removal(experimentId, [renamed, ...below]), ...setAgain(experimentId, again)];
   };
 }
 

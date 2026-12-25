@@ -25,6 +25,7 @@ import {
   SEARCH_FINDINGS,
   searchSummary,
 } from "../test/runs";
+import { planHeading } from "./Plan";
 import { EXPORT_WAIT, FEEDBACK_URL, fileName, ResultsScreen } from "./ResultsScreen";
 import { NO_WARRANTY } from "./summary";
 
@@ -427,6 +428,18 @@ describe("a run's results", () => {
     ).toBeVisible();
   });
 
+  it("claims no more for a plan than its status does (issue 799)", async () => {
+    expect(["optimal", "feasible", "infeasible", "unbounded"].map(planHeading)).toEqual([
+      "The best plan",
+      "The plan found",
+      "The plan",
+      "The plan",
+    ]);
+    show(service({ ...planSummary(), status: "feasible" }, []));
+    expect(await screen.findByRole("heading", { name: "The plan found" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "The best plan" })).toBeNull();
+  });
+
   it("shows an optimization's plan and limits, without simulation tables", async () => {
     const fake = service(planSummary(), []);
     show(fake);
@@ -573,7 +586,7 @@ describe("a run's results", () => {
       404,
     );
     show(fake);
-    expect(await screen.findByText("The best plan")).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "The plan" })).toBeVisible();
     expect(screen.queryByRole("heading", { name: "Decisions" })).toBeNull();
     expect(screen.getByText(/Goal:/)).toHaveTextContent("Goal: not defined.");
   });

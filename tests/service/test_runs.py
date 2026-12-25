@@ -405,6 +405,7 @@ def test_the_runs_of_a_project_are_listed_in_the_order_accepted(client: TestClie
             "replicating",
             "error",
             "chain",
+            "time_limit_s",
         }
         assert run["project_id"] == pid and run["chain"] is None
         assert run["engine"] == {"name": "gated", "version": "1.0.0"}
@@ -816,6 +817,22 @@ def test_a_run_over_its_time_limit_fails_with_e192(run_config: ServiceConfig) ->
         assert run["state"] == "failed"
         assert run["error"]["code"] == "E192"
         assert "0.5 s" in run["error"]["message"]
+
+
+def test_a_run_shows_the_time_limit_in_force_while_it_is_live(run_config: ServiceConfig) -> None:
+    """#799: the limit is read when the service starts, so one saved since is not the run's."""
+    write_settings(run_config, run_time_limit_s=90)
+    with TestClient(create_app(run_config), base_url=BASE_URL, headers=AUTH) as client:
+        pid = project(client, shop())
+        rid = start(client, pid)
+        waiting(client, rid)
+        saved = client.put("/v1/settings", json={"run_time_limit_s": 5})
+        assert saved.json()["settings"]["run_time_limit_s"] == 5
+        assert get_run(client, rid)["time_limit_s"] == 90
+        assert client.get(f"/v1/projects/{pid}/runs").json()[0]["time_limit_s"] == 90
+        release(client, pid, rid)
+        # An ended run may be one of an earlier start of the service, with another limit.
+        assert wait_state(client, rid, *FINAL)["time_limit_s"] is None
 
 
 def test_a_run_holds_the_service_until_it_ends(client: TestClient) -> None:
@@ -1556,6 +1573,9 @@ def test_a_running_chain_shows_its_progress_through_its_members(client: TestClie
     wait_state(client, first, "running")
     shown = get_run(client, rid)
     assert (shown["fraction"], shown["message"]) == (0.0, "Running member 'first' (1 of 2)")
+    # The limit is each member's, not the chain's (#799).
+    assert shown["time_limit_s"] is None
+    assert get_run(client, first)["time_limit_s"] == 600
     release(client, pid, first)
     wait_until(lambda: member_ids(client, rid)[1] is not None)
     second = member_ids(client, rid)[1]

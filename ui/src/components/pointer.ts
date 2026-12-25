@@ -7,8 +7,13 @@ import type { PointerEvent } from "react";
 
 const MAIN = 1;
 
-/** Whether this press can start a drag. */
-export const startsDrag = (event: PointerEvent): boolean => event.button === 0 && event.isPrimary;
+/**
+ * Whether this press can start a drag while the pointer `held` has one (null: none has). Another
+ * kind of pointer is primary too, so a finger's press during a mouse's drag has to be refused by
+ * the drag. The same pointer starts afresh, in case the page was not told of its release.
+ */
+export const startsDrag = (event: PointerEvent, held: number | null): boolean =>
+  event.button === 0 && event.isPrimary && (held === null || held === event.pointerId);
 
 /** What a move of the pointer is to the drag that `pointer` started. */
 export function dragMove(event: PointerEvent, pointer: number): "other" | "held" | "over" {
