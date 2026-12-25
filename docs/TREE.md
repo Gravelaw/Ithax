@@ -92,16 +92,15 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #751 The Canvas screen fails on a connection without a 'from' or 'to' in a hand-edited model file
       - Research (0 open, 1 closed)
         - [x] #560 Research: the decode worker (which process, what limits, what a native error does)
-    - **M23a Canvas for every model domain** (open; 18 open, 1 closed issues)
+    - **M23a Canvas for every model domain** (open; 17 open, 2 closed issues)
       - Chores (3 open, 0 closed)
         - [ ] #582 Canvas step 3: GraphView and the process notation, by moving
         - [ ] #583 Canvas step 4: the plan notation, and one frame for both domains
         - [ ] #589 One request-ordering primitive for the interface's screens
       - Decisions and change requests (1 open, 0 closed)
         - [ ] #767 Owner decision: whether the read-only outline is built before M23i or stays in M23a (#581)
-      - Features (12 open, 0 closed)
+      - Features (11 open, 1 closed)
         - [ ] #538 The interface cannot draw system dynamics or agent models
-        - [ ] #580 Canvas step 1: the notation registry and its contract test
         - [ ] #581 Canvas step 2: the read-only Outline for a domain with no notation
         - [ ] #584 Canvas step 5: expression fields, "Outside the model", and the stepped experiment fields
         - [ ] #585 Canvas step 6: the stock-and-flow notation
@@ -112,6 +111,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #817 Every model opens as a tidy drawing: automatic layout, a Tidy command and placed templates
         - [ ] #818 Say when a stock falls below zero
         - [ ] #845 The frame of the app: a Model, Data, Study and Results rail, and a useful panel when nothing is selected
+        - [x] #580 Canvas step 1: the notation registry and its contract test
       - Fixes and bugs (1 open, 0 closed)
         - [ ] #886 Canvas: a focused block looks the same as the selected one, so arrows and Delete act on another block
       - Research (1 open, 1 closed)
@@ -171,7 +171,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Fixes and bugs (2 open, 0 closed)
         - [ ] #810 Warn when a shared pool can lock a process model for ever
         - [ ] #824 A template's hidden search silently replaces the options the user adds
-    - **Beta checkpoint v0.2.0-beta.1** (open; 16 open, 1 closed issues)
+    - **Beta checkpoint v0.2.0-beta.1** (open; 15 open, 2 closed issues)
       - Chores (6 open, 0 closed)
         - [ ] #102 Before v0.1.0: owner checks
         - [ ] #103 Release v0.1.0
@@ -181,11 +181,11 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #831 A release that can be checked: attestation, SBOM, pinned actions and a current Python
       - Decisions and change requests (0 open, 1 closed)
         - [x] #848 Owner decision: does Ithax run natively on Windows, or only through WSL 2?
-      - Features (4 open, 0 closed)
+      - Features (3 open, 1 closed)
         - [ ] #556 Beta checkpoint: v0.2.0-beta.1 (stabilisation ticket and tag)
         - [ ] #828 The beta is tried by outside people, five first and five more after the fixes
         - [ ] #829 Save a problem report, and show the version
-        - [ ] #833 Native Windows, first part: a CI job, a safe save and a wheel that carries the interface
+        - [x] #833 Native Windows, first part: a CI job, a safe save and a wheel that carries the interface
       - Fixes and bugs (3 open, 0 closed)
         - [ ] #812 A full disk leaves a run "running" for ever, and a failed start leaves a ghost run
         - [ ] #815 After an upgrade the app can silently keep using the old service
@@ -447,7 +447,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #941 Domains that wait for something named
       - Research (1 open, 0 closed)
         - [ ] #940 Research notes: building energy, cutting and packing, product footprint, road traffic
-  - **Backlog** (23 open issues with no milestone)
+  - **Backlog** (25 open issues with no milestone)
     - Chores (6 open, 0 closed)
       - [ ] #125 Hardware table after the engine work
       - [ ] #126 Three outside testers' time to a first result
@@ -471,8 +471,10 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - [ ] #842 A course pack for teachers: one subject, a class set and a way to collect work
     - Fixes and bugs (1 open, 0 closed)
       - [ ] #617 The memory limit is not enforced on a remote run
-    - Other (1 open, 0 closed)
+    - Other (3 open, 0 closed)
       - [ ] #770 Decide if an adapter's collect should check the footer of its engine/ files
+      - [ ] #959 The MCP confinement test fails on Windows when WMI does not answer
+      - [ ] #960 A run's result files stay open for a moment after they are read
     - Research (2 open, 0 closed)
       - [ ] #121 Specs 6 and 7 research and agent council
       - [ ] #122 Structures engine trial: CalculiX and code_aster

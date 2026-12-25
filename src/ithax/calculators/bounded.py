@@ -69,4 +69,5 @@ def _answer(told: Mapping[str, Any]) -> Answer:
         )
         for table in told["tables"]
     )
-    return Answer(tuple(Value(**value) for value in told["values"]), tables)
+    values = tuple(Value(**value) for value in told["values"])
+    return Answer(values, tables, tuple(told["not_shown"]))

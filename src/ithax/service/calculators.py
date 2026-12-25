@@ -76,8 +76,11 @@ class CalculatedTable(BaseModel):
 
 
 class CalculatedAnswer(BaseModel):
+    """An answer, and in ``not_shown`` sentences that say what it does not show."""
+
     values: list[CalculatedValue]
     tables: list[CalculatedTable]
+    not_shown: list[str]
 
 
 class CalculatorIssue(BaseModel):
