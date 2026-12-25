@@ -68,6 +68,25 @@ describe("room on a line", () => {
     expect(Object.keys(moves)).toEqual(["g"]);
   });
 
+  it("goes after a branch, on a route to a row too far down to meet it", () => {
+    const boxes = [box("a", 40, 40), box("b", 264, 40), box("c", 264, 280)];
+    // Neither end is beside it there; under `a` its own line would turn back.
+    expect(join({ x: 152, y: 160 }, "ac", boxes)).toEqual({ at: { x: 264, y: 160 }, moves: {} });
+  });
+
+  it("stays above the end of a line that turns back, let go at the very end of it", () => {
+    const boxes = row("abcd").concat(row("efg", 160));
+    // On the last stretch, a little lower than the middle of e.
+    const { at, moves } = join({ x: 0, y: 168 }, "de", boxes);
+    expect(at).toEqual({ x: 0, y: 144 });
+    expect(moves).toEqual({ e: { x: 40, y: 248 } });
+  });
+
+  it("goes between the ends of a line that runs back up", () => {
+    const boxes = [box("a", 40, 40), box("b", 488, 600)];
+    expect(join({ x: 264, y: 320 }, "ba", boxes)).toEqual({ at: { x: 264, y: 320 }, moves: {} });
+  });
+
   it("goes round blocks taller and wider than most, on the grid", () => {
     const boxes = [box("a", 0, 40, 200, 83), box("b", 224, 40), box("c", 260, 130, 176, 90)];
     const { at, moves } = join({ x: 120, y: 40 }, "ab", boxes);

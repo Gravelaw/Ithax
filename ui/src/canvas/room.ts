@@ -65,9 +65,11 @@ export function roomOnLine(
     if (row !== undefined) placed.y = row.y;
   }
   const middle = centre(placed, axis);
-  const along = boxes.filter((box) => level(box, placed, axis));
-  const before = along.filter((box) => centre(box, axis) < middle);
-  const after = along.filter((box) => centre(box, axis) >= middle);
+  // The line's own ends bound it whichever side of them it was let go, and in any row.
+  const [start, end] = axis === "y" && target.y < source.y ? [target, source] : [source, target];
+  const others = boxes.filter((box) => box !== start && box !== end && level(box, placed, axis));
+  const before = [start, ...others.filter((box) => centre(box, axis) < middle)];
+  const after = [end, ...others.filter((box) => centre(box, axis) >= middle)];
   const first = up(Math.max(...before.map((box) => box[axis] + box[size] + ALONG[axis])));
   const last = down(Math.min(...after.map((box) => box[axis] - ALONG[axis])) - placed[size]);
   placed[axis] = Math.max(Math.min(placed[axis], last), first);
