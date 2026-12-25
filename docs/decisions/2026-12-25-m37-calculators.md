@@ -27,6 +27,8 @@ Spec 7 lists more machine elements (bearings, springs, belts) and more rolling r
   opens.
 - **A cold pass has no strip tension**: no worked example was found. Tension lowers the force, so the
   force is the higher one, and the answer says so.
+- **The torque's lever arm is half the length of contact unless the user gives another.** The worked example uses
+  half, and it is the safe side: 0.4, which its course notes quote for cold strip, gives a fifth less torque and power.
 - **The inlet film and Λ are not built**: the one source with numbers does not reproduce.
 - **The Sketch rolling template is outside M37** (#993), as #906 says: it follows M26.
 

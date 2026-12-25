@@ -21,6 +21,9 @@ again = 0.055
 for _ in range(50):
     again = shaft(again, SCHEDULE)[2]
 print("shaft: the diameter that gives itself", again)
+for _ in range(50):
+    again = shaft(again, SCHEDULE[:1])[2]
+print("shaft: the same, the largest moment alone", again)
 
 # NASA TM-20250005284, Appendix C and Table J.2: a countersunk 3/8 in bolt, inches and pounds.
 HOLE, SLOPE = 0.3835, math.tan(math.radians(30))

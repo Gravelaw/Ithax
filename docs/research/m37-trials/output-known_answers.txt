@@ -1,6 +1,7 @@
 shaft: limit, slope, diameter 312671439.4652129 0.16528272639428349 0.05574413494840062
 shaft: diameter, the largest moment alone 0.05459469294313173
 shaft: the diameter that gives itself 0.055708746990473734
+shaft: the same, the largest moment alone 0.05461312361446476
 bolt: joint stiffness, load introduction 4761706.901028772 0.29578750494433775
 bolt: bolt load, clamp load 3182.2133675496766 682.2133675496766
 bolt: preload of 400 ft-lb 36571.42857142857

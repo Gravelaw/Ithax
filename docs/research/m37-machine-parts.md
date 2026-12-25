@@ -31,13 +31,21 @@ Every source was read on 2026-12-25, at the address under "Sources".
 ### Where the printed answers are rounded, or wrong
 
 - **RP-1123** starts from a guess of 0.055 m and stops after one turn, at 0.056 m. The diameter that gives
-  itself is 0.0557 m, which rounds to the same.
+  itself is 0.0557 m, which rounds to the same. For the largest moment alone its guess gives 0.0546 m and the
+  diameter that gives itself is 0.05461 m, both printed as 0.054.
+- **NASA 20080015659** prints 36,500 lb where its formula gives 36,571.
 - **RP-1152** rounds as it goes: the length of involute it prints, 1.333 mm, is 1.235 mm from
-  unrounded lengths, and the life 637 million cycles, 1.7% above its 627.
+  unrounded lengths, and the life 637 million cycles, 1.7% above its 627. Its problem is about a steel
+  that lasts three times as long as AISI 9310, but the 627 million leave that factor out, so the example is
+  reproduced with a material factor of 1.
 - **Lecture 9, problem 2,** prints a power of 3.51 kW for 931 N at 4.051 m/s. The product is
-  3.77 kW, so its load is the known answer and its power is not.
+  3.77 kW, so its load is the known answer and its power is not. The load follows from a contact strength of
+  954 MPa, which it uses without deriving: its own formula, 2.8 times 340 less 69, gives 883 MPa, and the
+  life factor of 0.9 it names is not applied. The strength is an input here, so the example gives 954.
 - **ME 206** prints a flow stress of 778.96 MPa where its formula gives 782.15, so force and power
-  differ by 0.4%.
+  differ by 0.4%. Its slide 22 puts the lever arm of the torque at half the length of contact for hot rolling
+  and 0.4 of it for cold, but its cold example uses half; with 0.4 the power is 5.9 MW and not 7.36. The
+  arm is therefore an input.
 
 ### Nothing here needs a root finder but the shaft's diameter
 
@@ -47,8 +55,9 @@ Every source was read on 2026-12-25, at the address under "Sources".
   thin for these rolls. This is spec 6's question about Hill's form, answered for the slab's.
 - **The shaft's diameter** stands on both sides, since a steady torque lowers the fatigue limit by an
   amount that falls with the diameter. The factor of safety rises with the diameter. Below, the bracket is the
-  diameter at which the torque alone leaves no limit; above, the one that suffices with half of the limit,
-  at which more than half is left.
+  diameter d0 at which the torque alone leaves no limit. From (4/3)^(1/6)·d0 up at least half of the limit is left,
+  so above, the bracket is the larger of that and the diameter that suffices with half of the limit. Without
+  torque d0 is 0 and equation 31 is a closed form.
 
 ### What was not found
 
