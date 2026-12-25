@@ -37,7 +37,8 @@
 
 .calculator p,
 .calculator h2,
-.calculator h3 {
+.calculator h3,
+.calculator h4 {
   margin: 0;
 }
 
