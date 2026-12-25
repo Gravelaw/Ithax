@@ -31,3 +31,7 @@ transitions of a population that is deleted, and what clicking State outside a p
 
 `docs/design/canvas-interactions.md` "Agents" and spec 3 "Agent models" say so. A place for a label
 under `ui` can be added later without changing these.
+
+## Dependencies added
+
+None.
