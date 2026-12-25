@@ -107,6 +107,7 @@ describe("Home", () => {
       { id: "shop", title: "Coffee shop queue", domain: "process" },
       { id: "infusion", title: "Infusion", domain: "system_dynamics" },
       { id: "epidemic", title: "Epidemic", domain: "agent" },
+      { id: "supply", title: "Supply chain", domain: "chain" },
       { id: "mix", title: "Product mix", domain: "optimization" },
     ];
     renderHome(service([], templates).client());
@@ -114,8 +115,8 @@ describe("Home", () => {
     const titles = within(screen.getByRole("list", { name: "Templates" }))
       .getAllByRole("listitem")
       .map((item) => item.querySelector(".subheading")?.textContent);
-    expect(titles).toEqual(["Coffee shop queue", "Infusion", "Product mix"]);
-    expect(screen.queryByText("Epidemic")).not.toBeInTheDocument();
+    expect(titles).toEqual(["Coffee shop queue", "Infusion", "Epidemic", "Product mix"]);
+    expect(screen.queryByText("Supply chain")).not.toBeInTheDocument();
   });
 
   it("opens the Build form when the service serves one of its templates", async () => {

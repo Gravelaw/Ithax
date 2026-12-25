@@ -58,7 +58,7 @@ describe("the stock-and-flow diagram", () => {
   });
 
   it("takes a stock alone as the end of a flow", () => {
-    const takes = (id: string) => graph.between?.takes(MODEL, id);
+    const takes = (id: string) => graph.between?.takes(MODEL, id, null);
     expect(["bag", "level", "out", "gone"].map(takes)).toEqual([true, false, false, false]);
   });
 });

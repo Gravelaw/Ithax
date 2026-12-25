@@ -29,6 +29,7 @@ import {
 } from "./model";
 import { own } from "./own";
 import { type AskedParameter, type ParameterActions, Parameters } from "./Parameters";
+import { PlaceFields, SizeFields } from "./PlaceFields";
 import type { EditPlan } from "./plans";
 import { BlockReview, ReviewList } from "./ReviewParts";
 import type { Change } from "./review";
@@ -38,7 +39,8 @@ export interface PanelActions extends FieldActions, ParameterActions {
   /** Sends one batch and gives the service's answer. */
   send(label: string, edits: EditPlan): Promise<ApiResult<unknown> | null>;
   select(blocks: string[]): void;
-  remove(): void;
+  /** Deletes the selection, or the items named, after the question the Delete key asks. */
+  remove(items?: string[]): void;
   connect(from: string, to: string): void;
 }
 
@@ -85,6 +87,18 @@ function inputPorts(model: Model, types: Record<string, ComponentType>): string[
     }
   }
   return ends;
+}
+
+/** Moves an item along one axis, from where it is drawn. */
+function movePlan(graph: GraphNotation, id: string, axis: "x" | "y", text: string): EditPlan {
+  // A number that cannot be read is sent as written, for the service to refuse.
+  const value = readNumber(text);
+  return (current) => {
+    const at = graph.places(current).get(id);
+    if (at === undefined) return null;
+    // Both axes are written: an item without a saved place keeps the other where it is drawn.
+    return graph.moves(current, new Map([[id, { x: at.x, y: at.y, [axis]: value }]]));
+  };
 }
 
 /** How the drawing beside the panel has the model. */
@@ -139,16 +153,8 @@ function BlockPanel({
     ]);
     setLabelProblem(result !== null && result.kind !== "ok" ? result : null);
   };
-  const move = (id: string, axis: "x" | "y", text: string) => {
-    const value = readNumber(text);
-    // A number that cannot be read is sent as written, for the service to refuse.
-    actions.edit(`move ${component.id}`, (current) => {
-      const at = graph.places(current).get(id);
-      if (at === undefined) return null;
-      // Both axes are written: an item without a saved place keeps the other where it is drawn.
-      return graph.moves(current, new Map([[id, { x: at.x, y: at.y, [axis]: value }]]));
-    });
-  };
+  const move = (id: string, axis: "x" | "y", text: string) =>
+    actions.edit(`move ${component.id}`, movePlan(graph, id, axis, text));
 
   return (
     <section className="panel-section" aria-labelledby="block-heading">
@@ -189,28 +195,28 @@ function BlockPanel({
         </div>
       </div>
       {graph.placesOf(component).map(({ id, words }, place) => (
-        <fieldset className="group" key={id}>
-          <legend className="field-label">{words}</legend>
-          <div className="panel-pair">
-            {(["x", "y"] as const).map((axis) => {
-              const field = place === 0 ? `block-${axis}` : `block-${axis}-${place}`;
-              return (
-                <div className="panel-field" key={axis}>
-                  <label htmlFor={field} className="field-label">
-                    {axis}
-                  </label>
-                  <CommitInput
-                    id={field}
-                    value={String(places.get(id)?.[axis] ?? "")}
-                    readOnly={readOnly}
-                    onCommit={(text) => move(id, axis, text)}
-                  />
-                </div>
-              );
-            })}
-          </div>
-        </fieldset>
+        <PlaceFields
+          key={id}
+          words={words}
+          at={places.get(id)}
+          nth={place}
+          readOnly={readOnly}
+          onCommit={(axis, text) => move(id, axis, text)}
+        />
       ))}
+      {graph.size?.has(component) ? (
+        <SizeFields
+          box={places.get(component.id)}
+          readOnly={readOnly}
+          onCommit={(side, text) =>
+            actions.edit(
+              `resize ${component.id}`,
+              (current) =>
+                graph.size?.set(current, component.id, { [side]: readNumber(text) }) ?? null,
+            )
+          }
+        />
+      ) : null}
       <h3 className="subheading">Settings</h3>
       {type === null ? <p className="muted">Loading the settings…</p> : null}
       {type !== null && type.kind !== "ok" ? <ServiceProblem result={type} /> : null}
@@ -220,14 +226,20 @@ function BlockPanel({
         ) : (
           type.data.settings
             .filter((setting) => isShown(setting, component.params))
-            .map((setting) => (
-              <SettingField
-                key={setting.name}
-                ctx={ctx}
-                setting={setting}
-                segments={[setting.name]}
-              />
-            ))
+            .map((setting) => {
+              const Own = graph.fields?.get(`${component.type}.${setting.name}`);
+              if (Own === null) return null;
+              return Own === undefined ? (
+                <SettingField
+                  key={setting.name}
+                  ctx={ctx}
+                  setting={setting}
+                  segments={[setting.name]}
+                />
+              ) : (
+                <Own key={setting.name} ctx={ctx} setting={setting} actions={actions} />
+              );
+            })
         )
       ) : null}
       {ports.outputs.length > 0 ? (
@@ -319,6 +331,35 @@ function ConnectionPanel({
   );
 }
 
+function ItemRow({
+  name,
+  type,
+  goes,
+  problems,
+  onSelect,
+}: {
+  name: string;
+  type: string;
+  goes: string[] | null;
+  /** How many; `null` for a part, whose problems are its item's. */
+  problems: number | null;
+  onSelect: () => void;
+}) {
+  return (
+    <tr>
+      <td className="mono">{name}</td>
+      <td>{type}</td>
+      <td className="mono">{goes === null ? "" : goes.join(", ") || "—"}</td>
+      <td>{problems === null ? "" : counted(problems)}</td>
+      <td>
+        <button type="button" className="link" onClick={onSelect} aria-label={`Select ${name}`}>
+          Select
+        </button>
+      </td>
+    </tr>
+  );
+}
+
 function BlocksTable({
   model,
   types,
@@ -363,28 +404,26 @@ function BlocksTable({
           </tr>
         </thead>
         <tbody>
-          {all.map((component) => {
-            const goes = graph.leadsTo(model, component, types);
-            const count = mine.get(component.id)?.length ?? 0;
-            return (
-              <tr key={component.id}>
-                <td className="mono">{component.id}</td>
-                <td>{typeName(component.type)}</td>
-                <td className="mono">{goes === null ? "" : goes.join(", ") || "—"}</td>
-                <td>{counted(count)}</td>
-                <td>
-                  <button
-                    type="button"
-                    className="link"
-                    onClick={() => actions.select([component.id])}
-                    aria-label={`Select ${component.id}`}
-                  >
-                    Select
-                  </button>
-                </td>
-              </tr>
-            );
-          })}
+          {all.flatMap((component) => [
+            <ItemRow
+              key={component.id}
+              name={component.id}
+              type={typeName(component.type)}
+              goes={graph.leadsTo(model, component, types)}
+              problems={mine.get(component.id)?.length ?? 0}
+              onSelect={() => actions.select([component.id])}
+            />,
+            ...(graph.parts?.of(model, component) ?? []).map(({ id, name, goes }) => (
+              <ItemRow
+                key={id}
+                name={name}
+                type={`${titled(graph.parts?.noun ?? "")} of ${component.id}`}
+                goes={goes}
+                problems={null}
+                onSelect={() => actions.select([id])}
+              />
+            )),
+          ])}
         </tbody>
       </table>
     </section>
@@ -485,6 +524,16 @@ export function SidePanel({
         />
       </>
     ) : null;
+    const [id = ""] = selection.blocks;
+    if (component === undefined && graph.parts !== undefined && places.has(id)) {
+      body = (
+        <graph.parts.Panel
+          key={id}
+          {...{ model, id, places, readOnly, actions }}
+          onMove={(axis, text) => actions.edit("move", movePlan(graph, id, axis, text))}
+        />
+      );
+    }
   } else {
     const connection = connections(model)[selection.connections[0] ?? -1];
     body = connection ? (

@@ -11,6 +11,7 @@ import type { ComponentType } from "../api/types";
 import { Pane } from "../panes/Pane";
 import { lock, useBusy } from "./busy";
 import { type Carried, useCarry } from "./carry";
+import type { Parts } from "./graph/types";
 import { type Category, categoryOf, GROUPS, titled, typeName } from "./model";
 import { iconOf } from "./notations/process/BlockNode";
 import { own } from "./own";
@@ -105,6 +106,7 @@ export function Palette({
   onCarry,
   onDrop,
   onAdd,
+  part = null,
   hint,
 }: {
   types: Record<string, ComponentType>;
@@ -124,6 +126,8 @@ export function Palette({
   onDrop: (carried: Carried) => void;
   /** Enter: add this type at once. */
   onAdd: (type: string) => void;
+  /** The tool that adds an entry of an item, which is no type of its own. */
+  part?: Pick<Parts, "noun" | "description" | "Icon"> | null;
   /** What to do next with the type chosen, when it is more than one click on the canvas. */
   hint: string | null;
 }) {
@@ -220,8 +224,9 @@ export function Palette({
             {group.label}
           </h3>
           <ul className="palette-list">
-            {group.types.map((type) => {
-              const Glyph = iconOf(type);
+            {[...group.types, ...(part === null ? [] : [part.noun])].map((type) => {
+              const isPart = type === part?.noun;
+              const Glyph = isPart ? part.Icon : iconOf(type);
               return (
                 <li key={type}>
                   <button
@@ -229,7 +234,11 @@ export function Palette({
                     className={`palette-item cat-${categoryOf(type)}${carrying === type ? " carried" : ""}`}
                     {...lock(readOnly, busy)}
                     aria-pressed={placing === type}
-                    title={own<{ description: string }>(types, type)?.description}
+                    title={
+                      isPart
+                        ? part.description
+                        : own<{ description: string }>(types, type)?.description
+                    }
                     {...carries(type, readOnly || busy)}
                     onClick={(event) => {
                       if (!endsCarry(event)) onPlace(placing === type ? null : type);

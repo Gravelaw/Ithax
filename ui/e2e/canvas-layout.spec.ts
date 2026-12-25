@@ -224,3 +224,18 @@ test("the canvas keeps its margins, line order, cursor and focus marks", async (
       .evaluate((pane) => getComputedStyle(pane, "::before").cursor),
   ).toBe("crosshair");
 });
+
+test("blocks keep their room between them at 200% text", async ({ page, service }) => {
+  await open(page, service, 200);
+  await expect(page.locator("[data-fitted=true]")).toBeVisible();
+  const boxes = await page
+    .locator(".react-flow__node")
+    .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON() as DOMRect));
+  expect(boxes.length).toBe(3);
+  const over = boxes.flatMap((a, index) =>
+    boxes
+      .slice(index + 1)
+      .filter((b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom),
+  );
+  expect(over).toEqual([]);
+});

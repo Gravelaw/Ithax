@@ -464,4 +464,4 @@ With Reduced or Off every duration is 0, `shift` is 0 and both scales are 1. The
 - 2026-12-24: rows whose order means something can be dragged by a handle, or moved with two buttons (#715, `docs/decisions/2026-12-24-rows-whose-order-matters.md`).
 - 2026-12-25: a branch's text keeps clear of its routes' names, and its type line gives the rule in words (#753).
 - 2026-12-25: a table wider or taller than its page scrolls in its own box, its header and first column in view (#796).
-- 2026-12-25: "Notation styles" for stocks, flows, populations, states and transitions (#579); not built yet.
+- 2026-12-25: "Notation styles" for stocks, flows, populations, states and transitions (#579); built with #585 and #586.

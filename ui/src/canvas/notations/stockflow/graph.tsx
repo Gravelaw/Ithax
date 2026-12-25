@@ -180,7 +180,8 @@ export const stockFlowGraph: GraphNotation = {
   noun: "item",
   hasNames: true,
   between: {
-    is: (type) => type === "flow",
+    type: "flow",
+    outside: true,
     takes: (model, id) =>
       drawingOf(model).items.some(
         ({ component, shape }) => shape === "stock" && component.id === id,

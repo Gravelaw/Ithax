@@ -34,7 +34,9 @@ const PATTERNS = [
 function named(source: string, file = ""): string[] {
   const code = source
     .replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, ""))
-    .replace(/(^|\s)\/\/.*$/gm, "$1");
+    .replace(/(^|\s)\/\/.*$/gm, "$1")
+    // A noun that is counted is a word people read: "1,000 agents".
+    .replace(/\bplural\(([^()\n]*),\s*"[^"\n]*"\)/g, "plural($1)");
   const patterns = KINDS_OF_RUN.includes(file) ? PATTERNS : [QUOTED, ...PATTERNS];
   return patterns.flatMap((pattern) => [...code.matchAll(pattern)].map((match) => match[0]));
 }
@@ -84,5 +86,6 @@ describe("a domain's name", () => {
     'own(model, "domain")',
     '// model.domain === "process"',
     "notationOf(model.domain).canvas",
+    'plural(count, "agent")',
   ])("is not found in: %s", (source) => expect(named(source)).toEqual([]));
 });

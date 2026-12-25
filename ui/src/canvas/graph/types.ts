@@ -4,16 +4,25 @@
  * domain is drawn, and which edits an action on the drawing sends. It never talks to the
  * service, never holds the model and keeps no state between renders.
  */
+import type { Icon } from "@phosphor-icons/react";
 import type { Connection, Edge, EdgeTypes, Node, NodeTypes } from "@xyflow/react";
 import type { ComponentType as ReactComponent } from "react";
 import type { ApiResult } from "../../api/client";
-import type { Component, ComponentType, Edit, Issue, Model } from "../../api/types";
+import type {
+  Component,
+  ComponentType,
+  Edit,
+  Issue,
+  Model,
+  SettingDescription,
+} from "../../api/types";
 import type { DeletePlan } from "../Dialogs";
 import type { LandingPlace } from "../Landing";
 import type { Point } from "../model";
 import type { EditPlan } from "../plans";
 import type { Change } from "../review";
-import type { Selection } from "../SidePanel";
+import type { FieldContext } from "../SettingFields";
+import type { PanelActions, Selection } from "../SidePanel";
 import type { Box } from "./box";
 
 type Types = Record<string, ComponentType>;
@@ -38,12 +47,23 @@ export interface Drawing {
 }
 
 /** What a delete removes, with the places of the selected connections in the model. */
-export type BlockDelete = DeletePlan & { edges: number[] };
+export type BlockDelete = DeletePlan & {
+  edges: number[];
+  /** Components that go with the ones chosen. */
+  also?: string[];
+};
 
 /** The ports a type joins a line by. */
 export interface Through {
   input: string;
   output: string;
+}
+
+/** A setting's own field: its context, as every field's, and how to select an item. */
+export interface OwnFieldProps {
+  ctx: FieldContext;
+  setting: SettingDescription;
+  actions: PanelActions;
 }
 
 interface Links {
@@ -69,23 +89,74 @@ export type End = { item: string } | { at: Point | null };
 
 /** Items that run from one end to another, and so are added by choosing both. */
 export interface Between {
-  /** Whether an item of `type` is one. */
-  is(type: string): boolean;
-  /** Whether an item of the model can be an end. */
-  takes(model: Model, id: string): boolean;
+  /** Their type. */
+  type: string;
+  /** Whether an end can be outside the model: anywhere on the empty canvas. */
+  outside: boolean;
+  /** Whether an item can be an end; `other` is the end already chosen, if any. */
+  takes(model: Model, id: string, other: End | null): boolean;
   /** What to tell when it cannot. */
   refusal: string;
   /** What to tell when both ends are one item. */
   same: string;
   add(model: Model, id: string, type: string, ends: Ends, centre: Point): Edit[];
-  /** Moves one end of an item; `null` when both ends would then be one item. */
-  move(model: Model, id: string, end: keyof Ends, to: End): { label: string; edits: Edit[] } | null;
-  /** Chooses the ends by keyboard. */
-  Dialog: ReactComponent<{ model: Model; onCancel: () => void; onAdd: (ends: Ends) => void }>;
+  /** Moves one end of an item; `null` where it cannot go, "same" where both ends would then be
+   * one item. */
+  move(
+    model: Model,
+    id: string,
+    end: keyof Ends,
+    to: End,
+  ): { label: string; edits: Edit[] } | "same" | null;
+  /** What a line let go on an item that is no end does, if anything. */
+  onto?(model: Model, from: string, id: string): { label: string; edits: Edit[] } | null;
+  /** Chooses the ends by keyboard; `from` is the item that was selected, if it can be one. */
+  Dialog: ReactComponent<{
+    model: Model;
+    from: string | null;
+    onCancel: () => void;
+    onAdd: (ends: Ends) => void;
+  }>;
 }
 export interface Ends {
   from: End;
   to: End;
+}
+
+/** Entries of a component that are drawn as items of their own, as a population's states are:
+ * they are selected, moved and deleted as items, and hold no component's id. */
+export interface Parts {
+  /** What one is called: the tool that adds one, in the palette. */
+  noun: string;
+  description: string;
+  Icon: Icon;
+  /** What to do with the tool, once it is chosen. */
+  hint: string;
+  /** The parts of a component, in its order, each with its name and what it leads to. */
+  of(model: Model, component: Component): { id: string; name: string; goes: string[] }[];
+  /** The item that a new part goes in: the one at a point, or the one a selected item is or is
+   * in; `null` when there is none. */
+  ownerAt(model: Model, at: Point): string | null;
+  ownerOf(model: Model, id: string | null): string | null;
+  /** Adds a part, at a point of the canvas or beside the others. */
+  add(model: Model, owner: string, at: Point | null): PartPlan | null;
+  /** What to tell when there is nothing to add one to. */
+  refusal: string;
+  /** The side panel of a selected part. */
+  Panel: ReactComponent<{
+    model: Model;
+    id: string;
+    places: ReadonlyMap<string, Box>;
+    readOnly: boolean;
+    actions: PanelActions;
+    onMove: (axis: "x" | "y", text: string) => void;
+  }>;
+}
+export interface PartPlan {
+  /** The part's id in the drawing. */
+  id: string;
+  label: string;
+  edits: Edit[];
 }
 
 export interface GraphNotation {
@@ -153,6 +224,15 @@ export interface GraphNotation {
   /** Whether an item's name can be used in another's expression: with such a field in focus, a
    * click on an item puts its name there. */
   hasNames: boolean;
+  parts?: Parts;
+  /** The fields of settings that the drawing knows more of than the schema does, by
+   * `<type>.<setting>`; `null` for one that another's field holds. */
+  fields?: ReadonlyMap<string, ReactComponent<OwnFieldProps> | null>;
+  /** Gives an item another size, where a component of its type has one of its own. */
+  size?: {
+    has(component: Component): boolean;
+    set(model: Model, id: string, size: { width?: unknown; height?: unknown }): Edit[];
+  };
   /** What else can be done with an item, in the side panel. */
   Actions?: ReactComponent<{
     component: Component;
