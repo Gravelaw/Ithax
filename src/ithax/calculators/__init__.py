@@ -1,0 +1,24 @@
+"""Calculators: formulas with a published worked example, answered without a model or a run
+(spec 5 "Service and MCP"; build guide rule 7; #430, #779).
+
+``CALCULATORS`` holds each by its kind; ``GET /v1/calculators`` lists their ``entry`` and
+``POST /v1/calculators/{kind}`` answers with ``calculate``. Nothing is stored, and no input
+raises: what is wrong with one is an issue at its place.
+"""
+
+from ithax.calculators.calculator import Answer, Calculation, Calculator, Citation, Table, Value
+from ithax.calculators.ergonomics import NIOSH_LIFTING
+from ithax.calculators.human_reliability import SPAR_H
+
+__all__ = [
+    "CALCULATORS",
+    "Answer",
+    "Calculation",
+    "Calculator",
+    "Citation",
+    "Table",
+    "Value",
+]
+
+#: Every calculator by its kind, in the order they are listed.
+CALCULATORS: dict[str, Calculator] = {item.kind: item for item in (NIOSH_LIFTING, SPAR_H)}

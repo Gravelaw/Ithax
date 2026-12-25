@@ -46,6 +46,8 @@ READ_TOOLS = {
     "get_model",
     "validate_model",
     "list_engines",
+    "list_calculators",
+    "calculate",
 }
 WRITE_TOOLS = {
     "create_model",
@@ -95,12 +97,12 @@ def new_project(http: httpx2.Client, name: str = "Coffee shop") -> str:
 # --- the tool list ---------------------------------------------------------------------------
 
 
-def test_the_server_lists_the_thirteen_tools_in_the_order_of_spec_4() -> None:
+def test_the_server_lists_the_fifteen_tools_in_the_order_of_spec_4() -> None:
     # Was test_the_server_lists_the_six_read_tools (AKS-115); AKS-134 adds the other five.
     async def check(mcp_client: Client) -> None:
         listed = await mcp_client.list_tools()
         assert {tool.name for tool in listed.tools} == ALL_TOOLS
-        assert len(ALL_TOOLS) == 13
+        assert len(ALL_TOOLS) == 15
         assert [tool.name for tool in listed.tools] == [spec.name for spec in TOOLS]
         assert [tool.name for tool in listed.tools] == list(spec_4_tool_rows())
 
@@ -190,6 +192,9 @@ def test_each_tool_calls_the_endpoint_spec_4_names(name: str, folders: tuple[Pat
         if "{type}" in path:
             arguments["component_type"] = "server"
             path = path.replace("{type}", "server")
+        if "{kind}" in path:
+            arguments |= {"kind": "spar_h", "inputs": {}}
+            path = path.replace("{kind}", "spar_h")
         cases.append((arguments, (method, path)))
 
     async def check(mcp_client: Client) -> None:
