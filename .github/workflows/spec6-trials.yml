@@ -14,6 +14,7 @@ on:
   pull_request:
     paths:
       - "docs/research/spec-6-trials/estimation/**"
+      - "!docs/research/spec-6-trials/estimation/**/*.md"
       - ".github/workflows/spec6-trials.yml"
 
 permissions:

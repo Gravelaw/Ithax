@@ -187,7 +187,7 @@ Read this with `CLAUDE.md`. It is drawn from M21 to M23, which ran in parallel o
   - A departure from a spec changes the spec in the same PR, with a dated line (guide rule 6).
   - A blocking question is an "Owner decision" issue before the work; a reversible reading is a decision record listed under "Readings" (guide rule 5).
   - Scope left out of the PR is a follow-up issue, linked under "Left" (#483 → #485).
-- **Full check before every commit** (`CLAUDE.md` "Commands"). `check.sh` catches route and request inventories; `fast.sh` does not.
+- **Full check before every commit** (`CLAUDE.md` "Commands"). `check.sh` catches route and request inventories; `fast.sh` does not. A change to documents only needs `bash scripts/check.sh docs` instead (`AGENTS.md` "CI").
 - **Say what is shared.** The PR body names the shared code touched and the other open PRs it overlaps.
 - **Hold when told.** A paused session pushes nothing and spends no review.
 
@@ -207,7 +207,7 @@ When the orchestrator says "merge main", make one push:
 1. `git fetch origin main && git merge origin/main`.
 2. For each spec the PR changes, keep its change-log line under "Unreleased" and leave the version number as main has it (guide rule 6). A PR opened before #550 merged keeps its numbered line and takes the next free version after main's, as before (guide rule 6, the transition).
 3. Resolve each conflict so both sides' changes survive, except in `docs/DECISIONS.md` and `docs/decisions/`: there, take main's file whole and put the branch's change in a new record (`pre-push` step 1). Keep additions from both sides (shared tests, inventories, change-log lines). Where both changed the same text, write one version carrying both changes, never the old text beside its replacement. If the PR changed a file outside its scope, raise it with the orchestrator rather than dropping the change in the merge.
-4. Run `bash scripts/check.sh; echo EXIT=$?` and `python scripts/decisions_append_only.py origin/main`, plus `cd ui && npm run check` when `ui/` changed.
+4. Run `bash scripts/check.sh; echo EXIT=$?` (`bash scripts/check.sh docs` when the PR changes documents only) and `python scripts/decisions_append_only.py origin/main`, plus `cd ui && npm run check` when `ui/` changed.
 5. Report as below. The orchestrator has a fresh Claude agent review the new head ("Review requests", `docs/decisions/2026-12-21-summaries-on-github.md`).
 
 ### Reporting to the orchestrator

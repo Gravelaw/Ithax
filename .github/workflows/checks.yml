@@ -22,9 +22,11 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Path filter (owner request, 2026-12-21; AGENTS.md "CI"). `code` is false when every changed
-  # file is documentation, research, mockups, a root Markdown file, the licence or agent prompts.
-  # docs/specs and docs/design stay code: tests read them. Then only the light `docs` job runs.
+  # Path filter (owner requests, 2026-12-21 and 2026-12-25; AGENTS.md "CI"). `code` is false when
+  # every changed file is documentation (the specs and the design included), research, mockups, a
+  # root Markdown file, a README or agent prompts. Then only the light `docs` job
+  # runs, with the tests that read them. docs/design/tokens.json stays code: the interface is
+  # built from it. So do LICENSE and the templates' lesson.md files: the app ships them.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 3
@@ -38,8 +40,8 @@ jobs:
         env:
           BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
         run: |
-          light='^(docs/|[^/]+\.md$|LICENSE$|(.*/)?mockups/|\.github/ISSUE_TEMPLATE/|\.github/pull_request_template\.md$|\.claude/agents/|\.claude/skills/)'
-          heavy='^docs/(specs|design)/'
+          light='^(docs/|[^/]+\.md$|(ui|tests/compat/models)/README\.md$|(.*/)?mockups/|\.github/ISSUE_TEMPLATE/|\.github/pull_request_template\.md$|\.claude/agents/|\.claude/skills/)'
+          heavy='^docs/design/tokens\.json$'
           if ! files=$(git diff --name-only --no-renames "$BASE...HEAD" 2>/dev/null) || [[ -z "$files" ]]; then
             echo "code=true" >> "$GITHUB_OUTPUT"; echo "no usable diff: full run"; exit 0
           fi
@@ -50,7 +52,7 @@ jobs:
           echo "code=$code" >> "$GITHUB_OUTPUT"
 
   # The light job for a change with no code: lint (ruff covers the research trials' Python) and
-  # the tests that read documents, research notes, decisions and agent files.
+  # the tests that read documents (DOCS_TESTS in scripts/check.sh).
   docs:
     needs: changes
     if: needs.changes.outputs.code == 'false'
@@ -67,12 +69,7 @@ jobs:
       - run: |
           uv sync --locked --extra dev --python "$(command -v python)"
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
-      - run: ruff format --check . && ruff check .
-      - run: >-
-          python -m pytest -q -n auto tests/test_docs.py tests/test_hooks.py
-          tests/test_conventions.py tests/test_decisions.py tests/test_research_trials.py
-          tests/test_phase_1_review.py tests/test_phase_2_milestones.py tests/test_workflows.py
-          tests/test_decisions_append_only.py
+      - run: bash scripts/check.sh docs
 
   # Format, lint, types and import layers, on their own so they fail in a minute or two (#573).
   lint:

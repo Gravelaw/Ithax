@@ -14,6 +14,13 @@ Python package (owner decision F7, 2026-11-13).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Wrong results in earlier versions: a server with two or more units and a failure.** An item
+  on the failed unit kept a good unit idle too, so waits were too long and throughput too low
+  (a model of three busy units passed 0.65 items per min where 0.8 is right). Run such models
+  again (#786).
+
 ## [0.1.0] - not yet released
 
 The first release: Phase 1 (milestones M1 to M11) and Phase 1a (M12 to M16). It runs on Linux
