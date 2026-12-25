@@ -247,8 +247,8 @@ def test_the_halves_of_the_workflow_hold_every_property_test() -> None:
     """The step's own lines, run for each half (#891)."""
     text = WORKFLOW.read_text(encoding="utf-8")
     assert "half: [0, 1]" in text and "HALF: ${{ matrix.half }}" in text
-    lines = text.split("          files=(", 1)[1].split("          timeout ", 1)[0]
-    script = "files=(" + lines + 'printf "%s\\n" "${mine[@]}"'
+    lines = text.split("          mine=()\n", 1)[1].split("          timeout ", 1)[0]
+    script = "mine=()\n" + lines + 'printf "%s\\n" "${mine[@]}"'
     halves = [
         subprocess.run(
             ["bash", "-euo", "pipefail", "-c", script],

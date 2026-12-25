@@ -3,8 +3,8 @@ name: fuzz
 # The nightly fuzz run (#248; docs/retrospective/proposed-agent-setup.md, P23): the property
 # tests in tests/properties/ with the `nightly` Hypothesis profile, 20,000 examples per test
 # against the 100 of a PR run (2,000 for the slow licence listing; #340), as curl, OSS-Fuzz
-# and syzbot run theirs at length. `HYPOTHESIS_PROFILE=nightly pytest tests/properties -n 4
-# -o faulthandler_timeout=600` took 296 s on four workers on 2026-12-04 (#341); the step's
+# and syzbot run theirs at length. All of them in one job took 14 to more than 20 minutes on four workers
+# by 2026-12-25, as the machine was fast or slow, so two jobs share them (#891); the step's
 # limit is 25 minutes and the job's 30.
 #
 # It never gates a PR: it runs only on its schedule and by hand, and checks.yml's all-green
@@ -33,8 +33,9 @@ jobs:
   fuzz:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # Two halves side by side, each with the limits below (#891): every other test file, so a
-    # new file is in one of them. Both report on the one issue.
+    # Two halves side by side, each with the limits below (#891). A checksum of a
+    # test file's name says which half it is in, so it stays with that half's examples when
+    # other files come and go. Both report on the one issue.
     strategy:
       fail-fast: false
       matrix:
@@ -76,10 +77,10 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p "$FUZZ_INPUTS"
-          files=(tests/properties/test_*.py)
           mine=()
-          for i in "${!files[@]}"; do
-            if (( i % 2 == HALF )); then mine+=("${files[i]}"); fi
+          for file in tests/properties/test_*.py; do
+            read -r sum _ < <(cksum <<< "${file##*/}")
+            if (( sum % 2 == HALF )); then mine+=("$file"); fi
           done
           timeout --signal=INT --kill-after=2m 20m \
             pytest "${mine[@]}" -n 4 -o faulthandler_timeout=600 --durations=10 2>&1 | tee "$RUNNER_TEMP/fuzz.log"

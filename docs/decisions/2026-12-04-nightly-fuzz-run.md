@@ -57,8 +57,9 @@ slower one. Lower ceilings for the calculators and three of the longest tests di
 51769576871 was stopped too, with 286 of 302 done, while the same set took 833.07 s here. No one
 test is the cause. The suite has outgrown one job.
 
-- Every other test file goes to each of two jobs, and both keep the limits above. Nothing is tried
-  less often. `tests/test_fuzz_report.py` checks that the two hold every file.
+- A checksum of a test file's name puts it in one of two jobs, and both keep the limits above.
+  Nothing is tried less often. By the times here the halves are 2,275 s and 1,552 s of test time. `tests/test_fuzz_report.py` checks that the two hold every file.
 - Each keeps its own example database, and both report on the one issue. Two that fail at the same
-  moment could open it twice.
+  moment could open it twice. A file stays in its half when others come and go, so a failing
+  example is still tried first the next night.
 - When a half nears its limit, the matrix takes a third.
