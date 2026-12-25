@@ -16,10 +16,14 @@ export interface DeletePlan {
   connections?: number;
   /** The flows that end at a removed stock, which the delete can detach. */
   flows?: string[];
+  /** What it removes in words, and what one of them is called, where `blocks` do not say it. */
+  words?: string;
+  noun?: string;
 }
 
 /** What a delete removes: "till and 2 connections". */
-export function deleted({ blocks, connections }: DeletePlan): string {
+export function deleted({ blocks, connections, words }: DeletePlan): string {
+  if (words !== undefined) return words;
   const names = blocks.join(", ");
   return connections === undefined ? names : `${names} and ${plural(connections, "connection")}`;
 }
@@ -52,7 +56,7 @@ export function DeleteDialog({
       initialFocus={cancel}
     >
       <h2 className="subheading" id="delete-title">
-        Delete {plural(plan.blocks.length, noun)}?
+        Delete {plural(plan.blocks.length, plan.noun ?? noun)}?
       </h2>
       <p id="delete-sentence">{deleteSentence(plan)}</p>
       {flows.length === 0 ? null : (

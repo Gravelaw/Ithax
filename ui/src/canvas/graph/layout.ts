@@ -18,8 +18,11 @@ export interface Item {
 export type Line = readonly [from: string, to: string];
 
 /** The space between ranks, and between the items of one rank. */
-const ACROSS = 64;
-const DOWN = 40;
+export interface Gaps {
+  across: number;
+  down: number;
+}
+const GAPS: Gaps = { across: 64, down: 40 };
 const START = 40;
 
 /** The rank of each item: one more than the highest before it, lines that close a loop aside. */
@@ -78,7 +81,11 @@ function firstBelow(placed: readonly Box[], y: number): number {
 
 /** Where every item goes as if the model held no places, so that the item a user moves is the
  * only one that moves. */
-export function layered(items: readonly Item[], lines: readonly Line[]): Map<string, Point> {
+export function layered(
+  items: readonly Item[],
+  lines: readonly Line[],
+  { across, down }: Gaps = GAPS,
+): Map<string, Point> {
   const byId = new Map(items.map((item) => [item.id, item]));
   const after = new Map<string, string[]>();
   for (const [from, to] of lines) {
@@ -99,9 +106,9 @@ export function layered(items: readonly Item[], lines: readonly Line[]): Map<str
     let y = START;
     for (const item of column) {
       laid.set(item.id, { x, y });
-      y += item.height + DOWN;
+      y += item.height + down;
     }
-    x += Math.max(...column.map((item) => item.width)) + ACROSS;
+    x += Math.max(...column.map((item) => item.width)) + across;
   }
   return laid;
 }
@@ -111,6 +118,7 @@ export function layered(items: readonly Item[], lines: readonly Line[]): Map<str
 export function besideHeld(
   items: readonly Item[],
   laid: ReadonlyMap<string, Point>,
+  down = GAPS.down,
 ): Map<string, Point> {
   const places = new Map<string, Point>();
   // By their tops, so that one pass from the top down finds the room for an item.
@@ -131,7 +139,7 @@ export function besideHeld(
       if (other.x >= x + item.width || x >= other.x + other.width) continue;
       const under = other.y + other.height;
       // Once it has to move, it keeps the gap to all it goes under.
-      if (under + (top > y ? DOWN : 0) > top) top = under + DOWN;
+      if (under + (top > y ? down : 0) > top) top = under + down;
     }
     place(item, { x, y: top });
   }
@@ -139,9 +147,11 @@ export function besideHeld(
 }
 
 /** A place for every item: the model's own where it holds one. */
-export function placesOf(items: readonly Item[], lines: readonly Line[]): Map<string, Point> {
-  return besideHeld(
-    [...new Map(items.map((item) => [item.id, item])).values()],
-    layered(items, lines),
-  );
+export function placesOf(
+  items: readonly Item[],
+  lines: readonly Line[],
+  gaps: Gaps = GAPS,
+): Map<string, Point> {
+  const once = [...new Map(items.map((item) => [item.id, item])).values()];
+  return besideHeld(once, layered(once, lines, gaps), gaps.down);
 }

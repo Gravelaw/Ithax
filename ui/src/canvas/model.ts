@@ -190,6 +190,18 @@ export function movesIn(model: Model, positions: ReadonlyMap<string, Point>): Ed
   return edits;
 }
 
+const FAR: ReadonlyMap<string, string> = new Map([
+  ["from", "to"],
+  ["to", "from"],
+]);
+
+/** What the other end of a flow or a transition is set to, for a setting that is an end: no line
+ * runs from an item to itself, so it is not offered. */
+export function farEnd(component: Component, setting: string): unknown {
+  const far = FAR.get(setting);
+  return far === undefined ? undefined : own(component.params, far);
+}
+
 /** The id of the side panel's field for a setting of a component. */
 export const fieldOf = (component: string, segments: readonly (string | number)[]): string =>
   `field-${component}${pointer(segments)}`;

@@ -7,6 +7,7 @@ import { ServiceProblem } from "../components/ServiceProblem";
 import { Waiting } from "../components/Waiting";
 import { useSettings } from "../settings/SettingsContext";
 import { GraphCanvas } from "./graph/GraphCanvas";
+import { agentsGraph } from "./notations/agents/graph";
 import { PlanScreen } from "./notations/plan/PlanScreen";
 import { processGraph } from "./notations/process/graph";
 import { notationOf } from "./notations/registry";
@@ -25,7 +26,7 @@ type CanvasProps = {
 };
 
 /** The graphs, by the registry's kinds that are drawn as one. */
-const GRAPHS = { blocks: processGraph, "stock-flow": stockFlowGraph };
+const GRAPHS = { blocks: processGraph, "stock-flow": stockFlowGraph, agents: agentsGraph };
 
 export function CanvasScreen(props: CanvasProps) {
   if (props.project === null) {

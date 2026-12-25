@@ -33,6 +33,7 @@ import { KeepingContext, lock, useBusy, useDraft, useRevision } from "./busy";
 import {
   components,
   DISTRIBUTIONS,
+  farEnd,
   fieldOf,
   isRequired,
   parameterOf,
@@ -1213,8 +1214,9 @@ export function SettingField({
     }
     if (setting.refers_to) {
       const kinds = setting.refers_to;
+      const far = farEnd(ctx.component, setting.name);
       const options = components(ctx.model)
-        .filter((item) => kinds.includes(item.type) && item.id !== ctx.component.id)
+        .filter(({ id, type }) => kinds.includes(type) && id !== ctx.component.id && id !== far)
         .map((item) => item.id);
       return (
         <ChoiceField

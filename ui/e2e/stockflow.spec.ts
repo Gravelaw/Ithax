@@ -298,6 +298,9 @@ test("an end let go of by Escape stays, and no flow runs from a stock to itself"
   await page.mouse.move(...(await middle(page, "body")), { steps: 5 });
   await page.mouse.up();
   await expect(refused).toBeVisible();
+  await expect(
+    page.locator(".side-panel").getByRole("combobox", { name: /^To/ }).locator("option"),
+  ).toHaveText(["Choose", "body", "eliminated", "Outside the model"]);
   // Back on its own stock: nothing to send.
   await grip();
   await page.mouse.move(...(await middle(page, "bag", 60, 120)), { steps: 5 });

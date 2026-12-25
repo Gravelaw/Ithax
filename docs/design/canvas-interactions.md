@@ -233,6 +233,7 @@ Layout: `wireframes/11-agents.svg`.
 | Set a starting count | The count field of the state | Same | `set_setting` at `/initial/<state>`, or at `/initial` for the first |
 | Rename a state | The name field of the state | F2 on the state | The batch of spec 3 "Renaming a state" |
 | Remove a state | Delete; the dialog lists the transitions that go with it | Delete | The batch of spec 3 "Removing a state" |
+| Remove a population | Delete; the dialog lists its transitions, which go with it | Delete | `remove_component` for each of them and for the population |
 | Move a state | Drag it inside its population; or type x and y in its "Position" fields | Arrow keys | `set_ui` on the population, the whole object |
 | Resize a population | Drag its corner; or type its width and height in the side panel | Width and Height in the side panel | `set_ui` on the population |
 

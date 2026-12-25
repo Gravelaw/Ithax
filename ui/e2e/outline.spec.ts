@@ -2,7 +2,7 @@
  * The Canvas of a model whose domain has no drawing, against a real service (issue 581):
  * the read-only outline (spec 3 "Canvas behaviour", A domain the Canvas cannot draw).
  *
- * A project of each such domain opens with the notice, lists every component and setting in
+ * A project of such a domain opens with the notice, lists every component and setting in
  * words, offers nothing that changes the model, and runs; an outside write is named and
  * marked, and Reject restores it; the service's log holds only documented routes.
  */
@@ -33,16 +33,18 @@ interface Entry {
 interface Written {
   domain: string;
   meta: { name: string };
-  components?: Entry[];
-  models?: { id: string; model: { components: Entry[] } }[];
+  models?: {
+    id: string;
+    model: { components: Entry[]; parameters?: Record<string, { value: unknown }> };
+  }[];
 }
 
-const DOMAINS = [
-  ["agent", ["templates", "epidemic_agents", "model.json"]],
-  ["chain", ["tests", "fixtures", "chain_training_shop.json"]],
-] as const;
-const written = (path: readonly string[]): Written =>
-  JSON.parse(readFileSync(join(REPOSITORY_ROOT, ...path), "utf8"));
+/** The one domain the service runs that no canvas draws: a model of staff training that feeds
+ * a shop. A domain the interface has never heard of is in `OutlineScreen.test.tsx`. */
+const chain = (): Written =>
+  JSON.parse(
+    readFileSync(join(REPOSITORY_ROOT, "tests", "fixtures", "chain_training_shop.json"), "utf8"),
+  );
 
 /** Makes a project of `model` and opens its Canvas. */
 async function open(page: Page, service: Service, model: Written): Promise<string> {
@@ -69,14 +71,6 @@ async function held(service: Service, id: string): Promise<{ revision: number; m
   return (await service.api("GET", `/v1/projects/${id}/model`)).body as never;
 }
 
-/** One edit, sent as a script would. */
-async function script(service: Service, id: string, edit: object): Promise<void> {
-  const { revision: base_revision } = await held(service, id);
-  const body = { base_revision, edits: [edit] };
-  const edited = await service.api("POST", `/v1/projects/${id}/model/edits`, body);
-  expect(edited.status, JSON.stringify(edited.body)).toBe(200);
-}
-
 const words = (name: string) => {
   const text = name.replaceAll("_", " ");
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -97,73 +91,71 @@ async function listed(page: Page, entries: readonly Entry[]): Promise<void> {
   }
 }
 
-for (const [domain, path] of DOMAINS) {
-  test(`a ${domain} model opens as an outline, read-only, and runs`, async ({ page, service }) => {
-    const model = written(path);
-    const id = await open(page, service, model);
-    const { revision } = await held(service, id);
-    await expect(page.getByRole("note")).toContainText(
-      `Ithax cannot draw ${domain} models yet. This is the model as it is written.`,
-    );
-    await expect(page.getByRole("heading", { name: model.meta.name })).toBeVisible();
-    for (const [index, inner] of (model.models ?? []).entries()) {
-      await page.locator("summary").nth(index).click();
-      await listed(page, inner.model.components);
-    }
-    await listed(page, model.components ?? []);
+test("a chain opens as an outline, read-only, and runs", async ({ page, service }) => {
+  const model = chain();
+  const id = await open(page, service, model);
+  const { revision } = await held(service, id);
+  await expect(page.getByRole("note")).toContainText(
+    "Ithax cannot draw chain models yet. This is the model as it is written.",
+  );
+  await expect(page.getByRole("heading", { name: model.meta.name })).toBeVisible();
+  for (const [index, inner] of (model.models ?? []).entries()) {
+    await page.locator("summary").nth(index).click();
+    await listed(page, inner.model.components);
+  }
 
-    // Nothing that changes the model: no palette, no field, no block and no picture.
-    const canvas = page.locator(".outline-screen");
-    await expect(canvas.locator("input, textarea, [contenteditable], [draggable]")).toHaveCount(0);
-    // The panes' size menus are the only pickers.
-    await expect(canvas.locator("select:not(.pane-sizes select)")).toHaveCount(0);
-    await expect(page.locator(".palette, .react-flow")).toHaveCount(0);
-    await expect(page.locator(".canvas-tools .experiment-picker")).toHaveCount(
-      domain === "chain" ? 0 : 1,
-    );
-    for (const colorScheme of ["light", "dark"] as const) {
-      await page.emulateMedia({ colorScheme });
-      const { violations } = await new AxeBuilder({ page })
-        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-        .analyze();
-      expect(violations.map(({ id, nodes }) => [id, nodes.map(({ html }) => html)])).toEqual([]);
-    }
+  // Nothing that changes the model: no palette, no field, no block and no picture.
+  const canvas = page.locator(".outline-screen");
+  await expect(canvas.locator("input, textarea, [contenteditable], [draggable]")).toHaveCount(0);
+  // The panes' size menus are the only pickers.
+  await expect(canvas.locator("select:not(.pane-sizes select)")).toHaveCount(0);
+  await expect(page.locator(".palette, .react-flow")).toHaveCount(0);
+  await expect(page.locator(".canvas-tools .experiment-picker")).toHaveCount(0);
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    const { violations } = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(violations.map(({ id, nodes }) => [id, nodes.map(({ html }) => html)])).toEqual([]);
+  }
 
-    await page.getByRole("banner").getByRole("button", { name: "Run", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Run monitor" })).toBeVisible();
-    await expect(page.locator(".state-badge")).toHaveText("Done", { timeout: 120_000 });
-    expect((await held(service, id)).revision).toBe(revision);
+  await page.getByRole("banner").getByRole("button", { name: "Run", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Run monitor" })).toBeVisible();
+  await expect(page.locator(".state-badge")).toHaveText("Done", { timeout: 120_000 });
+  expect((await held(service, id)).revision).toBe(revision);
 
-    await page.close();
-    const checked = spawnSync(
-      python(),
-      [join(REPOSITORY_ROOT, "tests", "service", "request_log.py"), service.requestLog ?? ""],
-      { encoding: "utf8" },
-    );
-    expect(JSON.parse(checked.stdout).problems).toEqual([]);
-    expect(checked.status).toBe(0);
-  });
-}
+  await page.close();
+  const checked = spawnSync(
+    python(),
+    [join(REPOSITORY_ROOT, "tests", "service", "request_log.py"), service.requestLog ?? ""],
+    { encoding: "utf8" },
+  );
+  expect(JSON.parse(checked.stdout).problems).toEqual([]);
+  expect(checked.status).toBe(0);
+});
 
 test("a name selects the row it names, and the details say what names it", async ({
   page,
   service,
 }) => {
-  await open(page, service, written(DOMAINS[0][1]));
-  const infection = page.locator(".outline-row").filter({ hasText: "$beta" });
-  await infection.getByRole("button", { name: "people" }).click();
-  await expect(page.locator(".outline-row.chosen .outline-name")).toHaveText("people");
+  await open(page, service, chain());
+  await page.locator("summary").first().click();
+  const practice = page.locator(".outline-row").filter({
+    has: page.locator(".outline-name", { hasText: /^practice$/ }),
+  });
+  await practice.last().getByRole("button", { name: "trained", exact: true }).click();
+  await expect(page.locator(".outline-row.chosen .outline-name")).toHaveText("trained");
   const details = page.getByRole("complementary", { name: "Row details" });
-  await expect(details.getByRole("heading", { name: "people" })).toBeVisible();
-  await expect(details.locator(".outline-naming li")).toHaveText(["infection", "recovery"]);
+  await expect(details.getByRole("heading", { name: "trained" })).toBeVisible();
+  await expect(details.locator(".outline-naming li")).toHaveText(["practice", "service_minutes"]);
   // From the details, by keyboard, the focus goes to the row.
-  await details.getByRole("button", { name: "infection", exact: true }).press("Enter");
+  await details.getByRole("button", { name: "practice", exact: true }).press("Enter");
   await expect(page.locator(".outline-row.chosen .outline-name")).toBeFocused();
-  await expect(page.locator(".outline-row.chosen .outline-name")).toHaveText("infection");
+  await expect(page.locator(".outline-row.chosen .outline-name")).toHaveText("practice");
 });
 
 test("a problem inside a chain's model selects its row", async ({ page, service }) => {
-  const model = written(DOMAINS[1][1]);
+  const model = chain();
   const id = await open(page, service, model);
   const till = model.models?.[1]?.model.components[1];
   if (till === undefined) throw new Error("the shop has no second component");
@@ -179,22 +171,29 @@ test("a script's write is named and marked, and Reject restores the model", asyn
   page,
   service,
 }) => {
-  const model = written(DOMAINS[0][1]);
+  const model = chain();
   const id = await open(page, service, model);
-  await script(service, id, { edit: "set_setting", id: "people", path: "/count", value: 500 });
+  // No edit reaches inside a chain's models, so a script writes the whole model.
+  const faster = chain();
+  const learning = faster.models?.[0]?.model.parameters?.learning;
+  if (learning === undefined) throw new Error("the training has no learning rate");
+  learning.value = 0.25;
+  const put = await service.api("PUT", `/v1/projects/${id}/model`, faster);
+  expect(put.status, JSON.stringify(put.body)).toBe(200);
   await expect(page.locator(".notice").filter({ hasText: "The model was changed" })).toBeVisible();
   const row = page.locator(".outline-row").filter({
-    has: page.locator(".outline-name", { hasText: /^people$/ }),
+    has: page.locator(".outline-name", { hasText: /^training$/ }),
   });
-  await expect(row).toContainText("500");
+  await row.locator("summary").click();
+  await expect(row).toContainText("0.25");
   await expect(row.locator(".mark-chip")).toHaveText("Changed");
-  await page.getByRole("button", { name: "Reject the change to block people" }).click();
-  await expect(row).toContainText("1000");
+  await page.getByRole("button", { name: /^Reject the change to .*training$/ }).click();
+  await expect(row).not.toContainText("0.25");
   await expect(row.locator(".mark-chip")).toHaveCount(0);
-  expect((await held(service, id)).model.components).toEqual(model.components);
+  expect((await held(service, id)).model.models).toEqual(model.models);
   // Undo takes the Reject back, as on every canvas.
   await page.getByRole("button", { name: /^Undo/ }).click();
-  await expect(row).toContainText("500");
+  await expect(row).toContainText("0.25");
 });
 
 test("in a narrow window the rows, the details and the problems stand one under another", async ({
@@ -202,7 +201,7 @@ test("in a narrow window the rows, the details and the problems stand one under 
   service,
 }) => {
   await page.setViewportSize({ width: 640, height: 800 });
-  await open(page, service, written(DOMAINS[0][1]));
+  await open(page, service, chain());
   const boxes = await Promise.all(
     [".outline-main", ".outline-side", ".problems"].map((part) => page.locator(part).boundingBox()),
   );

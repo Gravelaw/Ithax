@@ -44,6 +44,9 @@ const MARK_WORDS: Readonly<Record<ChangeKind, string>> = {
 };
 
 /** The label, if it has one, and the id. */
+/** What an item of a type its domain has not is called; it can be read, changed and deleted. */
+export const strangeType = (type: string): string => `${type}, a type this model cannot have`;
+
 export function namesOf(component: Component): string[] {
   return component.label ? [component.label, component.id] : [component.id];
 }
