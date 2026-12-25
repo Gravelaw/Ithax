@@ -18,7 +18,7 @@ regression on several factors with intervals.
   (20 seconds, 1 GiB). It is imported when one of the two is asked for, since the import takes one to
   four seconds; its warnings are silenced around the import and the call.
 - **At most ten groups are compared each with its own spread.** An interval with its own degrees of
-  freedom takes up to 0.2 s: ten groups have 45 pairs (3 to 9 s measured), and 20 have 190 (23 to 34 s),
+  freedom takes up to 0.2 s: ten groups have 45 pairs (3 to 11 s measured), and 20 have 190 (23 to 34 s),
   past the limit. With the same spread, 20 groups take under a second.
 - **Values are shifted and scaled before the fit**, and a factor that the others give to within 10⁻¹⁰ of
   its size is refused: what is left of it is rounding.

@@ -191,14 +191,14 @@ def test_what_it_does_not_show_is_drawn_from_the_data() -> None:
 def test_groups_told_apart_with_no_pair_told_apart_say_so() -> None:
     low, high = [0.0, 1.0, 2.0, 3.0], [2.4, 3.4, 4.4, 5.4]
     answer = answered([low, low, high, high], spread="same")
-    apart = [row for row in pairs(answer).values() if row[1] * row[2] > 0]
+    apart = [row for row in pairs(answer).values() if row[1] > 0 or row[2] < 0]
     assert value(answer, "verdict") == "yes" and apart == []
     assert any("no pair" in one for one in answer.not_shown)
 
 
 def test_unequal_spreads_called_the_same_are_named() -> None:
     wide = [[1.0, 2.0, 3.0], [10.0, 50.0, 90.0]]
-    told = [one for one in answered(wide, spread="same").not_shown if "spread" in one]
+    told = [one for one in answered(wide, spread="same").not_shown if "The spread" in one]
     assert len(told) == 1 and "'g2'" in told[0] and "'g1'" in told[0]
     assert not [one for one in answered(wide).not_shown if "spread" in one]
 
@@ -237,3 +237,47 @@ def test_the_most_groups_are_answered_in_time() -> None:
     assert len(done.answer.tables[1].rows) == math.comb(10, 2)
     names = [row[0] for row in done.answer.tables[0].rows]
     assert [row[:2] for row in done.answer.tables[1].rows] == list(itertools.combinations(names, 2))
+
+
+@pytest.mark.parametrize(
+    ("groups", "spread"),
+    [
+        ([[8, 9, 5, 8, 3, 7], [9, 1, 0, 1], [1, 3, 4]], "own"),
+        ([[6, 8, 8, 9], [4, 0, 7], [6, 4, 5, 6, 6]], "same"),
+    ],
+)
+def test_a_pair_told_apart_is_a_difference_whatever_the_test_of_all_says(
+    groups: list[list[float]], spread: str
+) -> None:
+    """Found in review: the answer was that none was found, or no, beside such an interval."""
+    for more, said in (({}, "yes"), ({"difference": 12}, "yes, but by less than matters")):
+        answer = answered(groups, spread=spread, **more)
+        assert value(answer, "p") >= 0.05
+        assert value(answer, "verdict") == said
+        assert "does not (p = " in answer.not_shown[0]
+
+
+FAR = [1e12, 1e12 - 5, 1e12 - 9]
+SMALL = [[0, 1e-4, 2e-4, 1e-4], [3e-4, 4e-4, 5e-4, 4e-4]]
+
+
+def test_the_order_of_the_groups_does_not_change_the_answer() -> None:
+    """Found in review: small values lost their digits beside a first group far from them."""
+    first = pairs(answered([FAR, *SMALL]))[("g2", "g3")]
+    last = pairs(answered([*SMALL, FAR]))[("g1", "g2")]
+    assert first == pytest.approx(last, rel=1e-9) and first[3] == pytest.approx(0.0049, abs=5e-5)
+    assert value(answered([[1000, 1001], [1e-14, 2e-14]]), "p") == pytest.approx(0.000318, abs=1e-6)
+
+
+def test_the_smallest_numbers_are_told_apart_as_any_others() -> None:
+    tiny = [[one * 1e-170 for one in group] for group in ([1, 2, 3, 2], [11, 12, 13, 12])]
+    answer = answered(tiny)
+    assert value(answer, "verdict") == "yes"
+    assert not [one for one in answer.not_shown if "no pair" in one]
+
+
+def test_each_group_its_own_spread_is_advised_only_where_it_is_answered() -> None:
+    many = [[1.0, 2.0]] * 10 + [[0.0, 90.0]]
+    for groups in ([[1.0, 2.0], [3.0, 3.0]], many):
+        (told,) = (one for one in answered(groups, spread="same").not_shown if "The spread" in one)
+        assert "with care" in told

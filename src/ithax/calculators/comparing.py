@@ -3,8 +3,9 @@
 
 statsmodels gives the test and the interval of every pair (guide rule 7): Welch's test with
 Games and Howell's intervals when each group has its own spread, and the analysis of variance
-with Tukey's when all have the same. The measurements are taken from the first and divided by
-the farthest from it, so that no unit makes a square overflow or vanish.
+with Tukey's when all have the same. The measurements are taken from the one nearest 0 and
+divided by the farthest from it: no unit makes a square overflow or vanish, values far from 0 keep
+their digits, and so do small ones beside a group far from them, in whatever order they come.
 """
 
 from __future__ import annotations
@@ -53,6 +54,10 @@ class _Pair:
     @property
     def farthest(self) -> float:
         return max(-self.low, self.high)
+
+    @property
+    def apart(self) -> bool:
+        return self.low > 0 or self.high < 0
 
 
 @dataclass(frozen=True)
@@ -108,7 +113,7 @@ def _tested(groups: Sequence[Mapping[str, Any]], own: bool, alpha: float) -> _Te
         from statsmodels.stats.oneway import anova_oneway
 
         data = numpy.concatenate([numpy.array(group["values"], float) for group in groups])
-        data -= data[0]
+        data -= min(data.tolist(), key=lambda one: (abs(one), one))
         farthest = float(numpy.abs(data).max())
         data /= farthest
         places = numpy.repeat(range(len(groups)), [len(group["values"]) for group in groups])
@@ -132,13 +137,13 @@ def _tested(groups: Sequence[Mapping[str, Any]], own: bool, alpha: float) -> _Te
 
 def _verdict(test: _Test, alpha: float, matters: float | None) -> str:
     within = matters is not None and all(pair.farthest <= matters for pair in test.pairs)
-    if test.p < alpha:
+    if test.p < alpha or any(pair.apart for pair in test.pairs):
         return "yes, but by less than matters" if within else "yes"
     return "no" if within else "not enough data"
 
 
 def _not_shown(
-    groups: Sequence[Mapping[str, Any]], own: bool, test: _Test, verdict: str
+    groups: Sequence[Mapping[str, Any]], own: bool, test: _Test, alpha: float, verdict: str
 ) -> tuple[str, ...]:
     told = []
     if verdict == "not enough data":
@@ -148,7 +153,14 @@ def _not_shown(
             f"room for one of up to {widest.farthest:.4g} between {quoted(widest.first)} and "
             f"{quoted(widest.second)}."
         )
-    if verdict.startswith("yes") and not any(pair.low * pair.high > 0 for pair in test.pairs):
+    apart = next((pair for pair in test.pairs if pair.apart), None)
+    if apart is not None and test.p >= alpha:
+        told.append(
+            f"Only the interval of {quoted(apart.first)} and {quoted(apart.second)} finds a "
+            f"difference, and the test of all groups together does not (p = {test.p:.2g}): take "
+            "it as weak until more values confirm it."
+        )
+    if verdict.startswith("yes") and apart is None:
         told.append(
             "The means are not all the same, but no pair is told apart: more values would show "
             "which differ."
@@ -174,9 +186,11 @@ def _uneven(groups: Sequence[Mapping[str, Any]]) -> list[str]:
     (least, narrow), (most, wide) = ranked[0], ranked[-1]
     if most <= 2 * least:
         return []
+    checked = least > 0 and len(groups) <= _MOST_OF_OWN_SPREAD
+    advice = ": choose each group's own spread to check." if checked else ", so take it with care."
     return [
         f"The spread of {quoted(wide)} is more than twice that of {quoted(narrow)}, and this test "
-        "takes them as the same: choose each group's own spread to check."
+        f"takes them as the same{advice}"
     ]
 
 
@@ -233,7 +247,7 @@ def _compare(values: Mapping[str, Any], problems: Problems) -> Answer | None:
                 ),
             ),
         ),
-        _not_shown(groups, own, test, verdict),
+        _not_shown(groups, own, test, alpha, verdict),
     )
 
 
