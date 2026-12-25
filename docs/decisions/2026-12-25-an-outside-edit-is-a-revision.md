@@ -18,7 +18,9 @@ check and erased the edit.
   client. The review of outside changes then handles it as any other client's write.
 - The service also remembers the last revision and digest it saw, since a `git pull` can replace
   both files and give a different model the same number.
-- The file is read again only when its inode, size or time changed, or when it is under 2 s old, the
+- A save looks at the file once more just before its commit record, and is refused when another
+  program changed it meanwhile.
+- The file is read again only when its inode, size or a time of it changed, or when it is under 2 s old, the
   coarsest clock step of a file system.
 - A changed file that is not a model has no revision, as before. A write that states a base
   revision may not replace it, so an undo cannot erase a hand edit with a comma too many.
@@ -28,6 +30,8 @@ check and erased the edit.
 - An edit that changes only the layout of the file is a revision too. It clears the undo history.
 - An open window hears of the change at the next use of the project, not when the file is saved:
   nothing watches the folder.
+- Known limits: a change made in the few instructions between that last look and the rename, and one
+  made while a save stopped part-way waits to be finished, are written over.
 - An older version of Ithax drops the digest at its next save, and this one adds it at the next.
 
 ## Dependencies added

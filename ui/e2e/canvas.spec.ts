@@ -8,7 +8,7 @@
  * `examples/coffee_shop.json` except `ui`. The others: the events socket reloads the model
  * on another client's write; undo and redo; the keyboard way; WCAG 2.2 AA in both themes.
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
@@ -217,6 +217,28 @@ test("another client's write reloads the canvas; undo and redo write whole model
   });
   await expect(block(page, "server_1")).toContainText("Barista");
   await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
+});
+
+test("an undo after the file was edited outside asks about the edit (#811)", async ({
+  page,
+  service,
+}) => {
+  const pid = await openCanvas(page, service, "Shop");
+  await drop(page, "server", 300, 160, "server_1");
+  await settled(page);
+  const projects = (await service.api("GET", "/v1/projects")).body as {
+    id: string;
+    path: string;
+  }[];
+  const file = join(projects.find((item) => item.id === pid)?.path ?? "", "model.json");
+  const model = JSON.parse(readFileSync(file, "utf-8"));
+  model.components[0].label = "By hand";
+  writeFileSync(file, JSON.stringify(model, null, 4));
+
+  await page.getByRole("button", { name: "Undo: add server_1" }).click();
+  await expect(block(page, "server_1")).toContainText("By hand");
+  await expect(page.getByText(/changed by another program/)).toBeVisible();
+  expect(JSON.parse(readFileSync(file, "utf-8")).components[0].label).toBe("By hand");
 });
 
 test("the canvas works from the keyboard", async ({ page, service }) => {

@@ -100,7 +100,7 @@ def create_app(config: ServiceConfig) -> FastAPI:
     registry = ProjectRegistry(
         config.config_dir,
         config.data_dir,
-        on_replayed=lambda pid, revision: events.model_written(pid, revision, None),
+        on_replayed=lambda pid, revision: model_store.replayed(pid, revision),
     )
     tier = active_tier(config.config_dir, hardware)
     model_store = ModelStore(registry, adapters, events)

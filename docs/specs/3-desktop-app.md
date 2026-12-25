@@ -265,9 +265,12 @@ Not built yet (#538, `docs/decisions/2026-12-17-canvas-notations.md`): the read-
   A `model.json` that another program changed (an editor, a `git pull`, a sync folder) is a new revision (#811).
   `project.json` keeps the SHA-256 of the `model.json` that its `model_revision` numbers, `model_sha256`, and each use of the project compares the two; when they differ, the changed file is taken in as the next revision, with a `model` event whose `client` is `null`.
   So a write that states the revision before the change is 409 with E181, an undo's among them, and the interface shows the change as an outside one, to accept or reject ("Canvas behaviour", External edits).
-  The same holds when both files were replaced together and the revision is no higher than the last one the service saw.
+  The same holds when both files were replaced together and the revision is no higher than the last one the service saw; a higher one is kept as it is, with the same event.
+  The file is compared again once a save's new bytes are on the disk, just before its commit record, so a change made while the save was worked out is kept and the save is 409.
+  A change that cannot be recorded in `project.json` is shown at the revision before it, and no save is made over it (E186) until it can be.
+  `GET /v1/projects` reads `project.json` alone, so it shows a change only after another use of the project.
   A changed file that holds no model (it is not JSON, or cannot be stored) is not taken in: every use says what is wrong with it (E186), and a `PUT` that states a `base_revision` is refused with the same E186, while one without replaces the file.
-  A `project.json` written before the digest was added has none: its model is taken as it is at the first use, and compared from then on.
+  A `project.json` written before the digest was added has none: its model is taken as it is at the first use and compared from then on while the service runs; its next save adds the digest.
   A use reads the folder while it still holds the project's writes from the settling, so a save that fails meanwhile is never read half done.
   A save stopped at any step therefore reads as the old model and revision or the new ones, never a mix.
   A data import commits its file and `data/index.json` the same way.

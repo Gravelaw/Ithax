@@ -28,6 +28,7 @@ from ithax.service import model_store, projects_store
 from ithax.service.app import create_app
 from ithax.service.config import ServiceConfig
 from ithax.service.events import ProjectEvents
+from ithax.service.model_store import ModelStore
 from ithax.service.projects_store import MODEL_FILE, PROJECT_FILE, write_json
 from ithax.strict_json import read_json
 from overlap import Overlap
@@ -1542,13 +1543,10 @@ def test_an_unchanged_file_is_read_once(
 ) -> None:
     """The digest is not taken again for a file whose size, time and place are the same."""
     pid = seeded(client)
-    path = folder(client, pid) / MODEL_FILE
-    os.utime(path, (1_700_000_000, 1_700_000_000))
+    monkeypatch.setattr(model_store, "_TICK_NS", 0)  # it was saved this moment
     client.get(f"/v1/projects/{pid}/model")
-    taken: list[bytes] = []
-    monkeypatch.setattr(model_store, "sha256", lambda data: taken.append(data) or "0" * 64)
+    monkeypatch.setattr(model_store, "sha256", lambda _data: pytest.fail("read again"))
     client.get(f"/v1/projects/{pid}/model")
-    assert taken == []
 
 
 def test_an_outside_edit_that_cannot_be_recorded_is_still_shown(
@@ -1583,3 +1581,113 @@ def test_an_undo_never_erases_a_file_left_unusable(client: TestClient) -> None:
     assert put(client, pid, before).status_code == 200
     path.unlink()
     assert put(client, pid, before, base_revision=revision + 1).status_code == 200
+
+
+def test_a_change_that_cannot_be_recorded_is_not_written_over(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of #811: ``project.json`` could not be written for a moment, and the save that
+    followed, which goes another way, could."""
+    pid = seeded(client)
+    before, revision = on_disk(client, pid)
+    changed = outside(client, pid, "Main till")
+
+    def refused(*_: object) -> None:
+        raise PermissionError
+
+    with monkeypatch.context() as patched:
+        patched.setattr(model_store, "write_json", refused)
+        for answer in (
+            put(client, pid, before, base_revision=revision),
+            edit(client, pid, {"edit": "set_label", "id": "exit", "label": "Door"}),
+        ):
+            assert answer.status_code == 400
+            assert_error(answer.json(), "E186")
+            assert "could not be recorded" in answer.json()["error"]["message"]
+    assert put(client, pid, before, base_revision=revision).status_code == 409
+    assert on_disk(client, pid) == (changed, revision + 1)
+
+
+def pulled(where: Path, revision: int) -> None:
+    """Another machine's ``project.json`` beside the ``model.json`` now in ``where``."""
+    record = json.loads((where / PROJECT_FILE).read_text(encoding="utf-8"))
+    record["model_sha256"] = hashlib.sha256((where / MODEL_FILE).read_bytes()).hexdigest()
+    record["model_revision"] = revision
+    (where / PROJECT_FILE).write_text(json.dumps(record), encoding="utf-8")
+
+
+def test_a_pull_that_could_not_be_recorded_at_first_is_not_forgotten(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pid = seeded(client)
+    before, revision = on_disk(client, pid)
+    changed = outside(client, pid, "From the other machine")
+    pulled(folder(client, pid), revision)
+
+    def refused(*_: object) -> None:
+        raise PermissionError
+
+    with monkeypatch.context() as patched:
+        patched.setattr(model_store, "write_json", refused)
+        assert client.get(f"/v1/projects/{pid}/model").json()["revision"] == revision
+    assert put(client, pid, before, base_revision=revision).status_code == 409
+    assert on_disk(client, pid) == (changed, revision + 1)
+
+
+def test_a_pull_never_lowers_the_revision(client: TestClient) -> None:
+    """Review of #811: an older commit whose model is the current one brought its lower number
+    back, and a later save reached a number that a window still held."""
+    pid = seeded(client)
+    revision = 0
+    for label in ("Door", "Out", "Door"):
+        revision = edit(client, pid, {"edit": "set_label", "id": "exit", "label": label}).json()[
+            "revision"
+        ]
+    model, _ = on_disk(client, pid)
+    pulled(folder(client, pid), revision - 2)
+    answer = client.get(f"/v1/projects/{pid}/model").json()
+    assert answer == {"model": model, "revision": revision + 1}
+
+
+def test_a_pull_that_raises_the_revision_is_told_once(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pid = seeded(client)
+    told: list[tuple[int, str | None]] = []
+    monkeypatch.setattr(
+        ProjectEvents, "model_written", lambda _self, _pid, at, by: told.append((at, by))
+    )
+    outside(client, pid, "From the other machine")
+    pulled(folder(client, pid), 9)
+    for _ in range(2):
+        assert client.get(f"/v1/projects/{pid}/model").json()["revision"] == 9
+    assert told == [(9, None)]
+
+
+def test_a_change_made_while_a_write_is_worked_out_is_kept(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of #811: the file was compared once, when the write began."""
+    pid = seeded(client)
+    model, revision = on_disk(client, pid)
+    label = {"edit": "set_label", "id": "exit", "label": "Door"}
+    writes: list[Callable[[int], httpx2.Response]] = [
+        lambda base: edit(client, pid, label, base_revision=base),
+        lambda base: put(client, pid, model, base_revision=base),
+        lambda _base: edit(client, pid, label),
+    ]
+    check = ModelStore._check_revision
+    for number, write in enumerate(writes, 1):
+
+        def then_changed(*args: Any, name: str = f"Till {number}") -> None:
+            check(*args)
+            outside(client, pid, name)
+
+        with monkeypatch.context() as patched:
+            patched.setattr(ModelStore, "_check_revision", then_changed)
+            answer = write(revision)
+        assert answer.status_code == 409 and answer.json()["error"]["code"] == "E181"
+        revision = answer.json()["revision"]
+        saved, at = on_disk(client, pid)
+        assert (component(saved, "till")["label"], at) == (f"Till {number}", number + 1)
+        assert not list(folder(client, pid).glob("*.tmp*"))
