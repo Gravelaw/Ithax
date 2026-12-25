@@ -88,7 +88,7 @@ test("the Experiment screen shows the search of How many machines?", async ({ pa
   await openTemplate(page, service, "how_many_machines", "Tills");
   await page
     .getByRole("navigation", { name: "Screens" })
-    .getByRole("button", { name: "Experiment" })
+    .getByRole("button", { name: "Study" })
     .click();
   await expect(page.getByRole("heading", { name: "base", exact: true })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Name of objective 1" })).toHaveValue("wait");

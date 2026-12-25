@@ -4,6 +4,7 @@
  * seen.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { ApiClient, ApiResult } from "../api/client";
 import type { Project, SettingsBody } from "../api/types";
 import { CalculatorsScreen } from "../calculators/CalculatorsScreen";
@@ -24,10 +25,11 @@ import { HelpScreen } from "../settings/HelpScreen";
 import { useSettings } from "../settings/SettingsContext";
 import { SettingsScreen } from "../settings/SettingsScreen";
 import { ScreenBoundary } from "./ErrorBoundary";
-import { NAV_ITEMS, NavRail } from "./NavRail";
+import { NavRail } from "./NavRail";
 import type { ProjectActions, ProjectApi, RunProjects } from "./projectActions";
+import { RunChip } from "./RunChip";
 import { cycleRegion } from "./regions";
-import { HOME, type Route, useRoute } from "./router";
+import { HOME, SCREEN_WORDS, useRoute } from "./router";
 import { type KeepWrite, UnsavedWrites, useUnsaved } from "./unsaved";
 import { useProjectQueue } from "./useProjectQueue";
 
@@ -35,12 +37,6 @@ import { useProjectQueue } from "./useProjectQueue";
 export const STEP_UNSAVED = "Your place in the lesson was not saved.";
 /** Said when the time a project was opened could not be saved. */
 export const OPENED_UNSAVED = "The time this project was opened was not saved.";
-
-function screenTitle(route: Route): string {
-  if (route.screen === "build") return "Build a model";
-  if (route.screen === "help") return "Help";
-  return NAV_ITEMS.find((item) => item.screen === route.screen)?.label ?? "Home";
-}
 
 export function App({ client }: { client: ApiClient }) {
   const [route, go] = useRoute();
@@ -67,6 +63,9 @@ export function App({ client }: { client: ApiClient }) {
   const [project, setProject] = useState<Project | null>(null);
   // The top bar's slot where a screen puts its own tools (the Canvas: save state, undo, Run).
   const [tools, setTools] = useState<HTMLDivElement | null>(null);
+
+  // The top bar's slot for the run chip, which reads the session below.
+  const [runs, setRuns] = useState<HTMLDivElement | null>(null);
 
   // A route that names a project (after a reload) finds it in the project list.
   useEffect(() => {
@@ -163,20 +162,14 @@ export function App({ client }: { client: ApiClient }) {
   // "Reload this screen" after a screen failed draws it afresh (issue 535).
   const [reloads, setReloads] = useState(0);
   const shownProject = route.projectId !== null && project?.id === route.projectId ? project : null;
-  const title =
-    route.screen === "home" ||
-    route.screen === "build" ||
-    route.screen === "calculators" ||
-    route.screen === "settings" ||
-    route.screen === "help"
-      ? screenTitle(route)
-      : (shownProject?.name ?? screenTitle(route));
+  const title = shownProject?.name ?? SCREEN_WORDS[route.screen];
 
   return (
     <div className="frame">
       <NavRail route={route} projectId={project?.id ?? null} onGo={go} />
       <header className="topbar" data-region="top" tabIndex={-1}>
         <p className="topbar-title">{title}</p>
+        <div className="topbar-runs" ref={setRuns} />
         <div className="topbar-tools" ref={setTools} />
         <div className="topbar-notices">
           <ServiceProblem result={saveProblem} />
@@ -193,8 +186,20 @@ export function App({ client }: { client: ApiClient }) {
           pid={shownProject?.id ?? null}
           undoLimit={undoSteps(settings)}
         >
+          {project !== null && runs !== null
+            ? createPortal(
+                <RunChip
+                  key={project.id}
+                  client={client}
+                  pid={project.id}
+                  route={route}
+                  onGo={go}
+                />,
+                runs,
+              )
+            : null}
           <ScreenBoundary
-            name={screenTitle(route)}
+            name={SCREEN_WORDS[route.screen]}
             screenKey={`${route.screen}/${route.projectId ?? ""}/${"runId" in route ? (route.runId ?? "") : ""}`}
             attempt={reloads}
             onReload={() => setReloads((count) => count + 1)}

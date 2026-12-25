@@ -638,7 +638,7 @@ describe("scenarios", () => {
     expect(await screen.findByText(/Add one in the Parameters panel of the canvas/)).toBeVisible();
     await settled(toolbar);
     expect(screen.queryByText(/One column per parameter/)).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Go to the canvas" }));
+    await user.click(screen.getByRole("button", { name: "Go to the model" }));
     expect(go).toHaveBeenCalledWith({ screen: "canvas", projectId: PROJECT.id });
   });
 
@@ -888,7 +888,7 @@ describe("other models and states", () => {
     };
     const { go, user } = renderScreen(model);
     expect(await screen.findByText(/A plan has no experiments/)).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Go to the canvas" }));
+    await user.click(screen.getByRole("button", { name: "Go to the model" }));
     expect(go).toHaveBeenCalledWith({ screen: "canvas", projectId: PID });
   });
 

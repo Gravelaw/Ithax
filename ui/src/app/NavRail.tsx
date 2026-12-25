@@ -1,5 +1,7 @@
 /**
- * The navigation rail: the eight screens of spec 3, each an icon with its word under it
+ * The navigation rail: Home, the steps of one project in the order they are worked through
+ * (Model, Data, Study, Results; issue 845), then Calculators and Settings, which need none. Each
+ * is an icon with its word under it
  * (`docs/design/design-system.md` "Spacing and layout" and "Icons"). The current screen
  * has `aria-current="page"` and a filled icon, so the weight is never the only cue.
  * Screens of a project wait until one is open; they stay focusable, with the reason as
@@ -14,28 +16,32 @@ import {
   GearSixIcon,
   HouseIcon,
   type Icon,
-  PulseIcon,
   TableIcon,
 } from "@phosphor-icons/react";
 import { type KeyboardEvent, useRef } from "react";
-import { PROJECT_SCREENS, type Route, type Screen } from "./router";
+import { PROJECT_SCREENS, type Route, SCREEN_WORDS, type Screen } from "./router";
 
 export interface NavItem {
   screen: Screen;
-  label: string;
   icon: Icon;
 }
 
 export const NAV_ITEMS: readonly NavItem[] = [
-  { screen: "home", label: "Home", icon: HouseIcon },
-  { screen: "canvas", label: "Canvas", icon: FlowArrowIcon },
-  { screen: "data", label: "Data", icon: TableIcon },
-  { screen: "experiment", label: "Experiment", icon: FlaskIcon },
-  { screen: "monitor", label: "Run monitor", icon: PulseIcon },
-  { screen: "results", label: "Results", icon: ChartBarIcon },
-  { screen: "calculators", label: "Calculators", icon: CalculatorIcon },
-  { screen: "settings", label: "Settings", icon: GearSixIcon },
+  { screen: "home", icon: HouseIcon },
+  { screen: "canvas", icon: FlowArrowIcon },
+  { screen: "data", icon: TableIcon },
+  { screen: "experiment", icon: FlaskIcon },
+  { screen: "results", icon: ChartBarIcon },
+  { screen: "calculators", icon: CalculatorIcon },
+  { screen: "settings", icon: GearSixIcon },
 ];
+
+/** The place a screen that is not on the rail belongs to (spec 3 "Screens" 1, 6 and 8). */
+const WITHIN: Partial<Record<Screen, Screen>> = {
+  build: "home",
+  monitor: "results",
+  help: "settings",
+};
 
 export const NEEDS_PROJECT = "Open a project first.";
 
@@ -65,11 +71,7 @@ export function NavRail({
     <nav className="rail" aria-label="Screens" data-region="rail">
       <ul ref={list} onKeyDown={move}>
         {NAV_ITEMS.map((item) => {
-          // The Build form belongs to Home, and Help to Settings (spec 3 "Screens" 1 and 7).
-          const current =
-            route.screen === item.screen ||
-            (route.screen === "build" && item.screen === "home") ||
-            (route.screen === "help" && item.screen === "settings");
+          const current = (WITHIN[route.screen] ?? route.screen) === item.screen;
           const needsProject = PROJECT_SCREENS.includes(item.screen);
           const blocked = needsProject && projectId === null;
           const IconFor = item.icon;
@@ -89,7 +91,7 @@ export function NavRail({
                 }}
               >
                 <IconFor aria-hidden="true" size={24} weight={current ? "fill" : "regular"} />
-                <span>{item.label}</span>
+                <span>{SCREEN_WORDS[item.screen]}</span>
               </button>
             </li>
           );

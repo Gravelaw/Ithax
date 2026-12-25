@@ -1048,7 +1048,7 @@ export function GraphCanvas({
         aria-busy={busy}
       >
         {toolbar ? createPortal(tools, toolbar) : tools}
-        <h1 className="visually-hidden">Canvas</h1>
+        <h1 className="visually-hidden">Model</h1>
         <Palette
           types={types}
           domain={notationOf(model.domain).domain}

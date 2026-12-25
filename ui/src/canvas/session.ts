@@ -168,6 +168,8 @@ export interface SessionState {
    * shows the project's data reads it again when this changes, whoever changed it.
    */
   dataChanges: number;
+  /** How many `run` events of the project came, so that who shows its runs reads them again. */
+  runChanges: number;
 }
 
 export interface SessionOptions {
@@ -202,6 +204,7 @@ export const INITIAL_STATE: SessionState = {
   eventsClosed: null,
   renamed: {},
   dataChanges: 0,
+  runChanges: 0,
 };
 
 /** The clients named in the notice of the last outside change, in revision order. */
@@ -690,6 +693,7 @@ export class CanvasSession {
       this.revalidate();
       return;
     }
+    if (event.type === "run") this.set({ runChanges: this.state.runChanges + 1 });
     if (event.type !== "model") return;
     this.announced = Math.max(this.announced, event.revision);
     if (event.revision > this.state.revision || this.inOutside(event.revision)) {

@@ -24,7 +24,7 @@ async function create(page: Page, name: string, kind: RegExp): Promise<string> {
   await dialog.getByRole("textbox", { name: "Name" }).fill(name);
   await dialog.getByRole("radio", { name: kind }).check();
   await dialog.getByRole("button", { name: "Create" }).click();
-  await expect(page.getByRole("heading", { name: "Canvas" })).toBeAttached();
+  await expect(page.getByRole("heading", { name: "Model" })).toBeAttached();
   await expect(page.getByRole("banner")).toContainText(name);
   return decodeURIComponent(new URL(page.url()).hash.split("/").pop() ?? "");
 }
@@ -139,7 +139,7 @@ test("Home works from the keyboard alone", async ({ page, service }) => {
   await expect(page.getByRole("radio", { name: /Plan/ })).toBeChecked();
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("heading", { name: "Canvas" })).toBeAttached();
+  await expect(page.getByRole("heading", { name: "Model" })).toBeAttached();
   await page.keyboard.press("F6");
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("Enter");

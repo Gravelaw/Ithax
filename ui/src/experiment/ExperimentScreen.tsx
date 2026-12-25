@@ -128,7 +128,7 @@ function ProjectExperiments({ client, project, toolbar, onGo }: ScreenProps) {
       client={client}
       project={project}
       toolbar={toolbar}
-      heading="Experiment"
+      heading="Study"
       reason={(state) =>
         project === null ||
         state.model === null ||
@@ -156,11 +156,11 @@ function ProjectExperiments({ client, project, toolbar, onGo }: ScreenProps) {
         return noExperiments !== null ? (
           <section className="screen-body plan-experiment" aria-labelledby="experiment-heading">
             <h2 className="title" id="experiment-heading">
-              Experiment
+              Study
             </h2>
             <p>{noExperiments}</p>
             <button type="button" className="secondary" onClick={onCanvas}>
-              Go to the canvas
+              Go to the model
             </button>
           </section>
         ) : (
@@ -717,7 +717,7 @@ function Scenarios({
             Add one in the Parameters panel of the canvas, and use it for a setting of a block.
           </p>
           <button type="button" className="secondary small-button" onClick={onCanvas}>
-            Go to the canvas
+            Go to the model
           </button>
         </div>
       ) : null}

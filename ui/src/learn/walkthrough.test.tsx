@@ -357,7 +357,7 @@ describe("Results of the exercise's run", () => {
     expect(
       answer.compareDocumentPosition(headline) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    await user.click(within(answer).getByRole("button", { name: "Back to the canvas" }));
+    await user.click(within(answer).getByRole("button", { name: "Back to the model" }));
     expect(go).toHaveBeenCalledWith({ screen: "canvas", projectId: PID });
     await user.click(within(answer).getByRole("button", { name: "Try another lesson" }));
     expect(go).toHaveBeenCalledWith({ screen: "home", projectId: null });

@@ -1485,7 +1485,7 @@ describe("Use for", () => {
     expect(
       await screen.findByText(/The model has no block that takes a distribution/),
     ).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Go to the canvas" }));
+    await user.click(screen.getByRole("button", { name: "Go to the model" }));
     expect(go).toHaveBeenCalledWith({ screen: "canvas", projectId: PID });
   });
 });

@@ -132,7 +132,7 @@ function Monitor({
   return (
     <section className="results-screen" aria-labelledby="monitor-heading">
       <h1 id="monitor-heading" className="title">
-        Run monitor
+        Runs
       </h1>
       <div className="screen-notices" aria-live="polite">
         {notice !== null ? <p className="notice">{notice}</p> : null}
@@ -156,13 +156,13 @@ function Monitor({
         />
       ) : listed?.kind === "ok" ? (
         <p>
-          No run of this project yet. Start one with Run on the{" "}
+          No run of this project yet. Start one with Run on{" "}
           <button
             type="button"
             className="link"
             onClick={() => onGo({ screen: "canvas", projectId: project.id })}
           >
-            Canvas
+            Model
           </button>
           .
         </p>

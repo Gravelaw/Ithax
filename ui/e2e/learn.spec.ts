@@ -116,7 +116,7 @@ logged(
     expect(model.model.meta.template).toBe("coffee_shop");
     await runExercise.click();
 
-    await expect(page.getByRole("heading", { name: "Run monitor" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Runs", exact: true })).toBeVisible();
     const rid = decodeURIComponent(new URL(page.url()).hash.split("/").pop() ?? "");
     await expect(page.locator(".state-badge")).toHaveText("Done", { timeout: 120_000 });
     const runBody = (await service.api("GET", `/v1/runs/${rid}`)).body as {
@@ -134,7 +134,7 @@ logged(
     await expect(answer).toContainText("Two tills are each busy 37.5% of the time");
     await expect(page.locator(".headline-card")).toBeVisible();
     await accessible(page);
-    await answer.getByRole("button", { name: "Back to the canvas" }).click();
+    await answer.getByRole("button", { name: "Back to the model" }).click();
     await expect(card(page).getByRole("heading", { name: /Exercise/ })).toBeVisible();
     await card(page).getByRole("button", { name: "Exit lesson" }).click();
     await expect(card(page)).toHaveCount(0);

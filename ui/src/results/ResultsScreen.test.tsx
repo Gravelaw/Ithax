@@ -623,7 +623,7 @@ describe("which run", () => {
     const fake = new FakeService().answer("GET /v1/projects/p1/runs", [aRun({ state: "running" })]);
     const { go, user, view } = show(fake, null);
     expect(await screen.findByText("No run of this project is done yet.")).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Open the Run monitor" }));
+    await user.click(screen.getByRole("button", { name: "See the runs" }));
     expect(go).toHaveBeenCalledWith({ screen: "monitor", projectId: "p1" });
     view.unmount();
     const refused = new FakeService().answer(
@@ -646,7 +646,7 @@ describe("which run", () => {
     expect(
       await screen.findByText(/is running; its results are written when it is done/),
     ).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Open the Run monitor" }));
+    await user.click(screen.getByRole("button", { name: "See the runs" }));
     expect(go).toHaveBeenCalledWith({ screen: "monitor", projectId: "p1", runId: RID });
     expect(fake.requested("GET", `/v1/runs/${RID}/summary`)).toHaveLength(0);
   });

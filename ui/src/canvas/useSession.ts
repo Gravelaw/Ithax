@@ -88,6 +88,31 @@ export function ProjectSession({
   return createElement(SharedSession.Provider, { value }, children);
 }
 
+/**
+ * A number that grows at each `run` event of the project: from the shell's session where it holds
+ * one for `pid`, else from a socket of its own (Home, Settings), so a project has one socket.
+ */
+export function useRunChanges(client: ApiClient, pid: string): number {
+  const shared = useContext(SharedSession);
+  const held = shared?.client === client && shared.pid === pid;
+  const session = held ? shared.session : null;
+  const seen = useSyncExternalStore(
+    session?.subscribe ?? nothing,
+    () => session?.getState().runChanges ?? 0,
+  );
+  const [own, setOwn] = useState(0);
+  useEffect(() => {
+    if (held) return;
+    const socket = client.projectEvents(pid, {
+      onEvent: (event) => {
+        if (event.type === "run") setOwn((count) => count + 1);
+      },
+    });
+    return () => socket.close();
+  }, [held, client, pid]);
+  return seen + own;
+}
+
 export function useSession(
   client: ApiClient,
   pid: string,

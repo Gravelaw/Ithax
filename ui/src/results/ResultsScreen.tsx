@@ -134,7 +134,7 @@ function LatestDone({
           className="secondary"
           onClick={() => onGo({ screen: "monitor", projectId: project.id })}
         >
-          Open the Run monitor
+          See the runs
         </button>
       </section>
     );
@@ -225,7 +225,7 @@ function RunResults({
           className="secondary"
           onClick={() => onGo({ screen: "monitor", projectId: project.id, runId: rid })}
         >
-          Open the Run monitor
+          See the runs
         </button>
       </section>
     );

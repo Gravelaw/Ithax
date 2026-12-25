@@ -1425,6 +1425,7 @@ describe("why Run waits", () => {
     starting: false,
     renamed: {},
     dataChanges: 0,
+    runChanges: 0,
   };
   const error: Issue = {
     code: "E122",
@@ -2074,7 +2075,7 @@ describe("Try a change (AKS-120)", () => {
     await second.user.click(screen.getByRole("button", { name: "Try a change to Mean" }));
     expect(screen.getByText("The model has no experiment to add the option to.")).toBeVisible();
     await second.user.click(screen.getByRole("button", { name: "Add the option" }));
-    expect(screen.getByText(/Add an experiment on the Experiment screen first/)).toBeVisible();
+    expect(screen.getByText(/Add an experiment on the Study screen first/)).toBeVisible();
     expect(second.fake.requested("POST", `/v1/projects/${PID}/model/edits`)).toHaveLength(0);
   });
 });

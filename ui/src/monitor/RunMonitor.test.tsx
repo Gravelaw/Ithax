@@ -173,7 +173,7 @@ describe("which run the monitor shows", () => {
     const fake = new FakeService().answer("GET /v1/projects/p1/runs", []);
     const { go, user, view } = monitor(fake);
     expect(await screen.findByText(/No run of this project yet/)).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Canvas" }));
+    await user.click(screen.getByRole("button", { name: "Model" }));
     expect(go).toHaveBeenCalledWith({ screen: "canvas", projectId: "p1" });
     view.unmount();
     render(<RunMonitor client={fake.client()} project={null} runId={undefined} onGo={go} />);

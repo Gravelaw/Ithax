@@ -1,6 +1,7 @@
 /**
  * Which screen is shown, kept in the address's fragment (`#/canvas/<project id>`), so a
- * reload of the tab stays on it. The Run monitor and Results may also name a run
+ * reload of the tab stays on it. The names in the address are older than the words on the rail
+ * (issue 845) and stay, so that a kept address still opens. The Run monitor and Results may also name a run
  * (`#/monitor/<project id>/<run id>`, AKS-138); the Build form is `#/build` (AKS-124), Help `#/help`. The fragment `#token=...` belongs to the launcher and is
  * taken away before the router reads the address (`api/token.ts`).
  */
@@ -36,6 +37,20 @@ export interface Route {
   /** The run shown (Run monitor and Results); absent for the project's own choice. */
   runId?: string;
 }
+
+/** The word of each screen; the rail lists the ones that are places (`NavRail`). */
+export const SCREEN_WORDS: Readonly<Record<Screen, string>> = {
+  home: "Home",
+  build: "Build a model",
+  canvas: "Model",
+  data: "Data",
+  experiment: "Study",
+  monitor: "Runs",
+  results: "Results",
+  calculators: "Calculators",
+  settings: "Settings",
+  help: "Help",
+};
 
 export const HOME: Route = { screen: "home", projectId: null };
 
