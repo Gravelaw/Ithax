@@ -1237,30 +1237,30 @@ describe("an experiment that runs by steps (issue 584)", () => {
     ]);
   });
 
-  it("shows a field the domain does not allow while the file holds it, to be cleared", async () => {
+  it("names what the domain does not allow, and has no field for it (E186)", async () => {
+    const more = { replications: 5, search: { objective: "wait" } };
     const model = stepped("system_dynamics", {
-      experiments: [{ id: "base", length: "48 h", time_step: "1 h", replications: 5 }],
+      experiments: [{ id: "base", length: "48 h", time_step: "1 h", ...more }],
     });
-    const { fake, toolbar, user } = renderScreen(model);
+    const { service, toolbar } = renderScreen(model);
+    service.validateIssues = () =>
+      Object.keys(more).map((key) => ({
+        severity: "error",
+        code: "E100",
+        component: null,
+        path: `/experiments/0/${key}`,
+        message: `'${key}' is not allowed.`,
+        hint: "",
+      }));
     await screen.findByRole("heading", { name: "base" });
     await settled(toolbar);
-    await user.clear(box("Repeat runs"));
-    await user.keyboard("{Enter}");
-    await settled(toolbar);
-    expect(lastEdits(fake)).toEqual([
-      { edit: "remove_experiment_field", id: "base", field: "replications" },
-    ]);
+    for (const key of Object.keys(more)) {
+      expect(await screen.findByText(`'${key}' is not allowed.`)).toBeVisible();
+    }
     expect(screen.queryByRole("textbox", { name: "Repeat runs" })).toBeNull();
-  });
-
-  it("offers the time unit that a file lacks, by its domain", async () => {
-    const { fake, toolbar, user } = renderScreen(stepped("system_dynamics"));
-    await screen.findByRole("heading", { name: "base" });
-    await settled(toolbar);
-    expect(picker("Time unit of the model")).toHaveDisplayValue("Choose");
-    await user.selectOptions(picker("Time unit of the model"), "h");
-    await settled(toolbar);
-    expect(lastEdits(fake)).toEqual([{ edit: "set_path", path: "/time_unit", value: "h" }]);
+    expect(screen.queryByRole("heading", { name: /^Search/ })).toBeNull();
+    // Nor for a time unit that the file lacks.
+    expect(screen.queryByRole("combobox", { name: "Time unit of the model" })).toBeNull();
   });
 
   it("shows no time step for a process model, nor a time unit that its file holds", async () => {
