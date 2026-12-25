@@ -70,6 +70,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from ithax.engines.adapter import EngineAdapter
 from ithax.engines.registry import installed_engines, select_adapter
+from ithax.files import remove
 from ithax.model.data import EMPTY_DATA_INDEX, DataIndex
 from ithax.model.issues import Issue, pointer
 from ithax.model.loading import SeedSource, load_text
@@ -1030,7 +1031,7 @@ class LocalRun:
 
     def _stop(self, worker: BaseProcess, pid: int, grace_s: float) -> None:
         """Waits ``grace_s`` for the worker to end, then ends it and every process it
-        started (found through ``/proc``; on Windows and macOS only the worker itself)."""
+        started (found through ``/proc``; on Windows its job; on macOS only the worker itself)."""
         worker.join(grace_s)
         if worker.is_alive():
             started = self._started_by(worker, pid)  # read first: they lose their parent below
@@ -1095,6 +1096,6 @@ def recover_interrupted(runs_root: Path) -> list[str]:
         write_manifest(folder, manifest)
         RunLog(folder).write(now(), "state failed: E191, the run's process is gone")
         with contextlib.suppress(OSError):  # what cannot be removed never stops the start
-            lock_path.unlink(missing_ok=True)
+            remove(lock_path)
         marked.append(folder.name)
     return marked

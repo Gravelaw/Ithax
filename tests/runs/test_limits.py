@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from ithax import windows
 from ithax.runs import limits
 from ithax.runs.limits import (
     DEFAULT_TIME_LIMIT_S,
@@ -19,6 +20,7 @@ from ithax.runs.limits import (
     process_tree_memory,
     system_memory,
 )
+from platforms import posix_only
 from processes import unreadable_processes
 
 
@@ -31,7 +33,8 @@ def test_the_defaults_are_ten_minutes_and_half_of_system_memory() -> None:
 
 
 def test_system_memory_is_unknown_without_sysconf(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delattr(os, "sysconf")  # as on Windows
+    monkeypatch.delattr(os, "sysconf", raising=False)  # Windows has none
+    monkeypatch.setattr(windows, "physical_memory", lambda: None)
     assert system_memory() is None
     assert default_memory_limit() is None
     assert Limits().memory_bytes is None
@@ -43,7 +46,8 @@ def test_system_memory_is_unknown_when_sysconf_cannot_say(
     def refuse(name: str) -> int:
         raise ValueError(name)
 
-    monkeypatch.setattr(os, "sysconf", refuse)
+    monkeypatch.setattr(os, "sysconf", refuse, raising=False)
+    monkeypatch.setattr(windows, "physical_memory", lambda: None)
     assert system_memory() is None
 
 
@@ -65,11 +69,13 @@ def test_the_decision() -> None:
     assert limit_exceeded(unknown, elapsed_s=1.0, memory_bytes=10**12) is None
 
 
+@posix_only("Windows reads the memory of a run's job")
 def test_this_process_uses_memory() -> None:
     used = process_tree_memory(os.getpid())
     assert used is not None and used > 1_000_000
 
 
+@posix_only("Windows reads the memory of a run's job")
 def test_a_child_process_counts_with_its_parent() -> None:
     alone = process_tree_memory(os.getpid())
     # The child holds 50 MB of touched memory, then says so.

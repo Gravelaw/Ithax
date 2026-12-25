@@ -430,7 +430,7 @@ How the server runs and answers (AKS-115, owner to confirm; research notes `docs
 - **One way in.** Every tool call is one or more requests to the `/v1` API, never a private channel: to `127.0.0.1` without any proxy, with `Authorization: Bearer` and the token of `service.json`, and `X-Client: mcp`.
   Every response body is read with the service's strict JSON reader.
 - **Starting the service.** The port and token come from `service.json` in the configuration folder.
-  When the file is missing or its service does not answer the spec 3 probe, the MCP server starts `python -m ithax.service` with the same folders, detached from itself so that the service and its runs outlive it (spec 3 "Lifetime"), with its input and output discarded, and waits up to 30 seconds for `service.json` to name a service that answers the probe; the service's own lock settles two starts at once (spec 3 "One service per user").
+  When the file is missing or its service does not answer the spec 3 probe, the MCP server starts `python -m ithax.service` with the same folders, detached from itself so that the service and its runs outlive it (spec 3 "Lifetime", which has an exception on Windows), with its input and output discarded, and waits up to 30 seconds for `service.json` to name a service that answers the probe; the service's own lock settles two starts at once (spec 3 "One service per user").
   A request refused at connection, or answered 401 (a service restarted since, with a new token), is sent once more after finding or starting the service again; a request that may have reached a route is never sent twice.
 - **Results.** A tool's result is the response body as JSON text, and the same object as `structuredContent` when it is a JSON object (the list endpoints return arrays).
   There are two exceptions.
@@ -553,6 +553,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25, native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "MCP tools", Starting the service, points to the exception of spec 3 "Lifetime".
 - 2026-12-25, the step by an edit (#807, M23f; `docs/decisions/2026-12-25-a-new-stepped-experiment.md`): "MCP tools": `edit_model`'s description names `time_step` and `/time_unit`, and `get_schema` gives a stock, flow or auxiliary the grammar, functions and an example of its expressions.
 
 2026-11-05, version 0.3, spec review council:

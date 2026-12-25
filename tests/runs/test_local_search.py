@@ -11,7 +11,6 @@ import json
 import multiprocessing
 import os
 import re
-import signal
 import threading
 import time
 from collections.abc import Iterator
@@ -54,7 +53,7 @@ from ithax.runs.manifest import MANIFEST_KEYS, read_manifest
 from ithax.runs.reports import Report, UnreadableReport
 from ithax.runs.run_child import HELD_RESULTS
 from ithax.runs.targets import LocalRun, LocalTarget
-from processes import kill_quietly, process_ended
+from processes import ABORTED, KILL, kill_quietly, process_ended
 
 
 def file_bytes(document: dict[str, Any]) -> bytes:
@@ -218,7 +217,7 @@ def test_a_candidate_whose_collect_aborts_fails_only_its_search(tmp_path: Path) 
     run = created(tmp_path, SearchCollectAbortingAdapter(), small())
     assert run.execute() == "failed"
     assert read_manifest(run.folder)["error"]["code"] == "E190"
-    assert "the driver ended without reporting, exit status -6" in log_text(run)
+    assert f"the driver ended without reporting, exit status {ABORTED}" in log_text(run)
     assert not (run.folder / "summary.json").exists()
 
 
@@ -336,7 +335,7 @@ def test_every_stop_ends_the_driver_and_the_worker_and_nothing_is_written_after(
     pids = started_processes(run)
     assert len(pids) == (3 if running else 2)
     assert all(process_ended(pid) for pid in pids)
-    assert "killed" in log_text(run)
+    assert ("killed" if os.name == "posix" else "terminated") in log_text(run)
     names = {path.name for path in run.folder.rglob("*")}
     assert not names & {"late", "summary.json", "tables", HELD_RESULTS, "worker.lock"}
 
@@ -358,7 +357,7 @@ def test_a_driver_lost_while_a_silent_candidate_runs_ends_both_at_once(
     wait_for(lambda: (run.engine_folder / "search-001" / TERM_IGNORED).exists())
     begun = time.monotonic()
     if not grows:
-        kill_quietly(started_processes(run)[0], signal.SIGKILL)
+        kill_quietly(started_processes(run)[0], KILL)
     thread.join(timeout=60)
     assert not thread.is_alive() and time.monotonic() - begun < 15, log_text(run)
     assert run.state == "failed"

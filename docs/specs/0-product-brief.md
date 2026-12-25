@@ -40,7 +40,7 @@ Every domain is in scope: process, systems, people, and the full range of physic
 | 3a | Performance: low- and mid-tier optimization (F6), with improvements made upstream in the engines first (C4) | All |
 | 4 | The cluster (Slurm) run target; graphics detection on Windows and macOS (D7); further multi-objective methods (B1) | 1 and 3 |
 
-The build guide's "Milestones" is the single place where the order of Phase 3 is kept (proposed, #942; before it, #315's placeholders). No outside pull requests or contributors are taken until Phase 4 is complete (C9). Every phase keeps cheap performance budgets and regression checks (C4), and agent walkthroughs in assigned roles are a gate in every phase (C1). The phase letters are owner decisions of 2026-11-13 (F1, C4).
+The build guide's "Milestones" is the single place where the order of Phase 3 is kept (#942; before it, #315's placeholders). No outside pull requests or contributors are taken until Phase 4 is complete (C9). Every phase keeps cheap performance budgets and regression checks (C4), and agent walkthroughs in assigned roles are a gate in every phase (C1). The phase letters are owner decisions of 2026-11-13 (F1, C4).
 
 **Many industries, one set of parts.** What industries share, such as blending materials to meet limits, is built once as generic modules. An industry pack puts names, units, example rules, sample data and lessons on top, and holds no code; an organisation's own rules stay in its own file. Metals and then paint come first, a reading of the owner's examples of 2026-12-25 (`docs/decisions/2026-12-25-generic-modules-and-packs.md`; spec 8).
 
@@ -48,10 +48,10 @@ The build guide's "Milestones" is the single place where the order of Phase 3 is
 
 **What Phase 1 does not do.** Phase 1 covers machines and people as resources, materials as stock, and movement as transport time. Physical movement, material behaviour and physics arrive in Phases 2 and 3. Phase 1 runs on the user's own machine only: the remote target arrives in Phase 2 and the cluster target in Phase 4 (owner decision A1, 2026-11-09). Phase 1 closes as Phase 1a, with release v0.1.0 (F7), which the owner tags (2026-11-15 item 2).
 
-**Release 1.0** holds queues, plans, blending and schedules, and it runs on Windows. Physical and multibody models, routing, forecasting and physics follow one at a time (owner decision, 2026-12-25, #849, `docs/decisions/2026-12-25-what-release-1-0-holds.md`; Windows is native, #848).
+**Release 1.0** holds queues, plans, blending and schedules, and it runs on Windows. Physical and multibody models, routing, forecasting and physics are not part of it (owner decision, 2026-12-25, #849, `docs/decisions/2026-12-25-what-release-1-0-holds.md`; Windows is native, #848).
 
 
-**Every domain has a place.** The owner's goal is a full product for all domains (2026-12-25, `docs/decisions/2026-12-25-every-domain-planned.md`). The build guide's "Milestones" lists them, and their order is with the owner (#942). #940 lists domains that still need a research note, and #941 those that wait for something named.
+**Every domain has a place.** The owner's goal is a full product for all domains (2026-12-25, `docs/decisions/2026-12-25-every-domain-planned.md`). The build guide's "Milestones" lists them in order, and the first starts beside release 1.0 (#942, `docs/decisions/2026-12-25-new-domains-start-now.md`). #940 lists domains that still need a research note, and #941 those that wait for something named.
 
 - **What Ithax can be better at in every domain:** free with no size cap, private and offline, one readable file across domains, and a result that says how far to trust it.
 - **What it will not match, and says so:** the largest optimisation models, 3D scale, certified use, and property data that is sold.
@@ -191,7 +191,7 @@ Ten risks could sink the project; each has a response built into the plan. The l
 Open items:
 
 - [ ] Settle the low and mid tier numbers after the Phase 3 engine work (B3); low- and mid-tier optimization is Phase 3a (F6).
-- [x] Confirm the Phase 3 annex order: Phase 3 follows spec 6's placeholder milestones and backlog (owner decision #315, `docs/decisions/2026-12-04-phase-3-milestones.md`).
+- [x] Confirm the Phase 3 annex order: Phase 3 follows the build guide's milestones since #942, in place of spec 6's placeholders and backlog (owner decision #315, `docs/decisions/2026-12-04-phase-3-milestones.md`).
 - [x] Research open-source engines for injection moulding, acoustics, lubrication and precipitation in alloys: done in the research session for specs 6 and 7 (#121); spec 6 "Annexes" and "Deferred domains" and spec 7 hold what it found.
 - [ ] Confirm which OpenRadioss successor to build on: press reports (itsfoss.com, 5 Oct 2026, read by the council) say Siemens removed the upstream repository in October 2026 and a fork, OpenCourant, carries the code under AGPL-3.0; not confirmed from a Siemens or Altair statement or from the repositories themselves. Check for any closed-source component (a `hm_reader` binary was reported) before bundling.
 - [x] Agree the success measures: the six of B2. Their numeric targets are set after Phase 3 (#206).
@@ -202,6 +202,7 @@ The background for this brief is in the research brief, "Low-Code Simulation, Mo
 
 Unreleased:
 
+- 2026-12-25, owner decision (#942; `docs/decisions/2026-12-25-new-domains-start-now.md`): new domains start beside release 1.0.
 - 2026-12-25, the expert council's second round (owner request; `docs/decisions/2026-12-25-every-domain-planned.md`): "Scope and build order" says that every domain has a place, what Ithax can and cannot be better at, and which two facts are shown for each domain.
 - 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): "Scope and build order", "Platform and hardware" and "Risks and open items" say that Windows runs natively, a preview before the beta and an installer in M27, with WSL 2 as the fallback.
 - 2026-12-25, owner decision (#849; `docs/decisions/2026-12-25-what-release-1-0-holds.md`): "Scope and build order" says what release 1.0 holds.

@@ -62,8 +62,8 @@ model text written by users, live plant control, and OptQuest, which is propriet
 
 ## Not settled
 
-- **The plan itself and when the new domains start** are the owner's choice (#942). Until then the lanes, the replaced
-  placeholders of #315 and the exception to #308 are proposals.
+- **The plan itself and when the new domains start** were the owner's choice (#942). Approved on 2026-12-25, starting
+  now (`docs/decisions/2026-12-25-new-domains-start-now.md`).
 - **Release 1.0 keeps its four subjects and grows by up to one milestone** through #921 to #927 and #939. Moving
   conveyors after 1.0 is the first cut if that is too much.
 - Building energy, cutting and packing, product footprint and road traffic need a research note each (#940).

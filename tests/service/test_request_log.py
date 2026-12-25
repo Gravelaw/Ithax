@@ -166,7 +166,8 @@ def test_the_logged_service_logs_what_reaches_it_and_stops_cleanly(tmp_path: Pat
     finally:
         process.terminate()
         process.communicate(timeout=60)
-    assert not (config_dir / "service.json").exists()
+    # Windows ends the service at once, before it could remove the file.
+    assert os.name == "nt" or not (config_dir / "service.json").exists()
     system = [entry for entry in read_log(log) if entry["client"] == "ui"]
     assert system == [
         {

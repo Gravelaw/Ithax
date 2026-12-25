@@ -28,7 +28,6 @@ folder": equal canonical paths, or, when both exist, ``os.path.samefile``.
 
 from __future__ import annotations
 
-import contextlib
 import os
 import sys
 import urllib.error
@@ -37,7 +36,7 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 
-from ithax.files import atomic_write
+from ithax.files import atomic_write, remove
 from ithax.strict_json import is_whole, json_text, read_json_file
 
 __all__ = [
@@ -145,8 +144,7 @@ def remove_service_file(config_dir: Path, info: ServiceInfo) -> bool:
     it was removed. A file another service has written since is left alone."""
     if read_service_file(config_dir) != info:
         return False
-    with contextlib.suppress(FileNotFoundError):
-        (config_dir / SERVICE_FILE).unlink()
+    remove(config_dir / SERVICE_FILE)
     return True
 
 

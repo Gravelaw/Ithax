@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 from starlette.testclient import TestClient
 
-from ithax.files import temporary_path
+from ithax.files import is_temporary, temporary_path
 from ithax.runs.index import INDEX_FILE
 from ithax.runs.manifest import MANIFEST_FILE
 from ithax.service import export
@@ -78,7 +78,9 @@ def test_writes_in_progress_are_left_out_whatever_sqlite_writes_beside_them(
     (folder / "data").mkdir(exist_ok=True)
     committed = set(files_under(folder))
     with writes_in_progress(folder), writes_in_progress(folder / "data"):
-        assert set(files_under(folder)) - committed, "the writes left files"
+        # By name alone: SQLite's lock keeps others from reading its files on Windows.
+        present = {path.relative_to(folder).as_posix() for path in folder.rglob("*")}
+        assert any(is_temporary(Path(name).name) for name in present - committed)
         with exported(client, pid) as zipped:
             assert set(zipped.namelist()) == committed
 

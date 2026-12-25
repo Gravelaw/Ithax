@@ -31,6 +31,7 @@ from typing import Any, Literal
 
 import numpy
 
+from ithax.files import open_read
 from ithax.model.data_files import (
     COLUMN_TYPES,
     DELIMITERS,
@@ -244,7 +245,7 @@ def file_sha256(path: Path) -> str:
     Raises ``OSError`` when the file cannot be read, as ``open`` does.
     """
     digest = hashlib.sha256()
-    with path.open("rb") as handle:
+    with open_read(path) as handle:
         while chunk := handle.read(_CHUNK):
             digest.update(chunk)
     return digest.hexdigest()

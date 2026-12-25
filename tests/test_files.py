@@ -15,10 +15,14 @@ from ithax.files import (
     atomic_write,
     atomic_write_with,
     is_temporary,
+    move,
+    open_read,
+    remove,
     remove_tree,
     temporary_path,
     write_synced,
 )
+from platforms import posix_only
 from sqlite_leftovers import writes_in_progress
 
 
@@ -73,12 +77,14 @@ def test_a_leftover_temporary_is_replaced(tmp_path: Path) -> None:
     assert [path.name for path in tmp_path.iterdir()] == ["a.json"]
 
 
+@posix_only("Windows has no such modes")
 def test_a_mode_is_given_exactly_whatever_the_umask(tmp_path: Path, umask_077: None) -> None:
     target = tmp_path / "a.json"
     atomic_write(target, b"x", mode=0o640)
     assert stat.S_IMODE(target.stat().st_mode) == 0o640
 
 
+@posix_only("Windows has no such modes")
 def test_without_a_mode_the_umask_applies(tmp_path: Path, umask_077: None) -> None:
     target = tmp_path / "a.json"
     atomic_write(target, b"x")
@@ -131,6 +137,106 @@ def test_a_folder_that_cannot_be_opened_is_not_flushed(
     monkeypatch.setattr(files, "_sync", sync)
     atomic_write(tmp_path / "a.json", b"x")
     assert (tmp_path / "a.json").read_bytes() == b"x"
+
+
+def held_by_windows(code: int) -> PermissionError:
+    """What Windows raises for a rename of a file a program has open."""
+    refused = PermissionError("the file is used by another process")
+    refused.winerror = code  # type: ignore[attr-defined]
+    return refused
+
+
+@pytest.mark.parametrize("code", [5, 32])
+def test_a_rename_waits_while_another_program_holds_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: int
+) -> None:
+    """#833: a virus scanner opens a file just written, and Windows then refuses its rename."""
+    real, refusals = os.replace, [held_by_windows(code)] * 3
+
+    def replace(source: Path, target: Path) -> None:
+        if refusals:
+            raise refusals.pop()
+        real(source, target)
+
+    monkeypatch.setattr(os, "replace", replace)
+    atomic_write(tmp_path / "a.json", b"x")
+    assert not refusals
+    assert (tmp_path / "a.json").read_bytes() == b"x"
+
+
+def test_a_file_held_for_good_ends_the_rename(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[Path] = []
+
+    def replace(source: Path, target: Path) -> None:
+        calls.append(source)
+        raise held_by_windows(32)
+
+    monkeypatch.setattr(os, "replace", replace)
+    monkeypatch.setattr(files, "HELD_WAIT_S", 0.1)
+    with pytest.raises(PermissionError):
+        move(tmp_path / "a", tmp_path / "b")
+    assert len(calls) > 1
+
+
+def test_a_removal_waits_while_another_program_holds_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "record.json"
+    path.write_bytes(b"{}")
+    real, refusals = Path.unlink, [held_by_windows(32)] * 3
+
+    def unlink(self: Path, missing_ok: bool = False) -> None:
+        if refusals:
+            raise refusals.pop()
+        real(self, missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+    remove(path)
+    assert not refusals and not path.exists()
+    remove(path)  # which is not there
+
+
+def test_a_rename_refused_for_another_reason_is_not_tried_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[Path] = []
+
+    def replace(source: Path, target: Path) -> None:
+        calls.append(source)
+        raise PermissionError("the folder is not yours")
+
+    monkeypatch.setattr(os, "replace", replace)
+    with pytest.raises(PermissionError):
+        move(tmp_path / "a", tmp_path / "b")
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize(("windows", "refusals"), [(True, 2), (True, 10**6), (False, 1)])
+def test_a_read_waits_while_the_file_is_replaced_on_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, windows: bool, refusals: int
+) -> None:
+    path = tmp_path / "manifest.json"
+    path.write_bytes(b"{}")
+    monkeypatch.setattr(files, "_WINDOWS", windows)
+    monkeypatch.setattr(files, "HELD_WAIT_S", 0.2)
+    opened, asked = Path.open, []
+
+    def refuse(self: Path, mode: str = "r") -> object:
+        asked.append(self)
+        if len(asked) <= refusals:
+            raise PermissionError(13, "Permission denied")
+        return opened(self, mode)
+
+    monkeypatch.setattr(Path, "open", refuse)
+    if refusals == 2:
+        with open_read(path) as file:
+            assert file.read() == b"{}"
+        return
+    with pytest.raises(PermissionError):
+        open_read(path)
+    assert len(asked) > 1 if windows else len(asked) == 1
 
 
 def test_write_synced_writes_and_flushes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

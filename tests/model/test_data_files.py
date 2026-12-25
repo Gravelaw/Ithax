@@ -39,6 +39,7 @@ from ithax.model.data_files import (
     file_name_problem,
     normal_file_name,
 )
+from platforms import posix_only
 from properties.hostile_files import (
     RELATIONSHIPS,
     SHEET,
@@ -839,6 +840,7 @@ def test_a_workbook_s_preview_is_cut_as_a_parquet_file_s() -> None:
     assert len(wide) == PREVIEW_CELLS // 16_384
 
 
+@posix_only("the processor clock ticks every 16 ms on Windows")
 def test_a_text_that_is_nearly_a_number_is_matched_without_backtracking() -> None:
     """Going back through the digits took 49 ns a character, and a workbook may hold 512
     million (review of PR #661); one pass over them takes about as long as a plain scan."""

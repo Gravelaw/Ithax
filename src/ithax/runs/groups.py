@@ -14,8 +14,9 @@ behind after a stop is P1).
 Members are read from ``/proc`` by process group, leaving out zombies, which an init that
 never reaps (a container's) would otherwise keep in the group. Where ``/proc`` is missing
 (macOS), or it or a process in it cannot be read (no descriptor left; second and third
-reviews of #686), ``os.killpg(group, 0)`` tells whether any member is left. Without process groups
-(Windows), there is nothing to do here.
+reviews of #686), ``os.killpg(group, 0)`` tells whether any member is left. Windows has
+no process groups: there ``adopt_group`` puts the worker in a job and ``end_group`` ends what the
+job still holds, at once, since Windows has no signal that asks a process to end (#833).
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from ithax import windows
 from ithax.runs.proc import PROC, read_processes
 
 __all__ = ["adopt_group", "end_group", "group_members", "lead_group"]
@@ -48,6 +50,8 @@ def adopt_group(pid: int) -> None:
     if hasattr(os, "setpgid"):
         with contextlib.suppress(OSError):  # the worker has exec'd or ended: it does it
             os.setpgid(pid, pid)
+    else:
+        windows.contain(pid)
 
 
 def group_members(group: int, proc: Path = PROC) -> list[int]:
@@ -83,7 +87,10 @@ def _wait_empty(group: int, seconds: float) -> list[int]:
 def end_group(group: int, grace_s: float, kill_wait_s: float, log: Callable[[str], None]) -> None:
     """Stops what is left of process group ``group``: SIGTERM, ``grace_s``, then SIGKILL
     and a wait of at most ``kill_wait_s``. Never the caller's own group."""
-    if not hasattr(os, "killpg") or group <= 1 or group == os.getpgrp():
+    if not hasattr(os, "killpg"):
+        windows.end(group)
+        return
+    if group <= 1 or group == os.getpgrp():
         return
     found = group_members(group)
     if not found:

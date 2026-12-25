@@ -5,7 +5,6 @@ answers (also when the file is left from a service that has gone), waits for it,
 or prints the interface's address with the token in its fragment.
 """
 
-import contextlib
 import io
 import os
 import signal
@@ -34,17 +33,19 @@ from ithax.launcher.launch import (
 )
 from ithax.service.discovery import SERVICE_FILE, ServiceInfo, read_service_file, write_service_file
 from ithax.service_protocol import SERVICE_LOCK
+from processes import kill_quietly, process_alive, runs_as
 
 
 def stop(info: ServiceInfo, config_dir: Path) -> None:
     """Stop a service the launcher started, wait until its file is gone, and reap it."""
-    with contextlib.suppress(ProcessLookupError):
-        os.kill(info.pid, signal.SIGTERM)
+    kill_quietly(info.pid, signal.SIGTERM)
     deadline = time.monotonic() + 30
-    while (config_dir / SERVICE_FILE).exists():
+    # On Windows the signal ends the service at once, before it could remove the file.
+    file = config_dir / SERVICE_FILE
+    while process_alive(info.pid) if os.name == "nt" else file.exists():
         assert time.monotonic() < deadline, "the service did not stop"
         time.sleep(0.05)
-    for process in [process for process in launcher.DETACHED if process.pid == info.pid]:
+    for process in [process for process in launcher.DETACHED if runs_as(process, info.pid)]:
         process.wait(timeout=30)
         launcher.DETACHED.remove(process)
 

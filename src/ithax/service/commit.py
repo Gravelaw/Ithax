@@ -48,7 +48,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
 
-from ithax.files import atomic_write, sync_folder, temporary_path, write_synced
+from ithax.files import atomic_write, move, remove, sync_folder, temporary_path, write_synced
 from ithax.service.lock_table import LockTable
 from ithax.strict_json import encode_json, read_json_object_file
 
@@ -156,7 +156,7 @@ def _recorded(
 def _removed(temporaries: Sequence[Path]) -> None:
     for temporary in temporaries:
         with contextlib.suppress(*FILE_ERRORS):
-            temporary.unlink()
+            remove(temporary)
 
 
 def _one_folder(files: Sequence[Planned]) -> Path:
@@ -201,11 +201,9 @@ def _finish(folder: Path, renames: Sequence[tuple[str, str]]) -> None:
     try:
         for source, target in renames:
             if (folder / source).exists():
-                # The commit's own renames, in its order (module docstring), so not
-                # ithax.files's.
-                os.replace(folder / source, folder / target)  # noqa: TID251
+                move(folder / source, folder / target)
         sync_folder(folder)
-        (folder / RECORD).unlink()
+        remove(folder / RECORD)
     except FILE_ERRORS:
         _log.error("The change recorded in %s could not be finished.", folder, exc_info=True)
         raise CommitFailed(pending=True) from None

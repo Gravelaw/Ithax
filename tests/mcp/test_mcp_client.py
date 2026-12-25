@@ -12,6 +12,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -29,6 +30,7 @@ from ithax.mcp.client import (
 )
 from ithax.service.discovery import ServiceInfo, probe, read_service_file, write_service_file
 from ithax.service.main import STARTUP_WAIT_S
+from processes import runs_as
 
 
 @pytest.fixture
@@ -304,7 +306,7 @@ def test_a_missing_service_json_starts_the_service(folders: tuple[Path, Path]) -
         assert isinstance(answer.body, dict) and answer.body["cores"] >= 1
         info = read_service_file(folders[0])
         assert client.started is not None and info is not None
-        assert info.pid == client.started.pid
+        assert runs_as(client.started, info.pid)
         # The service is a separate session or process group, so it outlives this one.
         if os.name != "nt":
             assert os.getsid(info.pid) == info.pid != os.getsid(0)
@@ -324,7 +326,8 @@ def test_a_service_json_whose_service_is_gone_starts_a_new_one(
         assert answer.status == 200 and isinstance(answer.body, list)
         assert "coffee_shop" in [item["id"] for item in answer.body]
         info = read_service_file(folders[0])
-        assert client.started is not None and info is not None and info.pid == client.started.pid
+        assert client.started is not None and info is not None
+        assert runs_as(client.started, info.pid)
     finally:
         stop_service(folders[0], client.started)
 
@@ -354,11 +357,14 @@ def test_two_clients_starting_at_once_give_one_service(folders: tuple[Path, Path
         info = read_service_file(folders[0])
         assert info is not None
         started = [c.started for c in clients if c.started is not None]
-        assert info.pid in [process.pid for process in started]
+        assert any(runs_as(process, info.pid) for process in started)
         # The other start, if any, found the first and exited with status 0.
-        for process in started:
-            if process.pid != info.pid:
-                assert process.wait(60) == 0
+        deadline = time.monotonic() + 60
+        while len([process for process in started if process.poll() is None]) > 1:
+            assert time.monotonic() < deadline, "two services run"
+            time.sleep(0.05)  # sleep: between two looks at the processes
+        assert [process.poll() for process in started].count(None) == 1
+        assert {process.poll() for process in started} <= {None, 0}
     finally:
         for c in clients:
             stop_service(folders[0], c.started)
