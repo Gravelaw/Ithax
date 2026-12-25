@@ -18,6 +18,8 @@ export default defineConfig({
   use: {
     ...devices["Desktop Chrome"],
     viewport: { width: 1280, height: 800 },
+    // Still, so that no check reads a half-faded text; `motion.spec.ts` asks for motion.
+    contextOptions: { reducedMotion: "reduce" },
     // CI's interface job runs `npm run e2e -- --trace retain-on-failure` and uploads `test-results/`
     // when a test fails, so a failure that does not repeat (#516) leaves its evidence.
     trace: "off",

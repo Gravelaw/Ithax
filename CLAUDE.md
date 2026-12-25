@@ -11,6 +11,7 @@ spec your issue names.
 - Install: `uv sync --locked --extra dev` (a dependency change also needs `uv lock`).
 - While working: `bash scripts/fast.sh` (lint, types, fast tests in parallel).
 - Before every commit, and what CI runs: `bash scripts/check.sh`; judge it by its exit code.
+  For a change to documents only: `bash scripts/check.sh docs` (AGENTS.md "CI").
 - Subsets: `pytest tests/model`, `pytest -m benchmark`, `pytest -m template`;
   performance: `taskset -c 0-3 pytest -m perf`; package: `pytest -m package` after
   `python scripts/package_linux.py`.

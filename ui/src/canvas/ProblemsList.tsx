@@ -21,6 +21,8 @@ export const ProblemsList = forwardRef<
   }
 >(function ProblemsList({ model, issues, checking, onChoose }, ref) {
   const [open, setOpen] = useState(true);
+  // Its rows arrive only when the list is opened by hand, not with the screen.
+  const [byHand, setByHand] = useState(false);
   const ordered = [
     ...issues.filter((issue) => issue.severity === "error"),
     ...issues.filter((issue) => issue.severity !== "error"),
@@ -46,7 +48,10 @@ export const ProblemsList = forwardRef<
           className="icon-button"
           aria-expanded={open}
           aria-controls="problems-rows"
-          onClick={() => setOpen(!open)}
+          onClick={() => {
+            setOpen(!open);
+            setByHand(true);
+          }}
         >
           {open ? (
             <CaretDownIcon aria-hidden="true" size={16} />
@@ -57,7 +62,7 @@ export const ProblemsList = forwardRef<
         </button>
       </div>
       {open ? (
-        <ul className="problem-rows" id="problems-rows">
+        <ul className={byHand ? "problem-rows opened" : "problem-rows"} id="problems-rows">
           {ordered.map((issue) => {
             const component = issueComponent(issue, model);
             return (

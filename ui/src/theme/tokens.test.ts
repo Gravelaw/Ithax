@@ -46,7 +46,7 @@ describe("design tokens", () => {
     }
   });
 
-  it("sets every motion token, and all of them still for Reduced, Off and the system's wish", () => {
+  it("sets every motion token, and all of them still for Reduced, Off, the keyboard and the system's wish", () => {
     const motion = {
       "duration-base": "200ms",
       "ease-enter": "linear",
@@ -57,7 +57,7 @@ describe("design tokens", () => {
     const still = "--duration-base: 0ms; --ease-enter: linear; --shift: 0px; --scale-in: 1;";
     expect(css.split("\n").slice(3)).toEqual([
       ":root { --duration-base: 200ms; --ease-enter: linear; --shift: 8px; --scale-in: 0.96; }",
-      `:root[data-motion="off"], :root[data-motion="reduced"] { ${still} }`,
+      `:root:is([data-motion="off"], [data-motion="reduced"], :not([data-by="pointer"])) { ${still} }`,
       `@media (prefers-reduced-motion: reduce) { :root:is([data-motion="system"], :not([data-motion])) { ${still} } }`,
     ]);
   });

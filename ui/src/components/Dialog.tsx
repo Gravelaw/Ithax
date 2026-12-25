@@ -5,10 +5,12 @@
  * It renders on a scrim at the end of `document.body` and makes everything else `inert`,
  * so neither the pointer nor Tab can leave it (no keyboard trap: the dialog's own controls
  * close it). Opening moves focus to `initialFocus`, else to the first control; closing
- * returns focus to where it was. Escape calls `onEscape` when given.
+ * returns focus to where it was. Escape calls `onEscape` when given. Inside `Presence` a
+ * closed dialog fades, and by then the page is usable and has its focus back.
  */
 import { type ReactNode, type RefObject, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import { useLeaving } from "./Presence";
 
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -28,12 +30,20 @@ export function Dialog({ labelledBy, describedBy, onEscape, initialFocus, childr
     host.current.className = "dialog-host";
   }
   const panel = useRef<HTMLDivElement>(null);
+  const { leaving, hold } = useLeaving();
 
   useEffect(() => {
     const element = host.current;
     if (element === null) return;
-    const before = document.activeElement as HTMLElement | null;
     document.body.append(element);
+    hold(element);
+    return () => element.remove();
+  }, [hold]);
+
+  useEffect(() => {
+    const element = host.current;
+    if (element === null || leaving) return;
+    const before = document.activeElement as HTMLElement | null;
     const made: Element[] = [];
     for (const sibling of Array.from(document.body.children)) {
       if (sibling !== element && !sibling.hasAttribute("inert")) {
@@ -46,14 +56,13 @@ export function Dialog({ labelledBy, describedBy, onEscape, initialFocus, childr
     target?.focus();
     return () => {
       for (const sibling of made) sibling.removeAttribute("inert");
-      element.remove();
       before?.focus();
     };
-  }, [initialFocus]);
+  }, [initialFocus, leaving]);
 
   if (host.current === null) return null;
   return createPortal(
-    <div className="scrim">
+    <div className={leaving ? "scrim leaving" : "scrim"} inert={leaving}>
       <div
         ref={panel}
         className="dialog"
