@@ -1,0 +1,72 @@
+"""A server's ``learning_rate`` in the model layer (spec 2 "Learning curve"; #781): a number
+above 0 and at most 1, added in format 0.19; a server that learns is not judged by W201."""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from ithax.model.issues import Issue
+from ithax.model.loading import load_document
+
+ROOT = Path(__file__).resolve().parents[2]
+RATE = "/components/1/params/learning_rate"
+
+
+def case() -> dict[str, Any]:
+    path = ROOT / "benchmarks" / "learning_curve" / "model.json"
+    document = json.loads(path.read_text("utf-8"))
+    assert isinstance(document, dict)
+    return document
+
+
+def issues(document: dict[str, Any]) -> list[Issue]:
+    return list(load_document(document).issues)
+
+
+def test_the_setting_in_a_file_of_format_0_18_is_e100() -> None:
+    document = case()
+    document["format_version"] = "0.18"
+    [issue] = issues(document)
+    assert (issue.code, issue.path) == ("E100", RATE)
+    assert issue.hint == "Set 'format_version' to \"0.19\", or remove 'learning_rate'."
+
+
+@pytest.mark.parametrize("rate", [0, -0.5, 1.01])
+def test_the_rate_is_above_0_and_at_most_1(rate: float) -> None:
+    document = case()
+    document["components"][1]["params"]["learning_rate"] = rate
+    [issue] = [issue for issue in issues(document) if issue.severity == "error"]
+    assert (issue.code, issue.path) == ("E123", RATE)
+    assert issue.message.endswith("it must be above 0 and at most 1.")
+
+
+def test_a_parameter_s_whole_range_is_checked() -> None:
+    document = case()
+    document["parameters"] = {"rate": {"type": "number", "value": 0.8, "min": 0, "max": 1}}
+    document["components"][1]["params"]["learning_rate"] = {"$param": "rate"}
+    [issue] = issues(document)
+    assert (issue.code, issue.path) == ("E123", RATE)
+    document["parameters"]["rate"]["min"] = 0.5
+    assert issues(document) == []
+
+
+def pooled(rate: float) -> dict[str, Any]:
+    """The benchmark's server, loaded to exactly its capacity, through a pool of one unit."""
+    document = case()
+    document["components"][1]["params"] |= {"learning_rate": rate, "pool": "staff"}
+    pool = {"id": "staff", "type": "resource_pool", "params": {"capacity": 1}}
+    document["components"].append(pool)
+    return document
+
+
+def test_w201_is_judged_only_where_nothing_is_learned() -> None:
+    """One arrival per 1000 s of service is a load of 1: W201 at a rate of 1, for the
+    server and for its pool, and not below, since the service times fall."""
+    document = case()
+    assert issues(document) == []
+    document["components"][1]["params"]["learning_rate"] = 1
+    assert [(issue.code, issue.component) for issue in issues(document)] == [("W201", "till")]
+    assert issues(pooled(0.8)) == []
+    assert [issue.component for issue in issues(pooled(1))] == ["till", "staff"]

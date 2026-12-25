@@ -713,6 +713,14 @@ class _Patience:
         return self.reneged / self.block.context.window.period
 
 
+def _learned(first: float, unit: int, exponent: float) -> float:
+    """The time of the ``unit``-th service (from 1) whose first-unit time is ``first``, in
+    Crawford's unit form, ``first`` x unit^b (spec 2 "Learning curve"; #781; the formula
+    and its worked example: ``docs/research/spec-5-people-methods.md``). A time without
+    end stays so, where the factor has fallen to 0."""
+    return first * float(unit) ** exponent if math.isfinite(first) else first
+
+
 class Server(Units):
     """Items wait in the server's own queue, then hold one unit of capacity for one service
     time; ``discipline`` ``fifo`` (default) or ``lifo`` picks the next waiting item. With
@@ -727,12 +735,18 @@ class Server(Units):
     one, otherwise the unit of the item in service that started last, which is suspended
     with its remaining service time and resumes at the repair (``repair``); otherwise a unit
     holding a finished item, which still moves on; otherwise a unit whose item waits for the
-    pool, whose service then begins only at the repair (spec 2 "Failure")."""
+    pool, whose service then begins only at the repair (spec 2 "Failure").
+
+    With ``learning_rate`` the n-th service the server starts takes its drawn time times
+    n^b (spec 2 "Learning curve"; ``_learned``)."""
 
     outputs = ("out",)
 
     def configure(self, settings: Mapping[str, Any]) -> None:
         self.service = sampler_from_json(settings["service"])
+        rate = settings.get("learning_rate")
+        # Crawford's exponent b = log2(learning rate), 0 or below (#781).
+        self.learning: float | None = None if rate is None else math.log2(rate)
         queue_capacity = settings.get("queue_capacity")
         self.queue_capacity: int | None = None if queue_capacity is None else int(queue_capacity)
         pool = settings.get("pool")
@@ -838,7 +852,10 @@ class Server(Units):
         hold.state = "serving"
         self._serving[hold.started] = hold
         self.track()
-        self._serve(hold, self.service(self.rng))
+        work = self.service(self.rng)
+        if self.learning is not None:
+            work = _learned(work, self._started, self.learning)
+        self._serve(hold, work)
 
     def _serve(self, hold: _Hold, work: float | Fraction) -> None:
         """Serves ``work`` seconds of full-speed service on the hold's unit. At full speed

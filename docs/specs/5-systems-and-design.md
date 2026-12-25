@@ -166,7 +166,7 @@ On MuJoCo, after a trial matched the pendulum benchmark to about 1e-11 (`spec-5-
 From `spec-5-people-engines.md`, `spec-5-people-methods.md` and `spec-5-transitive-licences.md`; the phases are #237's.
 
 - **(a) Workforce in process models (Specified, #237; M24).** Spec 0 and the Phase 2 table hold "people and workforce models", so two settings come in Phase 2 as spec 2 extensions, a model format change that only adds, each with a benchmark:
-  - a learning curve on `server`, Crawford's unit form: the n-th unit's service time is the first unit's × n^b, b = log2(learning rate);
+  - a learning curve on `server`, Crawford's unit form: the n-th unit's service time is the first unit's × n^b, b = log2(learning rate); built as a server's `learning_rate` (#781; spec 2 "Learning curve");
   - absenteeism on `resource_pool`: each unit is absent for a shift with probability p, drawn from the pool's stream; mean available capacity = capacity × (1 − p).
 
   Fatigue and skill matching: Phase 3 (no published model chosen).
@@ -319,6 +319,10 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 | Agent walkthroughs in the student and business-analyst roles (C1) build and run one model of each new domain: on the Canvas for a domain spec 3 gives a notation, and through an assistant for one shown read-only | M29 | agent | |
 
 ## Changes in this version
+
+Unreleased:
+
+- 2026-12-25, the learning curve is built (#781, M24): "People in models" (a) names the setting, a server's `learning_rate`, and spec 2's rule; the 80% benchmark is `benchmarks/learning_curve` and the unit times of `tests/engines/process/test_learning_curve.py`.
 
 2026-12-24, version 0.15, M23h closed (#748):
 

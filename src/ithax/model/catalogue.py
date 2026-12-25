@@ -308,6 +308,17 @@ _ATTRIBUTES = SettingSpec(
 # How long an item waits before it leaves (spec 2 "Reneging"; #353, D11).
 _PATIENCE = SettingSpec("patience", SettingKind.DISTRIBUTION, False, dimension=Dimension.TIME)
 
+# The learning curve's rate: the share of the first unit's time that a doubling of the
+# units leaves (spec 2 "Learning curve"; #781).
+_LEARNING_RATE = SettingSpec(
+    "learning_rate",
+    SettingKind.NUMBER,
+    False,
+    minimum=0,
+    exclusive_minimum=True,
+    maximum=1,
+)
+
 # Spec 2 "Statistic definitions", by component type.
 _SERVER_METRICS = (
     "wait.mean",
@@ -357,11 +368,13 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                     _reference("pool", ("resource_pool",), required=False),
                     _PATIENCE,
                     _PRIORITY,
+                    _LEARNING_RATE,
                 ),
                 metrics=_SERVER_METRICS,
                 description=(
                     "Items wait in the server's own queue, then hold one unit of capacity for one "
-                    "service time."
+                    "service time; with learning_rate, each doubling of the services started "
+                    "multiplies the service time by that rate."
                 ),
             ),
             BlockType(

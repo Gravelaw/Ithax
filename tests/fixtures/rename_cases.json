@@ -211,6 +211,14 @@
             "discipline",
             "priority"
           ]
+        },
+        {
+          "name": "learning_rate",
+          "kind": "number",
+          "required": false,
+          "minimum": 0,
+          "exclusive_minimum": true,
+          "maximum": 1
         }
       ]
     },

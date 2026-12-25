@@ -515,7 +515,8 @@ def load_issues(model: Model) -> list[Issue]:
 
     The rate is propagated by ``flow_rates``. The mean available capacity is the
     ``capacity``, or under a schedule and failures its time average (``_mean_capacity``);
-    a server or pool whose rate or capacity cannot be known is not checked. Each is
+    a server or pool whose rate or capacity cannot be known is not checked, nor one whose
+    service times fall with a learning curve (``_learns``). Each is
     checked with the parameters at their ``value`` and in each scenario; the first case
     that fails is named.
     """
@@ -765,6 +766,16 @@ def _capacity_text(graph: _Graph, component: Component, mean: Fraction) -> str:
     return f"its mean available capacity of {_figures(mean)} (under {names})"
 
 
+def _learns(model: Model, server: Component, case: _Case) -> bool:
+    """Whether a server's service times fall with a ``learning_rate`` below 1 (#781): its
+    load then falls towards 0 however large it starts, so W201 is not judged."""
+    given = server.settings.get("learning_rate")
+    if given is None:
+        return False
+    rate = _exact(model, _scalar(given), "number", case, None)
+    return rate is None or rate < 1
+
+
 def _load_issue(
     model: Model,
     graph: _Graph,
@@ -777,6 +788,8 @@ def _load_issue(
     rate = _total(inflow)
     if _bounded(settings) or rate is None or rate == 0:
         # No item arrives: no queue, even where a schedule leaves no unit (review of #159).
+        return None
+    if _learns(model, component, case):
         return None
     capacity = _mean_capacity(model, graph, component, case)
     service = settings["service"]
@@ -818,6 +831,8 @@ def _pool_load_issue(
     if any("patience" in server.settings for server in servers):
         # Items that renege leave before they ask for a pool unit: the demand that reaches
         # the pool is unknown (review of PR #386).
+        return None
+    if any(_learns(model, server, case) for server in servers):
         return None
     load = arrivals = Fraction(0)
     for server in servers:

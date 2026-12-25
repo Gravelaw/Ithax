@@ -104,7 +104,7 @@ Where they differ from the summary above, these win.
 | Type | Ports | Settings | Behaviour |
 | --- | --- | --- | --- |
 | `source` | `out` | `interarrival` (distribution) or, from format 0.8, `arrival_rate` (see "Arrival rate"), optional `first_arrival` (time quantity, not with `arrival_rate`), `max_items` (integer), `attributes` (object of distributions of plain numbers, by attribute name, format 0.16, see "Attributes") | Creates one item, waits one interarrival time, repeats. The first item is created at `first_arrival`, 0 s when absent; after `max_items` items the source stops (proposed default, owner to confirm). With `arrival_rate`, items arrive at a rate that changes over a repeating period |
-| `server` | `in`, `out` | `capacity` (integer), `service` (distribution), optional `queue_capacity` (integer), `discipline`, `pool`, `patience` (distribution, format 0.11, see "Reneging"), `priority_attribute` (identifier, format 0.16, required for `discipline` `priority`) | Items wait in the server's own queue, then hold one unit of capacity for one service time |
+| `server` | `in`, `out` | `capacity` (integer), `service` (distribution), optional `queue_capacity` (integer), `discipline`, `pool`, `patience` (distribution, format 0.11, see "Reneging"), `priority_attribute` (identifier, format 0.16, required for `discipline` `priority`), `learning_rate` (a number above 0 and at most 1, format 0.19, see "Learning curve") | Items wait in the server's own queue, then hold one unit of capacity for one service time |
 | `delay` | `in`, `out` | `time` (distribution) | Holds each item for the sampled time; no queue, no capacity limit |
 | `branch` | `in`, one output per route | `routes` (array of identifiers, required; one output port per entry, named by the entry), `rule` (`probability`, `shortest_queue` or, from format 0.16, `attribute`), `weights` (object keyed by route, required for `probability`), `attribute` (identifier) and `matches` (object of numbers keyed by route), both required for `attribute` | Sends each item down one route |
 | `queue` | `in`, `out` | `capacity` (integer), optional `discipline`, optional `patience` (distribution, format 0.11, see "Reneging"), optional `on_full` (`block`, default, or `discard`: the item leaves and is counted in `<queue>.discarded`), `priority_attribute` (identifier, format 0.16, required for `discipline` `priority`) | A standalone buffer, for use ahead of a batch or branch |
@@ -228,6 +228,13 @@ Rules that apply across blocks:
   A batch reneges as one unit.
   The expiry is an ordinary event ("Simultaneous events").
   A block with `patience` is a loss point for W201 (spec 1): no W201 on it, and none propagated past it.
+- **Learning curve** (#781, M24; spec 5 "People in models" (a); research note `docs/research/spec-5-people-methods.md`, "Workforce settings"; `docs/decisions/2026-12-25-learning-curve-counts-services-started.md`).
+  With `learning_rate` r the n-th service a server starts takes its drawn time × n^b, b = log2(r): Crawford's unit form, in which each doubling of the units multiplies the time by r, so `service` is the time of the first unit.
+  n counts the services the server has started in the replication, from 1, over all its units and with those of the warm-up; an item of any kind counts one, a batch too, and a service that a failure suspends and that resumes is one service.
+  Each replication starts again from the first unit.
+  A `learning_rate` of 1, and a server without the setting, give the drawn time unchanged.
+  The setting draws nothing, so the server's stream is the same with it.
+  There is no floor on the time (a plateau); one would be a later setting.
 - **Schedule.** The scheduled capacity of the target at time t is the sum of the `capacity` of every shift with `start` ≤ t mod `period` < `end`, and 0 where no shift is listed.
   Shifts of one schedule do not overlap: a shift that starts before another ends and ends after it starts is E198 (spec 1), and shifts that touch (one ends where the next starts) do not overlap (M4-29, #256); so at most one shift is listed at each instant.
   It never exceeds the target's own `capacity` (its nominal capacity): a larger value is taken as the nominal capacity, since the target has no more units.
@@ -388,6 +395,7 @@ Each benchmark is a folder `benchmarks/<case>/` holding `model.json` (fixed `see
 | Failure per unit | The M/M/2 model with a `failure` of `time_to_failure` exponential mean 100 min, `time_to_repair` exponential mean 25 min and `per_unit` `true` | `availability` 0.96 (each unit up 0.8, at least one of two up 1 − 0.2²) | M19 |
 | Preventive replacement | One unit, lightly loaded; `time_to_failure` uniform 0 h to 10 h, `time_to_repair` constant 2 h, `preventive` age 6 h and duration constant 1 h | `availability` 4.2/5.8 = 0.724138 (renewal-reward: E[min(X, 6 h)] = 4.2 h up, 0.6 × 2 h + 0.4 × 1 h down) | M19 |
 | Partial availability | A saturated server (items every 0.5 min, `queue_capacity` 1, service constant 1 min) with a `failure` up constant 90 min, then slowed to `speed` 0.5 for constant 30 min; 100 h | `exit.count` 5,249 (renewal-reward: (90 · 1 + 30 · 0.5)/120 = 0.875 of the nominal rate, 105 items per 120 min cycle, 50 cycles, the completion at the run's end not counted); `availability` 0.75 | M19 |
+| Learning curve, 80% | 1,000 items, one every 1,000 s, into a server of capacity 1 with constant `service` 1,000 s and `learning_rate` 0.8; 2 replications of 300 h, no warm-up | Unit times 1, 2, 3, 4, 5, 10, 50, 100, 500, 1000: 1000, 800, 702, 640, 596, 477, 284, 227, 135, 108 s after rounding (ICEAA table, spec 5 "Benchmarks"); `cycle_time.mean` 158.67 s, the mean of 1000 n^b over the 1,000 units; `utilization` 0.14692; `exit.count` 1,000 | M24 |
 | Product mix | Maximize 45 chairs + 80 tables; wood 5 and 20 per unit, 400 available; labour 10 and 15 per unit, 450 available | 24 chairs, 14 tables, profit 2,200 (unique: dual values 1 and 4 both positive) | M5 |
 | Knapsack (binary) | Maximize 10a + 13b + 8c + 7d, 5a + 6b + 4c + 3d ≤ 10 | 21 with b = c = 1 | M5 |
 | Assignment (binary) | 3×3 costs [[9, 2, 7], [6, 4, 3], [5, 8, 1]], each row and column once | 9 | M5 |
@@ -454,6 +462,9 @@ How the M4 benchmark files read the table (AKS-105, proposed default, owner to c
 - **Attribute routing** (#358).
   `benchmarks/attribute_routing` (seed 1044; the stochastic defaults) as the table says, every row `three_se`: an `empirical` kind of 1, 2, 2, 2 is 1 with probability 1/4, so the branch thins the Poisson stream into rates of 1/240 and 1/80 per s.
   The engine gave 0.0041465 ± 0.0000080 and 0.0124769 ± 0.0000126.
+- **Learning curve** (#781).
+  `benchmarks/learning_curve` (seed 1045, which nothing draws from) as the table says, every row `exact`: Σ 1000 n^b for n = 1 to 1,000 is 158,670.9230 s, over 1,000 items for the mean cycle time (no item waits, since none is served longer than the 1,000 s between two) and over 1,080,000 s for the utilization.
+  The ten unit times of the published table, which no metric reports, are checked by `test_the_unit_times_are_the_published_table` (`tests/engines/process/test_learning_curve.py`), marked `benchmark`.
 - **Resource pool** (AKS-107, owner to confirm).
   `benchmarks/resource_pool` (seed 1009) holds both cases of the table in one model, as two lines that share nothing, since the harness runs one experiment and each component draws from its own stream: source `arrivals_a` (exponential interarrival times of mean 2 min) → server `server_a` (capacity 2, exponential service of mean 1.5 min, `pool` `pool_a` of capacity 1) → sink `exit_a`; and `arrivals_b` (mean 1 min) → `server_b` (capacity 2, mean 1.5 min, `pool` `pool_b` of capacity 2) → `exit_b`.
   With one pool unit, one item at a time is in service, first come first served, so line a is the M/M/1 queue: `server_a.wait.mean` 270 s, `server_a.queue_length.mean` 2.25 (an item holding a server unit while it waits for the pool unit is waiting, "Pool"), `pool_a.utilization` 0.75, and `server_a.utilization` 0.375, one busy unit of two for 0.75 of the time (a unit waiting for the pool is not busy).
@@ -843,6 +854,10 @@ If a finding contradicts this spec, update the spec first.
 | The machine-count test finds `tills` = 2 and equals the enumerated best | M5 | agent | `tests/runs/test_search.py`: `test_the_machine_count_search_finds_2_tills_equal_to_the_enumerated_best` (budget 10, the exhaustive path, against all five `tills` run as scenarios) and `test_the_machine_count_search_on_the_optuna_path_is_feasible_and_repeats` (budget 3); `benchmarks/machine_count` (AKS-109) |
 
 ## Changes in this version
+
+Unreleased:
+
+- 2026-12-25, a server's learning curve (#781; spec 5 "People in models" (a), M24): "Block reference" gives `server` the optional `learning_rate` (format 0.19); the new rule "Learning curve" says what is counted; "Benchmark definitions" adds the learning curve case.
 
 2026-11-05, version 0.3, spec review council:
 

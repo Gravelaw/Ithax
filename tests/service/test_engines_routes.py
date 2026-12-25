@@ -126,6 +126,14 @@ def test_a_server_is_described_in_full(client: TestClient) -> None:
             "required": False,
             "required_when": ["discipline", "priority"],
         },
+        {
+            "name": "learning_rate",
+            "kind": "number",
+            "required": False,
+            "minimum": 0,
+            "exclusive_minimum": True,
+            "maximum": 1,
+        },
     ]
     assert server["inputs"] == ["in"]
     assert server["outputs"] == ["out"]
