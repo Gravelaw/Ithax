@@ -59,6 +59,16 @@ def test_a_child_past_its_time_is_ended() -> None:
     assert (issue.code, issue.message) == ("E413", "This takes more than 0.01 s to work out.")
 
 
+@pytest.mark.parametrize("calculator", IN_A_CHILD, ids=lambda item: item.kind)
+def test_a_child_past_its_memory_is_ended(calculator: Calculator) -> None:
+    assert calculator.limits is not None
+    little = dataclasses.replace(calculator.limits, memory_bytes=16 * 1024 * 1024)
+    done = dataclasses.replace(calculator, limits=little).calculate(dict(calculator.example))
+    assert done.answer is None
+    (issue,) = done.issues
+    assert issue.code == "E413" and "more memory than Ithax allows" in issue.message
+
+
 def test_the_services_stop_is_not_the_inputs_fault(monkeypatch: pytest.MonkeyPatch) -> None:
     def ended(*_: Any) -> bytes:
         raise ChildrenEnded

@@ -1378,3 +1378,24 @@ def test_a_chain_of_a_system_dynamics_model_feeding_a_process_model_runs_from_on
         assert model["parameters"]["service"]["value"] == f"{final!r} min"
 
     run(check, client)
+
+
+def test_each_calculator_answers_the_same_through_the_route_and_through_mcp(
+    client: ServiceClient, http: httpx2.Client
+) -> None:
+    """Spec 5 "Acceptance tests", M24: its own example, and inputs that have no answer."""
+    listed = http.get("/v1/calculators").json()
+    assert len(listed) >= 12
+
+    async def check(mcp_client: Client) -> None:
+        assert await call(mcp_client, "list_calculators", {}) == (False, listed)
+        for entry in listed:
+            inputs: dict[str, Any]
+            for inputs in (entry["example"], {}):
+                sent = {"kind": entry["kind"], "inputs": inputs}
+                route = f"/v1/calculators/{entry['kind']}"
+                body = http.post(route, json={"inputs": inputs}).json()
+                unanswered = body["answer"] is None  # told to the assistant as an error
+                assert await call(mcp_client, "calculate", sent) == (unanswered, body), sent
+
+    run(check, client)
