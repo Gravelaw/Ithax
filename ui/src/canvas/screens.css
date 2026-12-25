@@ -184,6 +184,29 @@
   margin-top: var(--space-5);
 }
 
+/* The scenario that changes nothing, and what is said where there is none (issue 695). */
+.as-written {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+.not-written {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border-left: 4px solid var(--color-warning);
+  border-radius: var(--radius-control);
+  background: var(--color-warning-bg);
+}
+
+.not-written p {
+  flex: 1 1 16rem;
+  margin: 0;
+}
+
 .experiment-optimization .subheading {
   margin-top: var(--space-4);
 }
@@ -204,6 +227,57 @@
 }
 
 /* The Data screen: files, the file's columns and preview, and the fit. */
+
+.data-main > * + *,
+.use-for > * + * {
+  margin-top: var(--space-3);
+}
+
+.data-main > * + .title,
+.data-main > .heading,
+.data-main > .read-as {
+  margin-top: var(--space-5);
+}
+
+.data-main > .heading + .table-wrap {
+  margin-top: var(--space-2);
+}
+
+.data-main td.mono {
+  white-space: nowrap;
+}
+
+.columns-table tbody tr {
+  cursor: pointer;
+}
+
+/* How a file is read: each label stands over its field, two beside each other where they fit. */
+.read-as {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+  margin-inline: 0;
+  padding: 0;
+  border: 0;
+}
+
+.read-as legend {
+  margin-bottom: var(--space-2);
+  padding: 0;
+}
+
+.read-as > .panel-field {
+  min-width: 0;
+}
+
+.read-as select {
+  max-width: 100%;
+}
+
+.read-as > .hint {
+  flex-basis: 100%;
+}
 
 .screen-list {
   flex: 0 0 14rem;
@@ -278,6 +352,11 @@
   padding: 0;
 }
 
+.use-for > .stack {
+  margin-top: var(--space-3);
+}
+
+.id-warning,
 .waiting-question {
   padding: var(--space-3);
   border-left: 4px solid var(--color-warning);

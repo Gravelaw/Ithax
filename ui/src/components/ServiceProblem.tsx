@@ -32,18 +32,27 @@ export function IssueList({ issues }: { issues: Issue[] }) {
   );
 }
 
-/** The problem of a result that is not `ok`; nothing for an `ok` one. */
-export function ServiceProblem({ result }: { result: ApiResult<unknown> | null }) {
+/** The problem of a result that is not `ok`; nothing for an `ok` one. `about` says first what
+ * it is about, where the screen shows more than one thing it could be (issue 754). */
+export function ServiceProblem({
+  result,
+  about,
+}: {
+  result: ApiResult<unknown> | null;
+  about?: string | undefined;
+}) {
   if (result === null || result.kind === "ok") return null;
   if (result.kind === "failed") {
     return (
       <div className="problem" role="alert">
+        {about !== undefined ? <p className="problem-about">{about}</p> : null}
         <p>{LOST_CONTACT}</p>
       </div>
     );
   }
   return (
     <div className="problem" role="alert">
+      {about !== undefined ? <p className="problem-about">{about}</p> : null}
       {result.issues.length > 0 ? (
         <IssueList issues={result.issues} />
       ) : (

@@ -376,6 +376,11 @@ button {
   color: var(--color-error);
 }
 
+.problem-about {
+  margin: 0 0 var(--space-2);
+  font-weight: 700;
+}
+
 .problem .hint {
   color: var(--color-error);
 }

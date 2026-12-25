@@ -22,7 +22,6 @@ import {
   CornersOutIcon,
   MagnifyingGlassMinusIcon,
   MagnifyingGlassPlusIcon,
-  PlayIcon,
 } from "@phosphor-icons/react";
 import {
   Background,
@@ -71,7 +70,6 @@ import { plural } from "../components/counts";
 import { Notice } from "../components/Notice";
 import { Presence } from "../components/Presence";
 import { LOST_CONTACT, ServiceProblem } from "../components/ServiceProblem";
-import { useMounted } from "../components/useMounted";
 import { useLessonFor } from "../learn/LearnContext";
 import { StepCard } from "../learn/StepCard";
 import { expanded, limitsOf } from "../panes/sizes";
@@ -127,7 +125,7 @@ import type { Change } from "./review";
 import { type PanelActions, type Selection, SidePanel } from "./SidePanel";
 import { ShowPanel, SideSheet, useSheet } from "./SideSheet";
 import { clientsOf, marksOf, type SessionState } from "./session";
-import { NOTICE_MS, runBlocked, SaveState, WAIT } from "./Toolbar";
+import { NOTICE_MS, RunButton, SaveState, useRun, WAIT } from "./Toolbar";
 import { undoSteps, useSession } from "./useSession";
 
 /**
@@ -1020,7 +1018,6 @@ function ProcessCanvas({
     }
   };
 
-  const blocked = runBlocked(state);
   // The run's fidelity (spec 2 "Fidelity for process models"; issue 416): `run.fidelity`, or
   // the whole `run` with the local target when the model has none (spec 1: both required).
   const written = own(model.run, "fidelity");
@@ -1034,17 +1031,7 @@ function ProcessCanvas({
     void send(`set the fidelity to ${FIDELITIES[chosen] ?? chosen}`, [edit]);
   };
 
-  // Run starts the run of the experiment chosen, and opens the Run monitor at it; a refusal
-  // is the session's, shown in the notices (spec 3 "Run monitor, Results and Settings").
-  const mounted = useMounted();
-  const run = useCallback(() => {
-    if (runBlocked(session.getState()) !== null) return;
-    void session.startRun(chosenExperiment === "" ? null : chosenExperiment).then((result) => {
-      if (result?.kind === "ok" && mounted.current) {
-        onGo({ screen: "monitor", projectId: project.id, runId: result.data.run_id });
-      }
-    });
-  }, [session, onGo, project.id, chosenExperiment, mounted]);
+  const run = useRun(session, project.id, chosenExperiment === "" ? null : chosenExperiment, onGo);
 
   const undo = useCallback(() => {
     if (!locked) void session.undo();
@@ -1239,37 +1226,14 @@ function ProcessCanvas({
           ))}
         </select>
       </label>
-      <span className="run-wrap">
-        <button
-          type="button"
-          className="primary run"
-          aria-disabled={blocked !== null}
-          aria-describedby={blocked ? "run-reason" : undefined}
-          data-blocked={blocked?.pointer}
-          title={blocked?.reason}
-          onClick={run}
-        >
-          <PlayIcon aria-hidden="true" size={16} weight="fill" />
-          Run
-        </button>
-        {blocked?.pointer === "errors" ? (
-          <button
-            type="button"
-            id="run-reason"
-            className="link run-reason run-reason-error"
-            onClick={() => {
-              setPane("problems", expanded);
-              problems.current?.focus();
-            }}
-          >
-            {blocked.reason}
-          </button>
-        ) : blocked ? (
-          <span id="run-reason" className="run-reason">
-            {blocked.reason}
-          </span>
-        ) : null}
-      </span>
+      <RunButton
+        state={state}
+        onRun={run}
+        onErrors={() => {
+          setPane("problems", expanded);
+          problems.current?.focus();
+        }}
+      />
     </div>
   );
 

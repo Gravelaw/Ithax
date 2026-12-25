@@ -9,6 +9,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Engine, Model, Project, Run, Settings } from "../api/types";
 import { WAIT_MODEL } from "../canvas/ModelFrame";
+import { RUN_WAIT } from "../canvas/Toolbar";
 import { SettingsProvider } from "../settings/SettingsContext";
 import { coffeeShop, ModelService, PID } from "../test/fakeModel";
 import { errorBody, FakeService, issue, SETTINGS } from "../test/fakes";
@@ -218,6 +219,84 @@ describe("the experiments list", () => {
   });
 });
 
+describe("Run", () => {
+  const RUNS = `/v1/projects/${PID}/runs`;
+
+  it("starts the experiment shown and opens the Run monitor at it (issue 695)", async () => {
+    const model = coffeeShop();
+    model.experiments = [
+      { id: "base", length: "8 h" },
+      { id: "busy", length: "4 h" },
+    ];
+    const { fake, go, toolbar, user } = renderScreen(model);
+    fake.on(`POST ${RUNS}`, () => ({ status: 202, body: { run_id: RID } }));
+    await user.click(await screen.findByRole("button", { name: "busy" }));
+    const run = within(toolbar).getByRole("button", { name: "Run" });
+    await waitFor(() => expect(run).toHaveAttribute("aria-disabled", "false"));
+    expect(run).toHaveAttribute("title", "Run experiment busy");
+    await user.click(run);
+    await waitFor(() =>
+      expect(go).toHaveBeenCalledWith({ screen: "monitor", projectId: PID, runId: RID }),
+    );
+    expect(fake.requested("POST", RUNS).map((sent) => sent.body)).toEqual([
+      { experiment_id: "busy" },
+    ]);
+  });
+
+  it("waits for a model without errors, which the Canvas lists", async () => {
+    const { fake, go, service, toolbar, user } = renderScreen();
+    service.validateIssues = () => [
+      issue("E141", "'8 hours' is not a quantity.", "/experiments/0"),
+    ];
+    const why = await within(toolbar).findByRole("button", { name: "1 error. Fix it to run." });
+    await user.click(within(toolbar).getByRole("button", { name: "Run" }));
+    expect(fake.requested("POST", RUNS)).toEqual([]);
+    await user.click(why);
+    expect(go).toHaveBeenCalledWith({ screen: "canvas", projectId: PID });
+  });
+
+  it("says why nothing starts when it is pressed while a typed value is saved", async () => {
+    const { fake, toolbar, user } = renderScreen();
+    await screen.findByRole("heading", { name: "base" });
+    await settled(toolbar);
+    await user.type(box("Seed"), "7");
+    await user.click(within(toolbar).getByRole("button", { name: "Run" }));
+    expect(await screen.findByText(RUN_WAIT)).toBeVisible();
+    expect(fake.requested("POST", RUNS)).toEqual([]);
+  });
+
+  it("goes on saying that a typed value was not saved, until it is typed again", async () => {
+    const { fake, toolbar, user } = renderScreen();
+    await screen.findByRole("heading", { name: "base" });
+    await settled(toolbar);
+    const release = fake.holdWrites();
+    const run = within(toolbar).getByRole("button", { name: "Run" });
+    await user.type(box("Seed"), "7");
+    await user.type(box("Repeat runs"), "4");
+    await user.click(run);
+    // The second value found the first one saving, and its box shows the saved value again.
+    expect(await screen.findByText(`${WAIT_MODEL} ${RUN_WAIT}`)).toBeVisible();
+    expect(box("Repeat runs")).not.toHaveValue("4");
+    release();
+    await settled(toolbar);
+    const again = fake.holdWrites();
+    await user.clear(box("Repeat runs"));
+    await user.type(box("Repeat runs"), "4");
+    await user.click(run);
+    expect(await screen.findByText(RUN_WAIT)).toBeVisible();
+    again();
+    await settled(toolbar);
+    expect(fake.requested("POST", EDITS)).toHaveLength(2);
+    expect(fake.requested("POST", RUNS)).toEqual([]);
+  });
+
+  it("is not offered with no experiment to run", async () => {
+    const { toolbar } = renderScreen({ ...coffeeShop(), experiments: [] });
+    await screen.findByText(/No experiments yet/);
+    expect(within(toolbar).queryByRole("button", { name: "Run" })).toBeNull();
+  });
+});
+
 describe("scenarios", () => {
   /** Three scenarios in the base experiment, whose rows are drawn 40 px apart from y = 0. */
   function withScenarios() {
@@ -243,7 +322,7 @@ describe("scenarios", () => {
   const MOUSE = { pointerId: 1, isPrimary: true };
   const handle = (name: string) =>
     screen
-      .getByRole("rowheader", { name })
+      .getByRole("rowheader", { name: new RegExp(`^${name}`) })
       .closest("tr")
       ?.querySelector(".row-handle") as HTMLElement;
 
@@ -280,7 +359,8 @@ describe("scenarios", () => {
     const { fake, toolbar, user, order } = withScenarios();
     await screen.findByRole("rowheader", { name: "busy" });
     await settled(toolbar);
-    const row = (name: string) => screen.getByRole("rowheader", { name }).closest("tr");
+    const row = (name: string) =>
+      screen.getByRole("rowheader", { name: new RegExp(`^${name}`) }).closest("tr");
     fireEvent.pointerDown(handle("quiet"), { ...MOUSE, button: 0, clientY: 20 });
     fireEvent.pointerMove(handle("quiet"), { ...MOUSE, buttons: 1, clientY: 110 });
     expect(row("quiet")).toHaveAttribute("data-held");
@@ -301,7 +381,7 @@ describe("scenarios", () => {
 
   it("ends a drag when another program changes the rows, and not when it changes others", async () => {
     const { fake, service, toolbar, order } = withScenarios();
-    await screen.findByRole("rowheader", { name: "busy" });
+    await screen.findByRole("rowheader", { name: /^busy/ });
     await settled(toolbar);
     const outside = async (change: Parameters<typeof service.outsideWrite>[0]) => {
       service.outsideWrite(change);
@@ -319,7 +399,7 @@ describe("scenarios", () => {
     expect(document.querySelector("[data-held]")).not.toBeNull();
     // A new first row: row 0 is not the row that is held.
     await outside((model) => scenarios(model).unshift({ id: "first", set: {} }));
-    await screen.findByRole("rowheader", { name: "first" });
+    await screen.findByRole("rowheader", { name: /^first/ });
     await settled(toolbar);
     expect(document.querySelector("[data-held], [data-lands]")).toBeNull();
     for (const name of ["first", "quiet"]) {
@@ -379,7 +459,7 @@ describe("scenarios", () => {
       { id: "two", metric: "till.wait.mean", op: "<=", value: 2 },
     ] as never;
     const { toolbar } = renderScreen(model);
-    await screen.findAllByRole("rowheader", { name: "twice" });
+    await screen.findAllByRole("rowheader", { name: /^twice/ });
     await settled(toolbar);
     expect(screen.queryByRole("button", { name: /^Move/ })).toBeNull();
   });
@@ -420,6 +500,30 @@ describe("scenarios", () => {
       { edit: "remove_scenario", experiment_id: "base", id: "two_tills" },
     ]);
     expect(service.model.experiments?.[0]?.scenarios).toEqual([]);
+  });
+
+  it("says when the model as written is not an option, and adds it first in one step", async () => {
+    const model = coffeeShop();
+    const base = model.experiments?.[0] as { scenarios?: unknown };
+    const options = ["three", "four"].map((id, at) => ({ id, set: { tills: at + 3 } }));
+    base.scenarios = options;
+    const { fake, service, toolbar, user } = renderScreen(model);
+    const said = /The model as written is not among these scenarios/;
+    expect(await screen.findByText(said)).toBeVisible();
+    await settled(toolbar);
+    await user.click(screen.getByRole("button", { name: "Add the model as written" }));
+    await settled(toolbar);
+    expect(service.model.experiments?.[0]?.scenarios).toEqual([
+      { id: "baseline", set: {} },
+      ...options,
+    ]);
+    expect(fake.requested("POST", EDITS)).toHaveLength(1);
+    expect(screen.getByRole("rowheader", { name: "baseline as written" })).toBeVisible();
+    expect(screen.queryByText(said)).toBeNull();
+    expect(screen.getByRole("heading", { name: "Scenarios" })).toHaveFocus();
+    // Given a value of its own, it is no longer the model as written.
+    await user.type(box("tills in baseline"), "2{Enter}");
+    expect(await screen.findByText(said)).toBeVisible();
   });
 
   it("shows the service's refusal of an edit as its issue", async () => {
