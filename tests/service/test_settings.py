@@ -57,6 +57,7 @@ def test_get_gives_every_setting_with_its_default(
     assert settings["idle_timeout_minutes"] == 30
     assert settings["finding_thresholds"] == DEFAULT_FINDINGS
     assert settings["interface"] == INTERFACE_DEFAULTS
+    assert settings["panes"] == {}
 
 
 def test_the_interface_defaults_are_the_specs() -> None:
@@ -143,6 +144,7 @@ def test_every_value_in_range_is_taken(client: TestClient) -> None:
             "colour_blind_charts": True,
         },
         "remote": {"destination": "me@build-1", "python": "~/py/bin/python3", "folder": "~/r"},
+        "panes": {"palette": {"size": 15.5, "collapsed": True}, "data-fit": {"size": 36}},
     }
     assert put(client, body)["settings"] == body
 
@@ -198,6 +200,15 @@ def test_every_value_in_range_is_taken(client: TestClient) -> None:
         ({"remote": {"destination": "h", "folder": ""}}, ["/remote/folder"]),
         ({"remote": {"destination": "h", "user": "me"}}, ["/remote/user"]),
         ({"remote": {"python": 3}}, ["/remote/python", "/remote"]),
+        ({"panes": []}, ["/panes"]),
+        ({"panes": {"rail": {}}}, ["/panes/rail"]),
+        ({"panes": {"palette": 13}}, ["/panes/palette"]),
+        ({"panes": {"palette": {"size": 10.9}}}, ["/panes/palette/size"]),
+        ({"panes": {"problems": {"size": 101}}}, ["/panes/problems/size"]),
+        ({"panes": {"palette": {"size": True}}}, ["/panes/palette/size"]),
+        ({"panes": {"palette": {"collapsed": 1}}}, ["/panes/palette/collapsed"]),
+        ({"panes": {"data-fit": {"collapsed": True}}}, ["/panes/data-fit/collapsed"]),
+        ({"panes": {"palette": {"a/b": 1}}}, ["/panes/palette/a~1b"]),
         ({"other": 1}, ["/other"]),
         ({"a/b~c": 1}, ["/a~1b~0c"]),
         (
@@ -264,6 +275,12 @@ def test_stored_values_that_cannot_be_used_read_as_their_defaults(
         "finding_thresholds": {"bottleneck_utilization": 7},
         "interface": {"theme": "neon", "text_size": 150, "unknown": 1},
         "remote": {"destination": "host; reboot"},
+        "panes": {
+            "palette": {"size": 400, "collapsed": True},
+            "side-panel": {"size": 25},
+            "problems": 3,
+            "rail": {"size": 5},
+        },
     }
     (config.config_dir / SETTINGS_FILE).write_text(json.dumps(stored), encoding="utf-8")
     got = client.get("/v1/settings").json()
@@ -273,6 +290,7 @@ def test_stored_values_that_cannot_be_used_read_as_their_defaults(
     assert settings["finding_thresholds"] == DEFAULT_FINDINGS
     assert settings["interface"] == {**INTERFACE_DEFAULTS, "text_size": 150}
     assert settings["remote"] is None
+    assert settings["panes"] == {"palette": {"collapsed": True}, "side-panel": {"size": 25}}
     assert [issue["path"] for issue in got["issues"]] == [
         "/finding_thresholds/bottleneck_utilization"
     ]
