@@ -88,10 +88,10 @@ def load_adapters() -> dict[str, EngineAdapter]:
 
 @dataclass(frozen=True)
 class _Types:
-    """The component types an adapter describes, and the domains it takes."""
+    """The component types an adapter describes, and the domains it has taken for its own."""
 
-    names: frozenset[str]
-    domains: frozenset[str]
+    described: frozenset[str]
+    taken: frozenset[str]
 
 
 @dataclass(frozen=True)
@@ -104,8 +104,8 @@ def _clashing(adapters: Mapping[str, _Types]) -> set[str]:
     """The adapters that share a component type's name and no domain, after logging each pair."""
     clashing: set[str] = set()
     for (name, one), (other_name, other) in combinations(adapters.items(), 2):
-        shared = one.names & other.names
-        if shared and one.domains and other.domains and not one.domains & other.domains:
+        shared = one.described & other.described
+        if shared and one.taken and other.taken and not one.taken & other.taken:
             _log.warning(
                 "Engine adapters %r and %r give the component type %r in different domains; "
                 "both are left out.",
