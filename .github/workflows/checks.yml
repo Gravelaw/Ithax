@@ -128,7 +128,7 @@ jobs:
       # one runs the benchmarks.
       - name: Key the benchmarks by their inputs
         if: matrix.shard == 'statistical'
-        run: echo "BENCHMARK_KEY=benchmarks-$ImageOS-${{ steps.python.outputs.python-version }}-${{ hashFiles('src/**', 'benchmarks/**', 'examples/**', 'templates/**', 'tests/benchmarks/**', 'tests/engines/**', 'tests/runs/**', 'tests/*.py', 'scripts/check.sh', '.github/workflows/checks.yml', 'pyproject.toml', 'uv.lock') }}" >> "$GITHUB_ENV"
+        run: echo "BENCHMARK_KEY=benchmarks-$ImageOS-${{ steps.python.outputs.python-version }}-${{ hashFiles('src/**', 'benchmarks/**', 'examples/**', 'templates/**', 'tests/benchmarks/**', 'tests/engines/**', 'tests/runs/**', 'tests/calculators/**', 'tests/properties/profiles.py', 'tests/*.py', 'scripts/check.sh', '.github/workflows/checks.yml', 'pyproject.toml', 'uv.lock') }}" >> "$GITHUB_ENV"
       - uses: astral-sh/setup-uv@v10.3.3
         with:
           enable-cache: true
