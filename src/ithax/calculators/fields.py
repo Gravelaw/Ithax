@@ -297,7 +297,10 @@ class Rows:
 
 
 def rounding(values: Sequence[float]) -> float:
-    """How finely the largest of ``values`` can be told from the next number."""
+    """How far ``values`` may be from the numbers meant: how finely the largest is told from the
+    next number, and nothing for whole numbers, which are held exactly."""
+    if all(float(one).is_integer() for one in values):
+        return 0.0
     return math.ulp(max(abs(one) for one in values))
 
 

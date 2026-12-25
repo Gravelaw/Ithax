@@ -246,6 +246,20 @@ def test_scatter_small_beside_the_slope_is_still_scatter(slope: float) -> None:
     assert not any("exactly" in one for one in answer.not_shown)
 
 
+@pytest.mark.parametrize("step", [1, 1000])
+def test_scatter_beside_a_factor_far_from_0_is_still_scatter(step: int) -> None:
+    """A clock in nanoseconds, or a counter in microseconds, against the seconds since 1970, whole
+    or in thousandths."""
+    seconds = [1766620800 + at / step for at in range(10)]
+    if step == 1:
+        clock = [1000000020.0 * at + 100 * one for at, one in enumerate(NOISE)]
+    else:
+        clock = [1000.0 * at + one for at, one in enumerate(NOISE)]
+    answer = answered(clock, {"stamp": seconds})
+    expected = 654.9177573 if step == 1 else 6.549177573
+    assert value(answer, "residual_sd") == pytest.approx(expected, rel=2e-2)
+
+
 def exact_cases() -> list[tuple[list[float], dict[str, list[float]]]]:
     at = [float(one) for one in range(2000)]
     wave = [math.sin(one) for one in at]

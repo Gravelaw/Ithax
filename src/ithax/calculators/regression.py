@@ -33,8 +33,10 @@ __all__ = ["LINEAR_REGRESSION"]
 
 #: The share of a factor, left by the others, below which least squares loses its effect's digits.
 _LEAST_SHARE = 1e-8
-#: How many roundings of the numbers given may be all that is left of a column.
+#: How many roundings of the numbers given may be all that the others leave of a factor.
 _ROUNDINGS = 4
+#: The rounding of the fit itself, as a share of each column.
+_FIT_ROUNDING = 1e-15
 #: The variance inflation above which a factor's own effect cannot be told from the others'.
 _INFLATED = 10
 _FEW_ROWS_A_FACTOR = 10
@@ -123,11 +125,14 @@ def _exact(outcome: _Scaled, factors: Sequence[_Scaled], columns: Any) -> bool: 
     import numpy
 
     slopes = numpy.linalg.lstsq(columns, outcome.values)[0]
-    left = float(numpy.sqrt(numpy.mean((outcome.values - columns @ slopes) ** 2)))
+    left = outcome.values - columns @ slopes
+    left = left - columns @ numpy.linalg.lstsq(columns, left)[0]  # once more, for its own rounding
     carried = sum(
-        abs(slope) * one.rounding for slope, one in zip(slopes[1:].tolist(), factors, strict=True)
+        abs(slope) * (one.rounding + _FIT_ROUNDING)
+        for slope, one in zip(slopes[1:].tolist(), factors, strict=True)
     )
-    return left <= _ROUNDINGS * (outcome.rounding + carried)
+    most = outcome.rounding + _FIT_ROUNDING + carried
+    return float(numpy.sqrt(numpy.mean(left**2))) <= most
 
 
 def _fitted(
