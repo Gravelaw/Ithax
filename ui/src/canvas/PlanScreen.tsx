@@ -78,7 +78,7 @@ import type { RowKeys } from "./rows";
 import { CommitInput, FieldIssues } from "./SettingFields";
 import { type CanvasSession, clientsOf, marksOf, type SessionState } from "./session";
 import { NOTICE_MS, RunButton, SaveState, useRun, WAIT } from "./Toolbar";
-import { type PlanRows, planCommit } from "./waiting";
+import { type FieldName, type PlanRows, planCommit, planField } from "./waiting";
 
 type View = "table" | "diagram";
 
@@ -98,7 +98,7 @@ interface PlanContext {
   edit(label: string, change: Build): void;
   /** A field's change: it waits its turn. `false` when there is nothing to save. */
   commit(
-    field: string,
+    field: FieldName,
     typed: string,
     label: string,
     rows: PlanRows,
@@ -203,8 +203,12 @@ function Choice({
       onChange={(event) => {
         const chosen = event.target.value;
         pick(chosen);
-        ctx.commit(label, chosen, stepName(undo, chosen), rows, (model, at) =>
-          edits(model, chosen, at),
+        ctx.commit(
+          planField(ctx.keys, path, label, rows),
+          chosen,
+          stepName(undo, chosen),
+          rows,
+          (model, at) => edits(model, chosen, at),
         );
       }}
     >
@@ -236,7 +240,7 @@ function Cell({
   mono?: boolean;
 }) {
   const issues = at(ctx.issues, path);
-  const field = label.replace(" (optional)", "");
+  const field = planField(ctx.keys, path, label.replace(" (optional)", ""), rows);
   return (
     <span className="plan-cell" data-path={path}>
       <CommitInput

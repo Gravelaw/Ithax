@@ -7,6 +7,7 @@
  * change waits its turn (`waiting.ts`; issue 795).
  */
 import { createContext, useCallback, useContext, useState } from "react";
+import type { FieldName } from "./waiting";
 
 export const BusyContext = createContext(false);
 export const RevisionContext = createContext(0);
@@ -18,7 +19,7 @@ export interface Keeping {
   /** The same count now, which a field no longer drawn has not been shown. */
   now(): number;
   /** Tells a value typed for the model before another client's change. */
-  lose(field: string, typed: string): void;
+  lose(field: FieldName, typed: string): void;
 }
 export const KeepingContext = createContext<Keeping>({
   outside: 0,

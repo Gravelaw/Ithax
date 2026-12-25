@@ -16,7 +16,7 @@ import { lock, useBusy, usePicked } from "./busy";
 import { issuesByParameter, parameterOf, parameters, readNumber, shown } from "./model";
 import { type EditPlan, editsWrite } from "./plans";
 import { CommitInput, type FieldActions, FieldIssues } from "./SettingFields";
-import { type Commit, GONE_WHY } from "./waiting";
+import { type Commit, type FieldName, GONE_WHY } from "./waiting";
 
 /** What the panel does to the model: a field's change waits its turn, a button's does not. */
 export interface ParameterActions extends Pick<FieldActions, "edit"> {
@@ -53,11 +53,16 @@ const FIELD_NAMES: Record<Field, string> = {
   max: "Max",
 };
 
+/** The field in a notice; a parameter's id is its own. */
+function fieldName(id: string, field: Field): FieldName {
+  return { place: `parameter ${id} ${field}`, words: `${FIELD_NAMES[field]} of ${id}` };
+}
+
 /** One field's change to the parameter `id`, which goes with the parameter. */
 function parameterCommit(id: string, field: Field, typed: string, edits: EditPlan): Commit {
   const verb = typed.trim() === "" ? "clear" : "set";
   return {
-    field: `${FIELD_NAMES[field]} of ${id}`,
+    field: fieldName(id, field),
     typed,
     plan: editsWrite(`${verb} ${field} of parameter ${id}`, edits),
     gone: (model) => (parameterOf(model, id) === undefined ? GONE_WHY : null),
@@ -140,7 +145,7 @@ function ParameterRow({
           <ParameterField
             key={field}
             id={parameterField(id, field)}
-            name={`${FIELD_NAMES[field]} of ${id}`}
+            name={fieldName(id, field)}
             label={
               field === "value" ? "Value" : field === "min" ? "Min (optional)" : "Max (optional)"
             }
@@ -171,8 +176,8 @@ function ParameterField({
   onCommit,
 }: {
   id: string;
-  /** Its name in a notice. */
-  name: string;
+  /** The field a notice names. */
+  name: FieldName;
   label: string;
   value: string;
   readOnly: boolean;
@@ -213,7 +218,7 @@ function AddParameter({
     if (min.trim() !== "") edit.min = typed(type, min);
     if (max.trim() !== "") edit.max = typed(type, max);
     actions.commit({
-      field: `New parameter ${id.trim()}`,
+      field: { place: `new parameter ${id.trim()}`, words: `New parameter ${id.trim()}` },
       typed: value,
       plan: editsWrite(`add parameter ${id.trim()}`, [edit]),
       gone: () => null,
