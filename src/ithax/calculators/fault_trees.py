@@ -105,8 +105,8 @@ def _listed(found: Mapping[str, Any]) -> str:
     while (left := left - math.comb(len(found["basic_events"]), whole + 1)) >= 0:
         whole += 1
     if not found["cut_sets"]:
-        return f"none: each has more than {whole} events, too many to try"
-    return f"not all: those of up to {whole} events, and only some of the larger ones"
+        return f"none: each has more than {whole:,} events, too many to try"
+    return f"not all: those of up to {whole:,} events, and only some of the larger ones"
 
 
 def _bound(chances: Sequence[float], whole: bool) -> float | None:
