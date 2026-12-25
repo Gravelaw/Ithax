@@ -208,7 +208,7 @@ Rules that apply across blocks:
   Λ⁻¹ of a cumulative value is the earliest time it is reached, so zero-rate stretches are skipped.
   Expected arrivals per period that a float cannot hold (Λ(`period`) not finite, for any parameter value) are E123 at `arrival_rate`, and a cumulative value no float time reaches ends the source's arrivals (review of PR #373).
   Every rate 0 is W500, and the source then creates nothing and draws nothing.
-  W201 takes its mean rate, Λ(h)/h with h the `period`, or the run's length when that is shorter, with parameters resolved as elsewhere, and a silent source adds 0 to a block's load.
+  W201 takes its mean rate, Λ(h)/h with h the `period`, or the longest experiment's length when that is shorter, with parameters resolved as elsewhere, and a silent source adds 0 to a block's load.
   Switching the interarrival distribution's mean with the rate is not used: it loses arrivals across the start of a busy piece (the research note measured about a quarter).
 - **Assembly** (#354, D11; research note `docs/research/spec-2-missing-constructs.md` item 2; judge decision on #359).
   `parts` has at least one entry; each key is an identifier, not `out`, and names an input port (E123, E111).
