@@ -15,6 +15,7 @@ import {
   useInternalNode,
 } from "@xyflow/react";
 import { memo } from "react";
+import { borderPoint, boxOf } from "../../graph/box";
 import type { ReferenceKind } from "../../model";
 
 export const REFERENCE_STYLE: Record<ReferenceKind, { dash: string; word: string; icon: Icon }> = {
@@ -24,37 +25,6 @@ export const REFERENCE_STYLE: Record<ReferenceKind, { dash: string; word: string
 };
 
 export type ReferenceEdgeType = Edge<{ kind: ReferenceKind }, "reference">;
-
-interface Box {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-/** Where the line from one box's centre towards another's leaves the first box. */
-export function borderPoint(from: Box, towards: Box): { x: number; y: number } {
-  const cx = from.x + from.width / 2;
-  const cy = from.y + from.height / 2;
-  const dx = towards.x + towards.width / 2 - cx;
-  const dy = towards.y + towards.height / 2 - cy;
-  if (dx === 0 && dy === 0) return { x: cx, y: cy };
-  const scale = Math.min(
-    dx === 0 ? Number.POSITIVE_INFINITY : from.width / 2 / Math.abs(dx),
-    dy === 0 ? Number.POSITIVE_INFINITY : from.height / 2 / Math.abs(dy),
-  );
-  return { x: cx + dx * scale, y: cy + dy * scale };
-}
-
-function boxOf(node: ReturnType<typeof useInternalNode>): Box | null {
-  if (!node) return null;
-  return {
-    x: node.internals.positionAbsolute.x,
-    y: node.internals.positionAbsolute.y,
-    width: node.measured.width ?? 0,
-    height: node.measured.height ?? 0,
-  };
-}
 
 /** A reference line runs between the two blocks' borders, on the line joining their centres. */
 function ReferenceEdgeView({ id, source, target, data }: EdgeProps<ReferenceEdgeType>) {

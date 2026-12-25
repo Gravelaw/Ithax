@@ -10,6 +10,7 @@ import { GraphCanvas } from "./graph/GraphCanvas";
 import { PlanScreen } from "./notations/plan/PlanScreen";
 import { processGraph } from "./notations/process/graph";
 import { notationOf } from "./notations/registry";
+import { stockFlowGraph } from "./notations/stockflow/graph";
 import { OutlineScreen } from "./outline/OutlineScreen";
 import { undoSteps, useSession } from "./useSession";
 
@@ -24,7 +25,7 @@ type CanvasProps = {
 };
 
 /** The graphs, by the registry's kinds that are drawn as one. */
-const GRAPHS = { blocks: processGraph };
+const GRAPHS = { blocks: processGraph, "stock-flow": stockFlowGraph };
 
 export function CanvasScreen(props: CanvasProps) {
   if (props.project === null) {

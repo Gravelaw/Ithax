@@ -33,6 +33,7 @@ import { KeepingContext, lock, useBusy, useDraft, useRevision } from "./busy";
 import {
   components,
   DISTRIBUTIONS,
+  fieldOf,
   isRequired,
   parameterOf,
   parameters,
@@ -46,6 +47,7 @@ import {
   singular,
   splitQuantity,
   TIME_UNITS,
+  timeUnit,
   unitLabel,
   valueAt,
   words,
@@ -456,7 +458,7 @@ function ValueField({
   label?: string;
 }) {
   const busy = useBusy();
-  const id = `field-${ctx.component.id}${pointer(segments)}`;
+  const id = fieldOf(ctx.component.id, segments);
   const hintId = `${id}-hint`;
   const value = valueAt(ctx.component.params, segments);
   const bound = paramOf(value);
@@ -719,7 +721,7 @@ function DistributionField({
   label?: string;
 }) {
   const busy = useBusy();
-  const id = `field-${ctx.component.id}${pointer(segments)}`;
+  const id = fieldOf(ctx.component.id, segments);
   const value = valueAt(ctx.component.params, segments);
   const object =
     typeof value === "object" && value !== null && !Array.isArray(value)
@@ -809,7 +811,7 @@ function ChoiceField({
   options: string[];
 }) {
   const busy = useBusy();
-  const id = `field-${ctx.component.id}${pointer(segments)}`;
+  const id = fieldOf(ctx.component.id, segments);
   const value = valueAt(ctx.component.params, segments);
   const current = typeof value === "string" ? value : "";
   const empty =
@@ -867,7 +869,7 @@ function ListField({
   required: boolean;
   numbers?: boolean;
 }) {
-  const id = `field-${ctx.component.id}${pointer(segments)}`;
+  const id = fieldOf(ctx.component.id, segments);
   const hintId = `${id}-hint`;
   const value = valueAt(ctx.component.params, segments);
   const text = Array.isArray(value) ? value.map(shown).join(", ") : shown(value);
@@ -1245,6 +1247,9 @@ export function SettingField({
   return <TextSetting ctx={ctx} setting={setting} segments={segments} required={required} />;
 }
 
+/** What a click on an item sends to an expression in focus: its name (`graph/naming.ts`). */
+export const NAME_EVENT = "ithax-name";
+
 /**
  * An expression of a system dynamics model (spec 5 "System dynamics"), as text, with a list of
  * the names it can use and a button that puts the chosen one in it at the caret. The list alone
@@ -1263,7 +1268,7 @@ function ExpressionField({
   required: boolean;
 }) {
   const busy = useBusy();
-  const id = useId();
+  const id = fieldOf(ctx.component.id, segments);
   const draft = useRef<Draft>(null);
   const [picked, setPicked] = useState("");
   // The box commits when it is left; so does leaving what stands beside it.
@@ -1272,6 +1277,14 @@ function ExpressionField({
     if (!beside?.contains(event.relatedTarget)) draft.current?.commit();
   };
   const issues = ctx.issues.get(pointer(segments));
+  // An item clicked on the canvas (`graph/naming.ts`).
+  const field = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const element = field.current;
+    const take = (event: Event) => draft.current?.insert((event as CustomEvent<string>).detail);
+    element?.addEventListener(NAME_EVENT, take);
+    return () => element?.removeEventListener(NAME_EVENT, take);
+  }, []);
   const items = components(ctx.model)
     .map((item) => item.id)
     .filter((name) => name !== ctx.component.id);
@@ -1279,12 +1292,15 @@ function ExpressionField({
   const builtIn = ["time"];
   // One that has gone from the model since is no longer chosen.
   const chosen = [...items, ...given, ...builtIn].includes(picked) ? picked : "";
+  const unit = setting.name === "rate" ? timeUnit(ctx.model) : null;
+  const hint = unit === null ? {} : { hint: `per ${unit}`, hintId: `${id}-unit` };
   return (
-    <Field label={labelOf(setting, required)} htmlFor={id} issues={issues}>
-      <span className="expression" data-draft>
+    <Field label={labelOf(setting, required)} htmlFor={id} issues={issues} {...hint}>
+      <span className="expression" data-draft ref={field}>
         <CommitInput
           id={id}
           draft={draft}
+          {...(unit === null ? {} : { describedBy: `${id}-unit` })}
           value={shown(valueAt(ctx.component.params, segments))}
           mono
           readOnly={ctx.readOnly}

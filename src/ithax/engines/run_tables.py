@@ -14,13 +14,23 @@ __all__ = ["read_run_table"]
 
 
 def read_run_table(path: Path, schema: pa.Schema) -> pa.Table:
-    """The table in the Parquet file ``path``, with the columns of ``schema``;
-    ``FileNotFoundError`` when there is none. Nothing has the file open once this returns.
+    """The table in the Parquet file ``path``, with the columns of ``schema``: one the file
+    lacks is empty. ``FileNotFoundError`` when there is none. Nothing has the file open, and
+    no thread of Arrow's holds it, once this returns.
 
     Given a path, Arrow opens the file itself and may close it on a thread of its own after
-    ``read_table`` has returned; Windows removes and replaces no open file. So it is opened
-    here."""
+    the read has returned; Windows removes and replaces no open file. So it is opened here.
+    ``pyarrow.parquet.read_table`` may let go of a Python file on such a thread too, and when
+    the interpreter has ended by then, the process never does (#971). So this thread reads."""
+    import pyarrow as pa
     import pyarrow.parquet as pq
 
     with open_read(path) as file:
-        return pq.read_table(file, schema=schema)
+        read = pq.ParquetFile(file, pre_buffer=False).read(use_threads=False)
+    columns = [
+        read[field.name].cast(field.type)
+        if field.name in read.column_names
+        else pa.nulls(read.num_rows, field.type)
+        for field in schema
+    ]
+    return pa.table(columns, schema=schema)

@@ -114,8 +114,8 @@ describe("Home", () => {
     const titles = within(screen.getByRole("list", { name: "Templates" }))
       .getAllByRole("listitem")
       .map((item) => item.querySelector(".subheading")?.textContent);
-    expect(titles).toEqual(["Coffee shop queue", "Product mix"]);
-    expect(screen.queryByText("Infusion")).not.toBeInTheDocument();
+    expect(titles).toEqual(["Coffee shop queue", "Infusion", "Product mix"]);
+    expect(screen.queryByText("Epidemic")).not.toBeInTheDocument();
   });
 
   it("opens the Build form when the service serves one of its templates", async () => {

@@ -91,9 +91,17 @@ describe("reading a model for the canvas", () => {
   });
 
   it("finds a free place for a block added from the keyboard", () => {
-    const model = withComponents({ id: "a", type: "sink", params: {}, ui: { x: 0, y: 0 } });
-    expect(freePlace(model, { x: 88, y: 32 })).toEqual({ x: 0, y: 72 });
-    expect(freePlace(emptyModel(), { x: 88, y: 32 })).toEqual({ x: 0, y: 0 });
+    const size = { width: 176, height: 64 };
+    const first = { x: 0, y: 0, ...size };
+    expect(freePlace([first], { x: 88, y: 32 }, size)).toEqual({ x: 0, y: 72 });
+    expect(freePlace([], { x: 88, y: 32 }, size)).toEqual({ x: 0, y: 0 });
+    // A small one beside a tall one: each has its own size.
+    const tall = { x: 0, y: 0, width: 40, height: 200 };
+    expect(freePlace([tall], { x: 36, y: 32 }, { width: 64, height: 64 })).toEqual({
+      x: 8,
+      y: 216,
+    });
+    expect(freePlace([tall], { x: 72, y: 32 }, { width: 64, height: 64 })).toEqual({ x: 40, y: 0 });
   });
 
   it("splits a connection end at its first dot", () => {

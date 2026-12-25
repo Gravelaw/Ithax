@@ -27,7 +27,7 @@ Phase 2 adds four more ways of modelling and one layer above all engines: design
 | `physical` | Connected components that obey physical laws: masses, springs, circuits, heat flow | OpenModelica 1.27 builds an FMI 2.0 Co-Simulation FMU (a separate process); FMPy 0.3 (BSD-2-Clause) runs it in the run worker | process and in-process | Component diagram with physical connectors | Specified (#228, #236, #277) |
 | `multibody` | Rigid bodies and joints: linkages, pendulums | MuJoCo 4.0 (Apache-2.0), in place of Project Chrono (#231) | in-process | Bodies and joints; plots in Phase 2, the 3D preview with spec 6's viewer in Phase 3 | Specified (#231) |
 
-The "Canvas style" column names each domain's notation. How a notation is drawn and edited is spec 3 "Canvas behaviour": `system_dynamics` and `agent` there from M23a (#538); `physical` gains its notation with M25 and `multibody` with M25a, and until then a model of either is to open in the interface as the read-only outline, never as another domain's diagram (spec 3 "Domains the interface opens" says what is built).
+The "Canvas style" column names each domain's notation. How a notation is drawn and edited is spec 3 "Canvas behaviour": `system_dynamics` there (#585) and `agent` there from M23a (#538); `physical` gains its notation with M25 and `multibody` with M25a, and until then a model of either is to open in the interface as the read-only outline, never as another domain's diagram (spec 3 "Domains the interface opens" says what is built).
 
 Each adapter follows the spec 1 contract (`capabilities`, `validate`, `translate`, `run`, `collect`) with its five methods unchanged. A model holds data only: no adapter takes Python, Modelica or XML text from a model file, and each writes its engine's input inside `engine/`. In-process engines may be imported because their licences are recorded in decision records (`docs/decisions/`, or the frozen `docs/DECISIONS.md`; spec 1 "Engine licence rule", F4).
 
@@ -401,6 +401,7 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 
 Unreleased:
 
+- 2026-12-25, the stock-and-flow diagram (#585, M23a): the "Canvas style" note says it is built.
 - 2026-12-25, `decision_tree` is built (#950), as "Statistics, quality and money" says.
 - 2026-12-25, `loan` and `investment` are built (#950), as "Statistics, quality and money" says.
 - 2026-12-25, the three control charts are built (#949): "Statistics, quality and money" says which point a run rule flags, that a share has no limit above 1, which points show nothing of chance and are refused, and when the answer is *not enough data*.
