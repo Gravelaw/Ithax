@@ -91,6 +91,10 @@ def _watched(path: Path) -> bool:
 
 #: Empty in a copy of the tree without the workflows, such as the one mutmut runs the tests in.
 LANE = docs_lane_tests() if CHECKS.is_file() else set[str]()
+if LANE:
+    # Read now, not while a test runs: tests/mutation_tree.py would count it as the test's.
+    for _name in ("light", "heavy"):
+        path_filter(_name)
 sys.addaudithook(_audit)
 
 
