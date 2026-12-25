@@ -4,7 +4,7 @@
  * written, in words, read-only. The frame round it is the other screens' (`ModelFrame`), so
  * the save state, Undo, Redo, and the review of outside changes work as everywhere.
  */
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import type { ComponentType, Model, Project } from "../../api/types";
 import type { Route } from "../../app/router";
 import { Pane } from "../../panes/Pane";
@@ -14,12 +14,25 @@ import { experiments, issueComponent } from "../model";
 import { useModelKeys } from "../modelKeys";
 import { notationOf } from "../notations/registry";
 import { ProblemsList } from "../ProblemsList";
-import type { Change } from "../review";
+import { MarkChip } from "../ReviewParts";
+import { type Change, changeKind } from "../review";
 import { type CanvasSession, marksOf, type SessionState } from "../session";
 import { RunButton, RunReason, useRun } from "../Toolbar";
-import { type Chosen, Facts, OutlineSections, RowLink } from "./OutlineRows";
+import {
+  type Chosen,
+  Facts,
+  ModelFacts,
+  markAt,
+  OutlineSections,
+  RowLink,
+  useAsked,
+} from "./OutlineRows";
 import { allRows, namedBy, outlineOf, type Row, rowAt } from "./outline";
 import "./outline.css";
+
+/** The key of the heading, which shows the model's name and, under it, its description. */
+const HEADING = "/meta";
+const HEADED = ["/meta/name", "/meta/description"];
 
 export function OutlineScreen({
   project,
@@ -57,16 +70,42 @@ export function OutlineScreen({
   }, [session]);
   useModelKeys(undo, redo, run);
 
-  const show = useCallback((path: string) => setChosen({ path }), []);
-  const showChange = ({ ref }: Change) => {
-    const section = outline.sections.find(
-      ({ key, rows }) =>
-        key === ref.key && (ref.kind === "top" || rows.some(({ id }) => id === ref.id)),
-    );
-    const row = section?.rows.find(({ id }) => ref.kind === "top" || id === ref.id);
-    if (row !== undefined) show(row.path);
+  const asked = useRef<Chosen | null>(null);
+  const choose = useCallback((key: string) => {
+    const next = { key };
+    asked.current = next;
+    setChosen(next);
+  }, []);
+  const show = (path: string) => {
+    const row = rows.find((one) => one.path === path);
+    if (row !== undefined) choose(row.key);
   };
-  const selected = rows.find(({ path }) => path === chosen?.path);
+  // A name that is no text stands with the other values, and the heading does not show it.
+  const headed = HEADED.filter((place) => outline.facts.every(({ at }) => at !== place));
+  const headingMark = (among: readonly Change[]) =>
+    headed.map((at) => markAt(among, at)).find((mark) => mark !== undefined);
+  const nameMark = headingMark(marks);
+  const firstRow = (part: string) => outline.sections.find(({ key }) => key === part)?.rows[0];
+  /** The key of the first thing that shows a change, if anything does: nothing shows a list
+   * that was emptied, or a value that was taken out. */
+  const changeKey = (item: Change) => {
+    const { ref } = item;
+    if (ref.kind === "top") {
+      if (headingMark([item]) !== undefined) return HEADING;
+      const value = outline.facts.find(({ at }) => markAt([item], at) !== undefined);
+      return value?.at ?? firstRow(ref.key)?.key;
+    }
+    const listed = outline.sections.filter(({ key }) => key === ref.key);
+    return listed.flatMap((one) => one.rows).find((row) => row.reviewed === ref.id)?.key;
+  };
+  const showChange = (item: Change) => {
+    const key = changeKey(item);
+    if (key !== undefined) choose(key);
+  };
+  const selected = rows.find(({ key }) => key === chosen?.key);
+  const shownRows = { chosen, asked, marks, onShow: show };
+  const heading = useRef<HTMLHeadingElement>(null);
+  useAsked(shownRows, HEADING, heading);
 
   return (
     <ModelFrame
@@ -90,6 +129,7 @@ export function OutlineScreen({
         </>
       )}
       onShow={showChange}
+      shows={(item) => changeKind(item) !== "removed" && changeKey(item) !== undefined}
     >
       {() => (
         <div className="outline-screen">
@@ -106,13 +146,14 @@ export function OutlineScreen({
                 its results.
               </p>
               <header className="outline-head">
-                <h2 className="title" id="outline-heading">
+                <h2 className="title" id="outline-heading" ref={heading} tabIndex={-1}>
                   {outline.name ?? project.name}
                 </h2>
+                {nameMark === undefined ? null : <MarkChip kind={changeKind(nameMark)} />}
                 {outline.description === null ? null : <p>{outline.description}</p>}
-                <Facts facts={outline.facts} onShow={show} />
+                <ModelFacts facts={outline.facts} {...shownRows} />
               </header>
-              <OutlineSections outline={outline} level={3} {...{ chosen, marks }} onShow={show} />
+              <OutlineSections outline={outline} level={3} {...shownRows} />
             </section>
             <Pane
               name="side-panel"
@@ -137,7 +178,10 @@ export function OutlineScreen({
               const row =
                 rowAt(rows, issue.path) ??
                 rows.find(({ id, path }) => id === component && path.startsWith("/components/"));
-              if (row !== undefined) show(row.path);
+              // A problem of the model itself shows the value or the list it is in, or the heading.
+              const value = outline.facts.find(({ at }) => `${issue.path}/`.startsWith(`${at}/`));
+              const part = firstRow(issue.path.split("/")[1] ?? "");
+              choose(row?.key ?? value?.at ?? part?.key ?? HEADING);
             }}
           />
         </div>
