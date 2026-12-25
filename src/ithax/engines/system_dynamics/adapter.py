@@ -71,6 +71,7 @@ from ithax.model.catalogue import SYSTEM_DYNAMICS_TYPES
 from ithax.model.exact import to_float
 from ithax.model.issues import Issue, pointer
 from ithax.model.model import Model, Scenario
+from ithax.model.steps import step_in_words
 from ithax.model.units import UNIT_SIZES, Quantity
 from ithax.model.validation.system_dynamics import expressions_of
 from ithax.strict_json import encode_json, read_json_object_file
@@ -151,7 +152,7 @@ class PysdAdapter:
             "steps": steps,
             "step_s": _pair(grid.time_step),
             "steps_per_record": int(grid.record_interval / grid.time_step),
-            "method": f"Euler, step {_step_text(grid.time_step / size)} {unit}",
+            "method": f"Euler, step {step_in_words(grid.time_step / size, unit)}",
             "step_exact": _pair(grid.time_step / size),
             "unit": unit,
             "scenarios": files,
@@ -515,7 +516,7 @@ def not_finite_issue(
     where = f"{component!r}" if component else "a value"
     stop = f"The run of scenario {pass_.scenario!r} was stopped: "
     if growth is not None:
-        step_text = f"{_step_text(pass_.step)} {unit}"
+        step_text = step_in_words(pass_.step, unit)
         return Issue(
             code="E409",
             component=None,
@@ -608,11 +609,3 @@ def _float(value: int | float | Fraction) -> float:
     if converted is None:
         raise ValueError(f"{value} is beyond the largest float")
     return converted
-
-
-def _step_text(step: Fraction) -> str:
-    """A step in the time unit as the label writes it: a unit fraction as ``1/64``, else
-    its decimal (spec 5 "The method in the label")."""
-    if step.numerator == 1 and step.denominator > 1:
-        return f"1/{step.denominator}"
-    return str(step.numerator) if step.denominator == 1 else repr(_float(step))

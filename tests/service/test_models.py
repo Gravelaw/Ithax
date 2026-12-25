@@ -1452,6 +1452,7 @@ def test_the_edit_tools_build_an_agent_model(client: TestClient) -> None:
     assert response.json()["issues"] == []
     model, _ = on_disk(client, pid)
     assert component(model, "infection")["params"]["population"] == "people"
+    assert model["experiments"][0]["time_step"] == "0.25 d"  # from its rate, 0.3 a day (#806)
 
 
 @pytest.mark.parametrize("domain", ["system_dynamics", "agent"])

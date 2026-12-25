@@ -1822,6 +1822,10 @@ REFERENCE_READERS = {
         1,
         "the parameters a failing case varies",
     ),
+    ("model/validation/agent_steps.py", "LeavingRates._add"): (
+        2,
+        "the parameter that is a transition's rate",
+    ),
 }
 
 

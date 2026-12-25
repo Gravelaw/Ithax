@@ -1,0 +1,10 @@
+[
+  {
+    "metric": "people.infected.max",
+    "value": 1519.0634,
+    "method": "relative",
+    "tolerance": 0.03,
+    "source": "Mean-field peak I0 + S0 - N / R0 (1 + ln(R0 S0 / N)), R0 = 3 (the SIR first integral, Brauer (2008) section 2.2). A step of 0.05 d, the one W207 suggests, leaves about 1%, and the peak of a run with chance is about 1% above that of the mean (council review of 2026-12-25, SYS-2; docs/research/council-2026-12-25/systems.md)",
+    "milestone": "M23"
+  }
+]

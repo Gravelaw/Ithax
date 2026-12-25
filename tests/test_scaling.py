@@ -278,6 +278,30 @@ def _populations(count: int) -> bytes:
     return as_json(model)
 
 
+def _literal_rates(count: int) -> dict[str, Any]:
+    """The transitions of ``_populations``, none with a parameter for its rate."""
+    model: dict[str, Any] = json.loads(_populations(count))
+    for transition in model["components"][count:]:
+        transition["params"]["rate"] = "0.3 1/d"
+    return model
+
+
+def _agent_scenarios(count: int) -> bytes:
+    """Transitions, and scenarios that change none of their rates (review of #806)."""
+    model = _literal_rates(count)
+    model["parameters"] = {"other": {"type": "number", "value": 1.0}}
+    model["experiments"][0]["scenarios"] = [
+        {"id": f"c{n}", "set": {"other": float(n)}} for n in range(count)
+    ]
+    return as_json(model)
+
+
+def _agent_experiments(count: int) -> bytes:
+    model = _literal_rates(count)
+    model["experiments"] = _numbered(model["experiments"][0], count)
+    return as_json(model)
+
+
 def _states(count: int) -> bytes:
     model = copy.deepcopy(AGENT)
     params = model["components"][0]["params"]
@@ -399,7 +423,12 @@ GROWN: dict[str, dict[str, tuple[Grown, int]]] = {
         "sources with a piece out of range": (_sources, 40),
         "stores with a level out of range": (_stores, 40),
     },
-    "agent model": {"populations": (_populations, 40), "states": (_states, 100)},
+    "agent model": {
+        "populations": (_populations, 40),
+        "states": (_states, 100),
+        "transitions and scenarios": (_agent_scenarios, 40),
+        "transitions and experiments": (_agent_experiments, 40),
+    },
     "indexed model": {"a set's members": (_members, 60)},
     "stored model": {"servers in a line": (_servers, 40)},
     "model asked about": {"servers in a line": (_servers, 40)},
