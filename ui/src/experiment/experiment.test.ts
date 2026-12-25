@@ -84,6 +84,17 @@ describe("experiment fields", () => {
     expect(nextName(["objective_2", "objective_x", "other_7"], "objective")).toBe("objective_3");
   });
 
+  it("counts the entries of a file that cannot be read, which its pointers do too (issue 758)", () => {
+    const model = withScenarios();
+    (model as { experiments: unknown }).experiments = [null, ...(model.experiments ?? [])];
+    expect(experimentPointer(model, "busy")).toBe("/experiments/2");
+    expect(renameObjectivePlan(0, "queue")(model)).toContainEqual({
+      edit: "set_path",
+      path: "/experiments/2/search/objective",
+      value: "queue",
+    });
+  });
+
   it("points at the first experiment of an id", () => {
     expect(experimentPointer(withScenarios(), "busy")).toBe("/experiments/1");
     expect(experimentPointer(withScenarios(), "none")).toBeNull();

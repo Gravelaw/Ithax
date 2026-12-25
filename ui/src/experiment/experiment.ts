@@ -10,7 +10,16 @@
  */
 import type { ComponentType, Edit, Experiment, Model } from "../api/types";
 import { identifier } from "../canvas/identifiers";
-import { components, parameterOf, pointer, readNumber } from "../canvas/model";
+import {
+  components,
+  experimentEntries,
+  experiments,
+  parameterNames,
+  parameterOf,
+  parameters,
+  pointer,
+  readNumber,
+} from "../canvas/model";
 import { hasOwn, own, record, setOwn } from "../canvas/own";
 import { moved } from "../components/RowOrder";
 import { timeSeconds } from "../results/display";
@@ -83,17 +92,14 @@ export const FIELDS: readonly ExperimentField[] = [
   },
 ];
 
-export function experimentsOf(model: Model): Experiment[] {
-  return Array.isArray(model.experiments) ? model.experiments : [];
-}
-
 export function experimentIn(model: Model, id: string): Experiment | undefined {
-  return experimentsOf(model).find((item) => item.id === id);
+  return experiments(model).find((item) => item.id === id);
 }
 
-/** `/experiments/<n>`, the first experiment with that id (spec 3 "Model edits", Order). */
+/** `/experiments/<n>`, the first experiment with that id (spec 3 "Model edits", Order), by the
+ * file's own list, which counts the entries that cannot be read. */
 export function experimentPointer(model: Model, id: string): string | null {
-  const index = experimentsOf(model).findIndex((item) => item.id === id);
+  const index = experimentEntries(model).findIndex((item) => own(item, "id") === id);
   return index < 0 ? null : `/experiments/${index}`;
 }
 
@@ -153,13 +159,14 @@ export function scenariosOf(experiment: Experiment | undefined): Scenario[] {
       item !== null &&
       typeof (item as Scenario).id === "string" &&
       typeof (item as Scenario).set === "object" &&
-      (item as Scenario).set !== null,
+      (item as Scenario).set !== null &&
+      !Array.isArray((item as Scenario).set),
   );
 }
 
 /** The parameters a scenario table shows: every parameter, then any other name a set holds. */
 export function scenarioColumns(model: Model, scenarios: readonly Scenario[]): string[] {
-  const names = Object.keys(model.parameters ?? {});
+  const names = parameterNames(model);
   for (const scenario of scenarios) {
     for (const name of Object.keys(scenario.set)) if (!names.includes(name)) names.push(name);
   }
@@ -168,7 +175,7 @@ export function scenarioColumns(model: Model, scenarios: readonly Scenario[]): s
 
 /** The kind a parameter's values are written in: a time as text, else a number. */
 export function parameterKind(model: Model, name: string): FieldKind | "quantity-parameter" {
-  const type = own<{ type?: unknown }>(model.parameters, name)?.type;
+  const type = parameterOf(model, name)?.type;
   return type === "quantity" ? "quantity-parameter" : type === "integer" ? "integer" : "number";
 }
 
@@ -338,7 +345,7 @@ export function searchPlan(
 
 /** The parameters a search can vary: those with both a `min` and a `max` (spec 1). */
 export function searchable(model: Model): string[] {
-  return Object.entries(model.parameters ?? {})
+  return parameters(model)
     .filter(([, parameter]) => parameter.min !== undefined && parameter.max !== undefined)
     .map(([name]) => name);
 }
@@ -355,7 +362,7 @@ export function renameObjectivePlan(index: number, name: string): ModelPlan {
     if (objectives[index] === undefined || old === name) return null;
     const edits: Edit[] = [{ edit: "set_path", path: `/objectives/${index}/id`, value: name }];
     if (typeof old !== "string" || objectives.some((item) => item?.id === name)) return edits;
-    experimentsOf(model).forEach((experiment, at) => {
+    experimentEntries(model).forEach((experiment, at) => {
       if (own<{ objective?: unknown }>(experiment, "search")?.objective === old) {
         edits.push({ edit: "set_path", path: `/experiments/${at}/search/objective`, value: name });
       }

@@ -20,7 +20,7 @@ import type { ComponentType, Experiment, Issue, Model, Project } from "../api/ty
 import type { Route } from "../app/router";
 import { lock, useBusy } from "../canvas/busy";
 import { ModelScreen, type ModelWrites, useDraft, useSchema } from "../canvas/ModelFrame";
-import { shown, splitQuantity, TIME_UNITS } from "../canvas/model";
+import { experiments, parameterOf, shown, splitQuantity, TIME_UNITS } from "../canvas/model";
 import { own } from "../canvas/own";
 import { CommitInput, FieldIssues } from "../canvas/SettingFields";
 import type { CanvasSession, SessionState } from "../canvas/session";
@@ -35,8 +35,8 @@ import {
   canOrder,
   clearFieldPlan,
   type ExperimentField,
+  experimentIn,
   experimentPointer,
-  experimentsOf,
   FIELDS,
   idsOf,
   isAsWritten,
@@ -139,11 +139,11 @@ function ProjectExperiments({ client, project, toolbar, onGo }: ScreenProps) {
 /** The experiment shown: the one chosen, else `base`, else the first; a plan has none. */
 function shownExperiment(model: Model, chosen: string | null): Experiment | undefined {
   if (model.domain === "optimization") return undefined;
-  const experiments = experimentsOf(model);
+  const listed = experiments(model);
   return (
-    experiments.find((item) => item.id === chosen) ??
-    experiments.find((item) => item.id === "base") ??
-    experiments[0]
+    listed.find((item) => item.id === chosen) ??
+    listed.find((item) => item.id === "base") ??
+    listed[0]
   );
 }
 
@@ -205,7 +205,7 @@ function Experiments({
 }) {
   const { model, writes, readOnly } = parts;
   const busy = useBusy();
-  const experiments = experimentsOf(model);
+  const listed = experiments(model);
   const experiment = shownExperiment(model, chosen);
 
   return (
@@ -215,7 +215,7 @@ function Experiments({
           Experiments
         </h2>
         <ul>
-          {experiments.map((item, index) => (
+          {listed.map((item, index) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: two experiments may share an id until the service reports it
             <li key={`${item.id}-${index}`}>
               <button
@@ -234,13 +234,13 @@ function Experiments({
           button="Add experiment"
           readOnly={readOnly}
           onAdd={(id) => {
-            if (experiments.some((item) => item.id === id)) {
+            if (listed.some((item) => item.id === id)) {
               writes.say(`The model already has an experiment ${id}.`);
               return;
             }
             void writes
               .edit(`add experiment ${id}`, (current) =>
-                experimentsOf(current).some((item) => item.id === id)
+                experiments(current).some((item) => item.id === id)
                   ? null
                   : [{ edit: "set_experiment", id }],
               )
@@ -577,7 +577,7 @@ function Scenarios({
                         id={`scenario-${index}-${name}`}
                         label={`${name} in ${scenario.id}`}
                         value={shown(own(scenario.set, name))}
-                        placeholder={shown(own<{ value?: unknown }>(model.parameters, name)?.value)}
+                        placeholder={shown(parameterOf(model, name)?.value)}
                         readOnly={readOnly}
                         onCommit={(text) =>
                           void writes.edit(
@@ -1055,7 +1055,7 @@ function Search({
               <p className="hint">No parameter has both a min and a max.</p>
             ) : null}
             {candidates.map((name) => {
-              const parameter = own<{ min?: unknown; max?: unknown }>(model.parameters, name);
+              const parameter = parameterOf(model, name);
               return (
                 <label key={name} className="tick">
                   <input
@@ -1066,7 +1066,7 @@ function Search({
                       const ticked = event.target.checked;
                       void writes.edit(`choose the parameters searched`, (current) => {
                         const now = own<{ variables?: unknown }>(
-                          current.experiments?.find((item) => item.id === experiment.id),
+                          experimentIn(current, experiment.id),
                           "search",
                         )?.variables;
                         const listed = Array.isArray(now)
