@@ -96,4 +96,4 @@ def test_whole_coefficients_that_cancel_to_an_exact_sum_load() -> None:
     document["variables"].append({"id": "x", "type": "continuous", "lower": 0})
     terms = [{"variable": "x", "coefficient": value} for value in (2**60, 1, -1)]
     document["constraints"].append({"id": "cap", "terms": terms, "op": "<=", "rhs": 5})
-    assert found(document) == []
+    assert found(document) == [("W520", "/constraints/2/terms")]  # large for a solver (#787)

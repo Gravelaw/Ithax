@@ -1,4 +1,4 @@
-"""The meaning-pass warnings (AKS-91): W200, W201 and W202; W203 (#84).
+"""The meaning-pass warnings (AKS-91): W200, W201 and W202; W203 (#84); W206 (#803).
 
 Spec 1 "Validation" (how flow rates for W201 are propagated, and where they are not),
 "Distributions" (the theoretical means of the sampling test; a `normal` is clipped at
@@ -29,6 +29,7 @@ from ithax.model.validation import (
     flow_rates,
     load_issues,
     meaning_pass,
+    shift_capacity_issues,
     unreachable_issues,
 )
 
@@ -150,7 +151,7 @@ def test_the_coffee_shop_raises_no_warning(group: Callable[[Model], list[Issue]]
     assert group(built(coffee())) == []
 
 
-@pytest.mark.parametrize("code", ["W200", "W201", "W202", "W203", "W204"])
+@pytest.mark.parametrize("code", ["W200", "W201", "W202", "W203", "W204", "W206"])
 def test_a_warning_fixture_loads_with_its_warning_and_no_error(code: str) -> None:
     """Spec 1 "Validation issues": warnings do not block a run, so the model loads."""
     fixtures = sorted(FIXTURES.glob(f"{code}_*.json"))
@@ -452,6 +453,24 @@ def test_w201_a_parameter_fed_arrival_rate() -> None:
     assert codes(load_issues(built(document))) == [("W201", "/components/1")]
     document["parameters"]["gap"]["value"] = "3 min"
     assert load_issues(built(document)) == []
+
+
+@pytest.mark.parametrize(("length", "fires"), [("8 h", True), ("12 h", False), ("240 h", False)])
+def test_w201_averages_an_arrival_rate_over_the_run(length: str, fires: bool) -> None:
+    """Review of #804: 60 an hour in the first 8 h of a day, at a till that serves 40 an hour.
+    A run of 8 h holds the busy hours alone; over 12 h the load is exactly 1 at 1.5 min, so the
+    till there serves in 1.4 min."""
+    document = coffee()
+    document["format_version"] = "0.18"
+    document["components"][1]["params"]["service"] = {"dist": "constant", "value": "1.4 min"}
+    document["components"][0]["params"] = {
+        "arrival_rate": {
+            "period": "24 h",
+            "pieces": [{"start": "0 h", "end": "8 h", "rate": "60 1/h"}],
+        }
+    }
+    document["experiments"][0]["length"] = length
+    assert codes(load_issues(built(document))) == ([("W201", "/components/1")] if fires else [])
 
 
 def branch_model(weights: dict[str, Any], rule: str = "probability") -> dict[str, Any]:
@@ -1089,6 +1108,135 @@ def test_w203_names_the_first_scenario_that_raises_the_capacity() -> None:
     ]
     (issue,) = failure_capacity_issues(built(document))
     assert "'capacity' is 2 in scenario 'two' of experiment 'base':" in issue.message
+
+
+# --- W206: a capacity and its shifts that do not match (#803) ------------------------------------
+
+
+def oven(capacity: int, *shifts: int, kind: str = "server") -> dict[str, Any]:
+    """The bakery of #803: a 25 min oven, loads every 24 min, ``shifts`` of 8 h from 6 h."""
+    document = with_service({"dist": "constant", "value": "25 min"})
+    till = document["components"][1]["params"]
+    document["components"][0]["params"]["interarrival"] = {"dist": "constant", "value": "24 min"}
+    till["capacity"] = capacity
+    target = "till"
+    if kind == "resource_pool":
+        till["pool"] = target = "bakers"
+        pool = {"id": target, "type": kind, "params": {"capacity": capacity}}
+        document["components"].append(pool)
+    start = 6 if len(shifts) < 3 else 0
+    spans = [
+        {"start": f"{start + 8 * at} h", "end": f"{start + 8 + 8 * at} h", "capacity": units}
+        for at, units in enumerate(shifts)
+    ]
+    rota = {"id": "rota", "type": "schedule", "params": {"target": target, "shifts": spans}}
+    document["components"].append(rota)
+    return document
+
+
+@pytest.mark.parametrize(("kind", "name"), [("server", "till"), ("resource_pool", "bakers")])
+def test_w206_a_unit_no_shift_puts_to_work(kind: str, name: str) -> None:
+    (issue,) = shift_capacity_issues(built(oven(2, 1, 0, kind=kind)))
+    at = 4 if kind == "resource_pool" else 3
+    assert codes([issue]) == [("W206", f"/components/{at}/params/shifts")]
+    assert issue.component == "rota"
+    assert issue.message == (
+        f"The 'capacity' of '{name}' is 2, but the 'shifts' of schedule 'rota' put at most 1 to "
+        "work, so the rest never work."
+    )
+    assert issue.hint == f"Raise the 'capacity' of the shifts, or lower that of '{name}'."
+    assert_plain(issue)
+
+
+def test_w206_a_shift_that_asks_for_more_than_there_is() -> None:
+    (issue,) = shift_capacity_issues(built(oven(1, 1, 2)))
+    assert issue.message == (
+        "One of the 'shifts' of schedule 'rota' asks for 2, but the 'capacity' of 'till' is 1, "
+        "so only 1 can work."
+    )
+    assert issue.hint == "Raise the 'capacity' of 'till', or lower that of the shift."
+    assert_plain(issue)
+
+
+def test_w206_tells_large_numbers_apart() -> None:
+    (issue,) = shift_capacity_issues(built(oven(10001, 10000)))
+    assert "'till' is 10001, but the 'shifts' of schedule 'rota' put at most 10000" in issue.message
+
+
+@pytest.mark.parametrize("shifts", [(2,), (1, 2), (2, 0)])
+def test_w206_is_silent_when_the_fullest_shift_uses_every_unit(shifts: tuple[int, ...]) -> None:
+    assert shift_capacity_issues(built(oven(2, *shifts))) == []
+
+
+def test_w206_a_schedule_without_shifts() -> None:
+    (issue,) = shift_capacity_issues(built(oven(2)))
+    assert "put at most 0 to work" in issue.message
+    assert issue.hint == "Add a shift to schedule 'rota'."
+    assert_plain(issue)
+
+
+def test_w206_is_silent_for_numbers_beyond_a_float() -> None:
+    """E123 names them."""
+    assert shift_capacity_issues(built(oven(10**400, 10**401))) == []
+
+
+def test_w206_names_the_scenario_that_raises_one_number_alone() -> None:
+    document = oven(1, 1)
+    document["components"][1]["params"]["capacity"] = {"$param": "tills"}
+    document["parameters"]["tills"]["max"] = 3
+    document["experiments"][0]["scenarios"] = [
+        {"id": "one", "set": {"tills": 1}},
+        {"id": "two", "set": {"tills": 2}},
+    ]
+    (issue,) = shift_capacity_issues(built(document))
+    assert "put at most 1 to work in scenario 'two' of experiment 'base', so" in issue.message
+
+
+def test_w206_leaves_what_an_error_reports() -> None:
+    """A target that is no server or pool, and a second schedule on one (E125)."""
+    document = oven(2, 1)
+    document["components"][3]["params"]["target"] = "exit"
+    assert shift_capacity_issues(built(document)) == []
+    document = oven(2, 1)
+    document["components"].append({**document["components"][3], "id": "other"})
+    assert shift_capacity_issues(built(document)) == []
+
+
+@pytest.mark.parametrize(
+    ("capacity", "shifts", "start"),
+    [
+        (1, (2,), "Raise the 'capacity' of 'till', shorten"),
+        (
+            2,
+            (1, 2),
+            "Raise the 'capacity' of the shifts in schedule 'rota' that are below 2, make the "
+            "shifts longer, shorten",
+        ),
+        (
+            1,
+            (1,),
+            "Raise the 'capacity' of 'till' and of the shifts in schedule 'rota' together, "
+            "make the shifts longer, shorten",
+        ),
+        (
+            1,
+            (1, 1, 1),  # the whole day: a shift cannot be longer
+            "Raise the 'capacity' of 'till' and of the shifts in schedule 'rota' together, shorten",
+        ),
+        (1, (), "Add a shift to schedule 'rota', shorten"),
+    ],
+)
+@pytest.mark.parametrize("kind", ["server", "resource_pool"])
+def test_w201_advises_the_setting_that_holds_the_block_back(
+    kind: str, capacity: int, shifts: tuple[int, ...], start: str
+) -> None:
+    """#803: raising the smaller number helps; the larger one alone changes nothing."""
+    document = oven(capacity, *shifts, kind=kind)
+    document["components"][0]["params"]["interarrival"]["value"] = "10 min"
+    name = "till" if kind == "server" else "bakers"
+    issue = next(item for item in load_issues(built(document)) if item.component == name)
+    assert issue.hint.startswith(start.replace("'till'", f"'{name}'"))
+    assert_plain(issue)
 
 
 # --- W204: a process model with no blocks (#95; owner decision #188, option A) -----------------

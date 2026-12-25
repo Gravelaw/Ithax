@@ -281,7 +281,7 @@ Thresholds are defaults, checked on the ten templates at M10 and kept (AKS-125, 
 | Finding | Fires when | Wording pattern |
 | --- | --- | --- |
 | `bottleneck` | A server has the highest utilization in the model (ties: the longest mean wait) and it is at least 0.85; utilization is relative to available capacity (spec 2), so a failing or part-time server is judged on the time it could work | "{server} is the bottleneck: busy {utilization} of the time, with an average wait of {wait}." |
-| `unstable` | Validation raised W201; the finding restates it in plain language for the affected server (one computation, not two) | "{server} cannot keep up. Work arrives faster than it can be done, so the queue will keep growing." |
+| `unstable` | The check behind W201 (one computation, not two) finds a server or pool overloaded with the values a scenario ran with, over one period of its shifts or arrival table, or that run when shorter; judged for each scenario that ran, never for the value as written when no scenario used it (#804) | "{server} cannot keep up. Work arrives faster than it can be done, so the queue will keep growing." |
 | `idle_capacity` | A server's utilization (relative to available capacity) is below 0.30 and the server has no `schedule` | "{server} is idle {idle} of the time." |
 | `pool_use` | A resource pool's utilization (relative to its available capacity, spec 2) is at least 0.85, the `bottleneck` threshold; or it is below 0.30, the `idle_capacity` threshold, and the pool has no `schedule`. Each pool is judged on its own, in each scenario (M8-5, M10-67; M19, #257) | "{pool} is busy {utilization} of the time: {servers} wait for its units." ("{server} waits" when one server uses the pool; #425) or "{pool} is idle {idle} of the time." |
 | `not_enough_runs` | For each key metric (every metric named in an objective or constraint, every `<sink>.throughput` and `<sink>.cycle_time.mean`, and `<server>.wait.mean` for the server with the highest utilization): the half-width exceeds 10% of the mean and the mean is at least 60 s (time metrics) or 1 per hour (throughput). One finding per run and scenario, listing the metrics. When two scenarios are compared, it also fires for a key metric whose paired-difference interval includes zero and has a half-width above 10% of the smaller mean | "The estimates for {metrics} are still uncertain: {metric} is {mean} plus or minus {half_width}. About {n_required} replications would be needed for a 10% interval." or "{scenario_a} and {scenario_b} cannot be told apart on {metric} yet." |
@@ -347,7 +347,7 @@ How the rules read this table (AKS-117, research note `docs/research/spec-4-find
 
 - **Input and output.** `ithax.findings.find(summary, model, thresholds)` reads a finished run's `summary.json` and the model that ran, and computes nothing from the replications: every number is the summary's.
   It is a pure function (no run, file, network, solver, model or random number).
-  Findings come in a fixed order: `optimization_result`, `unstable`, then for each scenario in the summary's order `bottleneck`, `idle_capacity` (servers in model order), `pool_use` (pools in model order) and `not_enough_runs`, then the scenario pairs.
+  Findings come in a fixed order: `optimization_result`, `unstable` for each scenario, then for each scenario in the summary's order `bottleneck`, `idle_capacity` (servers in model order), `pool_use` (pools in model order) and `not_enough_runs`, then the scenario pairs.
   `severity` is `info` for `bottleneck`, `idle_capacity` and a found optimum, `warning` for `unstable`, `not_enough_runs` and an optimization without one; `pool_use` is `info`.
   `component` and `scenario` are `null` when a finding is not about one.
 - **Thresholds** are an input with the defaults above: the two utilizations from 0 to 1, the share above 0 and at most 1, the floors (60 s, 1 per hour) at least 0.
@@ -356,8 +356,8 @@ How the rules read this table (AKS-117, research note `docs/research/spec-4-find
   For a server whose capacity a `schedule` (on it or on its pool) or a `failure` changes, the text says "busy {utilization} of the time it was available"; with no measured wait it ends after "of the time".
   It fires alongside `unstable` for an unstable server.
   A server with `queue_capacity` 0 has no queue of its own: its items wait in the block before it, such as a `queue`, and its own wait is 0 s, so its text ends after "of the time", as when no wait is measured, and the evidence still holds its wait (AKS-125, owner to confirm; the three-machine-line template said "with an average wait of 0 s").
-- **`unstable`** is one finding per server named by a W201 issue in `summary.json` `warnings`, with `scenario` `null` (W201 names a case, spec 1) and the issue's `path` and `message` as evidence.
-  When those `warnings` say that some were left out (W205, spec 1 "Validation"), the W201 issues are those of the same check of the model that ran, so every server still has its finding (#702).
+- **`unstable`** is judged in each scenario by the check behind spec 1's W201, given the values that `summary.json` says the scenario set (for a search, the best candidate's) and the `length` it gives, with the check's `path` and `message` as evidence (#804).
+  A W201 among the summary's `warnings` is about the model file, in the first case that fails, and gives no finding by itself: the value as written may have run in no scenario.
 - **`idle_capacity`** is judged among servers; "no `schedule`" means none on the server or on the pool it names.
   A server with a `failure` is judged and is "idle {idle} of the time it was available".
 - **`pool_use`** (M19, #257) reuses the two utilization thresholds, so `finding_thresholds` keeps its five keys.
@@ -553,6 +553,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25, a station that cannot keep up, by option (#804, M23i; `docs/decisions/2026-12-25-what-holds-a-station-back.md`): "Finding rules" judges `unstable` in each scenario that ran, with its values and the length of the run, and names it; it repeated the load-time W201 of the value as written.
 - 2026-12-25, calculators (#430, #779, M24): "MCP server" and "MCP tools" add `list_calculators` and `calculate`.
 - 2026-12-25, a lesson's view (#753, #697, M23i; `docs/decisions/2026-12-25-one-fit-for-the-canvas.md`): "Learn and Build modes" says that a step centres its block only when it is not in clear view.
 - 2026-12-25, a plan's headline and numbers (#693, M23i; `docs/decisions/2026-12-25-a-plans-headline-and-numbers.md`): `optimization_result` of a mathematical optimization states the goal and the status in its first sentence and counts decisions and limits, in place of lists of ids; a stopped solve says how much better a plan may be; "Display units" gives a plan's numbers enough figures for a published optimum and reads as 0 what is noise beside the plan's other numbers; `get_results` keeps the first 50 variables not at 0 in that finding's evidence.

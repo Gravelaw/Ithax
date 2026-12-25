@@ -1,0 +1,48 @@
+{
+  "format_version": "0.1",
+  "meta": {
+    "name": "Two sites"
+  },
+  "domain": "optimization",
+  "variables": [
+    {
+      "id": "open",
+      "type": "binary"
+    },
+    {
+      "id": "ship",
+      "type": "continuous",
+      "lower": 0
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "linear": {
+      "open": 876,
+      "ship": 1
+    }
+  },
+  "constraints": [
+    {
+      "id": "room",
+      "linear": {
+        "ship": 1,
+        "open": -100000000
+      },
+      "op": "<=",
+      "rhs": 0
+    },
+    {
+      "id": "demand",
+      "linear": {
+        "ship": 1
+      },
+      "op": ">=",
+      "rhs": 29
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}

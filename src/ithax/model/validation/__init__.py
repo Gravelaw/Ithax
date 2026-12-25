@@ -84,6 +84,7 @@ from ithax.model.validation.experiments import (
 from ithax.model.validation.passes import APPLIED, PASSES, Pass
 from ithax.model.validation.program import (
     bound_issues,
+    coefficient_issues,
     decision_issues,
     program_issues,
 )
@@ -106,6 +107,8 @@ from ithax.model.validation.warnings import (
     failure_capacity_issues,
     flow_rates,
     load_issues,
+    ran_case,
+    shift_capacity_issues,
     silent_source_issues,
     unknown_attribute_issues,
     unreachable_issues,
@@ -122,6 +125,7 @@ __all__ = [
     "Pass",
     "bound_issues",
     "clipping_issues",
+    "coefficient_issues",
     "connection_issues",
     "data_issues",
     "data_references",
@@ -139,9 +143,11 @@ __all__ = [
     "metric_issues",
     "parameter_issues",
     "program_issues",
+    "ran_case",
     "range_issues",
     "reference_issues",
     "setting_issues",
+    "shift_capacity_issues",
     "silent_source_issues",
     "system_dynamics_issues",
     "unknown_attribute_issues",
@@ -168,10 +174,10 @@ def value_issues(model: Model) -> list[Issue]:
 def meaning_pass(model: Model, data: DataIndex | None = EMPTY_DATA_INDEX) -> list[Issue]:
     """The meaning pass: part A (identifiers, settings that name things, connections),
     then part B (parameters, references, ranges, distributions, data, experiments,
-    metrics), then the warnings (W200 to W204, W500, W501). ``data`` is the project's data index
-    (default: nothing imported); ``None`` leaves the data references unchecked, for a model
-    whose data was read before. A caller never takes issues out by their code instead: past
-    ``issue_limit`` one issue stands for several codes.
+    metrics), then the warnings (W200 to W204, W206, W500, W501, W520). ``data`` is the
+    project's data index (default: nothing imported); ``None`` leaves the data references
+    unchecked, for a model whose data was read before. A caller never takes
+    issues out by their code instead: past ``issue_limit`` one issue stands for several codes.
 
     E102 is not here: the loader checks it before building (``engine_issues``).
 
