@@ -101,6 +101,8 @@ def test_a_sum_that_rounds_past_1_stays_a_probability() -> None:
 def test_a_zero_has_no_minus_sign(kind: str, every: float, zero: str) -> None:
     given = answer({"blocks": blocks(every, every), "groups": [group("g", kind, "b0", "b1")]})
     assert str(given[zero]) == "0.0"
+    line = {"blocks": blocks(-0.0, 0.9), "groups": [group("g", "series", "b0", "b1")]}
+    assert str(answer(line)["works"]) == "0.0"
 
 
 KINDS = st.sampled_from(["series", "parallel", "k_of_n"])
