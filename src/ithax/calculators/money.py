@@ -146,7 +146,7 @@ def _investment(values: Mapping[str, Any], problems: Problems) -> Answer | None:
     discounted, later = _sums(flows, values["rate"])
     if not any(flow < 0 for flow in flows):
         payback = later = None  # nothing was paid
-    present = [flow * (1 + rate) ** -at for at, flow in enumerate(flows)]
+    present = [flow * (1 + rate) ** -at + 0.0 for at, flow in enumerate(flows)]
     return Answer(
         (
             Value("net_present_value", "Net present value", discounted[-1]),
@@ -184,6 +184,11 @@ def _of_payback(
 ) -> str:
     if not any(flow < 0 for flow in flows):
         return "Nothing is paid, so there is nothing to pay back."
+    if payback is None and later is not None:
+        return (
+            "Without the discount rate, what comes in does not cover what goes out; with it, it "
+            "does, since what is paid later weighs less."
+        )
     if payback is None:
         return "What comes in does not cover what goes out within these periods, or not to the end."
     if later is None:
@@ -197,8 +202,8 @@ def _of_return_rate(flows: Sequence[float], turns: int) -> str:
         return "There is no rate of return, since the flows are not some paid and some received."
     if turns > 1:
         return (
-            f"The flows change sign {turns:,} times, so more than one rate of return may fit, and "
-            "none is given: go by the net present value."
+            f"The flows change sign {turns:,} times, so several rates of return may fit, or "
+            "none, and the answer gives none: go by the net present value."
         )
     if next(flow for flow in flows if flow) > 0:
         return (

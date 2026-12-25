@@ -224,13 +224,19 @@ def test_payments_are_monthly_unless_said() -> None:
         ([-100, 101], 5, "At this discount rate it has not paid back by the last period."),
         ([-1, *[10] * 400], 1000, "too little for a number to hold"),
         ([-100, 110], 5, "how soon the money is back"),
+        # Found in review: "does not cover" stood beside a discounted payback, and a gain.
+        ([100, -105], 10, "with it, it does"),
+        ([-100, 300, -205], 10, "with it, it does"),
     ],
 )
 def test_what_is_said_of_payback_is_so(flows: list[float], rate: float, told: str) -> None:
     answer = invested(flows, rate)
     assert told in answer.not_shown[2]
-    assert ("how soon" in answer.not_shown[2]) == (value(answer, "discounted_payback") is not None)
+    simple, later = value(answer, "payback"), value(answer, "discounted_payback")
+    assert ("how soon" in told) == (simple is not None and later is not None)
+    assert ("with it" in told) == (simple is None and later is not None)
     assert str(value(answer, "net_present_value")) != "-0.0"
+    assert "-0.0" not in map(str, answer.tables[0].rows[-1])
 
 
 @pytest.mark.parametrize(
