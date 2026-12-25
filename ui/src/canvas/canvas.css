@@ -93,12 +93,6 @@
   font: inherit;
 }
 
-.run-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
 .primary.run[aria-disabled="true"] {
   background: var(--color-surface-alt);
   color: var(--color-text-muted);
@@ -603,9 +597,18 @@
   color: var(--color-warning);
 }
 
-/* The plan's own warning (#80, D2) sits beside its heading, not on a corner. */
+/* The plan's own warning (#80, D2) sits beside its heading, not on a corner, with what is
+   missing in words, since the mark alone says nothing (issue 799). */
+.plan-head .badge::after {
+  content: attr(title);
+  font-weight: 400;
+  white-space: pre-line;
+}
+
 .plan-head .badge {
   position: static;
+  flex: 1 1 16rem;
+  gap: var(--space-2);
 }
 
 .badge-count {
@@ -1030,6 +1033,11 @@ li[data-held] {
   padding: var(--space-1);
   border-bottom: 1px solid var(--color-hairline);
   text-align: left;
+}
+
+/* An id can be one long word; the other columns hold whole words. */
+.blocks-table .mono {
+  font-size: 0.75rem;
   overflow-wrap: anywhere;
 }
 
@@ -1265,6 +1273,8 @@ li[data-held] {
 .plan-main {
   flex: 1 1 0;
   overflow: auto;
+  /* Its tables are never taller than it is, so their headers stay in view. */
+  container: plan / size;
   padding: var(--space-4) var(--space-6);
 }
 
@@ -1326,21 +1336,63 @@ li[data-held] {
   color: var(--color-accent);
 }
 
-.plan-table {
-  border-collapse: collapse;
+/* A table scrolls in its own box, under its header and beside its names; the page does not
+   scroll sideways (issue 796). */
+.plan-box {
+  /* The longest name in Mono, with the field's padding, up to 20 rem; no narrower than others. */
+  --name-width: clamp(7rem, calc(var(--name-letters) * 0.61em + 1.5rem), 20rem);
+
+  width: fit-content;
+  max-width: 100%;
+  max-height: max(12rem, calc(100cqh - 6rem));
   margin-bottom: var(--space-2);
+  overflow: auto;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  /* A field that takes the focus is not left under the header or the names. */
+  scroll-padding: 2.5rem var(--space-3) var(--space-3)
+    calc(var(--name-width) + var(--space-3) + var(--space-3));
+}
+
+/* Its borders are its cells' own: collapsed ones do not stay with a cell that does. */
+.plan-table {
+  border-collapse: separate;
+  border-spacing: 0;
 }
 
 .plan-table th {
-  padding: var(--space-1) var(--space-2) var(--space-1) 0;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: var(--space-1) var(--space-2);
+  background: var(--color-surface-alt);
   color: var(--color-text-muted);
   font-size: 0.8rem;
   text-align: start;
+  white-space: nowrap;
 }
 
 .plan-table td {
-  padding: var(--space-1) var(--space-2) var(--space-1) 0;
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--color-hairline);
   vertical-align: top;
+}
+
+.plan-table tr:last-child > td {
+  border-bottom: 0;
+}
+
+.plan-table .plan-row > td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--color-surface);
+}
+
+.plan-table th:first-child {
+  left: 0;
+  z-index: 3;
 }
 
 .plan-table input,
@@ -1352,6 +1404,14 @@ li[data-held] {
   border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text);
+}
+
+.plan-table .plan-cell + .small {
+  margin-left: var(--space-2);
+}
+
+.plan-table .plan-row > td:first-child input {
+  width: var(--name-width);
 }
 
 .plan-table select,
@@ -1394,14 +1454,19 @@ li[data-held] {
   flex-direction: column;
 }
 
+.plan-diagram-box {
+  overflow-x: auto;
+}
+
 .plan-diagram {
   position: relative;
-  max-width: 100%;
+  min-height: 16rem;
 }
 
 .plan-lines {
   position: absolute;
-  inset: 0;
+  inset: 0 0 auto;
+  width: 100%;
   overflow: visible;
 }
 
@@ -1435,7 +1500,45 @@ li[data-held] {
   background: var(--color-surface);
   color: var(--color-text);
   text-align: start;
+}
+
+.plan-card > * {
+  max-width: 100%;
+}
+
+.plan-card svg {
+  flex: none;
+}
+
+.plan-cut {
+  min-width: 0;
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plan-card-whole {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: none;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--overlay-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-overlay);
+  box-shadow: var(--shadow-overlay);
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+/* A goal of a hundred coefficients scrolls here, by the wheel or the card's keys. A few lines
+   stay in a low window with large text, where the diagram scrolls to them. */
+.plan-card-words {
+  max-height: max(4rem, min(18rem, 100cqh - 8rem));
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .plan-card-title {

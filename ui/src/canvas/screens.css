@@ -48,6 +48,16 @@
   right: 4px;
 }
 
+/* A plan's Experiment screen is a few words and a way on, one under the other. */
+.plan-experiment {
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.plan-experiment p {
+  max-width: 40rem;
+}
+
 /* Each column is a card on the page (design-system.md "Elevation"). */
 .screen-body:not(.plan-experiment) > * {
   min-width: 0;
@@ -93,6 +103,19 @@
   border-left-color: var(--color-accent);
   background: var(--color-selected);
   font-weight: 700;
+}
+
+/* A file's or an id's name can be one long word; it wraps inside its card (issue 799). */
+.screen-list,
+.experiment-list,
+.model-screen .title,
+.fit-panel .heading {
+  overflow-wrap: anywhere;
+}
+
+.screen-list button svg,
+.experiment-list button svg {
+  flex: none;
 }
 
 .list-item .small {
@@ -155,6 +178,10 @@
   width: 7rem;
 }
 
+.data-table .name-input input {
+  width: 10rem;
+}
+
 .data-table tr[data-selected="true"] > * {
   background: var(--color-selected);
 }
@@ -200,6 +227,35 @@
   border-left: 4px solid var(--color-warning);
   border-radius: var(--radius-control);
   background: var(--color-warning-bg);
+}
+
+/* A name the model would refuse, said under the box it was typed in (issue 798). */
+.name-refused {
+  max-width: 28rem;
+  margin-top: var(--space-1);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
+.name-refused p {
+  display: flex;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-1);
+  color: var(--color-error);
+  overflow-wrap: anywhere;
+}
+
+.name-refused svg {
+  flex: none;
+  margin-top: 0.2em;
+}
+
+.no-parameters {
+  margin-top: var(--space-3);
+}
+
+.no-parameters .small-button {
+  margin-top: var(--space-2);
 }
 
 .not-written p {
@@ -336,6 +392,11 @@
   padding: 0;
 }
 
+/* Under its question, never beside it: the question floats across the whole card (issue 797). */
+.waiting-question .choices-inline {
+  clear: both;
+}
+
 .choices-inline label,
 .stack label {
   display: inline-flex;
@@ -374,6 +435,24 @@
 .waiting-question .warning-text {
   margin-top: var(--space-2);
   color: var(--color-warning);
+}
+
+/* What Use it set. The status is there before its words, so that they are read out. */
+.used {
+  display: flex;
+  align-items: start;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.use-for > .used:empty {
+  margin: 0;
+}
+
+.used svg {
+  flex: none;
+  margin-top: 0.2em;
+  color: var(--color-success);
 }
 
 .button-row {

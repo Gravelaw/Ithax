@@ -9,7 +9,7 @@
  * undo step; and the Diagram view, which draws each decision as a card linked to the goal
  * and the limits that use it. Saving, undo and redo, validation, Run, the review of an
  * outside change and the one-write rule are the Canvas's own (`CanvasSession`): while a
- * write awaits its answer no change is taken, and a field's commit is refused with a notice.
+ * write awaits its answer no button changes the plan, and a field's change waits its turn.
  */
 import {
   ArrowUUpLeftIcon,
@@ -22,7 +22,15 @@ import {
   TargetIcon,
   TrashIcon,
 } from "@phosphor-icons/react";
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import type { Edit, Issue, LinearConstraint, Model, Project, Variable } from "../api/types";
 import type { Route } from "../app/router";
@@ -31,7 +39,7 @@ import { Presence } from "../components/Presence";
 import { LOST_CONTACT, ServiceProblem } from "../components/ServiceProblem";
 import { useLessonFor } from "../learn/LearnContext";
 import { StepCard } from "../learn/StepCard";
-import { BusyContext, lock, RevisionContext, useBusy } from "./busy";
+import { lock, RevisionContext, useBusy, usePicked } from "./busy";
 import { hasExpression } from "./expression";
 import { pointer, shown } from "./model";
 import { own } from "./own";
@@ -39,8 +47,7 @@ import { ProblemsList } from "./ProblemsList";
 import {
   addDecision,
   addLimit,
-  CARD_HEIGHT,
-  CARD_WIDTH,
+  type Card,
   coefficientEdits,
   constraintsOf,
   diagramLayout,
@@ -60,6 +67,7 @@ import {
   textEdits,
   variablesOf,
 } from "./plan";
+import { CARD_HEIGHT, CARD_WIDTH, LABEL_HEIGHT, placeLabels } from "./planLabels";
 import { editsWrite } from "./plans";
 import {
   MarkButtons,
@@ -70,11 +78,15 @@ import {
   ReviewCount,
   ReviewList,
   ReviewNotice,
+  Saving,
+  UnsavedNotices,
 } from "./ReviewParts";
 import { type Change, changeKind } from "./review";
+import type { RowKeys } from "./rows";
 import { CommitInput, FieldIssues } from "./SettingFields";
 import { type CanvasSession, clientsOf, marksOf, type SessionState } from "./session";
 import { NOTICE_MS, RunButton, SaveState, useRun, WAIT } from "./Toolbar";
+import { type FieldName, type PlanRows, planCommit, planField } from "./waiting";
 
 type View = "table" | "diagram";
 
@@ -90,7 +102,18 @@ interface PlanContext {
   issues: Issue[];
   readOnly: boolean;
   marks: readonly Change[];
+  /** A button's change: not made while a write awaits its answer. */
   edit(label: string, change: Build): void;
+  /** A field's change: it waits its turn. `false` when there is nothing to save. */
+  commit(
+    field: FieldName,
+    typed: string,
+    label: string,
+    rows: PlanRows,
+    change: (model: Model, rows: PlanRows) => Edit[] | null,
+  ): boolean;
+  /** For each decision and limit, by its place, a key it keeps when it is renamed. */
+  keys: RowKeys;
   /** What a Learn step highlights: a decision's or a limit's id, or `objective` (AKS-124). */
   learn: string | null;
 }
@@ -137,32 +160,65 @@ function besides(issues: Issue[], path: string, fields: readonly string[]): Issu
   );
 }
 
+/** The step's name for Undo, with what was typed. */
+function stepName(undo: Place["undo"], typed: string): string {
+  return typeof undo === "string" ? undo : undo(typed);
+}
+
+/** The id the model gives the entry at `row` of its list. */
+function idAt(model: Model, key: "variables" | "constraints", row = -1): string {
+  const item = (key === "variables" ? variablesOf(model) : constraintsOf(model)).find(
+    ({ index }) => index === row,
+  );
+  return text(item?.item.id);
+}
+
+/** Where a field is: its path as drawn, and as it is when its change is sent. */
+interface Place {
+  /** The decision or the limit it is in, or both for a coefficient; `{}` for neither. */
+  rows?: PlanRows;
+  /** The step's name for Undo. */
+  undo: string | ((typed: string) => string);
+  /** Its edits with `typed`, the rows being where they are at its turn. */
+  edits: (model: Model, typed: string, rows: PlanRows) => Edit[] | null;
+}
+
 /** A choice from a fixed list; a value the model holds that is not in it is shown too. */
 function Choice({
+  ctx,
   label,
   value,
   choices,
-  onChoose,
-  readOnly,
   path,
-}: {
+  rows = {},
+  undo,
+  edits,
+}: Place & {
+  ctx: PlanContext;
   label: string;
   value: unknown;
   choices: readonly [string, string][];
-  onChoose: (value: string) => void;
-  readOnly: boolean;
   path: string;
 }) {
-  const busy = useBusy();
-  const current = text(value);
+  const [current, pick] = usePicked(text(value));
   const known = choices.some(([choice]) => choice === current);
   return (
     <select
       aria-label={label}
       data-path={path}
       value={current}
-      {...lock(readOnly, busy)}
-      onChange={(event) => onChoose(event.target.value)}
+      disabled={ctx.readOnly}
+      onChange={(event) => {
+        const chosen = event.target.value;
+        pick(chosen);
+        ctx.commit(
+          planField(ctx.keys, path, label, rows),
+          chosen,
+          stepName(undo, chosen),
+          rows,
+          (model, at) => edits(model, chosen, at),
+        );
+      }}
     >
       {known ? null : <option value={current}>{current === "" ? "(none)" : current}</option>}
       {choices.map(([choice, words]) => (
@@ -180,19 +236,25 @@ function Cell({
   path,
   label,
   value,
-  onCommit,
+  rows = {},
+  undo,
+  edits,
   mono = true,
-}: {
+}: Place & {
   ctx: PlanContext;
   path: string;
   label: string;
   value: unknown;
-  onCommit: (text: string) => void;
   mono?: boolean;
 }) {
   const issues = at(ctx.issues, path);
+  const field = planField(ctx.keys, path, label.replace(" (optional)", ""), rows);
   return (
-    <span className="plan-cell" data-path={path}>
+    <span
+      className="plan-cell"
+      data-path={path}
+      title={path.endsWith("/id") ? text(value) : undefined}
+    >
       <CommitInput
         id={`plan${path.replace(/[^a-zA-Z0-9]/g, "-")}`}
         value={text(value)}
@@ -200,7 +262,12 @@ function Cell({
         mono={mono}
         readOnly={ctx.readOnly}
         invalid={issues.some((issue) => issue.severity === "error")}
-        onCommit={onCommit}
+        keeps={field}
+        onCommit={(typed) =>
+          ctx.commit(field, typed, stepName(undo, typed), rows, (model, at) =>
+            edits(model, typed, at),
+          )
+        }
       />
       <FieldIssues issues={issues} />
     </span>
@@ -298,6 +365,56 @@ function GhostRows({
   );
 }
 
+/** A table that scrolls in its own box, its header and names staying; as wide a Name column
+ * as the longest name, up to a limit (issue 796). */
+function TableBox({
+  rows,
+  children,
+}: {
+  rows: readonly Row<{ id?: unknown }>[];
+  children: ReactNode;
+}) {
+  const longest = rows.reduce((most, { item }) => Math.max(most, text(item.id).length), 0);
+  const frame = useRef<HTMLDivElement>(null);
+  // The browser scrolls the page no further than the field that takes the focus, which can
+  // leave the header out of it, and does not move a field that is half under the names. Not on
+  // a press, which must end where it began.
+  useEffect(() => {
+    const box = frame.current;
+    if (box === null) return;
+    let pressed = false;
+    const onPress = () => {
+      pressed = true;
+    };
+    const onFocus = ({ target }: FocusEvent) => {
+      if (!pressed)
+        requestAnimationFrame(() => {
+          box.scrollIntoView?.({ block: "nearest" });
+          if (target instanceof HTMLElement)
+            target.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+        });
+      pressed = false;
+    };
+    box.addEventListener("pointerdown", onPress);
+    // A press in the field that has the focus gives no focus to end it.
+    const onKey = () => {
+      pressed = false;
+    };
+    box.addEventListener("focusin", onFocus);
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      box.removeEventListener("pointerdown", onPress);
+      box.removeEventListener("focusin", onFocus);
+    };
+  }, []);
+  return (
+    <div ref={frame} className="plan-box" style={{ "--name-letters": longest } as CSSProperties}>
+      {children}
+    </div>
+  );
+}
+
 function Decisions({ ctx }: { ctx: PlanContext }) {
   const decisions = variablesOf(ctx.model);
   return (
@@ -308,28 +425,30 @@ function Decisions({ ctx }: { ctx: PlanContext }) {
       </h3>
       <FieldIssues issues={at(ctx.issues, "/variables")} />
       {decisions.length === 0 ? <p className="muted">No decisions yet.</p> : null}
-      <table className="plan-table">
-        <thead>
-          <tr>
-            <th scope="col">Name</th>
-            <th scope="col">Kind</th>
-            <th scope="col">Lower bound</th>
-            <th scope="col">Upper bound</th>
-            <th scope="col">
-              <span className="visually-hidden">Remove</span>
-            </th>
-            <th scope="col">
-              <span className="visually-hidden">Review</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {decisions.map((row) => (
-            <DecisionRow key={`${row.index}:${String(row.item.id)}`} ctx={ctx} row={row} />
-          ))}
-          <GhostRows ctx={ctx} list="variables" noun="decision" columns={5} />
-        </tbody>
-      </table>
+      <TableBox rows={decisions}>
+        <table className="plan-table">
+          <thead>
+            <tr>
+              <th scope="col">Name</th>
+              <th scope="col">Kind</th>
+              <th scope="col">Lower bound</th>
+              <th scope="col">Upper bound</th>
+              <th scope="col">
+                <span className="visually-hidden">Remove</span>
+              </th>
+              <th scope="col">
+                <span className="visually-hidden">Review</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {decisions.map((row) => (
+              <DecisionRow key={ctx.keys.variables[row.index]} ctx={ctx} row={row} />
+            ))}
+            <GhostRows ctx={ctx} list="variables" noun="decision" columns={5} />
+          </tbody>
+        </table>
+      </TableBox>
       <AddButton
         label="Add decision"
         readOnly={ctx.readOnly}
@@ -355,9 +474,9 @@ function DecisionRow({ ctx, row }: { ctx: PlanContext; row: Row<Variable> }) {
             path={`${base}/id`}
             label={`Name of decision ${index + 1}`}
             value={item.id}
-            onCommit={(name) =>
-              ctx.edit(`rename ${id} to ${name}`, (model) => renameDecision(model, index, name))
-            }
+            rows={{ variables: index }}
+            undo={(name) => `rename ${id} to ${name}`}
+            edits={(model, name, at) => renameDecision(model, at.variables ?? -1, name)}
           />
           {repeatsText(item) ? <span className="small muted">{repeatsText(item)}</span> : null}
         </td>
@@ -367,10 +486,10 @@ function DecisionRow({ ctx, row }: { ctx: PlanContext; row: Row<Variable> }) {
             path={`${base}/type`}
             value={item.type}
             choices={KINDS}
-            readOnly={ctx.readOnly}
-            onChoose={(choice) =>
-              ctx.edit(`set the kind of ${id}`, (model) => textEdits(model, `${base}/type`, choice))
-            }
+            ctx={ctx}
+            rows={{ variables: index }}
+            undo={`set the kind of ${id}`}
+            edits={(model, kind, at) => textEdits(model, `/variables/${at.variables}/type`, kind)}
           />
           <FieldIssues issues={at(ctx.issues, `${base}/type`)} />
         </td>
@@ -381,10 +500,10 @@ function DecisionRow({ ctx, row }: { ctx: PlanContext; row: Row<Variable> }) {
               path={`${base}/${bound}`}
               label={`${bound === "lower" ? "Lower" : "Upper"} bound of ${id}`}
               value={item[bound]}
-              onCommit={(value) =>
-                ctx.edit(`set the ${bound} bound of ${id}`, (model) =>
-                  fieldEdits(model, `${base}/${bound}`, value, true),
-                )
+              rows={{ variables: index }}
+              undo={`set the ${bound} bound of ${id}`}
+              edits={(model, value, at) =>
+                fieldEdits(model, `/variables/${at.variables}/${bound}`, value, true)
               }
             />
           </td>
@@ -440,15 +559,14 @@ function Goal({ ctx }: { ctx: PlanContext }) {
           path="/objective/sense"
           value={objective.sense}
           choices={SENSES}
-          readOnly={ctx.readOnly}
-          onChoose={(choice) =>
-            ctx.edit("set the goal", (model) => textEdits(model, "/objective/sense", choice))
-          }
+          ctx={ctx}
+          undo="set the goal"
+          edits={(model, sense) => textEdits(model, "/objective/sense", sense)}
         />
-        {decisions.map(({ item }) => {
+        {decisions.map(({ index, item }) => {
           const name = text(item.id);
           return (
-            <div key={name} className="plan-coefficient">
+            <div key={ctx.keys.variables[index]} className="plan-coefficient">
               <span className="field-label mono" aria-hidden="true">
                 {name}
               </span>
@@ -457,9 +575,14 @@ function Goal({ ctx }: { ctx: PlanContext }) {
                 path={`/objective/linear${pointer([name])}`}
                 label={`Coefficient of ${name} in the goal`}
                 value={own(linear, name)}
-                onCommit={(value) =>
-                  ctx.edit(`set ${name} in the goal`, (model) =>
-                    coefficientEdits(model, "/objective", name, value),
+                rows={{ variables: index }}
+                undo={`set ${name} in the goal`}
+                edits={(model, value, at) =>
+                  coefficientEdits(
+                    model,
+                    "/objective",
+                    idAt(model, "variables", at.variables),
+                    value,
                   )
                 }
               />
@@ -477,7 +600,7 @@ function Limits({ ctx }: { ctx: PlanContext }) {
   const limits = constraintsOf(ctx.model);
   const decisions = variablesOf(ctx.model)
     .filter(({ item }) => setsOf(item, "over").length === 0)
-    .map(({ item }) => text(item.id));
+    .map(({ index, item }) => ({ index, name: text(item.id) }));
   const reads = ctx.readsAs ? 1 : 0;
   return (
     <section className="plan-section" aria-labelledby="limits-heading">
@@ -487,43 +610,45 @@ function Limits({ ctx }: { ctx: PlanContext }) {
       </h3>
       <FieldIssues issues={at(ctx.issues, "/constraints")} />
       {limits.length === 0 ? <p className="muted">No limits yet.</p> : null}
-      <table className="plan-table">
-        <thead>
-          <tr>
-            <th scope="col">Name</th>
-            {decisions.map((name) => (
-              <th scope="col" key={name} className="mono">
-                {name}
+      <TableBox rows={limits}>
+        <table className="plan-table">
+          <thead>
+            <tr>
+              <th scope="col">Name</th>
+              {decisions.map(({ index, name }) => (
+                <th scope="col" key={ctx.keys.variables[index]} className="mono">
+                  {name}
+                </th>
+              ))}
+              {ctx.readsAs ? <th scope="col">Reads as</th> : null}
+              <th scope="col">Must be</th>
+              <th scope="col">Limit</th>
+              <th scope="col">
+                <span className="visually-hidden">Remove</span>
               </th>
+              <th scope="col">
+                <span className="visually-hidden">Review</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {limits.map((row) => (
+              <LimitRow
+                key={ctx.keys.constraints[row.index]}
+                ctx={ctx}
+                row={row}
+                decisions={decisions}
+              />
             ))}
-            {ctx.readsAs ? <th scope="col">Reads as</th> : null}
-            <th scope="col">Must be</th>
-            <th scope="col">Limit</th>
-            <th scope="col">
-              <span className="visually-hidden">Remove</span>
-            </th>
-            <th scope="col">
-              <span className="visually-hidden">Review</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {limits.map((row) => (
-            <LimitRow
-              key={`${row.index}:${String(row.item.id)}`}
+            <GhostRows
               ctx={ctx}
-              row={row}
-              decisions={decisions}
+              list="constraints"
+              noun="limit"
+              columns={decisions.length + reads + 4}
             />
-          ))}
-          <GhostRows
-            ctx={ctx}
-            list="constraints"
-            noun="limit"
-            columns={decisions.length + reads + 4}
-          />
-        </tbody>
-      </table>
+          </tbody>
+        </table>
+      </TableBox>
       <AddButton
         label="Add limit"
         readOnly={ctx.readOnly}
@@ -545,11 +670,8 @@ function SolverLimits({ ctx }: { ctx: PlanContext }) {
         label={label}
         value={own(solver, key)}
         mono={false}
-        onCommit={(typed) =>
-          ctx.edit(`set the solver's ${key.replace("_", " ")}`, (model) =>
-            solverEdits(model, key, typed),
-          )
-        }
+        undo={`set the solver's ${key.replace("_", " ")}`}
+        edits={(model, typed) => solverEdits(model, key, typed)}
       />
       <p className="hint">{hint}</p>
     </div>
@@ -583,7 +705,7 @@ function LimitRow({
 }: {
   ctx: PlanContext;
   row: Row<LinearConstraint>;
-  decisions: string[];
+  decisions: { index: number; name: string }[];
 }) {
   const { index, item } = row;
   const id = text(item.id);
@@ -593,7 +715,7 @@ function LimitRow({
     `${base}/id`,
     `${base}/op`,
     `${base}/rhs`,
-    ...decisions.map((name) => `${base}/linear${pointer([name])}`),
+    ...decisions.map(({ name }) => `${base}/linear${pointer([name])}`),
   ];
   const mark = markOf(ctx.marks, "constraints", id);
   const kind = mark ? changeKind(mark) : null;
@@ -606,21 +728,26 @@ function LimitRow({
             path={`${base}/id`}
             label={`Name of limit ${index + 1}`}
             value={item.id}
-            onCommit={(name) =>
-              ctx.edit(`rename ${id} to ${name}`, (model) => textEdits(model, `${base}/id`, name))
-            }
+            rows={{ constraints: index }}
+            undo={(name) => `rename ${id} to ${name}`}
+            edits={(model, name, at) => textEdits(model, `/constraints/${at.constraints}/id`, name)}
           />
         </td>
-        {decisions.map((name) => (
-          <td key={name}>
+        {decisions.map(({ index: decision, name }) => (
+          <td key={ctx.keys.variables[decision]}>
             <Cell
               ctx={ctx}
               path={`${base}/linear${pointer([name])}`}
               label={`Coefficient of ${name} in ${id}`}
               value={own(linear, name)}
-              onCommit={(value) =>
-                ctx.edit(`set ${name} in ${id}`, (model) =>
-                  coefficientEdits(model, base, name, value),
+              rows={{ constraints: index, variables: decision }}
+              undo={`set ${name} in ${id}`}
+              edits={(model, value, at) =>
+                coefficientEdits(
+                  model,
+                  `/constraints/${at.constraints}`,
+                  idAt(model, "variables", at.variables),
+                  value,
                 )
               }
             />
@@ -633,10 +760,10 @@ function LimitRow({
             path={`${base}/op`}
             value={item.op}
             choices={OPS}
-            readOnly={ctx.readOnly}
-            onChoose={(choice) =>
-              ctx.edit(`set how ${id} must hold`, (model) => textEdits(model, `${base}/op`, choice))
-            }
+            ctx={ctx}
+            rows={{ constraints: index }}
+            undo={`set how ${id} must hold`}
+            edits={(model, op, at) => textEdits(model, `/constraints/${at.constraints}/op`, op)}
           />
           <FieldIssues issues={at(ctx.issues, `${base}/op`)} />
         </td>
@@ -652,10 +779,10 @@ function LimitRow({
               path={`${base}/rhs`}
               label={`Limit of ${id}`}
               value={item.rhs}
-              onCommit={(value) =>
-                ctx.edit(`set the limit of ${id}`, (model) =>
-                  fieldEdits(model, `${base}/rhs`, value, false),
-                )
+              rows={{ constraints: index }}
+              undo={`set the limit of ${id}`}
+              edits={(model, value, at) =>
+                fieldEdits(model, `/constraints/${at.constraints}/rhs`, value, false)
               }
             />
           )}
@@ -719,6 +846,117 @@ function CardWarning({ messages }: { messages: string[] }) {
   );
 }
 
+/** A length of the Diagram view, which grows with the text size. */
+const rem = (length: number) => `${length / 16}rem`;
+
+/** Scrolls `words` as `key` asks; `false` when it is no scrolling key or they are whole. */
+function scrollWords(words: HTMLElement | null, key: string): boolean {
+  if (words === null || words.scrollHeight <= words.clientHeight) return false;
+  const line = Number.parseFloat(getComputedStyle(words).lineHeight) || 20;
+  const page = words.clientHeight - line;
+  const steps: Record<string, number> = {
+    ArrowUp: -line,
+    ArrowDown: line,
+    PageUp: -page,
+    PageDown: page,
+    Home: -words.scrollHeight,
+    End: words.scrollHeight,
+  };
+  const step = own<number>(steps, key);
+  if (step === undefined) return false;
+  words.scrollTop += step;
+  // In a low window the words may lie partly under the diagram's edge, which no key would move.
+  words.scrollIntoView({ block: "nearest", inline: "nearest" });
+  return true;
+}
+
+/**
+ * A card of the Diagram view: its name and one line of words. What the card cuts is shown whole
+ * beside it, over the lines, on hover and on focus, until Escape (issue 796); words longer than
+ * the room there scroll, by the wheel or, while the card has the focus, by the scrolling keys.
+ */
+function PlanCard({
+  card,
+  gap,
+  height,
+  icon,
+  name,
+  words,
+  warnings = [],
+  onOpen,
+}: {
+  card: Card;
+  gap: number;
+  /** The diagram's, so that a low card's words go up from it. */
+  height: number;
+  icon: ReactNode;
+  /** `null` for the goal, which has no id. */
+  name: string | null;
+  words: string;
+  warnings?: string[];
+  onOpen: () => void;
+}) {
+  const [whole, setWhole] = useState(false);
+  const beside = useRef<HTMLSpanElement>(null);
+  const shownWords = useRef<HTMLSpanElement>(null);
+  // Brought into view for the keyboard; a pointer's press must end where it began.
+  useEffect(() => {
+    const part = beside.current;
+    if (whole && part?.parentElement?.matches(":focus-visible"))
+      part.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [whole]);
+  const show = (button: HTMLElement) => {
+    const cut = [...button.querySelectorAll(".plan-cut")];
+    setWhole(cut.some((part) => part.scrollWidth > part.clientWidth));
+  };
+  const hide = () => setWhole(false);
+  const side = card.x === 0 ? "left" : "right";
+  const edge = card.y > height / 2 ? "bottom" : "top";
+  return (
+    <button
+      type="button"
+      className="plan-card"
+      style={{
+        left: rem(card.x),
+        top: rem(card.y),
+        width: rem(CARD_WIDTH),
+        height: rem(CARD_HEIGHT),
+      }}
+      title={warnings.length > 0 ? warnings.join("\n") : undefined}
+      onClick={onOpen}
+      onPointerEnter={(event) => show(event.currentTarget)}
+      onPointerLeave={hide}
+      onFocus={(event) => show(event.currentTarget)}
+      onBlur={hide}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") hide();
+        else if (scrollWords(shownWords.current, event.key)) event.preventDefault();
+      }}
+    >
+      <CardWarning messages={warnings} />
+      <span className="plan-card-title">
+        {icon}
+        <span className={`plan-cut${name === null ? "" : " mono"}`}>{name ?? "Goal"}</span>
+      </span>{" "}
+      <span className="plan-cut small muted">{words}</span>
+      {whole ? (
+        <span
+          ref={beside}
+          className="plan-card-whole small"
+          aria-hidden="true"
+          style={{ [side]: "100%", [edge]: 0, width: rem(gap - 16) }}
+        >
+          <strong className={name === null ? undefined : "mono"}>{name ?? "Goal"}</strong>
+          {/* Not a stop of its own, as Chromium makes a box that scrolls: the card's keys scroll it. */}
+          <span ref={shownWords} className="plan-card-words" tabIndex={-1}>
+            {words}
+          </span>
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
 /** The Diagram view: decision cards linked to the goal and limit cards that use them. */
 function Diagram({
   model,
@@ -729,36 +967,53 @@ function Diagram({
   issues: Issue[];
   onOpen: (path: string) => void;
 }) {
-  const layout = diagramLayout(model);
+  const layout = useMemo(() => diagramLayout(model), [model]);
   const variables = variablesOf(model);
   const limits = new Map(constraintsOf(model).map((row) => [row.index, row.item]));
+  const labels = useMemo(() => placeLabels(layout), [layout]);
   const centre = new Map<string, { x: number; y: number }>();
   for (const card of layout.decisions)
     centre.set(`decision:${card.id}`, { x: card.x + CARD_WIDTH, y: card.y + CARD_HEIGHT / 2 });
   for (const card of layout.targets)
     centre.set(card.key, { x: card.x, y: card.y + CARD_HEIGHT / 2 });
   return (
-    <div className="plan-diagram" style={{ width: layout.width, height: layout.height }}>
-      <svg className="plan-lines" width={layout.width} height={layout.height} aria-hidden="true">
+    <div className="plan-diagram" style={{ width: rem(layout.width), height: rem(layout.height) }}>
+      <svg
+        className="plan-lines"
+        viewBox={`0 0 ${layout.width} ${layout.height}`}
+        aria-hidden="true"
+      >
         {layout.lines.map((line) => {
           const from = centre.get(`decision:${line.from}`);
           const to = centre.get(line.to);
           if (!from || !to) return null;
-          const lx = from.x + (to.x - from.x) * 0.72;
-          const ly = from.y + (to.y - from.y) * 0.72;
+          return (
+            <line
+              key={`${line.from}>${line.to}`}
+              x1={from.x}
+              y1={from.y}
+              x2={to.x}
+              y2={to.y}
+              className="plan-line"
+            />
+          );
+        })}
+        {/* Over every line, so that none crosses a number. */}
+        {layout.lines.map((line, at) => {
+          const label = labels[at];
+          if (!label) return null;
           return (
             <g key={`${line.from}>${line.to}`}>
-              <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} className="plan-line" />
               <rect
-                x={lx - 16}
-                y={ly - 10}
-                width={32}
-                height={20}
-                rx={10}
+                x={label.x - label.width / 2}
+                y={label.y - LABEL_HEIGHT / 2}
+                width={label.width}
+                height={LABEL_HEIGHT}
+                rx={LABEL_HEIGHT / 2}
                 className="plan-line-label"
               />
-              <text x={lx} y={ly + 4} textAnchor="middle" className="plan-line-text">
-                {line.label}
+              <text x={label.x} y={label.y + 4} textAnchor="middle" className="plan-line-text">
+                {label.text}
               </text>
             </g>
           );
@@ -771,23 +1026,16 @@ function Diagram({
           variable?.upper !== undefined ? `≤ ${text(variable.upper)}` : null,
         ].filter(Boolean);
         return (
-          <button
-            type="button"
+          <PlanCard
             key={card.key}
-            className="plan-card"
-            style={{ left: card.x, top: card.y, width: CARD_WIDTH, height: CARD_HEIGHT }}
-            onClick={() => onOpen(`/variables/${card.index}/id`)}
-          >
-            <span className="plan-card-title">
-              <SlidersHorizontalIcon aria-hidden="true" size={16} />
-              <span className="mono">{card.id}</span>
-            </span>{" "}
-            <span className="small muted">
-              decision, {text(variable?.type)}
-              {bounds.length > 0 ? ` ${bounds.join(", ")}` : ""}
-              {repeatsText(variable) ? `, ${repeatsText(variable)}` : ""}
-            </span>
-          </button>
+            card={card}
+            gap={layout.gap}
+            height={layout.height}
+            icon={<SlidersHorizontalIcon aria-hidden="true" size={16} />}
+            name={card.id}
+            words={`decision, ${text(variable?.type)}${bounds.length > 0 ? ` ${bounds.join(", ")}` : ""}${repeatsText(variable) ? `, ${repeatsText(variable)}` : ""}`}
+            onOpen={() => onOpen(`/variables/${card.index}/id`)}
+          />
         );
       })}
       {layout.targets.map((card) => {
@@ -798,27 +1046,23 @@ function Diagram({
           goal ? undefined : `/constraints/${card.index}/linear`,
         );
         return (
-          <button
-            type="button"
+          <PlanCard
             key={card.key}
-            className="plan-card"
-            style={{ left: card.x, top: card.y, width: CARD_WIDTH, height: CARD_HEIGHT }}
-            title={warnings.length > 0 ? warnings.join("\n") : undefined}
-            onClick={() => onOpen(goal ? "/objective/sense" : `/constraints/${card.index}/id`)}
-          >
-            <CardWarning messages={warnings} />
-            <span className="plan-card-title">
-              {goal ? (
+            card={card}
+            gap={layout.gap}
+            height={layout.height}
+            icon={
+              goal ? (
                 <TargetIcon aria-hidden="true" size={16} />
               ) : (
                 <GaugeIcon aria-hidden="true" size={16} />
-              )}
-              {goal ? "Goal" : <span className="mono">{text(limit?.id)}</span>}
-            </span>{" "}
-            <span className="small muted">
-              {goal ? goalSentence(model) : limit ? limitText(limit, model) : ""}
-            </span>
-          </button>
+              )
+            }
+            name={goal ? null : text(limit?.id)}
+            words={goal ? goalSentence(model) : limit ? limitText(limit, model) : ""}
+            warnings={warnings}
+            onOpen={() => onOpen(goal ? "/objective/sense" : `/constraints/${card.index}/id`)}
+          />
         );
       })}
     </div>
@@ -916,11 +1160,18 @@ export function PlanScreen({
           const now = Array.isArray(result.data.model[key])
             ? (result.data.model[key] as unknown[]).length
             : 0;
-          if (now === was + 1) setFocusPath(`/${key}/${now - 1}/id`);
+          // Not while another field is typed in: the focus is the user's there.
+          const typing = document.activeElement?.matches("input, select, textarea");
+          if (now === was + 1 && !typing) setFocusPath(`/${key}/${now - 1}/id`);
         }
       });
     },
     [free, session],
+  );
+
+  const commit = useCallback<PlanContext["commit"]>(
+    (...change) => session.commit(planCommit(state.rowKeys, ...change)),
+    [session, state.rowKeys],
   );
 
   const review: ReviewActions = useMemo(
@@ -1027,6 +1278,8 @@ export function PlanScreen({
     readOnly,
     marks,
     edit,
+    commit,
+    keys: state.rowKeys,
     learn: learnTarget,
   };
   const present =
@@ -1045,11 +1298,13 @@ export function PlanScreen({
         <SolverLimits ctx={ctx} />
       </div>
     ) : (
-      <Diagram model={model} issues={state.issues} onOpen={open} />
+      <div className="plan-diagram-box">
+        <Diagram model={model} issues={state.issues} onOpen={open} />
+      </div>
     );
 
   return (
-    <BusyContext.Provider value={busy}>
+    <Saving state={state} session={session}>
       <RevisionContext.Provider value={state.revision}>
         <ReviewContext.Provider value={review}>
           <div className={`plan-screen${learning ? " plan-learning" : ""}`} aria-busy={busy}>
@@ -1071,6 +1326,7 @@ export function PlanScreen({
                   ) : null}
                 </Presence>
                 <ReviewNotice notice={state.reviewNotice} session={session} />
+                <UnsavedNotices state={state} session={session} />
                 <ServiceProblem result={state.refusal} />
                 <Presence>
                   {notice !== null ? (
@@ -1168,6 +1424,6 @@ export function PlanScreen({
           </div>
         </ReviewContext.Provider>
       </RevisionContext.Provider>
-    </BusyContext.Provider>
+    </Saving>
   );
 }

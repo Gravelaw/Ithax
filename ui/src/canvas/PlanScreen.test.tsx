@@ -261,15 +261,13 @@ describe("the Table view of a plan", () => {
     await waitFor(() => expect(box("Name of limit 1")).toHaveFocus());
   });
 
-  it("refuses a commit while a write awaits its answer, and says so", async () => {
+  it("refuses a button while a write awaits its answer, and says so", async () => {
     const { fake, toolbar, user } = renderPlan(mix());
     await settled(toolbar);
     const release = fake.holdWrites();
     await user.click(screen.getByRole("button", { name: "Add limit" }));
-    await user.clear(box("Limit of wood"));
-    await user.type(box("Limit of wood"), "500{Enter}");
+    await user.click(screen.getByRole("button", { name: "Remove limit wood" }));
     expect(screen.getByText(WAIT)).toBeVisible();
-    expect(box("Limit of wood")).toHaveValue("400");
     release();
     await settled(toolbar);
     expect(fake.requested("POST", EDITS)).toHaveLength(1);

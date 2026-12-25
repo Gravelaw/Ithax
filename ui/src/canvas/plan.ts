@@ -19,6 +19,7 @@ import type { Edit, LinearConstraint, Model, Variable } from "../api/types";
 import { expressionText } from "./expression";
 import { pointer, readNumber, shown } from "./model";
 import { hasOwn, own } from "./own";
+import { CARD_HEIGHT, CARD_WIDTH, gapFor } from "./planLabels";
 import { sameValue } from "./review";
 
 type Plain = Record<string, unknown>;
@@ -446,9 +447,6 @@ export function removeLimit(model: Model, index: number): Edit[] | null {
     : null;
 }
 
-export const CARD_WIDTH = 220;
-export const CARD_HEIGHT = 64;
-const GAP_X = 160;
 const STEP_Y = 88;
 
 export interface Card {
@@ -484,6 +482,8 @@ export function diagramLayout(model: Model): {
   decisions: DecisionCard[];
   targets: TargetCard[];
   lines: Line[];
+  /** The space between the two columns, wide enough for the coefficients. */
+  gap: number;
   width: number;
   height: number;
 } {
@@ -494,17 +494,6 @@ export function diagramLayout(model: Model): {
     x: 0,
     y: at * STEP_Y,
   }));
-  const right = CARD_WIDTH + GAP_X;
-  const targets: TargetCard[] = [
-    { key: "goal", kind: "goal", index: -1, x: right, y: 0 },
-    ...constraintsOf(model).map(({ index }, at) => ({
-      key: `limit:${index}`,
-      kind: "limit" as const,
-      index,
-      x: right,
-      y: (at + 1) * STEP_Y,
-    })),
-  ];
   // One line per decision and card, labelled with every part the decision adds there, in
   // model order, joined with "+": a coefficient, an expanded name's coefficient with its
   // members (`1 [north,park]`), a term's table or number (review of PR #53).
@@ -517,6 +506,18 @@ export function diagramLayout(model: Model): {
     if (line) line.label = `${line.label} + ${use.label}`;
     else parts.set(key, { from: use.decision, to: use.card, label: use.label });
   }
+  const gap = gapFor([...parts.values()], constraintsOf(model).length + 1);
+  const right = CARD_WIDTH + gap;
+  const targets: TargetCard[] = [
+    { key: "goal", kind: "goal", index: -1, x: right, y: 0 },
+    ...constraintsOf(model).map(({ index }, at) => ({
+      key: `limit:${index}`,
+      kind: "limit" as const,
+      index,
+      x: right,
+      y: (at + 1) * STEP_Y,
+    })),
+  ];
   const order = new Map(targets.map((card, at) => [card.key, at]));
   const lines = [...parts.values()].sort((a, b) => (order.get(a.to) ?? 0) - (order.get(b.to) ?? 0));
   const rowsDrawn = Math.max(decisions.length, targets.length);
@@ -524,6 +525,7 @@ export function diagramLayout(model: Model): {
     decisions,
     targets,
     lines,
+    gap,
     width: right + CARD_WIDTH,
     height: Math.max(rowsDrawn - 1, 0) * STEP_Y + CARD_HEIGHT,
   };

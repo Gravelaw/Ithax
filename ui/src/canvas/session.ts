@@ -11,7 +11,9 @@
  *   On a local service the wait is a few milliseconds (review of PR #45: actions computed
  *   against a model that queued writes would still change gave seven findings in three
  *   rounds; the queue was removed). A write that gets no usable answer is retried every 2
- *   seconds, and the canvas is read-only meanwhile.
+ *   seconds, and the canvas is read-only meanwhile. Only a text or a choice given in a plan's
+ *   Table view or the Parameters panel waits its turn (`commit`, `waiting.ts`; issue 795): it
+ *   is built from the model at its turn, and told by field and value when it is not saved.
  * - **Undo and redo** keep the whole model before and after each write; undo writes the
  *   earlier model with `PUT .../model?base_revision=N`, redo the later one. The number of
  *   steps kept is set by the caller (Settings, `undo_steps`). A move of the same blocks
@@ -58,6 +60,16 @@ import {
   takenInText,
   touchedBy,
 } from "./review";
+import { movedKeys, NO_ROWS, type Places, type RowKeys, rowPlaces, undone } from "./rows";
+import {
+  type Commit,
+  OUTSIDE_WHY,
+  refusedWhy,
+  stillUnsaved,
+  UNREAD_WHY,
+  type Unsaved,
+  unsaved,
+} from "./waiting";
 
 export const RETRY_MS = 2000;
 export const VALIDATE_MS = 500;
@@ -69,6 +81,8 @@ export interface Step {
   label: string;
   before: Model;
   after: Model;
+  /** Where its edits took each row, read backwards by its undo; `null` for a whole model. */
+  places: Places | null;
   /** For a move: the blocks it moved, so a following move of them can join it. */
   moved?: string;
   /** The baseline at each end of the step (the model where nothing was marked), so that its
@@ -104,6 +118,8 @@ export interface SessionState {
   /** Why the model could not be loaded, as the service said it. */
   loadProblem: ApiResult<unknown> | null;
   model: Model | null;
+  /** The key of each of its rows, which stays the row's own (`rows.ts`; issue 795). */
+  rowKeys: RowKeys;
   revision: number;
   /** The issues of the last validation of the current revision. */
   issues: Issue[];
@@ -119,6 +135,8 @@ export interface SessionState {
   failing: boolean;
   /** The service refused the last write (400 E180, 409 E181, ...); cleared by the next. */
   refusal: ApiResult<unknown> | null;
+  /** The values typed that were not saved, one a field, until dismissed or saved (`commit`). */
+  unsaved: readonly Unsaved[];
   undoLabel: string | null;
   redoLabel: string | null;
   /** How many times another client's change reloaded the model. */
@@ -164,6 +182,7 @@ export const INITIAL_STATE: SessionState = {
   types: null,
   loadProblem: null,
   model: null,
+  rowKeys: NO_ROWS,
   revision: 0,
   issues: [],
   checking: true,
@@ -172,6 +191,7 @@ export const INITIAL_STATE: SessionState = {
   starting: false,
   failing: false,
   refusal: null,
+  unsaved: [],
   undoLabel: null,
   redoLabel: null,
   reloads: 0,
@@ -220,6 +240,8 @@ export class CanvasSession {
   private redoStack: Step[] = [];
   /** The write or reload in flight, if any. */
   private current: Promise<unknown> = Promise.resolve();
+  /** The fields' changes to send after it, in the order they were made. */
+  private waiting: Commit[] = [];
   private validation = 0;
   private validateTimer: unknown = null;
   private socket: EventSocket | null = null;
@@ -273,7 +295,8 @@ export class CanvasSession {
         this.set({ status: "unavailable", loadProblem: loaded, checking: false });
         return;
       }
-      this.set({ status: "ready", model: loaded.data.model, revision: loaded.data.revision });
+      const { model, revision } = loaded.data;
+      this.set({ status: "ready", ...this.shows(model, null), revision });
       this.socket = this.client.projectEvents(this.pid, {
         onEvent: (event) => this.onEvent(event),
         onClose: (code, reason) => {
@@ -310,6 +333,86 @@ export class CanvasSession {
     if (!this.canWrite()) return Promise.resolve(null);
     this.lastMove = null;
     return this.send("do", plan);
+  }
+
+  /**
+   * Saves what was typed or chosen in a field: now, or after the write, reload or run's start
+   * under way; what it changes having gone, it is told. `false` when there is nothing to save.
+   */
+  commit(change: Commit): boolean {
+    const why = this.gone(change);
+    if (why !== null) {
+      this.lose([change], why);
+      return true;
+    }
+    if (this.canWrite()) return this.sendCommit(change);
+    this.waiting.push(change);
+    return true;
+  }
+
+  private sendCommit(change: Commit): boolean {
+    const before = this.state.model;
+    const write = before === null ? null : change.plan(before, this.state.rowKeys);
+    if (before === null || write === null) return false;
+    this.lastMove = null;
+    this.post("do", before, write, undefined, change).catch((error: unknown) => {
+      this.lose([change], UNREAD_WHY);
+      console.error(error); // No caller waits for a field's change, so its error is told here.
+    });
+    return true;
+  }
+
+  /** Sends the next change that waits, if any. */
+  private next(): void {
+    for (let change = this.waiting.shift(); change; change = this.waiting.shift()) {
+      if (this.sendCommit(change)) return;
+    }
+  }
+
+  /** Tells the fields and values of `changes`, which were not saved. */
+  lose(changes: readonly Pick<Commit, "field" | "typed">[], why: string): void {
+    if (changes.length === 0) return;
+    // The last value given in a field is the one told.
+    const told = new Map(this.state.unsaved.map((item) => [item.field.place, item]));
+    for (const { field, typed } of changes) told.set(field.place, unsaved(field, typed, why));
+    this.set({ unsaved: [...told.values()] });
+  }
+
+  /** Dismisses the notice of a value that was not saved, on every screen. */
+  dismissUnsaved(place: string): void {
+    this.set({ unsaved: this.state.unsaved.filter((item) => item.field.place !== place) });
+  }
+
+  private gone(change: Commit): string | null {
+    return this.state.model === null ? null : change.gone(this.state.model, this.state.rowKeys);
+  }
+
+  /** After a write of the canvas's own: tells the waiting changes whose row has gone. */
+  private loseGone(): void {
+    const waiting = this.waiting.map((change) => ({ change, why: this.gone(change) }));
+    this.waiting = waiting.flatMap(({ change, why }) => (why === null ? change : []));
+    for (const { change, why } of waiting) if (why !== null) this.lose([change], why);
+  }
+
+  /** Where a write takes each row; `null` when only the rows' ids can say. */
+  private placesOf(
+    history: History,
+    replayed: Step | undefined,
+    write: Write,
+    before: Model,
+    after: Model,
+  ): Places | null {
+    if (replayed === undefined)
+      return write.kind === "edits" ? rowPlaces(before, after, write.edits) : null;
+    return history === "undo" && replayed.places !== null
+      ? undone(replayed.places, before)
+      : replayed.places;
+  }
+
+  /** The state that shows `model`, its rows at `places` or, `null`, where their ids say. */
+  private shows(model: Model, places: Places | null): Pick<SessionState, "model" | "rowKeys"> {
+    const to = places ?? rowPlaces(this.state.model, model, null);
+    return { model, rowKeys: movedKeys(this.state.rowKeys, to, model) };
   }
 
   /**
@@ -385,9 +488,19 @@ export class CanvasSession {
     const before = this.state.model;
     const write = before === null ? null : plan(before);
     if (before === null || write === null) return Promise.resolve(null);
+    return this.post(history, before, write, moved);
+  }
+
+  private post(
+    history: History,
+    before: Model,
+    write: Write,
+    moved?: string,
+    commit?: Commit,
+  ): Promise<ApiResult<ModelWriteBody> | null> {
     this.invalidateValidation();
     this.set({ saving: true, busy: true });
-    const job = this.answer(history, before, write, moved).catch((error: unknown) => {
+    const job = this.answer(history, before, write, moved, commit).catch((error: unknown) => {
       // The write may have been taken before the error: what the service holds is read again.
       this.announced = Math.max(this.announced, this.state.revision + 1);
       this.release();
@@ -412,6 +525,7 @@ export class CanvasSession {
     before: Model,
     write: Write,
     moved?: string,
+    commit?: Commit,
   ): Promise<ApiResult<ModelWriteBody> | null> {
     const base = this.state.revision;
     const request = () =>
@@ -456,7 +570,8 @@ export class CanvasSession {
               this.replayed(history === "undo", replayed, before, result.data.model),
               result.data.model,
             );
-      this.record(history, write, before, result.data.model, moved, {
+      const places = this.placesOf(history, replayed, write, before, result.data.model);
+      this.record(history, write, before, result.data.model, places, moved, {
         before: this.state.baseline ?? before,
         after: kept ?? result.data.model,
       });
@@ -472,19 +587,25 @@ export class CanvasSession {
         ...done,
         refusal: null,
         renamed,
-        model: result.data.model,
+        ...this.shows(result.data.model, places),
         revision: result.data.revision,
         baseline: kept,
         ...this.refusalGone(),
         ...(taken.length === 0 ? {} : this.reviewNotice(takenInText(renames, added))),
         writers: this.keptWriters(result.data.revision),
+        unsaved: commit
+          ? stillUnsaved(commit, this.state.unsaved, this.state.rowKeys)
+          : this.state.unsaved,
       });
+      this.loseGone();
     } else if (result.kind === "refused" && result.error.code === "E181") {
       this.set({ failing: false, refusal: result });
+      if (commit) this.lose([commit], OUTSIDE_WHY);
       await this.reload(true);
       this.set(done);
     } else {
       this.set({ ...done, refusal: result });
+      if (commit) this.lose([commit], refusedWhy(result));
     }
     this.afterBusy();
     this.scheduleValidate();
@@ -524,6 +645,7 @@ export class CanvasSession {
     write: Write,
     before: Model,
     after: Model,
+    places: Places | null,
     moved: string | undefined,
     baselines: Step["baselines"],
   ): void {
@@ -534,7 +656,7 @@ export class CanvasSession {
       top.baselines.after = baselines.after;
       this.redoStack = [];
     } else if (history === "do" || history === "merge") {
-      const step: Step = { label: write.label, before, after, baselines };
+      const step: Step = { label: write.label, before, after, places, baselines };
       if (moved !== undefined) step.moved = moved;
       this.undoStack.push(step);
       this.redoStack = [];
@@ -575,7 +697,11 @@ export class CanvasSession {
   }
 
   private afterBusy(): void {
-    if (this.stopped || this.state.status !== "ready") return;
+    if (this.stopped) {
+      this.next(); // What was typed before the project was left is still sent, once each.
+      return;
+    }
+    if (this.state.status !== "ready") return;
     if (this.announced > this.state.revision) {
       this.set({ busy: true });
       this.current = this.reload().then(
@@ -590,6 +716,8 @@ export class CanvasSession {
           console.error(error); // No caller waits for a reload, so its error is told here.
         },
       );
+    } else {
+      this.next();
     }
   }
 
@@ -645,7 +773,7 @@ export class CanvasSession {
       this.set({
         failing: false,
         renamed: {},
-        model: loaded.data.model,
+        ...this.shows(loaded.data.model, null),
         revision: loaded.data.revision,
         baseline,
         outside,
@@ -654,9 +782,12 @@ export class CanvasSession {
           ? {}
           : this.refusalGone()),
       });
+      // They were made on the model shown before, so they are not made on another client's.
+      if (moved) this.lose(this.waiting.splice(0), OUTSIDE_WHY);
     } else {
       this.announced = this.state.revision;
       this.set({ failing: false, refusal: loaded });
+      this.lose(this.waiting.splice(0), refusedWhy(loaded));
     }
     this.scheduleValidate();
   }
