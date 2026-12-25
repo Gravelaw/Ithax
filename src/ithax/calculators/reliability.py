@@ -41,13 +41,13 @@ def _all(parts: Sequence[_Works]) -> _Works:
     works = math.prod(part.yes for part in parts)
     if any(part.no == 1 for part in parts):
         return _Works(works, 1.0)
-    return _Works(works, -math.expm1(math.fsum(math.log1p(-part.no) for part in parts)))
+    return _Works(works, 0.0 - math.expm1(math.fsum(math.log1p(-part.no) for part in parts)))
 
 
 def _at_least(needed: int, parts: Sequence[_Works]) -> _Works:
     """At least ``needed`` of ``parts`` work (NIST 8.1.8.4, for units that need not be alike):
     the chance of each number of working units, one unit added at a time. Every term is
-    positive, so no digits are lost."""
+    positive, so no digits are lost; the terms of a sum are rounded, so it can pass 1."""
     chances = [1.0]
     for part in parts:
         chances = [
@@ -55,7 +55,8 @@ def _at_least(needed: int, parts: Sequence[_Works]) -> _Works:
             + (chances[count - 1] * part.yes if count else 0.0)
             for count in range(len(chances) + 1)
         ]
-    return _Works(math.fsum(chances[needed:]), math.fsum(chances[:needed]))
+    works, fails = math.fsum(chances[needed:]), math.fsum(chances[:needed])
+    return _Works(min(works, 1.0), min(fails, 1.0))
 
 
 def _combined(group: Mapping[str, Any], known: Mapping[str, _Works]) -> _Works:

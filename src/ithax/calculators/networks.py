@@ -118,7 +118,11 @@ def _in_order(
                 order.append(by_name[holder])
                 ready.append(holder)
     if len(order) < len(groups):
-        inside = quoted(next(name for name, left in waits.items() if left > 0))
+        name, seen = next(name for name, left in waits.items() if left > 0), set[str]()
+        while name not in seen:  # bound: each group once; one that waits holds one that waits
+            seen.add(name)
+            name = next(held for held in by_name[name]["of"] if waits.get(held, 0) > 0)
+        inside = quoted(name)
         message = f"The group {inside} is made of itself, through the groups it names."
         problems.add(("inputs", "groups"), message, "Take it out of one of them.")
         return None
