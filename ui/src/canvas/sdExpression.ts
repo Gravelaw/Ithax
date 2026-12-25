@@ -68,6 +68,7 @@ class Reader {
   index = 0;
   depth = 0;
   readonly names: { id: string; position: number }[] = [];
+  readonly params: { id: string; position: number }[] = [];
 
   constructor(private readonly tokens: Token[]) {}
 
@@ -143,6 +144,7 @@ class Reader {
     }
     if (token.kind === "param") {
       this.index += 1;
+      this.params.push({ id: token.text.slice(1), position: token.position });
       return;
     }
     if (token.kind === "name") {
@@ -195,8 +197,8 @@ class Reader {
   }
 }
 
-/** Where each component name in `text` starts, or `null` when `text` does not parse. */
-function namesIn(text: string): { id: string; position: number }[] | null {
+/** `text` as the reader reads it, or `null` when it does not parse. */
+function readerOf(text: string): Reader | null {
   const found = tokens(text);
   if (found === null) return null;
   const reader = new Reader(found);
@@ -206,7 +208,32 @@ function namesIn(text: string): { id: string; position: number }[] | null {
     if (error instanceof Fail) return null;
     throw error;
   }
-  return reader.names;
+  return reader;
+}
+
+/** A name in an expression: a component's, or a parameter's with its `$`. */
+export interface Use {
+  id: string;
+  parameter: boolean;
+  /** Where it stands in the text, its `$` included. */
+  start: number;
+  end: number;
+}
+
+/**
+ * Each component and parameter that `text` names, in the order written; none for a text that
+ * does not parse, which the service reports (E404).
+ */
+export function usesIn(text: string): Use[] {
+  const reader = readerOf(text);
+  if (reader === null) return [];
+  const names = reader.names.map(({ id, position }) => {
+    return { id, parameter: false, start: position, end: position + id.length };
+  });
+  const params = reader.params.map(({ id, position }) => {
+    return { id, parameter: true, start: position, end: position + id.length + 1 };
+  });
+  return [...names, ...params].sort((a, b) => a.start - b.start);
 }
 
 /**
@@ -214,7 +241,7 @@ function namesIn(text: string): { id: string; position: number }[] | null {
  * the rest stays as written; a text that does not parse is returned unchanged.
  */
 export function renamedExpression(text: string, from: string, to: string): string {
-  const names = namesIn(text);
+  const names = readerOf(text)?.names ?? null;
   if (names === null) return text;
   const starts = names
     .filter((name) => name.id === from)
