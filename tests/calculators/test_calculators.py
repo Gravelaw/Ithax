@@ -37,6 +37,18 @@ def test_the_example_has_an_answer_whose_rows_fit_their_columns(calculator: Calc
         assert table.rows and all(len(row) == len(table.columns) for row in table.rows)
 
 
+@EACH
+def test_an_answer_of_statistics_quality_or_money_says_what_it_does_not_show(
+    calculator: Calculator,
+) -> None:
+    """Spec 5 "Statistics, quality and money"; the calculators of M24 have nothing to say yet."""
+    done = calculator.calculate(copy.deepcopy(dict(calculator.example)))
+    assert done.answer is not None
+    told = done.answer.not_shown
+    assert bool(told) == (calculator.domain in {"statistics", "quality", "money"})
+    assert all(one.endswith(".") and len(one) < 400 for one in told)
+
+
 def replaced(value: Any, at: tuple[str | int, ...], new: object) -> Any:
     if not at:
         return new

@@ -171,7 +171,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Fixes and bugs (2 open, 0 closed)
         - [ ] #810 Warn when a shared pool can lock a process model for ever
         - [ ] #824 A template's hidden search silently replaces the options the user adds
-    - **Beta checkpoint v0.2.0-beta.1** (open; 16 open, 1 closed issues)
+    - **Beta checkpoint v0.2.0-beta.1** (open; 15 open, 2 closed issues)
       - Chores (6 open, 0 closed)
         - [ ] #102 Before v0.1.0: owner checks
         - [ ] #103 Release v0.1.0
@@ -181,11 +181,11 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #831 A release that can be checked: attestation, SBOM, pinned actions and a current Python
       - Decisions and change requests (0 open, 1 closed)
         - [x] #848 Owner decision: does Ithax run natively on Windows, or only through WSL 2?
-      - Features (4 open, 0 closed)
+      - Features (3 open, 1 closed)
         - [ ] #556 Beta checkpoint: v0.2.0-beta.1 (stabilisation ticket and tag)
         - [ ] #828 The beta is tried by outside people, five first and five more after the fixes
         - [ ] #829 Save a problem report, and show the version
-        - [ ] #833 Native Windows, first part: a CI job, a safe save and a wheel that carries the interface
+        - [x] #833 Native Windows, first part: a CI job, a safe save and a wheel that carries the interface
       - Fixes and bugs (3 open, 0 closed)
         - [ ] #812 A full disk leaves a run "running" for ever, and a failed start leaves a ghost run
         - [ ] #815 After an upgrade the app can silently keep using the old service
