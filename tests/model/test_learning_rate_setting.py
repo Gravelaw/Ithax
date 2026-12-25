@@ -61,7 +61,7 @@ def pooled(rate: float) -> dict[str, Any]:
     return document
 
 
-def test_w201_is_judged_only_where_nothing_is_learned() -> None:
+def test_w201_does_not_count_the_load_of_a_server_that_learns() -> None:
     """One arrival per 1000 s of service is a load of 1: W201 at a rate of 1, for the
     server and for its pool, and not below, since the service times fall."""
     document = case()
@@ -70,3 +70,24 @@ def test_w201_is_judged_only_where_nothing_is_learned() -> None:
     assert [(issue.code, issue.component) for issue in issues(document)] == [("W201", "till")]
     assert issues(pooled(0.8)) == []
     assert [issue.component for issue in issues(pooled(1))] == ["till", "staff"]
+
+
+def test_w201_still_counts_what_learning_does_not_cure() -> None:
+    """Another server that overloads the pool alone, and a schedule that leaves no unit."""
+    document = pooled(0.8)
+    others = json.loads(json.dumps(document["components"][:3]))
+    for component in others:
+        component["id"] += "_2"
+    del others[1]["params"]["learning_rate"]
+    document["components"] += others
+    document["connections"] += [
+        {"from": f"{others[0]['id']}.out", "to": f"{others[1]['id']}.in"},
+        {"from": f"{others[1]['id']}.out", "to": f"{others[2]['id']}.in"},
+    ]
+    assert [issue.component for issue in issues(document)] == ["staff", "till_2"]
+
+    closed = case()
+    shifts = [{"start": "0 h", "end": "8 h", "capacity": 0}]
+    params = {"target": "till", "shifts": shifts, "period": "8 h"}
+    closed["components"].append({"id": "shut", "type": "schedule", "params": params})
+    assert [(issue.code, issue.component) for issue in issues(closed)] == [("W201", "till")]

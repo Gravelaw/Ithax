@@ -515,8 +515,8 @@ def load_issues(model: Model) -> list[Issue]:
 
     The rate is propagated by ``flow_rates``. The mean available capacity is the
     ``capacity``, or under a schedule and failures its time average (``_mean_capacity``);
-    a server or pool whose rate or capacity cannot be known is not checked, nor one whose
-    service times fall with a learning curve (``_learns``). Each is
+    a server or pool whose rate or capacity cannot be known is not checked. A server
+    that learns counts with a service time of 0 (``_service_mean``). Each is
     checked with the parameters at their ``value`` and in each scenario; the first case
     that fails is named.
     """
@@ -791,14 +791,19 @@ def _capacity_text(graph: _Graph, component: Component, mean: Fraction) -> str:
     return f"its mean available capacity of {_figures(mean)} (under {', '.join(names)})"
 
 
-def _learns(model: Model, server: Component, case: _Case) -> bool:
-    """Whether a server's service times fall with a ``learning_rate`` below 1 (#781): its
-    load then falls towards 0 however large it starts, so W201 is not judged."""
+def _service_mean(model: Model, server: Component, case: _Case) -> Fraction | None:
+    """A server's mean service time in the long run; ``None`` when it cannot be known. With a
+    ``learning_rate`` below 1 it is 0, which the times fall towards however long the first
+    (#781): such a server loads neither itself nor its pool, but what else loads the pool, or
+    a capacity of 0, still grows a queue (review of PR 869)."""
+    service = server.settings["service"]
+    assert isinstance(service, Distribution)
     given = server.settings.get("learning_rate")
-    if given is None:
-        return False
-    rate = _exact(model, _scalar(given), "number", case, None)
-    return rate is None or rate < 1
+    if given is not None:
+        rate = _exact(model, _scalar(given), "number", case, None)
+        if rate is None or rate < 1:
+            return None if rate is None else Fraction(0)
+    return _mean(model, service, Dimension.TIME, case)
 
 
 def _load_issue(
@@ -814,12 +819,8 @@ def _load_issue(
     if _bounded(settings) or rate is None or rate == 0:
         # No item arrives: no queue, even where a schedule leaves no unit (review of #159).
         return None
-    if _learns(model, component, case):
-        return None
     capacity = _mean_capacity(model, graph, component, case)
-    service = settings["service"]
-    assert isinstance(service, Distribution)
-    mean = _mean(model, service, Dimension.TIME, case)
+    mean = _service_mean(model, component, case)
     if capacity is None or mean is None or rate * mean < capacity[0]:
         return None
     name = _quote(component.id)
@@ -857,14 +858,10 @@ def _pool_load_issue(
         # Items that renege leave before they ask for a pool unit: the demand that reaches
         # the pool is unknown (review of PR #386).
         return None
-    if any(_learns(model, server, case) for server in servers):
-        return None
     load = arrivals = Fraction(0)
     for server in servers:
         rate = _total(inflow[server.id])
-        service = server.settings["service"]
-        assert isinstance(service, Distribution)
-        mean = _mean(model, service, Dimension.TIME, case)
+        mean = _service_mean(model, server, case)
         if rate is None or mean is None:
             return None
         load += rate * mean
