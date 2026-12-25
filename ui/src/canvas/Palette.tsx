@@ -9,10 +9,10 @@
 import { useState } from "react";
 import type { ComponentType } from "../api/types";
 import { Pane } from "../panes/Pane";
-import { iconOf } from "./BlockNode";
 import { lock, useBusy } from "./busy";
 import { type Carried, useCarry } from "./carry";
 import { type Category, categoryOf, GROUPS, typeName } from "./model";
+import { iconOf } from "./notations/process/BlockNode";
 import { own } from "./own";
 
 /** The palette's order: in the design system's groups, by name, or most used first. */

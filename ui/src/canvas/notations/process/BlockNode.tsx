@@ -26,12 +26,12 @@ import {
 } from "@phosphor-icons/react";
 import { Handle, type Node, type NodeProps, Position, useUpdateNodeInternals } from "@xyflow/react";
 import { type CSSProperties, memo, useEffect } from "react";
-import type { Component } from "../api/types";
-import { plural } from "../components/counts";
-import { type Category, shown, typeLine } from "./model";
-import { own } from "./own";
-import { MarkButtons, MarkChip } from "./ReviewParts";
-import { type Change, type ChangeKind, changeKind } from "./review";
+import type { Component } from "../../../api/types";
+import { plural } from "../../../components/counts";
+import { type Category, shown, typeLine } from "../../model";
+import { own } from "../../own";
+import { MarkButtons, MarkChip } from "../../ReviewParts";
+import { type Change, type ChangeKind, changeKind } from "../../review";
 
 export const ICONS: Record<string, Icon> = {
   source: SignInIcon,
