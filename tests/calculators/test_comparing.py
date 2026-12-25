@@ -254,7 +254,15 @@ def test_a_pair_told_apart_is_a_difference_whatever_the_test_of_all_says(
         answer = answered(groups, spread=spread, **more)
         assert value(answer, "p") >= 0.05
         assert value(answer, "verdict") == said
-        assert "does not (p = " in answer.not_shown[0]
+        assert "in the intervals of 1 of the 3 pairs, such as" in answer.not_shown[0]
+
+
+def test_every_pair_told_apart_is_counted_where_the_test_of_all_finds_none() -> None:
+    """Found in review: the first such pair was called the only one."""
+    apart = [[2.55, 3.55, 4.55], [5.45, 6.45, 7.45], [5.45, 6.45, 7.45]]
+    answer = answered([*apart, *([[4.0, 5.0, 6.0]] * 6)], spread="same")
+    assert value(answer, "p") >= 0.05 and value(answer, "verdict") == "yes"
+    assert "2 of the 36 pairs, such as 'g1' and 'g2'," in answer.not_shown[0]
 
 
 FAR = [1e12, 1e12 - 5, 1e12 - 9]

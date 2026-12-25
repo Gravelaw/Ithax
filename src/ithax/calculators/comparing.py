@@ -153,14 +153,15 @@ def _not_shown(
             f"room for one of up to {widest.farthest:.4g} between {quoted(widest.first)} and "
             f"{quoted(widest.second)}."
         )
-    apart = next((pair for pair in test.pairs if pair.apart), None)
-    if apart is not None and test.p >= alpha:
+    apart = [pair for pair in test.pairs if pair.apart]
+    if apart and test.p >= alpha:
         told.append(
-            f"Only the interval of {quoted(apart.first)} and {quoted(apart.second)} finds a "
-            f"difference, and the test of all groups together does not (p = {test.p:.2g}): take "
-            "it as weak until more values confirm it."
+            f"A difference shows in the intervals of {len(apart):,} of the {len(test.pairs):,} "
+            f"pairs, such as {quoted(apart[0].first)} and {quoted(apart[0].second)}, and not in "
+            f"the test of all groups together (p = {test.p:.2g}): take it as weak until more "
+            "values confirm it."
         )
-    if verdict.startswith("yes") and apart is None:
+    if verdict.startswith("yes") and not apart:
         told.append(
             "The means are not all the same, but no pair is told apart: more values would show "
             "which differ."
