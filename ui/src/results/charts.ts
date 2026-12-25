@@ -133,16 +133,24 @@ export function barText(group: BarGroup, row: BarRow): string {
 
 /**
  * A busy share's axis from `low` to `high`: 0 to 100%, and further in the same steps where a
- * range leaves it. Each step divides 100, so 0 and 100 always have a tick.
+ * range leaves it. 0 always has a tick, and 100 has one unless a range is so wide (few
+ * repeat runs) that steps of 100 would crowd the axis: then the steps grow, 200, 500, 1,000.
  */
 function shareAxis(low: number, high: number): { min: number; max: number; interval: number } {
   const ends = (step: number) => ({
-    min: Math.min(0, Math.floor(low / step) * step),
-    max: Math.max(100, Math.ceil(high / step) * step),
+    min: Math.floor(Math.min(0, low) / step) * step,
+    max: Math.ceil(Math.max(100, high) / step) * step,
     interval: step,
   });
-  const few = [25, 50].map(ends).find(({ min, max, interval }) => (max - min) / interval <= 6);
-  return few ?? ends(100);
+  const count = ({ min, max, interval }: ReturnType<typeof ends>) => (max - min) / interval;
+  const few = [25, 50].map(ends).find((axis) => count(axis) <= 6);
+  if (few !== undefined) return few;
+  const hundreds = ends(100);
+  if (count(hundreds) <= 8) return hundreds;
+  // A sixth of the range, rounded up to 1, 2 or 5 of a power of ten.
+  const least = (Math.max(100, high) - Math.min(0, low)) / 6;
+  const ten = 10 ** Math.floor(Math.log10(least));
+  return ends(ten * ([1, 2, 5].find((times) => times * ten >= least) ?? 10));
 }
 
 /**

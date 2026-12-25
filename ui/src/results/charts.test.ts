@@ -146,16 +146,26 @@ describe("the bars of a run", () => {
     ["above 100", 98, 6, ["0%", "25%", "50%", "75%", "100%", "125%"]],
     ["both", 50, 90, ["-50%", "0%", "50%", "100%", "150%"]],
     ["far out", 50, 340, ["-300%", "-200%", "-100%", "0%", "100%", "200%", "300%", "400%"]],
-  ])("a busy share's axis has ticks at 0 and 100%%, its range %s", (_where, mean, half, ticks) => {
-    const share = { ...GROUP, symbol: "%", components: ["till"], scenarios: ["base"] };
-    const box = document.createElement("div");
-    const chart = init(box, null, { renderer: "svg", width: 600, height: 80 });
-    chart.setOption(drawn(barsOption({ ...share, values: [[{ mean, half }]] })));
-    // The first is the row's value; the ticks follow.
-    const written = [...box.querySelectorAll("text")].map((text) => text.textContent);
-    expect(written.filter((text) => /%$/.test(text ?? "")).slice(1)).toEqual(ticks);
-    chart.dispose();
-  });
+    ["very wide", 50, 900, ["-1,000%", "-500%", "0%", "500%", "1,000%"]],
+    [
+      "wider still",
+      50,
+      45_000,
+      ["-60,000%", "-40,000%", "-20,000%", "0%", "20,000%", "40,000%", "60,000%"],
+    ],
+  ])(
+    "a busy share's axis has a few even ticks, one at 0, its range %s",
+    (_where, mean, half, ticks) => {
+      const share = { ...GROUP, symbol: "%", components: ["till"], scenarios: ["base"] };
+      const box = document.createElement("div");
+      const chart = init(box, null, { renderer: "svg", width: 600, height: 80 });
+      chart.setOption(drawn(barsOption({ ...share, values: [[{ mean, half }]] })));
+      // The first is the row's value; the ticks follow.
+      const written = [...box.querySelectorAll("text")].map((text) => text.textContent);
+      expect(written.filter((text) => /%$/.test(text ?? "")).slice(1)).toEqual(ticks);
+      chart.dispose();
+    },
+  );
 
   it("drawn by ECharts, the axis holds both ends of every range", () => {
     const box = document.createElement("div");
