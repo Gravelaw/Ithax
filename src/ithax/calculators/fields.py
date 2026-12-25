@@ -69,7 +69,7 @@ class Kind(Protocol):
 
 
 def _shown(value: float) -> str:
-    return f"{value:,.0f}" if value == int(value) and abs(value) >= 1 else f"{value:g}"
+    return f"{value:,.0f}" if value == int(value) and abs(value) >= 1 else f"{value:.12g}"
 
 
 @dataclass(frozen=True)

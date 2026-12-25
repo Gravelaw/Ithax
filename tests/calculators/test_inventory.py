@@ -76,11 +76,12 @@ def test_no_other_order_quantity_costs_less(fixed: float, holding: float, demand
 
 @given(over=SOME, short=SOME, sd=SOME)
 def test_no_other_newsvendor_stock_costs_less(over: float, short: float, sd: float) -> None:
-    inputs = {"holding_cost": over, "shortage_cost": short, "demand_mean": 100, "demand_sd": sd}
+    mean = 10 * sd
+    inputs = {"holding_cost": over, "shortage_cost": short, "demand_mean": mean, "demand_sd": sd}
     values, _ = answered("newsvendor", inputs)
 
     def cost(stock: float) -> float:
-        z = (stock - 100) / sd
+        z = (stock - mean) / sd
         left_over = sd * (norm.pdf(z) + z * norm.cdf(z))
         return float(over * left_over + short * (left_over - z * sd))
 
@@ -110,6 +111,39 @@ def test_the_reorder_point_and_quantity_solve_the_books_equations(
     assert quantity == pytest.approx(
         math.sqrt(2 * 1000 * (fixed + shortage * missing) / holding), rel=1e-3
     )
+
+
+def test_a_newsvendor_never_says_to_order_less_than_nothing() -> None:
+    inputs = {"holding_cost": 10, "shortage_cost": 1, "demand_mean": 5, "demand_sd": 10}
+    assert problems("newsvendor", inputs) == [("E412", "/inputs/demand_sd")]
+
+
+@pytest.mark.parametrize("unit", [1e-6, 1e-3, 1e4])
+def test_counting_in_another_unit_changes_no_reorder_point(unit: float) -> None:
+    """The same stock in items and in thousands or millionths: r and Q scale, the cost stays."""
+    example = CALCULATORS["reorder_point"].example
+    scaled = dict(example)
+    for name in ("holding_cost", "shortage_cost"):
+        scaled[name] = example[name] / unit
+    for name in ("demand_mean", "demand_sd"):
+        scaled[name] = example[name] * unit
+    items, _ = answered("reorder_point", dict(example))
+    values, _ = answered("reorder_point", scaled)
+    assert values["reorder_point"] == pytest.approx(items["reorder_point"] * unit, rel=1e-6)
+    assert values["quantity"] == pytest.approx(items["quantity"] * unit, rel=1e-6)
+    assert values["cost"] == pytest.approx(items["cost"], rel=1e-6)
+
+
+def test_a_bound_is_said_as_it_is() -> None:
+    inputs = {**CALCULATORS["safety_stock"].example, "service_level": 1}
+    done = CALCULATORS["safety_stock"].calculate_here(inputs)
+    assert "from 0.5 to 0.999999999." in done.issues[0].message
+
+
+def test_a_plan_of_fractions_leaves_no_rounding_behind() -> None:
+    inputs = {**CALCULATORS["lot_sizing"].example, "demand": [0.1, 0.2, 0.3]}
+    _, answer = answered("lot_sizing", inputs)
+    assert [row[3] for row in answer.tables[0].rows] == [0.5, 0.3, 0.0]
 
 
 def test_a_reorder_point_the_method_does_not_give_is_e413() -> None:
@@ -218,6 +252,13 @@ def test_stages_that_are_not_one_tree_are_refused(
     named = [{"from": one, "to": to} for one, to in links]
     inputs = {"stages": stages, "links": named, "safety_factor": 1}
     assert problems("service_times", inputs)[0] == ("E412", path)
+
+
+def test_a_service_time_without_customers_is_refused() -> None:
+    first = {"id": "a", "processing_time": 1, "holding_cost": 1, "service_time": 0}
+    links = [{"from": "a", "to": "b"}]
+    inputs = {"stages": [first, stage("b")], "links": links, "safety_factor": 1}
+    assert problems("service_times", inputs) == [("E412", "/inputs/stages/0/demand_sd")]
 
 
 def test_a_last_stage_needs_its_customers_demand() -> None:

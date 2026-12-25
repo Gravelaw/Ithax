@@ -197,7 +197,7 @@ From `spec-5-reliability.md`; M24. **Specified.** The calculators are stateless,
 From `m24-calculators.md`; M24 (#630; owner decision, 2026-12-17, `docs/decisions/2026-12-17-planning-workbench.md`). **Specified.** Stateless calculators on the same routes. The three closed forms are worked out in the service; the other three are answered by stockpyl (MIT) in the limited child process of "Reliability and maintenance" (Limits). Costs and quantities are plain numbers; every rate, cost and time is over one period, the same throughout one calculation.
 
 - **Economic order quantity** (`order_quantity`): the order size that balances the fixed cost of an order with holding stock. A closed form.
-- **Newsvendor** (`newsvendor`): the order for one period of normal demand, from the cost of an item left over and of one short. A closed form.
+- **Newsvendor** (`newsvendor`): the order for one period of normal demand, from the cost of an item left over and of one short. A closed form. A best stock below 0 is E412: the normal does not suit a demand so wide around its mean.
 - **(r, Q)** (`reorder_point`): the reorder point and order quantity under normal demand and a fixed lead time, by the expected-inventory-level approximation, which the answer names. Inputs for which it gives none, such as an order so dear that every cycle may end short, are E413.
 - **Safety stock for a service level** (`safety_stock`): z·σ·√L above the mean demand of the lead time, where z is the normal quantile of the share of cycles without a shortage. A closed form.
 - **Lot sizing** (Wagner–Whitin; `lot_sizing`): the cheapest order periods for a demand known period by period, at most 200 periods.

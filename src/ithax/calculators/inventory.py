@@ -72,10 +72,19 @@ def _newsvendor(values: Mapping[str, Any], problems: Problems) -> Answer | None:
     ratio = short / (over + short)
     # The quantile from the smaller side: 1 minus a small share would lose its digits.
     z = _normal_quantile(ratio) if over >= short else -_normal_quantile(over / (over + short))
+    stock = values["demand_mean"] + z * spread
+    if stock < 0:
+        problems.add(
+            ("inputs", "demand_sd"),
+            "The best stock comes out below 0: a normal demand this wide around its mean is often "
+            "negative, which no demand is.",
+            "Give a smaller deviation, or a larger mean.",
+        )
+        return None
     density = math.exp(-z * z / 2) / math.sqrt(2 * math.pi)
     return Answer(
         (
-            Value("order_up_to", "Order up to", values["demand_mean"] + z * spread),
+            Value("order_up_to", "Order up to", stock),
             Value("cost", "Expected cost per period", (over + short) * density * spread),
             Value("ratio", "Share of periods with enough", ratio),
         )
