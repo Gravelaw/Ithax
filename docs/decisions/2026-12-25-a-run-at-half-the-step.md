@@ -18,6 +18,8 @@ or a pulse between two records was missed as well, because the statistics read t
 - The 1% is of the measure's size, its largest absolute value, and not of the number itself: a
   stock that empties ends at 1e-9 or at 1e-10, which is no wrong answer.
 - `time_of_max` is not compared. It moves by up to a step whatever the model does.
+- What is rounding is judged by what a measure adds up itself, never by the largest value in the
+  model: one large constant anywhere hid every wrong answer (review of #805).
 - One warning for a run, like W210, with the three measures that moved furthest.
 - E409 names the step when a stock's last changes alternated in sign and grew. Any other value
   that is not finite keeps the message about the expression.
@@ -26,8 +28,9 @@ or a pulse between two records was missed as well, because the statistics read t
 
 ## Consequences
 
-- A run does three times the steps. The Drug infusion template took 1.1 s and takes 1.3 s, since
-  most of a run is PySD's start.
+- A run does three times the steps, and PySD gives every step where it gave the records only. The
+  Drug infusion template took 1.1 s and takes 1.3 s, since most of a run is PySD's start. A model
+  of 152 measures with one record in 20,000 steps took 4.3 s and takes 20 s.
 - A model whose dose is set by the step itself (`if_then_else(time == 5, 400, 0)`) warns, rightly:
   halving the step halves the dose.
 - A `max` or `mean` of an earlier version can differ from the same model's now, where the record

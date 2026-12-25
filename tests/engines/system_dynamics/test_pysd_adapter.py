@@ -8,6 +8,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pyarrow.parquet as pq
 import pytest
 
@@ -17,6 +18,8 @@ from ithax.engines.system_dynamics.adapter import (
     INPUT_FILE,
     KNOWN_WARNINGS,
     PysdAdapter,
+    _passes,
+    _run_scenario,
 )
 from ithax.engines.system_dynamics.checked import NUMPY_FUNCTIONS, TooDeep, checked_source
 from ithax.engines.system_dynamics.xmile import NAMESPACE
@@ -570,6 +573,7 @@ def test_a_run_that_stops_at_half_the_step_says_so(tmp_path: Path) -> None:
     assert warning["code"] == "W212"
     assert "at half the step the run stops: " in warning["message"]
     assert "at time 1.5 s" in warning["message"]
+    assert "Divide" not in warning["hint"]  # a shorter step would meet it too
 
 
 @pytest.mark.parametrize("chunk", [40_000, 101, 7])
@@ -614,3 +618,67 @@ def test_a_pulse_between_two_records_is_in_the_statistics(tmp_path: Path) -> Non
     ]
     assert curve == [0.0] * 11
     assert results.warnings == []
+
+
+def cycle(*others: dict[str, Any]) -> dict[str, Any]:
+    """Two stocks in a cycle of 10 s, at the step of a new project."""
+    document = tank("0.6283185307179586 * other", length="20 s", time_step="0.25 s")
+    document["components"] += [
+        {"id": "other", "type": "stock", "params": {"initial": "0"}},
+        {
+            "id": "pull",
+            "type": "flow",
+            "params": {"from": "other", "to": None, "rate": "0.6283185307179586 * level"},
+        },
+        *others,
+    ]
+    return document
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        {"id": "avogadro", "type": "auxiliary", "params": {"equation": "6.022e23"}},
+        {"id": "money", "type": "stock", "params": {"initial": "1e10"}},
+        {"id": "moles", "type": "auxiliary", "params": {"equation": "level * 6.022e23"}},
+    ],
+)
+def test_a_large_value_beside_it_hides_no_wrong_answer(
+    other: dict[str, Any], tmp_path: Path
+) -> None:
+    """P1 of the review of #805: rounding was judged by the largest value in the model."""
+    [warning] = warnings_of(cycle(other), tmp_path)
+    assert "'level.value.max'" in warning["message"] or "'moles.value" in warning["message"]
+
+
+def test_progress_ends_at_exactly_1_for_every_count_of_steps(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """P1 of the review of #805: at 27 steps the last fraction was 1.0000000000000002, which
+    ``Progress`` refuses, so the run failed at its end."""
+    monkeypatch.setattr("ithax.engines.system_dynamics.adapter._load", lambda *_: object())
+    monkeypatch.setattr(
+        "ithax.engines.system_dynamics.adapter._chunk",
+        lambda _model, place, _columns, _input: np.zeros((place.upto - place.done + 1, 1)),
+    )
+    common = {"steps_per_record": 1, "step_exact": [1, 1], "step_s": [1, 1]}
+    measures = [{"name": "c_a", "measure": "a.value", "stock": True}]
+    for total in (1, 2, 3, 7):
+        scenarios = [{"id": "s", "file": "a", "half": "b", "terms": [[{}, 0]]}] * total
+        for steps in (*range(1, 220), 5_001, 90_001):
+            engine_input = {**common, "steps": steps, "scenarios": scenarios, "measures": measures}
+            seen: list[Progress] = []
+            for index, scenario in enumerate(scenarios):
+                for each in _passes(engine_input, scenario, index):
+                    _run_scenario(tmp_path, engine_input, each, threading.Event(), seen.append)
+            told = [report.fraction for report in seen]
+            assert told[0] == 0.0 and told[-1] == 1.0 and told == sorted(told)
+
+
+def test_the_hint_of_a_growing_stock_clears_the_warning(tmp_path: Path) -> None:
+    """P3 of the review of #805: the step suggested for x' = 0.3 x just missed."""
+    document = tank("0.3 * level", length="20 s", time_step="0.25 s")
+    [warning] = warnings_of(document, tmp_path)
+    assert "to 0.0125 s" in warning["hint"]
+    document["experiments"][0]["time_step"] = "0.0125 s"
+    assert warnings_of(document, tmp_path / "again") == []

@@ -9,8 +9,7 @@ time further.
 
 from __future__ import annotations
 
-import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from fractions import Fraction
 from typing import Any
@@ -19,6 +18,7 @@ import numpy as np
 
 from ithax.engines.stepped import TAIL, Recorder
 from ithax.model.issues import Issue, pointer
+from ithax.model.sd_expressions import Binary, Expr, Name, Negate, Number, Param
 from ithax.model.steps import shorter_step, step_share
 
 __all__ = [
@@ -31,6 +31,7 @@ __all__ = [
     "overshoot",
     "share_for",
     "step_issue",
+    "terms",
 ]
 
 #: How far a key number may move when the step is halved, as a share of the largest size its
@@ -38,8 +39,13 @@ __all__ = [
 TOLERANCE = 0.01
 #: The key numbers compared. ``time_of_max`` moves with the grid itself, so it is not one.
 COMPARED = ("max", "min", "final", "mean")
-#: A difference below this share of the largest value in the model is rounding, not the step.
-ROUNDING = 1e-9
+#: A difference below this share of the largest thing a measure adds up is rounding.
+ROUNDING = 1e-12
+#: How much shorter than needed the suggested step is, since the error estimate is rough.
+MARGIN = 1.25
+#: What a measure adds up: components by the number each is multiplied by, and the largest
+#: number written there (``terms``).
+Terms = tuple[Mapping[str, float], float]
 #: The largest share of a step suggested from how far the numbers moved: past it, the run was
 #: too far off for its error to say how short the step must be.
 MOST = 100
@@ -60,17 +66,69 @@ class Moved:
     share: float
 
 
-def moved(scenario: str, measures: Sequence[str], run: Recorder, half: Recorder) -> list[Moved]:
-    """The key numbers that moved by more than ``TOLERANCE``, the furthest first."""
+def terms(expression: Expr, parameter: Callable[[str], float]) -> Terms:
+    """What ``expression`` adds and takes away: each component named in a sum, by the number it
+    is multiplied by there, and the largest number of the sum. ``a - b`` that should be 0 comes
+    out as rounding of ``a``'s size. A product of components is no term, since it cancels
+    nothing: a huge constant in the model hides no answer that is not taken from it (review of
+    #805). The tree is walked with a stack, since a long sum is a deep tree."""
+    named: dict[str, float] = {}
+    number = 0.0
+    stack: list[tuple[Expr, float]] = [(expression, 1.0)]
+    while stack:  # bound: each node is taken once
+        node, factor = stack.pop()
+        constant = _constant(node, parameter)
+        if constant is not None:
+            number = max(number, _held(factor * abs(constant)))
+        elif isinstance(node, Name):
+            named[node.id] = max(named.get(node.id, 0.0), factor)
+        elif isinstance(node, Negate):
+            stack.append((node.operand, factor))
+        elif isinstance(node, Binary) and node.op in ("+", "-"):
+            stack += [(node.left, factor), (node.right, factor)]
+        elif isinstance(node, Binary) and node.op == "*":
+            left, right = _constant(node.left, parameter), _constant(node.right, parameter)
+            if left is not None:
+                stack.append((node.right, _held(factor * abs(left))))
+            elif right is not None:
+                stack.append((node.left, _held(factor * abs(right))))
+    return named, number
+
+
+def _constant(node: Expr, parameter: Callable[[str], float]) -> float | None:
+    if isinstance(node, Number):
+        return node.value
+    return parameter(node.id) if isinstance(node, Param) else None
+
+
+def _held(size: float) -> float:
+    return min(size, 1e300)  # a finite number, which the run's input file can hold
+
+
+def moved(
+    scenario: str,
+    measures: Sequence[str],
+    run: Recorder,
+    half: Recorder,
+    added: Sequence[Terms] = (),
+) -> list[Moved]:
+    """The key numbers that moved by more than ``TOLERANCE``, the furthest first. ``added``
+    gives what each measure adds up (``terms``), by the positions' component ids."""
     found: list[Moved] = []
     pairs = [(run.statistics(index), half.statistics(index)) for index in range(len(measures))]
-    largest = max((_size(each) for pair in pairs for each in pair), default=0.0)
-    for measure, (coarse, fine) in zip(measures, pairs, strict=True):
+    sizes = {
+        measure.partition(".")[0]: max(_size(coarse), _size(fine))
+        for measure, (coarse, fine) in zip(measures, pairs, strict=True)
+    }
+    for index, (measure, (coarse, fine)) in enumerate(zip(measures, pairs, strict=True)):
+        named, number = added[index] if added else ({}, 0.0)
+        operands = [_held(factor * sizes.get(name, 0.0)) for name, factor in named.items()]
+        rounding = ROUNDING * max([number, *operands])
         size = _size(fine) or _size(coarse)
         for statistic in COMPARED:
             # Halved first: two floats of opposite signs can differ by more than a float holds.
             apart = abs(coarse[statistic] / 2 - fine[statistic] / 2)
-            if apart > TOLERANCE * (size / 2) and apart > ROUNDING * (largest / 2):
+            if apart > TOLERANCE * (size / 2) and apart > rounding / 2:
                 share = min(apart / (size / 2), 1e300)
                 metric = f"{measure}.{statistic}"
                 found.append(Moved(scenario, metric, coarse[statistic], fine[statistic], share))
@@ -96,7 +154,7 @@ def share_for(growth: float | None, moved_by: float = 0.0) -> int:
     """How many times shorter a step to suggest. A stock whose changes grow ``growth`` times
     with alternating sign changes at ``1 + growth`` of itself per step, which should be
     ``CLOSE``; otherwise Euler's error falls as the step does, so the largest move says it."""
-    needed = (1 + growth) / CLOSE if growth is not None else moved_by / TOLERANCE
+    needed = (1 + growth) / CLOSE if growth is not None else MARGIN * moved_by / TOLERANCE
     return step_share(min(needed, MOST))
 
 
@@ -131,8 +189,13 @@ def step_issue(record: Mapping[str, Any], step: Fraction, unit: str, method: str
             + "; and ".join(parts)
             + ("" if stopped else ".")
         ),
-        hint=in_steps(step, unit, record["share"])
-        + ", and run again; the numbers can be trusted once halving the step no longer moves them.",
+        hint=(
+            "See whether the expression named has a value at every time; if it does, "
+            "the step is too long."
+            if record["share"] is None
+            else in_steps(step, unit, record["share"]) + ", and run again; the numbers can be "
+            "trusted once halving the step no longer moves them."
+        ),
     )
 
 
@@ -142,14 +205,16 @@ def as_record(
     """What the run writes for ``step_issue``: the measures that moved furthest, how many
     moved, why a half-step run stopped, and the share of the step to suggest."""
     ordered = sorted(found, key=lambda item: -item.share)
-    furthest = ordered[0].share if ordered else math.inf
     shown: dict[tuple[str, str], Moved] = {}  # each measure's furthest
     for item in ordered:
         shown.setdefault((item.scenario, item.metric.rpartition(".")[0]), item)
+    # A half-step run that stopped where nothing had moved or swung gives no size to go by.
+    known = bool(ordered) or growth is not None
+    share = share_for(growth, ordered[0].share if ordered else 0.0) if known else None
     return {
         "experiment": experiment,
         "count": len(ordered),
         "moved": [asdict(item) for item in list(shown.values())[:_SHOWN]],
         "stopped": stopped,
-        "share": share_for(growth, furthest),
+        "share": share,
     }

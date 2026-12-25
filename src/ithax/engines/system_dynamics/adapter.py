@@ -56,12 +56,14 @@ from ithax.engines.system_dynamics.checked import (
 )
 from ithax.engines.system_dynamics.step_check import (
     Moved,
+    Terms,
     as_record,
     in_steps,
     moved,
     overshoot,
     share_for,
     step_issue,
+    terms,
 )
 from ithax.engines.system_dynamics.xmile import engine_name, initial_name, step_name, xmile_text
 from ithax.files import atomic_write, atomic_write_with
@@ -70,6 +72,7 @@ from ithax.model.exact import to_float
 from ithax.model.issues import Issue, pointer
 from ithax.model.model import Model, Scenario
 from ithax.model.units import UNIT_SIZES, Quantity
+from ithax.model.validation.system_dynamics import expressions_of
 from ithax.strict_json import encode_json, read_json_object_file
 
 __all__ = ["CHUNK_STEPS", "INPUT_FILE", "PysdAdapter"]
@@ -82,6 +85,8 @@ STEP_FILE = Path("output") / "step_check.json"
 #: The most steps PySD takes between two checks of ``cancel``: about 0.5 s in the trial,
 #: where 150,000 steps of four flows took 1.7 s.
 CHUNK_STEPS = 40_000
+#: The most values PySD holds at once, which bounds the steps of a model of many components.
+CHUNK_CELLS = 400_000
 #: The one warning PySD 3.15.0 raises (spec 5 "System dynamics"): message, module.
 KNOWN_WARNINGS = (("chardet.universaldetector is deprecated", "pysd.py_backend.utils"),)
 
@@ -139,7 +144,8 @@ class PysdAdapter:
             for name, times in zip(names, (1, 2), strict=True):
                 text = xmile_text(model, value, steps * times, step / times, ithax.__version__)
                 atomic_write(workdir / name, text)
-            files.append({"id": scenario.id, "file": names[0], "half": names[1]})
+            added = _added(model, value, _float(step))
+            files.append({"id": scenario.id, "file": names[0], "half": names[1], "terms": added})
         engine_input = {
             "experiment": index,
             "steps": steps,
@@ -180,7 +186,7 @@ class PysdAdapter:
             found = _run_scenario(workdir, engine_input, whole, cancel, on_progress)
             if found is None:
                 return
-            check = _checked(workdir, engine_input, half, found, cancel, on_progress)
+            check = _checked(workdir, engine_input, scenario, half, found, cancel, on_progress)
             if check is None:
                 return
             checks.append(check)
@@ -216,6 +222,25 @@ class PysdAdapter:
         )
 
 
+def _added(model: Model, value: Callable[[str], float], step: float) -> list[Terms]:
+    """What each component adds up (``step_check.terms``), in component order; a stock adds
+    the amounts its flows move in a step."""
+    trees = expressions_of(model)
+    found: list[Terms] = []
+    for item in model.components:
+        if item.type != "stock":
+            found.append(terms(trees[item.id], value))
+            continue
+        flows = [
+            flow.id
+            for flow in model.components
+            if flow.type == "flow"
+            and item.id in (flow.settings.get("from"), flow.settings.get("to"))
+        ]
+        found.append((dict.fromkeys(flows, step), 0.0))
+    return found
+
+
 @dataclass(frozen=True)
 class _Pass:
     """One run of one scenario: at the model's step, or again at half of it. ``step`` is in
@@ -228,7 +253,7 @@ class _Pass:
     step_s: Fraction
     every: int
     words: str
-    span: tuple[float, float]
+    span: tuple[Fraction, Fraction]
     first: bool
 
 
@@ -243,15 +268,15 @@ class _Check:
 
 
 def _passes(
-    engine_input: Mapping[str, Any], scenario: Mapping[str, str], index: int
+    engine_input: Mapping[str, Any], scenario: Mapping[str, Any], index: int
 ) -> tuple[_Pass, _Pass]:
     """A scenario's two runs. The second takes twice the steps, so two thirds of its time."""
     total = len(engine_input["scenarios"])
     words = f"Scenario {index + 1:,} of {total:,}"
     step, step_s = Fraction(*engine_input["step_exact"]), Fraction(*engine_input["step_s"])
     steps, every = engine_input["steps"], engine_input["steps_per_record"]
-    third = 1 / (3 * total)
-    before = index / total
+    third = Fraction(1, 3 * total)
+    before = Fraction(index, total)
     return (
         _Pass(
             scenario["id"],
@@ -272,7 +297,7 @@ def _passes(
             step_s / 2,
             2 * every,
             f"{words}, checked at half the step",
-            (before + third, (index + 1) / total - before - third),
+            (before + third, 2 * third),
             False,
         ),
     )
@@ -281,6 +306,7 @@ def _passes(
 def _checked(
     workdir: Path,
     engine_input: Mapping[str, Any],
+    scenario: Mapping[str, Any],
     half: _Pass,
     found: Recorder,
     cancel: CancelToken,
@@ -296,7 +322,8 @@ def _checked(
         return _Check([], stopped.issue.message, growth)
     if again is None:
         return None
-    return _Check(moved(half.scenario, measures, found, again), None, growth)
+    added = scenario["terms"]
+    return _Check(moved(half.scenario, measures, found, again, added), None, growth)
 
 
 def _step_record(engine_input: Mapping[str, Any], checks: list[_Check]) -> dict[str, Any]:
@@ -338,21 +365,20 @@ def _run_scenario(
             raise RunIssue(too_deep_issue(pass_.scenario, name, engine_input)) from failed
         recorder = Recorder(len(columns), pass_.step_s, pass_.every)
         steps, done = pass_.steps, 0
+        per_chunk = max(1, min(CHUNK_STEPS, CHUNK_CELLS // max(1, len(columns))))
         if pass_.first:  # the first pass starts: what came before is the run's start (#739)
             on_progress(Progress(0.0, f"{pass_.words}, 0 of {steps:,} steps"))
         while done < steps:  # bound: ``done`` rises by at least 1 to ``steps``
             if cancel.is_set():
                 return None
-            upto = min(steps, done + CHUNK_STEPS)
+            upto = min(steps, done + per_chunk)
             values = _chunk(model, _Place(pass_, done, upto, recorder), columns, engine_input)
             recorder.add(values if done == 0 else values[1:])  # a later chunk repeats its start
             done = upto
             before, share = pass_.span
-            on_progress(
-                Progress(
-                    before + share * done / steps, f"{pass_.words}, {done:,} of {steps:,} steps"
-                )
-            )
+            # Exact, so the last is 1 and none is above it (review of #805).
+            fraction = _float(before + share * Fraction(done, steps))
+            on_progress(Progress(fraction, f"{pass_.words}, {done:,} of {steps:,} steps"))
         return recorder
 
 
@@ -511,7 +537,7 @@ def not_finite_issue(
             "a negative number to a power that is not whole."
         ),
         hint="Guard the expression, for example with max(x, 1e-9) before ln, a division or "
-        "a power.",
+        "a power. If the values swing from step to step, divide 'time_step' by 10 instead.",
     )
 
 

@@ -12,7 +12,9 @@ from ithax.engines.system_dynamics.step_check import (
     overshoot,
     share_for,
     step_issue,
+    terms,
 )
+from ithax.model.sd_expressions import SyntaxProblem, parse
 
 
 def recorded(*measures: list[float]) -> Recorder:
@@ -63,7 +65,7 @@ def test_overshoot(values: list[float], growth: float | None) -> None:
 def test_the_share_suggested() -> None:
     assert share_for(1.5) == 40  # (1 + 1.5) / 0.1 = 25
     assert share_for(1e200) == 100
-    assert share_for(None, 0.035) == 4
+    assert share_for(None, 0.03) == 4  # 3 times, and a quarter more
     assert share_for(None, 1e300) == 100
 
 
@@ -78,3 +80,22 @@ def test_the_message_counts_what_it_does_not_show() -> None:
     assert len(found) == 6 and issue is not None
     assert issue.path == "/experiments/2/time_step" and "so do 4 more." in issue.message
     assert "by 40, to about 0.00833333 d" in issue.hint
+
+
+@pytest.mark.parametrize(
+    ("text", "named", "number"),
+    [
+        ("a - b", {"a": 1.0, "b": 1.0}, 0.0),
+        ("$k * (a - 20) / b", {}, 0.0),  # a quotient is no sum
+        ("$k * (a - 20)", {"a": 3.0}, 60.0),
+        ("(a - 20) * 2 - (-a)", {"a": 2.0}, 40.0),
+        ("a * 6e23", {"a": 6e23}, 0.0),
+        ("a * b + 1e300 * (1e300 * c)", {"c": 1e300}, 0.0),
+        ("max(a, 5) + time", {}, 0.0),
+        ("0.1 + 0.2 - 0.3", {}, 0.3),
+    ],
+)
+def test_the_terms_of_an_expression(text: str, named: dict[str, float], number: float) -> None:
+    tree = parse(text)
+    assert not isinstance(tree, SyntaxProblem)
+    assert terms(tree, lambda _: 3.0) == (named, number)
