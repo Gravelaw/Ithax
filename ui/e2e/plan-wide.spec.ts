@@ -4,7 +4,7 @@
  * giving it and writes no coefficient over another.
  */
 import AxeBuilder from "@axe-core/playwright";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { openPlan } from "./plans";
 
@@ -135,3 +135,120 @@ test("the diagram of eight decisions gives every name and keeps the coefficients
   expect(await sideways(page)).toEqual([]);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
+
+/** Depots that ship to customers: a decision over sets, whose Name cell says more than its name. */
+const DEPOTS = {
+  sets: { depots: ["north", "south"], customers: ["park", "quay"] },
+  variables: [
+    { id: "open", type: "binary", over: ["depots"] },
+    { id: "ship", type: "continuous", over: ["depots", "customers"], lower: 0 },
+  ],
+  objective: { sense: "minimize", terms: [{ variable: "ship" }, { variable: "open" }] },
+  constraints: [
+    { id: "supply", for: ["depots"], terms: [{ variable: "ship" }], op: "<=", rhs: 9 },
+    { id: "demand", for: ["customers"], terms: [{ variable: "ship" }], op: ">=", rhs: 1 },
+  ],
+};
+
+test("at 200% text a field that takes the focus from the keyboard is clear of the names", async ({
+  page,
+  service,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openPlan(page, service, DEPOTS, { text_size: 200 });
+  const name = page
+    .getByRole("textbox", { name: "Name of decision 2" })
+    .locator("xpath=ancestor::td");
+  const clear = async (field: Locator) => {
+    await expect(field).toBeFocused();
+    await expect(field).toBeInViewport({ ratio: 1 });
+    // The scroll follows the focus by a frame.
+    await expect
+      .poll(async () => {
+        const [at, names] = [await field.boundingBox(), await name.boundingBox()];
+        return (at?.x ?? 0) - (names?.x ?? 0) - (names?.width ?? 0);
+      })
+      .toBeGreaterThanOrEqual(0);
+  };
+  await page.getByRole("button", { name: "Remove decision ship" }).focus();
+  await page.keyboard.press("Shift+Tab");
+  await clear(page.getByRole("textbox", { name: "Upper bound of ship" }));
+  await page.keyboard.press("Shift+Tab");
+  await clear(page.getByRole("textbox", { name: "Lower bound of ship" }));
+  await page.keyboard.press("Shift+Tab");
+  const kind = page.getByRole("combobox", { name: "Kind of ship" });
+  await clear(kind);
+
+  // Nor after a press in a field that had the focus, which gave no focus to follow.
+  await page.keyboard.press("Tab");
+  await page.getByRole("textbox", { name: "Lower bound of ship" }).click();
+  await page
+    .locator(".plan-box")
+    .first()
+    .evaluate((box) => {
+      box.scrollLeft = box.scrollWidth;
+    });
+  await page.keyboard.press("Shift+Tab");
+  await clear(kind);
+});
+
+for (const text_size of [100, 200]) {
+  test(`the words a goal's card cuts are all read by keyboard and wheel at ${text_size}% text`, async ({
+    page,
+    service,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const ids = Array.from({ length: 90 }, (_, at) => `make_product_${at + 1}`);
+    await openPlan(
+      page,
+      service,
+      {
+        variables: ids.map((id) => ({ id, type: "continuous", lower: 0 })),
+        objective: { sense: "maximize", linear: Object.fromEntries(ids.map((id) => [id, 1750])) },
+        constraints: [],
+      },
+      { text_size },
+    );
+    await page.getByRole("button", { name: "Diagram" }).click();
+    // Whether the first and the last of the words can be seen, in their box and in the window.
+    const seen = () =>
+      page.locator(".plan-card-words").evaluate((words) => {
+        const text = words.firstChild as Text;
+        const box = words.getBoundingClientRect();
+        const main = document.querySelector(".plan-main")?.getBoundingClientRect();
+        return [0, text.length - 1].map((at) => {
+          const range = document.createRange();
+          range.setStart(text, at);
+          range.setEnd(text, at + 1);
+          const { top, bottom } = range.getBoundingClientRect();
+          const [from, to] = [
+            Math.max(box.top, main?.top ?? 0),
+            Math.min(box.bottom, main?.bottom ?? 0),
+          ];
+          return top >= from - 1 && bottom <= to + 1;
+        });
+      });
+    const goal = page.getByRole("button", { name: /^Goal/ });
+    await page.getByRole("button", { name: "Diagram" }).focus();
+    // By Tab, as a person comes to it: past the decisions' cards.
+    await page.getByRole("button", { name: "make_product_90 decision" }).focus();
+    await page.keyboard.press("Tab");
+    await expect(goal).toBeFocused();
+    await expect.poll(seen).toEqual([true, false]);
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    await page.keyboard.press("End");
+    await expect.poll(seen).toEqual([false, true]);
+    await page.keyboard.press("Home");
+    await expect.poll(seen).toEqual([true, false]);
+    for (let press = 0; press < 200; press += 1) await page.keyboard.press("ArrowDown");
+    await expect.poll(seen).toEqual([false, true]);
+
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".plan-card-whole")).toHaveCount(0);
+    await page.mouse.move(5, 5);
+    await goal.hover();
+    await page.locator(".plan-card-words").hover();
+    await page.mouse.wheel(0, 9000);
+    await expect.poll(seen).toEqual([false, true]);
+  });
+}

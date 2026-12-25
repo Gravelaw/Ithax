@@ -6,10 +6,16 @@ import type { Service } from "./service";
 export async function openPlan(
   page: Page,
   service: Service,
-  parts: { variables: unknown[]; objective: unknown; constraints: unknown[] },
+  parts: {
+    variables: unknown[];
+    objective: unknown;
+    constraints: unknown[];
+    [key: string]: unknown;
+  },
+  settings: Record<string, unknown> = {},
 ): Promise<string> {
   await service.api("PUT", "/v1/settings", {
-    interface: { first_start_seen: true, motion: "off" },
+    interface: { first_start_seen: true, motion: "off", ...settings },
   });
   const made = await service.api("POST", "/v1/projects", { name: "Plan" });
   const pid = encodeURIComponent((made.body as { id: string }).id);

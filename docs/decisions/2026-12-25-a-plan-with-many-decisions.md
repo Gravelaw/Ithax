@@ -32,6 +32,12 @@ is no room.
 Spec 3 "Canvas behaviour", Optimization models, and `docs/design/design-system.md` say so.
 `planLabels.test.ts` and `ui/e2e/plan-wide.spec.ts` hold it.
 
+Added the same day, after a review of pull request 863: the words beside a card were cut at eleven
+lines, so the goal of a large plan was not whole there. They now scroll, by the wheel or by the
+card's own keys (arrows, Page Up, Page Down, Home, End), rather than grow past the window.
+A field that takes the focus from the keyboard is itself scrolled clear of the names, which at 200%
+text the browser does not do for one that is partly in view.
+
 ## Dependencies added
 
 None.

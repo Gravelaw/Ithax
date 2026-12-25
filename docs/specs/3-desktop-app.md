@@ -798,8 +798,8 @@ Each notation has its own rule below.
   A new decision is `{"id": "decision_<n>", "type": "continuous"}` and a new limit `{"id": "limit_<n>", "linear": {}, "op": "<=", "rhs": 0}` (the schema needs `op` and `rhs`), `n` as in Add.
   A field shows the issues whose `path` names it.
   The Diagram view draws each decision as a card on the left and the goal and each limit as a card on the right, with a line from a decision to each card whose coefficients name it, labelled with the coefficient; the layout is computed and nothing about it is stored, and choosing a card opens its row in the Table view.
-  No coefficient lies over another: one with no room on its line is not written there, and is read in the card's words or the Table view; what a card cuts is shown whole beside it on hover and on focus (M23i, #796).
-  The tables of the Table view scroll in their own boxes, with the header and the Name column in view, and the page does not scroll sideways (M23i, #796).
+  No coefficient lies over another: one with no room on its line is not written there, and is read in the card's words or the Table view; what a card cuts is shown whole beside it on hover and on focus, and words longer than the room there scroll, by the wheel or, while the card has the focus, by the arrow keys, Page Up, Page Down, Home and End (M23i, #796).
+  The tables of the Table view scroll in their own boxes, with the header and the Name column in view and a field that takes the focus from the keyboard clear of both, and the page does not scroll sideways (M23i, #796).
   The screen has no experiment picker.
   A plan with nothing to decide (spec 1 E179: no decisions, or a limit with no coefficient) shows a warning mark beside the plan's heading and on the Diagram view's goal and limit cards, with the issue's message as the tooltip; a new plan starts empty, so it shows the mark until its first decision (#80, D2).
   Spec 1's variables hold no unit or icon, so a decision's name is its id (AKS-137, owner to confirm).

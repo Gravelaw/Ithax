@@ -373,7 +373,8 @@ function TableBox({
   const longest = rows.reduce((most, { item }) => Math.max(most, text(item.id).length), 0);
   const frame = useRef<HTMLDivElement>(null);
   // The browser scrolls the page no further than the field that takes the focus, which can
-  // leave the header out of it. Not on a press, which must end where it began.
+  // leave the header out of it, and does not move a field that is half under the names. Not on
+  // a press, which must end where it began.
   useEffect(() => {
     const box = frame.current;
     if (box === null) return;
@@ -381,13 +382,24 @@ function TableBox({
     const onPress = () => {
       pressed = true;
     };
-    const onFocus = () => {
-      if (!pressed) requestAnimationFrame(() => box.scrollIntoView?.({ block: "nearest" }));
+    const onFocus = ({ target }: FocusEvent) => {
+      if (!pressed)
+        requestAnimationFrame(() => {
+          box.scrollIntoView?.({ block: "nearest" });
+          if (target instanceof HTMLElement)
+            target.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+        });
       pressed = false;
     };
     box.addEventListener("pointerdown", onPress);
+    // A press in the field that has the focus gives no focus to end it.
+    const onKey = () => {
+      pressed = false;
+    };
     box.addEventListener("focusin", onFocus);
+    document.addEventListener("keydown", onKey, true);
     return () => {
+      document.removeEventListener("keydown", onKey, true);
       box.removeEventListener("pointerdown", onPress);
       box.removeEventListener("focusin", onFocus);
     };
@@ -833,9 +845,29 @@ function CardWarning({ messages }: { messages: string[] }) {
 /** A length of the Diagram view, which grows with the text size. */
 const rem = (length: number) => `${length / 16}rem`;
 
+/** Scrolls `words` as `key` asks; `false` when it is no scrolling key or they are whole. */
+function scrollWords(words: HTMLElement | null, key: string): boolean {
+  if (words === null || words.scrollHeight <= words.clientHeight) return false;
+  const line = Number.parseFloat(getComputedStyle(words).lineHeight) || 20;
+  const page = words.clientHeight - line;
+  const steps: Record<string, number> = {
+    ArrowUp: -line,
+    ArrowDown: line,
+    PageUp: -page,
+    PageDown: page,
+    Home: -words.scrollHeight,
+    End: words.scrollHeight,
+  };
+  const step = own<number>(steps, key);
+  if (step === undefined) return false;
+  words.scrollTop += step;
+  return true;
+}
+
 /**
  * A card of the Diagram view: its name and one line of words. What the card cuts is shown whole
- * beside it, over the lines, on hover and on focus, until Escape (issue 796).
+ * beside it, over the lines, on hover and on focus, until Escape (issue 796); words longer than
+ * the room there scroll, by the wheel or, while the card has the focus, by the scrolling keys.
  */
 function PlanCard({
   card,
@@ -859,6 +891,14 @@ function PlanCard({
   onOpen: () => void;
 }) {
   const [whole, setWhole] = useState(false);
+  const beside = useRef<HTMLSpanElement>(null);
+  const shownWords = useRef<HTMLSpanElement>(null);
+  // Brought into view for the keyboard; a pointer's press must end where it began.
+  useEffect(() => {
+    const part = beside.current;
+    if (whole && part?.parentElement?.matches(":focus-visible"))
+      part.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [whole]);
   const show = (button: HTMLElement) => {
     const cut = [...button.querySelectorAll(".plan-cut")];
     setWhole(cut.some((part) => part.scrollWidth > part.clientWidth));
@@ -884,6 +924,7 @@ function PlanCard({
       onBlur={hide}
       onKeyDown={(event) => {
         if (event.key === "Escape") hide();
+        else if (scrollWords(shownWords.current, event.key)) event.preventDefault();
       }}
     >
       <CardWarning messages={warnings} />
@@ -894,12 +935,15 @@ function PlanCard({
       <span className="plan-cut small muted">{words}</span>
       {whole ? (
         <span
+          ref={beside}
           className="plan-card-whole small"
           aria-hidden="true"
           style={{ [side]: "100%", [edge]: 0, width: rem(gap - 16) }}
         >
           <strong className={name === null ? undefined : "mono"}>{name ?? "Goal"}</strong>
-          <span className="plan-card-words">{words}</span>
+          <span ref={shownWords} className="plan-card-words">
+            {words}
+          </span>
         </span>
       ) : null}
     </button>
