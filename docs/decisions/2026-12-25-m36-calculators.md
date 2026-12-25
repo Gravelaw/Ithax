@@ -44,3 +44,18 @@ map's row 53 asks for "yes, no or not enough data". `docs/research/m36-statistic
 ## Dependencies added
 
 None here; statsmodels is recorded with #948.
+
+### Added while building
+
+Readings made while building, in the same standing:
+
+- **`compare_groups` also says "yes" when only a pair's own interval shows a difference**, so that the
+  headline never denies a line of the table under it. At most eight groups are compared under
+  own spreads: ten took more than 20 s on a slow machine.
+- **A control chart can answer "not enough data"**: when no point can lie outside its limits and none
+  signals, a "yes, in control" would tell nothing.
+- **Two choices of a decision tree are a tie when rounding alone parts them** (10⁻¹⁵ of the numbers added
+  up); the first typed is then the plan, and the tie is told. A probability of at most 10⁻¹⁵ counts as 0.
+- **A discount rate nearer to 0 than 10⁻⁹% a period, and not 0, is refused.**
+- **A file's row with an empty cell is left out of lists that go together, and a gap is refused where each
+  row is a period**; what was left out is always said.

@@ -169,6 +169,7 @@ def _answer(
             Column("signal", "Signal", None),
         ),
         rows,
+        chart="control",
     )
     return Answer(tuple(values), (table,), tuple(_not_shown(len(points), out, rules, notes)))
 
