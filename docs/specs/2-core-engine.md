@@ -208,7 +208,7 @@ Rules that apply across blocks:
   Λ⁻¹ of a cumulative value is the earliest time it is reached, so zero-rate stretches are skipped.
   Expected arrivals per period that a float cannot hold (Λ(`period`) not finite, for any parameter value) are E123 at `arrival_rate`, and a cumulative value no float time reaches ends the source's arrivals (review of PR #373).
   Every rate 0 is W500, and the source then creates nothing and draws nothing.
-  W201 takes its mean rate, Λ(`period`)/`period`, with parameters resolved as elsewhere, and a silent source adds 0 to a block's load.
+  W201 takes its mean rate, Λ(h)/h with h the `period`, or the longest experiment's length when that is shorter, with parameters resolved as elsewhere, and a silent source adds 0 to a block's load.
   Switching the interarrival distribution's mean with the rate is not used: it loses arrivals across the start of a busy piece (the research note measured about a quarter).
 - **Assembly** (#354, D11; research note `docs/research/spec-2-missing-constructs.md` item 2; judge decision on #359).
   `parts` has at least one entry; each key is an identifier, not `out`, and names an input port (E123, E111).
@@ -231,6 +231,7 @@ Rules that apply across blocks:
 - **Schedule.** The scheduled capacity of the target at time t is the sum of the `capacity` of every shift with `start` ≤ t mod `period` < `end`, and 0 where no shift is listed.
   Shifts of one schedule do not overlap: a shift that starts before another ends and ends after it starts is E198 (spec 1), and shifts that touch (one ends where the next starts) do not overlap (M4-29, #256); so at most one shift is listed at each instant.
   It never exceeds the target's own `capacity` (its nominal capacity): a larger value is taken as the nominal capacity, since the target has no more units.
+  So the units on shift are the smaller of the two numbers, and raising one alone can change nothing; spec 1's W206 warns when they do not match (#803).
   The capacity at time 0 applies before any other event, and each later change is an event at its instant, run in scheduling order with the others due then ("Simultaneous events").
   When the scheduled capacity rises, waiting items start at that instant, in the order the discipline gives.
   When it falls, no unit stops an item: a unit holding an item finishes it (and, if refused, holds it until it moves), and an item starts only while fewer units hold items than are available.
@@ -658,7 +659,7 @@ How the HiGHS adapter fills it (AKS-108, from `docs/research/spec-2-solver-layer
     HiGHS is given the objective multiplied so in every solve, and the constraints as written.
     It is given a model with a constraint in small numbers once more, with those multiplied, since its tolerances can hide a better plan of the first solve; not when the first solve stopped at a limit with no plan.
     The better of the plans that meet the limits is reported, and `unbounded` when the second solve finds the model so.
-    When the second solve stops with no answer, the first one's `infeasible` stands, unless such a constraint holds a coefficient of 10⁻⁹ or less.
+    When the second solve stops with no answer, the first one's plan is `feasible`, with no gap, and its `infeasible` stands, unless such a constraint holds a coefficient of 10⁻⁹ or less.
     A plan of the model as written, in this or a later solve, is `feasible`, with no gap, when such a constraint holds a coefficient of 10⁻⁹ or less, which HiGHS takes as 0.
     A constraint in small numbers with a nonlinear term is judged as written.
   - **When no plan of these solves meets the limits but one was found**, the model is solved again with feasibility tolerances of 10⁻⁹: on HiGHS with each constraint whose coefficients are all below 1 multiplied so, and then as written.

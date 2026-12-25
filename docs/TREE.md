@@ -262,10 +262,10 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Other (2 open, 0 closed)
         - [ ] #874 Names: Add parameter accepts a name the model refuses, and an experiment cannot be renamed
         - [ ] #876 Settings: two windows can undo each other's interface and warning settings
-    - **M23i Interface feel: panes, motion and charts** (open; 9 open, 20 closed issues)
-      - Chores (1 open, 1 closed)
-        - [ ] #801 The guard of the docs job misses a document read in two rare ways
+    - **M23i Interface feel: panes, motion and charts** (open; 2 open, 27 closed issues)
+      - Chores (0 open, 2 closed)
         - [x] #775 Docs-only pull requests that touch the specs or the design still run every check
+        - [x] #801 The guard of the docs job misses a document read in two rare ways
       - Features (1 open, 7 closed)
         - [ ] #716 M23i: Interface feel: panes, motion and charts (parent)
         - [x] #695 Experiment: no Run button, and adding a scenario drops the model as written
@@ -275,38 +275,38 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #713 One chart theme: tooltips, transitions and a dot with its likely range
         - [x] #714 Resizable and collapsible panes that are remembered
         - [x] #715 Drag and drop: a palette preview, files onto Data, and row reordering
-      - Fixes and bugs (1 open, 6 closed)
-        - [ ] #787 An optimization plan can be reported optimal while it breaks its own constraints (large fixed-charge limits)
+      - Fixes and bugs (0 open, 7 closed)
         - [x] #693 Results: a plan with more than a few decisions cannot be read
         - [x] #694 Data: the choice of column to fit is out of sight, and the row id is fitted by default
         - [x] #697 Canvas at 1280 x 800: palette filters are clipped, and a lesson's choices show as a sliver
         - [x] #710 Interface faults the feel review found: hidden likely range, 200% text on four screens, a guard for dropped files
         - [x] #769 The weekly mutation run never finishes: its runner is lost partway
         - [x] #786 A failure on a server with capacity 2 or more idles a good unit too: waits and throughput are wrong
-      - Other (6 open, 6 closed)
-        - [ ] #795 Typing on in a plan can lose or misplace a value: focus after a rename, and edits made during a save
-        - [ ] #796 Plan: the table and the diagram cannot be read with more than a few decisions
-        - [ ] #797 Data: the waiting question falls outside its card, and Use it looks as if it failed
-        - [ ] #798 Experiment: a scenario named "3 agents" is accepted and then blocks Run, with no way to rename it
-        - [ ] #799 Polish from the journeys: a plan's run and headline words, long names and small layout faults
+        - [x] #787 An optimization plan can be reported optimal while it breaks its own constraints (large fixed-charge limits)
+      - Other (1 open, 11 closed)
         - [ ] #871 M23i: Stabilisation (fix-only)
         - [x] #704 Upgrade React Flow (@xyflow/react) from 12.12.1 to 13
         - [x] #752 The Canvas is slow with thousands of parameters: 32 s to show the problems of 9,001
         - [x] #753 Canvas view: a notice pushes blocks under the minimap, and the opening fit differs from Ctrl+0
         - [x] #754 Small wording gaps: a refused import does not name its file, and a cancelled run still promises averages
         - [x] #758 The other screens read a hand-edited model file as if it kept the schema
+        - [x] #795 Typing on in a plan can lose or misplace a value: focus after a rename, and edits made during a save
+        - [x] #796 Plan: the table and the diagram cannot be read with more than a few decisions
+        - [x] #797 Data: the waiting question falls outside its card, and Use it looks as if it failed
+        - [x] #798 Experiment: a scenario named "3 agents" is accepted and then blocks Run, with no way to rename it
+        - [x] #799 Polish from the journeys: a plan's run and headline words, long names and small layout faults
         - [x] #860 Test run: multiprocessing's resource tracker is called reentrantly when a stopped run's semaphores are collected (Python 3.12)
-    - **M23f Answers you can trust** (open; 8 open, 0 closed issues)
+    - **M23f Answers you can trust** (open; 6 open, 2 closed issues)
       - Chores (1 open, 0 closed)
         - [ ] #846 Check each engine's answer against its own model, and each pair of features that share capacity
-      - Fixes and bugs (7 open, 0 closed)
-        - [ ] #803 A second machine changes nothing on a block with a shift, and the warning gives the wrong advice
-        - [ ] #804 Results say a station "cannot keep up" when no option that ran was overloaded
+      - Fixes and bugs (5 open, 2 closed)
         - [ ] #805 System dynamics answers can be wrong by a factor of 100 at the default step, with no warning
         - [ ] #806 Agent models can miss the answer by 26% at the default step, outside their own 95% range
         - [ ] #807 No edit can change the step or the time unit of a system dynamics or agent model
         - [ ] #808 Peaks and averages of a stepped model use only the recorded samples
         - [ ] #811 Undo can silently erase a change made to model.json outside the app
+        - [x] #803 A second machine changes nothing on a block with a shift, and the warning gives the wrong advice
+        - [x] #804 Results say a station "cannot keep up" when no option that ran was overloaded
     - **M23b Editing at scale: copy, find, sub-models, replay** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #850 M23b: Editing at scale: copy, find, sub-models, replay and history (parent)
