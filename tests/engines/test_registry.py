@@ -287,17 +287,16 @@ def test_three_entry_points_with_one_name_are_logged_once(
     assert len(warnings_in(caplog)) == 1
 
 
-def adapter_with(name: str, domain: str | Sequence[str], *types: str) -> FakeEntryPoint:
+def adapter_with(name: str, domains: object, *types: str) -> FakeEntryPoint:
     """An entry point whose adapter gives the component types named, each a process block."""
 
     class Adapter(DummyAdapter):
-        domains = (domain,) if isinstance(domain, str) else domain  # type: ignore[assignment]
-
         def capabilities(self) -> Capabilities:
             blocks = {type_name: PROCESS_TYPES["server"] for type_name in types}
             return replace(super().capabilities(), component_types=blocks)
 
     Adapter.name = name
+    Adapter.domains = domains  # type: ignore[assignment]
     return FakeEntryPoint(name, Adapter)
 
 
@@ -305,9 +304,9 @@ def test_two_domains_with_one_component_type_name_are_both_left_out(
     installed: list[object], caplog: pytest.LogCaptureFixture
 ) -> None:
     installed += [
-        adapter_with("flowsheets", "flowsheet", "source", "reactor"),
-        adapter_with("lines", "process", "source", "server"),
-        adapter_with("people", "agent", "population"),
+        adapter_with("flowsheets", ("flowsheet",), "source", "reactor"),
+        adapter_with("lines", ("process",), "source", "server"),
+        adapter_with("people", ("agent",), "population"),
     ]
     assert list(load_adapters()) == ["people"]
     [message] = warnings_in(caplog)
@@ -319,8 +318,8 @@ def test_two_engines_of_one_domain_may_describe_the_same_types(
     installed: list[object], caplog: pytest.LogCaptureFixture
 ) -> None:
     installed += [
-        adapter_with("one", "process", "source", "server"),
-        adapter_with("other", "process", "source"),
+        adapter_with("one", ("process",), "source", "server"),
+        adapter_with("other", ("process",), "source"),
     ]
     assert list(load_adapters()) == ["one", "other"]
     assert warnings_in(caplog) == []
@@ -334,18 +333,19 @@ def test_an_adapter_that_shares_a_domain_may_share_a_type(
 ) -> None:
     """The order of its domains does not count, nor that a plugin gives them as a list."""
     installed += [
-        adapter_with("one", "process", "server"),
+        adapter_with("one", ("process",), "server"),
         adapter_with("two", domains, "server"),
     ]
     assert list(load_adapters()) == ["one", "two"]
 
 
-def test_an_adapter_whose_types_cannot_be_read_is_left_out(
-    installed: list[object], caplog: pytest.LogCaptureFixture
+@pytest.mark.parametrize("domains", [5, "process"])
+def test_an_adapter_whose_domains_cannot_be_read_is_left_out_alone(
+    installed: list[object], caplog: pytest.LogCaptureFixture, domains: object
 ) -> None:
     installed += [
-        adapter_with("one", "process", "server"),
-        adapter_with("two", 5, "server"),  # type: ignore[arg-type]
+        adapter_with("one", ("process",), "server"),
+        adapter_with("two", domains, "server"),
     ]
     assert list(load_adapters()) == ["one"]
     assert "'two'" in warnings_in(caplog)[0]
