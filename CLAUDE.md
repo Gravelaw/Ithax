@@ -24,8 +24,8 @@ spec your issue names.
 1. Read the guide sections, the spec for your milestone, `AGENTS.md`, and
    "Coding sessions" in `docs/agents/rules.md` first.
 2. Milestones in the order of the guide's table; the next starts when the current one's
-   stabilisation ticket is closed, or beside it (two at most) when neither depends on the
-   other and they change no file in common. Research notes before code (`docs/research/`); a
+   stabilisation ticket is closed, or beside it (three at most: two for release 1.0,
+   one for a new domain) when none depends on another and they change no file in common. Research notes before code (`docs/research/`); a
    new file format needs its decoder note first.
 3. Tests before implementation. Acceptance rows tagged with the milestone are the gates;
    benchmarks are gates; rows marked "owner" are listed, not gated.
