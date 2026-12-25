@@ -30,7 +30,8 @@ stops? like a threshold".
   capacity is 0 while that many units are down. One number is enough, since "stop when fewer than
   M of c work" is `stop_at_failed` c - M + 1.
 - **Work in progress finishes.** A stop acts as the end of a shift does (spec 2 "Schedule"): no
-  new item starts and those on working units end. Suspending them was the other choice; it
+  item takes a unit, and those that hold a working unit go on, also one still waiting for a pool
+  unit. Suspending them was the other choice; it
   would lose nothing either, but it is not what a shift's end does.
 - **It starts again below the same number.** A second, lower number to start again at would be
   a later setting.

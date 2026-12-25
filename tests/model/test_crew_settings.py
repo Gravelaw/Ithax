@@ -12,6 +12,7 @@ from ithax.model.catalogue import PROCESS_TYPES
 from ithax.model.edits import apply_edits
 from ithax.model.issues import Issue
 from ithax.model.loading import load_document
+from ithax.model.validation import warnings
 
 ROOT = Path(__file__).resolve().parents[2]
 WEAR = "/components/3/params"
@@ -131,3 +132,44 @@ def test_w208_names_a_stop_that_never_comes() -> None:
     issue = next(issue for issue in issues(document) if issue.code == "W208")
     assert "takes down one at a time" in issue.message
     assert issue.hint.startswith("Set 'stop_at_failed' to 1, or set 'per_unit' to true")
+
+
+def test_w208_gives_large_numbers_in_full() -> None:
+    document = case(stop_at_failed=12346)
+    document["components"][1]["params"]["capacity"] = 12345
+    [issue] = issues(document)
+    assert "is 12346, but 'moves' has 12345," in issue.message
+
+
+def test_w203_is_silent_when_one_failure_stops_the_block() -> None:
+    """The other units do not keep working then."""
+    document = case(stop_at_failed=1, shift=None)
+    del document["components"][2]["params"]["per_unit"]
+    assert codes(document) == []
+    del document["components"][2]["params"]["stop_at_failed"]
+    [issue] = issues(document)
+    assert (issue.code, issue.hint) == (
+        "W203",
+        "To have each unit fail on its own, set the failure's 'per_unit' to true.",
+    )
+
+
+def test_w201_works_with_short_numbers_however_long_the_share_is(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review of #809: the share of a ``preventive`` failure is a ratio of floats, and its
+    100th power took seconds to add up over scenarios and shifts."""
+    sizes: list[int] = []
+
+    def seen(shares: Any) -> list[int]:
+        weights = real(shares)
+        sizes.append(max(weight.bit_length() for weight in weights))
+        return weights
+
+    real = warnings._down_weights
+    monkeypatch.setattr(warnings, "_down_weights", seen)
+    preventive = {"age": "69000 min", "duration": {"dist": "constant", "value": "7.3 min"}}
+    document = case(9, preventive=preventive)
+    document["components"][1]["params"]["capacity"] = 100
+    issues(document)
+    assert sizes and max(sizes) < 100 * 32

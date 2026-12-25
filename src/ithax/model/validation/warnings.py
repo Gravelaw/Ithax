@@ -791,15 +791,16 @@ def _mean_on_shift(
         # A crew that stays works past its shift on a repaired unit, by an unknown time.
         return None
     weights = _down_weights(shares)
-    mean = sum(
-        (
-            weight * part * max(min(units, nominal - failed) if moves else units - failed, _NONE)
-            for part, units in segments
+    working = {
+        units: sum(
+            weight * max(min(units, nominal - failed) if moves else units - failed, _NONE)
             for failed, weight in enumerate(weights)
-        ),
-        _NONE,
-    )
-    return mean / sum(weights), True
+        )
+        for units in {units for _, units in segments}
+    }
+    # One division each, since the weights are long numbers (review of #809).
+    whole = sum(weights)
+    return sum((part * (working[units] / whole) for part, units in segments), _NONE), True
 
 
 def _crew_moves(failures: Sequence[Component]) -> bool:
@@ -827,10 +828,14 @@ def _may_stop(
 
 def _down_weights(shares: Sequence[tuple[Fraction, Fraction]]) -> list[int]:
     """The chance of each number of units down at once, from 0, as whole numbers whose sum
-    stands for 1: a binomial for the processes of the block's failure, 0 without one."""
+    stands for 1: a binomial for the processes of the block's failure, 0 without one. The
+    share of several processes is taken to nine figures: raised to a power of up to
+    ``_MOST_PROCESSES``, one from floats would take seconds (review of #809)."""
     if not shares:
         return [1]
     [(share, count)] = shares
+    if count > 1:
+        share = share.limit_denominator(10**9)
     processes, down, up = int(count), share.numerator, share.denominator - share.numerator
     return [
         math.comb(processes, failed) * down**failed * up ** (processes - failed)
@@ -1105,7 +1110,8 @@ def _clipping_issue(use: _Use, mean: float, sd: float, case: _Case) -> Issue:
 def failure_capacity_issues(model: Model) -> list[Issue]:
     """W203 (#84; D13, M4-34) for a ``failure`` whose target server has a ``capacity``
     above 1: one failure block takes one unit down at a time (spec 2 "Failure"), so the
-    other units keep working while it is down. Checked with the parameters at their
+    other units keep working while it is down; silent with a ``stop_at_failed`` of 1, which
+    stops them (#809). Checked with the parameters at their
     ``value`` and in each scenario; the first case that fails is named. A target that is
     not a server, or a capacity that cannot be read, is not checked (an error says so)."""
     servers = {
@@ -1124,6 +1130,9 @@ def failure_capacity_issues(model: Model) -> list[Issue]:
             capacity = _exact(model, _scalar(server.settings["capacity"]), "integer", case, None)
             if capacity is None or capacity <= 1:
                 continue
+            stop = component.settings.get("stop_at_failed")
+            if stop is not None and _exact(model, _scalar(stop), "integer", case, None) == 1:
+                continue  # the one unit down stops the others too (#809)
             issues.append(_failure_capacity_issue(index, component, server, capacity, case))
             break
     return issues
@@ -1139,8 +1148,7 @@ def _failure_capacity_issue(
         f"The 'target' of failure {_quote(failure.id)} is {name}, whose 'capacity' is "
         f"{_figures(capacity)}{case.text}: a failure takes one unit down at a time, so the "
         "other units keep working while it is down.",
-        f"To have each unit fail on its own, split {name} into servers of capacity 1, each "
-        "with its own failure; one failure per unit is planned for Phase 2.",
+        "To have each unit fail on its own, set the failure's 'per_unit' to true.",
         failure.id,
     )
 
@@ -1183,14 +1191,15 @@ def _stop_issue(
     stop, capacity = numbers
     name = _quote(server.id)
     if failure.settings.get("per_unit") is True:
-        most, hint = f"{name} has {_figures(capacity)}", f"at most {_figures(capacity)}"
+        units = _figures(capacity, 15)
+        most, hint = f"{name} has {units}", f"at most {units}"
     else:
         most = "a failure without 'per_unit' takes down one at a time"
         hint = "1, or set 'per_unit' to true so that each unit fails on its own"
     return _issue(
         "W208",
         ("components", index, "params", "stop_at_failed"),
-        f"The 'stop_at_failed' of failure {_quote(failure.id)} is {_figures(stop)}{case.text}, "
+        f"The 'stop_at_failed' of failure {_quote(failure.id)} is {_figures(stop, 15)}{case.text}, "
         f"but {most}, so {name} never stops.",
         f"Set 'stop_at_failed' to {hint}.",
         failure.id,

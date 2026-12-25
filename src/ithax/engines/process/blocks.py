@@ -753,8 +753,8 @@ class Server(Units):
     A ``failure`` takes one unit (``fail``): a unit that holds no item and that the crew could
     use if there is one (``_idle``), otherwise the unit of the item in service that started
     last, which is suspended with its remaining service time and resumes at the repair
-    (``repair``); otherwise a unit holding a finished item, which still moves on; otherwise a unit whose item waits for the
-    pool, whose service then begins only at the repair (spec 2 "Failure").
+    (``repair``); otherwise a unit holding a finished item, which still moves on; otherwise a
+    unit whose item waits for the pool, whose service then begins only at the repair (spec 2 "Failure").
 
     With ``learning_rate`` the n-th service the server starts takes its drawn time times
     n^b (spec 2 "Learning curve"; ``_learned``)."""

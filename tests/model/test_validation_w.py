@@ -1100,8 +1100,7 @@ def test_w203_a_failure_on_a_server_of_capacity_above_1(capacity: int) -> None:
         "down."
     )
     assert issue.hint == (
-        "To have each unit fail on its own, split 'till' into servers of capacity 1, each "
-        "with its own failure; one failure per unit is planned for Phase 2."
+        "To have each unit fail on its own, set the failure's 'per_unit' to true."
     )
     assert_plain(issue)
 

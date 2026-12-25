@@ -126,3 +126,20 @@ def test_the_crew_takes_units_at_full_speed_first(make_model: ModelMaker) -> Non
     assert moves["exit.count"] == 9.0
     stays = run(make_model, line(3, 1, down("25 s", "400 s", speed=0.5, crew="stays")), "95 s")
     assert stays["exit.count"] < 9.0
+
+
+def test_an_item_waiting_for_a_pool_unit_is_served_during_a_stop(make_model: ModelMaker) -> None:
+    """It holds a unit already, so it goes on as after the end of a shift: the pool's one
+    unit is free at 10 s, and the item ends at 20 s, while the block is stopped from 5 s."""
+    blocks = line(3, None, down("5 s", "100 s", stop_at_failed=1), every="1 s", items=2)
+    blocks[1]["params"]["pool"] = "staff"
+    blocks.append({"id": "staff", "type": "resource_pool", "params": {"capacity": 1}})
+    assert run(make_model, blocks, "30 s")["exit.count"] == 2.0
+
+
+def test_planned_replacements_stop_the_block_too(make_model: ModelMaker) -> None:
+    """A unit is taken down at an age of 20 s for 10 s, twice in 60 s, and the other stops."""
+    preventive = {"age": "20 s", "duration": constant("10 s")}
+    wear = down("1000 s", "1 s", preventive=preventive, stop_at_failed=1)
+    metrics = run(make_model, line(2, None, wear), "60 s")
+    assert metrics["press.availability"] == (60 - 20) / 60

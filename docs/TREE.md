@@ -363,10 +363,9 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
     - **M33 Planning: routing** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #627 M33: Routing: a `routing` domain on PyVRP, with a route plot
-    - **M34 Planning: forecasting** (open; 2 open, 0 closed issues)
-      - Features (2 open, 0 closed)
+    - **M34 Planning: forecasting** (open; 1 open, 0 closed issues)
+      - Features (1 open, 0 closed)
         - [ ] #628 M34: Forecasting: statistical forecasts on statsmodels
-        - [ ] #938 A chain passes a curve, not only a number
   - **Later phases**
     - **M35 A new domain is a folder** (open; 7 open, 0 closed issues)
       - Chores (4 open, 0 closed)
@@ -375,7 +374,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #902 Change notes in files, so spec changes stop conflicting
         - [ ] #903 One format number for each pre-release, not one for each setting
       - Decisions and change requests (1 open, 0 closed)
-        - [ ] #942 Owner decision: when does work on the new domains start, beside release 1.0?
+        - [ ] #942 Owner decision: is the plan for every domain accepted, and when does it start?
       - Features (2 open, 0 closed)
         - [ ] #816 Refuse a broken engine extension when it is found, not when a model loads
         - [ ] #901 M35: A new domain is a folder (parent)
@@ -430,16 +429,17 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Features (1 open, 0 closed)
         - [ ] #920 M51: Add-ons: optional engines installed from the app (parent)
   - **Other milestones**
-    - **Later: not placed yet** (open; 6 open, 0 closed issues)
-      - Features (5 open, 0 closed)
+    - **Later: not placed yet** (open; 7 open, 0 closed issues)
+      - Features (6 open, 0 closed)
         - [ ] #928 Holidays, and what the end of a shift does
         - [ ] #929 Results by hour of day
         - [ ] #930 Start with items already waiting
         - [ ] #936 The best schedule over time for a stock-and-flow model
+        - [ ] #938 A chain passes a curve, not only a number
         - [ ] #941 Domains that wait for something named
       - Research (1 open, 0 closed)
         - [ ] #940 Research notes: building energy, cutting and packing, product footprint, road traffic
-  - **Backlog** (25 open issues with no milestone)
+  - **Backlog** (23 open issues with no milestone)
     - Chores (6 open, 0 closed)
       - [ ] #125 Hardware table after the engine work
       - [ ] #126 Three outside testers' time to a first result
@@ -463,10 +463,8 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - [ ] #842 A course pack for teachers: one subject, a class set and a way to collect work
     - Fixes and bugs (1 open, 0 closed)
       - [ ] #617 The memory limit is not enforced on a remote run
-    - Other (3 open, 0 closed)
+    - Other (1 open, 0 closed)
       - [ ] #770 Decide if an adapter's collect should check the footer of its engine/ files
-      - [ ] #891 Fuzz: a property test failed
-      - [ ] #897 Nightly: a performance, package or benchmark run failed
     - Research (2 open, 0 closed)
       - [ ] #121 Specs 6 and 7 research and agent council
       - [ ] #122 Structures engine trial: CalculiX and code_aster
