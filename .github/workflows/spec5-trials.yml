@@ -12,6 +12,7 @@ on:
   pull_request:
     paths:
       - "docs/research/spec-5-trials/**"
+      - "!docs/research/spec-5-trials/**/*.md"
       - ".github/workflows/spec5-trials.yml"
 
 permissions:

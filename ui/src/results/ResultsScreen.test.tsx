@@ -6,6 +6,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Project } from "../api/types";
+import type { Draw } from "../charts/theme";
 import { SettingsProvider } from "../settings/SettingsContext";
 import { coffeeShop, ModelService } from "../test/fakeModel";
 import { FakeService, SETTINGS } from "../test/fakes";
@@ -25,12 +26,17 @@ import {
 import { EXPORT_WAIT, FEEDBACK_URL, fileName, ResultsScreen } from "./ResultsScreen";
 import { NO_WARRANTY } from "./summary";
 
-vi.mock("../charts/Chart", () => ({
-  Chart: ({ label, option }: { label: string; option: { series: { name: string }[] } }) => (
-    <div role="img" aria-label={label} data-series={option.series.map((s) => s.name).join(",")} />
-  ),
-  useSeriesColours: () => ({ series: ["a", "b", "c", "d"], surface: "s", text: "e", grid: "f" }),
-}));
+vi.mock("../charts/Chart", async () => {
+  const { chartTheme } = await import("../charts/theme");
+  const { LOOK } = await import("../test/look");
+  return {
+    Chart: ({ label, draw }: { label: string; draw: Draw }) => {
+      const { series } = draw(chartTheme(LOOK)) as { series: { name?: string }[] };
+      const names = series.flatMap(({ name }) => (name === undefined ? [] : [name]));
+      return <div role="img" aria-label={label} data-series={names.join(",")} />;
+    },
+  };
+});
 
 const saved: { blob: Blob; name: string }[] = [];
 vi.mock("./save", () => ({
@@ -146,7 +152,7 @@ describe("a run's results", () => {
     ).toHaveTextContent("12.4not defined30");
     expect(screen.getByRole("img", { name: /^Busy share by component/ })).toHaveAttribute(
       "data-series",
-      "Busy share by component, with the likely range,Likely range",
+      "Busy share by component, with the likely range",
     );
     expect(screen.getByRole("img", { name: /^Over time: weld: queue length/ })).toBeInTheDocument();
     // Each value in display units, as the key numbers show it, not 17 digits and "s" (#96).
