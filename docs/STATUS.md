@@ -49,7 +49,7 @@ table above in its closing PR.
 
 | Milestone | State |
 | --- | --- |
-| M23f Answers you can trust | In progress. Fixes for the wrong answers the expert council reproduced (`docs/decisions/2026-12-25-expert-council.md`). #803 and #804 are fixed, with #786 and #787, in M23i; #805 to #808, #811 and #846 are open. |
+| M23f Answers you can trust | In progress. Fixes for the wrong answers the expert council reproduced (`docs/decisions/2026-12-25-expert-council.md`). #803 and #804 are fixed, with #786 and #787, in M23i; #805 to #808, #811 and #846 are fixed since. #809 (PR #944) and #887 are open. |
 | M23a Canvas for every model domain | Planned. Steps 0 to 9 under #538 (#579 to #588, with #589 and #590). Until it closes, the interface misdraws a `system_dynamics`, `agent` or `chain` model, and Home hides the two M23 templates (#537). |
 | M21a Run monitor, results and the remote target in the app | Planned. #116 (decided by #545), #269 (decided by #548, option A), #270, the remote target in the app (#591), and #592 and #593. Parent: #553. |
 | M21b Editing indexed models, and the review follow-ups | Planned. #118 at option A of #546; #506, #507, #508. Parent: #554. |
