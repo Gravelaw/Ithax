@@ -6,6 +6,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
+import { made } from "./made";
 import type { Service } from "./service";
 
 const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
@@ -73,6 +74,108 @@ test("a problem of a whole row reads across, not one letter to a line", async ({
   const message = page.getByText("needs a 'reliability', or both");
   await expect(message).toBeVisible();
   expect((await message.boundingBox())?.width).toBeGreaterThan(130);
+});
+
+test("groups come from a file, divided by a column, and the answer names them", async ({
+  page,
+  service,
+}) => {
+  await open(page, service);
+  await choose(page, "Compare groups");
+  const rows = Array.from({ length: 24 }, (_, at) =>
+    at === 5 ? "old," : `${at % 2 === 0 ? "new" : "old"},${(at % 2 === 0 ? 20 : 30) + (at % 5)}`,
+  );
+  rows.push(",25"); // no line is named beside it
+  await page.getByLabel("CSV, Excel or Parquet file").setInputFiles({
+    name: "times.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(`line,minutes\n${rows.join("\n")}\n`),
+  });
+  // How it was split can be changed, though it gave columns.
+  await expect(page.getByRole("combobox", { name: "Delimiter" })).toBeVisible();
+  await page.getByRole("checkbox", { name: "minutes" }).check();
+  await page.getByLabel("Divide it by the column").selectOption("line");
+  expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+  await page.getByRole("button", { name: "Fill the form" }).click();
+  await expect(
+    page.getByText(
+      "Filled in from 24 rows of times.csv. 1 empty cell and 1 number with no name beside it were left out",
+    ),
+  ).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Name 1" })).toHaveValue("new");
+  await page.getByRole("button", { name: "Calculate" }).click();
+  const answer = page.getByRole("region", { name: "Answer" });
+  await expect(answer).toBeVisible({ timeout: 25_000 });
+  await expect(answer).toContainText("What this does not show");
+});
+
+test("a workbook fills a regression by the keyboard, and a row with a gap leaves every list", async ({
+  page,
+  service,
+}) => {
+  await open(page, service);
+  await choose(page, "Linear regression");
+  await page.getByLabel("CSV, Excel or Parquet file").setInputFiles({
+    name: "ovens.xlsx",
+    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    buffer: made([
+      "from openpyxl import Workbook",
+      "book = Workbook()",
+      "book.active.append(['a note'])",
+      "sheet = book.create_sheet('Log')",
+      "sheet.append(['heat', 'speed', 'hardness'])",
+      "for n in range(20):",
+      "    sheet.append([n, None if n == 7 else n * n % 11, 3 * n + n * n % 7])",
+      "book.save(out)",
+    ]),
+  });
+  const worksheet = page.getByRole("combobox", { name: "Worksheet" });
+  await worksheet.focus();
+  await page.keyboard.press("L");
+  await expect(page.getByText("ovens.xlsx: 20 rows in 3 columns")).toBeVisible();
+  const outcome = page.getByRole("combobox", { name: "Outcome: the column" });
+  await outcome.focus();
+  await page.keyboard.press("h");
+  await page.keyboard.press("h");
+  await expect(outcome.locator("option:checked")).toHaveText("hardness");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Space");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("checkbox", { name: "heat" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "speed" })).toBeChecked();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByText(
+      "Filled in from 19 rows of ovens.xlsx. 1 row with an empty cell was left out, and what came after moved up.",
+    ),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Calculate" }).click();
+  const answer = page.getByRole("region", { name: "Answer" });
+  await expect(answer).toBeVisible({ timeout: 25_000 });
+  await expect(answer.getByRole("row", { name: /^speed/ })).toBeVisible();
+});
+
+test("a Parquet file fills a control chart's lists by the pointer", async ({ page, service }) => {
+  await open(page, service);
+  await choose(page, "Control chart of the share defective (p chart)");
+  await page.getByLabel("CSV, Excel or Parquet file").setInputFiles({
+    name: "samples.parquet",
+    mimeType: "application/vnd.apache.parquet",
+    buffer: made([
+      "import pyarrow as pa, pyarrow.parquet as pq",
+      "bad = [3, 4, None, 5, 2, 25, 4, 3]",
+      "pq.write_table(pa.table({'bad': bad, 'checked': [50] * 8}), out)",
+    ]),
+  });
+  await page.getByLabel("Defective pieces in each sample: the column").selectOption("bad");
+  await page.getByLabel("Pieces inspected in each sample: the column").selectOption("checked");
+  await page.getByRole("button", { name: "Fill the form" }).click();
+  await expect(page.getByText("Filled in from 7 rows of samples.parquet. 1 row")).toBeVisible();
+  await page.getByRole("button", { name: "Calculate" }).click();
+  await expect(page.getByRole("row", { name: /^Points that signal/ })).toContainText("5");
 });
 
 test("a wide answer meets WCAG 2.2 AA in a small window with large text", async ({
