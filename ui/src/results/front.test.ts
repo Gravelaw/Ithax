@@ -36,10 +36,10 @@ describe("a search's front", () => {
   it("draws its axes in those units", () => {
     const front = searchFront();
     const wait = frontAxis(front, 0);
-    expect(wait.name).toBe("till: average wait (min)");
+    expect(wait).toMatchObject({ name: "till: average wait", unit: "min" });
     expect(wait.shown(270)).toBeCloseTo(4.5);
     const busy = frontAxis(front, 1);
-    expect(busy.name).toBe("till: busy share (%)");
+    expect(busy).toMatchObject({ name: "till: busy share", unit: "%" });
     expect(busy.shown(0.375)).toBeCloseTo(37.5);
   });
 });

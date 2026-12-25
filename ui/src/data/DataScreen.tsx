@@ -66,8 +66,9 @@ import {
 import { own } from "../canvas/own";
 import { FieldIssues } from "../canvas/SettingFields";
 import type { CanvasSession } from "../canvas/session";
-import { Chart, useChartColours } from "../charts/Chart";
+import { Chart } from "../charts/Chart";
 import { fieldsText, histogramData, histogramOption, rounded } from "../charts/histogram";
+import { useRowLight } from "../charts/RowLight";
 import { counted, plural } from "../components/counts";
 import { Dialog } from "../components/Dialog";
 import { Presence } from "../components/Presence";
@@ -1143,19 +1144,15 @@ function FitResult({
 }) {
   const [chosen, setChosen] = useState(0);
   const [table, setTable] = useState(false);
-  const colours = useChartColours();
+  const light = useRowLight();
   const candidate = fit.candidates[chosen] ?? fit.candidates[0];
   const distribution = candidate?.distribution ?? null;
   const name = typeof distribution?.dist === "string" ? distribution.dist : "distribution";
   const data = useMemo(() => histogramData(fit, distribution), [fit, distribution]);
-  const option = useMemo(
+  const draw = useMemo(
     () =>
-      histogramOption(
-        data,
-        { column: fit.column, unit: fit.unit, curveName: `Fitted ${name}` },
-        colours,
-      ),
-    [data, fit.column, fit.unit, name, colours],
+      histogramOption(data, { column: fit.column, unit: fit.unit, curveName: `Fitted ${name}` }),
+    [data, fit.column, fit.unit, name],
   );
   const group = useId();
   const unit = fit.unit === null ? "" : ` (${unitWords(fit.unit)})`;
@@ -1219,7 +1216,8 @@ function FitResult({
         Your data and the fitted {name}
       </h3>
       <Chart
-        option={option}
+        draw={draw}
+        light={light}
         label={`Histogram of ${fit.column} with the fitted ${name} curve. Show as table gives the numbers.`}
       />
       <p className="chart-caption">
@@ -1249,10 +1247,10 @@ function FitResult({
                 <th scope="col">Fitted {name} (at the middle)</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody {...light.body}>
               {data.bins.map((bin, index) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: bins are in order
-                <tr key={index}>
+                <tr key={index} data-row={index}>
                   <td>{rounded(bin.from)}</td>
                   <td>{rounded(bin.to)}</td>
                   <td>{counted(bin.count)}</td>

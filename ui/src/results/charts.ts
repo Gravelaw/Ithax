@@ -6,29 +6,21 @@
  */
 
 import type { Estimate, TableRow } from "../api/types";
-import type { SeriesColours } from "../charts/Chart";
-import { figures, inSize, inUnit, isShare, metricWords, timeUnit } from "./display";
-import { frontAxis } from "./front";
+import { nameLines } from "../charts/names";
+import { type Draw, withUnit } from "../charts/theme";
+import {
+  figures,
+  inSize,
+  inUnit,
+  isShare,
+  meanText,
+  metricWords,
+  timeUnit,
+  UNDEFINED,
+  valueText,
+} from "./display";
+import { frontAxis, frontCell, frontName, pointName } from "./front";
 import type { Scenario, Search, Solution, TradeOff } from "./summary";
-
-/** Marker shapes, one per series, so no series is told apart by colour alone. */
-export const SHAPES = ["circle", "rect", "triangle", "diamond"] as const;
-
-function colour(colours: SeriesColours, index: number): string {
-  return colours.series[index % colours.series.length] ?? colours.text;
-}
-
-function axis(colours: SeriesColours, name: string): Record<string, unknown> {
-  return {
-    name,
-    nameLocation: "middle",
-    nameGap: 32,
-    nameTextStyle: { color: colours.text },
-    axisLabel: { color: colours.text },
-    axisLine: { lineStyle: { color: colours.grid } },
-    splitLine: { lineStyle: { color: colours.grid, opacity: 0.3 } },
-  };
-}
 
 // --- bars of a metric family, with their likely ranges ---------------------------------
 
@@ -36,23 +28,35 @@ export interface BarGroup {
   /** `utilization` or `wait.mean`. */
   family: string;
   title: string;
-  /** The axis name, with the display unit. */
+  /** The table's heading, with the display unit. */
   unit: string;
+  /** The display unit: `%` or a time unit. */
+  symbol: string;
+  /** What a value says of its component: "busy", "wait". */
+  verb: string;
   components: string[];
   scenarios: string[];
   /** `values[s][c]`: scenario `s`, component `c`, in display units; `null` when undefined. */
   values: ({ mean: number; half: number | null } | null)[][];
 }
 
-const FAMILIES: readonly { family: string; title: string }[] = [
-  { family: "utilization", title: "Busy share by component, with the likely range" },
-  { family: "wait.mean", title: "Average wait by component, with the likely range" },
+const FAMILIES: readonly { family: string; title: string; verb: string }[] = [
+  {
+    family: "utilization",
+    title: "Busy share by component, with the likely range",
+    verb: "busy",
+  },
+  {
+    family: "wait.mean",
+    title: "Average wait by component, with the likely range",
+    verb: "average wait",
+  },
 ];
 
 /** One group of bars per family the run's metrics hold (`model.*` left out). */
 export function barGroups(scenarios: readonly Scenario[]): BarGroup[] {
   const groups: BarGroup[] = [];
-  for (const { family, title } of FAMILIES) {
+  for (const { family, title, verb } of FAMILIES) {
     const ending = `.${family}`;
     const components: string[] = [];
     for (const scenario of scenarios) {
@@ -75,6 +79,8 @@ export function barGroups(scenarios: readonly Scenario[]): BarGroup[] {
       family,
       title,
       unit: share ? "Busy share (%)" : `Average wait (${symbol})`,
+      symbol,
+      verb,
       components,
       scenarios: scenarios.map((scenario) => scenario.id),
       values: scenarios.map((scenario) =>
@@ -94,94 +100,115 @@ export function barGroups(scenarios: readonly Scenario[]): BarGroup[] {
   return groups;
 }
 
-/** One bar's category: the component, and its scenario when there are several. */
-export function barLabel(group: BarGroup, component: string, scenario: string): string {
-  return group.scenarios.length > 1 ? `${component} (${scenario})` : component;
+/** A row of the chart and of its table: a component in a scenario, the scenarios together. */
+export interface BarRow {
+  component: string;
+  scenario: string;
+  /** The scenario's place, which is its colour. */
+  series: number;
+  value: { mean: number; half: number | null } | null;
+}
+
+export function barRows(group: BarGroup): BarRow[] {
+  return group.components.flatMap((component, c) =>
+    group.scenarios.map((scenario, series) => ({
+      component,
+      scenario,
+      series,
+      value: group.values[series]?.[c] ?? null,
+    })),
+  );
+}
+
+/** A row in words: "till: busy 90%, likely 86% to 94%". */
+export function barText(group: BarGroup, row: BarRow): string {
+  const { component, scenario, value } = row;
+  const name = group.scenarios.length > 1 ? `${component} (${scenario})` : component;
+  if (value === null) return `${name}: ${UNDEFINED}`;
+  const said = (number: number) => withUnit(figures(number), group.symbol);
+  const average = `${name}: ${group.verb} ${said(value.mean)}`;
+  if (value.half === null) return average;
+  return `${average}, likely ${said(value.mean - value.half)} to ${said(value.mean + value.half)}`;
 }
 
 /**
- * One bar per component and scenario on one category axis, with its likely range drawn
- * at the bar's own category (review of PR #48: no offset is computed, so nothing depends
- * on how ECharts lays out grouped bars, and there is no legend whose hiding could move
- * them). The range series names both bounds as values of the value axis (`encode`), so
- * the axis always reaches the upper end of every range. Bars are coloured by scenario,
- * and the category label names the scenario too, so colour is never the only cue.
- * No one colour has 3:1 against both a bar and the page, so each range is drawn twice: a
- * wider line of `surface`, then the line itself, which then lies on `surface` everywhere.
+ * A busy share's axis from `low` to `high`: 0 to 100%, and further in the same steps where a
+ * range leaves it. 0 always has a tick, and 100 has one unless a range is so wide (few
+ * repeat runs) that steps of 100 would crowd the axis: then the steps grow, 200, 500, 1,000.
  */
-export function barsOption(group: BarGroup, colours: SeriesColours): Record<string, unknown> {
-  const categories: string[] = [];
-  const bars: Record<string, unknown>[] = [];
-  const ranges: [number, number, number][] = [];
-  group.components.forEach((component, c) => {
-    group.scenarios.forEach((scenario, s) => {
-      const value = group.values[s]?.[c] ?? null;
-      const at = categories.length;
-      categories.push(barLabel(group, component, scenario));
-      bars.push({ value: value?.mean ?? null, itemStyle: { color: colour(colours, s) } });
-      if (value !== null && value.half !== null) {
-        ranges.push([at, value.mean - value.half, value.mean + value.half]);
-      }
-    });
+function shareAxis(low: number, high: number): { min: number; max: number; interval: number } {
+  const ends = (step: number) => ({
+    min: Math.floor(Math.min(0, low) / step) * step,
+    max: Math.ceil(Math.max(100, high) / step) * step,
+    interval: step,
   });
-  const line = { stroke: colours.text, lineWidth: 1.5 };
-  const ring = { stroke: colours.surface, lineWidth: line.lineWidth + 4, lineCap: "square" };
-  return {
-    animation: false,
-    grid: { left: 64, right: 16, top: 16, bottom: 64 },
-    xAxis: {
-      type: "category",
-      data: categories,
-      ...axis(colours, "Component"),
-      nameGap: 48,
-      axisLabel: { color: colours.text, interval: 0, rotate: group.scenarios.length > 1 ? 20 : 0 },
-    },
-    yAxis: { type: "value", min: 0, ...axis(colours, group.unit), nameGap: 48 },
-    series: [
-      { name: group.title, type: "bar", barCategoryGap: "40%", data: bars },
+  const count = ({ min, max, interval }: ReturnType<typeof ends>) => (max - min) / interval;
+  const few = [25, 50].map(ends).find((axis) => count(axis) <= 6);
+  if (few !== undefined) return few;
+  const hundreds = ends(100);
+  if (count(hundreds) <= 8) return hundreds;
+  // A sixth of the range, rounded up to 1, 2 or 5 of a power of ten.
+  const least = (Math.max(100, high) - Math.min(0, low)) / 6;
+  const ten = 10 ** Math.floor(Math.log10(least));
+  return ends(ten * ([1, 2, 5].find((times) => times * ten >= least) ?? 10));
+}
+
+/**
+ * One row per component and scenario: a dot at the average on a bar of its likely range
+ * (`docs/design/design-system.md` "Chart theme"), its value at the right. A row is coloured
+ * by its scenario and names it too, so colour is never the only cue. The axis holds both
+ * ends of every range; a busy share's is the whole 0 to 100% unless a range leaves it.
+ */
+export function barsOption(group: BarGroup): Draw {
+  const rows = barRows(group);
+  const several = group.scenarios.length > 1;
+  const data = rows.flatMap(({ value, series }, row) => {
+    if (value === null) return [];
+    const { mean, half } = value;
+    return [
       {
-        name: "Likely range",
-        type: "custom",
-        silent: true,
-        encode: { x: 0, y: [1, 2] },
-        data: ranges,
-        // A vertical line with caps at the bar's own category.
-        renderItem: (
-          _params: unknown,
-          api: {
-            value(dimension: number): number;
-            coord(point: number[]): number[];
-            size(span: number[]): number[];
-          },
-        ) => {
-          const category = api.value(0);
-          const [x = 0, low = 0] = api.coord([category, api.value(1)]);
-          const [, high = 0] = api.coord([category, api.value(2)]);
-          const cap = Math.min(6, (api.size([1, 0])[0] ?? 0) / 8);
-          const shapes = [
-            { x1: x, y1: low, x2: x, y2: high },
-            { x1: x - cap, y1: low, x2: x + cap, y2: low },
-            { x1: x - cap, y1: high, x2: x + cap, y2: high },
-          ];
-          return {
-            type: "group",
-            children: [ring, line].flatMap((style) =>
-              shapes.map((shape) => ({ type: "line", shape, style })),
-            ),
-          };
-        },
-        z: 3,
+        value: [
+          row,
+          half === null ? null : mean - half,
+          mean,
+          half === null ? null : mean + half,
+          series,
+        ],
+        row,
       },
-    ],
-  };
+    ];
+  });
+  const ends = data.flatMap((item) => item.value.slice(1, 4).filter((end) => end !== null));
+  const range =
+    group.symbol === "%"
+      ? shareAxis(Math.min(...ends), Math.max(...ends))
+      : ends.every((end) => end >= 0)
+        ? { min: 0 }
+        : {};
+  return (theme) =>
+    theme.chart({
+      tip: (row) => {
+        const found = rows[row];
+        return found === undefined ? null : { lines: [{ text: barText(group, found) }] };
+      },
+      xAxis: theme.values({ unit: group.symbol, ...range }),
+      yAxis: theme.rows(
+        rows.map(({ component, scenario, value }) => ({
+          name: component,
+          ...(several ? { option: scenario } : {}),
+          value: value === null ? UNDEFINED : withUnit(figures(value.mean), group.symbol),
+        })),
+      ),
+      series: [theme.ranges(group.title, data)],
+    });
 }
 
 // --- the average of the repeat runs over time --------------------------------------------
 
 export interface OverTime {
   metric: string;
-  /** The axis name, with the display unit. */
-  valueName: string;
+  /** The values' unit: `%`, or none. */
+  unit: string;
   timeSymbol: string;
   times: number[];
   /** One line per scenario: the value at each time, in display units. */
@@ -220,7 +247,7 @@ export function overTime(rows: readonly TableRow[], metric: string): OverTime {
   const share = isShare(metric, "1");
   return {
     metric,
-    valueName: share ? `${metricWords(metric)} (%)` : metricWords(metric),
+    unit: share ? "%" : "",
     timeSymbol,
     times: sorted.map((time) => inSize(time, size) ?? time),
     lines: [...sums.entries()].map(([scenario, points]) => ({
@@ -233,24 +260,44 @@ export function overTime(rows: readonly TableRow[], metric: string): OverTime {
   };
 }
 
-export function overTimeOption(data: OverTime, colours: SeriesColours): Record<string, unknown> {
-  return {
-    animation: false,
-    grid: { left: 64, right: 16, top: data.lines.length > 1 ? 36 : 16, bottom: 48 },
-    legend:
-      data.lines.length > 1 ? { top: 0, textStyle: { color: colours.text } } : { show: false },
-    xAxis: { type: "value", min: 0, ...axis(colours, `Time (${data.timeSymbol})`) },
-    yAxis: { type: "value", ...axis(colours, data.valueName), nameGap: 48 },
-    series: data.lines.map((line, index) => ({
-      name: line.scenario,
-      type: "line",
-      showSymbol: false,
-      symbol: SHAPES[index % SHAPES.length],
-      lineStyle: { color: colour(colours, index), width: 2 },
-      itemStyle: { color: colour(colours, index) },
-      data: line.values.map((value, at) => [data.times[at], value]),
-    })),
-  };
+/** A line per scenario, named at its end when there are several. */
+export function overTimeOption(data: OverTime): Draw {
+  const several = data.lines.length > 1;
+  return (theme) =>
+    theme.chart({
+      tip: (row) => ({
+        title: withUnit(figures(data.times[row] ?? 0, 4), data.timeSymbol),
+        lines: data.lines.map((line, series) => {
+          const value = line.values[row] ?? null;
+          const text = value === null ? UNDEFINED : withUnit(figures(value), data.unit);
+          return { text: `${line.scenario}: ${text}`, series };
+        }),
+      }),
+      xAxis: theme.along({ unit: data.timeSymbol, min: 0, max: data.times.at(-1) ?? 1 }),
+      yAxis: theme.up({ unit: data.unit }),
+      // Room for the names, and for the last tick's label.
+      right: several ? nameRoom(data.lines.map((line) => line.scenario)) : 24,
+      series: data.lines.map((line, index) =>
+        theme.line(
+          index,
+          line.scenario,
+          line.values.map((value, row) => ({ value: [data.times[row] ?? 0, value], row })),
+          several,
+        ),
+      ),
+    });
+}
+
+/** The space right of the lines for their names, in pixels at 100% text. */
+function nameRoom(names: readonly string[]): number {
+  const longest = Math.max(
+    ...names.flatMap((name) =>
+      nameLines(name, 20)
+        .split("\n")
+        .map((line) => line.length),
+    ),
+  );
+  return longest * 7 + 32;
 }
 
 // --- a search: every trial, and the best found -------------------------------------------
@@ -303,111 +350,101 @@ export function trialPoints(search: Search): TrialPoints {
   };
 }
 
-export function trialsOption(
-  search: Search,
-  points: TrialPoints,
-  colours: SeriesColours,
-): Record<string, unknown> {
+/** The units short enough for every tick; another is said once, in the axis's name. */
+const TICK_UNITS = ["%", "s", "min", "h", "d", ""];
+
+export function trialsOption(search: Search, points: TrialPoints): Draw {
   const words = metricWords(search.metric);
-  const name = points.unit === "" ? words : `${words} (${points.unit})`;
-  const series: Record<string, unknown>[] = [
-    {
-      name: "Meets every limit",
-      type: "scatter",
-      symbol: "circle",
-      symbolSize: 9,
-      itemStyle: { color: colour(colours, 0) },
-      data: points.feasible,
-    },
-    {
-      name: "Breaks a limit",
-      type: "scatter",
-      symbol: "emptyCircle",
-      symbolSize: 9,
-      itemStyle: { color: colour(colours, 0), borderColor: colour(colours, 0) },
-      data: points.infeasible,
-    },
-  ];
-  if (points.best !== null) {
-    series.push({
-      name: "Best found",
-      type: "line",
-      symbol: "none",
-      lineStyle: { color: colour(colours, 1), type: "dashed", width: 2 },
-      itemStyle: { color: colour(colours, 1) },
-      data: [
-        [0, points.best],
-        [Math.max(points.count - 1, 1), points.best],
+  const ticks = TICK_UNITS.includes(points.unit) ? points.unit : "";
+  const name = ticks === points.unit ? words : `${words} (${points.unit})`;
+  const item = (point: [number, number]) => ({ value: point, row: point[0] });
+  const [meets, breaks] = ["Meets every limit", "Breaks a limit"];
+  const { best } = points;
+  const unit = search.trials.find((trial) => trial.objective)?.objective?.unit ?? "1";
+  return (theme) =>
+    theme.chart({
+      // A row of the trials table is its trial's number, whatever the table's order.
+      tip: (row) => {
+        const trial = search.trials.find(({ index }) => index === row);
+        if (!trial?.objective) return null;
+        const { mean, unit, half_width } = trial.objective;
+        const shown = meanText(search.metric, mean, unit, half_width);
+        const limits = trial.feasible ? "meets every limit" : "breaks a limit";
+        return {
+          title: `Trial ${row}${trial.best ? " (best)" : ""}`,
+          lines: [{ text: `${words} ${shown}` }, { text: limits }],
+        };
+      },
+      legend: theme.legend([
+        ...(points.feasible.length > 0 ? [meets] : []),
+        ...(points.infeasible.length > 0 ? [breaks] : []),
+      ]),
+      xAxis: theme.along({ name: "Trial, in the order tried", whole: true, min: 0 }),
+      yAxis: theme.up({ name, unit: ticks }),
+      series: [
+        theme.dots(0, meets, points.feasible.map(item)),
+        theme.dots(0, breaks, points.infeasible.map(item), true),
+        ...(best === null
+          ? []
+          : [
+              theme.reference(
+                "Best found",
+                [
+                  [0, best],
+                  [Math.max(points.count - 1, 1), best],
+                ],
+                `Best found: ${valueText(search.metric, search.after, unit)}`,
+              ),
+            ]),
       ],
     });
-  }
-  return {
-    animation: false,
-    grid: { left: 64, right: 16, top: 36, bottom: 48 },
-    legend: { top: 0, textStyle: { color: colours.text } },
-    xAxis: { type: "value", min: 0, minInterval: 1, ...axis(colours, "Trial, in the order tried") },
-    yAxis: { type: "value", ...axis(colours, name), nameGap: 48 },
-    series,
-  };
 }
 
 // --- an optimization: the decisions -------------------------------------------------------
 
-export function decisionsOption(
-  solution: Solution,
-  colours: SeriesColours,
-): Record<string, unknown> {
-  return {
-    animation: false,
-    grid: { left: 96, right: 48, top: 16, bottom: 40 },
-    // Not cut at zero: a decision may be negative (a free or a negative bound, spec 2).
-    xAxis: { type: "value", ...axis(colours, "Value") },
-    yAxis: {
-      type: "category",
-      inverse: true,
-      data: solution.variables.map(([name]) => name),
-      ...axis(colours, ""),
-    },
-    series: [
-      {
-        name: "Decisions",
-        type: "bar",
-        itemStyle: { color: colour(colours, 0) },
-        label: {
-          show: true,
-          position: "right",
-          color: colours.text,
-          formatter: (item: { value: number }) => figures(item.value, 4),
-        },
-        data: solution.variables.map(([, value]) => value),
+export function decisionsOption(solution: Solution): Draw {
+  const said = solution.variables.map(([name, value]) => ({ name, value: figures(value, 4) }));
+  return (theme) =>
+    theme.chart({
+      tip: (row) => {
+        const found = said[row];
+        return found === undefined ? null : { lines: [{ text: `${found.name}: ${found.value}` }] };
       },
-    ],
-  };
+      // Not cut at zero: a decision may be negative (a free or a negative bound, spec 2).
+      xAxis: theme.values(),
+      yAxis: theme.rows(said),
+      series: [
+        theme.bars(
+          0,
+          "Decisions",
+          solution.variables.map(([, value], row) => ({ value, row })),
+        ),
+      ],
+    });
 }
 
 // --- an optimization with several objectives: the trade-off front (issue 351) -----------------
 
 /** The front over the first two objectives, its points joined in the front's order. */
-export function frontOption(tradeOff: TradeOff, colours: SeriesColours): Record<string, unknown> {
+export function frontOption(tradeOff: TradeOff): Draw {
   const [first, second] = [frontAxis(tradeOff, 0), frontAxis(tradeOff, 1)];
-  return {
-    animation: false,
-    grid: { left: 64, right: 16, top: 16, bottom: 48 },
-    xAxis: { type: "value", scale: true, ...axis(colours, first.name) },
-    yAxis: { type: "value", scale: true, ...axis(colours, second.name), nameGap: 48 },
-    series: [
-      {
-        name: "Trade-off front",
-        type: "line",
-        symbol: SHAPES[0],
-        symbolSize: 9,
-        lineStyle: { color: colour(colours, 0), width: 2 },
-        itemStyle: { color: colour(colours, 0) },
-        data: tradeOff.points.map((point) => [
-          first.shown(point.values[0] ?? 0),
-          second.shown(point.values[1] ?? 0),
-        ]),
+  const points = tradeOff.points.map((point, row) => ({
+    value: [first.shown(point.values[0] ?? 0), second.shown(point.values[1] ?? 0)],
+    row,
+  }));
+  return (theme) =>
+    theme.chart({
+      tip: (row) => {
+        const point = tradeOff.points[row];
+        if (point === undefined) return null;
+        const lines = tradeOff.objectives.map((_, column) => ({
+          text: `${frontName(tradeOff, column)} ${frontCell(tradeOff, point, column)}`,
+        }));
+        return { title: pointName(tradeOff, row), lines };
       },
-    ],
-  };
+      xAxis: theme.along({ name: first.name, unit: first.unit, scale: true }),
+      yAxis: theme.up({ name: second.name, unit: second.unit, scale: true }),
+      right: 24,
+      series: [theme.joined(0, "Trade-off front", points)],
+    });
 }

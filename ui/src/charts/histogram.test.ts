@@ -3,6 +3,7 @@
  * curve as expected counts, and the ECharts option.
  */
 import { describe, expect, it } from "vitest";
+import { LOOK } from "../test/look";
 import {
   density,
   fieldNumber,
@@ -11,6 +12,7 @@ import {
   histogramOption,
   rounded,
 } from "./histogram";
+import { chartTheme } from "./theme";
 
 /** The area under a density from `low` to `high` (a check in the test, by the midpoint rule). */
 function area(f: (x: number) => number, low: number, high: number, steps = 200_000): number {
@@ -114,55 +116,54 @@ describe("the histogram's data", () => {
 });
 
 describe("the chart's option", () => {
-  const colours = { bars: "var-1", curve: "var-2", text: "var-3", grid: "var-4" };
+  const drawn = (...input: Parameters<typeof histogramOption>) =>
+    histogramOption(...input)(chartTheme(LOOK)) as {
+      xAxis: { name: string; min: number; axisLabel: { formatter: (tick: number) => string } };
+      series: { type: string; name?: string; data: unknown[]; renderItem?: Render }[];
+      tooltip: { formatter: (params: unknown) => HTMLElement };
+    };
+  type Render = (params: unknown, api: unknown) => { shape: { x: number; width: number } };
 
-  it("has the column's bars and the candidate's line, named with the unit", () => {
+  it("has the column's bars and the candidate's line, with the unit on the ticks", () => {
     const data = histogramData(
       { values: 10, histogram: { edges: [0, 2, 4], counts: [7, 3] } },
       { dist: "exponential", mean: "2 min" },
     );
-    const option = histogramOption(
-      data,
-      { column: "gap", unit: "min", curveName: "Fitted exponential" },
-      colours,
-    ) as {
-      xAxis: { name: string; min: number; max: number };
-      series: { type: string; name: string; data: unknown[]; renderItem?: unknown }[];
-    };
-    expect(option.xAxis).toMatchObject({ name: "gap (minutes)", min: 0, max: 4 });
+    const curveName = "Fitted exponential";
+    const option = drawn(data, { column: "gap", unit: "min", curveName });
+    expect(option.xAxis).toMatchObject({ name: "gap", min: 0, max: 4 });
+    expect(option.xAxis.axisLabel.formatter(2)).toBe("2 min");
     expect(option.series.map((series) => [series.type, series.name])).toEqual([
       ["custom", "Your data"],
-      ["line", "Fitted exponential"],
+      ["line", undefined],
+      ["line", curveName],
     ]);
     expect(option.series[0]?.data).toEqual([
-      [0, 2, 7],
-      [2, 4, 3],
+      { value: [1, 0, 2, 7], row: 0 },
+      { value: [3, 2, 4, 3], row: 1 },
     ]);
-    const unitless = histogramOption(
-      data,
-      { column: "n", unit: null, curveName: "c" },
-      colours,
-    ) as {
-      xAxis: { name: string };
-    };
-    expect(unitless.xAxis.name).toBe("n");
+    // The tooltip is the bin's row of the table, in words.
+    const tip = option.tooltip.formatter([{ data: { row: 0 } }]);
+    expect([...tip.children].map((line) => line.textContent)).toEqual([
+      "0 to 2 min",
+      "Your data: 7 values",
+      `Fitted exponential: ${(10 * Math.exp(-0.5)).toFixed(1)}`,
+    ]);
+    const unitless = drawn(data, { column: "n", unit: null, curveName });
+    expect(unitless.xAxis.axisLabel.formatter(2)).toBe("2");
   });
 
-  it("draws each bin as a rectangle, and a bin of no width 2% of the axis wide", () => {
+  it("draws a bin of no width 2% of the axis wide", () => {
     const data = histogramData({ values: 3, histogram: { edges: [5, 5], counts: [3] } }, null);
-    const option = histogramOption(data, { column: "c", unit: "s", curveName: "c" }, colours) as {
-      series: {
-        renderItem: (params: unknown, api: unknown) => { shape: { x: number; width: number } };
-      }[];
-    };
-    const values = [5, 5, 3];
+    const option = drawn(data, { column: "c", unit: "s", curveName: "c" });
+    const values = [5, 5, 5, 3];
     const api = {
       value: (dimension: number) => values[dimension] ?? 0,
-      coord: ([x, y]: number[]) => [(x ?? 0) * 10, 100 - (y ?? 0) * 10],
+      coord: ([x, y]: number[]) => [(x ?? 0) * 1000, 100 - (y ?? 0) * 10],
     };
-    const drawn = option.series[0]?.renderItem({}, api);
-    // The axis is 4 to 6 (wide 2), so the bar is 0.04 wide around 5: x from 49.8 to 50.2.
-    expect(drawn?.shape.x).toBeCloseTo(49.8, 6);
-    expect(drawn?.shape.width).toBe(1);
+    const bar = option.series[0]?.renderItem?.({}, api);
+    // The axis is 4 to 6 (wide 2), so the bar is 0.04 wide around 5, less a gap of 1 px a side.
+    expect(bar?.shape.x).toBeCloseTo(4981, 6);
+    expect(bar?.shape.width).toBeCloseTo(38, 6);
   });
 });

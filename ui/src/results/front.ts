@@ -34,28 +34,44 @@ export function frontCell(tradeOff: TradeOff, point: FrontPoint, column: number)
   return half === null ? shown : `${shown} ${rangeText(metric, half, unit, like)}`;
 }
 
-/** A chart axis for a column: its name with the display unit, and a value in that unit. */
+/** A setting as its variables and values: "tills 2, staff 3". */
+export function settingText(variables: readonly (readonly [string, number])[]): string {
+  return variables.map(([name, value]) => `${name} ${figures(value, 4)}`).join(", ");
+}
+
+/** A point's name: a search's setting, or a plan's number in the table. */
+export function pointName(tradeOff: TradeOff, row: number): string {
+  const point = tradeOff.points[row];
+  return tradeOff.basis !== null && point !== undefined
+    ? settingText(point.variables)
+    : `Plan ${row + 1}`;
+}
+
+/**
+ * A chart axis for a column: its name, the display unit its ticks carry (`""` for none, or
+ * for a rate, whose name says "per hour"), and a value in that unit.
+ */
 export function frontAxis(
   tradeOff: TradeOff,
   column: number,
-): { name: string; shown: (value: number) => number } {
+): { name: string; unit: string; shown: (value: number) => number } {
   const name = frontName(tradeOff, column);
   const unit = tradeOff.units[column];
   const metric = tradeOff.objectives[column] ?? "";
   if (unit === "s") {
     const [symbol] = timeUnit(reach(tradeOff, column));
-    return { name: `${name} (${symbol})`, shown: (value) => inUnit(value, symbol) ?? value };
+    return { name, unit: symbol, shown: (value) => inUnit(value, symbol) ?? value };
   }
   if (unit === "1/s") {
     const hourly = tradeOff.points.every(
       (point) => inUnit(point.values[column] ?? 0, "1/h") !== null,
     );
     return hourly
-      ? { name: `${name} (per hour)`, shown: (value) => inUnit(value, "1/h") ?? value }
-      : { name: `${name} (per second)`, shown: (value) => value };
+      ? { name: `${name} (per hour)`, unit: "", shown: (value) => inUnit(value, "1/h") ?? value }
+      : { name: `${name} (per second)`, unit: "", shown: (value) => value };
   }
   if (unit !== null && unit !== undefined && isShare(metric, unit)) {
-    return { name: `${name} (%)`, shown: (value) => value * 100 };
+    return { name, unit: "%", shown: (value) => value * 100 };
   }
-  return { name, shown: (value) => value };
+  return { name, unit: "", shown: (value) => value };
 }

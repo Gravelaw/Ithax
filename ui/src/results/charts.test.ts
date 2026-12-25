@@ -2,8 +2,9 @@
 import { init } from "echarts/core";
 import { describe, expect, it } from "vitest";
 // The parts of ECharts the interface registers, as the chart chunk does (issue 267).
-import "../charts/draw";
-import { contrast } from "../test/contrast";
+import { chartTheme } from "../charts/draw";
+import type { Draw } from "../charts/theme";
+import { LOOK } from "../test/look";
 import {
   frontSummary,
   optionsSummary,
@@ -11,10 +12,10 @@ import {
   planSummary,
   searchSummary,
 } from "../test/runs";
-import { designTokens } from "../theme/tokens";
 import {
   type BarGroup,
   barGroups,
+  barRows,
   barsOption,
   decisionsOption,
   frontOption,
@@ -26,24 +27,37 @@ import {
 } from "./charts";
 import { scenariosOf, searchOf, solutionOf, tradeOffOf } from "./summary";
 
-const colours = {
-  series: ["#111111", "#222222", "#333333", "#444444"],
-  surface: "#EEEEEE",
-  text: "#555555",
-  grid: "#666666",
-};
-
-type Series = {
-  type: string;
+type Axis = {
   name?: string;
-  data: unknown[];
-  renderItem?: (params: unknown, api: unknown) => unknown;
-  itemStyle?: { color: string };
+  data?: string[];
+  min?: number;
+  max?: number;
+  axisLabel: { formatter: (tick: number) => string };
 };
+type Option = {
+  xAxis: Axis;
+  yAxis: Axis & Axis[];
+  series: Series[];
+  legend?: { data: string[] };
+  tooltip: { formatter: (params: unknown) => HTMLElement | "" };
+};
+/** An option as the theme makes it. */
+const drawn = (draw: Draw) => draw(chartTheme(LOOK)) as unknown as Option;
+/** The tooltip of a row, a line of text each. */
+function tip(draw: Draw, row: number): (string | null)[] {
+  const box = drawn(draw).tooltip.formatter([{ data: { row } }]);
+  return box === "" ? [] : [...box.children].map((line) => line.textContent);
+}
+
+type Series = { id: string; type: string; name?: string; data: unknown[] };
 
 describe("the bars of a run", () => {
   it("groups utilization and waits by component, per scenario, in display units", () => {
     const groups = barGroups(scenariosOf(optionsSummary()));
+    expect(groups.map(({ symbol, verb }) => [symbol, verb])).toEqual([
+      ["%", "busy"],
+      ["min", "average wait"],
+    ]);
     expect(groups.map((group) => [group.family, group.unit, group.components])).toEqual([
       ["utilization", "Busy share (%)", ["cut", "weld"]],
       ["wait.mean", "Average wait (min)", ["cut", "weld"]],
@@ -61,123 +75,110 @@ describe("the bars of a run", () => {
     expect(sparse[0]?.values).toEqual([[null], [{ mean: 30, half: null }], [null]]);
   });
 
-  it("draws one bar per component and scenario, each range at its own bar", () => {
-    const [group] = barGroups(scenariosOf(optionsSummary()));
-    if (group === undefined) throw new Error("no group");
-    const option = barsOption(group, colours);
-    const series = option.series as Series[];
-    expect(series.map((item) => item.type)).toEqual(["bar", "custom"]);
-    expect(option.legend).toBeUndefined();
-    expect((option.xAxis as { data: string[] }).data).toEqual([
-      "cut (default)",
-      "cut (faster)",
-      "weld (default)",
-      "weld (faster)",
+  const GROUP: BarGroup = {
+    family: "wait.mean",
+    title: "Average wait",
+    unit: "Average wait (min)",
+    symbol: "min",
+    verb: "average wait",
+    components: ["a", "b"],
+    scenarios: ["one", "two"],
+    values: [
+      [
+        { mean: 10, half: 30 },
+        { mean: 5, half: 1 },
+      ],
+      [{ mean: 8, half: null }, null],
+    ],
+  };
+
+  it("draws a row per component and scenario, in the table's order", () => {
+    expect(barRows(GROUP).map(({ component, scenario }) => `${component} ${scenario}`)).toEqual([
+      "a one",
+      "a two",
+      "b one",
+      "b two",
     ]);
-    const [bars, ranges] = series;
-    expect(
-      bars?.data.map((bar) => (bar as { itemStyle: { color: string } }).itemStyle.color),
-    ).toEqual(["#111111", "#222222", "#111111", "#222222"]);
-    // Each range names its own bar's category, and both bounds as values of the value axis.
-    expect(((ranges?.data ?? []) as number[][]).map((range) => range[0])).toEqual([0, 1, 2, 3]);
-    expect((ranges as unknown as { encode: unknown }).encode).toEqual({ x: 0, y: [1, 2] });
-    const api = {
-      value: (dimension: number) => [1, 80, 100][dimension] ?? 0,
-      coord: ([x, y]: number[]) => [(x ?? 0) * 100 + 50, 200 - (y ?? 0)],
-      size: () => [100, 0],
-    };
-    const drawn = ranges?.renderItem?.({}, api) as {
-      children: { shape: { x1: number; y1: number; y2: number } }[];
-    };
-    expect(drawn.children[0]?.shape).toEqual({ x1: 150, y1: 120, x2: 150, y2: 100 });
-    expect(drawn.children).toHaveLength(6);
-    const single = barsOption(
-      { ...group, scenarios: ["default"], values: [group.values[0] ?? []] },
-      colours,
+    const option = drawn(barsOption(GROUP));
+    // The options, each component on its first row, and the values.
+    expect(option.yAxis.map((axis) => axis.data)).toEqual([
+      ["one", "two", "one", "two"],
+      ["a", "", "b", ""],
+      ["10 min", "8 min", "5 min", "not defined"],
+    ]);
+    // [row, low, average, high, scenario]; none for what is not defined.
+    expect(option.series[0]?.data).toEqual([
+      { value: [0, -20, 10, 40, 0], row: 0 },
+      { value: [1, null, 8, null, 1], row: 1 },
+      { value: [2, 4, 5, 6, 0], row: 2 },
+    ]);
+    const alone = drawn(
+      barsOption({ ...GROUP, scenarios: ["one"], values: [GROUP.values[0] ?? []] }),
     );
-    expect((single.xAxis as { data: string[] }).data).toEqual(["cut", "weld"]);
+    expect(alone.yAxis.map((axis) => axis.data)).toEqual([
+      ["a", "b"],
+      ["10 min", "5 min"],
+    ]);
   });
 
-  it.each(
-    (["light", "dark"] as const).flatMap((theme) =>
-      (["chart-", "chart-cb-"] as const).map((prefix) => [theme, prefix] as const),
-    ),
-  )(
-    "draws the likely range at 3:1 over the bar and the page (%s, %s; WCAG 1.4.11)",
-    (theme, prefix) => {
-      const tokens = designTokens.themes[theme];
-      const named = (name: string) => tokens[name] ?? "";
-      const [group] = barGroups(scenariosOf(optionsSummary()));
-      if (group === undefined) throw new Error("no group");
-      const series = [1, 2, 3, 4].map((index) => named(`${prefix}${index}`));
-      const surface = named("surface");
-      const option = barsOption(group, {
-        series,
-        surface,
-        text: named("text-muted"),
-        grid: named("border-strong"),
-      });
-      const drawn = (option.series as Series[])[1]?.renderItem?.(
-        {},
-        { value: () => 1, coord: () => [50, 50], size: () => [100, 0] },
-      ) as { children: { shape: unknown; style: { stroke: string; lineWidth: number } }[] };
-      // Painted in order: a ring under each of the three lines, then the lines.
-      const rings = drawn.children.slice(0, 3);
-      const lines = drawn.children.slice(3);
-      expect(lines.map((line) => line.shape)).toEqual(rings.map((ring) => ring.shape));
-      for (const [index, line] of lines.entries()) {
-        const ring = rings[index]?.style ?? { stroke: "", lineWidth: 0 };
-        // The ring shows on both sides of the line, so the line is only ever next to it.
-        expect(ring.lineWidth - line.style.lineWidth).toBeGreaterThanOrEqual(2);
-        expect(contrast(line.style.stroke, ring.stroke)).toBeGreaterThanOrEqual(3);
-        expect(contrast(line.style.stroke, surface)).toBeGreaterThanOrEqual(3);
-        for (const bar of series) expect(contrast(ring.stroke, bar)).toBeGreaterThanOrEqual(3);
-      }
+  it("says a row in plain words", () => {
+    const share: BarGroup = {
+      ...GROUP,
+      symbol: "%",
+      verb: "busy",
+      components: ["till"],
+      scenarios: ["base"],
+      values: [[{ mean: 90, half: 4 }]],
+    };
+    expect(tip(barsOption(share), 0)).toEqual(["till: busy 90%, likely 86% to 94%"]);
+    expect(tip(barsOption(GROUP), 1)).toEqual(["a (two): average wait 8 min"]);
+    expect(tip(barsOption(GROUP), 3)).toEqual(["b (two): not defined"]);
+    expect(tip(barsOption(GROUP), 9)).toEqual([]);
+    // A share's axis is the whole 0 to 100%, unless a range leaves it.
+    expect(drawn(barsOption(share)).xAxis).toMatchObject({ min: 0, max: 100 });
+    const over = { ...share, values: [[{ mean: 98, half: 4 }]] };
+    expect(drawn(barsOption(over)).xAxis).toMatchObject({ min: 0, max: 125 });
+  });
+
+  it.each([
+    ["inside", 90, 4, ["0%", "25%", "50%", "75%", "100%"]],
+    ["below 0", 5, 30, ["-25%", "0%", "25%", "50%", "75%", "100%"]],
+    ["above 100", 98, 6, ["0%", "25%", "50%", "75%", "100%", "125%"]],
+    ["both", 50, 90, ["-50%", "0%", "50%", "100%", "150%"]],
+    ["far out", 50, 340, ["-300%", "-200%", "-100%", "0%", "100%", "200%", "300%", "400%"]],
+    ["very wide", 50, 900, ["-1,000%", "-500%", "0%", "500%", "1,000%"]],
+    [
+      "wider still",
+      50,
+      45_000,
+      ["-60,000%", "-40,000%", "-20,000%", "0%", "20,000%", "40,000%", "60,000%"],
+    ],
+  ])(
+    "a busy share's axis has a few even ticks, one at 0, its range %s",
+    (_where, mean, half, ticks) => {
+      const share = { ...GROUP, symbol: "%", components: ["till"], scenarios: ["base"] };
+      const box = document.createElement("div");
+      const chart = init(box, null, { renderer: "svg", width: 600, height: 80 });
+      chart.setOption(drawn(barsOption({ ...share, values: [[{ mean, half }]] })));
+      // The first is the row's value; the ticks follow.
+      const written = [...box.querySelectorAll("text")].map((text) => text.textContent);
+      expect(written.filter((text) => /%$/.test(text ?? "")).slice(1)).toEqual(ticks);
+      chart.dispose();
     },
   );
 
-  it("drawn by ECharts, a range above every bar sets the axis, and each sits over its bar", () => {
-    const group: BarGroup = {
-      family: "wait.mean",
-      title: "Average wait",
-      unit: "Average wait (min)",
-      components: ["a", "b"],
-      scenarios: ["one", "two"],
-      values: [
-        [
-          { mean: 10, half: 30 },
-          { mean: 5, half: 1 },
-        ],
-        [{ mean: 8, half: 2 }, null],
-      ],
-    };
+  it("drawn by ECharts, the axis holds both ends of every range", () => {
     const box = document.createElement("div");
     const chart = init(box, null, { renderer: "svg", width: 600, height: 300 });
-    chart.setOption(barsOption(group, colours));
+    chart.setOption(drawn(barsOption(GROUP)));
     const model = chart as unknown as {
       getModel(): {
         getComponent(type: string): { axis: { scale: { getExtent(): number[] } } };
-        getSeriesByIndex(index: number): {
-          getData(): {
-            count(): number;
-            getItemLayout(index: number): { x: number; width: number };
-          };
-        };
       };
     };
-    const [, top] = model.getModel().getComponent("yAxis").axis.scale.getExtent();
-    expect(top).toBeGreaterThanOrEqual(40);
-    const bars = model.getModel().getSeriesByIndex(0).getData();
-    const centres = [0, 1, 2].map((index) => {
-      const layout = bars.getItemLayout(index);
-      return layout.x + layout.width / 2;
-    });
-    // The ranges' x: a (one), a (two), b (one); the fourth (b, two) has no bar.
-    const ranges = (barsOption(group, colours).series as Series[])[1];
-    const at = ((ranges?.data ?? []) as number[][]).map((range) =>
-      chart.convertToPixel({ xAxisIndex: 0 }, range[0] ?? 0),
-    );
-    expect(at).toEqual(centres.map((centre) => expect.closeTo(centre, 6)));
+    const [low, high] = model.getModel().getComponent("xAxis").axis.scale.getExtent();
+    expect(low).toBeLessThanOrEqual(-20);
+    expect(high).toBeGreaterThanOrEqual(40);
     chart.dispose();
   });
 });
@@ -198,21 +199,30 @@ describe("over time", () => {
     const share = overTime(rows, "till.utilization");
     expect(share.timeSymbol).toBe("h");
     expect(share.times).toEqual([0, 2]);
-    expect(share.valueName).toBe("till: busy share (%)");
+    expect(share.unit).toBe("%");
     expect(share.lines).toEqual([
       { scenario: "default", values: [60, 100] },
       { scenario: "b", values: [null, 0] },
     ]);
     const queue = overTime(rows, "till.queue_length");
     expect(queue.lines).toEqual([{ scenario: "default", values: [2] }]);
-    expect(queue.valueName).toBe("till: queue length");
+    expect(queue.unit).toBe("");
     expect(overTime([], "x").timeSymbol).toBe("s");
-    const option = overTimeOption(share, colours);
-    expect((option.series as Series[])[1]?.data).toEqual([
-      [0, null],
-      [2, 0],
+    const option = drawn(overTimeOption(share));
+    expect(option.series[1]?.data).toEqual([
+      { value: [0, null], row: 0 },
+      { value: [2, 0], row: 1 },
     ]);
-    expect(overTimeOption(queue, colours).legend).toEqual({ show: false });
+    expect(option.xAxis.axisLabel.formatter(2)).toBe("2 h");
+    expect(option.yAxis.axisLabel.formatter(60)).toBe("60%");
+    expect(tip(overTimeOption(share), 0)).toEqual(["0 h", "● default: 60%", "■ b: not defined"]);
+    // Two lines are named at their ends; one needs no name.
+    const named = (draw: Draw) =>
+      drawn(draw).series.map(
+        (item) => (item as unknown as { endLabel: { show: boolean } }).endLabel.show,
+      );
+    expect(named(overTimeOption(share))).toEqual([true, true]);
+    expect(named(overTimeOption(queue))).toEqual([false]);
   });
 });
 
@@ -228,7 +238,8 @@ describe("a search's trials", () => {
     ]);
     expect(points.infeasible).toEqual([[2, 0.025]]);
     expect(points.best).toBeCloseTo(0.245);
-    const series = trialsOption(search, points, colours).series as Series[];
+    const option = drawn(trialsOption(search, points));
+    const { series } = option;
     expect(series.map((item) => item.name)).toEqual([
       "Meets every limit",
       "Breaks a limit",
@@ -238,8 +249,20 @@ describe("a search's trials", () => {
       [0, points.best],
       [2, points.best],
     ]);
-    const none = trialsOption(search, { ...points, best: null }, colours).series as Series[];
-    expect(none).toHaveLength(2);
+    // A mark's row is its trial's number, so the table lights the same one in any order.
+    expect(series[1]?.data).toEqual([{ value: [2, points.infeasible[0]?.[1]], row: 2 }]);
+    expect(option.legend?.data).toEqual(["Meets every limit", "Breaks a limit"]);
+    expect(option.yAxis.name).toBe("till: average wait");
+    expect(tip(trialsOption(search, points), 1)).toEqual([
+      "Trial 1 (best)",
+      "till: average wait 14.7 s",
+      "meets every limit",
+    ]);
+    const none = drawn(trialsOption(search, { ...points, best: null, infeasible: [] }));
+    expect(none.series).toHaveLength(2);
+    expect(none.legend?.data).toEqual(["Meets every limit"]);
+    const hourly = drawn(trialsOption(search, { ...points, unit: "per hour" }));
+    expect(hourly.yAxis.name).toBe("till: average wait (per hour)");
   });
 
   it("chooses the unit of the objective metric", () => {
@@ -263,19 +286,21 @@ describe("a search's trials", () => {
 
 describe("an optimization's decisions", () => {
   it("draws a bar per decision with its value", () => {
-    const option = decisionsOption(solutionOf(planSummary()), colours);
-    const [series] = option.series as (Series & {
-      label: { formatter: (item: { value: number }) => string };
-    })[];
-    expect(series?.data).toEqual([24, 14]);
-    expect(series?.label.formatter({ value: 2200 })).toBe("2,200");
-    expect((option.yAxis as { data: string[] }).data).toEqual(["chairs", "tables"]);
+    const option = drawn(decisionsOption(solutionOf(planSummary())));
+    expect(option.series[0]?.data).toMatchObject([
+      { value: 24, row: 0 },
+      { value: 14, row: 1 },
+    ]);
+    expect(option.yAxis.map((axis) => axis.data)).toEqual([
+      ["chairs", "tables"],
+      ["24", "14"],
+    ]);
+    expect(tip(decisionsOption(solutionOf(planSummary())), 1)).toEqual(["tables: 14"]);
     // A decision may be negative (a free or negative bound): the axis is not cut at zero.
-    const negative = decisionsOption(
-      { ...solutionOf(planSummary()), variables: [["x", -3]] },
-      colours,
+    const negative = drawn(
+      decisionsOption({ ...solutionOf(planSummary()), variables: [["x", -3]] }),
     );
-    expect((negative.xAxis as { min?: number }).min).toBeUndefined();
+    expect(negative.xAxis.min).toBeUndefined();
   });
 });
 
@@ -283,31 +308,32 @@ describe("frontOption", () => {
   it("draws a search's front in display units, named as Key numbers name them (issue 419)", () => {
     const tradeOff = searchOf(paretoSummary())?.front;
     if (!tradeOff) throw new Error("the fixture has a front");
-    const option = frontOption(tradeOff, colours) as {
-      xAxis: { name: string };
-      yAxis: { name: string };
-      series: { data: number[][] }[];
-    };
-    expect(option.xAxis.name).toBe("till: average wait (min)");
-    expect(option.yAxis.name).toBe("till: busy share (%)");
-    expect(option.series[0]?.data[0]?.[0]).toBeCloseTo(4.5);
-    expect(option.series[0]?.data[0]?.[1]).toBeCloseTo(75);
+    const option = drawn(frontOption(tradeOff));
+    expect(option.xAxis.name).toBe("till: average wait");
+    expect(option.xAxis.axisLabel.formatter(4)).toBe("4 min");
+    expect(option.yAxis.name).toBe("till: busy share");
+    expect(option.yAxis.axisLabel.formatter(75)).toBe("75%");
+    const [first] = (option.series[0]?.data ?? []) as { value: number[] }[];
+    expect(first?.value[0]).toBeCloseTo(4.5);
+    expect(first?.value[1]).toBeCloseTo(75);
+    expect(tip(frontOption(tradeOff), 0)).toEqual([
+      "tills 1",
+      "till: average wait 4.5 min ± 0.45 min",
+      "till: busy share 75% ± 1%",
+    ]);
   });
   it("draws the first two objectives, one point each, joined in the front's order (issue 351)", () => {
     const tradeOff = tradeOffOf(frontSummary());
     if (tradeOff === null) throw new Error("the fixture has a trade-off");
-    const option = frontOption(tradeOff, colours) as {
-      xAxis: { name: string };
-      yAxis: { name: string };
-      series: { type: string; data: number[][] }[];
-    };
+    const option = drawn(frontOption(tradeOff));
     expect(option.xAxis.name).toBe("main goal");
     expect(option.yAxis.name).toBe("y_goal");
     expect(option.series[0]?.type).toBe("line");
     expect(option.series[0]?.data).toEqual([
-      [3, 0],
-      [1.5, 0.5],
-      [0, 2],
+      { value: [3, 0], row: 0 },
+      { value: [1.5, 0.5], row: 1 },
+      { value: [0, 2], row: 2 },
     ]);
+    expect(tip(frontOption(tradeOff), 2)[0]).toBe("Plan 3");
   });
 });
