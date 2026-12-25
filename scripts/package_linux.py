@@ -356,7 +356,7 @@ def third_party_text(record: Mapping[str, Any], crates: Sequence[Mapping[str, st
         "  Their licence texts: python/licenses/.",
         f"  Removed: {python['removed']}.",
         "",
-        "Python packages installed into it (licence texts in each one's .dist-info folder",
+        "Python packages installed into it (licence texts in each one's .dist-info or own folder",
         "under python/lib/python3.13/site-packages):",
     ]
     for name, entry in sorted(record["distributions"].items(), key=lambda item: item[0].lower()):
