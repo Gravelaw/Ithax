@@ -24,7 +24,6 @@ import contextlib
 import copy
 import hashlib
 import logging
-import os
 import re
 import threading
 import uuid
@@ -34,7 +33,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from ithax.files import atomic_write
+from ithax.files import atomic_write, move
 from ithax.model.edits import NEW_EXPERIMENT
 from ithax.model.migration import FORMAT_VERSION
 from ithax.model.model_file import too_large_to_write
@@ -273,7 +272,7 @@ class ProjectRegistry:
         aside = self._file.with_name(PROJECTS_FILE + ".unreadable")
         with contextlib.suppress(OSError):
             # A move of the file as it is, not a write: nothing to flush.
-            os.replace(self._file, aside)  # noqa: TID251
+            move(self._file, aside)
         _log.warning("%s cannot be read; it is kept as %s.", self._file, aside)
         return {}
 

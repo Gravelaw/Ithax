@@ -44,7 +44,7 @@ from typing import IO, TYPE_CHECKING, BinaryIO, TypeVar
 
 import ithax
 from ithax.engines.adapter import EngineAdapter
-from ithax.files import remove_tree
+from ithax.files import move, remove_tree
 from ithax.model.issues import Issue
 from ithax.runs.host_folders import HostFolders
 from ithax.runs.limits import limit_exceeded
@@ -587,7 +587,7 @@ class _Stopped(Exception):
 def _move(source: str, target: str) -> None:
     """Puts a received file in the workdir, which is in the same run folder: a rename takes
     no time or space, however large the file (review of #721)."""
-    os.replace(source, target)  # noqa: TID251 a move of a file already written, not a write
+    move(Path(source), Path(target))
 
 
 class RemoteRun(LocalRun):

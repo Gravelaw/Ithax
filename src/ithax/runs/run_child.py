@@ -13,7 +13,6 @@ the finishing order of spec 1: ``tables/``, whole, then ``summary.json``, then t
 from __future__ import annotations
 
 import contextlib
-import os
 import traceback
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -24,7 +23,7 @@ from types import MappingProxyType
 from typing import Any
 
 from ithax.engines.adapter import CancelToken, EngineAdapter, Progress, Results, RunIssue
-from ithax.files import remove_tree, sync_folder
+from ithax.files import move, remove_tree, sync_folder
 from ithax.model.issues import Issue
 from ithax.model.model import Model
 from ithax.runs.channel import receive_task, send
@@ -161,9 +160,9 @@ def place_results(folder: Path) -> None:
     held = folder / HELD_RESULTS
     if (held / TABLES_FOLDER).is_dir():
         # Moves of files already written and flushed, not writes.
-        os.replace(held / TABLES_FOLDER, folder / TABLES_FOLDER)  # noqa: TID251
+        move(held / TABLES_FOLDER, folder / TABLES_FOLDER)
         sync_folder(folder)
-    os.replace(held / SUMMARY_FILE, folder / SUMMARY_FILE)  # noqa: TID251
+    move(held / SUMMARY_FILE, folder / SUMMARY_FILE)
     sync_folder(folder)
     discard_results(folder)
 

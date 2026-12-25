@@ -427,6 +427,36 @@ jobs:
         env:
           ITHAX_REQUIRE_REMOTE: "1"
 
+  # Native Windows (#833; docs/decisions/2026-12-25-native-windows.md): the unit and service
+  # shards on a Windows runner. Allowed to fail, and left out of all-green, until both pass.
+  windows:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: windows-latest
+    continue-on-error: true
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [unit, service]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The files as they are in the repository: tests compare them byte for byte.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          enable-cache: true
+      - run: |
+          uv sync --locked --extra dev --python "$(command -v python)"
+          cygpath -w "$GITHUB_WORKSPACE/.venv/Scripts" >> "$GITHUB_PATH"
+      - run: bash scripts/check.sh shard ${{ matrix.shard }}
+
   # docs/DECISIONS.md is append-only (the Phase 1 log, frozen from Phase 2 by P15): lines were
   # lost from it in two merges, #189 and #213. A pull request is compared with its merge base
   # with the branch it goes into; a push with the commit before it.

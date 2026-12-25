@@ -11,8 +11,12 @@ without, it gets what ``open`` gives. Ruff's ``banned-api`` sends every other
 ``os.replace`` and ``os.rename`` here, and ``tests/test_conventions.py`` the method forms.
 
 The multi-file commit of ``ithax.service.commit`` writes its temporaries with
-``write_synced`` and names them with ``temporary_path``, but renames them itself: its order
-and roll-back are its own.
+``write_synced`` and names them with ``temporary_path``, but renames them itself, with
+``move``: its order and roll-back are its own.
+
+``move`` is the one rename: on Windows a file that any program has open cannot be renamed or
+replaced, and a virus scanner or the search index opens a new file for a moment, so it tries
+again for a while (#833).
 
 ``remove_tree`` is the one way the product removes a folder; the same rule bans ``shutil.rmtree``.
 """
@@ -25,6 +29,7 @@ import os
 import re
 import shutil
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -32,6 +37,7 @@ __all__ = [
     "atomic_write",
     "atomic_write_with",
     "is_temporary",
+    "move",
     "remove_tree",
     "sync_folder",
     "temporary_path",
@@ -40,6 +46,12 @@ __all__ = [
 
 #: The mode a new file is created with when none is asked for, before the umask.
 _OPEN_MODE = 0o666
+#: How long ``move`` tries again while another program holds a file (Windows), and how often.
+HELD_WAIT_S = 2.0
+_HELD_LOOK_S = 0.02
+# Windows' "access is denied" and "the file is used by another process": the first is also
+# what a target that is a folder gives, which waiting does not change.
+_HELD = (5, 32)
 # How many hexadecimal digits of the target name's hash a temporary name carries.
 _TAG_LENGTH = 16
 
@@ -67,8 +79,13 @@ def is_temporary(name: str) -> bool:
     return _TEMPORARY.fullmatch(name) is not None
 
 
+# Windows flushes only a file open for writing, and opens no folder so. Elsewhere a folder
+# opens for reading alone.
+_SYNC_FLAGS = os.O_RDWR if os.name == "nt" else os.O_RDONLY
+
+
 def _sync(path: Path) -> None:
-    descriptor = os.open(path, os.O_RDONLY)
+    descriptor = os.open(path, _SYNC_FLAGS)
     try:
         os.fsync(descriptor)
     finally:
@@ -80,6 +97,21 @@ def sync_folder(folder: Path) -> None:
     nothing to flush this way."""
     with contextlib.suppress(OSError):
         _sync(folder)
+
+
+def move(source: Path, target: Path) -> None:
+    """Renames ``source`` to ``target``, replacing a file there. Where Windows refuses because
+    a program has one of them open, it tries again for ``HELD_WAIT_S``, then raises."""
+    deadline = time.monotonic() + HELD_WAIT_S
+    while True:  # bound: deadline, HELD_WAIT_S
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError as refused:
+            held = getattr(refused, "winerror", None) in _HELD
+            if not held or target.is_dir() or time.monotonic() >= deadline:
+                raise
+        time.sleep(_HELD_LOOK_S)
 
 
 def remove_tree(folder: Path) -> bool:
@@ -131,7 +163,7 @@ def atomic_write_with(
             os.chmod(temporary, mode)
         writer(temporary)
         _sync(temporary)
-        os.replace(temporary, path)
+        move(temporary, path)
     except BaseException:
         with contextlib.suppress(OSError):
             temporary.unlink()

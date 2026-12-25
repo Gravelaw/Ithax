@@ -15,6 +15,7 @@ from ithax.files import (
     atomic_write,
     atomic_write_with,
     is_temporary,
+    move,
     remove_tree,
     temporary_path,
     write_synced,
@@ -131,6 +132,62 @@ def test_a_folder_that_cannot_be_opened_is_not_flushed(
     monkeypatch.setattr(files, "_sync", sync)
     atomic_write(tmp_path / "a.json", b"x")
     assert (tmp_path / "a.json").read_bytes() == b"x"
+
+
+def held_by_windows(code: int) -> PermissionError:
+    """What Windows raises for a rename of a file a program has open."""
+    refused = PermissionError("the file is used by another process")
+    refused.winerror = code  # type: ignore[attr-defined]
+    return refused
+
+
+@pytest.mark.parametrize("code", [5, 32])
+def test_a_rename_waits_while_another_program_holds_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: int
+) -> None:
+    """#833: a virus scanner opens a file just written, and Windows then refuses its rename."""
+    real, refusals = os.replace, [held_by_windows(code)] * 3
+
+    def replace(source: Path, target: Path) -> None:
+        if refusals:
+            raise refusals.pop()
+        real(source, target)
+
+    monkeypatch.setattr(os, "replace", replace)
+    atomic_write(tmp_path / "a.json", b"x")
+    assert not refusals
+    assert (tmp_path / "a.json").read_bytes() == b"x"
+
+
+def test_a_file_held_for_good_ends_the_rename(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[Path] = []
+
+    def replace(source: Path, target: Path) -> None:
+        calls.append(source)
+        raise held_by_windows(32)
+
+    monkeypatch.setattr(os, "replace", replace)
+    monkeypatch.setattr(files, "HELD_WAIT_S", 0.1)
+    with pytest.raises(PermissionError):
+        move(tmp_path / "a", tmp_path / "b")
+    assert len(calls) > 1
+
+
+def test_a_rename_refused_for_another_reason_is_not_tried_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[Path] = []
+
+    def replace(source: Path, target: Path) -> None:
+        calls.append(source)
+        raise PermissionError("the folder is not yours")
+
+    monkeypatch.setattr(os, "replace", replace)
+    with pytest.raises(PermissionError):
+        move(tmp_path / "a", tmp_path / "b")
+    assert len(calls) == 1
 
 
 def test_write_synced_writes_and_flushes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
