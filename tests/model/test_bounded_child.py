@@ -30,8 +30,8 @@ from ithax.model.bounded_child import (
 from platforms import posix_only
 from processes import kill_quietly, process_alive
 
-pytestmark = posix_only("its children are shell scripts; tests/test_windows.py tests Windows")
-
+#: How ``_end`` ends a child: SIGKILL, or on Windows its job's exit status.
+ENDED = -signal.SIGKILL if sys.platform != "win32" else 1
 LIMITS = ChildLimits(memory_bytes=2**31, wall_seconds=20.0, answer_bytes=1000)
 
 
@@ -45,7 +45,10 @@ def children_allowed() -> Iterator[None]:
 
 
 def fake(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: str) -> None:
-    """Makes the child ``python`` a shell script with ``body``."""
+    """Makes the child ``python`` a shell script with ``body``; tests/test_windows.py has the
+    like of these tests for Windows, which starts no script."""
+    if os.name == "nt":
+        pytest.skip("a script with a #! line does not start on Windows")
     script = tmp_path / "child"
     script.write_text(f"#!/bin/sh\ncat > /dev/null\n{body}\n")
     script.chmod(0o755)
@@ -219,7 +222,7 @@ def test_a_thread_that_cannot_start_is_child_failed_and_leaves_no_child(
         run_child("ithax.model.data_child", [], b"", LIMITS)
     assert (caught.value.reason, caught.value.details) == ("start", NO_THREAD)
     [child] = children
-    assert child.returncode == -signal.SIGKILL
+    assert child.returncode == ENDED
     assert child.stdin and child.stdout and child.stderr
     assert child.stdin.closed and child.stdout.closed and child.stderr.closed
     assert len(picked) == failing and not any(thread.is_alive() for thread in picked)
@@ -239,12 +242,13 @@ def test_a_read_that_is_interrupted_leaves_no_child(monkeypatch: pytest.MonkeyPa
     with pytest.raises(KeyboardInterrupt):
         run_child("ithax.model.data_child", [], b"", LIMITS)
     [child] = children
-    assert child.returncode == -signal.SIGKILL
+    assert child.returncode == ENDED
     assert child.stdin and child.stdout and child.stderr
     assert child.stdin.closed and child.stdout.closed and child.stderr.closed
     assert not bounded_child._running
 
 
+@posix_only("these are the limits of the module resource")
 def test_the_child_limits_its_own_processor_time() -> None:
     # Review r539d: a child whose parent is killed must not run on unbounded.
     busy = (
@@ -257,6 +261,7 @@ def test_the_child_limits_its_own_processor_time() -> None:
     assert done.returncode < 0  # ended by SIGXCPU or SIGKILL
 
 
+@posix_only("these are the limits of the module resource")
 def test_the_child_limits_its_data_segment_not_its_address_space(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -273,6 +278,7 @@ def test_the_child_limits_its_data_segment_not_its_address_space(
     assert bounded_child.CHILD_ENVIRONMENT["ARROW_DEFAULT_MEMORY_POOL"] == "system"
 
 
+@posix_only("these are the limits of the module resource")
 def test_an_inherited_hard_limit_below_the_child_s_is_kept(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -287,6 +293,7 @@ def test_an_inherited_hard_limit_below_the_child_s_is_kept(
     assert calls == [(resource.RLIMIT_DATA, (50, 50)), (resource.RLIMIT_CPU, (49, 50))]
 
 
+@posix_only("these are the limits of the module resource")
 def test_an_inherited_hard_limit_does_not_stop_a_real_child() -> None:
     low = (
         "import resource\n"
@@ -301,6 +308,7 @@ def test_an_inherited_hard_limit_does_not_stop_a_real_child() -> None:
     assert done.stdout.strip() == "(99, 100)"
 
 
+@posix_only("these are the limits of the module resource")
 def test_under_an_inherited_processor_limit_the_child_ends_as_out_of_time() -> None:
     # Review r539f: with soft equal to an inherited hard limit, Linux sent SIGKILL, read as
     # "cannot be read"; a second under it, the child gets SIGXCPU, the time refusal.
@@ -322,6 +330,7 @@ def test_the_processor_limit_is_every_thread_busy_for_the_wall_limit() -> None:
     assert ChildLimits(2**31, 300.0, 1000).cpu_seconds == 300 * (CHILD_THREADS + 1) + 10
 
 
+@posix_only("it takes os.killpg away")
 def test_without_process_groups_the_child_itself_is_ended(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

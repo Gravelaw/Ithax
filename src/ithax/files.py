@@ -40,6 +40,7 @@ __all__ = [
     "is_temporary",
     "move",
     "open_read",
+    "remove",
     "remove_tree",
     "sync_folder",
     "temporary_path",
@@ -102,33 +103,44 @@ def sync_folder(folder: Path) -> None:
         _sync(folder)
 
 
-def move(source: Path, target: Path) -> None:
-    """Renames ``source`` to ``target``, replacing a file there. Where Windows refuses because
-    a program has one of them open, it tries again for ``HELD_WAIT_S``, then raises."""
+def _while_held[T](step: Callable[[], T], held: Callable[[PermissionError], bool]) -> T:
+    """``step``'s answer. While it is refused for a file that ``held`` says another program
+    has open, it is tried again for ``HELD_WAIT_S``; then the refusal is raised."""
     deadline = time.monotonic() + HELD_WAIT_S
     while True:  # bound: deadline, HELD_WAIT_S
         try:
-            os.replace(source, target)
-            return
+            return step()
         except PermissionError as refused:
-            held = getattr(refused, "winerror", None) in _HELD
-            if not held or target.is_dir() or time.monotonic() >= deadline:
+            if not held(refused) or time.monotonic() >= deadline:
                 raise
         time.sleep(_HELD_LOOK_S)
+
+
+def _is_held(refused: PermissionError) -> bool:
+    return getattr(refused, "winerror", None) in _HELD
+
+
+def move(source: Path, target: Path) -> None:
+    """Renames ``source`` to ``target``, replacing a file there. Where Windows refuses because
+    a program has one of them open, it tries again for ``HELD_WAIT_S``, then raises."""
+    _while_held(
+        lambda: os.replace(source, target),
+        lambda refused: _is_held(refused) and not target.is_dir(),
+    )
+
+
+def remove(path: Path) -> None:
+    """Removes the file ``path``, if it is there, waiting for a program that has it open as
+    ``move`` does."""
+    _while_held(lambda: path.unlink(missing_ok=True), _is_held)
 
 
 def open_read(path: Path) -> BinaryIO:
     """``path`` opened to read its bytes: how a file that ``move`` may replace meanwhile is
-    opened. On Windows that is refused for the moment the rename takes, so it tries again as
-    ``move`` does; the reader sees the old file or the new one there too."""
-    deadline = time.monotonic() + HELD_WAIT_S
-    while True:  # bound: deadline, HELD_WAIT_S
-        try:
-            return path.open("rb")
-        except PermissionError:
-            if not _WINDOWS or path.is_dir() or time.monotonic() >= deadline:
-                raise
-        time.sleep(_HELD_LOOK_S)
+    opened. On Windows that is refused for the moment the rename takes, so it waits as ``move``
+    does; the reader sees the old file or the new one there too."""
+    # ``open`` gives no Windows error code.
+    return _while_held(lambda: path.open("rb"), lambda _refused: _WINDOWS and not path.is_dir())
 
 
 def remove_tree(folder: Path) -> bool:

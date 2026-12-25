@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from ithax import files
 from ithax.runs.lock import (
     LOCK_FILE,
     PosixLocker,
@@ -108,3 +109,18 @@ def test_the_locker_follows_the_platform(monkeypatch: pytest.MonkeyPatch) -> Non
         assert isinstance(default_locker("posix"), PosixLocker)
     monkeypatch.setitem(sys.modules, "msvcrt", FakeMsvcrt())  # Windows' module, faked
     assert isinstance(default_locker("nt"), WindowsLocker)
+
+
+def test_a_lock_file_that_cannot_be_removed_is_left_and_the_lock_is_free(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of #900: the run is final by then, and an error would hide its end."""
+    path = tmp_path / LOCK_FILE
+    lock = take_lock(path)
+
+    def refuse(_path: Path) -> None:
+        raise PermissionError("the file is used by another process")
+
+    monkeypatch.setattr(files, "remove", refuse)
+    lock.release(remove=True)
+    assert path.exists() and not is_held(path)

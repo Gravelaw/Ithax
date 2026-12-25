@@ -17,6 +17,7 @@ from ithax.files import (
     is_temporary,
     move,
     open_read,
+    remove,
     remove_tree,
     temporary_path,
     write_synced,
@@ -177,6 +178,24 @@ def test_a_file_held_for_good_ends_the_rename(
     with pytest.raises(PermissionError):
         move(tmp_path / "a", tmp_path / "b")
     assert len(calls) > 1
+
+
+def test_a_removal_waits_while_another_program_holds_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "record.json"
+    path.write_bytes(b"{}")
+    real, refusals = Path.unlink, [held_by_windows(32)] * 3
+
+    def unlink(self: Path, missing_ok: bool = False) -> None:
+        if refusals:
+            raise refusals.pop()
+        real(self, missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+    remove(path)
+    assert not refusals and not path.exists()
+    remove(path)  # which is not there
 
 
 def test_a_rename_refused_for_another_reason_is_not_tried_again(

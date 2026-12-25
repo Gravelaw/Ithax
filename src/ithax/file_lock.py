@@ -15,10 +15,13 @@ used, so this module imports on every platform.
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import os
 from pathlib import Path
 from typing import Protocol
+
+from ithax import files
 
 __all__ = [
     "Locker",
@@ -102,7 +105,9 @@ class RunLock:
         self._locker.unlock(fd)
         os.close(fd)
         if remove:
-            self.path.unlink(missing_ok=True)
+            # Released already: a file that something else keeps open for good may stay.
+            with contextlib.suppress(PermissionError):
+                files.remove(self.path)
 
 
 def take_lock(path: Path, *, create: bool = True, locker: Locker | None = None) -> RunLock:

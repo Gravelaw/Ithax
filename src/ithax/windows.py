@@ -38,6 +38,8 @@ _LIMIT_JOB_TIME = 0x4
 _BASIC_PROCESS_ID_LIST = 3
 _EXTENDED_LIMIT_INFORMATION = 9
 _PROCESS_TERMINATE_AND_SET_QUOTA = 0x0001 | 0x0100
+#: ``OpenProcess``'s error for a process that has ended (ERROR_INVALID_PARAMETER).
+_NO_SUCH_PROCESS = 87
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 #: Processor time is counted in units of 100 ns.
 _TICKS_PER_SECOND = 10_000_000
@@ -259,10 +261,14 @@ def _job_memory(system: Any, job: int) -> int | None:  # noqa: ANN401  # pragma:
     total = 0
     for pid in found.ProcessIdList[: found.NumberOfProcessIdsInList]:
         process = system.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
-        if process is None:  # it has ended
-            continue
+        if process is None:
+            if getattr(ctypes, "get_last_error")() == _NO_SUCH_PROCESS:  # noqa: B009
+                continue  # it has ended
+            return None
         counters = _MemoryCounters(cb=ctypes.sizeof(_MemoryCounters))
-        if system.K32GetProcessMemoryInfo(process, ctypes.byref(counters), counters.cb):
-            total += counters.WorkingSetSize
+        read = system.K32GetProcessMemoryInfo(process, ctypes.byref(counters), counters.cb)
         system.CloseHandle(process)
+        if not read:
+            return None  # never a total that leaves one out
+        total += counters.WorkingSetSize
     return total

@@ -3,6 +3,7 @@ The tests marked ``windows_only`` run in CI's ``windows`` job."""
 
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -61,6 +62,31 @@ def test_a_bounded_child_is_ended_at_its_limits(statement: str, reason: str) -> 
         bounded(statement, wall_seconds=5.0)
     assert caught.value.reason == reason
     assert time.monotonic() - started < 20
+
+
+def test_a_stop_ends_a_running_child() -> None:
+    bounded_child.allow_children(bounded_child.MOST_CHILDREN)
+    ends: list[Exception] = []
+
+    def read() -> None:
+        try:
+            bounded("import time; time.sleep(60)")
+        except Exception as end:
+            ends.append(end)
+
+    reader = threading.Thread(target=read)
+    reader.start()
+    try:
+        deadline = time.monotonic() + 20
+        while not bounded_child._running:  # bound: deadline
+            assert time.monotonic() < deadline, "the child did not start"
+            time.sleep(0.02)  # sleep: between two looks
+        assert bounded_child.end_children(10.0)
+        reader.join(10)
+    finally:
+        bounded_child.allow_children(bounded_child.MOST_CHILDREN)
+    assert [type(end) for end in ends] == [bounded_child.ChildrenEnded]
+    assert not bounded_child._running
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="what the other systems do")

@@ -23,7 +23,7 @@ memory limit, a decode worker had no limit of its own, and a process that an eng
   is ended at once. A cancel still asks the engine first, through its token, and waits as elsewhere.
 - **A rename waits, for at most 2 s, while another program has the file open** (`ithax.files.move`). Windows
   refuses to rename an open file, and virus scanners open each new one for a moment. A read of a file that is
-  being replaced waits the same way (`ithax.files.open_read`).
+  being replaced waits the same way (`ithax.files.open_read`), and so does a removal (`ithax.files.remove`).
 - **Left out there:** a run on a remote host is tested on Linux only.
 
 ## Consequences
