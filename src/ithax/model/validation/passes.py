@@ -46,6 +46,7 @@ from ithax.model.validation.warnings import (
     load_issues,
     shift_capacity_issues,
     silent_source_issues,
+    stop_issues,
     unknown_attribute_issues,
     unreachable_issues,
 )
@@ -107,6 +108,7 @@ PASSES: tuple[Pass, ...] = (
     _row(load_issues, _NO_BLOCKS + "; W201 reads servers and pools"),
     _row(clipping_issues, _NO_DISTRIBUTIONS + "; W202"),
     _row(failure_capacity_issues, _NO_BLOCKS + "; W203 reads failures"),
+    _row(stop_issues, _NO_BLOCKS + "; W208 reads failures"),
     _row(shift_capacity_issues, _NO_BLOCKS + "; W206 reads schedules"),
     _row(
         empty_model_issues,

@@ -110,6 +110,7 @@ from ithax.model.validation.warnings import (
     ran_case,
     shift_capacity_issues,
     silent_source_issues,
+    stop_issues,
     unknown_attribute_issues,
     unreachable_issues,
 )
@@ -149,6 +150,7 @@ __all__ = [
     "setting_issues",
     "shift_capacity_issues",
     "silent_source_issues",
+    "stop_issues",
     "system_dynamics_issues",
     "unknown_attribute_issues",
     "unreachable_issues",
@@ -174,7 +176,7 @@ def value_issues(model: Model) -> list[Issue]:
 def meaning_pass(model: Model, data: DataIndex | None = EMPTY_DATA_INDEX) -> list[Issue]:
     """The meaning pass: part A (identifiers, settings that name things, connections),
     then part B (parameters, references, ranges, distributions, data, experiments,
-    metrics), then the warnings (W200 to W204, W206, W207, W500, W501, W520). ``data`` is the
+    metrics), then the warnings (W200 to W204, W206 to W208, W500, W501, W520). ``data`` is the
     project's data index (default: nothing imported); ``None`` leaves the data references
     unchecked, for a model whose data was read before. A caller never takes
     issues out by their code instead: past ``issue_limit`` one issue stands for several codes.

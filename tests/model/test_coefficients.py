@@ -103,6 +103,9 @@ def test_an_indexed_constraint_names_its_first_member_that_does_so() -> None:
 )
 def test_the_shipped_models_give_no_w520_and_no_w206(path: Path) -> None:
     issues = load_document(json.loads(path.read_text(encoding="utf-8"))).issues
-    # The very large limit W520 is about is what this benchmark tests (#846).
-    stated = {"W520"} if path.parent.name == "linked_decision" else set[str]()
+    # A very large limit (#846) and machines a crew that stays cannot use (#809) are what
+    # these two benchmarks test.
+    stated = {"linked_decision": {"W520"}, "crew_and_breakdowns": {"W206"}}.get(
+        path.parent.name, set()
+    )
     assert {"W520", "W206"} & {issue.code for issue in issues} == stated

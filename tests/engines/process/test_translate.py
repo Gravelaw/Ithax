@@ -337,6 +337,7 @@ def test_a_pool_a_schedule_and_a_failure_translate(make_model: ModelMaker) -> No
         "target": "till",
         "time_to_failure": {"dist": "exponential", "mean": 6_000.0},
         "time_to_repair": {"dist": "constant", "value": 1_500.0},
+        "crew": "moves",
     }
 
 

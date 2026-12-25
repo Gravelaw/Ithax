@@ -607,6 +607,9 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                             ),
                         ),
                     ),
+                    # What the crew on shift does, and when the target stops (#809).
+                    _word("crew", ("moves", "stays"), "moves"),
+                    _number("stop_at_failed", required=False, minimum=1),
                 ),
                 metrics=(),
                 description=(

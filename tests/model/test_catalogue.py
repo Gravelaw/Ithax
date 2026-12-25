@@ -153,6 +153,8 @@ SETTINGS = [
     ("failure", "per_unit", SettingKind.BOOLEAN, False),
     ("failure", "speed", SettingKind.NUMBER, False),
     ("failure", "preventive", SettingKind.OBJECT, False),
+    ("failure", "crew", SettingKind.IDENTIFIER, False),
+    ("failure", "stop_at_failed", SettingKind.NUMBER, False),
 ]
 
 
@@ -228,6 +230,7 @@ MINIMUMS = [
     ("store", "order_up_to", 1, False),
     ("resource_pool", "capacity", 1, False),
     ("schedule", "period", 0, True),
+    ("failure", "stop_at_failed", 1, False),
 ]
 
 

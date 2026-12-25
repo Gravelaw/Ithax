@@ -47,3 +47,6 @@ curve benchmark at 0.19, whose addition is a server's `learning_rate`.
 
 On 2026-12-25 (M24, #782) it gained `0.20/`: `benchmarks-absenteeism.json` is the absenteeism
 benchmark at 0.20, whose addition is a pool's `absenteeism`.
+
+On 2026-12-25 (M23f, #809) it gained `0.21/`: `benchmarks-crew_and_breakdowns.json` is the crew
+and breakdowns benchmark at 0.21, whose additions are a failure's `crew` and `stop_at_failed`.

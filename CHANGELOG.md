@@ -28,6 +28,13 @@ Python package (owner decision F7, 2026-11-13).
 - People in a pool can be absent for whole shifts, with a probability: `absenteeism` (format 0.20)
   (#782).
 
+### Changed
+
+- **Results change for a server with a shift and a failure.** When units fail, the crew on shift
+  now moves to units that work: ten machines with a crew for two go on at full rate while two are
+  down, where they almost stopped before. Set the failure's `crew` to `stays` for the old rule
+  (#809).
+
 ### Fixed
 
 - **Wrong results in earlier versions: a system dynamics model whose time step is too long.** At

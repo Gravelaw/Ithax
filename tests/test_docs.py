@@ -126,8 +126,9 @@ def test_spec_1_lists_the_49_schema_and_meaning_codes() -> None:
     reorder point), and E502 (a reachable stock beyond the floats), so there are 45; #358
     adds W501 (an attribute no source gives), so there are 46; #803 adds W206 (a capacity and its
     shifts that do not match) and #787 W520 (numbers too far apart for a solver), so there
-    are 48; #806 adds W207 (an agent step long for its rates), so there are 49."""
-    assert len(spec_1_issue_codes()) == 49
+    are 48; #806 adds W207 (an agent step long for its rates), so there are 49;
+    #809 adds W208 (a stop that never comes), so there are 50."""
+    assert len(spec_1_issue_codes()) == 50
     assert ("E175", "meaning") in spec_1_issue_codes()
 
 
