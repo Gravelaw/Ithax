@@ -4,7 +4,8 @@ was cubic; the line is a heap now, O(log n) a pick. 40,000 items wait at a prior
 and are served at 0 s each; draining them must take well under the cubic time (minutes).
 
 Run with ``taskset -c 0-3 pytest -m perf``. Measured 2026-12-05 on the M19 session's
-machine: about 0.5 s."""
+machine: about 0.5 s. One drain is so short that the same code took 0.35 to 0.78 s
+(2026-12-25), so the nightly run compares the median of five."""
 
 import json
 import time
@@ -12,7 +13,7 @@ import time
 import pytest
 from conftest import ContextMaker, recorder
 
-from ithax.engines.process.blocks import Item, Server
+from ithax.engines.process.blocks import Context, Item, Server
 from ithax.model.streams import generator_for
 
 pytestmark = pytest.mark.perf
@@ -20,12 +21,11 @@ pytestmark = pytest.mark.perf
 ITEMS = 40_000
 #: Seconds the drain may take.
 BUDGET_S = 5.0
+DRAINS = 5
 
 
-def test_a_long_priority_line_drains_quickly(
-    make_context: ContextMaker, request: pytest.FixtureRequest
-) -> None:
-    context = make_context(0.0, 10.0)
+def drained(context: Context) -> float:
+    """The seconds that a new line of ``ITEMS`` takes to drain."""
     params = {
         "capacity": 1,
         "service": {"dist": "constant", "value": 0.0},
@@ -42,8 +42,18 @@ def test_a_long_priority_line_drains_quickly(
     elapsed = time.perf_counter() - started
     assert len(out.items) == ITEMS
     assert out.items[1].attributes["rank"] == 1.0  # after the first, served at once
+    return elapsed
+
+
+def test_a_long_priority_line_drains_quickly(
+    make_context: ContextMaker, request: pytest.FixtureRequest
+) -> None:
+    times = [drained(make_context(0.0, 10.0)) for _ in range(DRAINS)]
     # As ``perf_record`` (tests/perf/conftest.py) does, for the nightly run (#576).
-    measured = {"check": f"a priority line of {ITEMS} items drains", "wall_s": round(elapsed, 3)}
+    measured = {
+        "check": f"a priority line of {ITEMS} items drains",
+        "wall_s": [round(elapsed, 3) for elapsed in times],
+    }
     request.node.user_properties.append(("perf", json.dumps(measured)))
     print(measured)
-    assert elapsed < BUDGET_S
+    assert max(times) < BUDGET_S
