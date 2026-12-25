@@ -219,7 +219,7 @@ def _pyomo_model(program: LinearProgram, small: float = 0.0) -> _Built:
         model.add_component(f"v_{len(variables)}", var)
         variables[variable.id] = var
     coefficients = program.objective.linear
-    cost = _cost_scale(program, small)
+    cost = _cost_scale(program)
     model.objective = pyo.Objective(
         expr=pyo.quicksum(
             float(coefficients.get(name, 0)) * cost * var for name, var in variables.items()
@@ -419,8 +419,8 @@ def _first(
     given: Mapping[str, object],
     stop: Callable[[], bool],
 ) -> _Answer:
-    """HiGHS's answer to the program as written, and to the program with its rows and
-    objective in small numbers scaled (``small`` of ``_pyomo_model``) when the first has no
+    """HiGHS's answer to the program with its rows as written, and to the program with its rows
+    in small numbers scaled (``small`` of ``_pyomo_model``) when the first has no
     sound plan or a number is so small that HiGHS's absolute tolerances can hide a better one.
     The better sound plan is taken, the one as written when they are as good. As written, a
     small row is lost in a tolerance; scaled, a large right-hand side can pass what a tolerance
@@ -430,7 +430,7 @@ def _first(
     first = _asked(program, continuous, given, 0.0)
     if not _is_scaled(program, SMALL_ROW) or _at_a_limit(first):
         return _told(first)
-    hides = _cost_scale(program, SMALL_ROW) != 1.0 or _hidden(program, 1e-6)
+    hides = _hidden(program, 1e-6)
     planned = isinstance(first, _Answer) and first.planned
     if planned and not hides and _sound(program, _told(first)):
         return _told(first)
@@ -445,10 +445,11 @@ def _first(
         return sound[1] if _better(program, sound[1], sound[0]) else sound[0]
     if sound or plans:
         return (sound or plans)[0]
-    # Neither has a plan: the scaled program is the closer reading.
-    if isinstance(second, SolverStopped) and second.condition == "cancelled":
-        raise second
-    return _told(first if isinstance(second, SolverStopped) else second)
+    # Neither has a plan: the scaled program is the closer reading, and the only one of a
+    # program some of whose coefficients HiGHS took as 0.
+    if isinstance(second, SolverStopped) and not _hidden(program, 1e-9):
+        return _told(second if second.condition == "cancelled" else first)
+    return _told(second)
 
 
 def _asked(
@@ -502,14 +503,14 @@ def _hidden(program: LinearProgram, tolerance: float) -> bool:
 
 
 def _is_scaled(program: LinearProgram, small: float) -> bool:
-    """Whether scaling what is below ``small`` changes a row or the objective."""
-    return _cost_scale(program, small) != 1.0 or any(
-        _row_scale(row, small) != 1.0 for row in program.constraints
-    )
+    """Whether scaling the rows below ``small`` changes one."""
+    return any(_row_scale(row, small) != 1.0 for row in program.constraints)
 
 
-def _cost_scale(program: LinearProgram, small: float) -> float:
-    return row_scale(map(float, program.objective.linear.values()), 0.0, small)
+def _cost_scale(program: LinearProgram) -> float:
+    """The factor of the objective HiGHS is given, in every solve: a saving on costs in tiny
+    numbers is within its absolute tolerances. No rounding of a right-hand side grows with it."""
+    return row_scale(map(float, program.objective.linear.values()), 0.0)
 
 
 def _row_scale(row: LinearConstraint, small: float) -> float:

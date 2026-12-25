@@ -26,7 +26,8 @@ came out as 47 at a limit of 10,000,000, on HiGHS and on SCIP. A constraint in t
   shown, not even with a warning.
 - A linear constraint whose coefficients are all below 1e-3 is judged multiplied by a power of
   two, and SCIP is given it so, with a linear objective in such numbers multiplied as well.
-- HiGHS is given the model as written, and once more multiplied when that finds no plan or when
+- HiGHS is given such an objective multiplied, and the constraints as written, and once more
+  multiplied when that finds no plan or when
   its absolute tolerances could hide a better one. The better plan that holds is reported.
   Neither way is right alone (reviews of PR #866): multiplied, a balance of 1e-6 t per gram and
   totals of 1,000 t became "infeasible" by its own rounding; as written, 1e-8 beside whole
