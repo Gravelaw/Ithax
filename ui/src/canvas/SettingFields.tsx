@@ -223,10 +223,13 @@ export function CommitInput({
       const start = input.current?.selectionStart ?? text.length;
       const end = input.current?.selectionEnd ?? start;
       // Tab into the box selects all of it, which nobody chose to replace: the name goes last.
-      const all = start === 0 && end === text.length && text !== "";
-      const before = all ? `${text.trimEnd()} ` : text.slice(0, start);
-      setText(before + added + (all ? "" : text.slice(end)));
-      setCaret({ at: before.length + added.length });
+      const all = start === 0 && end === text.length;
+      const before = text.slice(0, all ? end : start);
+      const after = text.slice(end);
+      // Never joined to a name or a number beside it.
+      const name = `${/\w$/.test(before) ? " " : ""}${added}`;
+      setText(before + name + (/^\w/.test(after) ? " " : "") + after);
+      setCaret({ at: before.length + name.length });
     },
     commit,
   }));
@@ -1272,6 +1275,10 @@ function ExpressionField({
   const items = components(ctx.model)
     .map((item) => item.id)
     .filter((name) => name !== ctx.component.id);
+  const given = parameters(ctx.model).map(([name]) => `$${name}`);
+  const builtIn = ["time"];
+  // One that has gone from the model since is no longer chosen.
+  const chosen = [...items, ...given, ...builtIn].includes(picked) ? picked : "";
   return (
     <Field label={labelOf(setting, required)} htmlFor={id} issues={issues}>
       <span className="expression" data-draft>
@@ -1291,26 +1298,23 @@ function ExpressionField({
         <span className="expression-names">
           <select
             aria-label={`Name to insert into ${nameOf(setting)}`}
-            value={picked}
+            value={chosen}
             {...lock(ctx.readOnly, busy)}
             onChange={(event) => setPicked(event.target.value)}
             onBlur={leave}
           >
             <option value="">Choose a name</option>
             <NameOptions label="In the model" names={items} />
-            <NameOptions
-              label="Parameters"
-              names={parameters(ctx.model).map(([name]) => `$${name}`)}
-            />
-            <NameOptions label="Built in" names={["time"]} />
+            <NameOptions label="Parameters" names={given} />
+            <NameOptions label="Built in" names={builtIn} />
           </select>
           <button
             type="button"
             className="secondary small-button"
-            {...lock(ctx.readOnly || picked === "", busy)}
+            {...lock(ctx.readOnly || chosen === "", busy)}
             onBlur={leave}
             onClick={() => {
-              draft.current?.insert(picked);
+              draft.current?.insert(chosen);
               setPicked("");
             }}
           >

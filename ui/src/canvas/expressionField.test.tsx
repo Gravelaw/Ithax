@@ -32,11 +32,11 @@ function show(setting: SettingDescription, issues: Issue[] = []) {
   });
   const component = MODEL.components?.[2];
   if (component === undefined) throw new Error("no flow");
-  render(
+  const field = (model: Model) => (
     <>
       <SettingField
         ctx={{
-          model: MODEL,
+          model,
           component,
           issues: new Map([[`/${setting.name}`, issues]].filter(([, list]) => list?.length) as []),
           readOnly: false,
@@ -46,9 +46,14 @@ function show(setting: SettingDescription, issues: Issue[] = []) {
         segments={[setting.name]}
       />
       <button type="button">Elsewhere</button>
-    </>,
+    </>
   );
-  return { sent, user: userEvent.setup() };
+  const { rerender } = render(field(MODEL));
+  return {
+    sent,
+    user: userEvent.setup(),
+    change: (model: Model) => rerender(field(model)),
+  };
 }
 
 const RATE_BOX = () => screen.getByRole("textbox", { name: "Rate" });
@@ -89,6 +94,15 @@ describe("an expression setting", () => {
     expect(RATE_BOX()).toHaveValue("2 * bag body");
     expect(RATE_BOX()).toHaveFocus();
     expect(sent).toEqual([]);
+  });
+
+  it("forgets a chosen name that has gone from the model", async () => {
+    const { change, user } = show(RATE);
+    await user.selectOptions(NAMES(), "$rate");
+    expect(INSERT()).toBeEnabled();
+    change({ ...MODEL, parameters: {} });
+    expect(NAMES()).toHaveValue("");
+    expect(INSERT()).toBeDisabled();
   });
 
   it("offers the other items, the parameters and time, not the item itself", () => {

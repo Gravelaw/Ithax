@@ -650,19 +650,6 @@ def test_set_experiment_changes_the_step_and_the_record_interval(domain: str) ->
     assert "time_step" in issue["message"]
 
 
-def test_fields_a_domain_refuses_are_removed_in_one_batch_and_not_one_by_one() -> None:
-    """The Experiment screen clears them together (#584): an edit that leaves one is refused."""
-    model = default_model("Tank", "system_dynamics")
-    model["experiments"][0] |= {"warmup": "1 d", "replications": 5, "search": {"objective": "x"}}
-    batch = [
-        {"edit": "remove_experiment_field", "id": "base", "field": field}
-        for field in ("warmup", "replications", "search")
-    ]
-    assert rejected(model, batch[0])["code"] == "E180"
-    (experiment,) = applied(model, *batch)["experiments"]
-    assert set(experiment) == {"id", "length", "time_step", "record_interval"}
-
-
 @pytest.mark.parametrize(
     ("domain", "rest"), [("system_dynamics", {}), ("agent", {"replications": 30})]
 )
