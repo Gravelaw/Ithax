@@ -314,24 +314,6 @@
 
 /* The tools and sortable headings of the trials (issue 268), the decisions and the limits
    (issue 693). */
-.table-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  margin-bottom: var(--space-2);
-}
-
-.table-tools input {
-  min-height: 2rem;
-  padding: 0 var(--space-2);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-control);
-  background: var(--color-surface);
-  color: var(--color-text);
-  font: inherit;
-}
-
 .paged-table caption {
   text-align: left;
   white-space: nowrap;

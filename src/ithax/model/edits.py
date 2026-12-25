@@ -843,6 +843,16 @@ def _raise_version(model: Mapping[str, Any], result: Model) -> None:
         result["format_version"] = f"0.{needed}"
 
 
+def _copied(value: Any) -> Any:  # noqa: ANN401
+    """A copy of a JSON value that shares only its scalars, which nothing can change:
+    ``copy.deepcopy`` of a plan's 100,000 costs took most of applying one edit (#696)."""
+    if type(value) is dict:
+        return {key: _copied(item) for key, item in value.items()}
+    if type(value) is list:
+        return [_copied(item) for item in value]
+    return value if value is None or isinstance(value, str | int | float) else copy.deepcopy(value)
+
+
 def apply_edits(
     model: Mapping[str, Any],
     edits: Sequence[Any],
@@ -860,7 +870,7 @@ def apply_edits(
     shape = check_edits(edits)
     if shape:
         return EditOutcome(None, tuple(shape))
-    result: Model = copy.deepcopy(dict(model))
+    result: Model = _copied(dict(model))
     batch = Batch(result)
     for index, edit in enumerate(edits):
         try:
@@ -898,7 +908,7 @@ def _schema_culprit(
     """The edit after the last one that left ``model`` passing the schema pass, found by
     applying the batch again; only a batch whose result fails it is replayed. The problems are
     counted as each edit changes them, not looked for in the whole model again (#717)."""
-    replay: Model = copy.deepcopy(dict(model))
+    replay: Model = _copied(dict(model))
     problems = SchemaProblems(replay)
     batch = Batch(replay, problems)
     last_passing = -1

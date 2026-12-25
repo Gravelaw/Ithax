@@ -64,37 +64,48 @@ def bundle() -> dict[str, Any]:
     }
 
 
-def test_selecting_a_block_on_a_200_component_canvas_paints_within_100_ms(
-    tmp_path: Path, perf_record: Callable[[dict[str, Any]], None]
-) -> None:
+def run_in_browser(
+    running: Service, folder: Path, script: str, extra: dict[str, str] | None = None
+) -> tuple[subprocess.CompletedProcess[str], dict[str, Any]]:
+    """Runs ``ui/perf/<script>`` against ``running``, and gives how it ended with the
+    measurements it wrote."""
     assert (DIST / "index.html").is_file(), "run `npm run build` in ui/ first"
     npx = shutil.which("npx")
     assert npx is not None, "the check needs Node 22 and npm (npx) on PATH"
-    out = tmp_path / "canvas.json"
+    out = folder / f"{script}.json"
+    info = read_service_file(running.config_dir)
+    assert info is not None
+    environment = {
+        **os.environ,
+        "ITHAX_PERF_ORIGIN": f"http://127.0.0.1:{info.port}",
+        "ITHAX_PERF_TOKEN": info.token,
+        "ITHAX_PERF_OUT": str(out),
+        **(extra or {}),
+    }
+    config = ["-c", "playwright.perf.config.ts", "--trace", "off"]
+    finished = subprocess.run(
+        [npx, "playwright", "test", *config, script],
+        cwd=UI,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=600,
+        check=False,
+    )
+    assert out.is_file(), finished.stdout[-4000:] + finished.stderr[-4000:]
+    measured: dict[str, Any] = json.loads(out.read_text(encoding="utf-8"))
+    return finished, measured
+
+
+def test_selecting_a_block_on_a_200_component_canvas_paints_within_100_ms(
+    tmp_path: Path, perf_record: Callable[[dict[str, Any]], None]
+) -> None:
     running = Service(tmp_path)
     try:
-        info = read_service_file(running.config_dir)
-        assert info is not None
-        environment = {
-            **os.environ,
-            "ITHAX_PERF_ORIGIN": f"http://127.0.0.1:{info.port}",
-            "ITHAX_PERF_TOKEN": info.token,
-            "ITHAX_PERF_OUT": str(out),
-        }
-        finished = subprocess.run(
-            [npx, "playwright", "test", "-c", "playwright.perf.config.ts", "--trace", "off"],
-            cwd=UI,
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=600,
-            check=False,
-        )
+        finished, canvas = run_in_browser(running, tmp_path, "canvas.perf.ts")
         idle = running.idle_memory()
     finally:
         running.stop()
-    assert out.is_file(), finished.stdout[-4000:] + finished.stderr[-4000:]
-    canvas = json.loads(out.read_text(encoding="utf-8"))
     record = {
         "check": "Canvas of 200 components: pointerdown to the painted selection, 12 blocks",
         **canvas,

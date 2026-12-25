@@ -23,12 +23,14 @@ from __future__ import annotations
 
 import itertools
 import math
-from collections.abc import Iterator, Mapping, Sequence
+import operator
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from types import MappingProxyType
 
 from ithax.model.issues import MAX_NAME_SHOWN
 from ithax.model.model import (
     IndexedProgram,
+    IndexedVariable,
     LinearConstraint,
     LinearObjective,
     LinearProgram,
@@ -97,6 +99,41 @@ def bound_of(
     return None if bound is None else _coefficient(program, bound, binding)
 
 
+def _reader(places: Sequence[int]) -> Callable[[tuple[str, ...]], tuple[str, ...]]:
+    """Reads the members at ``places`` of a tuple of members, as a tuple."""
+    if len(places) > 1:
+        return operator.itemgetter(*places)
+    if not places:
+        return lambda _members: ()
+    (place,) = places
+    return lambda members: (members[place],)
+
+
+def _entries(
+    program: IndexedProgram, term: Term, bound: Mapping[str, str], sets: Sequence[str]
+) -> Iterator[tuple[str, int | float]]:
+    """The expanded name and the coefficient ``term`` adds for each combination of the members
+    of its variable's ``sets`` that ``bound`` does not fix. Which member stands at which place
+    is worked out once a term, not once a combination: a plan has a hundred thousand (#696)."""
+    free = [name for name in sets if name not in bound]
+    # Where each set's member stands in a combination; of a set named twice, the last.
+    place = {name: at for at, name in enumerate((*bound, *free))}
+    named = _reader([place[name] for name in sets])
+    fixed = tuple(bound.values())
+    combined = (
+        fixed + chosen for chosen in itertools.product(*(program.sets[name] for name in free))
+    )
+    coefficient = term.coefficient
+    if not isinstance(coefficient, TableRef):
+        for members in combined:
+            yield expanded_name(term.variable, named(members)), coefficient
+        return
+    table = program.tables[coefficient.table]
+    keyed = _reader([place[name] for name in table.over])
+    for members in combined:
+        yield expanded_name(term.variable, named(members)), table.values[keyed(members)]
+
+
 def _linear(
     program: IndexedProgram,
     linear: Mapping[str, int | float],
@@ -111,11 +148,7 @@ def _linear(
     last: dict[str, int] = {}
     for position, term in enumerate(terms):
         sets = term.index if term.index is not None else over[term.variable]
-        free = [name for name in sets if name not in bound]
-        for combination in combinations(program.sets, free):
-            binding = {**bound, **combination}
-            name = expanded_name(term.variable, [binding[item] for item in sets])
-            value = _coefficient(program, term.coefficient, binding)
+        for name, value in _entries(program, term, bound, sets):
             try:
                 total = coefficients.get(name, 0) + value
             except OverflowError:
@@ -143,20 +176,28 @@ def repeats_a_long_name(program: IndexedProgram) -> bool:
     return any(len(name) > MAX_NAME_SHOWN for name in names)
 
 
+def _variables(program: IndexedProgram, variable: IndexedVariable) -> Iterator[Variable]:
+    """The variables ``variable`` stands for, one for each combination of its sets' members."""
+    lower, upper = variable.lower, variable.upper
+    by_table = isinstance(lower, TableRef) or isinstance(upper, TableRef)
+    for members in itertools.product(*(program.sets[name] for name in variable.over)):
+        # The members are looked up by set only for a bound that is a table.
+        binding = dict(zip(variable.over, members, strict=True)) if by_table else {}
+        yield Variable(
+            id=expanded_name(variable.id, members),
+            type=variable.type,
+            lower=bound_of(program, lower, binding),
+            upper=bound_of(program, upper, binding),
+        )
+
+
 def expand(program: IndexedProgram) -> LinearProgram:
     """The flat program ``program`` declares (spec 2 "Indexed problems")."""
     # Each variable's sets by its id (the first of a repeated id), made once: made for each
     # constraint, it took a time that grew with their product (#566).
     over = {variable.id: variable.over for variable in reversed(program.variables)}
     variables = tuple(
-        Variable(
-            id=expanded_name(variable.id, list(combination.values())),
-            type=variable.type,
-            lower=bound_of(program, variable.lower, combination),
-            upper=bound_of(program, variable.upper, combination),
-        )
-        for variable in program.variables
-        for combination in combinations(program.sets, variable.over)
+        expanded for variable in program.variables for expanded in _variables(program, variable)
     )
     objective = LinearObjective(
         sense=program.objective.sense,
