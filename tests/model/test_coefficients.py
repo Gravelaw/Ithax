@@ -34,8 +34,9 @@ def test_the_warning_names_both_numbers_and_what_to_do() -> None:
         "warning",
     )
     assert issue.message == (
-        "In the 'linear' of constraint 'room' the coefficient of 'open' is 1e+08 and that of 'ship' "
-        "is 1, in size: numbers too large or too far apart for a solver, which may find no plan or miss "
+        "In the 'linear' of constraint 'room' the coefficient of 'open' is 1e+08 and that of "
+        "'ship' is 1, in size: numbers too large or too far apart for a solver, which may find no "
+        "plan or miss "
         "a better one."
     )
     assert "such as the total demand" in issue.hint
