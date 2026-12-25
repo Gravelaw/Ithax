@@ -24,6 +24,7 @@ function service(policy: Policy) {
   let stored: Settings = structuredClone(SETTINGS);
   const waiting: { method: string; body: unknown; answer: (response: Response) => void }[] = [];
   let mostAtOnce = 0;
+  let writes = 0;
   const fetch = (_input: RequestInfo | URL, init?: RequestInit): Promise<Response> =>
     new Promise<Response>((answer) => {
       const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
@@ -34,6 +35,7 @@ function service(policy: Policy) {
   const answerOne = () => {
     const request = policy === "oldest first" ? waiting.shift() : waiting.pop();
     if (request === undefined) return;
+    if (request.method === "PUT") writes += 1;
     if (request.method === "PUT") stored = { ...stored, ...(request.body as Partial<Settings>) };
     const json = JSON.stringify({ settings: stored, issues: [] });
     request.answer(new Response(json, { headers: { "Content-Type": "application/json" } }));
@@ -56,6 +58,7 @@ function service(policy: Policy) {
     answerOne,
     mostAtOnce: () => mostAtOnce,
     stored: () => stored,
+    written: () => writes,
     elsewhere: (change: Partial<Settings>) => {
       stored = { ...stored, ...change };
     },
@@ -129,5 +132,45 @@ describe("the settings held by the interface", () => {
     });
     await answerAll(fake.answerOne, pending);
     expect(result.current.settings.idle_timeout_minutes).toBe(0);
+  });
+});
+
+describe("the panes' sizes (#714)", () => {
+  it("show at once, are written together when the queue is free, and are reset", async () => {
+    const fake = service("oldest first");
+    const { result } = renderHook(() => useSettings(), { wrapper: fake.wrapper });
+    act(() => {
+      for (const size of [14, 15, 16]) result.current.setPane("palette", () => ({ size }));
+      result.current.setPane("problems", () => ({ collapsed: true }));
+    });
+    const wanted = { palette: { size: 16 }, problems: { collapsed: true } };
+    expect(result.current.settings.panes).toEqual(wanted);
+    // The queue's next turn comes after every write of a pane.
+    let after: Promise<unknown> = Promise.resolve();
+    act(() => {
+      after = result.current.refresh();
+    });
+    await answerAll(fake.answerOne, [after]);
+    expect(result.current.settings.panes).toEqual(wanted);
+    expect(fake.stored().panes).toEqual(wanted);
+    expect(fake.written()).toBe(1);
+    // "Reset layout".
+    act(() => {
+      after = result.current.save({ panes: null });
+    });
+    await answerAll(fake.answerOne, [after]);
+    expect(result.current.settings.panes).toEqual({});
+  });
+
+  it("stay when an older answer comes after them", async () => {
+    const fake = service("oldest first");
+    const { result } = renderHook(() => useSettings(), { wrapper: fake.wrapper });
+    let read: Promise<unknown> = Promise.resolve();
+    act(() => {
+      read = result.current.refresh();
+      result.current.setPane("palette", () => ({ size: 16 }));
+    });
+    await answerAll(fake.answerOne, [read]);
+    expect(result.current.settings.panes).toEqual({ palette: { size: 16 } });
   });
 });

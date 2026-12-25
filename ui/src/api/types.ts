@@ -98,6 +98,17 @@ export interface InterfacePreferences {
   colour_blind_charts: boolean;
 }
 
+/** The panes a user can resize (`docs/design/tokens.json` "panes"). */
+export type PaneName = "palette" | "side-panel" | "problems" | "data-fit" | "experiment-search";
+
+/** What the user chose for a pane: its size in rem, and whether it is collapsed. */
+export interface PaneState {
+  size?: number;
+  collapsed?: boolean;
+}
+
+export type Panes = Partial<Record<PaneName, PaneState>>;
+
 export interface FindingThresholds {
   bottleneck_utilization: number;
   idle_utilization: number;
@@ -118,6 +129,8 @@ export interface Settings {
   interface: InterfacePreferences;
   /** The remote host (spec 3 "Remote host"); `null` or absent when none is set. */
   remote?: { destination: string } | null;
+  /** The panes the user has changed (spec 3 "Service rules", Panes; issue 714). */
+  panes?: Panes;
 }
 
 /** `GET /v1/settings` and `PUT /v1/settings`. */
