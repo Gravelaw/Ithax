@@ -797,9 +797,10 @@ describe("files", () => {
     },
   );
 
-  it("sends every request through the one action helper (review of pull request 496)", () => {
-    // A request sent past `act` would let a listing put back what it changed.
-    expect(screenSource.split("pending.run(").length - 1).toBe(1);
+  it("sends every request as an action or a read of its order (review of pull request 496; issue 589)", () => {
+    // A request sent past `act` or `read` would let a listing put back what it changed.
+    expect(screenSource).toMatch(/client\.listData\(/);
+    expect(screenSource).not.toMatch(/client\.\w+\([^)]*\)\s*\.then\(|void client\./);
   });
 
   it("asks for the file again to read a file imported elsewhere another way", async () => {

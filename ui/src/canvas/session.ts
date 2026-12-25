@@ -36,6 +36,7 @@
 import type { ApiClient, ApiResult, EventSocket } from "../api/client";
 import type { Edit, Issue, Model, ModelWriteBody, ProjectEvent, StartedRun } from "../api/types";
 import { plural } from "../components/counts";
+import { RequestOrder } from "../components/requestOrder";
 import { components, movesIn, type Point } from "./model";
 import { record } from "./own";
 import {
@@ -245,7 +246,8 @@ export class CanvasSession {
   private current: Promise<unknown> = Promise.resolve();
   /** The fields' changes to send after it, in the order they were made. */
   private waiting: Commit[] = [];
-  private validation = 0;
+  /** The writes, reloads and run starts, one at a time, and the validation they set aside. */
+  private readonly order = new RequestOrder();
   private validateTimer: unknown = null;
   private socket: EventSocket | null = null;
   private stopped = false;
@@ -279,14 +281,15 @@ export class CanvasSession {
 
   /** Updates the state; after `stop`, the write in flight keeps it current, unannounced. */
   private set(change: Partial<SessionState>): void {
+    if (change.busy === true) this.order.begin();
     this.state = {
       ...this.state,
       ...change,
       undoLabel: this.undoStack.at(-1)?.label ?? null,
       redoLabel: this.redoStack.at(-1)?.label ?? null,
     };
-    if (this.stopped) return;
-    for (const listener of this.listeners) listener();
+    if (!this.stopped) for (const listener of this.listeners) listener();
+    if (change.busy === false) this.order.end();
   }
 
   /** Loads the model, opens the project's events and validates. */
@@ -314,6 +317,7 @@ export class CanvasSession {
   stop(): void {
     if (this.stopped) return;
     this.stopped = true;
+    this.order.drop();
     if (this.validateTimer !== null) this.clearTimer(this.validateTimer);
     void this.current.finally(() => this.socket?.close());
   }
@@ -951,7 +955,7 @@ export class CanvasSession {
   }
 
   private invalidateValidation(): void {
-    this.validation += 1;
+    this.order.drop();
     if (this.validateTimer !== null) this.clearTimer(this.validateTimer);
     this.validateTimer = null;
     this.set({ checking: true });
@@ -959,29 +963,31 @@ export class CanvasSession {
 
   private scheduleValidate(delay = VALIDATE_MS): void {
     this.invalidateValidation();
-    const ticket = this.validation;
     this.validateTimer = this.setTimer(() => {
       this.validateTimer = null;
-      void this.runValidate(ticket);
+      this.runValidate();
     }, delay);
   }
 
-  private async runValidate(ticket: number): Promise<void> {
-    if (ticket !== this.validation || this.stopped) return;
-    const result = await this.client.validate(this.pid);
-    if (ticket !== this.validation || this.stopped) return;
-    if (result.kind === "ok") {
-      if (result.data.revision !== this.state.revision) {
-        // Another write landed between; its own validation follows.
-        this.scheduleValidate();
-        return;
-      }
-      this.set({ issues: result.data.issues, checking: false });
-    } else if (result.kind === "refused") {
-      this.set({ issues: result.issues, checking: false });
-    } else {
-      this.scheduleValidate(RETRY_MS);
-    }
+  private runValidate(): void {
+    if (this.stopped) return;
+    this.order.read(
+      () => this.client.validate(this.pid),
+      (result) => {
+        if (result.kind === "ok") {
+          if (result.data.revision !== this.state.revision) {
+            // Another write landed between; its own validation follows.
+            this.scheduleValidate();
+            return;
+          }
+          this.set({ issues: result.data.issues, checking: false });
+        } else if (result.kind === "refused") {
+          this.set({ issues: result.issues, checking: false });
+        } else {
+          this.scheduleValidate(RETRY_MS);
+        }
+      },
+    );
   }
 
   private sleep(ms: number): Promise<void> {
