@@ -30,6 +30,7 @@ function Pair<Name extends string>({
   const [wrong, setWrong] = useState<{ name: Name; shown: string } | null>(null);
   // The words are of what was typed: they go once the place changes or something else is typed.
   const shown = names.map(numberOf).join();
+  if (wrong !== null && wrong.shown !== shown) setWrong(null);
   const wrongName = wrong?.shown === shown ? wrong.name : null;
   /** Text that is no such number is not sent: the box shows what is saved, and why. */
   const commit = (name: Name, text: string) => {

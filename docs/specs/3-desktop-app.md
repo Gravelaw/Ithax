@@ -921,7 +921,7 @@ Each notation has its own rule below.
     A `population` is a container with its id and `count` ("1,000 agents").
     Each entry of its `states` is a box inside it, with the state's name and its `initial` count (0 when `initial` leaves it out).
     A `transition` is an arrow inside its `population`'s container, from its `from` state to its `to` state, labelled with its id and `rate`: a component drawn as a line, which selecting opens in the side panel.
-    A transition's `contact` is a dashed line from that state to the transition's label, with the words "by contact with".
+    A transition's `contact` is a dashed line from that state to the transition's label, with the words "by contact with" where they have room near the line.
     A component of a type the domain has not is a dashed card with its id and type.
     The drawing makes no transition from a state to itself and says why.
   - *Palette.*
@@ -1114,6 +1114,7 @@ Measured at M6 on 4 cores (`docs/research/perf-M6.md`; not the low tier, owner t
 
 How the canvas target is measured (AKS-121, owner to confirm; `tests/perf/test_interface.py`, which starts the service with the built interface and runs `ui/perf/canvas.perf.ts` in Chromium): a model of 200 components (a source, 198 servers in a line and a sink, placed in a grid of 20 columns) is written with `PUT .../model`, the Canvas opens on it at 1,280 × 800, fitted to the view, and 12 drawn blocks are clicked in turn; one selection is timed from the click's `pointerdown` to the first frame painted after the block is drawn selected and the side panel names it, and the largest of the 12 is the measurement.
 Measured at M9 on 4 cores, Python 3.13 and Chromium 153 (`docs/research/perf-M9.md`; not the low tier, owner to confirm): at most 30 to 36 ms in four runs, median 20 to 22 ms, against 100 ms; the Canvas opened in about 2 s; with the interface served the service was ready in at most 1.4 s and idled at 183 MiB (192 MB) after the page had loaded the canvas; the interface's JavaScript is 1,283 kB (396 kB gzipped) and its CSS 54 kB.
+The same check runs on a model of 200 components in each drawing that is a graph (#587, `docs/research/perf-canvas-notations.md`; not the low tier, owner to confirm): at most 75 ms for processes, 31 ms for stocks and flows and 54 ms for agents, in three runs.
 
 How the budgets of large models are measured (M23i; `tests/perf/test_large_models.py`, which runs `ui/perf/large.perf.ts` as above): the plan ships from 100 sites to 1,000 customers as an indexed model, each step is done three times with each opening in a page of its own, and a screen holds at most 3,000 page elements.
 Measured on 4 cores (`docs/research/perf-large-models.md`; not the low tier, owner to confirm): at most 1.3 s, 1.1 s, 2.5 s and 0.9 s in two runs.
@@ -1227,6 +1228,8 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25, the words of a contact (#587, M23a): "Canvas behaviour", Agent models, says they are written where they have room near the line.
+- 2026-12-25, the lessons and the speed of the new drawings (#587, M23a): "Performance targets" records the selection on 200 components in each drawing.
 - 2026-12-25, control charts are drawn (#951): "Screens", item 7, says what the chart shows, and "Endpoints" adds `chart` to a table of an answer.
 - 2026-12-25, the drawing at larger text (#586, M23a; `docs/decisions/2026-12-25-the-drawing-grows-with-the-text.md`): "Canvas behaviour", Positions, says that places are for 100% text and grow with it.
 - 2026-12-25, a component of an unknown type (#582, M23a; `docs/decisions/2026-12-25-a-component-of-an-unknown-type.md`): "Canvas behaviour", A domain the Canvas cannot draw, no longer plans a list beside the canvas; every canvas draws it.

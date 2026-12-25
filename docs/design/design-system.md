@@ -415,7 +415,7 @@ The nodes and lines of the other domains (M23a, #538; `wireframes/10-stock-and-f
 | Information link | Solid 1.2 px curve | `edge` | Small arrowhead at the item that uses the name | None |
 | Information link that only a stock's `initial` uses | Dotted 1.2 px curve | `edge` | Same | "starts from" |
 | Transition | Solid 2.5 px | `edge`; selected 3 px `accent` | Arrowhead at `to` | Its label card |
-| Contact | Long dashes, 1.5 px | `cat-resource` | Round dot on the transition's label | Pill: "by contact with" |
+| Contact | Long dashes, 1.5 px | `cat-resource` | Round dot on the transition's label | Pill: "by contact with", left out where no place near the line is clear |
 
 An item's grip, where a line starts, is a port's circle in a port's 24 × 24 px target.
 

@@ -40,3 +40,6 @@ under `ui` can be added later without changing these.
 ## Dependencies added
 
 None.
+
+2026-12-25 (#587, review of PR #978): the words "by contact with" are left out where there is no
+clear room near their dashed line. Further off they would read as another state's.
