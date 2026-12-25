@@ -1,11 +1,12 @@
 """The docs lane (#573): the tests the job ``docs`` runs for a change to documents only, the
 fixed list of paths that counts as documents, and the check that the two agree.
 
-``.github/workflows/checks.yml`` holds both. This plugin records every file a lane test opens
-in its own process, while its module is imported and while it runs, and fails the test when
-it opened a Markdown document outside the list: a change to that document alone would run
-every job, although the lane is what reads it. Such a document is added to the list, or to
-``FULL_RUN`` with the reason. ``tests/xdist_routes.py`` loads the plugin.
+``.github/workflows/checks.yml`` holds the paths and ``scripts/check.sh`` the tests. This plugin
+records every file a lane test opens in its own process, while its module is imported and while
+it runs, and fails the test when it opened a Markdown document outside the list: a change to
+that document alone would run every job, although the lane is what reads it. Such a document is
+added to the list, or to ``FULL_RUN`` with the reason. ``tests/xdist_routes.py`` loads the
+plugin.
 """
 
 import os
@@ -18,9 +19,11 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 CHECKS = ROOT / ".github" / "workflows" / "checks.yml"
+CHECK_SH = ROOT / "scripts" / "check.sh"
 #: Documents outside the list on purpose, by the start of their path, and why.
 FULL_RUN = {
     "tests/decisions_fixtures/": "data of test_decisions_append_only.py, not documents",
+    "templates/": "the lessons, which the app shows: every test of the templates reads them",
 }
 #: Tests that open every tracked file, whatever it is, and so say nothing about the list.
 SCANS = frozenset({"test_no_tracked_file_holds_a_merge_conflict_marker"})
@@ -39,10 +42,10 @@ def path_filter(name: str) -> re.Pattern[str]:
 
 
 def docs_lane_tests() -> set[str]:
-    """The test files the job ``docs`` runs."""
-    text = CHECKS.read_text("utf-8")
-    job = text.split("\n  docs:\n", 1)[1].split("\n\n", 1)[0]
-    return set(re.findall(r"tests/[\w/]+\.py", job))
+    """The test files the job ``docs`` runs: ``DOCS_TESTS`` of ``scripts/check.sh``."""
+    found = re.search(r"^DOCS_TESTS=\(\n(.*?)^\)$", CHECK_SH.read_text("utf-8"), re.M | re.S)
+    assert found is not None
+    return set(found.group(1).split())
 
 
 def outside_the_list(opened: set[str], root: Path = ROOT) -> list[str]:

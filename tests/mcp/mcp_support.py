@@ -13,9 +13,8 @@ shadow the MCP SDK, and a second top-level ``conftest`` module would clash with 
 - ``stop_service``: stops a service the MCP server started as a process, so no test leaves
   one running; ``stop_started`` stops one that a separate MCP server process started, found
   by the pid in its ``service.json``, with every process it started (AKS-116).
-- ``run``, ``payload``, ``spec_4_tool_rows``: drive a server through the SDK's in-memory
-  client, read a result's JSON, and read spec 4's "MCP tools" table (AKS-115; shared with
-  the write and run tools of AKS-134).
+- ``run``, ``payload``: drive a server through the SDK's in-memory client and read a result's
+  JSON (AKS-115; shared with the write and run tools of AKS-134).
 - ``coffee_shop_verdict``: the pass criteria of spec 4 "Assistant acceptance case", read from
   the tools' answers without assuming any id (AKS-116; the scripted case and the check of a
   real assistant's trial both use it).
@@ -26,7 +25,6 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-import re
 import signal
 import subprocess
 import sys
@@ -61,25 +59,9 @@ from ithax.service.main import bind_local
 TIMEOUT_S = 60.0
 
 ROOT = Path(__file__).resolve().parents[2]
-SPEC_4 = ROOT / "docs" / "specs" / "4-content-and-ai.md"
 
 #: A start command that fails at once, for clients that must find a running service.
 NO_START = [sys.executable, "-c", "raise SystemExit(3)"]
-
-
-def spec_4_tool_rows() -> dict[str, tuple[str, list[tuple[str, str]]]]:
-    """The "MCP tools" table of spec 4, in its row order: tool name to its Input cell and
-    the endpoints of its Calls cell."""
-    text = SPEC_4.read_text(encoding="utf-8")
-    section = text[text.index("### MCP tools") : text.index("Behaviour an assistant can rely on")]
-    rows: dict[str, tuple[str, list[tuple[str, str]]]] = {}
-    for line in section.splitlines():
-        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        match = re.fullmatch(r"`(\w+)`", cells[0]) if len(cells) == 4 else None
-        if match:
-            calls = re.findall(r"`(GET|POST|PUT|PATCH|DELETE) (/v1/[^`?]*)", cells[3])
-            rows[match.group(1)] = (cells[1], calls)
-    return rows
 
 
 def run(test: Callable[[Client], Awaitable[None]], client: ServiceClient, **options: Any) -> None:

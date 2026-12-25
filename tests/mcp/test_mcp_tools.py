@@ -28,8 +28,8 @@ from mcp_support import (
     in_process_service,
     payload,
     run,
-    spec_4_tool_rows,
 )
+from tool_table import spec_4_tool_rows
 
 from engine_names import ENGINE_NAMES
 from ithax.mcp.client import ServiceClient

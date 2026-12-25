@@ -8,6 +8,8 @@
 #   bash scripts/check.sh coverage             combines the shards' .coverage.* files, gates at 99%
 #                                              (not rounded: precision in pyproject.toml) and
 #                                              reports coverage by package
+#   bash scripts/check.sh docs                 all that a change to documents only needs: ruff and
+#                                              the tests that read documents
 # The shards together are the suite once: service is SERVICE_FOLDERS, unit is every other folder,
 # and statistical is the benchmark and template tests of every folder (tests/test_hooks.py).
 # With ITHAX_BENCHMARKS_VERIFIED=1, statistical leaves out the benchmarks (CI sets it on a pull
@@ -31,6 +33,28 @@ export ITHAX_CHECK_SH=1
 excluded="not benchmark_coverage and not perf and not remote and not cluster and not desktop and not package"
 SERVICE_FOLDERS=(tests/runs tests/service tests/mcp tests/launcher)
 GATE=99
+# The tests that read documents: all that a change to documents only runs (CI's job `docs`).
+# tests/test_workflows.py fails when a test that reads such a document is not in the list.
+DOCS_TESTS=(
+    tests/test_conventions.py
+    tests/test_decisions.py
+    tests/test_decisions_append_only.py
+    tests/test_design.py
+    tests/test_docs.py
+    tests/test_hooks.py
+    tests/test_phase_1_review.py
+    tests/test_phase_2_milestones.py
+    tests/test_research_trials.py
+    tests/test_workflows.py
+    tests/mcp/test_coffee_shop_scripted.py
+    tests/mcp/test_mcp_tools.py
+    tests/mcp/test_mcp_write_tools.py
+    tests/service/test_request_log.py
+    tests/service/test_routes.py
+)
+# Run without the rest of tests/service, this one starts all of it. The other tests of its file
+# hold spec 3's table equal to the app's routes, so a document alone cannot change its answer.
+ROUTE_COVERAGE=tests/service/test_routes.py::test_every_row_of_the_endpoint_table_has_a_request_test
 
 run() {
     if [[ "${ITHAX_CHECK_DRY:-}" == "1" ]]; then
@@ -83,6 +107,14 @@ shard() {
         "${measure[@]}" "${selection[@]}"
 }
 
+docs() {
+    echo "== format and lint (ruff)"
+    run "$python" -m ruff format --check .
+    run "$python" -m ruff check .
+    echo "== tests that read documents (pytest)"
+    run "$python" -m pytest -q -n auto --deselect "$ROUTE_COVERAGE" "${DOCS_TESTS[@]}"
+}
+
 by_package() {
     echo "== coverage by package"
     run "$python" scripts/coverage_packages.py
@@ -122,8 +154,9 @@ case "${1:-}" in
     lint) lint ;;
     shard) shard "${2:-}" "${3:-}" ;;
     coverage) combined ;;
+    docs) docs ;;
     *)
-        echo "check.sh: unknown stage '$1' (lint, shard or coverage)" >&2
+        echo "check.sh: unknown stage '$1' (lint, shard, coverage or docs)" >&2
         exit 2
         ;;
 esac

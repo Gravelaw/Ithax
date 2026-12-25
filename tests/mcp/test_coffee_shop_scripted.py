@@ -30,11 +30,11 @@ from mcp import Client, StdioServerParameters
 from mcp_support import (
     COFFEE_SHOP_UTILIZATION,
     COFFEE_SHOP_WAIT_S,
-    SPEC_4,
     coffee_shop_verdict,
     payload,
     stop_started,
 )
+from tool_table import SPEC_4
 
 from ithax.runs.statistics import t_quantile
 from ithax.service.config import default_config_dir

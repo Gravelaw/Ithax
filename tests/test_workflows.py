@@ -114,11 +114,30 @@ def named_paths(source: str) -> list[str]:
     return paths
 
 
-def importers(files: dict[str, str], helper: str) -> set[str]:
-    """The files that import the helper module ``helper`` (a path in ``files``)."""
-    stem = Path(helper).stem
-    pattern = re.compile(rf"^\s*(?:import|from) {stem}\b", re.MULTILINE)
-    return {name for name, source in files.items() if pattern.search(source)}
+#: Reads spec 3's table only for the route check at a session's end, whose answer a document
+#: alone cannot change (``ROUTE_COVERAGE`` in ``scripts/check.sh``); every service test loads it.
+NOT_FOLLOWED = frozenset({"tests/xdist_routes.py"})
+
+
+def readers_of(files: dict[str, str], name: str) -> set[str]:
+    """``name`` if pytest runs it itself, else every such file that imports the helper ``name``,
+    straight or through other helpers. A ``conftest.py`` counts: it acts on its whole folder."""
+    readers: set[str] = set()
+    seen, left = {name, *NOT_FOLLOWED}, [name]
+    while left:
+        current = Path(left.pop())
+        if current.name.startswith("test_") or current.name == "conftest.py":
+            readers.add(current.as_posix())
+            continue
+        found = {
+            other
+            for other, source in files.items()
+            if current.stem in source
+            and any(module.split(".")[-1] == current.stem for module in imported(source))
+        }
+        left.extend(found - seen)
+        seen |= found
+    return readers
 
 
 def outside_the_lane(files: dict[str, str], lane: set[str]) -> list[str]:
@@ -126,14 +145,11 @@ def outside_the_lane(files: dict[str, str], lane: set[str]) -> list[str]:
     or through a helper it imports: such a change runs the lane only, so that test would not
     see it (#573)."""
     light, heavy = path_filter("light"), path_filter("heavy")
-    found = []
+    found: list[str] = []
     for name, source in sorted(files.items()):
-        readers = {name} if Path(name).name.startswith("test_") else importers(files, name)
-        if readers <= lane:
-            continue
-        for path in named_paths(source):
-            if light.match(path) and not heavy.match(path):
-                found.append(f"{name}: {path}")
+        named = [p for p in named_paths(source) if light.match(p) and not heavy.match(p)]
+        if named and not readers_of(files, name) <= lane:
+            found.extend(f"{name}: {path}" for path in named)
     return found
 
 
@@ -148,6 +164,34 @@ def test_every_test_that_reads_documents_runs_in_the_docs_lane() -> None:
     assert outside_the_lane(files, lane) == []
 
 
+def test_the_docs_lane_and_the_interface_agree_on_what_is_code() -> None:
+    """The interface is built from the design tokens, and its files read no other document
+    that a docs-only change may change: the job ``docs`` does not run its tests (#775)."""
+    light, heavy = path_filter("light"), path_filter("heavy")
+    read = {
+        name
+        for folder in ("src", "e2e", "plugins")
+        for path in sorted((ROOT / "ui" / folder).rglob("*.ts*"))
+        for name in re.findall(r"""["'`](?:\.\./)+(docs/[^"'`]+)["'`]""", path.read_text("utf-8"))
+    }
+    assert "docs/design/tokens.json" in read
+    assert [name for name in sorted(read) if light.match(name) and not heavy.match(name)] == []
+
+
+def test_the_path_filter_sorts_documents_from_what_the_app_ships() -> None:
+    light, heavy = path_filter("light"), path_filter("heavy")
+    documents = (
+        *("docs/specs/3-desktop-app.md", "docs/design/flows.md", "docs/design/wireframes/a.svg"),
+        *("docs/research/x.md", "README.md", "ui/README.md", ".claude/agents/tester.md"),
+    )
+    code = (
+        *("docs/design/tokens.json", "templates/coffee_shop/lesson.md", "ui/src/main.tsx"),
+        *("tests/decisions_fixtures/base.md", "src/README.md", "scripts/check.sh"),
+    )
+    assert [p for p in documents if not light.match(p) or heavy.match(p)] == []
+    assert [p for p in code if light.match(p) and not heavy.match(p)] == []
+
+
 def test_outside_the_lane_finds_each_way_of_naming_a_document() -> None:
     lane = {"tests/test_docs.py"}
     files = {
@@ -159,9 +203,16 @@ def test_outside_the_lane_finds_each_way_of_naming_a_document() -> None:
         "tests/test_b.py": '"docs/decisions/x.md"',
         "tests/test_c.py": 'ROOT / ".claude" / "skills"',
         "tests/test_d.py": 'ROOT / "AGENTS.md"',
-        "tests/test_e.py": 'ROOT / "docs" / "specs" / "1.md", ROOT / ".claude" / "settings.json"',
+        "tests/test_e.py": '"docs/design/tokens.json", ROOT / ".claude" / "settings.json"',
+        "tests/a/table.py": 'ROOT / "docs" / "specs" / "3.md"',
+        "tests/a/check.py": "def run():\n    from a.table import rows\n",
+        "tests/a/test_g.py": "from a import check\n",
+        "tests/b/names.py": 'ROOT / "docs" / "specs" / "4.md"',
+        "tests/b/conftest.py": "import names\n",
     }
     assert outside_the_lane(files, lane) == [
+        "tests/a/table.py: docs/specs/",
+        "tests/b/names.py: docs/specs/",
         "tests/helper_out.py: docs/decisions/",
         "tests/test_a.py: docs/research/",
         "tests/test_b.py: docs/decisions/x.md",
@@ -173,19 +224,21 @@ def test_outside_the_lane_finds_each_way_of_naming_a_document() -> None:
 def test_a_document_a_lane_test_opens_outside_the_list_is_found() -> None:
     """The other direction (#573): ``tests/lane_files.py`` records what the lane opens."""
     inside = ["docs/a/b.md", "docs/specs/1.md", "AGENTS.md", ".claude/skills/x/SKILL.md"]
-    opened = {str(ROOT / name) for name in [*inside, "ui/README.md", "src/ithax/files.py"]}
-    assert outside_the_list(opened | {"/elsewhere/x.md"}) == ["ui/README.md"]
+    opened = {str(ROOT / name) for name in [*inside, "notes/x.md", "src/ithax/files.py"]}
+    assert outside_the_list(opened | {"/elsewhere/x.md"}) == ["notes/x.md"]
 
 
 def test_the_lane_check_fails_a_lane_test_at_import_and_at_run(tmp_path: Path) -> None:
     """A session of its own whose lane is two files: one opens a document outside the list
     as it is imported, the other as it runs. A third file, outside the lane, may."""
-    read = f"open({str(ROOT / 'ui' / 'README.md')!r}).close()"
+    lesson = "templates/coffee_shop/lesson.md"
+    read = f"open({str(ROOT / lesson)!r}).close()"
     files = {
         "test_at_import.py": f"{read}\ndef test_a(): pass\n",
         "test_at_run.py": f"def test_b():\n    {read}\ndef test_c(): pass\n",
         "test_other.py": f"def test_d():\n    {read}\n",
-        "conftest.py": "import lane_files as f\nf._in_lane = lambda p: p.stem != 'test_other'\n",
+        "conftest.py": "import lane_files as f\nf.FULL_RUN.clear()\n"
+        "f._in_lane = lambda p: p.stem != 'test_other'\n",
         "pytest.ini": "[pytest]\n",
     }
     for name, source in files.items():
@@ -202,7 +255,7 @@ def test_the_lane_check_fails_a_lane_test_at_import_and_at_run(tmp_path: Path) -
     states = re.findall(r"^(PASSED|FAILED) \S+::(\w+)", done.stdout, re.MULTILINE)
     found = {name: state for state, name in states}
     assert found == {"test_a": "FAILED", "test_b": "FAILED", "test_c": "PASSED", "test_d": "PASSED"}
-    assert "opened documents outside its list: ['ui/README.md']" in done.stdout
+    assert f"opened documents outside its list: ['{lesson}']" in done.stdout
 
 
 def test_the_plugins_load_in_a_tree_without_the_workflows(tmp_path: Path) -> None:
