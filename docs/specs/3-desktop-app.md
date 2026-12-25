@@ -90,7 +90,15 @@ Anything it can do, a script or an assistant can do through the same API.
    The service checks the inputs: text that is no number is sent as typed, each issue shows at its field, and one about no single field shows by the buttons.
    The answer is its values and tables, then the source of the formula; a change to a field takes the answer away, since it was to other inputs.
    Under the answer it says what the answer does not show (`not_shown`; M36, #948).
-   "Fill from a file" (planned for M36, #951) reads a CSV, Excel or Parquet file, which is not kept, and fills the form's lists from its columns; a control chart is drawn above its table, with its limits and the points outside them (planned for M36, #951).
+   "Fill from a file" (M36, #951) reads a CSV, Excel or Parquet file, which is not kept, and fills the form's lists from the columns chosen: one for each list, or one for each group or factor, or one divided by the words of another into groups.
+   A list with no column is emptied, and so is every other entry that is still the worked example's; the screen names both, so that no answer mixes them with the user's numbers.
+   An empty cell is left out of its list, and the whole row where the lists go row by row; the screen says how many, a row all empty among them, and that what came after moved up, where anything did.
+   A number whose row has no word to name its group is in none, and those are counted apart: merged cells give their word to the first row only.
+   A name with no number beside it is told, and where nothing at all can be taken the form stays as it was.
+   A CSV's encoding and delimiter can always be chosen, since one split at the wrong sign may still give numbers.
+   Where each row is a period, a gap is refused with its row's number, since the later periods would come too soon.
+   Columns that hold text are named with the first text in them, since no list takes them, and so are those with no value at all; a column with a decimal number in it names no groups (1.10 and 1.1 are one number).
+   A control chart is drawn above its table, with its limits and the points outside them (planned for M36, #951).
    Nothing is stored: what was typed is kept until the screen is left.
 8. **Settings:** run targets, hardware tier, engine management, the service's idle timeout.
    Help (`#/help`, the navigation rail showing Settings as current), reached from Settings, About, holds "Open source licences": every package and engine the product uses, with its licence and authors, generated from the package's licence list and the installed packages, so it cannot drift (#89; owner decisions B4, C7 and F4, 2026-11-13).
@@ -356,7 +364,7 @@ The service rules, "Endpoints", "Model edits", "Status codes and errors", "Progr
 | `GET /v1/ui/{path}` |  | A file of the built interface; no token needed |
 | `GET /v1/engines` |  | Installed adapters with their capabilities |
 | `GET /v1/licences` |  | `{product, engines, python, packages, crates}`: every package and engine with its licence and authors (not exposed as an MCP tool) |
-| `GET /v1/calculators` |  | Array of `{kind, title, summary, domain, inputs, citation, example}`: the calculators, `inputs` a JSON Schema (#779) |
+| `GET /v1/calculators` |  | Array of `{kind, title, summary, domain, inputs, citation, example, rows}`: the calculators, `inputs` a JSON Schema (#779), `rows` what a file's row is to its lists: `apart`, a row of each by itself, `together`, one row of all, or `periods`, one period of each (M36, #951) |
 | `POST /v1/calculators/{kind}` | `{inputs}` | `{kind, answer, citation, issues}`: the answer, or `null` with the issues (#779) |
 | `POST /v1/calculators/columns` | A CSV, Excel or Parquet file | `{name, sheet, sheets, records, first, rows, columns}`: the file's columns with their cells; nothing is kept (M36, #951) |
 | `GET /v1/schema` |  | The composed JSON Schema (static schema plus installed adapters' component types) |
@@ -1221,6 +1229,7 @@ Unreleased:
 
 - 2026-12-25, the drawing at larger text (#586, M23a; `docs/decisions/2026-12-25-the-drawing-grows-with-the-text.md`): "Canvas behaviour", Positions, says that places are for 100% text and grow with it.
 - 2026-12-25, a component of an unknown type (#582, M23a; `docs/decisions/2026-12-25-a-component-of-an-unknown-type.md`): "Canvas behaviour", A domain the Canvas cannot draw, no longer plans a list beside the canvas; every canvas draws it.
+- 2026-12-25, a calculator's form is filled from a file (#951): "Screens", item 7, says how its lists take the columns and what is left out; "Endpoints" adds `rows` to a listed calculator.
 - 2026-12-25, a file's columns for a calculator (#951): "Endpoints" adds `POST /v1/calculators/columns`, and "Service rules" lets it take a file as large as an import's and `POST /v1/calculators/{kind}` 8 MiB.
 - 2026-12-25, the Windows preview's wheel (#833; `docs/decisions/2026-12-25-windows-preview-wheel.md`): "Packaging" says what the wheel carries, how it is installed and what CI checks; "Endpoints" where the service finds its parts.
 - 2026-12-25, M36's calculators on their screen (#947, #951; `docs/decisions/2026-12-25-m36-calculators.md`): "Screens", item 7, adds what an answer does not show, the lists filled from a file and the drawn control chart, with two acceptance rows.

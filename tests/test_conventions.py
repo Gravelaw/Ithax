@@ -1967,14 +1967,14 @@ _UI_FILE_LIMIT = re.compile(r"const MAX_FILE_BYTES = (\d+) \* 2 \*\* (\d+);")
 
 
 def test_the_interface_offers_a_re_read_only_below_the_service_s_file_limit() -> None:
-    """The Data screen offers to read a refused CSV again only when it is not too large;
+    """The interface offers to read a refused CSV again only when it is not too large;
     its limit is the service's, so a file the service refuses for size never gets the
     offer (review of PR #488)."""
     from ithax.model.data_files import MAX_FILE_BYTES
 
-    screen = REPOSITORY / "ui" / "src" / "data" / "DataScreen.tsx"
+    screen = REPOSITORY / "ui" / "src" / "data" / "ReadChoices.tsx"
     found = _UI_FILE_LIMIT.search(screen.read_text(encoding="utf-8"))
-    assert found is not None, "DataScreen.tsx no longer states MAX_FILE_BYTES"
+    assert found is not None, "ReadChoices.tsx no longer states MAX_FILE_BYTES"
     assert int(found[1]) * 2 ** int(found[2]) == MAX_FILE_BYTES
 
 

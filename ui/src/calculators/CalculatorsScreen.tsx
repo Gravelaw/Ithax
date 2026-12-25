@@ -16,6 +16,7 @@ import type {
 import { IssueList, ServiceProblem } from "../components/ServiceProblem";
 import { usePendingRequest } from "../components/usePendingRequest";
 import { cellText, domainWords, type Fields, fieldsOf, headed, inputsOf, placeOf } from "./draft";
+import { FillFromFile } from "./FillFromFile";
 import { FieldList, IssuesAt } from "./fields";
 import "../canvas/screens.css";
 import "./calculators.css";
@@ -153,6 +154,7 @@ function CalculatorForm({
           calculate();
         }}
       >
+        <FillFromFile client={client} calculator={calculator} fields={work.fields} onFill={edit} />
         <IssuesAt value={places}>
           <FieldList
             schema={calculator.inputs}
