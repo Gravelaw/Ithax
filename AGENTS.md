@@ -46,6 +46,5 @@ A fresh Claude agent reviews each PR by "Code Review Rules" in `docs/agents/rule
 - Check a flaky test by running it 20 times under `-n auto` and report the worst case.
 
 ## CI
-- Code changes run the full workflow; a change to documents only (`docs/` with the specs and the design, READMEs, root Markdown files, agent files, licence) runs only the light `docs` job.
-- `docs/design/tokens.json` and `templates/*/lesson.md` count as code, because the app ships them; put a wording change in a PR without code.
+- Code changes run the full workflow; a change to documents only (`docs/` with the specs and the design, READMEs, root Markdown files, agent files, licence) runs only the light `docs` job; `docs/design/tokens.json` and `templates/*/lesson.md` count as code, because the app ships them.
 - `all-green` is the one required check, and it passes when skipped jobs were not needed.
