@@ -10,6 +10,7 @@ parameters multiplied back. The families are compared by Akaike's information cr
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import math
 import warnings
@@ -45,11 +46,11 @@ class _Fitted:
 
 def _lognormal(sigma: float, _: float, scale: float) -> dict[str, float]:
     # scipy: s = sigma and scale = exp(mu); the variable's own mean and sd, as model.fit gives.
-    try:
-        mean = scale * math.exp(sigma * sigma / 2)
-        return {"mean": mean, "sd": mean * math.sqrt(math.expm1(sigma * sigma))}
-    except OverflowError:  # the fit stands, and is compared with the others
-        return {}
+    fields = {}
+    with contextlib.suppress(OverflowError):  # the fit stands, and is compared with the others
+        fields["mean"] = scale * math.exp(sigma * sigma / 2)
+        fields["sd"] = fields["mean"] * math.sqrt(math.expm1(sigma * sigma))
+    return fields
 
 
 def _weibull(shape: float, _: float, scale: float) -> dict[str, float]:

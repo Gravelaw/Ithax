@@ -110,5 +110,6 @@ def test_a_lognormal_too_wide_for_a_number_has_none() -> None:
     assert fits([1e-9, 1e-9, 1e-9, 2e-9], [1e12] * 40)["lognormal"]["mean"] is None
     found = fits([1, 3], [1e5] * 500)
     assert next(iter(found)) == "lognormal" and found["lognormal"]["sd"] is None
+    assert found["lognormal"]["mean"] == pytest.approx(2.87e275, rel=0.1)
     assert found["lognormal"]["aic"] == pytest.approx(45.680, abs=1e-3)
     assert found["weibull"]["aic"] == pytest.approx(45.867, abs=1e-3)

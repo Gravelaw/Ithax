@@ -76,10 +76,12 @@ _FITS: dict[Expects, tuple[str, ...]] = {
 @dataclass(frozen=True)
 class _Case:
     """Values of parameters that a check is made with: ``values`` replaces the ``value``
-    of the parameters it names; ``text`` says so in a message ("" for none)."""
+    of the parameters it names; ``text`` says so in a message ("" for none); ``length`` is
+    how long the run was, in seconds, for a check of one that has ended."""
 
     values: Mapping[str, ParameterValue]
     text: str
+    length: Fraction | None = None
 
 
 def _magnitude(value: int | float | Quantity) -> int | float:
