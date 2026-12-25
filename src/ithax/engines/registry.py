@@ -12,7 +12,7 @@ guard. Left out and logged, never fatal:
   object does not provide the ``EngineAdapter`` members (with ``name`` and ``version`` as
   text), whose ``capabilities()`` fails or does not return ``Capabilities``, or whose
   ``name`` differs from its entry-point name;
-- every adapter that gives a component type the name another domain's adapter gives one:
+- two adapters that give a component type the same name and have no domain in common:
   ``GET /v1/schema`` describes the types by name alone, so one of the two would be lost
   (#580). Two engines of one domain describe the same types, and both stay.
 
@@ -37,6 +37,7 @@ from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
 from importlib.metadata import EntryPoint, entry_points
+from itertools import combinations
 from types import MappingProxyType
 
 from ithax.engines.adapter import Capabilities, EngineAdapter
@@ -67,7 +68,6 @@ def load_adapters() -> dict[str, EngineAdapter]:
     """
     points = sorted(entry_points(group=ENTRY_POINT_GROUP), key=lambda point: point.name)
     counts = Counter(point.name for point in points)
-    adapters: dict[str, EngineAdapter] = {}
     for name, count in counts.items():
         if count > 1:
             values = ", ".join(point.value for point in points if point.name == name)
@@ -77,39 +77,56 @@ def load_adapters() -> dict[str, EngineAdapter]:
                 values,
                 count,
             )
-    for point in points:
-        if counts[point.name] == 1 and (adapter := _load(point)) is not None:
-            adapters[point.name] = adapter
-    clashing = _clashing(adapters)
-    return {name: adapter for name, adapter in adapters.items() if name not in clashing}
+    loaded = {
+        point.name: found
+        for point in points
+        if counts[point.name] == 1 and (found := _load(point)) is not None
+    }
+    clashing = _clashing({name: found.types for name, found in loaded.items()})
+    return {name: found.adapter for name, found in loaded.items() if name not in clashing}
 
 
-def _clashing(adapters: Mapping[str, EngineAdapter]) -> set[str]:
-    """The adapters that share a component type's name across domains, after logging each."""
-    owners: dict[str, dict[str, tuple[str, ...]]] = {}
-    for name, adapter in adapters.items():
-        capabilities = adapter.capabilities()
-        for type_name in capabilities.component_types:
-            owners.setdefault(type_name, {})[name] = capabilities.domains[:1]
+@dataclass(frozen=True)
+class _Types:
+    """The component types an adapter describes, and the domains it takes."""
+
+    names: frozenset[str]
+    domains: frozenset[str]
+
+
+@dataclass(frozen=True)
+class _Loaded:
+    adapter: EngineAdapter
+    types: _Types
+
+
+def _clashing(adapters: Mapping[str, _Types]) -> set[str]:
+    """The adapters that share a component type's name and no domain, after logging each pair."""
     clashing: set[str] = set()
-    for type_name, found in owners.items():
-        if len(set(found.values())) > 1:
+    for (name, one), (other_name, other) in combinations(adapters.items(), 2):
+        shared = one.names & other.names
+        if shared and one.domains and other.domains and not one.domains & other.domains:
             _log.warning(
-                "Engine adapters %s give the component type %r in different domains; all %d are "
-                "left out.",
-                ", ".join(repr(name) for name in found),
-                type_name,
-                len(found),
+                "Engine adapters %r and %r give the component type %r in different domains; "
+                "both are left out.",
+                name,
+                other_name,
+                min(shared),
             )
-            clashing.update(found)
+            clashing |= {name, other_name}
     return clashing
 
 
-def _load(point: EntryPoint) -> EngineAdapter | None:
+def _load(point: EntryPoint) -> _Loaded | None:
     """The adapter an entry point names, or ``None`` after logging why it is left out."""
     try:
         adapter = point.load()()
         problem = _problem(point, adapter)
+        if problem is None:
+            assert isinstance(adapter, EngineAdapter)  # _problem checked it
+            capabilities = adapter.capabilities()
+            names, domains = capabilities.component_types, capabilities.domains
+            return _Loaded(adapter, _Types(frozenset(names), frozenset(domains)))
     except Exception:
         _log.warning(
             "Engine entry point %r (%s) failed to load and is left out.",
@@ -118,13 +135,8 @@ def _load(point: EntryPoint) -> EngineAdapter | None:
             exc_info=True,
         )
         return None
-    if problem is not None:
-        _log.warning(
-            "Engine entry point %r (%s) is left out: %s.", point.name, point.value, problem
-        )
-        return None
-    assert isinstance(adapter, EngineAdapter)  # _problem checked it
-    return adapter
+    _log.warning("Engine entry point %r (%s) is left out: %s.", point.name, point.value, problem)
+    return None
 
 
 def _problem(point: EntryPoint, adapter: object) -> str | None:
