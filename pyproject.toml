@@ -55,6 +55,9 @@ dependencies = [
     # Inventory calculators (spec 5; #630). Run only in the calculators' child process, and
     # without the documentation tools it declares (docs/decisions/2026-12-25-stockpyl-dependency.md).
     "stockpyl>=1.0.2",
+    # Comparing groups and regression (spec 5 "Statistics, quality and money"; #948). Run only in
+    # the calculators' child process (docs/decisions/2026-12-25-statsmodels-dependency.md).
+    "statsmodels>=0.15.0",
     "uvicorn>=0.54.0",
     "websockets>=17.4",
 ]
@@ -156,6 +159,7 @@ known-third-party = ["mcp"]
 "json.dumps".msg = "Write JSON with ithax.strict_json.encode_json (files) or json_text (messages, streams, bodies)."
 "json.dump".msg = "Write JSON with ithax.strict_json.encode_json."
 "os.replace".msg = "Write a file with ithax.files.atomic_write or atomic_write_with; rename one already written with ithax.files.move, which waits while Windows holds it."
+"pyarrow.parquet.read_table".msg = "Read a Parquet file the product wrote with ithax.engines.run_tables.read_run_table: Arrow may hold a path open after it returns."
 "shutil.rmtree".msg = "Remove a folder with ithax.files.remove_tree: it never raises, however deep the folder is."
 "os.rename".msg = "Replace a file with ithax.files.atomic_write or atomic_write_with: one helper, one naming scheme, flushed to disk."
 
@@ -164,6 +168,7 @@ known-third-party = ["mcp"]
 # The helpers themselves, and the repository's tools, which are not product code.
 "src/ithax/strict_json.py" = ["TID251"]
 "src/ithax/files.py" = ["TID251"]
+"src/ithax/engines/run_tables.py" = ["TID251"]
 "scripts/**" = ["TID251"]
 # The SCIP driver imports nothing from ithax (spec 1 "Engine licence rule"), so it reads and
 # writes its two files with json, refusing NaN and infinity itself.
@@ -236,6 +241,12 @@ ignore_missing_imports = true
 # (docs/decisions/2026-12-25-stockpyl-dependency.md).
 [[tool.mypy.overrides]]
 module = ["stockpyl", "stockpyl.*"]
+ignore_missing_imports = true
+
+# statsmodels 0.15.0 ships no py.typed; only ithax.calculators.comparing and .regression import
+# it (docs/decisions/2026-12-25-statsmodels-dependency.md).
+[[tool.mypy.overrides]]
+module = ["statsmodels", "statsmodels.*"]
 ignore_missing_imports = true
 
 [tool.coverage.run]

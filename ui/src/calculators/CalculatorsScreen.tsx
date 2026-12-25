@@ -224,6 +224,18 @@ function Answer({ title, answer }: { title: string; answer: NonNullable<Calculat
       {answer.tables.map((table) => (
         <AnswerTable key={table.name} table={table} />
       ))}
+      {answer.not_shown.length === 0 ? null : (
+        <>
+          <h4 id="not-shown" className="subheading">
+            What this does not show
+          </h4>
+          <ul aria-labelledby="not-shown">
+            {answer.not_shown.map((sentence) => (
+              <li key={sentence}>{sentence}</li>
+            ))}
+          </ul>
+        </>
+      )}
     </section>
   );
 }
