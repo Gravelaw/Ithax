@@ -16,11 +16,13 @@
  *
  * The top bar holds the save state, "N changes to review", Undo and Redo.
  */
-import { ArrowUUpLeftIcon, ArrowUUpRightIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowUUpLeftIcon, ArrowUUpRightIcon } from "@phosphor-icons/react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import type { ApiClient, ApiResult } from "../api/client";
 import type { Model, ModelWriteBody, Project, SchemaBody } from "../api/types";
+import { Notice } from "../components/Notice";
+import { Presence } from "../components/Presence";
 import { LOST_CONTACT, ServiceProblem } from "../components/ServiceProblem";
 import { useSettings } from "../settings/SettingsContext";
 import { BusyContext, RevisionContext } from "./busy";
@@ -245,36 +247,26 @@ function SessionFrame({
             <h1 className="visually-hidden">{heading}</h1>
             <div className="screen-notices" aria-live="polite">
               {state.failing ? (
-                <p className="notice notice-error">
-                  Not saved: the service is not answering. Retrying.
-                </p>
+                <Notice kind="error">Not saved: the service is not answering. Retrying.</Notice>
               ) : null}
-              {state.eventsClosed !== null ? (
-                <p className="notice notice-error">{LOST_CONTACT}</p>
-              ) : null}
-              {state.outside !== null && state.outside.seq !== dismissed ? (
-                <OutsideNotice
-                  outside={state.outside}
-                  clients={clientsOf(state)}
-                  reloaded="The model has been reloaded; undo history was cleared."
-                  onDismiss={() => setDismissed(state.outside?.seq ?? 0)}
-                />
-              ) : null}
+              {state.eventsClosed !== null ? <Notice kind="error">{LOST_CONTACT}</Notice> : null}
+              <Presence>
+                {state.outside !== null && state.outside.seq !== dismissed ? (
+                  <OutsideNotice
+                    outside={state.outside}
+                    clients={clientsOf(state)}
+                    reloaded="The model has been reloaded; undo history was cleared."
+                    onDismiss={() => setDismissed(state.outside?.seq ?? 0)}
+                  />
+                ) : null}
+              </Presence>
               <ReviewNotice notice={state.reviewNotice} session={session} />
               <ServiceProblem result={state.refusal} />
-              {notice !== null ? (
-                <p className="notice">
-                  <span>{notice}</span>
-                  <button
-                    type="button"
-                    className="icon-button"
-                    aria-label="Dismiss"
-                    onClick={() => setNotice(null)}
-                  >
-                    <XIcon aria-hidden="true" size={14} />
-                  </button>
-                </p>
-              ) : null}
+              <Presence>
+                {notice !== null ? (
+                  <Notice onDismiss={() => setNotice(null)}>{notice}</Notice>
+                ) : null}
+              </Presence>
             </div>
             {marks.length > 0 ? (
               <div className="screen-review">

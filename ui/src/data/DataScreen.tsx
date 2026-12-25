@@ -70,6 +70,7 @@ import { Chart, useChartColours } from "../charts/Chart";
 import { fieldsText, histogramData, histogramOption, rounded } from "../charts/histogram";
 import { counted, plural } from "../components/counts";
 import { Dialog } from "../components/Dialog";
+import { Presence } from "../components/Presence";
 import { ServiceProblem } from "../components/ServiceProblem";
 import { useMounted } from "../components/useMounted";
 import { usePendingRequest } from "../components/usePendingRequest";
@@ -724,9 +725,11 @@ function DataParts({
           Go to the canvas
         </button>
       </section>
-      {removing !== null ? (
-        <RemoveDialog name={removing} onCancel={() => setRemoving(null)} onRemove={remove} />
-      ) : null}
+      <Presence>
+        {removing !== null ? (
+          <RemoveDialog name={removing} onCancel={() => setRemoving(null)} onRemove={remove} />
+        ) : null}
+      </Presence>
     </div>
   );
 }

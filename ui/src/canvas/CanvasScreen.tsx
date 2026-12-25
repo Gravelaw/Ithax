@@ -23,7 +23,6 @@ import {
   MagnifyingGlassMinusIcon,
   MagnifyingGlassPlusIcon,
   PlayIcon,
-  XIcon,
 } from "@phosphor-icons/react";
 import {
   Background,
@@ -57,11 +56,14 @@ import type { ComponentType, Edit, Issue, Model, Project, SchemaBody } from "../
 import { useNarrow } from "../app/narrow";
 import type { Route } from "../app/router";
 import { plural } from "../components/counts";
+import { Notice } from "../components/Notice";
+import { Presence } from "../components/Presence";
 import { LOST_CONTACT, ServiceProblem } from "../components/ServiceProblem";
 import { useMounted } from "../components/useMounted";
 import { useLessonFor } from "../learn/LearnContext";
 import { StepCard } from "../learn/StepCard";
 import { useSettings } from "../settings/SettingsContext";
+import { SETTLE_LIMIT_MS } from "../theme/motion";
 import {
   type BlockData,
   BlockNode,
@@ -73,6 +75,7 @@ import {
 import { BusyContext, RevisionContext } from "./busy";
 import { ConnectDialog, DeleteDialog, type DeletePlan } from "./Dialogs";
 import { useFitOnce } from "./fitOnce";
+import { type Glide, MAX_ZOOM, MIN_ZOOM, useGlide } from "./glide";
 import {
   BLOCK_HEIGHT,
   BLOCK_WIDTH,
@@ -91,6 +94,7 @@ import {
   snap,
   splitEnd,
 } from "./model";
+import { NewLine } from "./NewLine";
 import { own, record } from "./own";
 import { BLOCK_MIME, Palette } from "./Palette";
 import { PlanScreen } from "./PlanScreen";
@@ -111,9 +115,6 @@ import { clientsOf, marksOf, type SessionState } from "./session";
 import { NOTICE_MS, runBlocked, SaveState, WAIT } from "./Toolbar";
 import { undoSteps, useSession } from "./useSession";
 
-export const MIN_ZOOM = 0.2;
-export const MAX_ZOOM = 2;
-
 /**
  * The margin that leaves room for the model `share` larger than it is, as a percentage of the
  * canvas on each side. React Flow reads a bare number as pixels (issue 704).
@@ -127,7 +128,7 @@ export { NOTICE_MS, runBlocked, WAIT } from "./Toolbar";
 const nodeTypes = { block: BlockNode, ghost: GhostNode };
 
 type CanvasNode = BlockNodeType | GhostNodeType;
-const edgeTypes = { reference: ReferenceEdge };
+const edgeTypes = { reference: ReferenceEdge, new: NewLine };
 
 type CanvasProps = {
   client: ApiClient;
@@ -349,6 +350,7 @@ function buildEdges(
   previous: Edge[],
   clear: boolean,
   marks: ReturnType<typeof blockMarks>,
+  drawing: { from: string; to: string; onDrawn: () => void } | null,
 ): Edge[] {
   const selected = new Set(previous.filter((edge) => edge.selected).map((edge) => edge.id));
   const all = components(model);
@@ -365,6 +367,7 @@ function buildEdges(
     if (!portsOf(target, own(types, target.type)).inputs.includes(to[1])) return;
     const id = `c${index}:${connection.from}>${connection.to}`;
     const mark = marks.connections.get(connection.from);
+    const isNew = drawing?.from === connection.from && drawing.to === connection.to;
     const kind = mark ? (mark.before === undefined ? "added" : "changed") : null;
     edges.push({
       ...(kind
@@ -375,12 +378,12 @@ function buildEdges(
       sourceHandle: from[1],
       target: to[0],
       targetHandle: to[1],
-      type: "smoothstep",
+      type: isNew ? "new" : "smoothstep",
       markerEnd: { type: MarkerType.ArrowClosed },
       ariaLabel: `Connection from ${connection.from} to ${connection.to}`,
       selected: !clear && selected.has(id),
       deletable: false,
-      data: { index },
+      data: isNew ? { index, onDrawn: drawing.onDrawn } : { index },
     });
   });
   // A removed connection is drawn as a ghost line while both its ends are drawn.
@@ -432,8 +435,7 @@ function buildEdges(
   return edges;
 }
 
-function ZoomControls() {
-  const flow = useReactFlow();
+function ZoomControls({ glide }: { glide: Glide }) {
   const { zoom } = useViewport();
   return (
     <Panel position="bottom-left" className="zoom-controls">
@@ -442,7 +444,7 @@ function ZoomControls() {
         className="icon-button"
         aria-label="Zoom in"
         title="Zoom in (Ctrl+=)"
-        onClick={() => void flow.zoomIn()}
+        onClick={glide.zoomIn}
       >
         <MagnifyingGlassPlusIcon aria-hidden="true" size={18} />
       </button>
@@ -451,7 +453,7 @@ function ZoomControls() {
         className="icon-button"
         aria-label="Zoom out"
         title="Zoom out (Ctrl+−)"
-        onClick={() => void flow.zoomOut()}
+        onClick={glide.zoomOut}
       >
         <MagnifyingGlassMinusIcon aria-hidden="true" size={18} />
       </button>
@@ -460,7 +462,7 @@ function ZoomControls() {
         className="icon-button"
         aria-label="Fit the model in view"
         title="Fit (Ctrl+0)"
-        onClick={() => void flow.fitView(FIT)}
+        onClick={() => glide.fit(FIT.padding)}
       >
         <CornersOutIcon aria-hidden="true" size={18} />
       </button>
@@ -469,7 +471,7 @@ function ZoomControls() {
         className="zoom-level"
         aria-label={`Zoom ${Math.round(zoom * 100)}%. Set to 100%`}
         title="Zoom to 100% (Ctrl+1)"
-        onClick={() => void flow.zoomTo(1)}
+        onClick={() => glide.zoomTo(1)}
       >
         {Math.round(zoom * 100)}%
       </button>
@@ -500,6 +502,7 @@ function ProcessCanvas({
 }: ProcessProps) {
   const { settings, save } = useSettings();
   const flow = useReactFlow();
+  const glide = useGlide();
   const readOnly = state.failing;
   // While a write (or a reload) awaits its answer no change is taken: every action is
   // computed from the model shown, which then holds every accepted write.
@@ -521,6 +524,15 @@ function ProcessCanvas({
   const [connecting, setConnecting] = useState<string | null>(null);
   const [experiment, setExperiment] = useState<string>("");
   const wanted = useRef<string[] | null>(null);
+  // The connection the user has just made, until its line is drawn.
+  const [drawing, setDrawing] = useState<Parameters<typeof buildEdges>[5]>(null);
+  // A line outside the view is not mounted, so it never says it is drawn: without a limit it
+  // would be drawn when the user pans to it, long after it was made.
+  useEffect(() => {
+    if (drawing === null) return;
+    const limit = setTimeout(() => setDrawing(null), SETTLE_LIMIT_MS);
+    return () => clearTimeout(limit);
+  }, [drawing]);
   const [focusAfter, setFocusAfter] = useState<string | null>(null);
   const shownLocally = useRef<ApiResult<unknown> | null>(null);
   const problems = useRef<HTMLElement>(null);
@@ -554,11 +566,11 @@ function ProcessCanvas({
     setNodes((previous) =>
       buildNodes(model, types, state.issues, previous, want, locked, state.renamed, marked, learn),
     );
-    setEdges((previous) => buildEdges(model, types, previous, want !== null, marked));
+    setEdges((previous) => buildEdges(model, types, previous, want !== null, marked, drawing));
     if (want?.every((id) => components(model).some((item) => item.id === id))) {
       wanted.current = null;
     }
-  }, [model, types, state.issues, locked, state.renamed, marked, learn]);
+  }, [model, types, state.issues, locked, state.renamed, marked, learn, drawing]);
 
   // A block just added or renamed takes the keyboard focus once it is drawn.
   // React Flow shows a node only once it is measured, so focusing is tried for a few frames.
@@ -815,6 +827,7 @@ function ProcessCanvas({
     (from: string, to: string) => {
       const was = connections(model).find((item) => item.from === from)?.to;
       void send(`connect ${from} to ${to}`, [{ edit: "connect", from, to }]).then((result) => {
+        if (result?.kind === "ok") setDrawing({ from, to, onDrawn: () => setDrawing(null) });
         if (result?.kind === "ok" && was !== undefined && was !== to) {
           setNotice(`${from} now goes to ${to} (was ${was}).`);
         }
@@ -875,10 +888,7 @@ function ProcessCanvas({
       const dx = key === "ArrowLeft" ? -1 : key === "ArrowRight" ? 1 : 0;
       const dy = key === "ArrowUp" ? -1 : key === "ArrowDown" ? 1 : 0;
       if (selection.blocks.length > 0 && !locked) moveSelection(dx * step, dy * step);
-      else {
-        const view = flow.getViewport();
-        void flow.setViewport({ ...view, x: view.x - dx * 40, y: view.y - dy * 40 });
-      }
+      else glide.pan(-dx * 40, -dy * 40);
     } else if ((key === "c" || key === "C") && !control && !event.altKey) {
       if (selection.blocks.length === 1 && !locked) {
         event.preventDefault();
@@ -897,16 +907,16 @@ function ProcessCanvas({
       else selectBlocks([]);
     } else if (control && (key === "=" || key === "+")) {
       event.preventDefault();
-      void flow.zoomIn();
+      glide.zoomIn();
     } else if (control && key === "-") {
       event.preventDefault();
-      void flow.zoomOut();
+      glide.zoomOut();
     } else if (control && key === "0") {
       event.preventDefault();
-      void flow.fitView(FIT);
+      glide.fit(FIT.padding);
     } else if (control && key === "1") {
       event.preventDefault();
-      void flow.zoomTo(1);
+      glide.zoomTo(1);
     }
   };
 
@@ -951,7 +961,7 @@ function ProcessCanvas({
         return;
       }
       if (!(event.ctrlKey || event.metaKey) || isTyping(event.target)) return;
-      if (document.querySelector('[role="dialog"]') !== null) return;
+      if (document.querySelector(".scrim:not(.leaving)") !== null) return;
       const key = event.key.toLowerCase();
       if (key === "z" && !event.shiftKey) {
         event.preventDefault();
@@ -975,9 +985,7 @@ function ProcessCanvas({
     if (node) {
       const width = node.measured?.width ?? BLOCK_WIDTH;
       const height = node.measured?.height ?? BLOCK_HEIGHT;
-      void flow.setCenter(node.position.x + width / 2, node.position.y + height / 2, {
-        zoom: flow.getZoom(),
-      });
+      glide.centre(node.position.x + width / 2, node.position.y + height / 2);
     }
   };
 
@@ -1198,35 +1206,25 @@ function ProcessCanvas({
             <div className="canvas-centre">
               <div className="canvas-notices" aria-live="polite">
                 {state.failing ? (
-                  <p className="notice notice-error">
-                    Not saved: the service is not answering. Retrying.
-                  </p>
+                  <Notice kind="error">Not saved: the service is not answering. Retrying.</Notice>
                 ) : null}
-                {state.eventsClosed !== null ? (
-                  <p className="notice notice-error">{LOST_CONTACT}</p>
-                ) : null}
-                {state.outside !== null && state.outside.seq !== dismissed ? (
-                  <OutsideNotice
-                    outside={state.outside}
-                    clients={clientsOf(state)}
-                    onDismiss={() => setDismissed(state.outside?.seq ?? 0)}
-                  />
-                ) : null}
+                {state.eventsClosed !== null ? <Notice kind="error">{LOST_CONTACT}</Notice> : null}
+                <Presence>
+                  {state.outside !== null && state.outside.seq !== dismissed ? (
+                    <OutsideNotice
+                      outside={state.outside}
+                      clients={clientsOf(state)}
+                      onDismiss={() => setDismissed(state.outside?.seq ?? 0)}
+                    />
+                  ) : null}
+                </Presence>
                 <ReviewNotice notice={state.reviewNotice} session={session} />
                 <ServiceProblem result={refusal} />
-                {notice !== null ? (
-                  <p className="notice">
-                    <span>{notice}</span>
-                    <button
-                      type="button"
-                      className="icon-button"
-                      aria-label="Dismiss"
-                      onClick={() => setNotice(null)}
-                    >
-                      <XIcon aria-hidden="true" size={14} />
-                    </button>
-                  </p>
-                ) : null}
+                <Presence>
+                  {notice !== null ? (
+                    <Notice onDismiss={() => setNotice(null)}>{notice}</Notice>
+                  ) : null}
+                </Presence>
               </div>
               <section
                 ref={area}
@@ -1267,7 +1265,7 @@ function ProcessCanvas({
                   connectOnClick
                 >
                   <Background variant={BackgroundVariant.Dots} gap={16} />
-                  <ZoomControls />
+                  <ZoomControls glide={glide} />
                   <MiniMap pannable zoomable ariaLabel="Overview of the model" />
                 </ReactFlow>
               </section>
@@ -1297,29 +1295,33 @@ function ProcessCanvas({
                 panel
               )}
             </SideSheet>
-            {deleting !== null ? (
-              <DeleteDialog
-                plan={deleting}
-                onCancel={() => setDeleting(null)}
-                onDelete={confirmDelete}
-              />
-            ) : null}
-            {connectingBlock !== undefined ? (
-              <ConnectDialog
-                block={connectingBlock.id}
-                outputs={portsOf(connectingBlock, own(types, connectingBlock.type)).outputs}
-                inputs={inputEnds}
-                current={(port) =>
-                  connections(model).find((item) => item.from === `${connectingBlock.id}.${port}`)
-                    ?.to
-                }
-                onCancel={() => setConnecting(null)}
-                onConnect={(from, to) => {
-                  setConnecting(null);
-                  connectEnds(from, to);
-                }}
-              />
-            ) : null}
+            <Presence>
+              {deleting !== null ? (
+                <DeleteDialog
+                  plan={deleting}
+                  onCancel={() => setDeleting(null)}
+                  onDelete={confirmDelete}
+                />
+              ) : null}
+            </Presence>
+            <Presence>
+              {connectingBlock !== undefined ? (
+                <ConnectDialog
+                  block={connectingBlock.id}
+                  outputs={portsOf(connectingBlock, own(types, connectingBlock.type)).outputs}
+                  inputs={inputEnds}
+                  current={(port) =>
+                    connections(model).find((item) => item.from === `${connectingBlock.id}.${port}`)
+                      ?.to
+                  }
+                  onCancel={() => setConnecting(null)}
+                  onConnect={(from, to) => {
+                    setConnecting(null);
+                    connectEnds(from, to);
+                  }}
+                />
+              ) : null}
+            </Presence>
           </div>
         </ReviewContext.Provider>
       </RevisionContext.Provider>

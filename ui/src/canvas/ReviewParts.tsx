@@ -16,11 +16,12 @@ import {
   CheckIcon,
   ListChecksIcon,
   PlusIcon,
-  XIcon,
 } from "@phosphor-icons/react";
 import { createContext, useContext } from "react";
 import type { Model } from "../api/types";
 import { plural } from "../components/counts";
+import { Notice } from "../components/Notice";
+import { Presence } from "../components/Presence";
 import { lock, useBusy } from "./busy";
 import { shown } from "./model";
 import { own } from "./own";
@@ -104,12 +105,9 @@ export function OutsideNotice({
   onDismiss: () => void;
 }) {
   return (
-    <p className="notice notice-outside">
-      <span>{outsideText(outside, clients, reloaded)}</span>
-      <button type="button" className="icon-button" aria-label="Dismiss" onClick={onDismiss}>
-        <XIcon aria-hidden="true" size={14} />
-      </button>
-    </p>
+    <Notice kind="outside" onDismiss={onDismiss}>
+      {outsideText(outside, clients, reloaded)}
+    </Notice>
   );
 }
 
@@ -121,19 +119,14 @@ export function ReviewNotice({
   notice: SessionState["reviewNotice"];
   session: { dismissReviewNotice(): void } | null;
 }) {
-  if (notice === null) return null;
   return (
-    <p className="notice notice-outside">
-      <span>{notice.text}</span>
-      <button
-        type="button"
-        className="icon-button"
-        aria-label="Dismiss"
-        onClick={() => session?.dismissReviewNotice()}
-      >
-        <XIcon aria-hidden="true" size={14} />
-      </button>
-    </p>
+    <Presence>
+      {notice !== null ? (
+        <Notice kind="outside" onDismiss={() => session?.dismissReviewNotice()}>
+          {notice.text}
+        </Notice>
+      ) : null}
+    </Presence>
   );
 }
 
