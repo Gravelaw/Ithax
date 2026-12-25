@@ -198,6 +198,16 @@ describe("the outline of a model", () => {
     expect(links(row(outline, "/experiments/1"))).toEqual(["/parameters/dose"]);
   });
 
+  it("says what names a row past the entries written out", () => {
+    const ids = Array.from({ length: 150 }, (_, index) => `p${index}`);
+    const parameters = Object.fromEntries(ids.map((id) => [id, { type: "number", value: 1 }]));
+    const outline = outlineOf(
+      { parameters, experiments: [{ id: "all", search: { variables: ids } }] } as unknown as Model,
+      {},
+    );
+    expect(namedBy(allRows(outline), "/parameters/p120").map(({ id }) => id)).toEqual(["all"]);
+  });
+
   it("says a distribution by its name, and keeps a key a user named dist", () => {
     const settings = [
       { name: "time", kind: "distribution" },

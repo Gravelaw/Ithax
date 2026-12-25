@@ -145,6 +145,19 @@ describe("a change the outline shows in one place, or in none", () => {
     expect(screen.getByRole("heading", { name: "Vat" })).toHaveFocus();
   });
 
+  it("marks another value of the model's own details, and not its name", async () => {
+    const { outsideWrite, user } = await open(
+      tank({ meta: { name: "Tank", author: "Ada" }, components: stocks(1) }),
+    );
+    outsideWrite((model) => {
+      model.meta = { name: "Tank", author: "Grace" };
+    });
+    await user.click(await screen.findByRole("button", { name: /^Changed: meta/ }));
+    expect(screen.getByText("Grace")).toHaveFocus();
+    const main = screen.getByRole("region", { name: "Tank" });
+    expect(within(main).getAllByText("Changed")).toHaveLength(1);
+  });
+
   it("offers no way to a list that was emptied", async () => {
     const chain = {
       meta: { name: "Tank" },

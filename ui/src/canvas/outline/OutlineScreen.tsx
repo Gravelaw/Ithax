@@ -21,18 +21,18 @@ import { RunButton, RunReason, useRun } from "../Toolbar";
 import {
   type Chosen,
   Facts,
-  factKey,
   ModelFacts,
+  markAt,
   OutlineSections,
   RowLink,
-  topMark,
   useAsked,
 } from "./OutlineRows";
 import { allRows, namedBy, outlineOf, type Row, rowAt } from "./outline";
 import "./outline.css";
 
-/** The key of the model's name and description, which `meta` holds. */
-const HEADING = factKey("meta");
+/** The key of the heading, which shows the model's name and, under it, its description. */
+const HEADING = "/meta";
+const HEADED = ["/meta/name", "/meta/description"];
 
 export function OutlineScreen({
   project,
@@ -80,15 +80,21 @@ export function OutlineScreen({
     const row = rows.find((one) => one.path === path);
     if (row !== undefined) choose(row.key);
   };
-  /** The key of the first thing shown of the model's top-level `part`, if anything is, as
-   * nothing is of an empty list: a row, a single value or the heading. */
-  const partKey = (part: string) => {
-    const isShown = part === "meta" || outline.facts.some(({ of }) => of === part);
-    const row = outline.sections.find(({ key }) => key === part)?.rows[0];
-    return row?.key ?? (isShown ? factKey(part) : undefined);
-  };
-  const changeKey = ({ ref }: Change) => {
-    if (ref.kind === "top") return partKey(ref.key);
+  // A name that is no text stands with the other values, and the heading does not show it.
+  const headed = HEADED.filter((place) => outline.facts.every(({ at }) => at !== place));
+  const headingMark = (among: readonly Change[]) =>
+    headed.map((at) => markAt(among, at)).find((mark) => mark !== undefined);
+  const nameMark = headingMark(marks);
+  const firstRow = (part: string) => outline.sections.find(({ key }) => key === part)?.rows[0];
+  /** The key of the first thing that shows a change, if anything does: nothing shows a list
+   * that was emptied, or a value that was taken out. */
+  const changeKey = (item: Change) => {
+    const { ref } = item;
+    if (ref.kind === "top") {
+      if (headingMark([item]) !== undefined) return HEADING;
+      const value = outline.facts.find(({ at }) => markAt([item], at) !== undefined);
+      return value?.at ?? firstRow(ref.key)?.key;
+    }
     const listed = outline.sections.filter(({ key }) => key === ref.key);
     return listed.flatMap((one) => one.rows).find((row) => row.reviewed === ref.id)?.key;
   };
@@ -97,7 +103,6 @@ export function OutlineScreen({
     if (key !== undefined) choose(key);
   };
   const selected = rows.find(({ key }) => key === chosen?.key);
-  const metaMark = topMark(marks, "meta");
   const shownRows = { chosen, asked, marks, onShow: show };
   const heading = useRef<HTMLHeadingElement>(null);
   useAsked(shownRows, HEADING, heading);
@@ -144,7 +149,7 @@ export function OutlineScreen({
                 <h2 className="title" id="outline-heading" ref={heading} tabIndex={-1}>
                   {outline.name ?? project.name}
                 </h2>
-                {metaMark === undefined ? null : <MarkChip kind={changeKind(metaMark)} />}
+                {nameMark === undefined ? null : <MarkChip kind={changeKind(nameMark)} />}
                 {outline.description === null ? null : <p>{outline.description}</p>}
                 <ModelFacts facts={outline.facts} {...shownRows} />
               </header>
@@ -173,8 +178,10 @@ export function OutlineScreen({
               const row =
                 rowAt(rows, issue.path) ??
                 rows.find(({ id, path }) => id === component && path.startsWith("/components/"));
-              // A problem of the model itself shows the part it is in.
-              choose(row?.key ?? partKey(issue.path.split("/")[1] ?? "") ?? HEADING);
+              // A problem of the model itself shows the value or the list it is in, or the heading.
+              const value = outline.facts.find(({ at }) => `${issue.path}/`.startsWith(`${at}/`));
+              const part = firstRow(issue.path.split("/")[1] ?? "");
+              choose(row?.key ?? value?.at ?? part?.key ?? HEADING);
             }}
           />
         </div>

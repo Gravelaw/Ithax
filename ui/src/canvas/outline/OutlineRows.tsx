@@ -1,12 +1,12 @@
 /** The rows of an outline (`outline.ts`), a page at a time, and the models inside them. */
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { PAGE, PageButtons, placeText, usePages } from "../../components/pages";
-import { singular } from "../model";
+import { pointer, singular } from "../model";
 import { MarkChip } from "../ReviewParts";
-import { type Change, changeKind } from "../review";
-import type { Fact, Outline, Row, Section } from "./outline";
+import { type Change, changeKind, fieldChanges } from "../review";
+import type { Fact, ModelFact, Outline, Row, Section } from "./outline";
 
-/** What is selected, by its `key`: a row, or a fact of the model (`factKey`). */
+/** What is selected, by its `key`: a row, or a value of the model itself, by its place. */
 export interface Chosen {
   key: string;
 }
@@ -70,19 +70,14 @@ export function Facts({
   );
 }
 
-/** The key of what shows the model's top-level key `of`: a single value, or for `meta` the name. */
-export function factKey(of: string): string {
-  return `/${of}`;
-}
-
 /** Moves the focus to `element` when its choice is the one asked for. */
 export function useAsked(
   { chosen, asked }: Pick<Shown, "chosen" | "asked">,
-  key: string | null,
+  key: string,
   element: RefObject<HTMLElement | null>,
 ): void {
   useEffect(() => {
-    if (chosen === null || chosen.key !== key || asked.current !== chosen) return;
+    if (chosen?.key !== key || asked.current !== chosen) return;
     asked.current = null;
     element.current?.focus({ preventScroll: true });
     (element.current?.closest("li") ?? element.current)?.scrollIntoView?.({ block: "nearest" });
@@ -90,26 +85,24 @@ export function useAsked(
 }
 
 /** The model's own single values, each with its mark after an outside change. */
-export function ModelFacts({ facts, marks, ...shown }: Shown & { facts: readonly Fact[] }) {
+export function ModelFacts({ facts, marks, ...shown }: Shown & { facts: readonly ModelFact[] }) {
   if (facts.length === 0) return null;
   return (
     <dl className="outline-facts">
-      {facts.map((fact, place) => {
-        const mark = fact.of === undefined ? undefined : topMark(marks, fact.of);
-        // biome-ignore lint/suspicious/noArrayIndexKey: two names of a broken file can read alike
-        return <ModelFact key={place} fact={fact} mark={mark} {...shown} />;
+      {facts.map((fact) => {
+        return <ModelValue key={fact.at} fact={fact} mark={markAt(marks, fact.at)} {...shown} />;
       })}
     </dl>
   );
 }
 
-function ModelFact({
+function ModelValue({
   fact,
   mark,
   ...shown
-}: Omit<Shown, "marks"> & { fact: Fact; mark: Change | undefined }) {
+}: Omit<Shown, "marks"> & { fact: ModelFact; mark: Change | undefined }) {
   const value = useRef<HTMLElement>(null);
-  useAsked(shown, fact.of === undefined ? null : factKey(fact.of), value);
+  useAsked(shown, fact.at, value);
   return (
     <div>
       <dt>{fact.name}</dt>
@@ -128,6 +121,19 @@ function ModelFact({
 /** The change of the model's whole top-level `key`. */
 export function topMark(marks: readonly Change[], key: string): Change | undefined {
   return marks.find(({ ref }) => ref.kind === "top" && ref.key === key);
+}
+
+/** The change of what stands at `at` in the model: its top-level key, or a part of that. */
+export function markAt(marks: readonly Change[], at: string): Change | undefined {
+  const mark = marks.find(
+    ({ ref }) => ref.kind === "top" && `${at}/`.startsWith(`${pointer([ref.key])}/`),
+  );
+  if (mark === undefined) return undefined;
+  const part = `${at.slice(pointer([mark.ref.key]).length)}/`;
+  const differs = fieldChanges(mark.before, mark.after).some(
+    ({ path }) => `${path}/`.startsWith(part) || part.startsWith(`${path}/`),
+  );
+  return differs ? mark : undefined;
 }
 
 export function OutlineSections({
