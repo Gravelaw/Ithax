@@ -62,14 +62,39 @@ export function headPath({ points, into }: PipePath, scale: number): string {
   return `M${x} ${y} L${bx - into.y * half} ${by - into.x * half} L${bx + into.y * half} ${by + into.x * half} Z`;
 }
 
-/** An information link: a curve from border to border, bent to its left so two do not meet. */
-export function linkPath(from: Box, to: Box): string {
-  const start = borderPoint(from, to);
-  const end = borderPoint(to, from);
+/** Where a line from the centre of a round item towards another leaves it. */
+function roundPoint(from: Box, towards: Box): Point {
+  const centre = centreOf(from);
+  const other = centreOf(towards);
+  const far = Math.hypot(other.x - centre.x, other.y - centre.y);
+  if (far === 0) return centre;
+  const part = from.width / 2 / far;
+  return {
+    x: centre.x + (other.x - centre.x) * part,
+    y: centre.y + (other.y - centre.y) * part,
+  };
+}
+
+/** An information link: a curve from border to border, bent to its left so two do not meet;
+ * and its middle, for its words. */
+export function linkPath(
+  from: Box,
+  to: Box,
+  round: { from: boolean; to: boolean },
+): { path: string; middle: Point } {
+  const start = round.from ? roundPoint(from, to) : borderPoint(from, to);
+  const end = round.to ? roundPoint(to, from) : borderPoint(to, from);
   const bend = 0.2;
   const middle = {
     x: (start.x + end.x) / 2 + (end.y - start.y) * bend,
     y: (start.y + end.y) / 2 - (end.x - start.x) * bend,
   };
-  return `M${start.x} ${start.y} Q${middle.x} ${middle.y} ${end.x} ${end.y}`;
+  return {
+    path: `M${start.x} ${start.y} Q${middle.x} ${middle.y} ${end.x} ${end.y}`,
+    // Halfway along the curve, not where its handle is.
+    middle: {
+      x: (start.x + end.x) / 4 + middle.x / 2,
+      y: (start.y + end.y) / 4 + middle.y / 2,
+    },
+  };
 }

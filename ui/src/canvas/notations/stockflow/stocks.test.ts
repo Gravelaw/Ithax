@@ -81,12 +81,14 @@ describe("stockFlowOf", () => {
     expect(drawing.uses.get("a")).toEqual(["pop"]);
   });
 
-  it("lists a component of a type it has no shape for, and a second one with an id", () => {
+  it("draws a component of a type the domain has not, and the first of two with one id", () => {
     const drawing = stockFlowOf(
       sd(stock("a"), stock("a"), { id: "d", type: "delay_line", params: {} }),
     );
-    expect(drawing.items).toHaveLength(1);
-    expect(drawing.others.map((item) => item.id)).toEqual(["a", "d"]);
+    expect(drawing.items.map((item) => `${item.shape} ${item.component.id}`)).toEqual([
+      "stock a",
+      "other d",
+    ]);
   });
 });
 
@@ -163,6 +165,15 @@ describe("stockFlowPlaces", () => {
     // A flow without a place turns its cloud too, when its stock is put on the other side.
     const turned = placesIn(flow("f", [null, "a"]), { ...stock("a"), ui: { x: 40, y: 900 } });
     expect(turned[cloudId("f", "from")]?.x).toBeGreaterThan(turned.f?.x ?? 5000);
+  });
+
+  it("keeps a cloud off no spot that what was laid out leaves", () => {
+    const places = placesIn(
+      { ...stock("s"), ui: { x: 312, y: 40 } },
+      flow("g", ["s", null]),
+      flow("f", [null, "s"], { x: 555, y: 63 }),
+    );
+    expect(places[cloudId("f", "from")]).toEqual({ x: 731, y: 71 });
   });
 
   it("keeps a flow's two clouds apart when one has a place where the other was", () => {

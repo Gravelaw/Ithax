@@ -16,7 +16,8 @@ import type {
   SettingDescription,
 } from "../api/types";
 import { plural } from "../components/counts";
-import { own } from "./own";
+import type { Box } from "./graph/box";
+import { hasOwn, own } from "./own";
 
 /** The palette's groups and the block shapes (`docs/design/design-system.md` "Block styles"). */
 export type Category = "flow" | "work" | "resource" | "other";
@@ -189,14 +190,23 @@ export function movesIn(model: Model, positions: ReadonlyMap<string, Point>): Ed
   return edits;
 }
 
-/** Where a new block goes when added from the keyboard: down 24 px until it overlaps none. */
-export function freePlace(model: Model, centre: Point): Point {
-  const placed = components(model).map(positionOf);
-  let at = { x: snap(centre.x - BLOCK_WIDTH / 2), y: snap(centre.y - BLOCK_HEIGHT / 2) };
-  const overlaps = (point: Point) =>
-    placed.some(
+/** The id of the side panel's field for a setting of a component. */
+export const fieldOf = (component: string, segments: readonly (string | number)[]): string =>
+  `field-${component}${pointer(segments)}`;
+
+type Size = Pick<Box, "width" | "height">;
+
+/** Where a new item goes when added from the keyboard: down 24 px until it overlaps none. */
+export function freePlace(placed: Iterable<Box>, centre: Point, { width, height }: Size): Point {
+  const others = [...placed];
+  let at = { x: snap(centre.x - width / 2), y: snap(centre.y - height / 2) };
+  const overlaps = ({ x, y }: Point) =>
+    others.some(
       (other) =>
-        Math.abs(other.x - point.x) < BLOCK_WIDTH && Math.abs(other.y - point.y) < BLOCK_HEIGHT,
+        x < other.x + other.width &&
+        other.x < x + width &&
+        y < other.y + other.height &&
+        other.y < y + height,
     );
   for (let tries = 0; tries < 1000 && overlaps(at); tries += 1) at = { ...at, y: at.y + 24 };
   return at;
@@ -507,6 +517,17 @@ export function shown(value: unknown): string {
   if (param !== null) return param;
   if (typeof value === "string") return value;
   return JSON.stringify(value);
+}
+
+/** The unit of a model's `time_unit`, which its rates are read in (spec 5); `null` where it has
+ * none. */
+export function timeUnit(model: Model): string | null {
+  return hasOwn(model, "time_unit") ? shown(own(model, "time_unit")) : null;
+}
+
+/** With a capital, to begin a heading: "Block" of "block". */
+export function titled(noun: string): string {
+  return `${noun.charAt(0).toUpperCase()}${noun.slice(1)}`;
 }
 
 /** A block type in words, as the interface shows it: `resource_pool` → "Resource pool" (#91). */

@@ -118,7 +118,7 @@ test("a carried block lands where it was shown", async ({ page, service }) => {
   const canvas = page.locator(".canvas-flow");
   const box = await canvas.boundingBox();
   if (box === null) throw new Error("no canvas");
-  const landing = page.locator(".block-landing");
+  const landing = page.locator(".item-landing");
   // Beside the pointer until it is over the canvas.
   await carry(page, "Sink", box.x + 60, box.y - 20);
   await expect(page.locator(".palette-ghost")).toBeVisible();
@@ -157,7 +157,7 @@ test("a block joins a line within 8 px of it on the screen, at any zoom", async 
   service,
 }) => {
   await open(page, service, "off");
-  const landing = page.locator(".block-landing");
+  const landing = page.locator(".item-landing");
   const drawn = () => halfway(page, "arrivals.out to till.in");
   const zooms: number[] = [];
   for (const clicks of [0, 1, 2]) {
@@ -195,7 +195,7 @@ test("a block let go on a line joins it, in one undo step", async ({ page, servi
   const line = page.locator('[aria-label="Connection from arrivals.out to till.in"]');
   const at = await middle(line);
   const item = await carry(page, "Queue", at.x, at.y);
-  await expect(page.locator(".block-landing")).toContainText("Joins this line");
+  await expect(page.locator(".item-landing")).toContainText("Joins this line");
   // The gap is too short for it, so the blocks after it are drawn where they will make room.
   await expect.poll(() => overlaps(page)).toEqual([]);
   const place = await places(page);
@@ -277,7 +277,7 @@ for (const { name, line, made, ...where } of [
     const pid = await open(page, service, "off", where);
     const { x, y } = await halfway(page, line.join(" to "));
     await carry(page, "Queue", x, y);
-    const landing = page.locator(".block-landing");
+    const landing = page.locator(".item-landing");
     for (const by of [0, 1, 0, -1, 0, 1]) {
       await page.mouse.move(x + by, y + by);
       await redrawn(page);
@@ -305,7 +305,7 @@ test("a block leaves a line that another program moves away", async ({ page, ser
   await page.getByRole("button", { name: "Zoom out" }).click();
   const { x, y } = await halfway(page, "arrivals.out to till.in");
   await carry(page, "Queue", x, y);
-  const landing = page.locator(".block-landing");
+  const landing = page.locator(".item-landing");
   await expect(landing).toHaveText("QueueJoins this line");
   await put(service, pid, { arrivals: [40, 240], till: [520, 240] });
   await expect(landing).toHaveText("Queue");

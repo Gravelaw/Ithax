@@ -1,4 +1,4 @@
-/** The outline's rows when they are chosen, turned through and written from outside (issue 581). */
+/** The outline's rows, in a domain that no notation draws, when they are chosen, turned through and written from outside (issue 581). */
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -11,10 +11,10 @@ import { CanvasScreen } from "../CanvasScreen";
 const PROJECT = { id: PID, name: "Tank", available: true } as Project;
 const expression = (name: string) => ({ name, kind: "expression", required: true });
 const TYPES = {
-  stock: { type: "stock", domain: "system_dynamics", settings: [expression("initial")] },
+  stock: { type: "stock", domain: "tanks", settings: [expression("initial")] },
   flow: {
     type: "flow",
-    domain: "system_dynamics",
+    domain: "tanks",
     settings: [
       { name: "from", kind: "identifier", required: true, refers_to: ["stock"] },
       expression("rate"),
@@ -31,7 +31,7 @@ const stocks = (count: number, prefix = "s") =>
 const tank = (more: Partial<Model>): Model => ({
   format_version: "0.18",
   meta: { name: "Tank" },
-  domain: "system_dynamics",
+  domain: "tanks",
   time_unit: "h",
   ...more,
 });

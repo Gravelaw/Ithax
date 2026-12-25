@@ -11,7 +11,7 @@ import type { ComponentType } from "../api/types";
 import { Pane } from "../panes/Pane";
 import { lock, useBusy } from "./busy";
 import { type Carried, useCarry } from "./carry";
-import { type Category, categoryOf, GROUPS, typeName } from "./model";
+import { type Category, categoryOf, GROUPS, titled, typeName } from "./model";
 import { iconOf } from "./notations/process/BlockNode";
 import { own } from "./own";
 
@@ -90,9 +90,13 @@ export function paletteGroups(
   ].filter((group) => group.types.length > 0);
 }
 
+/** A domain with no more types than this shows them all, with nothing to filter or sort. */
+const FEW = 6;
+
 export function Palette({
   types,
   domain,
+  noun,
   counts,
   placing,
   carrying,
@@ -101,9 +105,12 @@ export function Palette({
   onCarry,
   onDrop,
   onAdd,
+  hint,
 }: {
   types: Record<string, ComponentType>;
   domain: string;
+  /** What an item is called: "block". */
+  noun: string;
   /** How many blocks of each type the model holds, for "Most used". */
   counts: Readonly<Record<string, number>>;
   placing: string | null;
@@ -117,12 +124,16 @@ export function Palette({
   onDrop: (carried: Carried) => void;
   /** Enter: add this type at once. */
   onAdd: (type: string) => void;
+  /** What to do next with the type chosen, when it is more than one click on the canvas. */
+  hint: string | null;
 }) {
   const busy = useBusy();
   const [filter, setFilter] = useState("");
   const [kind, setKind] = useState<Category | "all">("all");
   const [order, setOrder] = useState<PaletteOrder>("kind");
   const groups = paletteGroups(types, { domain, filter, kind, order, counts });
+
+  const isLong = Object.values(types).filter((type) => own(type, "domain") === domain).length > FEW;
 
   const { carries, putBack, endsCarry } = useCarry(onCarry, onDrop);
 
@@ -138,53 +149,57 @@ export function Palette({
       tabIndex={-1}
       title={
         <h2 className="heading" id="palette-heading">
-          Blocks
+          {titled(noun)}s
         </h2>
       }
     >
-      <label className="visually-hidden" htmlFor="palette-filter">
-        Filter blocks
-      </label>
-      <input
-        id="palette-filter"
-        className="palette-filter"
-        type="search"
-        placeholder="Filter blocks"
-        value={filter}
-        onChange={(event) => setFilter(event.target.value)}
-      />
-      <div className="palette-choices">
-        <label className="small" htmlFor="palette-kind">
-          Kind
-        </label>
-        <select
-          id="palette-kind"
-          className="palette-filter"
-          value={kind}
-          onChange={(event) => setKind(event.target.value as Category | "all")}
-        >
-          {KINDS.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-        <label className="small" htmlFor="palette-order">
-          Order
-        </label>
-        <select
-          id="palette-order"
-          className="palette-filter"
-          value={order}
-          onChange={(event) => setOrder(event.target.value as PaletteOrder)}
-        >
-          {ORDERS.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-      </div>
+      {isLong ? (
+        <>
+          <label className="visually-hidden" htmlFor="palette-filter">
+            Filter blocks
+          </label>
+          <input
+            id="palette-filter"
+            className="palette-filter"
+            type="search"
+            placeholder="Filter blocks"
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+          />
+          <div className="palette-choices">
+            <label className="small" htmlFor="palette-kind">
+              Kind
+            </label>
+            <select
+              id="palette-kind"
+              className="palette-filter"
+              value={kind}
+              onChange={(event) => setKind(event.target.value as Category | "all")}
+            >
+              {KINDS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+            <label className="small" htmlFor="palette-order">
+              Order
+            </label>
+            <select
+              id="palette-order"
+              className="palette-filter"
+              value={order}
+              onChange={(event) => setOrder(event.target.value as PaletteOrder)}
+            >
+              {ORDERS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </>
+      ) : null}
       {groups.length === 0 ? (
         // A status, so a filter or a kind that empties the list is announced (WCAG 4.1.3).
         <p className="hint" role="status">
@@ -193,12 +208,15 @@ export function Palette({
       ) : null}
       {placing !== null ? (
         <p className="hint" role="status">
-          Click the canvas to place {placing}. Escape cancels.
+          {hint ?? `Click the canvas to place ${placing}. Escape cancels.`}
         </p>
       ) : null}
       {groups.map((group) => (
         <section key={group.category} aria-labelledby={`palette-${group.category}`}>
-          <h3 className="palette-group small" id={`palette-${group.category}`}>
+          <h3
+            className={isLong ? "palette-group small" : "visually-hidden"}
+            id={`palette-${group.category}`}
+          >
             {group.label}
           </h3>
           <ul className="palette-list">

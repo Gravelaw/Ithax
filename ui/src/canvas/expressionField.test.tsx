@@ -82,6 +82,11 @@ describe("an expression setting", () => {
     ]);
   });
 
+  it("says what unit of time a rate is per", () => {
+    show(RATE);
+    expect(RATE_BOX()).toHaveAccessibleDescription("per h");
+  });
+
   it("adds the name at the end when the keyboard has selected the whole text", async () => {
     const { sent, user } = show(RATE);
     await user.tab();

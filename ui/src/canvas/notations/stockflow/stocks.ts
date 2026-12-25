@@ -21,19 +21,24 @@ const EXPRESSION: ReadonlyMap<string, string> = new Map([
   ["auxiliary", "equation"],
 ]);
 
+/** The setting that holds the expression of a component of `type`, if it has one. */
+export const expressionSetting = (type: string): string | undefined => EXPRESSION.get(type);
+
 /** The sizes the drawing keeps room for, in pixels at 100% zoom; the styles draw them so. */
 export const SIZES = {
   stock: { width: 160, height: 72 },
   flow: { width: 136, height: 96 },
   auxiliary: { width: 120, height: 120 },
   cloud: { width: 32, height: 24 },
+  /** A component of a type the domain has not, which can still be read, fixed and deleted. */
+  other: { width: 160, height: 72 },
 } as const;
 export type Shape = keyof typeof SIZES;
 
-/** The shape a component is drawn as; `null` for a type the diagram has none for. */
-export function shapeOf(component: Component): Exclude<Shape, "cloud"> | null {
+/** The shape a component is drawn as; "other" for a type the domain has not. */
+export function shapeOf(component: Component): Exclude<Shape, "cloud"> {
   const { type } = component;
-  return type === "stock" || type === "flow" || type === "auxiliary" ? type : null;
+  return type === "stock" || type === "flow" || type === "auxiliary" ? type : "other";
 }
 
 /** The id of the cloud at a flow's open end: no component's id holds a ":". */
@@ -64,8 +69,6 @@ export interface Link {
 
 export interface StockFlow {
   items: { component: Component; shape: Exclude<Shape, "cloud">; expression: string }[];
-  /** Components of a type the diagram has no shape for, listed beside it. */
-  others: Component[];
   pipes: Pipe[];
   links: Link[];
   /** The parameters each item's expression names. */
@@ -80,16 +83,14 @@ export function expressionOf(component: Component): string {
 }
 
 export function stockFlowOf(model: Model): StockFlow {
-  const drawing: StockFlow = { items: [], others: [], pipes: [], links: [], uses: new Map() };
+  const drawing: StockFlow = { items: [], pipes: [], links: [], uses: new Map() };
   const uses = new Map<string, readonly string[]>();
   const stocks = new Set<string>();
   const items = new Set<string>();
   for (const component of components(model)) {
+    // The second of two with one id cannot be told from the first: its issue says so.
+    if (items.has(component.id)) continue;
     const shape = shapeOf(component);
-    if (shape === null || items.has(component.id)) {
-      drawing.others.push(component);
-      continue;
-    }
     items.add(component.id);
     if (shape === "stock") stocks.add(component.id);
     drawing.items.push({ component, shape, expression: expressionOf(component) });
@@ -301,7 +302,10 @@ export function stockFlowPlaces(drawing: StockFlow): Map<string, Point> {
     height,
   });
   const fixed = held.map(boxOf);
-  const others = free.map(boxOf);
+  // Where the others go before those clouds are there, so that none is kept off a spot that
+  // what was laid out leaves in any case.
+  const around = besideHeld([...held, ...free], laid);
+  const others = free.map((item) => ({ ...boxOf(item), ...around.get(item.id) }));
   for (const [id, valve] of valves) {
     if (valve.at === undefined) continue;
     for (const end of valve.loose) {
