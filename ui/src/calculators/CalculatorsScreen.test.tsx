@@ -33,6 +33,7 @@ const STOCK: Calculator = {
   },
   citation: CITATION,
   example: { cost: 8.5, demand: [90, 120] },
+  rows: "apart",
 };
 
 const FACTOR = {
@@ -68,6 +69,7 @@ const TREE: Calculator = {
   },
   citation: { ...CITATION, url: null },
   example: { events: [{ id: "valve", of: ["pump 1", "pump 2"] }], action: { stress: 3 } },
+  rows: "apart",
 };
 
 const answer = (kind: string, own: Partial<Calculated> = {}): Calculated => ({

@@ -1,22 +1,11 @@
-/**
- * The Data screen against a real service (AKS-120).
- *
- * On a coffee shop project, a CSV file is imported through the file picker, its number
- * column is given its unit (minutes), the column is fitted, the histogram is drawn with the
- * best candidate's curve and shown as a table, and the best candidate is used for the
- * till's service time after the waiting question; the column itself is then used, as it
- * is, for the arrivals' interarrival time. The saved model holds exactly what the service's
- * fit returned and the `empirical` `data` reference, and validates with no issues. Only
- * documented routes are used, and the screen meets WCAG 2.2 AA.
- */
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { python, type Service } from "./service";
+import { made } from "./made";
+import type { Service } from "./service";
 
 const REPOSITORY = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
@@ -260,17 +249,6 @@ test("a CSV saved by Excel on Windows is read after its encoding is chosen", asy
   expect(listed[0]?.columns.find((item) => item.name === "minutes")?.unit).toBe("min");
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
 });
-
-/** The bytes `script` writes to `out`, a `BytesIO`: a file made by the Python the service runs on. */
-function made(script: string[]): Buffer {
-  const whole = [
-    "import base64, io, sys",
-    "out = io.BytesIO()",
-    ...script,
-    "sys.stdout.write(base64.b64encode(out.getvalue()).decode())",
-  ].join("\n");
-  return Buffer.from(execFileSync(python(), ["-c", whole], { encoding: "utf8" }), "base64");
-}
 
 /** A workbook of two worksheets, "Notes" first, made by openpyxl as Excel would save it. */
 function twoSheets(): Buffer {

@@ -464,5 +464,6 @@ LINEAR_REGRESSION = Calculator(
         ],
     },
     compute=_regress,
+    rows="together",
     limits=CALCULATOR_LIMITS,
 )

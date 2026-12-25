@@ -869,5 +869,6 @@ $[].inputs.required array
 $[].inputs.required[] string
 $[].inputs.type string
 $[].kind string
+$[].rows string
 $[].summary string
 $[].title string
