@@ -558,8 +558,9 @@ def test_the_reader_is_0_17_and_its_minor_changes_need_no_migration() -> None:
     #353) likewise. 0.12 (assemble, #354) likewise. 0.13 (failure per unit,
     # #357) likewise. 0.14 (speed, #356) likewise. 0.15 (a store's policy, #355)
     likewise. 0.16 (item attributes, #358) likewise. 0.17 (the system_dynamics and agent
-    domains, #437) likewise. 0.18 (chain files, #443) likewise."""
-    assert FORMAT_VERSION == "0.18"
+    domains, #437) likewise. 0.18 (chain files, #443) likewise. 0.19 (a
+    learning rate, #781) likewise. 0.20 (absenteeism, #782) likewise."""
+    assert FORMAT_VERSION == "0.20"
     assert MIGRATIONS.pairs() == ()
 
 
@@ -592,6 +593,10 @@ def test_the_older_examples_and_benchmarks_still_open_under_the_reader(path: Pat
         assert document["format_version"] == "0.15"  # #355
     elif path.parent.name in ("priority_mm1", "attribute_routing"):
         assert document["format_version"] == "0.16"  # #358
+    elif path.parent.name == "learning_curve":
+        assert document["format_version"] == "0.19"  # #781
+    elif path.parent.name == "absenteeism":
+        assert document["format_version"] == "0.20"  # #782
     else:
         assert document["format_version"] == "0.1"
     result = load_document(document)
@@ -634,9 +639,11 @@ def test_a_minor_compares_as_a_number(version: Any, minor: str, below: bool) -> 
         ("0.16", True),
         ("0.17", True),
         ("0.18", True),
-        ("0.19", False),
+        ("0.19", True),
+        ("0.20", True),
+        ("0.21", False),
     ],
 )
-def test_the_reader_opens_up_to_0_18_by_number(version: str, opens: bool) -> None:
+def test_the_reader_opens_up_to_0_20_by_number(version: str, opens: bool) -> None:
     assert can_open(version) is opens
     assert (version_issue(version) is None) is opens

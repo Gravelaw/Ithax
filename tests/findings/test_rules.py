@@ -1044,6 +1044,23 @@ def test_a_scheduled_busy_pool_is_busy_of_the_time_it_was_available() -> None:
     ]
 
 
+def test_a_pool_with_absenteeism_is_judged_over_the_units_that_came() -> None:
+    def absent(document: dict[str, Any]) -> None:
+        document["format_version"] = "0.20"
+        (nurses,) = [item for item in document["components"] if item["id"] == "nurses"]
+        nurses["params"]["absenteeism"] = {"probability": 0.1}
+
+    summary, model = read_run("pool_use_fires", absent)
+    assert texts(find(summary, model), "pool_use") == [
+        "nurses is busy 89% of the time it was available: exam_rooms and treatment_rooms "
+        "wait for its units."
+    ]
+    set_utilization(summary, "nurses.utilization", 0.25)
+    assert texts(find(summary, model), "pool_use") == [
+        "nurses is idle 75% of the time it was available."
+    ]
+
+
 def test_a_pool_without_a_utilization_is_not_judged() -> None:
     summary, model = read_run("pool_use_fires")
     del summary["scenarios"]["default"]["metrics"]["nurses.utilization"]
