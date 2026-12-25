@@ -18,7 +18,12 @@ from ithax.model.issues import Issue
 from ithax.model.model import Model
 from ithax.model.validation.agents import agent_issues
 from ithax.model.validation.experiments import experiment_issues, metric_issues
-from ithax.model.validation.program import bound_issues, decision_issues, program_issues
+from ithax.model.validation.program import (
+    bound_issues,
+    coefficient_issues,
+    decision_issues,
+    program_issues,
+)
 from ithax.model.validation.structure import (
     absenteeism_issues,
     connection_issues,
@@ -38,6 +43,7 @@ from ithax.model.validation.warnings import (
     empty_model_issues,
     failure_capacity_issues,
     load_issues,
+    shift_capacity_issues,
     silent_source_issues,
     unknown_attribute_issues,
     unreachable_issues,
@@ -95,10 +101,12 @@ PASSES: tuple[Pass, ...] = (
     _row(program_issues, _NO_PROGRAM),
     _row(bound_issues, _NO_PROGRAM),
     _row(decision_issues, _NO_PROGRAM),
+    _row(coefficient_issues, _NO_PROGRAM),
     _row(unreachable_issues, _NO_BLOCKS + "; W200 walks connections"),
     _row(load_issues, _NO_BLOCKS + "; W201 reads servers and pools"),
     _row(clipping_issues, _NO_DISTRIBUTIONS + "; W202"),
     _row(failure_capacity_issues, _NO_BLOCKS + "; W203 reads failures"),
+    _row(shift_capacity_issues, _NO_BLOCKS + "; W206 reads schedules"),
     _row(
         empty_model_issues,
         "W204 is for a process model with no blocks (spec 1's W204 row; owner decision "

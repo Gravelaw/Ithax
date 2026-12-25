@@ -1,4 +1,5 @@
-"""The meaning pass for ``optimization`` models: E175, crossed bounds (E123) and E179."""
+"""The meaning pass for ``optimization`` models: E175, crossed bounds (E123), E179 and
+W520 (numbers too far apart for the solver)."""
 
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ from ithax.model.model import (
     FUNCTIONS,
     Expression,
     IndexedProgram,
+    LinearConstraint,
     LinearProgram,
     Model,
     TableRef,
@@ -19,6 +21,7 @@ from ithax.model.model import (
 from ithax.model.validation._common import (
     _LISTED_IDS,
     Segment,
+    _figures,
     _issue,
     _number_text,
     _quote,
@@ -214,3 +217,56 @@ def decision_issues(model: Model) -> list[Issue]:
             )
         )
     return issues
+
+
+#: From this ratio between the largest and smallest coefficient of a constraint, a solver's
+#: tolerance, 1e-6 on a yes/no decision, times the large number is as big as the small
+#: numbers: wrong plans were seen at 1e7 and none at 1e6 (#787).
+APART = 10**7
+#: HiGHS refuses a coefficient of this size (its ``large_matrix_value``).
+TOO_LARGE = 10**15
+
+
+def coefficient_issues(model: Model) -> list[Issue]:
+    """W520 (#787) for each constraint, as the file declares it, whose largest coefficient is
+    ``APART`` times its smallest or more, or is ``TOO_LARGE`` or more: a solver works to a
+    tolerance, so it may find no plan that meets the constraint or miss a better one. The
+    first member of an indexed constraint that does so is named."""
+    program, declared = model.program, model.declared
+    if program is None or declared is None:
+        return []
+    rows = iter(program.constraints)
+    issues: list[Issue] = []
+    for index, constraint in enumerate(declared.constraints):
+        # Every row is taken, so that the next constraint starts at its own.
+        members = [next(rows) for _ in combinations(declared.sets, constraint.over)]
+        found = next((row for row in members if _too_far_apart(row.linear)), None)
+        if found is not None:
+            written = "terms" if constraint.terms else "linear"
+            issues.append(_coefficient_issue((index, written), found))
+    return issues
+
+
+def _sizes(linear: Mapping[str, int | float]) -> list[tuple[int | float, str]]:
+    return [(abs(value), name) for name, value in linear.items() if value != 0]
+
+
+def _too_far_apart(linear: Mapping[str, int | float]) -> bool:
+    sizes = [size for size, _ in _sizes(linear)]
+    return bool(sizes) and (max(sizes) >= TOO_LARGE or max(sizes) / APART >= min(sizes))
+
+
+def _coefficient_issue(at: tuple[int, str], row: LinearConstraint) -> Issue:
+    sizes = _sizes(row.linear)
+    (large, many), (small, few) = max(sizes), min(sizes)
+    beside = f" and that of {_quote(few)} is {_figures(Fraction(small))}" if few != many else ""
+    return _issue(
+        "W520",
+        ("constraints", *at),
+        f"In the '{at[1]}' of constraint {_quote(row.id)} the coefficient of {_quote(many)} is "
+        f"{_figures(Fraction(large))}{beside}, in size: numbers too large or too far apart for "
+        "a solver, which may find no plan or miss a better one.",
+        "If the large number only means 'no limit', use the smallest one that still leaves room "
+        "for any plan, such as the total demand; otherwise measure the variables in units that "
+        "bring the numbers closer.",
+    )

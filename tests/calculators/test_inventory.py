@@ -156,6 +156,15 @@ def test_a_reorder_point_is_right_or_not_given_whatever_the_inputs(numbers: list
         assert values["cost"] == pytest.approx(right[1], rel=1e-3)
 
 
+def test_an_order_that_costs_next_to_nothing_has_a_reorder_point() -> None:
+    inputs = {"holding_cost": 1, "shortage_cost": 1e10, "fixed_cost": 1e-9}
+    inputs |= {"demand_mean": 1e5, "demand_sd": 1e6, "lead_time": 1}
+    values, _ = answered("reorder_point", inputs)
+    assert values["reorder_point"] == pytest.approx(6_286_143, rel=1e-5)
+    assert values["quantity"] == pytest.approx(308_270, rel=1e-5)
+    assert values["cost"] == pytest.approx(6_494_413, rel=1e-5)
+
+
 def test_a_large_steady_demand_has_a_reorder_point() -> None:
     inputs = {"holding_cost": 8269.06, "shortage_cost": 72420.4, "fixed_cost": 1.59e-7}
     inputs |= {"demand_mean": 14871714.9, "demand_sd": 9.8539, "lead_time": 3.4909}
@@ -168,6 +177,11 @@ def test_a_tiny_deviation_still_has_its_stock() -> None:
     inputs = {"stages": [{**stage, "supply_time": 0, "service_time": 0}], "safety_factor": 1}
     values, _ = answered("service_times", inputs)
     assert values["cost"] == pytest.approx(1e-170)
+    first = {"id": "a", "processing_time": 2, "holding_cost": 1, "supply_time": 0}
+    last = {**stage, "id": "b", "holding_cost": 3, "supply_time": 0, "service_time": 1}
+    inputs |= {"stages": [first, last], "links": [{"from": "a", "to": "b"}]}
+    values, _ = answered("service_times", inputs)
+    assert values["cost"] == pytest.approx(math.sqrt(2) * 1e-170)
 
 
 def test_a_newsvendor_never_says_to_order_less_than_nothing() -> None:
