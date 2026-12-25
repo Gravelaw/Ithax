@@ -13,9 +13,13 @@ export interface Calculated {
   issues: CalculatorIssue[];
 }
 
+/**
+ * An answer, and in `not_shown` sentences that say what it does not show.
+ */
 export interface CalculatedAnswer {
   values: CalculatedValue[];
   tables: CalculatedTable[];
+  not_shown: string[];
 }
 
 export interface CalculatedColumn {
