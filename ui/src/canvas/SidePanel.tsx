@@ -28,13 +28,14 @@ import {
   typeName,
 } from "./model";
 import { own } from "./own";
-import { type AskedParameter, Parameters } from "./Parameters";
+import { type AskedParameter, type ParameterActions, Parameters } from "./Parameters";
 import type { EditPlan } from "./plans";
 import { BlockReview, ReviewList } from "./ReviewParts";
 import type { Change } from "./review";
 import { CommitInput, type FieldActions, type FieldContext, SettingField } from "./SettingFields";
+import { useRowKeys } from "./waiting";
 
-export interface PanelActions extends FieldActions {
+export interface PanelActions extends FieldActions, ParameterActions {
   /** Sends one batch and gives the service's answer. */
   send(label: string, edits: EditPlan): Promise<ApiResult<unknown> | null>;
   select(blocks: string[]): void;
@@ -411,6 +412,8 @@ export function SidePanel({
   parameter?: AskedParameter | null;
 }) {
   const busy = useBusy();
+  // A block's panel stays the block's own when it is renamed, so the focus stays in it.
+  const keys = useRowKeys(components(model));
   const count = selection.blocks.length + selection.connections.length;
   let body: React.ReactNode;
   if (count === 0) {
@@ -461,7 +464,7 @@ export function SidePanel({
       <>
         {mark ? <BlockReview item={mark} model={model} /> : null}
         <BlockPanel
-          key={component.id}
+          key={keys[components(model).indexOf(component)]}
           client={client}
           model={model}
           component={component}

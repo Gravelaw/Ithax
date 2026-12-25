@@ -739,6 +739,8 @@ Each notation has its own rule below.
 - **Save.** Automatic after every edit.
   There is no save button.
   One write at a time: while a write (or a reload of the model) awaits its answer, the canvas takes no other change, so every action is computed from the model shown, which holds every accepted write; its model-changing controls are unavailable but keep the focus, a text field's commit is refused, the field shows the saved value again and a notice says the change was not saved because the canvas was saving and to make it again (nothing is kept or sent later), and the save state shows "Saving…" (AKS-136, review of PR #45, owner to confirm).
+  A text or a choice given in a plan's Table view or in the Parameters panel is the exception: it waits its turn and is saved after that write, in the order given, each one undo step built from the model as it then is, in the row it was given for even when that write renames the row or removes another (M23i, #795).
+  Such a value that cannot be saved (the service refuses it, its row was removed, another client changed the model first) is told with its field, what was typed and why, "Not saved: Gap limit, "0.01"." and the reason, until it is dismissed or that field is saved.
   While a write gets no answer from the service, the canvas is read-only and the same write is retried every 2 seconds (owner design review, choice 8; AKS-136).
   A wait of more than one second, to save, to check, to load the model or to read the results, shows the seconds it has taken beside what is awaited (M23i, #696).
 - **Validate.** Runs half a second after the last edit.
@@ -1161,6 +1163,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25, a typed value waits (#795, M23i; `docs/decisions/2026-12-25-a-typed-value-waits.md`): "Canvas behaviour", Save, says that a value given in a plan's Table view or in the Parameters panel while a write awaits its answer is saved after it, and that one that is not saved is told with its field and value.
 - 2026-12-25, one fit and room on a line (#753, M23i; `docs/decisions/2026-12-25-one-fit-for-the-canvas.md`, `docs/decisions/2026-12-25-a-joining-block-makes-room.md`): "Canvas behaviour" adds View, and Add says that a block let go on a short connection moves the blocks after it in the same batch.
 - 2026-12-25, large models (#696, #752, M23i; `docs/decisions/2026-12-25-large-models.md`): "Performance targets" gives a plan of 100,100 decisions and a model of 9,001 parameters time budgets, each a gate; "Canvas behaviour", Save, shows the seconds of a wait over one second, and Validate says that the problems list and the Parameters panel hold 25 rows at a time.
 - 2026-12-25, wording (#754, M23i): "Canvas behaviour", Data and Experiment screens, names the file a refusal is about; "Run monitor, Results and Settings", Run monitor, promises no key numbers of a run that was cancelled or failed, and no averages of any run.

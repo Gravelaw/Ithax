@@ -17,12 +17,12 @@ import {
   ListChecksIcon,
   PlusIcon,
 } from "@phosphor-icons/react";
-import { createContext, useContext } from "react";
+import { createContext, type ReactNode, useContext, useMemo } from "react";
 import type { Model } from "../api/types";
 import { plural } from "../components/counts";
 import { Notice } from "../components/Notice";
 import { Presence } from "../components/Presence";
-import { lock, useBusy } from "./busy";
+import { BusyContext, type Keeping, KeepingContext, lock, useBusy } from "./busy";
 import { shown } from "./model";
 import { own } from "./own";
 import {
@@ -35,7 +35,8 @@ import {
   fieldChanges,
   fieldName,
 } from "./review";
-import type { Outside, SessionState } from "./session";
+import type { CanvasSession, Outside, SessionState } from "./session";
+import { OUTSIDE_WHY } from "./waiting";
 
 /** What the marks' buttons do; given by the screen, which knows the session. */
 export interface ReviewActions {
@@ -111,6 +112,43 @@ export function OutsideNotice({
   );
 }
 
+/** The values typed that were not saved, each with its field, until dismissed (issue 795). */
+export function UnsavedNotices({
+  state,
+  session,
+}: {
+  state: SessionState;
+  session: CanvasSession;
+}) {
+  return state.unsaved.map(({ field, text }) => (
+    <Notice key={field} kind="error" onDismiss={() => session.dismissUnsaved(field)}>
+      {text}
+    </Notice>
+  ));
+}
+
+/** Tells the controls inside whether a write awaits its answer, and what a field whose change
+ * waits its turn needs of the session (`KeepingContext`). */
+export function Saving({
+  state,
+  session,
+  children,
+}: {
+  state: SessionState;
+  session: CanvasSession;
+  children: ReactNode;
+}) {
+  const outside = state.outside?.seq ?? 0;
+  const keeping = useMemo<Keeping>(
+    () => ({ outside, lose: (field, typed) => session.lose([{ field, typed }], OUTSIDE_WHY) }),
+    [outside, session],
+  );
+  return (
+    <BusyContext.Provider value={state.busy}>
+      <KeepingContext.Provider value={keeping}>{children}</KeepingContext.Provider>
+    </BusyContext.Provider>
+  );
+}
 /** The review's notice (`SessionState.reviewNotice`); dismissed in the session. */
 export function ReviewNotice({
   notice,

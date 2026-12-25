@@ -75,7 +75,7 @@ import {
   GhostNode,
   type GhostNodeType,
 } from "./BlockNode";
-import { BusyContext, RevisionContext } from "./busy";
+import { RevisionContext } from "./busy";
 import type { Carried } from "./carry";
 import { ConnectDialog, DeleteDialog, type DeletePlan } from "./Dialogs";
 import { useFitOnce } from "./fitOnce";
@@ -115,6 +115,8 @@ import {
   ReviewContext,
   ReviewCount,
   ReviewNotice,
+  Saving,
+  UnsavedNotices,
 } from "./ReviewParts";
 import type { Change } from "./review";
 import { type Box, lineRoom } from "./room";
@@ -1166,6 +1168,7 @@ function ProcessCanvas({
   };
 
   const actions: PanelActions = {
+    commit: (change) => session.commit(change),
     send: async (label, edits) => {
       const result = await send(label, edits);
       if (result !== null && result.kind !== "ok") shownLocally.current = result;
@@ -1285,7 +1288,7 @@ function ProcessCanvas({
   );
 
   return (
-    <BusyContext.Provider value={busy}>
+    <Saving state={state} session={session}>
       <RevisionContext.Provider value={state.revision}>
         <ReviewContext.Provider value={review}>
           <div
@@ -1321,6 +1324,7 @@ function ProcessCanvas({
                   ) : null}
                 </Presence>
                 <ReviewNotice notice={state.reviewNotice} session={session} />
+                <UnsavedNotices state={state} session={session} />
                 <ServiceProblem result={refusal} />
                 <Presence>
                   {notice !== null ? (
@@ -1433,7 +1437,7 @@ function ProcessCanvas({
           </div>
         </ReviewContext.Provider>
       </RevisionContext.Provider>
-    </BusyContext.Provider>
+    </Saving>
   );
 }
 

@@ -9,7 +9,7 @@
  * undo step; and the Diagram view, which draws each decision as a card linked to the goal
  * and the limits that use it. Saving, undo and redo, validation, Run, the review of an
  * outside change and the one-write rule are the Canvas's own (`CanvasSession`): while a
- * write awaits its answer no change is taken, and a field's commit is refused with a notice.
+ * write awaits its answer no button changes the plan, and a field's change waits its turn.
  */
 import {
   ArrowUUpLeftIcon,
@@ -31,7 +31,7 @@ import { Presence } from "../components/Presence";
 import { LOST_CONTACT, ServiceProblem } from "../components/ServiceProblem";
 import { useLessonFor } from "../learn/LearnContext";
 import { StepCard } from "../learn/StepCard";
-import { BusyContext, lock, RevisionContext, useBusy } from "./busy";
+import { lock, RevisionContext, useBusy, usePicked } from "./busy";
 import { hasExpression } from "./expression";
 import { pointer, shown } from "./model";
 import { own } from "./own";
@@ -70,11 +70,14 @@ import {
   ReviewCount,
   ReviewList,
   ReviewNotice,
+  Saving,
+  UnsavedNotices,
 } from "./ReviewParts";
 import { type Change, changeKind } from "./review";
 import { CommitInput, FieldIssues } from "./SettingFields";
 import { type CanvasSession, clientsOf, marksOf, type SessionState } from "./session";
 import { NOTICE_MS, RunButton, SaveState, useRun, WAIT } from "./Toolbar";
+import { type PlanRows, planCommit, useRowKeys } from "./waiting";
 
 type View = "table" | "diagram";
 
@@ -90,7 +93,12 @@ interface PlanContext {
   issues: Issue[];
   readOnly: boolean;
   marks: readonly Change[];
+  /** A button's change: not made while a write awaits its answer. */
   edit(label: string, change: Build): void;
+  /** A field's change: it waits its turn. `false` when there is nothing to save. */
+  commit(...change: Parameters<typeof planCommit>): boolean;
+  /** For each decision and limit, by its place, a key it keeps when it is renamed. */
+  keys: { variables: string[]; constraints: string[] };
   /** What a Learn step highlights: a decision's or a limit's id, or `objective` (AKS-124). */
   learn: string | null;
 }
@@ -137,32 +145,61 @@ function besides(issues: Issue[], path: string, fields: readonly string[]): Issu
   );
 }
 
+/** The step's name for Undo, with what was typed. */
+function stepName(undo: Place["undo"], typed: string): string {
+  return typeof undo === "string" ? undo : undo(typed);
+}
+
+/** The id the model gives the entry at `row` of its list. */
+function idAt(model: Model, key: "variables" | "constraints", row = -1): string {
+  const item = (key === "variables" ? variablesOf(model) : constraintsOf(model)).find(
+    ({ index }) => index === row,
+  );
+  return text(item?.item.id);
+}
+
+/** Where a field is: its path as drawn, and as it is when its change is sent. */
+interface Place {
+  /** The decision or the limit it is in, or both for a coefficient; `{}` for neither. */
+  rows?: PlanRows;
+  /** The step's name for Undo. */
+  undo: string | ((typed: string) => string);
+  /** Its edits with `typed`, the rows being where they are at its turn. */
+  edits: (model: Model, typed: string, rows: PlanRows) => Edit[] | null;
+}
+
 /** A choice from a fixed list; a value the model holds that is not in it is shown too. */
 function Choice({
+  ctx,
   label,
   value,
   choices,
-  onChoose,
-  readOnly,
   path,
-}: {
+  rows = {},
+  undo,
+  edits,
+}: Place & {
+  ctx: PlanContext;
   label: string;
   value: unknown;
   choices: readonly [string, string][];
-  onChoose: (value: string) => void;
-  readOnly: boolean;
   path: string;
 }) {
-  const busy = useBusy();
-  const current = text(value);
+  const [current, pick] = usePicked(text(value));
   const known = choices.some(([choice]) => choice === current);
   return (
     <select
       aria-label={label}
       data-path={path}
       value={current}
-      {...lock(readOnly, busy)}
-      onChange={(event) => onChoose(event.target.value)}
+      disabled={ctx.readOnly}
+      onChange={(event) => {
+        const chosen = event.target.value;
+        pick(chosen);
+        ctx.commit(label, chosen, stepName(undo, chosen), rows, (model, at) =>
+          edits(model, chosen, at),
+        );
+      }}
     >
       {known ? null : <option value={current}>{current === "" ? "(none)" : current}</option>}
       {choices.map(([choice, words]) => (
@@ -180,17 +217,19 @@ function Cell({
   path,
   label,
   value,
-  onCommit,
+  rows = {},
+  undo,
+  edits,
   mono = true,
-}: {
+}: Place & {
   ctx: PlanContext;
   path: string;
   label: string;
   value: unknown;
-  onCommit: (text: string) => void;
   mono?: boolean;
 }) {
   const issues = at(ctx.issues, path);
+  const field = label.replace(" (optional)", "");
   return (
     <span className="plan-cell" data-path={path}>
       <CommitInput
@@ -200,7 +239,12 @@ function Cell({
         mono={mono}
         readOnly={ctx.readOnly}
         invalid={issues.some((issue) => issue.severity === "error")}
-        onCommit={onCommit}
+        keeps={field}
+        onCommit={(typed) =>
+          ctx.commit(field, typed, stepName(undo, typed), rows, (model, at) =>
+            edits(model, typed, at),
+          )
+        }
       />
       <FieldIssues issues={issues} />
     </span>
@@ -325,7 +369,7 @@ function Decisions({ ctx }: { ctx: PlanContext }) {
         </thead>
         <tbody>
           {decisions.map((row) => (
-            <DecisionRow key={`${row.index}:${String(row.item.id)}`} ctx={ctx} row={row} />
+            <DecisionRow key={ctx.keys.variables[row.index]} ctx={ctx} row={row} />
           ))}
           <GhostRows ctx={ctx} list="variables" noun="decision" columns={5} />
         </tbody>
@@ -355,9 +399,9 @@ function DecisionRow({ ctx, row }: { ctx: PlanContext; row: Row<Variable> }) {
             path={`${base}/id`}
             label={`Name of decision ${index + 1}`}
             value={item.id}
-            onCommit={(name) =>
-              ctx.edit(`rename ${id} to ${name}`, (model) => renameDecision(model, index, name))
-            }
+            rows={{ variables: index }}
+            undo={(name) => `rename ${id} to ${name}`}
+            edits={(model, name, at) => renameDecision(model, at.variables ?? -1, name)}
           />
           {repeatsText(item) ? <span className="small muted">{repeatsText(item)}</span> : null}
         </td>
@@ -367,10 +411,10 @@ function DecisionRow({ ctx, row }: { ctx: PlanContext; row: Row<Variable> }) {
             path={`${base}/type`}
             value={item.type}
             choices={KINDS}
-            readOnly={ctx.readOnly}
-            onChoose={(choice) =>
-              ctx.edit(`set the kind of ${id}`, (model) => textEdits(model, `${base}/type`, choice))
-            }
+            ctx={ctx}
+            rows={{ variables: index }}
+            undo={`set the kind of ${id}`}
+            edits={(model, kind, at) => textEdits(model, `/variables/${at.variables}/type`, kind)}
           />
           <FieldIssues issues={at(ctx.issues, `${base}/type`)} />
         </td>
@@ -381,10 +425,10 @@ function DecisionRow({ ctx, row }: { ctx: PlanContext; row: Row<Variable> }) {
               path={`${base}/${bound}`}
               label={`${bound === "lower" ? "Lower" : "Upper"} bound of ${id}`}
               value={item[bound]}
-              onCommit={(value) =>
-                ctx.edit(`set the ${bound} bound of ${id}`, (model) =>
-                  fieldEdits(model, `${base}/${bound}`, value, true),
-                )
+              rows={{ variables: index }}
+              undo={`set the ${bound} bound of ${id}`}
+              edits={(model, value, at) =>
+                fieldEdits(model, `/variables/${at.variables}/${bound}`, value, true)
               }
             />
           </td>
@@ -440,15 +484,14 @@ function Goal({ ctx }: { ctx: PlanContext }) {
           path="/objective/sense"
           value={objective.sense}
           choices={SENSES}
-          readOnly={ctx.readOnly}
-          onChoose={(choice) =>
-            ctx.edit("set the goal", (model) => textEdits(model, "/objective/sense", choice))
-          }
+          ctx={ctx}
+          undo="set the goal"
+          edits={(model, sense) => textEdits(model, "/objective/sense", sense)}
         />
-        {decisions.map(({ item }) => {
+        {decisions.map(({ index, item }) => {
           const name = text(item.id);
           return (
-            <div key={name} className="plan-coefficient">
+            <div key={ctx.keys.variables[index]} className="plan-coefficient">
               <span className="field-label mono" aria-hidden="true">
                 {name}
               </span>
@@ -457,9 +500,14 @@ function Goal({ ctx }: { ctx: PlanContext }) {
                 path={`/objective/linear${pointer([name])}`}
                 label={`Coefficient of ${name} in the goal`}
                 value={own(linear, name)}
-                onCommit={(value) =>
-                  ctx.edit(`set ${name} in the goal`, (model) =>
-                    coefficientEdits(model, "/objective", name, value),
+                rows={{ variables: index }}
+                undo={`set ${name} in the goal`}
+                edits={(model, value, at) =>
+                  coefficientEdits(
+                    model,
+                    "/objective",
+                    idAt(model, "variables", at.variables),
+                    value,
                   )
                 }
               />
@@ -477,7 +525,7 @@ function Limits({ ctx }: { ctx: PlanContext }) {
   const limits = constraintsOf(ctx.model);
   const decisions = variablesOf(ctx.model)
     .filter(({ item }) => setsOf(item, "over").length === 0)
-    .map(({ item }) => text(item.id));
+    .map(({ index, item }) => ({ index, name: text(item.id) }));
   const reads = ctx.readsAs ? 1 : 0;
   return (
     <section className="plan-section" aria-labelledby="limits-heading">
@@ -491,8 +539,8 @@ function Limits({ ctx }: { ctx: PlanContext }) {
         <thead>
           <tr>
             <th scope="col">Name</th>
-            {decisions.map((name) => (
-              <th scope="col" key={name} className="mono">
+            {decisions.map(({ index, name }) => (
+              <th scope="col" key={ctx.keys.variables[index]} className="mono">
                 {name}
               </th>
             ))}
@@ -510,7 +558,7 @@ function Limits({ ctx }: { ctx: PlanContext }) {
         <tbody>
           {limits.map((row) => (
             <LimitRow
-              key={`${row.index}:${String(row.item.id)}`}
+              key={ctx.keys.constraints[row.index]}
               ctx={ctx}
               row={row}
               decisions={decisions}
@@ -545,11 +593,8 @@ function SolverLimits({ ctx }: { ctx: PlanContext }) {
         label={label}
         value={own(solver, key)}
         mono={false}
-        onCommit={(typed) =>
-          ctx.edit(`set the solver's ${key.replace("_", " ")}`, (model) =>
-            solverEdits(model, key, typed),
-          )
-        }
+        undo={`set the solver's ${key.replace("_", " ")}`}
+        edits={(model, typed) => solverEdits(model, key, typed)}
       />
       <p className="hint">{hint}</p>
     </div>
@@ -583,7 +628,7 @@ function LimitRow({
 }: {
   ctx: PlanContext;
   row: Row<LinearConstraint>;
-  decisions: string[];
+  decisions: { index: number; name: string }[];
 }) {
   const { index, item } = row;
   const id = text(item.id);
@@ -593,7 +638,7 @@ function LimitRow({
     `${base}/id`,
     `${base}/op`,
     `${base}/rhs`,
-    ...decisions.map((name) => `${base}/linear${pointer([name])}`),
+    ...decisions.map(({ name }) => `${base}/linear${pointer([name])}`),
   ];
   const mark = markOf(ctx.marks, "constraints", id);
   const kind = mark ? changeKind(mark) : null;
@@ -606,21 +651,26 @@ function LimitRow({
             path={`${base}/id`}
             label={`Name of limit ${index + 1}`}
             value={item.id}
-            onCommit={(name) =>
-              ctx.edit(`rename ${id} to ${name}`, (model) => textEdits(model, `${base}/id`, name))
-            }
+            rows={{ constraints: index }}
+            undo={(name) => `rename ${id} to ${name}`}
+            edits={(model, name, at) => textEdits(model, `/constraints/${at.constraints}/id`, name)}
           />
         </td>
-        {decisions.map((name) => (
-          <td key={name}>
+        {decisions.map(({ index: decision, name }) => (
+          <td key={ctx.keys.variables[decision]}>
             <Cell
               ctx={ctx}
               path={`${base}/linear${pointer([name])}`}
               label={`Coefficient of ${name} in ${id}`}
               value={own(linear, name)}
-              onCommit={(value) =>
-                ctx.edit(`set ${name} in ${id}`, (model) =>
-                  coefficientEdits(model, base, name, value),
+              rows={{ constraints: index, variables: decision }}
+              undo={`set ${name} in ${id}`}
+              edits={(model, value, at) =>
+                coefficientEdits(
+                  model,
+                  `/constraints/${at.constraints}`,
+                  idAt(model, "variables", at.variables),
+                  value,
                 )
               }
             />
@@ -633,10 +683,10 @@ function LimitRow({
             path={`${base}/op`}
             value={item.op}
             choices={OPS}
-            readOnly={ctx.readOnly}
-            onChoose={(choice) =>
-              ctx.edit(`set how ${id} must hold`, (model) => textEdits(model, `${base}/op`, choice))
-            }
+            ctx={ctx}
+            rows={{ constraints: index }}
+            undo={`set how ${id} must hold`}
+            edits={(model, op, at) => textEdits(model, `/constraints/${at.constraints}/op`, op)}
           />
           <FieldIssues issues={at(ctx.issues, `${base}/op`)} />
         </td>
@@ -652,10 +702,10 @@ function LimitRow({
               path={`${base}/rhs`}
               label={`Limit of ${id}`}
               value={item.rhs}
-              onCommit={(value) =>
-                ctx.edit(`set the limit of ${id}`, (model) =>
-                  fieldEdits(model, `${base}/rhs`, value, false),
-                )
+              rows={{ constraints: index }}
+              undo={`set the limit of ${id}`}
+              edits={(model, value, at) =>
+                fieldEdits(model, `/constraints/${at.constraints}/rhs`, value, false)
               }
             />
           )}
@@ -916,12 +966,21 @@ export function PlanScreen({
           const now = Array.isArray(result.data.model[key])
             ? (result.data.model[key] as unknown[]).length
             : 0;
-          if (now === was + 1) setFocusPath(`/${key}/${now - 1}/id`);
+          // Not while another field is typed in: the focus is the user's there.
+          const typing = document.activeElement?.matches("input, select, textarea");
+          if (now === was + 1 && !typing) setFocusPath(`/${key}/${now - 1}/id`);
         }
       });
     },
     [free, session],
   );
+
+  const commit = useCallback<PlanContext["commit"]>(
+    (...change) => session.commit(planCommit(...change)),
+    [session],
+  );
+  const variableKeys = useRowKeys(model.variables);
+  const constraintKeys = useRowKeys(model.constraints);
 
   const review: ReviewActions = useMemo(
     () => ({
@@ -1027,6 +1086,8 @@ export function PlanScreen({
     readOnly,
     marks,
     edit,
+    commit,
+    keys: { variables: variableKeys, constraints: constraintKeys },
     learn: learnTarget,
   };
   const present =
@@ -1049,7 +1110,7 @@ export function PlanScreen({
     );
 
   return (
-    <BusyContext.Provider value={busy}>
+    <Saving state={state} session={session}>
       <RevisionContext.Provider value={state.revision}>
         <ReviewContext.Provider value={review}>
           <div className={`plan-screen${learning ? " plan-learning" : ""}`} aria-busy={busy}>
@@ -1071,6 +1132,7 @@ export function PlanScreen({
                   ) : null}
                 </Presence>
                 <ReviewNotice notice={state.reviewNotice} session={session} />
+                <UnsavedNotices state={state} session={session} />
                 <ServiceProblem result={state.refusal} />
                 <Presence>
                   {notice !== null ? (
@@ -1168,6 +1230,6 @@ export function PlanScreen({
           </div>
         </ReviewContext.Provider>
       </RevisionContext.Provider>
-    </BusyContext.Provider>
+    </Saving>
   );
 }

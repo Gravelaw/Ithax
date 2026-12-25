@@ -38,6 +38,7 @@ import {
   ReviewCount,
   ReviewList,
   ReviewNotice,
+  UnsavedNotices,
 } from "./ReviewParts";
 import { type CanvasSession, clientsOf, marksOf, type SessionState } from "./session";
 import "./screens.css";
@@ -268,6 +269,7 @@ function SessionFrame({
                 ) : null}
               </Presence>
               <ReviewNotice notice={state.reviewNotice} session={session} />
+              <UnsavedNotices state={state} session={session} />
               <ServiceProblem result={state.refusal} />
               <Presence>
                 {notice !== null ? (

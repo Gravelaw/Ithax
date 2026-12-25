@@ -12,9 +12,16 @@
 import { useId, useMemo, useState } from "react";
 import type { Issue, Model, Parameter } from "../api/types";
 import { PAGE, PageButtons, placeText, usePages } from "../components/pages";
-import { lock, useBusy } from "./busy";
+import { lock, useBusy, usePicked } from "./busy";
 import { issuesByParameter, parameterOf, parameters, readNumber, shown } from "./model";
+import { type EditPlan, editsWrite } from "./plans";
 import { CommitInput, type FieldActions, FieldIssues } from "./SettingFields";
+import type { Commit } from "./waiting";
+
+/** What the panel does to the model: a field's change waits its turn, a button's does not. */
+export interface ParameterActions extends Pick<FieldActions, "edit"> {
+  commit(change: Commit): boolean;
+}
 
 const TYPES = ["integer", "number", "quantity"] as const;
 
@@ -39,6 +46,25 @@ export function issueField(issue: Issue, id: string): string {
   );
 }
 
+const FIELD_NAMES: Record<Field, string> = {
+  type: "Type",
+  value: "Value",
+  min: "Min",
+  max: "Max",
+};
+
+/** One field's change to the parameter `id`, which goes with the parameter. */
+function parameterCommit(id: string, field: Field, typed: string, edits: EditPlan): Commit {
+  const verb = typed.trim() === "" ? "clear" : "set";
+  const change: Commit = {
+    field: `${FIELD_NAMES[field]} of ${id}`,
+    typed,
+    plan: editsWrite(`${verb} ${field} of parameter ${id}`, edits),
+    follow: (_, after) => (parameterOf(after, id) === undefined ? null : change),
+  };
+  return change;
+}
+
 const NONE: Issue[] = [];
 
 /** A typed value as the parameter's `type` writes it: a number, or a time as text. */
@@ -57,29 +83,30 @@ function ParameterRow({
   parameter: Parameter;
   issues: Issue[];
   readOnly: boolean;
-  actions: FieldActions;
+  actions: ParameterActions;
 }) {
   const busy = useBusy();
+  const [type, pickType] = usePicked(String(parameter.type));
   const set = (field: "value" | "min" | "max", text: string) => {
     if (text.trim() === "") {
       // Cleared if the parameter holds it.
-      if (field !== "value") {
-        actions.edit(`clear ${field} of parameter ${id}`, (model) =>
-          parameterOf(model, id)?.[field] === undefined
-            ? null
-            : [{ edit: "remove_parameter_field", id, field }],
-        );
-      }
-      return;
+      return (
+        field !== "value" &&
+        actions.commit(
+          parameterCommit(id, field, text, (model) =>
+            parameterOf(model, id)?.[field] === undefined
+              ? null
+              : [{ edit: "remove_parameter_field", id, field }],
+          ),
+        )
+      );
     }
     // Read by the parameter's type.
-    actions.edit(`set ${field} of parameter ${id}`, (model) => [
-      {
-        edit: "set_parameter",
-        id,
-        [field]: typed(parameterOf(model, id)?.type, text),
-      },
-    ]);
+    return actions.commit(
+      parameterCommit(id, field, text, (model) => [
+        { edit: "set_parameter", id, [field]: typed(parameterOf(model, id)?.type, text) },
+      ]),
+    );
   };
   return (
     <fieldset className="parameter">
@@ -91,20 +118,22 @@ function ParameterRow({
         </label>
         <select
           id={parameterField(id, "type")}
-          value={String(parameter.type)}
-          {...lock(readOnly, busy)}
-          onChange={(event) =>
-            actions.edit(`set type of parameter ${id}`, [
-              { edit: "set_parameter", id, type: event.target.value },
-            ])
-          }
+          value={type}
+          disabled={readOnly}
+          onChange={(event) => {
+            const chosen = event.target.value;
+            pickType(chosen);
+            actions.commit(
+              parameterCommit(id, "type", chosen, [{ edit: "set_parameter", id, type: chosen }]),
+            );
+          }}
         >
           {!TYPES.includes(parameter.type as (typeof TYPES)[number]) ? (
             <option value={String(parameter.type)}>{String(parameter.type)}</option>
           ) : null}
-          {TYPES.map((type) => (
-            <option key={type} value={type}>
-              {type}
+          {TYPES.map((name) => (
+            <option key={name} value={name}>
+              {name}
             </option>
           ))}
         </select>
@@ -112,6 +141,7 @@ function ParameterRow({
           <ParameterField
             key={field}
             id={parameterField(id, field)}
+            name={`${FIELD_NAMES[field]} of ${id}`}
             label={
               field === "value" ? "Value" : field === "min" ? "Min (optional)" : "Max (optional)"
             }
@@ -135,23 +165,26 @@ function ParameterRow({
 
 function ParameterField({
   id,
+  name,
   label,
   value,
   readOnly,
   onCommit,
 }: {
   id: string;
+  /** Its name in a notice. */
+  name: string;
   label: string;
   value: string;
   readOnly: boolean;
-  onCommit: (text: string) => void;
+  onCommit: (text: string) => boolean;
 }) {
   return (
     <>
       <label htmlFor={id} className="field-label">
         {label}
       </label>
-      <CommitInput id={id} value={value} readOnly={readOnly} onCommit={onCommit} />
+      <CommitInput id={id} keeps={name} value={value} readOnly={readOnly} onCommit={onCommit} />
     </>
   );
 }
@@ -162,10 +195,9 @@ function AddParameter({
   onAdd,
 }: {
   readOnly: boolean;
-  actions: FieldActions;
+  actions: ParameterActions;
   onAdd: (id: string) => void;
 }) {
-  const busy = useBusy();
   const base = useId();
   const [id, setId] = useState("");
   const [type, setType] = useState<string>("integer");
@@ -181,7 +213,13 @@ function AddParameter({
     };
     if (min.trim() !== "") edit.min = typed(type, min);
     if (max.trim() !== "") edit.max = typed(type, max);
-    actions.edit(`add parameter ${id.trim()}`, [edit as { edit: "set_parameter"; id: string }]);
+    const change: Commit = {
+      field: `New parameter ${id.trim()}`,
+      typed: value,
+      plan: editsWrite(`add parameter ${id.trim()}`, [edit]),
+      follow: () => change,
+    };
+    actions.commit(change);
     onAdd(id.trim());
     setId("");
     setValue("");
@@ -208,7 +246,7 @@ function AddParameter({
           id={`${base}-id`}
           className="mono"
           value={id}
-          {...lock(readOnly, busy)}
+          disabled={readOnly}
           onChange={(event) => setId(event.target.value)}
         />
         <label htmlFor={`${base}-type`} className="field-label">
@@ -217,7 +255,7 @@ function AddParameter({
         <select
           id={`${base}-type`}
           value={type}
-          {...lock(readOnly, busy)}
+          disabled={readOnly}
           onChange={(event) => setType(event.target.value)}
         >
           {TYPES.map((name) => (
@@ -232,7 +270,7 @@ function AddParameter({
         <input
           id={`${base}-value`}
           value={value}
-          {...lock(readOnly, busy)}
+          disabled={readOnly}
           onChange={(event) => setValue(event.target.value)}
         />
         <label htmlFor={`${base}-min`} className="field-label">
@@ -241,7 +279,7 @@ function AddParameter({
         <input
           id={`${base}-min`}
           value={min}
-          {...lock(readOnly, busy)}
+          disabled={readOnly}
           onChange={(event) => setMin(event.target.value)}
         />
         <label htmlFor={`${base}-max`} className="field-label">
@@ -250,11 +288,11 @@ function AddParameter({
         <input
           id={`${base}-max`}
           value={max}
-          {...lock(readOnly, busy)}
+          disabled={readOnly}
           onChange={(event) => setMax(event.target.value)}
         />
       </div>
-      <button type="submit" className="secondary" {...lock(readOnly, busy)}>
+      <button type="submit" className="secondary" disabled={readOnly}>
         Add parameter
       </button>
     </form>
@@ -272,7 +310,7 @@ export function Parameters({
   /** The model's issues; each parameter shows those at `/parameters/<id>`. */
   issues: Issue[];
   readOnly: boolean;
-  actions: FieldActions;
+  actions: ParameterActions;
   asked?: AskedParameter | null;
 }) {
   const rows = useMemo(() => parameters(model), [model]);
