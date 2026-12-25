@@ -13,9 +13,16 @@ import { editsWrite } from "./plans";
 import type { RowKeys } from "./rows";
 import type { Write } from "./session";
 
+/** A field of the model's: `words` name it in a notice, and may be another's too (two rows of
+ * one name); `place` is its own. */
+export interface FieldName {
+  place: string;
+  words: string;
+}
+
 export interface Commit {
-  /** The field in the interface's words, and what was typed, for the notice. */
-  field: string;
+  /** The field, and what was typed, for the notice. */
+  field: FieldName;
   typed: string;
   /** Built when its turn comes, from the model and the rows as they are then. */
   plan(model: Model, keys: RowKeys): Write | null;
@@ -25,7 +32,7 @@ export interface Commit {
 
 /** A value that was not saved, and what the notice says of it. */
 export interface Unsaved {
-  field: string;
+  place: string;
   text: string;
 }
 
@@ -35,9 +42,9 @@ export const LOST_WHY =
   "Another has the same name, so its place is not known. Make the change again.";
 export const UNREAD_WHY = "The service's answer could not be read. Make the change again.";
 
-export function unsaved(field: string, typed: string, why: string): Unsaved {
+export function unsaved({ place, words }: FieldName, typed: string, why: string): Unsaved {
   const value = typed.trim() === "" ? "emptied" : `"${typed.trim()}"`;
-  return { field, text: `Not saved: ${field}, ${value}. ${why}` };
+  return { place, text: `Not saved: ${words}, ${value}. ${why}` };
 }
 
 /** Why the service refused a write, in its own words. */
@@ -54,13 +61,27 @@ export interface PlanRows {
 
 const PLAN_LISTS = ["variables", "constraints"] as const;
 
+/** The field drawn at `path` in `rows`: its place is told by the rows' keys, not by their
+ * places or names, which a write may change. */
+export function planField(
+  drawn: RowKeys,
+  path: string,
+  words: string,
+  rows: PlanRows = {},
+): FieldName {
+  const keys = PLAN_LISTS.map((list) => drawn[list][rows[list] ?? -1] ?? "");
+  const column = path.replace(/^\/(variables|constraints)\/\d+/, "/$1");
+  const inRow = keys[0] === "" ? column : column.replace(/\/linear\/.*$/, "/linear");
+  return { place: [...keys, inRow].join(" "), words };
+}
+
 /**
  * One field's change to a plan. `rows` are the field's as drawn with `drawn`; `change` is given
  * them as they are at its turn.
  */
 export function planCommit(
   drawn: RowKeys,
-  field: string,
+  field: FieldName,
   typed: string,
   label: string,
   rows: PlanRows,
