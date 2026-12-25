@@ -191,7 +191,7 @@ Ten risks could sink the project; each has a response built into the plan. The l
 Open items:
 
 - [ ] Settle the low and mid tier numbers after the Phase 3 engine work (B3); low- and mid-tier optimization is Phase 3a (F6).
-- [x] Confirm the Phase 3 annex order: Phase 3 follows spec 6's placeholder milestones and backlog (owner decision #315, `docs/decisions/2026-12-04-phase-3-milestones.md`).
+- [x] Confirm the Phase 3 annex order: Phase 3 follows the build guide's milestones since #942, in place of spec 6's placeholders and backlog (owner decision #315, `docs/decisions/2026-12-04-phase-3-milestones.md`).
 - [x] Research open-source engines for injection moulding, acoustics, lubrication and precipitation in alloys: done in the research session for specs 6 and 7 (#121); spec 6 "Annexes" and "Deferred domains" and spec 7 hold what it found.
 - [ ] Confirm which OpenRadioss successor to build on: press reports (itsfoss.com, 5 Oct 2026, read by the council) say Siemens removed the upstream repository in October 2026 and a fork, OpenCourant, carries the code under AGPL-3.0; not confirmed from a Siemens or Altair statement or from the repositories themselves. Check for any closed-source component (a `hm_reader` binary was reported) before bundling.
 - [x] Agree the success measures: the six of B2. Their numeric targets are set after Phase 3 (#206).

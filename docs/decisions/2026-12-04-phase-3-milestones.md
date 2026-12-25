@@ -47,3 +47,6 @@ Applied in #319: Build guide "Milestones" (placeholders, the annex order rule, t
 ## Dependencies added
 
 None. Each engine, library or dataset gets its own record, with its licence and how it was checked, when an annex adopts it.
+
+- 2026-12-25 (#942): the build guide's M37 and M45 to M47 replace P3-1 to P3-4, and they may start before M29 closes:
+  `2026-12-25-new-domains-start-now.md`.

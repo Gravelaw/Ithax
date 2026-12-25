@@ -117,7 +117,7 @@ scripts/                check.sh and the package build, package_linux.py
 
 ## Milestones
 
-Build in the order of the table's rows (rule 2 says when a second milestone runs beside the current one). Each milestone lists what must be true before moving on. From M21 the order is not the order of the numbers: M24 to M29 keep the numbers their issues and spec rows use, and a row added on 2026-12-17 takes a letter (`docs/decisions/2026-12-17-replan-milestone-order.md`).
+Build in the order of the table's rows (rule 2 says when others run beside the current one). Each milestone lists what must be true before moving on. From M21 the order is not the order of the numbers: M24 to M29 keep the numbers their issues and spec rows use, and a row added on 2026-12-17 takes a letter (`docs/decisions/2026-12-17-replan-milestone-order.md`).
 
 | # | Milestone | Spec | Done when |
 | --- | --- | --- | --- |
