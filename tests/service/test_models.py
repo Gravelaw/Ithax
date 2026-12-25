@@ -23,10 +23,10 @@ from ithax.engines.process.adapter import ProcessAdapter
 from ithax.model.edits import EDIT_KINDS
 from ithax.model.issues import MAX_ISSUE_TEXT, MORE_ERRORS, Issue
 from ithax.model.model import Model
-from ithax.service import projects_store
+from ithax.service import model_store, projects_store
 from ithax.service.app import create_app
 from ithax.service.config import ServiceConfig
-from ithax.service.projects_store import MODEL_FILE, PROJECT_FILE
+from ithax.service.projects_store import MODEL_FILE, PROJECT_FILE, write_json
 from ithax.strict_json import read_json
 from overlap import Overlap
 from service.service_support import AUTH, BASE_URL, assert_error
@@ -44,6 +44,29 @@ def shop() -> Json:
 def plan() -> Json:
     loaded: Json = json.loads((FIXTURES / "plan.json").read_text(encoding="utf-8"))
     return loaded
+
+
+def plain_shop() -> Json:
+    """A shop with nothing to warn of: a till that keeps up, and no rota, pool or failure."""
+    service = {"dist": "exponential", "mean": "1 min"}
+    arrivals = {"interarrival": {"dist": "exponential", "mean": "2 min"}}
+    return {
+        "format_version": "0.1",
+        "meta": {"name": "Plain shop"},
+        "domain": "process",
+        "parameters": {},
+        "components": [
+            {"id": "arrivals", "type": "source", "params": arrivals},
+            {"id": "till", "type": "server", "params": {"capacity": 1, "service": service}},
+            {"id": "exit", "type": "sink", "params": {}},
+        ],
+        "connections": [
+            {"from": "arrivals.out", "to": "till.in"},
+            {"from": "till.out", "to": "exit.in"},
+        ],
+        "experiments": [{"id": "base", "length": "8 h", "warmup": "0 s", "replications": 30}],
+        "run": {"target": "local", "fidelity": "standard"},
+    }
 
 
 def new_project(client: TestClient, domain: str = "process") -> str:
@@ -1000,6 +1023,98 @@ def test_validate_checks_data_references_against_the_project(client: TestClient)
     pid = seeded(client, model)
     body = client.post(f"/v1/projects/{pid}/validate").json()
     assert [issue["code"] for issue in body["issues"]] == ["E162"]
+
+
+# --- a saved model is loaded once for its check (#696) ---------------------------------
+
+
+@pytest.fixture
+def loads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """One entry for each time the store loads a model."""
+    seen: list[str] = []
+
+    def noted(name: str, load: Any) -> Any:
+        def noting(*args: Any, **options: Any) -> Any:
+            seen.append(name)
+            return load(*args, **options)
+
+        return noting
+
+    for name in ("load_text", "load_document"):
+        monkeypatch.setattr(model_store, name, noted(name, getattr(model_store, name)))
+    return seen
+
+
+def validated(client: TestClient, pid: str) -> list[str]:
+    body = client.post(f"/v1/projects/{pid}/validate").json()
+    return [issue["code"] for issue in body["issues"]]
+
+
+BROKEN_TILL = {"edit": "set_setting", "id": "till", "path": "/capacity", "value": "two"}
+
+
+@pytest.mark.parametrize(("change", "codes"), [(BROKEN_TILL, ["E123"]), (None, [])])
+def test_the_check_after_a_save_does_not_load_the_model_again(
+    client: TestClient, loads: list[str], change: dict[str, Any] | None, codes: list[str]
+) -> None:
+    pid = seeded(client, plain_shop())
+    if change is not None:
+        loads.clear()
+        edit(client, pid, change)
+    assert len(loads) == 1
+    assert validated(client, pid) == codes
+    assert len(loads) == 1
+    # It is kept for one check: the next one loads the file, and finds the same.
+    assert validated(client, pid) == codes
+    assert len(loads) == 2
+
+
+def test_the_check_still_asks_the_adapter_of_a_model_loaded_at_its_save(
+    flagging: tuple[FastAPI, FlaggingAdapter], loads: list[str]
+) -> None:
+    app, adapter = flagging
+    with TestClient(app, base_url=BASE_URL, headers=AUTH) as client:
+        pid = seeded(client, plain_shop())
+        assert validated(client, pid) == ["E300"]
+        assert (len(loads), len(adapter.calls)) == (1, 1)
+
+
+def test_a_model_file_changed_since_its_save_is_loaded(
+    client: TestClient, loads: list[str]
+) -> None:
+    pid = seeded(client, plain_shop())
+    changed = plain_shop()
+    component(changed, "till")["params"]["capacity"] = "two"
+    write_json(folder(client, pid) / MODEL_FILE, changed)
+    assert validated(client, pid) == ["E123"]
+    assert len(loads) == 2
+
+
+def test_another_project_s_check_does_not_get_the_model_saved_last(
+    client: TestClient, loads: list[str]
+) -> None:
+    broken = plain_shop()
+    component(broken, "till")["params"]["capacity"] = "two"
+    first, _last = seeded(client, broken), seeded(client, plain_shop())
+    assert validated(client, first) == ["E123"]
+
+
+def test_a_model_with_warnings_or_imported_files_is_loaded_for_its_check(
+    client: TestClient, loads: list[str]
+) -> None:
+    warned = plain_shop()
+    component(warned, "arrivals")["params"]["interarrival"]["mean"] = "1 min"
+    pid = seeded(client, warned)  # its arrivals outrun the till
+    assert validated(client, pid) == ["W201"]
+    assert len(loads) == 2
+    pid = seeded(client, plain_shop())
+    loads.clear()
+    files = {"file": ("a.csv", b"gap\n1\n2\n", "text/csv")}
+    assert client.post(f"/v1/projects/{pid}/data", files=files).status_code < 300
+    assert validated(client, pid) == []  # saved before the import, checked after it
+    edit(client, pid, {"edit": "set_label", "id": "till", "label": "X"})
+    assert validated(client, pid) == []
+    assert len(loads) == 3
 
 
 # --- numbers JSON cannot hold, on every way in (review of PR #35) ---------------------

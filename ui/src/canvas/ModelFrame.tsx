@@ -24,6 +24,7 @@ import type { Model, ModelWriteBody, Project, SchemaBody } from "../api/types";
 import { Notice } from "../components/Notice";
 import { Presence } from "../components/Presence";
 import { LOST_CONTACT, ServiceProblem } from "../components/ServiceProblem";
+import { Waiting } from "../components/Waiting";
 import { useSettings } from "../settings/SettingsContext";
 import { BusyContext, RevisionContext } from "./busy";
 
@@ -202,11 +203,7 @@ function SessionFrame({
     );
   }
   if (state.model === null || session === null) {
-    return (
-      <p className="screen-message" role="status">
-        Loading the model…
-      </p>
-    );
+    return <Waiting why="A large model takes a few seconds.">Loading the model…</Waiting>;
   }
   const model = state.model;
   const busy = state.busy;

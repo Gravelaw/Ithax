@@ -97,7 +97,7 @@ from ithax.model.units import (
 )
 from ithax.model.validation import InstalledEngine, engine_issues
 from ithax.model.validation._common import _words
-from ithax.strict_json import floats_exactly, is_number
+from ithax.strict_json import floats_exactly, is_finite_real, is_number
 
 #: Each node with a list of arguments, and whether a count of them fits (#348).
 _ARITY: dict[str, Callable[[int], bool]] = {
@@ -1515,8 +1515,11 @@ class _Builder:
                     f"Add {quoted(member)} to {label}.",
                 )
         known = frozenset(sets[set_name])
+        last = len(members) == len(over) - 1
         for key, item in value.items():
-            if key not in known:
+            if last and key in known and is_finite_real(item) and floats_exactly(item):
+                values[*members, key] = item  # As ``exact_number`` reads it, in bulk (#696).
+            elif key not in known:
                 self.issue(
                     "E177",
                     (*at, key),

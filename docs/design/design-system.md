@@ -340,10 +340,10 @@ A block draws one model component (spec 1 "Components and ports"). Each category
  [ (icon) Baristas         >       tag, dashed: resource
 ```
 
-- **Size.** About 176 × 64 px at 100% zoom; a `branch` with more than two routes grows by 20 px per extra route.
+- **Size.** About 176 × 64 px at 100% zoom; a `branch` with more than two routes grows by 20 px per extra route, and one whose routes have names longer than five characters by up to 24 px in width.
 - **Icon disc.** A 34 px circle at the left, filled with the category colour at 18% and holding the block's duotone icon in the category colour.
 - **Title.** The component's `label` when it has one, otherwise its `id` (Body, 700). When a label is shown, the id appears in Mono in the type line.
-- **Type line.** The type in words and one key setting: "Server · capacity = tills", "Source · every 2 min" (#91).
+- **Type line.** The type in words and one key setting: "Server · capacity = tills", "Source · every 2 min" (#91), "Branch · shortest queue".
 - **Resource blocks each look different** (owner review choice 3): `resource_pool` shows a people icon and a count badge ("3 baristas"); `schedule` shows a calendar icon and a small strip of on and off hours; `failure` shows a wrench icon and a striped edge.
 
 ### After a run
@@ -377,7 +377,7 @@ Badges and chips sit inside the block's bounding box or just above it so they ar
 - **Input ports** on the left edge, **output ports** on the right edge, vertically centred; a `source` has only `out`, a `sink` only `in`, a `branch` one output per route.
 - **Circle:** 12 px, `edge` fill with a 2 px `surface` ring. Unconnected ports are hollow.
 - **Hit target:** 24 × 24 px around each circle (success criterion 2.5.8).
-- **Labels:** a `branch` route port shows its route id in Small text. Other ports are labelled only in their accessible name.
+- **Labels:** a `branch` route port shows its route id in Small text, beside the block's own text and never over it; a name of more than ten characters ends in dots, and the port's title has it whole. Other ports are labelled only in their accessible name.
 - **While connecting:** ports that can accept the connection get a 2 px `accent` ring.
 - **Errors are shown on the block, not the port.**
 
@@ -434,3 +434,4 @@ With Reduced or Off every duration is 0, `shift` is 0 and both scales are 1. The
 - 2026-12-24: a block dragged from the palette shows where it will land, and joins the connection it is let go on (#715).
 - 2026-12-24: the Data screen is a drop area for one data file (#715, `docs/decisions/2026-12-24-a-file-input-takes-the-drop.md`).
 - 2026-12-24: rows whose order means something can be dragged by a handle, or moved with two buttons (#715, `docs/decisions/2026-12-24-rows-whose-order-matters.md`).
+- 2026-12-25: a branch's text keeps clear of its routes' names, and its type line gives the rule in words (#753).

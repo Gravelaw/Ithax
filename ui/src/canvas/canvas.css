@@ -47,6 +47,12 @@
   color: var(--color-text-muted);
 }
 
+/* The seconds of a wait (`Waiting.tsx`). */
+.waited {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .save-saved {
   color: var(--color-success);
 }
@@ -389,6 +395,19 @@
 .canvas-flow {
   position: relative;
   min-height: 0;
+  container: canvas / size;
+}
+
+/* Until the opening fit nothing is in its place, so nothing is shown (`fitOnce.ts`). */
+.canvas-flow[data-fitted="false"] .react-flow__viewport {
+  visibility: hidden;
+}
+
+/* A low canvas has no room for the overview beside the blocks. */
+@container canvas (height < 20rem) {
+  .react-flow__minimap {
+    display: none;
+  }
 }
 
 .react-flow {
@@ -683,6 +702,21 @@
   font-size: 0.75rem;
   color: var(--color-text-muted);
   pointer-events: none;
+}
+
+/* A branch keeps its text clear of its routes' names, and is wider for long ones, up to what
+   the gap to the next block takes; a longer name ends in dots, and its port's title has it all. */
+.block-routes {
+  --route-width: min(var(--route-chars) * 0.45rem, 4.75rem);
+  width: calc(11rem + clamp(0rem, var(--route-width) - 2.25rem, 1.5rem));
+  padding-right: calc(var(--route-width) + 0.875rem);
+}
+
+.block-routes .port-label {
+  max-width: var(--route-width);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .react-flow__handle.ref-handle {
@@ -1479,6 +1513,11 @@ li[data-held] {
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface);
   color: var(--color-text);
+}
+
+/* The exercise shows its choices with its change; the panel below keeps its heading (issue 697). */
+.step-exercise {
+  max-height: calc(100% - 4rem);
 }
 
 .plan-learning .step-card {

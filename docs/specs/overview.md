@@ -1,10 +1,10 @@
-# Build Specs 1 to 7
+# Build Specs 1 to 8
 
 Nov 6, 2026 · @Akshay
 
 ## What is here
 
-Seven build specs, one per tab, plus a build guide for coding sessions. Each spec carries its own version and status line under its title. Specs 0 to 4 were revised by the review of Phase 1 that the owner approved on 2026-11-16 (#101); spec 5 was detailed by its research session and council (#104, #241), with the defaults of its owner decisions applied on 2026-11-18; specs 6 and 7 were detailed by their research session and council (#121), with their ten owner decisions made on 2026-12-04 (#306 to #315). The repository copy is the source of truth (2026-11-09 B2); sessions never write to the Claude Docs. Specs 1 to 4 have a binding "Detailed specification" section each. Each ends with acceptance tests that an AI coding tool can be held to. Spec 0, the product brief, is a separate doc.
+Eight build specs, one per tab, plus a build guide for coding sessions. Each spec carries its own version and status line under its title. Specs 0 to 4 were revised by the review of Phase 1 that the owner approved on 2026-11-16 (#101); spec 5 was detailed by its research session and council (#104, #241), with the defaults of its owner decisions applied on 2026-11-18; specs 6 and 7 were detailed by their research session and council (#121), with their ten owner decisions made on 2026-12-04 (#306 to #315). The repository copy is the source of truth (2026-11-09 B2); sessions never write to the Claude Docs. Specs 1 to 4 have a binding "Detailed specification" section each. Each ends with acceptance tests that an AI coding tool can be held to. Spec 0, the product brief, is a separate doc.
 
 | Spec | Covers | Phase | Build after |
 | --- | --- | --- | --- |
@@ -15,6 +15,7 @@ Seven build specs, one per tab, plus a build guide for coding sessions. Each spe
 | 5 Systems and design optimization | Agent-based, system dynamics, physical systems, multibody, design studies, surrogates | 2 | Phase 1 complete |
 | 6 Physics platform | Geometry, meshing, materials, 3D viewer, coupling, annex structure | 3 | Phase 2 complete |
 | 7 Physics and forces catalogue | Every physical effect, its standard model and its engine | 3 | Read with spec 6 |
+| 8 Blending, generic modules and industry packs | Modules for blending, a recipe sheet, rule sets a user owns, packs for metals and paint. First draft | After the beta (M26b, M26c) | Its design note, #856 |
 
 Phase 1 closes as Phase 1a, with release v0.1.0 (owner decisions F1 and F7, 2026-11-13). Phase 3a, between Phases 3 and 4, is the performance phase (C4). New items from specs 5 to 7 go to Phase 3, 3a or 4 (F3). Spec 0 "Scope and build order" holds the full phase table.
 
@@ -57,6 +58,7 @@ You asked for all specs at once, so I made these calls. Each is easy to change n
 
 ## Changes in this version
 
+- 2026-12-25: spec 8, blending, generic modules and industry packs, is added as a first draft (expert council, `docs/research/council-2026-12-25/README.md`).
 - 2026-12-24 (#577): "What is here" no longer repeats each spec's version, which its own title line holds, and says that the owner decisions of specs 6 and 7 are made.
 - 2026-12-03, specs 6 and 7 version 0.3 (#121): the version line; the limits on detail and on spec 7's engine assignments; the physics engine row; the domains once not researched.
 - 2026-11-18, spec 5 version 0.3 (#241): the version line; the design-study engine line, OpenMDAO replaced by the libraries of #233's default; spec 5 no longer structure only.

@@ -167,6 +167,23 @@ class _Stored:
     data: bytes
 
 
+@dataclass(frozen=True)
+class _Loaded:
+    """A model as loaded, and whether that rests on its text alone (``ModelStore._keep``)."""
+
+    result: LoadResult
+    by_text: bool
+
+
+@dataclass(frozen=True)
+class _Kept:
+    """The last model saved, as loaded: its project, its ``model.json`` and the result."""
+
+    pid: str
+    data: bytes
+    result: LoadResult
+
+
 class ModelStore:
     """The models of the registered projects.
 
@@ -189,6 +206,8 @@ class ModelStore:
         self.data_index = data_index
         #: Each project's write lock, re-entrant, kept only while in use (#569).
         self.locks: LockTable[str] = LockTable(threading.RLock)
+        #: The last model saved, until it is checked (``_keep``).
+        self._kept: _Kept | None = None
 
     # --- reading ---------------------------------------------------------------------
 
@@ -294,7 +313,7 @@ class ModelStore:
 
     # --- validating ------------------------------------------------------------------
 
-    def _load(self, pid: str, text: bytes | None, document: object = None) -> LoadResult:
+    def _load(self, pid: str, text: bytes | None, document: object = None) -> _Loaded:
         """Loads a model against the project's column index. The folder is settled in the
         same hold of the lock, since the meaning pass hashes the data files: a data import
         renames its file before its index, and must never be seen between the two
@@ -303,8 +322,30 @@ class ModelStore:
         with self.settled(pid) as (folder, _record):
             data = self.data_index(folder / "data")
             if text is not None:
-                return load_text(text, seed_source=_no_seed, data=data, engines=engines)
-            return load_document(document, seed_source=_no_seed, data=data, engines=engines)
+                result = load_text(text, seed_source=_no_seed, data=data, engines=engines)
+            else:
+                result = load_document(document, seed_source=_no_seed, data=data, engines=engines)
+            return _Loaded(result, by_text=not data.files)
+
+    def _keep(self, pid: str, data: bytes, loaded: _Loaded) -> None:
+        """Keeps the model just saved as ``data`` for the check that follows a save, which
+        would load it again: a second for a plan of 100,000 decisions (#696). Only one model
+        is kept, and only until it is taken. Not kept: a model of a project with imported
+        files, which the loading reads, and one that loads with warnings, whose list the
+        adapter's issues are still added to under one limit (#702)."""
+        result = loaded.result
+        plain = result.model is None or not result.issues
+        self._kept = _Kept(pid, data, result) if loaded.by_text and plain else None
+
+    def _taken(self, pid: str, raw: bytes) -> LoadResult | None:
+        """The result kept for exactly the model file ``raw`` of ``pid``, which is then let go."""
+        kept = self._kept
+        if kept is None or kept.pid != pid:
+            return None
+        self._kept = None
+        with self.settled(pid) as (folder, _record):
+            same = kept.data == raw and not self.data_index(folder / "data").files
+        return kept.result if same else None
 
     def validate(self, pid: str) -> dict[str, Any]:
         """``{revision, issues}`` of the saved model: when it is JSON, the admission gate
@@ -312,13 +353,15 @@ class ModelStore:
         the adapter's ``validate`` when the first two find no error."""
         with self.settled(pid) as (folder, record):
             raw = self._raw(folder)
-            with contextlib.suppress(ValueError):
-                admitted = admit(self._parse(raw))
-                if isinstance(admitted, Issue):
-                    return {"revision": record.model_revision, "issues": [admitted.as_dict()]}
+            loaded = self._taken(pid, raw)
+            if loaded is None:
+                with contextlib.suppress(ValueError):
+                    admitted = admit(self._parse(raw))
+                    if isinstance(admitted, Issue):
+                        return {"revision": record.model_revision, "issues": [admitted.as_dict()]}
             with issue_limit() as listed:  # one list: loading's issues and the adapter's
                 # In the hold that read model.json, so the column index is of the same folder.
-                result = self._load(pid, raw)
+                result = loaded or self._load(pid, raw).result
                 adapter = [] if result.model is None else self._adapter_issues(result.model)
                 issues = listed((*result.issues, *adapter))
         return {"revision": record.model_revision, "issues": [issue.as_dict() for issue in issues]}
@@ -398,7 +441,7 @@ class ModelStore:
     def put(self, pid: str, body: bytes, base_revision: int | None, client: str) -> Written:
         """Save the model file ``body`` when it passes the schema pass and is admitted."""
         loaded = self._load(pid, body)
-        schema = [issue for issue in loaded.issues if issue.code in SCHEMA_CODES]
+        schema = [issue for issue in loaded.result.issues if issue.code in SCHEMA_CODES]
         if schema:
             raise ServiceError(
                 400,
@@ -418,7 +461,8 @@ class ModelStore:
         with self.settled(pid) as (folder, record):
             self._check_revision(folder, record, base_revision)
             revision = self._commit(pid, folder, record, admitted, client)
-        return Written(model, revision, loaded.issues)
+        self._keep(pid, admitted, loaded)
+        return Written(model, revision, loaded.result.issues)
 
     def _component_types(self, domain: object) -> dict[str, BlockType]:
         """The component types the installed adapters offer for ``domain``; where two
@@ -465,7 +509,9 @@ class ModelStore:
                 )
                 raise ServiceError(400, EDIT_REJECTED, issue.message, [issue])
             revision = self._commit(pid, folder, record, admitted, client)
-        return Written(outcome.model, revision, self._load(pid, None, outcome.model).issues)
+        loaded = self._load(pid, None, outcome.model)
+        self._keep(pid, admitted, loaded)
+        return Written(outcome.model, revision, loaded.result.issues)
 
 
 def base_revision(text: str | None) -> int | None:

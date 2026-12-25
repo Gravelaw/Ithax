@@ -9,7 +9,7 @@
  */
 
 import { TrashIcon } from "@phosphor-icons/react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
 import type { Component, ComponentType, Connection, Issue, Model } from "../api/types";
 import { counted } from "../components/counts";
@@ -19,8 +19,8 @@ import {
   components,
   connections,
   isShown,
-  issueComponent,
   issueSetting,
+  issuesByComponent,
   portsOf,
   positionOf,
   readNumber,
@@ -28,7 +28,7 @@ import {
   typeName,
 } from "./model";
 import { own } from "./own";
-import { Parameters } from "./Parameters";
+import { type AskedParameter, Parameters } from "./Parameters";
 import type { EditPlan } from "./plans";
 import { BlockReview, ReviewList } from "./ReviewParts";
 import type { Change } from "./review";
@@ -323,6 +323,7 @@ function BlocksTable({
   actions: PanelActions;
 }) {
   const all = components(model);
+  const mine = useMemo(() => issuesByComponent(issues, model), [issues, model]);
   if (all.length === 0) {
     return (
       <section className="panel-section" aria-labelledby="blocks-heading">
@@ -355,9 +356,7 @@ function BlocksTable({
             const goes = connections(model)
               .filter((item) => splitEnd(item.from)?.[0] === component.id)
               .map((item) => item.to);
-            const count = issues.filter(
-              (issue) => issueComponent(issue, model) === component.id,
-            ).length;
+            const count = mine.get(component.id)?.length ?? 0;
             return (
               <tr key={component.id}>
                 <td className="mono">{component.id}</td>
@@ -396,6 +395,7 @@ export function SidePanel({
   actions,
   marks = [],
   onShowChange,
+  parameter = null,
 }: {
   client: ApiClient;
   model: Model;
@@ -407,6 +407,8 @@ export function SidePanel({
   /** The review marks shown: listed with nothing selected, and on a marked block. */
   marks?: readonly Change[];
   onShowChange?: (item: Change) => void;
+  /** The parameter to turn to, once for each object (`Parameters`). */
+  parameter?: AskedParameter | null;
 }) {
   const busy = useBusy();
   const count = selection.blocks.length + selection.connections.length;
@@ -424,9 +426,10 @@ export function SidePanel({
         />
         <Parameters
           model={model}
-          issues={issues.filter((issue) => issue.path.startsWith("/parameters"))}
+          issues={issues}
           readOnly={readOnly}
           actions={actions}
+          asked={parameter}
         />
         <BlocksTable model={model} types={types} issues={issues} actions={actions} />
       </>
@@ -463,7 +466,7 @@ export function SidePanel({
           model={model}
           component={component}
           types={types}
-          issues={issues.filter((issue) => issueComponent(issue, model) === component.id)}
+          issues={issuesByComponent(issues, model).get(component.id) ?? []}
           readOnly={readOnly}
           actions={actions}
         />
