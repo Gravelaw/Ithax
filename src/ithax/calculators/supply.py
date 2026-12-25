@@ -158,6 +158,7 @@ LOT_SIZING = Calculator(
     ),
     example={"fixed_cost": 500, "holding_cost": 2, "demand": [90, 120, 80, 70]},
     compute=_lot_sizing,
+    rows="periods",
     limits=CALCULATOR_LIMITS,
 )
 
