@@ -290,9 +290,11 @@ def test_a_step_within_the_integer_tolerance_is_seen(unit: float) -> None:
     assert found.objective == pytest.approx(163)
 
 
-def test_a_time_limit_of_the_second_solve_leaves_infeasible(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("unit", [1e-5, 1e-10])
+def test_the_first_infeasible_stands_only_when_highs_read_every_number(
+    monkeypatch: pytest.MonkeyPatch, unit: float
 ) -> None:
+    """The second solve stops at its limit. At 1e-10 the first one read ``0 >= 1e-5``."""
     real = solver._attempt
 
     def attempt(*args: Any, small: float) -> Any:
@@ -301,9 +303,27 @@ def test_a_time_limit_of_the_second_solve_leaves_infeasible(
         return real(*args, small=small)
 
     monkeypatch.setattr(solver, "_attempt", attempt)
-    row = one_row(1e-5, ">=", 1e-5)
-    bounded = replace(row, variables=(Variable("x", "continuous", 0, 0.5),))
-    assert solve(bounded).status == "infeasible"
+    row = one_row(unit, ">=", 1e-5)
+    bounded = replace(row, variables=(Variable("x", "continuous", 0, 0.5 * 1e-5 / unit),))
+    if unit == 1e-5:
+        assert solve(bounded).status == "infeasible"
+    else:
+        with pytest.raises(SolverStopped, match="maxTimeLimit"):
+            solve(bounded)
+
+
+def test_tiny_costs_beside_a_balance_in_a_small_unit() -> None:
+    """Only the balance as written has a plan, and costs of 1e-9 hid the cheaper site in it."""
+    flows, two = transport(1e-6), sites(1e4, (900.0, 500.0), (1.0, 5.0))
+    costs = {**dict.fromkeys(flows.objective.linear, 0.0), **two.objective.linear}
+    whole = LinearProgram(
+        (*flows.variables, *two.variables),
+        LinearObjective("minimize", {name: cost * 1e-9 for name, cost in costs.items()}),
+        (*flows.constraints, *two.constraints),
+    )
+    found = solve(whole)
+    assert found.status == "optimal"
+    assert found.objective == pytest.approx(645e-9)
 
 
 def test_a_gain_within_the_tolerance_is_still_unbounded() -> None:
@@ -311,6 +331,45 @@ def test_a_gain_within_the_tolerance_is_still_unbounded() -> None:
     goal = LinearObjective("maximize", {"sold": 5e-8, "made": -2e-8})
     variables = tuple(Variable(name, "continuous", 0, None) for name in ("sold", "made"))
     assert solve(LinearProgram(variables, goal, (made,))).status == "unbounded"
+
+
+@pytest.mark.parametrize("cost", [1.0, 1e-5])
+@pytest.mark.parametrize("unit", [1.0, 6e-5, 2e-6, 1e-6, 9e-7])
+def test_a_covering_limit_in_a_small_unit_keeps_its_best_plan(unit: float, cost: float) -> None:
+    """Every number is above HiGHS's tolerance, and at 1e-6 it still called 362 optimal."""
+    covers, costs = (10, 5, 16, 20), (6, 22, 27, 28)
+    names = ("x0", "x1", "x2", "x3")
+    found = solve(
+        LinearProgram(
+            tuple(
+                Variable(name, "integer", 0, 1 if name in ("x1", "x3") else 10) for name in names
+            ),
+            LinearObjective(
+                "minimize", {name: each * cost for name, each in zip(names, costs, strict=True)}
+            ),
+            (
+                LinearConstraint(
+                    "cover",
+                    {name: each * unit for name, each in zip(names, covers, strict=True)},
+                    ">=",
+                    249 * unit,
+                ),
+            ),
+        )
+    )
+    assert found.status == "optimal"
+    assert found.objective == pytest.approx(324 * cost)
+
+
+def test_unbounded_is_believed_of_the_scaled_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    real = solver._attempt
+
+    def attempt(*args: Any, small: float) -> Any:
+        found = real(*args, small=small)
+        return replace(found, outcome=solver._nothing("unbounded")) if small else found
+
+    monkeypatch.setattr(solver, "_attempt", attempt)
+    assert solve(one_row(1e-8, ">=", 1e-6)).status == "unbounded"
 
 
 def test_of_two_plans_as_good_the_proven_one_is_reported(

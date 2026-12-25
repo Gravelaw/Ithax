@@ -26,14 +26,16 @@ came out as 47 at a limit of 10,000,000, on HiGHS and on SCIP. A constraint in t
   shown, not even with a warning.
 - A linear constraint whose coefficients are all below 1e-3 is judged multiplied by a power of
   two, and SCIP is given it so, with a linear objective in such numbers multiplied as well.
-- HiGHS is given the model as written, and once more multiplied when that finds no plan or when
-  its absolute tolerances could hide a better one. The better plan that holds is reported.
+- HiGHS is given such an objective multiplied, and the constraints as written, and once more
+  with the small ones multiplied, since its absolute tolerances can hide a better plan. The better
+  plan that holds is reported. A threshold for the second solve was tried and dropped: a covering
+  limit with numbers of 5e-6 to 2e-5 still gave 362 for a best plan of 324.
   Neither way is right alone (reviews of PR #866): multiplied, a balance of 1e-6 t per gram and
   totals of 1,000 t became "infeasible" by its own rounding; as written, 1e-8 beside whole
   numbers gave 300 for a best plan of 210.
 - A plan found only as written, from a coefficient of 1e-9 or less, is `feasible`, not `optimal`:
-  HiGHS took that number as 0.
-- Any other model whose first plan holds is solved as before, so its result does not change.
+  HiGHS took that number as 0. Nor is its `infeasible` believed when the second solve stopped.
+- A model with no constraint in small numbers whose first plan holds is solved as before.
 - A solve that finds no plan proves nothing when another found a broken one, since rounded data
   can meet a limit within 1e-6 and not within 1e-9. The run then ends with E524, not `infeasible`.
 
