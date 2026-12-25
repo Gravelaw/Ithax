@@ -45,14 +45,13 @@ function rawReads(source: string): string[] {
 describe("the parts of a model", () => {
   it.each([
     ["canvas", "session.ts"],
-    ["canvas/notations", "registry.ts"],
-    ["canvas/outline", "outline.ts"],
+    ["canvas", join("notations", "registry.ts")],
     ["data", "DataScreen.tsx"],
     ["experiment", "experiment.ts"],
     ["monitor", "RunMonitor.tsx"],
   ])("are read through model.ts in every file of %s", (folder, one) => {
     const at = join(__dirname, "..", folder);
-    const files = readdirSync(at).filter(
+    const files = readdirSync(at, { recursive: true, encoding: "utf8" }).filter(
       (name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) && name !== "model.ts",
     );
     expect(files).toContain(one);
