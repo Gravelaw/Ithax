@@ -1,6 +1,7 @@
 """Control charts (spec 5 "Benchmarks", domain quality; #949): against the worked examples of
 NIST's handbook, and the Western Electric rules read off a chart drawn by hand."""
 
+import itertools
 import math
 from typing import Any
 
@@ -252,7 +253,31 @@ def test_too_few_measurements_are_not_said_to_be_in_control(rules: str) -> None:
     assert five is not None and value(five, "verdict") == "no"
 
 
-def test_samples_too_small_for_limits_are_not_said_to_be_in_control() -> None:
-    answer = DEFECTIVES.calculate({"defective": [0, 1], "inspected": [1, 1]}).answer
-    assert answer is not None and limits(answer) == (None, 0.5, None)
-    assert value(answer, "verdict") == "not enough data"
+@pytest.mark.parametrize(
+    ("defective", "inspected", "verdict"),
+    [
+        ([0, 1], [1, 1], "not enough data"),
+        # Limits of exactly 0 and 1, which no share passes.
+        ([2, 7] * 15, [9] * 30, "not enough data"),
+        ([6, 6, 0, 0, 0], [6] * 5, "not enough data"),
+        # No sample of these sizes can pass its limits, though one lies between 0 and 1.
+        ([0, 1], [9, 9], "not enough data"),
+        ([0, 1], [9, 10], "yes"),
+        ([9, 0], [9, 10], "no"),
+    ],
+)
+def test_samples_too_small_to_signal_are_not_said_to_be_in_control(
+    defective: list[int], inspected: list[int], verdict: str
+) -> None:
+    given = {"defective": defective, "inspected": inspected}
+    answer = DEFECTIVES.calculate(given).answer
+    assert answer is not None and value(answer, "verdict") == verdict
+    assert ("inspect more" in answer.not_shown[0]) == (verdict == "not enough data")
+
+
+def test_what_is_said_to_be_too_small_never_signals() -> None:
+    """Every pair of samples of at most 9 pieces, and every count in them."""
+    for one, two in itertools.product(range(1, 10), repeat=2):
+        for a, b in itertools.product(range(one + 1), range(two + 1)):
+            answer = DEFECTIVES.calculate({"defective": [a, b], "inspected": [one, two]}).answer
+            assert answer is None or value(answer, "signals") == "none"

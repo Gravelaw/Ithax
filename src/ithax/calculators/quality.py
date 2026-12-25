@@ -233,6 +233,15 @@ def _defects(values: Mapping[str, Any], problems: Problems) -> Answer | None:
     return _answer(points, values["rules"], ("Unit", "Defects"), told)
 
 
+def _too_small(points: Sequence[_Point], inspected: Sequence[int]) -> bool:
+    """Whether no share can lie outside its limits: none of these limits lies between 0 and 1, or
+    none would whatever the counts, since a sample all defective among others with none is within
+    its limit unless the others hold more than 9 pieces."""
+    if sum(inspected) - min(inspected) <= 9:
+        return True
+    return all(9 * one.variance >= max(one.centre, 1 - one.centre) ** 2 for one in points)
+
+
 def _rough(what: str, of: str) -> str:
     return (
         f"Fewer than {_FEW_EXPECTED} {what} are expected in {of}, so the limits are rough: "
@@ -274,9 +283,9 @@ def _defectives(values: Mapping[str, Any], problems: Problems) -> Answer | None:
     given = (Column("defective", "Defective"), Column("inspected", "Inspected"))
     cells = list(zip(defective, inspected, strict=True))
     unable = "The samples are so small that no share can lie outside the limits: inspect more."
-    none = all(one.lower is None and one.upper is None for one in points)
+    small = unable if _too_small(points, inspected) else None
     titles = ("Sample", "Share defective")
-    return _answer(points, values["rules"], titles, told, (given, cells), unable if none else None)
+    return _answer(points, values["rules"], titles, told, (given, cells), small)
 
 
 _RULE_FIELD = Field(
