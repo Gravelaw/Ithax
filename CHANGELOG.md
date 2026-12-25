@@ -14,6 +14,20 @@ Python package (owner decision F7, 2026-11-13).
 
 ## [Unreleased]
 
+### Added
+
+- **Calculators**, on a screen of their own that needs no project: the NIOSH lifting equation,
+  SPAR-H human error probability, reliability block diagrams, the mean life of redundant units,
+  life-data fits with units that did not fail, fault trees, and six for inventory (order
+  quantity, newsvendor, reorder point, safety stock, lot sizing, and safety stock across a supply
+  chain). Each opens on a worked example and names its source. Scripts reach them at
+  `/v1/calculators`, assistants through `list_calculators` and `calculate` (#779, #780, #630,
+  #783).
+- A server can learn: with a `learning_rate`, each doubling of the items it has started
+  multiplies its service time by that rate (format 0.19) (#781).
+- People in a pool can be absent for whole shifts, with a probability: `absenteeism` (format 0.20)
+  (#782).
+
 ### Changed
 
 - **Results change for a server with a shift and a failure.** When units fail, the crew on shift
