@@ -5,7 +5,7 @@
  */
 import type { Component, Model } from "../../../api/types";
 import type { Box } from "../../graph/box";
-import { type Item, type Line, placesOf } from "../../graph/layout";
+import { besideHeld, type Item, type Line, layered } from "../../graph/layout";
 import { components, type Point, pointAt } from "../../model";
 import { own } from "../../own";
 import { usesIn } from "../../sdExpression";
@@ -143,52 +143,30 @@ export function drawingOf(model: Model): StockFlow {
 const BESIDE = 40;
 const LEVEL = 8;
 
-/** A flow's box with the clouds that hold no place of their own beside it, its start on the left. */
-function flowRoom(component: Component, pipe: Pipe): { item: Item; beside: Map<string, Point> } {
-  const { width, height } = SIZES.flow;
-  const beside = new Map<string, Point>([[component.id, { x: 0, y: 0 }]]);
-  const room = SIZES.cloud.width + BESIDE;
-  const isLoose = (end: EndName) =>
-    pipe[end].kind === "cloud" && heldPlace(component, end) === undefined;
-  const left = isLoose("from") ? room : 0;
-  const right = isLoose("to") ? room : 0;
-  if (left > 0) beside.set(cloudId(component.id, "from"), { x: -left, y: LEVEL });
-  if (right > 0) beside.set(cloudId(component.id, "to"), { x: width + BESIDE, y: LEVEL });
-  const held = heldPlace(component);
-  const at = held === undefined ? {} : { at: { x: held.x - left, y: held.y } };
-  return { item: { id: component.id, width: left + width + right, height, ...at }, beside };
+const CLOUD_ROOM = SIZES.cloud.width + BESIDE;
+
+/** A flow with what its layout needs: the place it holds, and the clouds that hold none. */
+interface Valve {
+  component: Component;
+  pipe: Pipe;
+  at: Point | undefined;
+  loose: readonly EndName[];
 }
 
-/**
- * Where every item and cloud goes: its own place, or one laid out along the pipes. A cloud
- * without a place of its own stands beside its flow and goes where the flow goes.
- */
-export function stockFlowPlaces(drawing: StockFlow): Map<string, Point> {
-  const items: Item[] = [];
+/** The room a cloud's end takes on its side of the valve, the start's on the left. */
+const roomFor = (isTaken: boolean): number => (isTaken ? CLOUD_ROOM : 0);
+
+/** The lines a layout follows: along the pipes, and along the links of what has no pipe. */
+function linesOf(drawing: StockFlow): Line[] {
   const lines: Line[] = [];
   const piped = new Set<string>();
-  const flows = new Map(drawing.pipes.map((pipe) => [pipe.flow, pipe]));
-  const rooms = new Map<string, Map<string, Point>>();
-  for (const { component, shape } of drawing.items) {
-    const { id } = component;
-    const pipe = flows.get(id);
-    if (pipe === undefined) {
-      const at = heldPlace(component);
-      items.push({ id, ...SIZES[shape], ...(at === undefined ? {} : { at }) });
-      continue;
-    }
-    const { item, beside } = flowRoom(component, pipe);
-    items.push(item);
-    rooms.set(id, beside);
-    piped.add(id);
+  for (const pipe of drawing.pipes) {
+    piped.add(pipe.flow);
     for (const end of END_NAMES) {
-      const at = pipe[end];
-      if (at.kind === "stock") {
-        piped.add(at.id);
-        lines.push(end === "from" ? [at.id, id] : [id, at.id]);
-      }
-      const held = at.kind === "cloud" ? heldPlace(component, end) : undefined;
-      if (held !== undefined) items.push({ id: cloudId(id, end), ...SIZES.cloud, at: held });
+      const to = pipe[end];
+      if (to.kind !== "stock") continue;
+      piped.add(to.id);
+      lines.push(end === "from" ? [to.id, pipe.flow] : [pipe.flow, to.id]);
     }
   }
   // An item without a pipe goes before what names it; one that nothing names, after what it names.
@@ -196,13 +174,155 @@ export function stockFlowPlaces(drawing: StockFlow): Map<string, Point> {
   for (const { from, to } of drawing.links) {
     if (!piped.has(from) || (!piped.has(to) && !named.has(to))) lines.push([from, to]);
   }
-  const places = placesOf(items, lines);
-  for (const [flow, beside] of rooms) {
-    const room = places.get(flow);
-    if (room === undefined) continue;
-    const left = Math.min(...[...beside.values()].map(({ x }) => x));
-    for (const [id, { x, y }] of beside) places.set(id, { x: room.x - left + x, y: room.y + y });
+  return lines;
+}
+
+/** Where every item goes as if the model held no places, with room beside each valve for the
+ * clouds of its flow: the same whatever the user has moved. */
+function laidOut(drawing: StockFlow, valves: ReadonlyMap<string, Valve>): Map<string, Point> {
+  const isCloud = (id: string, end: EndName) => valves.get(id)?.pipe[end].kind === "cloud";
+  const items = drawing.items.map(({ component: { id }, shape }) => {
+    const { width, height } = SIZES[shape];
+    return { id, width: roomFor(isCloud(id, "from")) + width + roomFor(isCloud(id, "to")), height };
+  });
+  const laid = layered(items, linesOf(drawing));
+  for (const [id, { x, y }] of laid) laid.set(id, { x: x + roomFor(isCloud(id, "from")), y });
+  return laid;
+}
+
+/** The places beside a valve for the cloud at `end`, best first: across from the flow's other end,
+ * so that the pipe does not run over it. */
+function spotsBeside(at: Point, end: EndName, other: Point | undefined): Point[] {
+  const { width, height } = SIZES.flow;
+  const { cloud } = SIZES;
+  const left = { x: at.x - CLOUD_ROOM, y: at.y + LEVEL };
+  const right = { x: at.x + width + BESIDE, y: at.y + LEVEL };
+  const middle = at.x + (width - cloud.width) / 2;
+  const across = (other?.x ?? 0) - at.x - width / 2;
+  const isLeft = other === undefined || across === 0 ? end === "from" : across > 0;
+  return [
+    ...(isLeft ? [left, right] : [right, left]),
+    { x: middle, y: at.y - BESIDE - cloud.height },
+    { x: middle, y: at.y + height + BESIDE },
+  ];
+}
+
+const isClear = ({ x, y }: Point, taken: readonly Box[]): boolean =>
+  !taken.some(
+    (box) =>
+      x < box.x + box.width &&
+      box.x < x + SIZES.cloud.width &&
+      y < box.y + box.height &&
+      box.y < y + SIZES.cloud.height,
+  );
+
+/** The valves of a drawing, by the id of their flow. */
+function valvesOf(drawing: StockFlow): Map<string, Valve> {
+  const pipes = new Map(drawing.pipes.map((pipe) => [pipe.flow, pipe]));
+  const valves = new Map<string, Valve>();
+  for (const { component } of drawing.items) {
+    const pipe = pipes.get(component.id);
+    if (pipe === undefined) continue;
+    const loose = END_NAMES.filter(
+      (end) => pipe[end].kind === "cloud" && heldPlace(component, end) === undefined,
+    );
+    valves.set(component.id, { component, pipe, at: heldPlace(component), loose });
   }
+  return valves;
+}
+
+/** The middle, from left to right, of a flow's other end; none for a cloud without a place. */
+function otherEnd(
+  { component, pipe }: Valve,
+  end: EndName,
+  places: ReadonlyMap<string, Point>,
+): Point | undefined {
+  const name = end === "from" ? "to" : "from";
+  const other = pipe[name];
+  if (other.kind !== "stock" && other.kind !== "cloud") return undefined;
+  const at = other.kind === "stock" ? places.get(other.id) : heldPlace(component, name);
+  return at && { x: at.x + SIZES[other.kind].width / 2, y: at.y };
+}
+
+/** Puts the clouds without a place beside the flows without one, clear of all that is `taken`. */
+function placeLoose(
+  valves: ReadonlyMap<string, Valve>,
+  places: Map<string, Point>,
+  taken: Box[],
+): void {
+  for (const [id, valve] of valves) {
+    if (valve.at !== undefined) continue;
+    const at = places.get(id) as Point;
+    for (const end of valve.loose) {
+      const [first, second] = spotsBeside(at, end, otherEnd(valve, end, places)) as [Point, Point];
+      // The flow's own room is on the side of the cloud's end, and always clear.
+      const isOwn = first.x < at.x === (end === "from");
+      const isFirst = isOwn || isClear(first, taken);
+      places.set(cloudId(id, end), isFirst ? first : second);
+      if (isFirst && !isOwn) taken.push({ ...first, ...SIZES.cloud });
+    }
+  }
+}
+
+/**
+ * Where every item and cloud goes: its own place, or one laid out along the pipes. A cloud
+ * without a place of its own stands beside its flow and goes where the flow goes. What the user
+ * moves is the only item that moves, unless it comes to stand on another.
+ */
+export function stockFlowPlaces(drawing: StockFlow): Map<string, Point> {
+  const valves = valvesOf(drawing);
+  const laid = laidOut(drawing, valves);
+  const held: (Item & { at: Point })[] = [];
+  const free: Item[] = [];
+  const known = new Map(laid);
+  for (const { component, shape } of drawing.items) {
+    const { id } = component;
+    const at = heldPlace(component);
+    const valve = valves.get(id);
+    for (const end of valve === undefined ? [] : END_NAMES) {
+      const cloud = valve?.pipe[end].kind === "cloud" ? heldPlace(component, end) : undefined;
+      if (cloud) held.push({ id: cloudId(id, end), ...SIZES.cloud, at: cloud });
+    }
+    if (at !== undefined) {
+      held.push({ id, ...SIZES[shape], at });
+      known.set(id, at);
+      continue;
+    }
+    const { width, height } = SIZES[shape];
+    const [before, behind] = END_NAMES.map((end) => roomFor(valve?.loose.includes(end) ?? false));
+    const { x, y } = laid.get(id) as Point;
+    laid.set(id, { x: x - (before ?? 0), y });
+    free.push({ id, width: (before ?? 0) + width + (behind ?? 0), height });
+  }
+  // The clouds of a flow with a place go with it, and what is laid out makes room for them.
+  const boxOf = ({ id, width, height, at }: Item): Box => ({
+    ...((at ?? laid.get(id)) as Point),
+    width,
+    height,
+  });
+  const fixed = held.map(boxOf);
+  // Where the others go before those clouds are there, so that none is kept off a spot that
+  // what was laid out leaves in any case.
+  const around = besideHeld([...held, ...free], laid);
+  const others = free.map((item) => ({ ...boxOf(item), ...around.get(item.id) }));
+  for (const [id, valve] of valves) {
+    if (valve.at === undefined) continue;
+    for (const end of valve.loose) {
+      const spots = spotsBeside(valve.at, end, otherEnd(valve, end, known));
+      const clear = spots.filter((spot) => isClear(spot, fixed));
+      const at = clear.find((spot) => isClear(spot, others)) ?? clear[0] ?? (spots[0] as Point);
+      held.push({ id: cloudId(id, end), ...SIZES.cloud, at });
+      fixed.push({ ...at, ...SIZES.cloud });
+    }
+  }
+  const places = besideHeld([...held, ...free], laid);
+  const taken = [...fixed, ...free.map((item) => ({ ...boxOf(item), ...places.get(item.id) }))];
+  for (const [id, valve] of valves) {
+    if (valve.at !== undefined) continue;
+    const { x, y } = places.get(id) as Point;
+    places.set(id, { x: x + roomFor(valve.loose.includes("from")), y });
+  }
+  placeLoose(valves, places, taken);
   return places;
 }
 
