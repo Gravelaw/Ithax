@@ -27,7 +27,14 @@ import {
   useSchema,
   WAIT_MODEL,
 } from "../canvas/ModelFrame";
-import { experiments, parameterOf, shown, splitQuantity, TIME_UNITS } from "../canvas/model";
+import {
+  experiments,
+  parameterOf,
+  shown,
+  splitQuantity,
+  TIME_UNITS,
+  timeUnit,
+} from "../canvas/model";
 import { isDeterministic, notationOf } from "../canvas/notations/registry";
 import { hasOwn, own } from "../canvas/own";
 import { CommitInput, FieldIssues } from "../canvas/SettingFields";
@@ -374,11 +381,10 @@ function ExperimentForm({
   );
 }
 
-/** The unit of a model's `time_unit`, where it has one: what its rates are read in (spec 5). */
 function TimeUnit({ model, issues, readOnly, writes }: Parts) {
   const busy = useBusy();
-  if (!hasOwn(model, "time_unit")) return null;
-  const unit = shown(own(model, "time_unit"));
+  const unit = timeUnit(model);
+  if (unit === null) return null;
   const known = TIME_UNITS.includes(unit as (typeof TIME_UNITS)[number]);
   return (
     <div className="panel-field">

@@ -45,6 +45,7 @@ import {
   singular,
   splitQuantity,
   TIME_UNITS,
+  timeUnit,
   unitLabel,
   valueAt,
   words,
@@ -1271,12 +1272,15 @@ function ExpressionField({
   const items = components(ctx.model)
     .map((item) => item.id)
     .filter((name) => name !== ctx.component.id);
+  const unit = setting.name === "rate" ? timeUnit(ctx.model) : null;
+  const hint = unit === null ? {} : { hint: `per ${unit}`, hintId: `${id}-unit` };
   return (
-    <Field label={labelOf(setting, required)} htmlFor={id} issues={issues}>
+    <Field label={labelOf(setting, required)} htmlFor={id} issues={issues} {...hint}>
       <span className="expression" data-draft ref={field}>
         <CommitInput
           id={id}
           draft={draft}
+          {...(unit === null ? {} : { describedBy: `${id}-unit` })}
           value={shown(valueAt(ctx.component.params, segments))}
           mono
           readOnly={ctx.readOnly}

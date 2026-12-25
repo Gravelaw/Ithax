@@ -17,7 +17,7 @@ import type {
 } from "../api/types";
 import { plural } from "../components/counts";
 import type { Box } from "./graph/box";
-import { own } from "./own";
+import { hasOwn, own } from "./own";
 
 /** The palette's groups and the block shapes (`docs/design/design-system.md` "Block styles"). */
 export type Category = "flow" | "work" | "resource" | "other";
@@ -515,12 +515,18 @@ export function shown(value: unknown): string {
   return JSON.stringify(value);
 }
 
-/** A block type in words, as the interface shows it: `resource_pool` → "Resource pool" (#91). */
+/** The unit of a model's `time_unit`, which its rates are read in (spec 5); `null` where it has
+ * none. */
+export function timeUnit(model: Model): string | null {
+  return hasOwn(model, "time_unit") ? shown(own(model, "time_unit")) : null;
+}
+
 /** With a capital, to begin a heading: "Block" of "block". */
 export function titled(noun: string): string {
   return `${noun.charAt(0).toUpperCase()}${noun.slice(1)}`;
 }
 
+/** A block type in words, as the interface shows it: `resource_pool` → "Resource pool" (#91). */
 export function typeName(type: string): string {
   return words(type);
 }

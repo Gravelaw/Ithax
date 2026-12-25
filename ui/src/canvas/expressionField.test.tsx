@@ -70,6 +70,11 @@ describe("an expression setting", () => {
     ]);
   });
 
+  it("says what unit of time a rate is per", () => {
+    show(RATE);
+    expect(RATE_BOX()).toHaveAccessibleDescription("per h");
+  });
+
   it("offers the other items, the parameters and time, not the item itself", () => {
     show(RATE);
     const offered = [...(NAMES() as HTMLSelectElement).options].map((option) => option.value);
