@@ -1044,6 +1044,8 @@ EXEMPT: dict[str, str] = {
     **dict.fromkeys(
         (
             "ithax.engines.agent.adapter:MesaAdapter.run",
+            "ithax.engines.nonlinear.adapter:ScipAdapter._solved",
+            "ithax.engines.nonlinear.adapter:ScipAdapter.run",
             "ithax.engines.system_dynamics.adapter:PysdAdapter.run",
         ),
         _WORKER,
