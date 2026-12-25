@@ -32,10 +32,13 @@ interface Written {
   components: Part[];
   [key: string]: unknown;
 }
-const epidemic = (): Written =>
-  JSON.parse(
+/** The template's model without its places, so that each test gives those it needs. */
+const epidemic = (): Written => {
+  const model: Written = JSON.parse(
     readFileSync(join(REPOSITORY_ROOT, "templates", "epidemic_agents", "model.json"), "utf8"),
   );
+  return { ...model, components: model.components.map(({ ui: _, ...part }) => part) };
+};
 
 /** Makes a project of `model` and opens its Canvas. */
 async function open(page: Page, service: Service, model: Written): Promise<string> {

@@ -22,7 +22,8 @@
           "dist": "exponential",
           "mean": "2 min"
         }
-      }
+      },
+      "ui": {"x": 40, "y": 40}
     },
     {
       "id": "till",
@@ -35,12 +36,14 @@
           "dist": "exponential",
           "mean": "1.5 min"
         }
-      }
+      },
+      "ui": {"x": 280, "y": 40}
     },
     {
       "id": "exit",
       "type": "sink",
-      "params": {}
+      "params": {},
+      "ui": {"x": 520, "y": 40}
     }
   ],
   "connections": [

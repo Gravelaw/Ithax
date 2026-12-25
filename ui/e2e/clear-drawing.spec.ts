@@ -1,23 +1,53 @@
 /**
  * Every template drawn as a graph opens as a clear picture (issue 817): in the view the canvas
- * opens with, no line crosses an item and no line's words cover one. "Tidy" is one undo step.
+ * opens with, no line crosses an item and no line's words cover one. So does the same model with
+ * its places left out, which the layout draws. "Tidy" is one undo step.
  */
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import type { Template } from "../src/api/types";
 import { expect, test } from "./fixtures";
-import type { Service } from "./service";
+import { REPOSITORY_ROOT, type Service } from "./service";
 
-const GRAPHS = ["process", "system_dynamics", "agent"];
+interface Written {
+  domain: string;
+  components: { id: string; ui?: Record<string, unknown>; [key: string]: unknown }[];
+  connections?: unknown[];
+  [key: string]: unknown;
+}
 
-async function open(page: Page, service: Service, body: object, name: string): Promise<string> {
+/** The templates drawn as a graph, by name. A plan is a table and has no places. */
+const TEMPLATES = join(REPOSITORY_ROOT, "templates");
+const GRAPHS = readdirSync(TEMPLATES)
+  .map((name): [string, Written] => [
+    name,
+    JSON.parse(readFileSync(join(TEMPLATES, name, "model.json"), "utf8")),
+  ])
+  .filter(([, { domain }]) => domain !== "optimization");
+
+const withoutPlaces = (model: Written): Written => ({
+  ...model,
+  components: model.components.map(({ ui: _, ...part }) => part),
+});
+
+/** Makes a project of `model` and opens its Canvas, every line drawn. */
+async function open(page: Page, service: Service, name: string, model: Written): Promise<string> {
   await service.api("PUT", "/v1/settings", { interface: { first_start_seen: true } });
-  const made = await service.api("POST", "/v1/projects", { name, ...body });
-  expect(made.status).toBe(200);
+  const made = await service.api("POST", "/v1/projects", { name, domain: model.domain });
+  const { id } = made.body as { id: string };
+  const put = await service.api("PUT", `/v1/projects/${id}/model`, model);
+  expect(put.status, JSON.stringify(put.body)).toBe(200);
   await page.goto(service.url);
-  await page.getByRole("region", { name: "Recent projects" }).getByText(name).click();
+  await page.getByRole("heading", { name: "Projects" }).waitFor();
+  await page.evaluate((pid) => {
+    window.location.hash = `#/canvas/${encodeURIComponent(pid)}`;
+  }, id);
   await expect(page.locator(".save-state")).toHaveText("Saved");
-  await expect(page.locator(".react-flow__edge").first()).toBeAttached();
-  return (made.body as { id: string }).id;
+  await expect(page.locator("[data-fitted=true]")).toBeVisible();
+  await expect
+    .poll(() => page.locator(".react-flow__edge path").count())
+    .toBeGreaterThanOrEqual(Math.max(1, model.connections?.length ?? 0));
+  return id;
 }
 
 /** What is in the way on the screen: an item under a line that neither starts nor ends at it, or
@@ -61,18 +91,58 @@ function inTheWay(page: Page): Promise<string[]> {
   });
 }
 
-test("no line or word is in the way of an item when a template opens", async ({
+for (const [kept, change] of [
+  ["with its places", (model: Written) => model],
+  ["without places", withoutPlaces],
+] as const) {
+  test(`no line or word is in the way of an item when a template opens ${kept}`, async ({
+    page,
+    service,
+  }) => {
+    expect(GRAPHS.length).toBeGreaterThanOrEqual(9);
+    const found: Record<string, string[]> = {};
+    for (const [name, model] of GRAPHS) {
+      await open(page, service, name, change(model));
+      found[name] = await inTheWay(page);
+      const folder = process.env.SHOTS;
+      if (folder) await page.screenshot({ path: join(folder, `${name} ${kept}.png`) });
+    }
+    expect(found).toEqual(Object.fromEntries(GRAPHS.map(([name]) => [name, []])));
+  });
+}
+
+test("the check sees a block on a line and words on a block, and Tidy clears them in one step", async ({
   page,
   service,
 }) => {
-  const { body } = await service.api("GET", "/v1/templates");
-  const graphs = (body as Template[]).filter(({ domain }) => GRAPHS.includes(domain ?? "process"));
-  expect(graphs.length).toBeGreaterThanOrEqual(9);
-  const found: Record<string, string[]> = {};
-  for (const { id } of graphs) {
-    await open(page, service, { template: id }, id);
-    found[id] = await inTheWay(page);
-    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${id}.png` });
-  }
-  expect(found).toEqual(Object.fromEntries(graphs.map(({ id }) => [id, []])));
+  const clinic = GRAPHS.find(([name]) => name === "clinic_patient_flow")?.[1] as Written;
+  const at = new Map<string, Record<string, unknown>>([
+    ["reception", { x: 280, y: 280 }],
+    ["nurses", { x: 40, y: 280 }],
+  ]);
+  const model = {
+    ...clinic,
+    components: clinic.components.map((part) => ({ ...part, ui: at.get(part.id) ?? part.ui })),
+  };
+  const id = await open(page, service, "Crossed", model);
+  const places = async () => {
+    const { body } = await service.api("GET", `/v1/projects/${id}/model`);
+    return (body as { model: Written }).model.components.map(({ ui }) => ui);
+  };
+  const before = await places();
+  const found = await inTheWay(page);
+  expect(found.some((line) => line.includes(" crosses "))).toBe(true);
+  expect(found.some((line) => line.includes(" covers "))).toBe(true);
+
+  await page.getByRole("button", { name: "Tidy the drawing", exact: true }).click();
+  await expect(page.getByText("Tidied the drawing. Undo (Ctrl+Z).")).toBeVisible();
+  await expect.poll(() => inTheWay(page)).toEqual([]);
+  expect(await places()).not.toEqual(before);
+
+  await page.getByRole("button", { name: "Undo: tidy the drawing" }).click();
+  await expect.poll(places).toEqual(before);
+  await page.getByRole("button", { name: "Redo: tidy the drawing" }).click();
+  await expect.poll(places).not.toEqual(before);
+  await page.getByRole("button", { name: "Tidy the drawing", exact: true }).click();
+  await expect(page.getByText("The drawing is already tidy.")).toBeVisible();
 });
