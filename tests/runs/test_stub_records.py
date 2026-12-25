@@ -9,7 +9,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from ithax.files import atomic_write_with
+from ithax.files import atomic_write_with, open_read
 
 RECORD = json.dumps({"pid": 4711, "workers": 2}).encode("utf-8")
 
@@ -31,7 +31,8 @@ def first_read_after_it_appears(path: Path, write: Callable[[Path], None]) -> by
     while not path.exists():  # bound: the 10 s deadline below
         assert time.monotonic() < deadline, "the record never appeared"
         time.sleep(0.005)  # sleep: polling for the file, with a deadline
-    data = path.read_bytes()
+    with open_read(path) as stream:  # Windows refuses a file just being moved into place
+        data = stream.read()
     writer.join(10)
     return data
 

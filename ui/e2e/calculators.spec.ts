@@ -178,6 +178,28 @@ test("a Parquet file fills a control chart's lists by the pointer", async ({ pag
   await expect(page.getByRole("row", { name: /^Points that signal/ })).toContainText("5");
 });
 
+test("a control chart is drawn from a file, with a mark on the point that signals", async ({
+  page,
+  service,
+}) => {
+  await open(page, service);
+  await choose(page, "Control chart of single measurements");
+  const values = Array.from({ length: 30 }, (_, at) => (at === 20 ? 19 : 10 + (at % 3)));
+  await page.getByLabel("CSV, Excel or Parquet file").setInputFiles({
+    name: "widths.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(`width\n${values.join("\n")}\n`),
+  });
+  await page.getByLabel("Measurements: the column").selectOption("width");
+  await page.getByRole("button", { name: "Fill the form" }).click();
+  await page.getByRole("button", { name: "Calculate" }).click();
+  const chart = page.getByRole("img", { name: /^The chart, drawn/ });
+  await expect(chart).toBeVisible();
+  await expect(chart.locator("svg")).toContainText("Signals");
+  await expect(page.getByRole("region", { name: "Answer" })).toContainText("Points that signal21");
+  expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+});
+
 test("a wide answer meets WCAG 2.2 AA in a small window with large text", async ({
   page,
   service,
@@ -197,7 +219,11 @@ for (const scheme of ["light", "dark"] as const) {
   }) => {
     await page.emulateMedia({ colorScheme: scheme });
     await open(page, service);
-    for (const title of ["Human error probability (SPAR-H)", "Compare groups"]) {
+    for (const title of [
+      "Human error probability (SPAR-H)",
+      "Compare groups",
+      "Control chart of the share defective (p chart)",
+    ]) {
       await choose(page, title);
       await page.getByRole("button", { name: "Calculate" }).click();
       await expect(page.getByRole("region", { name: "Answer" })).toBeVisible({ timeout: 25_000 });
