@@ -1178,3 +1178,86 @@ describe("the run count (issue 111)", () => {
     expect(within(runs).getByText("Run once to see how long a run takes here.")).toBeVisible();
   });
 });
+
+describe("an experiment that runs by steps (issue 584)", () => {
+  const stepped = (domain: string, more: Partial<Model> = {}): Model => ({
+    format_version: "0.18",
+    domain,
+    components: [],
+    experiments: [{ id: "base", length: "48 h", time_step: "0.25 h", record_interval: "1 h" }],
+    ...more,
+  });
+
+  it("sets the time step and clears the record interval, not the step", async () => {
+    const { fake, service, toolbar, user } = renderScreen(stepped("agent"));
+    await screen.findByRole("heading", { name: "base" });
+    await settled(toolbar);
+    await user.clear(box("Time step"));
+    await user.type(box("Time step"), "0.5{Enter}");
+    await settled(toolbar);
+    expect(lastEdits(fake)).toEqual([{ edit: "set_experiment", id: "base", time_step: "0.5 h" }]);
+    const sent = fake.requested("POST", EDITS).length;
+    await user.clear(box("Time step"));
+    await user.keyboard("{Enter}");
+    expect(fake.requested("POST", EDITS)).toHaveLength(sent);
+    expect(box("Time step")).toHaveValue("0.5");
+    await user.clear(box("Record interval"));
+    await user.keyboard("{Enter}");
+    await settled(toolbar);
+    expect(lastEdits(fake)).toEqual([
+      { edit: "remove_experiment_field", id: "base", field: "record_interval" },
+    ]);
+    expect(service.model.experiments).toEqual([{ id: "base", length: "48 h", time_step: "0.5 h" }]);
+    // Chance is part of an agent model, so its runs are repeated; it cannot search.
+    expect(box("Repeat runs")).toBeVisible();
+    expect(box("Settling-in time")).toBeVisible();
+    expect(screen.queryByRole("heading", { name: /^Search/ })).toBeNull();
+  });
+
+  it("offers no repeat runs or warm-up where every run is the same, and sets the time unit", async () => {
+    const { fake, toolbar, user } = renderScreen(stepped("system_dynamics", { time_unit: "h" }));
+    await screen.findByRole("heading", { name: "base" });
+    await settled(toolbar);
+    expect(screen.queryByRole("textbox", { name: "Repeat runs" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Settling-in time" })).toBeNull();
+    expect(screen.getByText(/gives the same answer each time/)).toBeVisible();
+    await user.selectOptions(picker("Time unit of the model"), "d");
+    await settled(toolbar);
+    expect(lastEdits(fake)).toEqual([{ edit: "set_path", path: "/time_unit", value: "d" }]);
+  });
+
+  it("starts a new experiment with the length and step of the one shown", async () => {
+    const { fake, toolbar, user } = renderScreen(stepped("system_dynamics", { time_unit: "h" }));
+    await screen.findByRole("heading", { name: "base" });
+    await settled(toolbar);
+    await user.type(screen.getByRole("textbox", { name: "New experiment id" }), "long{Enter}");
+    await settled(toolbar);
+    expect(lastEdits(fake)).toEqual([
+      { edit: "set_experiment", id: "long", length: "48 h", time_step: "0.25 h" },
+    ]);
+  });
+
+  it("shows a field the domain does not allow while the file holds it, to be cleared", async () => {
+    const model = stepped("system_dynamics", {
+      experiments: [{ id: "base", length: "48 h", time_step: "1 h", replications: 5 }],
+    });
+    const { fake, toolbar, user } = renderScreen(model);
+    await screen.findByRole("heading", { name: "base" });
+    await settled(toolbar);
+    await user.clear(box("Repeat runs"));
+    await user.keyboard("{Enter}");
+    await settled(toolbar);
+    expect(lastEdits(fake)).toEqual([
+      { edit: "remove_experiment_field", id: "base", field: "replications" },
+    ]);
+    expect(screen.queryByRole("textbox", { name: "Repeat runs" })).toBeNull();
+  });
+
+  it("shows no time step for a process model", async () => {
+    const { toolbar } = renderScreen();
+    await screen.findByRole("heading", { name: "base" });
+    await settled(toolbar);
+    expect(screen.queryByRole("textbox", { name: "Time step" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Time unit of the model" })).toBeNull();
+  });
+});
