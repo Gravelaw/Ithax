@@ -127,7 +127,8 @@ export function NameInput({
   /** The names of the others of its list. */
   taken: readonly string[];
   readOnly: boolean;
-  onRename: (name: string) => void;
+  /** `false` means nothing is sent, and the box shows the saved name. */
+  onRename: (name: string) => unknown;
 }) {
   const [refusal, setRefusal] = useDraft<NameRefusal | null>(null);
   const refused = `${id}-refused`;
@@ -146,7 +147,7 @@ export function NameInput({
           const found = typed === "" ? null : nameRefusal(typed, taken, what);
           setRefusal(found);
           if (typed === "" || typed === value || found !== null) return false;
-          onRename(typed);
+          return onRename(typed);
         }}
       />
       {refusal !== null ? (

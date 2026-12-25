@@ -49,6 +49,7 @@ import {
   listOf,
   type MetricConstraint,
   type MetricObjective,
+  type ModelPlan,
   metricNames,
   moveScenarioPlan,
   named,
@@ -56,6 +57,7 @@ import {
   parameterKind,
   renameObjectivePlan,
   renameScenarioPlan,
+  roundedIn,
   type Scenario,
   scenarioColumns,
   scenariosOf,
@@ -525,12 +527,26 @@ function Scenarios({
   const ordered = canOrder(experiment);
   const renamed = named(experiment);
   const heading = useRef<HTMLHeadingElement>(null);
+  /** Sends a change of the scenarios; `false`, and a notice, if it would round a value kept. */
+  const change = (label: string, plan: ModelPlan, typed?: string) => {
+    let rounded: string | null = null;
+    const answer = writes.edit(label, (current) => {
+      const edits = plan(current);
+      rounded = roundedIn(edits, typed);
+      return rounded === null ? edits : null;
+    });
+    if (rounded === null) return answer;
+    writes.say(
+      `Not changed: a scenario sets ${rounded} to a whole number too large for this screen to keep exactly. Change that value first, or make this change in the model file or with an assistant.`,
+    );
+    return false;
+  };
   const written = scenarios.filter((scenario) => isAsWritten(model, scenario));
   const { row, controls, said } = useRowOrder({
     names,
     off: readOnly || busy,
     onMove: (from, to) =>
-      void writes.edit(
+      void change(
         `move scenario ${scenarios[from]?.id}`,
         moveScenarioPlan(experiment.id, from, to),
       ),
@@ -577,7 +593,7 @@ function Scenarios({
                         taken={names.filter((name) => name !== scenario.id)}
                         readOnly={readOnly}
                         onRename={(name) =>
-                          void writes.edit(
+                          change(
                             `rename scenario ${scenario.id} to ${name}`,
                             renameScenarioPlan(experiment.id, scenario.id, name),
                           )
@@ -599,7 +615,7 @@ function Scenarios({
                         placeholder={shown(parameterOf(model, name)?.value)}
                         readOnly={readOnly}
                         onCommit={(text) =>
-                          void writes.edit(
+                          change(
                             `set ${name} in scenario ${scenario.id}`,
                             scenarioValuePlan(
                               experiment.id,
@@ -609,6 +625,7 @@ function Scenarios({
                                 ? undefined
                                 : typedValue(parameterKind(model, name), text),
                             ),
+                            name,
                           )
                         }
                       />
@@ -671,14 +688,14 @@ function Scenarios({
             type="button"
             className="secondary small-button"
             {...lock(readOnly, busy)}
-            onClick={() =>
-              void writes
-                .edit("add the model as written", addWrittenPlan(experiment.id))
-                .then((result) => {
-                  // The button goes with what it said (WCAG 2.4.3).
-                  if (result?.kind === "ok") heading.current?.focus();
-                })
-            }
+            onClick={() => {
+              const answer = change("add the model as written", addWrittenPlan(experiment.id));
+              if (answer === false) return;
+              void answer.then((result) => {
+                // The button goes with what it said (WCAG 2.4.3).
+                if (result?.kind === "ok") heading.current?.focus();
+              });
+            }}
           >
             <PlusIcon aria-hidden="true" size={14} />
             Add the model as written

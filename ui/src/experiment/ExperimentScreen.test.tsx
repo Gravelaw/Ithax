@@ -598,6 +598,39 @@ describe("scenarios", () => {
     ).toBeEnabled();
   });
 
+  it.each([
+    ["Name of scenario one", "uno"],
+    ["service in one", "2 min"],
+  ])("refuses a change of “%s” that would round a number kept (review)", async (field, typed) => {
+    const model = coffeeShop();
+    model.parameters = {
+      ...model.parameters,
+      service: { value: "1 min", type: "quantity" },
+    };
+    const base = model.experiments?.[0] as { scenarios?: unknown };
+    // What the browser holds of 9007199254740993: the file's own number is lost here.
+    base.scenarios = [{ id: "one", set: { tills: 2 ** 53 } }];
+    const { fake, toolbar, user } = renderScreen(model);
+    const input = await screen.findByRole("textbox", { name: field });
+    await settled(toolbar);
+    await user.clear(input);
+    await user.type(input, `${typed}{Enter}`);
+    expect(
+      await screen.findByText(
+        "Not changed: a scenario sets tills to a whole number too large for this screen to keep exactly. Change that value first, or make this change in the model file or with an assistant.",
+      ),
+    ).toBeVisible();
+    expect(fake.requested("POST", EDITS)).toHaveLength(0);
+    expect(box("Name of scenario one")).toHaveValue("one");
+    // The value itself can be changed: the number typed replaces it.
+    await user.clear(box("tills in one"));
+    await user.type(box("tills in one"), "4{Enter}");
+    await settled(toolbar);
+    expect(lastEdits(fake)).toEqual([
+      { edit: "set_scenario", experiment_id: "base", id: "one", set: { tills: 4 } },
+    ]);
+  });
+
   it("says where to add a parameter when the model has none (issue 798)", async () => {
     const model = coffeeShop();
     model.parameters = {};

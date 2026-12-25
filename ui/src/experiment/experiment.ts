@@ -214,6 +214,25 @@ export function addScenarioPlan(experimentId: string, scenarioId: string): Model
   };
 }
 
+/**
+ * The parameter of the first value a batch's `set_scenario` edits would send back rounded: a
+ * whole number beyond 2⁵³ − 1, which reading the model's JSON may already have changed.
+ * `set_scenario` replaces a whole `set`, and no edit renames or moves a scenario, so a change of
+ * one sends values nobody typed. `typed` is the parameter whose value was typed just now, which
+ * is sent as meant.
+ */
+export function roundedIn(edits: readonly Edit[] | null, typed?: string): string | null {
+  for (const edit of edits ?? []) {
+    if (edit.edit !== "set_scenario") continue;
+    for (const [name, value] of Object.entries(edit.set)) {
+      if (name !== typed && Number.isInteger(value) && !Number.isSafeInteger(value)) {
+        return name;
+      }
+    }
+  }
+  return null;
+}
+
 /** Whether every scenario held can be read and has an id of its own, so edits can name each. */
 export function named(experiment: Experiment): boolean {
   const ids = new Set(scenariosOf(experiment).map((item) => item.id));
