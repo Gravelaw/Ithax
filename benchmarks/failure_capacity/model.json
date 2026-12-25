@@ -1,0 +1,76 @@
+{
+  "format_version": "0.13",
+  "domain": "process",
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  },
+  "connections": [
+    {
+      "from": "arrivals.out",
+      "to": "till.in"
+    },
+    {
+      "from": "till.out",
+      "to": "exit.in"
+    }
+  ],
+  "meta": {
+    "name": "Capacity under failures benchmark",
+    "description": "Spec 2 benchmark capacity under failures (#786): a server of three units that never runs out of waiting items (arrivals every 0.5 min, at most 100 waiting), service exponential mean 3 min, with a failure of time_to_failure exponential mean 100 min and time_to_repair exponential mean 25 min on each unit (per_unit). Each unit is up 0.8 of the time and works whenever it is up, so the server passes 3 x 0.8 / 3 min = 0.8 items per min."
+  },
+  "components": [
+    {
+      "id": "arrivals",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "constant",
+          "value": "0.5 min"
+        }
+      }
+    },
+    {
+      "id": "till",
+      "type": "server",
+      "params": {
+        "capacity": 3,
+        "service": {
+          "dist": "exponential",
+          "mean": "3 min"
+        },
+        "queue_capacity": 100
+      }
+    },
+    {
+      "id": "wear",
+      "type": "failure",
+      "params": {
+        "target": "till",
+        "time_to_failure": {
+          "dist": "exponential",
+          "mean": "100 min"
+        },
+        "time_to_repair": {
+          "dist": "exponential",
+          "mean": "25 min"
+        },
+        "per_unit": true
+      }
+    },
+    {
+      "id": "exit",
+      "type": "sink",
+      "params": {}
+    }
+  ],
+  "experiments": [
+    {
+      "id": "benchmark",
+      "length": "200 h",
+      "warmup": "10 h",
+      "replications": 100,
+      "seed": 1045
+    }
+  ]
+}

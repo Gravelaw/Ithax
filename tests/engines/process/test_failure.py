@@ -181,6 +181,85 @@ def test_a_blocked_unit_that_fails_still_passes_its_item_on(make_model: ModelMak
     assert metrics["arrivals.discarded"] == 0.0
 
 
+def test_a_good_unit_goes_on_while_another_holds_a_suspended_item(
+    make_model: ModelMaker,
+) -> None:
+    """#786, the smallest case: two units, service 10 min, items at 0, 1 and 2 min, a
+    failure at 5 min repaired 100 min later. Item 1, which started last, is suspended on the
+    failed unit with 6 min left. The good unit ends item 0 at 10 and takes item 2 at once
+    (wait 8), which leaves at 20: two items by 60 min, where the engine let one leave. One
+    unit is available from 5 min and never idle, so utilization over [5, 20) is 1."""
+    components = [
+        source(interarrival="1 min", max_items=3),
+        server(capacity=2, service="10 min"),
+        failure("5 min", "100 min"),
+        sink(),
+    ]
+    metrics = metrics_of_model(make_model(components, LINE, length="60 min"))
+    assert metrics["exit.count"] == 2.0
+    assert metrics["till.wait.mean"] == 8 * 60 / 3
+    # Busy 1 + 2 x 4 + 1 x 15 = 24 unit-minutes; available 2 x 5 + 1 x 55 = 65.
+    assert metrics["till.utilization"] == 24 / 65
+
+
+def test_a_good_unit_goes_on_while_a_failed_one_holds_a_blocked_item(
+    make_model: ModelMaker,
+) -> None:
+    """The same fault with a finished item (#786): ``a`` (2 units, service 10 s) feeds ``b``
+    (1 unit, ``queue_capacity`` 0, service 100 s); items every 5 s from 0, four of them.
+    Item 0 is at ``b`` 10 to 110. Items 1 and 2 finish at 15 and 20 and are refused. At 50
+    the unit of item 2 fails, for 1000 s. At 110 item 1 moves on, so the good unit takes
+    item 3 (arrived 15, wait 95) at 110 and not at 210, when item 2 moves."""
+    components = [
+        source(interarrival="5 s", max_items=4),
+        server("a", capacity=2, service="10 s"),
+        server("b", service="100 s", queue_capacity=0),
+        failure("50 s", "1000 s", target="a"),
+        sink(),
+    ]
+    connections = [("arrivals.out", "a.in"), ("a.out", "b.in"), ("b.out", "exit.in")]
+    metrics = metrics_of_model(make_model(components, connections, length="200 s"))
+    assert metrics["a.wait.mean"] == 95 / 4
+    # Available 2 x 50 + 150 = 250. Busy: 5 + 2 x 45 to 50 s, then the good unit's 150; the
+    # failed unit's blocked item counts for nothing.
+    assert metrics["a.utilization"] == (5 + 2 * 45 + 150) / 250
+
+
+def test_a_good_unit_goes_on_while_a_failed_one_waits_for_the_pool(
+    make_model: ModelMaker,
+) -> None:
+    """The same fault with an item that waits for a pool unit (#786): ``a`` (2 units,
+    service 15 s), ``b`` and ``c`` (service 100 s each) share a pool of 2, held by b0 and c0
+    over [0, 100). a0 and a1 take ``a``'s units at 10 and 15, and a2 waits from 20. At 30
+    a1's unit fails, for 1000 s. At 100 the pool goes to a0, which serves 100 to 115, and to
+    a1, which keeps it while its unit is failed. The good unit is free at 115, so a2 takes
+    it with a0's pool unit (wait 95) and leaves at 130."""
+    components = [
+        source("in_a", "5 s", first_arrival="10 s", max_items=3),
+        source("in_b", "1000 s"),
+        server("a", capacity=2, service="15 s", pool="staff"),
+        server("b", service="100 s", pool="staff"),
+        {"id": "staff", "type": "resource_pool", "params": {"capacity": 2}},
+        failure("30 s", "1000 s", target="a"),
+        source("in_c", "1000 s"),
+        server("c", service="100 s", pool="staff"),
+        sink("out_a"),
+        sink("out_b"),
+        sink("out_c"),
+    ]
+    connections = [
+        ("in_a.out", "a.in"),
+        ("in_b.out", "b.in"),
+        ("in_c.out", "c.in"),
+        ("a.out", "out_a.in"),
+        ("b.out", "out_b.in"),
+        ("c.out", "out_c.in"),
+    ]
+    metrics = metrics_of_model(make_model(components, connections, length="200 s"))
+    assert metrics["out_a.count"] == 2.0
+    assert metrics["a.wait.mean"] == (90 + 95) / 2
+
+
 def test_a_unit_off_shift_still_fails_on_calendar_time(make_model: ModelMaker) -> None:
     """A shift over [0, 100) every 200 s; the unit fails at 150 s, off shift, and is
     repaired at 250 s, so the next shift has no unit until 250. The item of 210 s waits

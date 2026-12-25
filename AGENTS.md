@@ -13,7 +13,7 @@ A fresh Claude agent reviews each PR by "Code Review Rules" in `docs/agents/rule
 ## Commands
 - Project tree (phases, milestones, sub-milestones, backlog) without the GitHub API: read `docs/TREE.md`; refresh it with `python scripts/knowledge_tree.py`.
 - Install: `uv sync --locked --extra dev`; a dependency change also needs `uv lock`.
-- Fast loop: `bash scripts/fast.sh`; full gate before every push: `bash scripts/check.sh; echo EXIT=$?`.
+- Fast loop: `bash scripts/fast.sh`; full gate before every push: `bash scripts/check.sh; echo EXIT=$?`; for a change to documents only, `bash scripts/check.sh docs` instead.
 - Subsets: `pytest tests/<area> -n auto`, `pytest -m benchmark`, `pytest -m template`.
 - Format and lint: `ruff format . && ruff check --fix .`; types: `mypy`.
 - Interface: `cd ui && npm ci && npm run check && npm run build && npm run e2e`.
@@ -46,5 +46,5 @@ A fresh Claude agent reviews each PR by "Code Review Rules" in `docs/agents/rule
 - Check a flaky test by running it 20 times under `-n auto` and report the worst case.
 
 ## CI
-- Code changes run the full workflow; docs, research, mockups, README, AGENTS and licence changes run only the light `docs` job.
+- Code changes run the full workflow; a change to documents only (`docs/` with the specs and the design, READMEs, root Markdown files, agent files) runs only the light `docs` job; `docs/design/tokens.json`, `templates/*/lesson.md` and `LICENSE` count as code, because the app ships them.
 - `all-green` is the one required check, and it passes when skipped jobs were not needed.
