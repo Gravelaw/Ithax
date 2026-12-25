@@ -100,13 +100,3 @@ export function lineRoom(line: Connection, at: Point, boxes: readonly Box[]) {
   const to = splitEnd(line.to)?.[0];
   return from === undefined || to === undefined ? null : roomOnLine(at, from, to, boxes);
 }
-
-/** Whether a new block at `at` lies under `point`. */
-export function holds(at: Point, point: Point): boolean {
-  return (
-    point.x >= at.x &&
-    point.x <= at.x + BLOCK_WIDTH &&
-    point.y >= at.y &&
-    point.y <= at.y + BLOCK_HEIGHT
-  );
-}
