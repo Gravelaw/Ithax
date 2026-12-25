@@ -1019,7 +1019,11 @@ _MODEL = {
     "before the loader reads it, and test_loading_never_raises.py tries models"
 }
 MAY_LACK: dict[str, dict[str, str]] = {
-    "summary.json": {"search": _FINDINGS, "searches": _FINDINGS},
+    "summary.json": {
+        "search": _FINDINGS,
+        "searches": _FINDINGS,
+        "scenarios.default.below_zero": _FINDINGS,
+    },
     **dict.fromkeys(
         ("model text", "agent model", "indexed model", "model that ran", "template's model.json"),
         _MODEL,

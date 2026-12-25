@@ -358,6 +358,11 @@
           "name": "initial",
           "kind": "expression",
           "required": true
+        },
+        {
+          "name": "can_be_negative",
+          "kind": "boolean",
+          "required": false
         }
       ]
     }

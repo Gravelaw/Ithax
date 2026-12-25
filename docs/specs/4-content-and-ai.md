@@ -282,6 +282,7 @@ Thresholds are defaults, checked on the ten templates at M10 and kept (AKS-125, 
 | --- | --- | --- |
 | `bottleneck` | A server has the highest utilization in the model (ties: the longest mean wait) and it is at least 0.85; utilization is relative to available capacity (spec 2), so a failing or part-time server is judged on the time it could work | "{server} is the bottleneck: busy {utilization} of the time, with an average wait of {wait}." |
 | `unstable` | The check behind W201 (one computation, not two) finds a server or pool overloaded with the values a scenario ran with, over one period of its shifts or arrival table, or that run when shorter; judged for each scenario that ran, never for the value as written when no scenario used it (#804) | "{server} cannot keep up. Work arrives faster than it can be done, so the queue will keep growing." |
+| `below_zero` | A stock of a `system_dynamics` run is below zero at some step, by more than rounding, and is not marked `can_be_negative` (spec 5; #818); judged for each scenario | "{stock} falls below zero after {time} and goes as low as {lowest}. If that cannot happen, limit what flows out of it; if it can, set 'Can be negative' on it." ("is below zero from the start" when it begins there) |
 | `idle_capacity` | A server's utilization (relative to available capacity) is below 0.30 and the server has no `schedule` | "{server} is idle {idle} of the time." |
 | `pool_use` | A resource pool's utilization (relative to its available capacity, spec 2) is at least 0.85, the `bottleneck` threshold; or it is below 0.30, the `idle_capacity` threshold, and the pool has no `schedule`. Each pool is judged on its own, in each scenario (M8-5, M10-67; M19, #257) | "{pool} is busy {utilization} of the time: {servers} wait for its units." ("{server} waits" when one server uses the pool; #425) or "{pool} is idle {idle} of the time." |
 | `not_enough_runs` | For each key metric (every metric named in an objective or constraint, every `<sink>.throughput` and `<sink>.cycle_time.mean`, and `<server>.wait.mean` for the server with the highest utilization): the half-width exceeds 10% of the mean and the mean is at least 60 s (time metrics) or 1 per hour (throughput). One finding per run and scenario, listing the metrics. When two scenarios are compared, it also fires for a key metric whose paired-difference interval includes zero and has a half-width above 10% of the smaller mean | "The estimates for {metrics} are still uncertain: {metric} is {mean} plus or minus {half_width}. About {n_required} replications would be needed for a 10% interval." or "{scenario_a} and {scenario_b} cannot be told apart on {metric} yet." |
@@ -347,8 +348,8 @@ How the rules read this table (AKS-117, research note `docs/research/spec-4-find
 
 - **Input and output.** `ithax.findings.find(summary, model, thresholds)` reads a finished run's `summary.json` and the model that ran, and computes nothing from the replications: every number is the summary's.
   It is a pure function (no run, file, network, solver, model or random number).
-  Findings come in a fixed order: `optimization_result`, `unstable` for each scenario, then for each scenario in the summary's order `bottleneck`, `idle_capacity` (servers in model order), `pool_use` (pools in model order) and `not_enough_runs`, then the scenario pairs.
-  `severity` is `info` for `bottleneck`, `idle_capacity` and a found optimum, `warning` for `unstable`, `not_enough_runs` and an optimization without one; `pool_use` is `info`.
+  Findings come in a fixed order: `optimization_result`, `unstable` and `below_zero` for each scenario, then for each scenario in the summary's order `bottleneck`, `idle_capacity` (servers in model order), `pool_use` (pools in model order) and `not_enough_runs`, then the scenario pairs.
+  `severity` is `info` for `bottleneck`, `idle_capacity` and a found optimum, `warning` for `unstable`, `below_zero`, `not_enough_runs` and an optimization without one; `pool_use` is `info`.
   `component` and `scenario` are `null` when a finding is not about one.
 - **Thresholds** are an input with the defaults above: the two utilizations from 0 to 1, the share above 0 and at most 1, the floors (60 s, 1 per hour) at least 0.
   The service takes them from `settings.json` and refuses a value outside these ranges there, as W220, before the rules see it (AKS-135).
@@ -553,6 +554,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25, a stock that falls below zero (#818, M23a): "Finding rules" adds `below_zero`, with its place in the order.
 - 2026-12-25, both spec 5 lessons run to their result in the interface (#587, M23a): "Template library" says when a template is left out of the gallery.
 - 2026-12-25, the drawing of agent models (#586, M23a): Home lists the epidemic template, so all twelve.
 - 2026-12-25, the stock-and-flow diagram (#585, M23a): Home lists the drug infusion template.

@@ -103,6 +103,13 @@ def _busy_nurses(document: Document) -> Document:
     return changed
 
 
+def _sales_within_stock(document: Document) -> Document:
+    """The warehouse selling 3 a day, so that 10 are left after 30 days."""
+    changed = copy.deepcopy(document)
+    changed["components"][2]["params"]["rate"] = "3"
+    return changed
+
+
 @dataclass(frozen=True)
 class Case:
     """One run: the file it starts from, the change made, and the fixtures it writes."""
@@ -123,6 +130,7 @@ class Case:
 COFFEE = "examples/coffee_shop.json"
 LINE = "examples/three_machine_line.json"
 CLINIC = "templates/clinic_patient_flow/model.json"
+STOCKS = "tests/compat/models/0.22/stock_below_zero.json"
 
 CASES = (
     Case(
@@ -210,6 +218,21 @@ CASES = (
         "examples/coffee_shop.json with run.fidelity sketch: 5 of its 30 replications, "
         "replications 0 to 4 of the standard run (#253); otherwise unchanged (seed 12345).",
         ("sketch_preview_fires",),
+    ),
+    Case(
+        STOCKS,
+        _unchanged,
+        "tests/compat/models/0.22/stock_below_zero.json unchanged: a warehouse of 100 that "
+        "sells 15 a day for 30 days, so it is empty after 6.67 days and ends at -350 (#818), "
+        "beside an account of the same numbers marked can_be_negative.",
+        ("below_zero_fires",),
+    ),
+    Case(
+        STOCKS,
+        _sales_within_stock,
+        "tests/compat/models/0.22/stock_below_zero.json with sales of 3 a day in place of 15, "
+        "so 10 are left; the account, marked can_be_negative, still ends at -350.",
+        ("below_zero_silent",),
     ),
 )
 

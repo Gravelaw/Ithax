@@ -1,0 +1,54 @@
+{
+  "format_version": "0.22",
+  "meta": {
+    "name": "Warehouse and a debt"
+  },
+  "domain": "system_dynamics",
+  "time_unit": "d",
+  "components": [
+    {
+      "id": "warehouse",
+      "type": "stock",
+      "params": {
+        "initial": "100"
+      }
+    },
+    {
+      "id": "account",
+      "type": "stock",
+      "params": {
+        "initial": "100",
+        "can_be_negative": true
+      }
+    },
+    {
+      "id": "sales",
+      "type": "flow",
+      "params": {
+        "from": "warehouse",
+        "to": null,
+        "rate": "15"
+      }
+    },
+    {
+      "id": "spending",
+      "type": "flow",
+      "params": {
+        "from": "account",
+        "to": null,
+        "rate": "15"
+      }
+    }
+  ],
+  "experiments": [
+    {
+      "id": "base",
+      "length": "30 d",
+      "time_step": "0.25 d"
+    }
+  ],
+  "run": {
+    "fidelity": "standard",
+    "target": "local"
+  }
+}

@@ -18,6 +18,8 @@ The rules, in spec 4's order (``RULES``):
 - ``unstable``: in each scenario, each server or pool that the check behind W201 finds
   overloaded with the values the scenario ran with (#804). A W201 of the file as written, or
   of a scenario that did not run, gives none.
+- ``below_zero``: in each scenario, each stock of a system dynamics model that fell below zero
+  without being marked as allowed to (``can_be_negative``), with the time (#818).
 - ``idle_capacity``: in each scenario, each server below ``idle_utilization`` that no
   ``schedule`` changes (on the server or on its pool).
 - ``pool_use``: in each scenario, each resource pool whose utilization is at least
@@ -35,7 +37,8 @@ The rules, in spec 4's order (``RULES``):
   optimization") or a mathematical optimization's solution.
 
 Findings come in a fixed order: ``sketch_preview``, then ``optimization_result``, then
-``unstable`` for each scenario, then for each scenario in the summary's order ``bottleneck``,
+``unstable`` and ``below_zero`` for each scenario, then for each scenario in the summary's
+order ``bottleneck``,
 ``idle_capacity`` (servers in model order), ``pool_use`` (pools in model order) and
 ``not_enough_runs``, then the scenario pairs in the summary's ``differences`` order.
 
@@ -81,6 +84,7 @@ __all__ = [
 Rule = Literal[
     "bottleneck",
     "unstable",
+    "below_zero",
     "idle_capacity",
     "pool_use",
     "not_enough_runs",
@@ -93,6 +97,7 @@ Severity = Literal["info", "warning"]
 RULES: tuple[Rule, ...] = (
     "bottleneck",
     "unstable",
+    "below_zero",
     "idle_capacity",
     "pool_use",
     "not_enough_runs",
@@ -348,6 +353,30 @@ def _unstable(
             "message": issue.message,
         }
         found.append(Finding("unstable", "warning", issue.component, scenario, text, evidence))
+    return found
+
+
+def _below_zero(scenario: str, results: Mapping[str, Any], model: Model) -> list[Finding]:
+    """Each stock the run saw below zero that may not be, in model order (#818)."""
+    times: Mapping[str, float] = results.get("below_zero", {})
+    found: list[Finding] = []
+    for stock in (item.id for item in model.components if item.id in times):
+        time, lowest = times[stock], _mean(results["metrics"], f"{stock}.value.min")
+        text = (
+            f"{stock} is below zero from the start"
+            if time == 0
+            else f"{stock} falls below zero after {quantity(time, 's')}"
+        )
+        text += "." if lowest is None else f" and goes as low as {figures(lowest)}."
+        text += (
+            " If that cannot happen, limit what flows out of it; if it can, set 'Can be "
+            "negative' on it."
+        )
+        evidence: dict[str, JsonValue] = {
+            f"{stock}.below_zero_at": time,
+            f"{stock}.value.min": lowest,
+        }
+        found.append(Finding("below_zero", "warning", stock, scenario, text, evidence))
     return found
 
 
@@ -732,6 +761,7 @@ def find(
     scenarios: Mapping[str, Mapping[str, Any]] = summary["scenarios"]
     for scenario, results in scenarios.items():
         found += _unstable(scenario, results, summary.get("length"), model)
+        found += _below_zero(scenario, results, model)
     for scenario, results in scenarios.items():
         metrics: Metrics = results["metrics"]
         found += _bottleneck(scenario, metrics, model, thresholds)

@@ -50,3 +50,7 @@ benchmark at 0.20, whose addition is a pool's `absenteeism`.
 
 On 2026-12-25 (M23f, #809) it gained `0.21/`: `benchmarks-crew_and_breakdowns.json` is the crew
 and breakdowns benchmark at 0.21, whose additions are a failure's `crew` and `stop_at_failed`.
+
+On 2026-12-25 (M23a, #818) it gained `0.22/`: `stock_below_zero.json` is a warehouse of 100 that
+sells 15 a day and an account that may be overdrawn, at 0.22, whose addition is a stock's
+`can_be_negative`.

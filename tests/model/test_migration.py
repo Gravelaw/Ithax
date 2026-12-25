@@ -560,8 +560,9 @@ def test_the_reader_is_0_17_and_its_minor_changes_need_no_migration() -> None:
     likewise. 0.16 (item attributes, #358) likewise. 0.17 (the system_dynamics and agent
     domains, #437) likewise. 0.18 (chain files, #443) likewise. 0.19 (a
     learning rate, #781) likewise. 0.20 (absenteeism, #782) likewise. 0.21 (a failure's
-    crew and stop_at_failed, #809) likewise."""
-    assert FORMAT_VERSION == "0.21"
+    crew and stop_at_failed, #809) likewise. 0.22 (a stock's can_be_negative, #818)
+    likewise."""
+    assert FORMAT_VERSION == "0.22"
     assert MIGRATIONS.pairs() == ()
 
 
@@ -650,9 +651,10 @@ def test_a_minor_compares_as_a_number(version: Any, minor: str, below: bool) -> 
         ("0.19", True),
         ("0.20", True),
         ("0.21", True),
-        ("0.22", False),
+        ("0.22", True),
+        ("0.23", False),
     ],
 )
-def test_the_reader_opens_up_to_0_21_by_number(version: str, opens: bool) -> None:
+def test_the_reader_opens_up_to_0_22_by_number(version: str, opens: bool) -> None:
     assert can_open(version) is opens
     assert (version_issue(version) is None) is opens

@@ -31,6 +31,8 @@ Python package (owner decision F7, 2026-11-13).
   chart is drawn above its table (#951).
 - A server can learn: with a `learning_rate`, each doubling of the items it has started
   multiplies its service time by that rate (format 0.19) (#781).
+- Results name a stock that falls below zero, and when, unless it is marked with
+  `can_be_negative` (format 0.22) (#818).
 - People in a pool can be absent for whole shifts, with a probability: `absenteeism` (format 0.20)
   (#782).
 

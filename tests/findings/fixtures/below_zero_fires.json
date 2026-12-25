@@ -1,0 +1,199 @@
+{
+ "about": "tests/compat/models/0.22/stock_below_zero.json unchanged: a warehouse of 100 that sells 15 a day for 30 days, so it is empty after 6.67 days and ends at -350 (#818), beside an account of the same numbers marked can_be_negative.",
+ "model": {
+  "format_version": "0.22",
+  "meta": {
+   "name": "Warehouse and a debt"
+  },
+  "domain": "system_dynamics",
+  "time_unit": "d",
+  "components": [
+   {
+    "id": "warehouse",
+    "type": "stock",
+    "params": {
+     "initial": "100"
+    }
+   },
+   {
+    "id": "account",
+    "type": "stock",
+    "params": {
+     "initial": "100",
+     "can_be_negative": true
+    }
+   },
+   {
+    "id": "sales",
+    "type": "flow",
+    "params": {
+     "from": "warehouse",
+     "to": null,
+     "rate": "15"
+    }
+   },
+   {
+    "id": "spending",
+    "type": "flow",
+    "params": {
+     "from": "account",
+     "to": null,
+     "rate": "15"
+    }
+   }
+  ],
+  "experiments": [
+   {
+    "id": "base",
+    "length": "30 d",
+    "time_step": "0.25 d"
+   }
+  ],
+  "run": {
+   "fidelity": "standard",
+   "target": "local"
+  }
+ },
+ "summary": {
+  "model": "Warehouse and a debt",
+  "experiment": "base",
+  "fidelity": "standard",
+  "fidelity_label": "Standard: Euler, step 1/4 d, 30 d",
+  "replications": 1,
+  "confidence": 0.95,
+  "length": 2592000.0,
+  "warmup": 0.0,
+  "scenarios": {
+   "default": {
+    "set": {},
+    "metrics": {
+     "warehouse.value.final": {
+      "mean": -350.0,
+      "half_width": null,
+      "unit": "1",
+      "n": 1
+     },
+     "warehouse.value.max": {
+      "mean": 100.0,
+      "half_width": null,
+      "unit": "1",
+      "n": 1
+     },
+     "warehouse.value.min": {
+      "mean": -350.0,
+      "half_width": null,
+      "unit": "1",
+      "n": 1
+     },
+     "warehouse.value.time_of_max": {
+      "mean": 0.0,
+      "half_width": null,
+      "unit": "s",
+      "n": 1
+     },
+     "warehouse.value.mean": {
+      "mean": -125.0,
+      "half_width": null,
+      "unit": "1",
+      "n": 1
+     },
+     "account.value.final": {
+      "mean": -350.0,
+      "half_width": null,
+      "unit": "1",
+      "n": 1
+     },
+     "account.value.max": {
+      "mean": 100.0,
+      "half_width": null,
+      "unit": "1",
+      "n": 1
+     },
+     "account.value.min": {
+      "mean": -350.0,
+      "half_width": null,
+      "unit": "1",
+      "n": 1
+     },
+     "account.value.time_of_max": {
+      "mean": 0.0,
+      "half_width": null,
+      "unit": "s",
+      "n": 1
+     },
+     "account.value.mean": {
+      "mean": -125.0,
+      "half_width": null,
+      "unit": "1",
+      "n": 1
+     },
+     "sales.value.final": {
+      "mean": 15.0,
+      "half_width": null,
+      "unit": "1/d",
+      "n": 1
+     },
+     "sales.value.max": {
+      "mean": 15.0,
+      "half_width": null,
+      "unit": "1/d",
+      "n": 1
+     },
+     "sales.value.min": {
+      "mean": 15.0,
+      "half_width": null,
+      "unit": "1/d",
+      "n": 1
+     },
+     "sales.value.time_of_max": {
+      "mean": 0.0,
+      "half_width": null,
+      "unit": "s",
+      "n": 1
+     },
+     "sales.value.mean": {
+      "mean": 15.0,
+      "half_width": null,
+      "unit": "1/d",
+      "n": 1
+     },
+     "spending.value.final": {
+      "mean": 15.0,
+      "half_width": null,
+      "unit": "1/d",
+      "n": 1
+     },
+     "spending.value.max": {
+      "mean": 15.0,
+      "half_width": null,
+      "unit": "1/d",
+      "n": 1
+     },
+     "spending.value.min": {
+      "mean": 15.0,
+      "half_width": null,
+      "unit": "1/d",
+      "n": 1
+     },
+     "spending.value.time_of_max": {
+      "mean": 0.0,
+      "half_width": null,
+      "unit": "s",
+      "n": 1
+     },
+     "spending.value.mean": {
+      "mean": 15.0,
+      "half_width": null,
+      "unit": "1/d",
+      "n": 1
+     }
+    },
+    "below_zero": {
+     "warehouse": 583200.0
+    }
+   }
+  },
+  "differences": [],
+  "warnings": []
+ }
+}

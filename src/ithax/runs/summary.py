@@ -164,6 +164,12 @@ def build_summary(
                 "metrics": {
                     metric: item.as_dict() for metric, item in metrics[scenario.id].items()
                 },
+                # The stocks that fell below zero, and when (#818): only when one did.
+                **(
+                    {"below_zero": dict(below)}
+                    if (below := results.below_zero.get(scenario.id))
+                    else {}
+                ),
             }
             for scenario in experiment.scenarios
         },

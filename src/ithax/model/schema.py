@@ -371,8 +371,11 @@ NEWER_SETTINGS: Mapping[tuple[str, str], str] = MappingProxyType(
         ("resource_pool", "absenteeism"): "20",
         ("failure", "crew"): "21",
         ("failure", "stop_at_failed"): "21",
+        ("stock", "can_be_negative"): "22",
     }
 )
+#: The domains whose components have rows here and in ``NEWER_TYPES``.
+_NEWER_IN = ("process", "system_dynamics")
 #: Component types added after format 0.3, with the minor that added each (#354).
 NEWER_TYPES: Mapping[str, str] = MappingProxyType({"assemble": "12"})
 
@@ -413,7 +416,7 @@ def _newer_settings(document: Mapping[str, Any]) -> list[_Problem]:
     ``NEWER_SETTINGS`` in a file whose minor is older than the one that added it: a reader
     of that minor would not know it."""
     components = document.get("components")
-    if document.get("domain") != "process" or not isinstance(components, list):
+    if document.get("domain") not in _NEWER_IN or not isinstance(components, list):
         return []
     issues: list[_Problem] = []
     for index, component in enumerate(components):
