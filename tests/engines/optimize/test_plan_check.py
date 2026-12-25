@@ -361,6 +361,20 @@ def test_a_covering_limit_in_a_small_unit_keeps_its_best_plan(unit: float, cost:
     assert found.objective == pytest.approx(324 * cost)
 
 
+def test_a_plan_is_not_proven_when_the_second_solve_stops(monkeypatch: pytest.MonkeyPatch) -> None:
+    real = solver._attempt
+
+    def attempt(*args: Any, small: float) -> Any:
+        if small:
+            raise SolverStopped("maxTimeLimit")
+        return real(*args, small=small)
+
+    monkeypatch.setattr(solver, "_attempt", attempt)
+    found = solve(one_row(1e-5, ">=", 1e-3))
+    assert (found.status, found.gap, found.duals) == ("feasible", None, None)
+    assert found.values["x"] == pytest.approx(100)
+
+
 def test_unbounded_is_believed_of_the_scaled_rows(monkeypatch: pytest.MonkeyPatch) -> None:
     real = solver._attempt
 
