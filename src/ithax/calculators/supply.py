@@ -56,6 +56,9 @@ def _reorder_point(values: Mapping[str, Any], problems: Problems) -> Answer | No
     # The mean demand of the lead time only moves r. With a short lead time of the same deviation
     # it stays about 1 too, and r keeps the digits that a large mean would take from it.
     brief = min(lead, unit / mean)
+    # It starts from the economic order quantity. One of 1e-4 units, where the order is smaller,
+    # keeps the first share's digits and moves Q by a part in 10**8.
+    fixed = max(fixed, 1e-8 * unit * unit * holding / (2 * mean))
     scaled = (holding * unit, short * unit, fixed, mean / unit)
     deviation = spread / unit * math.sqrt(lead / brief)
     found = _stockpyl("rq").r_q_eil_approximation(*scaled, deviation, brief)
@@ -218,10 +221,13 @@ def _service_times(values: Mapping[str, Any], problems: Problems) -> Answer | No
     network = _stockpyl("supply_chain_network").SupplyChainNetwork()
     node = _stockpyl("supply_chain_node").SupplyChainNode
     source = _stockpyl("demand_source").DemandSource
+    widest = max(stage["demand_sd"] or 0.0 for stage in stages) or 1.0  # it squares each
     for at, stage in enumerate(stages):
         own: dict[str, Any] = {}
         if stage["demand_sd"] is not None:
-            own["demand_source"] = source(type="N", mean=0, standard_deviation=stage["demand_sd"])
+            own["demand_source"] = source(
+                type="N", mean=0, standard_deviation=stage["demand_sd"] / widest
+            )
             own["external_outbound_cst"] = stage["service_time"] or 0
         network.add_node(
             node(
