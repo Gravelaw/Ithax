@@ -42,14 +42,16 @@ def test_the_limits_of_spec_3() -> None:
     assert limit_of("POST", "/v1/projects/p/model/edits") == MAX_MODEL_BYTES
     assert limit_of("POST", "/v1/projects") == MAX_MODEL_BYTES
     assert limit_of("POST", "/v1/projects/p/data") is None
+    assert limit_of("POST", "/v1/calculators/columns") is None
+    assert limit_of("POST", "/v1/calculators/compare_groups") == MAX_MODEL_BYTES
     assert limit_of("PUT", "/v1/settings") == MAX_BODY_BYTES
     assert limit_of("POST", "/v1/projects/open") == MAX_BODY_BYTES
     assert limit_of("POST", "/v1/projects/p/runs") == MAX_BODY_BYTES
 
 
 def test_every_route_with_a_body_has_the_limit_its_kind_gives(client: TestClient) -> None:
-    """A route that carries a model is named in ``_MODEL_BODIES``; a new one that is not
-    gets the 1 MiB limit, and this list says which do."""
+    """A route that carries a model, or a file's columns, is named in ``_LARGE_BODIES``; a new
+    one that is not gets the 1 MiB limit, and this list says which do."""
     app: Any = client.app
     model_routes = {
         (method, path)
@@ -60,6 +62,7 @@ def test_every_route_with_a_body_has_the_limit_its_kind_gives(client: TestClient
         ("PUT", "/v1/projects/{pid}/model"),
         ("POST", "/v1/projects"),
         ("POST", "/v1/projects/{pid}/model/edits"),
+        ("POST", "/v1/calculators/{kind}"),
     }
 
 

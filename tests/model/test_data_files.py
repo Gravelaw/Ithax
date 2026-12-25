@@ -14,6 +14,7 @@ import time
 import zipfile
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from datetime import datetime
+from typing import Any
 
 import numpy
 import openpyxl
@@ -51,7 +52,7 @@ from properties.hostile_files import (
 )
 
 
-def read_table(raw: bytes, form: str, **options: str | None) -> data_files.Table:
+def read_table(raw: bytes, form: str, **options: Any) -> data_files.Table:
     """``data_files.read_table``, a workbook read in this process: these tests are of what the
     reader takes, and change its limits or count its work. ``test_xlsx_child.py`` reads
     through the child process the product starts (#561)."""

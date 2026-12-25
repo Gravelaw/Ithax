@@ -34,10 +34,10 @@ from service.route_check import controller_route_problems
 
 def test_the_endpoint_table_is_read_from_spec_3() -> None:
     rows = spec_routes(SPEC_3.read_text(encoding="utf-8"))
-    # The table of spec 3 has 35 rows since #779 (33 since #261, 32 since #89, 31 since #97,
-    # 29 since AKS-138, 28 since AKS-119, 25 at 0.4); the count guards the parser, not the
-    # spec: a row added to the spec changes it, and with it this number.
-    assert len(rows) == 35
+    # The table of spec 3 has 36 rows since #951 (35 since #779, 33 since #261, 32 since #89,
+    # 31 since #97, 29 since AKS-138, 28 since AKS-119, 25 at 0.4); the count guards the
+    # parser, not the spec: a row added to the spec changes it, and with it this number.
+    assert len(rows) == 36
     assert rows[0] == ("GET", "/v1/system")
     assert rows[-1] == ("GET", "/v1/runs/{rid}/tables/{name}")
     assert ("GET", "/v1/projects/{pid}/events") in rows
