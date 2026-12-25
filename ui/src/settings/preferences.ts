@@ -4,6 +4,7 @@
  * `docs/design/accessibility.md` "Text size").
  */
 import type { InterfacePreferences } from "../api/types";
+import { holdStill } from "../theme/motion";
 
 export const DEFAULT_PREFERENCES: InterfacePreferences = {
   first_start_seen: false,
@@ -17,6 +18,8 @@ export const DEFAULT_PREFERENCES: InterfacePreferences = {
 
 /** Sets the theme, text size, motion and chart palette on the document's root element. */
 export function applyPreferences(root: HTMLElement, preferences: InterfacePreferences): void {
+  // A change of theme or size is seen at once: its colours do not fade.
+  holdStill(root);
   root.dataset.theme = preferences.theme;
   root.dataset.motion = preferences.motion;
   root.dataset.charts = preferences.colour_blind_charts ? "colour-blind" : "standard";

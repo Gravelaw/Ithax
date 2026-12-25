@@ -163,7 +163,7 @@ Every product detail traces to a spec. Where the specs were silent, the simplest
 - **Knowing its own writes.** The canvas records the revision returned by each of its writes. A `model` event on `GET /v1/projects/{pid}/events` whose revision is one of them is ignored. An event that arrives while one of the canvas's own writes is still waiting for its answer is held until that answer arrives, so the canvas does not mistake its own write for someone else's.
 - **On a `model` event it did not produce,** the canvas reloads the model (`GET .../model`), keeps the selection where the selected ids still exist, clears the undo and redo history (see "Undo and redo"), and shows a one-line notice naming the client from the event's `client` field (spec 3 "Client header"): "The model was changed by an assistant (mcp). The canvas has been reloaded; undo history was cleared." For `script`: "by a script"; for `ui`: "in another window"; with no client: "by another program".
 - **On 409 E181** (the canvas's own write raced another client's), nothing was applied. The canvas reloads as above, and the notice says: "Your last change was not saved because the model had just been changed by an assistant (mcp). Please make it again." The change is not replayed automatically, because it may no longer make sense.
-- **Notices are one line,** stay until dismissed or replaced, and are announced in a polite live region.
+- **Notices are one line,** stay until dismissed or replaced, and are announced in a polite live region. They lie over the top of the canvas, so that one that comes or goes does not move the drawing (#712).
 
 ### Reviewing an outside change **(owner review choice 2)**
 

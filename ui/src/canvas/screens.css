@@ -207,6 +207,8 @@
 }
 
 .import-button {
+  padding-block: var(--space-2);
+  line-height: 1.25;
   display: inline-flex;
   align-items: center;
   justify-content: center;

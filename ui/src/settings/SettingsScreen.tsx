@@ -29,6 +29,7 @@ import type {
 import { readNumber } from "../canvas/model";
 import { RECOMMENDED_UNDO_STEPS } from "../canvas/useSession";
 import { Dialog } from "../components/Dialog";
+import { Presence } from "../components/Presence";
 import { IssueList, ServiceProblem } from "../components/ServiceProblem";
 import { usePendingRequest } from "../components/usePendingRequest";
 import { figures, inSize, quantity } from "../results/display";
@@ -451,20 +452,22 @@ export function SettingsScreen({ client }: { client: ApiClient }) {
           authors.
         </p>
       </div>
-      {restoring ? (
-        <RestoreDialog
-          onCancel={() => setRestoring(false)}
-          onRestore={() => {
-            setRestoring(false);
-            write({
-              interface: {
-                ...DEFAULT_PREFERENCES,
-                first_start_seen: settings.interface.first_start_seen,
-              },
-            });
-          }}
-        />
-      ) : null}
+      <Presence>
+        {restoring ? (
+          <RestoreDialog
+            onCancel={() => setRestoring(false)}
+            onRestore={() => {
+              setRestoring(false);
+              write({
+                interface: {
+                  ...DEFAULT_PREFERENCES,
+                  first_start_seen: settings.interface.first_start_seen,
+                },
+              });
+            }}
+          />
+        ) : null}
+      </Presence>
     </section>
   );
 }

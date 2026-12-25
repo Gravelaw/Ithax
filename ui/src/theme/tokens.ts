@@ -45,8 +45,8 @@ function still(name: string, value: string): string {
   return name === "shift" ? "0px" : value;
 }
 
-/** Where every motion token is still: Reduced and Off. */
-const STILL = ':root[data-motion="off"], :root[data-motion="reduced"]';
+/** Where every motion token is still: Reduced, Off, and all but an answer to the pointer (`motion.ts`). */
+const STILL = ':root:is([data-motion="off"], [data-motion="reduced"], :not([data-by="pointer"]))';
 /** The same where the setting follows the system, or is not read yet. */
 const SYSTEM_STILL = ':root:is([data-motion="system"], :not([data-motion]))';
 
