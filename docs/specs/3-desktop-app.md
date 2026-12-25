@@ -1095,6 +1095,7 @@ Measured at M6 on 4 cores (`docs/research/perf-M6.md`; not the low tier, owner t
 
 How the canvas target is measured (AKS-121, owner to confirm; `tests/perf/test_interface.py`, which starts the service with the built interface and runs `ui/perf/canvas.perf.ts` in Chromium): a model of 200 components (a source, 198 servers in a line and a sink, placed in a grid of 20 columns) is written with `PUT .../model`, the Canvas opens on it at 1,280 × 800, fitted to the view, and 12 drawn blocks are clicked in turn; one selection is timed from the click's `pointerdown` to the first frame painted after the block is drawn selected and the side panel names it, and the largest of the 12 is the measurement.
 Measured at M9 on 4 cores, Python 3.13 and Chromium 153 (`docs/research/perf-M9.md`; not the low tier, owner to confirm): at most 30 to 36 ms in four runs, median 20 to 22 ms, against 100 ms; the Canvas opened in about 2 s; with the interface served the service was ready in at most 1.4 s and idled at 183 MiB (192 MB) after the page had loaded the canvas; the interface's JavaScript is 1,283 kB (396 kB gzipped) and its CSS 54 kB.
+The same check runs on a model of 200 components in each drawing that is a graph (#587, `docs/research/perf-canvas-notations.md`; not the low tier, owner to confirm): at most 75 ms for processes, 31 ms for stocks and flows and 54 ms for agents, in three runs.
 
 How the budgets of large models are measured (M23i; `tests/perf/test_large_models.py`, which runs `ui/perf/large.perf.ts` as above): the plan ships from 100 sites to 1,000 customers as an indexed model, each step is done three times with each opening in a page of its own, and a screen holds at most 3,000 page elements.
 Measured on 4 cores (`docs/research/perf-large-models.md`; not the low tier, owner to confirm): at most 1.3 s, 1.1 s, 2.5 s and 0.9 s in two runs.
@@ -1208,6 +1209,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25, the lessons and the speed of the new drawings (#587, M23a): "Performance targets" records the selection on 200 components in each drawing.
 - 2026-12-25, the Windows preview's wheel (#833; `docs/decisions/2026-12-25-windows-preview-wheel.md`): "Packaging" says what the wheel carries, how it is installed and what CI checks; "Endpoints" where the service finds its parts.
 - 2026-12-25, M36's calculators on their screen (#947, #951; `docs/decisions/2026-12-25-m36-calculators.md`): "Screens", item 7, adds what an answer does not show, the lists filled from a file and the drawn control chart, with two acceptance rows.
 - 2026-12-25, limits on native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "Service rules" says how a decode worker and a run are bounded and ended there, and "Lifetime" when an assistant ends the service it started.

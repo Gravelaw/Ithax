@@ -34,6 +34,14 @@ async function enter(page: Page, name: string, value: string): Promise<void> {
   await expect(field).toHaveValue(value);
 }
 
+/** The screen meets WCAG 2.2 AA in both themes. */
+async function accessible(page: Page): Promise<void> {
+  for (const colorScheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme });
+    expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+  }
+}
+
 test("the product mix entered by pointer validates with no issues and equals the benchmark", async ({
   page,
   service,
@@ -88,7 +96,7 @@ test("the product mix entered by pointer validates with no issues and equals the
   expect(
     sent.some((request) => request.method === "POST" && request.path.endsWith("/model/edits")),
   ).toBe(true);
-  expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+  await accessible(page);
 
   // The Diagram view shows the same model; a card opens its row in the Table view.
   await page.getByRole("button", { name: "Diagram" }).click();
@@ -103,7 +111,7 @@ test("the product mix entered by pointer validates with no issues and equals the
     page.getByRole("button", { name: "labour 10 × chairs + 15 × tables ≤ 450" }),
   ).toBeVisible();
   await expect(page.locator(".plan-line")).toHaveCount(6);
-  expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+  await accessible(page);
   await page.getByRole("button", { name: /^labour/ }).click();
   await expect(page.getByRole("textbox", { name: "Name of limit 2" })).toBeFocused();
 });

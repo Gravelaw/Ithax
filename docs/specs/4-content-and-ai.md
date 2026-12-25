@@ -42,7 +42,7 @@ A template's model may extend the example file of the same name.
 Phase 1 keeps the first ten templates; spec 5's two adapters add one each in Phase 2, Drug infusion and Epidemic among people (#442); an eleventh Phase 1 subject, forklift or AGV transport, and template expansion in general come in Phase 3 (2026-11-09 B7 item 3).
 From M26c an industry pack groups templates, lessons, sample data and example rules for one industry, as data only (spec 8).
 Home's gallery lists only the templates whose domain the Canvas draws (spec 3 "Domains the interface opens"): `process`, `optimization`, `system_dynamics` and `agent` (#538).
-Until then the two spec 5 templates are served by `GET /v1/templates` and `list_templates` and start a project through `create_model`, but are not listed in the gallery (#537).
+A template of another domain would be served by `GET /v1/templates` and `list_templates`, and start a project through `create_model`, but not be listed (#537).
 
 ## Learn and Build modes
 
@@ -553,6 +553,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25, both spec 5 lessons run to their result in the interface (#587, M23a): "Template library" says when a template is left out of the gallery.
 - 2026-12-25, the drawing of agent models (#586, M23a): Home lists the epidemic template, so all twelve.
 - 2026-12-25, the stock-and-flow diagram (#585, M23a): Home lists the drug infusion template.
 - 2026-12-25, native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "MCP tools", Starting the service, points to the exception of spec 3 "Lifetime".

@@ -167,6 +167,85 @@ logged(
   },
 );
 
+/** The lessons of the models that run by a fixed step (issue 587): each part a step names is
+ * highlighted, and the exercise changes a parameter. `label` names a flow or a transition. */
+const STEPPED = [
+  {
+    title: "Drug infusion",
+    steps: [
+      ["The infusion bag", "bag"],
+      ["The drug in the body", "body"],
+      ["The body clears it", "elimination_flow"],
+      ["Exercise: double the drip", "infusion"],
+    ],
+    change: "infusion_rate: 10 → 20",
+    right: /settles at about 100 mg/,
+    answer: "The body settles where clearing matches the drip.",
+  },
+  {
+    title: "Epidemic among people",
+    steps: [
+      ["The people", "people"],
+      ["Catching it", "infection"],
+      ["Recovering", "recovery"],
+      ["Exercise: fewer contacts", "infection"],
+    ],
+    change: "beta: 0.5 1/d → 0.375 1/d",
+    right: /About twice as many escape it/,
+    answer: "With a quarter fewer contacts R0 falls from 2 to 1.5",
+  },
+] as const;
+
+for (const lesson of STEPPED) {
+  base(
+    `the ${lesson.title} lesson runs to its result by pointer alone`,
+    async ({ page, service }) => {
+      base.setTimeout(240_000);
+      await service.api("PUT", "/v1/settings", { interface: { first_start_seen: true } });
+      await page.goto(service.url);
+      await page.getByRole("button", { name: `Start the lesson ${lesson.title}` }).click();
+      // The pointer-only rule: this lesson asks for no typing, so no key is pressed.
+      await page.evaluate(() => {
+        const state = window as unknown as { keys: string[] };
+        state.keys = [];
+        document.addEventListener("keydown", (event) => state.keys.push(event.key), true);
+      });
+      const count = lesson.steps.length;
+      for (const [index, [heading, id]] of lesson.steps.entries()) {
+        if (index > 0) await card(page).getByRole("button", { name: "Next" }).click();
+        await expect(card(page).getByRole("heading", { name: heading })).toBeVisible();
+        await expect(card(page)).toContainText(`Step ${index + 1} of ${count}`);
+        await settled(page);
+        // One part is highlighted, in view, and open in the side panel.
+        const lit = page.locator(".block-learn");
+        await expect(lit).toHaveCount(1);
+        await expect(lit).toBeInViewport();
+        await expect(lit).toContainText(id);
+        await expect(lit).toContainText(`Step ${index + 1} of ${count}`);
+        await expect(page.getByRole("textbox", { name: "Id", exact: true })).toHaveValue(id);
+        for (const colorScheme of ["dark", "light"] as const) {
+          await page.emulateMedia({ colorScheme });
+          await accessible(page);
+        }
+      }
+      await expect(card(page).getByRole("list", { name: "The change" })).toHaveText(lesson.change);
+      await card(page).getByRole("button", { name: "Make the change" }).click();
+      await settled(page);
+      await expect(card(page).getByText("The change is made.")).toBeVisible();
+      await card(page).getByRole("radio", { name: lesson.right }).check();
+      await card(page).getByRole("button", { name: "Run the exercise" }).click();
+      await expect(page.locator(".state-badge")).toHaveText("Done", { timeout: 120_000 });
+      await page.getByRole("button", { name: "See the results" }).click();
+      const answer = page.getByRole("region", { name: lesson.steps.at(-1)?.[0] });
+      await expect(answer).toContainText("That is right.");
+      await expect(answer).toContainText(lesson.answer);
+      await expect(page.locator(".headline-card")).toBeVisible();
+      await accessible(page);
+      expect(await page.evaluate(() => (window as unknown as { keys: string[] }).keys)).toEqual([]);
+    },
+  );
+}
+
 base("the product mix lesson works from the keyboard alone", async ({ page, service }) => {
   await service.api("PUT", "/v1/settings", { interface: { first_start_seen: true } });
   await page.goto(service.url);

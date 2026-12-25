@@ -13,6 +13,8 @@ Run with ``taskset -c 0-3 pytest -m perf`` (guide "Performance measurement proto
   drawn blocks in turn, each timed from its ``pointerdown`` to the first frame painted with
   the block drawn selected and named in the side panel. The largest of the 12 must be under
   100 ms; the median and the first are recorded too, and the time the Canvas took to open.
+  The stock-and-flow diagram and the agents drawing are held to the same (issue 587,
+  ``docs/research/perf-canvas-notations.md``).
 - **The service with the interface served:** ready (the first ``200`` from ``GET /v1/system``
   after the start, as ``test_service.py`` times it) and its idle memory, 5 s after the page
   has loaded the interface and the 200-component model (the service and every process it
@@ -124,3 +126,25 @@ def test_selecting_a_block_on_a_200_component_canvas_paints_within_100_ms(
     assert canvas["max_ms"] < PAINT_TARGET_MS, record
     assert running.ready_s < READY_TARGET_S, record
     assert idle is not None and idle < IDLE_TARGET_BYTES, record
+
+
+@pytest.mark.parametrize("domain", ["system_dynamics", "agent"])
+def test_selecting_an_item_paints_within_100_ms_in_each_other_drawing(
+    tmp_path: Path, perf_record: Callable[[dict[str, Any]], None], domain: str
+) -> None:
+    running = Service(tmp_path)
+    try:
+        finished, canvas = run_in_browser(
+            running, tmp_path, "canvas.perf.ts", {"ITHAX_PERF_DOMAIN": domain}
+        )
+    finally:
+        running.stop()
+    record = {
+        "check": f"Canvas of 200 components ({domain}): pointerdown to the painted selection",
+        **canvas,
+        "target_ms": PAINT_TARGET_MS,
+        **machine(),
+    }
+    perf_record(record)
+    assert finished.returncode == 0, finished.stdout[-4000:] + finished.stderr[-4000:]
+    assert canvas["max_ms"] < PAINT_TARGET_MS, record
