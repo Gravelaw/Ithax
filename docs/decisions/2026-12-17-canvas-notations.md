@@ -78,3 +78,5 @@ None.
 - 2026-12-25 (#580), a reading of decision 8: the load error is for one type name in two
   domains, as #580 says. Two engines of one domain describe the same types, and spec 1 lets
   `run.engine` choose between them, so they are not a clash.
+- 2026-12-25 (#580, review of PR #958): an adapter may take several domains, so two adapters
+  clash when they have no domain in common, whatever the order each lists them in.

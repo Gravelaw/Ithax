@@ -17,7 +17,12 @@ const TEXT = "[\"'`][^\"'`\\n]*[\"'`]";
 const BOTH = new Set(["process", "optimization"]);
 const ONLY_DOMAINS = NOTATIONS.map(({ domain }) => domain).filter((domain) => !BOTH.has(domain));
 
+const ANY = NOTATIONS.map(({ domain }) => domain).join("|");
+
 const PATTERNS = [
+  // A table with an entry for a domain, `{ process: … }`, and a list that holds one.
+  new RegExp(`(?<![\\w$.])["']?\\b(?:${ANY})\\b["']?\\s*:`, "g"),
+  new RegExp(`[[,]\\s*["'\`](?:${ANY})["'\`]\\s*[\\],]`, "g"),
   // `model.domain === "process"`, `own(model, "domain") !== "process"`, `domain ?? "process"`.
   new RegExp(`\\bdomain\\b["')\\]]*\\s*(?:[!=]==?|\\?\\?|\\|\\|)\\s*${TEXT}`, "g"),
   new RegExp(`${TEXT}\\s*[!=]==?\\s*[\\w$.?]*\\bdomain\\b`, "g"),
@@ -59,6 +64,9 @@ describe("a domain's name", () => {
     '["process", "optimization"].includes(model.domain)',
     "switch (model.domain) {",
     'const DETERMINISTIC = ["system_dynamics"];',
+    'const NOUNS = { process: { components: "block" }, optimization: {} };',
+    "const WORDS = { system_dynamics: true }[domain];",
+    'const OPENABLE: readonly string[] = [\n  "process",\n  "optimization",\n];',
   ])("is found in: %s", (source) => expect(named(source)).not.toEqual([]));
 
   it.each([
