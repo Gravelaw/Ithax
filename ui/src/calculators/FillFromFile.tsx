@@ -114,7 +114,10 @@ export function FillFromFile({
               }}
             />
           ))}
-          <NotNumbers columns={found.columns} />
+          <NotNumbers
+            columns={found.columns}
+            naming={calculator.rows === "apart" && targets.some(({ is }) => is === "several")}
+          />
           <button
             type="button"
             className="secondary"
@@ -140,7 +143,7 @@ const readOf = ({ name, records, columns }: FileColumns) =>
 
 /** What was taken into the form, and what was not. */
 function saidOf(
-  { rows, left, unnamed, missing, moved, cleared }: Extract<Filled, { is: "filled" }>,
+  { rows, left, unnamed, missing, moved, emptied, cleared }: Extract<Filled, { is: "filled" }>,
   name: string,
   together: boolean,
 ): string {
@@ -157,6 +160,9 @@ function saidOf(
   }
   if (missing.length > 0)
     said.push(`No number, so no list: ${listed(missing.map((one) => `‘${one}’`))}.`);
+  if (emptied.length > 0) {
+    said.push(`Emptied, since no column was chosen for it: ${emptied.join(", ")}.`);
+  }
   if (cleared.length > 0) {
     said.push(`Emptied, since it was still the worked example's: ${cleared.join(", ")}.`);
   }
@@ -168,7 +174,7 @@ const listed = (names: readonly string[]) =>
   names.slice(0, 5).join(", ") + (names.length > 5 ? ` and ${counted(names.length - 5)} more` : "");
 
 /** The columns that no list can take, each with the first of its cells that is no number. */
-function NotNumbers({ columns }: { columns: readonly FileColumn[] }) {
+function NotNumbers({ columns, naming }: { columns: readonly FileColumn[]; naming: boolean }) {
   const empty = columns.flatMap(({ name, type }) => (type === "empty" ? [`‘${name}’`] : []));
   const texts = columns.flatMap(({ name, type, values }) => {
     const first = type === "text" ? values.find((cell) => typeof cell === "string") : undefined;
@@ -179,7 +185,7 @@ function NotNumbers({ columns }: { columns: readonly FileColumn[] }) {
       {texts.length === 0 ? null : (
         <p className="small muted">
           No list can take a column that holds text: {listed(texts)}. A number has a point for its
-          decimals, and no comma.
+          decimals, and no comma. {naming ? "It can still name groups." : null}
         </p>
       )}
       {empty.length === 0 ? null : (

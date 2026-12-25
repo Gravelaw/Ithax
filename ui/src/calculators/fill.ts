@@ -64,6 +64,8 @@ export type Filled =
       missing: string[];
       /** Whether something kept came after what was left out, and so moved up. */
       moved: boolean;
+      /** The titles of the lists that held something and had no column chosen. */
+      emptied: string[];
       /** The titles of the worked example's other entries, taken away. */
       cleared: string[];
     }
@@ -179,11 +181,16 @@ export function filled(
   let missed = 0;
   let unnamed = 0;
   const missing: string[] = [];
+  const emptied: string[] = [];
+  const held = inputsOf(calculator.inputs, fields);
+  const none = inputsOf(calculator.inputs, fieldsOf(calculator.inputs, {}));
   let moved = false;
   for (const target of targets) {
     const own = chosen(target);
     const by = columns[choices[target.field]?.by ?? -1];
     const first = own[0];
+    const had = JSON.stringify(held[target.field]) !== JSON.stringify(none[target.field]);
+    if (had && first === undefined) emptied.push(target.title);
     const lists: Named[] =
       by !== undefined && first !== undefined
         ? divided(first, by, kept)
@@ -219,7 +226,7 @@ export function filled(
   }
   const left = together ? every - kept.length : missed;
   const rows = kept.length - unnamed;
-  return { is: "filled", fields: start, rows, left, unnamed, missing, moved, cleared };
+  return { is: "filled", fields: start, rows, left, unnamed, missing, moved, emptied, cleared };
 }
 
 /** A target's field holding `lists`. */

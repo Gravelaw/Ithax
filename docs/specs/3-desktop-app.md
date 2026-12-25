@@ -91,7 +91,7 @@ Anything it can do, a script or an assistant can do through the same API.
    The answer is its values and tables, then the source of the formula; a change to a field takes the answer away, since it was to other inputs.
    Under the answer it says what the answer does not show (`not_shown`; M36, #948).
    "Fill from a file" (M36, #951) reads a CSV, Excel or Parquet file, which is not kept, and fills the form's lists from the columns chosen: one for each list, or one for each group or factor, or one divided by the words of another into groups.
-   A list with no column is emptied, and so is every other entry that is still the worked example's, which the screen names, so that no answer mixes them with the user's numbers.
+   A list with no column is emptied, and so is every other entry that is still the worked example's; the screen names both, so that no answer mixes them with the user's numbers.
    An empty cell is left out of its list, and the whole row where the lists go row by row; the screen says how many, a row all empty among them, and that what came after moved up, where anything did.
    A number whose row has no word to name its group is in none, and those are counted apart: merged cells give their word to the first row only.
    A name with no number beside it is told, and where nothing at all can be taken the form stays as it was.

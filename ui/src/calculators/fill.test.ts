@@ -177,6 +177,23 @@ describe("Lists filled from a file", () => {
     expect(fill(MODEL, {})).toBe("Choose at least one column.");
   });
 
+  it("names each list that held something and is emptied for want of a column", () => {
+    // Failures from one file, then units still running from another (found in review).
+    const both = {
+      failed: { ...NUMBERS, title: "Failed" },
+      running: { ...NUMBERS, title: "Running" },
+    };
+    const life = calculator(both);
+    const emptied = (from: unknown) => {
+      const choices = { failed: { columns: [0], by: null } };
+      const file = inFile([column("x", [1, 2])]);
+      const result = filled(life, fieldsOf(life.inputs, from), file, choices);
+      return result.is === "filled" ? result.emptied : null;
+    };
+    expect(emptied({ failed: [3], running: [500, 500] })).toEqual(["Running"]);
+    expect(emptied({ failed: [3] })).toEqual([]);
+  });
+
   it("refuses a gap where each row is a period, and names its row in the file", () => {
     const flows = calculator({ flows: NUMBERS }, "periods");
     const choice = { flows: { columns: [0], by: null } };
