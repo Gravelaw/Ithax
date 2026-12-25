@@ -54,3 +54,18 @@ test time here. The limit stays; the ceilings go down, and the times are of the 
 2,644 - 877 + 273 = 2,040 s, so about 737, 864 and 1,042 s: 158 s under the limit on the slowest
 night. The three readers alone would leave 2,376 s, 1,213 s on that night. This is an estimate:
 no run on GitHub has been made with it.
+
+**Added 2026-12-25: the calculators, and the three longest tests (#891, M24's stabilisation)**
+
+Run 51765565923 on 73cf52b was stopped at 1,200 s with 278 of its 302 tests done and no test
+failed. Run 51755240016 on c10f3cf, the same morning and with two calculators instead of twelve,
+had passed in 1,160.85 s, and 51665669435 the evening before in 855.82 s, on a faster machine: the
+same tests took 1.3 to 1.5 times as long on the slower one. The twelve calculators took 547 s of
+test time here, 34 to 89 s each. The limit stays and the ceilings go down:
+
+| Test | Examples | Test time on the slower machine |
+|---|---|---|
+| `test_no_input_makes_a_calculator_raise`, each of twelve | 20,000 to 2,000 | not measured; 547 s here |
+| `test_kn_decides_as_the_published_procedure` | 20,000 to 10,000 | 421 s |
+| `test_a_change_at_any_place_changes_the_count_by_that_of_its_part` | 20,000 to 10,000 | 250 s |
+| `test_a_batch_gives_the_model_or_the_issues_the_walk_gave` | 20,000 to 10,000 | 172 s |

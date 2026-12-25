@@ -52,7 +52,7 @@ ANY = st.recursive(
 
 
 @EACH
-@settings(max_examples=examples(150))
+@settings(max_examples=examples(150, at_most=2_000))  # twelve calculators, 24,000 in all
 @given(data=st.data())
 def test_no_input_makes_a_calculator_raise(calculator: Calculator, data: st.DataObject) -> None:
     example = dict(calculator.example)
