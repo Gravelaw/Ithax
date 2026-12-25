@@ -1,9 +1,11 @@
 """The pipe between the service and a run's child (#565): whatever the child does with it, the
 service goes on watching the run's limits and its cancel."""
 
+import gc
 import multiprocessing
 import time
 from collections.abc import Iterator
+from multiprocessing.synchronize import SemLock
 from pathlib import Path
 
 import pytest
@@ -58,6 +60,32 @@ def test_a_message_the_worker_does_not_finish_holds_up_no_stop(
     )
     run = local.create(file_bytes(coffee_shop()), "base")
     stopped(run, how, run.engine_folder / STEP_RECORD.format("collect"))
+
+
+def semaphores() -> list[SemLock]:
+    return [item for item in gc.get_objects() if isinstance(item, SemLock)]
+
+
+@pytest.mark.parametrize("how", ["limit", "cancel"])
+@pytest.mark.parametrize("adapter", [CutHeaderAdapter, CutBodyAdapter])
+def test_a_run_stopped_within_a_message_leaves_no_semaphore_to_the_collector(
+    tmp_path: Path, adapter: type[DummyAdapter], how: str
+) -> None:
+    """#860: the error for the cut message was in a cycle with the frame that raised it, and
+    the frames that called that one hold the worker's event. The collector could then free
+    its semaphores inside the resource tracker (``ReentrantCallError`` on Python 3.12)."""
+    limits = limits_for(how)
+    local = target(tmp_path, adapter(), limits=limits, cancel_grace_s=0.3, limit_grace_s=0.3)
+    run = local.create(file_bytes(coffee_shop()), "base")
+    gc.collect()
+    gc.disable()
+    try:
+        before = semaphores()
+        stopped(run, how, run.engine_folder / STEP_RECORD.format("collect"))
+        left = [item for item in semaphores() if item not in before]
+    finally:
+        gc.enable()
+    assert left == []
 
 
 def large_model() -> bytes:
