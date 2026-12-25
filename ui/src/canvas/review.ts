@@ -63,6 +63,7 @@ const LISTS: Readonly<Record<string, string>> = Object.assign(record<string>(), 
   objectives: "id",
   variables: "id",
   constraints: "id",
+  models: "id",
 });
 const MAPS: readonly string[] = ["parameters"];
 

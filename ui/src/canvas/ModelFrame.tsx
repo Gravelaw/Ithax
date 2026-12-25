@@ -40,6 +40,7 @@ import {
   ReviewNotice,
   UnsavedNotices,
 } from "./ReviewParts";
+import type { Change } from "./review";
 import { type CanvasSession, clientsOf, marksOf, type SessionState } from "./session";
 import "./screens.css";
 import { NOTICE_MS, SaveState } from "./Toolbar";
@@ -80,19 +81,8 @@ export interface ModelScreenProps {
   toolbar: HTMLElement | null;
 }
 
-/**
- * Loads the project's model in a session of its own and gives it to `children` once it is
- * shown; until then, says what it waits for or what the service said.
- */
-export function ModelScreen({
-  client,
-  project,
-  toolbar,
-  heading,
-  reason,
-  tools,
-  children,
-}: ModelScreenProps & {
+/** What a screen gives the frame round it. */
+interface FrameParts {
   heading: string;
   /** Why the screen's Run waits, first in the top bar; none for a screen without Run. */
   reason?: (state: SessionState) => ReactNode;
@@ -108,7 +98,21 @@ export function ModelScreen({
     session: CanvasSession;
     writes: ModelWrites;
   }) => ReactNode;
-}) {
+}
+
+/**
+ * Loads the project's model in a session of its own and gives it to `children` once it is
+ * shown; until then, says what it waits for or what the service said.
+ */
+export function ModelScreen({
+  client,
+  project,
+  toolbar,
+  heading,
+  reason,
+  tools,
+  children,
+}: ModelScreenProps & FrameParts) {
   if (project === null) {
     return (
       <p className="screen-message" role="status">
@@ -147,6 +151,54 @@ function SessionFrame({
   const schema = useSchema(client);
   const types = schema?.kind === "ok" ? (schema.data["x-component-types"] ?? null) : null;
   useEffect(() => session?.setTypes(types), [session, types]);
+  if (state.status === "unavailable") {
+    return (
+      <div className="screen-message">
+        <ServiceProblem result={state.loadProblem} />
+      </div>
+    );
+  }
+  if (state.model === null || session === null) {
+    return <Waiting why="A large model takes a few seconds.">Loading the model…</Waiting>;
+  }
+  return (
+    <ModelFrame
+      state={state}
+      model={state.model}
+      session={session}
+      toolbar={toolbar}
+      heading={heading}
+      reason={reason}
+      tools={added}
+    >
+      {children}
+    </ModelFrame>
+  );
+}
+
+/**
+ * The frame round a model that a session holds: the top bar's tools, the notices and the
+ * review list above what the screen shows. The Data and Experiment screens load a session of
+ * their own (`ModelScreen`); the Canvas gives it its own for a model it shows as an outline.
+ */
+export function ModelFrame({
+  state,
+  model,
+  session,
+  toolbar,
+  heading,
+  reason,
+  tools: added,
+  onShow,
+  children,
+}: FrameParts & {
+  state: SessionState;
+  model: Model;
+  session: CanvasSession;
+  toolbar: HTMLElement | null;
+  /** Shows a change of the review list, where the screen can (`ReviewList`). */
+  onShow?: (item: Change) => void;
+}) {
   const [notice, setNotice] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState(0);
   const [openReview, setOpenReview] = useState(0);
@@ -163,7 +215,6 @@ function SessionFrame({
   }, [openReview]);
 
   const free = useCallback(() => {
-    if (session === null) return false;
     if (session.getState().busy) setNotice(WAIT_MODEL);
     return session.canWrite();
   }, [session]);
@@ -172,9 +223,7 @@ function SessionFrame({
     () => ({
       free,
       edit: (label, edits) =>
-        free() && session !== null
-          ? session.write(editsWrite(label, edits))
-          : Promise.resolve(null),
+        free() ? session.write(editsWrite(label, edits)) : Promise.resolve(null),
       say: setNotice,
     }),
     [free, session],
@@ -183,16 +232,16 @@ function SessionFrame({
   const review: ReviewActions = useMemo(
     () => ({
       accept: (key) => {
-        if (free()) session?.accept(key);
+        if (free()) session.accept(key);
       },
       reject: (key) => {
-        if (free()) void session?.reject(key);
+        if (free()) void session.reject(key);
       },
       acceptAll: () => {
-        if (free()) session?.acceptAll();
+        if (free()) session.acceptAll();
       },
       rejectAll: () => {
-        if (free()) void session?.rejectAll();
+        if (free()) void session.rejectAll();
       },
       readOnly: state.failing,
     }),
@@ -201,17 +250,6 @@ function SessionFrame({
 
   const marks = useMemo(() => marksOf(state), [state]);
 
-  if (state.status === "unavailable") {
-    return (
-      <div className="screen-message">
-        <ServiceProblem result={state.loadProblem} />
-      </div>
-    );
-  }
-  if (state.model === null || session === null) {
-    return <Waiting why="A large model takes a few seconds.">Loading the model…</Waiting>;
-  }
-  const model = state.model;
   const busy = state.busy;
   const locked = state.failing;
 
@@ -284,7 +322,7 @@ function SessionFrame({
             </div>
             {marks.length > 0 ? (
               <div className="screen-review">
-                <ReviewList marks={marks} model={model} />
+                <ReviewList marks={marks} model={model} {...(onShow ? { onShow } : {})} />
               </div>
             ) : null}
             {children({ state, model, session, writes })}

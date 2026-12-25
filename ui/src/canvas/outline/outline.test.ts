@@ -1,0 +1,147 @@
+/** A model in words (issue 581), over the templates and the chain of the two undrawn kinds. */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import type { ComponentType, Model } from "../../api/types";
+import { allRows, namedBy, type Outline, outlineOf, type Row, rowAt } from "./outline";
+
+const REPOSITORY = join(__dirname, "..", "..", "..", "..");
+const read = (...path: string[]): Model =>
+  JSON.parse(readFileSync(join(REPOSITORY, ...path), "utf-8")) as Model;
+
+const infusion = read("templates", "drug_infusion", "model.json");
+const epidemic = read("templates", "epidemic_agents", "model.json");
+const chain = read("tests", "fixtures", "chain_training_shop.json");
+
+const names = (type: string, ...settings: string[]): ComponentType =>
+  ({
+    type,
+    settings: settings.map((name) => ({ name, kind: "identifier", refers_to: ["any"] })),
+  }) as unknown as ComponentType;
+const TYPES = {
+  flow: names("flow", "from", "to"),
+  transition: names("transition", "population"),
+  server: names("server", "pool"),
+};
+
+const lines = ({ facts }: Row | Outline) =>
+  facts.map(({ name, value }) => `${name}: ${value.map(({ text }) => text).join("")}`);
+const row = (outline: Outline, path: string): Row => {
+  const found = allRows(outline).find((item) => item.path === path);
+  if (found === undefined) throw new Error(`no row at ${path}`);
+  return found;
+};
+const links = (item: Row) => item.facts.flatMap(({ value }) => value.flatMap(({ to }) => to ?? []));
+
+describe("the outline of a model", () => {
+  it("lists its parts in the file's order, components by type", () => {
+    const outline = outlineOf(infusion, TYPES);
+    expect(outline.name).toBe("Drug infusion");
+    expect(outline.description).toContain("runs from an infusion bag");
+    expect(lines(outline)).toEqual([
+      "Format version: 0.18",
+      "Domain: system dynamics",
+      "Time unit: h",
+      "Run: target local, fidelity standard",
+    ]);
+    expect(outline.sections.map(({ title, rows }) => [title, rows.map(({ id }) => id)])).toEqual([
+      ["Parameters", ["infusion_rate", "elimination"]],
+      ["Components: stock", ["bag", "body", "eliminated"]],
+      ["Components: flow", ["infusion", "elimination_flow"]],
+      ["Experiments", ["base"]],
+    ]);
+  });
+
+  it("says each setting in words, and links one that names a component", () => {
+    const outline = outlineOf(infusion, TYPES);
+    const flow = row(outline, "/components/4");
+    expect(lines(flow)).toEqual(["From: body", "To: eliminated", "Rate: $elimination * body"]);
+    expect(links(flow)).toEqual(["/components/1", "/components/2"]);
+    const people = outlineOf(epidemic, TYPES);
+    expect(lines(row(people, "/components/0"))).toEqual([
+      "Count: 1000",
+      "States: susceptible, infected, recovered",
+      "Initial: susceptible 990, infected 10",
+    ]);
+    // Only the population names a component; a state is an entry of its settings.
+    expect(lines(row(people, "/components/1"))).toContain("Rate: $beta");
+    expect(links(row(people, "/components/1"))).toEqual(["/components/0"]);
+  });
+
+  it("lists a chain's models with what is inside each, and its links by name", () => {
+    const outline = outlineOf(chain, TYPES);
+    expect(outline.sections.map(({ title }) => title)).toEqual(["Models", "Links"]);
+    const training = row(outline, "/models/0");
+    expect(lines(training)).toEqual(["Experiment: base", "Model: system dynamics, 4 components"]);
+    expect(lines(row(outline, "/models/0/model/components/2"))).toContain(
+      "Rate: $learning * untrained",
+    );
+    expect(links(row(outline, "/models/0/model/components/2"))).toEqual([
+      "/models/0/model/components/0",
+      "/models/0/model/components/1",
+    ]);
+    const link = row(outline, "/links/0");
+    expect(link.id).toBe("Link 1");
+    expect(lines(link)).toEqual([
+      "From: model training, metric service_minutes.value.final",
+      "To: model shop, parameter service",
+      "Unit: min",
+    ]);
+    expect(links(link)).toEqual(["/models/0", "/models/1"]);
+    expect(namedBy(allRows(outline), "/models/1")).toEqual([link]);
+  });
+
+  it("finds the innermost row a problem's place is in", () => {
+    const rows = allRows(outlineOf(chain, TYPES));
+    expect(rowAt(rows, "/models/0/model/components/2/params/rate")?.id).toBe("practice");
+    expect(rowAt(rows, "/models/0/experiment")?.id).toBe("training");
+    expect(rowAt(rows, "/domain")).toBeUndefined();
+  });
+
+  it("links a connection's ends to their components", () => {
+    const outline = outlineOf(
+      {
+        components: [{ id: "till", type: "server", params: { capacity: 1 } }],
+        connections: [{ from: "till.out", to: "gone.in" }],
+      },
+      TYPES,
+    );
+    expect(links(row(outline, "/connections/0"))).toEqual(["/components/0"]);
+  });
+
+  it("shows what a file broken by hand holds, and throws at nothing", () => {
+    const outline = outlineOf(
+      {
+        domain: 4,
+        meta: "x",
+        // An own `__proto__`, as a file can hold.
+        parameters: JSON.parse('{"__proto__": {"value": 1}, "constructor": 3}'),
+        components: [null, 7, { id: "a", type: "constructor", params: { x: null, y: [] } }],
+        things: [["a", true], { id: 5, deep: { list: [{ p: 1 }] } }],
+        links: "none",
+      } as unknown as Model,
+      {},
+    );
+    const rows = allRows(outline);
+    expect(rows.map(({ path }) => path)).toEqual([
+      "/parameters/__proto__",
+      "/parameters/constructor",
+      "/components/0",
+      "/components/1",
+      "/components/2",
+      "/things/0",
+      "/things/1",
+    ]);
+    expect(lines(row(outline, "/components/2"))).toEqual(["X: none", "Y: none"]);
+    expect(lines(row(outline, "/things/0"))).toEqual(["Value: a, yes"]);
+    expect(lines(row(outline, "/things/1"))).toEqual(["Id: 5", "Deep: list (p 1)"]);
+  });
+
+  it("writes out the first hundred entries of a long value and counts the rest", () => {
+    const outline = outlineOf(
+      { components: [{ id: "a", type: "t", params: { data: Array(2000).fill(1) } }] },
+      {},
+    );
+    expect(lines(row(outline, "/components/0"))[0]).toMatch(/^Data: 1, .*, 1,900 more$/);
+  });
+});

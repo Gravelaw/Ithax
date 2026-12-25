@@ -19,6 +19,7 @@ import type { ApiClient } from "../api/client";
 import type { ComponentType, Experiment, Issue, Model, Project } from "../api/types";
 import type { Route } from "../app/router";
 import { lock, useBusy } from "../canvas/busy";
+import { experimentShown } from "../canvas/ExperimentPicker";
 import {
   ModelScreen,
   type ModelWrites,
@@ -175,12 +176,7 @@ function ProjectExperiments({ client, project, toolbar, onGo }: ScreenProps) {
 /** The experiment shown: the one chosen, else `base`, else the first; a plan has none. */
 function shownExperiment(model: Model, chosen: string | null): Experiment | undefined {
   if (notationOf(model.domain).noExperiments !== null) return undefined;
-  const listed = experiments(model);
-  return (
-    listed.find((item) => item.id === chosen) ??
-    listed.find((item) => item.id === "base") ??
-    listed[0]
-  );
+  return experimentShown(experiments(model), chosen);
 }
 
 /** Run, for the experiment shown; its errors are listed on the Canvas. Pressed just after a
