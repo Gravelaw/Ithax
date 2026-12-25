@@ -337,6 +337,8 @@ export interface DataColumn {
   unit: string | null;
   /** A `number` column's largest absolute value; `null` for another type. */
   largest: number | null;
+  /** Whether a `number` column numbers its rows, as an id does; `null` when not known. */
+  evenly_rising?: boolean | null;
 }
 
 /** An imported file as `GET .../data` lists it. */

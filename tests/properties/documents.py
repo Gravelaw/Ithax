@@ -428,7 +428,15 @@ DATA_INDEX = {
             "sha256": DIGEST,
             "imported": "",
             "rows": 1,
-            "columns": [{"name": "x", "type": "number", "unit": None, "largest": 1.0}],
+            "columns": [
+                {
+                    "name": "x",
+                    "type": "number",
+                    "unit": None,
+                    "largest": 1.0,
+                    "evenly_rising": False,
+                }
+            ],
             "encoding": "utf-8",
             "delimiter": ",",
         }

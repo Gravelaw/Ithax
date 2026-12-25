@@ -415,27 +415,35 @@ function DataParts({
 
   // A unit is changed in the column index alone (issue 261): the file is not imported
   // again, so it need not be picked in this window. The change can be undone.
-  const changeUnit = (target: DataFile, name: string, unit: string | null) => {
-    const from = target.columns.find((item) => item.name === name)?.unit ?? null;
+  const changeUnit = (target: DataFile, name: string, unit: string | null) =>
     void act(
       () => client.changeUnits(pid, target.name, { [name]: unit }),
-      (result) => {
-        if (result.kind !== "ok") {
-          setProblem(result);
-          return;
-        }
-        setProblem(null);
-        const entry = result.data;
-        setFiles((before) =>
-          (before ?? []).map((item) => (item.name === entry.name ? entry : item)),
-        );
-        // A new listing of the file: an offer to read it again goes (`fileDraft.ts`).
-        offer.listed(entry.name);
-        undoUnit.keep(entry.name, { file: entry.name, column: name, from, to: unit, entry });
-        // A data reference to this column reads its values with the new unit (spec 1).
-        session.revalidate();
-      },
+      (result) => void unitChanged(result, target, name, unit),
     );
+
+  /** Takes the answer of a unit's change; the listing it leaves. `files` is still the one
+   * the change was asked against: no other listing is taken while a request is waited for. */
+  const unitChanged = (
+    result: ApiResult<DataFile>,
+    target: DataFile,
+    name: string,
+    unit: string | null,
+  ): DataFile[] | null => {
+    if (result.kind !== "ok") {
+      setProblem(result);
+      return files;
+    }
+    setProblem(null);
+    const entry = result.data;
+    const listing = (files ?? []).map((item) => (item.name === entry.name ? entry : item));
+    setFiles(listing);
+    // A new listing of the file: an offer to read it again goes (`fileDraft.ts`).
+    offer.listed(entry.name);
+    const from = target.columns.find((item) => item.name === name)?.unit ?? null;
+    undoUnit.keep(entry.name, { file: entry.name, column: name, from, to: unit, entry });
+    // A data reference to this column reads its values with the new unit (spec 1).
+    session.revalidate();
+    return listing;
   };
 
   // Reading a file another way imports it again. Its columns may change with it, so it is
@@ -516,27 +524,36 @@ function DataParts({
     );
   };
 
-  const runFit = (target: DataFile, name: string) => {
-    // The listing the fit is asked against; a later listing does not show it.
-    const listing = files;
-    void act(
-      () => client.fitData(pid, target.name, name),
-      (result) => {
-        if (result.kind !== "ok") {
-          setProblem(result);
-          setFit(null);
-          return;
-        }
-        setProblem(null);
-        if (listing !== null) setFit({ listing, body: result.data });
-      },
-    );
+  /** Shows the answer of a fit asked against `listing`; a later listing does not show it. */
+  const fitted = (result: ApiResult<FitBody>, listing: DataFile[] | null) => {
+    setProblem(result.kind === "ok" ? null : result);
+    setFit(result.kind === "ok" && listing !== null ? { listing, body: result.data } : null);
   };
 
-  const chosenColumn =
-    file?.columns.find((item) => item.name === column)?.name ??
-    file?.columns.find((item) => item.type === "number")?.name ??
-    null;
+  const runFit = (target: DataFile, name: string) =>
+    void act(
+      () => client.fitData(pid, target.name, name),
+      (result) => fitted(result, files),
+    );
+
+  /** Changes a column's unit and fits it again, so its fit goes on being shown (issue 694). */
+  const refitIn = (target: DataFile, name: string, unit: string) =>
+    void act(
+      async () => {
+        const changed = await client.changeUnits(pid, target.name, { [name]: unit });
+        const again = changed.kind === "ok" ? await client.fitData(pid, target.name, name) : null;
+        return { changed, again };
+      },
+      ({ changed, again }) => {
+        const listing = unitChanged(changed, target, name, unit);
+        if (again !== null) fitted(again, listing);
+      },
+    );
+
+  const chosen =
+    file?.columns.find((item) => item.name === column) ??
+    file?.columns.find((item) => item.type === "number" && item.evenly_rising !== true);
+  const chosenColumn = chosen?.name ?? null;
   // A fit is shown only with the listing it was computed from, for the column chosen.
   const shownFit =
     fit !== null &&
@@ -693,7 +710,12 @@ function DataParts({
                 The first rows are shown after the file is imported in this window.
               </p>
             ) : (
-              <div className="table-wrap">
+              <section
+                className="table-wrap"
+                // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region takes the focus, so the keyboard can scroll it (WCAG 2.1.1)
+                tabIndex={0}
+                aria-label="The file's first rows"
+              >
                 <table className="data-table">
                   <thead>
                     <tr>
@@ -717,7 +739,7 @@ function DataParts({
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </section>
             )}
           </>
         )}
@@ -746,7 +768,16 @@ function DataParts({
         >
           Fit a distribution
         </button>
-        {shownFit !== null ? (
+        {file !== null && chosenColumn === null ? (
+          <p className="hint">Choose a column of numbers in the table first.</p>
+        ) : null}
+        {chosen?.evenly_rising === true ? (
+          <p className="id-warning">
+            <span className="mono">{chosen.name}</span> looks like an id: its whole numbers rise by
+            the same step from row to row. A distribution of ids says nothing about the process.
+          </p>
+        ) : null}
+        {shownFit !== null && file !== null ? (
           <FitResult
             key={`${shownFit.file} ${shownFit.column}`}
             fit={shownFit}
@@ -755,6 +786,8 @@ function DataParts({
             readOnly={readOnly}
             writes={writes}
             types={types}
+            fitting={pending.busy}
+            onUnit={(unit) => refitIn(file, shownFit.column, unit)}
           />
         ) : null}
         <button type="button" className="link" onClick={onCanvas}>
@@ -897,25 +930,27 @@ function SheetChoice({
   return (
     <fieldset className="read-as">
       <legend className="heading">{legend}</legend>
-      <label htmlFor={`${id}-sheet`} className="field-label">
-        Worksheet
-      </label>
-      <select
-        ref={selectRef}
-        id={`${id}-sheet`}
-        value={known ? value : ""}
-        {...lock(false, busy)}
-        onChange={(event) => {
-          if (!busy && event.target.value !== "") onChange({ sheet: event.target.value });
-        }}
-      >
-        {known ? null : <option value="">Choose a worksheet</option>}
-        {sheets.map((name) => (
-          <option key={name} value={name}>
-            {name}
-          </option>
-        ))}
-      </select>
+      <div className="panel-field">
+        <label htmlFor={`${id}-sheet`} className="field-label">
+          Worksheet
+        </label>
+        <select
+          ref={selectRef}
+          id={`${id}-sheet`}
+          value={known ? value : ""}
+          {...lock(false, busy)}
+          onChange={(event) => {
+            if (!busy && event.target.value !== "") onChange({ sheet: event.target.value });
+          }}
+        >
+          {known ? null : <option value="">Choose a worksheet</option>}
+          {sheets.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </div>
       <p className="hint">
         Reading another worksheet imports the file again; choose its units after.
       </p>
@@ -949,39 +984,43 @@ function ReadAsChoice({
   return (
     <fieldset className="read-as">
       <legend className="heading">{legend}</legend>
-      <label htmlFor={`${id}-encoding`} className="field-label">
-        Encoding
-      </label>
-      <select
-        ref={encodingRef}
-        id={`${id}-encoding`}
-        value={value.encoding ?? ""}
-        {...lock(false, busy)}
-        onChange={choose("encoding")}
-      >
-        {value.encoding === undefined ? <option value="">Found by the service</option> : null}
-        {ENCODINGS.map(([code, words]) => (
-          <option key={code} value={code}>
-            {words}
-          </option>
-        ))}
-      </select>
-      <label htmlFor={`${id}-delimiter`} className="field-label">
-        Delimiter
-      </label>
-      <select
-        id={`${id}-delimiter`}
-        value={value.delimiter ?? ""}
-        {...lock(false, busy)}
-        onChange={choose("delimiter")}
-      >
-        {value.delimiter === undefined ? <option value="">Found by the service</option> : null}
-        {DELIMITERS.map(([code, words]) => (
-          <option key={code} value={code}>
-            {words}
-          </option>
-        ))}
-      </select>
+      <div className="panel-field">
+        <label htmlFor={`${id}-encoding`} className="field-label">
+          Encoding
+        </label>
+        <select
+          ref={encodingRef}
+          id={`${id}-encoding`}
+          value={value.encoding ?? ""}
+          {...lock(false, busy)}
+          onChange={choose("encoding")}
+        >
+          {value.encoding === undefined ? <option value="">Found by the service</option> : null}
+          {ENCODINGS.map(([code, words]) => (
+            <option key={code} value={code}>
+              {words}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="panel-field">
+        <label htmlFor={`${id}-delimiter`} className="field-label">
+          Delimiter
+        </label>
+        <select
+          id={`${id}-delimiter`}
+          value={value.delimiter ?? ""}
+          {...lock(false, busy)}
+          onChange={choose("delimiter")}
+        >
+          {value.delimiter === undefined ? <option value="">Found by the service</option> : null}
+          {DELIMITERS.map(([code, words]) => (
+            <option key={code} value={code}>
+              {words}
+            </option>
+          ))}
+        </select>
+      </div>
       <p className="hint">Reading the file another way imports it again; choose its units after.</p>
     </fieldset>
   );
@@ -1105,18 +1144,33 @@ function Columns({
         Columns
       </h3>
       <div className="table-wrap">
-        <table className="data-table" aria-labelledby={`${group}-heading`}>
+        <table className="data-table columns-table" aria-labelledby={`${group}-heading`}>
           <thead>
             <tr>
+              <th scope="col">Fit</th>
               <th scope="col">Column</th>
               <th scope="col">Type</th>
               <th scope="col">Unit</th>
-              <th scope="col">Fit this column</th>
             </tr>
           </thead>
           <tbody>
             {file.columns.map((item) => (
-              <tr key={item.name} data-selected={item.name === chosen}>
+              <tr
+                key={item.name}
+                data-selected={item.name === chosen}
+                onClick={(event) => {
+                  if (!(event.target instanceof HTMLSelectElement)) onChoose(item.name);
+                }}
+              >
+                <td>
+                  <input
+                    type="radio"
+                    name={group}
+                    aria-label={`Fit ${item.name}`}
+                    checked={item.name === chosen}
+                    onChange={() => onChoose(item.name)}
+                  />
+                </td>
                 <th scope="row" className="mono">
                   {item.name}
                 </th>
@@ -1144,15 +1198,6 @@ function Columns({
                     "—"
                   )}
                 </td>
-                <td>
-                  <input
-                    type="radio"
-                    name={group}
-                    aria-label={`Fit ${item.name}`}
-                    checked={item.name === chosen}
-                    onChange={() => onChoose(item.name)}
-                  />
-                </td>
               </tr>
             ))}
           </tbody>
@@ -1162,21 +1207,22 @@ function Columns({
   );
 }
 
-function FitResult({
-  fit,
-  model,
-  issues,
-  readOnly,
-  writes,
-  types,
-}: {
+/** What the fit's pane is given, and "Use for" in it. */
+interface FitParts {
   fit: FitBody;
   model: Model;
   issues: Issue[];
   readOnly: boolean;
   writes: ModelWrites;
   types: Record<string, ComponentType>;
-}) {
+  /** Whether a data request is waited for. */
+  fitting: boolean;
+  /** Changes the column's unit and fits it again. */
+  onUnit: (unit: string) => void;
+}
+
+function FitResult(parts: FitParts) {
+  const { fit } = parts;
   const [chosen, setChosen] = useState(0);
   const [table, setTable] = useState(false);
   const light = useRowLight();
@@ -1296,17 +1342,49 @@ function FitResult({
           </table>
         </div>
       ) : null}
-      <UseFor
-        fit={fit}
-        distribution={distribution}
-        name={name}
-        model={model}
-        issues={issues}
-        readOnly={readOnly}
-        writes={writes}
-        types={types}
-      />
+      <UseFor {...parts} distribution={distribution} name={name} />
     </>
+  );
+}
+
+/** Why the settings that take a time are not offered, and the unit that offers them (issue 694). */
+function UnitOffer({
+  column,
+  busy,
+  onUnit,
+}: {
+  column: string;
+  busy: boolean;
+  onUnit: (unit: string) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="panel-field">
+      <p>
+        <span className="mono">{column}</span> has no unit, so the model's settings that take a time
+        are not listed. Say what its numbers are in to use it for one.
+      </p>
+      <label htmlFor={id} className="field-label">
+        What {column} is in
+      </label>
+      <select
+        id={id}
+        value=""
+        {...lock(false, busy)}
+        onChange={(event) => {
+          if (!busy) onUnit(event.target.value);
+        }}
+      >
+        <option value="" disabled>
+          Choose a unit
+        </option>
+        {TIME_UNITS.map((unit) => (
+          <option key={unit} value={unit}>
+            {unitWords(unit)}
+          </option>
+        ))}
+      </select>
+    </div>
   );
 }
 
@@ -1321,18 +1399,23 @@ function UseFor({
   readOnly,
   writes,
   types,
-}: {
-  fit: FitBody;
+  fitting,
+  onUnit,
+}: FitParts & {
   distribution: Record<string, unknown> | null;
   name: string;
-  model: Model;
-  issues: Issue[];
-  readOnly: boolean;
-  writes: ModelWrites;
-  types: Record<string, ComponentType>;
 }) {
   const busy = useBusy();
-  const targets = targetsOf(model, types).filter((item) => columnFits(item, fit.unit));
+  const all = targetsOf(model, types);
+  const targets = all.filter((item) => columnFits(item, fit.unit));
+  const picker = useRef<HTMLSelectElement>(null);
+  // The offer of a unit goes once one is chosen: the focus moves to what it opened.
+  const offered = useRef(false);
+  const offers = fit.unit === null && targets.length < all.length;
+  useEffect(() => {
+    if (offered.current && !offers) picker.current?.focus();
+    offered.current = offers;
+  }, [offers]);
   // Drafts of this action: they go whenever the model shown changes (rule 3).
   const [targetKey, setTargetKey] = useDraft<string>("");
   const [choice, setChoice] = useDraft<"fitted" | "data">("fitted");
@@ -1383,14 +1466,19 @@ function UseFor({
       <h3 className="heading" id={`${ids}-heading`}>
         Use for
       </h3>
-      {targets.length === 0 ? (
-        <p className="muted">The model has no block with a time to set. Add one on the canvas.</p>
+      {offers ? (
+        <UnitOffer column={fit.column} busy={fitting} onUnit={onUnit} />
+      ) : targets.length === 0 ? (
+        <p className="muted">
+          The model has no block that takes a distribution. Add one on the canvas.
+        </p>
       ) : null}
       <div className="panel-field">
         <label htmlFor={`${ids}-target`} className="field-label">
           Block setting
         </label>
         <select
+          ref={picker}
           id={`${ids}-target`}
           className="mono"
           value={target?.key ?? ""}

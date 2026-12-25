@@ -437,3 +437,81 @@ test("on a slow link the progress bar moves until the whole file is sent (issue 
   expect(shares.filter((share) => share > 0 && share < 1).length).toBeGreaterThanOrEqual(3);
   await expect(page.locator(".sending")).toHaveCount(0);
 });
+
+/** A call centre's file: nine columns, the first of them the call's number (issue 694). */
+function calls(): string {
+  const rows = [
+    "call_id,date,daily_caller,call_started,call_answered,call_ended,wait_length,service_length,meets_standard",
+  ];
+  for (let index = 0; index < 100; index += 1) {
+    const quantile = (mean: number) => Math.round(-mean * Math.log(1 - (index + 0.5) / 100));
+    const times = "8:00:20 AM,8:00:50 AM,8:10:12 AM";
+    rows.push(
+      `${index + 1},2021-12-01,${1 + (index % 9)},${times},${quantile(35)},${quantile(299)},true`,
+    );
+  }
+  return `${rows.join("\n")}\n`;
+}
+
+for (const textSize of [100, 200]) {
+  test(`the column to fit is chosen in sight, at ${textSize}% text (#694)`, async ({
+    page,
+    service,
+  }) => {
+    await service.api("PUT", "/v1/settings", {
+      interface: { first_start_seen: true, text_size: textSize },
+    });
+    const made = await service.api("POST", "/v1/projects", {
+      name: "Calls",
+      template: "coffee_shop",
+    });
+    const pid = (made.body as { id: string }).id;
+    await page.goto(service.url);
+    await expect(page.locator("#home-heading")).toBeVisible();
+    await page.evaluate(
+      (hash) => {
+        window.location.hash = hash;
+      },
+      `#/data/${encodeURIComponent(pid)}`,
+    );
+    await page.locator("input.file-input").setInputFiles({
+      name: "calls.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(calls()),
+    });
+    await expect(page.getByRole("heading", { name: "calls.csv" })).toBeVisible();
+    // Nothing of the columns table is out of sight, and no label meets its field.
+    const table = page.getByRole("table", { name: "Columns" });
+    const cut = await table.evaluate(
+      (item) => item.scrollWidth - (item.parentElement?.clientWidth ?? 0),
+    );
+    expect(cut).toBeLessThanOrEqual(0);
+    const readAs = page.getByRole("group", { name: "Read as" });
+    const gaps = await readAs.evaluate((group) => {
+      const card = (group.parentElement as HTMLElement).getBoundingClientRect();
+      return [...group.querySelectorAll("select")].map((select) => {
+        const label = select.labels[0]?.getBoundingClientRect() as DOMRect;
+        const box = select.getBoundingClientRect();
+        return { over: box.top - label.bottom, inside: card.right - box.right };
+      });
+    });
+    expect(gaps).toHaveLength(2);
+    for (const gap of gaps) {
+      expect(gap.over).toBeGreaterThanOrEqual(4);
+      expect(gap.inside).toBeGreaterThan(0);
+    }
+    // The call's number is passed over; a press in a row chooses its column.
+    await expect(page.getByRole("radio", { name: "Fit call_id" })).not.toBeChecked();
+    await page.getByRole("rowheader", { name: "service_length" }).click();
+    await expect(page.getByRole("radio", { name: "Fit service_length" })).toBeChecked();
+    // Its unit is asked for where it is missed, and the settings are then offered at once.
+    await page.getByRole("button", { name: "Fit a distribution" }).click();
+    await page.getByRole("combobox", { name: "What service_length is in" }).selectOption("s");
+    const target = page.getByRole("combobox", { name: "Block setting" });
+    await expect(target).toBeFocused();
+    await target.selectOption({ label: "till · service (a service or process time)" });
+    await page.getByRole("radio", { name: "Fit call_id" }).check();
+    await expect(page.getByText(/looks like an id/)).toBeVisible();
+    expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+  });
+}
