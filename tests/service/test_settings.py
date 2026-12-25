@@ -149,6 +149,22 @@ def test_every_value_in_range_is_taken(client: TestClient) -> None:
     assert put(client, body)["settings"] == body
 
 
+def test_each_pane_sent_replaces_its_own_and_keeps_the_others(
+    client: TestClient, config: ServiceConfig
+) -> None:
+    """Review of #714: two windows, each sending the panes changed in it."""
+    put(client, {"panes": {"palette": {"size": 15, "collapsed": True}}})
+    put(client, {"panes": {"problems": {"size": 8}}})
+    after = put(client, {"panes": {"palette": {"size": 12}}})
+    wanted = {"palette": {"size": 12}, "problems": {"size": 8}}
+    assert after["settings"]["panes"] == wanted
+    assert put(client, {"panes": {}})["settings"]["panes"] == wanted
+    # "Reset layout".
+    assert put(client, {"panes": None})["settings"]["panes"] == {}
+    (config.config_dir / SETTINGS_FILE).write_text('{"panes": [1]}', encoding="utf-8")
+    assert put(client, {"panes": wanted})["settings"]["panes"] == wanted
+
+
 @pytest.mark.parametrize(
     ("body", "paths"),
     [

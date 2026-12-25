@@ -139,7 +139,10 @@ export interface SettingsBody {
   issues: Issue[];
 }
 
-/** A `PUT /v1/settings` body: a key given replaces the stored one whole; `null` removes it. */
+/**
+ * A `PUT /v1/settings` body: a key given replaces the stored one whole, but `panes` only the
+ * panes it names; `null` removes it.
+ */
 export type SettingsChange = {
   [K in keyof Settings]?: K extends "finding_thresholds" | "interface"
     ? Partial<Settings[K]> | null

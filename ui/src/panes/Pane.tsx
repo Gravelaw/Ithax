@@ -6,6 +6,7 @@
  * Its bar holds the pane's heading, a size menu and the collapse button; its divider lies on
  * the edge that meets the main view, and follows the ARIA window splitter pattern. The size
  * and the collapse are the user's (`setPane`), written when a drag ends, not while it moves.
+ * A drag ends when the button is let go, seen or not, or when the divider goes away.
  * A drag draws only the pane: what it holds is not drawn again. A collapsed pane keeps its
  * content, so a draft in it is not lost, and leaves its bar with the button that opens it.
  */
@@ -30,6 +31,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import type { PaneName, PaneState } from "../api/types";
 import { useSettings } from "../settings/SettingsContext";
 import {
@@ -160,18 +162,36 @@ export const Pane = forwardRef<HTMLElement, PaneProps>(function Pane(
   const onPointerMove = (event: PointerEvent) => {
     const held = drag.current;
     if (held === null) return;
+    // The button was let go where the divider did not hear of it.
+    if (event.type === "pointermove" && event.buttons === 0) return endDrag(true);
     const by = (at(event) - held.from) / remPx();
     held.now = dragged(held.size + (side === "left" ? by : -by), range(), collapses, kept);
     setMoving(held.now);
   };
+  const onPointerUp = (event: PointerEvent) => {
+    // It may be let go past the last move, but a press alone asks for no size.
+    if (drag.current !== null && (drag.current.now !== null || at(event) !== drag.current.from))
+      onPointerMove(event);
+    endDrag(true);
+  };
   const endDrag = (take: boolean) => {
-    const held = drag.current;
+    const last = drag.current?.now ?? null;
+    drag.current = null;
+    if (take && last !== null) {
+      // The last move is drawn before it is measured: where there was no more room, the size
+      // kept is the one the user saw.
+      if (!last.collapsed) flushSync(() => setMoving(last));
+      keep(last.collapsed ? last : { size: within(drawn() ?? last.size ?? size, range()) });
+    }
+    setMoving(null);
+  };
+  // Its divider goes away with a drag on it, and hears no more of the pointer.
+  const undivided = empty || over;
+  useEffect(() => {
+    if (!undivided) return;
     drag.current = null;
     setMoving(null);
-    if (!take || !held?.now) return;
-    // Where there was no more room, the size kept is the one the user saw.
-    keep(held.now.collapsed ? held.now : grown(0));
-  };
+  }, [undivided]);
 
   const onKeyDown = (event: KeyboardEvent) => {
     const step = event.shiftKey ? 4 : 1;
@@ -254,7 +274,7 @@ export const Pane = forwardRef<HTMLElement, PaneProps>(function Pane(
       >
         {children}
       </div>
-      {empty || over ? null : (
+      {undivided ? null : (
         // biome-ignore lint/a11y/useSemanticElements: an <hr> cannot be moved
         <div
           className={`pane-divider${moving !== null ? " dragging" : ""}`}
@@ -269,7 +289,7 @@ export const Pane = forwardRef<HTMLElement, PaneProps>(function Pane(
           aria-valuetext={collapsed ? "Collapsed" : undefined}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
-          onPointerUp={() => endDrag(true)}
+          onPointerUp={onPointerUp}
           onLostPointerCapture={() => endDrag(false)}
           onDoubleClick={() => keep({})}
           onKeyDown={onKeyDown}

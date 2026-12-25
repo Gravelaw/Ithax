@@ -62,7 +62,18 @@ async function layout(page: Page, grid: string) {
       .filter((child) => getComputedStyle(child).display !== "none")
       .map((child) => {
         const part = child.getBoundingClientRect();
-        return { left: part.left, right: part.right, width: part.width };
+        // Where what it holds ends, with its own padding below.
+        const held = document.createRange();
+        held.selectNodeContents(child);
+        const { paddingBottom, borderBottomWidth } = getComputedStyle(child);
+        const below = Number.parseFloat(paddingBottom) + Number.parseFloat(borderBottomWidth);
+        return {
+          name: child.className,
+          left: part.left,
+          right: part.right,
+          width: part.width,
+          empty: part.bottom - below - held.getBoundingClientRect().bottom,
+        };
       });
     return {
       columns: new Set(parts.map((part) => Math.round(part.left))).size,
@@ -93,6 +104,8 @@ for (const [name, width, height, textSize] of [
           expect(part.left).toBeGreaterThanOrEqual(0);
           expect(part.right).toBeLessThanOrEqual(width);
           expect(part.width, `a column of ${title}`).toBeGreaterThan(found.width * 0.8);
+          // No taller than what it holds: a pane's width is not its height here.
+          expect(part.empty, `${part.name} of ${title}`).toBeLessThanOrEqual(24);
         }
       });
     }

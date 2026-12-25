@@ -21,7 +21,8 @@
 key is absent or holds a value that cannot be used, and the W220 issues of the thresholds and
 of the idle timeout.
 ``SettingsStore.write`` takes a request body: a JSON object (read by the strict reader) of
-any of the nine keys, each replacing the stored key whole, ``null`` removing it; every value
+any of the nine keys, each replacing the stored key whole, but ``panes`` only the panes it
+names (``ithax.service.pane_settings.merged_panes``), ``null`` removing it; every value
 is checked by the rule the service reads it with, every problem is an E184 issue at its JSON
 Pointer in the body, and nothing is written when there is one. Writes are made one at a
 time, through a temporary file and a rename; other keys of the file are kept, and a file
@@ -54,7 +55,7 @@ from ithax.service.idle_settings import (
     MAX_IDLE_MINUTES,
     read_idle_settings,
 )
-from ithax.service.pane_settings import PANES, pane_problems, panes_view
+from ithax.service.pane_settings import PANES, merged_panes, pane_problems, panes_view
 from ithax.service.projects_store import write_json
 from ithax.service.remote_settings import REMOTE, remote_field_problems, remote_view
 from ithax.service.run_settings import MAX_CONCURRENT_RUNS, MAX_TIME_LIMIT_S, read_run_settings
@@ -377,6 +378,8 @@ class SettingsStore:
             for key, value in body.items():
                 if value is None:
                     stored.pop(key, None)
+                elif key == PANES:
+                    stored[key] = merged_panes(stored.get(key), value)
                 else:
                     stored[key] = value
             self._config_dir.mkdir(parents=True, exist_ok=True)

@@ -326,6 +326,12 @@
     min-width: 0;
   }
 
+  /* Its size is a width: in one column it would be a height. */
+  .screen-body > .pane-right {
+    flex: none;
+    min-width: 0;
+  }
+
   .screen-body > .pane-right.pane-collapsed > .pane-bar {
     flex-direction: row;
   }

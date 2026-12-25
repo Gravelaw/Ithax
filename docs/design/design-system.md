@@ -292,7 +292,7 @@ Places are fixed and sizes are the user's. No pane docks elsewhere or floats. Th
 - **Divider:** drawn 1 px, takes the pointer over 8 px, turns `accent` on hover, focus and drag. Drag resizes with no transition; past half the smallest size it collapses; a double-click restores the default; Escape during a drag puts it back.
 - **Without dragging:** each pane's header has a size menu (Narrow, Standard, Wide; Short, Standard, Tall for the problems list), and Collapse where the table says the pane collapses. The divider follows the ARIA window splitter pattern: arrows 1 rem, Shift with an arrow 4 rem, Home and End the limits, Enter collapses and restores.
 - **Collapsed,** a pane leaves its heading and an Expand button in its place, and keeps what was typed in it. A new selection does not open a collapsed side panel; a chosen problem, F2, the review list and a lesson's start do, and "N errors" beside Run opens the problems list.
-- **Below 64 rem** a pane has no divider and no size menu; the palette and the search pane still collapse.
+- **Below 64 rem** a pane has no divider and no size menu; the palette and the search pane still collapse. Where the columns stack, a pane is as tall as what it holds.
 - **Remembered** per user in `settings.json`, in `rem`, never in the model (spec 3 "Service rules", Panes). Settings has "Reset layout".
 
 ## Controls

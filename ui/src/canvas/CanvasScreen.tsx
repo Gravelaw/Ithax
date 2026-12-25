@@ -30,6 +30,7 @@ import {
   type Edge,
   type EdgeChangeset,
   type Connection as FlowConnection,
+  getViewportForBounds,
   MarkerType,
   MiniMap,
   type Node,
@@ -37,8 +38,10 @@ import {
   Panel,
   ReactFlow,
   ReactFlowProvider,
+  type Rect,
   useReactFlow,
   useViewport,
+  type Viewport,
 } from "@xyflow/react";
 import {
   type DragEvent,
@@ -123,14 +126,22 @@ import { undoSteps, useSession } from "./useSession";
 const margin = (share: number): `${number}%` => `${(50 * share) / (1 + share)}%`;
 const FIT = { padding: margin(0.1) };
 const OPENING = 0.15;
-function openingFit(canvas: HTMLElement | null, list: number) {
+/**
+ * The opening view, with the room a problems list of `list` rem will take: at most half of the
+ * centre column (`panes.css`), and none for 0. The canvas is measured here, since React Flow
+ * learns of its new height only after the list has opened, and would fit the old one.
+ */
+function openingView(canvas: HTMLElement, blocks: Rect, list: number): Viewport {
   const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-  const share = OPENING / 2 / (1 + OPENING);
-  const bottom = Math.round((canvas?.clientHeight ?? 0) * share + list * rem);
-  return {
-    maxZoom: 1,
-    padding: { x: margin(OPENING), top: margin(OPENING), bottom: `${bottom}px` as const },
-  };
+  const { offsetWidth: width, offsetHeight: height, parentElement } = canvas;
+  const centre = parentElement?.offsetHeight ?? height;
+  const left = Math.min(height, centre - Math.min(list * rem, centre / 2));
+  const edge = Math.round((left * OPENING) / 2 / (1 + OPENING));
+  return getViewportForBounds(blocks, width, height, MIN_ZOOM, 1, {
+    x: margin(OPENING),
+    top: `${edge}px`,
+    bottom: `${Math.round(edge + height - left)}px`,
+  });
 }
 
 export { NOTICE_MS, runBlocked, WAIT } from "./Toolbar";
@@ -610,7 +621,11 @@ function ProcessCanvas({
     components(model).length === 0,
     nodes.length > 0 && nodes.every((node) => node.measured),
     nodes,
-    () => flow.fitView(openingFit(area.current, state.checking ? listRoom : 0)),
+    async () => {
+      if (area.current === null) return;
+      const blocks = flow.getNodesBounds(flow.getNodes());
+      await flow.setViewport(openingView(area.current, blocks, state.checking ? listRoom : 0));
+    },
   );
 
   // Notices go after 8 seconds (or at the next one).

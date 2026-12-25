@@ -17,7 +17,15 @@ from dataclasses import dataclass
 
 from ithax.strict_json import real_in
 
-__all__ = ["MAX_HEIGHT_REM", "PANES", "PANE_LIMITS", "PaneLimits", "pane_problems", "panes_view"]
+__all__ = [
+    "MAX_HEIGHT_REM",
+    "PANES",
+    "PANE_LIMITS",
+    "PaneLimits",
+    "merged_panes",
+    "pane_problems",
+    "panes_view",
+]
 
 #: The key of the panes' sizes in ``settings.json``.
 PANES = "panes"
@@ -94,3 +102,11 @@ def panes_view(stored: object) -> dict[str, dict[str, object]]:
         for name, pane in stored.items()
         if (name,) not in problems
     }
+
+
+def merged_panes(stored: object, given: Mapping[str, object]) -> dict[str, object]:
+    """``panes`` once ``given``, already checked, is written: each pane it names replaces the
+    stored one of that name, and the others stay. Two windows of the interface each send only
+    the panes changed there, and the store's lock makes this one step, so neither undoes the
+    other's (review of #714). What is stored and not an object is replaced."""
+    return {**(stored if isinstance(stored, dict) else {}), **given}

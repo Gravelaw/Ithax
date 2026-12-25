@@ -1,5 +1,5 @@
 /** A pane's keyboard, size menu, collapse and what is saved (#714); dragging is `e2e/panes.spec.ts`. */
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { Panes } from "../api/types";
@@ -10,21 +10,26 @@ import { Pane } from "./Pane";
 function open(panes: Panes = {}, props: Partial<Parameters<typeof Pane>[0]> = {}) {
   let stored = panes;
   const fake = new FakeService().on("PUT /v1/settings", (body) => {
-    stored = (body as { panes: Panes }).panes;
+    // As the service does: each pane sent replaces the stored one of its name.
+    stored = { ...stored, ...(body as { panes: Panes }).panes };
     return { status: 200, body: { settings: { ...SETTINGS, panes: stored }, issues: [] } };
   });
-  render(
+  const client = fake.client();
+  const drawn = (more: typeof props) => (
     <SettingsProvider
-      client={fake.client()}
+      client={client}
       initial={{ ...SETTINGS, panes }}
       root={document.documentElement}
     >
-      <Pane name="palette" side="left" called="the palette" title={<h2>Blocks</h2>} {...props}>
+      <Pane name="palette" side="left" called="the palette" title={<h2>Blocks</h2>} {...more}>
         <input aria-label="Draft" />
       </Pane>
-    </SettingsProvider>,
+    </SettingsProvider>
   );
+  const { rerender } = render(drawn(props));
   return {
+    /** Draws the pane again with other properties. */
+    again: (more: typeof props) => rerender(drawn(more)),
     user: userEvent.setup(),
     divider: () => screen.getByRole("separator", { name: "Resize the palette" }),
     /** What the service holds in the end. */
@@ -88,7 +93,7 @@ describe("a pane (#714)", () => {
       expect(size()).toBe(rem);
       expect(menu).toHaveDisplayValue(word);
     }
-    // Another pane's size is kept in every write.
+    // Another pane's size is kept.
     await saved({ palette: {}, problems: { size: 8 } });
   });
 
@@ -108,5 +113,37 @@ describe("a pane (#714)", () => {
     expect(screen.getByRole("heading", { name: "Blocks" })).toBeVisible();
     for (const role of ["separator", "button", "combobox", "textbox"])
       expect(screen.queryByRole(role)).toBeNull();
+  });
+
+  describe("a drag whose end is not seen", () => {
+    const drag = (to: number) => {
+      const divider = screen.getByRole("separator");
+      divider.setPointerCapture = () => {};
+      fireEvent.pointerDown(divider, { button: 0, buttons: 1, clientX: 0 });
+      fireEvent.pointerMove(divider, { buttons: 1, clientX: to });
+      return divider;
+    };
+
+    it.each(["empty", "over"] as const)("ends when the pane is %s", async (what) => {
+      const { again, saved } = open({ palette: { size: 16 } });
+      drag(32);
+      expect(size()).toBe(18);
+      again({ [what]: true });
+      expect(screen.queryByRole("separator")).toBeNull();
+      again({});
+      expect(size()).toBe(16);
+      fireEvent.pointerMove(screen.getByRole("separator"), { buttons: 1, clientX: 48 });
+      expect(size()).toBe(16);
+      await saved({ palette: { size: 16 } });
+    });
+
+    it("ends where it was at the first move with no button pressed", async () => {
+      const { saved } = open({ palette: { size: 16 } });
+      const divider = drag(32);
+      fireEvent.pointerMove(divider, { buttons: 0, clientX: 64 });
+      fireEvent.pointerMove(divider, { buttons: 0, clientX: 48 });
+      expect(size()).toBe(18);
+      await saved({ palette: { size: 18 } });
+    });
   });
 });

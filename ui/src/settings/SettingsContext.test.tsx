@@ -9,7 +9,7 @@ import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 import { ApiClient } from "../api/client";
-import type { Settings } from "../api/types";
+import type { Settings, SettingsChange } from "../api/types";
 import { ORIGIN, SETTINGS, TOKEN } from "../test/fakes";
 import { SettingsProvider, useSettings } from "./SettingsContext";
 
@@ -25,6 +25,7 @@ function service(policy: Policy) {
   const waiting: { method: string; body: unknown; answer: (response: Response) => void }[] = [];
   let mostAtOnce = 0;
   let writes = 0;
+  const sent: SettingsChange[] = [];
   const fetch = (_input: RequestInfo | URL, init?: RequestInit): Promise<Response> =>
     new Promise<Response>((answer) => {
       const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
@@ -36,7 +37,13 @@ function service(policy: Policy) {
     const request = policy === "oldest first" ? waiting.shift() : waiting.pop();
     if (request === undefined) return;
     if (request.method === "PUT") writes += 1;
-    if (request.method === "PUT") stored = { ...stored, ...(request.body as Partial<Settings>) };
+    if (request.method === "PUT") {
+      // The service merges the panes by name (spec 3 "Endpoints"), and `null` removes them all.
+      const change = request.body as SettingsChange;
+      const panes = change.panes === null ? {} : { ...stored.panes, ...change.panes };
+      stored = { ...stored, ...(change as Partial<Settings>), panes };
+      sent.push(change);
+    }
     const json = JSON.stringify({ settings: stored, issues: [] });
     request.answer(new Response(json, { headers: { "Content-Type": "application/json" } }));
   };
@@ -59,6 +66,7 @@ function service(policy: Policy) {
     mostAtOnce: () => mostAtOnce,
     stored: () => stored,
     written: () => writes,
+    sent: () => sent,
     elsewhere: (change: Partial<Settings>) => {
       stored = { ...stored, ...change };
     },
@@ -172,5 +180,28 @@ describe("the panes' sizes (#714)", () => {
     });
     await answerAll(fake.answerOne, [read]);
     expect(result.current.settings.panes).toEqual({ palette: { size: 16 } });
+  });
+
+  it("of another window are kept: only the panes changed here are written", async () => {
+    const fake = service("oldest first");
+    const { result } = renderHook(() => useSettings(), { wrapper: fake.wrapper });
+    fake.elsewhere({ panes: { problems: { size: 8 }, palette: { size: 12 } } });
+    let after: Promise<unknown> = Promise.resolve();
+    act(() => result.current.setPane("palette", () => ({ size: 16 })));
+    await answerAll(fake.answerOne, []);
+    act(() => {
+      result.current.setPane("side-panel", () => ({ collapsed: true }));
+      after = result.current.refresh();
+    });
+    await answerAll(fake.answerOne, [after]);
+    const wanted = {
+      problems: { size: 8 },
+      palette: { size: 16 },
+      "side-panel": { collapsed: true },
+    };
+    expect(fake.stored().panes).toEqual(wanted);
+    expect(result.current.settings.panes).toEqual(wanted);
+    // One written already is not sent again: the other window may have changed it since.
+    expect(fake.sent().at(-1)).toEqual({ panes: { "side-panel": { collapsed: true } } });
   });
 });

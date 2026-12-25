@@ -126,6 +126,81 @@ test("panes are dragged within their limits, and are as they were after a reload
   expect(await width(side)).toBe(320);
 });
 
+test("a drag let go of at once keeps the size it reached, not the one last drawn", async ({
+  page,
+  service,
+}) => {
+  const pid = await open(page, service);
+  await show(page, "canvas", pid);
+  const palette = page.locator(".palette");
+  /** Presses on the divider, then moves by `dx` and lets go before the page draws again. */
+  const flick = async (dx: number) => {
+    const handle = divider(page, "palette");
+    await pull(page, handle, 0);
+    await handle.evaluate((element, by) => {
+      const { left, width, top } = element.getBoundingClientRect();
+      const at = { clientX: left + width / 2 + by, clientY: top + 100 };
+      const init = { ...at, bubbles: true, pointerId: 1, pointerType: "mouse" };
+      element.dispatchEvent(new PointerEvent("pointermove", { ...init, buttons: 1 }));
+      element.dispatchEvent(new PointerEvent("pointerup", init));
+    }, dx);
+    await page.mouse.up();
+  };
+  await flick(80);
+  await expect.poll(() => stored(service)).toEqual({ palette: { size: 18 } });
+  expect(await width(palette)).toBe(288);
+
+  // A collapsed pane pulled out opens where the pointer went, not at its smallest.
+  await page.getByRole("button", { name: "Collapse the palette" }).click();
+  const strip = await width(palette);
+  await flick(240);
+  expect(await width(palette)).toBeCloseTo(strip + 240, 0);
+
+  // The last step of a steady drag counts, and so does where the button was let go.
+  await flick(-24);
+  expect(await width(palette)).toBeCloseTo(strip + 216, 0);
+  // A press without a move changes nothing.
+  const before = await stored(service);
+  await flick(0);
+  expect(await stored(service)).toEqual(before);
+});
+
+for (const [name, textSize, size] of [
+  ["a stored height of 40 rem", 100, 40],
+  ["the standard height at 200% text", 200, 10],
+] as const) {
+  test(`the opening view leaves the problems list no more than half: ${name}`, async ({
+    page,
+    service,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 600 });
+    // The check is answered only once the view is settled, so the list opens after it.
+    const flow = page.locator(".canvas-flow");
+    await page.route("**/validate", async (route) => {
+      await expect(flow).toHaveAttribute("data-fitted", "true");
+      await route.continue();
+    });
+    const pid = await open(page, service, { problems: { size } }, textSize);
+    await breakModel(service, pid);
+    await show(page, "canvas", pid);
+    await expect(divider(page, "problems list")).toBeVisible();
+    const half = (await height(page.locator(".canvas-centre"))) / 2;
+    expect(half).toBeLessThan((size * 16 * textSize) / 100);
+    // The three blocks in a line are as wide as the canvas allows: 0.2 when no room was left.
+    const view = await page.locator(".react-flow__viewport").getAttribute("style");
+    expect(Number(/scale\(([\d.]+)\)/.exec(view ?? "")?.[1])).toBeGreaterThan(0.8);
+    if (textSize > 100) return; // The top bar takes another line with the errors' link.
+    const outside = await flow.evaluate((canvas) => {
+      const whole = canvas.getBoundingClientRect();
+      return [...canvas.querySelectorAll(".react-flow__node")].filter((block) => {
+        const box = block.getBoundingClientRect();
+        return box.top < whole.top || box.bottom > whole.bottom;
+      }).length;
+    });
+    expect(outside).toBe(0);
+  });
+}
+
 test("the canvas keeps 24 rem, and a pane has its size again when there is room", async ({
   page,
   service,
