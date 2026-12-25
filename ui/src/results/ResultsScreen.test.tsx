@@ -475,6 +475,21 @@ describe("a run's results", () => {
     expect(document.body).not.toHaveTextContent("0.00000000000437");
   });
 
+  it("shows a small plan in large units as it is, never as 0 (review of issue 693)", async () => {
+    const small = {
+      ...planSummary(),
+      objective: 4.8e-7,
+      variables: { x: 1e-7, y: 0 },
+      constraints: { need: { tight: true, slack: -7e-9, dual: 8e-7 } },
+    };
+    show(service(small, PLAN_FINDINGS));
+    expect(await screen.findByText(/Goal:/)).toHaveTextContent("Goal: 0.00000048.");
+    const table = screen.getByRole("table", { name: "The value of each decision" });
+    expect(within(table).getByRole("row", { name: "x 0.0000001" })).toBeVisible();
+    expect(screen.getByRole("row", { name: "need Yes 0 0.0000008" })).toBeVisible();
+    expect(screen.queryByText("Every decision is at 0")).toBeNull();
+  });
+
   it("shows a trade-off's front as a chart and a table (issue 351)", async () => {
     show(service(frontSummary(), []));
     expect(await screen.findByRole("heading", { name: "The trade-off" })).toBeVisible();

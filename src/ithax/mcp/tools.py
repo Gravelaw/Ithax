@@ -38,7 +38,7 @@ from ithax.mcp.limits import RunLimitReached, segment
 from ithax.model.edits import edit_schemas
 from ithax.model.issues import Issue, pointer
 from ithax.model.migration import FORMAT_VERSION
-from ithax.model.zero import at_zero
+from ithax.model.zero import noise_among
 from ithax.strict_json import is_unicode, is_whole, json_text
 
 __all__ = [
@@ -580,9 +580,14 @@ def _cut_summary(summary: dict[str, Any], run: str) -> dict[str, Any]:
     return cut
 
 
-def _used(value: object) -> bool:
-    """Whether a decision's value is not 0, or is not a number to tell by."""
-    return not isinstance(value, int | float) or not at_zero(value)
+def _used(variables: dict[str, object]) -> dict[str, object]:
+    """The decisions that are not at 0, or are not a number to tell by."""
+    noise = noise_among(value for value in variables.values() if isinstance(value, int | float))
+    return {
+        name: value
+        for name, value in variables.items()
+        if not isinstance(value, int | float) or abs(value) > noise
+    }
 
 
 def _cut_finding(finding: object) -> object:
@@ -600,7 +605,7 @@ def _cut_finding(finding: object) -> object:
     cut = {key: _first(value) if key in counts else value for key, value in evidence.items()}
     short: dict[str, object] = {key: count for key, count in counts.items() if count}
     if counts["variables"]:
-        used = {name: value for name, value in evidence["variables"].items() if _used(value)}
+        used = _used(evidence["variables"])
         cut["variables"] = _first(used)
         short["variables"] = {
             "shown": min(len(used), SHOWN),

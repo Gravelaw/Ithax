@@ -9,7 +9,6 @@ import type { Finding, Issue, Summary } from "../api/types";
 import { own } from "../canvas/own";
 import { counted, plural } from "../components/counts";
 import {
-  atZero,
   figures,
   meanText,
   metricPhrase,
@@ -26,6 +25,7 @@ import {
   bestSettingOf,
   differencesOf,
   kindOf,
+  noiseOf,
   sameScenarioSet,
   sameSet,
   scenariosOf,
@@ -172,17 +172,20 @@ export function reportBlocks(
   const kind = kindOf(summary);
   if (kind === "optimization") {
     const solution = solutionOf(summary);
+    const noise = noiseOf(solution);
     heading("Best plan");
     line(`Status: ${solution.status}`);
-    line(`Goal: ${solution.objective === null ? UNDEFINED : planNumber(solution.objective)}`);
-    const used = solution.variables.filter(([, value]) => !atZero(value));
+    line(
+      `Goal: ${solution.objective === null ? UNDEFINED : planNumber(solution.objective, noise.goal)}`,
+    );
+    const used = solution.variables.filter(([, value]) => Math.abs(value) > noise.decisions);
     for (const [name, value] of used) line(`${name}: ${planNumber(value)}`);
     const zero = solution.variables.length - used.length;
     if (zero > 0) line(`${plural(zero, "decision")} at 0`);
     heading("Limits");
     for (const limit of solution.limits) {
       const slack = roomText(limit);
-      const dual = limit.dual === null ? NO_DUAL : planNumber(limit.dual);
+      const dual = limit.dual === null ? NO_DUAL : planNumber(limit.dual, noise.duals);
       line(
         `${limit.name}: ${limit.tight ? "fully used" : "not fully used"}, slack ${slack}, ` +
           `goal change per unit more ${dual}`,

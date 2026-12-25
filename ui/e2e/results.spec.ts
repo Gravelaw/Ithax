@@ -363,7 +363,10 @@ test("a plan of 800 decisions is read on a short page (issue 693)", async ({ pag
   await expect(page.locator(".headline-card")).toHaveText(
     /^The best plan reaches a goal of [\d,.]+ \(status: optimal\)\.$/,
   );
-  await expect(page.getByText(/^Drawn: the 16 largest decisions\. Left out: /)).toBeVisible();
+  // Every customer takes the same, so those left out are not smaller.
+  await expect(
+    page.getByText(/^Drawn: 16 of the largest decisions\. Left out: \d+ no larger and \d+ at 0\.$/),
+  ).toBeVisible();
   // It was 26,189 px for as many decisions; each table now holds a page of rows.
   const height = await page
     .locator(".results-screen")

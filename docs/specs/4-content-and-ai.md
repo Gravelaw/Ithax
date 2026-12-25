@@ -382,7 +382,10 @@ How the rules read this table (AKS-117, research note `docs/research/spec-4-find
   When the summary's `warnings` hold W211 (spec 2, alternate optima; #176, owner option B), an optimal plan's text adds "Other plans reach the same goal; this is one of them." and its evidence `alternate`: true; the staff rota's does.
 - **Display units.** Times in the largest Phase 1 unit they reach and rates per hour, to three significant figures, a half-width in its mean's unit; utilizations as percentages (whole in `bottleneck` and `idle_capacity`).
   A mathematical optimization's numbers have three decimals, or six significant figures where that is more, and at most 15, so that a goal can be checked against a published optimum or a ledger (1040444.375 is "1,040,444.375"; #693).
-  One within the solver's tolerance of 0 (|value| ≤ 10⁻⁶, spec 2 "Slack and tight") reads as 0, in text and in the counts; what the run stored is not changed.
+  A decision reads as 0, in text and in the counts, when it is a solver's noise beside the plan's other decisions, and a dual beside its other duals: at most 10⁻⁹ of the largest, but never less than 10⁻¹¹ nor more than 10⁻⁶, so that a real decision of 10⁻⁷ is not lost, nor one of 0.5 beside one of 10⁹ (`ithax.model.zero`).
+  The goal reads as 0 only when it is, since the engine has cleaned it beside its own terms (spec 2 "Values"), or, up to 10⁻¹¹, when every decision reads as 0.
+  A fully used limit's room left is 0 by spec 2's own tolerance, 10⁻⁶ ("Slack and tight").
+  What the run stored is not changed.
 
 ### MCP tools
 
@@ -545,7 +548,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
-- 2026-12-25, a plan's headline and numbers (#693, M23i; `docs/decisions/2026-12-25-a-plans-headline-and-numbers.md`): `optimization_result` of a mathematical optimization states the goal and the status in its first sentence and counts decisions and limits, in place of lists of ids; a stopped solve says how much better a plan may be; "Display units" gives a plan's numbers enough figures for a published optimum and reads solver noise as 0; `get_results` keeps the first 50 variables not at 0 in that finding's evidence.
+- 2026-12-25, a plan's headline and numbers (#693, M23i; `docs/decisions/2026-12-25-a-plans-headline-and-numbers.md`): `optimization_result` of a mathematical optimization states the goal and the status in its first sentence and counts decisions and limits, in place of lists of ids; a stopped solve says how much better a plan may be; "Display units" gives a plan's numbers enough figures for a published optimum and reads as 0 what is noise beside the plan's other numbers; `get_results` keeps the first 50 variables not at 0 in that finding's evidence.
 
 2026-11-05, version 0.3, spec review council:
 

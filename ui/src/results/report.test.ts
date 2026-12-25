@@ -106,6 +106,20 @@ describe("the report", () => {
     expect(lines.join("\n")).not.toContain("0.00000000000437");
   });
 
+  it("keeps a small plan's decisions, prices and goal (review of issue 693)", () => {
+    const small = {
+      ...planSummary(),
+      objective: 4.8e-7,
+      variables: { x: 1e-7, y: 0 },
+      constraints: { need: { tight: true, slack: -7e-9, dual: 8e-7 } },
+    };
+    const lines = texts(reportBlocks(small, [], []));
+    expect(lines).toContain("Goal: 0.00000048");
+    expect(lines).toContain("x: 0.0000001");
+    expect(lines).toContain("1 decision at 0");
+    expect(lines).toContain("need: fully used, slack 0, goal change per unit more 0.0000008");
+  });
+
   it("keeps a finding whole when it is one sentence, or a search's", () => {
     const [plan] = PLAN_FINDINGS;
     if (plan === undefined) throw new Error("the fixture has a finding");

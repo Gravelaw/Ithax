@@ -8,6 +8,7 @@ import {
   isShare,
   meanText,
   metricWords,
+  noiseAmong,
   percent,
   planNumber,
   quantity,
@@ -153,11 +154,10 @@ const PLAN_NUMBERS: [number, string][] = [
   [0.0625, "0.0625"],
   [1000.0625, "1,000.063"],
   [-1000.0625, "-1,000.063"],
-  [4.37e-12, "0"],
   [-0.0, "0"],
-  [1e-6, "0"],
-  [-1e-6, "0"],
-  [1.5e-6, "0.0000015"],
+  [1e-7, "0.0000001"],
+  [-8e-7, "-0.0000008"],
+  [4.8e-7, "0.00000048"],
   [123456789012345680, "123,456,789,012,346,000"],
 ];
 
@@ -167,6 +167,50 @@ describe("a plan's numbers (issue 693)", () => {
   });
   it("leaves a number that is not finite as it is", () => {
     expect(planNumber(Number.POSITIVE_INFINITY)).toBe("Infinity");
+  });
+});
+
+/** A plan's decisions, or its duals, and which read as 0; as in `tests/findings/test_display.py`. */
+const NOISE_CASES: [number[], boolean[]][] = [
+  [[1e-7], [false]],
+  [
+    [8e-7, 0],
+    [false, true],
+  ],
+  [
+    [6e-8, 1.2e-7],
+    [false, false],
+  ],
+  [
+    [4.37e-12, 5000],
+    [true, false],
+  ],
+  [
+    [4.37e-12, -2e-12, 9e-13],
+    [true, true, true],
+  ],
+  [
+    [1000000000, 0.5, 0.00002, 1e-8],
+    [false, false, false, true],
+  ],
+  [
+    [100, -5e-8, 5e-7],
+    [false, true, false],
+  ],
+  [
+    [0, 0],
+    [true, true],
+  ],
+  [[], []],
+];
+
+describe("a solver's noise is judged beside the plan's own numbers (issue 693)", () => {
+  it.each(NOISE_CASES)("%j", (values, zero) => {
+    const noise = noiseAmong(values);
+    expect(values.map((value) => planNumber(value, noise) === "0")).toEqual(zero);
+  });
+  it("passes over a dual that is not given, and a number that is not finite", () => {
+    expect(noiseAmong([null, Number.POSITIVE_INFINITY, Number.NaN, 1])).toBe(1e-9);
   });
 });
 

@@ -10,9 +10,9 @@ import { Chart } from "../charts/Chart";
 import { rowsHeight } from "../charts/names";
 import { useRowLight } from "../charts/RowLight";
 import { decisionsOption, drawnDecisions, leftOutText } from "./charts";
-import { atZero, NO_DUAL, planNumber, roomText, UNDEFINED } from "./display";
+import { NO_DUAL, planNumber, roomText, UNDEFINED } from "./display";
 import { type PagedColumn, PagedTable } from "./PagedTable";
-import { type Solution, solutionOf } from "./summary";
+import { noiseOf, type Solution, solutionOf } from "./summary";
 
 interface Decision {
   name: string;
@@ -20,11 +20,11 @@ interface Decision {
 }
 type Limit = Solution["limits"][number];
 
-const DECISION_COLUMNS: readonly PagedColumn<Decision>[] = [
-  { heading: "Value", value: ({ value }) => value, text: ({ value }) => planNumber(value) },
+const decisionColumns = (noise: number): PagedColumn<Decision>[] => [
+  { heading: "Value", value: ({ value }) => value, text: ({ value }) => planNumber(value, noise) },
 ];
 
-const LIMIT_COLUMNS: readonly PagedColumn<Limit>[] = [
+const limitColumns = (noise: number): PagedColumn<Limit>[] => [
   {
     heading: "Fully used?",
     value: ({ tight }) => (tight ? 1 : 0),
@@ -34,11 +34,9 @@ const LIMIT_COLUMNS: readonly PagedColumn<Limit>[] = [
   {
     heading: "Goal change per unit more",
     value: ({ dual }) => dual,
-    text: ({ dual }) => (dual === null ? NO_DUAL : planNumber(dual)),
+    text: ({ dual }) => (dual === null ? NO_DUAL : planNumber(dual, noise)),
   },
 ];
-
-const decisionAtZero = ({ value }: Decision) => atZero(value);
 
 export function Plan({ summary }: { summary: Summary }) {
   const light = useRowLight();
@@ -47,6 +45,15 @@ export function Plan({ summary }: { summary: Summary }) {
     () => solution.variables.map(([name, value]): Decision => ({ name, value })),
     [solution],
   );
+  const noise = useMemo(() => noiseOf(solution), [solution]);
+  const decisionTable = useMemo(
+    () => ({
+      columns: decisionColumns(noise.decisions),
+      atZero: ({ value }: Decision) => Math.abs(value) <= noise.decisions,
+    }),
+    [noise],
+  );
+  const columnsOfLimits = useMemo(() => limitColumns(noise.duals), [noise]);
   const drawn = useMemo(() => drawnDecisions(solution), [solution]);
   const draw = useMemo(() => decisionsOption(solution, drawn), [solution, drawn]);
   const leftOut = leftOutText(drawn);
@@ -55,14 +62,14 @@ export function Plan({ summary }: { summary: Summary }) {
       <h2 className="heading">The best plan</h2>
       <p>
         Status: <span className="mono">{solution.status}</span>. Goal:{" "}
-        {solution.objective === null ? UNDEFINED : planNumber(solution.objective)}.
+        {solution.objective === null ? UNDEFINED : planNumber(solution.objective, noise.goal)}.
       </p>
       {drawn.rows.length > 0 ? (
         <figure className="result-chart">
           <figcaption className="subheading">Decisions</figcaption>
           <Chart
             draw={draw}
-            label={`The value of ${leftOut === null ? "each decision" : "the largest decisions"}. The table below gives the numbers.`}
+            label={`The value of ${leftOut === null ? "each decision" : "the decisions drawn"}. The table below gives the numbers.`}
             light={light}
             height={rowsHeight(drawn.rows.map((row) => decisions[row]?.name ?? ""))}
           />
@@ -74,8 +81,7 @@ export function Plan({ summary }: { summary: Summary }) {
           caption="The value of each decision"
           noun="decision"
           rows={decisions}
-          columns={DECISION_COLUMNS}
-          atZero={decisionAtZero}
+          {...decisionTable}
           light={light}
         />
       ) : null}
@@ -84,7 +90,7 @@ export function Plan({ summary }: { summary: Summary }) {
           caption="Limits: the fully used ones hold the result back"
           noun="limit"
           rows={solution.limits}
-          columns={LIMIT_COLUMNS}
+          columns={columnsOfLimits}
         />
       ) : null}
     </>

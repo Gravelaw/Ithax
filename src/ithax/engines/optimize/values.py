@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import math
 
-from ithax.model.zero import TIGHT_TOLERANCE, at_zero
+from ithax.model.zero import TIGHT_TOLERANCE, is_tight
 
 __all__ = ["NOISE_ULPS", "TIGHT_TOLERANCE", "clean", "is_tight"]
 
@@ -26,8 +26,3 @@ def clean(value: float, scale: float = 0.0) -> float:
     if abs(value - whole) <= NOISE_ULPS * math.ulp(max(1.0, abs(value), abs(scale))):
         return float(whole)  # float(0) is 0.0, so a -0.0 becomes 0.0
     return value
-
-
-def is_tight(slack: float) -> bool:
-    """Whether a constraint with ``slack`` is tight: ``|slack| <= TIGHT_TOLERANCE``."""
-    return at_zero(slack)

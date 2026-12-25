@@ -11,12 +11,14 @@ says.
 """
 
 import json
+import threading
+from pathlib import Path
 from typing import Any
 
 import pytest
 from findings_support import Run, read_run
 
-from ithax.engines.optimize.adapter import ALTERNATE_OPTIMA
+from ithax.engines.optimize.adapter import ALTERNATE_OPTIMA, HighsAdapter
 from ithax.findings import (
     DEFAULT_THRESHOLDS,
     RULES,
@@ -26,6 +28,7 @@ from ithax.findings import (
     n_required,
 )
 from ithax.findings.rules import key_metrics
+from ithax.model.loading import load_document
 
 LINE_WAIT = (
     "The estimates for weld.wait.mean are still uncertain: weld.wait.mean is 15.7 min plus or "
@@ -787,7 +790,7 @@ def test_another_warning_adds_no_alternate_sentence() -> None:
     assert program_finding(run[0], run).text.endswith("2 of 2 limits are fully used.")
 
 
-def test_a_plans_text_counts_what_is_within_the_solvers_tolerance_of_0_as_0() -> None:
+def test_a_plans_text_counts_a_decision_that_is_noise_beside_the_others_as_0() -> None:
     """#693: a decision at 4.37e-12 (the large network's ``ship[w1,c656]``) or -0 is at 0; the
     evidence keeps every value as the run stored it."""
     run = read_run("optimization_result_program")
@@ -795,10 +798,54 @@ def test_a_plans_text_counts_what_is_within_the_solvers_tolerance_of_0_as_0() ->
     found = program_finding(run[0], run)
     assert " 1 of 2 decisions is not at 0, and" in found.text
     assert found.evidence["variables"] == {"chairs": 24.0, "tables": 4.37e-12}
-    run[0]["variables"].update({"chairs": -0.0, "tables": -1e-6})
+    run[0]["variables"].update({"chairs": -0.0, "tables": 0.0})
     assert " 0 of 2 decisions are not at 0, and" in program_finding(run[0], run).text
-    run[0]["variables"]["tables"] = 1.1e-6
+    run[0]["variables"]["tables"] = 1e-7
     assert " 1 of 2 decisions is not at 0, and" in program_finding(run[0], run).text
+
+
+@pytest.mark.parametrize(
+    ("sense", "costs", "rows", "headline"),
+    [
+        ("minimize", [5e9], [([1e9], ">=", 100)], "500 (status: optimal). 1 of 1"),
+        ("maximize", [8e-7], [([1], "<=", 2e9)], "1,600 (status: optimal). 1 of 1"),
+        (
+            "minimize",
+            [3, 4],
+            [([1e6, 2e6], ">=", 0.2), ([3e6, 1e6], ">=", 0.3)],
+            "0.00000048 (status: optimal). 2 of 2",
+        ),
+    ],
+)
+def test_a_small_plan_in_large_units_is_not_said_to_be_0(
+    sense: str,
+    costs: list[float],
+    rows: list[tuple[list[float], str, float]],
+    headline: str,
+    tmp_path: Path,
+) -> None:
+    """Review of #693: |value| <= 1e-6 read as 0 for decisions and the goal."""
+    names = [f"x{at}" for at in range(len(costs))]
+    document = {
+        "format_version": "0.1",
+        "meta": {"name": "Small"},
+        "domain": "optimization",
+        "variables": [{"id": name, "type": "continuous", "lower": 0} for name in names],
+        "objective": {"sense": sense, "linear": dict(zip(names, costs, strict=True))},
+        "constraints": [
+            {"id": f"c{at}", "linear": dict(zip(names, row, strict=True)), "op": op, "rhs": rhs}
+            for at, (row, op, rhs) in enumerate(rows)
+        ],
+    }
+    model = load_document(document).model
+    assert model is not None
+    adapter = HighsAdapter()
+    adapter.translate(model, None, tmp_path)
+    adapter.run(tmp_path, lambda _: None, threading.Event(), 1)
+    solution = adapter.collect(tmp_path).solution
+    assert solution is not None
+    [found] = find({**solution, "warnings": []}, model)
+    assert found.text.startswith(f"The best plan reaches a goal of {headline} decision")
 
 
 def test_a_plans_goal_has_the_figures_of_a_published_optimum() -> None:

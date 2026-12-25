@@ -310,7 +310,7 @@ describe("an optimization's decisions", () => {
   it("draws only the largest that fit, in the model's order, and says what it left out (issue 693)", () => {
     const solution = solutionOf(networkSummary());
     const found = drawnDecisions(solution);
-    expect(found).toMatchObject({ smaller: 51, zero: 749 });
+    expect(found).toMatchObject({ left: 51, tied: false, zero: 749 });
     expect(found.rows).toHaveLength(16);
     expect(found.rows).toEqual([...found.rows].sort((a, b) => a - b));
     const sizes = solution.variables.map(([, value]) => Math.abs(value));
@@ -335,12 +335,31 @@ describe("an optimization's decisions", () => {
       ["d", 2],
     ];
     const found = drawnDecisions({ ...solutionOf(planSummary()), variables });
-    expect(found).toEqual({ rows: [1, 3], smaller: 0, zero: 2 });
+    expect(found).toEqual({ rows: [1, 3], left: 0, tied: false, zero: 2 });
     expect(leftOutText(found)).toBe("Drawn: every decision not at 0. Left out: 2 at 0.");
     const all: [string, number][] = Array.from({ length: 20 }, (_, at) => [`d${at}`, at + 1]);
     expect(leftOutText(drawnDecisions({ ...solutionOf(planSummary()), variables: all }))).toBe(
       "Drawn: the 16 largest decisions. Left out: 4 smaller.",
     );
+  });
+
+  it.each([
+    // 21 yes-or-no decisions, all yes (review of issue 693).
+    [Array(21).fill(1), "Drawn: 16 of the largest decisions. Left out: 5 no larger."],
+    [
+      [...Array(15).fill(9), 2, -2, 1, 0],
+      "Drawn: 16 of the largest decisions. Left out: 2 no larger and 1 at 0.",
+    ],
+    // Equal as the table shows them.
+    [
+      [...Array(16).fill(2), 1.9999999999],
+      "Drawn: 16 of the largest decisions. Left out: 1 no larger.",
+    ],
+    [[...Array(16).fill(2), 1], "Drawn: the 16 largest decisions. Left out: 1 smaller."],
+  ])("never calls an equal decision smaller: %j", (values: number[], words) => {
+    const variables = values.map((value, at): [string, number] => [`d${at}`, value]);
+    const found = drawnDecisions({ ...solutionOf(planSummary()), variables });
+    expect(leftOutText(found)).toBe(words);
   });
 });
 

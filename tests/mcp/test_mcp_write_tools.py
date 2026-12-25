@@ -1253,7 +1253,7 @@ def test_get_results_gives_at_most_50_variables_and_constraints(
         "duals": dict.fromkeys(rows, 0.5),
         "warnings": [],
     }
-    # Five of the first fifty are at 0, one by the solver's tolerance (#693).
+    # Five of the first fifty are at 0, one as the solver's noise (#693).
     plan = {**dict.fromkeys(names, 1.0), **dict.fromkeys(names[:4], 0.0), names[4]: 4.37e-12}
     evidence = {"status": "optimal", "objective": 1.0, "variables": plan}
     finding = {

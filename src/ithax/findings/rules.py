@@ -62,7 +62,7 @@ from ithax.findings.display import (
 from ithax.model.issues import MORE_WARNINGS
 from ithax.model.model import JsonValue, Model, ParameterType
 from ithax.model.validation import load_issues
-from ithax.model.zero import at_zero
+from ithax.model.zero import goal_noise, noise_among
 from ithax.strict_json import is_finite_real, is_number
 
 __all__ = [
@@ -636,10 +636,10 @@ def _stopped_text(gap: object) -> str:
     )
 
 
-def _plan_text(status: str, objective: float) -> str:
+def _plan_text(status: str, objective: float, noise: float) -> str:
     """The headline: the goal's value and the status, in one sentence with no ids (#693). The
     interface shows it alone, and the sentences after it under Findings."""
-    goal = plan_number(objective)
+    goal = plan_number(objective, noise)
     if status == "feasible":
         return f"The plan found reaches a goal of {goal} (status: feasible, not proven the best)."
     return f"The best plan reaches a goal of {goal} (status: {status})."
@@ -662,13 +662,14 @@ def _program_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
     tight = [
         item.id for item in model.program.constraints if constraints.get(item.id, {}).get("tight")
     ]
-    used = sum(1 for value in ordered.values() if not at_zero(value))
+    noise = noise_among(ordered.values())
+    used = sum(1 for value in ordered.values() if abs(value) > noise)
     shares = []
     if ordered:
         shares.append(_count_text(used, len(ordered), "decision", "not at 0"))
     if constraints:
         shares.append(_count_text(len(tight), len(constraints), "limit", "fully used"))
-    text = _plan_text(status, summary["objective"])
+    text = _plan_text(status, summary["objective"], goal_noise(ordered.values()))
     if shares:
         text += f" {', and '.join(shares)}."
     evidence: dict[str, JsonValue] = {
