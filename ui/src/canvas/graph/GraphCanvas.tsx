@@ -18,6 +18,7 @@ import {
   CornersOutIcon,
   MagnifyingGlassMinusIcon,
   MagnifyingGlassPlusIcon,
+  TreeStructureIcon,
 } from "@phosphor-icons/react";
 import {
   Background,
@@ -57,6 +58,7 @@ import { StepCard } from "../../learn/StepCard";
 import { expanded, limitsOf } from "../../panes/sizes";
 import { useSettings } from "../../settings/SettingsContext";
 import { SETTLE_LIMIT_MS, whenSettled } from "../../theme/motion";
+import { lock } from "../busy";
 import type { Carried } from "../carry";
 import { DeleteDialog, deleted } from "../Dialogs";
 import { ExperimentPicker, experimentShown } from "../ExperimentPicker";
@@ -93,6 +95,7 @@ import { useEnds } from "./ends";
 import { focusedSelection } from "./focused";
 import { ItemActionsContext } from "./itemActions";
 import { useNaming } from "./naming";
+import { tidied } from "./tidy";
 import type { BlockDelete, Drawing, End, Ends, GraphNotation } from "./types";
 
 /** How long the opening view waits for the first check, so that it has the list's true height. */
@@ -107,7 +110,19 @@ function isTyping(target: EventTarget | null): boolean {
   );
 }
 
-function ZoomControls({ glide, onFit }: { glide: Glide; onFit: () => void }) {
+function ZoomControls({
+  glide,
+  onFit,
+  onTidy,
+  readOnly,
+  busy,
+}: {
+  glide: Glide;
+  onFit: () => void;
+  onTidy: () => void;
+  readOnly: boolean;
+  busy: boolean;
+}) {
   const { zoom } = useViewport();
   return (
     <Panel position="bottom-left" className="zoom-controls">
@@ -137,6 +152,16 @@ function ZoomControls({ glide, onFit }: { glide: Glide; onFit: () => void }) {
         onClick={onFit}
       >
         <CornersOutIcon aria-hidden="true" size={18} />
+      </button>
+      <button
+        type="button"
+        className="icon-button"
+        aria-label="Tidy the drawing"
+        title="Tidy: put everything in order from left to right"
+        {...lock(readOnly, busy)}
+        onClick={onTidy}
+      >
+        <TreeStructureIcon aria-hidden="true" size={18} />
       </button>
       <button
         type="button"
@@ -615,6 +640,21 @@ export function GraphCanvas({
     void session.move(positions, true, graph.moves);
   };
 
+  /** Tidy: one write, so one undo step; the whole drawing is then in view. */
+  const tidy = () => {
+    if (readOnly || !free()) return;
+    const places = tidied(graph, model);
+    if (places.size === 0) {
+      setNotice("The drawing is already tidy.");
+      return;
+    }
+    void send("tidy the drawing", graph.moves(model, places)).then((result) => {
+      if (result?.kind !== "ok") return;
+      setNotice("Tidied the drawing. Undo (Ctrl+Z).");
+      requestAnimationFrame(() => void glide.fit(area.current));
+    });
+  };
+
   const onNodesChange = useCallback((changes: NodeChangeset<Node>) => {
     setNodes((previous) => changes.applyTo(previous));
   }, []);
@@ -1028,7 +1068,13 @@ export function GraphCanvas({
                   />
                 ) : null}
                 {ends.line}
-                <ZoomControls glide={glide} onFit={() => void glide.fit(area.current)} />
+                <ZoomControls
+                  glide={glide}
+                  onFit={() => void glide.fit(area.current)}
+                  onTidy={tidy}
+                  readOnly={readOnly}
+                  busy={busy}
+                />
                 <MiniMap pannable zoomable ariaLabel="Overview of the model" />
               </ReactFlow>
             </ItemActionsContext>

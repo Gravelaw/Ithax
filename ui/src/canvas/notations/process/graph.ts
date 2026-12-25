@@ -37,6 +37,7 @@ import {
 } from "./BlockNode";
 import { addEdits, canLink, deleteEdits, linkEdits, planDelete } from "./edits";
 import { BlankCanvas, BlockLanding, Fidelity, LinkDialog } from "./parts";
+import { processBoxes } from "./places";
 import { ReferenceEdge } from "./ReferenceEdge";
 
 type CanvasNode = BlockNodeType | GhostNodeType;
@@ -58,6 +59,7 @@ function buildNodes(
   const all = components(model);
   const linked = connections(model);
   const byBlock = issuesByComponent(issues, model);
+  const boxes = processBoxes(model);
   const blocks = all.map((component, index): BlockNodeType => {
     const ports = portsOf(component, own(types, component.type));
     const connected = record<string[]>();
@@ -78,7 +80,7 @@ function buildNodes(
     };
     const old = before.get(component.id);
     return {
-      ...placed(positionOf(component, index), old),
+      ...placed(boxes.get(component.id) ?? positionOf(component, index), old),
       ...itemFlags(component.id, locked, landing),
       id: component.id,
       type: "block",
@@ -196,13 +198,7 @@ const BLOCK = { width: BLOCK_WIDTH, height: BLOCK_HEIGHT };
 export const processGraph: GraphNotation = {
   noun: "block",
   hasNames: false,
-  places: (model) =>
-    new Map(
-      components(model).map((component, index) => [
-        component.id,
-        { ...positionOf(component, index), ...BLOCK },
-      ]),
-    ),
+  places: processBoxes,
   moves: movesIn,
   placesOf: ({ id }) => [{ id, words: "Position" }],
   sizeOf: () => BLOCK,

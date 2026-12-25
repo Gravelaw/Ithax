@@ -20,8 +20,20 @@ export type Line = readonly [from: string, to: string];
 const GAPS = { across: 64, down: 40 } as const;
 const START = 40;
 
+/** What follows each of `ids`, from the lines between two of them. */
+export function followers(ids: Iterable<string>, lines: readonly Line[]): Map<string, string[]> {
+  const known = new Set(ids);
+  const after = new Map<string, string[]>();
+  for (const [from, to] of lines) {
+    if (from !== to && known.has(from) && known.has(to)) {
+      after.set(from, [...(after.get(from) ?? []), to]);
+    }
+  }
+  return after;
+}
+
 /** The rank of each item: one more than the highest before it, lines that close a loop aside. */
-function ranksOf(ids: readonly string[], after: ReadonlyMap<string, string[]>) {
+export function ranksOf(ids: readonly string[], after: ReadonlyMap<string, string[]>) {
   const order: string[] = [];
   const state = new Map<string, "open" | "done">();
   const kept = new Map<string, string[]>();
@@ -78,13 +90,7 @@ export function placesOf(
   { across, down }: { across: number; down: number } = GAPS,
 ): Map<string, Point> {
   const byId = new Map(items.map((item) => [item.id, item]));
-  const after = new Map<string, string[]>();
-  for (const [from, to] of lines) {
-    if (from !== to && byId.has(from) && byId.has(to)) {
-      after.set(from, [...(after.get(from) ?? []), to]);
-    }
-  }
-  const ranks = ranksOf([...byId.keys()], after);
+  const ranks = ranksOf([...byId.keys()], followers(byId.keys(), lines));
   const columns = new Map<number, Item[]>();
   for (const item of byId.values()) {
     const rank = ranks.get(item.id) ?? 0;
@@ -103,15 +109,24 @@ export function placesOf(
     }
     x += Math.max(...column.map((item) => item.width)) + across;
   }
+  return besideHeld([...byId.values()], laid, down);
+}
+
+/** The places the model holds, as they are, and those `laid` out for the other items: one that a
+ * held place has come to stand on makes room downwards. */
+export function besideHeld(
+  items: readonly Item[],
+  laid: ReadonlyMap<string, Point>,
+  down: number,
+): Map<string, Point> {
   const placed: Item[] = [];
   const places = new Map<string, Point>();
-  for (const item of byId.values()) {
+  for (const item of items) {
     if (item.at === undefined) continue;
     places.set(item.id, item.at);
     placed.push(item);
   }
-  // One that a held place has come to stand on makes room downwards.
-  for (const item of byId.values()) {
+  for (const item of items) {
     if (item.at !== undefined) continue;
     let at = laid.get(item.id) ?? { x: START, y: START };
     // bound: each pass moves below one of the items placed, and never up.
