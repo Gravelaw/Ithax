@@ -714,6 +714,7 @@ Each notation has its own rule below.
   A node that is not a component (an agent state, the cloud at a flow's open end) has its place under the `ui` of the component it belongs to (spec 1 "Components and ports"; owner decision, `docs/decisions/2026-12-17-canvas-notations.md`).
   A model whose components hold no place is laid out by its notation: the same model always gives the same picture, no two nodes share a place, and nothing is written until the user moves a node, which then writes that node's place only.
   The layout is a layered placement the interface holds itself (ranks from the flows or transitions, order from the model); no layout library is added.
+- **View.** The opening view, the "Fit" button and Ctrl+0 are one fit: the whole model, no larger than 100%, with no block under a notice, the zoom controls or the minimap, as far as the canvas has the room (M23i, #753; `docs/decisions/2026-12-25-one-fit-for-the-canvas.md`).
 - **Connect.** A line is made by dragging from one end to the other, or by choosing one end and then the other; only ends the notation allows are offered.
   What is sent depends on where the model keeps the link: `connect` for an entry of `connections`; `set_setting` for a setting that names another item (a server's `pool`, a flow's `from`, a transition's `to`); `add_component` where the line is itself a component (a flow, a transition).
   In a `process` model, dragging from an output port to an input port sends `connect`, and dragging from an output port that is already connected replaces its connection.
@@ -1145,6 +1146,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25, one fit and room on a line (#753, M23i; `docs/decisions/2026-12-25-one-fit-for-the-canvas.md`, `docs/decisions/2026-12-25-a-joining-block-makes-room.md`): "Canvas behaviour" adds View, and Add says that a block let go on a short connection moves the blocks after it in the same batch.
 - 2026-12-25, wording (#754, M23i): "Canvas behaviour", Data and Experiment screens, names the file a refusal is about; "Run monitor, Results and Settings", Run monitor, promises no key numbers of a run that was cancelled or failed, and no averages of any run.
 - 2026-12-25, an experiment run where it is set up (#695, M23i; `docs/decisions/2026-12-25-the-model-as-written-is-a-scenario.md`): "Canvas behaviour", Data and Experiment screens, and "Run monitor, Results and Settings", Starting a run, give the Experiment screen a Run and say how it shows whether the model as written is one of the scenarios, and adds it.
 - 2026-12-25, which column to fit (#694, M23i; `docs/decisions/2026-12-25-a-column-that-looks-like-an-id.md`): "Endpoints" (the data notes) adds `evenly_rising` to a column of `GET .../data`, an additive `/v1` change; "Canvas behaviour", Data and Experiment screens, says which column is fitted by default, how one is chosen, and that a missing unit is offered where it is missed.

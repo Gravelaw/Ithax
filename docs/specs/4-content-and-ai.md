@@ -68,7 +68,7 @@ How Learn mode plays a lesson (AKS-124, owner to confirm; spec 3 "Screens" says 
 - **Steps.** The interface reads `lesson.md` by the rules of "Template package".
   A step's text is shown as plain paragraphs, with text between backticks as code; nothing else of Markdown is interpreted.
   A step card, "Step k of n" with the step's heading and text, Back and Next, sits beside the model: above the side panel on the Canvas of a `process` model, beside the Table view of an `optimization` model.
-  The component a step names is highlighted: on the Canvas its block is selected (so the side panel shows its settings), centred and ringed in the `learn` colour with a "Step k of n" tag; in the Table view of a plan the decision or limit of that id, or the goal for `objective`, is ringed and scrolled into view (the Table view is shown when a step starts).
+  The component a step names is highlighted: on the Canvas its block is selected (so the side panel shows its settings), centred unless it is already in clear view, and ringed in the `learn` colour with a "Step k of n" tag; in the Table view of a plan the decision or limit of that id, or the goal for `objective`, is ringed and scrolled into view (the Table view is shown when a step starts).
   When the model no longer has it (the user removed or renamed it), the card says so and Next still works.
 - **The exercise.** The last step shows its Change text and the change itself: each of `template.json`'s exercise edits with the value it sets, beside the value the model shown holds ("tills: 1 → 2"), each place and value in words: a setting as "mean of service of till", from the innermost part out, a list entry by its place ("capacity of shift 1 of rota") and a key a user named as written ("2 of parts of assemble_1"; #264), a path as "objective coefficient of tables" or "wood: limit", a list entry of the model by its name, a distribution as "exponential, mean 1 min" (#91); each place keeps the edit's own form, `till/service/mean` or the path, as its tooltip.
   "Make the change" sends those edits as one batch, one undo step, under the Canvas's Save rule: the same change the template test makes.
@@ -548,6 +548,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25, a lesson's view (#753, #697, M23i; `docs/decisions/2026-12-25-one-fit-for-the-canvas.md`): "Learn and Build modes" says that a step centres its block only when it is not in clear view.
 - 2026-12-25, a plan's headline and numbers (#693, M23i; `docs/decisions/2026-12-25-a-plans-headline-and-numbers.md`): `optimization_result` of a mathematical optimization states the goal and the status in its first sentence and counts decisions and limits, in place of lists of ids; a stopped solve says how much better a plan may be; "Display units" gives a plan's numbers enough figures for a published optimum and reads as 0 what is noise beside the plan's other numbers; `get_results` keeps the first 50 variables not at 0 in that finding's evidence.
 
 2026-11-05, version 0.3, spec review council:

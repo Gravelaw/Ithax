@@ -120,6 +120,7 @@ Every product detail traces to a spec. Where the specs were silent, the simplest
 | Overview | Minimap at the bottom right: click or drag to move the view | |
 
 - **Range:** 20% to 200% **(design choice; React Flow's default is 50% to 200%, too narrow to fit 200 blocks on one screen; `spec-3-node-editor-patterns.md`)**.
+- **One fit** (#753): the opening view, "Fit" and Ctrl+0 give the same view: the whole model, no larger than 100%, with no block under a notice, the zoom controls or the minimap. A canvas lower than 20 rem has no minimap (`docs/decisions/2026-12-25-one-fit-for-the-canvas.md`).
 - **On opening** a project the view fits the whole model. Zoom and pan are not saved in the model and are not undoable.
 - **Below 50%** blocks show only their stripe, icon and badges (`design-system.md`), so markers stay visible.
 
@@ -166,7 +167,7 @@ Every product detail traces to a spec. Where the specs were silent, the simplest
 - **Knowing its own writes.** The canvas records the revision returned by each of its writes. A `model` event on `GET /v1/projects/{pid}/events` whose revision is one of them is ignored. An event that arrives while one of the canvas's own writes is still waiting for its answer is held until that answer arrives, so the canvas does not mistake its own write for someone else's.
 - **On a `model` event it did not produce,** the canvas reloads the model (`GET .../model`), keeps the selection where the selected ids still exist, clears the undo and redo history (see "Undo and redo"), and shows a one-line notice naming the client from the event's `client` field (spec 3 "Client header"): "The model was changed by an assistant (mcp). The canvas has been reloaded; undo history was cleared." For `script`: "by a script"; for `ui`: "in another window"; with no client: "by another program".
 - **On 409 E181** (the canvas's own write raced another client's), nothing was applied. The canvas reloads as above, and the notice says: "Your last change was not saved because the model had just been changed by an assistant (mcp). Please make it again." The change is not replayed automatically, because it may no longer make sense.
-- **Notices are one line,** stay until dismissed or replaced, and are announced in a polite live region. They lie over the top of the canvas, so that one that comes or goes does not move the drawing (#712).
+- **Notices are one line,** stay until dismissed or replaced, and are announced in a polite live region. They lie over the top of the canvas, so that one that comes or goes does not move the drawing (#712). One that would cover a block of the fitted view has the view fitted again below it; a view the user moved stays (#753).
 
 ### Reviewing an outside change **(owner review choice 2)**
 
@@ -200,7 +201,7 @@ Right-click on a block, a connection or the canvas opens a menu with the same co
 Learn mode uses this same canvas and model file (spec 4 "Learn and Build modes").
 
 - **Step card.** A card above the side panel shows the lesson step: "Step 2 of 5", the step text (up to 80 words, spec 4 "Template package"), and Back and Next buttons.
-- **Highlight.** Each step names one component (spec 4). That block gets the `learn` ring and a "Step 2 of 5" tag, is selected, and the view centres on it. Other blocks are not dimmed, so their text keeps full contrast.
+- **Highlight.** Each step names one component (spec 4). That block gets the `learn` ring and a "Step 2 of 5" tag, is selected, and the view centres on it unless it is already in clear view. Other blocks are not dimmed, so their text keeps full contrast.
 - **The canvas stays editable** during a lesson; edits are ordinary edits. If the user deletes or renames the highlighted block, the step card says "This step's block is no longer in the model" and Next still works.
 - **The exercise step** names the change to make and **the exact place to make it**: "In the side panel of Till, set Capacity to 2." The block is selected, the side panel opens, and that one field gets the `learn` ring, so there is only one place to look (persona walkthrough, student problem 1). The step then offers the predictions as a single-choice list under the heading "What do you think will happen?"; after the user picks one, the step card enables "Run". When the run is done, the Results screen opens with the step's explanation shown above the findings, beside "You predicted: …" (spec 4). Built at M10 (AKS-124; spec 4 "Learn and Build modes"), with two differences, owner to confirm: the field is not ringed; the step card lists the change itself ("tills: 1 → 2") with "Make the change", which sends the template's exercise edits, and its Run waits until the model holds the change and a prediction is chosen; and the Run monitor opens first, Results of that run showing the answer once the user opens them.
 - **Results say why.** The headline card names the cause the findings point to, in one clause: "Two tills cut the average wait from 4.5 min to 0.25 min, because one till was busy 75% of the time." The cause comes from the run's findings (spec 4 finding rules); with no finding, the headline gives the change only.

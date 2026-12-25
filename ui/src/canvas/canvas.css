@@ -389,6 +389,19 @@
 .canvas-flow {
   position: relative;
   min-height: 0;
+  container: canvas / size;
+}
+
+/* Until the opening fit nothing is in its place, so nothing is shown (`fitOnce.ts`). */
+.canvas-flow[data-fitted="false"] .react-flow__viewport {
+  visibility: hidden;
+}
+
+/* A low canvas has no room for the overview beside the blocks. */
+@container canvas (height < 20rem) {
+  .react-flow__minimap {
+    display: none;
+  }
 }
 
 .react-flow {

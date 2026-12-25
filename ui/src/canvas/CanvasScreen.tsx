@@ -29,7 +29,6 @@ import {
   type Edge,
   type EdgeChangeset,
   type Connection as FlowConnection,
-  getViewportForBounds,
   MarkerType,
   MiniMap,
   type Node,
@@ -37,11 +36,9 @@ import {
   Panel,
   ReactFlow,
   ReactFlowProvider,
-  type Rect,
   useReactFlow,
   useUpdateNodeInternals,
   useViewport,
-  type Viewport,
 } from "@xyflow/react";
 import {
   type KeyboardEvent as ReactKeyboardEvent,
@@ -87,7 +84,7 @@ import { BusyContext, RevisionContext } from "./busy";
 import type { Carried } from "./carry";
 import { ConnectDialog, DeleteDialog, type DeletePlan } from "./Dialogs";
 import { useFitOnce } from "./fitOnce";
-import { type Glide, MAX_ZOOM, MIN_ZOOM, useGlide } from "./glide";
+import { type Glide, useGlide } from "./glide";
 import { Landing, type LandingPlace, lineAt, onCanvas, throughPorts } from "./Landing";
 import {
   BLOCK_HEIGHT,
@@ -127,31 +124,10 @@ import { ShowPanel, SideSheet, useSheet } from "./SideSheet";
 import { clientsOf, marksOf, type SessionState } from "./session";
 import { NOTICE_MS, RunButton, SaveState, useRun, WAIT } from "./Toolbar";
 import { undoSteps, useSession } from "./useSession";
+import { MAX_ZOOM, MIN_ZOOM } from "./zoom";
 
-/**
- * The margin that leaves room for the model `share` larger than it is, as a percentage of the
- * canvas on each side. React Flow reads a bare number as pixels (issue 704).
- */
-const margin = (share: number): `${number}%` => `${(50 * share) / (1 + share)}%`;
-const FIT = { padding: margin(0.1) };
-const OPENING = 0.15;
-/**
- * The opening view, with the room a problems list of `list` rem will take: at most half of the
- * centre column (`panes.css`), and none for 0. The canvas is measured here, since React Flow
- * learns of its new height only after the list has opened, and would fit the old one.
- */
-function openingView(canvas: HTMLElement, blocks: Rect, list: number): Viewport {
-  const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-  const { offsetWidth: width, offsetHeight: height, parentElement } = canvas;
-  const centre = parentElement?.offsetHeight ?? height;
-  const left = Math.min(height, centre - Math.min(list * rem, centre / 2));
-  const edge = Math.round((left * OPENING) / 2 / (1 + OPENING));
-  return getViewportForBounds(blocks, width, height, MIN_ZOOM, 1, {
-    x: margin(OPENING),
-    top: `${edge}px`,
-    bottom: `${Math.round(edge + height - left)}px`,
-  });
-}
+/** How long the opening view waits for the first check, so that it has the list's true height. */
+const CHECK_LIMIT_MS = 150;
 
 export { NOTICE_MS, runBlocked, WAIT } from "./Toolbar";
 
@@ -467,7 +443,7 @@ function buildEdges(
   return edges;
 }
 
-function ZoomControls({ glide }: { glide: Glide }) {
+function ZoomControls({ glide, onFit }: { glide: Glide; onFit: () => void }) {
   const { zoom } = useViewport();
   return (
     <Panel position="bottom-left" className="zoom-controls">
@@ -494,7 +470,7 @@ function ZoomControls({ glide }: { glide: Glide }) {
         className="icon-button"
         aria-label="Fit the model in view"
         title="Fit (Ctrl+0)"
-        onClick={() => glide.fit(FIT.padding)}
+        onClick={onFit}
       >
         <CornersOutIcon aria-hidden="true" size={18} />
       </button>
@@ -649,20 +625,30 @@ function ProcessCanvas({
     return () => cancelAnimationFrame(frame);
   }, [nodes, focusAfter, updateInternals]);
 
-  // On opening, the view fits the whole model once its blocks are measured. Until the first
-  // check is answered, it leaves the room the problems list then takes.
+  // On opening, the view fits the whole model once its blocks are measured and it is checked. A
+  // slow check is not waited for: the fit then leaves the room the problems list may take.
   const list = settings.panes?.problems ?? {};
   const listRoom = list.collapsed ? 0 : (list.size ?? limitsOf("problems").standard);
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const limit = setTimeout(() => setSlow(true), CHECK_LIMIT_MS);
+    return () => clearTimeout(limit);
+  }, []);
   const fitted = useFitOnce(
     components(model).length === 0,
-    nodes.length > 0 && nodes.every((node) => node.measured),
+    nodes.length > 0 && nodes.every((node) => node.measured) && (slow || !state.checking),
     nodes,
-    async () => {
-      if (area.current === null) return;
-      const blocks = flow.getNodesBounds(flow.getNodes());
-      await flow.setViewport(openingView(area.current, blocks, state.checking ? listRoom : 0));
-    },
+    () => glide.fit(area.current, { list: state.checking ? listRoom : 0, ms: 0 }),
   );
+  const notices = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (notices.current === null || area.current === null) return;
+    const watch = new ResizeObserver(() => glide.clearNotices(area.current));
+    watch.observe(notices.current);
+    // The canvas too: the change a notice is about can also give the top bar another line.
+    watch.observe(area.current);
+    return () => watch.disconnect();
+  }, [glide]);
 
   // Notices go after 8 seconds (or at the next one).
   useEffect(() => {
@@ -1011,7 +997,7 @@ function ProcessCanvas({
       glide.zoomOut();
     } else if (control && key === "0") {
       event.preventDefault();
-      glide.fit(FIT.padding);
+      void glide.fit(area.current);
     } else if (control && key === "1") {
       event.preventDefault();
       glide.zoomTo(1);
@@ -1076,7 +1062,8 @@ function ProcessCanvas({
     }
   };
 
-  // Each Learn step selects its block and centres the view on it, once it is drawn.
+  // Each Learn step selects its block, once the opening view is settled, and centres the view on
+  // it only when it is not in clear view: the lesson then keeps the whole model shown.
   const centred = useRef<string | null>(null);
   const stepKey = learning ? `${learning.step}:${learnTarget}` : null;
   const targetNode = nodes.find((node) => node.id === learnTarget);
@@ -1087,14 +1074,14 @@ function ProcessCanvas({
       centred.current = null;
       return;
     }
-    if (learnTarget === null || !targetReady || centred.current === stepKey) return;
-    // After the opening fit, which is queued for the same frame.
+    if (learnTarget === null || !targetReady || !fitted || centred.current === stepKey) return;
     const frame = requestAnimationFrame(() => {
       centred.current = stepKey;
-      centreOn(learnTarget);
+      if (glide.shows(area.current, learnTarget)) selectBlocks([learnTarget]);
+      else centreOn(learnTarget);
     });
     return () => cancelAnimationFrame(frame);
-  }, [stepKey, learnTarget, targetReady]);
+  }, [stepKey, learnTarget, targetReady, fitted]);
 
   const chooseProblem = (issue: Issue, component: string | null) => {
     if (component !== null && components(model).some((item) => item.id === component)) {
@@ -1274,7 +1261,7 @@ function ProcessCanvas({
               onAdd={addAtCentre}
             />
             <div className="canvas-centre">
-              <div className="canvas-notices" aria-live="polite">
+              <div ref={notices} className="canvas-notices" aria-live="polite">
                 {state.failing ? (
                   <Notice kind="error">Not saved: the service is not answering. Retrying.</Notice>
                 ) : null}
@@ -1323,8 +1310,6 @@ function ProcessCanvas({
                   snapToGrid
                   snapGrid={[8, 8]}
                   deleteKeyCode={null}
-                  fitView
-                  fitViewOptions={{ maxZoom: 1, ...FIT }}
                   onlyRenderVisibleElements
                   nodesDraggable={!locked}
                   nodesConnectable={!locked}
@@ -1343,7 +1328,7 @@ function ProcessCanvas({
                       onRedrawn={findPlaceAgain}
                     />
                   ) : null}
-                  <ZoomControls glide={glide} />
+                  <ZoomControls glide={glide} onFit={() => void glide.fit(area.current)} />
                   <MiniMap pannable zoomable ariaLabel="Overview of the model" />
                 </ReactFlow>
               </section>
