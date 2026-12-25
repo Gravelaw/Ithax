@@ -66,6 +66,7 @@ def _answer(told: Mapping[str, Any]) -> Answer:
             table["title"],
             tuple(Column(**column) for column in table["columns"]),
             tuple(tuple(row) for row in table["rows"]),
+            table["chart"],
         )
         for table in told["tables"]
     )
