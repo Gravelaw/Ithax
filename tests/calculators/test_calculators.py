@@ -22,6 +22,7 @@ def test_the_entry_is_whole_and_its_example_matches_its_schema(calculator: Calcu
     entry = json.loads(json.dumps(calculator.entry(), allow_nan=False))
     assert set(entry) == {
         *("kind", "title", "summary", "domain", "inputs", "citation", "example"),
+        "rows",
     }
     assert entry["citation"]["formula"] and entry["citation"]["example"]
     jsonschema.Draft202012Validator.check_schema(entry["inputs"])
@@ -102,3 +103,13 @@ def test_an_answer_that_is_not_finite_is_e413(wrong: float) -> None:
     done = broken.calculate(dict(NIOSH.example))
     assert done.answer is None
     assert [(issue.code, issue.path) for issue in done.issues] == [("E413", "/inputs")]
+
+
+def test_what_a_row_of_a_file_is_to_each_calculator() -> None:
+    of = {kind: one.rows for kind, one in CALCULATORS.items() if one.rows != "apart"}
+    assert of == {
+        "lot_sizing": "periods",
+        "linear_regression": "together",
+        "defectives_chart": "together",
+        "investment": "periods",
+    }

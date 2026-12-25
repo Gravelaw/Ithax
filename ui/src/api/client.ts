@@ -23,6 +23,7 @@ import type {
   Edit,
   Engine,
   ErrorBody,
+  FileColumns,
   FitBody,
   ImportedFile,
   Issue,
@@ -456,6 +457,14 @@ export class ApiClient {
   /** `GET /v1/calculators`: each with its inputs, citation and worked example (issue 783). */
   listCalculators(): Promise<ApiResult<Calculator[]>> {
     return this.request("GET", "/v1/calculators");
+  }
+
+  /** The columns of a CSV, Excel or Parquet file, which the service does not keep (issue 951). */
+  readColumns(file: File, readAs: ReadAs = {}): Promise<ApiResult<FileColumns>> {
+    const form = new FormData();
+    form.append("file", file, file.name);
+    for (const [name, value] of Object.entries(readAs)) form.append(name, value);
+    return this.request("POST", "/v1/calculators/columns", form);
   }
 
   /** Answers one calculator; inputs it cannot answer come back `ok`, with their issues. */

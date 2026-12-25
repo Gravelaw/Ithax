@@ -12,7 +12,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, TypeAlias
+from typing import Any, Literal, TypeAlias
 
 from ithax.calculators.answers import NO_ANSWER, Answer, Cell, Column, Table, Value
 from ithax.calculators.bounded import calculate_in_child
@@ -67,6 +67,10 @@ class Calculator:
     compute: Compute
     #: The bounds of the child process that works it out; ``None`` for a formula worked out here.
     limits: ChildLimits | None = None
+    #: What a row of a file that fills its lists is: ``apart``, a row of each list by itself;
+    #: ``together``, one row of all of them, left out of all when a cell of it is empty; or
+    #: ``periods``, one period of each, of which none may be missing.
+    rows: Literal["apart", "together", "periods"] = "apart"
 
     def entry(self) -> dict[str, Any]:
         """The calculator as ``GET /v1/calculators`` lists it."""
@@ -78,6 +82,7 @@ class Calculator:
             "inputs": Group(self.fields).schema(),
             "citation": vars(self.citation).copy(),
             "example": dict(self.example),
+            "rows": self.rows,
         }
 
     def calculate(self, inputs: object) -> Calculation:
