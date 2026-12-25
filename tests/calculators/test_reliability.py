@@ -36,18 +36,21 @@ def group(name: str, kind: str, *of: str, **extra: Any) -> dict[str, Any]:
     return {"id": name, "kind": kind, "of": list(of), **extra}
 
 
+@pytest.mark.benchmark
 def test_the_series_and_parallel_example() -> None:
     given = answer(dict(DIAGRAM.example))
     assert given["works"] == pytest.approx(0.8208, rel=1e-14)
     assert given["fails"] == pytest.approx(0.1792, rel=1e-14)
 
 
+@pytest.mark.benchmark
 def test_two_out_of_three() -> None:
     three = group("vote", "k_of_n", "b0", "b1", "b2", needed=2)
     given = answer({"blocks": blocks(0.9, 0.9, 0.9), "groups": [three]})
     assert given["works"] == pytest.approx(0.972, rel=1e-14)
 
 
+@pytest.mark.benchmark
 @pytest.mark.parametrize(("kind", "expected"), [("series", 0.64), ("parallel", 0.96)])
 def test_the_availability_of_two_repaired_units(kind: str, expected: float) -> None:
     units = [{"id": f"b{at}", "mttf": "100 min", "mttr": "25 min"} for at in range(2)]
@@ -170,6 +173,7 @@ def test_a_time_keeps_the_unit_layers_codes_and_has_a_range() -> None:
         assert problems(given) == [(code, "/inputs/blocks/0/mttf")]
 
 
+@pytest.mark.benchmark
 @pytest.mark.parametrize(
     ("needed", "units", "hours"), [(1, 2, 1500), (2, 3, 5000 / 6), (3, 3, 1000 / 3)]
 )

@@ -146,7 +146,7 @@ class Name:
     def read(self, value: object, title: str, place: Place, problems: Problems) -> str | None:
         if isinstance(value, str) and 0 < len(value) <= self.longest and is_unicode(value):
             return value
-        wanted = f"a name of 1 to {self.longest} characters"
+        wanted = f"a name of 1 to {self.longest:,} characters"
         problems.add(place, f"{quoted(title)} must be {wanted}.", f"Give {wanted}.")
         return None
 
