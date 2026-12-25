@@ -453,7 +453,7 @@ jobs:
         with:
           enable-cache: true
       - run: |
-          uv sync --locked --extra dev --python "$(command -v python)"
+          uv sync --locked --extra dev --python 3.13
           cygpath -w "$GITHUB_WORKSPACE/.venv/Scripts" >> "$GITHUB_PATH"
       - run: bash scripts/check.sh shard ${{ matrix.shard }}
 
