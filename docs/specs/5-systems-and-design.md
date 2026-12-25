@@ -316,7 +316,7 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 | Every new adapter runs on the `remote` target; FMUs are built where the run is created | each adapter's milestone (M23, M25, M25a), after M22 | agent | M23: `test_each_m23_adapter_runs_on_the_remote_target_as_it_runs_here` in `tests/runs/test_remote_sshd.py` (CI job `remote`) |
 | The bundled engines of spec 5 run under WSL 2, and OpenModelica installs there with the documented steps | M27 | agent or owner | |
 | Every new feature has its `/v1` route and MCP tool with a parity test; new component types need no new tools | M28 | agent | |
-| Agent walkthroughs in the student and business-analyst roles (C1) build and run one model of each new domain: on the Canvas for a domain spec 3 gives a notation, and through an assistant for one shown read-only | M29 | agent | |
+| Agent walkthroughs in the student and business-analyst roles (C1) build and run one model of each new domain built by then: on the Canvas for a domain spec 3 gives a notation, and through an assistant for one shown read-only | M29 | agent | |
 
 ## Changes in this version
 

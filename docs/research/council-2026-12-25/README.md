@@ -111,7 +111,7 @@ The council compared the build guide's table with what users need. It added six 
 | 7 | **M26b** Blending modules and recipe sheet (new) | One set of blocks for every blending trade |
 | 8 | M26, then **M26c** Industry packs (new) | Rules learned from lab data; copper, steel, zinc, then paint |
 | 9 | M31, M28, M29 | Schedules, safer assistant access, release 1.0 |
-| 10 | M34, M33, M25, one physics slice, M25a | One at a time, each with a named user |
+| 10 | M34, M33, M32, M25, M25a, then one physics slice | One at a time, each with a named user |
 
 M24 runs now, beside M23i. M27 depends on #848, and M32's filters and lags move into M26a, the rest of it
 after 1.0.

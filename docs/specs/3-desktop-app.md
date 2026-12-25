@@ -514,7 +514,7 @@ Notes on the rows:
   The message says what is known: that the run has no file for the table, that the system would not open the file and why, that no worker could be started, or that its turn to be read did not come (#655), none of which is called damage.
   A read that a stop of the service ends is not one of these answers: it says nothing of the table (#638).
   The run's `summary.json` is not affected and still shows its key numbers.
-  Reading such a table by pages (`offset` and `limit`, additive) and a thinned `timeseries` for charts come with M25a; until then a run that long has no table through this route.
+  Reading such a table by pages (`offset` and `limit`, additive) and a thinned `timeseries` for charts come with M21a (#606); until then a run that long has no table through this route.
 
 `tests/service/test_routes.py` lists the application's routes and asserts the set equals this table, both ways; each row also has at least one request test.
 How it is checked (AKS-114, owner to confirm): the test reads this table from this file when it runs; the application's routes are listed with a WebSocket route as `GET`, as the table writes it.
@@ -1121,6 +1121,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25, the order of release 1.0 (#849; `docs/decisions/2026-12-25-what-release-1-0-holds.md`; no behaviour changes): paged run tables come with M21a, since M25a now follows 1.0.
 - 2026-12-24, one chart theme (#713, M23i; `docs/decisions/2026-12-23-interface-feel.md`, `docs/decisions/2026-12-24-one-chart-theme.md`): "Run monitor, Results and Settings" (Results) says that an average and its likely range are a dot on a bar, one row per component and scenario, in place of a bar with an error mark, and that every chart has a tooltip that repeats its table and lights the table's row.
 
 2026-11-05, version 0.3, spec review council:
