@@ -34,7 +34,7 @@ That layer is what later lets a user optimize a machine across several kinds of 
 | `multibody` | Rigid bodies and joints: linkages, pendulums | MuJoCo 4.0 (Apache-2.0), in place of Project Chrono (#231) | in-process | Bodies and joints; plots in Phase 2, the 3D preview with spec 6's viewer in Phase 3 | Specified (#231) |
 
 The "Canvas style" column names each domain's notation.
-How a notation is drawn and edited is spec 3 "Canvas behaviour": `system_dynamics` there (#585) and `agent` there from M23a (#538); `physical` gains its notation with M25 and `multibody` with M25a, and until then a model of either is to open in the interface as the read-only outline, never as another domain's diagram (spec 3 "Domains the interface opens" says what is built).
+How a notation is drawn and edited is spec 3 "Canvas behaviour": `system_dynamics` (#585) and `agent` (#586) are built there; `physical` gains its notation with M25 and `multibody` with M25a, and until then a model of either is to open in the interface as the read-only outline, never as another domain's diagram (spec 3 "Domains the interface opens" says what is built).
 
 Each adapter follows the spec 1 contract (`capabilities`, `validate`, `translate`, `run`, `collect`) with its five methods unchanged.
 A model holds data only: no adapter takes Python, Modelica or XML text from a model file, and each writes its engine's input inside `engine/`.
@@ -614,7 +614,7 @@ None was answered by 2026-11-18, so each default applies (`docs/DECISIONS.md`, 2
 
 Unreleased:
 
-- 2026-12-25, the stock-and-flow diagram (#585, M23a): the "Canvas style" note says it is built.
+- 2026-12-25, the stock-and-flow diagram and the drawing of agent models (#585, #586, M23a): the "Canvas style" note says they are built.
 - 2026-12-25, M36's calculators named with their examples (#947; `docs/research/m36-statistics.md`, `docs/decisions/2026-12-25-m36-calculators.md`): "Statistics, quality and money" is added, with fourteen benchmarks and three acceptance rows.
 - 2026-12-25, the expert council's second round (`docs/decisions/2026-12-25-every-domain-planned.md`; no behaviour changes): "Physical systems" lists what M25 must add before it starts.
 - 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): the M27 acceptance row asks for native Windows, not WSL 2.
