@@ -6,12 +6,9 @@ from __future__ import annotations
 
 import math
 
-__all__ = ["NOISE_ULPS", "TIGHT_TOLERANCE", "clean", "is_tight"]
+from ithax.model.zero import TIGHT_TOLERANCE, at_zero
 
-#: Spec 2 "Mathematical optimization in the model file": a constraint is tight when its
-#: slack is at most this far from 0; at least as loose as HiGHS's default primal
-#: (1e-7) and MIP (1e-6) feasibility tolerances (rule-5 reading, owner to confirm).
-TIGHT_TOLERANCE = 1e-6
+__all__ = ["NOISE_ULPS", "TIGHT_TOLERANCE", "clean", "is_tight"]
 
 #: How many units in the last place (ulps) from a whole number a number is taken as
 #: floating-point noise (#76): HiGHS's arithmetic leaves the product mix 1 or 2 ulps off.
@@ -33,4 +30,4 @@ def clean(value: float, scale: float = 0.0) -> float:
 
 def is_tight(slack: float) -> bool:
     """Whether a constraint with ``slack`` is tight: ``|slack| <= TIGHT_TOLERANCE``."""
-    return abs(slack) <= TIGHT_TOLERANCE
+    return at_zero(slack)

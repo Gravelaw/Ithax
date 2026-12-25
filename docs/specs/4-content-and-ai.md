@@ -373,12 +373,16 @@ How the rules read this table (AKS-117, research note `docs/research/spec-4-find
   (spec 2: the result states whether the best is separated).
   For a search whose `method` is `optuna`, or `pymoo` for several objectives (#401), which samples settings and proves nothing of those untried, the text ends with "It is the best of {tried} settings tried, not a proven optimum.", or, when the search is infeasible, "{tried} settings were tried, not every one."
   (#85, M5-23); an exhaustive search ran every setting and adds neither.
-  For a mathematical optimization, which has no starting point: "Best found: {variables}. The objective is {objective}, with {tight constraints} tight.", where {variables} lists, in the model's order, only the variables whose value is not 0 (a −0 from the solver is 0), then ", and {k} others at 0" (", and 1 other at 0") when some are 0, or is "every variable at 0" when all are, and the evidence still holds every value.
-  It names at most 10 variables not at 0, then ", and {n} others not at 0", and at most 10 tight constraints, then "and {n} other constraints tight"; when either list is cut, the text ends "Every value is in the results."
-  (#82, owner option A on #181) (AKS-125, owner to confirm; the transport plan listed twelve amounts, six of them 0, and the staff rota "staff[mon_fri] = 0"), for a `feasible` answer (#347) the same text followed by "The solve stopped at its limit with this plan, which is within {gap}% of the best possible."
-  (the gap to three significant figures, taken exactly, so a gap beyond the largest float once made a percentage is still written in full (review of PR #375); when it is not known, "The solve stopped at its limit with this plan; how far it is from the best possible is not known."), with `gap` in its evidence, "No values meet every constraint: the problem is infeasible." or "The objective can be improved without limit: a bound or a constraint is missing."
-  When the summary's `warnings` hold W211 (spec 2, alternate optima; #176, owner option B), an optimal plan's text adds "Other plans reach the same objective; this is one of them." and its evidence `alternate`: true; the staff rota's does.
-- **Display units.** Times in the largest Phase 1 unit they reach and rates per hour, to three significant figures, a half-width in its mean's unit; utilizations as percentages (whole in `bottleneck` and `idle_capacity`); an optimization's values to four figures.
+  For a mathematical optimization, which has no starting point, the text's first sentence states the goal's value and the status and names no id: "The best plan reaches a goal of {objective} (status: optimal).", or for a `feasible` answer (#347) "The plan found reaches a goal of {objective} (status: feasible, not proven the best)."
+  Then come the counts, "{k} of {n} decisions are not at 0, and {t} of {m} limits are fully used.", without the part a model has none of (#693; it replaces the lists of #82 and AKS-125, `docs/decisions/2026-12-25-a-plans-headline-and-numbers.md`).
+  The names and values are in the evidence, which holds every value as the run stored it.
+  A `feasible` answer adds "The solve stopped at its limit; the best possible goal may be better than this one by up to {gap}%."
+  (the gap to three significant figures, taken exactly, so a gap beyond the largest float once made a percentage is still written in full (review of PR #375); when it is not known, "The solve stopped at its limit; how much better the best possible plan is, is not known."), with `gap` in its evidence.
+  Without a plan the text is "No values meet every constraint: the problem is infeasible." or "The objective can be improved without limit: a bound or a constraint is missing."
+  When the summary's `warnings` hold W211 (spec 2, alternate optima; #176, owner option B), an optimal plan's text adds "Other plans reach the same goal; this is one of them." and its evidence `alternate`: true; the staff rota's does.
+- **Display units.** Times in the largest Phase 1 unit they reach and rates per hour, to three significant figures, a half-width in its mean's unit; utilizations as percentages (whole in `bottleneck` and `idle_capacity`).
+  A mathematical optimization's numbers have three decimals, or six significant figures where that is more, and at most 15, so that a goal can be checked against a published optimum or a ledger (1040444.375 is "1,040,444.375"; #693).
+  One within the solver's tolerance of 0 (|value| ≤ 10⁻⁶, spec 2 "Slack and tight") reads as 0, in text and in the counts; what the run stored is not changed.
 
 ### MCP tools
 
@@ -426,7 +430,7 @@ How the server runs and answers (AKS-115, owner to confirm; research notes `docs
   The other is `get_results` for a mathematical optimization with more than 50 variables or 50 constraints (#82, owner option A on #181).
   Its `summary` holds the first 50 `variables`, and the first 50 `constraints` and `duals`, in the model's order.
   It adds `cut_short`: `{variables?: {shown, total}, constraints?: {shown, total}, note}`, where the note says `GET .../summary` and the project's export hold every value.
-  The `optimization_result` finding's evidence holds the first 50 `variables` and `tight` constraints, with `cut_short` giving their totals.
+  The `optimization_result` finding's evidence holds the first 50 `tight` constraints and, of more than 50 `variables`, the first 50 that are not at 0, since its text names none (#693), with `cut_short` giving their totals and, for the variables, `not_at_zero`, how many are not at 0.
   `summary.json` and `GET .../summary` stay complete.
   A response with a status of 400 or above is a result marked `isError` holding the service's body unchanged (`{error: {code, message}, issues, ...}`, spec 3 "Status codes and errors").
   `edit_model`'s result is also marked `isError` when the batch was saved but its `issues` include an error, since that model cannot run as saved; the body is the same `{model, revision, issues}` (#98, Reviewer B finding 8).
@@ -538,6 +542,10 @@ If a finding contradicts this spec, update the spec first.
 | No MCP tool reads or writes outside the project folder | M7 | agent | `tests/mcp/test_mcp_confinement.py` |
 
 ## Changes in this version
+
+Unreleased:
+
+- 2026-12-25, a plan's headline and numbers (#693, M23i; `docs/decisions/2026-12-25-a-plans-headline-and-numbers.md`): `optimization_result` of a mathematical optimization states the goal and the status in its first sentence and counts decisions and limits, in place of lists of ids; a stopped solve says how much better a plan may be; "Display units" gives a plan's numbers enough figures for a published optimum and reads solver noise as 0; `get_results` keeps the first 50 variables not at 0 in that finding's evidence.
 
 2026-11-05, version 0.3, spec review council:
 

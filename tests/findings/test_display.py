@@ -12,10 +12,14 @@ from ithax.findings.display import (
     figures,
     metric_phrase,
     percent,
+    plan_number,
     quantity,
     scaled,
     value_text,
 )
+from ithax.model.zero import TIGHT_TOLERANCE
+
+UI_DISPLAY = Path(__file__).resolve().parents[2] / "ui" / "src" / "results" / "display.ts"
 
 
 @pytest.mark.parametrize(
@@ -125,14 +129,57 @@ def test_a_scaled_value_beyond_a_float_keeps_its_magnitude() -> None:
 def test_a_stopped_solve_states_a_huge_gap_in_full() -> None:
     from ithax.findings.rules import _stopped_text
 
-    assert _stopped_text(1e307).endswith(",000% of the best possible.")
+    assert _stopped_text(1e307).endswith(",000%.")
     assert "beyond any number" not in _stopped_text(1e307)
-    assert "within 0.065% of" in _stopped_text(0.00065)
+    assert "by up to 0.065%." in _stopped_text(0.00065)
+
+
+# --- a plan's numbers (#693) ---------------------------------------------------------------
+
+#: The same cases are in ``ui/src/results/display.test.ts`` ("a plan's numbers").
+PLAN_NUMBERS = [
+    (1040444.375, "1,040,444.375"),
+    (19240822.449, "19,240,822.449"),
+    (107842.5925925926, "107,842.593"),
+    (2200.0, "2,200"),
+    (13.999999999999998, "14"),
+    (16.666666666666668, "16.6667"),
+    (0.0123456789, "0.0123457"),
+    (999.99996, "1,000"),
+    (0.0625, "0.0625"),
+    (1000.0625, "1,000.063"),
+    (-1000.0625, "-1,000.063"),
+    (4.37e-12, "0"),
+    (-0.0, "0"),
+    (1e-6, "0"),
+    (-1e-6, "0"),
+    (1.5e-6, "0.0000015"),
+    (123456789012345680.0, "123,456,789,012,346,000"),
+]
+
+
+@pytest.mark.parametrize(("value", "shown"), PLAN_NUMBERS)
+def test_a_plans_number_has_enough_figures_and_no_solver_noise(value: float, shown: str) -> None:
+    assert plan_number(value) == shown
+
+
+def test_a_plans_number_that_is_not_finite_is_said_in_words() -> None:
+    assert plan_number(math.inf) == "beyond any number"
+    assert plan_number(1.7976931348623157e308).startswith("179,769,313,486,232,000")
+
+
+def test_the_interface_shows_a_plans_numbers_alike() -> None:
+    """The interface's tolerance is the engines', and its test holds the same cases."""
+    assert f"AT_ZERO = {TIGHT_TOLERANCE:.0e}".replace("e-06", "e-6") in UI_DISPLAY.read_text(
+        "utf-8"
+    )
+    cases = UI_DISPLAY.with_name("display.test.ts").read_text("utf-8")
+    block = cases[cases.index("PLAN_NUMBERS") :]
+    found = re.findall(r'\[(-?[\d_.e-]+), "([^"]+)"\],', block[: block.index("];")])
+    assert [(float(value), shown) for value, shown in found] == PLAN_NUMBERS
 
 
 # --- metrics in words (#419) ---------------------------------------------------------------
-
-UI_DISPLAY = Path(__file__).resolve().parents[2] / "ui" / "src" / "results" / "display.ts"
 
 
 def ui_statistics() -> dict[str, str]:

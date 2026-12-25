@@ -8,19 +8,30 @@ units as in `summary.json`; the text uses display units"; research note
   float (review of PR #165).
 - A fraction metric (``utilization``, ``availability``, ``scheduled_fraction``) is a
   percentage; any other plain number is shown as it is.
-- Numbers have three significant figures (four for an optimization's values), never an
-  exponent, with a comma between thousands.
+- Numbers have three significant figures, never an exponent, with a comma between thousands.
+- A mathematical optimization's numbers are to check against a ledger or a published optimum,
+  so they have three decimals, or six figures where that is more; one within the solver's
+  tolerance of 0 is 0 (``plan_number``; #693).
 """
 
 from __future__ import annotations
 
 import math
-from decimal import Context
+from decimal import ROUND_HALF_UP, Context, Decimal
 from fractions import Fraction
 
 from ithax.model.units import UNIT_SIZES, in_unit
+from ithax.model.zero import at_zero
 
-__all__ = ["STATISTICS", "figures", "metric_phrase", "percent", "quantity", "value_text"]
+__all__ = [
+    "STATISTICS",
+    "figures",
+    "metric_phrase",
+    "percent",
+    "plan_number",
+    "quantity",
+    "value_text",
+]
 
 # Phase 1 time units above the second, largest first (their sizes: ``UNIT_SIZES``).
 _LARGER_TIME_UNITS = ("d", "h", "min")
@@ -48,6 +59,20 @@ def figures(value: float, digits: int = 3) -> str:
     if "." in text:
         text = text.rstrip("0").rstrip(".")
     return text
+
+
+def plan_number(value: float) -> str:
+    """A number of a mathematical optimization, as the interface's ``planNumber`` shows it:
+    1040444.375 is "1,040,444.375", 0.0123456789 is "0.0123457" and 4.37e-12 is "0". No more
+    than 15 figures, which is all a float is sure of."""
+    if not math.isfinite(value):
+        return figures(value)
+    if at_zero(value):
+        return "0"
+    exact = Decimal(value)
+    digits = min(max(6, exact.adjusted() + 4), 15)
+    text = f"{Context(prec=digits, rounding=ROUND_HALF_UP).plus(exact):,f}"
+    return text.rstrip("0").rstrip(".") if "." in text else text
 
 
 def scaled(value: float, factor: int, digits: int = 3) -> str:

@@ -55,14 +55,39 @@ const FRACTIONS = [".utilization", ".availability", ".scheduled_fraction"];
 /** Shown for a mean or half-width that `summary.json` gives as `null` (undefined). */
 export const UNDEFINED = "not defined";
 
+/** How near 0 a solver's number is 0 (spec 2 "Slack and tight"; `ithax.model.zero`). */
+const AT_ZERO = 1e-6;
+
+/** Whether a number a solver gave is 0 within its tolerance (issue 693). Every screen asks here. */
+export function atZero(value: number): boolean {
+  return Math.abs(value) <= AT_ZERO;
+}
+
+/**
+ * A number of a mathematical optimization, as `plan_number` of `ithax.findings.display` writes
+ * it (issue 693): enough figures to check against a ledger or a published optimum, so
+ * 1040444.375 is "1,040,444.375": three decimals, or six figures where that is more, and no
+ * more than the 15 a float is sure of. One within the solver's tolerance of 0 is "0".
+ */
+export function planNumber(value: number): string {
+  if (!Number.isFinite(value)) return String(value);
+  if (atZero(value)) return "0";
+  const power = Number(value.toExponential().split("e")[1]);
+  const digits = Math.min(Math.max(6, power + 4), 15);
+  return Number(value.toPrecision(digits)).toLocaleString("en-US", {
+    maximumFractionDigits: Math.max(digits - 1 - power, 0),
+    useGrouping: true,
+  });
+}
+
 /**
  * A limit's room left: 0 for a fully used one, whose slack is within the solver's tolerance
  * (spec 2 "Slack and tight": |slack| ≤ 10⁻⁶), so SCIP's -0.000000795 is not shown (issue
- * 423); else the slack to four figures.
+ * 423); else the slack.
  */
 export function roomText(limit: { tight: boolean; slack: number | null }): string {
   if (limit.slack === null) return UNDEFINED;
-  return limit.tight ? "0" : figures(limit.slack, 4);
+  return limit.tight ? "0" : planNumber(limit.slack);
 }
 
 /** Shown for a limit's `dual` that the solve does not give: an integer or nonlinear plan. */

@@ -9,6 +9,7 @@ import {
   meanText,
   metricWords,
   percent,
+  planNumber,
   quantity,
   rangeText,
   roomText,
@@ -132,10 +133,40 @@ describe("a limit's room left (issue 423)", () => {
     [{ tight: true, slack: -0.000000795 }, "0"],
     [{ tight: true, slack: 5.7e-14 }, "0"],
     [{ tight: false, slack: 30 }, "30"],
-    [{ tight: false, slack: 1234.567 }, "1,235"],
+    [{ tight: false, slack: 1234.567 }, "1,234.567"],
     [{ tight: true, slack: null }, UNDEFINED],
   ])("%j is %s", (limit, text) => {
     expect(roomText(limit)).toBe(text);
+  });
+});
+
+/** The same cases are in `tests/findings/test_display.py`, which reads them here. */
+const PLAN_NUMBERS: [number, string][] = [
+  [1040444.375, "1,040,444.375"],
+  [19240822.449, "19,240,822.449"],
+  [107842.5925925926, "107,842.593"],
+  [2200, "2,200"],
+  [13.999999999999998, "14"],
+  [16.666666666666668, "16.6667"],
+  [0.0123456789, "0.0123457"],
+  [999.99996, "1,000"],
+  [0.0625, "0.0625"],
+  [1000.0625, "1,000.063"],
+  [-1000.0625, "-1,000.063"],
+  [4.37e-12, "0"],
+  [-0.0, "0"],
+  [1e-6, "0"],
+  [-1e-6, "0"],
+  [1.5e-6, "0.0000015"],
+  [123456789012345680, "123,456,789,012,346,000"],
+];
+
+describe("a plan's numbers (issue 693)", () => {
+  it.each(PLAN_NUMBERS)("%d is %s", (value, shown) => {
+    expect(planNumber(value)).toBe(shown);
+  });
+  it("leaves a number that is not finite as it is", () => {
+    expect(planNumber(Number.POSITIVE_INFINITY)).toBe("Infinity");
   });
 });
 
