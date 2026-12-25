@@ -38,8 +38,11 @@ export function Reverse({
 const ENDS: Readonly<Record<EndName, string>> = { from: "From", to: "To" };
 
 /** Adds a flow by choosing its ends, for the keyboard. */
-export function FlowDialog({ model, onCancel, onAdd }: ComponentProps<Between["Dialog"]>) {
-  const [chosen, setChosen] = useState<Record<EndName, string>>({ from: "", to: "" });
+export function FlowDialog({ model, from, onCancel, onAdd }: ComponentProps<Between["Dialog"]>) {
+  const [chosen, setChosen] = useState<Record<EndName, string>>({
+    from: from ?? "",
+    to: "",
+  });
   const field = useId();
   const stocks = drawingOf(model).items.filter(({ shape }) => shape === "stock");
   const endOf = (id: string): End => (id === "" ? { at: null } : { item: id });

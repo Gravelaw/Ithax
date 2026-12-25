@@ -3,7 +3,13 @@
  * React Flow answers with the view it has reached, so a second click would zoom from there
  * and end short of two steps. Every move here starts from the view being glided to.
  */
-import { type Rect, useReactFlow, useReactFlowStoreApi, type Viewport } from "@xyflow/react";
+import {
+  type Node,
+  type Rect,
+  useReactFlow,
+  useReactFlowStoreApi,
+  type Viewport,
+} from "@xyflow/react";
 import { useMemo, useRef } from "react";
 import { duration } from "../theme/motion";
 import { fitView, inClear, roomOf, underNotice } from "./fit";
@@ -28,14 +34,17 @@ export function useGlide() {
       await flow.setViewport(next, ms > 0 ? { duration: ms } : undefined);
       if (goal.current === next) goal.current = null;
     };
+    // An item inside another has its place from the other's corner.
+    const placeOf = ({ id, parentId, position }: Node) =>
+      parentId === undefined
+        ? position
+        : (flow.getInternalNode(id)?.internals.positionAbsolute ?? position);
     const blocks = (): (Rect & { id: string })[] =>
-      flow
-        .getNodes()
-        .flatMap(({ id, position, measured }) =>
-          measured?.width === undefined || measured.height === undefined
-            ? []
-            : [{ id, ...position, width: measured.width, height: measured.height }],
-        );
+      flow.getNodes().flatMap((node) => {
+        const { id, measured } = node;
+        if (measured?.width === undefined || measured.height === undefined) return [];
+        return [{ id, ...placeOf(node), width: measured.width, height: measured.height }];
+      });
     /** Whether the view is still the one the last fit gave. */
     const isFitted = () => {
       const was = fitted.current;
@@ -72,8 +81,11 @@ export function useGlide() {
         const from = view();
         void to({ ...from, x: from.x + dx, y: from.y + dy });
       },
-      /** The point of the model in the middle, at the zoom there is. */
-      centre(x: number, y: number) {
+      /** The middle of an item in the middle of the canvas, at the zoom there is. */
+      centre(id: string) {
+        const item = blocks().find((each) => each.id === id);
+        if (item === undefined) return;
+        const { x, y } = { x: item.x + item.width / 2, y: item.y + item.height / 2 };
         const { width, height } = store.getState();
         const { zoom } = view();
         void to({ x: width / 2 - x * zoom, y: height / 2 - y * zoom, zoom });

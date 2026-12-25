@@ -8,6 +8,7 @@
  */
 
 import {
+  ArrowRightIcon,
   ArrowsMergeIcon,
   ArrowsSplitIcon,
   BoxArrowDownIcon,
@@ -23,6 +24,7 @@ import {
   SignOutIcon,
   TimerIcon,
   UserGearIcon,
+  UsersFourIcon,
   UsersThreeIcon,
   WarehouseIcon,
   WrenchIcon,
@@ -60,6 +62,8 @@ export const ICONS: Record<string, Icon> = {
   stock: RectangleIcon,
   flow: PipeIcon,
   auxiliary: CircleIcon,
+  population: UsersFourIcon,
+  transition: ArrowRightIcon,
 };
 
 export function iconOf(type: string): Icon {

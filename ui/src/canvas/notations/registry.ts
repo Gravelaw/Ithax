@@ -10,7 +10,7 @@
 import { own, record } from "../own";
 
 /** The part of the Canvas that draws the model; `CanvasScreen.tsx` has one screen for each. */
-export type CanvasKind = "blocks" | "stock-flow" | "plan" | "outline";
+export type CanvasKind = "blocks" | "stock-flow" | "agents" | "plan" | "outline";
 
 export interface Notation {
   /** The model's `domain`, whose component types the palette offers. */
@@ -76,6 +76,7 @@ export const NOTATIONS: readonly Notation[] = [
     domain: "system_dynamics",
     words: "system dynamics",
     canvas: "stock-flow",
+    offer: { label: "Stocks and flows", hint: "Amounts fill and drain over time." },
     stepped: true,
     nouns: ITEM_NOUNS,
   },
@@ -83,9 +84,10 @@ export const NOTATIONS: readonly Notation[] = [
     ...shared,
     domain: "agent",
     words: "agent",
-    canvas: "outline",
+    canvas: "agents",
+    offer: { label: "Agents (people and states)", hint: "People change from state to state." },
     stepped: true,
-    nouns: COMPONENT_NOUNS,
+    nouns: ITEM_NOUNS,
   },
   {
     ...shared,

@@ -17,8 +17,7 @@ export interface Item {
 export type Line = readonly [from: string, to: string];
 
 /** The space between ranks, and between the items of one rank. */
-const ACROSS = 64;
-const DOWN = 40;
+const GAPS = { across: 64, down: 40 } as const;
 const START = 40;
 
 /** The rank of each item: one more than the highest before it, lines that close a loop aside. */
@@ -73,7 +72,11 @@ function overlap(one: Item, a: Point, other: Item, b: Point): boolean {
 }
 
 /** A place for every item: the model's own where it holds one. */
-export function placesOf(items: readonly Item[], lines: readonly Line[]): Map<string, Point> {
+export function placesOf(
+  items: readonly Item[],
+  lines: readonly Line[],
+  { across, down }: { across: number; down: number } = GAPS,
+): Map<string, Point> {
   const byId = new Map(items.map((item) => [item.id, item]));
   const after = new Map<string, string[]>();
   for (const [from, to] of lines) {
@@ -96,9 +99,9 @@ export function placesOf(items: readonly Item[], lines: readonly Line[]): Map<st
     let y = START;
     for (const item of column) {
       laid.set(item.id, { x, y });
-      y += item.height + DOWN;
+      y += item.height + down;
     }
-    x += Math.max(...column.map((item) => item.width)) + ACROSS;
+    x += Math.max(...column.map((item) => item.width)) + across;
   }
   const placed: Item[] = [];
   const places = new Map<string, Point>();
@@ -118,7 +121,7 @@ export function placesOf(items: readonly Item[], lines: readonly Line[]): Map<st
         overlap(item, under, other, places.get(other.id) as Point),
       );
       if (hit === undefined) break;
-      at = { x: at.x, y: (places.get(hit.id) as Point).y + hit.height + DOWN };
+      at = { x: at.x, y: (places.get(hit.id) as Point).y + hit.height + down };
     }
     places.set(item.id, at);
     placed.push(item);
