@@ -24,7 +24,7 @@ against its own model, and benchmarks that say what they leave out.
   3%, at half the step. SimPy has no step and no limits, so its check is Little's law on
   `shared_capacity`: the queue's mean length times the run is the sum of the waits.
 - What a benchmark does not check is one sentence in `benchmarks/not_checked.json`, not a new key of
-  `expected.json`, whose rows templates share.
+  `expected.json`, whose rows are each one number to compare.
 
 ## Consequences
 
