@@ -6,7 +6,16 @@
  */
 import type { ComponentType, Model, SettingDescription } from "../../api/types";
 import { counted, plural } from "../../components/counts";
-import { paramOf, pointer, readComponent, singular, splitEnd, typeName, words } from "../model";
+import {
+  components,
+  paramOf,
+  pointer,
+  readComponent,
+  singular,
+  splitEnd,
+  typeName,
+  words,
+} from "../model";
 import { notationOf, nounOf } from "../notations/registry";
 import { own } from "../own";
 
@@ -67,9 +76,7 @@ function isPlain(value: unknown): value is Plain {
 }
 
 function isModel(value: unknown): value is Model {
-  return (
-    isPlain(value) && (typeof value.domain === "string" || Array.isArray(own(value, "components")))
-  );
+  return isPlain(value) && (typeof value.domain === "string" || components(value).length > 0);
 }
 
 function joined(parts: Part[][]): Part[] {
@@ -233,7 +240,7 @@ function entryRow(
     if (name === "id" && row.named) continue;
     if (isModel(value) && inside === undefined) {
       inside = outlineOf(value, types, path + pointer([name]));
-      const held = entriesOf(own(value, "components"))?.length ?? 0;
+      const held = components(value).length;
       const text = `${notationOf(own(value, "domain")).words}, ${plural(held, "component")}`;
       facts.push({ name: words(name), value: [{ text }] });
       continue;

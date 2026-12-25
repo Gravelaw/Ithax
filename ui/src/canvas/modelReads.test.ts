@@ -45,6 +45,8 @@ function rawReads(source: string): string[] {
 describe("the parts of a model", () => {
   it.each([
     ["canvas", "session.ts"],
+    ["canvas/notations", "registry.ts"],
+    ["canvas/outline", "outline.ts"],
     ["data", "DataScreen.tsx"],
     ["experiment", "experiment.ts"],
     ["monitor", "RunMonitor.tsx"],

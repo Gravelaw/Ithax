@@ -197,3 +197,20 @@ test("a script's write is named and marked, and Reject restores the model", asyn
   await page.getByRole("button", { name: /^Undo/ }).click();
   await expect(row).toContainText("500");
 });
+
+test("in a narrow window the rows, the details and the problems stand one under another", async ({
+  page,
+  service,
+}) => {
+  await page.setViewportSize({ width: 640, height: 800 });
+  await open(page, service, written(DOMAINS[1][1]));
+  const boxes = await Promise.all(
+    [".outline-main", ".outline-side", ".problems"].map((part) => page.locator(part).boundingBox()),
+  );
+  for (const [index, box] of boxes.slice(1).entries()) {
+    const above = boxes[index];
+    expect(box?.y).toBeGreaterThanOrEqual((above?.y ?? 0) + (above?.height ?? Number.NaN) - 1);
+  }
+  const wide = await page.locator(".main").evaluate((main) => main.scrollWidth - main.clientWidth);
+  expect(wide).toBe(0);
+});
