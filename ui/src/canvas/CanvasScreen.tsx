@@ -78,6 +78,7 @@ import {
 import { RevisionContext } from "./busy";
 import type { Carried } from "./carry";
 import { ConnectDialog, DeleteDialog, type DeletePlan } from "./Dialogs";
+import { ExperimentPicker, experimentShown } from "./ExperimentPicker";
 import { useFitOnce } from "./fitOnce";
 import { type Glide, useGlide } from "./glide";
 import { Landing, type LandingPlace, lineAt, onCanvas, stillOver, throughPorts } from "./Landing";
@@ -103,6 +104,7 @@ import {
 } from "./model";
 import { NewLine } from "./NewLine";
 import { notationOf } from "./notations/registry";
+import { OutlineScreen } from "./outline/OutlineScreen";
 import { own, record } from "./own";
 import { Palette } from "./Palette";
 import { type AskedParameter, issueField } from "./Parameters";
@@ -212,7 +214,6 @@ function ProjectCanvas({ client, project, toolbar, onGo }: CanvasProps & { proje
     );
   }
   const { canvas } = notationOf(state.model.domain);
-  // A domain without a notation is still opened on the process canvas (issue 581 gives it the outline).
   if (canvas === "plan") {
     return (
       <PlanScreen
@@ -225,6 +226,20 @@ function ProjectCanvas({ client, project, toolbar, onGo }: CanvasProps & { proje
       />
     );
   }
+  const types = schema.data["x-component-types"] ?? {};
+  if (canvas === "outline") {
+    return (
+      <OutlineScreen
+        project={project}
+        toolbar={toolbar}
+        onGo={onGo}
+        state={state}
+        model={state.model}
+        session={session}
+        types={types}
+      />
+    );
+  }
   return (
     <ProcessCanvas
       client={client}
@@ -234,7 +249,7 @@ function ProjectCanvas({ client, project, toolbar, onGo }: CanvasProps & { proje
       state={state}
       model={state.model}
       session={session}
-      types={schema.data["x-component-types"] ?? {}}
+      types={types}
     />
   );
 }
@@ -671,11 +686,7 @@ function ProcessCanvas({
   }, [notice]);
 
   const choices = experiments(model);
-  const chosenExperiment =
-    choices.find((item) => item.id === experiment)?.id ??
-    choices.find((item) => item.id === "base")?.id ??
-    choices[0]?.id ??
-    "";
+  const chosenExperiment = experimentShown(choices, experiment)?.id ?? "";
 
   const selection: Selection = useMemo(
     () => ({
@@ -1242,20 +1253,11 @@ function ProcessCanvas({
         <ArrowUUpRightIcon aria-hidden="true" size={16} />
         Redo
       </button>
-      <label className="experiment-picker">
-        <span className="muted small">Experiment</span>
-        <select
-          className="mono"
-          value={chosenExperiment}
-          onChange={(event) => setExperiment(event.target.value)}
-        >
-          {choices.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.id}
-            </option>
-          ))}
-        </select>
-      </label>
+      <ExperimentPicker
+        listed={choices}
+        shown={chosenExperiment || undefined}
+        onChoose={setExperiment}
+      />
       <label className="experiment-picker">
         <span className="muted small">Fidelity</span>
         <select

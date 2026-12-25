@@ -436,6 +436,12 @@ test("a script's write is named, marked, and rejected or accepted (AKS-137)", as
   expect(sent.filter((request) => request.method !== "GET").length).toBe(writes);
 });
 
+/** A component's row in the outline, which shows a system dynamics model (issue 581). */
+const row = (page: Page, id: string) =>
+  page
+    .locator(".outline-row")
+    .filter({ has: page.locator(".outline-name").getByText(id, { exact: true }) });
+
 test("a rename made elsewhere is one change, rejected and accepted as a whole (issue 654)", async ({
   page,
   service,
@@ -450,7 +456,7 @@ test("a rename made elsewhere is one change, rejected and accepted as a whole (i
   const before = await model(service, pid);
   await page.goto(service.url);
   await page.getByRole("region", { name: "Recent projects" }).getByText("Infusion").click();
-  await expect(block(page, "body")).toBeVisible();
+  await expect(row(page, "body")).toBeVisible();
   await settled(page);
 
   // A script renames a stock that two flows name, one of them also in its rate's expression (a
@@ -459,10 +465,10 @@ test("a rename made elsewhere is one change, rejected and accepted as a whole (i
     await service.api("POST", `/v1/projects/${pid}/model/edits`, {
       edits: [{ edit: "rename_component", id: "body", new_id: "blood" }],
     });
-    await expect(block(page, "blood")).toContainText("Changed");
-    await expect(block(page, "body")).toHaveCount(0);
+    await expect(row(page, "blood")).toContainText("Changed");
+    await expect(row(page, "body")).toHaveCount(0);
     await page.getByRole("button", { name: "1 change to review" }).click();
-    await expect(page.locator(".side-panel").getByRole("listitem")).toContainText([
+    await expect(page.locator(".review-list").getByRole("listitem")).toContainText([
       "Renamed: block body → blood (2 references)",
     ]);
     await settled(page);
@@ -474,7 +480,7 @@ test("a rename made elsewhere is one change, rejected and accepted as a whole (i
   const renamed = await model(service, pid);
   expect(JSON.stringify(renamed)).toContain('"$elimination * blood"');
   await page.getByRole("button", { name: `Reject ${change}` }).click();
-  await expect(block(page, "body")).toBeVisible();
+  await expect(row(page, "body")).toBeVisible();
   await settled(page);
   expect(await model(service, pid)).toEqual(before);
   await expect(page.getByRole("button", { name: /changes? to review/ })).toHaveCount(0);
@@ -484,7 +490,7 @@ test("a rename made elsewhere is one change, rejected and accepted as a whole (i
   const writes = sent.filter((request) => request.method !== "GET").length;
   await page.getByRole("button", { name: `Accept ${change}` }).click();
   await expect(page.getByRole("button", { name: /changes? to review/ })).toHaveCount(0);
-  await expect(block(page, "blood")).not.toContainText("Changed");
+  await expect(row(page, "blood")).not.toContainText("Changed");
   expect(sent.filter((request) => request.method !== "GET").length).toBe(writes);
   expect(await model(service, pid)).toEqual(renamed);
 });

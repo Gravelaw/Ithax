@@ -5,8 +5,8 @@
  * The session keeps one baseline: the model shown before the first outside change not yet
  * reviewed, with the user's own writes since folded in. The marks are always the plain
  * comparison of that baseline with the model shown, item by item by stable id: components
- * by `id`, connections by `from`, parameters by name, experiments, `objectives`, variables
- * and constraints by `id`, and every other top-level key (an `optimization` model's
+ * by `id`, connections by `from`, parameters by name, experiments, `objectives`, variables,
+ * constraints and a chain's `models` by `id`, and every other top-level key (an `optimization` model's
  * `objective`, `meta`, `run`, ...) as one item. A list that is not a list of objects with
  * distinct ids is one item; key order and list order are not changes. Nothing is composed:
  * a later outside change only changes the model shown, and the comparison is made again
@@ -63,8 +63,17 @@ const LISTS: Readonly<Record<string, string>> = Object.assign(record<string>(), 
   objectives: "id",
   variables: "id",
   constraints: "id",
+  models: "id",
 });
 const MAPS: readonly string[] = ["parameters"];
+
+/** What a change calls an entry of the model's top-level `key`: its `ItemRef`'s `id`. */
+export function reviewId(key: string, index: string | number, entry: unknown): string | null {
+  if (typeof index === "string") return MAPS.includes(key) ? index : null;
+  const field = own<string>(LISTS, key);
+  const id = field === undefined ? undefined : own(entry, field);
+  return typeof id === "string" ? id : null;
+}
 
 type Plain = Record<string, unknown>;
 
