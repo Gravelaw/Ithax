@@ -347,7 +347,7 @@ The store default ("Store" above) and the queue's `on_full` default (`block`, "B
   From M4 each `queue` adds `<queue>.queue_length`, for its `queue_length.mean`, and from M19 each `store` adds `<store>.queue_length` after its `<store>.stock` (#255); a `batch` and an `unbatch` add none, since `<batch>.wait.mean` is not time-persistent (AKS-105, owner to confirm).
   Each `resource_pool` adds `<pool>.utilization` (AKS-107, owner to confirm).
   For a server or pool with a schedule, a failure or `absenteeism`, a `utilization` sample is the busy units, at most the available capacity, over the available capacity, and 0 while no capacity is available; its time average is then not the summary metric, which is a ratio of two integrals.
-  Without a schedule or failure it is busy units over `capacity`, as before.
+  Without a schedule, a failure or `absenteeism` it is busy units over `capacity`, as before.
   Each `store` adds `<store>.stock`, the stock on hand, for its `stock.mean`; `<store>.stockouts` and `<store>.orders` are counts, not time-persistent, so they have none, whatever the summary's "each comes as … a time series" says (AKS-106, owner to confirm).
   Samples are taken at k × `record_interval` for k = 0, 1, 2, … while the time is before the end of the run, from the run start and through warm-up, so there is a sample at 0 s and none at the end.
   A time short of the end by less than a billionth of `record_interval` counts as the end, so the rounding of `length` / 200 (for example 200 × (29 s / 200) is just below 29 s) never adds a 201st sample.
