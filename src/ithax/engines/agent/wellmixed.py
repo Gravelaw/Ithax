@@ -41,9 +41,12 @@ import time
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 
 import mesa
 import numpy as np
+
+from ithax.engines.stepped import Recorder
 
 __all__ = [
     "CHECK_INTERVAL_S",
@@ -64,6 +67,8 @@ __all__ = [
 CHECK_INTERVAL_S = 0.2
 #: The agents handled between two readings of the clock: a few milliseconds of work at most.
 CLOCK_AGENTS = 1_000
+#: The steps whose counts are held before a ``Recorder`` takes them.
+ROWS = 1_000
 
 
 class Cancelled(Exception):
@@ -144,6 +149,8 @@ class WellMixed(mesa.Model):  # type: ignore[misc]  # Mesa ships no type informa
         self.gate = Gate(cancelled, clock)
         self.populations = tuple(populations)
         self.step_s = step_s
+        #: The counts at the start of the next step, when they are already known.
+        self.counted: Counter[tuple[str, str]] | None = None
         self.sizes = {population.id: population.count for population in populations}
         self.leaving: dict[tuple[str, str], list[Transition]] = {}
         for transition in transitions:
@@ -193,10 +200,13 @@ class WellMixed(mesa.Model):  # type: ignore[misc]  # Mesa ships no type informa
         return counts
 
     def step(self) -> None:
-        """One step; ``Cancelled`` (with no move applied) when ``cancelled()`` is true
-        before it or at a check by the clock within it (``Gate``)."""
+        """One step, from ``counted`` when the caller has just taken the counts, so that they
+        are not walked twice (Mesa's own ``step`` takes no argument); ``Cancelled`` (with no
+        move applied) when ``cancelled()`` is true before it or at a check by the clock within
+        it (``Gate``)."""
         self.gate.ask()
-        counts = self.counts()
+        counts = self.counts() if self.counted is None else self.counted
+        self.counted = None
         choices = {key: self._choice(key, counts) for key in self.leaving}
         draws = self.rng.random(2 * sum(counts[key] for key in choices))
         moves: list[tuple[Person, str]] = []
@@ -270,28 +280,27 @@ def discard() -> None:
 
 
 def recorded(
-    model: WellMixed, record_every: int, steps: int
-) -> dict[tuple[str, str], list[float]] | None:
-    """Run ``model`` for ``steps`` steps, recording each population state's count at time 0
-    and after every ``record_every`` steps; ``None`` once the model's ``cancelled()`` is
-    true, which each step asks (``WellMixed.step``)."""
-    found: dict[tuple[str, str], list[float]] = {
-        (population.id, state): []
-        for population in model.populations
-        for state in population.states
-    }
-
-    def record() -> None:
-        counts = model.counts()
-        for key, values in found.items():
-            values.append(float(counts.get(key, 0)))
-
+    model: WellMixed, step_s: Fraction, record_every: int, steps: int, first: int = 0
+) -> Recorder | None:
+    """Run ``model`` for ``steps`` steps of ``step_s`` seconds, giving a ``Recorder`` each
+    population state's count at time 0 and after every step; its statistics start at step
+    ``first``. ``None`` once the model's ``cancelled()`` is true, which each step asks
+    (``WellMixed.step``)."""
+    keys = [
+        (population.id, state) for population in model.populations for state in population.states
+    ]
+    found = Recorder(len(keys), step_s, record_every, first)
+    rows: list[list[float]] = []
     try:
-        record()
-        for step in range(1, steps + 1):
-            model.step()
-            if step % record_every == 0:
-                record()
+        for step in range(steps + 1):
+            counts = model.counts()
+            rows.append([float(counts.get(key, 0)) for key in keys])
+            if len(rows) == ROWS or step == steps:
+                found.add(np.array(rows))
+                rows = []
+            if step < steps:
+                model.counted = counts
+                model.step()
     except Cancelled:
         return None
     return found

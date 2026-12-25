@@ -262,7 +262,10 @@ SETTLER = SERVICE / "projects_store.py"
 SETTLED_READERS = frozenset({"read_data_index", "data_index", "read_project"})
 #: Helpers given a folder from a settled hold; each is called only inside one, or from another.
 SETTLED_HELPERS = frozenset(
-    {"_record", "_raw", "_stored", "_check_revision", "_entry", "_submit", "_local_target"}
+    {
+        *("_record", "_raw", "_stored", "_check_revision", "_entry", "_submit", "_local_target"),
+        *("_taken_in", "_usable", "_commit", "_overtaken"),  # an outside change taken in (#811)
+    }
 )
 
 
@@ -1821,6 +1824,10 @@ REFERENCE_READERS = {
     ("model/validation/values.py", "_first_failure"): (
         1,
         "the parameters a failing case varies",
+    ),
+    ("model/validation/agent_steps.py", "LeavingRates._add"): (
+        2,
+        "the parameter that is a transition's rate",
     ),
 }
 

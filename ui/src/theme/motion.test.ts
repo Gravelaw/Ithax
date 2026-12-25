@@ -28,6 +28,30 @@ describe("watchPointer", () => {
   });
 });
 
+describe("a pointer that moves", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it("lets things move before its press, but not just after a change of theme, nor after a key", () => {
+    vi.stubGlobal("matchMedia", () => new EventTarget());
+    watchPointer(window);
+    vi.unstubAllGlobals();
+    const move = () => document.body.dispatchEvent(new Event("pointermove", { bubbles: true }));
+    holdStill(root);
+    move();
+    expect(root.dataset.by).toBeUndefined();
+    vi.advanceTimersByTime(SETTLE_LIMIT_MS);
+    move();
+    expect(root.dataset.by).toBe("pointer");
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "z", bubbles: true }));
+    vi.advanceTimersByTime(SETTLE_LIMIT_MS * 10);
+    move();
+    expect(root.dataset.by).toBeUndefined();
+    document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    expect(root.dataset.by).toBe("pointer");
+  });
+});
+
 describe("duration", () => {
   it("reads the token as it is now, and 0 without one", () => {
     expect(duration("base")).toBe(0);

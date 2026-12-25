@@ -7,7 +7,7 @@
  *
  * The model is a source, 198 servers in a line and a sink (as spec 3's validation target
  * measures), written by API with `PUT .../model`, each block placed in a grid of 20 columns.
- * The Canvas opens on it (fitted to the view); then each of 12 drawn blocks, spread over
+ * The Canvas opens on it (fitted to the view) and the mouse moves onto it; then each of 12 drawn blocks, spread over
  * those whose centre can be pressed, is clicked in turn. One selection's time runs from the
  * `pointerdown` event's time stamp to the first frame painted after the block is drawn
  * selected and the side panel names it: the frame's `requestAnimationFrame` callback, then a
@@ -130,6 +130,15 @@ test("selecting a block on a 200-component canvas paints within 100 ms", async (
       true,
     );
   });
+  // A hand moves the mouse onto the canvas before it presses. The first move lets the page
+  // move (`src/theme/motion.ts`), which restyles all of it: in frames of its own, as here.
+  const canvas = await page.locator(".react-flow__pane").boundingBox();
+  expect(canvas).not.toBeNull();
+  if (canvas === null) return;
+  await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + 5);
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
   const times: number[] = [];
   for (const id of chosen) {
     await page.evaluate((target) => {

@@ -395,6 +395,7 @@ PROJECT = {
     "created": "2026-12-23T00:00:00.000Z",
     "layout_version": 1,
     "model_revision": 3,
+    "model_sha256": "0" * 64,
 }
 
 

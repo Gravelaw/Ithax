@@ -297,12 +297,13 @@ def test_a_run_folder_s_model_json_over_the_limit_is_not_parsed(
 
 #: The calls of the service and of ``ithax.runs`` that may name a ``model.json`` in a path:
 #: the bounded reader, the writes of bytes already checked by ``ithax.model.model_file``,
-#: and a look at its time.
+#: and a look at whether it is there and at its time.
 _MODEL_FILE_USES = (
     "read_model_file(folder / MODEL_FILE)",
     "atomic_write(folder / MODEL_FILE, data)",
     "Planned(folder / MODEL_FILE, data)",
     "(folder / MODEL_FILE).stat()",
+    "(folder / MODEL_FILE).exists()",
     "(folder / MODEL_FILE).write_bytes(model_file)",
     "read_model_file(folder / _MODEL_FILE)",
     "read_model_file(run.folder / _MODEL_FILE)",
