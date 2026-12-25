@@ -160,10 +160,17 @@ export interface Point {
   y: number;
 }
 
+/** The place that `ui`, or a place kept inside one, holds; `undefined` when it holds none. */
+export function pointAt(ui: unknown): Point | undefined {
+  const x = own(ui, "x");
+  const y = own(ui, "y");
+  return typeof x === "number" && typeof y === "number" ? { x, y } : undefined;
+}
+
 /** A component's position: its `ui` when it holds one, else a place in a grid by order. */
 export function positionOf(component: Component, index: number): Point {
-  const ui = component.ui;
-  if (ui && typeof ui.x === "number" && typeof ui.y === "number") return { x: ui.x, y: ui.y };
+  const held = pointAt(component.ui);
+  if (held) return held;
   return { x: 40 + (index % 4) * 224, y: 40 + Math.floor(index / 4) * 120 };
 }
 
