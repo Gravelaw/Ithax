@@ -39,6 +39,7 @@ import numpy as np
 
 import ithax
 from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results, RunIssue, Table
+from ithax.engines.run_tables import read_run_table
 from ithax.engines.stepped import (
     REPLICATIONS_SCHEMA,
     TAIL,
@@ -204,11 +205,9 @@ class PysdAdapter:
         """The two tables ``run`` wrote, W212 when halving the step moved a key number, and
         the method; ``FileNotFoundError`` when ``run``
         did not finish."""
-        import pyarrow.parquet as pq
-
         engine_input = read_json_object_file(workdir / INPUT_FILE)
-        replications = pq.read_table(workdir / REPLICATIONS_FILE, schema=REPLICATIONS_SCHEMA)
-        timeseries = pq.read_table(workdir / TIMESERIES_FILE, schema=TIMESERIES_SCHEMA)
+        replications = read_run_table(workdir / REPLICATIONS_FILE, REPLICATIONS_SCHEMA)
+        timeseries = read_run_table(workdir / TIMESERIES_FILE, TIMESERIES_SCHEMA)
         method = str(engine_input["method"])
         issue = step_issue(
             read_json_object_file(workdir / STEP_FILE),
