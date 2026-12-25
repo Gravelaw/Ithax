@@ -68,9 +68,9 @@ describe("the outline of a model", () => {
       "States: susceptible, infected, recovered",
       "Initial: susceptible 990, infected 10",
     ]);
-    // Only the population names a component; a state is an entry of its settings.
+    // The population names a component and the rate a parameter; a state is no row.
     expect(lines(row(people, "/components/1"))).toContain("Rate: $beta");
-    expect(links(row(people, "/components/1"))).toEqual(["/components/0"]);
+    expect(links(row(people, "/components/1"))).toEqual(["/components/0", "/parameters/beta"]);
   });
 
   it("lists a chain's models with what is inside each, and its links by name", () => {
@@ -156,6 +156,82 @@ describe("the outline of a model", () => {
     expect(lines(row(outline, "/components/0"))).toEqual(["Extra time: my_part 1", "my_own: 2"]);
     expect(lines(row(outline, "/objective/linear"))).toEqual(["oak_chairs: 45"]);
     expect(lines(row(outline, "/experiments/0"))).toEqual(["Time step: 1 d"]);
+  });
+
+  it("links each name in an expression, and a goal's metric", () => {
+    const rate = { name: "rate", kind: "expression" };
+    const outline = outlineOf(
+      {
+        parameters: { k: { type: "number", value: 1 } },
+        components: [
+          { id: "body", type: "stock", params: {} },
+          { id: "out", type: "flow", params: { rate: "$k * body + gone" } },
+          { id: "bad", type: "flow", params: { rate: "$k * (body" } },
+        ],
+        objectives: [{ id: "least", metric: "body.value.max", sense: "minimize" }],
+      },
+      { flow: { type: "flow", settings: [rate] } as unknown as ComponentType },
+    );
+    expect(row(outline, "/components/1").facts[0]?.value).toEqual([
+      { text: "$k", to: "/parameters/k" },
+      { text: " * " },
+      { text: "body", to: "/components/0" },
+      { text: " + gone" },
+    ]);
+    expect(row(outline, "/components/2").facts[0]?.value).toEqual([{ text: "$k * (body" }]);
+    expect(links(row(outline, "/objectives/0"))).toEqual(["/components/0"]);
+  });
+
+  it("links the parameters a scenario sets and a search varies, and no other key", () => {
+    const outline = outlineOf(
+      {
+        parameters: { dose: { type: "number", value: 1 } },
+        experiments: [
+          { id: "try", scenarios: [{ id: "high", set: { dose: 2 } }], tags: { dose: "x" } },
+          { id: "best", search: { variables: ["dose"], objective: "dose" } },
+        ],
+      } as unknown as Model,
+      {},
+    );
+    expect(links(row(outline, "/experiments/0"))).toEqual(["/parameters/dose"]);
+    expect(lines(row(outline, "/experiments/0"))).toContain("Scenarios: (id high, set (dose 2))");
+    expect(links(row(outline, "/experiments/1"))).toEqual(["/parameters/dose"]);
+  });
+
+  it("says what names a row past the entries written out", () => {
+    const ids = Array.from({ length: 150 }, (_, index) => `p${index}`);
+    const parameters = Object.fromEntries(ids.map((id) => [id, { type: "number", value: 1 }]));
+    const outline = outlineOf(
+      { parameters, experiments: [{ id: "all", search: { variables: ids } }] } as unknown as Model,
+      {},
+    );
+    expect(namedBy(allRows(outline), "/parameters/p120").map(({ id }) => id)).toEqual(["all"]);
+  });
+
+  it("says a distribution by its name, and keeps a key a user named dist", () => {
+    const settings = [
+      { name: "time", kind: "distribution" },
+      { name: "initial", kind: "object", values: { name: "count", kind: "number" } },
+    ];
+    const params = { time: { dist: "constant", value: "2 min" }, initial: { dist: 990, ill: 10 } };
+    const outline = outlineOf(
+      { components: [{ id: "a", type: "t", params }] },
+      { t: { type: "t", settings } as unknown as ComponentType },
+    );
+    expect(lines(row(outline, "/components/0"))).toEqual([
+      "Time: constant, value 2 min",
+      "Initial: dist 990, ill 10",
+    ]);
+  });
+
+  it("keeps a row's key while the rows before it change, and tells apart types and ids", () => {
+    const part = (id: string, type = "fooBar") => ({ id, type, params: {} });
+    const before = outlineOf({ components: [part("a"), part("b"), part("b", "foobar")] }, {});
+    const after = outlineOf({ components: [part("b")] }, {});
+    const keys = allRows(before).map(({ key }) => key);
+    expect(new Set(keys).size).toBe(3);
+    expect(keys[1]).toBe(allRows(after)[0]?.key);
+    expect(new Set(before.sections.map(({ key, kind }) => `${key} ${kind}`)).size).toBe(2);
   });
 
   it("writes out the first hundred entries of a long value and counts the rest", () => {
