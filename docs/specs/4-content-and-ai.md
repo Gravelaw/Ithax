@@ -128,6 +128,8 @@ Each one maps to an API endpoint of the engine service from spec 3.
 | `get_run_status` | Progress and state |
 | `get_results` | Summary, findings and requested tables |
 | `list_engines` | What is installed and what it can do |
+| `list_calculators` | The calculators, their inputs and their sources |
+| `calculate` | Answers one calculator |
 
 Rules for assistant access:
 
@@ -408,6 +410,8 @@ Inputs and outputs are JSON.
 | `get_run_status` | `run_id` | The run as spec 3 shows it, without its `host`: `{run_id, project_id, experiment_id, engine, target, state, fraction, message, created, started, ended, replicating, error, chain}`, `replicating` saying when its replications ran and how many can run at once (#739), `chain` listing a chain run's members (#444) | `GET /v1/runs/{rid}` |
 | `get_results` | `run_id`, optional `tables` | `{summary, findings, issues, tables}`: `summary`, `findings` and `issues` as `GET .../summary` gives them, and `tables` an object mapping each requested table name to its rows | `GET /v1/runs/{rid}/summary` plus one `GET /v1/runs/{rid}/tables/{name}?format=json` per requested table |
 | `list_engines` | none | Installed adapters and capabilities | `GET /v1/engines` |
+| `list_calculators` | none | Array of `{kind, title, summary, domain, inputs, citation, example}`; `inputs` is the JSON Schema `calculate` takes for that kind | `GET /v1/calculators` |
+| `calculate` | `kind`, `inputs` | `{kind, answer, citation, issues}`; `answer` is `null` when the inputs cannot be answered, and the result is then marked as an error | `POST /v1/calculators/{kind}` |
 
 Behaviour an assistant can rely on:
 
@@ -485,7 +489,7 @@ How the server runs and answers (AKS-115, owner to confirm; research notes `docs
   How it is met (AKS-134, owner to confirm): no tool reads or writes a file at all; every tool is requests to the service, which reads and writes the project's folder (spec 3 "Project folder") and its own files.
   The MCP server's one file read is `service.json` in the configuration folder, to find the service (spec 3 "Discovery"); that is discovery, not a tool's read, and it writes no file.
   `create_model` takes no `path`, and `POST /v1/projects/open`, which registers a folder named by its path, is not a tool (spec 3).
-  `tests/mcp/test_mcp_confinement.py` runs `python -m ithax.mcp` as its own process with an audit hook (`sys.addaudithook`) recording every file the process opens, lists, creates, renames or removes while each of the thirteen tools is called, and finds only the interpreter reading its own modules, the null device opened read-only (the SDK's stdio transport points standard input at it while it serves the protocol on a private copy), and `service.json`.
+  `tests/mcp/test_mcp_confinement.py` runs `python -m ithax.mcp` as its own process with an audit hook (`sys.addaudithook`) recording every file the process opens, lists, creates, renames or removes while each of the fifteen tools is called, and finds only the interpreter reading its own modules, the null device opened read-only (the SDK's stdio transport points standard input at it while it serves the protocol on a private copy), and `service.json`.
 - No data import tool (AKS-134).
   An assistant has no file to send, so the MCP server has no tool for the data endpoints (data import through the assistant is planned for M28, #119; owner decision D15, 2026-11-13); data files are imported through the interface or `POST /v1/projects/{pid}/data`, within spec 3's limits (a request of at most 64 MiB plus 64 KiB, a file of at most 64 MiB, an `.xlsx` of at most 512 MiB unpacked, at most 1,048,576 records and 10,000,000 cells; E189 beyond them).
   A model written through `edit_model` may name an imported file in an `empirical` `data` reference.
@@ -550,6 +554,7 @@ If a finding contradicts this spec, update the spec first.
 Unreleased:
 
 - 2026-12-25, absenteeism (#782, M24): "Finding rules", `pool_use`, gives a pool with `absenteeism` the words "of the time it was available" and judges it idle too.
+- 2026-12-25, calculators (#430, #779, M24): "MCP server" and "MCP tools" add `list_calculators` and `calculate`.
 - 2026-12-25, a lesson's view (#753, #697, M23i; `docs/decisions/2026-12-25-one-fit-for-the-canvas.md`): "Learn and Build modes" says that a step centres its block only when it is not in clear view.
 - 2026-12-25, a plan's headline and numbers (#693, M23i; `docs/decisions/2026-12-25-a-plans-headline-and-numbers.md`): `optimization_result` of a mathematical optimization states the goal and the status in its first sentence and counts decisions and limits, in place of lists of ids; a stopped solve says how much better a plan may be; "Display units" gives a plan's numbers enough figures for a published optimum and reads as 0 what is noise beside the plan's other numbers; `get_results` keeps the first 50 variables not at 0 in that finding's evidence.
 - 2026-12-25 (expert council, `docs/research/council-2026-12-25/README.md`): "Template library" names industry packs, which spec 8 describes.

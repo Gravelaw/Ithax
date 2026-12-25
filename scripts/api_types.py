@@ -87,7 +87,9 @@ def ts_type(node: Mapping[str, Any]) -> str:
         return "null"
     if kind == "array":
         item = ts_type(node["items"])
-        return f"({item})[]" if "|" in item else f"{item}[]"
+        # An array of arrays needs no parentheses of its own, whatever the inner one holds.
+        union = "|" in item and node["items"].get("type") != "array"
+        return f"({item})[]" if union else f"{item}[]"
     if kind in SCALARS:
         return SCALARS[kind]
     raise ValueError(f"no TypeScript type for {dict(node)!r}")

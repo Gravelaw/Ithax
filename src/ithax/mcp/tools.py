@@ -39,7 +39,7 @@ from ithax.model.edits import edit_schemas
 from ithax.model.issues import Issue, pointer
 from ithax.model.migration import FORMAT_VERSION
 from ithax.model.zero import noise_among
-from ithax.strict_json import is_unicode, is_whole, json_text
+from ithax.strict_json import all_unicode, is_unicode, is_whole, json_text
 
 __all__ = [
     "KINDS",
@@ -113,6 +113,12 @@ KINDS: Mapping[str, tuple[Mapping[str, Any], str, Callable[[object], bool]]] = {
         {"type": "array", "items": {"oneOf": edit_schemas()}},
         f"an array of edits whose numbers are finite, nested at most {MAX_DEPTH} levels deep",
         lambda value: isinstance(value, list) and _sendable(value),
+    ),
+    "object": (
+        {"type": "object"},
+        "an object whose numbers are finite and whose text is valid Unicode, nested at most "
+        f"{MAX_DEPTH} levels deep",
+        lambda value: isinstance(value, dict) and _sendable(value) and all_unicode(value),
     ),
 }
 
@@ -961,6 +967,58 @@ GET_RESULTS = ToolSpec(
     calls=_get_results,
 )
 
+
+def _calculate(client: ServiceClient, arguments: Mapping[str, Any]) -> Answer:
+    path = f"/v1/calculators/{_segment(arguments['kind'])}"
+    return client.request("POST", path, {"inputs": arguments["inputs"]})
+
+
+LIST_CALCULATORS = ToolSpec(
+    name="list_calculators",
+    summary=(
+        "List the calculators: published formulas answered at once, without a project, a model "
+        "or a run (GET /v1/calculators). Each is {kind, title, summary, domain, inputs, "
+        "citation, example}: inputs is the JSON Schema of what calculate takes for that kind, "
+        "citation names the source of the formula and the published worked example it "
+        "reproduces, and example is that example's inputs."
+    ),
+    inputs=(),
+    example_arguments={},
+    example_result=(
+        '[{"kind": "niosh_lifting", "title": "Lifting limit (NIOSH)", "domain": "ergonomics", '
+        '"inputs": {"type": "object", "properties": {"units": {...}, "load": {...}, ...}, '
+        '"required": [...]}, "citation": {"formula": "NIOSH (1994, revised 2021), ...", '
+        '"example": "Section 3.2.1, ...", "url": "https://..."}, "example": {"units": "us", '
+        '"load": 44, ...}, ...}, {"kind": "spar_h", ...}]'
+    ),
+    calls=_get("/v1/calculators"),
+)
+
+CALCULATE = ToolSpec(
+    name="calculate",
+    summary=(
+        "Answer one calculator (POST /v1/calculators/{kind} with {inputs}). Ask "
+        "list_calculators first for the kinds and the inputs each takes. Returns {kind, answer, "
+        "citation, issues}: answer holds values, each {name, title, value, unit}, and tables, "
+        "each {name, title, columns, rows}, in SI units or the units the inputs chose. When the "
+        "inputs cannot be answered, answer is null and each issue says which input to change "
+        "(its path points into the arguments). Give the citation with the answer. Nothing is "
+        "stored."
+    ),
+    inputs=(
+        Input("kind", "text", "The calculator's kind, as list_calculators gives it.", True),
+        Input("inputs", "object", "The inputs, as the kind's JSON Schema says.", True),
+    ),
+    example_arguments={"kind": "spar_h", "inputs": {"action": {"time": "extra"}}},
+    example_result=(
+        '{"kind": "spar_h", "answer": {"values": [{"name": "action", "title": "Probability of '
+        'failing the action", "value": 0.0001, "unit": "1"}, ...], "tables": []}, "citation": '
+        '{"formula": "Gertman, ... NUREG/CR-6883, ...", ...}, "issues": []}'
+    ),
+    calls=_calculate,
+    is_error=refused_or_saved_with_errors,
+)
+
 #: The tools, in the order ``tools/list`` gives them (spec 4 "MCP tools").
 TOOLS: tuple[ToolSpec, ...] = (
     LIST_TEMPLATES,
@@ -976,6 +1034,8 @@ TOOLS: tuple[ToolSpec, ...] = (
     GET_RUN_STATUS,
     GET_RESULTS,
     LIST_ENGINES,
+    LIST_CALCULATORS,
+    CALCULATE,
 )
 
 _BY_NAME = {spec.name: spec for spec in TOOLS}
