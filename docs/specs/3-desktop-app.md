@@ -958,7 +958,7 @@ The rules of "Canvas behaviour", Save, hold for every request that changes somet
 - **Run monitor.** It shows the run its address names, or else the project's most recently accepted run that is `queued` or `running`, or else its most recent run, so a page opened or reloaded while a run goes on finds that run.
   It shows the run's state, progress fraction and the service's message from `GET /v1/runs/{rid}/events`, which starts with the state and the latest progress ("Progress events"); a stream that closes before a final state says contact was lost and offers to connect again.
   Live key numbers are not shown: no Phase 1 adapter sends `metrics` events, and the screen says so while the run goes on; with nothing else updating, it has no "Pause updates".
-  That the averages come to Results is said only of a run that can still end `done`; one that was cancelled or failed is said to have none (M23i, #754).
+  That the key numbers come to Results is said only of a run that can still end `done`, in words that hold for a plan and a deterministic run too, which have no averages or likely ranges; a run that was cancelled or failed is said to have none (M23i, #754).
   From M21a it shows the time the run has taken since `started`, and the time left: the time taken divided by the progress fraction, less the time taken, shown once the fraction is at least 0.05 and 5 s have passed, rounded to 5 s below a minute and to the minute above, with "about"; a search or a chain, whose fraction does not move evenly, shows the time taken only.
   While a run of the open project is `queued` or `running`, the rail's Run monitor item carries a mark and the word "running" on every screen.
   When the run shown ends `done` while the screen is open, "See the results" takes the focus; nothing opens by itself.
@@ -1145,7 +1145,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
-- 2026-12-25, wording (#754, M23i): "Canvas behaviour", Data and Experiment screens, names the file a refusal is about; "Run monitor, Results and Settings", Run monitor, promises no averages of a run that was cancelled or failed.
+- 2026-12-25, wording (#754, M23i): "Canvas behaviour", Data and Experiment screens, names the file a refusal is about; "Run monitor, Results and Settings", Run monitor, promises no key numbers of a run that was cancelled or failed, and no averages of any run.
 - 2026-12-25, an experiment run where it is set up (#695, M23i; `docs/decisions/2026-12-25-the-model-as-written-is-a-scenario.md`): "Canvas behaviour", Data and Experiment screens, and "Run monitor, Results and Settings", Starting a run, give the Experiment screen a Run and say how it shows whether the model as written is one of the scenarios, and adds it.
 - 2026-12-25, which column to fit (#694, M23i; `docs/decisions/2026-12-25-a-column-that-looks-like-an-id.md`): "Endpoints" (the data notes) adds `evenly_rising` to a column of `GET .../data`, an additive `/v1` change; "Canvas behaviour", Data and Experiment screens, says which column is fitted by default, how one is chosen, and that a missing unit is offered where it is missed.
 - 2026-12-25, a plan with many decisions (#693, M23i; `docs/decisions/2026-12-25-a-plans-headline-and-numbers.md`): "Run monitor, Results and Settings" (Results) says that an optimization's headline is one sentence, that its chart draws the largest decisions that fit, and that its tables hold a page of rows with decisions at 0 behind "Show all".

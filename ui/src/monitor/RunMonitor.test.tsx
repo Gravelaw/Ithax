@@ -230,12 +230,18 @@ describe("following the run", () => {
 });
 
 describe("cancel", () => {
+  const plan = { experiment_id: null, engine: { name: "highs", version: null } };
+  const dynamics = { engine: { name: "pysd", version: null } };
   it.each([
-    ["done", "The averages and their likely ranges are on Results."],
-    ["cancelled", "The run was cancelled before its end, so it has no averages."],
-    ["failed", "The run failed before its end, so it has no averages."],
-  ])("promises averages only while they can come: %s (issue 754)", async (state, words) => {
-    const fake = new FakeService().answer("GET /v1/projects/p1/runs", [aRun({ state: "running" })]);
+    ["process", "done", {}, "The key numbers are on Results."],
+    ["process", "cancelled", {}, "The run was cancelled before its end, so it has no key numbers."],
+    ["process", "failed", {}, "The run failed before its end, so it has no key numbers."],
+    ["plan", "done", plan, "The key numbers are on Results."],
+    ["plan", "failed", plan, "The run failed before its end, so it has no key numbers."],
+    ["system dynamics", "done", dynamics, "The key numbers are on Results."],
+  ])("promises only what a %s run that is %s has (issue 754)", async (_, state, kind, words) => {
+    const run = aRun({ state: "running", ...kind });
+    const fake = new FakeService().answer("GET /v1/projects/p1/runs", [run]);
     monitor(fake, RID);
     const socket = await runSocket(fake);
     act(() => socket.emit({ type: "state", state: "running" }));
@@ -243,6 +249,8 @@ describe("cancel", () => {
     act(() => socket.emit({ type: "state", state }));
     expect(screen.getByText(words)).toBeVisible();
     expect(screen.queryByText(/once the run is done|when the run is done/)).toBeNull();
+    // A plan and a run without chance have neither.
+    expect(screen.queryByText(/averages|likely range/)).toBeNull();
   });
 
   it("cancels the run shown, one cancel at a time, and shows a refusal", async () => {
