@@ -10,9 +10,10 @@
  */
 import type { ComponentType, Edit, Experiment, Model } from "../api/types";
 import { identifier } from "../canvas/identifiers";
-import { components, pointer, readNumber } from "../canvas/model";
+import { components, parameterOf, pointer, readNumber } from "../canvas/model";
 import { hasOwn, own, record, setOwn } from "../canvas/own";
 import { moved } from "../components/RowOrder";
+import { timeSeconds } from "../results/display";
 
 /** A plan built from the model shown: the edits, or `null` to send nothing. */
 export type ModelPlan = (model: Model) => Edit[] | null;
@@ -206,12 +207,56 @@ export function addScenarioPlan(experimentId: string, scenarioId: string): Model
   };
 }
 
+/** Whether every scenario held can be read and has an id of its own, so edits can name each. */
+function named(experiment: Experiment): boolean {
+  const ids = new Set(scenariosOf(experiment).map((item) => item.id));
+  const { scenarios: held } = experiment;
+  return Array.isArray(held) && ids.size === held.length;
+}
+
 /** Whether the scenarios' order can be changed: two or more, each with an id of its own. */
 export function canOrder(experiment: Experiment): boolean {
-  const scenarios = scenariosOf(experiment);
-  const ids = new Set(scenarios.map((item) => item.id));
-  const { scenarios: held } = experiment;
-  return ids.size > 1 && Array.isArray(held) && ids.size === held.length;
+  return scenariosOf(experiment).length > 1 && named(experiment);
+}
+
+/** The edits that put `ordered`, scenarios the experiment holds, last and in that order. */
+function setAgain(experimentId: string, ordered: readonly Scenario[]): Edit[] {
+  const at = { experiment_id: experimentId };
+  return ordered.map(({ id, set }) => ({ edit: "set_scenario", ...at, id, set }));
+}
+
+function removal(experimentId: string, scenarios: readonly Scenario[]): Edit[] {
+  return scenarios.map(({ id }) => ({ edit: "remove_scenario", experiment_id: experimentId, id }));
+}
+
+/** Whether a value a scenario sets is the parameter's own, a time in whichever unit. */
+function sameSetting(one: unknown, other: unknown): boolean {
+  const seconds = timeSeconds(one);
+  return one === other || (seconds !== null && seconds === timeSeconds(other));
+}
+
+/** Whether a scenario runs the model as written: it sets nothing, or only what is there. */
+export function isAsWritten(model: Model, scenario: Scenario): boolean {
+  return Object.entries(scenario.set).every(([name, value]) =>
+    sameSetting(value, parameterOf(model, name)?.value),
+  );
+}
+
+/**
+ * Adds the model as written to the options: a scenario `baseline` (or `baseline_2`, ...) with
+ * an empty `set`, as "Try a change" does. It goes first, so that each difference is a change
+ * from today; the others are removed and set again after it, in one batch (issue 695).
+ */
+export function addWrittenPlan(experimentId: string): ModelPlan {
+  return (model) => {
+    const experiment = experimentIn(model, experimentId);
+    if (experiment === undefined) return null;
+    const others = scenariosOf(experiment);
+    const taken = ["default", ...others.map((item) => item.id)];
+    const written = { id: identifier("baseline", taken, "baseline"), set: {} };
+    if (!named(experiment)) return setAgain(experimentId, [written]);
+    return [...removal(experimentId, others), ...setAgain(experimentId, [written, ...others])];
+  };
 }
 
 /**
@@ -223,11 +268,7 @@ export function moveScenarioPlan(experimentId: string, from: number, to: number)
     const experiment = experimentIn(model, experimentId);
     if (experiment === undefined || from === to || !canOrder(experiment)) return null;
     const ordered = moved(scenariosOf(experiment), from, to).slice(Math.min(from, to));
-    const named = { experiment_id: experimentId };
-    return [
-      ...ordered.map(({ id }): Edit => ({ edit: "remove_scenario", ...named, id })),
-      ...ordered.map(({ id, set }): Edit => ({ edit: "set_scenario", ...named, id, set })),
-    ];
+    return [...removal(experimentId, ordered), ...setAgain(experimentId, ordered)];
   };
 }
 

@@ -7,9 +7,11 @@ import componentTypeFixture from "../test/component-types.json";
 import { coffeeShop } from "../test/fakeModel";
 import {
   addScenarioPlan,
+  addWrittenPlan,
   appendPlan,
   clearFieldPlan,
   experimentPointer,
+  isAsWritten,
   metricNames,
   nextName,
   parameterKind,
@@ -148,6 +150,35 @@ describe("scenarios", () => {
 });
 
 describe("objectives, constraints and the search", () => {
+  it("knows a scenario that changes nothing, whatever unit it writes a time in", () => {
+    const model = withScenarios();
+    const written = (set: Record<string, unknown>) => isAsWritten(model, { id: "x", set });
+    expect(written({})).toBe(true);
+    expect(written({ tills: 1, service: "1.5 min" })).toBe(true);
+    expect(written({ service: "90 s" })).toBe(true);
+    expect(written({ tills: 1, service: "2 min" })).toBe(false);
+    expect(written({ gone: 1 })).toBe(false);
+  });
+
+  it("adds the model as written first, under a name not taken, keeping the others", () => {
+    const model = withScenarios();
+    const busy = model.experiments?.[1] as unknown as { scenarios: unknown[] };
+    const at = { experiment_id: "busy" };
+    const others = [{ id: "baseline", set: { tills: 2 } }];
+    busy.scenarios = others;
+    expect(addWrittenPlan("busy")(model)).toEqual([
+      { edit: "remove_scenario", ...at, id: "baseline" },
+      { edit: "set_scenario", ...at, id: "baseline_2", set: {} },
+      { edit: "set_scenario", ...at, ...others[0] },
+    ]);
+    // Scenarios that edits cannot name apart are left where they are.
+    busy.scenarios = [...others, ...others];
+    expect(addWrittenPlan("busy")(model)).toEqual([
+      { edit: "set_scenario", ...at, id: "baseline_2", set: {} },
+    ]);
+    expect(addWrittenPlan("gone")(model)).toBeNull();
+  });
+
   it("lists the metrics of each block's type, and the model's", () => {
     expect(metricNames(coffeeShop(), componentTypes)).toEqual([
       "arrivals.created",

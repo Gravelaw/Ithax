@@ -4,7 +4,8 @@
  * repeat runs, seed, how sure the likely range is and record interval (`set_experiment`),
  * its scenarios (`set_scenario`, `remove_scenario`) and their order, the model's objectives and constraints
  * (`set_path`, `remove_path` on `/objectives` and `/constraints`) and the experiment's
- * search (`set_path`, `remove_path` on `/experiments/<n>/search`). Model edits only, through
+ * search (`set_path`, `remove_path` on `/experiments/<n>/search`). Run, in the top bar, starts
+ * the experiment shown, by the Canvas's rule (issue 695). Model edits only, through
  * the same session and rules as the Canvas (`ModelFrame.tsx`). An `optimization` model has
  * no experiments, so the screen says so and points to the Canvas.
  *
@@ -13,7 +14,7 @@
  * (`"200 h"`); the service's issues say what is wrong with one.
  */
 import { MinusCircleIcon, PlusIcon } from "@phosphor-icons/react";
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useId, useRef, useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { ComponentType, Experiment, Issue, Model, Project } from "../api/types";
 import type { Route } from "../app/router";
@@ -22,11 +23,14 @@ import { ModelScreen, type ModelWrites, useDraft, useSchema } from "../canvas/Mo
 import { shown, splitQuantity, TIME_UNITS } from "../canvas/model";
 import { own } from "../canvas/own";
 import { CommitInput, FieldIssues } from "../canvas/SettingFields";
+import type { CanvasSession, SessionState } from "../canvas/session";
+import { RUN_WAIT, RunButton, runBlocked, useRun } from "../canvas/Toolbar";
 import { useRowOrder } from "../components/RowOrder";
 import { Pane } from "../panes/Pane";
 import { metricWords, unitWords } from "../results/display";
 import {
   addScenarioPlan,
+  addWrittenPlan,
   appendPlan,
   canOrder,
   clearFieldPlan,
@@ -35,6 +39,7 @@ import {
   experimentsOf,
   FIELDS,
   idsOf,
+  isAsWritten,
   listOf,
   type MetricConstraint,
   type MetricObjective,
@@ -60,21 +65,42 @@ export function issuesAt(issues: readonly Issue[], path: string): Issue[] {
   return issues.filter((issue) => issue.path === path || issue.path.startsWith(`${path}/`));
 }
 
-export function ExperimentScreen({
-  client,
-  project,
-  toolbar,
-  onGo,
-}: {
+interface ScreenProps {
   client: ApiClient;
   project: Project | null;
   toolbar: HTMLElement | null;
   onGo: (route: Route) => void;
-}) {
+}
+
+/** One screen for each project, so an experiment chosen in one is not chosen in another. */
+export function ExperimentScreen(props: ScreenProps) {
+  return <ProjectExperiments key={props.project?.id} {...props} />;
+}
+
+function ProjectExperiments({ client, project, toolbar, onGo }: ScreenProps) {
   const schema = useSchema(client);
   const types = schema?.kind === "ok" ? (schema.data["x-component-types"] ?? {}) : {};
+  const [chosen, setChosen] = useState<string | null>(null);
   return (
-    <ModelScreen client={client} project={project} toolbar={toolbar} heading="Experiment">
+    <ModelScreen
+      client={client}
+      project={project}
+      toolbar={toolbar}
+      heading="Experiment"
+      tools={({ state, session, writes }) => {
+        const shown = state.model === null ? undefined : shownExperiment(state.model, chosen);
+        return project === null || shown === undefined ? null : (
+          <RunExperiment
+            state={state}
+            session={session}
+            writes={writes}
+            projectId={project.id}
+            experiment={shown.id}
+            onGo={onGo}
+          />
+        );
+      }}
+    >
       {({ state, model, writes }) =>
         model.domain === "optimization" ? (
           <section className="screen-body plan-experiment" aria-labelledby="experiment-heading">
@@ -101,10 +127,54 @@ export function ExperimentScreen({
             writes={writes}
             types={types}
             reader={{ client, projectId: project?.id ?? null }}
+            chosen={chosen}
+            onChoose={setChosen}
           />
         )
       }
     </ModelScreen>
+  );
+}
+
+/** The experiment shown: the one chosen, else `base`, else the first; a plan has none. */
+function shownExperiment(model: Model, chosen: string | null): Experiment | undefined {
+  if (model.domain === "optimization") return undefined;
+  const experiments = experimentsOf(model);
+  return (
+    experiments.find((item) => item.id === chosen) ??
+    experiments.find((item) => item.id === "base") ??
+    experiments[0]
+  );
+}
+
+/** Run, for the experiment shown; its errors are listed on the Canvas. Pressed just after a
+ * value is typed, it finds the model saving, and says so. */
+function RunExperiment({
+  state,
+  session,
+  writes,
+  projectId,
+  experiment,
+  onGo,
+}: {
+  state: SessionState;
+  session: CanvasSession;
+  writes: ModelWrites;
+  projectId: string;
+  experiment: string;
+  onGo: (route: Route) => void;
+}) {
+  const run = useRun(session, projectId, experiment, onGo);
+  return (
+    <RunButton
+      state={state}
+      what={`Run experiment ${experiment}`}
+      onRun={() => {
+        if (runBlocked(session.getState())?.pointer === "busy") writes.say(RUN_WAIT);
+        else run();
+      }}
+      onErrors={() => onGo({ screen: "canvas", projectId })}
+    />
   );
 }
 
@@ -124,16 +194,19 @@ interface Reader {
 function Experiments({
   types,
   reader,
+  chosen,
+  onChoose,
   ...parts
-}: Parts & { types: Record<string, ComponentType>; reader: Reader }) {
+}: Parts & {
+  types: Record<string, ComponentType>;
+  reader: Reader;
+  chosen: string | null;
+  onChoose: (id: string) => void;
+}) {
   const { model, writes, readOnly } = parts;
   const busy = useBusy();
   const experiments = experimentsOf(model);
-  const [chosen, setChosen] = useState<string | null>(null);
-  const experiment =
-    experiments.find((item) => item.id === chosen) ??
-    experiments.find((item) => item.id === "base") ??
-    experiments[0];
+  const experiment = shownExperiment(model, chosen);
 
   return (
     <div className="screen-body experiment-screen">
@@ -149,7 +222,7 @@ function Experiments({
                 type="button"
                 className="list-item mono"
                 aria-current={item === experiment ? "true" : undefined}
-                onClick={() => setChosen(item.id)}
+                onClick={() => onChoose(item.id)}
               >
                 {item.id}
               </button>
@@ -172,7 +245,7 @@ function Experiments({
                   : [{ edit: "set_experiment", id }],
               )
               .then((result) => {
-                if (result?.kind === "ok") setChosen(id);
+                if (result?.kind === "ok") onChoose(id);
               });
           }}
         />
@@ -449,6 +522,8 @@ function Scenarios({
   const busy = useBusy();
   const columns = scenarioColumns(model, scenarios);
   const ordered = canOrder(experiment);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const written = scenarios.filter((scenario) => isAsWritten(model, scenario));
   const { row, controls, said } = useRowOrder({
     names: scenarios.map((item) => item.id),
     off: readOnly || busy,
@@ -460,7 +535,7 @@ function Scenarios({
   });
   return (
     <section className="experiment-section" aria-labelledby="scenarios-heading">
-      <h3 className="heading" id="scenarios-heading">
+      <h3 className="heading" id="scenarios-heading" ref={heading} tabIndex={-1}>
         Scenarios
       </h3>
       {scenarios.length === 0 ? (
@@ -490,8 +565,11 @@ function Scenarios({
                 // biome-ignore lint/suspicious/noArrayIndexKey: two scenarios may share an id until the service reports it
                 <tr key={`${scenario.id}-${index}`} {...(ordered ? row(index) : {})}>
                   {ordered ? <td>{controls(index)}</td> : null}
-                  <th scope="row" className="mono">
-                    {scenario.id}
+                  <th scope="row">
+                    <span className="mono">{scenario.id}</span>{" "}
+                    {written.includes(scenario) ? (
+                      <span className="as-written">as written</span>
+                    ) : null}
                   </th>
                   {columns.map((name) => (
                     <td key={name}>
@@ -551,6 +629,30 @@ function Scenarios({
           {said}
         </div>
       )}
+      {scenarios.length > 0 && written.length === 0 ? (
+        <div className="not-written">
+          <p>
+            The model as written is not among these scenarios, so a run leaves out how it works
+            today.
+          </p>
+          <button
+            type="button"
+            className="secondary small-button"
+            {...lock(readOnly, busy)}
+            onClick={() =>
+              void writes
+                .edit("add the model as written", addWrittenPlan(experiment.id))
+                .then((result) => {
+                  // The button goes with what it said (WCAG 2.4.3).
+                  if (result?.kind === "ok") heading.current?.focus();
+                })
+            }
+          >
+            <PlusIcon aria-hidden="true" size={14} />
+            Add the model as written
+          </button>
+        </div>
+      ) : null}
       <FieldIssues issues={issues} />
       <AddForm
         label="New scenario id"
@@ -815,7 +917,7 @@ function Optimization({
         <PlusIcon aria-hidden="true" size={14} />
         Add constraint
       </button>
-      <p className="hint">Metrics are those spec 2 defines for each block (E174 otherwise).</p>
+      <p className="hint">The metrics to choose from are those the model's blocks report.</p>
       {experiment !== undefined ? (
         <Search
           model={model}

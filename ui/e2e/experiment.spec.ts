@@ -129,7 +129,9 @@ test("scenarios are put in order by dragging and by keyboard (#715)", async ({ p
     window.location.hash = `#/experiment/${id}`;
   }, pid);
   const row = (name: string) =>
-    page.getByRole("row").filter({ has: page.getByRole("rowheader", { name, exact: true }) });
+    page
+      .getByRole("row")
+      .filter({ has: page.getByRole("rowheader", { name: new RegExp(`^${name}\\b`) }) });
   await row("busy").scrollIntoViewIfNeeded();
   await settled(page);
 
@@ -158,4 +160,63 @@ test("scenarios are put in order by dragging and by keyboard (#715)", async ({ p
   await expect.poll(order).toEqual(["busy", "quiet", "usual"]);
   const found = await new AxeBuilder({ page }).withTags(WCAG).analyze();
   expect(found.violations).toEqual([]);
+});
+
+test("the experiment is run where it is set up, with today's model among its options (#695)", async ({
+  page,
+  service,
+}) => {
+  await service.api("PUT", "/v1/settings", { interface: { first_start_seen: true } });
+  const made = await service.api("POST", "/v1/projects", { name: "Shop", template: "coffee_shop" });
+  const pid = encodeURIComponent((made.body as { id: string }).id);
+  const read = async () =>
+    (await service.api("GET", `/v1/projects/${pid}/model`)).body as {
+      model: { experiments: { id: string; scenarios: { id: string; set: unknown }[] }[] };
+      model_hash: string;
+    };
+  const first = await read();
+  const experiment = first.model.experiments[0]?.id ?? "";
+  const added = await service.api("POST", `/v1/projects/${pid}/model/edits`, {
+    base_hash: first.model_hash,
+    edits: [
+      { edit: "set_experiment", id: experiment, length: "12 h", replications: 3 },
+      { edit: "set_parameter", id: "tills", value: 2, type: "integer", min: 1, max: 5 },
+      ...[3, 4, 5].map((tills) => ({
+        edit: "set_scenario",
+        experiment_id: experiment,
+        id: `tills_${tills}`,
+        set: { tills },
+      })),
+    ],
+  });
+  expect(added.status).toBe(200);
+  await page.goto(`${service.url}`);
+  await expect(page.locator("#home-heading")).toBeVisible();
+  await page.evaluate((hash) => {
+    window.location.hash = hash;
+  }, `#/experiment/${pid}`);
+  await expect(page.getByText(/^The model as written is not among these scenarios/)).toBeVisible();
+  await page.getByRole("button", { name: "Add the model as written" }).click();
+  await expect(page.getByRole("rowheader", { name: "baseline as written" })).toBeVisible();
+  await settled(page);
+  expect((await read()).model.experiments[0]?.scenarios.map(({ id }) => id)).toEqual([
+    "baseline",
+    "tills_3",
+    "tills_4",
+    "tills_5",
+  ]);
+  expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+
+  // A press that also saves the value typed starts nothing, and says so; Run has not moved.
+  const run = page.getByRole("button", { name: "Run", exact: true });
+  await expect(run).toHaveAttribute("aria-disabled", "false");
+  await page.getByRole("textbox", { name: "Repeat runs" }).fill("4");
+  await run.click();
+  await expect(page.getByText(/^Not started: the model was being saved/)).toBeVisible();
+  await expect(run).toHaveAttribute("aria-disabled", "false");
+  await run.click();
+  await expect(page).toHaveURL(/#\/monitor\//);
+  await page.getByRole("button", { name: "See the results" }).click();
+  // Each option is compared with today's: the later one minus the baseline.
+  await expect(page.getByText(/tills_3.*baseline/).first()).toBeVisible();
 });
