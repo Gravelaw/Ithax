@@ -23,7 +23,7 @@ Numbers and titles are from the WCAG 2.2 Recommendation (https://www.w3.org/TR/W
 | 2.1.4 Character Key Shortcuts | A | Single-key shortcuts (C, F2, Delete, arrows) act only while the canvas has focus, which the criterion allows | "Keyboard map" |
 | 2.2.2 Pause, Stop, Hide | A | The Run monitor's live numbers would update at most once per second, with a "Pause updates" button; no Phase 1 engine reports numbers while it runs, so the monitor shows only its progress bar and the service's message and has no "Pause updates" (AKS-138, logged fallback); items moving along connections after a run have a "Pause flow" button, and the Motion setting can turn all motion off; nothing blinks | `wireframes/05-run-monitor.svg`, `design-system.md` "Motion" |
 | 2.4.3 Focus Order | A | A fixed order, described in "Focus order" | "Focus order" |
-| 2.4.7 Focus Visible | AA | A 2 px `focus` ring with 2 px offset on every focusable element, including blocks, ports and connections | `design-system.md` |
+| 2.4.7 Focus Visible | AA | A 2 px `focus` ring with 2 px offset on every focusable element, ports included. On an item of the canvas the ring is dashed and 7 px out, and a connection's line is dashed, so that the focus is told from the selection's solid line without colour (#886) | `design-system.md` |
 | 2.4.11 Focus Not Obscured (Minimum) | AA | Focusing a block off-screen pans the canvas to show it (React Flow `autoPanOnNodeFocus`, on by default); notices and the problems list never cover the focused block | `canvas-interactions.md` |
 | 2.5.7 Dragging Movements | AA | Every drag has a single-pointer alternative: click-then-click to add and to connect, the side panel's pickers to connect, arrow keys or position fields to move, zoom buttons and minimap clicks to navigate | "Pointer alternatives" |
 | 2.5.8 Target Size (Minimum) | AA | Pointer targets are at least 24 × 24 px; ports have a 24 × 24 px hit area around a 12 px circle | `design-system.md` "Port styles" |
@@ -37,6 +37,8 @@ Level AAA criterion 2.3.3 (animation from interactions) is followed: Settings, A
 ## Keyboard map
 
 Canvas shortcuts work only while the canvas has focus (WCAG 2.1.4). Every action listed in `canvas-interactions.md` appears here, so the canvas can be used without a pointer.
+
+**The focus and the selection.** Tab moves the focus and leaves the selection. The arrow keys, Delete, C and F2 act on the item that has the focus: when it is not selected, the key selects it first, alone, and then acts. On a selected item they act on the whole selection. So a key never changes an item other than the ones the user is on (#886). This is for a focus the user has moved since the selection was made: after a delete the canvas gives the focus to the next item, after Ctrl+A everything is selected, and a pointer's click selects by itself, and there the keys act on the selection alone, so a second or a held Delete removes nothing more.
 
 | Action | Keys | Spec 3 rule served |
 | --- | --- | --- |
@@ -64,7 +66,7 @@ Canvas shortcuts work only while the canvas has focus (WCAG 2.1.4). Every action
 | Edit settings | F6 to the side panel, Tab through fields | |
 | Undo, redo | Ctrl+Z; Ctrl+Shift+Z or Ctrl+Y | Undo and redo |
 | Zoom in, out, fit, 100% | Ctrl+=, Ctrl+−, Ctrl+0, Ctrl+1 | |
-| Pan (nothing selected) | Arrow keys | |
+| Pan (nothing selected, and no item reached with Tab) | Arrow keys | |
 | Open the context menu | Shift+F10 or the Menu key | |
 | Resize a pane | Tab to its divider, then an arrow key (Shift with it for a larger step), Home or End; Enter collapses and restores | |
 | Go to the problems list | F6 to it, or activate the "N errors" link that starts the top bar | Validate, Run |

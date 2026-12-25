@@ -31,8 +31,13 @@ const example = JSON.parse(
   readFileSync(join(REPOSITORY, "examples", "coffee_shop.json"), "utf8"),
 ) as Model;
 
-async function openCanvas(page: Page, service: Service, name: string): Promise<string> {
-  await service.api("PUT", "/v1/settings", { interface: { first_start_seen: true } });
+async function openCanvas(
+  page: Page,
+  service: Service,
+  name: string,
+  settings: Record<string, unknown> = {},
+): Promise<string> {
+  await service.api("PUT", "/v1/settings", { interface: { first_start_seen: true, ...settings } });
   const made = await service.api("POST", "/v1/projects", { name });
   const pid = (made.body as { id: string }).id;
   await page.goto(service.url);
@@ -239,6 +244,95 @@ test("an undo after the file was edited outside asks about the edit (#811)", asy
   await expect(block(page, "server_1")).toContainText("By hand");
   await expect(page.getByText(/changed by another program/)).toBeVisible();
   expect(JSON.parse(readFileSync(file, "utf-8")).components[0].label).toBe("By hand");
+});
+
+test("the keys act on the block with the focus, which looks unlike the selected one", async ({
+  page,
+  service,
+}) => {
+  const pid = await openCanvas(page, service, "Focus");
+  for (const type of ["Source", "Server", "Sink"]) {
+    await page.getByRole("button", { name: type, exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await expect(block(page, `${type.toLowerCase()}_1`)).toBeFocused();
+    await settled(page);
+  }
+  const places = async () =>
+    Object.fromEntries(
+      (await model(service, pid)).components.map((item) => [item.id, item.ui as { x: number }]),
+    );
+  const selected = page.locator(".react-flow__node.selected");
+  const line = (id: string, inner: string) =>
+    block(page, id)
+      .locator(inner)
+      .evaluate((element) => getComputedStyle(element).outlineStyle);
+
+  // The source is selected; Tab, not the pointer, takes the focus to the server.
+  await block(page, "source_1").focus();
+  await page.keyboard.press("Enter");
+  await expect(selected).toHaveAttribute("data-id", "source_1");
+  while (!(await block(page, "server_1").evaluate((node) => node === document.activeElement))) {
+    await page.keyboard.press("Tab");
+  }
+  await expect(selected).toHaveAttribute("data-id", "source_1");
+  expect(await line("source_1", ".block")).toBe("solid");
+  expect(await line("server_1", "xpath=self::*")).toBe("dashed");
+
+  // An arrow moves the server, which it selects, and leaves the source where it was.
+  const before = await places();
+  await page.keyboard.press("ArrowDown");
+  await expect(selected).toHaveAttribute("data-id", "server_1");
+  await expect.poll(places).toEqual({
+    ...before,
+    server_1: { ...before.server_1, y: (before.server_1 as { x: number; y: number }).y + 8 },
+  });
+  await settled(page);
+
+  // Delete asks about the sink once the focus is there.
+  await block(page, "sink_1").focus();
+  await page.keyboard.press("Delete");
+  const confirm = page.getByRole("dialog", { name: "Delete 1 block?" });
+  await expect(confirm).toContainText("sink_1");
+  await confirm.getByRole("button", { name: "Cancel" }).click();
+  await expect(selected).toHaveAttribute("data-id", "sink_1");
+});
+
+test("a second Delete, and one after Ctrl+A, take what is selected and nothing else", async ({
+  page,
+  service,
+}) => {
+  const pid = await openCanvas(page, service, "Deletes", { ask_before_deleting: false });
+  for (const type of ["Source", "Server", "Server", "Sink"]) {
+    await page.getByRole("button", { name: type, exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await settled(page);
+  }
+  const left = async () => (await model(service, pid)).components.map((item) => item.id);
+  const selected = page.locator(".react-flow__node.selected");
+  await expect(block(page, "sink_1")).toBeFocused();
+
+  // The source is selected and the focus moved to the server: the source is not selected again.
+  await block(page, "source_1").click();
+  while (!(await block(page, "server_1").evaluate((node) => node === document.activeElement))) {
+    await page.keyboard.press("Tab");
+  }
+  await page.keyboard.press("Delete");
+  await expect.poll(left).toEqual(["source_1", "server_2", "sink_1"]);
+  await expect(block(page, "server_2")).toBeFocused();
+  await expect(selected).toHaveCount(0);
+
+  // The canvas gave the next block the focus: nobody chose it.
+  await settled(page);
+  await page.keyboard.press("Delete");
+  await page.keyboard.press("Delete");
+  await settled(page);
+  expect(await left()).toEqual(["source_1", "server_2", "sink_1"]);
+
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("ControlOrMeta+a");
+  await expect(selected).toHaveCount(3);
+  await page.keyboard.press("Delete");
+  await expect.poll(left).toEqual([]);
 });
 
 test("the canvas works from the keyboard", async ({ page, service }) => {

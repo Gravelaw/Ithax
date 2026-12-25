@@ -321,7 +321,7 @@ Only where the order means something: an experiment's scenarios, and a branch's 
 | Notice (one line) | `surface` with a 4 px stripe in `accent`, `warning` or `error`, an icon, the text, and a close button |
 | Chip | Pill, Small text, an icon and a word: "Bottleneck", "Queue avg 4.5 min", "Added", "Changed", "Removed" |
 | Confirmation dialog | 14 px radius card on the scrim; title, one sentence saying what will happen, optional "Don't ask me again" tick box, Cancel and the action; focus starts on Cancel |
-| Focus ring | 2 px solid `focus`, 2 px offset, on every focusable element |
+| Focus ring | 2 px solid `focus`, 2 px offset, on every focusable element; on an item of the canvas dashed and 7 px out, outside the selection's solid outline |
 
 Every pointer target is at least 24 × 24 px (success criterion 2.5.8); buttons are 34 to 36 px high.
 

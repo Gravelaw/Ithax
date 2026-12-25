@@ -82,7 +82,7 @@ Every product detail traces to a spec. Where the specs were silent, the simplest
 
 | Action | Pointer | Keyboard | Edit sent |
 | --- | --- | --- | --- |
-| Move blocks | Drag a selected block; all selected blocks move together | Arrow keys move the selection by 8 px; Shift+arrow by 40 px | One `set_ui` per moved block, in one batch, when the drag ends; for the keys, one such batch at each press, sent at once (a press while a write awaits its answer is ignored) |
+| Move blocks | Drag a selected block; all selected blocks move together | Arrow keys move the selection by 8 px, or the item with the focus, which they select first (#886); Shift+arrow by 40 px | One `set_ui` per moved block, in one batch, when the drag ends; for the keys, one such batch at each press, sent at once (a press while a write awaits its answer is ignored) |
 | Move without dragging | Context menu "Move to…", then one click on the canvas; or type x and y in the side panel's "Position" fields | The "Position" fields | `set_ui` |
 | Snap | Blocks snap to an 8 px grid | Same | |
 
@@ -92,7 +92,7 @@ Every product detail traces to a spec. Where the specs were silent, the simplest
 
 | Action | Pointer | Keyboard | Edit sent |
 | --- | --- | --- | --- |
-| Delete the selection | Right-click > Delete, or the side panel's Delete button | Delete or Backspace | One batch: `remove_component` for each selected block (its connections go with it, spec 3 "Model edits"), and `disconnect` for each selected connection whose block is not also being removed |
+| Delete the selection | Right-click > Delete, or the side panel's Delete button | Delete or Backspace, for the item with the focus when it is not selected (#886) | One batch: `remove_component` for each selected block (its connections go with it, spec 3 "Model edits"), and `disconnect` for each selected connection whose block is not also being removed |
 
 - **Confirmation dialog** **(owner review, Step 4)**. Delete opens a dialog: "Delete 2 blocks?", one sentence naming what goes ("This removes Till, Baristas and 2 connections. You can undo it with Ctrl+Z."), a tick box "Don't ask me again", Cancel and Delete. Focus starts on Cancel; Escape cancels. Ticking the box turns off Settings, Canvas, "Ask before deleting" (on by default), which turns the dialog back on.
 - **After deleting,** the one-line notice says what went: "Deleted `till` and 2 connections. Undo (Ctrl+Z)." Undo restores everything the delete removed.
@@ -116,7 +116,7 @@ Every product detail traces to a spec. Where the specs were silent, the simplest
 | Zoom in or out | Mouse wheel or touchpad pinch, centred on the pointer; or the + and − buttons | Ctrl+= and Ctrl+− |
 | Zoom to fit | "Fit" button | Ctrl+0 |
 | Zoom to 100% | Click the zoom percentage | Ctrl+1 |
-| Pan | Drag on empty canvas; or Space+drag anywhere; or drag in the minimap | Arrow keys when nothing is selected (40 px per press) |
+| Pan | Drag on empty canvas; or Space+drag anywhere; or drag in the minimap | Arrow keys when nothing is selected and no item was reached with Tab (40 px per press) |
 | Overview | Minimap at the bottom right: click or drag to move the view | |
 
 - **Range:** 20% to 200% (at larger text the least zoom is 20% divided by the text size, since the drawing grows with it) **(design choice; React Flow's default is 50% to 200%, too narrow to fit 200 blocks on one screen; `spec-3-node-editor-patterns.md`)**.

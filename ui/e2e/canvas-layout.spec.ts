@@ -197,13 +197,14 @@ test("the canvas keeps its margins, line order, cursor and focus marks", async (
   await expect(till).toHaveClass(/\bselected\b/);
   expect(await order()).toEqual(before);
 
-  // A block focused from the keyboard has the ring; the box round several has only its border.
+  // A block focused from the keyboard has the dashed ring, which is not the solid one of a
+  // selected block; the box round several has only its border.
   const outline = (selector: string) =>
     page.locator(selector).evaluate((element) => getComputedStyle(element).outlineStyle);
   await page.keyboard.press("Escape");
   await page.keyboard.press("Tab");
   await expect(page.locator(".react-flow__node:focus-visible")).toHaveCount(1);
-  expect(await outline(".react-flow__node:focus-visible")).toBe("solid");
+  expect(await outline(".react-flow__node:focus-visible")).toBe("dashed");
   await page.keyboard.down("Shift");
   // Beside the palette's divider, which takes the first 8 px.
   await page.mouse.move(room.x + 16, room.y + 5);

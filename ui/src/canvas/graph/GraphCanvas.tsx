@@ -93,6 +93,7 @@ import { RunButton, RunReason, useRun, WAIT } from "../Toolbar";
 import type { useSession } from "../useSession";
 import { leastZoom, MAX_ZOOM } from "../zoom";
 import { useEnds } from "./ends";
+import { focusedSelection, useReached } from "./focused";
 import { ItemActionsContext } from "./itemActions";
 import { useNaming } from "./naming";
 import { drawnAt, placeOf, useTextScale } from "./textScale";
@@ -207,7 +208,9 @@ export function GraphCanvas({
   }, [model]);
   const frame = useFrame(session, readOnly, WAIT);
   const { free, say: setNotice } = frame;
-  const [deleting, setDeleting] = useState<BlockDelete | null>(null);
+  // What the open question would delete, and what stays selected after it.
+  const [deleting, setDeleting] = useState<{ plan: BlockDelete; keeps: string[] } | null>(null);
+  const reached = useReached();
   // The dialog that asks for the ends of a new item, and the end it starts from.
   const [choosing, setChoosing] = useState<{ from: string | null } | null>(null);
   const [connecting, setConnecting] = useState<string | null>(null);
@@ -310,13 +313,14 @@ export function GraphCanvas({
         else glide.centre(id);
       }
       element?.focus({ preventScroll: true });
+      reached.settle();
       if (element && document.activeElement === element) done(element);
       else if (tries++ < 60) frame = requestAnimationFrame(focus);
       else done();
     };
     focus();
     return () => cancelAnimationFrame(frame);
-  }, [nodes, focusAfter, updateInternals, glide]);
+  }, [nodes, focusAfter, updateInternals, glide, reached]);
 
   // On opening, the view fits the whole model once its blocks are measured and it is checked. A
   // slow check is not waited for: the fit then leaves the room the problems list may take.
@@ -371,12 +375,18 @@ export function GraphCanvas({
     if (openReview > 0) reveal("review-heading");
   }, [openReview, reveal]);
 
-  const selectBlocks = useCallback((ids: string[]) => {
-    // Ids not drawn yet (a block just added or renamed) are selected when they are.
-    wanted.current = ids.every((id) => drawn.current.has(id)) ? null : ids;
-    setNodes((previous) => previous.map((node) => ({ ...node, selected: ids.includes(node.id) })));
-    setEdges((previous) => previous.map((edge) => ({ ...edge, selected: false })));
-  }, []);
+  const selectBlocks = useCallback(
+    (ids: string[]) => {
+      // Ids not drawn yet (a block just added or renamed) are selected when they are.
+      wanted.current = ids.every((id) => drawn.current.has(id)) ? null : ids;
+      setNodes((previous) =>
+        previous.map((node) => ({ ...node, selected: ids.includes(node.id) })),
+      );
+      setEdges((previous) => previous.map((edge) => ({ ...edge, selected: false })));
+      reached.settle();
+    },
+    [reached],
+  );
 
   /** Sends one action, built from the model shown; refused while a write awaits its answer. */
   const send = useCallback(
@@ -569,13 +579,13 @@ export function GraphCanvas({
   };
 
   const doDelete = useCallback(
-    (plan: BlockDelete, detach = true) => {
+    (plan: BlockDelete, keeps: readonly string[], detach = true) => {
       const { label, edits } = graph.remove(model, plan, detach);
       const gone = new Set([...plan.blocks, ...(plan.also ?? [])]);
       const order = components(model).map((item) => item.id);
       const [first = order[0] ?? ""] = plan.blocks;
       // What stays selected, as the item a part was removed from; else what holds the part.
-      const kept = selection.blocks.filter(
+      const kept = keeps.filter(
         (id) => !gone.has(id) && !gone.has(graph.parts?.ownerOf(model, id) ?? ""),
       );
       const holder = order.includes(first) ? null : (graph.parts?.ownerOf(model, first) ?? null);
@@ -593,29 +603,32 @@ export function GraphCanvas({
         else area.current?.focus();
       });
     },
-    [graph, model, selection, send, selectBlocks, setNotice],
+    [graph, model, send, selectBlocks, setNotice],
   );
 
-  /** Deletes the selection, or the items named, once the user has confirmed what goes. */
-  const requestDelete = (items?: string[]) => {
+  /** Deletes these, once the user has confirmed what goes; `keeps` stay selected. */
+  const deleteItems = (items: Selection, keeps: string[] = []) => {
     if (readOnly || !free()) return;
-    const plan = graph.planDelete(
-      model,
-      items === undefined ? selection : { blocks: items, connections: [] },
-    );
+    const plan = graph.planDelete(model, items);
     if (plan === null) return;
-    if (plan.blocks.length > 0 && settings.interface.ask_before_deleting) setDeleting(plan);
-    else doDelete(plan);
+    if (plan.blocks.length > 0 && settings.interface.ask_before_deleting) {
+      setDeleting({ plan, keeps });
+    } else doDelete(plan, keeps);
   };
+  /** Deletes the selection, or the items named. */
+  const requestDelete = (items?: string[]) =>
+    items === undefined
+      ? deleteItems(selection)
+      : deleteItems({ blocks: items, connections: [] }, selection.blocks);
 
   const confirmDelete = (dontAskAgain: boolean, detach: boolean) => {
-    const plan = deleting;
+    const asked = deleting;
     setDeleting(null);
-    if (plan === null) return;
+    if (asked === null) return;
     if (dontAskAgain) {
       void save({ interface: { ...settings.interface, ask_before_deleting: false } });
     }
-    doDelete(plan, detach);
+    doDelete(asked.plan, asked.keeps, detach);
   };
 
   /** Sends new places; the undo step names what moved in the domain's words. */
@@ -636,14 +649,14 @@ export function GraphCanvas({
    * presses close together are one undo step (the session). A press while a write awaits
    * its answer is not taken.
    */
-  const moveSelection = (dx: number, dy: number) => {
+  const moveBlocks = (ids: string[], dx: number, dy: number) => {
     const positions = new Map<string, Point>();
-    const selected = new Set(selection.blocks);
-    for (const node of nodes) {
+    const moved = new Set(ids);
+    for (const { id, parentId } of nodes) {
       // What stands in an item that moves goes with it.
-      const isCarried = node.parentId !== undefined && selected.has(node.parentId);
-      const from = node.selected && !isCarried ? places.get(node.id) : undefined;
-      if (from !== undefined) positions.set(node.id, { x: from.x + dx, y: from.y + dy });
+      const isCarried = parentId !== undefined && moved.has(parentId);
+      const from = moved.has(id) && !isCarried ? places.get(id) : undefined;
+      if (from !== undefined) positions.set(id, { x: from.x + dx, y: from.y + dy });
     }
     void movePlaces(positions, true);
   };
@@ -736,33 +749,52 @@ export function GraphCanvas({
     [edges, joined],
   );
 
+  /** The items a key acts on: the item with the focus, which it selects, or the selection. */
+  const itemsFor = (target: EventTarget): Selection => {
+    const focused = reached.isReached() ? focusedSelection(target, nodes, edges) : null;
+    if (focused === null) return selection;
+    selectBlocks(focused.blocks);
+    const [connection] = focused.connections;
+    if (connection !== undefined) {
+      setEdges((previous) =>
+        previous.map((edge) => ({
+          ...edge,
+          selected: (edge.data as { index?: number } | undefined)?.index === connection,
+        })),
+      );
+    }
+    return focused;
+  };
+
   const onCanvasKey = (event: ReactKeyboardEvent) => {
     if (isTyping(event.target)) return;
     const control = event.ctrlKey || event.metaKey;
     const key = event.key;
     if (key === "Delete" || key === "Backspace") {
       event.preventDefault();
-      requestDelete();
+      deleteItems(itemsFor(event.target));
     } else if (key.startsWith("Arrow") && !control) {
       event.preventDefault();
       event.stopPropagation();
       const step = event.shiftKey ? 40 : 8;
       const dx = key === "ArrowLeft" ? -1 : key === "ArrowRight" ? 1 : 0;
       const dy = key === "ArrowUp" ? -1 : key === "ArrowDown" ? 1 : 0;
-      if (selection.blocks.length > 0 && !locked) moveSelection(dx * step, dy * step);
+      const { blocks } = itemsFor(event.target);
+      if (blocks.length > 0 && !locked) moveBlocks(blocks, dx * step, dy * step);
       else glide.pan(-dx * 40, -dy * 40);
     } else if ((key === "c" || key === "C") && !control && !event.altKey) {
-      if (graph.links !== undefined && selection.blocks.length === 1 && !locked) {
+      const { blocks } = itemsFor(event.target);
+      const [from = ""] = blocks;
+      if (graph.links !== undefined && blocks.length === 1 && !locked) {
         event.preventDefault();
-        setConnecting(selection.blocks[0] ?? null);
-      } else if (graph.between !== undefined && selection.blocks.length === 1 && !locked) {
-        const [from = ""] = selection.blocks;
+        setConnecting(from);
+      } else if (graph.between !== undefined && blocks.length === 1 && !locked) {
         if (!graph.between.takes(model, from, null)) return;
         event.preventDefault();
         setChoosing({ from });
       }
     } else if (key === "F2") {
-      if (selection.blocks.length === 1) {
+      if (itemsFor(event.target).blocks.length === 1) {
         event.preventDefault();
         reveal("block-id");
       }
@@ -1010,6 +1042,7 @@ export function GraphCanvas({
             aria-label="Canvas"
             tabIndex={-1}
             onKeyDownCapture={onCanvasKey}
+            onFocusCapture={reached.onFocusCapture}
             {...ends.handlers}
             onMouseDownCapture={(event) => {
               if (!naming.press(event)) ends.handlers.onMouseDownCapture(event);
@@ -1091,7 +1124,7 @@ export function GraphCanvas({
         <Presence>
           {deleting !== null ? (
             <DeleteDialog
-              plan={deleting}
+              plan={deleting.plan}
               noun={graph.noun}
               onCancel={() => setDeleting(null)}
               onDelete={confirmDelete}
