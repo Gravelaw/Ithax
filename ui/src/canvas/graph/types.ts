@@ -163,8 +163,9 @@ export interface GraphNotation {
   /** What an item is called: "block". */
   noun: string;
   /** What can be moved and where it is drawn, by its id in the drawing: every item, and what
-   * else has a place of its own. The sizes are those at 100% text, which the places are for. */
-  places(model: Model): ReadonlyMap<string, Box>;
+   * else has a place of its own. The sizes are those at 100% text, which the places are for.
+   * With the marks of a review, as the drawing under review has them. */
+  places(model: Model, marks?: GraphMarks): ReadonlyMap<string, Box>;
   /** The edits that put them at new places. */
   moves(model: Model, to: ReadonlyMap<string, Point>): Edit[];
   /** The places a component holds, each with the words of its "Position" fields. */
