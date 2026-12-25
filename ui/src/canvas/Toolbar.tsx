@@ -8,6 +8,7 @@ import { useCallback } from "react";
 import type { Route } from "../app/router";
 import { plural } from "../components/counts";
 import { useMounted } from "../components/useMounted";
+import { Seconds } from "../components/Waiting";
 import { issueCounts } from "./model";
 import type { CanvasSession, SessionState } from "./session";
 
@@ -102,6 +103,7 @@ export function RunButton({
       ) : blocked ? (
         <span id="run-reason" className={look}>
           {blocked.reason}
+          {state.checking && !state.saving ? <Seconds /> : null}
         </span>
       ) : null}
       <button
@@ -133,6 +135,7 @@ export function SaveState({ state }: { state: SessionState }) {
     return (
       <span className="save-state" role="status">
         Saving…
+        <Seconds />
       </span>
     );
   }

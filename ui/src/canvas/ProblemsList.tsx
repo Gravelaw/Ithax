@@ -4,11 +4,13 @@
  * the service's order, shown as the service wrote them (severity, code, component, message,
  * hint). Choosing an entry selects its block; an entry about a parameter opens the
  * parameters, and one about an experiment the Experiment screen. The counts are announced
- * in a polite live region. With no issues the pane is one line (issue 697).
+ * in a polite live region. With no issues the pane is one line (issue 697), and
+ * a long list is read a page at a time (issue 752).
  */
 import { WarningCircleIcon, WarningIcon } from "@phosphor-icons/react";
 import { forwardRef } from "react";
 import type { Issue, Model } from "../api/types";
+import { PageButtons, placeText, usePages } from "../components/pages";
 import { Pane } from "../panes/Pane";
 import { countsText, issueComponent } from "./model";
 
@@ -25,6 +27,7 @@ export const ProblemsList = forwardRef<
     ...issues.filter((issue) => issue.severity === "error"),
     ...issues.filter((issue) => issue.severity !== "error"),
   ];
+  const at = usePages(ordered.length);
   return (
     <Pane
       ref={ref}
@@ -49,8 +52,14 @@ export const ProblemsList = forwardRef<
         </>
       }
     >
+      {at.pages > 1 ? (
+        <div className="table-tools problem-pages">
+          <span role="status">{placeText(at, ordered.length, "problem")}</span>
+          <PageButtons at={at} noun="problem" />
+        </div>
+      ) : null}
       <ul className="problem-rows">
-        {ordered.map((issue) => {
+        {ordered.slice(at.first, at.end).map((issue) => {
           const component = issueComponent(issue, model);
           return (
             <li key={`${issue.code} ${issue.path} ${issue.message}`}>

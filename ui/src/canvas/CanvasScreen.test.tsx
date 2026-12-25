@@ -1256,11 +1256,11 @@ describe("other screens and states", () => {
       .spyOn(window, "requestAnimationFrame")
       .mockImplementation((callback) => frames.push(callback));
     renderCanvas();
-    // The blocks are drawn, and the view is still React Flow's first fit, of one block.
+    // The blocks are drawn, and the view has not moved: React Flow makes no fit of its own (#753).
     await waitFor(() => node("till"));
     const area = screen.getByRole("region", { name: "Canvas" });
     const view = area.querySelector<HTMLElement>(".react-flow__viewport") as HTMLElement;
-    expect(view.style.transform).toBe("translate(412px, 268px) scale(1)");
+    expect(view.style.transform).toBe("translate(0px) scale(1)");
     expect(area).toHaveAttribute("data-fitted", "false");
     held.mockRestore();
     act(() => {

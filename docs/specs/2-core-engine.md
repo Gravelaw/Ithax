@@ -710,6 +710,10 @@ Each objective is made a minimization by its sign.
 
 ### Nonlinear optimization
 
+**Blending** is the main use: mixing through a shared tank, or a property that follows a formula, is not linear.
+The council's runs gave the known best profits of Haverly's three pooling problems (400, 600 and 750); with 20 ingredients or more, plans were good but not proven.
+A formula is typed in the app from M26a (#853), and spec 8 holds the blending modules.
+
 A model whose objective or constraints hold an `expression` (spec 1 "Nonlinear expressions") runs on the `scip` adapter, named by `run.engine` (#348; owner decision B1; judge decision on #291, `docs/decisions/2026-12-03-nonlinear-engine.md`).
 It is SCIP 10 from the PySCIPOpt wheel, run as a separate process: the adapter writes `input.json` (each objective and constraint as one expression tree, `linear` terms added in), starts `python -m ithax_scip_driver` (a separately licensed driver that imports nothing from Ithax; spec 1 "Engine licence rule") in the run worker's process group, and reads `output/scip.json`.
 A cancel stops the driver (SIGTERM, then SIGKILL after 5 s) and writes nothing.
@@ -875,6 +879,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25 (expert council, `docs/research/council-2026-12-25/README.md`; no behaviour changes): "Nonlinear optimization" says what blending needs of it, and points to spec 8.
 - 2026-12-25, the good units of a server with a failed one (#786, M23i; `docs/decisions/2026-12-25-a-failed-unit-holds-no-good-one.md`): "Failure" says that an item on a failed unit does not keep an available unit idle, as it did in every version before; "Statistic definitions" says that a failed unit is not busy, also with a refused item, and "Blocking" follows; the benchmark "Capacity under failures" is added.
 - 2026-12-25, no plan that breaks its own limits (#787, M23i; `docs/decisions/2026-12-25-a-plan-meets-its-own-limits.md`): "Mathematical optimization in the model file" and "Nonlinear optimization" add the plan check, the solves after a broken plan and E524; before, such a plan was reported `optimal`.
 

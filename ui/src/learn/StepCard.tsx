@@ -116,7 +116,7 @@ export function StepCard({
   if (shown === undefined) return null;
   return (
     <section
-      className="step-card"
+      className={exercise ? "step-card step-exercise" : "step-card"}
       aria-labelledby="step-heading"
       data-region="lesson"
       tabIndex={-1}
