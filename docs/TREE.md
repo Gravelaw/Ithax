@@ -269,7 +269,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Other (2 open, 0 closed)
         - [ ] #874 Names: Add parameter accepts a name the model refuses, and an experiment cannot be renamed
         - [ ] #876 Settings: two windows can undo each other's interface and warning settings
-    - **M23i Interface feel: panes, motion and charts** (closed; 0 open, 30 closed issues)
+    - **M23i Interface feel: panes, motion and charts** (closed; 0 open, 29 closed issues)
       - Chores (0 open, 2 closed)
         - [x] #775 Docs-only pull requests that touch the specs or the design still run every check
         - [x] #801 The guard of the docs job misses a document read in two rare ways
@@ -282,13 +282,12 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #714 Resizable and collapsible panes that are remembered
         - [x] #715 Drag and drop: a palette preview, files onto Data, and row reordering
         - [x] #716 M23i: Interface feel: panes, motion and charts (parent)
-      - Fixes and bugs (0 open, 8 closed)
+      - Fixes and bugs (0 open, 7 closed)
         - [x] #693 Results: a plan with more than a few decisions cannot be read
         - [x] #694 Data: the choice of column to fit is out of sight, and the row id is fitted by default
         - [x] #697 Canvas at 1280 x 800: palette filters are clipped, and a lesson's choices show as a sliver
         - [x] #710 Interface faults the feel review found: hidden likely range, 200% text on four screens, a guard for dropped files
         - [x] #769 The weekly mutation run never finishes: its runner is lost partway
-        - [x] #786 A failure on a server with capacity 2 or more idles a good unit too: waits and throughput are wrong
         - [x] #786 A failure on a server with capacity 2 or more idles a good unit too: waits and throughput are wrong
         - [x] #787 An optimization plan can be reported optimal while it breaks its own constraints (large fixed-charge limits)
       - Other (0 open, 12 closed)
@@ -392,9 +391,17 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #951 Calculators take their data from a file, and draw their control chart
       - Research (0 open, 1 closed)
         - [x] #947 M36 research note: a published worked example for each calculator, and the acceptance rows
-    - **M37 Machine parts and rolling** (open; 1 open, 0 closed issues)
-      - Features (1 open, 0 closed)
+    - **M37 Machine parts and rolling** (open; 7 open, 0 closed issues)
+      - Chores (1 open, 0 closed)
+        - [ ] #992 M37: stabilise and close
+      - Features (5 open, 0 closed)
         - [ ] #906 M37: Machine parts and rolling (parent)
+        - [ ] #988 M37: a calculator that says whether a shaft lasts
+        - [ ] #989 M37: a calculator for a preloaded bolted joint
+        - [ ] #990 M37: calculators for the strength and the life of spur gears
+        - [ ] #991 M37: a calculator for one cold rolling pass
+      - Research (1 open, 0 closed)
+        - [ ] #987 M37: name each machine calculator's source and worked example, and its acceptance rows
     - **M38 Alloys and gases** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #907 M38: Alloys and gases (parent)
@@ -440,14 +447,15 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Features (1 open, 0 closed)
         - [ ] #920 M51: Add-ons: optional engines installed from the app (parent)
   - **Other milestones**
-    - **Later: not placed yet** (open; 7 open, 0 closed issues)
-      - Features (6 open, 0 closed)
+    - **Later: not placed yet** (open; 8 open, 0 closed issues)
+      - Features (7 open, 0 closed)
         - [ ] #928 Holidays, and what the end of a shift does
         - [ ] #929 Results by hour of day
         - [ ] #930 Start with items already waiting
         - [ ] #936 The best schedule over time for a stock-and-flow model
         - [ ] #938 A chain passes a curve, not only a number
         - [ ] #941 Domains that wait for something named
+        - [ ] #993 The Sketch rolling template: one cold pass, its what-ifs and a pass schedule
       - Research (1 open, 0 closed)
         - [ ] #940 Research notes: building energy, cutting and packing, product footprint, road traffic
   - **Backlog** (26 open issues with no milestone)
