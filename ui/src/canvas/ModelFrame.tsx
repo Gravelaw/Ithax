@@ -89,10 +89,13 @@ export function ModelScreen({
   project,
   toolbar,
   heading,
+  reason,
   tools,
   children,
 }: ModelScreenProps & {
   heading: string;
+  /** Why the screen's Run waits, first in the top bar; none for a screen without Run. */
+  reason?: (state: SessionState) => ReactNode;
   /** What the screen adds to the top bar, after Undo and Redo. */
   tools?: (parts: {
     state: SessionState;
@@ -120,6 +123,7 @@ export function ModelScreen({
       project={project}
       toolbar={toolbar}
       heading={heading}
+      reason={reason}
       tools={tools}
     >
       {children}
@@ -132,6 +136,7 @@ function SessionFrame({
   project,
   toolbar,
   heading,
+  reason,
   tools: added,
   children,
 }: Omit<Parameters<typeof ModelScreen>[0], "project"> & { project: Project }) {
@@ -212,7 +217,7 @@ function SessionFrame({
 
   const tools = (
     <div className="canvas-tools">
-      <SaveState state={state} />
+      <SaveState state={state} reason={reason?.(state) ?? null} />
       <ReviewCount count={marks.length} onOpen={() => setOpenReview((count) => count + 1)} />
       <button
         type="button"

@@ -93,12 +93,6 @@
   font: inherit;
 }
 
-.run-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
 .primary.run[aria-disabled="true"] {
   background: var(--color-surface-alt);
   color: var(--color-text-muted);
@@ -112,14 +106,7 @@
   cursor: progress;
 }
 
-/* Why Run waits comes and goes, and so does the save state: both stand at the bar's start, so
-   that Undo and what follows it keep their places (issue 799). */
-.run-wrap:has(.run-reason) {
-  display: contents;
-}
-
 .run-reason {
-  order: -1;
   font-size: 0.8125rem;
   color: var(--color-text-muted);
 }

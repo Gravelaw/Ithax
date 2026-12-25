@@ -30,7 +30,7 @@ import { experiments, parameterOf, shown, splitQuantity, TIME_UNITS } from "../c
 import { own } from "../canvas/own";
 import { CommitInput, FieldIssues } from "../canvas/SettingFields";
 import type { CanvasSession, SessionState } from "../canvas/session";
-import { NOTICE_MS, RUN_WAIT, RunButton, runBlocked, useRun } from "../canvas/Toolbar";
+import { NOTICE_MS, RUN_WAIT, RunButton, RunReason, runBlocked, useRun } from "../canvas/Toolbar";
 import { useRowOrder } from "../components/RowOrder";
 import { Pane } from "../panes/Pane";
 import { metricWords, unitWords } from "../results/display";
@@ -117,6 +117,13 @@ function ProjectExperiments({ client, project, toolbar, onGo }: ScreenProps) {
       project={project}
       toolbar={toolbar}
       heading="Experiment"
+      reason={(state) =>
+        project === null ||
+        state.model === null ||
+        shownExperiment(state.model, chosen) === undefined ? null : (
+          <RunReason state={state} onErrors={onCanvas} />
+        )
+      }
       tools={({ state, session, writes }) => {
         const shown = state.model === null ? undefined : shownExperiment(state.model, chosen);
         return project === null || shown === undefined ? null : (
@@ -208,7 +215,6 @@ function RunExperiment({
         if (runBlocked(session.getState())?.pointer === "busy") wait();
         else run();
       }}
-      onErrors={() => onGo({ screen: "canvas", projectId })}
     />
   );
 }

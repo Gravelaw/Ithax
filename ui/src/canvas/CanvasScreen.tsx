@@ -123,7 +123,7 @@ import { type Box, lineRoom } from "./room";
 import { type PanelActions, type Selection, SidePanel } from "./SidePanel";
 import { ShowPanel, SideSheet, useSheet } from "./SideSheet";
 import { clientsOf, marksOf, type SessionState } from "./session";
-import { NOTICE_MS, RunButton, SaveState, useRun, WAIT } from "./Toolbar";
+import { NOTICE_MS, RunButton, RunReason, SaveState, useRun, WAIT } from "./Toolbar";
 import { undoSteps, useSession } from "./useSession";
 import { MAX_ZOOM, MIN_ZOOM } from "./zoom";
 
@@ -1195,7 +1195,18 @@ function ProcessCanvas({
 
   const tools = (
     <div className="canvas-tools">
-      <SaveState state={state} />
+      <SaveState
+        state={state}
+        reason={
+          <RunReason
+            state={state}
+            onErrors={() => {
+              setPane("problems", expanded);
+              problems.current?.focus();
+            }}
+          />
+        }
+      />
       {narrow && !sheet.open ? <ShowPanel onShow={() => sheet.setOpen(true)} /> : null}
       <ReviewCount
         count={marks.length}
@@ -1260,14 +1271,7 @@ function ProcessCanvas({
           ))}
         </select>
       </label>
-      <RunButton
-        state={state}
-        onRun={run}
-        onErrors={() => {
-          setPane("problems", expanded);
-          problems.current?.focus();
-        }}
-      />
+      <RunButton state={state} onRun={run} />
     </div>
   );
 
