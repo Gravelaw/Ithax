@@ -455,7 +455,11 @@ jobs:
       - run: |
           uv sync --locked --extra dev --python 3.13
           cygpath -w "$GITHUB_WORKSPACE/.venv/Scripts" >> "$GITHUB_PATH"
+      # A test that waits for ever fails by its name, with where each thread stood, and the rest
+      # still run.
       - run: bash scripts/check.sh shard ${{ matrix.shard }}
+        env:
+          PYTEST_ADDOPTS: "-o faulthandler_timeout=180 -o faulthandler_exit_on_timeout=true"
 
   # docs/DECISIONS.md is append-only (the Phase 1 log, frozen from Phase 2 by P15): lines were
   # lost from it in two merges, #189 and #213. A pull request is compared with its merge base

@@ -27,7 +27,10 @@ from ithax.model.bounded_child import (
     own_turn,
     run_child,
 )
+from platforms import posix_only
 from processes import kill_quietly, process_alive
+
+pytestmark = posix_only("its children are shell scripts; tests/test_windows.py tests Windows")
 
 LIMITS = ChildLimits(memory_bytes=2**31, wall_seconds=20.0, answer_bytes=1000)
 

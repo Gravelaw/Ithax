@@ -8,7 +8,8 @@ and a process id that is reused cannot hold it.
 
 Platform-neutral (spec 3 "Architecture"): ``fcntl.flock`` on Linux and macOS, whose lock
 belongs to the open file, so a second open file of the same process is refused too;
-``msvcrt.locking`` on Windows, on the file's first byte. Both modules are imported when
+``msvcrt.locking`` on Windows, on one byte far past the file's end, since Windows lets no other
+process read a locked byte. Both modules are imported when
 used, so this module imports on every platform.
 """
 
@@ -58,13 +59,16 @@ class PosixLocker:
 
 
 class WindowsLocker:
-    """``msvcrt.locking`` on the first byte (Windows)."""
+    """``msvcrt.locking`` on the byte at ``AT`` (Windows)."""
+
+    #: Past the end of any lock file, so that a copy or an export can read the file (#833).
+    AT = 2**30
 
     def __init__(self) -> None:
         self._msvcrt = importlib.import_module("msvcrt")
 
     def lock(self, fd: int) -> bool:
-        os.lseek(fd, 0, os.SEEK_SET)  # msvcrt locks from the file's current position
+        os.lseek(fd, self.AT, os.SEEK_SET)  # msvcrt locks from the file's current position
         try:
             self._msvcrt.locking(fd, self._msvcrt.LK_NBLCK, 1)
         except OSError:
@@ -72,7 +76,7 @@ class WindowsLocker:
         return True
 
     def unlock(self, fd: int) -> None:
-        os.lseek(fd, 0, os.SEEK_SET)
+        os.lseek(fd, self.AT, os.SEEK_SET)
         self._msvcrt.locking(fd, self._msvcrt.LK_UNLCK, 1)
 
 
@@ -114,6 +118,7 @@ def take_lock(path: Path, *, create: bool = True, locker: Locker | None = None) 
         raise BlockingIOError(f"the lock {path} is held by another process")
     if create:
         os.ftruncate(fd, 0)
+        os.lseek(fd, 0, os.SEEK_SET)
         os.write(fd, str(os.getpid()).encode("ascii"))
     return RunLock(path, fd, chosen)
 

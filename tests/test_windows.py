@@ -33,6 +33,36 @@ def limited(body: str, memory_bytes: int = 2**31, cpu_seconds: int = 60) -> list
     return [sys.executable, "-c", f"{limit}{cpu_seconds})\n{body}"]
 
 
+def bounded(statement: str, wall_seconds: float = 60.0) -> bytes:
+    """What ``statement`` answers as a bounded child; ``timeit`` runs it and adds its time."""
+    limits = bounded_child.ChildLimits(2**31, wall_seconds, 1000)
+    names = "memory = cpu = 1"  # it runs the limits' options, --memory and --cpu, as well
+    return bounded_child.run_child("timeit", ["-n1", "-r1", names, statement], b"input", limits)
+
+
+def test_a_bounded_child_answers() -> None:
+    """On every system: test_bounded_child.py, whose children are shell scripts, is POSIX's."""
+    bounded_child.allow_children(bounded_child.MOST_CHILDREN)
+    assert bounded("import sys; print(sys.stdin.read())").split()[0] == b"input"
+
+
+@pytest.mark.parametrize(
+    ("statement", "reason"),
+    [
+        ("print('x' * 5000)", "answer"),
+        ("import os; os._exit(3)", "exit"),
+        ("import time; time.sleep(30)", "time"),
+    ],
+)
+def test_a_bounded_child_is_ended_at_its_limits(statement: str, reason: str) -> None:
+    bounded_child.allow_children(bounded_child.MOST_CHILDREN)
+    started = time.monotonic()
+    with pytest.raises(bounded_child.ChildFailed) as caught:
+        bounded(statement, wall_seconds=5.0)
+    assert caught.value.reason == reason
+    assert time.monotonic() - started < 20
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="what the other systems do")
 def test_elsewhere_nothing_is_contained(tmp_path: Path) -> None:
     child = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)

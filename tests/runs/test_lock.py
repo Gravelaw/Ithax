@@ -85,7 +85,7 @@ class FakeMsvcrt(types.ModuleType):
             raise PermissionError(13, "locked")
 
 
-def test_the_windows_locker_locks_the_first_byte(
+def test_the_windows_locker_locks_one_byte_past_what_the_file_holds(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake = FakeMsvcrt()
@@ -93,9 +93,10 @@ def test_the_windows_locker_locks_the_first_byte(
     locker = WindowsLocker()
     path = tmp_path / LOCK_FILE
     lock = take_lock(path, locker=locker)
-    assert fake.calls == [(0, FakeMsvcrt.LK_NBLCK, 1)]
+    assert fake.calls == [(WindowsLocker.AT, FakeMsvcrt.LK_NBLCK, 1)]
+    assert path.read_text() == str(os.getpid())  # a locked byte could not be read (#833)
     lock.release()
-    assert fake.calls[-1] == (0, FakeMsvcrt.LK_UNLCK, 1)
+    assert fake.calls[-1] == (WindowsLocker.AT, FakeMsvcrt.LK_UNLCK, 1)
     fake.held = True
     assert is_held(path, locker=locker)
     with pytest.raises(BlockingIOError):
@@ -103,6 +104,7 @@ def test_the_windows_locker_locks_the_first_byte(
 
 
 def test_the_locker_follows_the_platform(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert isinstance(default_locker("posix"), PosixLocker)
+    if os.name == "posix":  # Windows has no fcntl to import
+        assert isinstance(default_locker("posix"), PosixLocker)
     monkeypatch.setitem(sys.modules, "msvcrt", FakeMsvcrt())  # Windows' module, faked
     assert isinstance(default_locker("nt"), WindowsLocker)

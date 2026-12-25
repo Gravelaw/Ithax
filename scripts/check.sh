@@ -52,6 +52,20 @@ DOCS_TESTS=(
     tests/service/test_request_log.py
     tests/service/test_routes.py
 )
+# Tests of the repository's own tools and of the Linux package: they run on Linux alone, so the
+# unit shard leaves them out on native Windows (CI's job "windows"; #833).
+LINUX_TESTS=(
+    tests/linux_package
+    tests/test_api_types.py
+    tests/test_audit.py
+    tests/test_conventions.py
+    tests/test_decisions_append_only.py
+    tests/test_mutation_report.py
+    tests/test_mutation_run.py
+    tests/test_processes.py
+    tests/test_research_trials.py
+    tests/test_signal_state.py
+)
 # Run without the rest of tests/service, this one starts all of it. The other tests of its file
 # hold spec 3's table equal to the app's routes, so a document alone cannot change its answer.
 ROUTE_COVERAGE=tests/service/test_routes.py::test_every_row_of_the_endpoint_table_has_a_request_test
@@ -79,6 +93,9 @@ shard() {
         unit)
             selection=(-m "not (benchmark or template) and $excluded")
             for folder in "${SERVICE_FOLDERS[@]}"; do selection+=("--ignore=$folder"); done
+            if [[ "${OSTYPE:-}" == msys* ]]; then
+                for path in "${LINUX_TESTS[@]}"; do selection+=("--ignore=$path"); done
+            fi
             ;;
         service)
             selection=(-m "not (benchmark or template) and $excluded" "${SERVICE_FOLDERS[@]}")

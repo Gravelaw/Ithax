@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from platforms import posix_only
 from properties.documents import KINDS, data_file_refusal, run_table_refusal
 from properties.hostile_files import CORPUS
 from properties.last_input import keep
@@ -51,6 +52,7 @@ ENDS = {
 
 @pytest.mark.parametrize("kind", ["parquet file", "xlsx file", "run table"])
 @pytest.mark.parametrize("end", ENDS)
+@posix_only("the child is a shell script")
 def test_a_child_that_raised_fails_the_property_and_an_abort_is_a_refusal(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, kind: str, end: str
 ) -> None:

@@ -20,6 +20,7 @@ from ithax.files import (
     temporary_path,
     write_synced,
 )
+from platforms import posix_only
 from sqlite_leftovers import writes_in_progress
 
 
@@ -74,12 +75,14 @@ def test_a_leftover_temporary_is_replaced(tmp_path: Path) -> None:
     assert [path.name for path in tmp_path.iterdir()] == ["a.json"]
 
 
+@posix_only("Windows has no such modes")
 def test_a_mode_is_given_exactly_whatever_the_umask(tmp_path: Path, umask_077: None) -> None:
     target = tmp_path / "a.json"
     atomic_write(target, b"x", mode=0o640)
     assert stat.S_IMODE(target.stat().st_mode) == 0o640
 
 
+@posix_only("Windows has no such modes")
 def test_without_a_mode_the_umask_applies(tmp_path: Path, umask_077: None) -> None:
     target = tmp_path / "a.json"
     atomic_write(target, b"x")

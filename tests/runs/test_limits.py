@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from ithax import windows
 from ithax.runs import limits
 from ithax.runs.limits import (
     DEFAULT_TIME_LIMIT_S,
@@ -31,7 +32,8 @@ def test_the_defaults_are_ten_minutes_and_half_of_system_memory() -> None:
 
 
 def test_system_memory_is_unknown_without_sysconf(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delattr(os, "sysconf")  # as on Windows
+    monkeypatch.delattr(os, "sysconf", raising=False)  # Windows has none
+    monkeypatch.setattr(windows, "physical_memory", lambda: None)
     assert system_memory() is None
     assert default_memory_limit() is None
     assert Limits().memory_bytes is None
@@ -43,7 +45,7 @@ def test_system_memory_is_unknown_when_sysconf_cannot_say(
     def refuse(name: str) -> int:
         raise ValueError(name)
 
-    monkeypatch.setattr(os, "sysconf", refuse)
+    monkeypatch.setattr(os, "sysconf", refuse, raising=False)
     assert system_memory() is None
 
 
