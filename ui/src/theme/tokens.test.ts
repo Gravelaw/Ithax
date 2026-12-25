@@ -30,6 +30,38 @@ describe("design tokens", () => {
     );
   });
 
+  it("gives each theme its three elevation levels, with an edge in the dark only", () => {
+    const css = themeCss();
+    for (const theme of ["light", "dark"] as const) {
+      const { scrim, ...shadows } = designTokens.elevation?.[theme] ?? {};
+      expect(Object.keys(shadows)).toEqual(["raised", "overlay", "dialog"]);
+      const rule = css.split("\n").find((line) => line.includes(`:root[data-theme="${theme}"]`));
+      for (const [name, value] of Object.entries(shadows)) {
+        expect(rule).toContain(`--shadow-${name}: ${value};`);
+      }
+      expect(rule).toContain(`--scrim: ${scrim};`);
+      expect(rule).toContain(
+        `--overlay-border: ${theme === "dark" ? "var(--color-border)" : "transparent"};`,
+      );
+    }
+  });
+
+  it("sets every motion token, and all of them still for Reduced, Off and the system's wish", () => {
+    const motion = {
+      "duration-base": "200ms",
+      "ease-enter": "linear",
+      shift: "8px",
+      "scale-in": "0.96",
+    };
+    const css = themeCss({ themes: { light: {}, dark: {} }, motion });
+    const still = "--duration-base: 0ms; --ease-enter: linear; --shift: 0px; --scale-in: 1;";
+    expect(css.split("\n").slice(3)).toEqual([
+      ":root { --duration-base: 200ms; --ease-enter: linear; --shift: 8px; --scale-in: 0.96; }",
+      `:root[data-motion="off"], :root[data-motion="reduced"] { ${still} }`,
+      `@media (prefers-reduced-motion: reduce) { :root:is([data-motion="system"], :not([data-motion])) { ${still} } }`,
+    ]);
+  });
+
   it("installs the style sheet once", () => {
     installTheme(document);
     installTheme(document);

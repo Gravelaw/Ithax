@@ -253,6 +253,7 @@ export function TrialsTable({
                   <td>
                     <button
                       type="button"
+                      className="secondary small-button"
                       aria-disabled={using || undefined}
                       onClick={() => {
                         if (!using) onUse(trial);

@@ -2,7 +2,7 @@
 
 The design system for the Phase 1 interface: colour tokens, type, icons, spacing, layout, controls, block, port and line styles, motion, charts, and the light and dark themes. It serves spec 3 "Design before building" (fourth item). The canvas behaviour it styles is in `canvas-interactions.md`; the accessibility checks are in `accessibility.md`.
 
-Version 2, from the owner design review of 2026-11-06 (`docs/DECISIONS.md`, "Owner design review"). The owner found version 1 functional but plain, "like a traditional ERP interface", and approved the look shown in the review's preview (`preview/owner-review.html`, section "Proposed new look"). Version 3 (accepted by the owner on 2026-12-23, `docs/decisions/2026-12-23-interface-feel.md`) adds states, elevation, motion tokens, resizable panes and a chart theme. It keeps every colour, font, icon and shape of version 2. **Version 3 is not built yet (milestone M23i, #716):** what it adds is marked "v3".
+Version 2, from the owner design review of 2026-11-06 (`docs/DECISIONS.md`, "Owner design review"). The owner found version 1 functional but plain, "like a traditional ERP interface", and approved the look shown in the review's preview (`preview/owner-review.html`, section "Proposed new look"). Version 3 (accepted by the owner on 2026-12-23, `docs/decisions/2026-12-23-interface-feel.md`) adds states, elevation, motion tokens, resizable panes and a chart theme. It keeps every colour, font, icon and shape of version 2. **Version 3 is being built (milestone M23i, #716):** what is not built yet is marked "v3".
 
 The research behind version 2 is in `docs/research/spec-3-wada-palette.md`, `spec-3-engaging-design.md`, `spec-3-icons-and-type.md` and `spec-3-results-visualization.md`.
 
@@ -21,10 +21,10 @@ The palette is drawn from Sanzo Wada's *A Dictionary of Color Combinations* (*Ha
 
 | Token | Light | Light source | Dark | Dark source | Used for |
 | --- | --- | --- | --- | --- | --- |
-| `canvas` | `#F9F3E5` | Ivory Buff tint | `#1B2023` | Slate Color with Black | Canvas background |
+| `canvas` | `#F9F3E5` | Ivory Buff tint | `#1B2023` | Slate Color with Black | Background of the canvas and of every page |
 | `canvas-grid` | `#BBB49D` | Ivory Buff with Warm Gray | `#4A5A5B` | Slate Color with Andover Green | Dot grid (decorative) |
-| `surface` | `#FDFAF4` | Ivory Buff tint | `#232B2F` | Slate Color with Black | Panels, blocks, cards; dialogs until v3 (then `surface-overlay`) |
-| `surface-alt` | `#F7EEDC` | Ivory Buff tint | `#2B353A` | Slate Color with Black | Navigation rail highlight, table headers; hovered rows until v3 (then `hover`) |
+| `surface` | `#FDFAF4` | Ivory Buff tint | `#232B2F` | Slate Color with Black | Panels, blocks, cards |
+| `surface-alt` | `#F7EEDC` | Ivory Buff tint | `#2B353A` | Slate Color with Black | Navigation rail, table headers, disabled buttons |
 | `border` | `#CABD9E` | Ivory Buff with Warm Gray | `#3A4A4F` | Slate Color with Andover Green | Dividers (decorative) |
 | `border-strong` | `#6D7E77` | Andover Green | `#7D8A88` | Mineral Gray, derived | Outlines of inputs and blocks |
 | `text` | `#34454C` | Slate Color | `#D8D1AD` | Sulpher Yellow, softened | Body text |
@@ -39,12 +39,12 @@ The palette is drawn from Sanzo Wada's *A Dictionary of Color Combinations* (*Ha
 | `cat-flow` | `#00978D` | Benzol Green | `#69A9A5` | Venice Green, softened | Flow blocks |
 | `cat-work` | `#4F4086` | Violet | `#B2AFCD` | Grayish Lavender A, softened | Work blocks |
 | `cat-resource` | `#BB7125` | Raw Sienna | `#CBA786` | Pinkish Cinnamon, softened | Resource blocks and their reference lines |
-| `surface-overlay` (v3) | `#FFFEFB` | `surface`, lightened | `#2E393F` | `surface`, lightened | Menus, tooltips, dialogs |
-| `hover` (v3) | `#F2E8D3` | Ivory Buff tint | `#313D43` | Slate Color with Black | Hovered row, item or quiet button |
-| `pressed` (v3) | `#E9DCC1` | Ivory Buff tint | `#3B494F` | Slate Color with Black | The same while pressed |
-| `selected` (v3) | `#EAEDF0` | Deep Lyons Blue tint | `#313E4A` | Salvia Blue with Slate | Selected row, current item; always with the 3 px `accent` marker |
-| `accent-hover` (v3) | `#153468` | Deep Lyons Blue, darkened | `#ABBACC` | Salvia Blue, lightened | Primary button hovered or pressed |
-| `hairline` (v3) | `#E7DDC8` | `border`, lightened | `#354247` | `border`, darkened | Dividers inside a surface, chart gridlines (decorative) |
+| `surface-overlay` | `#FFFEFB` | `surface`, lightened | `#2E393F` | `surface`, lightened | Menus, tooltips, dialogs |
+| `hover` | `#F2E8D3` | Ivory Buff tint | `#313D43` | Slate Color with Black | Hovered row, item or quiet button |
+| `pressed` | `#E9DCC1` | Ivory Buff tint | `#3B494F` | Slate Color with Black | The same while pressed |
+| `selected` | `#EAEDF0` | Deep Lyons Blue tint | `#313E4A` | Salvia Blue with Slate | Selected row, current item; always with the 3 px `accent` marker |
+| `accent-hover` | `#153468` | Deep Lyons Blue, darkened | `#ABBACC` | Salvia Blue, lightened | Primary button hovered or pressed |
+| `hairline` | `#E7DDC8` | `border`, lightened | `#354247` | `border`, darkened | Row lines of a table; chart gridlines (v3) (decorative) |
 | `chart-1` to `chart-4` | `#1C4286`, `#BB7125`, `#00978D`, `#8F5891` | Deep Lyons Blue, Raw Sienna, Benzol Green, Aconite Violet | `#96A8BE`, `#CBA786`, `#69A9A5`, `#B588AD` | Softened | Chart series, in order |
 | `chart-cb-1` to `chart-cb-4` | `#0072B2`, `#C35A00`, `#008061`, `#B5528F` | Okabe and Ito hues, darkened | `#56B4E9`, `#E69F00`, `#2CB38A`, `#D98CBA` | Okabe and Ito hues | Chart series, colour-blind safe option |
 
@@ -91,7 +91,7 @@ Computed by `python scripts/contrast.py` from `tokens.json`, with the WCAG 2.2 f
 | Theme | Foreground | Background | Used for | Ratio | Needed | Criterion | Result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | light | `text` | `surface` | Body text on panels and blocks | 9.59:1 | 4.5:1 | 1.4.3 | pass |
-| light | `text` | `surface-alt` | Text on the nav rail, table headers, hovered rows (until v3) | 8.66:1 | 4.5:1 | 1.4.3 | pass |
+| light | `text` | `surface-alt` | Text on the nav rail, table headers | 8.66:1 | 4.5:1 | 1.4.3 | pass |
 | light | `text` | `canvas` | Text placed on the canvas (notices, empty-canvas hint) | 9.03:1 | 4.5:1 | 1.4.3 | pass |
 | light | `text-muted` | `surface` | Secondary text: block type line, hints, footer | 5.09:1 | 4.5:1 | 1.4.3 | pass |
 | light | `text-muted` | `surface-alt` | Secondary text on the nav rail and table headers | 4.60:1 | 4.5:1 | 1.4.3 | pass |
@@ -136,8 +136,18 @@ Computed by `python scripts/contrast.py` from `tokens.json`, with the WCAG 2.2 f
 | light | `text-muted` | `selected` | Secondary text on the selected row or item | 4.51:1 | 4.5:1 | 1.4.3 | pass |
 | light | `on-accent` | `accent-hover` | Text on a hovered or pressed primary button | 11.69:1 | 4.5:1 | 1.4.3 | pass |
 | light | `accent` | `selected` | Selected marker beside its row | 8.22:1 | 3.0:1 | 1.4.11 | pass |
+| light | `accent` | `canvas` | Links on a page | 8.73:1 | 4.5:1 | 1.4.3 | pass |
+| light | `error` | `canvas` | Error text on a page | 8.54:1 | 4.5:1 | 1.4.3 | pass |
+| light | `warning` | `canvas` | Warning text on a page | 5.36:1 | 4.5:1 | 1.4.3 | pass |
+| light | `success` | `canvas` | Saved and done text on a page | 5.23:1 | 4.5:1 | 1.4.3 | pass |
+| light | `accent` | `selected` | Text of the review count and the "Changed" chip | 8.22:1 | 4.5:1 | 1.4.3 | pass |
+| light | `accent-hover` | `canvas` | Hovered link on a page | 11.01:1 | 4.5:1 | 1.4.3 | pass |
+| light | `accent-hover` | `surface` | Hovered link on a panel or card | 11.69:1 | 4.5:1 | 1.4.3 | pass |
+| light | `accent-hover` | `surface-overlay` | Hovered link in a dialog | 12.08:1 | 4.5:1 | 1.4.3 | pass |
+| light | `error` | `pressed` | Error icon on a hovered or pressed row | 6.96:1 | 3.0:1 | 1.4.11 | pass |
+| light | `warning` | `pressed` | Warning icon on a hovered or pressed row | 4.37:1 | 3.0:1 | 1.4.11 | pass |
 | dark | `text` | `surface` | Body text on panels and blocks | 9.35:1 | 4.5:1 | 1.4.3 | pass |
-| dark | `text` | `surface-alt` | Text on the nav rail, table headers, hovered rows (until v3) | 8.15:1 | 4.5:1 | 1.4.3 | pass |
+| dark | `text` | `surface-alt` | Text on the nav rail, table headers | 8.15:1 | 4.5:1 | 1.4.3 | pass |
 | dark | `text` | `canvas` | Text placed on the canvas (notices, empty-canvas hint) | 10.67:1 | 4.5:1 | 1.4.3 | pass |
 | dark | `text-muted` | `surface` | Secondary text: block type line, hints, footer | 6.29:1 | 4.5:1 | 1.4.3 | pass |
 | dark | `text-muted` | `surface-alt` | Secondary text on the nav rail and table headers | 5.48:1 | 4.5:1 | 1.4.3 | pass |
@@ -182,19 +192,33 @@ Computed by `python scripts/contrast.py` from `tokens.json`, with the WCAG 2.2 f
 | dark | `text-muted` | `selected` | Secondary text on the selected row or item | 4.78:1 | 4.5:1 | 1.4.3 | pass |
 | dark | `on-accent` | `accent-hover` | Text on a hovered or pressed primary button | 8.31:1 | 4.5:1 | 1.4.3 | pass |
 | dark | `accent` | `selected` | Selected marker beside its row | 4.50:1 | 3.0:1 | 1.4.11 | pass |
+| dark | `accent` | `canvas` | Links on a page | 6.76:1 | 4.5:1 | 1.4.3 | pass |
+| dark | `error` | `canvas` | Error text on a page | 6.33:1 | 4.5:1 | 1.4.3 | pass |
+| dark | `warning` | `canvas` | Warning text on a page | 6.44:1 | 4.5:1 | 1.4.3 | pass |
+| dark | `success` | `canvas` | Saved and done text on a page | 8.11:1 | 4.5:1 | 1.4.3 | pass |
+| dark | `accent` | `selected` | Text of the review count and the "Changed" chip | 4.50:1 | 4.5:1 | 1.4.3 | pass |
+| dark | `accent-hover` | `canvas` | Hovered link on a page | 8.31:1 | 4.5:1 | 1.4.3 | pass |
+| dark | `accent-hover` | `surface` | Hovered link on a panel or card | 7.28:1 | 4.5:1 | 1.4.3 | pass |
+| dark | `accent-hover` | `surface-overlay` | Hovered link in a dialog | 5.99:1 | 4.5:1 | 1.4.3 | pass |
+| dark | `error` | `pressed` | Error icon on a hovered or pressed row | 3.59:1 | 3.0:1 | 1.4.11 | pass |
+| dark | `warning` | `pressed` | Warning icon on a hovered or pressed row | 3.65:1 | 3.0:1 | 1.4.11 | pass |
 
 <!-- contrast:end -->
 
-The lowest text pairs are 4.51:1 (light `text-muted` on `selected`, v3) and 4.56:1 (dark `error` on `surface-overlay`, v3); in version 2 they were 4.60:1 (light `text-muted` on `surface-alt`) and 4.86:1 (dark `learn` on `surface`); the lowest non-text pairs are 3.44:1 (light `cat-resource` on `canvas`) and 4.02:1 (dark `border-strong` on `surface`). No pair relies on the large-text exception. These margins are thin; a later palette change must keep them at or above 4.5:1.
+The lowest text pairs are 4.50:1 (dark `accent` on `selected`), 4.51:1 (light `text-muted` on `selected`) and 4.56:1 (dark `error` on `surface-overlay`); in version 2 they were 4.60:1 (light `text-muted` on `surface-alt`) and 4.86:1 (dark `learn` on `surface`); the lowest non-text pairs are 3.44:1 (light `cat-resource` on `canvas`) and 3.59:1 (dark `error` on `pressed`). No pair relies on the large-text exception. These margins are thin; a later palette change must keep them at or above 4.5:1.
 
-### States (v3)
+### States
 
 Every control that can be pressed has a hover and a pressed look; the tint changes at `duration-press`.
 
-- Quiet items (list rows, palette items, secondary and icon buttons): `hover`, then `pressed`. A primary button: `accent-hover`, then the same at `scale-press`.
+- Quiet items (list rows, palette items, cards that act, pickers, secondary and icon buttons): `hover`, then `pressed`. A pressed secondary button also goes to `scale-press`. A primary button: `accent-hover`, then the same at `scale-press`.
 - Muted text turns to `text` on `hover` and `pressed`, where it would fall below 4.5:1. `error` and `warning` text is never placed on `hover`, `pressed` or `selected`. Only the allowed pairs are in `tokens.json`, so the contrast check keeps the rule.
+- A destructive button: `error` mixed with 20% `text`, which is darker in the light theme and lighter in the dark, then the same at `scale-press`. A link: `accent-hover`, then a thicker underline.
+- A row of the problems list is the same quiet item: on `hover` and `pressed` its words turn to `text`, and its icon keeps the severity's colour and shape.
+- A selected item keeps `selected` under the pointer. A control that is off does not answer.
 - The tint is never the only cue: selection keeps its `accent` marker, and focus keeps its ring.
-- `border-strong` outlines are for inputs and blocks only. Palette items, project rows and findings separate by space and tint.
+- `border-strong` outlines are for inputs, blocks and secondary buttons only. Palette items, project rows, findings and icon buttons separate by space and tint.
+- `ui/src/theme/states.css` holds every one of these looks, and `states.test.ts` fails on a button that has none.
 
 ## Type
 
@@ -236,8 +260,8 @@ Phosphor Icons (`@phosphor-icons/react`, MIT), bundled with the app (`docs/resea
 
 - **Spacing scale:** 4, 8, 12, 16, 24, 32, 48 px. Inside controls 8 px; between controls 12 px; between sections 24 px.
 - **Radius:** 8 px for controls, 14 px for work blocks and cards, full (pill) for primary buttons, chips and flow blocks.
-- **Elevation (v3):** three levels, in `tokens.json` under `elevation`. *Raised* (cards, docked panels), *overlay* (menus, tooltips, notices over content) and *dialog*. In the dark theme overlay and dialog also have a 1 px `border` edge, since a shadow barely shows there. A page's background is `canvas` and its cards are `surface`, so a card separates by colour as well as shadow. No blur or glass effect: it costs frames on Linux and its text has no fixed contrast.
-- **Depth:** panels and cards sit on soft shadows instead of grey divider lines (light: `0 1px 2px` and `0 4px 14px` of `text` at 8 to 10%; dark: black at 35 to 40%). Dialogs sit on a scrim of `#000000` at 40% opacity until v3, then on the scrim in `tokens.json` under `elevation`.
+- **Elevation:** three levels, in `tokens.json` under `elevation`. *Raised* (cards, docked panels), *overlay* (menus, tooltips, the side panel when it lies over the canvas, notices over content) and *dialog*. In the dark theme overlay and dialog also have a 1 px `border` edge, since a shadow barely shows there. A page's background is `canvas` and its cards are `surface`, so a card separates by colour as well as shadow. No blur or glass effect: it costs frames on Linux and its text has no fixed contrast.
+- **Depth:** panels and cards sit on soft shadows instead of grey divider lines (light: `0 1px 2px` and `0 4px 14px` of `text` at 8 to 10%; dark: black at 35 to 40%). Dialogs sit on the scrim in `tokens.json` under `elevation`.
 - **Window:** designed at 1280 × 800 and usable at 1024 × 640. Below 1024 px wide the side panel becomes an overlay that opens on selection, closes with its Close button and opens on the model's parameters from "Show the panel" in the top bar; the palette narrows to 11 rem. "1024 px" is 64 rem of the text size, so 200% text at 1280 px is narrow as well (#93, 2026-11-15); the columns of Home, Data, Experiment and Settings then stack (#710). No style sheet asks a media query for the window's size, since its rem ignores the text-size setting. The top bar's 52 px is its least height: it grows with the text and wraps its tools, so none is clipped.
 - **Dropped files:** a file dropped outside a drop area does nothing, on every screen (#710). A drop area takes a file by stopping `dragover` and `drop` itself.
 
@@ -272,17 +296,17 @@ Places are fixed and sizes are the user's. No pane docks elsewhere or floats. Th
 | --- | --- |
 | Primary button | `accent` background, `on-accent` text, pill shape, 36 px high, icon then word (Run, Continue, Start run); one per view |
 | Secondary button | `surface` background, 1 px `border-strong` outline, `text` |
-| Icon button | 34 × 34 px, 8 px radius, icon with an accessible name and a tooltip |
+| Icon button | 34 × 34 px, 8 px radius, no outline, icon with an accessible name and a tooltip |
 | Disabled button | `surface-alt` background, `text-muted` text, and the reason as visible text beside it (spec 3 "Run"). Pointer: "not allowed" (circle with a line) when blocked by errors; "progress" (arrow with spinner) while saving or checking (owner review choice 9) |
 | Destructive button | `error` background, `surface` text, with an icon (Delete) |
 | Text field | 32 px high, 1 px `border-strong` outline, label above, hint below in `text-muted`, error below in `error` with an error icon |
 | Quantity field | Text field holding number and unit together ("2 min"); spec 1 units |
 | Distribution field | A type picker and the fields that type needs (spec 1 distribution list) |
 | Parameter link | A toggle "Use parameter" beside a number or quantity field. Next to it, a "Try a change" button creates the parameter and a scenario in one step (`canvas-interactions.md`, "Trying a change") |
-| Tabs, lists, tables | Row height 32 px; selected row `surface-alt` (`selected` in v3) with a 3 px `accent` marker at the left |
+| Tabs, lists, tables | Row height 32 px; selected row `selected` with a 3 px `accent` marker at the left |
 | Notice (one line) | `surface` with a 4 px stripe in `accent`, `warning` or `error`, an icon, the text, and a close button |
 | Chip | Pill, Small text, an icon and a word: "Bottleneck", "Queue avg 4.5 min", "Added", "Changed", "Removed" |
-| Confirmation dialog | 8 px radius card on the scrim; title, one sentence saying what will happen, optional "Don't ask me again" tick box, Cancel and the action; focus starts on Cancel |
+| Confirmation dialog | 14 px radius card on the scrim; title, one sentence saying what will happen, optional "Don't ask me again" tick box, Cancel and the action; focus starts on Cancel |
 | Focus ring | 2 px solid `focus`, 2 px offset, on every focusable element |
 
 Every pointer target is at least 24 × 24 px (success criterion 2.5.8); buttons are 34 to 36 px high.
@@ -389,3 +413,4 @@ With Reduced or Off every duration is 0, `shift` is 0 and both scales are 1. The
 - 2026-11-06: version 2 from the owner design review (AKS-118): Sanzo Wada palette with a softened dark theme; chart and colour-blind safe chart tokens; bundled fonts; Phosphor icons; block shapes per category; distinct resource boxes and lines; review marks for outside changes; after-run overlay; motion setting; charts with ECharts; confirmation dialog; disabled-Run pointers; plain words.
 - 2026-12-23: version 3, accepted by the owner and not built yet (`docs/decisions/2026-12-23-interface-feel.md`): six colour tokens (states, overlay, hairline); three elevation levels; motion tokens; resizable panes; one chart theme. The problems list was called resizable and never was; the table now says so.
 - 2026-12-24: the three faults of #710: a ring round the likely range on the bar charts, stacking by the text size on Home, Data, Experiment and Settings, and files dropped outside a drop area ignored.
+- 2026-12-24: states and elevation are built (#711). Pages take `canvas` and their parts `surface` cards; ten colour pairs join the contrast table; icon buttons lose their outline and dialogs take the cards' 14 px radius.
