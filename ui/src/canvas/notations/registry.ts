@@ -20,6 +20,9 @@ export interface Notation {
   canvas: CanvasKind;
   /** How "New empty project" offers it; a domain without this is not offered. */
   offer?: { label: string; hint: string };
+  /** What to add first to a model with no components, where the service does not warn of one
+   * (its W204 is for a process alone). */
+  first?: string;
   /** What an entry of each top-level key is called; a key without a name is called by itself. */
   nouns: Readonly<Record<string, string>>;
   /** Why a model has no experiments, for the Experiment screen; `null` when it has them. */
@@ -77,6 +80,7 @@ export const NOTATIONS: readonly Notation[] = [
     words: "system dynamics",
     canvas: "stock-flow",
     offer: { label: "Stocks and flows", hint: "Amounts fill and drain over time." },
+    first: "stock",
     stepped: true,
     nouns: ITEM_NOUNS,
   },
@@ -86,6 +90,7 @@ export const NOTATIONS: readonly Notation[] = [
     words: "agent",
     canvas: "agents",
     offer: { label: "Agents (people and states)", hint: "People change from state to state." },
+    first: "population",
     stepped: true,
     nouns: ITEM_NOUNS,
   },

@@ -777,7 +777,7 @@ Each notation has its own rule below.
   Issues appear as a marker on the block and in a list; selecting a list entry selects the block.
   The list holds 25 issues at a time, and so does the Parameters panel its parameters, which with more than 25 has a filter by id; an entry about a parameter turns to it and focuses the field it names, and a parameter just added is turned to (M23i, #752).
 - **Run.** Disabled while errors exist, or while a write or validation is pending, with the reason shown (owner design review, choice 9; AKS-136); and while the last validation gives W204, a `process` model with no blocks, with the reason "Add a block to run the model."
-  Validation gives W204 only for a `process` model, and an empty `system_dynamics` or `agent` model loads with no issue ("Endpoints"), so for those the interface holds Run back itself while the model has no components, whatever validation says, with the reason in its notation's words ("Add a stock to run the model.", "Add a population to run the model."; planned for M23a).
+  Validation gives W204 only for a `process` model, and an empty `system_dynamics` or `agent` model loads with no issue ("Endpoints"), so for those the interface holds Run back itself while the model has no components, whatever validation says, with the reason in its notation's words ("Add a stock to run the model.", "Add a population to run the model.").
   Run sends the experiment chosen in the top bar for every domain that has experiments, and none for an `optimization` model or a chain.
   The blank canvas shows a short guide to the first block (#95; owner decision #188, option A).
   W204 is not in the run response; carrying warnings there is deferred to #191 (Phase 3).
@@ -890,7 +890,8 @@ Each notation has its own rule below.
   - *Information links* are read from the expressions each time the model changes, by whole names, and never stored (owner decision, `docs/decisions/2026-12-17-canvas-notations.md`).
     The interface does not judge an expression (it parses one only to rename inside it, as the review below does, #642): an unknown name, a syntax error and a loop are the service's issues (E403, E404, E405), shown on the field and the item.
     A link cannot be drawn first, selected, moved or deleted; choosing one opens the expression that holds it.
-    Dragging from an item to another, or choosing an item while an expression field has the focus, puts the first item's id into that field at the caret as a draft; nothing is sent until the field is committed, which sends `set_setting`, and the draft does not outlive a change to the model shown.
+    Choosing an item while an expression field has the focus puts the item's id into that field at the caret as a draft; nothing is sent until the field is committed, which sends `set_setting`, and the draft does not outlive a change to the model shown.
+    Dragging from an item to another for the same is not built.
   - *Deleting a stock* sends `remove_component`.
     The confirmation lists the flows that name it and offers "Detach these flows", ticked at first, which adds `set_setting` to `null` for each end, in the same batch; left attached, each such flow shows E124 and its pipe ends broken.
   - *Side panel.*
@@ -1214,7 +1215,7 @@ Unreleased:
 - 2026-12-25, the drawing of agent models (#586, M23a; `docs/decisions/2026-12-25-the-agents-drawing.md`): "Canvas behaviour", Agent models, is built; Home lists the epidemic template, and "New empty project" offers the domain.
   Deleting a population takes its transitions with it, a transition's card stands beside its arrow and moves with it, and a population is drawn no smaller than what it holds.
 - 2026-12-25, the stock-and-flow diagram (#585, M23a): "Canvas behaviour", System dynamics models, is built; Home lists the drug infusion template, and "New empty project" offers the domain.
-  "Detach these flows" is ticked at first.
+  "Detach these flows" is ticked at first, and an item's name is put in an expression by choosing the item, not by a drag.
 - 2026-12-25, a quantity's unit and the time step on the screens (#584, M23a): "Canvas behaviour" (A parameter's unit) and the Experiment screen's stepped fields are built; the Experiment screen shows a field that a domain does not allow while the experiment holds it, and offers no search in a stepped domain.
 - 2026-12-25, the read-only outline (#581, M23a): "Domains the interface opens" and "Canvas behaviour", A domain the Canvas cannot draw, say that it is built, and how it lists a model inside another, a single value, a long value and a long list; which names are links, and that an outside change is marked and leaves the selection on its entry; the review lists a change of one model of a chain by its id.
 - 2026-12-25, the list of notations (#580, M23a): "Notations" says it is built.
